@@ -5,6 +5,7 @@ import path from 'node:path';
 import http from 'node:http';
 import {createServer} from '../src/server.ts';
 import {withBrowser, sleep} from './browser-fixture.ts';
+import { BROWSER_STARTUP_MS } from './browser-launch.ts';
 import {onTeardown, temporaryDirectory} from '@xr-build/test-runner/temp';
 import {navigationItems} from '../ui/navigation.js';
 import {prerequisiteSetupFixture} from '../ui/design-system/prerequisite-setup-fixture.js';
@@ -38,7 +39,7 @@ const SHELL_READS=['GET /api/ping','GET /api/preparing','GET /api/navigation','G
 // so these tests open the final routes.
 const palette=`(()=>{const s=getComputedStyle(document.documentElement);return Object.fromEntries(['--bg','--surface','--surface-2','--fg','--muted','--line','--accent','--test','--ok','--warn','--rebuild','--err','--scrim','--on-accent','--log-bg','--xrb-glyph-filter','--xrb-glyph-detail-filter','--c-blue','color-scheme'].map(key=>[key,s.getPropertyValue(key).trim()]));})()`;
 
-test('core Theme overrides System immediately, persists across routes and frames without workspace/runtime writes', {skip:!process.env.XRB_TEST_BROWSER,timeout:60000}, async t=>{
+test('core Theme overrides System immediately, persists across routes and frames without workspace/runtime writes', {skip:!process.env.XRB_TEST_BROWSER,timeout:BROWSER_STARTUP_MS + 60000}, async t=>{
   const f=await fixture(t);
   // This case starts an ordinary panel with discovery already settled; the next case tests a late inventory.
   await f.panel.panel.loadInitialServices();
@@ -102,7 +103,7 @@ test('core Theme overrides System immediately, persists across routes and frames
   assert.equal(f.panel.panel.jobs.list().length,0);
 });
 
-test('a late plugin inventory keeps the open Settings Theme dropdown and its focus', {skip:!process.env.XRB_TEST_BROWSER,timeout:60000}, async t=>{
+test('a late plugin inventory keeps the open Settings Theme dropdown and its focus', {skip:!process.env.XRB_TEST_BROWSER,timeout:BROWSER_STARTUP_MS + 60000}, async t=>{
   const f=await fixture(t);
   // On Settings the host read, which then refreshes the plugin inventory, runs after the page is ready: hold it until the dropdown is open.
   let holding=true;const held:(()=>void)[]=[],listeners=f.panel.server.listeners('request') as ((req:http.IncomingMessage,res:http.ServerResponse)=>void)[];
@@ -132,7 +133,7 @@ test('a late plugin inventory keeps the open Settings Theme dropdown and its foc
 });
 
 // A late inventory on Settings redrew the page just after a Theme choice and left keyboard focus on the page body.
-test('a Settings redraw from a new plugin inventory keeps keyboard focus on the chosen Theme button', {skip:!process.env.XRB_TEST_BROWSER,timeout:60000}, async t=>{
+test('a Settings redraw from a new plugin inventory keeps keyboard focus on the chosen Theme button', {skip:!process.env.XRB_TEST_BROWSER,timeout:BROWSER_STARTUP_MS + 60000}, async t=>{
   const f=await fixture(t);
   await f.panel.panel.loadInitialServices();
   await withBrowser(async({navigate,evaluate})=>{
@@ -149,7 +150,7 @@ test('a Settings redraw from a new plugin inventory keeps keyboard focus on the 
   });
 });
 
-test('registered tool navigation discovers the full Dev menu and retains links when discovery fails', {skip:!process.env.XRB_TEST_BROWSER,timeout:60000},async t=>{
+test('registered tool navigation discovers the full Dev menu and retains links when discovery fails', {skip:!process.env.XRB_TEST_BROWSER,timeout:BROWSER_STARTUP_MS + 60000},async t=>{
   const f=await fixture(t,true);
   await withBrowser(async({navigate,evaluate})=>{
     await navigate(`${f.url}design`,frameReady);
@@ -182,7 +183,7 @@ test('registered tool navigation discovers the full Dev menu and retains links w
   assert.equal(f.panel.panel.jobs.list().length,0);
 });
 
-test('separate-origin gallery maintenance follows panel links rather than sending cross-origin requests', {skip:!process.env.XRB_TEST_BROWSER,timeout:60000},async t=>{
+test('separate-origin gallery maintenance follows panel links rather than sending cross-origin requests', {skip:!process.env.XRB_TEST_BROWSER,timeout:BROWSER_STARTUP_MS + 60000},async t=>{
   const f=await fixture(t,true),other='http://127.0.0.1:59999';
   await withBrowser(async({navigate,evaluate})=>{
     await navigate(`${f.url}design?xrbuildPanel=${encodeURIComponent(other)}`,frameReady);
@@ -204,7 +205,7 @@ test('separate-origin gallery maintenance follows panel links rather than sendin
 
 // A hosted publication test read Restart hidden on /design: the page remounted its navigation when discovery answered,
 // which replaced the status bar with one that had not yet read /api/panel.
-test('Design keeps its status bar and Restart when navigation discovery answers late', {skip:!process.env.XRB_TEST_BROWSER,timeout:60000},async t=>{
+test('Design keeps its status bar and Restart when navigation discovery answers late', {skip:!process.env.XRB_TEST_BROWSER,timeout:BROWSER_STARTUP_MS + 60000},async t=>{
   const f=await fixture(t,true);
   const freshness=f.panel.panel.panelFreshness();
   t.mock.method(f.panel.panel,'panelFreshness',()=>({...freshness,outdated:true,newestSource:'packages/control-panel/src/panel.ts'}));
@@ -230,7 +231,7 @@ test('Design keeps its status bar and Restart when navigation discovery answers 
   });
 });
 
-test('Design Main collects shared primitives with interactive local-only examples', {skip:!process.env.XRB_TEST_BROWSER,timeout:60000},async t=>{
+test('Design Main collects shared primitives with interactive local-only examples', {skip:!process.env.XRB_TEST_BROWSER,timeout:BROWSER_STARTUP_MS + 60000},async t=>{
   const f=await fixture(t,true);
   await withBrowser(async({navigate,evaluate,send})=>{
     await navigate(`${f.url}design`,frameReady);
@@ -292,7 +293,7 @@ test('Design Main collects shared primitives with interactive local-only example
 
 // The busy spinner is centred on its row's buttons and sits the row's own gap after the last one, also when a button
 // and its spinner are wrapped together for a tooltip (Checking…).
-test('the busy spinner is centred on the buttons with the row gap after the last one', {skip:!process.env.XRB_TEST_BROWSER,timeout:60000},async t=>{
+test('the busy spinner is centred on the buttons with the row gap after the last one', {skip:!process.env.XRB_TEST_BROWSER,timeout:BROWSER_STARTUP_MS + 60000},async t=>{
   const f=await fixture(t,true);
   await withBrowser(async({navigate,evaluate})=>{
     await navigate(`${f.url}design`,frameReady);
@@ -309,7 +310,7 @@ test('the busy spinner is centred on the buttons with the row gap after the last
   });
 });
 
-test('field titles stay aligned with controls during validation and checkbox/color spacing is consistent', {skip:!process.env.XRB_TEST_BROWSER,timeout:60000},async t=>{
+test('field titles stay aligned with controls during validation and checkbox/color spacing is consistent', {skip:!process.env.XRB_TEST_BROWSER,timeout:BROWSER_STARTUP_MS + 60000},async t=>{
   const f=await fixture(t,true);
   await withBrowser(async({navigate,evaluate,send})=>{
     await navigate(`${f.url}design?case=main&state=fields`,frameReady);
@@ -338,7 +339,7 @@ test('field titles stay aligned with controls during validation and checkbox/col
   assert.deepEqual(f.apiRequests.filter(request=>!SHELL_READS.includes(request)),[]);
 });
 
-test('Design system offers dependency cases on the normal page background with simulated-only actions', {skip:!process.env.XRB_TEST_BROWSER,timeout:60000},async t=>{
+test('Design system offers dependency cases on the normal page background with simulated-only actions', {skip:!process.env.XRB_TEST_BROWSER,timeout:BROWSER_STARTUP_MS + 60000},async t=>{
   const f=await fixture(t,true);
   const navigation=await fetch(`${f.url}api/navigation`).then(response=>response.json());
   const expectedMenu=navigationItems(f.url,navigation.tools,'design-system').map(item=>item.label??'separator');
@@ -448,7 +449,7 @@ test('Design system offers dependency cases on the normal page background with s
 });
 
 // The panel sizing request uses Updating's Cancel as the reference for standard actions, not compact controls.
-test('standard panel actions match Update Cancel without widening compact controls', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+test('standard panel actions match Update Cancel without widening compact controls', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
   const f = await fixture(t, true);
   await withBrowser(async ({ navigate, evaluate, send }) => {
     await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
@@ -487,7 +488,7 @@ test('standard panel actions match Update Cancel without widening compact contro
   });
 });
 
-test('Dialogs case shows each shared dialog template on its own, without any request', {skip:!process.env.XRB_TEST_BROWSER,timeout:60000},async t=>{
+test('Dialogs case shows each shared dialog template on its own, without any request', {skip:!process.env.XRB_TEST_BROWSER,timeout:BROWSER_STARTUP_MS + 60000},async t=>{
   const f=await fixture(t,true);
   await withBrowser(async({navigate,evaluate})=>{
     const frame=(expression:string)=>evaluate(`(()=>{const doc=document.querySelector('#preview').contentDocument;return ${expression};})()`);
@@ -514,7 +515,7 @@ test('Dialogs case shows each shared dialog template on its own, without any req
   assert.deepEqual(f.apiRequests.filter(request=>!SHELL_READS.includes(request)),[],'the case sends nothing');
 });
 
-test('Prerequisite setup registers five actual shared-view states with isolated local preview data', {skip:!process.env.XRB_TEST_BROWSER,timeout:60000},async t=>{
+test('Prerequisite setup registers five actual shared-view states with isolated local preview data', {skip:!process.env.XRB_TEST_BROWSER,timeout:BROWSER_STARTUP_MS + 60000},async t=>{
   const f=await fixture(t,true);
   const data={label:'Local model file (archive.zip)',status:'Choose your local archive.',details:'Local details.\n\nNo data is uploaded.',fileName:'archive.zip',helpLink:{text:'Download here',url:'https://example.org/models'}};
   const fragment='#'+new URLSearchParams({fixture:JSON.stringify(data)});
@@ -552,7 +553,7 @@ test('Prerequisite setup registers five actual shared-view states with isolated 
   await assert.rejects(fs.stat(f.workspace),{code:'ENOENT'});
 });
 
-test('dialog preview hosts fill available height without clipping, dimming or duplicate modals; product backdrops remain intact', {skip:!process.env.XRB_TEST_BROWSER,timeout:60000},async t=>{
+test('dialog preview hosts fill available height without clipping, dimming or duplicate modals; product backdrops remain intact', {skip:!process.env.XRB_TEST_BROWSER,timeout:BROWSER_STARTUP_MS + 60000},async t=>{
   const f=await fixture(t,true);
   await withBrowser(async({navigate,evaluate,send})=>{
     for(const [width,height]of [[1280,800],[1850,2000]])for(const theme of ['light','dark']){
@@ -586,7 +587,7 @@ test('dialog preview hosts fill available height without clipping, dimming or du
   assert.equal(f.panel.panel.jobs.list().length,0);
 });
 
-test('approved Design caption, gaps, log font and external help match their existing references', {skip:!process.env.XRB_TEST_BROWSER,timeout:60000},async t=>{
+test('approved Design caption, gaps, log font and external help match their existing references', {skip:!process.env.XRB_TEST_BROWSER,timeout:BROWSER_STARTUP_MS + 60000},async t=>{
   const f=await fixture(t,true),opened:string[]=[];
   f.panel.panel.openSetupHelp=async url=>{opened.push(url);};
   await withBrowser(async({navigate,evaluate,send})=>{

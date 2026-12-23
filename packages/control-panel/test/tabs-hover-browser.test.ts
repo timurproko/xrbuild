@@ -4,9 +4,10 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { createServer } from '../src/server.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
+import { BROWSER_STARTUP_MS } from './browser-launch.ts';
 import { temporaryDirectory } from '@xr-build/test-runner/temp';
 
-test('text tabs hover with a brighter label only and segmented choices hover like a dropdown', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+test('text tabs hover with a brighter label only and segmented choices hover like a dropdown', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
   const repo = path.resolve(import.meta.dirname, '../../..');
   const workspace = await temporaryDirectory(t, { prefix: 'tabs-hover' });
   const reserve = http.createServer(); await new Promise<void>(r => reserve.listen(0, '127.0.0.1', r));

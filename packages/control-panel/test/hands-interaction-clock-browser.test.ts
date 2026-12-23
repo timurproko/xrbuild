@@ -4,12 +4,13 @@ import { createServer } from '../src/server.ts';
 import { REPO } from '../src/env.ts';
 import { freePort } from '../src/host-runner.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
+import { BROWSER_STARTUP_MS } from './browser-launch.ts';
 import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
 
 // Intent: the recorded-input spec's shared isolated replay clock - replay release grace follows the shared replay
 // position, not wall time, and the live input clock returns once replay is released.
 for (const pause of [true, false]) {
-  test(`actual Hands interaction grace follows frozen input during ${pause ? 'Pause/Resume' : 'buffering'} and restores the live clock`, { skip: !process.env.XRB_TEST_BROWSER, timeout: 30000 }, async t => {
+  test(`actual Hands interaction grace follows frozen input during ${pause ? 'Pause/Resume' : 'buffering'} and restores the live clock`, { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 30000 }, async t => {
     const home = await temporaryDirectory(t, { prefix: 'hands-clock-home' });
     const app = createServer({ repo: REPO, workspace: home, port: await freePort() });
     await new Promise<void>(r => app.server.listen(Number(new URL(app.url).port), '127.0.0.1', r));

@@ -7,6 +7,7 @@ import { createServer } from '../src/server.ts';
 import { freePort } from '../src/host-runner.ts';
 import { saveHandsState, readHandsState } from '../src/hands-state.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
+import { BROWSER_STARTUP_MS } from './browser-launch.ts';
 import { temporaryDirectory } from '@xr-build/test-runner/temp';
 
 const settled = `document.querySelector('#hands-adjustments-root').dataset.saving==='false' && document.querySelector('#hands-adjustments-root').dataset.dirty==='false'`;
@@ -14,7 +15,7 @@ async function until(evaluate: (s: string) => Promise<any>, condition: string | 
   for (let i = 0; i < 200; i++) { if (typeof condition === 'string' ? await evaluate(condition) : condition()) return; await sleep(25); }
   assert.fail(message);
 }
-test('autosave retains network failures, queues finished edits with source writes, validates fields and respects the active view owner', { skip: !process.env.XRB_TEST_BROWSER, timeout: 45000 }, async t => {
+test('autosave retains network failures, queues finished edits with source writes, validates fields and respects the active view owner', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 45000 }, async t => {
   const workspace = await temporaryDirectory(t, { prefix: 'hands-auto' }), core = path.resolve(import.meta.dirname, '../../..'), port = await freePort();
   const trackers: string[] = [];
   const installTracker = async (id: string) => {

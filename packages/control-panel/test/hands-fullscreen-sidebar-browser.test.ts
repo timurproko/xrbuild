@@ -7,6 +7,7 @@ import { createServer } from '../src/server.ts';
 import { freePort } from '../src/host-runner.ts';
 import { REPO } from '../src/env.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
+import { BROWSER_STARTUP_MS } from './browser-launch.ts';
 
 type Point = { x: number; y: number };
 type HandsPage = {
@@ -58,7 +59,7 @@ async function withHandsPage(t: TestContext, prefix: string, run: (page: HandsPa
 
 // Asked for: in Hands fullscreen, a standard sidebar icon at the top right shows or hides the side panel, hidden by
 // default, so parameters can be changed without leaving fullscreen.
-test('Hands fullscreen: the top-right sidebar button shows and hides the side panel, which starts hidden', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+test('Hands fullscreen: the top-right sidebar button shows and hides the side panel, which starts hidden', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
   await withHandsPage(t, 'hands-fullscreen-sidebar', async ({ evaluate, until, click, pressFullscreen, state }) => {
 
     let now = await state();
@@ -171,7 +172,7 @@ test('Hands fullscreen: the shown side panel fades with the other controls while
 
 // Asked for: in Hands fullscreen, when the side panel takes the full height, the Display card shows to the left of it
 // instead of behind it; a shorter panel leaves the card in its bottom-right corner.
-test('Hands fullscreen: a side panel that reaches the Display card moves the card to its left', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+test('Hands fullscreen: a side panel that reaches the Display card moves the card to its left', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
   // 640 px high: Setup ends well above the card's corner, while Appearance is taller than the panel's room and fills it.
   await withHandsPage(t, 'hands-fullscreen-display', async ({ evaluate, until, click, pressFullscreen }) => {
     // The card moves when the browser reports the new sizes, before the next paint: two frames hold every move.

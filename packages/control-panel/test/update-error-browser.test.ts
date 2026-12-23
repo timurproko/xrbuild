@@ -6,6 +6,7 @@ import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
 import { createServer } from '../src/server.ts';
 import { freePort } from '../src/host-runner.ts';
 import { sleep, withBrowser } from './browser-fixture.ts';
+import { BROWSER_STARTUP_MS } from './browser-launch.ts';
 
 const dialog = 'dialog[data-xrb-error-dialog][open]';
 const files = Array.from({ length: 28 }, (_, index) => `src/machine-dependent-setting-${index + 1}.ts`);
@@ -17,7 +18,7 @@ const failed = { kind: 'update', state: 'failed', error: 'Workspace updated; cor
   ], steps: [{ id: 'core-build', label: 'Rebuild host', state: 'deferred', reason: 'core source refused' }],
 } };
 
-test('failed Update uses the shared error dialog with the full clipboard diagnostics and explicit Retry and Close', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60_000 }, async t => {
+test('failed Update uses the shared error dialog with the full clipboard diagnostics and explicit Retry and Close', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60_000 }, async t => {
   const root = await temporaryDirectory(t, { prefix: 'update-error' });
   const app = createServer({ repo: path.join(root, 'core'), workspace: path.join(root, 'workspace'), port: await freePort() });
   app.panel.remoteUpdates.git = async () => ({ code: 1, output: '' });
@@ -73,7 +74,7 @@ test('failed Update uses the shared error dialog with the full clipboard diagnos
   });
 });
 
-for (const holdStart of [false, true]) test(`dismissing Update Retry during a stalled ${holdStart ? 'start response' : 'status read'} releases queued errors`, { skip: !process.env.XRB_TEST_BROWSER, timeout: 60_000 }, async t => {
+for (const holdStart of [false, true]) test(`dismissing Update Retry during a stalled ${holdStart ? 'start response' : 'status read'} releases queued errors`, { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60_000 }, async t => {
   const root = await temporaryDirectory(t, { prefix: 'update-retry-queue' });
   const app = createServer({ repo: path.join(root, 'core'), workspace: path.join(root, 'workspace'), port: await freePort() });
   app.panel.remoteUpdates.git = async () => ({ code: 1, output: '' });
@@ -125,7 +126,7 @@ for (const holdStart of [false, true]) test(`dismissing Update Retry during a st
   });
 });
 
-for (const outcome of ['job failed', 'start refused', 'dismissed before refusal', 'Run owns progress', 'Update owns progress during Run refusal', 'Update owns progress during Run status refusal'] as const) test(`Update after desktop setup: ${outcome}`, { skip: !process.env.XRB_TEST_BROWSER, timeout: 60_000 }, async t => {
+for (const outcome of ['job failed', 'start refused', 'dismissed before refusal', 'Run owns progress', 'Update owns progress during Run refusal', 'Update owns progress during Run status refusal'] as const) test(`Update after desktop setup: ${outcome}`, { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60_000 }, async t => {
   const root = await temporaryDirectory(t, { prefix: 'update-after-setup' }), workspace = path.join(root, 'workspace');
   const runAfterUpdate = outcome === 'Run owns progress';
   const runBeforeUpdate = outcome.startsWith('Update owns');

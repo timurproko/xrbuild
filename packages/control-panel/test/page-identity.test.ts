@@ -7,6 +7,7 @@ import { freePort } from '../src/host-runner.ts';
 import { REPO, PANEL_DIR } from '../src/env.ts';
 import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
 import { withBrowser } from './browser-fixture.ts';
+import { BROWSER_STARTUP_MS } from './browser-launch.ts';
 
 const pages = [['hands', 'Hands', 'input-hands'], ['debug', 'Debug', 'debug']] as const;
 
@@ -21,7 +22,7 @@ test('Hands and Debug shell identities use their existing public plugin glyphs a
   assert.match(client, /import \{ setPageIdentity \} from '\.\/design-system.js'/);
 });
 
-test('Hands and Debug browser favicons match their plugin glyphs and track light, dark and system themes', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+test('Hands and Debug browser favicons match their plugin glyphs and track light, dark and system themes', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
   const root = await temporaryDirectory(t, { prefix: 'page-identity' });
   const panel = createServer({ repo: REPO, workspace: path.join(root, 'workspace'), port: await freePort(), developerMode: true });
   await new Promise<void>(resolve => panel.server.listen(panel.port, '127.0.0.1', resolve));

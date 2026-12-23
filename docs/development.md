@@ -255,6 +255,9 @@ For adding parameters, see the [declaration-only recipe](embedded-extensions.md#
   connection to the page: a panel page sends about 1 MB of Network events, and on the test's own connection a
   readiness check's reply waited behind them past its 10 s limit.
   The fixture does not retry the test or extend its deadlines.
+  Chrome's startup counts inside the test's own time limit, so a browser test's limit is the fixture's startup
+  allowance, `BROWSER_STARTUP_MS` (60 s), for each Chrome it starts, plus the time its own steps need, as in
+  `timeout: BROWSER_STARTUP_MS + 30000`. On loaded hosted runners Chrome has taken over 30 s to load its launch page.
   A test's time limit ends when its browser is ended. Chrome's helper processes keep the profile open after that,
   on a loaded runner for over a minute, so each test file waits for them and removes the profiles after its last test.
 - `.xrbuild` - ignored independent private clone: projects, plugins and pinned Git LFS dependencies, with its own

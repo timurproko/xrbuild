@@ -5,6 +5,7 @@ import { REPO } from '../src/env.ts';
 import { createServer } from '../src/server.ts';
 import { freePort } from '../src/host-runner.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
+import { BROWSER_STARTUP_MS } from './browser-launch.ts';
 import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
 
 async function fixture(t: TestContext) {
@@ -16,7 +17,7 @@ async function fixture(t: TestContext) {
   return app;
 }
 
-test('Overlay defaults use Center, precise linked opacity and a readable click-to-record shortcut', {skip:!process.env.XRB_TEST_BROWSER,timeout:45000},async t=>{
+test('Overlay defaults use Center, precise linked opacity and a readable click-to-record shortcut', {skip:!process.env.XRB_TEST_BROWSER,timeout:BROWSER_STARTUP_MS + 45000},async t=>{
   const app=await fixture(t);
   await withBrowser(async({navigate,evaluate,send})=>{
     const wait=async(expression:string)=>{for(let i=0;i<150;i++){if(await evaluate(expression))return;await sleep(25)}assert.fail(expression)};
@@ -66,7 +67,7 @@ test('Overlay defaults use Center, precise linked opacity and a readable click-t
   });
 });
 
-test('Debug and Hands reuse the icon preset menu without losing names, defaults, saved cards or reset semantics', {skip:!process.env.XRB_TEST_BROWSER,timeout:60000},async t=>{
+test('Debug and Hands reuse the icon preset menu without losing names, defaults, saved cards or reset semantics', {skip:!process.env.XRB_TEST_BROWSER,timeout:BROWSER_STARTUP_MS + 60000},async t=>{
   const app=await fixture(t);
   await withBrowser(async({navigate,evaluate,send})=>{
     const wait=async(expression:string)=>{for(let i=0;i<100;i++){if(await evaluate(expression))return;await sleep(30)}assert.fail(expression)};
@@ -145,7 +146,7 @@ test('Debug and Hands reuse the icon preset menu without losing names, defaults,
   });
 });
 
-test('shared ranges cover plain, filled, hue, disabled and dynamic inputs with native values and distinct fill', {skip:!process.env.XRB_TEST_BROWSER,timeout:60000},async t=>{
+test('shared ranges cover plain, filled, hue, disabled and dynamic inputs with native values and distinct fill', {skip:!process.env.XRB_TEST_BROWSER,timeout:BROWSER_STARTUP_MS + 60000},async t=>{
   const app=await fixture(t);
   await withBrowser(async({navigate,evaluate,send})=>{
     const wait=async(expression:string)=>{for(let i=0;i<100;i++){if(await evaluate(expression))return;await sleep(30)}assert.fail(expression)};

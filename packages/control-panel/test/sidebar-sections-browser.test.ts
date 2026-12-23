@@ -7,10 +7,11 @@ import { createServer } from '../src/server.ts';
 import { freePort } from '../src/host-runner.ts';
 import type { Layout } from '../src/layout.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
+import { BROWSER_STARTUP_MS } from './browser-launch.ts';
 import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
 
 // Control-panel spec: named project sections remain usable when empty.
-test('sidebar combines origins and keeps saved empty sections available for rename and drop', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+test('sidebar combines origins and keeps saved empty sections available for rename and drop', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
   const workspace = await temporaryDirectory(t, { prefix: 'sidebar-sections' });
   const core = path.join(workspace, 'core');
   const project = async (root: string, rel: string) => {

@@ -6,6 +6,7 @@ import { createServer } from '../src/server.ts';
 import { freePort } from '../src/host-runner.ts';
 import { validateToolLinks } from '../src/navigation.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
+import { BROWSER_STARTUP_MS } from './browser-launch.ts';
 import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
 
 test('independentView is a bounded neutral managed capability', () => {
@@ -15,7 +16,7 @@ test('independentView is a bounded neutral managed capability', () => {
   assert.throws(() => validateToolLinks({ tools: [{ id: 'viewer', label: 'Viewer', url: 'http://localhost:5123/', independentView: true }] }), /either url or/);
 });
 
-test('unavailable independent view retains shared header and inline explicit setup instead of a Retry wall', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+test('unavailable independent view retains shared header and inline explicit setup instead of a Retry wall', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
   const root = await temporaryDirectory(t, { prefix: 'independent-view' }), core = path.join(root, 'core'), workspace = path.join(root, 'user');
   const plugin = path.join(core, 'embedded/plugins/viewer');
   await fs.mkdir(plugin, { recursive: true }); await fs.mkdir(workspace);

@@ -6,9 +6,10 @@ import { test } from 'node:test';
 import { createServer } from '../src/server.ts';
 import { packager } from '@xr-build/desktop-package/testing';
 import { withBrowser, sleep } from './browser-fixture.ts';
+import { BROWSER_STARTUP_MS } from './browser-launch.ts';
 import { temporaryDirectory } from '@xr-build/test-runner/temp';
 
-test('one press on Build right after typing a package title builds, with that title saved first', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+test('one press on Build right after typing a package title builds, with that title saved first', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
   const repo = path.resolve(import.meta.dirname, '../../..');
   const workspace = await temporaryDirectory(t, { prefix: 'build-click-browser' });
   const project = path.join(workspace, 'projects/Apps/build-click');
@@ -56,7 +57,7 @@ test('one press on Build right after typing a package title builds, with that ti
   } finally { await server.close(); }
 });
 
-test('a press on Build while the packager is checked again disables Build and opens the dialog at once; the build waits for the check', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+test('a press on Build while the packager is checked again disables Build and opens the dialog at once; the build waits for the check', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
   const repo = path.resolve(import.meta.dirname, '../../..');
   const workspace = await temporaryDirectory(t, { prefix: 'build-recheck-browser' });
   const project = path.join(workspace, 'projects/Apps/build-recheck');

@@ -2,8 +2,9 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { componentSettingsFixture } from './component-settings.fixture.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
+import { BROWSER_STARTUP_MS } from './browser-launch.ts';
 
-test('Publish shows the same Settings card as Run and Build, keeps the selected tab and expansion, and never moves Run fields to its top row', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+test('Publish shows the same Settings card as Run and Build, keeps the selected tab and expansion, and never moves Run fields to its top row', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
   const f = await componentSettingsFixture(t);
   f.server.panel.nativeProviders = async () => ({ providers: [], error: null, rejected: [] });
   f.server.panel.publishers = { found: [{ dir: f.workspace, publisher: { name: 'fixture', origin: 'https://example.test', routePrefix: 'apps', validate: () => [],

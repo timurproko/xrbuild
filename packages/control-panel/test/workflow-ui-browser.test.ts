@@ -7,6 +7,7 @@ import { freePort } from '../src/host-runner.ts';
 import { copyAppRuntime } from '../src/app-runtime.ts';
 import { REPO } from '../src/env.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
+import { BROWSER_STARTUP_MS } from './browser-launch.ts';
 import { defaultProjectSlug, hasProjectPublishers } from '../ui/project-workflow.js';
 import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
 
@@ -24,7 +25,7 @@ test('Publish visibility uses installed publishers, not configured/stale destina
   assert.equal(hasProjectPublishers({ publicationStandalone: { publishers: [] }, publication: { publishers: [{ name: 'stale' }] } }), false);
 });
 
-test('empty capability UI hides Publish/All and workflow switches retain the title without flicker', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+test('empty capability UI hides Publish/All and workflow switches retain the title without flicker', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
   const workspace = await temporaryDirectory(t, { prefix: 'workflow-ui' });
   const project = path.join(workspace, 'projects/unsorted/sample'); await fs.mkdir(project, { recursive: true });
   await fs.writeFile(path.join(project, 'xrb-project.json'), JSON.stringify({ name: 'Stable Sample', kind: 'app', entry: 'dist' }));

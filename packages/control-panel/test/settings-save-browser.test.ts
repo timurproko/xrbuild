@@ -6,11 +6,12 @@ import { createServer } from '../src/server.ts';
 import { freePort } from '../src/host-runner.ts';
 import type { Manifest } from '../src/projects.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
+import { BROWSER_STARTUP_MS } from './browser-launch.ts';
 import { componentSettingsFixture } from './component-settings.fixture.ts';
 import { runSettingsRead } from './run-settings.client.ts';
 import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
 
-test('explicit-save Settings cards show a right-aligned Not saved label until saved or reverted', { skip: !process.env.XRB_TEST_BROWSER, timeout: 30000 }, async t => {
+test('explicit-save Settings cards show a right-aligned Not saved label until saved or reverted', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 30000 }, async t => {
   const root=await temporaryDirectory(t,{prefix:'settings-dirty'}),core=path.join(root,'core'),plugin=path.join(root,'plugins/mock');
   await fs.mkdir(core);await fs.mkdir(plugin,{recursive:true});
   await fs.writeFile(path.join(plugin,'xrb-plugin.json'),JSON.stringify({title:'Mock Headset',type:'platform',version:'1.0.0',config:[{key:'label',label:'Label',type:'text',default:'Original'},{key:'amount',label:'Amount',type:'number',default:2,min:0,max:10}]}));
@@ -32,7 +33,7 @@ test('explicit-save Settings cards show a right-aligned Not saved label until sa
   });
 });
 
-test('rapid project settings edits persist without a reload modal; a conflict offers Retry and blocks Start', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+test('rapid project settings edits persist without a reload modal; a conflict offers Retry and blocks Start', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
   // Theme retains a rejected project edit for Retry; an app-defined text field instead rolls back on conflict.
   const f = await componentSettingsFixture(t);
   const library = 'bundled:ui-kit';

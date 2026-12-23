@@ -9,12 +9,13 @@ import { saveHandsState, readHandsState, saveHandAdjustments } from '../src/hand
 import { HAND_APPEARANCE_DEFAULTS } from '@app/runtime/core';
 import { temporaryDirectory } from '@xr-build/test-runner/temp';
 import { withBrowser, sleep } from './browser-fixture.ts';
+import { BROWSER_STARTUP_MS } from './browser-launch.ts';
 
 async function until(evaluate: (s: string) => Promise<any>, expression: string) {
   for (let i = 0; i < 200; i++) { if (await evaluate(expression)) return; await sleep(25); }
   assert.fail(expression);
 }
-test('finished edits autosave, retain exact colors, reset together from the presets menu, survive reparenting and review conflicts', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+test('finished edits autosave, retain exact colors, reset together from the presets menu, survive reparenting and review conflicts', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
   const root = await temporaryDirectory(t, { prefix: 'adjustment-ui' });
   const core = path.resolve(import.meta.dirname, '../../..'), workspace = path.join(root, 'workspace');
   let state = await saveHandsState(core, workspace, { owner: 'core', id: 'simulated' }, (await readHandsState(core, workspace)).revision);

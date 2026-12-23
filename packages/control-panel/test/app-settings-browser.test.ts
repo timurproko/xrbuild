@@ -9,6 +9,7 @@ import type { ChildProcess } from 'node:child_process';
 import type { RunState } from '../src/host-runner.ts';
 import { HttpError } from '../src/http.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
+import { BROWSER_STARTUP_MS } from './browser-launch.ts';
 import { componentSettingsFixture } from './component-settings.fixture.ts';
 import { runSettingsClient } from './run-settings.client.ts';
 
@@ -18,7 +19,7 @@ const appSettings = [
   { id: 'volume', label: 'Volume', type: 'number', min: 0, max: 1, step: 0.1, default: 0.5 },
 ];
 
-test('generated App controls save idle values and overlay only the active run', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+test('generated App controls save idle values and overlay only the active run', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
   const f = await componentSettingsFixture(t, { launcher: { name: 'Editable', appSettings }, bundled: { name: 'Locked', appSettings }, plain: { appSettings: [] } });
   const runner = f.server.panel.runner as any, idle = runner.state();
   t.after(() => { runner.s = idle; });
@@ -220,7 +221,7 @@ test('a bounded App slider reads, steps, saves, and edits only the active run', 
   });
 });
 
-test('App slider number drafts survive project refresh and late rejection; a valid commit clears the error', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+test('App slider number drafts survive project refresh and late rejection; a valid commit clears the error', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
   const volume = { id: 'volume', label: 'Volume', type: 'number', min: 0, max: 100, step: 1, default: 60, control: 'slider', unit: '%' };
   const f = await componentSettingsFixture(t, { launcher: { name: 'Editable', appSettings: [volume] } });
   await withBrowser(async ({ navigate, evaluate, send }) => {
@@ -276,7 +277,7 @@ test('App slider number drafts survive project refresh and late rejection; a val
   });
 });
 
-test('an invalidated manifest removes Start without discarding a draft or blocking Stop', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+test('an invalidated manifest removes Start without discarding a draft or blocking Stop', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
   const f = await componentSettingsFixture(t, { launcher: { name: 'Editable', appSettings } });
   const runner = f.server.panel.runner as unknown as { s: RunState; state(): RunState; stop(): Promise<void> };
   const idle = runner.state();
@@ -329,7 +330,7 @@ test('an invalidated manifest removes Start without discarding a draft or blocki
   });
 });
 
-test('a rejected App number shows one sentence-cased error drawn by the card, with aria-invalid, until a valid value is entered', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+test('a rejected App number shows one sentence-cased error drawn by the card, with aria-invalid, until a valid value is entered', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
   // Intent: the App card is React's, so a field error comes from the card's model and is never a node the page inserts into it.
   const f = await componentSettingsFixture(t, { launcher: { name: 'Editable', appSettings } });
   await withBrowser(async ({ navigate, evaluate, send }) => {
@@ -361,7 +362,7 @@ test('a rejected App number shows one sentence-cased error drawn by the card, wi
   });
 });
 
-test('an App field focused while the panel is still loading keeps its focus, caret and typed keys through the plugin read redraw', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+test('an App field focused while the panel is still loading keeps its focus, caret and typed keys through the plugin read redraw', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
   // Intent: a person can click into a field before the panel's startup reads finish and type into it at once. The
   // startup plugin read redraws the cards; that redraw used to drop the focus, so the first keys went nowhere.
   const settings = [
@@ -406,7 +407,7 @@ test('an App field focused while the panel is still loading keeps its focus, car
   });
 });
 
-test('a Runtime heading button focused while the panel is still loading keeps its focus through the plugin read redraw, so Tab goes on from it', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+test('a Runtime heading button focused while the panel is still loading keeps its focus through the plugin read redraw, so Tab goes on from it', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
   // Intent: a keyboard user on the Runtime card's Collapse, section tab or Run presets button keeps that focus when a
   // startup answer redraws the card, so the next Tab continues from it. The redraw used to drop focus from controls
   // with no id or name, and Tab then started again inside the new card.
@@ -455,7 +456,7 @@ test('a Runtime heading button focused while the panel is still loading keeps it
   });
 });
 
-test('Browser Dev opens with saved near-limit Unicode App text settings', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+test('Browser Dev opens with saved near-limit Unicode App text settings', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
   const names = ['one', 'two', 'three'];
   const appSettings = names.map(id => ({ id, label: id, type: 'text', default: '', maxLength: 400 }));
   const values = Object.fromEntries(names.map(id => [id, '界'.repeat(400)]));
@@ -502,7 +503,7 @@ test('Browser Dev opens with saved near-limit Unicode App text settings', { skip
   } finally { await new Promise<void>(resolve => dev.close(() => resolve())); }
 });
 
-test('text App inputs commit once on blur or Enter, preserve spaces and reject an invalid URL', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+test('text App inputs commit once on blur or Enter, preserve spaces and reject an invalid URL', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
   const settings = [
     { id: 'caption', label: 'Caption', type: 'text', default: '', maxLength: 40 },
     { id: 'learnMore', label: 'Learn more URL', type: 'text', default: 'https://example.test/', format: 'url' },

@@ -5,6 +5,7 @@ import path from 'node:path';
 import { createServer } from '../src/server.ts';
 import { freePort } from '../src/host-runner.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
+import { BROWSER_STARTUP_MS } from './browser-launch.ts';
 import { temporaryDirectory } from '@xr-build/test-runner/temp';
 
 const repo = path.resolve(import.meta.dirname, '../../..');
@@ -19,7 +20,7 @@ test('Hands no longer mounts resolution preferences or monitor overlay code', as
 });
 
 test('Hands ignores old resolution preferences, preserves saved files and keeps the remaining View controls', {
-  skip: !process.env.XRB_TEST_BROWSER, timeout: 60000,
+  skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000,
 }, async t => {
   const workspace = await temporaryDirectory(t, { prefix: 'hands-monitor' });
   const file = path.join(workspace, 'config/hands/profile.json');

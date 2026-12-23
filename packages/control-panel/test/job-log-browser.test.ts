@@ -4,9 +4,10 @@ import { test } from 'node:test';
 import { createServer } from '../src/server.ts';
 import { freePort } from '../src/host-runner.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
+import { BROWSER_STARTUP_MS } from './browser-launch.ts';
 import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
 
-test('progress and Jobs copy full retained logs, while failed Update copies its error details', {skip:!process.env.XRB_TEST_BROWSER,timeout:60000},async t=>{
+test('progress and Jobs copy full retained logs, while failed Update copies its error details', {skip:!process.env.XRB_TEST_BROWSER,timeout:BROWSER_STARTUP_MS + 60000},async t=>{
   const root=path.resolve(import.meta.dirname,'../../..');
   const workspace=await temporaryDirectory(t,{prefix:'job-copy'}),port=await freePort(),panel=createServer({repo:root,workspace,port,developerMode:true});
   onTeardown(t,()=>panel.close());

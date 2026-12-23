@@ -9,6 +9,7 @@ import { freePort } from '../src/host-runner.ts';
 import { HttpError } from '../src/http.ts';
 import type { RemoteUpdateStatus } from '../src/remote-updates.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
+import { BROWSER_STARTUP_MS } from './browser-launch.ts';
 import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
 import { runSettingsClient, storeDebugLayouts } from './run-settings.client.ts';
 
@@ -90,7 +91,7 @@ function fakeRun(server: Awaited<ReturnType<typeof fixture>>, projectId: string 
   return run;
 }
 
-test('app and Debug pages use the same responsive card grid and quiet idle widgets', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+test('app and Debug pages use the same responsive card grid and quiet idle widgets', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
   const server = await fixture(t);
   await withBrowser(async ({ navigate, evaluate, send }) => {
     // Debug lives in the console drawer: open it on Debug so its widgets and controls are laid out.
@@ -137,7 +138,7 @@ test('app and Debug pages use the same responsive card grid and quiet idle widge
   });
 });
 
-test('Debug uses one right sidebar with shared Library/Overlay tabs and an icon-triggered preset menu', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+test('Debug uses one right sidebar with shared Library/Overlay tabs and an icon-triggered preset menu', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
   const server = await fixture(t);
   await withBrowser(async ({ navigate, evaluate, send }) => {
     const wait = async (expression: string) => { for (let i = 0; i < 100; i++) { if (await evaluate(expression)) return; await sleep(30); } assert.fail(expression); };
@@ -200,7 +201,7 @@ test('Debug uses one right sidebar with shared Library/Overlay tabs and an icon-
   });
 });
 
-test('Debug sidebar resizes like Hands with independent saved width, keyboard and reset', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+test('Debug sidebar resizes like Hands with independent saved width, keyboard and reset', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
   const server = await fixture(t);
   await withBrowser(async ({ navigate, evaluate, send }) => {
     await send('Emulation.setDeviceMetricsOverride', { width: 1600, height: 900, deviceScaleFactor: 1, mobile: false });
@@ -229,7 +230,7 @@ test('Debug sidebar resizes like Hands with independent saved width, keyboard an
   });
 });
 
-test('Debug Start/Stop owns only its background session and uses exact tooltips', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+test('Debug Start/Stop owns only its background session and uses exact tooltips', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
   const server = await fixture(t);
   await withBrowser(async ({ navigate, evaluate, send }) => {
     await send('Emulation.setDeviceMetricsOverride', { width: 1600, height: 900, deviceScaleFactor: 1, mobile: false });
@@ -311,7 +312,7 @@ test('Debug Start/Stop owns only its background session and uses exact tooltips'
   assert.equal(server.panel.jobs.list().length, 0, 'browser fixture intercepted explicit actions; opening Debug performed no work');
 });
 
-test('Debug Library refreshes disabled plugin visibility without rewriting saved cards', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+test('Debug Library refreshes disabled plugin visibility without rewriting saved cards', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
   const server = await fixture(t), workspace = server.panel.workspace;
   const plugin = path.join(workspace, 'plugins/topic-fixture'); await fs.mkdir(plugin, { recursive: true });
   await fs.writeFile(path.join(plugin, 'xrb-plugin.json'), JSON.stringify({ title: 'Fixture meters', type: 'plugin', version: '1.0.0',
@@ -340,7 +341,7 @@ test('Debug Library refreshes disabled plugin visibility without rewriting saved
   });
 });
 
-test('Debug drag grips highlight full destination slots and persist their positions across grid layouts', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+test('Debug drag grips highlight full destination slots and persist their positions across grid layouts', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
   const server = await fixture(t);
   await seedDefaultCards(server, FIVE_CARDS);
   await withBrowser(async ({ navigate, evaluate, send }) => {
@@ -375,7 +376,7 @@ test('Debug drag grips highlight full destination slots and persist their positi
   });
 });
 
-test('empty Debug surfaces share styling and palette rows align with shared section headings', { skip: !process.env.XRB_TEST_BROWSER, timeout: 30000 }, async t => {
+test('empty Debug surfaces share styling and palette rows align with shared section headings', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 30000 }, async t => {
   const server = await fixture(t);
   const store = await fetch(server.url + 'api/debug/presets').then(r => r.json());
   store.document.presets.find((p: any) => p.id === store.document.defaultPreset).cards = [];
@@ -403,7 +404,7 @@ test('empty Debug surfaces share styling and palette rows align with shared sect
   });
 });
 
-test('leaving Debug stops its preview session but never an ordinary app', {skip:!process.env.XRB_TEST_BROWSER,timeout:30000},async t=>{
+test('leaving Debug stops its preview session but never an ordinary app', {skip:!process.env.XRB_TEST_BROWSER,timeout:BROWSER_STARTUP_MS + 30000},async t=>{
   const server=await fixture(t);let stopped=0;
   const run=(id:string)=>(server.panel.runner as any).s={...server.panel.runner.state(),projectId:id,phase:'running'};
   server.panel.runner.stop=async()=>{stopped++;(server.panel.runner as any).s={...server.panel.runner.state(),projectId:null,phase:'idle'};server.panel.runner.emit('state',server.panel.runner.state());};
@@ -418,7 +419,7 @@ test('leaving Debug stops its preview session but never an ordinary app', {skip:
   });
 });
 
-test('Apps rename uses the shared name field without changing font size or row height', {skip:!process.env.XRB_TEST_BROWSER,timeout:30000},async t=>{
+test('Apps rename uses the shared name field without changing font size or row height', {skip:!process.env.XRB_TEST_BROWSER,timeout:BROWSER_STARTUP_MS + 30000},async t=>{
   const server=await fixture(t);
   await withBrowser(async({navigate,evaluate})=>{
     await navigate(server.url,`!!document.querySelector('.proj[data-id="sample"] .name')`);
@@ -441,7 +442,7 @@ test('Apps rename uses the shared name field without changing font size or row h
   });
 });
 
-test('overlay keeps sparse Camera widgets to one block and widened widgets to two blocks', { skip: !process.env.XRB_TEST_BROWSER, timeout: 30000 }, async t => {
+test('overlay keeps sparse Camera widgets to one block and widened widgets to two blocks', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 30000 }, async t => {
   const server=await fixture(t);
   const compile=(source:string)=>ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText;
   const model='data:text/javascript;base64,'+Buffer.from(compile(await fs.readFile(path.join(REPO,'packages/runtime/src/debug-overlay.ts'),'utf8'))).toString('base64');
@@ -508,7 +509,7 @@ test('overlay keeps sparse Camera widgets to one block and widened widgets to tw
 // Intent, as requested: switching presets in the app fades the old cards out and the new ones in under the same toolbar, the
 // shortcut fades the whole overlay in and out, and Opacity fades the toolbar like the cards, the Camera image area among
 // them, while the toolbar's dropdowns and number field stay solid; with reduced motion each is a cut.
-test('in-app preset switches and the shortcut fade the overlay, Opacity fades its toolbar but not its dropdowns and whitens its text, and reduced motion cuts', { skip: !process.env.XRB_TEST_BROWSER, timeout: 30000 }, async t => {
+test('in-app preset switches and the shortcut fade the overlay, Opacity fades its toolbar but not its dropdowns and whitens its text, and reduced motion cuts', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 30000 }, async t => {
   const server=await fixture(t);
   const compile=(source:string)=>ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText;
   const model='data:text/javascript;base64,'+Buffer.from(compile(await fs.readFile(path.join(REPO,'packages/runtime/src/debug-overlay.ts'),'utf8'))).toString('base64');
@@ -574,7 +575,7 @@ test('in-app preset switches and the shortcut fade the overlay, Opacity fades it
   });
 });
 
-test('widget resizing snaps between one and two blocks with cancellation and saved read-only sizing', { skip: !process.env.XRB_TEST_BROWSER, timeout: 45000 }, async t => {
+test('widget resizing snaps between one and two blocks with cancellation and saved read-only sizing', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 45000 }, async t => {
   const server = await fixture(t);
   await seedDefaultCards(server, FIVE_CARDS);
   await withBrowser(async ({ navigate, evaluate, send }) => {
@@ -620,7 +621,7 @@ test('widget resizing snaps between one and two blocks with cancellation and sav
   });
 });
 
-test('palette adds independent camera instances and saves gear options without app editing controls', { skip: !process.env.XRB_TEST_BROWSER, timeout: 30000 }, async t => {
+test('palette adds independent camera instances and saves gear options without app editing controls', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 30000 }, async t => {
   const server = await fixture(t);
   await withBrowser(async ({ navigate, evaluate }) => {
     const wait = async (expression: string) => { for (let i=0;i<150;i++) { if(await evaluate(expression)) return; await sleep(30); } assert.fail(expression); };
@@ -647,7 +648,7 @@ test('palette adds independent camera instances and saves gear options without a
   });
 });
 
-test('sidebar cards fit active content across Apps, Plugins, Settings, Design, Hands and Debug', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+test('sidebar cards fit active content across Apps, Plugins, Settings, Design, Hands and Debug', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
   const server = await fixture(t, 'enabled', true, true, {
     available: true, core: { available: true, branch: 'main', tip: '3718e62762c9d4c95dd43fdb3928dcfc8deb317c', checkedMs: Date.now() }, workspace: null,
   });
@@ -728,7 +729,7 @@ test('sidebar cards fit active content across Apps, Plugins, Settings, Design, H
   });
 });
 
-test('missing Hands provider is a deduplicated toast instead of a blocking launch dialog', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+test('missing Hands provider is a deduplicated toast instead of a blocking launch dialog', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
   const server = await fixture(t);
   const runtime = 'packages/runtime/src';
   await fs.cp(path.join(REPO, runtime), path.join(server.panel.repo, runtime), { recursive: true });
@@ -767,7 +768,7 @@ test('missing Hands provider is a deduplicated toast instead of a blocking launc
   });
 });
 
-test('widget readouts stay aligned, Machine colors match and graphs share a bottom baseline', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+test('widget readouts stay aligned, Machine colors match and graphs share a bottom baseline', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
   const server = await fixture(t);
   await withBrowser(async ({ navigate, evaluate, send }) => {
     await send('Emulation.setDeviceMetricsOverride', { width: 1600, height: 1000, deviceScaleFactor: 1, mobile: false });
@@ -807,7 +808,7 @@ test('widget readouts stay aligned, Machine colors match and graphs share a bott
   });
 });
 
-test('camera preview has a neutral empty tile, gear settings and no stale frames', { skip: !process.env.XRB_TEST_BROWSER, timeout: 30000 }, async t => {
+test('camera preview has a neutral empty tile, gear settings and no stale frames', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 30000 }, async t => {
   const server = await fixture(t);
   await withBrowser(async ({ navigate, evaluate }) => {
     await navigate(server.url + 'debug/', `!!document.querySelector('#debug-root') && !document.querySelector('#debug-root').hidden`);
@@ -836,7 +837,7 @@ test('camera preview has a neutral empty tile, gear settings and no stale frames
   });
 });
 
-for (const mode of ['disabled', 'absent']) test(`app Debug card stays hidden when its module is ${mode}`,  { skip: !process.env.XRB_TEST_BROWSER, timeout: 30000 }, async t => {
+for (const mode of ['disabled', 'absent']) test(`app Debug card stays hidden when its module is ${mode}`,  { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 30000 }, async t => {
   const server = await fixture(t, mode);
   await withBrowser(async ({ navigate, evaluate }) => {
     await navigate(`${server.url}?project=sample`, `document.querySelectorAll('#projects .proj').length===3 && document.querySelector('#run-card').hidden`);
@@ -874,7 +875,7 @@ async function debugCall(server: { url: string }, method: string, route: string,
 const deleteLayouts = async (server: { url: string }, ids: string[]) => { const library = await debugLibrary(server); return debugCall(server, 'PUT', '', { revision: library.revision, document: { ...library.document, presets: library.document.presets.filter((p: any) => !ids.includes(p.id)) } }); };
 const localRevision = async (server: { url: string }) => (await runSettingsClient(server.url).view('sample')).localRevision;
 
-test('Settings Debug layouts: an ordered multi-select by keyboard and an Overlay switch of each app, with widgets only in the console', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+test('Settings Debug layouts: an ordered multi-select by keyboard and an Overlay switch of each app, with widgets only in the console', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
   const server = await fixture(t);
   await withBrowser(async ({ navigate, evaluate, send }) => {
     await send('Page.addScriptToEvaluateOnNewDocument', { source: `localStorage.setItem('panel.activityTab','debug');localStorage.setItem('panel.activityOpen','1');
@@ -954,7 +955,7 @@ test('Settings Debug layouts: an ordered multi-select by keyboard and an Overlay
   assert.equal(server.panel.jobs.list().length, 0, 'choosing layouts starts no jobs');
 });
 
-test('Settings Debug layouts: final deselection saves Off, reselection waits for the switch, and a stale toggle never turns it back On', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+test('Settings Debug layouts: final deselection saves Off, reselection waits for the switch, and a stale toggle never turns it back On', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
   const server = await fixture(t);
   await withBrowser(async ({ navigate, evaluate, send }) => {
     const wait = async (expression: string) => { for (let i = 0; i < 150; i++) { if (await evaluate(expression)) return; await sleep(30); } assert.fail(`${expression}: ${JSON.stringify(await evaluate(switchState))}`); };
@@ -989,7 +990,7 @@ test('Settings Debug layouts: final deselection saves Off, reselection waits for
   });
 });
 
-test('Settings Debug layouts: delete and recreate before refresh leaves the old choice missing, Off and never replaced', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+test('Settings Debug layouts: delete and recreate before refresh leaves the old choice missing, Off and never replaced', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
   const server = await fixture(t);
   await withBrowser(async ({ navigate, evaluate, send }) => {
     const wait = async (expression: string) => { for (let i = 0; i < 150; i++) { if (await evaluate(expression)) return; await sleep(30); } assert.fail(`${expression}: ${JSON.stringify(await evaluate(`({switch:${switchState},value:${layoutsInput}?.value})`))}`); };
@@ -1032,7 +1033,7 @@ test('Settings Debug layouts: delete and recreate before refresh leaves the old 
   });
 });
 
-test('Settings Debug layouts: a Debug library that cannot be read prunes nothing', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+test('Settings Debug layouts: a Debug library that cannot be read prunes nothing', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
   const server = await fixture(t), client = runSettingsClient(server.url);
   await client.choose('sample', { debug: { layoutIds: ['cameras'] } }); await client.overlay('sample', true);
   const before = await client.view('sample');
@@ -1046,7 +1047,7 @@ test('Settings Debug layouts: a Debug library that cannot be read prunes nothing
   assert.deepEqual([after.values, after.debugOverlayEnabled, after.workingRevision, after.localRevision], [before.values, before.debugOverlayEnabled, before.workingRevision, before.localRevision], 'nothing saved');
 });
 
-test('Settings Debug layouts: the first choice stores the shown built-in layouts and names the stored one', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+test('Settings Debug layouts: the first choice stores the shown built-in layouts and names the stored one', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
   const server = await fixture(t, 'enabled', false, false);
   await withBrowser(async ({ navigate, evaluate, send }) => {
     await send('Page.addScriptToEvaluateOnNewDocument', { source: `localStorage.setItem('panel.selected','sample');` });

@@ -2,8 +2,9 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { componentSettingsFixture } from './component-settings.fixture.ts';
 import { sleep, withBrowser } from './browser-fixture.ts';
+import { BROWSER_STARTUP_MS } from './browser-launch.ts';
 
-test('new and destructive project dialogs keep equal compact actions and distinct tones', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+test('new and destructive project dialogs keep equal compact actions and distinct tones', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
   const fixture = await componentSettingsFixture(t);
   await withBrowser(async ({ navigate, evaluate }) => {
     const until = async (condition: string) => {

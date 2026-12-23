@@ -6,9 +6,10 @@ import { test } from 'node:test';
 import { createServer } from '../src/server.ts';
 import { freePort } from '../src/host-runner.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
+import { BROWSER_STARTUP_MS } from './browser-launch.ts';
 import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
 
-test('pending plugin services show Rebuild in the status bar, so closing the toast keeps it at hand', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+test('pending plugin services show Rebuild in the status bar, so closing the toast keeps it at hand', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
   const repo = path.resolve(import.meta.dirname, '../../..');
   const workspace = await temporaryDirectory(t, { prefix: 'status-rebuild-browser' });
   const project = path.join(workspace, 'projects/Apps/pending');
@@ -69,7 +70,7 @@ test('pending plugin services show Rebuild in the status bar, so closing the toa
  * reads which apps need it again at once and the page hides Rebuild without a reload. The host itself stands in as built
  * and current (a fixture core has no host), so only the apps decide Rebuild here.
  */
-test('the status bar hides Rebuild as soon as the app Rebuild that cleared it ends, without a reload', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+test('the status bar hides Rebuild as soon as the app Rebuild that cleared it ends, without a reload', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
   const root = await temporaryDirectory(t, { prefix: 'status-rebuild' }), core = path.join(root, 'core'), workspace = path.join(root, 'workspace');
   const dir = path.join(workspace, 'projects/unsorted/example'); await fs.mkdir(dir, { recursive: true }); await fs.mkdir(core);
   await fs.writeFile(path.join(dir, 'xrb-project.json'), JSON.stringify({ name: 'Example', kind: 'app', entry: 'dist', display: 'desktop', scripts: { build: 'build' } }));
@@ -101,7 +102,7 @@ test('the status bar hides Rebuild as soon as the app Rebuild that cleared it en
   } finally { await app.close(); }
 });
 
-for (const clearBeforeReply of [false, true]) test(`Jobs Clear keeps Update recovery with an older job snapshot ${clearBeforeReply ? 'after' : 'before'} Clear`, { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+for (const clearBeforeReply of [false, true]) test(`Jobs Clear keeps Update recovery with an older job snapshot ${clearBeforeReply ? 'after' : 'before'} Clear`, { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
   const root = await temporaryDirectory(t, { prefix: 'jobs-clear-recovery' });
   const server = createServer({ repo: path.join(root, 'core'), workspace: path.join(root, 'workspace'), port: await freePort() });
   server.panel.remoteUpdates.git = async () => ({ code: 1, output: '' });
@@ -168,7 +169,7 @@ for (const clearBeforeReply of [false, true]) test(`Jobs Clear keeps Update reco
  * While a rebuild or an Update runs, the owner asked for its text and spinner in the bar, as a restart shows Reloading...,
  * never a greyed Rebuild or a lit Update: Rebuilding... or Updating... stands where that item was.
  */
-test('item 25: Rebuilding... or Updating... stands in the needed item\'s place while its job runs, and the item returns only if the need remains', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+test('item 25: Rebuilding... or Updating... stands in the needed item\'s place while its job runs, and the item returns only if the need remains', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
   const repo = path.resolve(import.meta.dirname, '../../..');
   const workspace = await temporaryDirectory(t, { prefix: 'status-rebuilding' });
   const project = path.join(workspace, 'projects/Apps/pending');

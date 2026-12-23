@@ -5,9 +5,10 @@ import { createServer } from '../src/server.ts';
 import { freePort } from '../src/host-runner.ts';
 import { REPO } from '../src/env.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
+import { BROWSER_STARTUP_MS } from './browser-launch.ts';
 import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
 
-const options = { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 };
+const options = { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 };
 const label = `document.querySelector('[data-status-reloading]')`;
 const labelShown = `!!${label} && !${label}.hidden && ${label}.textContent === 'Reloading...'`;
 const labelGone = `(!${label} || ${label}.hidden)`;
