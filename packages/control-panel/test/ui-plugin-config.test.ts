@@ -81,6 +81,22 @@ test('configuration fields belong to their destination form, with Advanced folde
   assert.match(html, /<p class="errors" id="plugin-config-w-production-error" data-config-error="" role="alert" hidden=""><\/p>/);
 });
 
+// Asked for so a tracker's calibration path and interaction area sit in a last, collapsed section, as a publisher's
+// configuration folds its rarely changed fields.
+test('advanced runtime settings fold into a closed Advanced section after every other section', async t => {
+  const html = await card(t, { id: 't', enabled: true, config: [], values: {}, settings: [
+    { key: 'minCameras', label: 'Minimum cameras', type: 'number', default: 0, section: 'Cameras' },
+    { key: 'calibrationPath', label: 'Calibration data path', type: 'text', default: '', section: 'Advanced', advanced: true },
+    { key: 'exposureUs', label: 'IR exposure (microseconds)', type: 'number', default: 0, section: 'Cameras' },
+    { key: 'interactionArea', label: 'Interaction area', type: 'text', default: '', section: 'Advanced', advanced: true },
+  ] });
+  const form = html.slice(html.indexOf('<form'), html.indexOf('</form>') + '</form>'.length);
+  assert.match(form, /name="exposureUs"[^]*<details class="xrb-disclosure settings-advanced xrb-section-divider"><summary>Advanced<\/summary><div class="settings-card-fields">[^]*name="calibrationPath"[^]*name="interactionArea"[^]*<\/div><\/details><\/form>$/,
+    'the folded fields close the runtime form, after the Cameras fields declared around them');
+  assert.doesNotMatch(form, /<details[^>]* open/, 'Advanced starts collapsed');
+  assert.deepEqual([...form.matchAll(/<h2 class="settings-section[^"]*">([^<]+)<\/h2>/g)].map(match => match[1]), ['Cameras'], 'no Advanced heading repeats the folded section');
+});
+
 test('typed drafts survive a redraw', async t => {
   const { drafts } = await markup(t);
   drafts.set('w', { productionBranch: 'pages' });

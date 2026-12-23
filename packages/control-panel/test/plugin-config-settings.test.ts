@@ -81,12 +81,15 @@ test('config fields may be shown only while one of the plugin\'s boolean setting
   await assert.rejects(metaWith(t, [], [{ key: 'production', label: 'Production', type: 'boolean', shownWhen: 'production' }]), /invalid shownWhen/, 'only configuration fields are scoped');
 });
 
-test('config fields may be folded under Advanced; the flag is config-only and boolean', async t => {
+// Runtime settings fold too: asked for so a tracker's calibration path and interaction area sit in a last, collapsed Advanced.
+test('config fields and runtime settings may be folded under Advanced; the flag is boolean', async t => {
   const meta = await metaWith(t, [{ key: 'timeout', label: 'Timeout', type: 'number', default: 1, advanced: true }, { key: 'origin', label: 'Origin', type: 'text', default: '' }]);
   assert.equal(meta.config![0].advanced, true);
   assert.equal(meta.config![1].advanced, undefined);
   await assert.rejects(metaWith(t, [{ key: 'timeout', label: 'Timeout', type: 'number', advanced: 'yes' }]), /invalid advanced flag/);
-  await assert.rejects(metaWith(t, [], [{ key: 'production', label: 'Production', type: 'boolean', advanced: true }]), /invalid advanced flag/);
+  const runtime = await metaWith(t, [], [{ key: 'calibrationPath', label: 'Calibration data path', type: 'text', default: '', advanced: true }, { key: 'mode', label: 'Mode', type: 'text', default: '' }]);
+  assert.deepEqual(runtime.settings!.map(field => field.advanced), [true, undefined], 'a runtime setting keeps its advanced flag');
+  await assert.rejects(metaWith(t, [], [{ key: 'calibrationPath', label: 'Calibration data path', type: 'text', advanced: 'yes' }]), /invalid advanced flag/);
   const kept = await metaWith(t, [{ key: 'ready', label: 'Ready', type: 'boolean', default: false, hidden: true }]);
   assert.equal(kept.config![0].hidden, true, 'a config field can be kept out of Settings');
   const app = pluginPagesSourceSync();
