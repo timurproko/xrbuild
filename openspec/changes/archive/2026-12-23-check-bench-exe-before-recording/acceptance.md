@@ -16,14 +16,14 @@ The maintainer integration decision accepts these scenarios:
   "archive": "openspec/changes/archive/2026-12-23-check-bench-exe-before-recording/",
   "acceptanceManifest": "openspec/changes/archive/2026-12-23-check-bench-exe-before-recording/acceptance.md",
   "finalizedDate": "2026-12-23",
-  "specBaseSha": "0d811983fb0c87705eeb5412480589b8dbb3ba87",
+  "specBaseSha": "e20b25c6bdbe8401f8e91b7e902dd5557b2aa2e1",
   "acceptanceScenarios": [
     "Without input-tracker-bench.exe, check 6 stops at its preflight step, before it closes any app or asks for a recording, and says to use Update, then Rebuild.",
     "Check 4 stops the same way before its recording step and makes no recording folder.",
     "With the exe in the workspace's plugins/input-tracker/bin, or named by XRB_TRACKER_BENCH_EXE, check 6 logs that file and records as before."
   ],
   "archiveDigest": "bede5a1ce7c100bb58670be6f1a3a88b2f975112c6a901d49123c4437e4553f2",
-  "specDigest": "e30b5cec2829f03ae1ce4f64c6cea46f6f3205a4d88e1369f5e1086c954d2468",
+  "specDigest": "b487898be0c726d4d1ba18801c0436691e7169166dd90fa5bc3f1b76bdcdc782",
   "tasksDigest": "4fbe738c0d37150245e1717d20b05c7efc5cc196a1825bbacdc4449d663e52a5",
   "evidenceDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
   "knownGaps": []
