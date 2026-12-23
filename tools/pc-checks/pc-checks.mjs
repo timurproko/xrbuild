@@ -617,9 +617,10 @@ export function settledTimeline(trace, skipMs = SETTLE_S * 1000) {
   return { ...trace, startQpcMs: from, events: trace.events.filter(e => e[5] >= from) };
 }
 
-// A difference smaller than these is not a result: the present call and the picture reaching the display move by whole
-// refreshes, so a real change is of that order, and tracking and page rates wander by a few fps between two runs.
-const PRESENT_GAIN_MS = 5;
+// The plan's bar for this log: the picture reaches the display within about one refresh of the call (present to sync of
+// 17 ms or less) and sample to sync falls by a refresh or so. Tracking and page rates wander by a few fps between two runs.
+const PRESENT_GAIN_MS = 15;
+const PRESENT_TO_SYNC_MS = 17;
 const RATE_LOSS_FPS = 3;
 const REPEAT_RISE_POINTS = 5;
 
@@ -639,7 +640,7 @@ export function presentReadings({ analysis, phase }) {
 /**
  * The results of the present check: both variants side by side, then the verdict. `optionSeen` is whether the host said in its
  * log that it presented at the next refresh. The verdict names the first thing that makes the comparison meaningless, else
- * whether the option shortened sample to sync (the picture's whole way from the hand's sample to the display) without
+ * whether the option shortened sample to sync (the picture's whole way from the hand's sample to the display) and brought present to sync under one refresh, without
  * costing page or tracking fps or more repeated pictures.
  */
 export function presentResults({ off, on }) {
@@ -668,8 +669,8 @@ export function presentResults({ off, on }) {
     if (a.trackingFps !== null && b.trackingFps !== null && a.trackingFps - b.trackingFps > RATE_LOSS_FPS) losses.push(`tracking fps fell ${fmt(a.trackingFps - b.trackingFps)}`);
     if (a.repeatedShare !== null && b.repeatedShare !== null && b.repeatedShare - a.repeatedShare > REPEAT_RISE_POINTS) losses.push(`repeated refreshes rose ${fmt(b.repeatedShare - a.repeatedShare)} points`);
     if (losses.length) return `Worse: sample to sync changed by ${signed(-gain)} ms, but ${losses.join(' and ')}.`;
-    if (gain >= PRESENT_GAIN_MS) return `Better: sample to sync fell ${fmt(gain)} ms (the present call ${fmt(a.presentCall)} to ${fmt(b.presentCall)} ms), with page fps, tracking fps and repeated refreshes no worse.`;
-    return `No gain: sample to sync changed by ${signed(-gain)} ms, under ${PRESENT_GAIN_MS} ms.`;
+    if (gain >= PRESENT_GAIN_MS && b.presentToSync !== null && b.presentToSync <= PRESENT_TO_SYNC_MS) return `Better: sample to sync fell ${fmt(gain)} ms (the present call ${fmt(a.presentCall)} to ${fmt(b.presentCall)} ms), with page fps, tracking fps and repeated refreshes no worse.`;
+    return `No gain: sample to sync changed by ${signed(-gain)} ms and present to sync is ${fmt(b.presentToSync)} ms with the option on; Better needs a fall of ${PRESENT_GAIN_MS} ms or more and present to sync of ${PRESENT_TO_SYNC_MS} ms or less.`;
   })();
   lines.push('', `Verdict: ${verdict}`);
   return lines;
@@ -756,7 +757,6 @@ const RUNNERS = {
     return { phases: [off.phase, on.phase], results, files: variants.map(v => v.file).filter(Boolean) };
   },
 
-  // The recorder opens the cameras itself, so no app may hold them while it runs.
   async record(run, options, step) {
     const folder = await recordStep(run, options, step);
     const { files, bytes } = folderSize(folder);

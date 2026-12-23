@@ -446,7 +446,8 @@ int main() {
     const bool presentOnPaint = args.presentNextRefresh && presenter.frameWaitable() && !governor.enabled();
     LOGI("[host] present %s", presentOnPaint ? "at the next display refresh: waitable swap chain, a picture goes out as soon as a paint is copied and a slot is free, never waiting inside Present"
          : args.presentNextRefresh ? "as before: --present-next-refresh needs a hand input on a display with Sync render with tracking off"
-                                   : "as before: Present blocks until the display takes the frame");
+                                   : presenter.frameWaitable() ? "as before: a waitable swap chain paced by Sync render with tracking"
+                                                               : "as before: Present blocks until the display takes the frame");
     presentgate::Gate presentGate(presenter.refreshMs());
     // CEF's own word on when it has work, so the loop sleeps on that and on the swap chain's slot alone.
     struct CefWake {

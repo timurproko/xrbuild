@@ -421,10 +421,10 @@ test('the present check says better, worse, no gain or not tested from the two v
   const base = analyseTimeline(settledTimeline(loadSlice()));
   const off = { analysis: base, phase: { name: 'off', samples: statusSamples(60, 23) }, optionSeen: false };
   // The option's run is not recorded yet: its chain is the option-off chain taken one refresh sooner, as the plan expects.
-  const faster = { ...base, presentCall: base.presentCall.map(x => x - 15), sampleToSyncFast: base.sampleToSyncFast.map(x => x - 16), sampleToSyncSlow: base.sampleToSyncSlow.map(x => x - 16) };
+  const faster = { ...base, presentToSync: base.presentToSync.map(x => x - 16), presentCall: base.presentCall.map(x => x - 15), sampleToSyncFast: base.sampleToSyncFast.map(x => x - 16), sampleToSyncSlow: base.sampleToSyncSlow.map(x => x - 16) };
   const verdictOf = variants => presentResults(variants).find(line => line.startsWith('Verdict: '));
   assert.match(verdictOf({ off, on: { analysis: faster, phase: off.phase, optionSeen: true } }), /^Verdict: Better: sample to sync fell 16\.\d ms/);
-  assert.match(verdictOf({ off, on: { analysis: base, phase: off.phase, optionSeen: true } }), /^Verdict: No gain: sample to sync changed by \+0\.0 ms, under 5 ms\./);
+  assert.match(verdictOf({ off, on: { analysis: base, phase: off.phase, optionSeen: true } }), /^Verdict: No gain: sample to sync changed by \+0\.0 ms and present to sync is 3\d\.\d ms with the option on; Better needs a fall of 15 ms or more and present to sync of 17 ms or less\./);
   assert.match(verdictOf({ off, on: { analysis: faster, phase: { name: 'on', samples: statusSamples(60, 17) }, optionSeen: true } }), /^Verdict: Worse: .*tracking fps fell 6\.0\./);
   assert.match(verdictOf({ off, on: { analysis: faster, phase: off.phase, optionSeen: false } }), /^Verdict: Not tested: the host did not present at the next refresh with the option on/);
   const table = presentResults({ off, on: { analysis: faster, phase: off.phase, optionSeen: true } }).join('\n');

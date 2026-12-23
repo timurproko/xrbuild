@@ -383,6 +383,23 @@ test('Stop before the host has answered cancels the start; a late answer reaches
 
 // Intent (XR2-415 part present-next-refresh): the pc-checks present check starts the host with Sync render with tracking off and the
 // present option off, then on; a run that names neither keeps the app's saved settings.
+test('the started host gets the launch options of its run, and none when the run names none', async t => {
+  const entry = await temporaryDirectory(t, { prefix: 'panel-launch' });
+  await fs.writeFile(path.join(entry, 'index.html'), 'x');
+  const host = await fakeHost(t, `console.log('@channel ws://127.0.0.1:1/?token=t'); console.log(process.argv.slice(2).join(' ')); setTimeout(() => process.exit(0), 450);`);
+  const lineOf = async (hostLaunch: { syncRender?: boolean; presentNextRefresh?: boolean } | undefined) => {
+    const runner = new HostRunner(async () => [], async () => {});
+    const exited = new Promise(r => runner.once('exit', r));
+    await runner.start({ projectId: 'apps/a', mode: 'built', hostExe: process.execPath, projectDir: entry, entryDir: entry, hostArgs: [host], hostLaunch });
+    while (!runner.state().channelUrl) await new Promise(r => setTimeout(r, 10));
+    await new Promise(r => setTimeout(r, 100));
+    const lines = runner.logLines();
+    await exited;
+    return lines.join('\n');
+  };
+  assert.match(await lineOf({ syncRender: false, presentNextRefresh: true }), /--frame-governor=off --present-next-refresh=on/);
+  assert.doesNotMatch(await lineOf(undefined), /--present-next-refresh|--frame-governor/);
+});
 test('host launch options become host arguments only when named', () => {
   assert.deepEqual(hostLaunchArgs(undefined), []);
   assert.deepEqual(hostLaunchArgs({}), []);
