@@ -44,3 +44,15 @@ The runner gives the fixture one owned run below `DELIVERY_SCRATCH` (otherwise t
 - **Mesh supervisor.** Each control-panel shard restores the supervisor build from `actions/cache`, keyed on `native/mesh-supervisor/**` and `native/cmake/**`; a hit skips the configure and build.
 
 The tree skip compares trees, not commits: a squash merge creates a new commit, but its tree equals the tested tree only when `main` did not move past the pull request's base.
+
+## Nightly regression and triage
+
+The scheduled run (01:17 UTC) is the full regression: every job runs, including **Host build and tests** and the six control-panel shards. Each failed job names its failing tests with the node test runner's `✖ failing tests:` block, and each failing test job uploads an artifact `failed-tests-<job>` with `failed-tests.json` (file, line, test name and job). A job whose failure names no node test uploads one record naming the job.
+
+The **Nightly triage** workflow runs after a failed scheduled run on main:
+
+- A new failure opens one draft pull request `fix/nightly-<date>`, labelled `nightly-failure`, with an OpenSpec change scaffold. Its body holds the failing test files and names per failing job, the last 40 log lines of each failing job, links to the run and each job's log, and the merges on main since the last green nightly. It never merges, marks ready or arms auto-merge.
+- A later failure while that pull request is open, and the next green night, are comments on it.
+- A new failure also bisects up to five failing test files, one file at a time, between the last green nightly and the failing commit. This runs in one Windows job bounded to 40 minutes: each file must fail at the failing commit and pass at the green one, or it is reported inconclusive. The comment names the first failing merge for each file, or says why the bisect was inconclusive. A file that needs the native host build may report inconclusive because the bisect runner lacks that setup.
+
+Run the triage by hand with a run id: dispatch **Nightly triage** from Actions with `run_id` set. Only a scheduled run on main triages automatically.

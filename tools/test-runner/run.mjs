@@ -1,8 +1,10 @@
 #!/usr/bin/env node
 // pnpm test:focus -- <node --test arguments and files>: one owned scratch run, removed after the tests exit.
+import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { parseFailingTests } from '../pr-automation/failing-tests.mjs';
 import { recordRunProcess, withScratchRun } from './scratch.mjs';
 
 export const USAGE = 'Usage: pnpm test:focus [--keep] [--path-tail=<characters>] -- <node --test arguments and test files>\n' +
@@ -35,11 +37,20 @@ export function parseFocusArgs(args) {
  * Runs one child in a run and resolves its exit status after it exited. The run is removed only after the child
  * (and everything it awaited) is gone; the child's status is preserved, a cleanup failure turns success into 1.
  */
-export async function runInScratch(command, args, { env = process.env, keep = false, tail, cwd = process.cwd(), spawnImpl = spawn, spawnOptions = {}, log } = {}) {
+export async function runInScratch(command, args, { env = process.env, keep = false, tail, cwd = process.cwd(), spawnImpl = spawn, spawnOptions = {}, log, onOutput } = {}) {
   let cleanup;
   const status = await withScratchRun(async context => {
     cleanup = context;
-    const child = spawnImpl(command, args, { ...spawnOptions, cwd, env: context.env, stdio: 'inherit', windowsHide: true });
+    // With onOutput the child's output is passed through unchanged and also handed over once it has been written.
+    const child = spawnImpl(command, args, { ...spawnOptions, cwd, env: context.env, stdio: onOutput ? ['inherit', 'pipe', 'pipe'] : 'inherit', windowsHide: true });
+    if (onOutput) {
+      const chunks = [];
+      for (const [stream, target] of [[child.stdout, process.stdout], [child.stderr, process.stderr]]) {
+        stream.on('data', chunk => { chunks.push(chunk); target.write(chunk); });
+      }
+      // 'close' follows the last chunk of both pipes, where 'exit' can come first.
+      child.once('close', () => onOutput(Buffer.concat(chunks).toString('utf8')));
+    }
     // Listen before any await, so a child that exits at once is never missed.
     const exited = new Promise((resolve, reject) => {
       child.once('error', reject);
@@ -69,6 +80,16 @@ export function execCommand(command, args, platform = process.platform) {
   return [process.env.ComSpec || 'cmd.exe', ['/d', '/s', '/c', `"${[command, ...args].map(quote).join(' ')}"`], { windowsVerbatimArguments: true }];
 }
 
+/** Appends each failing test of this child's output to the NDJSON file a CI job named (XRB_FAILED_TESTS_FILE). */
+export function recordFailedTests(output) {
+  const file = process.env.XRB_FAILED_TESTS_FILE;
+  if (!file) return;
+  const tests = parseFailingTests(output);
+  if (!tests.length) return;
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.appendFileSync(file, tests.map(test => `${JSON.stringify(test)}\n`).join(''));
+}
+
 export async function runFocusedTests(args = process.argv.slice(2), options = {}) {
   const parsed = parseFocusArgs(args);
   if (parsed.help) { console.log(USAGE); return 0; }
@@ -76,11 +97,11 @@ export async function runFocusedTests(args = process.argv.slice(2), options = {}
     if (!parsed.forwarded.length) throw new Error('Name the command to run after --exec --. Use --help.');
     const [command, ...rest] = parsed.forwarded;
     const [file, args, spawnOptions] = execCommand(command, rest);
-    return runInScratch(file, args, { ...options, spawnOptions, keep: parsed.keep, tail: parsed.tail });
+    return runInScratch(file, args, { ...options, spawnOptions, keep: parsed.keep, tail: parsed.tail, onOutput: recordFailedTests });
   }
   // `-- ` with nothing after it is node --test's own discovery in the current folder (package scripts).
   if (!parsed.forwarded.length && !parsed.passthrough) throw new Error('Name the tests to run. Use --help.');
-  return runInScratch(process.execPath, ['--test', ...parsed.forwarded], { ...options, keep: parsed.keep, tail: parsed.tail });
+  return runInScratch(process.execPath, ['--test', ...parsed.forwarded], { ...options, keep: parsed.keep, tail: parsed.tail, onOutput: recordFailedTests });
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

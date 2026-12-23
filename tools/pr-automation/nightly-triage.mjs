@@ -1,21 +1,29 @@
 #!/usr/bin/env node
 // Nightly triage: after the scheduled CI run on main, a failure opens one draft PR `fix/nightly-<date>` (label
-// `nightly-failure`) holding an OpenSpec change scaffold with the failure summary, linked to it; while that PR is
-// open, later failures and the next green run become comments on it. Never merges, marks ready or arms auto-merge.
+// `nightly-failure`) holding an OpenSpec change scaffold and the failure evidence: the failing test files and names of
+// every failing job, the last 40 log lines of each, links to the run and job logs, and the merges since the last green
+// nightly. While that PR is open, later failures and the next green run become comments on it. The bisect job
+// (nightly-bisect.mjs) then comments the first failing merge of up to five failing test files. Never merges, marks
+// ready or arms auto-merge.
 //
 //   node tools/pr-automation/nightly-triage.mjs --repo <checkout> --run <run-id> --author "<name> <email>"
-//        (GH_TOKEN as the repo's GitHub App, GH_WORKFLOW_TOKEN with Actions read and Issues write, GITHUB_REPOSITORY)
+//        (GH_TOKEN as the repo's GitHub App, GH_WORKFLOW_TOKEN with Actions read and Issues write, GITHUB_REPOSITORY;
+//         GITHUB_OUTPUT, when set, receives pr and bisect for the bisect job)
 
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { cleanLines, parseFailingTests } from './failing-tests.mjs';
 
 export const NIGHTLY_LABEL = 'nightly-failure';
 // The job that only collects the others' results: its failure says nothing of its own.
 export const REQUIRED_JOB = 'CI required';
-const TAIL_LINES = 20;
+export const TAIL_LINES = 40;
 const MAX_FAILURES = 10;
+export const MAX_BISECT_FILES = 5;
+// GitHub refuses a pull request body longer than 65536 characters; the evidence stops well short of that.
+const MAX_BODY = 60000;
 
 export const TRIAGE_IMPLEMENTATION_ITEMS = Object.freeze([
   'Reproduce the failure from the recorded jobs, steps and logs, and identify the introducing change or environmental cause.',
@@ -34,7 +42,7 @@ export function planTriage({ conclusion, openPr }) {
  * (`✖`, `not ok`) from earlier in the log come first, so a failure that other packages' output scrolled away is named.
  */
 export function logTail(log, lines = TAIL_LINES) {
-  const clean = log.split(/\r?\n/).map((l) => l.replace(/^﻿?\d{4}-\d{2}-\d{2}T[\d:.]+Z\s?/, '').replace(/\x1b\[[0-9;?]*[A-Za-z]/g, ''));
+  const clean = cleanLines(log);
   let end = clean.length;
   for (let i = clean.length - 1; i >= 0; i--) if (clean[i].includes('##[error]')) { end = i + 1; break; }
   const body = clean.slice(0, end).filter((l) => l.trim());
@@ -43,11 +51,38 @@ export function logTail(log, lines = TAIL_LINES) {
   return [...failures, ...(failures.length ? ['...'] : []), ...tail].join('\n');
 }
 
-/** Markdown summary of a failed run: [{ name, steps: [names], tail }]. */
-export function failureSummary({ runUrl, sha, jobs }) {
-  const parts = [`Nightly CI on \`main\` failed at ${sha.slice(0, 7)}: ${runUrl}`, ''];
+/** The failing tests of every failing job as one list: [{ job, file, line, name }]. */
+export function failingTestList(jobs) {
+  return jobs.flatMap((job) => job.tests.map((test) => ({ job: job.name, ...test })));
+}
+
+/** The distinct failing test files, in order, at most MAX_BISECT_FILES. */
+export function bisectFiles(jobs) {
+  return [...new Set(failingTestList(jobs).map((test) => test.file))].slice(0, MAX_BISECT_FILES);
+}
+
+/** The merges on main since the last green nightly, as a section: merges is null when no green run was found. */
+export function mergesSection(merges) {
+  const heading = '## Merges since the last green nightly';
+  if (merges === null) return [heading, '', 'No earlier green nightly was found.'];
+  if (!merges.length) return [heading, '', 'No merge landed between the two runs.'];
+  return [heading, '', ...merges.map((m) => `- ${m.sha} ${m.subject}`)];
+}
+
+/** Markdown summary of a failed run: jobs are [{ name, url, steps: [names], tests: [{ file, line, name }], tail }]. */
+export function failureSummary({ runUrl, sha, jobs, merges = null }) {
+  const parts = [`Nightly CI on \`main\` failed at ${sha.slice(0, 7)}: ${runUrl}`, '', ...mergesSection(merges), '', '## Failing tests', ''];
+  const tests = failingTestList(jobs);
+  if (tests.length) {
+    for (const test of tests) parts.push(`- \`${test.file}\` line ${test.line}: ${test.name} (${test.job})`);
+  } else {
+    parts.push('No node test named a failure; the log lines below are the evidence.');
+  }
+  parts.push('');
   for (const job of jobs) {
-    parts.push(`### ${job.name}`, '', `Failed step${job.steps.length === 1 ? '' : 's'}: ${job.steps.join(', ') || 'unknown'}`, '', '```text', job.tail, '```', '');
+    parts.push(`## ${job.name}`, '', `Job log: ${job.url || runUrl}`, '');
+    parts.push(`Failed step${job.steps.length === 1 ? '' : 's'}: ${job.steps.join(', ') || 'unknown'}`, '');
+    parts.push('<details>', `<summary>Last ${TAIL_LINES} log lines</summary>`, '', '```text', job.tail, '```', '', '</details>', '');
   }
   return parts.join('\n').trimEnd();
 }
@@ -95,10 +130,12 @@ export function scaffold({ change, date, runUrl, sha, jobs, summary }) {
   };
 }
 
-export function prBody({ change, date, runUrl, sha, jobs }) {
+export function prBody({ change, date, runUrl, sha, jobs, summary = '' }) {
+  const evidence = summary.length > MAX_BODY ? `${summary.slice(0, MAX_BODY).trimEnd()}\n\nThe evidence was cut at the body limit; the run and the change design hold the rest.` : summary;
   return [
     '## Proposal', '',
-    `Fix the ${date} nightly CI failure on \`main\` at [\`${sha.slice(0, 7)}\`](${runUrl}), where ${jobList(jobs)} failed; the detailed evidence is in the triage comment and change design.`, '',
+    `Fix the ${date} nightly CI failure on \`main\` at [\`${sha.slice(0, 7)}\`](${runUrl}), where ${jobList(jobs)} failed. The failing tests and the last log lines of each failing job are below; the change design repeats them.`, '',
+    '## Failure evidence', '', evidence || 'No evidence was recorded.', '',
     '## Implementation', '', ...TRIAGE_IMPLEMENTATION_ITEMS.map((item) => `- [ ] ${item}`), '',
     '## Acceptance', '',
     `- The ${date} nightly CI failure on \`main\` is repaired, and its failed jobs pass on the fix head without weakened assertions, budgets, timeouts or coverage.`, '',
@@ -136,6 +173,20 @@ export async function jobLog(repoName, id, token, request = fetch) {
   return res.text();
 }
 
+/** The newest successful scheduled run on main that started before `run`, or null. */
+export function lastGreenNightly(runs, run) {
+  const earlier = runs.filter((r) => r.id !== run.id && r.conclusion === 'success' && r.created_at < run.created_at);
+  return earlier.sort((a, b) => b.created_at.localeCompare(a.created_at))[0] ?? null;
+}
+
+/** The first-parent commits on main from `good` (exclusive) to `bad`: [{ sha, subject }], newest first. */
+export function mergesBetween(git, good, bad) {
+  return git('log', '--first-parent', '--format=%h%x09%s', `${good}..${bad}`).split('\n').filter(Boolean).map((line) => {
+    const [sha, ...subject] = line.split('\t');
+    return { sha, subject: subject.join('\t') };
+  });
+}
+
 async function main(a) {
   const repoName = process.env.GITHUB_REPOSITORY;
   for (const k of ['repo', 'run', 'author']) if (!a[k]) throw new Error(`missing --${k}`);
@@ -156,16 +207,20 @@ async function main(a) {
     return;
   }
 
-  const jobs = actionsApi(`repos/${repoName}/actions/runs/${run.id}/jobs?per_page=100`).jobs.filter((j) => j.conclusion === 'failure' && j.name !== REQUIRED_JOB);
-  const summary = failureSummary({
-    runUrl: run.html_url,
-    sha: run.head_sha,
-    jobs: await Promise.all(jobs.map(async (j) => ({
+  const failed = actionsApi(`repos/${repoName}/actions/runs/${run.id}/jobs?per_page=100`).jobs.filter((j) => j.conclusion === 'failure' && j.name !== REQUIRED_JOB);
+  const jobs = await Promise.all(failed.map(async (j) => {
+    const log = await jobLog(repoName, j.id, process.env.GH_WORKFLOW_TOKEN);
+    return {
       name: j.name,
+      url: j.html_url,
       steps: j.steps.filter((s) => s.conclusion === 'failure').map((s) => s.name),
-      tail: logTail(await jobLog(repoName, j.id, process.env.GH_WORKFLOW_TOKEN)),
-    }))),
-  });
+      tests: parseFailingTests(log),
+      tail: logTail(log),
+    };
+  }));
+  const green = lastGreenNightly(actionsApi(`repos/${repoName}/actions/workflows/ci.yml/runs?event=schedule&branch=main&status=success&per_page=30`).workflow_runs ?? [], run);
+  const merges = green ? mergesBetween(git, green.head_sha, run.head_sha) : null;
+  const summary = failureSummary({ runUrl: run.html_url, sha: run.head_sha, jobs, merges });
   if (plan === 'comment-failure') {
     workflowApi(`repos/${repoName}/issues/${openPr.number}/comments`, 'POST', { body: failureComment({ summary, repeated: true }) });
     return;
@@ -186,11 +241,15 @@ async function main(a) {
   git('push', '--quiet', '--force-with-lease', 'origin', `HEAD:refs/heads/${branch}`);
   const pr = api(`repos/${repoName}/pulls`, 'POST', {
     title: `fix(ci): nightly failure ${date}`, head: branch, base: 'main', draft: true,
-    body: prBody({ change, date, runUrl: run.html_url, sha: run.head_sha, jobs }),
+    body: prBody({ change, date, runUrl: run.html_url, sha: run.head_sha, jobs, summary }),
   });
   workflowApi(`repos/${repoName}/issues/${pr.number}/labels`, 'POST', { labels: [NIGHTLY_LABEL] });
-  workflowApi(`repos/${repoName}/issues/${pr.number}/comments`, 'POST', { body: failureComment({ summary }) });
   console.log(`opened draft #${pr.number}`);
+  // The bisect job reads these: the PR to comment on, and the good and bad commits with the files to bisect.
+  const bisect = green && bisectFiles(jobs).length ? { good: green.head_sha, bad: run.head_sha, files: bisectFiles(jobs), pr: pr.number } : null;
+  if (process.env.GITHUB_OUTPUT) {
+    fs.appendFileSync(process.env.GITHUB_OUTPUT, `pr=${pr.number}\nbisect=${JSON.stringify(bisect ?? {})}\n`);
+  }
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
