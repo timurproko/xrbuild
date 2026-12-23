@@ -1,5 +1,6 @@
-// The status bar along the bottom of every panel page: More, the maintenance chips, the "Reloading" label and, once the
-// console exists, its Jobs, Logs and Debug tabs. status-bar.js and console.js decide what each part shows and publish it
+// The status bar along the bottom of every panel page: More, the maintenance chips, the "Rebuilding..." or "Updating..."
+// label that takes a chip's place while its job runs, the "Reloading" label and, once the console exists, its Jobs, Logs
+// and Debug tabs. status-bar.js and console.js decide what each part shows and publish it
 // here; this file draws it with the ids, classes and data attributes the panel's tests and styles read.
 import { flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
@@ -14,6 +15,8 @@ export interface StatusBarModel {
   items: StatusItemView[];
   moreItems: MoreItemView[];
   reloading: { hidden: boolean; tooltip?: string; label: string };
+  /** Rebuilding... or Updating..., shown with a spinner in the maintenance item's place while that job runs. */
+  working: { hidden: boolean; tooltip?: string; label: string };
 }
 export interface ConsoleTabView { id: string; label: string; selected: boolean; current: boolean; tooltip: string; ariaLabel?: string; busy?: number; alert?: boolean }
 export interface StatusBarHandlers {
@@ -56,6 +59,9 @@ function Bar({ stores, handlers }: { stores: Stores; handlers: StatusBarHandlers
         <span className="xrb-status-item-dot" aria-hidden="true"></span><span>{item.label}</span>
       </button>
     ))}
+    <span className="xrb-status-item xrb-status-reloading" data-status-working="" role="status" hidden={model.working.hidden} data-tooltip={model.working.tooltip}>
+      <span className="xrb-status-reloading-spinner" aria-hidden="true"></span><span>{model.working.label}</span>
+    </span>
     <span className="xrb-status-item xrb-status-reloading" data-status-reloading="" role="status" hidden={model.reloading.hidden} data-tooltip={model.reloading.tooltip}>
       <span className="xrb-status-reloading-spinner" aria-hidden="true"></span><span>{model.reloading.label}</span>
     </span>
