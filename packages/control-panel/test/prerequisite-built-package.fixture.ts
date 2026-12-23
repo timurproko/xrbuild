@@ -28,6 +28,7 @@ import { archiveVerifiedFolder } from '../src/target-access.ts';
 import type { DeliveryTarget, TargetBuildOptions } from '../src/packagers.ts';
 import { surfacePrerequisite } from './user-prerequisite.fixture.ts';
 import { assertIsolatedWindowsDesktop } from './isolated-windows.ts';
+import { resolveToken, themeBlocks } from './helpers/design-tokens.ts';
 const exec = promisify(execFile), sleep = (ms: number) => new Promise(r => setTimeout(r, ms));
 async function until<T>(get: () => Promise<T>, what: string, ms = 20000): Promise<T> {
   const end = Date.now() + ms; let last: unknown;
@@ -116,8 +117,9 @@ test('real built Desktop and station packages provision once, activate and recov
     setInterval(()=>{++fixture.ticks;const received=mesh.update(hands,sample);fixture.vertices=received[0]?.positions.length/3||0;fixture.status=mesh.status;fixture.state=mesh.state;},16);
     addEventListener('pagehide',()=>{channel.close();mesh.close()})}catch(e){fixture.error=e.message}`,
     resolveDir: path.join(REPO, 'packages/runtime'), sourcefile: 'prerequisite-data-fixture.ts' }, bundle: true, write: false, format: 'esm', platform: 'browser' });
-  const standardCss = await fs.readFile(path.join(REPO,'packages/control-panel/ui/design-system.css'),'utf8');
-  const background = standardCss.match(/--bg:\s*(#[0-9a-f]{6});/i)![1];
+  // The fixture page sets no theme, so it paints the light page background; --bg reaches its hex only through the token tiers.
+  const { light } = themeBlocks(), background = resolveToken('--bg', light, light);
+  assert.match(background, /^#[0-9a-f]{6}$/i, `--bg resolves to a six-digit hex colour, not ${background}`);
   const pageCss = `:root{--bg:${background}}html,body{margin:0;width:100%;height:100%;background:var(--bg)}`;
   const html = '<!doctype html><title>Prerequisite fixture</title><link rel="stylesheet" href="fixture.css"><script type="module" src="fixture.js"></script>';
   const server = https.createServer({ key: await fs.readFile(key), cert: await fs.readFile(cert) }, (req, res) => {

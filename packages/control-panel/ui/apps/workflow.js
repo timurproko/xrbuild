@@ -8,7 +8,7 @@ import { toast, closeToast } from '../toast.js';
 import { resumeAnimations, stabilizePanelHeight, transitionPanelHeight } from '../design-system.js';
 import { packageEmbedded, withPackageEmbed } from '../package-embed.js';
 import { runFieldValues, runGroupValues } from '../run-settings-state.js';
-import { patchRenderIntent, renderIntent } from '../render-settings.js';
+import { patchSavedRender } from '../render-settings.js';
 import { GOVERNOR_TUNING, governorTuningPosition } from '../frame-governor-tuning.js';
 import { versionFieldProblem } from '../package-version.js';
 import { $, projectUrl, state } from './core.js';
@@ -465,11 +465,10 @@ async function saveRenderEdit(p, patch) {
   // A Quality preset replaces every Render choice; an individual edit changes only that field.
   await saveRunChoice(p.id, () => runSettings.edit(p.id, ({ values }) => {
     if (Object.hasOwn(patch, 'preset')) return { ...values, render: { preset: patch.preset } };
-    if (!patch.eyeWidth) return runGroupValues(values, 'render', patch);
-    // Eye width lists no Default (renderModel), so picking the value its preset or app gives must stop choosing it, as a run
-    // does. The saved group sits over the app's own choices unless it names a preset, as projectPortableValues reads them.
-    const render = values.render ?? {}, intent = render.preset ? render : { ...renderIntent(p.manifest), ...render };
-    return runGroupValues(values, 'render', { eyeWidth: patchRenderIntent(p.manifest, intent, patch).eyeWidth ?? null });
+    // Picking the value a field's preset or app gives stops choosing it, as a run does; Eye width relies on it, having no
+    // Default (renderModel). `p.manifest` already carries the saved values, so the app's own choices come from `served`.
+    const render = patchSavedRender(p.served?.manifest ?? p.manifest, values.render ?? {}, patch);
+    return runGroupValues(values, 'render', Object.fromEntries(Object.keys(patch).map(key => [key, render[key] ?? null])));
   }));
 }
 

@@ -1,6 +1,7 @@
 // Apps page script: host-run.
 import { rebuildNeeded, rebuildReason, restartReason } from '../status-bar.js';
-import { runStatusTone, lifecycleStatusLabel } from '../design-system.js';
+import { runStatusTone } from '../design-system.js';
+import { appRunStatusLabel } from '../app-run-header.js';
 import { setRunControlTarget } from '../run-control-target.js';
 import { setHeaderRunStatus as setRunStatus } from '../run-status.js';
 import { $, state } from './core.js';
@@ -36,7 +37,7 @@ export function renderPanelFreshness() {
 export function runPhase() {
   const r = state.run;
   if (!r || r.phase === 'idle') return '';
-  const tone = runStatusTone(lifecycleStatusLabel(r.phase, { startedMs: r.startedMs, pageFps: state.status?.pageFps, paused: r.paused }));
+  const tone = runStatusTone(appRunStatusLabel(r, state.status));
   return tone === 'live' ? 'running' : tone === 'paused' ? 'paused' : tone === 'stopping' ? 'stopping' : 'launching';
 }
 
@@ -77,7 +78,7 @@ export function renderRun() {
   // Keep the idle Ready caption and its reserved slot visible while state arrives.
   setRunControlTarget(runState?.closest('[data-panel-run-control]'), r?.projectId ? JSON.stringify([r.projectId, r.startedMs]) : null, r?.phase === 'running');
   if (runState) runState.hidden = false;
-  if (runState) setRunStatus(runState, lifecycleStatusLabel(r?.phase, { startedMs: r?.startedMs, pageFps: s?.pageFps, paused: r?.paused }));
+  if (runState) setRunStatus(runState, appRunStatusLabel(r, s));
   renderStatsDock(running ? s : null);
   syncRunDot();
   syncHandPresetBadges();

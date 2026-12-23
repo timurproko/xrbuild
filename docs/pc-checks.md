@@ -26,17 +26,18 @@ The window stays open until you press a key.
 | 4 | `record` | Closes the app and records the cameras for 20 s with the workspace's `pnpm bench:hands record`, while you hold a hand still, then move it slowly, then fast | 2 min | the log and a `…-recording` folder |
 | 5 | `eyewidth` | Runs the app at **Eye width** Full for 40 s, then Panel for 40 s, while you move a hand, and records page and hand rates and how wide each eye is drawn. It then keeps Panel on screen and asks what you see at thin edges, small text and the hand: press Enter alone to switch between Panel and Full, then type your answer | 3 min | `pc-check-eyewidth-<time>.txt` |
 | 6 | `turn` | Records the cameras for 20 s like `record`, then replays the recording with the workspace's `pnpm bench:hands turn`: on TensorRT, then CUDA, each with the hand tracker's turn wait off, then on, and **Sync render with tracking** on at Render 45, Tracking 60 and Rate step 10. The log holds the comparison table, each run's rates and turn wait totals, and whether the wait helps on each engine | 12 min | the log and a `…-recording` folder |
+| 7 | `tune` | Records the cameras for 20 s like `record`, then replays the recording unattended with the workspace's `pnpm bench:hands`: `turn` (turn wait off and on), `fresh` (fresher frames off and on) and `sweep --latency-variants` (second-hand search every 10th pass, a wider depth sample and lighter smoothing against the shipped settings), each on TensorRT and CUDA. The log ends with one line per setting (turnWait, freshFrames, second-hand search interval, depth sample, smoothing) saying keep or change with the numbers behind it, hand drops included, and whether the hand models ran on TensorRT | 90 min | the log and a `…-recording` folder |
 
 The script changes no saved settings. It closes any app XR Build is running, starts the app with its saved Run
 settings (the app's Run platform must be Desktop), and switches **Sync render with tracking** and **Eye width** for that
 run only. `eyewidth` needs an app of your own: an app XR Build ships cannot change its Render settings. The
 camera recording holds camera images, about 1 GB per camera for 20 s; it stays on the PC, and only its log is sent.
-`record` and `turn` record with the hand tracker's `input-tracker-bench.exe`, which **Rebuild** puts in the
+`record`, `turn` and `tune` record with the hand tracker's `input-tracker-bench.exe`, which **Rebuild** puts in the
 workspace's `plugins\input-tracker\bin` (or the file `XRB_TRACKER_BENCH_EXE` names). Without it they stop before
 recording and say to use **Update**, then **Rebuild**.
-`turn` replays through `bench:hands`, which starts XR Build's host itself: it needs the host and hand tracker built
+`turn` and `tune` replay through `bench:hands`, which starts XR Build's host itself: it needs the host and hand tracker built
 and current (**Rebuild** in the panel), Ascendis built once (run it in XR Build) and a workspace whose `bench:hands` has
-the `turn` command (**Update**). The script checks these before it records and stops with the step to take. Each
+the commands they use (**Update**): `turn` needs `turn`; `tune` needs at least one of `turn`, `fresh` and `sweep`, and compares the rest without a command the workspace lacks, saying so in the log. The script checks these before it records and stops with the step to take. Each
 replay starts once the graphics card has cooled and shows Ascendis on the display for about a minute.
 When no panel answers, the script opens XR Build with its Start menu shortcut.
 
@@ -45,7 +46,7 @@ Options, typed after the number or after `pc-checks.cmd`:
 | Option | Meaning |
 |---|---|
 | `--app <name>` | The app to run; default: the app XR Build is running, else the one it ran last, else it asks |
-| `--seconds <n>` | How long `hands` (default 60), `record` or `turn` (default 20) records, 10 to 600 |
+| `--seconds <n>` | How long `hands` (default 60), `record`, `turn` or `tune` (default 20) records, 10 to 600 |
 | `--render <fps> --tracking <hz> --step <fps>` | Sync render with tracking values for `sync`; default: the app's saved ones |
 | `--port <n>` | Only the panel on this port, and never open XR Build; default `XRB_PANEL_PORT`, then 5180, 5181, 5192 |
 | `--out <folder>` | Write the log elsewhere; default: the script's own folder |
@@ -63,7 +64,7 @@ Logs, exports and recordings in the script's folder are ignored by Git, so they 
   switch a setting by hand between runs.
 - The log starts with the computer, Node.js version, panel port, workspace and the core commit that ran. Then come
   the steps with a time each, the results (rates, pacing and the hand timeline summary), the per-second samples, the
-  panel's lines of the run and the run's `host.log`. `turn` adds the `bench:hands` report of each replay after the
+  panel's lines of the run and the run's `host.log`. `turn` and `tune` add the `bench:hands` report of each replay after the
   results.
 - A check that is missing belongs in `pc-checks.mjs`: add it to `CHECKS` (the menu, in order), `RUNNERS` and
   `STEP_COUNTS`, keep its results in the same log, add its row to the table above and ship it in its own pull request.

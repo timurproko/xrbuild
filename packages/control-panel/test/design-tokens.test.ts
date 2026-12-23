@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
+import { resolveToken, themeBlocks } from './helpers/design-tokens.ts';
 
 const ui = new URL('../ui/', import.meta.url);
 // The panel's own stylesheets. The Debug board plugin ships its own and is out of scope.
@@ -95,25 +96,6 @@ test('the three tiers exist and a theme maps only semantic tokens', () => {
   assert.ok(pairs.some(([, name]) => name === '--bg') && pairs.some(([, name]) => name === '--accent'));
   for (const [, name, value] of pairs) assert.match(value.trim(), /^var\(--xrb-[\w-]+\)$/, `${name} aliases a semantic token`);
 });
-
-// Source: a token that refers to itself is invalid and silently drops the declaration that reads it (the colour picker's hue track).
-function declarations(block: string) {
-  return new Map([...block.matchAll(/(--[\w-]+)\s*:\s*([^;]+);/g)].map(([, name, value]) => [name, value.trim()] as const));
-}
-function themeBlocks() {
-  const system = readFileSync(new URL('design-system.css', ui), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
-  const roots = [...system.matchAll(/(?:^|\n):root, :host \{([^}]*)\}/g)].map(m => m[1]);
-  const dark = /:root\[data-theme="dark"\], :host\(\[data-theme="dark"\]\) \{([^}]*)\}/.exec(system)?.[1] ?? '';
-  const auto = /@media \(prefers-color-scheme: dark\) \{\s*:root:not\(\[data-theme="light"\]\), :host\(:not\(\[data-theme="light"\]\)\) \{([^}]*)\}/.exec(system)?.[1] ?? '';
-  const light = declarations(roots.join('\n'));
-  return { system, light, dark: declarations(dark), auto: declarations(auto) };
-}
-function resolveToken(name: string, theme: Map<string, string>, base: Map<string, string>, seen = new Set<string>()): string {
-  assert.ok(!seen.has(name), `${name} refers to itself through ${[...seen].join(' > ')}`);
-  const value = theme.get(name) ?? base.get(name);
-  assert.ok(value !== undefined, `${name} is not defined`);
-  return value.replace(/var\((--[\w-]+)(?:,\s*([^()]*(?:\([^()]*\))?[^()]*))?\)/g, (_, inner, fallback) => (fallback !== undefined && !theme.has(inner) && !base.has(inner) ? fallback : resolveToken(inner, theme, base, new Set([...seen, name]))));
-}
 
 test('every token definition and every fallback-less read in a rule resolves to a declared token, in light and dark', () => {
   const { light, dark } = themeBlocks();

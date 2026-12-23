@@ -49,15 +49,35 @@ export function matchingQuality(values) {
     && RENDER_FIELDS.every(key => values[key] === RENDER_RECIPES[name][key])) ?? '';
 }
 
+/** Whether `key` resolves to `value` under `intent` anyway, so choosing it adds nothing. Without a report, a field whose app gives no value never does. */
+const inherits = (manifest, intent, key, value, report) => (RENDER_FIELDS.includes(key) || UPSCALE_FIELDS.includes(key))
+  && value === (renderValues(manifest, intent, report)[key] ?? UPSCALE_DEFAULTS[key]);
+
 export function patchRenderIntent(manifest, intent, patch, report) {
   if (Object.hasOwn(patch, 'preset')) return patch.preset ? { preset: patch.preset } : {};
   const next = { ...intent };
   for (const [key, value] of Object.entries(patch)) {
     if (value === null) { delete next[key]; continue; }
     if (next[key] === value) continue; // An existing explicit choice stays explicit.
-    const inherited = { ...next };
-    delete inherited[key];
-    if ((RENDER_FIELDS.includes(key) || UPSCALE_FIELDS.includes(key)) && value === (renderValues(manifest, inherited, report)[key] ?? UPSCALE_DEFAULTS[key])) delete next[key];
+    const { [key]: _, ...inherited } = next;
+    if (inherits(manifest, inherited, key, value, report)) delete next[key];
+    else next[key] = value;
+  }
+  return next;
+}
+
+/**
+ * The saved Run settings Render group after field edits made while no app runs (a preset replaces the group instead). The group
+ * sits over the app's own choices in `manifest` unless it names a preset, as projectPortableValues reads it, so a field picked at
+ * the value it shows without its saved choice keeps none, as patchRenderIntent drops it from a run's.
+ */
+export function patchSavedRender(manifest, saved, patch) {
+  const own = renderIntent(manifest), next = { ...saved };
+  for (const [key, value] of Object.entries(patch)) {
+    if (value === null) { delete next[key]; continue; }
+    if (next[key] === value) continue;
+    const { [key]: _, ...rest } = next;
+    if (inherits(manifest, rest.preset ? rest : { ...own, ...rest }, key, value)) delete next[key];
     else next[key] = value;
   }
   return next;
