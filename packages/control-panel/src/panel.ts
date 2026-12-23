@@ -83,7 +83,7 @@ import { GOVERNOR_TUNING, isGovernorTuning, type GovernorTuning } from '../ui/fr
 import { selectPlatform, switchRunSettings } from '../ui/platform-choice.js';
 import { PackageList, packageOutput } from './packages.ts';
 import { discoverHandProviders, sameHandProvider, handRegistry, handProviderKey, type HandProviderKey } from './hand-providers.ts';
-import { compatibleLaunchUrl, launchParameters } from '@app/runtime/core';
+import { compatibleLaunchUrl, launchParameters } from './launch-aliases.ts';
 import { isNativeLauncherDocument } from '@app/runtime/core';
 import { LiveHands, sendHandProfile, observeHandProfile } from './hands-live.ts';
 import { correctionChoice, correctionKey, liveCorrectionRegistry, saveCorrectionChoice } from './hand-correction-state.ts';

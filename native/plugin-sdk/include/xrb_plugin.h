@@ -15,6 +15,10 @@
  *   - strings are UTF-8 and NUL terminated
  *   - host callbacks are thread-safe and may be called from any plugin thread
  *
+ * Names: each struct's tag is App*, and its typedef keeps the Xrb* name plugins are written with. A C++ plugin's
+ * binary carries the tag, not the typedef, in its mangled names (RTTI of lambdas and std::function that take
+ * these types), and a package must not carry the build tool's name.
+ *
  * Coordinates: the panel frame, metres. Origin at the panel centre, +X right, +Y up along the panel
  * surface, +Z toward the viewer. Times: the host clock (now_ms), QueryPerformanceCounter milliseconds,
  * identical in every process on the machine.
@@ -53,7 +57,7 @@ extern "C" {
 #define XRB_ROLE_DISPLAY 2
 #define XRB_ROLE_PLATFORM 3
 
-typedef struct XrbPluginInfo {
+typedef struct AppPluginInfo {
   uint32_t size;          /* set by the host: sizeof(XrbPluginInfo) it knows; the plugin fills fields up to it */
   uint16_t abi_major;     /* XRB_ABI_MAJOR the plugin was built with */
   uint16_t abi_minor;
@@ -79,7 +83,7 @@ typedef int32_t(XRB_CALL* XrbPluginQueryFn)(XrbPluginInfo* info);
 
 /* One hand, exactly as it goes on the host channel (HANDS message). */
 #pragma pack(push, 1)
-typedef struct XrbHand {
+typedef struct AppHand {
   int32_t id;                               /* stable while the hand is tracked */
   int8_t handedness;                        /* 0 left, 1 right, -1 unknown */
   uint8_t flags;                            /* XRB_HAND_* */
@@ -93,7 +97,7 @@ typedef struct XrbHand {
 #pragma pack(pop)
 XRB_STATIC_ASSERT(sizeof(XrbHand) == 456, "XrbHand is the HANDS wire layout");
 
-typedef struct XrbHandFrame {
+typedef struct AppHandFrame {
   uint32_t size;
   uint32_t capabilities;   /* XRB_CAP_* valid for every hand of this frame */
   double capture_time_ms;  /* host clock when the newest sensor data of this result arrived */
@@ -110,12 +114,12 @@ typedef struct XrbHandFrame {
 #define XRB_HAND_TIMING_MEMBER 2u
 #define XRB_HAND_TIMING_INFERENCE 3u
 
-typedef struct XrbTimedHandFrame {
+typedef struct AppTimedHandFrame {
   XrbHandFrame frame;
   uint32_t set_id;
 } XrbTimedHandFrame;
 
-typedef struct XrbHandTimingV1 {
+typedef struct AppHandTimingV1 {
   uint32_t size, kind, camera, frame_id, set_id;
   double time_ms; /* arrival, membership selection or inference start */
   double end_ms;  /* inference end, otherwise 0 */
@@ -132,11 +136,11 @@ typedef struct XrbHandTimingV1 {
 #define XRB_IMAGE_Y8 1
 #define XRB_IMAGE_RGB8 2
 
-typedef struct XrbBox {
+typedef struct AppBox {
   float x, y, w, h, score; /* in full-size pixels */
 } XrbBox;
 
-typedef struct XrbImage {
+typedef struct AppImage {
   uint32_t size;
   uint32_t stream;          /* provider's stream number, 0..7; each keeps only its newest image */
   const char* label;        /* e.g. "Camera 1 IR" */
@@ -157,7 +161,7 @@ typedef struct XrbImage {
 
 #define XRB_PRESENT_WINDOW 1  /* the host presents full-screen on the display's monitor; its runtime takes it from there */
 
-typedef struct XrbDisplayInfo {
+typedef struct AppDisplayInfo {
   uint32_t size;
   float width_m, height_m;  /* visible panel area */
   float tilt_rad;           /* panel tilt from vertical, informational */
@@ -179,7 +183,7 @@ typedef struct XrbDisplayInfo {
   int32_t pointer_spans_panel;
 } XrbDisplayInfo;
 
-typedef struct XrbEyes {
+typedef struct AppEyes {
   uint32_t size;
   float left[3], right[3];
   int32_t stale; /* no current pose: the values are the last valid ones */
@@ -200,7 +204,7 @@ typedef struct XrbEyes {
 #define XRB_LOG_WARN 2
 #define XRB_LOG_ERROR 3
 
-typedef struct XrbHost {
+typedef struct AppHost {
   uint32_t size;
   void* ctx; /* pass back as the first argument of every callback */
   void(XRB_CALL* log)(void* ctx, int32_t level, const char* text);
@@ -225,8 +229,8 @@ typedef struct XrbHost {
 
 /* ---- plugin function tables ----------------------------------------------------------------------
  * Every create function takes the host callbacks and the plugin's configuration as one JSON object
- * (project manifest "plugins.<name>" merged with --plugin.<name>.<key>=value, plus "xrb": {"pluginDir",
- * "dataDir", "exeDir", "debugImages"}). It returns an opaque handle (NULL on failure, after logging why)
+ * (project manifest "plugins.<name>" merged with --plugin.<name>.<key>=value, plus "host": {"pluginDir",
+ * "dataDir", "exeDir", "debugImages", "view"}). It returns an opaque handle (NULL on failure, after logging why)
  * and sets *api. `host` stays valid until destroy. last_error returns a borrowed string valid until the
  * next call into the plugin. Calls returning int32_t return 0 on success.
  */
@@ -236,7 +240,7 @@ typedef struct XrbHost {
 #define XRB_PAGE_FRAME_TIMED_OUT 1 /* still unfinished at the first read 100 ms or more after it was queued */
 #define XRB_PAGE_FRAME_LOST 2      /* no reading: the query failed or its slot was needed for a newer frame */
 
-typedef struct XrbPageFrameDoneV1 {
+typedef struct AppPageFrameDoneV1 {
   uint32_t size;
   uint32_t frame_id;     /* nonzero, counts the page frames the host copied, 1, 2, 3... Delivered in this order, once each */
   uint32_t status;       /* XRB_PAGE_FRAME_* */
@@ -251,7 +255,7 @@ typedef struct XrbPageFrameDoneV1 {
   uint32_t reserved;        /* 0 */
 } XrbPageFrameDoneV1;
 
-typedef struct XrbInputApi {
+typedef struct AppInputApi {
   uint32_t size;
   const char*(XRB_CALL* last_error)(void* self);
   /* Opens devices and starts delivering through publish_hands / set_input_status (own threads). */
@@ -270,7 +274,7 @@ typedef struct XrbInputApi {
   void(XRB_CALL* page_frame_done)(void* self, const XrbPageFrameDoneV1* event);
 } XrbInputApi;
 
-typedef struct XrbDisplayApi {
+typedef struct AppDisplayApi {
   uint32_t size;
   const char*(XRB_CALL* last_error)(void* self);
   /* Finds the device and its runtime and fills `info`, before the host creates its window. */
@@ -288,7 +292,7 @@ typedef struct XrbDisplayApi {
   void(XRB_CALL* destroy)(void* self);
 } XrbDisplayApi;
 
-typedef struct XrbPlatformApi {
+typedef struct AppPlatformApi {
   uint32_t size;
   const char*(XRB_CALL* last_error)(void* self);
   /* Connects to the station. Nonzero: no station answered (the app runs standalone). */

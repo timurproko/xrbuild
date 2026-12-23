@@ -1,4 +1,3 @@
-import { launchParameters } from './launch-parameters.ts';
 import { HandInput, type Hand, type HandObservationSink } from './hands.ts';
 import { DEFAULT_DISPLAY_LEAD_MS } from './display-lead.ts';
 import { HandCorrectionStage, type CorrectionContext, type CorrectionState, type CorrectionBudget } from './hand-correction-stage.ts';
@@ -8,7 +7,7 @@ import { ALL_CAPABILITIES, type Vec3, type HandCapabilities, type HandsMessage }
 
 export type HandSourcePolicy = 'off' | 'native' | 'webxr';
 export function handSourcePolicy(hosted: boolean, search = '', bundled?: unknown): HandSourcePolicy {
-  const query = launchParameters(new URLSearchParams(search)).get('app-hand');
+  const query = new URLSearchParams(search).get('app-hand');
   const value = bundled ?? query;
   return value === 'off' || value === 'native' || value === 'webxr' ? value : hosted ? 'native' : 'webxr';
 }

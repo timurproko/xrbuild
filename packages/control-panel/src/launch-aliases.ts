@@ -1,9 +1,9 @@
-// The canonical app namespace and the historical query namespace are wire contracts, not public API names.
-const legacyNamespace = 'xrb';
+// Apps built with the current runtime read only `app-*` launch parameters. Apps still on the earlier SDK read only the
+// historical `xrb-*` names, so the panel, which is never shipped, writes both at the boundary where its launch URLs
+// reach an app. The runtime carries no historical name, so no package or source export carries the build tool's name.
 function legacyKey(key: string): string | null {
-  return key.startsWith('app-') ? [legacyNamespace, key.slice(4)].join('-') : null;
+  return key.startsWith('app-') ? `xrb-${key.slice(4)}` : null;
 }
-export function launchParameterNames(key: string): string[] { const legacy = legacyKey(key); return legacy ? [key, legacy] : [key]; }
 /** Canonical values win on disagreement, except input-off always wins. Managed writes/deletes update both versions. */
 export function launchParameters(parameters: URLSearchParams) {
   return {
@@ -13,7 +13,6 @@ export function launchParameters(parameters: URLSearchParams) {
       if (key === 'app-mouse' && (current === '0' || previous === '0')) return '0';
       return current ?? previous;
     },
-    getLegacy(key: string): string | null { const legacy = legacyKey(key); return legacy ? parameters.get(legacy) : null; },
     has(key: string): boolean { const legacy = legacyKey(key); return parameters.has(key) || !!legacy && parameters.has(legacy); },
     set(key: string, value: string): void { parameters.set(key, value); const legacy = legacyKey(key); if (legacy) parameters.set(legacy, key === 'app-return' ? legacyReturnTarget(value) : value); },
     delete(key: string): void { parameters.delete(key); const legacy = legacyKey(key); if (legacy) parameters.delete(legacy); },
@@ -34,7 +33,7 @@ function legacyReturnTarget(value: string, depth = 0): string {
     return url.href;
   } catch { return value; }
 }
-/** Core launch producers use this at the final boundary, including already-built/legacy destinations. */
+/** Panel launch producers use this at the final boundary, including already-built older destinations. */
 export function compatibleLaunchUrl(value: string | URL): URL {
   const url = new URL(value), parameters = launchParameters(url.searchParams);
   for (const field of fields) { const key = `app-${field}`, value = parameters.get(key); if (value !== null) parameters.set(key, value); }

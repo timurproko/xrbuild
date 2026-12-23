@@ -1,5 +1,4 @@
 import type { HostInfo } from './host.ts';
-import { launchParameters } from './launch-parameters.ts';
 
 /**
  * The optional fullscreen host close X. A panel run passes the app's
@@ -12,7 +11,7 @@ export interface ShellChoice { closeButton?: boolean }
 
 export function closeButtonWanted(option?: boolean, href = globalThis.location?.href ?? '', page = (globalThis as { __APP_SHELL__?: ShellChoice }).__APP_SHELL__): boolean {
   let launch: string | null = null;
-  try { launch = launchParameters(new URL(href).searchParams).get(CLOSE_BUTTON_PARAMETER); } catch { /* no page address */ }
+  try { launch = new URL(href).searchParams.get(CLOSE_BUTTON_PARAMETER); } catch { /* no page address */ }
   if (launch === '1' || launch === '0') return launch === '1';
   if (typeof page?.closeButton === 'boolean') return page.closeButton;
   return option === true;
