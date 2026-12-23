@@ -1,5 +1,6 @@
 import { launchParameters } from './launch-parameters.ts';
 import { HandInput, type Hand, type HandObservationSink } from './hands.ts';
+import { DEFAULT_DISPLAY_LEAD_MS } from './display-lead.ts';
 import { HandCorrectionStage, type CorrectionContext, type CorrectionState, type CorrectionBudget } from './hand-correction-stage.ts';
 import { HAND_CORRECTION_ALLOWANCE_MS, type HandCorrectionModule, type CorrectionReset } from './hand-correction.ts';
 import { handProfile, type HandProfile } from './hand-profile.ts';
@@ -165,6 +166,14 @@ export class HandFrameIngress {
   /** Only this ingress's clock changes; correction CPU/wall-budget measurement is deliberately separate. */
   setInputClock(now: () => number) { this.inputNow = now; }
   silently<T>(work: () => T): T { return this.input.silently(work); }
+  private leadMs = DEFAULT_DISPLAY_LEAD_MS;
+  /** HandInput.displayLeadMs for the input and its viewer-only copies, which sample at the same display time. */
+  get displayLeadMs(): number { return this.leadMs; }
+  set displayLeadMs(ms: number) {
+    this.leadMs = ms;
+    for (const input of [this.input, this.offViewer, this.layerViewer]) if (input) input.displayLeadMs = ms;
+  }
+  private viewer(): HandInput { const input = new HandInput(); input.displayLeadMs = this.leadMs; return input; }
   constructor(input: HandInput, policy: HandSourcePolicy, inputNow = () => performance.now()) {
     this.input = input; this.policy = policy; this.inputNow = inputNow;
     this.stopRetirement = input.on(event => {
@@ -185,11 +194,11 @@ export class HandFrameIngress {
       const processed = this.correction.process(led ?? frame, capturePageMs, context ? { ...context, provider: this.providerIdentity ?? context.provider } : { provider: this.providerIdentity ?? source, epoch: String(this.epoch), sequence: frame.seq }, this.generation, this.configuration, this.geometry);
       if (processed === false) return false;
       effective = processed;
-      if (led && this.layerViewerWanted) (this.layerViewer ??= new HandInput()).push(prepareHandFrame(led, this.profile), capturePageMs);
+      if (led && this.layerViewerWanted) (this.layerViewer ??= this.viewer()).push(prepareHandFrame(led, this.profile), capturePageMs);
     }
     const prepared = prepareHandFrame(effective, this.profile);
     if ((this.correction || this.constraints) && this.offViewerWanted) {
-      this.offViewer ??= new HandInput();
+      this.offViewer ??= this.viewer();
       this.offViewer.push(prepareHandFrame(frame, this.profile), capturePageMs);
     }
     this.capabilities = prepared.capabilities ?? ALL_CAPABILITIES;

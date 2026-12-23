@@ -18,6 +18,10 @@ export const DEBUG_STREAMS = 8;
 export const MSG_DEBUG_OVERLAY = 18;
 /** u8 paused: the panel holds the page's frame loop while 1. */
 export const MSG_PAUSE = 19;
+/** The host's display timing, once per presented frame: see DisplayMessage. Older hosts never send it. */
+export const MSG_DISPLAY = 26;
+/** Newest page frame copies a display message carries, so a page that missed one still has every copy time. */
+export const DISPLAY_COPIES = 4;
 export const MSG_PAGE_FRAME = 100;
 export const MSG_SET_VIEW = 101;
 export const MSG_SET_PROJECTION = 103;
@@ -145,9 +149,20 @@ export interface DebugImageMessage extends Header {
 }
 
 export interface DebugOverlayMessage extends Header { visible: boolean }
+/** What the host measured about its display, on the host clock. */
+export interface DisplayMessage extends Header {
+  /** median delay from a page frame's copy to the vblank that first showed it, ms; meaningful when `samples` > 0 */
+  copyToVblankMs: number;
+  /** copies the median covers */
+  samples: number;
+  /** the host starts each page frame itself; else the browser's own timer does */
+  hostFrames: boolean;
+  /** host times of the newest page frame copies, newest first */
+  copyTimesMs: number[];
+}
 export interface PauseMessage extends Header { paused: boolean }
 
-export type HostMessage = PauseMessage | DebugOverlayMessage | EyesMessage | HandsMessage | StatusMessage | ViewMessage | ProjectionMessage | DebugImageMessage | PlatformMessage;
+export type HostMessage = PauseMessage | DebugOverlayMessage | DisplayMessage | EyesMessage | HandsMessage | StatusMessage | ViewMessage | ProjectionMessage | DebugImageMessage | PlatformMessage;
 
 function header(v: DataView): Header {
   return { type: v.getUint8(0), version: v.getUint8(1), seq: v.getUint32(4, true), hostTimeMs: v.getFloat64(8, true) };
@@ -170,6 +185,12 @@ export function decodeMessage(buffer: ArrayBuffer): HostMessage | null {
   if (h.type === MSG_PAUSE) {
     if (buffer.byteLength !== p + 1 || v.getUint8(p) > 1) return null;
     return { ...h, paused: v.getUint8(p) === 1 };
+  }
+  if (h.type === MSG_DISPLAY) {
+    if (buffer.byteLength < p + 8 + DISPLAY_COPIES * 8) return null;
+    const copies = Math.min(v.getUint8(p + 7), DISPLAY_COPIES);
+    return { ...h, copyToVblankMs: v.getFloat32(p, true), samples: v.getUint16(p + 4, true), hostFrames: (v.getUint8(p + 6) & 1) === 1,
+      copyTimesMs: Array.from({ length: copies }, (_, i) => v.getFloat64(p + 8 + i * 8, true)) };
   }
   if (h.type === MSG_EYES) {
     if (buffer.byteLength < p + 28) return null;

@@ -2,15 +2,23 @@ import { beginAway, RELOADING_LABEL } from './panel-away.js';
 import { applyView, saveView, takeView } from './view-state.js';
 export const PAGE_LOADING_DELAY_MS = 400;
 export const RESTART_HANDOFF_KEY = 'panel.restartHandoff';
+/** The id of the hidden page a background swap is loading (background-swap.js); theme.js reads it in that page. */
+export const BACKGROUND_SWAP_KEY = 'panel.backgroundSwap';
 const RESTART_HANDOFF_MS = 120000;
-export function replacePanelDocument(doc = document) {
+/**
+ * Loads this address again in place of the page, keeping its view. By default the page shows Reloading and holds its last
+ * frame until the replacement has drawn; a background swap passes `held: false`, because the browser shows the page it
+ * already drew out of sight (background-swap.js) at once.
+ */
+export function replacePanelDocument(doc = document, { held = true } = {}) {
   const view = doc.defaultView;
-  beginAway(doc);
+  if (held) beginAway(doc);
   saveView(doc);
   try {
+    // A replacement that loads afresh after all (the browser dropped the drawn page) still shows Reloading until ready.
     view.sessionStorage.setItem(RESTART_HANDOFF_KEY, String(Date.now()));
     // An unfinished view has nothing useful to retain; let the replacement show its loading feedback.
-    if (!doc.body.hasAttribute('data-page-shell-pending') && doc.xrbEnableReloadTransition) {
+    if (held && !doc.body.hasAttribute('data-page-shell-pending') && doc.xrbEnableReloadTransition) {
       doc.xrbEnableReloadTransition();
       // Chromium checks the outgoing opt-in at navigation commit; publish the rule before starting navigation.
       void view.getComputedStyle(doc.documentElement).display;
@@ -105,5 +113,30 @@ export function createPageLoading({ doc = document, delayMs = PAGE_LOADING_DELAY
   };
 }
 
+/**
+ * A page loaded out of sight for a background swap (background-swap.js) takes, once shown, the view the page before it
+ * saved on leaving. It drew everything before it was shown, so it never holds a frame: the handoff the leaving page wrote
+ * for a fresh load is dropped. Until shown, its sessionStorage was a copy taken before the leaving page saved its view.
+ */
+export function adoptBackgroundSwap(doc = document) {
+  if (!doc.prerendering || !doc.xrbBackgroundSwap) return;
+  doc.addEventListener('prerenderingchange', () => {
+    const view = doc.defaultView;
+    try { view.sessionStorage.removeItem(RESTART_HANDOFF_KEY); view.sessionStorage.removeItem(BACKGROUND_SWAP_KEY); } catch { /* Nothing to drop. */ }
+    const saved = takeView(doc);
+    if (!saved) return;
+    const apply = () => { if (!applyView(saved, doc)) view.setTimeout(() => applyView(saved, doc), 600); };
+    // A page shown before it finished drawing (its wait ran out) takes the view when it reveals its content.
+    if (!doc.body?.hasAttribute('data-page-shell-pending')) { apply(); return; }
+    const revealed = new view.MutationObserver(() => {
+      if (doc.body.hasAttribute('data-page-shell-pending')) return;
+      revealed.disconnect();
+      apply();
+    });
+    revealed.observe(doc.body, { attributes: true, attributeFilter: ['data-page-shell-pending'] });
+  }, { once: true });
+}
+
 export const pageLoading = typeof document !== 'undefined' && document.querySelector('[data-page-content]') ? createPageLoading() : null;
 if (pageLoading) addEventListener('pagehide', () => pageLoading.dispose(), { once: true });
+if (typeof document !== 'undefined') adoptBackgroundSwap(document);

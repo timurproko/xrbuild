@@ -18,7 +18,7 @@ Defines the one script used for every check that needs the PC with the 3D displa
 #### Scenario: Unknown check
 
 - **WHEN** a person types `9` at the menu
-- **THEN** the script names the checks 1 to 7 and asks again, running nothing
+- **THEN** the script names the checks 1 to 8 and asks again, running nothing
 
 #### Scenario: Option that does not fit the check
 
@@ -149,3 +149,22 @@ The `tune` check SHALL record the cameras once as the record check does, then ru
 
 - **WHEN** a TensorRT replay reports that the hand models ran on CUDA
 - **THEN** CUDA's readings decide each verdict and the TensorRT line says no, with the benchmark's note
+
+### Requirement: The scene check compares Scene detail High, Medium and Low
+
+The `scene` check SHALL run the app named by `--app`, Ascendis by default, at Scene detail High, Medium and Low for 40 s each, switching the level for that run only, and write one log with each level's rates, hand delay and GPU load and how much Medium and Low sped hands up against High. An app without a `sceneDetail` App setting SHALL end the check before the app starts.
+
+#### Scenario: Scene detail levels in one session
+
+- **WHEN** the person runs `pc-checks.cmd 8`
+- **THEN** Ascendis runs at High, Medium and Low for 40 s each with no setting switched by hand, its saved Scene detail is unchanged, and the log gives page fps, hand fps, hand delay and GPU load per level and a verdict
+
+#### Scenario: App without Scene detail
+
+- **WHEN** the person runs `pc-checks.cmd 8 --app Launcher` and Launcher declares no `sceneDetail` App setting
+- **THEN** the log says Launcher has no Scene detail App setting, naming Ascendis as an app that has one, and the check starts and switches nothing
+
+#### Scenario: No hand tracked at High
+
+- **WHEN** hand tracking reports no rate at High
+- **THEN** the verdict says there is none and to run the check again with a hand moving

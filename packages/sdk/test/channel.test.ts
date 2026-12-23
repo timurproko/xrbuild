@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { HostChannel } from '../src/channel.ts';
 import { CAP_PALM, CAP_PINCH, decodeMessage, MSG_DEBUG_IMAGE, MSG_PAGE_FRAME, MSG_SET_VIEW, type DebugImageMessage, type HandsMessage, type PlatformMessage, type StatusMessage } from '../src/protocol.ts';
 import type { HostInfo } from '../src/host.ts';
-import { debugImageMessage, eyesMessage, FakeSocket, handsMessage, platformMessage, projectionMessage, statusMessage, viewMessage } from './fixtures.ts';
+import { debugImageMessage, displayMessage, eyesMessage, FakeSocket, handsMessage, platformMessage, projectionMessage, statusMessage, viewMessage } from './fixtures.ts';
 
 function setup() {
   FakeSocket.all = [];
@@ -98,7 +98,7 @@ test('keeps only the newest message per type', () => {
   assert.equal(ch.eyes?.seq, 2);
   assert.ok(Math.abs(ch.eyes!.left[0] - 0.1) < 1e-6);
   assert.equal(ch.hands?.hands[0].id, 1);
-  assert.deepEqual(ch.counts, { eyes: 2, hands: 1, status: 0, view: 0, platform: 0, projection: 0, debug: 0 });
+  assert.deepEqual(ch.counts, { eyes: 2, hands: 1, status: 0, view: 0, platform: 0, projection: 0, display: 0, debug: 0 });
 });
 
 test('projection messages are decoded, retained and announced', () => {
@@ -118,6 +118,27 @@ test('projection messages are decoded, retained and announced', () => {
   assert.deepEqual(seen, [false, true]);
   assert.equal(ch.projection?.orthographic, true);
   assert.equal(ch.counts.projection, 2);
+});
+
+test('display timing messages are decoded, retained and announced; truncated ones are dropped', () => {
+  const decoded = decodeMessage(displayMessage(32.5, 64, [1016.7, 1000, 983.3], true, 3, 1020));
+  assert.ok(decoded && 'copyToVblankMs' in decoded);
+  assert.deepEqual([decoded.copyToVblankMs, decoded.samples, decoded.hostFrames, decoded.copyTimesMs, decoded.seq, decoded.hostTimeMs],
+    [32.5, 64, true, [1016.7, 1000, 983.3], 3, 1020]);
+  assert.equal(decodeMessage(displayMessage(0, 0, []).slice(0, 40)), null);
+  const tooMany = displayMessage(10, 1, [4, 3, 2, 1]);
+  new DataView(tooMany).setUint8(16 + 7, 9);
+  assert.equal((decodeMessage(tooMany) as { copyTimesMs: number[] }).copyTimesMs.length, 4, 'a count past the four slots reads only the slots');
+
+  const { ch, socket } = setup();
+  const seen: number[] = [];
+  ch.onDisplay((display) => seen.push(display.copyToVblankMs));
+  socket().open();
+  socket().receive(displayMessage(30, 10, [1000], false, 1));
+  socket().receive(displayMessage(31, 11, [1016.7, 1000], false, 2));
+  assert.deepEqual(seen, [30, 31]);
+  assert.deepEqual(ch.display?.copyTimesMs, [1016.7, 1000]);
+  assert.equal(ch.counts.display, 2);
 });
 
 test('reconnects with growing backoff after the socket drops', () => {

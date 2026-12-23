@@ -1,12 +1,13 @@
 // Only a development panel emits browser asset changes on the page's existing stream.
 import { requirePanelAssetsRestart } from './status-bar.js';
 import { replacePanelDocument } from './page-loading.js';
+import { pressing, swapInBackground } from './background-swap.js';
 
 const idleStates = new WeakMap();
 function idleState(doc) {
   let state = idleStates.get(doc);
   if (!state) {
-    state = { pending: false, pointer: new Set(), lastAction: 0, timer: null, writes: 0, preparing: false };
+    state = { pending: false, timer: null, writes: 0, preparing: false, background: null };
     idleStates.set(doc, state);
     const win = doc.defaultView, fetch = win.fetch;
     win.fetch = function(input, init) {
@@ -16,25 +17,27 @@ function idleState(doc) {
       try { return Promise.resolve(fetch.call(this, input, init)).finally(() => { state.writes--; }); }
       catch (error) { state.writes--; throw error; }
     };
-    doc.addEventListener('pointerdown', event => { state.pointer.add(event.pointerId); state.lastAction = Date.now(); }, true);
-    for (const type of ['pointerup', 'pointercancel']) doc.addEventListener(type, event => { state.pointer.delete(event.pointerId); state.lastAction = Date.now(); }, true);
-    for (const type of ['click', 'submit', 'keydown']) doc.addEventListener(type, () => { state.lastAction = Date.now(); }, true);
-    doc.defaultView.addEventListener('blur', () => state.pointer.clear());
   }
   return state;
 }
 function schedulePageSwap(doc) {
   const state = idleState(doc);
   state.pending = true;
+  // Files changed again while the updated page loads out of sight: load it again with them.
+  if (state.background) { state.background.refresh(); return; }
   if (state.timer || state.preparing) return;
+  const busy = () => pressing(doc) || state.writes || doc.xrbPanelRestarting ||
+    [...doc.querySelectorAll('dialog[open], .dropdown-list:not([hidden]), [role="menu"]:not([hidden])')].some(el => el.getClientRects().length) ||
+    [...(doc.xrbConsole?.jobs?.values() ?? [])].some(job => ['queued', 'starting'].includes(job.state));
   const attempt = async () => {
     state.timer = null;
     if (!state.pending) return;
-    const busy = () => state.pointer.size || state.writes || Date.now() - state.lastAction < 700 || doc.xrbPanelRestarting ||
-      [...doc.querySelectorAll('dialog[open], .dropdown-list:not([hidden]), [role="menu"]:not([hidden])')].some(el => el.getClientRects().length) ||
-      [...(doc.xrbConsole?.jobs?.values() ?? [])].some(job => ['queued', 'starting'].includes(job.state));
     if (!busy()) {
       state.preparing = true;
+      state.background = swapInBackground(doc, { busy });
+      const shown = await state.background.done;
+      state.background = null;
+      if (shown) { state.pending = false; state.preparing = false; return; }
       await doc.defaultView.fetch(doc.defaultView.location.href, { cache: 'reload', signal: AbortSignal.timeout(5000) }).catch(() => {});
       state.preparing = false;
       if (!busy()) {
@@ -91,7 +94,8 @@ export function assetsChanged(paths, doc = document) {
 
 /**
  * Listens on the stream the page's console already uses, announced with `xrb-events`; it opens no new connection.
- * Only a development panel sends `assets-changed`. The replacement page is warmed before the swap.
+ * Only a development panel sends `assets-changed`. The replacement page loads out of sight before the swap where the
+ * browser can (background-swap.js), and is otherwise warmed first.
  */
 function start() {
   idleState(document);

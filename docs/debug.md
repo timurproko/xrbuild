@@ -177,6 +177,27 @@ Records are bounded (65,536 per run, 32,768 page IPC records per document, 16 in
 
 For A/A overhead checks, run the same app/build, scene, window size and deterministic input with the timeline off and on. Use the same independent measurements in both, warm up, compare equal steady windows, counterbalance the order and repeat off/off to gauge noise. Compare rates, p50/p95 frame gaps and CPU draw time as well as enabled join/loss counts; do not treat a healthy FPS as proof of healthy hand cadence.
 
+## Display lead
+
+Hands and a 3D display's eye poses are predicted to the moment the frame lights the panel. After every presented frame
+the host sends the page channel message 26: the median delay from a page frame's copy to the vblank that first showed it
+(over the newest 64 frames), how many frames it covers, whether the host starts page frames itself, and the newest four copy
+times. The host measures it on every run from DXGI frame statistics, the same vblank time the hand timeline records, without
+GPU queries; a Present that repeats a copy or shows black is not counted, and a resize starts over. `[host] page painted`
+adds it as `copy to vblank` once frames are measured.
+
+The page matches each draw to its copy: at the browser's own timer the first copy at least three quarters of a frame
+interval after the draw ended (the copy right after a draw still shows the previous one), and with frames the host starts the
+first copy after the draw. Its lead is its median sample-to-copy time plus the host's delay plus 8 ms of scan-out, at most
+150 ms; the app's `displayLatencyMs` is used until both sides have 8 frames. The hand timeline's `look-ahead used (ms)` row
+shows the lead, and its `sync-target` rows, the vblank minus the time the hands were predicted to, read about -8 ms (the
+scan-out) when the lead is right.
+
+Eye poses are filtered once per host message, at the time the host polled them, and each eye is predicted from that poll to
+the frame's display time from its velocity (low-passed at 4 Hz), at most 100 ms ahead. Below 5 cm/s nothing is predicted and
+from 10 cm/s fully, so tracker noise never moves a still viewer's picture; a stale pose (no tracking, or the fixed pose of a
+2D view) is not predicted. A WebXR headset predicts its own poses and gets no lead.
+
 ## Packages
 
 Build package freezes the app's selected presets, the overlay options and the current shortcut into `app.json`.
@@ -258,7 +279,7 @@ enough for the governor to read a new baseline, and following resumes only if it
 probe waits 30 seconds. The governor holds new cuts only while the first window of a following trial, or a clock check, is judged; waiting to
 follow holds nothing, and the pacer does not follow while a cut is judged. The `[host] pacing` log line, every five seconds, gives the mode (clock or one frame per tracking pass),
 page frames issued per second, tracking passes per second and mean pass time; `[host] page painted` gives the painted
-rate. The clock does not wait for display slots, so a display slower than the page limit does not halve the page, and the
+rate and the measured copy-to-vblank delay ([Display lead](#display-lead)). The clock does not wait for display slots, so a display slower than the page limit does not halve the page, and the
 host asks Windows for 1 ms timer resolution while it drives frames. The browser's own frame rate setting is twice the page limit while the
 host drives frames: the browser drops a frame that reaches it sooner than one period of that setting after the last frame
 it kept, and it times each frame by the moment the host started it, so a setting at the page limit would drop the frames

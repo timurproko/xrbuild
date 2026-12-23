@@ -1,5 +1,7 @@
-// With the same served files, a page that can reopen its connections keeps its document. Otherwise it loads the fresh view.
+// With the same served files, a page that can reopen its connections keeps its document. Otherwise it loads the fresh view,
+// out of sight while this one keeps working where the browser can (background-swap.js).
 import { endAway } from './panel-away.js';
+import { swapInBackground } from './background-swap.js';
 import { replacePanelDocument } from './page-loading.js';
 
 /** The panel's `uiRevision` when this page loaded, remembered once so a later restart can compare against it. */
@@ -11,9 +13,10 @@ export function rememberUiRevision(doc, ping) {
 export const canResume = (doc, ping) =>
   typeof doc.xrbPanelResume === 'function' && !!ping?.uiRevision && ping.uiRevision === doc.xrbUiRevision;
 
-/** Swaps the page to the ready panel. Resolves 'resumed' (same document) or 'reloading' (a load is under way). */
+/** Swaps the page to the ready panel. Resolves 'resumed' (same document) or 'reloading' (the switch to a new one has started). */
 export async function swapPage(origin, ping, doc = document) {
   const reload = async () => {
+    if (await swapInBackground(doc).done) return 'reloading';
     const view = doc.defaultView;
     // Warm the page from the new server first, so the replacement document paints at once.
     await view.fetch(view.location.href, { cache: 'reload', signal: AbortSignal.timeout(5000) }).catch(() => {});

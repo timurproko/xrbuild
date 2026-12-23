@@ -1180,8 +1180,14 @@ int main() {
           // What reached the screen, counted on the host's side: a page that sends no performance report still shows here.
           const long long painted = presenter.sharedFrames() + presenter.softwareFrames();
           const ULONGLONG at = GetTickCount64();
-          if (paintLogAtMs && painted > paintedBefore)
-            LOGI("[host] page painted %.1f fps, tracking %.0f fps", double(painted - paintedBefore) * 1000.0 / double(at - paintLogAtMs), handsHz.load());
+          if (paintLogAtMs && painted > paintedBefore) {
+            const double fps = double(painted - paintedBefore) * 1000.0 / double(at - paintLogAtMs);
+            const auto timing = presenter.displayTiming(externalFrames);
+            if (timing.samples)
+              LOGI("[host] page painted %.1f fps, tracking %.0f fps, copy to vblank %.1f ms", fps, handsHz.load(), double(timing.copyToVblankMs));
+            else
+              LOGI("[host] page painted %.1f fps, tracking %.0f fps", fps, handsHz.load());
+          }
           paintedBefore = painted;
           paintLogAtMs = at;
           nextPaintLogMs = at + 5000;
@@ -1243,6 +1249,10 @@ int main() {
         if (viewSwitching) presenter.presentBlack();
         else presenter.present();
         lastPresentMs = GetTickCount64();
+        {
+          const auto timing = presenter.displayTiming(externalFrames);
+          chan.publish(channel::kDisplay, &timing, sizeof(timing));
+        }
         frame++;
       }
     }
