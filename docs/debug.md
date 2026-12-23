@@ -267,7 +267,7 @@ half a page interval. If frames still overlap passes because of the browser's
 frame latency, the tracker would have to wait for the frame to finish, which needs the page-frame signal described at the end of this guide.
 
 The desktop **Runtime → Render → Sync render with tracking** launch choice is saved as `plugins.desktop.frameGovernor`,
-and the **Render, fps**, **Tracking, fps** (both 20 to 60) and **Rate step, fps** (5 to 15) steppers of its **Adaptive FPS** section,
+and the **Render, fps**, **Tracking, fps** (both 20 to 60) and **Rate step, fps** (5 to 15) steppers of its **FPS** section,
 which move in steps of 5, as `frameGovernorMinFps`, `frameGovernorTargetHz` and `frameGovernorStepFps` beside it (the key keeps its name; its
 value is tracking fps); the host also
 reads them at the config's top level, where a packaged app keeps them.
