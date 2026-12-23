@@ -19,7 +19,7 @@ The maintainer integration decision accepts these scenarios:
   "archive": "openspec/changes/archive/2026-12-23-panel-keeps-port-when-worker-fails/",
   "acceptanceManifest": "openspec/changes/archive/2026-12-23-panel-keeps-port-when-worker-fails/acceptance.md",
   "finalizedDate": "2026-12-23",
-  "specBaseSha": "63641cee5a2b589e9344c57c10eab1d815b56adf",
+  "specBaseSha": "53dd4f82979b24adb71325dd58f65e35e23cf69a",
   "acceptanceScenarios": [
     "A packager build that throws from a timer and leaves a rejected promise unhandled ends as Package built, and the open page never shows Session closed.",
     "The panel log holds both errors with stacks that point into the packager.",
@@ -29,7 +29,7 @@ The maintainer integration decision accepts these scenarios:
     "CI required passes on the pushed head."
   ],
   "archiveDigest": "a9f4b041fa285063506de9ce738f39de40f7e78235c1828fd3773a3893adbb74",
-  "specDigest": "92776fa3ed0fca4d73a9d33095367c787e476c40957ce600b304d29fcea9af66",
+  "specDigest": "28e0054ef30f0afd32c2b42b9babdc8f439c4bf78c71653aaeb6d14f5f3dafc1",
   "tasksDigest": "ecaf043911f420be22ef60cc7388a01c9930358cb65d6225f814dd14182c4154",
   "evidenceDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
   "knownGaps": []
