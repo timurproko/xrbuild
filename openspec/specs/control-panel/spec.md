@@ -5160,18 +5160,6 @@ Rebuild queued behind it.
 - **WHEN** a Rebuild is queued behind it
 - **THEN** the status bar shows `Exporting...`, and `Rebuilding...` once the export ends and the Rebuild runs
 
-### Requirement: A run can carry host launch options for that run only
-
-The panel's run call SHALL accept `presentNextRefresh` and `syncRender` booleans and pass them to the host as `--present-next-refresh` and `--frame-governor` for that run. A value that is not a boolean SHALL be refused, and no saved setting SHALL change.
-
-#### Scenario: Sync off and the option on for one run
-- **WHEN** a run is requested with `syncRender` false and `presentNextRefresh` true
-- **THEN** the host starts with `--frame-governor=off` and `--present-next-refresh=on`, and the app's saved Sync render with tracking setting is unchanged
-
-#### Scenario: A value that is not a boolean
-- **WHEN** a run is requested with `presentNextRefresh` set to a string
-- **THEN** the call is refused with a message naming the field
-
 ### Requirement: Cleanup ledger folder stays private
 
 Only the cleanup ledger SHALL create its folder, always private to the current user. A ledger folder that a completed check finds open to others SHALL be set aside unread and replaced by a new private folder at the next ledger write or retry, and none of its rows SHALL be retried or carried over. A check that could not run, or a link, SHALL stay a refusal.
@@ -5200,3 +5188,15 @@ Only the cleanup ledger SHALL create its folder, always private to the current u
 #### Scenario: Files added to a new folder before it was restricted
 - **WHEN** a new ledger folder holds entries once its access list is restricted
 - **THEN** it does not become the ledger folder and the write is refused
+
+### Requirement: A run can carry host launch options for that run only
+
+The panel's run call SHALL accept `presentNextRefresh` and `syncRender` booleans and pass them to the host as `--present-next-refresh` and `--frame-governor` for that run. A value that is not a boolean SHALL be refused, and no saved setting SHALL change.
+
+#### Scenario: Sync off and the option on for one run
+- **WHEN** a run is requested with `syncRender` false and `presentNextRefresh` true
+- **THEN** the host starts with `--frame-governor=off` and `--present-next-refresh=on`, and the app's saved Sync render with tracking setting is unchanged
+
+#### Scenario: A value that is not a boolean
+- **WHEN** a run is requested with `presentNextRefresh` set to a string
+- **THEN** the call is refused with a message naming the field
