@@ -23,10 +23,10 @@ export function handPresetReadiness(snapshot) {
 /** Current tracker evidence replaces Ready; existing preset and mesh diagnostics take precedence. */
 export function handPresetBadge(readiness, run, projectId, presetId) {
   if (readiness?.label !== 'Ready' || !run || run.phase === 'idle' || run.projectId !== projectId || run.handPresetId !== presetId) return readiness;
-  const { handState, handsHz } = run.status ?? {};
+  const { handState, handsHz, handText } = run.status ?? {};
   // The host can still deliver frames after Stop was requested; the app phase alone does not describe the tracker.
   if (handState === 'running' && Number.isFinite(handsHz) && handsHz > 0) return { label: 'Running', tone: 'ok', tip: 'Hand tracking is running for this app' };
-  if (handState === 'starting' || handState === 'running') return { label: 'Starting', tone: 'busy', tip: 'Waiting for hand tracker frames' };
+  if (handState === 'starting' || handState === 'running') return { label: 'Starting', tone: 'busy', tip: handText || 'Waiting for hand tracker frames' };
   if (handState === 'needs-setup') return { label: 'Prerequisite', tone: 'busy', tip: 'The hand tracker needs setup' };
   if (handState === 'device-missing') return { label: 'Unavailable', tone: 'err', tip: 'The hand tracker device is missing' };
   if (handState === 'failed') return { label: 'Failed', tone: 'err', tip: 'Hand tracking failed' };

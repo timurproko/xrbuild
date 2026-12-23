@@ -30,6 +30,14 @@ test('only the matching run’s provider can turn Ready into green Running', () 
   assert.equal(badge(applied).label, 'Running');
 });
 
+test('the tracker status text from the host replaces the generic waiting tip (XR2-454)', () => {
+  const text = 'Preparing TensorRT engine for this GPU (first start only)';
+  const starting = (handText?: string) => badge({}, { ...run, status: { handState: 'starting', handsHz: 0, ...(handText ? { handText } : {}) } as typeof run.status });
+  assert.deepEqual(starting(text), { label: 'Starting', tone: 'busy', tip: text });
+  assert.equal(starting().tip, 'Waiting for hand tracker frames');
+  assert.equal(badge({}, { ...run, status: { handState: 'running', handsHz: 20, handText: text } as typeof run.status }).tip, 'Hand tracking is running for this app');
+});
+
 test('live provider evidence does not mask preset and mesh diagnostics', () => {
   for (const [snapshot, label, tone, tip] of [
     [{ problem: 'Broken preset' }, 'Needs attention', 'err', 'Broken preset'],
@@ -40,6 +48,22 @@ test('live provider evidence does not mask preset and mesh diagnostics', () => {
     [{ ...withMesh, delivery: { ...mesh, phase: 'Preparing', progress: 0.4 } }, 'Preparing 40%', 'busy', 'Surface is preparing'],
     [{ ...withMesh, delivery: { ...mesh, phase: 'Failed', reason: 'Layer failed' } }, 'Failed', 'err', 'Layer failed'],
   ]) assert.deepEqual(badge(snapshot), { label, tone, tip });
+});
+
+test('the run status keeps the latest tracker text across the host status lines that follow (XR2-454)', async t => {
+  const fixture = await handPresetStatusFixture(await temporaryDirectory(t, { prefix: 'hands-status-text' }));
+  onTeardown(t, fixture.close);
+  const runner = (fixture.app.panel as any).runner;
+  fixture.begin();
+  const text = 'Preparing TensorRT engine for this GPU (first start only)';
+  fixture.report('starting');
+  assert.equal(runner.state().status.handText, undefined);
+  runner.onHostLine(`    4.512 [hands] tracker: ${text}`);
+  assert.equal(runner.state().status.handText, text, 'a log line updates a run that already has a status');
+  fixture.report('starting');
+  assert.equal(runner.state().status.handText, text, 'the next @status line does not erase it');
+  runner.onHostLine('    5.000 [panel] unrelated line');
+  assert.equal(runner.state().status.handText, text);
 });
 
 test('Apps and managed Hands follow the native provider across live transitions', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
