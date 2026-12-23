@@ -20,7 +20,9 @@ test('Plugins omit empty Settings and render Debug through the manifest emoji pa
   await new Promise<void>(resolve => panel.server.listen(port, '127.0.0.1', resolve));
   try {
     await withBrowser(async ({ navigate, evaluate }) => {
-      await navigate(`${panel.url}plugins/`, `!!document.querySelector('[data-plugin="bundled:debug"]')`);
+      // The page menu is drawn before /api/navigation answers, and that answer lists Debug only after the server has
+      // loaded the Debug plugin, which on a loaded runner can finish after the plugin list has drawn.
+      await navigate(`${panel.url}plugins/`, `!!document.querySelector('[data-plugin="bundled:debug"]') && !!document.querySelector('[data-navigation="debug"]')`);
       await evaluate(`document.querySelector('[data-plugin="bundled:debug"]').click()`);
       assert.equal(await evaluate(`!!document.querySelector('#plugin-detail .settings-owner-heading')`), false);
       const manifest = JSON.parse(await fs.readFile(path.join(repo, 'embedded/plugins/debug/xrb-plugin.json'), 'utf8'));
