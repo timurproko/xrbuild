@@ -1,4 +1,4 @@
-import { Field, SelectField, Switch } from '../design-system/index.ts';
+import { Field, SelectField, Switch, packFields } from '../design-system/index.ts';
 import { registerSection, type SectionProps } from '../registry.ts';
 import type { RunSwitchModel } from '../types.ts';
 
@@ -15,13 +15,16 @@ export function RunSwitch({ f }: { f: RunSwitchModel }) {
   );
 }
 
+/**
+ * The Run declaration's dropdowns a column each, then its switches on a line of their own, two or three to a column
+ * (Fullscreen and Camera share one).
+ */
 function General({ model }: SectionProps) {
-  const { dropdowns, switches, groupSwitches } = model.general!;
-  const rows = switches.map(f => <RunSwitch key={f.labelId} f={f} />);
+  const { dropdowns, switches } = model.general!;
   return (
     <div className="settings-grid xrb-field-grid inline runtime-settings">
       {dropdowns.map(dropdown => <SelectField key={dropdown.name} {...dropdown} />)}
-      {groupSwitches && rows.length ? <div className="xrb-field-switches">{rows}</div> : rows}
+      {switches.length ? <div className="runtime-switches">{packFields(switches.map(f => ({ key: f.labelId, compact: true, node: <RunSwitch f={f} /> })))}</div> : null}
     </div>
   );
 }

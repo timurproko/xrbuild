@@ -43,7 +43,8 @@ test('General keeps half columns and a following switches line; busy ends at wri
       await evaluate(`(()=>{const input=document.querySelector('#component-settings [name="headsetInputs"]');input.value=${JSON.stringify(JSON.stringify(values))};input.dispatchEvent(new Event('change',{bubbles:true}));})()`);
       const g = await geometry(); assert.ok(Math.abs(g.width-desktop)<=1); assert.equal(g.x,0); assert.equal(g.model,values.includes('controller')); assert.equal(g.ray,values.includes('hand'));
       if (g.model) assert.ok(Math.abs(g.modelWidth-desktop)<=1);
-      if (g.ray) { assert.ok(g.rayTop>g.inputBottom); assert.equal(g.rayX,0); assert.ok(g.rayWidth<120); if(rayTop!==null)assert.equal(g.rayTop,rayTop); rayTop=g.rayTop; }
+      // Asked for: switches share a settings column two or three to it, so a lone one keeps a column of its own, under Inputs.
+      if (g.ray) { assert.ok(g.rayTop>g.inputBottom); assert.equal(g.rayX,0); assert.ok(Math.abs(g.rayWidth-g.width)<=1, 'Hand ray keeps a column as wide as Inputs'); if(rayTop!==null)assert.equal(g.rayTop,rayTop); rayTop=g.rayTop; }
       await until(`fetch('/api/projects/launcher/portable-run').then(r=>r.json()).then(v=>JSON.stringify(v.values.general?.inputs)===${JSON.stringify(JSON.stringify(values))})`);
     }
     // Publish and Build show the same structure: Run fields are never in their top rows.

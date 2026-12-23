@@ -235,7 +235,12 @@ export const AUDITED_SETUP_RESOURCES = Object.freeze({
   // Re-pinned (design-system layout): design-system.css gains the flex, grid, scroll-area, split-pane and resize-handle rules and takes the
   // settings grid from style.css (2650 -> 2695 and 375 -> 373 markers: --xrb-* properties and the new .xrb-* classes and data attributes);
   // hands.css keeps its 164 markers with one focus rule changed. No visible text, imports or URLs; setup draws none of these layouts.
-  'design-system.css': ['25e89a9319e18a598d474a0233d861c212cdea89f5b4f93bd6236113f6bf2376', 2695, '83efa53750312262cc5f928e18e6136534d290b9edb8cf95846bcfdafaa1ff26'],
+  // Re-pinned (compact fields): design-system.css adds the .xrb-compact-fields grid and its --xrb-compact-field-min and
+  // --xrb-compact-field-sides-min tokens and drops the .xrb-field-switches row it replaces (2695 -> 2704 markers: those --xrb-*
+  // names, the .xrb-switch-sides class they read and the existing spacing tokens they use);
+  // style.css drops the .governor-steppers grid, now .xrb-compact-fields, and adds the line General's switches start under its
+  // dropdowns (still 373: one --xrb-space-stack out, one in). No visible text, imports or URLs; setup draws no settings grid.
+  'design-system.css': ['f5a0b2948162a0e158eca138af52aa2335c6a5903c7e53a28053762f35bb0dad', 2704, '812406bf532e4570dcc23d0a7c4b899a6b884cd9c4815ed3ce92369e0348aa17'],
   // Settings tab alignment, drag cursors and the first Application heading change only panel rules. Setup has neither card;
   // the two added markers are the existing .xrb-tab-dragging class (89 -> 91), with no visible text, imports or URLs added.
   // The App slider row uses three columns only when a unit readout follows the slider, which drops its number-width minimum.
@@ -244,7 +249,7 @@ export const AUDITED_SETUP_RESOURCES = Object.freeze({
   // marker is the existing --xrb-space-stack token (91 -> 92), with no visible text, imports or URLs; setup has no Render card.
   // The Runtime card's own accent Custom dot rule goes, now that design-system.css gives every presets button that dot. Its
   // .xrb-presets-custom selector was the one removed marker (92 -> 91); no visible text, imports or URLs. Setup has no Runtime card.
-  'style.css': ['56d7d5114dddaf87c4ada9a994c16da0a9e3111376dc0a96b4daf457b42c2cc9', 373, 'afb42102def02668422f335fab705bf0bfd14510743ebab7398994cc65e261c7'],
+  'style.css': ['5a4a7008e069c4be1ab1a2065d7d76f38d3873fd4540f5ceb389facb20f357cb', 373, 'eb6bb318e6bf878e93e29f8bd79f2cb1d417e99bd54937660595010d181b21af'],
   // A layer card keeps its grip on the header row: only Layers tab rules change (grip position, title style and width,
   // header wrapping order), with one empty-content row break. The same 53 markers in the same order, shifted; no visible
   // text, imports or URLs. The setup view draws no layer cards.

@@ -15,7 +15,7 @@ export interface RunSwitchModel {
   sides?: SwitchSides | null;
 }
 
-export interface GeneralModel { dropdowns: Array<SelectModel & { label: string }>; switches: RunSwitchModel[]; groupSwitches: boolean }
+export interface GeneralModel { dropdowns: Array<SelectModel & { label: string }>; switches: RunSwitchModel[] }
 
 export interface MouseModel {
   cursor: SelectModel;

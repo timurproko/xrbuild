@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, type ReactNode } from 'react';
-import { Card, CardHeading, ColorField, Field, FoldingTabControls, Grid, Help, NumberInput, NumberSlider, SelectField, Switch, tip } from '../design-system/index.ts';
+import { Card, CardHeading, ColorField, Field, FoldingTabControls, Grid, Help, NumberInput, NumberSlider, SelectField, Switch, packFields, tip } from '../design-system/index.ts';
 import { useFoldingTabs } from '../folding-tabs.ts';
 import type { SettingsModel } from '../types.ts';
 import type { AppControl, LibraryField } from '../types.ts';
@@ -73,7 +73,9 @@ export function AppCard({ model, host }: { model: SettingsModel; host: HTMLEleme
   for (const [index, section] of own.entries()) sections.push({ key: section.key, title: index === 0 ? APP_TITLE : section.title, draw: (frame, first) => (
     <section key={section.key} {...frame} className={`${frame.className} app-own-settings`}>
       {!first ? <h3 className="xrb-section-label">{index === 0 ? APP_TITLE : section.title}</h3> : null}
-      <Grid className="settings-grid">{section.controls.map(control => <Control key={control.kind === 'select' ? control.select.name : control.name} control={control} />)}</Grid>
+      <Grid className="settings-grid">{packFields(section.controls.map(control => ({
+        key: control.kind === 'select' ? control.select.name : control.name, compact: control.kind === 'switch' || control.kind === 'number', node: <Control control={control} />,
+      })))}</Grid>
     </section>
   ) });
   for (const library of libraries) sections.push({ key: libraryKey(library.id), title: library.title, draw: (frame, first) => (

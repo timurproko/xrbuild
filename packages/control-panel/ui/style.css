@@ -189,6 +189,9 @@ body.plugins-page .run-dock, body.plugins-page .stats-dock, body.settings-page .
 }
 .settings-toolbar + .runtime-settings { margin-top: var(--xrb-space-12); }
 .runtime-settings { align-items: start; }
+/* General's switches start the line under its dropdowns, on the grid's own columns: Headset's Hand ray keeps its place
+   while the Controller models dropdown comes and goes beside Inputs. */
+.runtime-settings > .runtime-switches { grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; align-items: start; row-gap: var(--xrb-space-stack); }
 .runtime-settings:empty { display: none; }
 .platform-switch { position: relative; z-index: var(--xrb-z-base); min-width: 0; display: grid; justify-items: start; align-items: start; gap: var(--xrb-space-field); }
 /* Dragging a tab to reorder: the dragged one fades, a bar marks where it lands. */
@@ -485,7 +488,6 @@ dialog.ask .log { max-height: 200px; }
 .settings-subgroup-heading { display: flex; align-items: center; gap: var(--xrb-space-8); min-width: 0; }
 .settings-subgroup-heading > h3 { flex: 1 1 auto; }
 .settings-subgroup-heading > .controller-presets { display: flex; flex: none; font-size: var(--xrb-font-size-md); }
-.governor-steppers { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--xrb-space-stack); min-width: 0; }
 .governor-stepper { display: block; min-width: 0; }
 .settings-empty { margin: 0; }
 .controller-settings-group > .xrb-controller-map { grid-template-columns: minmax(0, 1fr); }

@@ -54,8 +54,6 @@ test('project 2D mode replaces global camera settings and keeps the remaining co
   assert.doesNotMatch(app, /\$\{publicationLink\}/, 'the header shows no published address: the Publish tab\'s Live list does');
   assert.match(app, /function projectFolderAction[\s\S]*id: 'out-path'[\s\S]*id: 'open-dir'/);
   const general = await fs.readFile(new URL('../ui/react/sections/general.tsx', import.meta.url), 'utf8');
-  assert.match(general, /\{groupSwitches && rows\.length \? <div className="xrb-field-switches">\{rows\}<\/div> : rows\}/, 'only plugin switches need a grouped row');
-  assert.match(app, /groupSwitches: !core/);
   assert.doesNotMatch(app, /function runSwitch[^}]*debugSelect/, 'the Debug profile belongs to its own card header');
   assert.match(declarations, /forced: \{ when: EXTERNAL, value: true, reason: '3D displays always run fullscreen\.' \}/);
   assert.match(html, /<div id="display-menu" class="menu xrb-menu" role="menu" aria-label="Display actions" hidden><\/div>/);
