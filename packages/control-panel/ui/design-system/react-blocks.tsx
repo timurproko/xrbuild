@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { installDropdowns, installIcons, installNumberSteppers, installRanges, installTabs, installTooltips } from '/design-system.js';
 import { Arrangements, Cards, Panes, TabStrips } from '/design-system/react-layout.tsx';
-import { Badge, Button, Checkbox, CollapseButton, ColorField, Field, Glyph, Icon, IconButton, Input, NumberInput, NumberSlider, Radio, Select, SelectField, Separator, Slider, Switch, Tabs, Text, Tooltip, type ButtonVariant, type Tone } from '/react/design-system/index.ts';
+import { Badge, Button, Checkbox, CollapseButton, ColorField, CompactFields, Field, Glyph, Icon, IconButton, Input, NumberInput, NumberSlider, Radio, Select, SelectField, Separator, Slider, Switch, Tabs, Text, Tooltip, packFields, type ButtonVariant, type Tone } from '/react/design-system/index.ts';
 
 const pick = (name: string, value: string, options: string[], extra: object = {}) => ({ name, value, options, labels: Object.fromEntries(options.map(option => [option, option[0]!.toUpperCase() + option.slice(1)])), ...extra });
 const state = new URLSearchParams(location.search).get('state') ?? 'fields';
@@ -47,6 +47,20 @@ function Controls() {
         <Field as="div" label="Number slider"><NumberSlider label="Number slider" name="sample-number-slider" min={0} max={100} step={1} defaultValue={40} /></Field>
         <Field as="div" label="Number slider with a unit"><NumberSlider label="Volume" name="sample-number-slider-unit" min={0} max={100} step={1} defaultValue={40} unit="%" /></Field>
         <Field as="div" label="Number slider, disabled"><NumberSlider label="Locked" name="sample-number-slider-disabled" min={0} max={100} step={1} defaultValue={40} disabled /></Field>
+      </div>
+      <h3 className="xrb-section-label">Compact fields</h3>
+      <div className="settings-grid" data-case-row="compact-fields">
+        {packFields([
+          { key: 'volume', compact: false, node: <Field as="div" label="Master volume"><NumberSlider label="Master volume" name="sample-compact-volume" min={0} max={100} step={1} defaultValue={60} unit="%" /></Field> },
+          { key: 'effects', compact: true, node: <Field as="div" label="Sound effects"><Switch name="sample-compact-effects" aria-label="Sound effects" defaultChecked /></Field> },
+          { key: 'ambient', compact: true, node: <Field as="div" label="Ambient sound"><Switch name="sample-compact-ambient" aria-label="Ambient sound" /></Field> },
+        ])}
+        <Field as="div" label="Sync"><Switch name="sample-compact-sync" aria-label="Sync" defaultChecked /></Field>
+        <CompactFields>
+          {['Render', 'Tracking', 'Rate step'].map(label => (
+            <Field key={label} label={`${label}, fps`}><NumberInput label={label} name={`sample-compact-${label.toLowerCase().replace(' ', '-')}`} min={5} max={90} step={5} defaultValue={30} /></Field>
+          ))}
+        </CompactFields>
       </div>
     </div>
   );

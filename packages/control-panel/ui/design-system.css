@@ -167,6 +167,9 @@
   --top-h: 56px; --xrb-header-control-h: 34px;
   /* A dropdown box (.dropdown-btn: base text, 8px padding, 1px border) and a status chip (.state: xs text, 4px padding), both at the normal line height. */
   --xrb-select-h: calc(var(--xrb-font-size-base) * var(--xrb-line-height-normal) + 2 * (var(--xrb-space-8) + 1px)); --xrb-chip-h: calc(var(--xrb-font-size-xs) * var(--xrb-line-height-normal) + 2 * var(--xrb-space-4));
+  /* The narrowest cell of .xrb-compact-fields: an On/Off switch or a number stepper under its label (Ambient sound, Rate step, fps),
+     and one holding a switch with words of its own beside the track (Camera's Orthographic). */
+  --xrb-compact-field-min: 96px; --xrb-compact-field-sides-min: 120px;
   --action-button-w: 96px; --card-head-h: 28px; --card-inline: 18px; --sidebar-w: 290px; --sidebar-compact-w: 270px; --xrb-sidebar-min: var(--sidebar-compact-w); --xrb-tool-sidebar-w: 340px;
   --xrb-workspace-inline: var(--xrb-space-24); --xrb-workspace-block-start: var(--xrb-space-20); --xrb-workspace-block-end: var(--xrb-space-20); --xrb-workspace-gap: var(--xrb-space-20);
   --xrb-workspace-max: 1760px; --xrb-workspace-detail-min: 440px; --xrb-card-gap: var(--xrb-space-16); --xrb-sidebar-head-h: 36px; --xrb-sidebar-head-gap: var(--xrb-space-16);
@@ -837,7 +840,14 @@ button.xrb-search-close { margin-left: auto; }
 /* Preserve two half-row dropdown columns, including an empty second column; only narrow containers use one. */
 .xrb-field-grid.inline { grid-template-columns: repeat(auto-fill, minmax(min(100%, max(200px, calc((100% - var(--xrb-space-stack)) / 2))), 1fr)); gap: var(--xrb-space-stack); }
 .xrb-field-grid.inline > * { min-width: 0; }
-.xrb-field-grid.inline > .xrb-field-switches { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--xrb-space-stack); }
+/* Compact fields: two or three switches or number steppers share one column of a field grid in equal cells, at most three
+   to a line; auto-fit collapses the unused third track, so two fields take half the column each. A cell never gets narrower
+   than --xrb-compact-field-min, or --xrb-compact-field-sides-min beside a switch with side words: a column too narrow for
+   all of them wraps the last onto the next line instead of clipping it. The third is 1px short because a third that rounds
+   up would leave room for two tracks only. */
+.xrb-compact-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, max(var(--xrb-compact-field-min), calc((100% - 2 * var(--xrb-space-stack)) / 3 - var(--xrb-space-1)))), 1fr)); align-items: start; gap: var(--xrb-space-stack); min-width: 0; }
+.xrb-compact-fields:has(.xrb-switch-sides) { --xrb-compact-field-min: var(--xrb-compact-field-sides-min); }
+.xrb-compact-fields > * { min-width: 0; }
 .xrb-sidebar-content > .xrb-sidebar-section:first-child { margin-top: 0 !important; padding-top: 0 !important; border-top: 0 !important; }
 .xrb-sidebar-content > .xrb-sidebar-section:first-child > :first-child { margin-top: 0 !important; }
 .xrb-sidebar-content > .xrb-sidebar-section:not([hidden]) ~ .xrb-sidebar-section:not([hidden]) { margin-top: var(--xrb-space-section); padding-top: 0; border-top: 0; }

@@ -6,6 +6,7 @@ export { Badge } from './badge.tsx';
 export { Button, type ButtonProps, type ButtonVariant } from './button.tsx';
 export { Checkbox, Radio } from './check.tsx';
 export { ColorField } from './color-field.tsx';
+export { CompactFields, packFields, type GridField } from './compact-fields.tsx';
 export { Field } from './field.tsx';
 export { Glyph } from './glyph.tsx';
 export { Icon, IconButton, type IconButtonProps } from './icon.tsx';

@@ -33,13 +33,16 @@ test('Run > Browser has its own Run presets in the Runtime header, General first
     const layout = () => evaluate(`(()=>{
       const grid=document.querySelector('.runtime-settings'), switches=[...grid.querySelectorAll('[role="switch"]')];
       const [display,input]=['display','inputs'].map(name=>grid.querySelector('[name="'+name+'"]').closest('.dropdown').getBoundingClientRect());
-      const [full,camera]=switches.map(s=>s.getBoundingClientRect()), mode=switches[1].nextElementSibling;
+      const camera=switches[1].getBoundingClientRect(), mode=switches[1].nextElementSibling;
+      const [full,cameraField]=switches.map(s=>s.closest('.xrb-field-label').getBoundingClientRect());
       return {switches:switches.map(s=>document.getElementById(s.getAttribute('aria-labelledby')).textContent),
-        aligned:full.top>=display.bottom && Math.abs(full.top-camera.top)<1 && Math.abs(full.left-display.left)<1 && Math.abs(camera.left-input.left)<1,
+        shareDisplayColumn:full.top>=display.bottom && Math.abs(full.top-cameraField.top)<1 && Math.abs(full.left-display.left)<1 && Math.abs(cameraField.right-display.right)<1
+          && Math.abs(full.width-cameraField.width)<1 && cameraField.right<input.left,
         trailing:mode?.getBoundingClientRect().left>camera.right && mode.textContent,
         chips:[...document.querySelectorAll('.display-options label')].map(l=>l.textContent.trim())};})()`);
-    const expected = { switches: ['Fullscreen', 'Camera'], aligned: true, trailing: 'Perspective', chips: ['Dev server'] };
-    assert.deepEqual(await layout(), expected, 'Browser: switches align under Display/Input, only Dev server on the Platform row');
+    // Asked for: switches share a settings column two or three to it, as Adaptive FPS's steppers do; Fullscreen and Camera halve Display's.
+    const expected = { switches: ['Fullscreen', 'Camera'], shareDisplayColumn: true, trailing: 'Perspective', chips: ['Dev server'] };
+    assert.deepEqual(await layout(), expected, 'Browser: Fullscreen and Camera share the column under Display, only Dev server on the Platform row');
     assert.equal(await evaluate(`!!document.querySelector('[data-run-adjust], .run-adjust-dialog, #component-settings .xrb-toggle-pill')`), false, 'no Run dialog and no pills');
 
     assert.equal(await evaluate(`document.querySelector('#act-dev').closest('label').getBoundingClientRect().right === document.querySelector('.settings-toolbar').getBoundingClientRect().right`), true, 'Dev server sits at the end of the Platform row');
@@ -58,10 +61,12 @@ test('Run > Browser has its own Run presets in the Runtime header, General first
     // Editing a field makes the app Custom; choosing the preset puts its values back.
     await evaluate(`document.querySelector('#act-fullscreen').click(); document.querySelector('#act-flat').click()`);
     await until(`!document.querySelector('#act-flat').checked && document.querySelector('#act-flat + .xrb-switch-side')?.textContent==='Orthographic'`);
-    assert.deepEqual(await evaluate(`(()=>{const grid=document.querySelector('.runtime-settings');grid.style.width='320px';
-      const full=grid.querySelector('#act-fullscreen').getBoundingClientRect(), camera=grid.querySelector('#act-flat').getBoundingClientRect(), mode=grid.querySelector('.xrb-switch-side').getBoundingClientRect();
-      const result=[camera.top>full.bottom,Math.abs(camera.left-full.left)<1,mode.left>camera.right && mode.right<=grid.getBoundingClientRect().right];grid.style.width='';return result;})()`),
-      [true, true, true], 'narrow General stacks the switches and keeps the current mode inside the grid');
+    assert.deepEqual(await evaluate(`(()=>{const grid=document.querySelector('.runtime-settings');
+      const at=width=>{grid.style.width=width;
+        const full=grid.querySelector('#act-fullscreen').getBoundingClientRect(), camera=grid.querySelector('#act-flat').getBoundingClientRect(), mode=grid.querySelector('.xrb-switch-side').getBoundingClientRect();
+        return [camera.top>full.bottom,Math.abs(camera.left-full.left)<1,mode.left>camera.right && mode.right<=grid.getBoundingClientRect().right];};
+      const result=[at('320px'),at('200px')];grid.style.width='';return result;})()`),
+      [[false, false, true], [true, true, true]], 'narrow General keeps Fullscreen and Camera on one line while Orthographic fits, then stacks them, the mode inside the grid');
     await until(`document.querySelector('.run-presets [data-presets-button]').classList.contains('xrb-presets-custom')`);
     await evaluate(`document.querySelector('.run-presets [data-presets-button]').click()`);
     await until(`!!document.querySelector('.run-presets [data-preset-id="${stored.id}"]')`);

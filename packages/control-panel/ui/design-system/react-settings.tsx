@@ -29,7 +29,10 @@ const model = {
       { label: 'Display', ...select('display', 'desktop', ['desktop', 'browser'], { desktop: 'Desktop', browser: 'Browser' }) },
       { label: 'Input', ...select('input', 'mouse', ['mouse', 'hands'], { mouse: 'Mouse', hands: 'Hands' }) },
     ],
-    switches: [{ labelId: 'sample-fullscreen-label', label: 'Fullscreen', checked: true, disabled: false, attributes: { id: 'sample-fullscreen' }, inverted: false, sides: null }],
+    switches: [
+      { labelId: 'sample-fullscreen-label', label: 'Fullscreen', checked: true, disabled: false, attributes: { id: 'sample-fullscreen' }, inverted: false, sides: null },
+      { labelId: 'sample-camera-label', label: 'Camera', checked: true, disabled: false, attributes: { id: 'sample-camera' }, inverted: false, sides: { on: 'Perspective' } },
+    ],
   },
   mouse: full ? {
     cursor: select('cursor', 'ring', ['auto', 'arrow', 'ring'], { auto: 'Auto', arrow: 'Arrow', ring: 'Ring' }),

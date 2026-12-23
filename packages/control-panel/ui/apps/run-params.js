@@ -766,8 +766,7 @@ function generalModel(rp, { renderShown = true } = {}) {
   const projectionWaiting = core && !rp.runShown && !view.facts.running;
   const switches = fields.filter(f => f.group === 'switches' || (f.group === 'render' && !renderShown)).map(f =>
     runSwitchModel(projectionWaiting && f.id === 'flat' ? { ...f, disabled: true } : f, core));
-  // Fullscreen and Camera Projection each take a grid cell; plugin switches keep their own line.
-  return dropdowns.length || switches.length ? { dropdowns, switches, groupSwitches: !core } : null;
+  return dropdowns.length || switches.length ? { dropdowns, switches } : null;
 }
 
 /**

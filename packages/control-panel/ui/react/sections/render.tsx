@@ -1,4 +1,4 @@
-import { Field, Grid, NumberInput, SelectField, tip } from '../design-system/index.ts';
+import { CompactFields, Field, Grid, NumberInput, SelectField, packFields, tip } from '../design-system/index.ts';
 import { registerSection, type SectionProps } from '../registry.ts';
 import type { GovernorStepperModel, RenderModel } from '../types.ts';
 import { RunSwitch } from './general.tsx';
@@ -16,27 +16,32 @@ function GovernorStepper({ s }: { s: GovernorStepperModel }) {
   );
 }
 
-/** Adaptive FPS: the Sync render with tracking switch, then its three steppers in one row beside it. */
+/** Adaptive FPS: the Sync render with tracking switch, then its three steppers sharing the column beside it. */
 function AdaptiveFps({ toggle, steppers }: NonNullable<RenderModel['syncRender']>) {
   return (
     <section className="xrb-stack settings-subgroup xrb-section-divider adaptive-fps-settings" aria-labelledby="settings-adaptive-fps-label">
       <h3 className="xrb-section-label" id="settings-adaptive-fps-label">Adaptive FPS</h3>
       <Grid className="settings-grid">
         <RunSwitch f={toggle} />
-        {steppers.length ? <div className="governor-steppers">{steppers.map(s => <GovernorStepper key={s.name} s={s} />)}</div> : null}
+        {steppers.length ? <CompactFields className="governor-steppers">{steppers.map(s => <GovernorStepper key={s.name} s={s} />)}</CompactFields> : null}
       </Grid>
     </section>
   );
 }
 
-/** Saved Render choices; while the app runs the same controls apply to that run only. Sync render with tracking is a Run switch. */
+/**
+ * Saved Render choices, dropdowns a column each and switches two or three to a column; while the app runs the same
+ * controls apply to that run only. Sync render with tracking is a Run switch.
+ */
 function Render({ model }: SectionProps) {
   const { selects, switches = [], syncRender } = model.render!;
   return (
     <>
       <Grid className="settings-grid">
-        {selects.map(select => <SelectField key={select.name} {...select} />)}
-        {switches.map(f => <RunSwitch key={f.labelId} f={f} />)}
+        {packFields([
+          ...selects.map(select => ({ key: select.name, compact: false, node: <SelectField {...select} /> })),
+          ...switches.map(f => ({ key: f.labelId, compact: true, node: <RunSwitch f={f} /> })),
+        ])}
       </Grid>
       {syncRender ? <AdaptiveFps {...syncRender} /> : null}
     </>

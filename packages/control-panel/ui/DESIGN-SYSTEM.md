@@ -86,6 +86,7 @@ Use `showErrorDialog({ title, message, details, retry?, restart? })` from `error
 - `xrb-switch` thumb: a usable switch always has a white thumb (`--switch-thumb`, with a soft shadow), off on its track and on its accent track, so it reads as clickable in either position. Only a disabled switch is greyed: muted thumb, faded control, muted label, default cursor.
 - Field labels align content at the top and field grids top-align each label/control group, so validation help never stretches title-to-control spacing or shifts the neighboring control. Checkbox grids use an 8px row gap and the shared stack gap between columns. Color groups have no leading divider.
 - Layout: spacing tokens (`--xrb-space-field`, `--xrb-space-stack`, `--xrb-space-section`) feed `xrb-stack`, `xrb-control-group`, `xrb-button-row`, `xrb-field-grid`, `xrb-toggle-grid`, `xrb-sidebar-content`, and `xrb-sidebar-section`; products should not add margins between component children.
+- Compact fields: switches and number steppers are narrow, so two or three of them share one column of a settings or field grid (`xrb-compact-fields`): two take half the column each, three a third each, as Render's Adaptive FPS steppers do. Dropdowns, sliders and text fields keep a column of their own. A cell is never narrower than `--xrb-compact-field-min` (96px), or `--xrb-compact-field-sides-min` (120px) when it holds a switch with words of its own beside the track; a column too narrow for all of them wraps the last onto the next line. In React, `packFields` lays a grid's fields out in this way (four consecutive switches make two pairs, never three and one alone) and `CompactFields` groups fields by hand.
 - Reveal motion: `setRevealed()` animates conditional blocks with shared height/fade motion, can resume from an elapsed time after re-rendering, and respects reduced-motion preferences.
 - App-settings writes are silent. On failure only, the action row shows `Not saved.` with the existing Retry/Reload icon buttons; full diagnostics remain in its tooltip and accessible text. Feedback stays within the Run row's existing height, and Run waits for pending writes and refuses failed unsaved choices.
 - `xrb-help`: secondary helper text. Add `field-error` for validation: inputs and dropdowns keep their normal surface/focus treatment while the helper typography changes to the semantic error color. `enhanceHelpText()` normalizes plain helper copy to a capitalized sentence ending in a period.
@@ -122,12 +123,13 @@ Pages may draw parts of the panel with React (see `docs/ui-components.md`, "Reac
 | `Slider` | | disabled; arrow, Home, End and Page keys natively |
 | `NumberSlider` | optional `unit`; controlled with `value` and `onChange(number)` or uncontrolled | disabled, `invalid`; one grid class, `xrb-number-slider` |
 | `ColorField` | | disabled, `error` |
+| `CompactFields`, `packFields` | two or three fields to a column; `packFields` groups each run of switches and steppers | wraps the last field when the column is too narrow |
 | `Badge` | `tone` neutral, none, ok, warn (also `busy`), err, rebuild, live, run | |
 | `Separator` | `orientation` horizontal, vertical | decorative or announced |
 | `Tooltip`, `tip` | | |
 | `Text`, `Help` | `variant` body, label, help, mono; `tone` default, muted, error | |
 
-`Field` and `Glyph` sit beside them. The Design gallery case **React blocks** has a state for each group (Buttons, icons and tooltips; Text, badges and separators; Fields and selects; Inputs, checkboxes and radios; Switches, numbers and sliders; Tabs and collapse heading) showing every variant, size and state above.
+`Field` and `Glyph` sit beside them. The Design gallery case **React blocks** has a state for each group (Buttons, icons and tooltips; Text, badges and separators; Fields and selects; Inputs, checkboxes and radios; Switches, numbers and sliders, with compact fields; Tabs and collapse heading) showing every variant, size and state above.
 
 ### Layout and container components
 
