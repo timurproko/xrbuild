@@ -16,14 +16,14 @@ The maintainer integration decision accepts these scenarios:
   "archive": "openspec/changes/archive/2026-12-23-update-merges-into-branch/",
   "acceptanceManifest": "openspec/changes/archive/2026-12-23-update-merges-into-branch/acceptance.md",
   "finalizedDate": "2026-12-23",
-  "specBaseSha": "7c36a9843e0e41044404e725023e932eb68f6ca0",
+  "specBaseSha": "53dd4f82979b24adb71325dd58f65e35e23cf69a",
   "acceptanceScenarios": [
     "A branch with its own commits and uncommitted work receives the fetched default and keeps its name and work.",
     "A same-line clash holds the branch quietly and names the files in Logs and the Update tooltip.",
     "An interrupted merge write is finished by the next Update."
   ],
   "archiveDigest": "6d2265de3e683bddb02a2d709c799c9f9825cca1c18239319c29728e922e8f6b",
-  "specDigest": "159fe494e4e8adaeb6ff0aba2d6179a7fade561cf9d09fb8d629b4c7b3659757",
+  "specDigest": "c6e50b69e988a13e7074471af310316529966bd3f8f2748571c3b0651e4590a4",
   "tasksDigest": "6ce4d53e69a636991e29b7b1fb192f659a7476f90a8eabeddc00cd12851c644e",
   "evidenceDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
   "knownGaps": []
