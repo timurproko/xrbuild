@@ -8,7 +8,7 @@
 
 - [x] 2.1 Switch only when the hidden page's startup reads finished and no press, key or write is under way; load it again after a write, a further development change or a changed address.
 - [x] 2.2 Restore the saved view in the shown page and drop the restart handoff (`ui/page-loading.js`); show a carried Update notice only once the page is shown (`ui/update-notice.js`).
-- [x] 2.3 Cover the background swap with unit tests and a browser test that keeps prerendering on.
+- [x] 2.3 Cover the background swap with a browser test that keeps prerendering on, reaching the page through its tab (`test/browser-fixture.ts`).
 
 ## 3. Keep the held reload as the fallback
 
