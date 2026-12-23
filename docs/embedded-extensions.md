@@ -142,7 +142,7 @@ can publish missing defaults: a complete temporary file is published with an exc
 file is never replaced. Filesystems without hard-link support fail rather than falling back to partial writes.
 Malformed JSON, invalid known values, unsafe links and oversized files are diagnosed without echoing their contents.
 Unknown fields remain on disk; new missing fields use defaults in memory without rewriting the user's file. A field with `shownWhen: <boolean runtime setting>` belongs to that setting's Settings section and opens beneath its
-switch while it is on (`advanced: true` folds it), with a Save that sends only that section's fields; only that explicit Save rewrites the file, requiring the
+switch while it is on (`advanced: true` folds it); a committed change to one of its fields saves only that section's fields, with the spinner at the top right of the plugin's settings, and no Save button is drawn. Each save rewrites the file, requiring the
 loaded content revision, validating declared values, keeping unknown fields and replacing it atomically while plugins
 are idle. A publisher may report `configured: false` with a bounded reason; the panel then shows it as not
 configured, without its origin, and refuses publication.
@@ -154,7 +154,7 @@ the draft values of the fields named in the field's `dependsOn` (at most eight, 
 when the field is shown and again when a dependency changes, caps them at 200, validates every string (bounded, no
 control characters, unique values) and shows `problem` as the field's hint; an invalid answer becomes a generic
 problem. Settings renders the shared dropdown; a field whose dependency is empty is disabled. A saved value that is no
-longer offered stays selected and is flagged, and Save refuses a changed value that is not among the options offered
+longer offered stays selected and is flagged, and the save refuses a changed value that is not among the options offered
 for the current dependency values. The saved value is the option `value`; `choice` fields are config only, and a
 choice default must be valid text (normally empty).
 

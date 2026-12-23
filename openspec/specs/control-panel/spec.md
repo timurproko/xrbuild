@@ -4847,6 +4847,10 @@ The Plugins page (installed plugin list, plugin detail, switches and configurati
 - **WHEN** a configuration field is edited and the page is drawn again
 - **THEN** the typed value stays and the plugin shows Not saved until saved
 
+#### Scenario: Configuration saves on change
+- **WHEN** a configuration field is changed and committed
+- **THEN** the plugin saves it at once, showing the saving spinner at the top right of its settings heading, and no Save button is drawn for any configuration group
+
 ### Requirement: React status bar and console
 
 The shared status bar, console drawer and rebuild dialog SHALL be drawn with React on every panel page while keeping their DOM ids, classes, data attributes and console API. Contributed console tabs SHALL keep their body, toolbar and strip slots.
