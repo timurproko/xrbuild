@@ -544,7 +544,8 @@ Once, it also removes test folders that older repository tests left in your syst
 reviewed literal prefix from this repository's tests (for example `panel-host-`) plus exactly six generated characters,
 whose content looks like a test fixture. Folders with a link, a KEEP marker, key-like files, a Git repository (other
 than the old `finalize-` fixture), or recent writes are listed and left; nothing is checked while a repository test
-runs. A completed pass is recorded in `<home>/.xrb/maintenance/test-temp-migration-v1.json` and is not repeated.
+runs. A completed pass is recorded in `<home>/.xrb/state/test-temp-migration-v1.json` and is not repeated; a receipt
+that earlier versions wrote to `<home>/.xrb/maintenance/` still counts.
 
 Tests allocate temporary folders only with `temporaryDirectory`/`temporaryDirectorySync` from
 `@xr-build/test-runner/temp` (embedded tests: `@xr-build/plugin-api/testing-temp`), with `onTeardown` for servers and

@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { LEGACY_PREFIXES, RECEIPT, legacyPrefix, legacyTempCandidates, migrateLegacyTestTemps } from '../legacy-temp.mjs';
+import { LEGACY_PREFIXES, LEGACY_RECEIPT, RECEIPT, legacyPrefix, legacyTempCandidates, migrateLegacyTestTemps } from '../legacy-temp.mjs';
 import { onTeardown, temporaryDirectory } from '../temp.mjs';
 
 const exists = file => fs.lstat(file).then(() => true, () => false);
@@ -67,8 +67,21 @@ test('legacy temp migration removes only exact source-proven fixtures once', asy
   assert.equal(second.status, 'complete'); assert.deepEqual(second.removed.map(r => r.name), ['panel-empty-recnt1']);
   const receipt = JSON.parse(await fs.readFile(path.join(home, RECEIPT), 'utf8'));
   assert.equal(receipt.status, 'complete'); assert.ok(receipt.left.some(r => r.name === 'worktree-git123'), 'what was left, and why, is recorded');
+  assert.deepEqual(await fs.readdir(path.join(home, '.xrb')), ['state'], 'the private cleanup ledger folder is left for the ledger to create');
   const replanted = await fixture(temp, 'panel-host-zzz999');
   assert.equal((await migrateLegacyTestTemps({ tempRoot: temp, home })).status, 'already-complete');
   assert.ok(await exists(replanted), 'the one-time migration is not a recurring sweep');
   await assert.rejects(migrateLegacyTestTemps({ tempRoot: temp }), /selected XR Build home/);
+});
+
+test('a pass recorded where earlier versions kept the receipt is not repeated', async t => {
+  const temp = await temporaryDirectory(t, { prefix: 'systemp' }), home = await temporaryDirectory(t, { prefix: 'home' });
+  await fs.mkdir(path.dirname(path.join(home, LEGACY_RECEIPT)), { recursive: true });
+  await fs.writeFile(path.join(home, LEGACY_RECEIPT), JSON.stringify({ purpose: 'xr-build-test-temp-migration', version: 1, status: 'complete', completed: '2026-12-01T00:00:00.000Z' }));
+  const fixtureLeft = await fixture(temp, 'panel-host-abc123');
+  const result = await migrateLegacyTestTemps({ tempRoot: temp, home });
+  assert.equal(result.status, 'already-complete');
+  assert.equal(result.receipt, path.join(home, LEGACY_RECEIPT));
+  assert.ok(await exists(fixtureLeft));
+  assert.equal(await exists(path.join(home, RECEIPT)), false);
 });
