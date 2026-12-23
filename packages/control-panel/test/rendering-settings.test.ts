@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { AMBIENT_OCCLUSION_MODES, ANTIALIAS_LABELS, ANTIALIAS_MODES, QUALITY_PRESETS, RENDER_PROFILES, RENDER_SCALE, EYE_WIDTH_LABELS, EYE_WIDTH_MODES, UPSCALER_LABELS, UPSCALER_TYPES, UPSCALE_LABELS, UPSCALE_MODES } from '@app/runtime';
 import { validateManifest } from '../src/projects.ts';
-import { matchingQuality, patchRenderIntent, renderForRuntime, renderIntent, renderValues, RENDER_RECIPES, withRenderIntent } from '../ui/render-settings.js';
+import { matchingQuality, patchRenderIntent, patchSavedRender, renderForRuntime, renderIntent, renderValues, RENDER_RECIPES, withRenderIntent } from '../ui/render-settings.js';
 import { appSourceSync } from './app-source.ts';
 
 const read = (file: string) => readFileSync(new URL(file, import.meta.url), 'utf8');
@@ -114,6 +114,29 @@ test('Eye width validates in app.json, follows the presets and is saved only whe
   assert.deepEqual(patchRenderIntent({}, { preset: 'high' }, { eyeWidth: 'panel' }), { preset: 'high', eyeWidth: 'panel' });
   assert.deepEqual(patchRenderIntent({}, { eyeWidth: 'panel' }, { eyeWidth: null }), {});
   assert.deepEqual(renderForRuntime({ renderingDefaults: { eyeWidth: 'panel' } }, { eyeWidth: 'full' }), { eyeWidth: 'full' });
+});
+
+// Intent: while no app runs, picking a Render field's value that its preset or app already gives keeps no choice for it,
+// for every field, as a run drops it.
+test('a saved Render group keeps no field picked at the value its preset or app gives', () => {
+  const manifest = { name: 'Viewer', rendering: { antialias: 'fxaa' }, renderingDefaults: { ambientOcclusion: 'half', antialias: 'msaa-2', renderScale: 1 } } as const;
+  // Each field inherits from the app's defaults (Ambient Occlusion Half, Render scale 100%), its own app.json choice (FXAA over
+  // its default MSAA 2x) or the panel's defaults (Eye width Full, Upscale Off).
+  for (const [key, other, inherited] of [['ambientOcclusion', 'off', 'half'], ['antialias', 'off', 'fxaa'], ['renderScale', 1.25, 1],
+    ['eyeWidth', 'panel', 'full'], ['upscale', '50', 'off']] as const) {
+    assert.deepEqual(patchSavedRender(manifest, {}, { [key]: other }), { [key]: other }, `${key}: another value is saved`);
+    assert.deepEqual(patchSavedRender(manifest, { [key]: other }, { [key]: inherited }), {}, `${key}: the inherited value clears the saved choice`);
+  }
+  assert.deepEqual(patchSavedRender(manifest, { antialias: 'off', renderScale: 1.25 }, { antialias: 'fxaa' }), { renderScale: 1.25 }, 'the other choices stay');
+  assert.deepEqual(patchSavedRender(manifest, { upscale: '50' }, { upscaler: 'linear' }), { upscale: '50' }, 'Type at its default Linear saves nothing');
+  // A saved preset replaces the app's own choices, so the preset's values are what a field inherits.
+  assert.deepEqual(patchSavedRender(manifest, { preset: 'high', ambientOcclusion: 'off' }, { ambientOcclusion: 'full' }), { preset: 'high' });
+  assert.deepEqual(patchSavedRender(manifest, { preset: 'high' }, { antialias: 'fxaa' }), { preset: 'high', antialias: 'fxaa' }, 'FXAA differs from High');
+  assert.deepEqual(patchSavedRender(manifest, { preset: 'high', antialias: 'fxaa' }, { antialias: 'msaa-2' }), { preset: 'high' });
+  assert.deepEqual(patchSavedRender({ renderingPreset: 'low' }, { eyeWidth: 'full' }, { eyeWidth: 'panel' }), {}, 'an app\'s own preset gives Panel');
+  // A field whose value the app does not give while idle is saved as picked, and Default still clears it.
+  assert.deepEqual(patchSavedRender({}, { antialias: 'fxaa' }, { antialias: 'off' }), { antialias: 'off' });
+  assert.deepEqual(patchSavedRender(manifest, { antialias: 'off', renderScale: 1.25 }, { antialias: null }), { renderScale: 1.25 });
 });
 
 // Captain's rule: a new app starts with Anti-aliasing Off, Ambient Occlusion Off and Render scale 100%.

@@ -285,3 +285,51 @@ test('Eye width shows Full and Panel and no Default, idle and running, and one v
     });
   } finally { panel.liveHands = null; panel.nativeHandPolicy = null; panel.runner.s = idle; f.server.hub.send('run', idle); }
 });
+
+// Intent: while no app runs, picking the value a Render field's preset or app already gives keeps no choice for it, for every
+// field, as a run drops it; Default leaves that field's list once nothing is chosen.
+test('Picking the value a Render field\'s preset or app gives saves no choice for it while no app runs', { skip: !process.env.XRB_TEST_BROWSER, timeout: 45_000 }, async t => {
+  const f = await componentSettingsFixture(t, { launcher: { rendering: { antialias: 'fxaa' }, renderingDefaults: { ambientOcclusion: 'half', antialias: 'msaa-2', renderScale: 1 } } });
+  const client = runSettingsClient(f.server.url);
+  await withBrowser(async ({ navigate, evaluate }) => {
+    const until = async (expression: string) => { for (let i = 0; i < 100; i++) { if (await evaluate(expression)) return; await sleep(50); } assert.fail(expression); };
+    const dropdown = (field: string) => `document.querySelector('[name="rendering.${field}"]').closest('.dropdown')`;
+    const shows = (field: string, label: string) => until(`${dropdown(field)}.querySelector('.xrb-option-label').textContent.trim() === ${JSON.stringify(label)}`);
+    const pick = (field: string, label: string) => evaluate(`${dropdown(field)}.querySelector('button').click(); [...document.querySelectorAll('.dropdown-list [role="option"]')].find(o=>o.textContent.trim()===${JSON.stringify(label)}).click()`);
+    const options = async (field: string) => {
+      await evaluate(`${dropdown(field)}.querySelector('button').click()`);
+      const labels = await evaluate(`[...document.querySelectorAll('.dropdown-list [role="option"]')].map(o=>o.textContent.trim())`);
+      await evaluate(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))`);
+      return labels;
+    };
+    const saved = async (expected: object | undefined) => {
+      for (let i = 0; i < 80 && !isDeepStrictEqual((await client.view('launcher')).values.render, expected); i++) await sleep(50);
+      assert.deepEqual((await client.view('launcher')).values.render, expected);
+    };
+    await navigate(f.server.url, '!!document.querySelector(\'[data-id="launcher"]\')');
+    await evaluate(`document.querySelector('[data-id="launcher"]').click(); document.querySelector('#settings-tab-render').click()`);
+    await until(`!!document.querySelector('[name="rendering.upscale"]')`);
+    // Inherited from the app's defaults (Half, 100%), its own app.json choice (FXAA over its default MSAA 2x) and the panel's
+    // defaults (Full, Off).
+    for (const [field, other, value, inherited] of [['ambientOcclusion', 'Off', 'off', 'Half'], ['antialias', 'Off', 'off', 'FXAA'],
+      ['renderScale', '125%', 1.25, '100%'], ['eyeWidth', 'Panel', 'panel', 'Full'], ['upscale', '50%', '50', 'Off']] as const) {
+      await shows(field, inherited);
+      await pick(field, other);
+      await saved({ [field]: value });
+      await shows(field, other);
+      await pick(field, inherited);
+      await saved(undefined);
+      await shows(field, inherited);
+      assert.ok(!(await options(field)).includes('Default'), `${field}: nothing is chosen, so its list has no Default`);
+    }
+    // A saved preset replaces the app's own choices, so a field inherits the preset's value.
+    await pick('quality', 'High');
+    await saved({ preset: 'high' });
+    await pick('antialias', 'FXAA');
+    await saved({ preset: 'high', antialias: 'fxaa' });
+    await shows('quality', 'Custom');
+    await pick('antialias', 'MSAA 2x');
+    await saved({ preset: 'high' });
+    await shows('quality', 'High');
+  });
+});
