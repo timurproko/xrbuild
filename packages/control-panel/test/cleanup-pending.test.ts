@@ -324,13 +324,14 @@ test('the ledger folder is created private to the current user below a drive roo
   assert.equal(icacls.status, 0, icacls.stdout + icacls.stderr);
   await recordCleanupOutcome(ledger, f.outcome('a'), { now: f.now });
   assert.deepEqual((await readCleanupLedger(ledger)).items.map(item => path.basename(item.path)), ['a']);
-  const read = spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', `$a=Get-Acl -LiteralPath '${path.dirname(ledger).replaceAll("'", "''")}'; $id=[System.Security.Principal.SecurityIdentifier];
-ConvertTo-Json @{ me=[System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value; owner=$a.GetOwner($id).Value; protected=$a.AreAccessRulesProtected; rules=@($a.GetAccessRules($true,$true,$id) | ForEach-Object { $_.IdentityReference.Value }) }`], { encoding: 'utf8', windowsHide: true });
+  // Only .NET calls: Windows PowerShell started from PowerShell 7 (as on CI runners) cannot load Get-Acl's module.
+  const read = spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', `$a=[System.IO.DirectoryInfo]::new('${path.dirname(ledger).replaceAll("'", "''")}').GetAccessControl(); $id=[System.Security.Principal.SecurityIdentifier];
+[System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value; $a.GetOwner($id).Value; $a.AreAccessRulesProtected; foreach($r in $a.GetAccessRules($true,$true,$id)){$r.IdentityReference.Value}`], { encoding: 'utf8', windowsHide: true });
   assert.equal(read.status, 0, read.stderr);
-  const acl = JSON.parse(read.stdout);
-  assert.equal(acl.owner, acl.me);
-  assert.equal(acl.protected, true, 'nothing is inherited from the drive root');
-  assert.deepEqual(acl.rules, [acl.me]);
+  const [me, owner, isProtected, ...rules] = read.stdout.trim().split(/\r?\n/);
+  assert.equal(owner, me);
+  assert.equal(isProtected, 'True', 'nothing is inherited from the drive root');
+  assert.deepEqual(rules, [me]);
 });
 
 test('a writer racing the first creation of the ledger folder never sees it before it is restricted', async t => {
