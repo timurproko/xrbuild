@@ -174,7 +174,7 @@ Update SHALL leave workspace plugin settings, panel layout/settings, untracked p
 
 ### Requirement: Update merges the fetched default into the workspace branch
 
-Update SHALL bring the freshly fetched default into the workspace's current branch when it has uncommitted work or commits missing from the default. A branch with no commits of its own SHALL fast-forward, keeping its name and tracking. A branch with its own commits SHALL receive a merge commit (parents HEAD and the fetched commit, message `Merge origin/<default> into <branch>`) built by `git merge-tree --write-tree` and advanced through the recoverable checkout.
+Update SHALL bring the freshly fetched default into the workspace's current branch when it has uncommitted work or commits missing from the default. A branch with no commits of its own SHALL fast-forward, keeping its name and tracking. A branch with its own commits SHALL receive a merge commit (first parent HEAD, second the fetched commit, message `Merge origin/<default> into <branch>`) built by `git merge-tree --write-tree` and advanced through the recoverable checkout.
 
 #### Scenario: Branch behind only
 - **WHEN** the workspace branch has uncommitted work and no commits outside the fetched default
@@ -182,7 +182,7 @@ Update SHALL bring the freshly fetched default into the workspace's current bran
 
 #### Scenario: Checkpoint commits and uncommitted work
 - **WHEN** the branch has its own commits plus staged, unstaged and untracked work and the default gained commits
-- **THEN** the branch gets a merge commit with parents HEAD and the fetched commit, and every piece of local work is unchanged
+- **THEN** the branch gets a merge commit whose first parent is HEAD and second the fetched commit, and every piece of local work is unchanged
 
 #### Scenario: Committed merge conflicts
 - **WHEN** merging the fetched default into the branch conflicts
@@ -214,7 +214,7 @@ During Update, on the default branch and on a live branch, tracked files under `
 
 ### Requirement: Edits outside projects merge with incoming changes
 
-On a workspace branch other than the default, a tracked file outside protected user data that the person edited and incoming also changed SHALL be merged into the working copy with `git merge-file`, kept only when clean. A staged edit SHALL also be merged in the index, so committing it keeps the incoming lines.
+On a workspace branch other than the default, a tracked file outside protected user data that the person edited and incoming also changed SHALL be merged into the working copy with `git merge-file`, kept only when clean. A staged edit SHALL also be merged in the index, so committing it keeps the incoming lines. On the default branch only `projects/` files are planned, and only when Update fast-forwards; other overlaps keep the checkout's refusal.
 
 #### Scenario: Staged edit on other lines
 - **WHEN** the person staged an edit to a tracked plugin file and incoming changes other lines of it
@@ -226,7 +226,7 @@ On a workspace branch other than the default, a tracked file outside protected u
 
 ### Requirement: Unmergeable edits hold the workspace
 
-A same-line clash, an untracked or ignored file at an incoming path, a deleted file that incoming changes or an edited file whose type incoming changes SHALL hold the workspace like a commit conflict, naming the files, instead of failing the Update.
+On a workspace branch other than the default, outside `projects/`, a same-line clash, an untracked or ignored file at an incoming path, a deleted file that incoming changes or an edited file whose type incoming changes SHALL hold the workspace like a commit conflict, naming the files, instead of failing the Update.
 
 #### Scenario: Same-line clash, untracked collision or deletion
 - **WHEN** the edit clashes on the same lines, or an untracked file sits at an incoming path, or the person deleted a file incoming changes
@@ -234,7 +234,7 @@ A same-line clash, an untracked or ignored file at an incoming path, a deleted f
 
 ### Requirement: Owed merges are redone
 
-Merges owed to the working copy SHALL be written before the checkout's recovery journal is retired, so a failed or interrupted write is redone by the next Update, even after the person committed. On the default branch only `projects/` files are planned this way, and only when Update fast-forwards.
+Merges owed to the working copy SHALL be written before the checkout's recovery journal is retired, so a failed or interrupted write is redone by the next Update, even after the person committed.
 
 #### Scenario: Merge write fails
 - **WHEN** writing a merged file fails after the branch moved and the person then commits another file
