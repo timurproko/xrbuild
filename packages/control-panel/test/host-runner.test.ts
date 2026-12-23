@@ -4,7 +4,7 @@ import { spawn } from 'node:child_process';
 import path from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
-import { encodeSetCameras, encodeSetProjection, encodeSetView, HostRunner, parseHostLine, taskkill } from '../src/host-runner.ts';
+import { encodeSetCameras, encodeSetProjection, encodeSetView, HostRunner, hostLaunchArgs, parseHostLine, taskkill } from '../src/host-runner.ts';
 
 // Intent (docs/debug.md): Stop closes the hidden host through normal window shutdown rather than waiting for forced termination.
 // The start-up and exit limits bound only Windows PowerShell's own speed: on a loaded CI runner the fixture once took
@@ -379,4 +379,14 @@ test('Stop before the host has answered cancels the start; a late answer reaches
   const first = f.start(); first.catch(() => {}); await new Promise<void>(resolve => { const look = () => f.runner.state().channelUrl ? resolve() : void setTimeout(look, 10); look(); });
   const pid = f.runner.state().pid!; await f.runner.stop(2000); await assert.rejects(first, /cancelled/); assert.equal(f.runner.state().phase, 'idle'); assert.deepEqual([...new Set(f.kills)], [pid]);
   await f.start(undefined); assert.equal(f.runner.state().phase, 'running', 'a run on the primary screen needs no answer'); assert.notEqual(f.runner.state().pid, pid);
+});
+
+// Intent (XR2-415 part present-next-refresh): the pc-checks present check starts the host with Sync render with tracking off and the
+// present option off, then on; a run that names neither keeps the app's saved settings.
+test('host launch options become host arguments only when named', () => {
+  assert.deepEqual(hostLaunchArgs(undefined), []);
+  assert.deepEqual(hostLaunchArgs({}), []);
+  assert.deepEqual(hostLaunchArgs({ syncRender: false }), ['--frame-governor=off']);
+  assert.deepEqual(hostLaunchArgs({ syncRender: false, presentNextRefresh: true }), ['--frame-governor=off', '--present-next-refresh=on']);
+  assert.deepEqual(hostLaunchArgs({ syncRender: true, presentNextRefresh: false }), ['--frame-governor=on']);
 });

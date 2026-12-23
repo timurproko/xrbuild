@@ -79,6 +79,8 @@ class Presenter {
   HANDLE frameWaitable() const { return frameWaitable_; }
   // Set before createDevice(): make the swap chain waitable (see frameWaitable()).
   bool waitable = false;
+  // The refresh period of the monitor the window is on, in ms; 1000/60 when Windows does not say.
+  double refreshMs() const;
   void present();  // draws the page texture to the back buffer and presents with vsync
   void presentBlack();
   // Saves the current page texture (both eyes side by side) as a PNG. For diagnostics.

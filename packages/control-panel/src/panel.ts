@@ -67,7 +67,7 @@ import { DeliveredAppInputBroker } from './delivered-app-input.ts';
 import { RecordedInputBroker } from './recorded-input.ts';
 import { nativeInputDocumentPolicy, nativeInputKinds } from './recorded-input-policy.ts';
 import type { ManagedInputRoute } from './managed-recorded-input.ts';
-import { HostRunner, type RunMode, type RunState } from './host-runner.ts';
+import { HostRunner, type HostLaunchOptions, type RunMode, type RunState } from './host-runner.ts';
 import { effectiveSettings, pluginIcon, updatePluginPrefs, pluginPrefsRevision, validateSettings, storedSettings, settingInUseText, handStatusText, type PluginSetting, type SettingValue } from './plugin-manager.ts';
 import { normalizeConfigChoices, PluginConfigConflict, PluginConfigInvalid, readUserPluginConfigState, writeUserPluginConfigAtCommit, type UserPluginConfigState } from './plugin-config.ts';
 import { disabledPluginReferences, pluginByReference, pluginEnabled, pluginOwnsPath, pluginPackageDirs, pluginPreferenceValues, resolvePluginCatalog, discoverProjectCatalog, containedPath, type PluginCatalog } from './extension-catalog.ts';
@@ -130,6 +130,8 @@ const RECYCLE = path.join(path.dirname(fileURLToPath(import.meta.url)), 'recycle
 export interface RunAdmission { receipt?: RunSettingsReceipt; settings?: AdmittedRunSettings }
 export interface RunOptions extends RunAdmission {
   cameraView?: boolean; handTimeline?: boolean;
+  /** Host launch options for this run only. */
+  hostLaunch?: HostLaunchOptions;
   /** The Build platform whose version this run shows (a run started from Build). */
   versionFrom?: string;
 }
@@ -3388,7 +3390,7 @@ ${target.identity.slug}`;
     return nativeInputDocumentPolicy(url, root, origin, children);
   }
 
-  private async runNative(p: Project, mode: RunMode, { settings, cameraView = false, handTimeline = false, versionFrom }: RunOptions & { settings: AdmittedRunSettings }): Promise<void> {
+  private async runNative(p: Project, mode: RunMode, { settings, cameraView = false, handTimeline = false, hostLaunch, versionFrom }: RunOptions & { settings: AdmittedRunSettings }): Promise<void> {
     const m = await this.launchManifest(p, settings), { flat } = settings;
     if (p.readOnly && mode !== 'built') throw new HttpError(409, 'Embedded working sources are not prepared');
     const bundledOutput = p.workingRoot && mode === 'built' ? await effectiveProjectOutput(this.repo, this.workspace, p) : p.readOnly ? await requireProjectOutput(this.repo, this.workspace, p) : null;
@@ -3446,7 +3448,7 @@ ${target.identity.slug}`;
     }
     try {
       await this.runner.start({
-        projectId: p.id, projectName: m.name, mode, debugLayoutIds: [...settings.debug?.layoutIds ?? []], handTimeline, hostExe: fresh.exe, projectDir: p.dir, entryDir: bundledOutput?.entry ?? this.entryOf(p, m),
+        projectId: p.id, projectName: m.name, mode, debugLayoutIds: [...settings.debug?.layoutIds ?? []], handTimeline, hostLaunch, hostExe: fresh.exe, projectDir: p.dir, entryDir: bundledOutput?.entry ?? this.entryOf(p, m),
         acquisitionHelper: selection.handPolicy === 'native' ? path.join(path.dirname(fresh.exe), 'xrb-acquisition.exe') : undefined,
         rawSources,
         recordedInput: { enabledKinds: nativeInputKinds(selection.inputs ?? [], selection.handPolicy === 'native'), approveDocument: (url, root) => this.nativeRecordedDocument(url, root) },
@@ -3801,11 +3803,12 @@ ${target.identity.slug}`;
         return true;
       }
       case 'run': {
-        const { receipt, mode, cameraView, versionFrom, handTimeline } = actionBody<{ mode?: RunMode; cameraView?: boolean; versionFrom?: string; handTimeline?: boolean }>(await readJson(req), ['mode', 'cameraView', 'versionFrom', 'handTimeline']);
-        for (const [name, value] of Object.entries({ handTimeline, cameraView })) if (value !== undefined && typeof value !== 'boolean') throw new HttpError(400, `${name} must be a boolean`);
+        const { receipt, mode, cameraView, versionFrom, handTimeline, presentNextRefresh, syncRender } = actionBody<{ mode?: RunMode; cameraView?: boolean; versionFrom?: string; handTimeline?: boolean; presentNextRefresh?: boolean; syncRender?: boolean }>(await readJson(req), ['mode', 'cameraView', 'versionFrom', 'handTimeline', 'presentNextRefresh', 'syncRender']);
+        for (const [name, value] of Object.entries({ handTimeline, cameraView, presentNextRefresh, syncRender })) if (value !== undefined && typeof value !== 'boolean') throw new HttpError(400, `${name} must be a boolean`);
+        const hostLaunch: HostLaunchOptions | undefined = presentNextRefresh === undefined && syncRender === undefined ? undefined : { presentNextRefresh, syncRender };
         const runMode = mode === 'dev' ? 'dev' : 'built';
         // A run started from Build shows the version Build shows (its own platform's), not the Run platform's.
-        const admitted: RunOptions = { settings: await this.admitLaunch(p, 'native-run', { receipt }), cameraView, handTimeline,
+        const admitted: RunOptions = { settings: await this.admitLaunch(p, 'native-run', { receipt }), cameraView, handTimeline, hostLaunch,
           ...(typeof versionFrom === 'string' && versionFrom in this.packagingChoicesOf(this.manifestOf(p)) ? { versionFrom } : {}) };
         const launch = (ctx?: JobContext) => this.actionProjectLock(p, ctx, async () => {
           if (runMode === 'built' && (!p.readOnly || !(await requireProjectOutput(this.repo, this.workspace, p).catch(() => null)))) {
@@ -3824,7 +3827,7 @@ ${target.identity.slug}`;
         if (await this.preparationNeeded({ action: 'run', native: true }) || this.jobs.conflict('run', p.id)) {
           if (await this.desktopSetup.isBusy()) throw new HttpError(409, 'Wait for desktop setup to finish before running.');
           const job = this.startJob('run', p.id, `prepare and run: ${p.manifest?.name ?? p.id}`, ctx => this.cancellableLaunch(ctx, async () => { await launch(ctx); return { launched: true }; }),
-            null, null, null, { key: `run\0${p.id}\0${runMode}${handTimeline === true ? '\0hand-timeline' : ''}` });
+            null, null, null, { key: `run\0${p.id}\0${runMode}${handTimeline === true ? '\0hand-timeline' : ''}${hostLaunch ? `\0${JSON.stringify(hostLaunch)}` : ''}` });
           sendJson(res, 202, jobSummary(job));
         } else {
           const job = await launch();

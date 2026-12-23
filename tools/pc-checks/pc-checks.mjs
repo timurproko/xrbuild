@@ -27,6 +27,7 @@ export const CHECKS = [
   { id: 'eyewidth', title: 'Eye width Full and Panel', about: () => `Full for ${EYE_WIDTH_S} s, then Panel for ${EYE_WIDTH_S} s, then asks what you saw`, minutes: 3 },
   { id: 'turn', title: 'Turn wait', seconds: 20, about: s => `records the cameras for ${s} s, then replays them with the turn wait off and on`, minutes: 12 },
   { id: 'tune', title: 'Tracker tuning', seconds: 20, about: s => `records the cameras for ${s} s, then compares turn wait, fresh frames, second-hand search, depth sample and smoothing on TensorRT and CUDA`, minutes: 90 },
+  { id: 'present', title: 'Present at the next refresh', about: () => 'Sync off with the option off, then on, 60 s each, with the hand timeline; compares the present path and the delay to the display', minutes: 4 },
 ];
 const secondsOf = (id, options) => options.seconds ?? CHECKS.find(c => c.id === id).seconds;
 const ID_WIDTH = Math.max(...CHECKS.map(c => c.id.length));
@@ -249,12 +250,15 @@ class AppRun {
     for (let i = 0; i < 60 && (state = await this.state()).phase !== 'idle'; i++) await sleep(500);
   }
 
-  async start({ handTimeline }) {
+  /** `launch`: host launch options for this run only, `{ syncRender, presentNextRefresh }` (the panel passes them to the host). */
+  async start({ handTimeline, launch }) {
     await this.stopAny();
+    this.timeline = { id: null, phase: null };
     const view = await api(this.port, 'GET', `/api/projects/${this.id}/portable-run`);
     if (view.platform !== 'desktop') throw new Error(`${this.label}'s Run platform is ${view.platform}. Set it to Desktop in the panel, then run this again.`);
-    const body = handTimeline ? { receipt: view.receipt, handTimeline: true } : { receipt: view.receipt };
+    const body = { receipt: view.receipt, ...(handTimeline ? { handTimeline: true } : {}), ...(launch ?? {}) };
     const started = await api(this.port, 'POST', `/api/projects/${this.id}/run`, body, 600000).catch(error => {
+      if (launch && /presentNextRefresh|syncRender/.test(error.message)) throw new Error('This XR Build cannot start the app with the present option yet. Use Update in the panel menu, then run this again.');
       throw handTimeline && /handTimeline/.test(error.message) ? new Error('This XR Build has no hand timeline yet. Use Update in the panel menu, then run this again.') : error;
     });
     this.started = true;
@@ -462,6 +466,25 @@ export function eyeWidthResults({ full, panel, report, verdict }) {
 const row = (label, values) => `${label.padEnd(26)} p50 ${fmt(pct(values, .5)).padStart(6)}  p95 ${fmt(pct(values, .95)).padStart(6)}  p5 ${fmt(pct(values, .05)).padStart(6)}  n ${values.filter(Number.isFinite).length}`;
 const firstAtOrAfter = (sorted, t, key) => { let lo = 0, hi = sorted.length; while (lo < hi) { const m = (lo + hi) >> 1; if (key(sorted[m]) < t) lo = m + 1; else hi = m; } return lo; };
 
+/**
+ * The display refreshes between the first and last picture the display took, and how many of them showed a picture that an
+ * earlier refresh already showed. A refresh is counted from the time of its DXGI sync, on the grid of the median gap between
+ * syncs (the display's refresh counters read 0 on some displays), and the pictures are the page copies the syncs belong to.
+ */
+export function refreshRepeats(syncs, presentById) {
+  const rows = [...syncs].sort((a, b) => a[5] - b[5]);
+  if (rows.length < 2) return { total: 0, repeated: 0, pictures: 0 };
+  const gaps = rows.slice(1).map((e, i) => e[5] - rows[i][5]).filter(g => g < 25);
+  const period = median(gaps) ?? 1000 / 60;
+  const pictures = new Set();
+  for (const sync of rows) {
+    const present = presentById.get(sync[1]);
+    pictures.add(present ? present[2] : `sync-${sync[1]}`);
+  }
+  const total = Math.round((rows.at(-1)[5] - rows[0][5]) / period) + 1;
+  return { total, repeated: Math.max(0, total - pictures.size), pictures: pictures.size };
+}
+
 export function analyseTimeline(trace) {
   const K = { paint: 1, copy: 2, complete: 3, present: 4, sync: 5, camera: 6, member: 7, inference: 8, raw: 9, wire: 10, admit: 11, draw: 12, sample: 13, anchor: 14 };
   const by = Object.fromEntries(Object.keys(K).map(k => [k, []]));
@@ -543,6 +566,7 @@ export function analyseTimeline(trace) {
     }
   }
   out.lookAhead = lead;
+  out.refreshes = refreshRepeats(by.sync, unique(by.present, e => e[1]));
   const gaps = list => list.slice(1).map((t, i) => t - list[i]);
   out.presentGap = gaps(presentStarts);
   const rate = n => seconds > 0 ? n / seconds : 0;
@@ -581,7 +605,74 @@ export function timelineReport(a, label) {
     row('eye poll->sync slow', a.eyeToSyncSlow),
     row('capture->sync fast', a.captureToSyncFast),
     row('capture->sync slow', a.captureToSyncSlow),
+    `refreshes ${a.refreshes.total}, of which ${a.refreshes.repeated} showed a picture again (${a.refreshes.pictures} pictures)`,
   ].join('\n');
+}
+
+// The present check: the same hand timeline read with the host's present option off and on.
+
+/** The trace without its first `skipMs`, which hold the page settling after the start (every event has its time in field 5). */
+export function settledTimeline(trace, skipMs = SETTLE_S * 1000) {
+  const from = trace.startQpcMs + skipMs;
+  return { ...trace, startQpcMs: from, events: trace.events.filter(e => e[5] >= from) };
+}
+
+// A difference smaller than these is not a result: the present call and the picture reaching the display move by whole
+// refreshes, so a real change is of that order, and tracking and page rates wander by a few fps between two runs.
+const PRESENT_GAIN_MS = 5;
+const RATE_LOSS_FPS = 3;
+const REPEAT_RISE_POINTS = 5;
+
+/** The readings of one variant, from its hand timeline and its status samples (null where the run gave none). */
+export function presentReadings({ analysis, phase }) {
+  const settled = phase.samples.filter(s => s.t >= SETTLE_S);
+  const share = analysis.refreshes.total ? (100 * analysis.refreshes.repeated) / analysis.refreshes.total : null;
+  return {
+    presentCall: median(analysis.presentCall), presentToSync: median(analysis.presentToSync),
+    drawToPaint: [median(analysis.drawToPaintFast), median(analysis.drawToPaintSlow)],
+    sampleToSync: [median(analysis.sampleToSyncFast), median(analysis.sampleToSyncSlow)],
+    pageFps: median(settled.map(s => s.pageFps)), trackingFps: median(settled.map(s => s.handsHz)),
+    refreshes: analysis.refreshes.total, repeated: analysis.refreshes.repeated, repeatedShare: share,
+  };
+}
+
+/**
+ * The results of the present check: both variants side by side, then the verdict. `optionSeen` is whether the host said in its
+ * log that it presented at the next refresh. The verdict names the first thing that makes the comparison meaningless, else
+ * whether the option shortened sample to sync (the picture's whole way from the hand's sample to the display) without
+ * costing page or tracking fps or more repeated pictures.
+ */
+export function presentResults({ off, on }) {
+  const a = presentReadings(off), b = presentReadings(on);
+  const range = ([fast, slow]) => `${fmt(fast)} to ${fmt(slow)}`;
+  const lines = [
+    `Medians over the settled part of each 60-second hand timeline (after ${SETTLE_S} s), Sync off:`,
+    `${''.padEnd(34)}${'option off'.padStart(16)}${'option on'.padStart(16)}`,
+    ...[
+      ['present call (ms)', x => fmt(x.presentCall)],
+      ['present to sync (ms)', x => fmt(x.presentToSync)],
+      ['draw to paint (ms)', x => range(x.drawToPaint)],
+      ['sample to sync (ms)', x => range(x.sampleToSync)],
+      ['page (fps)', x => fmt(x.pageFps)],
+      ['tracking (fps)', x => fmt(x.trackingFps)],
+      ['refreshes that repeated a picture', x => x.refreshes ? `${x.repeated} of ${x.refreshes}` : '-'],
+    ].map(([label, read]) => `${label.padEnd(34)}${read(a).padStart(16)}${read(b).padStart(16)}`),
+  ];
+  const gain = a.sampleToSync[0] !== null && b.sampleToSync[0] !== null ? a.sampleToSync[0] - b.sampleToSync[0] : null;
+  const verdict = (() => {
+    if (!on.optionSeen) return 'Not tested: the host did not present at the next refresh with the option on (see the present line of its host.log). Update XR Build, then run this again.';
+    if (off.optionSeen) return 'Not tested: the host presented at the next refresh with the option off.';
+    if (gain === null || [a.presentCall, b.presentCall].includes(null)) return 'Not tested: a hand timeline gave no complete chain from sample to display. Keep a hand moving in front of the cameras for the whole recording.';
+    const losses = [];
+    if (a.pageFps !== null && b.pageFps !== null && a.pageFps - b.pageFps > RATE_LOSS_FPS) losses.push(`page fps fell ${fmt(a.pageFps - b.pageFps)}`);
+    if (a.trackingFps !== null && b.trackingFps !== null && a.trackingFps - b.trackingFps > RATE_LOSS_FPS) losses.push(`tracking fps fell ${fmt(a.trackingFps - b.trackingFps)}`);
+    if (a.repeatedShare !== null && b.repeatedShare !== null && b.repeatedShare - a.repeatedShare > REPEAT_RISE_POINTS) losses.push(`repeated refreshes rose ${fmt(b.repeatedShare - a.repeatedShare)} points`);
+    if (losses.length) return `Worse: sample to sync changed by ${signed(-gain)} ms, but ${losses.join(' and ')}.`;
+    if (gain >= PRESENT_GAIN_MS) return `Better: sample to sync fell ${fmt(gain)} ms (the present call ${fmt(a.presentCall)} to ${fmt(b.presentCall)} ms), with page fps, tracking fps and repeated refreshes no worse.`;
+    return `No gain: sample to sync changed by ${signed(-gain)} ms, under ${PRESENT_GAIN_MS} ms.`;
+  })();
+  lines.push('', `Verdict: ${verdict}`);
+  return lines;
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -637,6 +728,35 @@ const RUNNERS = {
     return { phases, results, files: trace ? [file] : [] };
   },
 
+  // Both variants start with Sync render with tracking off, which is where the option acts, and differ in the option alone.
+  async present(run, options, step) {
+    const variants = [];
+    for (const [name, label, presentNextRefresh] of [['off', 'Option OFF', false], ['on', 'Option ON', true]]) {
+      step(`starting ${run.label} with Sync render with tracking off and the present option ${name}. The first start after an update can take a few minutes.`);
+      await run.start({ handTimeline: true, launch: { syncRender: false, presentNextRefresh } });
+      if (run.first.frameGovernor !== false) run.note('The host reports Sync render with tracking on; the option does nothing then, so this run will say it was not tested.');
+      step(`recording the hand timeline for 60 seconds with the option ${name}. ${MOVE}`);
+      const phase = await run.hold(label, options.holdSeconds ?? 62);
+      const file = options.logFile.replace(/\.txt$/, `-${name}-hand-timeline.json`);
+      const trace = await run.saveTimeline(file);
+      const logs = await run.close();
+      const host = (logs.hostLines ?? []).filter(line => /\[host\] present /.test(line));
+      variants.push({ name, phase, file: trace ? file : null, trace, host, optionSeen: host.some(line => /\[host\] present at the next display refresh/.test(line)) });
+      run.log.record('');
+      run.log.record(`host.log of the run with the option ${name}, present lines: ${host.join(' | ') || 'none'}`);
+    }
+    const [off, on] = variants;
+    const results = [];
+    for (const v of variants) results.push(v.trace ? timelineReport(analyseTimeline(settledTimeline(v.trace)), `${run.label}, option ${v.name}, after ${SETTLE_S} s`) : `Option ${v.name}: no hand timeline export. Update XR Build, then run this again.`, '');
+    if (off.trace && on.trace) results.push(...presentResults({
+      off: { analysis: analyseTimeline(settledTimeline(off.trace)), phase: off.phase, optionSeen: off.optionSeen },
+      on: { analysis: analyseTimeline(settledTimeline(on.trace)), phase: on.phase, optionSeen: on.optionSeen },
+    }));
+    else results.push('Verdict: Not tested: a hand timeline export is missing.');
+    return { phases: [off.phase, on.phase], results, files: variants.map(v => v.file).filter(Boolean) };
+  },
+
+  // The recorder opens the cameras itself, so no app may hold them while it runs.
   async record(run, options, step) {
     const folder = await recordStep(run, options, step);
     const { files, bytes } = folderSize(folder);
@@ -994,7 +1114,7 @@ function folderSize(folder) {
   return { files, bytes };
 }
 
-const STEP_COUNTS = { hands: 5, delay: 5, sync: 6, record: 5, eyewidth: 7, turn: 7, tune: 7 };
+const STEP_COUNTS = { hands: 5, delay: 5, sync: 6, record: 5, eyewidth: 7, turn: 7, tune: 7, present: 7 };
 const LINE = '-'.repeat(72);
 
 /** Runs one check and writes its log. Resolves to the files to send back, or throws after logging why it stopped. */

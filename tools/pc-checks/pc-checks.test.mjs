@@ -9,7 +9,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { temporaryDirectory } from '@xr-build/test-runner/temp';
-import { eyeWidthResults, logFileFor, pacingSummary, parseCommand, recordingCue, turnResults, turnVerdicts } from './pc-checks.mjs';
+import { analyseTimeline, eyeWidthResults, logFileFor, pacingSummary, parseCommand, presentResults, recordingCue, refreshRepeats, runCheck, settledTimeline, turnResults, turnVerdicts } from './pc-checks.mjs';
 import { sweepRows, tensorrtState, tuneVerdicts } from './tune.mjs';
 
 const folder = path.dirname(fileURLToPath(import.meta.url));
@@ -24,6 +24,8 @@ test('a check is picked by its name or by its menu number, with options after it
   assert.equal(parseCommand(['3']).check, 'sync');
   assert.equal(parseCommand(['4', '--seconds', '30']).check, 'record');
   assert.equal(parseCommand(['5']).check, 'eyewidth');
+  assert.equal(parseCommand(['7']).check, 'present');
+  assert.equal(parseCommand(['present', '--app', 'Launcher']).app, 'Launcher');
   assert.equal(parseCommand(['eyewidth', '--app', 'Launcher']).app, 'Launcher');
   const turn = parseCommand(['6', '--seconds', '30']);
   assert.equal(turn.check, 'turn');
@@ -33,7 +35,7 @@ test('a check is picked by its name or by its menu number, with options after it
 });
 
 test('an unknown check or option is refused with the reason the menu shows', () => {
-  assert.throws(() => parseCommand(['9']), /There is no check 9\. Choose 1 \(hands\), 2 \(delay\), 3 \(sync\), 4 \(record\), 5 \(eyewidth\), 6 \(turn\), 7 \(tune\)\./);
+  assert.throws(() => parseCommand(['9']), /There is no check 9\. Choose 1 \(hands\), 2 \(delay\), 3 \(sync\), 4 \(record\), 5 \(eyewidth\), 6 \(turn\), 7 \(tune\), 8 \(present\)./);
   assert.throws(() => parseCommand(['hands', '--seconds', '5']), /--seconds must be a whole number from 10 to 600\./);
   assert.throws(() => parseCommand(['delay', '--seconds', '30']), /--seconds applies to the hands, record, turn and tune checks only\./);
   assert.throws(() => parseCommand(['hands', '--render', '60', '--tracking', '30', '--step', '10']), /apply to the sync check only/);
@@ -386,4 +388,105 @@ test('a TensorRT run that fell back to CUDA makes CUDA decide and the TensorRT l
   assert.match(lines[0], /^turnWait: keep \(leave it off\)\. Decided on CUDA\. CUDA \(not judged/);
   assert.match(lines[2], /^second-hand search interval: keep \(every 3rd pass\)\. Decided on CUDA\. CUDA: 28 fps: shipped drops 44 \(42\)/);
   assert.equal(lines.at(-1), `Hand models ran on TensorRT: no: ${fallback}`);
+});
+
+// The present check (XR2-415 part present-next-refresh). Its fixture is seconds 10 to 13 of the PC hand timeline of Dec 22 (Ascendis,
+// Sync off, host built before the option): the frames that option off shows.
+const sliceFile = path.join(folder, 'fixtures', 'pc-hand-timeline-sync-off-seconds-10-13.json');
+const loadSlice = () => JSON.parse(fs.readFileSync(sliceFile, 'utf8'));
+// What the panel's status said during that capture: page 60 fps, tracking 23 fps.
+const statusSamples = (pageFps, handsHz) => Array.from({ length: 13 }, (_, t) => ({ t, pageFps, handsHz, hands: 1 }));
+
+test('the present check counts the display refreshes that showed a picture an earlier refresh already showed', () => {
+  const trace = loadSlice();
+  const syncs = trace.events.filter(e => e[0] === 5), presents = new Map(trace.events.filter(e => e[0] === 4).map(e => [e[1], e]));
+  // Worked out from the fixture: 180 syncs one refresh apart (16.7 ms) over 3 s, 149 distinct page copies among them.
+  assert.deepEqual(refreshRepeats(syncs, presents), { total: 180, repeated: 31, pictures: 149 });
+  // A display that skipped two refreshes between two syncs repeated the earlier picture twice.
+  const first40 = syncs.slice(0, 40), gapped = first40.map((e, i) => i < 20 ? e : { ...e, 5: e[5] + 2 * 16.667 });
+  assert.equal(refreshRepeats(first40, presents).total, 40);
+  assert.equal(refreshRepeats(gapped, presents).total, 42);
+  assert.equal(refreshRepeats(gapped, presents).repeated, refreshRepeats(first40, presents).repeated + 2);
+});
+
+test('the present check reads the settled part of a hand timeline: present call, present to sync, draw to paint, sample to sync', () => {
+  const a = analyseTimeline(settledTimeline(loadSlice()));
+  assert.equal(a.refreshes.total, 180);
+  // Option off blocks inside Present until the display takes the frame: a call of about a refresh (the Dec 22 reading was 15.9 ms).
+  const sorted = [...a.presentCall].sort((x, y) => x - y);
+  assert.ok(sorted[sorted.length >> 1] > 12 && sorted[sorted.length >> 1] < 20, `present call median ${sorted[sorted.length >> 1]}`);
+});
+
+test('the present check says better, worse, no gain or not tested from the two variants', () => {
+  const base = analyseTimeline(settledTimeline(loadSlice()));
+  const off = { analysis: base, phase: { name: 'off', samples: statusSamples(60, 23) }, optionSeen: false };
+  // The option's run is not recorded yet: its chain is the option-off chain taken one refresh sooner, as the plan expects.
+  const faster = { ...base, presentCall: base.presentCall.map(x => x - 15), sampleToSyncFast: base.sampleToSyncFast.map(x => x - 16), sampleToSyncSlow: base.sampleToSyncSlow.map(x => x - 16) };
+  const verdictOf = variants => presentResults(variants).find(line => line.startsWith('Verdict: '));
+  assert.match(verdictOf({ off, on: { analysis: faster, phase: off.phase, optionSeen: true } }), /^Verdict: Better: sample to sync fell 16\.\d ms/);
+  assert.match(verdictOf({ off, on: { analysis: base, phase: off.phase, optionSeen: true } }), /^Verdict: No gain: sample to sync changed by \+0\.0 ms, under 5 ms\./);
+  assert.match(verdictOf({ off, on: { analysis: faster, phase: { name: 'on', samples: statusSamples(60, 17) }, optionSeen: true } }), /^Verdict: Worse: .*tracking fps fell 6\.0\./);
+  assert.match(verdictOf({ off, on: { analysis: faster, phase: off.phase, optionSeen: false } }), /^Verdict: Not tested: the host did not present at the next refresh with the option on/);
+  const table = presentResults({ off, on: { analysis: faster, phase: off.phase, optionSeen: true } }).join('\n');
+  for (const label of ['present call (ms)', 'present to sync (ms)', 'draw to paint (ms)', 'sample to sync (ms)', 'page (fps)', 'tracking (fps)', 'refreshes that repeated a picture']) assert.ok(table.includes(label), label);
+  assert.match(table, /refreshes that repeated a picture\s+31 of 180\s+31 of 180/);
+  assert.doesNotMatch(table, /\bHz\b/);
+});
+
+// Intent: the check runs by itself against a local panel. The stand-in panel answers the calls the check makes with the
+// fixture timeline and writes the host's present line to the host.log the check reads, as the real host does for each option.
+test('the present check starts the app with the option off, then on, and prints both with a verdict, unattended', async t => {
+  const out = await temporaryDirectory(t, { prefix: 'pc-checks-present' });
+  const local = await temporaryDirectory(t, { prefix: 'pc-checks-local' });
+  fs.mkdirSync(path.join(local, 'XRBuild', 'logs'), { recursive: true });
+  const trace = loadSlice();
+  const runs = [];
+  let phase = 'idle';
+  const server = http.createServer((req, res) => {
+    let body = '';
+    req.on('data', chunk => { body += chunk; });
+    req.on('end', () => {
+      const send = (value, status = 200) => { res.writeHead(status, { 'content-type': 'application/json' }); res.end(JSON.stringify(value)); };
+      const url = new URL(req.url, 'http://127.0.0.1');
+      const status = { stereo: true, eyeW: 2880, eyeH: 1620, pageFpsCap: 60, frameGovernor: false, pageFps: 60, handsHz: 23, hands: 1, handState: 'running' };
+      if (url.pathname === '/api/ping') return send({ app: 'xrb-control-panel', repo: null, workspace: 'stand-in' });
+      if (url.pathname === '/api/projects') return send({ projects: [{ id: 'launcher', manifest: { name: 'Launcher' } }] });
+      if (url.pathname === '/api/run/state') return send(phase === 'idle' ? { phase, last: { projectId: 'launcher' } } : { phase, projectId: 'launcher', startedMs: 1, capture: { epoch: 'e' }, status, handTimeline: { id: 'timeline', projectId: 'launcher', phase: 'ready' } });
+      if (url.pathname === '/api/projects/launcher/portable-run') return send({ platform: 'desktop', receipt: 'receipt' });
+      if (url.pathname === '/api/projects/launcher/run' && req.method === 'POST') {
+        const request = JSON.parse(body);
+        runs.push(request);
+        phase = 'running';
+        const line = request.presentNextRefresh ? '[host] present at the next display refresh: waitable swap chain' : '[host] present as before: Present blocks until the display takes the frame';
+        fs.writeFileSync(path.join(local, 'XRBuild', 'logs', 'host.log'), `    0.001 ${line}\n`);
+        return send({});
+      }
+      if (url.pathname === '/api/run/stop') { phase = 'idle'; return send({}); }
+      if (url.pathname === '/api/run') return send({ log: ['[panel] app-host.exe --frame-governor=off'] });
+      if (url.pathname === '/api/projects/launcher/hand-timeline/timeline') return send(trace);
+      send({ error: `no ${url.pathname}` }, 404);
+    });
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => server.close());
+  const saved = { local: process.env.LOCALAPPDATA, unattended: process.env.XRB_PC_CHECKS_UNATTENDED };
+  process.env.LOCALAPPDATA = local;
+  process.env.XRB_PC_CHECKS_UNATTENDED = '1';
+  t.after(() => { for (const [name, value] of [['LOCALAPPDATA', saved.local], ['XRB_PC_CHECKS_UNATTENDED', saved.unattended]]) { if (value === undefined) delete process.env[name]; else process.env[name] = value; } });
+  const files = await runCheck({ ...parseCommand(['present', '--port', String(server.address().port), '--out', out]), holdSeconds: 2 });
+  assert.deepEqual(runs.map(({ receipt, ...launch }) => launch), [
+    { handTimeline: true, syncRender: false, presentNextRefresh: false },
+    { handTimeline: true, syncRender: false, presentNextRefresh: true },
+  ]);
+  assert.equal(files.length, 3);
+  assert.deepEqual(files.slice(1).map(file => path.basename(file).replace(/^pc-check-present-\d{4}-\d{2}-\d{2}-\d{6}-/, '')), ['off-hand-timeline.json', 'on-hand-timeline.json']);
+  const text = fs.readFileSync(files[0], 'utf8');
+  assert.match(text, /Step 7 of 7: results/);
+  assert.match(text, /present call \(ms\)\s+\d+\.\d\s+\d+\.\d/);
+  assert.match(text, /refreshes that repeated a picture\s+31 of 180\s+31 of 180/);
+  // Both runs show the same recording here, so the option gains nothing: the check must say so rather than claim a gain.
+  assert.match(text, /Verdict: No gain: /);
+  assert.match(text, /option off, present lines: .*\[host\] present as before/);
+  assert.match(text, /option on, present lines: .*\[host\] present at the next display refresh/);
+  assert.doesNotMatch(text, /\bHz\b/);
 });
