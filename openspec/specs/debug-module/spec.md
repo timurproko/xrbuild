@@ -805,26 +805,28 @@ The Runtime card's Debug tab SHALL show a gear, in the same place and style as t
 - **WHEN** the app runs with its overlay shown and Bar position is set to Bottom in the dialog
 - **THEN** the app's toolbar moves to the bottom edge without a restart
 
-### Requirement: The FPS card shows what the inputs use
+### Requirement: The FPS card shows what the app reports it uses
 
-When a selected input's plugin setting declares `inUse` with a pattern of fixed text around one group of fixed choices, the panel SHALL pass the host each status line it matches with the text it shows. The host SHALL publish the last matching line's text as a session field under the setting's label, comparing strings only, and the FPS card SHALL show that field as a row after Hand latency.
+When a selected input's plugin setting declares `inUse` with a pattern of fixed text around one group of fixed choices, the panel SHALL pass the host each status line it matches with the text it shows. The host SHALL publish the last matching line's text as a session field under the setting's label, comparing strings only, and the Session card SHALL show that field. The FPS card SHALL NOT show that field.
 
-#### Scenario: Fallback to CUDA is visible
-- **GIVEN** the tracker's Hand model engine setting declares `^Hand models run on (CUDA|TensorRT|TensorRT \(partly\))$` with the text `{1}`
-- **WHEN** an app runs with TensorRT selected and the tracker reports Hand models run on CUDA
-- **THEN** the overlay's FPS card shows Hand model engine CUDA after Hand latency, and the Session card lists it too
+The FPS card SHALL show the fields an app publishes on its `app.in-use` topic as rows after Hand latency, under their declared labels and values, and SHALL show no such rows while no app publishes it.
 
-#### Scenario: Not reported yet
-- **WHEN** the host has declared the field and the input has not reported a matching line
-- **THEN** the row shows --
+#### Scenario: Scene detail is visible on the FPS card
+- **GIVEN** an app publishes `app.in-use` declaring a Scene detail field
+- **WHEN** the app reports Scene detail Low
+- **THEN** the overlay's FPS card shows Scene detail Low after Hand latency
 
-#### Scenario: Later statuses
-- **WHEN** the input reports other statuses after its engine line
-- **THEN** the row keeps the engine it reported
+#### Scenario: Hand model engine stays on the Session card
+- **WHEN** the tracker's Hand model engine setting declares `^Hand models run on (CUDA|TensorRT|TensorRT \(partly\))$` with the text `{1}` and reports Hand models run on CUDA
+- **THEN** the Session card shows Hand model engine CUDA and the FPS card has no hand model engine row
+
+#### Scenario: No app publishes the topic
+- **WHEN** no app has published `app.in-use`
+- **THEN** the FPS card shows no in-use rows
 
 #### Scenario: App stops
-- **WHEN** the app stops
-- **THEN** the row keeps its label and shows --, and a later run whose inputs declare nothing has no row
+- **WHEN** the app stops publishing `app.in-use`
+- **THEN** its rows keep their labels and show --
 
 #### Scenario: Pattern whose lines cannot be listed
 - **GIVEN** a setting's `inUse` pattern matches a version number

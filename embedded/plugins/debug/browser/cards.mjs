@@ -291,12 +291,13 @@ export function createCards(charts) {
 
   /**
    * The FPS card: page fps and the host's tracking fps (core.session handsHz, handed in through `companion`),
-   * average and 1% low, frame time, render time and hand latency, what the selected inputs report they use (core.session
-   * fields inUse1, inUse2, ... under their declared labels, such as the hand model engine), then frame-time bars. Its labels
-   * are its own so an app built with an older runtime, which declares "Frame" and "Render", still shows the current words.
+   * average and 1% low, frame time, render time and hand latency, then the fields the app publishes on app.in-use (such
+   * as Scene detail: High, Medium or Low), then frame-time bars. Its labels are its own so an app built with an older
+   * runtime, which declares "Frame" and "Render", still shows the current words.
    */
   function frameCard() {
-    let root = null, parts = null, frames = null, tracking = null, inUseFields = [];
+
+    let root = null, parts = null, frames = null, tracking = null, appUse = null, appUseFields = [];
     const FACTS = [['avgFps', 'Average', 'fps'], ['low1', '1% low', 'fps'], ['frameMs', 'Frame time', 'ms'], ['renderMs', 'Render time', 'ms'], ['latencyMs', 'Hand latency', 'ms'], ['displayMs', 'Hand to display', 'ms'], ['handDrops', 'Hand drops', undefined]];
     const showTracking = () => {
       if (!parts) return;
@@ -305,13 +306,13 @@ export function createCards(charts) {
       parts.tracking.textContent = hz === null ? NO_VALUE : hz.toFixed(1);
       parts.tracking.className = `app-debug-value${toneClass(TRACKING_FIELD, hz)}`;
     };
-    const showInUse = () => { for (const row of parts?.inUse ?? []) row.value.textContent = formatValue(tracking?.[row.key]); };
-    // Rebuilt only from a session declaration: when the app stops the rows keep their labels and show --.
+    const showInUse = () => { for (const row of parts?.inUse ?? []) row.value.textContent = formatValue(appUse?.[row.key]); };
+    // Rebuilt only from an app.in-use declaration: when the app stops the rows keep their labels and show --.
     const buildInUse = () => {
       if (!parts) return;
       for (const row of parts.inUse) { row.label.remove(); row.value.remove(); }
       const doc = parts.facts.ownerDocument;
-      parts.inUse = inUseFields.map(({ key, label: text }) => {
+      parts.inUse = appUseFields.map(({ key, label: text }) => {
         const label = el(doc, 'dt', '', text ?? key), value = el(doc, 'dd', 'app-debug-value', NO_VALUE);
         parts.facts.append(label, value);
         return { key, label, value };
@@ -354,13 +355,14 @@ export function createCards(charts) {
         if (!values) frames.clear(); else if (finite(v.frameMs)) frames.update(v.frameMs);
       },
       companion(topic, values, declaration) {
-        if (topic !== 'core.session') return;
-        tracking = values;
-        const fields = declaration ? (declaration.fields ?? []).filter(f => /^inUse\d+$/.test(f.key)) : inUseFields;
-        if (JSON.stringify(fields) !== JSON.stringify(inUseFields)) { inUseFields = fields; buildInUse(); }
-        showTracking(); showInUse();
+        if (topic === 'core.session') { tracking = values; showTracking(); return; }
+        if (topic !== APP_USE_TOPIC) return;
+        appUse = values;
+        const fields = declaration ? (declaration.fields ?? []) : appUseFields;
+        if (JSON.stringify(fields) !== JSON.stringify(appUseFields)) { appUseFields = fields; buildInUse(); }
+        showInUse();
       },
-      dispose() { frames?.dispose(); frames = null; parts = null; tracking = null; inUseFields = []; root?.remove(); root = null; },
+      dispose() { frames?.dispose(); frames = null; parts = null; tracking = null; appUse = null; appUseFields = []; root?.remove(); root = null; },
     };
   }
 
@@ -449,8 +451,10 @@ export function createCards(charts) {
 
   const KINDS = { metrics: metricsCard, record: recordCard, images: imagesCard };
   const SPECIALISED = { 'core.frame': frameCard, 'core.machine': machineCard };
+  // The app's own use report (such as Scene detail: High, Medium or Low) is published by the app, not core.
+  const APP_USE_TOPIC = 'app.in-use';
   /** Other topics a specialised card also watches; their values reach `card.companion(topic, values, declaration)`. */
-  const COMPANIONS = { 'core.frame': ['core.session'] };
+  const COMPANIONS = { 'core.frame': ['core.session', APP_USE_TOPIC] };
   /** The card factory for a topic: a specialised card when one is registered, else the kind's generic card. */
   const cardFor = (topic, kind) => SPECIALISED[topic] ?? KINDS[kind] ?? null;
 
