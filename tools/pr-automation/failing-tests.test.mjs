@@ -2,7 +2,10 @@
 // (XR2-500 part 2 and 4). Fixture: the Host build log lines of nightly run 51273617616 (2026-12-23).
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { failedTestRecords, parseFailingTests } from './failing-tests.mjs';
+import fs from 'node:fs';
+import path from 'node:path';
+import { temporaryDirectorySync } from '@xr-build/test-runner/temp';
+import { failedTestRecords, parseFailingTests, readRunnerTests } from './failing-tests.mjs';
 
 const HOST_BUILD_LOG = [
   '2026-12-23T07:31:22.1778119Z ✖ real built Desktop and station packages provision once, activate and recover in both Embed modes (2212.1196ms)',
@@ -35,4 +38,16 @@ test('a job with no named test records one entry naming the job, so the artifact
   assert.deepEqual(failedTestRecords({ job: 'Node tests', tests: [{ file: 'a.test.ts', line: 3, name: 'b' }] }), [
     { job: 'Node tests', file: 'a.test.ts', line: 3, name: 'b' },
   ]);
+});
+
+test('the runner records each failing-tests block, and the job reads back each named test once', t => {
+  const dir = temporaryDirectorySync(t, { prefix: 'failing-tests' });
+  const file = path.join(dir, 'job.ndjson');
+  const block = HOST_BUILD_LOG.split('\n').slice(2).join('\n');
+  fs.writeFileSync(file, `${JSON.stringify({ block })}\n${JSON.stringify({ block })}\n`);
+  assert.deepEqual(readRunnerTests(file), [{
+    file: 'packages/control-panel/test/prerequisite-built-package.fixture.ts',
+    line: 92,
+    name: 'real built Desktop and station packages provision once, activate and recover in both Embed modes',
+  }]);
 });

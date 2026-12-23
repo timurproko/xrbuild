@@ -7,7 +7,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { temporaryDirectorySync } from '../test-runner/temp.mjs';
+import { temporaryDirectorySync } from '@xr-build/test-runner/temp';
 import { bisectFiles, parseBisectOutcome, resultLine, stepExitCode } from './nightly-bisect.mjs';
 
 const SCRIPT = fileURLToPath(new URL('./nightly-bisect.mjs', import.meta.url));

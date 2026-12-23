@@ -22,18 +22,14 @@ function withJobFile(t, file) {
   t.after(() => { if (previous === undefined) delete process.env.XRB_FAILED_TESTS_FILE; else process.env.XRB_FAILED_TESTS_FILE = previous; });
 }
 
-test('a run records each failing test of its output in the job file, and writes nothing when none fails', async t => {
+test('a run records each failing-tests block of its output in the job file, and writes nothing when none fails', async t => {
   const dir = await temporaryDirectory(t, { prefix: 'failed' });
   const file = path.join(dir, 'records', 'job.ndjson');
   withJobFile(t, file);
   recordFailedTests(`ℹ tests 1\n${BLOCK}`);
   recordFailedTests('ℹ fail 0');
-  const lines = (await fs.readFile(file, 'utf8')).trim().split('\n').map(line => JSON.parse(line));
-  assert.deepEqual(lines, [{
-    file: 'packages/control-panel/test/prerequisite-built-package.fixture.ts',
-    line: 92,
-    name: 'real built Desktop and station packages provision once',
-  }]);
+  const records = (await fs.readFile(file, 'utf8')).trim().split('\n').map(line => JSON.parse(line));
+  assert.deepEqual(records, [{ block: BLOCK }]);
 });
 
 test('a child run hands its output to the capture and still reports its exit code', async t => {

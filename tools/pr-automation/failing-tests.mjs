@@ -47,10 +47,25 @@ export function failedTestRecords({ job, tests }) {
   return tests.map(test => ({ job, file: test.file, line: test.line, name: test.name }));
 }
 
-/** Read the NDJSON that the test runner appended (one object per failing test), tolerating an absent file. */
+/** Read the NDJSON that the test runner appended (one { block } per failing-tests block), tolerating an absent file. */
 export function readRunnerRecords(file) {
   if (!file || !fs.existsSync(file)) return [];
   return fs.readFileSync(file, 'utf8').split(/\r?\n/).filter(Boolean).map(line => JSON.parse(line));
+}
+
+/** The failing tests of every block a job's runs recorded, each once. */
+export function readRunnerTests(file) {
+  const found = [];
+  const seen = new Set();
+  for (const { block } of readRunnerRecords(file)) {
+    for (const test of parseFailingTests(block)) {
+      const key = `${test.file}\n${test.line}\n${test.name}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      found.push(test);
+    }
+  }
+  return found;
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
@@ -58,7 +73,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   const a = {};
   for (let i = 0; i < argv.length; i += 2) a[argv[i].replace(/^--/, '')] = argv[i + 1];
   if (!a.job || !a.out) throw new Error('usage: failing-tests.mjs --job <name> --out <file.json>');
-  const runnerTests = readRunnerRecords(process.env.XRB_FAILED_TESTS_FILE);
+  const runnerTests = readRunnerTests(process.env.XRB_FAILED_TESTS_FILE);
   const records = failedTestRecords({ job: a.job, tests: runnerTests });
   fs.mkdirSync(path.dirname(a.out), { recursive: true });
   fs.writeFileSync(a.out, `${JSON.stringify(records, null, 2)}\n`);

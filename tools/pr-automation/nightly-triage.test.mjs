@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
-import { temporaryDirectorySync } from '../test-runner/temp.mjs';
+import { temporaryDirectorySync } from '@xr-build/test-runner/temp';
 import { apiClients, bisectFiles, failureComment, failureSummary, jobLog, lastGreenNightly, logTail, mergesBetween, planTriage, prBody, scaffold, TAIL_LINES } from './nightly-triage.mjs';
 
 // The shared delivery workflow's OpenSpec version validates the generated scaffold, the same version finalization uses.

@@ -4,7 +4,6 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { parseFailingTests } from '../pr-automation/failing-tests.mjs';
 import { recordRunProcess, withScratchRun } from './scratch.mjs';
 
 export const USAGE = 'Usage: pnpm test:focus [--keep] [--path-tail=<characters>] -- <node --test arguments and test files>\n' +
@@ -84,10 +83,11 @@ export function execCommand(command, args, platform = process.platform) {
 export function recordFailedTests(output) {
   const file = process.env.XRB_FAILED_TESTS_FILE;
   if (!file) return;
-  const tests = parseFailingTests(output);
-  if (!tests.length) return;
+  // One record per `✖ failing tests:` block; tools/pr-automation/failing-tests.mjs parses the names out of it.
+  const blocks = output.split('✖ failing tests:').slice(1);
+  if (!blocks.length) return;
   fs.mkdirSync(path.dirname(file), { recursive: true });
-  fs.appendFileSync(file, tests.map(test => `${JSON.stringify(test)}\n`).join(''));
+  fs.appendFileSync(file, blocks.map(block => `${JSON.stringify({ block: `✖ failing tests:${block}` })}\n`).join(''));
 }
 
 export async function runFocusedTests(args = process.argv.slice(2), options = {}) {
