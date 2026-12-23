@@ -697,7 +697,7 @@ function appHandPresetId(p, m) {
 /** Whether Hand input runs on the app's platform: the server's shared per-platform answer for the app's preset. */
 function appHandAvailability(p, m) {
   const platform = isHeadset(m) ? 'webxr' : 'native';
-  const answer = state.plugins?.handAvailability?.[appHandPresetId(p, m)]?.[platform];
+  const answer = pluginsView()?.handAvailability?.[appHandPresetId(p, m)]?.[platform];
   return { platform, available: !!answer?.available, mismatch: !!answer?.mismatch, reason: answer?.reason ?? '' };
 }
 
@@ -705,11 +705,12 @@ function appHandAvailability(p, m) {
 /**
  * Whether Hands is an input of the app's platform at all: not where the preset's hands do not run on it (Browser with a
  * native-only preset). A preset that only needs setting up (a provider to choose) keeps its section, where that is done.
+ * Until the plugins answer, the last known answer decides, so the section does not show and then vanish on reload.
  */
-export const handsRunOnPlatform = (p, m) => !state.pluginsLoaded || !appHandAvailability(p, m).mismatch;
+export const handsRunOnPlatform = (p, m) => !pluginsView() || !appHandAvailability(p, m).mismatch;
 
 /** Hands is offered only where it runs: elsewhere it is not listed at all, and a saved choice stays for the platform that runs it. */
-export const handsOffered = (p, m) => !state.pluginsLoaded || appHandAvailability(p, m).available;
+export const handsOffered = (p, m) => !pluginsView() || appHandAvailability(p, m).available;
 
 /** The inputs the platform's Input field shows: a saved Hands choice the platform cannot run is not one of them. */
 const offeredInputs = (p, m) => { const offered = handsOffered(p, m); return appInputs(m).filter(v => offered || v !== 'hand'); };
@@ -1591,8 +1592,9 @@ export function presentProject(served, surface = null) {
 
 /** The platform a tab shows: the slot's there; null keeps the app's own (no slot known, Build locked, a platform outside the slots). */
 function shownPlatformChoice(p, view, surface) {
-  // Which platforms a tab offers is the plugins' answer; until it is here, each app keeps its own.
-  if (!state.plugins) return null;
+  // Which platforms a tab offers is the plugins' answer, the last known one until the live one is here; with neither,
+  // each app keeps its own.
+  if (!pluginsView()) return null;
   const facts = platformFacts(p), slot = platformFlow.slot(p.id), mapping = platformSlotMapping(), pending = platformFlow.pendingChoice(p.id);
   // A platform outside the shared slots has no other tab to show on; every other press shows by its slot, on each tab.
   if (pending && !runPlatformOn(pending, 'run', mapping) && !runPlatformOn(pending, 'build', mapping)) return pending;

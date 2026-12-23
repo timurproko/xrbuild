@@ -1081,6 +1081,7 @@ async function recordStep(run, options, step) {
   await run.stopAny();
   run.note('If the Hands page in XR Build shows Stop, press it too: its live view holds the cameras as well.');
   if (!hasBench(run.workspace)) throw new Error(`The XR Build workspace (${run.workspace ?? 'unknown'}) has no bench:hands command, so this check cannot record the cameras.`);
+  requireBenchExe(run.workspace);
   const folder = options.logFile.replace(/\.txt$/, '-recording');
   step(`recording the cameras for ${seconds} seconds. Sit in front of the display with one hand in front of the cameras and follow the prompts.`);
   const recorder = await recordCameras(run.workspace, folder, seconds, run.log);
@@ -1093,14 +1094,29 @@ async function recordStep(run, options, step) {
 
 const hasBench = workspace => !!readJson(path.join(workspace ?? '', 'package.json'))?.scripts?.['bench:hands'];
 
+const BENCH_EXE = 'input-tracker-bench.exe';
+const benchExeFolder = workspace => path.join(workspace ?? '', 'plugins', 'input-tracker', 'bin');
+
+/**
+ * The hand tracker's camera recorder that `bench:hands record` runs. The places and their order are those of
+ * findBenchExe in the workspace's tools/bench-hands/lib/record.mjs, given no --bench-exe: the file XRB_TRACKER_BENCH_EXE
+ * names (bench:hands inherits this script's environment), then the plugin's bin folder, where a development build of
+ * the tracker copies it. Throws, naming the step to take, when neither holds it.
+ */
+function requireBenchExe(workspace) {
+  const exe = [process.env.XRB_TRACKER_BENCH_EXE, path.join(benchExeFolder(workspace), BENCH_EXE)].filter(Boolean).find(file => fs.existsSync(file));
+  if (!exe) throw new Error(`The hand tracker has no ${BENCH_EXE} in ${benchExeFolder(workspace)}, and bench:hands records the cameras with it. Use Update in the panel menu, then press Rebuild in the panel to rebuild the hand tracker, then run this again.`);
+  return exe;
+}
+
 // The engines the turn check compares, in the order bench:hands runs them; each runs with the wait off, then on.
 const TURN_ENGINES = ['tensorrt', 'cuda'];
 
 /**
  * Checks what the bench:hands replays need before the person records, so a missing piece stops the check before they
- * move a hand: the host the panel runs, a current hand tracker build, a built Ascendis (which the replays show) and every
- * command in `requires`, or one of `anyOf`. Resolves to the host (null when the panel does not say), Ascendis's build
- * folder and which commands this workspace's bench:hands has.
+ * move a hand: the host the panel runs, a current hand tracker build, the tracker's camera recorder, a built Ascendis
+ * (which the replays show) and every command in `requires`, or one of `anyOf`. Resolves to the host (null when the panel
+ * does not say), Ascendis's build folder and which commands this workspace's bench:hands has.
  */
 async function benchPreflight(run, { requires = [], anyOf = [] }) {
   const { workspace } = run;
@@ -1117,6 +1133,7 @@ async function benchPreflight(run, { requires = [], anyOf = [] }) {
     run.note(`Host: ${host.exe}${tracker.length ? ', with a current hand tracker build' : '; the panel lists no hand tracker build, so bench:hands will say if the host cannot load one'}.`);
     if (host.outdated) run.note(`The panel says another part needs Rebuild (${host.newestSource ?? 'unknown'}); the replays use the builds as they are.`);
   }
+  run.note(`Camera recorder: ${requireBenchExe(workspace)}`);
   const appDir = path.join(workspace, 'projects', 'apps', 'ascendis', 'dist');
   if (!fs.existsSync(path.join(appDir, 'index.html'))) throw new Error(`Ascendis has no build in ${appDir}, and the replays show Ascendis. Run Ascendis once in XR Build so it builds, then run this again.`);
   run.note(`Ascendis build: ${appDir}`);

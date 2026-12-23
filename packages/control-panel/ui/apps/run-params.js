@@ -17,7 +17,7 @@ import { followStartedJobInPlace, reserveJobProgress } from '../rebuild-dialog.j
 import { isRestartingResponse } from '../navigation.js';
 import { isPanelNetworkError } from '../panel-availability.js';
 import { currentHandPresetBadge, handsOffered, handsRunOnPlatform, isHeadset, platformFlow, preferenceId, projectById, projectRunning, projectSurface, refreshHandPresetStatus, representProject, runOverrides, runProject, savedManifest, selectControllerSchema, selected, watchStatusFields } from './detail.js';
-import { loadMonitors, loadProjects, loadRun, monitorsRequest, pluginRequests, pluginsView } from './loading.js';
+import { loadMonitors, loadProjects, loadRun, monitorsQuiet, monitorsRequest, pluginRequests, pluginsView } from './loading.js';
 import { $, state } from './core.js';
 import { activity, api, busyFields, renderSettingsStatus, report, runSettings, runSettingsRecovery, settingsWriter } from './api.js';
 import { animateDetailHeights, cursorScaleDraftBase, editedFields, renderDetail, renderDetailAfterPress, settingsRefreshPending } from './workflow.js';
@@ -761,7 +761,7 @@ function generalModel(rp, { renderShown = true } = {}) {
   if (!view) return null;
   const fields = runParameterFields(rp, view);
   const core = view.entry.runPlatform.startsWith('core:');
-  const displayWaiting = monitorsRequest || !state.monitorsLoaded || pluginRequests > 0 || !state.pluginsLoaded || (!runSettings.view(rp.id) && !runSettings.problem(rp.id));
+  const displayWaiting = (monitorsRequest && !monitorsQuiet) || !state.monitorsLoaded || pluginRequests > 0 || !state.pluginsLoaded || (!runSettings.view(rp.id) && !runSettings.problem(rp.id));
   const dropdowns = fields.filter(f => f.group === 'dropdowns').map(f =>
     runDropdownModel(core && f.id === 'display' && displayWaiting ? { ...f, refreshing: true } : f));
   // Idle projection edits need the saved Run values; live edits use the running app's reported projection instead.
@@ -828,7 +828,7 @@ export async function setGovernorTuningLive(p, input, key, value) {
 }
 
 function buildSettingsModel(p, rp) {
-  const features = runSettingsFeatures(projectRunView(rp), { capabilities: platformCapabilities(rp.manifest, state.plugins) });
+  const features = runSettingsFeatures(projectRunView(rp), { capabilities: platformCapabilities(rp.manifest, pluginsView()) });
   const hands = ['left', 'right'].filter((hand) => features.includes(`controller-${hand}`));
   const usesHands = features.includes('hands');
   Object.assign(settingsView, { p, rp, hands });
@@ -911,7 +911,7 @@ export function redrawSettingsCard() {
 export function refreshSettings() {
   const p = selected();
   if (!p?.manifest || p.manifest.kind !== 'app' || !settingsHost?.isConnected) return;
-  const rp = runProject(p), features = runSettingsFeatures(projectRunView(rp), { capabilities: platformCapabilities(rp.manifest, state.plugins) });
+  const rp = runProject(p), features = runSettingsFeatures(projectRunView(rp), { capabilities: platformCapabilities(rp.manifest, pluginsView()) });
   if (!features.includes('hands') || JSON.stringify(handsModel(p, rp)) === settingsView.handsKey) return;
   showSettingsCard(settingsHost, buildSettingsModel(p, rp), { remount: false });
 }
