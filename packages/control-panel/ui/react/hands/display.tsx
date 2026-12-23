@@ -3,6 +3,7 @@
 // layer status) and publishes it; these components only draw it and report a toggle.
 import { flushSync } from 'react-dom';
 import { drawInto } from '../draw.tsx';
+import { useStoredFlag } from '../storage.ts';
 import { createStore, useStore } from '../store.ts';
 
 export interface DisplayChoice {
@@ -39,8 +40,8 @@ function DisplayCount({ model }: { model: DisplayModel | null }) {
   return <>{`${choices.filter(choice => isOn(model, choice)).length} of ${choices.length}`}</>;
 }
 
-/** The first paint, before the page has published anything: the remembered fold of the widget. */
-const rememberedFold = () => { try { return localStorage.getItem('xrb.hands.displayCollapsed') === '1'; } catch { return false; } };
+/** Where the widget's fold is remembered; the page writes it, and the widget reads it for the first paint, before the page has published anything. */
+const FOLD_KEY = 'xrb.hands.displayCollapsed';
 
 /**
  * The widget over the 3D view. Its parts that never change (the heading, the hidden field the page reads the choices
@@ -48,7 +49,8 @@ const rememberedFold = () => { try { return localStorage.getItem('xrb.hands.disp
  */
 export function DisplayWidget() {
   const { model } = useStore(displayStore);
-  const collapsed = model?.collapsed ?? rememberedFold();
+  const [remembered] = useStoredFlag(FOLD_KEY);
+  const collapsed = model?.collapsed ?? remembered;
   return (
     <div id="hands-display" className="hands-display-widget" role="group" aria-labelledby="hands-display-title" data-collapsed={collapsed ? '' : undefined}>
       <div className="hands-display-head">

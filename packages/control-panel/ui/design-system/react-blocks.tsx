@@ -2,6 +2,7 @@
 import { useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { installDropdowns, installIcons, installNumberSteppers, installRanges, installTabs, installTooltips } from '/design-system.js';
+import { Arrangements, Cards, Panes, TabStrips } from '/design-system/react-layout.tsx';
 import { Badge, Button, Checkbox, CollapseButton, ColorField, Field, Glyph, Icon, IconButton, Input, NumberInput, NumberSlider, Radio, Select, SelectField, Separator, Slider, Switch, Tabs, Text, Tooltip, type ButtonVariant, type Tone } from '/react/design-system/index.ts';
 
 const pick = (name: string, value: string, options: string[], extra: object = {}) => ({ name, value, options, labels: Object.fromEntries(options.map(option => [option, option[0]!.toUpperCase() + option.slice(1)])), ...extra });
@@ -137,7 +138,7 @@ function Navigation() {
 }
 
 try {
-  const view = { fields: <Fields />, controls: <Controls />, buttons: <Buttons />, text: <TextAndBadges />, choices: <Choices />, navigation: <Navigation /> }[state] ?? <Fields />;
+  const view = { fields: <Fields />, controls: <Controls />, buttons: <Buttons />, text: <TextAndBadges />, choices: <Choices />, navigation: <Navigation />, tabs: <TabStrips />, cards: <Cards />, layout: <Arrangements />, panes: <Panes /> }[state] ?? <Fields />;
   const root = document.querySelector('#blocks-case')!;
   installIcons(document); installDropdowns(document); installNumberSteppers(document); installRanges(document); installTooltips(document); installTabs(document);
   createRoot(root).render(<form data-react-root="">{view}</form>);

@@ -32,7 +32,7 @@
 .hands-postprocessing [data-mesh-message] { overflow-wrap: anywhere; }
 .hands-source p { margin: 0; }
 .hands-panel > .xrb-sidebar-content { flex: 1; min-height: 0; align-content: start; overflow-y: auto; overflow-x: hidden; overflow-wrap: anywhere; }
-.hands-viewport { position: relative; min-height: 360px; padding: 0; margin: 0; overflow: hidden; }
+.hands-viewport { position: relative; min-height: 360px; overflow: hidden; }
 .hands-viewport canvas { display: block; width: 100%; height: 100%; position: absolute; inset: 0; }
 .hands-view-tools { position: absolute; top: var(--xrb-space-stack); left: var(--xrb-space-stack); right: var(--xrb-space-stack); z-index: var(--xrb-z-raised); display: flex; gap: var(--xrb-space-stack); align-items: center; pointer-events: none; }
 .hands-view-tools > button, .hands-view-tools > .dropdown, .hands-view-tools > .hands-session-actions { pointer-events: auto; }

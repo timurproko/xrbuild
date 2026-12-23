@@ -127,7 +127,24 @@ Pages may draw parts of the panel with React (see `docs/ui-components.md`, "Reac
 | `Tooltip`, `tip` | | |
 | `Text`, `Help` | `variant` body, label, help, mono; `tone` default, muted, error | |
 
-`Field`, `Glyph`, `Tabs`, `CollapseButton` and `FoldingTabControls` sit beside them. The Design gallery case **React blocks** has a state for each group (Buttons, icons and tooltips; Text, badges and separators; Fields and selects; Inputs, checkboxes and radios; Switches, numbers and sliders; Tabs and collapse heading) showing every variant, size and state above.
+`Field` and `Glyph` sit beside them. The Design gallery case **React blocks** has a state for each group (Buttons, icons and tooltips; Text, badges and separators; Fields and selects; Inputs, checkboxes and radios; Switches, numbers and sliders; Tabs and collapse heading) showing every variant, size and state above.
+
+### Layout and container components
+
+| Component | What it draws | Notes |
+| --- | --- | --- |
+| `Tabs` | `xrb-tabs` strip with `xrb-tab` buttons | per tab: `icon`, `count`, `dot`, `disabled`, `content`, `className`, `props`; strip: `icons`, `order`, `keys`, `overflow` slot, trailing children; the strip puts the saved drag order back |
+| `FoldingTabControls` | a card header's tabs, the owner's actions and the chevron | tabs show only while the card is folded |
+| `Card`, `CardHeading` | `card` surface and `xrb-card-heading` row | `collapsible`, `collapsed`, `collapseMode="tabs"` set `data-collapsible`, `data-collapsed` |
+| `Collapsible`, `CollapseButton` | a section with a heading and the chevron that folds its body | the owner keeps the fold, usually with `useStoredFlag` |
+| `Item` | `item` row: stripe, title, detail, value, note, body | `tone` ok, warn, err, neutral, test |
+| `Stack`, `Flex`, `Grid` | `xrb-stack`, `xrb-flex`, `xrb-grid` | `Flex`: `direction`, `align`, `justify`, `gap` (0, 4, 8, 12, 16), `wrap`; `Grid`: `columns` 1 to 3; `settings-grid` is the same grid |
+| `Panel`, `Section` | `xrb-card` surface; a titled `section` | `Panel flush` removes the padding for a view that fills it |
+| `Header`, `Sidebar`, `Toolbar` | `xrb-app-bar`, `xrb-workspace-sidebar`, `xrb-tab-toolbar` | `Toolbar` takes `start`, `center` and `end` |
+| `ScrollArea` | `xrb-scroll-area` | scrolls inside its space and keeps the scroll from reaching the page |
+| `SplitPane`, `ResizablePanel`, `ResizeHandle` | `xrb-split-pane` with a separator; a panel with a resize edge | the owner handles the pointer and keys and keeps the size |
+
+Two helpers sit beside the folder because they touch browser storage and the DOM: `useStoredFlag` and `useStoredValue` in `ui/react/storage.ts` (built on `readStored` and `writeStored`) keep a fold or a selected tab in this browser, and `createRootMount` in `ui/react/mount.tsx` makes the one React root a view draws into. The gallery's Layout group shows each component.
 
 A primitive reads only semantic tokens (`--xrb-*`) through the stylesheet and never imports a store, feature, controller or page; `test/design-system-boundary.test.ts` fails on such an import. A number with its slider is one grid class, `xrb-number-slider`; the older `cursor-scale-row` and `app-setting-range-row` classes stay on the markup because scripts and tests find a row by them.
 

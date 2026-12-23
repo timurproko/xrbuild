@@ -497,6 +497,4 @@ dialog.ask .log { max-height: 200px; }
 #ask-ok[aria-busy="true"]::before { content: ""; width: 12px; height: 12px; box-sizing: border-box; border: 2px solid color-mix(in srgb, currentColor 35%, transparent); border-top-color: currentColor; border-radius: var(--xrb-radius-round); animation: xrb-spin var(--xrb-duration-spin) linear infinite; }
 
 /* These rules name the Settings and Apps pages' own classes. */
-.settings-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--xrb-space-12) var(--xrb-space-16); }
-.settings-grid > label, .settings-grid .dropdown { min-width: 0; }
 .empty-note.app-error { color: var(--xrb-error); background: var(--xrb-error-subtle); border-color: var(--xrb-error); }

@@ -99,6 +99,7 @@ How React and the existing scripts share a page:
   keyboard focus, so `showSettings` gives it back to the same control, with a text field's caret, when the card still shows the same
   app and platform: a redraw can land between a person's click into a field and their first key.
 - Keep DOM ids, classes and data attributes. Delegated listeners in `app.js` and the design system read them.
+- Tab strips, cards, folding sections, list rows and page layouts come from `ui/react/design-system/` (`Tabs`, `Card`, `Collapsible`, `Item`, `Stack`, `Flex`, `Grid`, `Panel`, `Section`, `Header`, `Sidebar`, `Toolbar`, `ScrollArea`, `SplitPane`, `ResizablePanel`); a view keeps no copy of them. A remembered fold or tab uses `useStoredFlag` or `useStoredValue` (`react/storage.ts`), and a view that draws into a host element uses `createRootMount` (`react/mount.tsx`). The Design gallery's React blocks case shows each in its Layout group.
 
 ### The Hands page
 

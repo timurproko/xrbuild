@@ -1,0 +1,31 @@
+import type { HTMLAttributes, ReactNode } from 'react';
+import { join } from './types.ts';
+
+export interface ItemProps extends Omit<HTMLAttributes<HTMLDivElement>, 'title'> {
+  /** The stripe's colour: ok, warn, err, neutral, test, or the accent for any other word. */
+  tone: string;
+  title: ReactNode;
+  /** A second line under the title. */
+  detail?: ReactNode;
+  /** The value on the right (a badge, an action). */
+  value?: ReactNode;
+  /** A line under the value. */
+  note?: ReactNode;
+  /** What spans the row under both columns (a job's output). */
+  body?: ReactNode;
+  /** Where an animation that was under way resumes after a redraw, in milliseconds. */
+  elapsed?: number | null;
+  tooltip?: string;
+}
+
+/** A list row: a coloured stripe, a title with a detail line, a value with a note and an optional body. */
+export function Item({ tone, className, title, detail, value, note, body, elapsed, tooltip, ...rest }: ItemProps) {
+  return (
+    <div {...rest} className={join('item', `tone-${tone}`, className)} data-xrb-animation-elapsed={elapsed ?? undefined} data-tooltip={tooltip || undefined}>
+      <span className="stripe" />
+      <div className="main"><div className="title">{title}</div>{detail ? <div className="detail">{detail}</div> : null}</div>
+      <div className="aside">{value ? <div className="value">{value}</div> : null}{note ? <div className="detail">{note}</div> : null}</div>
+      {body ? <div className="body">{body}</div> : null}
+    </div>
+  );
+}

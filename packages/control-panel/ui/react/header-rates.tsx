@@ -1,13 +1,12 @@
-import { flushSync } from 'react-dom';
-import { createRoot, type Root } from 'react-dom/client';
+import { createRootMount } from './mount.tsx';
 import { panelStore } from './panel-store.ts';
 import { useStore } from './store.ts';
 import { iconSvg } from '../design-system.js';
 
 type Rate = { value: string; tone: string; tooltip: string };
 export type HeaderRatesModel = { page: Rate; hands: Rate | null };
-let root: Root | null = null;
-let container: HTMLElement | null = null;
+// The dock is not a data-react-root: its page's enhancers still reach the rate chips' tooltips.
+const mount = createRootMount({ reactRoot: false });
 
 function HeaderRates() {
   const { model } = useStore(panelStore.headerRates);
@@ -20,12 +19,8 @@ function HeaderRates() {
 }
 
 export function showHeaderRates(dock: HTMLElement, model: HeaderRatesModel) {
-  if (container !== dock) {
-    root?.unmount();
-    container = dock;
-    root = createRoot(dock);
-  }
   dock.dataset.rateShape = model.hands ? 'page,hands' : 'page';
-  // Reuse the root so rate updates keep the tooltip's anchor in place.
-  flushSync(() => { panelStore.headerRates.publish(model); root!.render(<HeaderRates />); });
+  // The root is kept between updates so the tooltip's anchor stays in place.
+  panelStore.headerRates.publish(model);
+  mount.show(dock, <HeaderRates />);
 }

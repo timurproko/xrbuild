@@ -57,7 +57,8 @@ const cases = {
   },
   'react-blocks': {
     title: 'React blocks', preview: '/design-system/react-blocks.html', defaultState: 'fields',
-    groups: [['Primitives', [['buttons', 'Buttons, icons and tooltips'], ['text', 'Text, badges and separators'], ['fields', 'Fields and selects'], ['choices', 'Inputs, checkboxes and radios'], ['controls', 'Switches, numbers and sliders'], ['navigation', 'Tabs and collapse heading']]]],
+    groups: [['Primitives', [['buttons', 'Buttons, icons and tooltips'], ['text', 'Text, badges and separators'], ['fields', 'Fields and selects'], ['choices', 'Inputs, checkboxes and radios'], ['controls', 'Switches, numbers and sliders'], ['navigation', 'Tabs and collapse heading']]],
+      ['Layout', [['tabs', 'Tab strips'], ['cards', 'Cards, collapsible sections and list rows'], ['layout', 'Stack, flex, grid, panel, section, header, toolbar, sidebar and scroll area'], ['panes', 'Split pane and resizable panel']]]],
   },
   'react-settings': {
     title: 'Runtime and Application cards (React)', preview: '/design-system/react-settings.html', defaultState: 'full',

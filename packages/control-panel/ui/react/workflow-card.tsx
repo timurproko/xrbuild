@@ -3,11 +3,12 @@
 // (buildWorkflowModel) and publishes it; this file draws it with the building blocks. The card stays mounted between
 // redraws, so a focused field or the tools button keeps its focus; a redraw from the state (`remount`) makes the forms'
 // controls again, so a value typed and not saved does not outlive it.
-import { useCallback, useLayoutEffect, useReducer, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useLayoutEffect, useRef, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
-import { createRoot, type Root } from 'react-dom/client';
 import { resumeAnimations, transitionPanelHeight } from '../design-system.js';
-import { Badge, CollapseButton, Field, Help, IconButton, SelectField, tip } from './design-system/index.ts';
+import { Badge, Collapsible, Field, Flex, Help, IconButton, Item, SelectField, Section, Stack, Tabs, tip, type TabModel } from './design-system/index.ts';
+import { createRootMount } from './mount.tsx';
+import { useStoredFlag } from './storage.ts';
 import { useStore } from './store.ts';
 import { panelStore } from './panel-store.ts';
 import type {
@@ -19,16 +20,6 @@ export const workflowStore = panelStore.workflow;
 export const buildsStore = panelStore.builds;
 
 const COLLAPSED = { builds: 'panel.buildsCollapsed', live: 'panel.liveCollapsed' } as const;
-const readCollapsed = (name: keyof typeof COLLAPSED) => { try { return localStorage.getItem(COLLAPSED[name]) === '1'; } catch { return false; } };
-const writeCollapsed = (name: keyof typeof COLLAPSED, collapsed: boolean) => { try { localStorage.setItem(COLLAPSED[name], collapsed ? '1' : '0'); } catch { /* storage unavailable: this view only */ } };
-
-/** The saved order of the workflow tabs, as tab-reorder.js keeps it for this strip (the surfaces' names). */
-function savedTabOrder(): string[] | null {
-  try {
-    const value = JSON.parse(localStorage.getItem(`xrb.tabOrder.${location.pathname}|Project workflow`) ?? 'null');
-    return Array.isArray(value) ? value : null;
-  } catch { return null; }
-}
 
 function BusyAfter({ label }: { label: string }) {
   return <span className="xrb-busy-after" role="status"><span className="xrb-spinner xrb-spinner-small" aria-hidden="true" /><span className="xrb-visually-hidden">{label}</span></span>;
@@ -128,7 +119,7 @@ function PublicationResult({ result }: { result: PublicationResultModel }) {
 function PublicationFields({ publication }: { publication: PublicationModel }) {
   const versions = publication.versions;
   return (
-    <section className="publication-fields" aria-label="Publish">
+    <Section className="publication-fields" aria-label="Publish">
       <div className="publication-config">
         <SelectField {...publication.publisher} />
         <TextField {...publication.slug} />
@@ -143,17 +134,17 @@ function PublicationFields({ publication }: { publication: PublicationModel }) {
       ) : null}
       {publication.result ? <PublicationResult result={publication.result} /> : null}
       {publication.historyError ? <Help error>{publication.historyError}</Help> : null}
-    </section>
+    </Section>
   );
 }
 
 function BuildForm({ model, form, remount }: { model: WorkflowModel; form: BuildFormModel; remount: number }) {
   const { actions } = model;
-  const wire = useCallback((element: HTMLFormElement | null) => (element ? actions.wireForm(element) : undefined), [actions]);
+  const wire = useCallback((element: HTMLElement | null) => (element ? actions.wireForm(element as HTMLFormElement) : undefined), [actions]);
   const pkg = form.package;
   const version = useSavedValue(pkg?.version.value);
   return (
-    <form key={remount} ref={wire} id="build-settings" className={`xrb-stack${pkg ? ' has-package' : ''}`}>
+    <Stack as="form" key={remount} ref={wire} id="build-settings" className={pkg ? 'has-package' : undefined}>
       {pkg ? (
         <>
           <div className="package-inline">
@@ -174,37 +165,19 @@ function BuildForm({ model, form, remount }: { model: WorkflowModel; form: Build
       ) : null}
       {form.publication ? <PublicationFields publication={form.publication} /> : null}
       <span className="field-error">{model.settingsForm ? '' : model.generalError}</span>
-    </form>
+    </Stack>
   );
 }
 
-function Item({ tone, className, elapsed, tooltip, title, detail, value }: { tone: string; className?: string; elapsed?: number | null; tooltip?: string; title: ReactNode; detail?: string; value?: ReactNode }) {
-  return (
-    <div className={`item tone-${tone}${className ? ` ${className}` : ''}`} data-xrb-animation-elapsed={elapsed ?? undefined} data-tooltip={tooltip || undefined}>
-      <span className="stripe" />
-      <div className="main"><div className="title">{title}</div>{detail ? <div className="detail">{detail}</div> : null}</div>
-      <div className="aside">{value ? <div className="value">{value}</div> : null}</div>
-    </div>
-  );
-}
-
-/** A collapsible list section: its heading with the chevron, and the list the chevron folds. */
-function Collapsible({ name, label, headingId, listId, className, hidden, heading, actions, children }:
+/** A collapsible list section: its heading with the chevron, and the list the chevron folds. The fold is kept in this browser. */
+function WorkflowCollapsible({ name, label, headingId, listId, className, hidden, heading, actions, children }:
   { name: keyof typeof COLLAPSED; label: string; headingId: string; listId: string; className: string; hidden?: boolean; heading: ReactNode; actions: WorkflowActions; children: (collapsed: boolean) => ReactNode }) {
-  const [, redraw] = useReducer((n: number) => n + 1, 0);
-  const collapsed = readCollapsed(name);
-  const toggle = () => {
-    writeCollapsed(name, !collapsed);
-    actions.animateHeights(() => flushSync(redraw));
-  };
+  const [collapsed, setCollapsed] = useStoredFlag(COLLAPSED[name]);
   return (
-    <section className={className} aria-labelledby={headingId} data-collapsible="" data-collapsed={collapsed ? '' : undefined} hidden={hidden}>
-      <div className="collapse-heading" data-collapse-heading="">
-        <h2 id={headingId}>{heading}</h2>
-        <CollapseButton name={name} controls={listId} collapsed={collapsed} onToggle={toggle} label={label} />
-      </div>
+    <Collapsible name={name} label={label} headingId={headingId} bodyId={listId} className={className} hidden={hidden} collapsed={collapsed}
+      onToggle={() => actions.animateHeights(() => flushSync(() => setCollapsed(!collapsed)))} heading={heading}>
       {children(collapsed)}
-    </section>
+    </Collapsible>
   );
 }
 
@@ -215,7 +188,7 @@ function BuildsSection({ actions }: { actions: WorkflowActions }) {
   useLayoutEffect(() => { if (list.current) resumeAnimations(list.current); });
   const rows = model?.rows ?? [];
   return (
-    <Collapsible name="builds" label="builds" headingId="packages-title" listId="packages" className="package-history" hidden={rows.length === 0} actions={actions}
+    <WorkflowCollapsible name="builds" label="builds" headingId="packages-title" listId="packages" className="package-history" hidden={rows.length === 0} actions={actions}
       heading={<>Builds <span className="xrb-tab-count" id="packages-count">{String(model?.count ?? 0)}</span></>}>
       {collapsed => (
         <div ref={list} id="packages" className="list" hidden={collapsed}>
@@ -226,13 +199,13 @@ function BuildsSection({ actions }: { actions: WorkflowActions }) {
           ))}
         </div>
       )}
-    </Collapsible>
+    </WorkflowCollapsible>
   );
 }
 
 function LiveSection({ rows, actions }: { rows: LiveRowModel[]; actions: WorkflowActions }) {
   return (
-    <Collapsible name="live" label="live" headingId="publication-live-title" listId="publication-live-list" className="package-history publication-live-section" actions={actions}
+    <WorkflowCollapsible name="live" label="live" headingId="publication-live-title" listId="publication-live-list" className="package-history publication-live-section" actions={actions}
       heading={<>Live <span className="xrb-tab-count">{rows.length}</span></>}>
       {collapsed => (
         <div id="publication-live-list" className="list" hidden={collapsed}>
@@ -248,21 +221,11 @@ function LiveSection({ rows, actions }: { rows: LiveRowModel[]; actions: Workflo
           ))}
         </div>
       )}
-    </Collapsible>
+    </WorkflowCollapsible>
   );
 }
 
 function WorkflowTabs({ model, tools }: { model: WorkflowModel; tools: ReactNode }) {
-  const [, redraw] = useReducer((n: number) => n + 1, 0);
-  const strip = useRef<HTMLDivElement>(null);
-  // Dragging a tab has moved it already and saved the order; React's own order follows it.
-  useLayoutEffect(() => {
-    const node = strip.current;
-    if (!node) return;
-    const moved = () => redraw();
-    node.addEventListener('xrb-tabs-reordered', moved);
-    return () => node.removeEventListener('xrb-tabs-reordered', moved);
-  }, []);
   const { actions, tabs, surface } = model;
   if (!tabs) return null;
   const present: Array<{ key: Surface; label: string; disabled: boolean }> = [
@@ -270,17 +233,16 @@ function WorkflowTabs({ model, tools }: { model: WorkflowModel; tools: ReactNode
     ...(tabs.publish ? [{ key: 'publish' as const, label: 'Publish', disabled: false }] : []),
     { key: 'build', label: 'Build', disabled: tabs.build.disabled },
   ];
-  const order = savedTabOrder();
-  const rank = (key: string, index: number) => { const at = order?.indexOf(key) ?? -1; return at < 0 ? (order?.length ?? 0) + index : at; };
-  const shown = order ? [...present].sort((a, b) => rank(a.key, present.indexOf(a)) - rank(b.key, present.indexOf(b))) : present;
+  const models: TabModel[] = present.map(tab => ({
+    key: tab.key, label: tab.label, disabled: tab.disabled, selected: surface === tab.key,
+    props: { 'data-surface': tab.key, 'data-view': tab.key, 'data-active': surface === tab.key ? '' : undefined },
+  }));
   return (
-    <div ref={strip} className="project-workflow-tabs xrb-tabs" role="tablist" aria-label="Project workflow" data-xrb-tabs-id={`project-workflow-${model.projectId}`} data-react-enhance="" data-panel-height-managed="">
-      {shown.map(tab => (
-        <button key={tab.key} type="button" className="xrb-tab" role="tab" data-surface={tab.key} data-view={tab.key} aria-selected={surface === tab.key}
-          data-active={surface === tab.key ? '' : undefined} disabled={tab.disabled} onClick={() => { if (!tab.disabled && tab.key !== surface) actions.selectSurface(tab.key); }}>{tab.label}</button>
-      ))}
+    <Tabs label="Project workflow" stripId={`project-workflow-${model.projectId}`} className="project-workflow-tabs" tabs={models} selected={surface}
+      onSelect={key => { const tab = present.find(entry => entry.key === key); if (tab && !tab.disabled && tab.key !== surface) actions.selectSurface(tab.key); }}
+      stripProps={{ 'data-panel-height-managed': '' }}>
       <span className="spacer" /><div className="hero-actions">{tools}</div>
-    </div>
+    </Tabs>
   );
 }
 
@@ -330,10 +292,10 @@ function WorkflowCard({ hostRoot }: { hostRoot: () => HTMLElement | null }) {
         <>
           {model.settingsForm ? (
             <form key={`settings-${epoch}`} ref={wireRun} id="settings" data-dropdown-scope={model.scope}>
-              <div className="row settings-toolbar">
+              <Flex className="settings-toolbar">
                 {model.platform ? <PlatformField platform={model.platform} actions={actions} /> : null}
                 {model.toggles.length ? <div className="settings-tools"><span className="display-options">{model.toggles.map(toggle => <Toggle key={toggle.id} toggle={toggle} actions={actions} />)}</span></div> : null}
-              </div>
+              </Flex>
               <span className="field-error">{model.generalError}</span>
             </form>
           ) : null}
@@ -354,7 +316,7 @@ function WorkflowCard({ hostRoot }: { hostRoot: () => HTMLElement | null }) {
   );
 }
 
-let mounted: { host: HTMLElement; root: Root } | null = null;
+const mount = createRootMount();
 
 /**
  * Shows the workflow card in `host` (a React root) with `model`, drawn before this returns so the code after it finds the
@@ -363,12 +325,7 @@ let mounted: { host: HTMLElement; root: Root } | null = null;
  */
 export function showWorkflowCard(host: HTMLElement, model: WorkflowModel, { remount = false, animateFrom = null }: { remount?: boolean; animateFrom?: number | null } = {}) {
   const projectContent = () => host.closest<HTMLElement>('#project-content');
-  if (mounted?.host !== host) {
-    mounted?.root.unmount();
-    host.setAttribute('data-react-root', '');
-    mounted = { host, root: createRoot(host) };
-    flushSync(() => mounted!.root.render(<WorkflowCard hostRoot={projectContent} />));
-  }
+  mount.showOnce(host, <WorkflowCard hostRoot={projectContent} />);
   const next = animateFrom !== null ? { ...model, heightFrom: { before: animateFrom } } : model;
   flushSync(() => workflowStore.publish(next, { remount }));
 }

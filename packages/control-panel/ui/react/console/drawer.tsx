@@ -6,7 +6,7 @@ import { flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
 import { createStore, useStore } from '../store.ts';
 import { followLog } from '../../job-log.js';
-import { Badge, IconButton, tip, type Tone } from '../design-system/index.ts';
+import { Badge, IconButton, Item, ResizeHandle, tip, Toolbar, type Tone } from '../design-system/index.ts';
 
 export interface ChipView { id: string; label?: string; tone?: string; ariaLabel: string; tooltip: string; count: number; pressed: boolean }
 export interface LogRowView { level: string; source: string; badge: string; text: string; count: number; time: string }
@@ -69,26 +69,22 @@ function JobLog({ text }: { text: string }) {
 
 function JobCard({ job, handlers }: { job: JobCardView; handlers: ConsoleHandlers }) {
   return (
-    <div className={`item tone-${job.tone}`}>
-      <span className="stripe"></span>
-      <div className="main"><div className="title">{job.title}</div>
-        {job.detail ? <div className="detail"><span className={`job-error ${job.detail.className}`} data-job-queued={job.detail.queued ? '' : undefined} {...tip(job.detail.text)}>{job.detail.text}</span></div> : null}
-      </div>
-      <div className="aside">
-        <div className="value"><Badge tone={job.stateClass}>{job.stateText}</Badge>
-          {job.cancel ? <IconButton icon="close" className="job-cancel" data-job-cancel={job.id} label={`Cancel ${job.title}`} tooltip={job.cancel.tooltip} disabled={job.cancel.disabled}
-            onClick={event => { event.stopPropagation(); handlers.cancelJob(job.id); }} /> : null}
-        </div>
-        {job.note ? <div className="detail">{job.note}</div> : null}
-      </div>
-      <div className="body">
+    <Item tone={job.tone}
+      title={job.title}
+      detail={job.detail ? <span className={`job-error ${job.detail.className}`} data-job-queued={job.detail.queued ? '' : undefined} {...tip(job.detail.text)}>{job.detail.text}</span> : null}
+      value={<>
+        <Badge tone={job.stateClass}>{job.stateText}</Badge>
+        {job.cancel ? <IconButton icon="close" className="job-cancel" data-job-cancel={job.id} label={`Cancel ${job.title}`} tooltip={job.cancel.tooltip} disabled={job.cancel.disabled}
+          onClick={event => { event.stopPropagation(); handlers.cancelJob(job.id); }} /> : null}
+      </>}
+      note={job.note}
+      body={
         <details open={job.open} data-job={job.id} onToggle={event => handlers.jobToggled(job.id, event.currentTarget.open)}><summary>output</summary>
           <div className="xrb-copy-block"><IconButton icon="copy" className="xrb-copy-action job-copy" label="Copy job log" onClick={event => handlers.copyJob(event.currentTarget, event.nativeEvent, job.id)} />
             <JobLog text={job.lines} />
           </div>
         </details>
-      </div>
-    </div>
+      } />
   );
 }
 
@@ -100,12 +96,10 @@ function Drawer({ store, handlers }: { store: ReturnType<typeof createStore<Cons
     <IconButton icon="close" className={`xrb-console-clear ${className}`.trim()} id={id} label={label} tooltip="Clear" disabled={disabled} aria-disabled={disabled} onClick={event => { event.preventDefault(); if (!disabled) onClick(); }} />
   );
   return <>
-    <div className="xrb-console-resize" role="separator" aria-orientation="horizontal" aria-label="Resize console" tabIndex={0} aria-valuemin={model.heightMin} aria-valuemax={model.heightMax} aria-valuenow={model.heightNow}
-      onPointerDown={handlers.resizeStart} onKeyDown={handlers.resizeKey} onDoubleClick={handlers.resizeReset}></div>
+    <ResizeHandle className="xrb-console-resize" orientation="horizontal" label="Resize console" min={model.heightMin} max={model.heightMax} now={model.heightNow}
+      onPointerDown={handlers.resizeStart} onKeyDown={handlers.resizeKey} onDoubleClick={handlers.resizeReset} />
     {/* Toolbar, then one strip per contributed tab, then the body: the order the stylesheet lays out. */}
-    <div className="xrb-tab-toolbar">
-      <span className="xrb-console-title">{model.title}</span>
-      <div className="xrb-tab-toolbar-center">
+    <Toolbar start={<span className="xrb-console-title">{model.title}</span>} center={<>
         <div id="activity-log-filters" className="log-filters xrb-console-filters" hidden={tab !== 'log'}>
           <div id="log-sources" className="xrb-filter-group" role="group" aria-label="Log sources">
             {logs.sources.map(chip => <Chip key={chip.id} chip={chip} group="sources" attr="data-source" onChip={handlers.chip} />)}
@@ -121,15 +115,13 @@ function Drawer({ store, handlers }: { store: ReturnType<typeof createStore<Cons
         <div id="activity-jobs-filters" className="log-filters xrb-filter-group" role="group" aria-label="Jobs by status" hidden={tab !== 'jobs'}>
           {jobs.states.map(chip => <Chip key={chip.id} chip={chip} group="jobStates" attr="data-state" kind="job-filter " onChip={handlers.chip} />)}
         </div>
-      </div>
-      <div className="xrb-tab-toolbar-end">
+    </>} end={<>
         <span id="activity-log-actions" hidden={tab !== 'log'}>{clear('log-clear', 'Clear logs', logs.clearDisabled, handlers.clearLogs, 'log-clear')}</span>
         <span id="activity-debug-actions" hidden={tab !== 'debug'}></span>
         <span id="activity-jobs-actions" hidden={tab !== 'jobs'}>{clear('jobs-clear', 'Clear jobs', jobs.clearDisabled, handlers.clearJobs, '')}</span>
         {model.extensions.map(extension => <span key={extension.id} id={`activity-${extension.id}-actions`} data-react-island="" hidden={tab !== extension.id}></span>)}
         <button type="button" className="xrb-icon-button card-collapse xrb-console-close" aria-label="Hide console" data-tooltip="Hide" onClick={handlers.hide}><span className="card-chevron" aria-hidden="true"></span></button>
-      </div>
-    </div>
+    </>} />
     {model.extensions.map(extension => <div key={extension.id} className="xrb-extension-strip" data-console-strip={extension.id} data-react-island="" hidden={tab !== extension.id}></div>)}
     <div className="xrb-console-body">
       <div id="activity-jobs" role="tabpanel" aria-labelledby="activity-jobs-tab" hidden={tab !== 'jobs'}>
