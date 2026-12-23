@@ -304,3 +304,66 @@ test('a pinch starts once its distance held for 8 ms of capture time, at trackin
     assert.ok(delay >= 8 && delay < 8 + interval, `${fps} fps: ${delay.toFixed(1)} ms`);
   }
 });
+
+// The page sets HandInput.displayLeadMs from the measured delay to the panel (on a PC about 69 ms): `sample` then takes the
+// page time plus that lead, and the window, the coast fade and the glide move out by the lead past the default 8 ms.
+const LEAD_MS = 69, SHIFT_S = (LEAD_MS - AHEAD_MS) / 1000;
+
+test('a measured display lead: a hand at 1 m/s is drawn where it is when the frame lights the panel', () => {
+  // 1 m/s along x: the true wrist is at (t - 1000) / 1000 m. A pose every 33.3 ms arrives 40 ms after capture.
+  const led = new HandInput({ smoothing: false }), raisedOnly = new HandInput({ smoothing: false });
+  led.displayLeadMs = LEAD_MS;
+  const poses = Array.from({ length: 9 }, (_, i) => i / 30);
+  const { capture, arrival } = sweep(poses, led); sweep(poses, raisedOnly);
+  const errors = (input: HandInput) => [0, 10, 20, 33].map(after => {
+    const shown = arrival + after + LEAD_MS;
+    return wristX(input, shown) - (shown - 1000) / 1000;
+  });
+  const withWindow = errors(led), leadAlone = errors(raisedOnly);
+  console.log(`lead ${LEAD_MS} ms, errors at the panel: window moved ${withWindow.map(e => (e * 1000).toFixed(1)).join(' ')} mm, lead alone ${leadAlone.map(e => (e * 1000).toFixed(1)).join(' ')} mm`);
+  assert.ok(capture + 40 === arrival);
+  for (const e of withWindow) assert.ok(Math.abs(e) < 0.0005, `${(e * 1000).toFixed(2)} mm`);
+  assert.ok(leadAlone[3] < -0.02, `a larger lead without the window falls ${(leadAlone[3] * 1000).toFixed(1)} mm behind before the next pose`);
+});
+
+test('a measured display lead moves the late-pose window by the lead past 8 ms, so it still starts half an interval overdue in page time', () => {
+  const led = new HandInput({ smoothing: false }), plain = new HandInput({ smoothing: false });
+  led.displayLeadMs = LEAD_MS;
+  const poses = Array.from({ length: 9 }, (_, i) => i / 30);
+  const { capture } = sweep(poses, led); sweep(poses, plain);
+  for (const age of [60, 90, 107, 123.4, 200, 260]) {
+    const moved = wristX(led, capture + age + LEAD_MS - AHEAD_MS) - SHIFT_S, before = wristX(plain, capture + age);
+    assert.ok(Math.abs(moved - before) < 1e-4, `${age} ms: ${moved} against ${before} m`);
+  }
+});
+
+test('a measured display lead: a hand missing from the newest pose still fades its look-ahead over one interval after that pose arrived', () => {
+  const input = new HandInput({ smoothing: false });
+  input.displayLeadMs = LEAD_MS;
+  const interval = 1000 / 30;
+  const frame = (i: number, ids: number[]) => {
+    const c = 1000 + i * interval;
+    input.push(decodeMessage(handsMessage(ids.map(id => ({ id, keypoints: openHand([0, 0, 0.15]).map(p => [p[0] + i * 0.033, p[1], p[2]] as Vec3) })), c)) as HandsMessage, c, undefined, undefined, c + 30);
+    return c + 30;
+  };
+  for (let i = 0; i < 6; i++) frame(i, [1, 2]);
+  const arrived = frame(6, [2]);
+  // The draws of the test at the default lead, each shown LEAD_MS - 8 ms later.
+  const ahead = (at: number) => { const h = input.sample(at + LEAD_MS - AHEAD_MS).find(x => x.id === 1)!; return { coasting: h.coasting, metres: h.keypoints[KP.WRIST][0] - h.rawKeypoints[KP.WRIST][0] }; };
+  const half = ahead(arrived + interval / 2), after = ahead(arrived + interval + 1);
+  assert.equal(half.coasting, true);
+  // Half an interval after the newest pose arrived the hand's own pose is 80 + 61 = 141 ms old at the panel, and half its look-ahead is left.
+  assert.ok(Math.abs(half.metres - 0.5 * 0.141 * 0.99) < 0.002, `fading ${half.metres} m`);
+  assert.equal(after.metres, 0);
+});
+
+test('a measured display lead: a new pose still glides in from the last draw', () => {
+  const steady = [0, 0.02, 0.04, 0.06, 0.08, 0.1], interval = 1000 / 30, input = new HandInput({ smoothing: false });
+  input.displayLeadMs = LEAD_MS;
+  sweep(steady, input);
+  // Drawn 5 ms before the pose arrives, so shown 64 ms after its arrival: past the 50 ms a draw in display time may lead it.
+  const lastDraw = 1000 + 6 * interval + 40 - 5 + LEAD_MS;
+  const before = wristX(input, lastDraw);
+  sweep([...steady, 0.14], input, 6);
+  assert.ok(Math.abs(wristX(input, lastDraw) - before) < 1e-9, `the glide starts ${wristX(input, lastDraw) - before} m from the last draw`);
+});

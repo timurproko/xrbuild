@@ -12,8 +12,8 @@
 
 ## 3. Hands window follows the display lead
 
-- [ ] 3.1 Add `HandInput.displayLeadMs` and move the late-pose window, its ceiling, the coast fade, the grace expiry, the glide and `interpolate` by the lead beyond 8 ms.
-- [ ] 3.2 Pass each draw's lead to the hand source's input and its viewer copies, and check a 1 m/s hand, a late pose, a coasting hand and the glide at a 69 ms lead.
+- [x] 3.1 Add `HandInput.displayLeadMs` and move the late-pose window, its ceiling, the coast fade, the grace expiry, the glide and `interpolate` by the lead beyond 8 ms.
+- [x] 3.2 Pass each draw's lead to the hand source's input and its viewer copies, and check a 1 m/s hand, a late pose, a coasting hand and the glide at a 69 ms lead.
 
 ## 4. Eye pose prediction
 

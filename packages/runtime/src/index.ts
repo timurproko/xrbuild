@@ -1171,6 +1171,7 @@ export class Runtime {
     const leadMs = xr ? 0 : this.displayLead.ms;
     const replayHands = this.nativeHands?.active ? this.nativeHands : null;
     const liveTargetMs = now + leadMs;
+    this.handIngress.displayLeadMs = leadMs;
     if (this.timeline && !this.timeline.active()) this.timeline = null;
     const trace = this.timeline?.sample(replayHands || xr ? null : liveTargetMs, !replayHands && !xr && !this.handIngress.correctionStage && this.handIngress.policy === 'native');
     const hands = replayHands ? replayHands.sample() : this.handIngress.sample(liveTargetMs, trace?.observe);
