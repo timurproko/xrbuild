@@ -6,9 +6,9 @@
 
 ## 2. Measured display lead on the page
 
-- [ ] 2.1 Decode message 26 on the host channel and announce it.
-- [ ] 2.2 Match each draw to its copy, keep the median sample-to-copy share, and set the lead from it, the host's delay and 8 ms of scan-out, with `displayLatencyMs` as the fallback.
-- [ ] 2.3 Predict hands to the lead at each draw outside WebXR.
+- [x] 2.1 Decode message 26 on the host channel and announce it.
+- [x] 2.2 Match each draw to its copy, keep the median sample-to-copy share, and set the lead from it, the host's delay and 8 ms of scan-out, with `displayLatencyMs` as the fallback.
+- [x] 2.3 Predict hands to the lead at each draw outside WebXR.
 
 ## 3. Hands window follows the display lead
 

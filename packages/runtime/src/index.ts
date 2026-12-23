@@ -44,6 +44,7 @@ import { Interactor, type InteractorOptions } from './interaction/core/interacto
 import { MouseCursor } from './interaction/core/cursor.ts';
 import { watchAppCursor } from './app-cursor-client.ts';
 import { OneEuro } from './one-euro.ts';
+import { DisplayLead, DEFAULT_DISPLAY_LEAD_MS } from './display-lead.ts';
 import { DEFAULT_DISPLAY, getHostInfo, type DisplayInfo, type HostInfo } from './host.ts';
 import { connectNativeRecordedInput } from './recorded-input-native.ts';
 import { createNativeHandsAdapter } from './recorded-hands-native.ts';
@@ -145,7 +146,10 @@ export interface RuntimeOptions {
   hands?: HandInputOptions;
   /** shared interaction core: tuning overrides (see DEFAULT_TUNING) */
   interaction?: InteractorOptions;
-  /** expected delay from rendering to the panel lighting up, for hand prediction */
+  /**
+   * Expected delay from a frame's hand sample to the panel lighting up, ms, used where the host measures none (a browser
+   * or an older host). A host that measures its display delay replaces it with the measured one.
+   */
   displayLatencyMs?: number;
   /**
    * Icon view (page opened with `?app-icon`): Runtime draws the scene square on a transparent
@@ -314,7 +318,8 @@ export class Runtime {
   private offIconServing: (() => void) | undefined;
 
   private readonly renderer: THREE.WebGLRenderer;
-  private readonly displayLatencyMs: number;
+  /** from a frame's hand sample to the panel lighting up: measured with a host that reports its display timing */
+  private readonly displayLead: DisplayLead;
   private appCamera: AppCamera | null = null;
   private frames = 0;
   private fpsSince = 0;
@@ -431,8 +436,12 @@ export class Runtime {
     this.xrRig.add(this.xrCamera);
     this.controllerOverlay.add(this.controllersObject);
     this.display = this.host?.display ?? (this.xrOptions.panel ? virtualDisplay(DEFAULT_DISPLAY, this.xrOptions.panel) : DEFAULT_DISPLAY);
-    this.displayLatencyMs = options.displayLatencyMs ?? 8;
+    this.displayLead = new DisplayLead(options.displayLatencyMs ?? DEFAULT_DISPLAY_LEAD_MS);
     this.channel = this.host ? new HostChannel(this.host) : null;
+    this.channel?.onDisplay((m) => {
+      const channel = this.channel!;
+      this.displayLead.display({ copyToVblankMs: m.copyToVblankMs, samples: m.samples, hostFrames: m.hostFrames, copiesPageMs: m.copyTimesMs.map(t => channel.hostToPage(t)) });
+    });
     // The control panel's Pause holds this page's frame loop until it resumes.
     if (this.channel && typeof globalThis.requestAnimationFrame === 'function') {
       const pause = installFramePause();
@@ -1159,8 +1168,9 @@ export class Runtime {
       this.currentEyes = { left: L, right: R };
     }
     // Headset joints are already predicted to the frame's display time by the headset.
+    const leadMs = xr ? 0 : this.displayLead.ms;
     const replayHands = this.nativeHands?.active ? this.nativeHands : null;
-    const liveTargetMs = xr ? now : now + this.displayLatencyMs;
+    const liveTargetMs = now + leadMs;
     if (this.timeline && !this.timeline.active()) this.timeline = null;
     const trace = this.timeline?.sample(replayHands || xr ? null : liveTargetMs, !replayHands && !xr && !this.handIngress.correctionStage && this.handIngress.policy === 'native');
     const hands = replayHands ? replayHands.sample() : this.handIngress.sample(liveTargetMs, trace?.observe);
@@ -1244,7 +1254,9 @@ export class Runtime {
       if (xr) this.drawXr(scene, camera);
       else this.view.render(scene, camera, this.currentEyes, drawForeground);
     } finally { restoreUi?.(); endHandCompile?.(); }
-    this.renderMs = performance.now() - t0;
+    const drawEnd = performance.now();
+    this.renderMs = drawEnd - t0;
+    if (!xr && this.channel) this.displayLead.drawn(now, drawEnd);
     if (drawQpc !== undefined) trace?.drawn(drawQpc);
     this.frameTopic?.frame(now, this.renderMs);
     this.rendererTopic?.frame(now);
