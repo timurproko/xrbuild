@@ -262,7 +262,7 @@ if(navigationRequest.maintenance){
   else void restartPanel().catch(report);
 }
 
-setInterval(() => { renderProjects(); loadHost().catch(() => {}); loadPanelFreshness().catch(() => {}); }, 30000);
+setInterval(() => { renderProjects(); loadHost({ quiet: true }).catch(() => {}); loadPanelFreshness().catch(() => {}); }, 30000);
 
 addEventListener('focus', () => loadPanelFreshness().catch(() => {}));
 

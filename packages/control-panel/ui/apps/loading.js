@@ -245,10 +245,16 @@ export const loadPackages = async () => { state.packages = (await api('GET', '/a
 export const loadPanelFreshness = async () => { state.panel = await api('GET', '/api/panel'); renderPanelFreshness(); };
 
 export let monitorsRequest = null;
+// Whether the read in flight is one the panel started by itself: Display keeps its list instead of showing Refreshing.
+export let monitorsQuiet = false;
 
-/** The connected screens. `option` is what choosing one sends: `primary`, or the handle this panel gave the screen for now. */
-export const loadMonitors = () => {
-  if (monitorsRequest) return monitorsRequest;
+/**
+ * The connected screens. `option` is what choosing one sends: `primary`, or the handle this panel gave the screen for now.
+ * `quiet` is for the panel's own timers; a read someone asked for (or a first one) is never quiet.
+ */
+export const loadMonitors = ({ quiet = false } = {}) => {
+  if (monitorsRequest) { if (!quiet) monitorsQuiet = false; return monitorsRequest; }
+  monitorsQuiet = quiet && state.monitorsLoaded;
   monitorsRequest = api('GET', '/api/monitors').then(({ monitors }) => {
     state.monitors = (monitors ?? []).map((screen) => ({ ...screen, option: screen.primary ? 'primary' : screen.handle ?? `unidentified-${screen.index}` }));
   }).finally(() => {
@@ -259,12 +265,12 @@ export const loadMonitors = () => {
     syncRunDock(selected());
     redrawSettingsCard();
   });
-  if (state.monitorsLoaded) redrawSettingsCard();
+  if (state.monitorsLoaded && !monitorsQuiet) redrawSettingsCard();
   return monitorsRequest;
 };
 
 // A screen's handle is valid for a few minutes only: a page left open keeps its list current while it is looked at.
-const refreshMonitors = () => { if (!document.hidden && state.monitorsLoaded && Date.now() - state.monitorsAt > 5 * 60_000) loadMonitors().then(() => renderDetail()).catch(() => {}); };
+const refreshMonitors = () => { if (!document.hidden && state.monitorsLoaded && Date.now() - state.monitorsAt > 5 * 60_000) loadMonitors({ quiet: true }).then(() => renderDetail()).catch(() => {}); };
 
 /*
  * Last known plugin services. Platforms, packaging and publishers load with plugin services, which are absent until a
@@ -290,9 +296,10 @@ export function pluginsView() {
 
 export let pluginRequests = 0;
 
-export const loadPlugins = async () => {
-  pluginRequests++;
-  if (state.pluginsLoaded) redrawSettingsCard();
+/** `quiet` is for the panel's own timers: the screens list stays shown while the read runs. */
+export const loadPlugins = async ({ quiet = false } = {}) => {
+  if (!quiet) pluginRequests++;
+  if (state.pluginsLoaded && !quiet) redrawSettingsCard();
   try {
     // A refused read (the panel restarting) keeps the last known plugins instead of erasing them mid-render.
     state.plugins = await api('GET', '/api/plugins').catch(() => state.plugins ?? null);
@@ -302,18 +309,19 @@ export const loadPlugins = async () => {
     renderDetail();
     renderHost();
   } finally {
-    pluginRequests--;
+    if (!quiet) pluginRequests--;
     redrawSettingsCard();
   }
 };
 
-export const loadHost = async () => {
+export const loadHost = async ({ quiet = false } = {}) => {
   const wasPending = !!state.host?.componentsNeedRebuild;
   state.host = await api('GET', '/api/host');
   // After a rebuild, package tools are checked again (answers from while it was pending are stale).
   if (wasPending && !state.host.componentsNeedRebuild) state.packageSetup.clear();
   // The host's providers change only with a rebuild: refreshed here, after one.
-  await loadPlugins();
+  // A poll that finds a rebuild just finished is not quiet: Display shows Refreshing while the new providers load.
+  await loadPlugins({ quiet: quiet && wasPending === !!state.host.componentsNeedRebuild });
   activity.logsChanged();
 };
 
