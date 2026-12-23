@@ -1,6 +1,7 @@
 import { gateHandStep, jointGateCaptureFrame, type JointGateState } from './hand-joint-gate.ts';
 import { captureJoints, poseJoints, poseStep, hasPalmSupport, type PoseState, type V3 } from './hand-correction-kernel.ts';
 import { poseCorrectorSettings } from './hand-correction-pose-settings.ts';
+import { displayLeadShiftMs } from './display-lead.ts';
 import type { HandCorrectionModule, CorrectionJointProvenance, CorrectionPoseHand, CorrectionCaptureInput, CorrectionSampleOutput } from './hand-correction.ts';
 
 /** A hand that loses its palm is held for this long before it is shown as tracked. */
@@ -85,13 +86,15 @@ const module: HandCorrectionModule = {
         for (const id of [...hands.keys()]) if (!input.hands.some(h => h.id === id)) hands.delete(id);
         return usable ? { version: 1, token: input.token, hands: out, status: 'converged' } : unavailable(input);
       },
-      sample({ token, samplePageMs }): CorrectionSampleOutput {
+      sample({ token, samplePageMs, displayLeadMs }): CorrectionSampleOutput {
         if (!last) throw new Error('No capture to sample');
         const s = settings;
+        // Prediction is the look-ahead at the default display lead; a frame that lights the panel later needs that much more.
+        const limitMs = s.predictionMs + displayLeadShiftMs(displayLeadMs);
         return { version: 1, token, samplePageMs, status: 'converged', hands: last.hands.map(hand => {
           const rec = hands.get(hand.id);
           if (!rec) throw new Error('Unknown hand');
-          const shown = rec.pose && !rec.heldWrist ? poseJoints(rec.pose, samplePageMs - rec.pose.timeMs, s) : rec.keypoints;
+          const shown = rec.pose && !rec.heldWrist ? poseJoints(rec.pose, samplePageMs - rec.pose.timeMs, s, limitMs) : rec.keypoints;
           return { id: hand.id, handedness: hand.handedness, keypoints: shown.map(point), provenance: rec.provenance };
         }) };
       },

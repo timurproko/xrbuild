@@ -6,7 +6,7 @@
 // Defaults are tuned by replaying rig recordings (test/tune.ts, test/hand-signal.test.ts).
 import { OneEuro, type OneEuroParams } from './one-euro.ts';
 import { RigidHandFilter } from './hand-rigid-filter.ts';
-import { DEFAULT_DISPLAY_LEAD_MS, MAX_DISPLAY_LEAD_MS } from './display-lead.ts';
+import { DEFAULT_DISPLAY_LEAD_MS, displayLeadShiftMs } from './display-lead.ts';
 import { ALL_CAPABILITIES, NUM_KEYPOINTS, type HandCapabilities, type HandsMessage, type Vec3, type WireHand } from './protocol.ts';
 
 export const KP = {
@@ -349,9 +349,7 @@ export class HandInput {
    * page time, so with a lead past DEFAULT_DISPLAY_LEAD_MS each moves out by the difference and the drawn hand keeps up.
    */
   displayLeadMs = DEFAULT_DISPLAY_LEAD_MS;
-  private get leadShift(): number {
-    return Number.isFinite(this.displayLeadMs) ? Math.min(Math.max(this.displayLeadMs, DEFAULT_DISPLAY_LEAD_MS), MAX_DISPLAY_LEAD_MS) - DEFAULT_DISPLAY_LEAD_MS : 0;
-  }
+  private get leadShift(): number { return displayLeadShiftMs(this.displayLeadMs); }
   /** Optional last step of every capture: see HandFinalizer. Set by the ingress while a post-filter layer runs. */
   finalizer: HandFinalizer | null = null;
 
