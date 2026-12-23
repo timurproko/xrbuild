@@ -37,9 +37,9 @@ export const EXPORTING_LABEL = 'Exporting';
 export const PROGRESS_LABELS = Object.freeze({ update: UPDATING_LABEL, 'host-rebuild': REBUILDING_LABEL, package: 'Building',
   'source-export': EXPORTING_LABEL, publication: 'Publishing', 'packager-setup': 'Setting up', 'tool-setup': 'Setting up',
   'desktop-setup': 'Setting up', 'mesh-setup': 'Setting up' });
-/** The spinner label for the running job kinds, or '' when none has one; a Rebuild need while a web build runs shows Rebuilding. */
-export function workingLabel(runningKinds = [], rebuildingNeeded = false) {
-  const kind = Object.keys(PROGRESS_LABELS).find(key => runningKinds.includes(key));
+/** The spinner label for the queued or running job kinds, or '' when none has one; a Rebuild need while a web build runs shows Rebuilding. */
+export function workingLabel(activeKinds = [], rebuildingNeeded = false) {
+  const kind = Object.keys(PROGRESS_LABELS).find(key => activeKinds.includes(key));
   return kind ? PROGRESS_LABELS[kind] : rebuildingNeeded ? REBUILDING_LABEL : '';
 }
 const POLL_MS = 30000;
@@ -170,7 +170,7 @@ export function mountStatusBar(doc = document, { actions = {}, origin = null, co
   /** A Rebuild, Rebuild all or app Rebuild is queued or running: it answers the need, so Rebuild hides until it ends. */
   let rebuilding = false;
   /** The kinds of the running jobs, as syncBlocked last read them. */
-  let runningKinds = [];
+  let activeKinds = [];
   /** One just ended: Rebuild stays hidden until the status routes are read again, so the old need never flashes back. */
   let settling = false;
   /** Shows only the highest needed action. */
@@ -188,7 +188,7 @@ export function mountStatusBar(doc = document, { actions = {}, origin = null, co
     const away = !!doc.xrbPanelRestarting || doc.documentElement.hasAttribute('data-restart-handoff');
     // Running maintenance takes the bar's item place, so the bar never offers a greyed Rebuild or Update beside it. An
     // app's own build is maintenance only while Rebuild is needed: a Run builds its app too.
-    const label = closed || away ? '' : workingLabel(runningKinds, rebuilding && needed.rebuild);
+    const label = closed || away ? '' : workingLabel(activeKinds, rebuilding && needed.rebuild);
     // Only Rebuild and Update take an item's place; other jobs' labels show beside the items, which stay pressable (a
     // Rebuild stays available while desktop setup runs).
     const takesItem = [REBUILDING_LABEL, UPDATING_LABEL].includes(label);
@@ -243,7 +243,7 @@ export function mountStatusBar(doc = document, { actions = {}, origin = null, co
     const now = kinds.some(kind => kind === 'host-rebuild' || kind === 'web-build');
     const ended = rebuilding && !now;
     rebuilding = now;
-    runningKinds = shared ? [...shared.jobs.values()].filter(j => j?.state === 'running').map(j => j.kind) : [];
+    activeKinds = kinds;
     // The read that settles it starts here, after the end is seen (a job-end refresh may have begun just before).
     if (ended) { settling = true; queueMicrotask(() => void refresh()); }
     for (const [id, entry] of items) entry.blocked = blockers[id] ?? '';
