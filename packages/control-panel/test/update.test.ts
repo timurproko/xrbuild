@@ -45,6 +45,7 @@ test('regression: workspace success cannot conceal an unfetched stale core check
 
 // OpenSpec (control-panel): core and workspace failures leave the other repository free to update.
 for (const role of ['core', 'workspace'] as const) for (const state of ['dirty', 'staged', 'untracked', 'detached', 'diverged', 'removed-upstream', 'fetch-failure']) {
+  if (role === 'workspace' && state === 'removed-upstream') continue;
   test(`partial failure: ${role} ${state} is preserved while the other repository updates`, async t => {
     const f = await setup(t), unsafe = f[role], other = role === 'core' ? f.workspace : f.core;
     const nextOther = await other.publish();
@@ -60,26 +61,11 @@ for (const role of ['core', 'workspace'] as const) for (const state of ['dirty',
       git(unsafe.checkout, 'push', '-q', 'origin', 'HEAD:feature/room-defaults');
       git(unsafe.checkout, 'switch', '-q', '--track', 'origin/feature/room-defaults');
       git(unsafe.checkout, 'push', '-q', 'origin', '--delete', 'feature/room-defaults');
-      if (role === 'workspace') {
-        await fs.writeFile(path.join(unsafe.checkout, 'shared.txt'), 'Unpublished room defaults\n');
-        git(unsafe.checkout, 'commit', '-qam', 'Keep local room defaults');
-      }
     }
     const before = await snapshot(unsafe.checkout);
     const runner: GitRunner = (args, cwd, opts) => state === 'fetch-failure' && cwd === unsafe.checkout && args[0] === 'fetch'
       ? Promise.resolve({ code: 1, output: 'network unavailable' }) : f.runner(args, cwd, opts);
-    // A workspace branch holding commits of its own now receives the fetched default as a merge commit instead of staying behind.
-    const merges = role === 'workspace' && state === 'removed-upstream';
-    const update = runUpdate(f.workspace.checkout, f.ctx, { ...f.deps, git: runner });
-    const result = merges ? await update : await failure(update);
-    if (merges) {
-      assert.equal(result.state, 'updated'); assert.equal(other.head(), nextOther);
-      assert.equal(git(unsafe.checkout, 'rev-parse', 'HEAD^1'), before.head, 'the branch keeps its own history as first parent');
-      assert.equal(git(unsafe.checkout, 'rev-parse', 'HEAD^2'), git(unsafe.checkout, 'rev-parse', 'origin/main'), 'the fetched default is the second parent');
-      assert.equal((await snapshot(unsafe.checkout)).shared, before.shared, 'the committed change stays in the working copy');
-      assert.equal(git(unsafe.checkout, 'rev-parse', '--abbrev-ref', 'HEAD'), 'feature/room-defaults');
-      return;
-    }
+    const result = await failure(runUpdate(f.workspace.checkout, f.ctx, { ...f.deps, git: runner }));
     assert.equal(result.state, 'failed'); assert.deepEqual(await snapshot(unsafe.checkout), before); assert.equal(other.head(), nextOther);
     const bad = result.repositories.find(repo => repo.role === role)!, good = result.repositories.find(repo => repo.role !== role)!;
     assert.equal(bad.state, 'failed'); assert.equal(bad.from, before.head); assert.equal(bad.to, before.head);
@@ -94,6 +80,23 @@ for (const role of ['core', 'workspace'] as const) for (const state of ['dirty',
     if (role === 'workspace') assert.match(f.lines.at(-1)!, /Restart required/);
   });
 }
+
+// OpenSpec (control-panel): a workspace branch with commits of its own receives the fetched default as a merge commit.
+test('a workspace branch whose upstream was deleted and that holds its own commit receives the fetched default as a merge commit and keeps its name', async t => {
+  const f = await setup(t), fetched = await f.workspace.publish('other.txt');
+  git(f.workspace.checkout, 'push', '-q', 'origin', 'HEAD:feature/room-defaults');
+  git(f.workspace.checkout, 'switch', '-q', '--track', 'origin/feature/room-defaults');
+  git(f.workspace.checkout, 'push', '-q', 'origin', '--delete', 'feature/room-defaults');
+  await fs.writeFile(path.join(f.workspace.checkout, 'shared.txt'), 'Unpublished room defaults\n');
+  git(f.workspace.checkout, 'commit', '-qam', 'Keep local room defaults');
+  const before = await snapshot(f.workspace.checkout);
+  const result = await runUpdate(f.workspace.checkout, f.ctx, f.deps);
+  assert.equal(result.state, 'updated');
+  assert.equal(git(f.workspace.checkout, 'rev-parse', 'HEAD^1'), before.head, 'the branch keeps its own history as first parent');
+  assert.equal(git(f.workspace.checkout, 'rev-parse', 'HEAD^2'), fetched, 'the fetched default is the second parent');
+  assert.equal(git(f.workspace.checkout, 'rev-parse', '--abbrev-ref', 'HEAD'), 'feature/room-defaults');
+  assert.equal((await snapshot(f.workspace.checkout)).shared, before.shared, 'the committed change stays in the working copy');
+});
 
 test('Update preserves every conflicting source path separately from its short refusal', async t => {
   const f = await setup(t), files = Array.from({ length: 9 }, (_, i) => `source-${i + 1}.txt`);
