@@ -7,21 +7,25 @@ import type { GitRunner } from './update.ts';
 import { ownProcessBirth, recordedOwnerAlive } from './process-owner.ts';
 
 export const CHECKOUT_JOURNAL = 'xrb-update-checkout';
-interface Entry { mode: string; oid: string; file: string }
-interface Journal { version: 1 | 2; before: string; target: string; branch: string; projected: string; workspaceLock?: boolean; workspaceData?: boolean }
-const records = (text: string) => text.split('\0').filter(Boolean);
-const treeEntries = (text: string): Entry[] => records(text).map(record => {
+export interface Entry { mode: string; oid: string; file: string }
+// `followed` lists workspace data files that take incoming changes; a resumed checkout must protect exactly what the first attempt did.
+interface Journal { version: 1 | 2 | 3; before: string; target: string; branch: string; projected: string; workspaceLock?: boolean; workspaceData?: boolean; followed?: string[] }
+export const records = (text: string) => text.split('\0').filter(Boolean);
+export const treeEntries = (text: string): Entry[] => records(text).map(record => {
   const match = /^(\d+) (?:blob|commit) ([0-9a-f]+)\t([\s\S]+)$/.exec(record);
   if (!match) throw new Error('Cannot inspect the fetched tree safely');
   return { mode: match[1]!, oid: match[2]!, file: match[3]! };
 });
-const key = (file: string) => process.platform === 'win32' ? file.toLowerCase() : file;
+export const key = (file: string) => process.platform === 'win32' ? file.toLowerCase() : file;
 const overlaps = (a: string, b: string) => key(a) === key(b) || key(a).startsWith(`${key(b)}/`) || key(b).startsWith(`${key(a)}/`);
 export const keptWorkspacePath = (file: string) => /^(?:pnpm-lock\.yaml|projects|config|\.xrb-layout\.lock)$/.test(key(file))
   || /^xrb-(?:plugins|panel)\.json(?:$|\.lock$|\.[^/]+\.tmp$)/.test(key(file))
   || /^\.xrb-manifest-[^/]+\.tmp$/.test(key(file)) || key(file).startsWith('projects/') || key(file).startsWith('config/');
-const protectedBy = (journal: { workspaceLock?: boolean; workspaceData?: boolean }) => (file: string) => journal.workspaceData !== false && keptWorkspacePath(file)
-  && (journal.workspaceLock !== false || key(file) !== 'pnpm-lock.yaml');
+const protectedBy = (journal: { workspaceLock?: boolean; workspaceData?: boolean; followed?: string[] }) => {
+  const followed = new Set((journal.followed ?? []).map(key));
+  return (file: string) => journal.workspaceData !== false && keptWorkspacePath(file) && !followed.has(key(file))
+    && (journal.workspaceLock !== false || key(file) !== 'pnpm-lock.yaml');
+};
 
 export class CheckoutRefusal extends Error {
   readonly output: string;
@@ -34,10 +38,10 @@ export class CheckoutRefusal extends Error {
   }
 }
 export interface CheckoutOptions {
-  git: GitRunner; workspace: boolean; workspaceLock?: boolean; journaled?: boolean; before: string; target: string; branch: string;
+  git: GitRunner; workspace: boolean; workspaceLock?: boolean; journaled?: boolean; followed?: string[]; before: string; target: string; branch: string;
   ensureUnchanged: () => Promise<void>; line: (line: string) => void;
 }
-function commands(dir: string, git: GitRunner, index?: string) {
+export function commands(dir: string, git: GitRunner, index?: string) {
   const run = (args: string[], input?: string) => git(args, dir, { input, raw: true, env: { GIT_OPTIONAL_LOCKS: '0', ...(index ? { GIT_INDEX_FILE: index } : {}) } });
   const checked = async (args: string[], input?: string) => {
     const result = await run(args, input);
@@ -148,9 +152,10 @@ async function scavenge(root: string, index: string) {
 }
 function parseJournal(text: string): Journal {
   const value = JSON.parse(text) as Journal;
-  if (![1, 2].includes(value.version) || ![value.before, value.target, value.projected].every(sha => typeof sha === 'string' && /^[0-9a-f]{40,64}$/.test(sha))
+  if (![1, 2, 3].includes(value.version) || ![value.before, value.target, value.projected].every(sha => typeof sha === 'string' && /^[0-9a-f]{40,64}$/.test(sha))
     || typeof value.branch !== 'string' || value.workspaceLock !== undefined && typeof value.workspaceLock !== 'boolean'
-    || value.workspaceData !== undefined && typeof value.workspaceData !== 'boolean')
+    || value.workspaceData !== undefined && typeof value.workspaceData !== 'boolean'
+    || value.followed !== undefined && !(Array.isArray(value.followed) && value.followed.every(file => typeof file === 'string')))
     throw new Error('Invalid Update checkout journal; it was preserved');
   return value;
 }
@@ -165,7 +170,7 @@ async function readJournal(root: string): Promise<Journal | null> {
     if (next !== null) {
       // A partial old next write is disposable: the published immutable fields remain authoritative.
       let candidate: Journal | null = null; try { candidate = parseJournal(next); } catch { /* interrupted old write */ }
-      if (candidate && ['before', 'target', 'branch', 'projected', 'workspaceLock', 'workspaceData'].some(field => candidate![field as keyof Journal] !== journal[field as keyof Journal]))
+      if (candidate && ['before', 'target', 'branch', 'projected', 'workspaceLock', 'workspaceData', 'followed'].some(field => JSON.stringify(candidate![field as keyof Journal]) !== JSON.stringify(journal[field as keyof Journal])))
         throw new Error('Conflicting Update journal.next; both records were preserved');
     }
     return journal;
@@ -291,7 +296,7 @@ export async function checkoutFetchedCommit(dir: string, options: CheckoutOption
   const { git, before, target, branch, line } = options, { checked, run } = commands(dir, git);
   if (before === target) return [];
   const changed = records(await checked(['diff-tree', '--no-renames', '--no-commit-id', '--name-only', '-r', '-z', before, target]));
-  const protect = protectedBy({ ...options, workspaceData: options.workspace }), retained = options.workspace ? changed.filter(protect) : [], sources = changed.filter(file => !retained.includes(file));
+  const protect = protectedBy({ ...options, workspaceData: options.workspace, followed: options.followed }), retained = options.workspace ? changed.filter(protect) : [], sources = changed.filter(file => !retained.includes(file));
   const localSources = async () => [...new Set([...records(await checked(['diff', '--name-only', '-z'])),
     ...records(await checked(['diff', '--cached', '--name-only', '-z']))].filter(file => sources.some(incoming => overlaps(file, incoming))))];
   const collisions = await untrackedCollisions(dir, checked, sources);
@@ -346,7 +351,8 @@ export async function checkoutFetchedCommit(dir: string, options: CheckoutOption
     const old = new Map(oldEntries.map(entry => [entry.file, `${entry.mode} ${entry.oid}`]));
     const staged = new Set([...base.keys(), ...old.keys()].filter(file => protect(file) && base.get(file) !== old.get(file)));
     await replaceEntries(dir, git, final, [...fetchedEntries.filter(entry => !staged.has(entry.file)), ...oldEntries.filter(entry => staged.has(entry.file))], protect);
-    const journal: Journal = { version: 2, before, target, branch, projected, workspaceLock: options.workspaceLock, workspaceData: options.workspace };
+    const followed = options.followed?.length ? options.followed : undefined;
+    const journal: Journal = { version: followed ? 3 : 2, before, target, branch, projected, workspaceLock: options.workspaceLock, workspaceData: options.workspace, ...(followed ? { followed } : {}) };
     await options.ensureUnchanged();
     await durableWrite(path.join(prep, 'journal.json'), JSON.stringify(journal));
     await fs.rename(prep, root); // all recovery inputs become visible together, never a partially written journal

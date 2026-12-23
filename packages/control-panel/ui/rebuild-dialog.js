@@ -45,6 +45,7 @@ export function updateTooltip(status, now = Date.now()) {
   const describe = (repo, label) => {
     if (!repo) return '';
     if (repo.sameAsCore) return 'Workspace: same checkout as core; updated once.';
+    if (repo.held?.length) return `${label}: the last Update left the branch as it was because origin's default conflicts with it in ${repo.held.join(', ')}. Merge it into the branch yourself, then update.`;
     if (!repo.available) return `${label}: ${repo.reason ?? 'needs attention.'}`;
     if (repo.ahead && repo.behind) return `${label}: local and cached upstream histories have diverged; reconcile them manually before updating.`;
     if (repo.unfinished) return `${label}: the last update did not finish; run Update again.`;
@@ -90,7 +91,7 @@ function updatePresentation(job, error, running, failed, phase) {
     // Only what moved: an unchanged repository adds nothing to the line.
     const changes = result?.repositories?.filter(repo => repo.state === 'updated').map(repo => {
       const label = (repo.roles ?? [repo.role]).map(role => role === 'core' ? 'Core' : 'Workspace').join('/');
-      return `${label} ${repo.from?.slice(0, 7) ?? 'unknown'} → ${repo.to?.slice(0, 7) ?? 'unknown'}`;
+      return `${label} ${repo.merged ? `merged origin/${repo.defaultBranch ?? 'main'} into ${repo.merged.branch}, ` : ''}${repo.from?.slice(0, 7) ?? 'unknown'} → ${repo.to?.slice(0, 7) ?? 'unknown'}`;
     });
     // The automatic restart was refused: the update itself succeeded, and Restart is the one thing left to do.
     if (job?.restartRefused) return { step: step.id, title: 'Updated, restart needed', progress: null, message: 'The panel could not restart by itself.' };

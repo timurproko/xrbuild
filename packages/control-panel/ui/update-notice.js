@@ -53,9 +53,20 @@ function showNotice(notice, doc, origin) {
     .then(response => response.ok ? response.json() : null).then(body => body?.entry ?? null).catch(() => null);
 }
 
+/** A workspace branch Update left as it was because merging origin's default conflicts: Logs names the files, nothing pops up. */
+export function heldWorkspaceEntry(job) {
+  if (job?.kind !== 'update' || job.state !== 'done') return null;
+  const held = job.result?.repositories?.find(repo => repo.held?.length);
+  return held ? `Workspace branch left as it was: origin/${held.defaultBranch ?? 'main'} conflicts with it in ${held.held.join(', ')}. Merge it into the branch yourself, then run Update again.` : null;
+}
+
 /** Shows the notice for a finished Update job, and keeps it for the page that loads after the Update's restart. */
 export function announceUpdateNotice(job, { doc = globalThis.document, origin = null } = {}) {
-  const notice = keptWorkspaceNotice(job);
+  const notice = keptWorkspaceNotice(job), held = heldWorkspaceEntry(job);
+  if (held && doc && origin) {
+    void doc.defaultView.fetch(new URL('/api/activity', origin), { method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ source: 'panel', level: 'warn', text: held }) }).catch(() => {});
+  }
   if (!notice || !doc) return null;
   if (job.result?.restartRequired === true) {
     try { doc.defaultView.sessionStorage.setItem(CARRY_KEY, JSON.stringify({ at: Date.now(), ...notice })); } catch { /* Shown now only. */ }

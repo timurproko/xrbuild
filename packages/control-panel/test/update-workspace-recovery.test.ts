@@ -42,9 +42,10 @@ test('Update recreates an absent local default or repairs its missing tracking w
   });
 });
 
-// A workspace kept on its branch is reported as a notice: the Update itself succeeds and never ends in the attention dialog.
-test('Update keeps a workspace with uncommitted changes or unmerged commits on its branch and explains why in a notice', async t => {
-  for (const kind of ['staged', 'untracked', 'unmerged commit', 'unmerged default'] as const) await t.test(kind, async t => {
+// A default branch with commits of its own and no default tracking is still kept in place as a notice; every other
+// branch takes the update (update-live-branch.test.ts).
+test('Update keeps an unmerged default branch in place and explains why in a notice', async t => {
+  for (const kind of ['unmerged default'] as const) await t.test(kind, async t => {
     const f = await fixture(t), dir = f.workspace.checkout;
     if (kind !== 'unmerged default') git(dir, 'switch', '-qc', topic);
     const file = kind === 'untracked' ? 'app-draft.json' : 'shared.txt';
@@ -85,9 +86,8 @@ test('Update advances core past a workspace kept on its branch and asks for the 
   assert.equal(result.title, 'Updated, restart needed');
   assert.equal(result.restartRequired, true);
   assert.equal(f.core.head(), target);
-  assert.equal(result.steps.find(step => step.id === 'workspace-build')?.state, 'deferred');
-  assert.equal(keptWorkspaceNotice({ kind: 'update', state: 'done', result })?.message,
-    `Branch ${topic} has uncommitted changes and was left in place. Workspace plugins were not rebuilt.`);
+  assert.notEqual(result.steps.find(step => step.id === 'workspace-build')?.state, 'deferred');
+  assert.equal(keptWorkspaceNotice({ kind: 'update', state: 'done', result }), null);
   assert.deepEqual(await snapshot(dir), before);
 });
 

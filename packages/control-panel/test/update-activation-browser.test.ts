@@ -278,9 +278,9 @@ for (const mode of ['idle', 'later', 'confirmed', 'replaced'] as const) test(`Up
   });
 });
 
-// Reported defect: every Update that kept the workspace on its branch ended in "Update needs attention" with Restart.
-// It now restarts like any core Update (after the app run, if one is going) and leaves a dismissible notice and a Logs line.
-for (const mode of ['idle', 'app run'] as const) test(`Update that keeps the workspace on its branch restarts by itself and leaves a notice: ${mode}`, options, async t => {
+// XR2-445: a workspace on a live branch with uncommitted work is no longer an exception. Update restarts like any core
+// Update (after the app run, if one is going) and shows no "Workspace stayed on its branch" notice, toast or dialog.
+for (const mode of ['idle', 'app run'] as const) test(`Update with uncommitted work on a workspace branch restarts by itself and stays quiet: ${mode}`, options, async t => {
   const f = await activationFixture(t), dir = f.workspace.checkout;
   git(dir, 'switch', '-qc', 'feature/local-settings');
   await fs.writeFile(path.join(dir, 'app-draft.json'), '{"draft":true}\n');
@@ -299,22 +299,17 @@ for (const mode of ['idle', 'app run'] as const) test(`Update that keeps the wor
     // The Update's own Git work can outlast until's bound on a busy computer; only the restart that follows it is bounded.
     assert.equal((await updated).state, 'done');
     if (mode === 'app run') {
-      await until(() => evaluate(`${notice}?.textContent.includes('Update installed') && !!${kept}`), 'both notices while the app runs');
+      await until(() => evaluate(`${notice}?.textContent.includes('Update installed')`), 'the restart notice while the app runs');
+      assert.equal(await evaluate(`!!${kept}`), false, 'no branch notice');
       assert.equal(f.oldRestarts(), 0, 'the panel waits for the app run');
       const stop = await f.request('/api/run/stop', {}); assert.equal(stop.status, 200);
     }
     await until(() => !!f.replacement()?.server.listening, 'replacement listening');
-    await until(() => evaluate(`!window.__updateOldDocument && !!document.xrbStatusBar && !!${kept}`), 'the reloaded page shows the notice');
-    assert.equal(await evaluate(`${kept}.dataset.tone`), 'warn');
-    assert.match(await evaluate(`${kept}.textContent`),
-      /Workspace stayed on its branch.*Branch feature\/local-settings has uncommitted changes and was left in place\. Workspace plugins were not rebuilt\..*Details/);
+    await until(() => evaluate(`!window.__updateOldDocument && !!document.xrbStatusBar`), 'the reloaded page is up');
+    assert.equal(await evaluate(`!!${kept}`), false, 'no branch notice after the restart');
     assert.equal(await evaluate(`sessionStorage.getItem('test-error-dialog')`), null, 'no attention dialog opened');
     await evaluate(`document.querySelector('[data-console-item="log"]').click()`);
-    await until(() => evaluate(`document.querySelector('#activity-log').innerText.includes('Workspace stayed on its branch')`), 'Logs lists the notice');
-    await evaluate(`Array.from(${kept}.querySelectorAll('button')).find(b => b.textContent === 'Details').click()`);
-    await until(() => evaluate(`!!document.querySelector('[data-xrb-error-dialog][open]')`), 'Details opens');
-    assert.match(await evaluate(`document.querySelector('[data-xrb-error-dialog][open] [data-error-details]').textContent`),
-      /switch safely to main tracking origin\/main, then retry Update/);
+    assert.equal(await evaluate(`document.querySelector('#activity-log').innerText.includes('Workspace stayed on its branch')`), false, 'Logs has no branch notice');
     assert.equal(f.oldRestarts(), 1);
     assert.deepEqual(f.stopped, mode === 'app run' ? [77] : []);
     assert.deepEqual(workspace(), before);
@@ -323,7 +318,7 @@ for (const mode of ['idle', 'app run'] as const) test(`Update that keeps the wor
 
 // Reported defect: with nothing new to apply and the workspace kept on its branch, every Update opened "Update needs
 // attention", and its Retry ran the same Update into the same dialog again until the page was reloaded.
-test('Updating again with the workspace kept on its branch never opens the attention dialog or offers Retry', options, async t => {
+test('Updating again with uncommitted work on a workspace branch stays quiet and never opens the attention dialog or offers Retry', options, async t => {
   const f = await activationFixture(t, { coreAdvances: false }), dir = f.workspace.checkout;
   git(dir, 'switch', '-qc', 'feature/local-settings');
   await fs.writeFile(path.join(dir, 'app-draft.json'), '{"draft":true}\n');
@@ -351,7 +346,7 @@ test('Updating again with the workspace kept on its branch never opens the atten
       assert.equal(job.result.state, 'up-to-date');
       await until(() => evaluate(`!!${progress}?.querySelector('[data-xrb-rebuild-title]').textContent.includes('Already up to date')`), `Update ${round} shows its result`);
       assert.deepEqual(await evaluate(`[...${progress}.querySelectorAll('[data-xrb-rebuild-actions] button')].filter(b => b.checkVisibility()).map(b => b.textContent)`), ['Close']);
-      await until(() => evaluate(`!!document.querySelector('[data-toast-id="update-notice"]')`), `Update ${round} leaves the notice`);
+      assert.equal(await evaluate(`!!document.querySelector('[data-toast-id="update-notice"]')`), false, `Update ${round} shows no notice`);
       await evaluate(`${progress}.querySelector('[data-xrb-rebuild-close]').click()`);
       await until(() => evaluate(`!${progress}`), `Update ${round} closes`);
     }

@@ -94,12 +94,16 @@ currentness: only a successful fresh fetch can produce the job's already-up-to-d
 Update can recover an independent workspace on a branch with missing, removed or unsuitable upstream tracking. It
 selects the advertised default branch and sets up its matching origin tracking only after checking that the workspace
 has no uncommitted changes and both the current and local default histories are included in the freshly fetched default.
-It leaves the original branch in place. A workspace with uncommitted changes or commits missing from the fetched
-default stays on its branch, untouched; that does not fail Update, so the panel still restarts for new core code, and a
-dismissible notice and Logs name the branch, while **Details** gives the recovery steps. If recovery would change
-protected data, overwrite an ignored file or disturb another Git operation, it refuses; the attention dialog explains
-what to resolve. The running core still requires a
-correctly tracked default branch. Update never stashes, resets, forces refs or reconciles divergence.
+It leaves the original branch in place. A workspace on another branch with uncommitted changes or commits missing from
+the fetched default takes the default into that branch instead of leaving it behind. A branch with no commits of its
+own fast-forwards itself, keeping its name and tracking. A branch with its own (checkpoint) commits gets a merge commit
+(`Merge origin/<default> into <branch>`, parents HEAD and the fetched commit) built in the object database with
+`git merge-tree --write-tree`, then advances through the recoverable checkout, so uncommitted, staged and untracked
+work stays where it is. If that merge conflicts, nothing in the workspace is written, core still updates, and Logs and
+the Update item's tooltip name the files; merge `origin/<default>` into the branch yourself, then Update again. If
+recovery would change protected data, overwrite an ignored file or disturb another Git operation, it refuses; the
+attention dialog explains what to resolve. The running core still requires a correctly tracked default branch. Update
+never stashes, resets, rebases, switches, forces refs or reconciles a diverged default branch.
 
 This cleanliness check is only for branch recovery. On a correctly tracked default branch, non-overlapping tracked,
 staged, untracked and deleted source files survive a safe fast-forward; collisions name the first few paths. A matching
@@ -117,7 +121,10 @@ the workspace dependency graph. Core's curated dependency lock remains source an
 When incoming defaults differ, Update succeeds and names the skipped paths. Inspect them with
 `git show <captured-commit>:<path>` (the job output supplies the commit/path), then explicitly adopt wanted settings
 through the panel. Never replace personal settings blindly, merge JSON automatically or commit credentials to make
-Update work. Incoming project changes never replace the person's local project tree.
+Update work. Tracked files under `projects/` that you have not changed take incoming changes. A tracked project file
+you edited (unstaged) that incoming also changed is merged into your working copy with `git merge-file` and kept only
+when clean; a same-line clash holds the workspace like a commit conflict. Untracked projects, staged project edits and
+deliberate deletions are never replaced.
 
 Current checkouts do not run a checkout procedure. CLI updates normally use plain `git merge --ff-only` with
 autostash disabled and untracked/ignored-file protection, including source already staged exactly as incoming.
