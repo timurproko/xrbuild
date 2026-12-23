@@ -23,9 +23,10 @@ class Frames {
   explicit Frames(Deliver deliver) : deliver_(std::move(deliver)) {}
 
   // A frame's GPU copy was queued at `now`. Returns its id; the caller keeps the query for it under that id.
-  uint32_t submit(double now) {
+  // `afterHandPass`: the host started the frame for a published hand pass (reported as after_hand_pass).
+  uint32_t submit(double now, bool afterHandPass = false) {
     if (frames_.size() == kCapacity) report(frames_.front(), XRB_PAGE_FRAME_LOST, now), frames_.pop_front();
-    frames_.push_back({++lastId_, now});
+    frames_.push_back({++lastId_, now, afterHandPass});
     return lastId_;
   }
 
@@ -44,7 +45,7 @@ class Frames {
   size_t waiting() const { return frames_.size(); }
 
  private:
-  struct Frame { uint32_t id; double submittedMs; };
+  struct Frame { uint32_t id; double submittedMs; bool afterHandPass; };
   void report(const Frame& f, uint32_t status, double now) {
     XrbPageFrameDoneV1 e{};
     e.size = sizeof(e);
@@ -52,6 +53,7 @@ class Frames {
     e.status = status;
     e.submitted_ms = f.submittedMs;
     e.done_ms = now;
+    e.after_hand_pass = f.afterHandPass ? 1 : 0;
     if (deliver_) deliver_(e);
   }
   Deliver deliver_;

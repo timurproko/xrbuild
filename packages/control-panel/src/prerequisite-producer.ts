@@ -269,7 +269,14 @@ import { buildPrerequisiteResources } from './prerequisite-resources.ts';
 // app-host once with it. The prerequisite dialog, its capability, consumers, audited setup resources, dependency pins,
 // build recipe and admission checks are unchanged. Restoring these inputs and host_tests.cpp reproduces the producer
 // fingerprint a81517899715492af4510572ffe784ca1180df720320ade22d847a5faef6df9e of the review above. No recipe change.
-export const REVIEWED_PREREQUISITE_PRODUCER = '6c428403aea4c10fac314086020059ecb432f39b468457542e8936e139d2a88e';
+// Reviewed after mark-frames-after-hand-pass: plugin ABI 1.5 appends after_hand_pass and a reserved word to
+// XrbPageFrameDoneV1 (readers check the event's size, so 1.4 plugins load unchanged); frame_pacer.h records whether a
+// published hand frame started the frame, main.cpp passes it to the presenter when it starts the frame, and
+// page_frame_turn.h reports it with the frame, presenter.h keeps the mark and presenter.cpp hands it to the page-frame queue; the test plugin logs it, and host_tests.cpp and frame_governor_tests.h
+// check it. The prerequisite dialog, its capability, consumers, audited setup resources, dependency pins, build recipe
+// and admission checks are unchanged. Restoring these inputs and the two test files reproduces the producer fingerprint
+// 6c428403aea4c10fac314086020059ecb432f39b468457542e8936e139d2a88e of the review above. No recipe change.
+export const REVIEWED_PREREQUISITE_PRODUCER = 'bcaabe010849f811ef93d04a9ad12f3819b1b8118241e8e09e9f3bdd58e3faa6';
 const recipe = ['packages/control-panel/src/host-build.ts', 'packages/control-panel/src/host-artifacts.ts', 'packages/control-panel/src/portable-native.ts'];
 export async function prerequisiteProducerFingerprint(repo: string): Promise<string> {
   const files: string[] = [];

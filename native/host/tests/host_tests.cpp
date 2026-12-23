@@ -309,6 +309,7 @@ static void testPageFrameTurn() {
   EXPECT(got.size() == 2 && got[0].frame_id == 1 && got[1].frame_id == 2);
   EXPECT(got[0].status == XRB_PAGE_FRAME_DONE && got[0].submitted_ms == 0 && got[0].done_ms == 40);
   EXPECT(got[0].size == sizeof(XrbPageFrameDoneV1));
+  EXPECT(got[0].after_hand_pass == 0 && got[1].after_hand_pass == 0);  // submitted without a hand pass
   frames.poll(41, probe);
   EXPECT(got.size() == 2 && frames.waiting() == 1);  // 3 is still unfinished and under the limit
   gpu[3] = Probe::done;
@@ -357,6 +358,25 @@ static void testPageFrameTurn() {
   EXPECT(got.size() == 1 && got[0].frame_id == 9 && got[0].status == XRB_PAGE_FRAME_LOST);
   EXPECT(frames.waiting() == pageturn::kCapacity);
 
+  // after_hand_pass (ABI 1.5): carried per frame, in every status, and the struct grew only at its end.
+  got.clear();
+  gpu.clear();
+  pageturn::Frames marked([&](const XrbPageFrameDoneV1& e) { got.push_back(e); });  // the queue above is full after the overflow case
+  marked.submit(600, true);   // 1: started for a published hand pass
+  marked.submit(610, false);  // 2: clock or Render-floor frame
+  marked.submit(620, true);   // 3: a hand-pass frame that times out
+  gpu[1] = Probe::done;
+  gpu[2] = Probe::failed;
+  marked.poll(621, probe);
+  marked.poll(620 + pageturn::kTimeLimitMs, probe);
+  EXPECT(got.size() == 3);
+  EXPECT(got[0].after_hand_pass == 1 && got[1].after_hand_pass == 0 && got[2].after_hand_pass == 1);
+  EXPECT(got[2].status == XRB_PAGE_FRAME_TIMED_OUT && got[0].reserved == 0);
+  // An ABI 1.4 plugin was built with a 32-byte struct (4+4+4, 4 padding, 8+8): its fields keep their offsets, and a host's size
+  // of 40 is the 1.5 size, so a plugin reads the new field only when the size it is given reaches it.
+  EXPECT(offsetof(XrbPageFrameDoneV1, done_ms) + sizeof(double) == 32 && offsetof(XrbPageFrameDoneV1, after_hand_pass) == 32);
+  EXPECT(sizeof(XrbPageFrameDoneV1) == 40 && got[0].size == 40);
+
   // A table written before ABI 1.4 ends before page_frame_done and gets no call; one that carries it does.
   providers::Input in;
   XrbInputApi api{};
@@ -372,7 +392,7 @@ static void testPageFrameTurn() {
   EXPECT(!providers::hasPageFrameDone(in));
   in.self = nullptr;  // the handle owns nothing: no destroy call
   in.api = nullptr;
-  EXPECT(XRB_ABI_MINOR == 4 && offsetof(XrbInputApi, page_frame_done) == offsetof(XrbInputApi, destroy) + sizeof(void*));
+  EXPECT(XRB_ABI_MINOR == 5 && offsetof(XrbInputApi, page_frame_done) == offsetof(XrbInputApi, destroy) + sizeof(void*));
 }
 
 static std::wstring testExeDir() {
@@ -454,8 +474,10 @@ static void testRealHostPageFrames() {
   for (size_t at = log.find("[tinput] page frame "); at != std::string::npos; at = log.find("[tinput] page frame ", at + 1)) {
     unsigned id = 0, status = 99;
     double delay = -1;
-    if (sscanf_s(log.c_str() + at, "[tinput] page frame %u status %u delay %lf ms", &id, &status, &delay) != 3) { EXPECT(false); break; }
+    unsigned afterPass = 99;
+    if (sscanf_s(log.c_str() + at, "[tinput] page frame %u status %u delay %lf ms after hand pass %u", &id, &status, &delay, &afterPass) != 4) { EXPECT(false); break; }
     EXPECT(id == expectedId++);
+    EXPECT(afterPass == 0);  // the pacer starts these frames on its clock (the test input sends no hand timing), so none is for a hand pass
     EXPECT(delay >= 0);
     done += status == XRB_PAGE_FRAME_DONE;
     if (status == XRB_PAGE_FRAME_DONE) delays.push_back(delay);
@@ -506,7 +528,7 @@ static void testPluginCatalog() {
   plugins::Catalog empty;
   EXPECT(empty.names(XRB_ROLE_INPUT) == "none found");
   const std::string json = plugins::catalogJson(c, {{XRB_ROLE_INPUT, "none", "no hands"}});
-  EXPECT(json.rfind("{\"abi\":\"1.4\",\"plugins\":[{\"role\":\"input\",\"name\":\"none\"", 0) == 0);
+  EXPECT(json.rfind("{\"abi\":\"" + std::to_string(XRB_ABI_MAJOR) + "." + std::to_string(XRB_ABI_MINOR) + "\",\"plugins\":[{\"role\":\"input\",\"name\":\"none\"", 0) == 0);
   EXPECT(json.find("\"name\":\"tdisplay\"") != std::string::npos && json.find("\"builtin\":false") != std::string::npos);
   EXPECT(json.find("\"rejected\":[{\"path\":") != std::string::npos);
   std::string err;

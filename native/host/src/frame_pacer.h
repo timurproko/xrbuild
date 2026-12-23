@@ -94,9 +94,16 @@ class Pacer {
   void passPublished(uint32_t source = 0) {
     std::lock_guard lock(mutex_);
     if (following_ && source == lead_) {
-      pending_ = true;
+      pending_ = published_ = true;
       awaiting_ = false;
     }
+  }
+
+  // Whether the frame the last due() started was for a published hand pass. False for a clock frame, for a Render-floor frame
+  // (nothing published within the minimum rate's interval) and for one that stopped waiting for the hand frame (kPublishWaitMs).
+  bool lastFrameAfterHandPass() const {
+    std::lock_guard lock(mutex_);
+    return lastAfterPass_;
   }
 
   // The tracking fps each input gave with the page at the full limit and frames on the clock (the governor's baselines).
@@ -181,7 +188,8 @@ class Pacer {
 
   bool start(double now) {
     lastFrame_ = now;
-    pending_ = awaiting_ = false;
+    lastAfterPass_ = following_ && published_;
+    pending_ = awaiting_ = published_ = false;
     ++windowFrames_;
     return true;
   }
@@ -192,7 +200,7 @@ class Pacer {
   static bool live(const Stream& s, double now) { return s.lastPass >= 0 && now - s.lastPass < kIdleMs; }
 
   void leave(double now) {
-    following_ = trialing_ = awaiting_ = false;
+    following_ = trialing_ = awaiting_ = published_ = false;
     starvedSince_ = fullSince_ = -1;
     clockSince_ = now;
   }
@@ -300,7 +308,7 @@ class Pacer {
   double updatedAt_ = 0, clockNext_ = -1, lastFrame_ = -1, windowStart_ = -1, windowPassMs_ = 0;
   double starvedSince_ = -1, fullSince_ = -1, since_ = 0, clockFps_ = 0, clockSince_ = -1, lockUntil_ = 0, nextProbeAt_ = 0, backoffMs_ = 6000;
   double timedAt_ = 0, recheckAt_ = 0, probeUntil_ = 0;
-  bool pending_ = false, awaiting_ = false, following_ = false, trialing_ = false, recheck_ = false;
+  bool lastAfterPass_ = false, published_ = false, pending_ = false, awaiting_ = false, following_ = false, trialing_ = false, recheck_ = false;
   int windowPasses_ = 0, windowFrames_ = 0, trialPasses_ = 0;
 };
 
