@@ -1892,6 +1892,10 @@ While a package build, source export, package setup, rebuild or prerequisite ins
 - **WHEN** the latest progress line of a running rebuild ends with (35%)
 - **THEN** the dialog title shows Rebuilding with no percentage, and the line stays in the log
 
+#### Scenario: A running source export
+- **WHEN** a source export runs
+- **THEN** its dialog is titled Exporting, with the step its output reports after the title, until the job ends
+
 ### Requirement: Development panel reloads its browser assets
 
 In developer mode only, the panel SHALL watch its browser assets and retain the shared asset-change signal. A changed loaded stylesheet SHALL replace the loaded one without reloading the page once its replacement loads. Changed page files SHALL swap the page once idle, preserving its view and using the quiet-restart label without restarting the server. A failed stylesheet swap SHALL retain the existing Restart fallback. An ordinary launch SHALL NOT watch files.
@@ -4294,7 +4298,7 @@ The app's lower Runtime card SHALL be drawn from a registry of sections, each wi
 #### Scenario: A switch placed in Render
 
 - **WHEN** the active platform is Desktop
-- **THEN** Render shows Sync render with tracking in its Adaptive FPS section after its dropdowns, beside Render, fps; Tracking, fps; and Rate step, fps, and General does not show them
+- **THEN** Render shows Sync render with tracking in its FPS section after its dropdowns, beside Render, fps; Tracking, fps; and Rate step, fps, and General does not show them
 
 ### Requirement: Settings keep focus through a redraw
 
@@ -4733,9 +4737,9 @@ The Apps page shell SHALL use React components for its sidebar, header docks, me
 - **WHEN** an existing panel extension mounts in its slot
 - **THEN** its DOM mount contract remains available
 
-### Requirement: Render has an Adaptive FPS section
+### Requirement: Render has an FPS section
 
-For a Desktop app, Render SHALL show an Adaptive FPS section after its dropdowns: the Sync render with tracking switch, then steppers sharing the column beside it as compact fields, a third each, for Render, fps (20 to 60, default 30), Tracking, fps (20 to 60, default 45) and Rate step, fps (5 to 15, default 15), in that order, each moving by 5. They SHALL be saved with the Desktop Run settings, reach the host config and a package, and be disabled while the switch is off.
+For a Desktop app, Render SHALL show a section headed FPS after its dropdowns: the Sync render with tracking switch, then steppers sharing the column beside it as compact fields, a third each, for Render, fps (20 to 60, default 30), Tracking, fps (20 to 60, default 45) and Rate step, fps (5 to 15, default 15), in that order, each moving by 5. They SHALL be saved with the Desktop Run settings, reach the host config and a package, and be disabled while the switch is off.
 
 #### Scenario: Saved for the next run
 - **WHEN** a person sets Render, fps to 45 for an idle desktop app and runs it
@@ -4754,17 +4758,21 @@ For a Desktop app, Render SHALL show an Adaptive FPS section after its dropdowns
 - **THEN** the packaged host config keeps all three values at its top level
 
 #### Scenario: Labels on one line
-- **WHEN** Render shows the Adaptive FPS row in a 1000 px wide window
+- **WHEN** Render shows the FPS row in a 1000 px wide window
 - **THEN** each stepper label, Render, fps; Tracking, fps; and Rate step, fps, fits on one line
+
+#### Scenario: The heading
+- **WHEN** Render is shown for a desktop app
+- **THEN** the section holding Sync render with tracking and its three steppers is headed FPS, and its saved settings keep their names
 
 ### Requirement: Apps choose Upscale down to 25% in Render
 
-The Render section of the Runtime card SHALL show an Upscaler section after its other fields and before Adaptive FPS, holding Resolution (Upscale: Off, 75%, 67%, 50%, 40%, 33%, 25% of each eye's output, default Off) and Type (Upscaler: Linear, default Linear) for non-Headset apps, as per-app choices that are not part of the Low, Medium and High presets. Type SHALL be disabled while Resolution is Off.
+The Render section of the Runtime card SHALL show an Upscaler section after its other fields and before FPS, holding Resolution (Upscale: Off, 75%, 67%, 50%, 40%, 33%, 25% of each eye's output, default Off) and Type (Upscaler: Linear, default Linear) for non-Headset apps, as per-app choices that are not part of the Low, Medium and High presets. Type SHALL be disabled while Resolution is Off.
 
 #### Scenario: The Upscaler section
 
 - **WHEN** Render is shown for a desktop app
-- **THEN** Quality, Ambient Occlusion, Anti-aliasing, Render scale and Eye width come first, then a section headed Upscaler with a divider line above it, as Adaptive FPS has, holding Resolution and Type, then Adaptive FPS
+- **THEN** Quality, Ambient Occlusion, Anti-aliasing, Render scale and Eye width come first, then a section headed Upscaler with a divider line above it, as FPS has, holding Resolution and Type, then FPS
 
 #### Scenario: Both fields follow the other Render routes
 
@@ -4946,7 +4954,7 @@ Render SHALL show Eye width (Full or Panel) after Render scale for non-Headset a
 - **THEN** the panel refuses it
 
 ### Requirement: Quality presets are performance tiers
-The Quality presets SHALL apply these complete values: Low sets Eye width Panel, Render scale 75%, Anti-aliasing Off and Ambient Occlusion Off; Medium sets Panel, 100%, MSAA 2x and Half; High sets Full, 100%, MSAA 2x and Full. They SHALL leave Upscale, Upscaler and Adaptive FPS alone, as well as the hand tracking settings.
+The Quality presets SHALL apply these complete values: Low sets Eye width Panel, Render scale 75%, Anti-aliasing Off and Ambient Occlusion Off; Medium sets Panel, 100%, MSAA 2x and Half; High sets Full, 100%, MSAA 2x and Full. They SHALL leave Upscale, Upscaler and the FPS section alone, as well as the hand tracking settings.
 
 #### Scenario: Selecting a tier
 - **WHEN** the user selects Low in Quality
@@ -5071,7 +5079,7 @@ The panel SHALL lay out switches and number steppers (compact fields) two or thr
 - **THEN** Sound effects and Ambient sound share the column beside Master volume, a half each on one row
 
 #### Scenario: Adaptive FPS
-- **WHEN** Render shows the Adaptive FPS section
+- **WHEN** Render shows the FPS section
 - **THEN** Render, Tracking and Rate step share the column beside Sync render with tracking, a third each on one row
 
 #### Scenario: Four switches in a row
@@ -5087,7 +5095,7 @@ The panel SHALL lay out switches and number steppers (compact fields) two or thr
 A column too narrow for its compact fields SHALL wrap the last onto the next line, as wide as the others, instead of clipping it.
 
 #### Scenario: Three steppers in a narrow column
-- **WHEN** the column holding the three Adaptive FPS steppers is too narrow for three
+- **WHEN** the column holding the three FPS steppers is too narrow for three
 - **THEN** Render and Tracking stay on one row and Rate step wraps under Render, as wide, with no stepper past the column's edge
 
 ### Requirement: Render saves no choice equal to what a field inherits
@@ -5116,3 +5124,21 @@ While no app runs, picking a value for Ambient Occlusion, Anti-aliasing, Render 
 - **GIVEN** an app that gives no Anti-aliasing value while it is not running, with FXAA saved
 - **WHEN** a person picks Off
 - **THEN** Off is saved, and Default clears it
+
+### Requirement: The status bar shows Exporting... while a source export runs
+
+While a source export is queued or running, the status bar SHALL show `Exporting...` with a spinner, as it shows
+`Rebuilding...` and `Updating...`, whether or not the export's dialog is open, and hide it when the export ends, fails or
+is cancelled. It SHALL take no maintenance item's place, and while the export runs it SHALL show instead of the label of a
+Rebuild queued behind it.
+
+#### Scenario: The dialog is closed during an export
+
+- **WHEN** a person starts Export ZIP… and closes its progress dialog with its corner X while the job runs
+- **THEN** the status bar shows `Exporting...` with a spinner until the job ends, and then no label
+
+#### Scenario: A Rebuild waits behind the export
+
+- **GIVEN** a source export is running
+- **WHEN** a Rebuild is queued behind it
+- **THEN** the status bar shows `Exporting...`, and `Rebuilding...` once the export ends and the Rebuild runs
