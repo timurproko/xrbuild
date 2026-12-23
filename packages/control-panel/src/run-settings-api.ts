@@ -5,7 +5,7 @@ import { discoverProjectCatalog } from './extension-catalog.ts';
 import type { HandRegistry } from './hand-providers.ts';
 import { HttpError, type EventHub } from './http.ts';
 import type { Monitor } from './monitors.ts';
-import { deliveryChoice, manifestOn } from '../ui/portable-run-adapter.js';
+import { buildChoice, manifestOn } from '../ui/portable-run-adapter.js';
 import { isRunPlatform } from './portable-run-plugins.ts';
 import { checkPortableRunAppScope, copyPortableRunPresetToWorkingCopy, mutatePortableRunLibrary, readPortableRunWorkingCopy, resetReplacedPortableRunApp, writePortableRunWorkingCopy, type LibraryEdit, type PortableRunAppScope, type PortableRunLibrary, type PortableRunReset } from './portable-run-store.ts';
 import type { MonitorChoice, PortableRunValues, RunPlatform } from './portable-run-values.ts';
@@ -13,7 +13,7 @@ import { liveId, type Manifest, type Project } from './projects.ts';
 import type { RunRegistry } from './run-declarations.ts';
 import { bindMonitor, MonitorHandles, readMonitorBindings, type MonitorOption } from './run-local-bindings.ts';
 import { readActiveRunSlot, readRunLocalSettings, RUN_LOCAL_COMPANIONS, runSlotSeed, saveActiveRunSlot, saveRunLocalSettings, type ActiveRunSlot } from './run-local-settings.ts';
-import { captureRunOperation, readRunIntentView, readSavedRunManifest, recheckRunCapabilities, type AdmittedRunSettings, type RunDisplay, type RunOperation, type RunOperationSources, type RunSettingsReceipt, type RunSettingsView } from './run-operation-snapshot.ts';
+import { captureRunOperation, readRunIntentView, type RunSurface, readSavedRunManifest, recheckRunCapabilities, type AdmittedRunSettings, type RunDisplay, type RunOperation, type RunOperationSources, type RunSettingsReceipt, type RunSettingsView } from './run-operation-snapshot.ts';
 
 /** How many chosen Debug layouts still exist; null while the Debug library is unavailable (nothing is known deleted then). */
 function debugLayoutCount(view: RunSettingsView): number | null {
@@ -50,6 +50,7 @@ function fields(value: unknown, allowed: string[]): Record<string, unknown> {
   return body;
 }
 const text = (value: unknown, label: string): string => { if (typeof value !== 'string') throw new HttpError(400, `${label} required`); return value; };
+const surfaceOf = (value: unknown): RunSurface => { if (value === undefined || value === 'run') return 'run'; if (value === 'build') return 'build'; throw new HttpError(400, 'Run settings surface is invalid'); };
 const platformOf = (value: unknown): RunPlatform => { if (!isRunPlatform(value)) throw new HttpError(400, 'Run platform is invalid'); return value; };
 
 export class RunSettings {
@@ -74,17 +75,17 @@ export class RunSettings {
   }
   private changed(p: Project) { this.hub.send('run-settings-changed', { projectId: p.id }); }
 
-  view(p: Project): Promise<RunSettingsView> { return readRunIntentView(this.sources(p)); }
+  view(p: Project, surface: RunSurface = 'run'): Promise<RunSettingsView> { return readRunIntentView(this.sources(p), surface); }
   /** The app with its saved Run choices, for a page opened without a launch. */
   savedManifest(p: Project): Promise<Manifest> { return readSavedRunManifest(this.sources(p)); }
   /** Admit one operation over exactly what `receipt` showed; callers inside the server have none. */
   capture(p: Project, operation: RunOperation, receipt?: RunSettingsReceipt): Promise<AdmittedRunSettings> { return captureRunOperation(this.sources(p), operation, receipt); }
   recheck(snapshot: AdmittedRunSettings): Promise<void> { return recheckRunCapabilities(snapshot, this.machine); }
 
-  /** The app on the platform Build makes from its saved Run platform, with its own settings there. */
+  /** The app on the platform Build makes, with its own settings there. */
   async deliveryManifest(p: Project): Promise<Manifest> {
-    const manifest = p.manifest!, { platform } = await this.slot(p);
-    return manifestOn(manifest, deliveryChoice(manifest, platform));
+    const manifest = p.manifest!;
+    return manifestOn(manifest, buildChoice(manifest));
   }
   async slot(p: Project): Promise<ActiveRunSlot> {
     const { scope, project } = await this.app(p.key ?? p.id);
@@ -101,8 +102,8 @@ export class RunSettings {
   async edit(p: Project, body: unknown): Promise<RunSettingsView> {
     const { action } = object(body), keys: Record<string, string[]> = { write: ['values'], clear: [], apply: ['presetId', 'libraryRevision'], monitor: ['handle'] };
     if (typeof action !== 'string' || !Object.hasOwn(keys, action)) throw new HttpError(400, 'Run settings action is invalid');
-    const request = fields(body, ['action', 'platform', 'revision', ...keys[action]]), platform = platformOf(request.platform), revision = text(request.revision, 'App Run settings revision');
-    const { scope } = await this.app(p.key ?? p.id), before = platform === 'desktop' ? await this.view(p) : null;
+    const request = fields(body, ['action', 'platform', 'surface', 'revision', ...keys[action]]), platform = platformOf(request.platform), revision = text(request.revision, 'App Run settings revision'), surface = surfaceOf(request.surface);
+    const { scope } = await this.app(p.key ?? p.id), before = platform === 'desktop' ? await this.view(p, surface) : null;
     // An unknown library (null) is not an empty one.
     const shown = (view: RunSettingsView | null) => view?.platform === 'desktop' ? debugLayoutCount(view) : null;
     // With no layout shown the saved overlay must be Off. It is saved Off before a current edit that chooses layouts, so a refused
@@ -118,13 +119,13 @@ export class RunSettings {
       const values = action === 'monitor' ? await this.withMonitor(platform, entry?.values ?? {}, request.handle) : request.values;
       await writePortableRunWorkingCopy(this.workspace, scope, platform, revision, { action: 'write', values, ...(entry?.previousPresetId ? { previousPresetId: entry.previousPresetId } : {}) });
     }
-    const after = await this.view(p);
+    const after = await this.view(p, surface);
     // An edit that leaves no Debug layout, or chooses one after there was none, turns the saved overlay Off before it is
     // answered: it shows again only when switched on with layouts chosen.
     if (after.debugOverlayEnabled && before && (shown(after) === 0 || shown(before) === 0 && shown(after) !== null)) {
       await this.overlayOff(scope, after.localRevision);
       this.changed(p);
-      return this.view(p);
+      return this.view(p, surface);
     }
     this.changed(p);
     return after;
@@ -149,15 +150,15 @@ export class RunSettings {
     return { ...values, general: { ...values.general, ...(platform === 'desktop' ? { display: 'desktop' as const } : {}), monitor: monitor as MonitorChoice } };
   }
   async saveOverlay(p: Project, body: unknown): Promise<RunSettingsView> {
-    const { enabled, revision } = fields(body, ['enabled', 'revision']);
+    const { enabled, revision, surface: shown } = fields(body, ['enabled', 'revision', 'surface']), surface = surfaceOf(shown);
     if (this.running(p.id)) throw new HttpError(409, 'The app is running; its saved Debug overlay changes only while it is stopped');
     if (enabled === true) {
-      const view = await this.view(p);
+      const view = await this.view(p, surface);
       if (view.platform === 'desktop' && debugLayoutCount(view) === 0) throw new HttpError(409, 'Choose a Debug preset to turn the overlay on');
     }
     await saveRunLocalSettings(this.workspace, (await this.app(p.key ?? p.id)).scope, enabled, revision);
     this.changed(p);
-    return this.view(p);
+    return this.view(p, surface);
   }
   /**
    * After the app's folder was replaced by another of the same name: removes only the Run documents that folder left, never this
@@ -190,6 +191,7 @@ export class RunSettings {
     if (route === 'GET active-run-slot') return this.slot(p);
     if (route === 'PUT active-run-slot') return this.saveSlot(p, await body());
     if (route === 'GET portable-run') return this.view(p);
+    if (route === 'GET portable-run/build') return this.view(p, 'build');
     if (route === 'PUT portable-run') return this.edit(p, await body());
     if (route === 'PUT portable-run/overlay') return this.saveOverlay(p, await body());
     if (route === 'POST portable-run/reset') return this.resetReplaced(p, await body());

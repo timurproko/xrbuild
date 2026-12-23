@@ -11,7 +11,7 @@ import { runAsk } from '../ask-dialog-controller.js';
 import { mountRunDock } from '../react/run-dock.tsx';
 import { rebuildHost, restartPanel, updateBoth } from './header.js';
 import { $, projectUrl, state } from './core.js';
-import { loadProjects } from './loading.js';
+import { allProjects, loadProjects } from './loading.js';
 import { loadManagedPlugins } from './plugin-manager.js';
 import { platformFlow, presentProject, projectRunning, representProject, selected } from './detail.js';
 import { renderSettingsRollback, restoreAppSettingsFields } from './run-params.js';
@@ -48,7 +48,10 @@ function watchPluginDiscovery(path) {
 }
 
 /** Reads an app's Run settings once; a failure is kept, and an action that needs them says it. */
-export const ensureRunSettings = (p) => { if (p?.manifest?.kind === 'app' && !runSettings.view(p.id) && !runSettings.problem(p.id)) void runSettings.ensure(p.id).catch(() => {}); };
+export const ensureRunSettings = (p) => {
+  if (p?.manifest?.kind !== 'app') return;
+  for (const store of [runSettings, buildSettings]) if (!store.view(p.id) && !store.problem(p.id)) void store.ensure(p.id).catch(() => {});
+};
 
 /**
  * Run settings a former folder of this app's name left (the panel refuses them as `app-replaced`): the reason, which names the
@@ -66,12 +69,15 @@ export function runSettingsRecovery(p) {
 }
 
 
-/** Runs an action on exactly the Run settings shown. The panel refuses it when they changed since; then the new ones show. */
-export async function withRunReceipt(id, send) {
+/**
+ * Runs an action on exactly the settings shown. The panel refuses it when they changed since; then the new ones show. Build
+ * and Export present the settings of Build's own platform (`buildSettings`); every other action, Run's.
+ */
+export async function withRunReceipt(id, send, store = runSettings) {
   await platformFlow.settled(id);
-  try { return await send(await runSettings.receipt(id)); }
+  try { return await send(await store.receipt(id)); }
   catch (error) {
-    if (error instanceof ApiError && error.data?.details?.stale === 'run-settings') void runSettings.reload(id).catch(() => {});
+    if (error instanceof ApiError && error.data?.details?.stale === 'run-settings') void store.reload(id).catch(() => {});
     throw error;
   }
 }
@@ -283,6 +289,9 @@ export let provisionalViews;
 export let settingsWriter;
 export let shownRunSettings;
 export let runSettings;
+export let buildSettings;
+export let shownSettings;
+export let settingsOfShownTab;
 export let busyFields;
 export let shownSaveErrors;
 export let updateRunDock;
@@ -346,14 +355,26 @@ shownRunSettings = state.shownRunSettings;
 
 discardRetiredRunChoices();
 
-runSettings = createRunSettings({ request: (method, route, body) => api(method, route, body), route: (id) => projectUrl(id), changed: (id) => {
-  const key = JSON.stringify([runSettings.view(id), runSettings.problem(id)?.message ?? null, runSettings.resetKept(id)]);
+const settingsChanged = (id) => {
+  const key = JSON.stringify([runSettings.view(id), buildSettings.view(id), runSettings.problem(id)?.message ?? null, buildSettings.problem(id)?.message ?? null, runSettings.resetKept(id)]);
   if (shownRunSettings.get(id) === key) return;
   shownRunSettings.set(id, key);
   representProject(id);
   if (selected()?.id === id) { renderDetailAfterPress(false); renderRun(); }
   document.dispatchEvent(new CustomEvent('run-settings-shown', { detail: { id } }));
-} });
+};
+runSettings = createRunSettings({ request: (method, route, body) => api(method, route, body), route: (id) => projectUrl(id), changed: settingsChanged });
+/** The saved values of the platform Build and Export package, which is not always the Run platform. */
+buildSettings = createRunSettings({ request: (method, route, body) => api(method, route, body), route: (id) => projectUrl(id), changed: settingsChanged, surface: 'build' });
+
+/** Every method of the shown settings, for a menu that outlives a tab switch: each call reaches the store of the tab then shown. */
+settingsOfShownTab = new Proxy({}, { get: (_, name) => (id, ...rest) => shownSettings(id)[name](id, ...rest) });
+
+/** The settings the lower Settings card shows and edits: Build's own on the Build tab, Run's on every other tab. */
+shownSettings = (id) => {
+  const p = allProjects().find((project) => project.id === id);
+  return p && platformFlow.surface(p) === 'build' ? buildSettings : runSettings;
+};
 
 document.addEventListener('click', (event) => {
   const button = event.target.closest?.('[data-run-settings-reset]'), p = selected();

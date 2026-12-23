@@ -25,13 +25,13 @@ import { menuKeyboard } from '../navigation.js';
 import { defaultProjectSlug, hasProjectPublishers } from '../project-workflow.js';
 import { handBuildReason } from '../hand-package-support.js';
 import { packageEmbedded, packagePublicationReady } from '../package-embed.js';
-import { RUN_SLOTS, applicableValues, deliveryChoice, projectPortableValues, runPlatformOn, runPlatformSeed } from '../portable-run-adapter.js';
+import { RUN_SLOTS, applicableValues, buildChoice, buildPlatformOf, projectPortableValues, runPlatformOn, runPlatformSeed } from '../portable-run-adapter.js';
 import { runPlatformChoice, surfacePlatformChoice } from '../platform-state.js';
 import { emptySaveState, enqueueEdits, overlayManifest } from '../settings-save-state.js';
 import { createPlatformAdapters } from '../platform-adapters.js';
 import { allProjects, componentsPending, loadProjects, pluginsView } from './loading.js';
 import { $, esc, projectUrl, state } from './core.js';
-import { action, api, ask, busyFields, fieldBusy, report, runSettings, settingsWriter, withRunReceipt } from './api.js';
+import { action, api, ask, buildSettings, busyFields, fieldBusy, report, runSettings, settingsWriter, shownSettings, withRunReceipt } from './api.js';
 import { platformChoiceManifest, rebasePlatformChoice, refreshWorkflow, renderDetail, renderDetailAfterPress, saveSettings, showFieldErrors, workflowCtx } from './workflow.js';
 import { devMode, flatMode, previewTokenKey, refreshSettings, renderSettingsRollback, restoreNumberSlider, saveRunChoice, startManagedRun, vscodeLink } from './run-params.js';
 import { drawHandsAdjustFrame } from '../react/hands-adjust-dialog.tsx';
@@ -356,7 +356,7 @@ export async function selectControllerSchema(p, id) {
 
 /** The app's Hands preset. Only a preset of the Hands list can be chosen: Custom values are saved as a preset first. */
 export async function saveAppHandPreset(projectId, presetId, name = '') {
-  return saveRunChoice(projectId, () => runSettings.edit(projectId, (view) => runGroupValues(view.values, 'hands', { presetId })), { name });
+  return saveRunChoice(projectId, () => shownSettings(projectId).edit(projectId, (view) => runGroupValues(view.values, 'hands', { presetId })), { name });
 }
 
 /**
@@ -1227,7 +1227,7 @@ export async function startSourceExport(p) {
   await pending?.running;
   if (pending?.error) throw pending.error;
   // Export packages what RUN shows, as Build does.
-  const job = await withRunReceipt(p.id, (receipt) => api('POST', `${projectUrl(p.id)}/export-source`, { receipt }));
+  const job = await withRunReceipt(p.id, (receipt) => api('POST', `${projectUrl(p.id)}/export-source`, { receipt }), buildSettings);
   showProgressDialog('source', job);
 }
 
@@ -1557,7 +1557,8 @@ export const projectById = (id) => allProjects().find((project) => project.id ==
 /** What the selection decisions know of a project: its platform, each surface's offered platforms and tab facts. */
 function platformFacts(p) {
   const m = p.manifest, display = choicesForSurface(p, 'display');
-  return { id: p.id, kind: m?.kind, current: platformChoiceOf(m), options: { display, build: choicesForSurface(p, 'build') },
+  // `saved` is Build's own platform: the app's saved manifest, whichever platform Run shows it on.
+  return { id: p.id, kind: m?.kind, current: platformChoiceOf(m), saved: m ? buildChoice(p.served?.manifest ?? m) : null, options: { display, build: choicesForSurface(p, 'build') },
     publishShown: publishTabShown(p), componentsPending: !!componentsPending(p),
     // Launch only: a packaged WebXR platform does not run here, and Publish never takes one (it shows the app as it runs).
     packagedHeadset: isPackagedHeadset(m), headsetChoices: display.filter(headsetChoice) };
@@ -1574,13 +1575,13 @@ const platformFailure = (error) => error instanceof ApiError
 export function presentProject(served, surface = null) {
   if (!served.manifest) return { ...served, served };
   let project = { ...served, served, runChoices: {}, runShown: false, manifest: settingsWriter.overlay(served.id, served.manifest) };
-  const own = project.manifest, view = runSettings.view(served.id), choice = shownPlatformChoice(project, view, surface ?? platformFlow.surface(project));
+  const tab = surface ?? platformFlow.surface(project), own = project.manifest, view = (tab === 'build' ? buildSettings : runSettings).view(served.id), choice = shownPlatformChoice(project, view, tab);
   if (choice && choice !== platformChoiceOf(own)) {
     const { next, target, packaging } = platformChoiceManifest(project, own, choice);
     project = { ...project, manifest: next, packaging, publication: target === 'webxr' && !next.platform ? project.publicationStandalone ?? project.publication : project.publication };
   }
   const shown = platformChoiceOf(project.manifest);
-  if (view && runPlatformSeed(shown) === view.platform) {
+  if (view && (tab === 'build' ? buildPlatformOf(shown) : runPlatformSeed(shown)) === view.platform) {
     const values = applicableValues(view.platform, shown, view.values, appInputs(project.manifest).includes('hand'));
     const { manifest, flat, fullscreen } = projectPortableValues(view.platform, project.manifest, values, { displayNames: (state.plugins?.providers ?? []).filter((provider) => provider.role === 'display').map((provider) => provider.name) });
     project = { ...project, manifest, runChoices: { flat, fullscreen }, runShown: true };
@@ -1591,7 +1592,10 @@ export function presentProject(served, surface = null) {
   return { ...project, manifest: { ...project.manifest, publication: structuredClone(pending.publication) }, publication: { ...project.publication, status } };
 }
 
-/** The platform a tab shows: the slot's there; null keeps the app's own (no slot known, Build locked, a platform outside the slots). */
+/**
+ * The platform a tab shows. Run and Publish: the slot's; Build: the app's own saved Build platform, whatever Run's slot is. Null
+ * keeps the app's own (no slot known, Build locked, a platform outside the slots).
+ */
 function shownPlatformChoice(p, view, surface) {
   // Which platforms a tab offers is the plugins' answer, the last known one until the live one is here; with neither,
   // each app keeps its own.
@@ -1599,12 +1603,16 @@ function shownPlatformChoice(p, view, surface) {
   const facts = platformFacts(p), slot = platformFlow.slot(p.id), mapping = platformSlotMapping(), pending = platformFlow.pendingChoice(p.id);
   // A platform outside the shared slots has no other tab to show on; every other press shows by its slot, on each tab.
   if (pending && !runPlatformOn(pending, 'run', mapping) && !runPlatformOn(pending, 'build', mapping)) return pending;
-  if (!slot || surface === 'build' && facts.componentsPending) return null;
+  if (surface === 'build') {
+    if (facts.componentsPending) return null;
+    const pressed = platformFlow.pendingOn(p.id, 'build');
+    return pressed && facts.options.build.includes(pressed) ? pressed : surfacePlatformChoice(facts, null, 'build', mapping);
+  }
+  if (!slot) return null;
   if (surface === 'publish') {
     const choice = mapping[slot]?.publish;
     return facts.options.display.includes(choice) && !headsetChoice(choice) ? choice : runPlatformChoice(facts, slot, surface, mapping);
   }
-  if (surface === 'build' && view && slot === RUN_SLOTS[view.platform] && deliveryChoice(p.manifest, view.platform) === facts.current) return null;
   const own = mapping[slot]?.[surface === 'display' ? 'run' : surface];
   if (own && !facts.options[surface]?.includes(own)) {
     // A platform of its own (a plugin's, outside the shared slots) shows as itself where its slot's platform is not offered.
@@ -1620,17 +1628,17 @@ export function representProject(id) {
   for (const list of [state.projects, state.archived]) for (const project of list) if (project.id === id && project.served) Object.assign(project, presentProject(project.served));
 }
 
-/** The app as the Run tab shows it, on its active Run platform: what lower Settings shows and edits on every tab. */
-export const runProject = (p) => !p?.served || projectSurface(p) === 'display' ? p : presentProject(p.served, 'display');
+/** The app as lower Settings shows it: on Build, on Build's own platform; on every other tab, on the active Run platform. */
+export const runProject = (p) => !p?.served || ['display', 'build'].includes(projectSurface(p)) ? p : presentProject(p.served, 'display');
 
 /** The app's saved manifest with the changes made to the shown one: what Run shows of other settings is never written into it. */
 export const savedManifest = (p, next) => !p.served ? next
   : overlayManifest(enqueueEdits(emptySaveState(p.manifest), p.manifest, next), settingsWriter.overlay(p.id, p.served.manifest));
 
 /** Saves the app's Run platform. Another page's newer choice is never overwritten: it shows instead. */
-async function saveRunPlatform(projectId, surface, choice) {
-  const platform = runPlatformOn(choice, surface === 'display' ? 'run' : surface, platformSlotMapping()), saved = (await runSettings.ensure(projectId)).platform;
-  if (platform === saved || !platform && surface === 'build') return;
+async function saveRunPlatform(projectId, choice) {
+  const platform = runPlatformOn(choice, 'run', platformSlotMapping()), saved = (await runSettings.ensure(projectId)).platform;
+  if (platform === saved) return;
   try {
     if (!platform) throw new Error('Choose this platform on Build: Run starts apps on Desktop or Browser.');
     await runSettings.platform(projectId, platform);
@@ -1639,19 +1647,15 @@ async function saveRunPlatform(projectId, surface, choice) {
     toast({ id: `platform-save-${projectId}`, title: 'Not saved', message: error.message, tone: 'err' });
     throw Object.assign(error, { slot: true });
   }
-  if (!replacedRunPlatforms.has(projectId)) replacedRunPlatforms.set(projectId, saved);
 }
 
-/** The second half of a Build press, the app's build target. Refused for good, the Run platform goes back too. */
-async function saveBuildPlatform(projectId, write, { retried = false } = {}) {
-  try { await write(); replacedRunPlatforms.delete(projectId); }
-  catch (error) {
-    const rebases = !retried && error instanceof ApiError && error.status === 409 && !error.data?.details?.needsConfirm;
-    const previous = replacedRunPlatforms.get(projectId);
-    if (previous && !rebases) await runSettings.platform(projectId, previous).catch(() => {});
-    throw error;
-  }
-}
+/** Build's platform is the app's build target alone: it never touches the Run platform, nor does Run's choice touch it. */
+const writeBuildPlatform = async (projectId, choice) => {
+  const current = await api('GET', projectUrl(projectId));
+  if (platformChoiceOf(current.manifest) === choice) return;
+  const { next } = platformChoiceManifest(projectById(projectId) ?? current, current.manifest, choice);
+  await api('PUT', `${projectUrl(projectId)}/manifest`, { manifest: next, mtimeMs: current.manifestMtimeMs, revision: current.manifestRevision });
+};
 
 /** One platform write: after any field write of the app, onto the saved manifest; the projects reload before it settles. */
 async function writePlatformChoice(projectId, surface, choice) {
@@ -1659,23 +1663,16 @@ async function writePlatformChoice(projectId, surface, choice) {
   // write must finish before this whole-manifest write reads its base and starts.
   while (settingsWriter.entry(projectId)?.running) await settingsWriter.entry(projectId).running;
   if (settingsWriter.entry(projectId)?.error) throw settingsWriter.entry(projectId).error;
-  replacedRunPlatforms.delete(projectId);
-  await saveRunPlatform(projectId, surface, choice);
-  // Run's platform is the app's Run setting alone; Build's is also what the app is made for.
-  if (surface === 'build') await saveBuildPlatform(projectId, async () => {
-    const current = await api('GET', projectUrl(projectId));
-    if (platformChoiceOf(current.manifest) === choice) return;
-    const { next } = platformChoiceManifest(projectById(projectId) ?? current, current.manifest, choice);
-    await api('PUT', `${projectUrl(projectId)}/manifest`, { manifest: next, mtimeMs: current.manifestMtimeMs, revision: current.manifestRevision });
-  });
+  if (surface === 'build') await writeBuildPlatform(projectId, choice);
+  else await saveRunPlatform(projectId, choice);
   state.fieldErrors = {};
   await loadProjects();
 }
 
 /** A write refused as stale (409): the choice is written again onto the latest manifest. */
 async function rebasePlatformWrite(projectId, surface, choice) {
-  await saveRunPlatform(projectId, surface, choice);
-  if (surface === 'build') await saveBuildPlatform(projectId, () => rebasePlatformChoice(projectById(projectId) ?? { id: projectId }, choice), { retried: true });
+  if (surface === 'build') await rebasePlatformChoice(projectById(projectId) ?? { id: projectId }, choice);
+  else await saveRunPlatform(projectId, choice);
   state.fieldErrors = {};
   await loadProjects();
 }
@@ -1733,7 +1730,6 @@ export let packageSetupSettled;
 export let packageSetupSettledStatus;
 export let actionPillTimers;
 export let actionPills;
-export let replacedRunPlatforms;
 export let platformFlow;
 
 export function init() {
@@ -1892,9 +1888,6 @@ actionPillTimers = new WeakMap();
 
 /** Pills still showing, by button id, so a redraw that replaces the button keeps its pill until it was due to fade. */
 actionPills = state.actionPills;
-
-/** The Run platform a Build press replaced, to put back if its manifest is then refused. */
-replacedRunPlatforms = state.replacedRunPlatforms;
 
 platformFlow = createPlatformAdapters({
   storage: { get: (key) => localStorage.getItem(key), set: (key, value) => localStorage.setItem(key, value) },

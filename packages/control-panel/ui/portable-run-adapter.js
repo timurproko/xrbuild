@@ -20,11 +20,20 @@ export function runSettingsChoice(manifest, platform) {
   const own = platformChoiceOf(manifest);
   return !runPlatformOn(own, 'run') && !runPlatformOn(own, 'build') && runPlatformSeed(own) === platform ? own : runPlatformChoiceOn(platform, 'run');
 }
-/** What Build and Export make from a Run platform. */
-export function deliveryChoice(manifest, platform) {
-  const own = runSettingsChoice(manifest, platform);
-  return own === runPlatformChoiceOn(platform, 'run') ? runPlatformChoiceOn(platform, 'build') : own;
+/**
+ * What Build and Export make: the app's own saved platform, on the Build side of its slot. It never follows the Run platform,
+ * so Run can start Browser while Build packages Station or Desktop.
+ */
+export function buildChoice(manifest) {
+  const own = platformChoiceOf(manifest);
+  if (runPlatformOn(own, 'build')) return own;
+  const run = runPlatformOn(own, 'run');
+  return run ? runPlatformChoiceOn(run, 'build') : own;
 }
+/** The Run platform whose saved values a Build choice packages: Station and Desktop take Desktop's, a WebXR target its own. */
+export const buildPlatformOf = choice => choice.startsWith('host:') ? 'desktop' : runPlatformOn(choice, 'run') ?? 'browser';
+/** The Run platform whose saved values Build and Export package. */
+export const buildPlatform = manifest => buildPlatformOf(buildChoice(manifest));
 /**
  * The values another target than the Run platform's own takes: those that mean the same there. Browser's window, screen and
  * Hand belong to the browser; a native platform built from it keeps its own (`takesHand`: whether that platform takes Hand).
