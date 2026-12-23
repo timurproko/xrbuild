@@ -17,7 +17,7 @@ The maintainer integration decision accepts these scenarios:
   "archive": "openspec/changes/archive/2026-12-23-compact-fields/",
   "acceptanceManifest": "openspec/changes/archive/2026-12-23-compact-fields/acceptance.md",
   "finalizedDate": "2026-12-23",
-  "specBaseSha": "9948498af1d5213fe1522d71ea40fec00a5ce57e",
+  "specBaseSha": "971ac0d5a01cc2309ddd990f0371ee215c214c73",
   "acceptanceScenarios": [
     "Fullscreen and Camera share the column under Display and wrap without clipping the mode text when narrow",
     "Overlay and Close button share the column beside Presets, and an app's Sound effects and Ambient sound share the column beside Master volume",
@@ -25,7 +25,7 @@ The maintainer integration decision accepts these scenarios:
     "Four switches in a row make two pairs, and a lone switch keeps its column"
   ],
   "archiveDigest": "36bda72baff26eb5e97c179b496985bd253b7da994b2564181d7351901ecbc15",
-  "specDigest": "5987bcb979f48ef794b59b1800bce3138599b587024d4160ecd3a595f7019906",
+  "specDigest": "479623a4578d98fb14ad7b4cc3c15f4fa3d454f568abb4dd45e76b1adc44985e",
   "tasksDigest": "de0fbec211e15c22a012dbdfa2baca929efecbf9a839afe51437f5e7658e7c24",
   "evidenceDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
   "knownGaps": []
