@@ -334,10 +334,11 @@ test('a control-panel test file the map does not list runs in a hashed shard and
   assert.ok(hashed.every(shard => shard >= 1 && shard <= count), 'a hashed shard is one of the matrix shards');
 });
 
-// Intent: brief item (1), a ready pull request that adds an unarchived OpenSpec change runs only the light jobs.
+// A ready pull request that adds an unarchived OpenSpec change runs only the light jobs.
 test('a ready pull request that adds an unarchived OpenSpec change is held until the delivery bot archives it', () => {
   const changes = job('changes');
-  assert.match(changes, /added=\$\(comm -13 <\(git ls-tree --name-only "\$BASE" openspec\/changes\/ \| sort\) <\(git ls-tree --name-only "\$HEAD" openspec\/changes\/ \| sort\) \| grep -v '\^openspec\/changes\/archive\$' \|\| true\)/);
+  assert.match(changes, /base_point=\$\(git merge-base "\$BASE" "\$HEAD"\)/);
+  assert.match(changes, /added=\$\(comm -13 <\(git ls-tree --name-only "\$base_point" openspec\/changes\/ \| sort\) <\(git ls-tree --name-only "\$HEAD" openspec\/changes\/ \| sort\) \| grep -v '\^openspec\/changes\/archive\$' \|\| true\)/);
   assert.match(changes, /if \[ "\$ready" = "true" \] && \[ -n "\$added" \]; then hold=true; else hold=false; fi/);
   assert.match(changes, /echo "hold=\$hold" >> "\$GITHUB_OUTPUT"/);
   assert.deepEqual(requiredProblems({ changes: { result: 'success', outputs: { ready: 'true', hold: 'true', node: 'true', embedded: 'true' } }, node: { result: 'skipped' } }, 'pull_request'), ['waiting for OpenSpec finalization']);
@@ -345,7 +346,7 @@ test('a ready pull request that adds an unarchived OpenSpec change is held until
   for (const name of ['node', 'control-panel', 'embedded']) assert.match(job(name), /needs\.changes\.outputs\.hold != 'true'/, name);
 });
 
-// Intent: brief item (4), OpenSpec runs as a step of Name guard and the readiness job is gone.
+// OpenSpec runs as a step of Name guard, and the readiness job is gone.
 test('OpenSpec runs as a step of Name guard and Readiness is folded into Changes', () => {
   assert.match(job('names'), /uses: timurproko\/MyWorkflows\/actions\/openspec@main/);
   assert.throws(() => job('openspec'), /missing openspec job/);
@@ -353,10 +354,11 @@ test('OpenSpec runs as a step of Name guard and Readiness is folded into Changes
   assert.match(job('changes'), /^      ready: \$\{\{ steps\.select\.outputs\.ready \}\}$/m);
 });
 
-// Intent: brief item (2), a push to main skips the heavy jobs only when its tree already passed on a merged pull request.
+// A push to main skips the heavy jobs only when its tree already passed on a merged pull request.
 test('a pull request uploads its tested tree and a push to main reads the skip from tested-tree.mjs', () => {
   const changes = job('changes');
-  assert.match(changes, /run: git rev-parse 'HEAD\^\{tree\}' > tested-tree\.txt/);
+  assert.match(changes, /continue-on-error: true\n\s+run: git rev-parse 'HEAD\^\{tree\}' > tested-tree\.txt/);
+  assert.match(changes, /continue-on-error: true\n\s+uses: actions\/upload-artifact@/);
   assert.match(changes, /name: tested-tree\n\s+path: tested-tree\.txt/);
   assert.match(changes, /id: tree\n\s+if: github\.event_name == 'push'\n\s+# Any lookup failure[^\n]*\n\s+continue-on-error: true/);
   assert.match(changes, /run: node tools\/pr-automation\/tested-tree\.mjs decide/);
@@ -366,7 +368,7 @@ test('a pull request uploads its tested tree and a push to main reads the skip f
   assert.match(job('required'), /node tools\/pr-automation\/required\.mjs/);
 });
 
-// Intent: brief item (5), the mesh supervisor build is cached on exactly the inputs it is built from.
+// The mesh supervisor build is cached on exactly the inputs it is built from.
 test('each control-panel shard restores the mesh supervisor build by a key over its sources and CMake modules', () => {
   const shards = job('control-panel');
   assert.match(shards, /uses: actions\/cache@[a-f0-9]{40}/);
@@ -379,7 +381,7 @@ test('each control-panel shard restores the mesh supervisor build by a key over 
 
 const lanes = readFileSync(new URL('../../.github/workflows/ci-lanes.yml', import.meta.url), 'utf8');
 
-// Intent: brief item (3), manual lanes run one lane or back-to-back files, dispatch only, and publish no CI required check.
+// Manual lanes run one lane or back-to-back files, dispatch only, and publish no CI required check.
 test('manual lanes are dispatch-only, take lane, files and rounds, and publish no CI required check', () => {
   assert.match(lanes, /^on:\n  workflow_dispatch:\n/m);
   assert.doesNotMatch(lanes, /^  (pull_request|push|schedule):/m);
@@ -389,14 +391,20 @@ test('manual lanes are dispatch-only, take lane, files and rounds, and publish n
   assert.match(lanes, /options: \[files, native\]/);
 });
 
-// The native lane is a copy of the nightly host job; every single-line command it runs must be one the host job runs.
-test('the native lane runs only single-line commands the nightly host job also runs', () => {
-  const nativeJob = job('native');
-  const blocks = lanes.split(/\n(?=      - )/);
-  const laneCommands = blocks.filter(block => block.includes("if: inputs.lane == 'native'"))
-    .map(block => block.match(/^ {8}run: (.+)$/m)?.[1]).filter(Boolean);
-  assert.ok(laneCommands.length > 15, 'the native lane has its host steps');
-  for (const command of laneCommands) assert.ok(nativeJob.includes(command), `native lane command not in the host job: ${command}`);
+// The native lane copies the nightly host job from its native dependency cache on. Both sides must match step for step
+// (comments and the lane's own if removed) and in job env, so a step, command or value changed on either side fails.
+test('the native lane and the nightly host job run the same steps with the same job env', () => {
+  const withoutComments = text => text.split('\n').filter(line => !line.trim().startsWith('#')).join('\n');
+  const canonical = block => block.replace(/\s*if: inputs\.lane == 'native'/, '').replace(/\s+/g, ' ').trim();
+  const hostJob = withoutComments(job('native'));
+  const hostSteps = hostJob.slice(hostJob.indexOf('      - uses: actions/cache@')).split(/\n(?=      - )/).map(canonical);
+  const laneText = withoutComments(lanes);
+  const laneSteps = laneText.slice(laneText.indexOf("      - if: inputs.lane == 'native'\n        uses: actions/cache@")).split(/\n(?=      - )/)
+    .filter(block => !block.includes("inputs.lane == 'files'")).map(canonical);
+  assert.ok(laneSteps.length > 15, 'the native lane has its host steps');
+  assert.deepEqual(laneSteps, hostSteps);
+  const jobEnv = text => text.match(/^    env:\n((?:      \S.*\n)+)/m)?.[1].trim();
+  assert.equal(jobEnv(lanes), jobEnv(job('native')).replace(/^    env:\n/, ''));
 });
 
 test('the files lane refuses a missing file and runs the named files for every round in one job', () => {

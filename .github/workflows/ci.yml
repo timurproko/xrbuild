@@ -57,8 +57,10 @@ jobs:
             echo "node=true" >> "$GITHUB_OUTPUT"; echo "embedded=true" >> "$GITHUB_OUTPUT"; echo "hold=false" >> "$GITHUB_OUTPUT"; exit 0
           fi
           # Hold: a ready pull request that adds an unarchived OpenSpec change runs only the light jobs until the delivery
-          # bot archives it. Only directories this pull request adds count: an active change already on main is not held.
-          added=$(comm -13 <(git ls-tree --name-only "$BASE" openspec/changes/ | sort) <(git ls-tree --name-only "$HEAD" openspec/changes/ | sort) | grep -v '^openspec/changes/archive$' || true)
+          # bot archives it. Only directories this pull request adds count, measured from the merge base: a branch cut before
+          # main archived a change still has it at its branch point, and the bot archives only the linked change.
+          base_point=$(git merge-base "$BASE" "$HEAD")
+          added=$(comm -13 <(git ls-tree --name-only "$base_point" openspec/changes/ | sort) <(git ls-tree --name-only "$HEAD" openspec/changes/ | sort) | grep -v '^openspec/changes/archive$' || true)
           if [ "$ready" = "true" ] && [ -n "$added" ]; then hold=true; else hold=false; fi
           echo "hold=$hold" >> "$GITHUB_OUTPUT"
           echo "held by: $added"
@@ -71,9 +73,12 @@ jobs:
           echo "embedded=$(match '^(packages/|tools/|templates/|embedded/|native/(host|plugin-sdk|mesh-supervisor)/|package\.json$|pnpm-lock\.yaml$|pnpm-workspace\.yaml$|tsconfig\.json$|\.github/)')" >> "$GITHUB_OUTPUT"
       # The tree this pull request tested (its merge commit, the one the heavy jobs check out). A later push to main with
       # the same tree skips them; see tools/pr-automation/tested-tree.mjs.
+      # Optional: a missing tree only means the merge's main push runs every job, so it never fails this job.
       - if: github.event_name == 'pull_request'
+        continue-on-error: true
         run: git rev-parse 'HEAD^{tree}' > tested-tree.txt
       - if: github.event_name == 'pull_request'
+        continue-on-error: true
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: tested-tree

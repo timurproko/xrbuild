@@ -1,7 +1,11 @@
-// Intent: brief item (2), a push to main skips the heavy jobs only when its tree already passed on its merged pull request.
+// A push to main skips the heavy jobs only when its tree already passed on its merged pull request.
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { HEAVY_JOBS, outputsFor, passedEveryHeavyJob, selectSkipRun } from './tested-tree.mjs';
+
+const ci = readFileSync(new URL('../../.github/workflows/ci.yml', import.meta.url), 'utf8');
+const jobName = id => ci.match(new RegExp(`^  ${id}:\\r?\\n    name: (.+?)\\r?$`, 'm'))[1];
 
 const greenJobs = [
   { name: 'Changes', conclusion: 'success' },
@@ -15,17 +19,11 @@ const greenJobs = [
 
 const run = (id, { jobs = greenJobs, tree = 'tree-A' } = {}) => ({ id, jobs: () => jobs, tree: () => tree });
 
-test('the heavy job names are the ones ci.yml reports, one per shard', () => {
-  assert.deepEqual(HEAVY_JOBS, [
-    'Node tests',
-    'Node tests (control-panel 1/6)',
-    'Node tests (control-panel 2/6)',
-    'Node tests (control-panel 3/6)',
-    'Node tests (control-panel 4/6)',
-    'Node tests (control-panel 5/6)',
-    'Node tests (control-panel 6/6)',
-    'Embedded public boundaries',
-  ]);
+test('the heavy job names match the names ci.yml gives the node, control-panel shard and embedded jobs', () => {
+  const shards = ci.match(/shard: \[([\d, ]+)\]/)[1].split(',').map(Number);
+  const shardNames = shards.map(shard => jobName('control-panel').replace('${{ matrix.shard }}', String(shard)));
+  assert.deepEqual(HEAVY_JOBS, [jobName('node'), ...shardNames, jobName('embedded')]);
+  assert.equal(jobName('required'), 'CI required', 'passedEveryHeavyJob reads the aggregate by this name');
 });
 
 test('a run whose heavy job was skipped never qualifies, even when CI required passed', () => {
@@ -61,6 +59,6 @@ test('a skip writes skipped heavy outputs and the run that passed', () => {
   assert.deepEqual(outputsFor(41), { node: 'false', embedded: 'false', tree_run: '41' });
 });
 
-test('a lookup failure writes the outputs that run every job', () => {
+test('outputsFor(null) writes the outputs that run every heavy job', () => {
   assert.deepEqual(outputsFor(null), { node: 'true', embedded: 'true' });
 });

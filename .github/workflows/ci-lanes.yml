@@ -2,7 +2,7 @@ name: CI lanes
 
 # Manual only. Runs one lane on the chosen branch and publishes no CI required check: the pull request's own CI stays the
 # merge gate. The native lane runs the same steps as the nightly host job in ci.yml (keep the two in step; the policy test
-# checks every single-line command). The files lane runs the named test files back to back, the given number of rounds,
+# compares every step and the job env of both, in both directions). The files lane runs the named test files back to back, the given number of rounds,
 # in one job; use it for repeat rounds of an edited or flaky test.
 on:
   workflow_dispatch:
@@ -46,7 +46,6 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
-      - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 24
@@ -56,6 +55,7 @@ jobs:
         with:
           path: .cache/native-deps
           key: native-deps-${{ hashFiles('tools/fetch-deps/deps.lock.json', 'tools/fetch-deps/sources.mjs') }}
+      - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
       - if: inputs.lane == 'native'
         run: pnpm install --frozen-lockfile --ignore-scripts
       - if: inputs.lane == 'native'
