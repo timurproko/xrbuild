@@ -277,8 +277,8 @@ test('entry completeness is rechecked when an omitted wildcard target appears du
 
 // A reported Export ZIP failure: an agent rewrote its proof under the app's .artifacts scratch while the export copied it.
 test('agent scratch under .artifacts is not exported, so a write there during staging does not fail the export', async t => {
-  const f = await sourceFixture(t), proof = path.join(f.source, '.artifacts/yorvi-ch1/proof.tsx');
-  await f.put('app/.artifacts/yorvi-ch1/proof.tsx', 'export const Proof = () => null;');
+  const f = await sourceFixture(t), proof = path.join(f.source, '.artifacts/check-1/proof.tsx');
+  await f.put('app/.artifacts/check-1/proof.tsx', 'export const Proof = () => null;');
   const tree = await prepareSourceDelivery({ ...f.options, log: line => {
     if (line === 'pipeline: stage source') writeFileSync(proof, 'export const Proof = () => "rewritten";');
   } }, f.folder);

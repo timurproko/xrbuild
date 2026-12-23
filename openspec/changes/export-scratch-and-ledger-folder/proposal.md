@@ -1,6 +1,6 @@
 ## Why
 
-Export ZIP failed on a Windows PC with `.artifacts/yorvi-ch1/proof.tsx: source changed during staging`. The project tells agents to keep proof builds, captures and logs in the app's ignored `.artifacts/` folder, and source export copied that folder as app source, so an agent writing its proof while the export ran failed the export. The same run warned that staging recovery could not use the cleanup ledger, because the ledger folder could not be made private below the root of the PC's second drive.
+Export ZIP failed on a Windows PC with `.artifacts/<folder>/proof.tsx: source changed during staging`. The project tells agents to keep proof builds, captures and logs in the app's ignored `.artifacts/` folder, and source export copied that folder as app source, so an agent writing its proof while the export ran failed the export. The same run warned that staging recovery could not use the cleanup ledger, because the ledger folder could not be made private below the root of the PC's second drive.
 
 ## What Changes
 
