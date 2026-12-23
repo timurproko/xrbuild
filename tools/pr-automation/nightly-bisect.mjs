@@ -12,7 +12,6 @@
 import { execFileSync, spawnSync } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { apiClients } from './nightly-triage.mjs';
@@ -60,6 +59,11 @@ function git(repo, ...args) {
   return execFileSync('git', ['-C', repo, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 64 << 20 }).trim();
 }
 
+// Kept in the checkout's ignored .artifacts folder, which git bisect checkouts leave alone.
+function lockFileFor(repo) {
+  return path.join(repo, '.artifacts', 'nightly-bisect-lock.sha256');
+}
+
 /** The node_modules state: install again only when pnpm-lock.yaml differs from the last install in this run. */
 function ensureInstalled(repo, stateFile) {
   const lock = crypto.createHash('sha256').update(fs.readFileSync(path.join(repo, 'pnpm-lock.yaml'))).digest('hex');
@@ -67,6 +71,7 @@ function ensureInstalled(repo, stateFile) {
   if (previous === lock) return;
   const install = spawnSync('pnpm', ['install', '--frozen-lockfile', '--ignore-scripts'], { cwd: repo, stdio: 'inherit', shell: process.platform === 'win32' });
   if (install.status !== 0) throw new Error(`pnpm install failed with status ${install.status}`);
+  fs.mkdirSync(path.dirname(stateFile), { recursive: true });
   fs.writeFileSync(stateFile, lock);
 }
 
@@ -118,7 +123,7 @@ async function main(a) {
   for (const k of ['repo', 'good', 'bad', 'pr', 'files']) if (!a[k]) throw new Error(`missing --${k}`);
   const files = JSON.parse(a.files);
   const deadline = Date.now() + Number(a['deadline-minutes'] ?? DEFAULT_DEADLINE_MINUTES) * 60_000;
-  const stateFile = path.join(process.env.RUNNER_TEMP || os.tmpdir(), 'nightly-bisect-lock.sha256');
+  const stateFile = lockFileFor(a.repo);
   const results = bisectFiles({ repo: a.repo, files, good: a.good, bad: a.bad, deadline, stateFile, scriptPath: fileURLToPath(import.meta.url) });
   const lines = results.map(({ file, outcome }) => {
     const subject = outcome.kind === 'first-bad' ? git(a.repo, 'log', '-1', '--format=%s', outcome.sha) : '';
@@ -141,7 +146,7 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
     try {
       if (!pastDeadline && fileExists) {
         // A custom runner (tests) runs without an install; the real runner installs the commit's lock file first.
-        const stateFile = a.runner ? undefined : path.join(process.env.RUNNER_TEMP || os.tmpdir(), 'nightly-bisect-lock.sha256');
+        const stateFile = a.runner ? undefined : lockFileFor(process.cwd());
         status = runFile({ repo: process.cwd(), file: a.step, ...(a.runner ? { runner: a.runner, runnerArgs: [] } : {}), stateFile });
       }
     } catch (error) {
