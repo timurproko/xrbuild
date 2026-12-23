@@ -50,7 +50,7 @@ function Properties({ surface }: { surface: 'react' | 'drawn' }) {
 function Menus() {
   return <div className="xrb-stack">
     <h2>Menus, popover and search</h2>
-    <Menu label="Sample menu" style={{ position: 'static' }}>
+    <Menu label="Sample menu" className="xrb-choice-menu" style={{ position: 'static' }}>
       <MenuItem>Rename</MenuItem><MenuItem checked>Sorted by name</MenuItem><MenuItem checked={false}>Sorted by date</MenuItem><MenuLink href="#docs">Open docs</MenuLink><MenuItem tone="danger">Delete</MenuItem>
     </Menu>
     <div className="row"><Popover icon="more" label="More">{close => <><MenuItem onClick={close}>First</MenuItem><MenuItem onClick={close}>Second</MenuItem></>}</Popover></div>

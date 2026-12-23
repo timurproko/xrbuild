@@ -82,3 +82,13 @@ test('ticking Autoclose in one progress dialog ticks it in the others', { skip, 
     assert.deepEqual(await browser.evaluate(boxes), [true, true, true, true]);
   });
 });
+
+test('a checked menu row reads differently from an unchecked one, as in the Plugins sort menu', { skip, timeout: 90000 }, async t => {
+  const base = await panelUrl(t);
+  await withBrowser(async browser => {
+    await open(browser, base, 'menus');
+    const colour = (label: string) => `getComputedStyle([...document.querySelectorAll('[role=menuitemradio]')].find(row => row.textContent === '${label}')).color`;
+    const [checked, unchecked] = [await browser.evaluate(colour('Sorted by name')), await browser.evaluate(colour('Sorted by date'))];
+    assert.notEqual(checked, unchecked);
+  });
+});
