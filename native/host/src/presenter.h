@@ -7,6 +7,7 @@
 #include <dxgi1_2.h>
 #include <wrl/client.h>
 
+#include <atomic>
 #include <functional>
 #include <string>
 
@@ -65,6 +66,9 @@ class Presenter {
   void setPageFrameDone(std::function<void(const XrbPageFrameDoneV1&)> deliver);
   // Reads the queries of the frames copied so far and reports the finished ones. Render thread, once per loop pass.
   void pollPageFrames();
+  // The host just started a page frame (SendExternalBeginFrame); `afterHandPass` is whether it did so for a published hand pass.
+  // The next copied frame carries it as after_hand_pass; a frame the host did not start carries 0. Any thread.
+  void markStartedFrame(bool afterHandPass) { startedAfterPass_ = afterHandPass; }
   // A frame's copy is queued and not yet reported: the loop should look again soon, not at the next display slot.
   bool pageFramesWaiting() const { return pageFrames_ && pageFrames_->waiting() > 0; }
   void copySoftwareFrame(const void* bgra, int w, int h);
@@ -99,6 +103,7 @@ class Presenter {
   void queuePageFrame();
   handtimeline::Trace* timeline_ = nullptr;
   std::unique_ptr<pageturn::Frames> pageFrames_;
+  std::atomic<bool> startedAfterPass_{false};
   std::array<Microsoft::WRL::ComPtr<ID3D11Query>, pageturn::kCapacity> pageQueries_{};
   struct CopyQuery { Microsoft::WRL::ComPtr<ID3D11Query> query; uint32_t id = 0; };
   // Allocate diagnostic state and GPU queries only on the opt-in path.

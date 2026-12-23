@@ -1136,7 +1136,10 @@ int main() {
         const double now = channel::hostTimeMs();
         framepace::Limits dueLimits = paceLimits;
         dueLimits.cutTrial = governor.enabled() && governor.judging();
-        if (pacer.due(now, governor.enabled(), dueLimits)) client->browser()->GetHost()->SendExternalBeginFrame();
+        if (pacer.due(now, governor.enabled(), dueLimits)) {
+          presenter.markStartedFrame(pacer.lastFrameAfterHandPass());
+          client->browser()->GetHost()->SendExternalBeginFrame();
+        }
         framepace::Report report;
         if (pacer.report(now, 5000, &report) && (report.frames || report.passes))
           LOGI("[host] pacing (%s): page %.1f fps, tracking %.1f fps, pass %.1f ms", report.following ? "one frame per tracking pass" : "clock", report.pageFps, report.trackingHz, report.passMs);

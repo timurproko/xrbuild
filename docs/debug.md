@@ -272,7 +272,7 @@ them. A host that does not report all three values keeps the steppers locked unt
 
 ### Telling a tracker when a page frame's copy is done
 
-An input plugin built against plugin ABI 1.4 (`native/plugin-sdk/include/xrb_plugin.h`) may set the optional `page_frame_done` member
+An input plugin built against plugin ABI 1.4 or later (`native/plugin-sdk/include/xrb_plugin.h`) may set the optional `page_frame_done` member
 at the end of its `XrbInputApi` table. The host then places a D3D11 event query after each page frame's GPU copy in `presenter.cpp` and calls the member
 once per frame, in frame order (`frame_id` counts up from 1), from its main loop. The call carries a status, the host clock when the
 frame was queued (`submitted_ms`) and when the host saw the status (`done_ms`). The host reads the query when the main loop next runs,
@@ -283,9 +283,16 @@ so `done_ms` is later than the copy finishing by up to that loop's gap. While a 
   wait on a stuck query, but the report is no sooner than the loop's next read, and the loop does not read while it only presents black frames at shutdown.
 - `XRB_PAGE_FRAME_LOST`: the host could not read the query, or needed its slot for a newer frame (16 frames at once).
 
+Plugin ABI 1.5 appends `after_hand_pass` (with a reserved word) to the event, which makes the struct 40 bytes. It is 1 when the host started the frame
+because a tracking pass had published its hand frame (Sync render with tracking, once frames follow passes), and 0 for a frame the host
+started on its clock, for a Render-floor frame (the minimum page rate's interval passed with no hand frame published), for one that stopped waiting
+for the hand frame (8 ms), for the first frame after following begins, and for a frame the browser's own timer made. The host marks the
+frame when it starts it, and the next copied frame carries the mark. A plugin reads the field only where `size` reaches it
+(`size >= offsetof(XrbPageFrameDoneV1, after_hand_pass) + sizeof(after_hand_pass)`); a 1.4 plugin sees a larger `size` than it was built with and ignores the tail.
+
 A frame never reports before an older one. The call runs on the host's render thread, so a plugin returns quickly and only wakes its own
 thread. A plugin caps its own wait for the signal (at most one camera interval) and never blocks on it. The host makes no query while no running input sets the member, and a plugin built against ABI 1.0 to 1.3, whose table ends
 before the member, loads and runs unchanged. The `host-tests` page-frame tests cover the order, the
-100 ms limit, a failed query, overflow and the table size rule. A real-host check in `host-tests` runs `app-host.exe` with the test input
+100 ms limit, a failed query, overflow, the table size rule and the `after_hand_pass` value and struct size; the frame-pacer tests cover when the pacer marks a frame as following a hand pass (and the Render-floor and publish-wait cases that it does not). A real-host check in `host-tests` runs `app-host.exe` with the test input
 (`--plugin.tinput.pageFrames=true`, software frames) and reads the ids, statuses and delays the presenter produced from its log, and that no call
 comes after the input stopped.

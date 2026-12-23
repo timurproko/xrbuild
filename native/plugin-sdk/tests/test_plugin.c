@@ -142,7 +142,8 @@ static void XRB_CALL page_frame_done(void* self, const XrbPageFrameDoneV1* e) {
     p->host->log(p->host->ctx, XRB_LOG_ERROR, text);
   }
   p->page_last = e->frame_id;
-  snprintf(text, sizeof(text), "page frame %u status %u delay %.2f ms", e->frame_id, e->status, e->done_ms - e->submitted_ms);
+  snprintf(text, sizeof(text), "page frame %u status %u delay %.2f ms after hand pass %u", e->frame_id, e->status, e->done_ms - e->submitted_ms,
+           e->size >= offsetof(XrbPageFrameDoneV1, after_hand_pass) + sizeof(e->after_hand_pass) ? e->after_hand_pass : 0u);
   p->host->log(p->host->ctx, XRB_LOG_INFO, text);
 }
 static int32_t XRB_CALL input_start(void* self) {

@@ -423,7 +423,7 @@ void Presenter::setPageFrameDone(std::function<void(const XrbPageFrameDoneV1&)> 
 // modulo the queue's capacity: the queue evicts the oldest frame before a newer one could reuse its slot.
 void Presenter::queuePageFrame() {
   if (!pageFrames_) return;
-  const uint32_t id = pageFrames_->submit(channel::hostTimeMs());
+  const uint32_t id = pageFrames_->submit(channel::hostTimeMs(), startedAfterPass_.exchange(false));
   auto& query = pageQueries_[id % pageturn::kCapacity];
   const D3D11_QUERY_DESC spec{D3D11_QUERY_EVENT, 0};
   if (!query && FAILED(dev_->CreateQuery(&spec, &query))) return;  // reported LOST by poll

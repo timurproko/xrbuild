@@ -304,6 +304,7 @@ struct PacerRun {
   std::function<double(bool following)> period = [](bool) { return 0.0; };  // 0: no tracker
   double publishMs = 2;  // the hand frame follows the pass's timing event by this long
   std::vector<double> frames, passEnds, publishes;
+  std::vector<bool> afterPass;  // per frame: pacer.lastFrameAfterHandPass() when it started
   double followingFrom = -1, followingUntil = -1, wakeMs = 1;
   double stallEvery = 0, stallMs = 0;  // the loop does not look for stallMs at the start of every stallEvery
   std::vector<double> followingStarts, followingEnds;
@@ -327,7 +328,7 @@ struct PacerRun {
       const bool stalled = stallEvery > 0 && std::fmod(now, stallEvery) < stallMs;
       if (baseline >= 0) pacer.setBaselines({{0, baseline}});
       limits.cutTrial = now >= cutTrialFrom && now < cutTrialTo;
-      if (!stalled && std::fmod(now, wakeMs) == 0 && pacer.due(now, tracked, limits)) frames.push_back(now);
+      if (!stalled && std::fmod(now, wakeMs) == 0 && pacer.due(now, tracked, limits)) frames.push_back(now), afterPass.push_back(pacer.lastFrameAfterHandPass());
       if (pacer.following() && followingFrom < 0) followingFrom = now;
       if (pacer.following() != wasFollowing) {
         wasFollowing = pacer.following();
@@ -359,6 +360,47 @@ static void testFramePacer() {
       atPassEnd += std::any_of(r.publishes.begin(), r.publishes.end(), [&](double t) { return std::abs(t - f) < 1.01; });
     }
     GOV_EXPECT(total >= 90 && atPassEnd == total);
+  }
+  {  // after_hand_pass source: the clock's frames are 0; once frames follow passes, each frame that a published hand frame started is 1
+     // and none is lost to the 8 ms publish wait.
+    PacerRun r;
+    r.period = [](bool following) { return following ? 19.2 : 30.0; };
+    r.run(0, 8000);
+    const size_t at = size_t(std::count_if(r.frames.begin(), r.frames.end(), [&](double f) { return f < r.followingFrom; }));
+    GOV_EXPECT(at >= 200 && std::none_of(r.afterPass.begin(), r.afterPass.begin() + at, [](bool b) { return b; }));
+    int late = 0, flagged = 0;
+    for (size_t i = 0; i < r.frames.size(); ++i)
+      if (r.frames[i] >= 6000) ++late, flagged += r.afterPass[i];
+    GOV_EXPECT(late >= 90 && flagged == late);
+  }
+  {  // The Render floor: the tracker slows to 10 Hz while frames follow passes. A frame started for a published hand frame is 1; the
+     // frames the 30 fps floor starts between passes are 0, two of them between consecutive passes.
+    PacerRun r;
+    bool slow = false;
+    r.period = [&](bool following) { return slow ? 100.0 : following ? 19.2 : 30.0; };
+    r.run(0, 8000);
+    GOV_EXPECT(r.pacer.following());
+    slow = true;
+    const size_t from = r.frames.size();
+    r.run(8000, 9500);
+    GOV_EXPECT(r.pacer.following());
+    int hand = 0, floor = 0;
+    for (size_t i = from + 4; i < r.frames.size(); ++i) (r.afterPass[i] ? hand : floor)++;  // the first frames still follow the last fast pass
+    GOV_EXPECT(hand >= 10 && hand <= 15);
+    GOV_EXPECT(floor >= 2 * hand - 4 && floor <= 2 * hand + 2);
+  }
+  {  // A pass whose hand frame is never published: the frame starts after the publish wait and is 0.
+    PacerRun r;
+    r.publishMs = 2;
+    r.period = [](bool following) { return following ? 19.2 : 30.0; };
+    r.run(0, 5500);
+    GOV_EXPECT(r.pacer.following());
+    r.publishMs = -1;
+    const size_t from = r.frames.size();
+    r.run(5500, 6500);
+    int flagged = 0;
+    for (size_t i = from + 2; i < r.frames.size(); ++i) flagged += r.afterPass[i];
+    GOV_EXPECT(r.frames.size() > from + 20 && flagged == 0);
   }
   {  // The same starved tracker, but following does not help: back to the clock after the trial, and it waits before retrying.
     PacerRun r;

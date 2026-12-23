@@ -30,7 +30,7 @@ extern "C" {
 #endif
 
 #define XRB_ABI_MAJOR 1
-#define XRB_ABI_MINOR 4
+#define XRB_ABI_MINOR 5
 
 #define XRB_CALL __cdecl
 #ifdef XRB_PLUGIN_BUILD
@@ -243,6 +243,12 @@ typedef struct XrbPageFrameDoneV1 {
   double submitted_ms;   /* host clock (now_ms) when the host queued the frame's GPU copy */
   double done_ms;        /* host clock when the host saw the status. For DONE this is no earlier than the GPU finishing, and
                             later by up to the host's polling gap (a display frame slot or less) */
+  /* ABI 1.5. Read only where size >= offsetof(XrbPageFrameDoneV1, after_hand_pass) + sizeof(after_hand_pass); a host built
+     for ABI 1.4 sends a smaller size and has no such member. */
+  uint32_t after_hand_pass; /* 1: the host started this frame because a hand pass had published its hand frame. 0: it started
+                               the frame on its clock or on the Render floor (no pass published in time), or did not start it
+                               (the browser's own timer) */
+  uint32_t reserved;        /* 0 */
 } XrbPageFrameDoneV1;
 
 typedef struct XrbInputApi {
