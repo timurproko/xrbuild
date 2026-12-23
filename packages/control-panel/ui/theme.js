@@ -47,6 +47,45 @@
       }, { once: true });
     }
   } catch {}
+  // A page the browser loads out of sight for a background swap (background-swap.js) tells the page in view, through
+  // localStorage, that it started, when it has drawn its content (the moment a held frame is released), when its startup
+  // reads have finished (the body attribute its root's data-background-swap names, if any), or that the browser dropped
+  // it. Its sessionStorage is a copy of the page in view's, taken when the load began.
+  try {
+    const nonce = document.prerendering && sessionStorage.getItem('panel.backgroundSwap');
+    if (nonce) {
+      document.xrbBackgroundSwap = nonce;
+      const tell = state => { try { localStorage.setItem('panel.backgroundSwap', JSON.stringify({ nonce, state, at: Date.now() })); } catch {} };
+      const settledBy = root.getAttribute('data-background-swap');
+      let observer = null, drawnTold = false, readyTold = false;
+      const drawn = () => document.readyState === 'complete' && !!document.body && !document.body.hasAttribute('data-page-shell-pending');
+      const check = () => {
+        if (readyTold || !document.prerendering) { observer?.disconnect(); return; }
+        if (!drawn()) return;
+        if (!settledBy || document.body.hasAttribute(settledBy)) {
+          readyTold = true; observer?.disconnect();
+          // A hidden page paints first after the switch, and Chrome then decodes its images apart from that frame, which
+          // shows without them. Sync decoding puts them in the first frame; the page's own setting returns after it.
+          const images = [...document.images].filter(image => image.getAttribute('decoding') !== 'sync').map(image => [image, image.getAttribute('decoding')]);
+          for (const [image] of images) image.decoding = 'sync';
+          document.addEventListener('prerenderingchange', () => requestAnimationFrame(() => requestAnimationFrame(() => {
+            for (const [image, decoding] of images) { if (decoding === null) image.removeAttribute('decoding'); else image.setAttribute('decoding', decoding); }
+          })), { once: true });
+          tell('ready');
+          return;
+        }
+        if (!drawnTold) { drawnTold = true; tell('drawn'); }
+      };
+      tell('started');
+      addEventListener('load', () => {
+        check();
+        if (readyTold || !document.prerendering) return;
+        observer = new MutationObserver(check);
+        observer.observe(document.body, { attributes: true, attributeFilter: ['data-page-shell-pending', settledBy].filter(Boolean) });
+      }, { once: true });
+      addEventListener('pagehide', () => { if (document.prerendering) tell('gone'); });
+    }
+  } catch {}
   const normalize = value => ['light', 'dark'].includes(value) ? value : 'system';
   const apply = value => {
     const theme = normalize(value);

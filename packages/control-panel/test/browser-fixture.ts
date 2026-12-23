@@ -15,8 +15,12 @@ interface BrowserSession {
   navigate(url: string, ready: string, options?: { loading?: boolean }): Promise<void>;
 }
 
-/** Opt-in real-browser checks use isolated profiles and task-owned scratch. */
-export async function withBrowser(run: (browser: BrowserSession) => Promise<void>, { deviceScaleFactor }: { deviceScaleFactor?: number } = {}) {
+/**
+ * Opt-in real-browser checks use isolated profiles and task-owned scratch. With `tab`, the session reaches the page through
+ * its tab, so commands follow the page the tab shows when a prerendered page replaces it: Chrome turns prerendering off
+ * for a page that DevTools attaches to directly. That mode has no Network trace, which attaches to the page directly.
+ */
+export async function withBrowser(run: (browser: BrowserSession) => Promise<void>, { deviceScaleFactor, tab = false }: { deviceScaleFactor?: number; tab?: boolean } = {}) {
   // No test context here: the run boundary owns the profile; the file still removes it once the browser has exited.
   const profile = await temporaryDirectory(undefined, { prefix: 'shell-browser' });
   const startup = browserStartupBudget();
@@ -45,7 +49,9 @@ export async function withBrowser(run: (browser: BrowserSession) => Promise<void
       exited.then(() => { clearTimeout(timer); reject(new Error(`Browser startup failed: exited before its first page request\nstderr (tail): ${stderr.toString('utf8')}`)); });
     });
     trace?.mark('targetRequestedMs');
-    const response = await fetch(`http://127.0.0.1:${port}/json/new?about:blank`, { method: 'PUT', signal: AbortSignal.timeout(startup.remaining('debugging target creation')) });
+    const response = tab
+      ? await fetch(`http://127.0.0.1:${port}/json/version`, { signal: AbortSignal.timeout(startup.remaining('debugging endpoint')) })
+      : await fetch(`http://127.0.0.1:${port}/json/new?about:blank`, { method: 'PUT', signal: AbortSignal.timeout(startup.remaining('debugging target creation')) });
     trace?.mark('targetHeadersMs');
     assert.ok(response.ok, `Browser debugging endpoint: HTTP ${response.status}`);
     const target = await response.json() as { webSocketDebuggerUrl: string };
@@ -63,9 +69,19 @@ export async function withBrowser(run: (browser: BrowserSession) => Promise<void
     trace?.mark('targetConnectedMs');
     let id = 0, closing = false, started = false;
     const pending = new Map<number, { resolve: (value: any) => void; reject: (error: unknown) => void }>();
+    // Tab mode: the tab's page sessions, newest last. A prerendered page becomes the shown one when it is activated.
+    const pages = new Map<string, { targetId: string; subtype: string }>();
+    let tabSession = '';
+    const shownPage = () => [...pages].filter(([, page]) => page.subtype !== 'prerender').at(-1)?.[0];
     socket.addEventListener('message', event => {
       const message = JSON.parse(String(event.data)), entry = pending.get(message.id);
       if (message.method) trace?.event(message.method, message.params);
+      if (message.method === 'Target.attachedToTarget' && message.sessionId === tabSession && message.params.targetInfo.type === 'page')
+        pages.set(message.params.sessionId, { targetId: message.params.targetInfo.targetId, subtype: message.params.targetInfo.subtype ?? '' });
+      if (message.method === 'Target.detachedFromTarget') pages.delete(message.params.sessionId);
+      if (message.method === 'Target.targetInfoChanged') {
+        for (const page of pages.values()) if (page.targetId === message.params.targetInfo.targetId) page.subtype = message.params.targetInfo.subtype ?? '';
+      }
       if (!entry) return;
       pending.delete(message.id);
       if (message.error) entry.reject(message.error); else entry.resolve(message.result);
@@ -77,18 +93,26 @@ export async function withBrowser(run: (browser: BrowserSession) => Promise<void
       }
       pending.clear();
     });
-    const request = (method: string, params: object, timeoutMs: number) => new Promise<any>((resolve, reject) => {
+    const request = (method: string, params: object, timeoutMs: number, sessionId?: string) => new Promise<any>((resolve, reject) => {
       const key = ++id, timeout = setTimeout(() => { pending.delete(key); reject(new Error(`Timed out: ${method}`)); }, timeoutMs);
       const entry = { resolve: (value: any) => { clearTimeout(timeout); resolve(value); }, reject: (error: unknown) => { clearTimeout(timeout); reject(error); } };
       pending.set(key, entry);
-      try { socket!.send(JSON.stringify({ id: key, method, params })); }
+      try { socket!.send(JSON.stringify({ id: key, method, params, ...(sessionId ? { sessionId } : {}) })); }
       catch (error) { pending.delete(key); entry.reject(error); }
     });
-    debugRequest = request;
+    const pageRequest = (method: string, params: object, timeoutMs: number) => request(method, params, timeoutMs, tab ? shownPage() : undefined);
+    debugRequest = pageRequest;
     const send = (method: string, params: object = {}) => {
-      try { return request(method, params, started ? 10000 : startup.remaining(method)); }
+      try { return pageRequest(method, params, started ? 10000 : startup.remaining(method)); }
       catch (error) { return Promise.reject(error); }
     };
+    if (tab) {
+      await request('Target.setDiscoverTargets', { discover: true }, startup.remaining('target discovery'));
+      const { targetId } = await request('Target.createTarget', { url: 'about:blank', forTab: true }, startup.remaining('tab creation'));
+      tabSession = (await request('Target.attachToTarget', { targetId, flatten: true }, startup.remaining('tab attach'))).sessionId;
+      await request('Target.setAutoAttach', { autoAttach: true, waitForDebuggerOnStart: false, flatten: true }, startup.remaining('page attach'), tabSession);
+      while (!shownPage()) await sleep(Math.min(50, startup.remaining('page session')));
+    }
     const on = <T>(method: string, listener: (params: T) => void) => {
       const connection = socket!;
       const receive = (event: MessageEvent) => {
@@ -127,7 +151,7 @@ export async function withBrowser(run: (browser: BrowserSession) => Promise<void
     // A connection delivers its messages in order, so a reply waits behind every event sent before it. A panel page's
     // Network events come to about 1 MB, and on a loaded runner a readiness reply waited behind them past its 10 s
     // limit, so the failure trace listens on a connection of its own.
-    chromeEvents = trace && recordChromeEvents(target.webSocketDebuggerUrl, trace, startup.remaining('diagnostics connection'));
+    chromeEvents = trace && !tab ? recordChromeEvents(target.webSocketDebuggerUrl, trace, startup.remaining('diagnostics connection')) : undefined;
     await send('Page.enable');
     await send('Page.bringToFront');
     await chromeEvents?.enabled;
@@ -135,7 +159,7 @@ export async function withBrowser(run: (browser: BrowserSession) => Promise<void
     started = true;
     await run({ send, on, evaluate, navigate });
     closing = true;
-    await send('Browser.close');
+    if (tab) await request('Browser.close', {}, 10000); else await send('Browser.close');
   } catch (error) {
     if (diagnosticsRoot && trace) {
       try {
