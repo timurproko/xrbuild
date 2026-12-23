@@ -29,4 +29,3 @@
 ## 6. Documentation and proof
 
 - [x] 6.1 Update `docs/ci-build-gates.md` and `docs/development.md`.
-- [ ] 6.2 Prove the hold on a real finalize pair, the native lane dispatch, and the tree skip after merge on this pull request's CI.

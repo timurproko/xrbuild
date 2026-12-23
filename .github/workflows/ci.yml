@@ -120,7 +120,8 @@ jobs:
             node tools/vendored/vendored.mjs verify --upstream
           fi
       # The shared delivery workflow pins the one OpenSpec version; this runs that version, the same as finalization.
-      - uses: timurproko/MyWorkflows/actions/openspec@main
+      - if: ${{ !cancelled() }}
+        uses: timurproko/MyWorkflows/actions/openspec@main
 
   node:
     name: Node tests
