@@ -124,7 +124,7 @@ How React and the existing scripts share a page:
 
 `ui/react/composites/` builds on the primitives and may import only its own files, `../design-system/index.ts`, React and three shared scripts (`design-system.js`, `menu-keyboard.js`, `progress-autoclose.js`); `test/composites-boundary.test.ts` enforces it. Behaviour is in hooks (`useAutoclose`, `useFloatingMenu`, `useNameEditor`), markup in components:
 
-- `Dialog`, `DialogHeader`, `DialogClose`: the titled header with the corner close button the ask, Hands adjust, icon studio and progress dialogs share. The `<dialog>` element belongs to the page.
+- `Dialog`, `DialogHeader`, `DialogClose`: the titled header with the corner close button the ask, Hands adjust, Debug overlay, icon studio and progress dialogs share. The `<dialog>` element belongs to the page.
 - `ProgressDialog` and `ProgressStatus`: the Rebuild/Update dialog and the job progress dialog, and the status header of the setup checklists and Session closed. Buttons are always Cancel, Retry, Restart, Close. Autoclose on finish is `panel.progressAutoclose`; an older `panel.rebuildAutoclose` value is carried over once. `preparation-progress.js` and `mesh-setup-view.js` keep their own header markup (the first is served without React, the second has pinned bytes).
 - `PropertyField` and `FormField`: one renderer for a declared setting (`boolean`, `select`, `text`, `number`, `range`, `color`). A boolean is a switch that names On and Off. `surface="drawn"` is for the Hands page, whose markup design-system.js finishes after it is drawn.
 - `Menu`, `MenuItem`, `MenuLink`, `Popover`, `SearchField`, `EmptyState` and `NameEditor`.
