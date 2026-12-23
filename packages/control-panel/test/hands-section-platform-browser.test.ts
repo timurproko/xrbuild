@@ -84,8 +84,8 @@ test('Settings has no HANDS where the platform does not offer Hands as an input'
     assert.equal(await evaluate(`document.querySelectorAll('.component-settings-card [data-presets-button]').length`), 1, 'one preset menu: Run presets in the header, no second one for Hands');
     await choose(undefined, 'station');
     await open('build');
-    // Station builds from the Browser Run slot: its lower Settings are Browser's, and this preset's hands do not run there.
-    assert.ok(!(await view()).tabs.includes('hands'), 'Station follows the Browser Run settings');
+    // Station packages Desktop's values whatever Run is on: its lower Settings are Desktop's, and this preset's hands run there.
+    assert.ok((await view()).tabs.includes('hands'), 'Station shows the Desktop settings');
     // Headset: only General and App.
     await choose('webxr', 'headset');
     await open('build');
