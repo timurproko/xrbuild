@@ -38,8 +38,10 @@ export function runSettingsClient(url: string) {
   const at = (id: string, rest: string) => `/api/projects/${encodeURIComponent(id)}/${rest}`;
   const ok = async (method: string, route: string, body?: unknown) => { const reply = await request(method, route, body); if (reply.status !== 200) throw new Error(`${method} ${route}: ${reply.status} ${JSON.stringify(reply.json)}`); return reply.json; };
   const view = (id: string) => ok('GET', at(id, 'portable-run'));
+  /** The Build side's view: Build and Export package this platform's values, and its receipt admits them. */
+  const buildView = (id: string) => ok('GET', at(id, 'portable-run/build'));
   return {
-    request, view,
+    request, view, buildView,
     /** Run, preview, publish, package or export with the current receipt. */
     act: async (id: string, action: string, body: object = {}): Promise<RunReply> => {
       const current = await request('GET', at(id, 'portable-run'));
