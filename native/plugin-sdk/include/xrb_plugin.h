@@ -95,7 +95,7 @@ typedef struct AppHand {
   float palm[4 * 3];                        /* wrist, palm normal, palm right, palm forward */
 } XrbHand;
 #pragma pack(pop)
-XRB_STATIC_ASSERT(sizeof(XrbHand) == 456, "XrbHand is the HANDS wire layout");
+XRB_STATIC_ASSERT(sizeof(XrbHand) == 456, "the hand struct is the HANDS wire layout");
 
 typedef struct AppHandFrame {
   uint32_t size;

@@ -315,11 +315,11 @@ import { buildPrerequisiteResources } from './prerequisite-resources.ts';
 // Reviewed for build-tool names in packages: main.cpp passes each plugin its host block (exeDir, dataDir, pluginDir,
 // debugImages, view) under the config key "host" instead of the short build-tool name, and provider-session/main.cpp
 // fills the same key; xrb_plugin.h tags each struct App* behind its unchanged Xrb* typedef, so plugin binaries' RTTI no
-// longer carries the name. The ABI's layout, symbols and version are unchanged. The prerequisite dialog, its capability,
+// longer carries the name, and its hand layout assertion's message no longer names the type. The ABI's layout, symbols and version are unchanged. The prerequisite dialog, its capability,
 // consumers, audited setup resources, dependency pins, build recipe and admission checks are unchanged. Restoring these
 // three inputs reproduces the producer fingerprint b481921a4660203c9e2f878b513a2da93141b10cda03547bd8009c9efe2a813f of
 // the review above. No recipe change.
-export const REVIEWED_PREREQUISITE_PRODUCER = 'aaca19b5053cde49c887d417bbe4f73957165f2353189493d274cfddb19544d4';
+export const REVIEWED_PREREQUISITE_PRODUCER = '84fda1f88994aa3b9f737b7fd97af12c4197869f997584117f4e92a610563943';
 const recipe = ['packages/control-panel/src/host-build.ts', 'packages/control-panel/src/host-artifacts.ts', 'packages/control-panel/src/portable-native.ts'];
 export async function prerequisiteProducerFingerprint(repo: string): Promise<string> {
   const files: string[] = [];
