@@ -9,7 +9,7 @@ import { pluginTopic, pluginReason } from './topic-sources.mjs';
 
 /** What core publishes, known before any app runs: the library lists these and cards render empty states. */
 export const CORE_TOPICS = Object.freeze({
-  'core.frame': { op: 'declare', topic: 'core.frame', title: 'FPS', group: 'Performance', kind: 'metrics', fields: [
+  'core.frame': { op: 'declare', topic: 'core.frame', title: 'Performance', group: 'Performance', kind: 'metrics', fields: [
     { key: 'fps', label: 'Render, fps', unit: 'fps', good: 57, warn: 30 },
     { key: 'frameMs', label: 'Frame time', unit: 'ms', good: 17.5, warn: 33.4 },
     { key: 'avgFps', label: 'Average', unit: 'fps', good: 57, warn: 30 },
@@ -288,12 +288,13 @@ export function createCards(charts) {
   }
 
   /**
-   * The FPS card: page fps and the host's tracking fps (core.session handsHz, handed in through `companion`), average
-   * and 1% low, frame time, render time and hand latency, then frame-time bars. Its labels are its own so an app
-   * built with an older runtime, which declares "Frame" and "Render", still shows the current words.
+   * The Performance card: page fps and the host's tracking fps (core.session handsHz, handed in through `companion`),
+   * average and 1% low, frame time, render time and hand latency, what the selected inputs report they use (core.session
+   * fields inUse1, inUse2, ... under their declared labels, such as the hand model engine), then frame-time bars. Its labels
+   * are its own so an app built with an older runtime, which declares "Frame" and "Render", still shows the current words.
    */
   function frameCard() {
-    let root = null, parts = null, frames = null, tracking = null;
+    let root = null, parts = null, frames = null, tracking = null, inUseFields = [];
     const FACTS = [['avgFps', 'Average', 'fps'], ['low1', '1% low', 'fps'], ['frameMs', 'Frame time', 'ms'], ['renderMs', 'Render time', 'ms'], ['latencyMs', 'Hand latency', 'ms']];
     const showTracking = () => {
       if (!parts) return;
@@ -301,6 +302,19 @@ export function createCards(charts) {
       const hz = tracking && tracking.handState === 'running' && finite(tracking.handsHz) ? Math.round(tracking.handsHz * 10) / 10 : null;
       parts.tracking.textContent = hz === null ? NO_VALUE : hz.toFixed(1);
       parts.tracking.className = `app-debug-value${toneClass(TRACKING_FIELD, hz)}`;
+    };
+    const showInUse = () => { for (const row of parts?.inUse ?? []) row.value.textContent = formatValue(tracking?.[row.key]); };
+    // Rebuilt only from a session declaration: when the app stops the rows keep their labels and show --.
+    const buildInUse = () => {
+      if (!parts) return;
+      for (const row of parts.inUse) { row.label.remove(); row.value.remove(); }
+      const doc = parts.facts.ownerDocument;
+      parts.inUse = inUseFields.map(({ key, label: text }) => {
+        const label = el(doc, 'dt', '', text ?? key), value = el(doc, 'dd', 'app-debug-value', NO_VALUE);
+        parts.facts.append(label, value);
+        return { key, label, value };
+      });
+      showInUse();
     };
     return {
       mount(element, declaration) {
@@ -323,8 +337,8 @@ export function createCards(charts) {
         element.appendChild(root);
         const ms = field('frameMs');
         frames = bars(chart, { height: 36, capacity: 120, fitData: true, good: ms?.good, warn: ms?.warn });
-        parts = { fps, tracking: hands, cells, fields: { fps: field('fps') } };
-        showTracking();
+        parts = { fps, tracking: hands, cells, facts, inUse: [], fields: { fps: field('fps') } };
+        showTracking(); buildInUse();
       },
       update(values) {
         if (!parts) return;
@@ -337,8 +351,14 @@ export function createCards(charts) {
         }
         if (!values) frames.clear(); else if (finite(v.frameMs)) frames.update(v.frameMs);
       },
-      companion(topic, values) { if (topic === 'core.session') { tracking = values; showTracking(); } },
-      dispose() { frames?.dispose(); frames = null; parts = null; tracking = null; root?.remove(); root = null; },
+      companion(topic, values, declaration) {
+        if (topic !== 'core.session') return;
+        tracking = values;
+        const fields = declaration ? (declaration.fields ?? []).filter(f => /^inUse\d+$/.test(f.key)) : inUseFields;
+        if (JSON.stringify(fields) !== JSON.stringify(inUseFields)) { inUseFields = fields; buildInUse(); }
+        showTracking(); showInUse();
+      },
+      dispose() { frames?.dispose(); frames = null; parts = null; tracking = null; inUseFields = []; root?.remove(); root = null; },
     };
   }
 
@@ -393,7 +413,7 @@ export function createCards(charts) {
 
   const KINDS = { metrics: metricsCard, record: recordCard, images: imagesCard };
   const SPECIALISED = { 'core.frame': frameCard, 'core.machine': machineCard };
-  /** Other topics a specialised card also watches; their values reach `card.companion(topic, values)`. */
+  /** Other topics a specialised card also watches; their values reach `card.companion(topic, values, declaration)`. */
   const COMPANIONS = { 'core.frame': ['core.session'] };
   /** The card factory for a topic: a specialised card when one is registered, else the kind's generic card. */
   const cardFor = (topic, kind) => SPECIALISED[topic] ?? KINDS[kind] ?? null;
@@ -422,19 +442,19 @@ export function createCards(charts) {
     const widthObserver = Observer ? new Observer(fitWidth) : null;
     widthObserver?.observe(element); fitWidth();
     let card = null, mountedWith = '', seen = false, lastValues = null;
-    const companionValues = {};
+    const companionValues = {}, companionDeclarations = {};
     const remount = (declaration) => {
       const key = declaration ? JSON.stringify(declaration) : '';
       if (key === mountedWith) return;
       card?.dispose(); card = null; clear(body); mountedWith = key;
       if (!declaration) return;
-      title.textContent = topic === 'core.cameras' ? 'Camera' : topic === 'core.frame' ? 'FPS' : declaration.title ?? topic;
+      title.textContent = topic === 'core.cameras' ? 'Camera' : topic === 'core.frame' ? 'Performance' : declaration.title ?? topic;
       const factory = cardFor(topic, declaration.kind);
       if (!factory) return;
       card = factory();
       card.mount(body, declaration, { tools, cameraSettings, configureCamera });
       if (lastValues) card.update(lastValues);
-      for (const [name, values] of Object.entries(companionValues)) card.companion?.(name, values);
+      for (const [name, values] of Object.entries(companionValues)) card.companion?.(name, values, companionDeclarations[name]);
     };
     const render = (event) => {
       const live = event.declaration, source = pluginTopic(topic, client?.plugins), declaration = live ?? source?.declaration ?? CORE_TOPICS[topic] ?? null;
@@ -454,7 +474,8 @@ export function createCards(charts) {
     const unsubscribe = client ? client.subscribe(topic, render) : (render({ declaration: null, values: null }), () => {});
     const unsubscribeCompanions = client ? (COMPANIONS[topic] ?? []).map(name => client.subscribe(name, (event) => {
       companionValues[name] = event.declaration ? event.values : null;
-      card?.companion?.(name, companionValues[name]);
+      companionDeclarations[name] = event.declaration ?? null;
+      card?.companion?.(name, companionValues[name], companionDeclarations[name]);
     })) : [];
     return {
       element: root, tools, topic,
