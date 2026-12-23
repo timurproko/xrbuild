@@ -176,7 +176,7 @@ test('a report does not replace a text draft, and one field can follow an unknow
   } finally { panel.liveHands = null; panel.nativeHandPolicy = null; panel.runner.s = idle; }
 });
 
-// Intent: Upscale and Upscaler sit in their own Upscaler section after Eye width and before Adaptive FPS, labelled Resolution
+// Intent: Upscale and Upscaler sit in their own Upscaler section after Eye width and before FPS, labelled Resolution
 // and Type; Type waits for Resolution. Resolution offers shares below 50% and a run that does not use Upscale carries no
 // "Not used by this app" label, all as the owner asked.
 test('Render\'s Upscaler section shows Resolution down to 25% and Type, with no label for a run that does not use Upscale',{ skip: !process.env.XRB_TEST_BROWSER, timeout: 45_000 }, async t => {
@@ -201,8 +201,8 @@ test('Render\'s Upscaler section shows Resolution down to 25% and Type, with no 
           [...e.querySelectorAll('.dropdown')].map(d => d.closest('.xrb-field-label')?.firstChild?.textContent.trim())])`), [
         ['', ['Quality', 'Ambient Occlusion', 'Anti-aliasing', 'Render scale', 'Eye width']],
         ['Upscaler', ['Resolution', 'Type']],
-        ['Adaptive FPS', []],
-      ], 'Resolution and Type sit in their own Upscaler section, between the other Render fields and Adaptive FPS');
+        ['FPS', []],
+      ], 'Resolution and Type sit in their own Upscaler section, between the other Render fields and FPS');
       assert.deepEqual([await shown('upscale'), await shown('upscaler'), await disabled('upscaler')], ['Off', 'Linear', true], 'Type waits for Resolution');
       await evaluate(`${dropdown('upscale')}.querySelector('button').click()`);
       assert.deepEqual(await evaluate(`${options}.map(o=>o.textContent.trim())`), ['Off', '75%', '67%', '50%', '40%', '33%', '25%']);
