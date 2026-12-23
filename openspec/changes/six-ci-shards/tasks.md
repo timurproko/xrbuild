@@ -9,5 +9,5 @@
 
 ## 2. Prove the layout on CI
 
-- [ ] 2.1 The six shards run the same test names as the four shards on the same base.
-- [ ] 2.2 One clean CI run passes with the new file groups.
+- [x] 2.1 The six shards run the same test names as the four shards on the same base, apart from the three main commits rebased in.
+- [x] 2.2 One clean CI run passes with the new file groups.
