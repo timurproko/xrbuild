@@ -23,7 +23,7 @@
 
 ### Requirement: The tune check compares every tracker setting from one recording
 
-The `tune` check SHALL record the cameras once as the record check does, then run the workspace's `pnpm bench:hands` on that recording: `turn` (turn wait off and on), `fresh` (fresher frames off and on) and `sweep --latency-variants` (second-hand search, depth sample and smoothing variants), each with TensorRT and CUDA wherever the command takes an engine. It SHALL switch every variant itself. The log SHALL end with one line per setting (turnWait, freshFrames, second-hand search interval, depth sample, smoothing) saying keep or change with the numbers behind it, hand drops included, and a line saying whether the hand models ran on TensorRT.
+The `tune` check SHALL record the cameras once as the record check does, then run the workspace's `pnpm bench:hands` `turn`, `fresh` and `sweep --latency-variants` on that recording, switching every variant itself and using TensorRT and CUDA wherever the command takes an engine. The log SHALL end with one keep or change line per setting, with the numbers behind it and hand drops included, and a line saying whether the hand models ran on TensorRT.
 
 #### Scenario: Every comparison from one recording
 
