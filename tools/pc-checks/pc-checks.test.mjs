@@ -406,7 +406,7 @@ test('a TensorRT run that fell back to CUDA makes CUDA decide and the TensorRT l
 
 // The ask: bench:hands record needs the tracker's input-tracker-bench.exe, so a check that records stops before asking
 // the person to record when the exe is missing, and says to rebuild the tracker.
-test('the turn and record checks stop before recording when the hand tracker has no bench exe', windowsOnly, async t => {
+test('the turn, tune and record checks stop before recording when the hand tracker has no bench exe', windowsOnly, async t => {
   const workspace = await standInWorkspace(t, { withoutBenchExe: true });
   const port = await standInPanel(t, { workspace, host: { ...currentTracker, exe: path.join(workspace, 'host', 'app-host.exe') } });
   const stopped = `Stopped: The hand tracker has no input-tracker-bench.exe in ${path.dirname(benchExeIn(workspace))}, and bench:hands records the cameras with it. Use Update in the panel menu, then press Rebuild in the panel to rebuild the hand tracker, then run this again.`;
@@ -416,6 +416,13 @@ test('the turn and record checks stop before recording when the hand tracker has
   assert.match(turn.log, /Step 2 of 7: checking that this PC has what the comparison needs/);
   assert.doesNotMatch(turn.log, /Step 3 of 7: closing any app|recording the cameras/);
   assert.match(turn.log, new RegExp(escape(stopped)));
+
+  const tune = await runUnattended(t, ['tune', '--port', String(port)]);
+  assert.equal(tune.code, 1);
+  assert.deepEqual(tune.names.filter(name => !name.endsWith('.txt')), [], 'no recording folder');
+  assert.match(tune.log, /Step 2 of 7: checking that this PC has what the comparisons need/);
+  assert.doesNotMatch(tune.log, /Step 3 of 7: closing any app|recording the cameras/);
+  assert.match(tune.log, new RegExp(escape(stopped)));
 
   const record = await runUnattended(t, ['record', '--port', String(port)]);
   assert.equal(record.code, 1);
