@@ -5,6 +5,9 @@ import { useDevelopmentIdentityStore } from './plugin-service.ts';
 import { configureOutputRetention, scheduleOutputRetention } from './cache-maintenance.ts';
 import { cleanupLedgerFile, originalXrbuildHome } from './cleanup-pending.ts';
 import { log, openLog } from './env.ts';
+import { keepServingAfterStrayErrors } from './stray-errors.ts';
+
+keepServingAfterStrayErrors('panel worker');
 
 let panel: PanelServer | null = null;
 let state: 'empty' | 'preparing' | 'prepared' | 'activating' | 'active' | 'stopping' = 'empty';

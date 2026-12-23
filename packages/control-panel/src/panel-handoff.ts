@@ -3,6 +3,8 @@ import { EventEmitter } from 'node:events';
 import { fileURLToPath } from 'node:url';
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
+import { createInterface } from 'node:readline';
+import { log } from './env.ts';
 import { createPanelFront } from './panel-front.ts';
 import type { ServerOptions } from './server.ts';
 
@@ -51,15 +53,18 @@ export function createHandoffSupervisor(options: ServerOptions & { port: number 
   function spawnWorker() {
     // Node forwards this spawn option, although its ForkOptions type omits it.
     const workerOptions: ForkOptions & { windowsHide: boolean } = {
-      stdio: ['ignore', 'inherit', 'inherit', 'ipc'], env: process.env, windowsHide: true,
+      stdio: ['ignore', 'inherit', 'pipe', 'ipc'], env: process.env, windowsHide: true,
     };
     const child = fork(fileURLToPath(new URL('./panel-worker.ts', import.meta.url)), [], workerOptions);
     children.add(child);
-    child.once('exit', code => {
+    // A launcher may discard the front's own output, so what the worker prints when Node or native code fails, which no
+    // panel code can log, goes into the panel log.
+    createInterface({ input: child.stderr!, crlfDelay: Infinity }).on('line', line => { if (line.trim()) log(`[panel worker] ${line}`); });
+    child.once('exit', (code, signal) => {
       children.delete(child);
       if (child === active && !closing) {
         active = null;
-        events.emit('fatal', `The panel worker exited unexpectedly (${code})`);
+        events.emit('fatal', `The panel worker exited unexpectedly (${code ?? signal})`);
         void close();
       }
     });

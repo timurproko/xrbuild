@@ -2,6 +2,7 @@ import { spawn } from 'node:child_process';
 import path from 'node:path';
 import { log, PANEL_DIR } from './env.ts';
 import { createHandoffSupervisor } from './panel-handoff.ts';
+import { keepServingAfterStrayErrors } from './stray-errors.ts';
 import type { ServerOptions } from './server.ts';
 
 export function hiddenNodeInvocation(argv = process.argv.slice(1), cwd = process.cwd(), execPath = process.execPath, env = process.env) {
@@ -23,6 +24,7 @@ export function frontSupervisor(options: ServerOptions & { port: number }) {
 }
 
 export function handleFrontLifetime(supervisor: ReturnType<typeof frontSupervisor>) {
+  keepServingAfterStrayErrors('panel front');
   supervisor.events.on('fatal', message => { log(`[panel] handoff failed: ${message}`); process.exitCode = 1; });
   supervisor.events.on('closed', () => { log('[panel] stopped'); process.exit(process.exitCode ?? 0); });
   const stop = () => { void supervisor.close(); };

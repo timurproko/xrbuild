@@ -946,6 +946,11 @@ Discovery is thousands of awaited file reads, and each waits for a turn of the p
 slows it many times over while ping still answers. A package build therefore hashes, copies and scans every file above
 4 MiB on worker threads (`byte-workers.ts`); keep other heavy work off the panel's thread too.
 
+An error panel or plugin code throws without anything catching it, or a promise rejection nothing handles, is written
+with its stack to the same log (`kept running after ...`) and the panel keeps serving. So Session closed during a job
+means the panel process ended: the log then holds `[panel worker]` lines with what the worker printed to its error
+output and `The panel worker exited unexpectedly (<code or signal>)`.
+
 ## Hard-won facts (keep)
 
 - Pages on https://app.local are a "public" origin to Chromium: its Local Network Access checks silently drop the
