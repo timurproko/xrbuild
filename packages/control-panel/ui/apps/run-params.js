@@ -828,7 +828,7 @@ export async function setGovernorTuningLive(p, input, key, value) {
 }
 
 function buildSettingsModel(p, rp) {
-  const features = runSettingsFeatures(projectRunView(rp), { capabilities: platformCapabilities(rp.manifest, state.plugins) });
+  const features = runSettingsFeatures(projectRunView(rp), { capabilities: platformCapabilities(rp.manifest, pluginsView()) });
   const hands = ['left', 'right'].filter((hand) => features.includes(`controller-${hand}`));
   const usesHands = features.includes('hands');
   Object.assign(settingsView, { p, rp, hands });
@@ -911,7 +911,7 @@ export function redrawSettingsCard() {
 export function refreshSettings() {
   const p = selected();
   if (!p?.manifest || p.manifest.kind !== 'app' || !settingsHost?.isConnected) return;
-  const rp = runProject(p), features = runSettingsFeatures(projectRunView(rp), { capabilities: platformCapabilities(rp.manifest, state.plugins) });
+  const rp = runProject(p), features = runSettingsFeatures(projectRunView(rp), { capabilities: platformCapabilities(rp.manifest, pluginsView()) });
   if (!features.includes('hands') || JSON.stringify(handsModel(p, rp)) === settingsView.handsKey) return;
   showSettingsCard(settingsHost, buildSettingsModel(p, rp), { remount: false });
 }
