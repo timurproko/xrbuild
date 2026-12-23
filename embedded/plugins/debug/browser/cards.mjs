@@ -318,7 +318,7 @@ export function createCards(charts) {
     return {
       mount(element, declaration) {
         base.mount(element, declaration);
-        root = element.lastElementChild;
+        root = element.children[element.children.length - 1];
         buildInUse();
       },
       update(values) { base.update(values); showInUse(); },
