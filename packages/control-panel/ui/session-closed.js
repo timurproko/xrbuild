@@ -1,6 +1,6 @@
 // A stopped panel has one button-less status modal; the status bar owns recovery/reload.
 
-import { requirePanelViews } from './panel-views.js';
+import { requireConsoleViews } from './console-views.js';
 
 export const SESSION_CLOSED_TITLE = 'Session closed';
 export const sessionClosedMessage = origin => new URL(origin).origin;
@@ -14,7 +14,7 @@ export function sessionClosedDialog(doc = document) {
   dialog.dataset.xrbSessionClosed = '';
   dialog.setAttribute('aria-labelledby', 'xrb-session-closed-title');
   dialog.setAttribute('aria-describedby', 'xrb-session-closed-message');
-  requirePanelViews().drawSessionClosedHeader(dialog, SESSION_CLOSED_TITLE);
+  requireConsoleViews().drawSessionClosedHeader(dialog, SESSION_CLOSED_TITLE);
   // No custom focus loop or cancel handler: Escape dismisses; the status-bar item reopens it.
   doc.body.append(dialog);
   return dialog;

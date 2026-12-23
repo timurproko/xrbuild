@@ -55,7 +55,7 @@ export interface ProgressDialogProps {
   message: ReactNode;
   output: string;
   outputLabel?: string;
-  /** Where Autoclose on finish is kept; none keeps it for this dialog only. */
+  /** Where Autoclose on finish is kept; none keeps it for the page. Every progress dialog shares the one choice. */
   storage?: AutocloseStorage;
   closeTooltip?: string;
   /** Which buttons show; Cancel is always drawn and starts disabled. */

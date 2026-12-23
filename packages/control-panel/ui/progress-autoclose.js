@@ -4,9 +4,10 @@
 export const PROGRESS_AUTOCLOSE_KEY = 'panel.progressAutoclose';
 export const LEGACY_REBUILD_AUTOCLOSE_KEY = 'panel.rebuildAutoclose';
 
-/** Whether Autoclose is on. A person who only ever set the old Rebuild choice keeps it: it moves to the surviving key and the old one is removed. */
 // Without storage the choice lasts for the page, shared by every dialog.
 let unstored = false;
+
+/** Whether Autoclose is on. A person who only ever set the old Rebuild choice keeps it: it moves to the surviving key and the old one is removed. */
 export function readAutoclose(storage) {
   if (!storage) return unstored;
   try {
