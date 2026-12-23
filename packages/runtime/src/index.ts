@@ -43,8 +43,8 @@ import { HandMeshClient, meshRuntime, pageMeshRuntime } from './hand-mesh-client
 import { Interactor, type InteractorOptions } from './interaction/core/interactor.ts';
 import { MouseCursor } from './interaction/core/cursor.ts';
 import { watchAppCursor } from './app-cursor-client.ts';
-import { OneEuro } from './one-euro.ts';
 import { DisplayLead, DEFAULT_DISPLAY_LEAD_MS } from './display-lead.ts';
+import { EyePredictor } from './eye-prediction.ts';
 import { DEFAULT_DISPLAY, getHostInfo, type DisplayInfo, type HostInfo } from './host.ts';
 import { connectNativeRecordedInput } from './recorded-input-native.ts';
 import { createNativeHandsAdapter } from './recorded-hands-native.ts';
@@ -254,8 +254,8 @@ export class Runtime {
   private readonly projectionListeners = new Set<(projection: CameraProjection) => void>();
   /** CPU time of the last runtime.render call (both eyes), ms */
   renderMs = 0;
-  /** eye smoothing: steady at rest, quick when the head moves (6 filters: L xyz, R xyz) */
-  private readonly eyeFilters = Array.from({ length: 6 }, () => new OneEuro({ minCutoff: 1.0, beta: 6.0, dCutoff: 1.0 }));
+  /** a 3D display's eye poses, filtered and predicted to the time the frame lights the panel */
+  private readonly eyePrediction = new EyePredictor();
   // Performance goes to the host (and from there to the control panel); the app draws none.
   private readonly deliveryMs: number[] = [];
   private readonly frameIntervals: number[] = [];
@@ -1159,16 +1159,13 @@ export class Runtime {
     const now = performance.now();
     const xr = this.presenting;
     const e = this.channel?.eyes;
-    if (xr) {
-      this.readXr(now);
-    } else if (e) {
-      const f = this.eyeFilters;
-      const L = e.left.map((v, i) => f[i].filter(v, now)) as Vec3;
-      const R = e.right.map((v, i) => f[3 + i].filter(v, now)) as Vec3;
-      this.currentEyes = { left: L, right: R };
-    }
-    // Headset joints are already predicted to the frame's display time by the headset.
+    if (xr) this.readXr(now);
+    // Headset joints and eyes are already predicted to the frame's display time by the headset.
     const leadMs = xr ? 0 : this.displayLead.ms;
+    if (!xr && e) {
+      this.eyePrediction.push(e, this.channel!.hostToPage(e.hostTimeMs));
+      this.currentEyes = this.eyePrediction.at(now + leadMs) ?? this.currentEyes;
+    }
     const replayHands = this.nativeHands?.active ? this.nativeHands : null;
     const liveTargetMs = now + leadMs;
     this.handIngress.displayLeadMs = leadMs;

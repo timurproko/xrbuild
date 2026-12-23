@@ -17,5 +17,5 @@
 
 ## 4. Eye pose prediction
 
-- [ ] 4.1 Filter each eye message once at its poll time and predict each eye to the display time from its low-passed velocity, gated by speed and capped at 100 ms.
-- [ ] 4.2 Leave stale poses and WebXR sessions unpredicted, and document the lead, the eye prediction and the log line.
+- [x] 4.1 Filter each eye message once at its poll time and predict each eye to the display time from its low-passed velocity, gated by speed and capped at 100 ms.
+- [x] 4.2 Leave stale poses and WebXR sessions unpredicted, and document the lead, the eye prediction and the log line.

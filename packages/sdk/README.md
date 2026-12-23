@@ -308,7 +308,7 @@ runtime.onPlatform((p) => applySettings(p.params));   // the station can configu
 | `resolutionScale` | `1` | per-eye render resolution multiplier |
 | `pointer` | `true` | hands as pointer events |
 | `hands` | | smoothing, prediction, grace, pinch and grab thresholds |
-| `displayLatencyMs` | `8` | delay from a frame's hand sample to the panel lighting up, used for hand prediction where the host measures none (a browser or an older host); a host that measures its display delay replaces it ([display lead](../../docs/debug.md#display-lead)) |
+| `displayLatencyMs` | `8` | delay from a frame's hand sample to the panel lighting up, used for hand and eye prediction where the host measures none (a browser or an older host); a host that measures its display delay replaces it ([display lead](../../docs/debug.md#display-lead)) |
 | `xr` | | WebXR headset: `mode`, `button`, `passthroughBackground`, `panel` (see below) |
 | `closeButton` | `false` | the optional close X (see Close button) |
 
