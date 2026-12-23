@@ -17,6 +17,7 @@ import { fileURLToPath } from 'node:url';
 import { devCoreLinks } from './core-copies.ts';
 import { LineSplitter, stripAnsi } from './jobs.ts';
 import { dataDir } from './env.ts';
+import { handStatusText } from './plugin-manager.ts';
 import { mirrorRuntime, type RuntimeMirror } from './runtime-mirror.ts';
 import { HttpError } from './http.ts';
 import { monitorUnavailable } from './run-local-bindings.ts';
@@ -59,6 +60,8 @@ export interface HostStatusLine {
   pageAgeMs: number | null;
   handsHz: number;
   handState: string;
+  /** The latest "[hands] <provider>: <text>" log line; the host's status line carries no text of its own. */
+  handText?: string;
   hands: number;
   clients: number;
 }
@@ -593,7 +596,7 @@ export class HostRunner extends EventEmitter {
     };
     this.log = [];
     for (const notice of req.notices ?? []) this.addLog(`[panel] ${notice}`);
-    this.set({ capture:{epoch:randomUUID(),enabledKinds:[...(req.captureInputKinds??[])],changedAtMs:performance.now()}, projectId: req.projectId, projectName: req.projectName ?? req.projectId, debugLayoutIds: undefined, mode, flat: !!req.flat, switchable: false, switchView: false, cameraAvailable: false, cameraView: false, phase: 'starting', pid: null, startedMs: Date.now(), channelUrl: null, devUrl: null, status: null, warning: null, foreign: [] });
+    this.set({ capture:{epoch:randomUUID(),enabledKinds:[...(req.captureInputKinds??[])],changedAtMs:performance.now()}, projectId: req.projectId, projectName: req.projectName ?? req.projectId, debugLayoutIds: undefined, mode, flat: !!req.flat, switchable: false, switchView: false, cameraAvailable: false, cameraView: false, phase: 'starting', pid: null, startedMs: Date.now(), ...(this.handText = null, {}), channelUrl: null, devUrl: null, status: null, warning: null, foreign: [] });
     try {
       const devUrl = mode === 'dev' ? await this.startDev(req) : null;
       if (!current()) throw new Error('The preview was stopped');
@@ -646,7 +649,7 @@ export class HostRunner extends EventEmitter {
     let timelineTicket: string | undefined;
     const placement = this.placement = req.placement ? new PlacementWait(req.placement.label) : null;
     this.log = [];
-    this.set({ capture:{epoch:req.handProfileRunId??randomUUID(),enabledKinds:[...(req.captureInputKinds??[])],changedAtMs:performance.now()}, projectId: req.projectId, projectName: req.projectName ?? req.projectId, debugLayoutIds: req.debugLayoutIds, handPresetId: req.handPolicy === 'native' ? req.handPresetId : undefined, mode: req.mode, flat: !!req.flat, switchable: false, switchView: !!req.switchView, cameraAvailable: req.cameraAvailable ?? !!req.cameraView, cameraView: !!req.cameraView, phase: 'starting', pid: null, startedMs: Date.now(), channelUrl: null, devUrl: null, status: null, warning: null, foreign: [] });
+    this.set({ capture:{epoch:req.handProfileRunId??randomUUID(),enabledKinds:[...(req.captureInputKinds??[])],changedAtMs:performance.now()}, projectId: req.projectId, projectName: req.projectName ?? req.projectId, debugLayoutIds: req.debugLayoutIds, handPresetId: req.handPolicy === 'native' ? req.handPresetId : undefined, mode: req.mode, flat: !!req.flat, switchable: false, switchView: !!req.switchView, cameraAvailable: req.cameraAvailable ?? !!req.cameraView, cameraView: !!req.cameraView, phase: 'starting', pid: null, startedMs: Date.now(), ...(this.handText = null, {}), channelUrl: null, devUrl: null, status: null, warning: null, foreign: [] });
     try {
       if (req.acquisitionHelper && req.handPolicy === 'native') {
         await this.checkAcquisitionHost(req.hostExe); current();
@@ -787,14 +790,25 @@ export class HostRunner extends EventEmitter {
     const m = parseHostLine(line);
     if (m.kind === 'channel') this.set({ channelUrl: m.url });
     else if (m.kind === 'status') {
-      this.s = { ...this.s, status: m.status };
-      this.emit('status', m.status);
+      const status = this.handText ? { ...m.status, handText: this.handText } : m.status;
+      this.s = { ...this.s, status };
+      this.emit('status', status);
       // A session makes the view switchable. The run's 2D / Perspective camera value stays what the run started with or
       // was switched to: the display's own stereo state (a 3D display may start mono) never changes that choice.
       const switchable = m.status.session === true;
       if (switchable !== this.s.switchable) this.set({ switchable });
-    } else this.addLog(m.text);
+    } else {
+      const text = handStatusText(m.text);
+      if (text) {
+        this.handText = text;
+        // Status lines arrive about once a second, but a preparing step can be quiet for longer.
+        if (this.s.status) { this.s = { ...this.s, status: { ...this.s.status, handText: text } }; this.emit('status', this.s.status); }
+      }
+      this.addLog(m.text);
+    }
   }
+
+  private handText: string | null = null;
 
   private forced = false;
 
