@@ -1316,8 +1316,8 @@ export function publicationModel(p) {
   const preparing = state.preparingPublication.has(p.id);
   const primaryBusy = preparing || checking || busyOperation === 'publish' || busyOperation === 'update';
   const actionButton = { id: `act-${actionName}`, label: ACTION_LABELS[actionName], disabled: !(!pending && !preparing && actionEnabled), busy: primaryBusy };
-  // An unpublish shows busy on its Live row, not here.
-  const spinner = pending && busyOperation !== 'unpublish' ? (OPERATION_LABELS[busyOperation] ?? 'Working…') : checking ? 'Checking…' : preparing ? 'Preparing…' : null;
+  // A running publication shows only as the disabled button and the status bar's spinner label, never a spinner here.
+  const spinner = checking ? 'Checking…' : preparing ? 'Preparing…' : null;
   // A status problem is a state of the publisher, not a failed action: a calm note saying why and what to do. A failed
   // publish, activation or deletion is reported by its own job (its dialog), never here, so it never outlives that attempt.
   const statusTitle = status?.state === 'unavailable' ? 'Publisher unavailable' : status?.state === 'failed' ? 'Not served right now' : 'Publisher status';
@@ -1529,12 +1529,13 @@ export function packageModel(p) {
   const reason = setup.reason && setup.state !== 'setup-required' ? [setup.reason] : [];
   const isSetup = !recheckingReady && (setupNeeded || recheckingSetup);
   const working = isSetup ? busy : building;
-  // Busy: Setup while its tools install, Build while this app builds; the label stays and a spinner follows.
+  // Busy: Setup while its tools install, Build while this app builds; the button only stays disabled, and the status bar's
+  // spinner label shows the running job.
   return {
     action: {
       button: { id: `act-${setupNeeded || recheckingSetup ? 'package-setup' : 'package'}`, label: isSetup ? 'Setup' : 'Build', disabled, busy: working,
         tooltip: setup.reason && setup.state === 'setup-required' ? setup.reason : undefined },
-      spinner: working ? (isSetup ? 'Setting up…' : 'Building…') : null,
+      spinner: null,
     },
     details: { errors: [...reason, ...pk.errors.map((e) => e.message)], publicationText: null },
   };
