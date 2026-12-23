@@ -76,7 +76,7 @@ export function ProgressDialog({ parts, state = 'running', title, message, outpu
     </ProgressStatus>
     <div className="xrb-copy-block"><IconButton icon="copy" className="xrb-copy-action" label="Copy job log" {...(parts.copy as object)} />
       <pre className="log" aria-label={outputLabel} {...(parts.output as object)}>{output}</pre></div>
-    <div className="row ask-buttons is-building" {...(parts.actions as object)}>
+    <div className={join('row ask-buttons', state === 'running' && 'is-building')} {...(parts.actions as object)}>
       <label className="toggle"><input type="checkbox" {...(parts.autoclose as object)} checked={autoclose.checked} onChange={autoclose.onChange} /> Autoclose on finish</label>
       <span className="spacer"></span>
       <Button className="action-button" disabled {...(parts.cancel as object)}>Cancel</Button>

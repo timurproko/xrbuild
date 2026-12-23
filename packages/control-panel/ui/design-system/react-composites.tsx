@@ -20,7 +20,7 @@ function Dialogs() {
 }
 
 function Progress() {
-  const dialog = (key: string, label: string, props: Partial<Parameters<typeof ProgressDialog>[0]>) => <div key={key} data-case-row={key}><h3>{label}</h3><dialog {...open} className="xrb-dialog xrb-progress-dialog" aria-label={label}><ProgressDialog parts={parts} title="" message="" output="" {...props} /></dialog></div>;
+  const dialog = (key: string, label: string, props: Partial<Parameters<typeof ProgressDialog>[0]>) => <div key={key} data-case-row={key}><h3>{label}</h3><dialog {...open} className="xrb-dialog xrb-progress-dialog xrb-rebuild-dialog" aria-label={label}><ProgressDialog parts={parts} title="" message="" output="" {...props} /></dialog></div>;
   return <div className="xrb-stack">
     <h2>Progress dialog</h2>
     {dialog('running', 'Running', { state: 'running', title: 'Rebuilding', message: 'Build app-host…', output: 'Waiting for build output…' })}
@@ -50,7 +50,7 @@ function Properties({ surface }: { surface: 'react' | 'drawn' }) {
 function Menus() {
   return <div className="xrb-stack">
     <h2>Menus, popover and search</h2>
-    <Menu label="Sample menu" style={{ position: 'static', display: 'block' }}>
+    <Menu label="Sample menu" style={{ position: 'static' }}>
       <MenuItem>Rename</MenuItem><MenuItem checked>Sorted by name</MenuItem><MenuItem checked={false}>Sorted by date</MenuItem><MenuLink href="#docs">Open docs</MenuLink><MenuItem tone="danger">Delete</MenuItem>
     </Menu>
     <div className="row"><Popover icon="more" label="More">{close => <><MenuItem onClick={close}>First</MenuItem><MenuItem onClick={close}>Second</MenuItem></>}</Popover></div>
@@ -71,8 +71,8 @@ try {
   const view = { dialogs: <Dialogs />, progress: <Progress />, fields: <Properties surface="react" />, drawn: <Properties surface="drawn" />, menus: <Menus />, empty: <Empty />, names: <Names /> }[state] ?? <Dialogs />;
   const root = document.querySelector('#composites-case')!;
   installIcons(document); enhanceSelects(document); installDropdowns(document); installNumberSteppers(document); installRanges(document); installTooltips(document);
-  // The drawn surface is a page design-system.js finishes after it is drawn, so it sits outside a React root.
-  createRoot(root).render(state === 'drawn' ? <form>{view}</form> : <form data-react-root="">{view}</form>);
+  // The drawn surface and the dialogs are pages design-system.js finishes after they are drawn (the dialogs' close icons come from its icon script), so they sit outside a React root.
+  createRoot(root).render(state === 'drawn' || state === 'dialogs' ? <form>{view}</form> : <form data-react-root="">{view}</form>);
   new MutationObserver((_, observer) => { if (root.childElementCount) { observer.disconnect(); document.documentElement.dataset.fixtureReady = 'true'; } }).observe(root, { childList: true, subtree: true });
 } catch (error) {
   const note = document.querySelector<HTMLElement>('#case-error')!; note.textContent = (error as Error).message; note.hidden = false;
