@@ -53,11 +53,11 @@ test('the progress dialog orders its buttons Cancel, Retry, Restart, Close in ev
   await withBrowser(async browser => {
     await open(browser, base, 'progress');
     const order = await browser.evaluate(`[...document.querySelectorAll('[data-case-row]')].map(row => [row.dataset.caseRow, [...row.querySelectorAll('.ask-buttons button')].map(b => b.textContent + (b.hidden ? '(hidden)' : ''))])`);
-    const buttons = (retry: boolean, restart: boolean) => ['Cancel', `Retry${retry ? '' : '(hidden)'}`, `Restart${restart ? '' : '(hidden)'}`, 'Close'];
-    assert.deepEqual(order, [['running', buttons(false, false)], ['done', buttons(false, false)], ['failed', buttons(true, false)], ['restart', buttons(false, true)]]);
+    const buttons = (retry: boolean, restart: boolean, running = false) => [`Cancel${running ? '' : '(hidden)'}`, `Retry${retry ? '' : '(hidden)'}`, `Restart${restart ? '' : '(hidden)'}`, 'Close'];
+    assert.deepEqual(order, [['running', buttons(false, false, true)], ['done', buttons(false, false)], ['failed', buttons(true, false)], ['restart', buttons(false, true)]]);
     // Only a running job hides its finished-state buttons; the stylesheet blanks them while a dialog is building.
     const shown = await browser.evaluate(`[...document.querySelectorAll('[data-case-row]')].map(row => [row.dataset.caseRow, [...row.querySelectorAll('.ask-buttons button')].filter(b => getComputedStyle(b).visibility === 'visible' && !b.hidden).map(b => b.textContent)])`);
-    assert.deepEqual(shown, [['running', ['Cancel']], ['done', ['Cancel', 'Close']], ['failed', ['Cancel', 'Retry', 'Close']], ['restart', ['Cancel', 'Restart', 'Close']]]);
+    assert.deepEqual(shown, [['running', ['Cancel']], ['done', ['Close']], ['failed', ['Retry', 'Close']], ['restart', ['Restart', 'Close']]]);
     assert.deepEqual(await browser.evaluate(`[...document.querySelectorAll('[data-case-row] .xrb-progress-status-icon')].map(icon => icon.dataset.state)`), ['running', 'done', 'failed', 'done']);
   });
 });

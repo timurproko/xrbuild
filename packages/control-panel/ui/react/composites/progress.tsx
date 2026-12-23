@@ -79,7 +79,7 @@ export function ProgressDialog({ parts, state = 'running', title, message, outpu
     <div className={join('row ask-buttons', state === 'running' && 'is-building')} {...(parts.actions as object)}>
       <label className="toggle"><input type="checkbox" {...(parts.autoclose as object)} checked={autoclose.checked} onChange={autoclose.onChange} /> Autoclose on finish</label>
       <span className="spacer"></span>
-      <Button className="action-button" disabled {...(parts.cancel as object)}>Cancel</Button>
+      <Button className="action-button" disabled hidden={state !== 'running'} {...(parts.cancel as object)}>Cancel</Button>
       <Button className="action-button" hidden={!retry} {...(parts.retry as object)}>Retry</Button>
       <Button variant="primary" className="action-button" hidden={!restart} {...(parts.restart as object)}>Restart</Button>
       <Button variant="primary" className="action-button" data-away-safe="" {...(parts.dismiss as object)}>Close</Button>
