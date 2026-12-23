@@ -245,7 +245,7 @@ host drives frames: the browser drops a frame that reaches it sooner than one pe
 it kept, and it times each frame by the moment the host started it, so a setting at the page limit would drop the frames
 that the loop's wake-up jitter starts a little early. The clock catches up after a late wake but never starts two frames closer than
 half a page interval. If frames still overlap passes because of the browser's
-frame latency, the tracker would have to wait for the frame to finish, which is a tracker change.
+frame latency, the tracker would have to wait for the frame to finish, which needs the page-frame signal described at the end of this guide.
 
 The desktop **Runtime → Render → Sync render with tracking** launch choice is saved as `plugins.desktop.frameGovernor`,
 and the **Render, fps**, **Tracking, fps** (both 20 to 60) and **Rate step, fps** (5 to 15) steppers of its **Adaptive FPS** section,
@@ -269,3 +269,23 @@ when the original launch choice was Off. The switch does not restart providers o
 The steppers work the same way during a desktop run: the panel writes `t<render target>,<tracking target>,<rate step>` and a newline to the host's
 control pipe, the host starts again from 60 fps with fresh timing, and the panel shows the values once the host reports
 them. A host that does not report all three values keeps the steppers locked until Stop.
+
+### Telling a tracker when a page frame's copy is done
+
+An input plugin built against plugin ABI 1.4 (`native/plugin-sdk/include/xrb_plugin.h`) may set the optional `page_frame_done` member
+at the end of its `XrbInputApi` table. The host then places a D3D11 event query after each page frame's GPU copy in `presenter.cpp` and calls the member
+once per frame, in frame order (`frame_id` counts up from 1), from its main loop. The call carries a status, the host clock when the
+frame was queued (`submitted_ms`) and when the host saw the status (`done_ms`). The host reads the query when the main loop next runs,
+so `done_ms` is later than the copy finishing by up to that loop's gap. While a frame is waiting the loop looks again every millisecond (about 1 ms with Sync on, where the host runs a 1 ms timer; up to the system timer tick, about 15.6 ms, without it); with none waiting it sleeps up to a display frame slot, or 100 ms for a window that takes no frames.
+
+- `XRB_PAGE_FRAME_DONE`: the host's copy of the page frame has finished. This is the copy, not everything the GPU does for the page.
+- `XRB_PAGE_FRAME_TIMED_OUT`: the query had not finished at the first read 100 ms or more after the frame was queued. The host does not
+  wait on a stuck query, but the report is no sooner than the loop's next read, and the loop does not read while it only presents black frames at shutdown.
+- `XRB_PAGE_FRAME_LOST`: the host could not read the query, or needed its slot for a newer frame (16 frames at once).
+
+A frame never reports before an older one. The call runs on the host's render thread, so a plugin returns quickly and only wakes its own
+thread. A plugin caps its own wait for the signal (at most one camera interval) and never blocks on it. The host makes no query while no running input sets the member, and a plugin built against ABI 1.0 to 1.3, whose table ends
+before the member, loads and runs unchanged. The `host-tests` page-frame tests cover the order, the
+100 ms limit, a failed query, overflow and the table size rule. A real-host check in `host-tests` runs `app-host.exe` with the test input
+(`--plugin.tinput.pageFrames=true`, software frames) and reads the ids, statuses and delays the presenter produced from its log, and that no call
+comes after the input stopped.

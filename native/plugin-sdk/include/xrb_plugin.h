@@ -30,7 +30,7 @@ extern "C" {
 #endif
 
 #define XRB_ABI_MAJOR 1
-#define XRB_ABI_MINOR 3
+#define XRB_ABI_MINOR 4
 
 #define XRB_CALL __cdecl
 #ifdef XRB_PLUGIN_BUILD
@@ -231,6 +231,20 @@ typedef struct XrbHost {
  * next call into the plugin. Calls returning int32_t return 0 on success.
  */
 
+/* ABI 1.4: one page frame's GPU work, reported to an input plugin (see XrbInputApi::page_frame_done). */
+#define XRB_PAGE_FRAME_DONE 0      /* the host's GPU copy of the page frame has finished */
+#define XRB_PAGE_FRAME_TIMED_OUT 1 /* still unfinished at the first read 100 ms or more after it was queued */
+#define XRB_PAGE_FRAME_LOST 2      /* no reading: the query failed or its slot was needed for a newer frame */
+
+typedef struct XrbPageFrameDoneV1 {
+  uint32_t size;
+  uint32_t frame_id;     /* nonzero, counts the page frames the host copied, 1, 2, 3... Delivered in this order, once each */
+  uint32_t status;       /* XRB_PAGE_FRAME_* */
+  double submitted_ms;   /* host clock (now_ms) when the host queued the frame's GPU copy */
+  double done_ms;        /* host clock when the host saw the status. For DONE this is no earlier than the GPU finishing, and
+                            later by up to the host's polling gap (a display frame slot or less) */
+} XrbPageFrameDoneV1;
+
 typedef struct XrbInputApi {
   uint32_t size;
   const char*(XRB_CALL* last_error)(void* self);
@@ -239,6 +253,15 @@ typedef struct XrbInputApi {
   /* Stops all threads and releases devices; no callback after it returns. */
   void(XRB_CALL* stop)(void* self);
   void(XRB_CALL* destroy)(void* self);
+  /* ABI 1.4, optional. Fires once per page frame, in frame_id order, when the host's GPU copy of that frame has finished
+     (XRB_PAGE_FRAME_DONE; the copy, not everything the GPU does for the page). The host reads its query when its main loop
+     runs, so the call comes about 1 ms after the copy where the host runs a 1 ms timer (Sync render with tracking on), and up to a system timer tick later otherwise. A frame still unfinished at the first read 100 ms or more
+     after it was queued reports TIMED_OUT instead; that read is no sooner than the loop's next, so a plugin caps its own wait
+     (one camera interval) and never blocks on this call. Called from the host's render thread: return quickly and never call
+     back into the host's page. `event` is borrowed for the call. Never called before start() or after stop() returns.
+     A plugin that does not want it leaves the member NULL or ends its table before it
+     (size < offsetof(XrbInputApi, page_frame_done) + sizeof(page_frame_done)); the host then makes no GPU query. */
+  void(XRB_CALL* page_frame_done)(void* self, const XrbPageFrameDoneV1* event);
 } XrbInputApi;
 
 typedef struct XrbDisplayApi {

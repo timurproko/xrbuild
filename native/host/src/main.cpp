@@ -871,6 +871,7 @@ int main() {
       auto receipt = rawObserver.receipt(); receipt["sources"] = sel.inputs;
       printf("@rawhands %s\n", receipt.dump().c_str()); fflush(stdout);
     }
+    std::vector<providers::Input*> turnInputs;  // owned by `inputs`, which outlives the presenter's callback
     for (size_t i = 0; i < sel.inputs.size(); ++i) {
       const std::string name = sel.inputs[i];
       auto source = std::make_unique<providers::Sink>(sink);
@@ -962,8 +963,14 @@ int main() {
       }
       inputSinks.push_back(std::move(source));
       inputs.push_back(std::move(provider));
-      providers::startInput(*inputs.back(), *inputSinks.back());
+      if (providers::startInput(*inputs.back(), *inputSinks.back()) && providers::hasPageFrameDone(*inputs.back()))
+        turnInputs.push_back(inputs.back().get());
     }
+    // Only running inputs that ask for the page frame signal cost the host a GPU query.
+    if (!turnInputs.empty())
+      presenter.setPageFrameDone([turnInputs](const XrbPageFrameDoneV1& event) {
+        for (auto* in : turnInputs) in->api->page_frame_done(in->self, &event);
+      });
 
     // ---- platform: the station runtime announces the app; stop/exit from the station ends it
     // cleanly (back to 2D). Without a station (local runs) the app simply runs standalone.
@@ -1015,13 +1022,17 @@ int main() {
                                          governor.tuning().targetHz};
       if (HANDLE waitable = presenter.frameWaitable()) {
         const HANDLE handles[2] = {waitable, trackerWake.handle};
-        const double sleepMs = externalFrames ? pacer.waitMs(channel::hostTimeMs(), paceLimits) : 100;
+        double sleepMs = externalFrames ? pacer.waitMs(channel::hostTimeMs(), paceLimits) : 100;
+        // A tracker waits for page_frame_done: read the copy's query every millisecond while a frame is in flight, so the signal
+        // does not wait for the next display slot. The host's 1 ms timer resolution (set while it drives frames) makes this precise.
+        if (presenter.pageFramesWaiting()) sleepMs = (std::min)(sleepMs, 1.0);
         const DWORD woke = MsgWaitForMultipleObjects(externalFrames ? 2 : 1, handles, FALSE, DWORD(std::ceil(sleepMs)), QS_ALLINPUT);
         // A window the display never takes frames from (hidden or minimized) must still keep presenting and polling.
         slot = woke == WAIT_OBJECT_0 || (woke == WAIT_TIMEOUT && GetTickCount64() - lastPresentMs > 100);
       }
       presenter.pumpMessages();
       CefDoMessageLoopWork();
+      presenter.pollPageFrames();
       prerequisiteDialog.pump();
       // CreateBrowser is asynchronous. Do not consume the optional prompt until
       // the owning application browser exists; providers keep running meanwhile.
@@ -1225,6 +1236,7 @@ int main() {
         presenter.presentBlack();
       }
     }
+    presenter.setPageFrameDone(nullptr);  // no page_frame_done after stop()
     for (auto& input : inputs) if (*input) input->api->stop(input->self);  // releases every input device
     inputsStopped = true;
     if (platform) platform.api->stop(platform.self);

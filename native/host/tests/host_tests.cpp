@@ -10,12 +10,16 @@
 #include <cstdio>
 #include <map>
 #include <string>
+#include <thread>
+#include <filesystem>
+#include <vector>
 
 #include "app_icon.h"
 #include "debug_topics.h"
 #include "frame_governor.h"
 #include "frame_pacer.h"
 #include "frame_governor_tests.h"
+#include "page_frame_turn.h"
 #include "json_util.h"
 #include "app_scheme.h"
 #include "args.h"
@@ -290,6 +294,179 @@ static void testStatusReport() {
   EXPECT(statusJson(s).ends_with(",\"clients\":1,\"frameGovernor\":true,\"pageFpsCap\":45,\"frameGovernorMinFps\":30,\"frameGovernorTargetHz\":45,\"frameGovernorStepFps\":5}"));
 }
 
+// page_frame_done (ABI 1.4): the tracker's turn signal arrives once per frame, in order, and never later than the time limit.
+static void testPageFrameTurn() {
+  std::vector<XrbPageFrameDoneV1> got;
+  pageturn::Frames frames([&](const XrbPageFrameDoneV1& e) { got.push_back(e); });
+  std::map<uint32_t, pageturn::Probe> gpu;
+  const auto probe = [&](uint32_t id) { return gpu.count(id) ? gpu[id] : pageturn::Probe::pending; };
+  using pageturn::Probe;
+
+  // Three frames queued 16 ms apart; the GPU has finished the first two.
+  EXPECT(frames.submit(0) == 1 && frames.submit(16) == 2 && frames.submit(32) == 3);
+  gpu[1] = gpu[2] = Probe::done;
+  frames.poll(40, probe);
+  EXPECT(got.size() == 2 && got[0].frame_id == 1 && got[1].frame_id == 2);
+  EXPECT(got[0].status == XRB_PAGE_FRAME_DONE && got[0].submitted_ms == 0 && got[0].done_ms == 40);
+  EXPECT(got[0].size == sizeof(XrbPageFrameDoneV1));
+  frames.poll(41, probe);
+  EXPECT(got.size() == 2 && frames.waiting() == 1);  // 3 is still unfinished and under the limit
+  gpu[3] = Probe::done;
+  frames.poll(50, probe);
+  EXPECT(got.size() == 3 && got[2].frame_id == 3 && got[2].status == XRB_PAGE_FRAME_DONE);
+  frames.poll(60, probe);
+  EXPECT(got.size() == 3);  // each frame is reported once
+
+  // A finished frame behind an unfinished one waits: ids reach the plugin in order.
+  got.clear();
+  gpu.clear();
+  frames.submit(100);  // 4
+  frames.submit(110);  // 5
+  gpu[5] = Probe::done;
+  frames.poll(120, probe);
+  EXPECT(got.empty());
+  gpu[4] = Probe::done;
+  frames.poll(121, probe);
+  EXPECT(got.size() == 2 && got[0].frame_id == 4 && got[1].frame_id == 5);
+
+  // A stuck query: nothing before the limit, a TIMED_OUT report at it, and the frames behind it are not held.
+  got.clear();
+  gpu.clear();
+  frames.submit(200);  // 6, never finishes
+  frames.submit(210);  // 7
+  gpu[7] = Probe::done;
+  frames.poll(200 + pageturn::kTimeLimitMs - 1, probe);
+  EXPECT(got.empty());
+  frames.poll(200 + pageturn::kTimeLimitMs, probe);
+  EXPECT(got.size() == 2 && got[0].frame_id == 6 && got[0].status == XRB_PAGE_FRAME_TIMED_OUT);
+  EXPECT(got[0].done_ms == 200 + pageturn::kTimeLimitMs && got[1].frame_id == 7 && got[1].status == XRB_PAGE_FRAME_DONE);
+  EXPECT(frames.waiting() == 0);
+
+  // A failed query reports LOST at once, without waiting for the limit.
+  got.clear();
+  gpu.clear();
+  frames.submit(400);  // 8
+  gpu[8] = Probe::failed;
+  frames.poll(401, probe);
+  EXPECT(got.size() == 1 && got[0].frame_id == 8 && got[0].status == XRB_PAGE_FRAME_LOST);
+
+  // More frames queued than the queue holds: the oldest is reported LOST, in order, before the newest is queued.
+  got.clear();
+  gpu.clear();
+  for (size_t i = 0; i <= pageturn::kCapacity; ++i) frames.submit(500);
+  EXPECT(got.size() == 1 && got[0].frame_id == 9 && got[0].status == XRB_PAGE_FRAME_LOST);
+  EXPECT(frames.waiting() == pageturn::kCapacity);
+
+  // A table written before ABI 1.4 ends before page_frame_done and gets no call; one that carries it does.
+  providers::Input in;
+  XrbInputApi api{};
+  in.self = &api;
+  in.api = &api;
+  api.size = (uint32_t)offsetof(XrbInputApi, page_frame_done);
+  EXPECT(!providers::hasPageFrameDone(in));
+  api.size = sizeof(api);
+  EXPECT(!providers::hasPageFrameDone(in));  // member left NULL
+  api.page_frame_done = [](void*, const XrbPageFrameDoneV1*) {};
+  EXPECT(providers::hasPageFrameDone(in));
+  api.size = (uint32_t)offsetof(XrbInputApi, page_frame_done);
+  EXPECT(!providers::hasPageFrameDone(in));
+  in.self = nullptr;  // the handle owns nothing: no destroy call
+  in.api = nullptr;
+  EXPECT(XRB_ABI_MINOR == 4 && offsetof(XrbInputApi, page_frame_done) == offsetof(XrbInputApi, destroy) + sizeof(void*));
+}
+
+static std::wstring testExeDir() {
+  wchar_t p[MAX_PATH];
+  GetModuleFileNameW(nullptr, p, MAX_PATH);
+  std::wstring s(p);
+  return s.substr(0, s.find_last_of(L"\\/"));
+}
+
+// The real host, page and presenter with the test input opted in to page_frame_done: its
+// log shows the ids the presenter produced, in order, and no call after the input stopped. Software frames (--gpu=0), as the
+// portable-install smoke run uses: a CI runner has no GPU for the shared-texture path, so only the query after the software copy is observed.
+static std::string runHostCapture(const std::wstring& commandLine, DWORD timeoutMs, bool* ok) {
+  SECURITY_ATTRIBUTES sa{sizeof(sa), nullptr, TRUE};
+  HANDLE readEnd = nullptr, writeEnd = nullptr;
+  *ok = false;
+  if (!CreatePipe(&readEnd, &writeEnd, &sa, 0)) return "";
+  SetHandleInformation(readEnd, HANDLE_FLAG_INHERIT, 0);
+  STARTUPINFOW si{};
+  si.cb = sizeof(si);
+  si.dwFlags = STARTF_USESTDHANDLES;
+  si.hStdOutput = si.hStdError = writeEnd;
+  si.hStdInput = GetStdHandle(STD_INPUT_HANDLE);
+  PROCESS_INFORMATION pi{};
+  std::wstring cmd = commandLine;
+  const BOOL started = CreateProcessW(nullptr, cmd.data(), nullptr, nullptr, TRUE, CREATE_NO_WINDOW, nullptr, testExeDir().c_str(), &si, &pi);
+  CloseHandle(writeEnd);
+  if (!started) { CloseHandle(readEnd); return ""; }
+  std::string out;
+  std::thread reader([&] {
+    char buf[4096];
+    DWORD n = 0;
+    while (ReadFile(readEnd, buf, sizeof(buf), &n, nullptr) && n) out.append(buf, n);
+  });
+  *ok = WaitForSingleObject(pi.hProcess, timeoutMs) == WAIT_OBJECT_0;
+  if (!*ok) TerminateProcess(pi.hProcess, 1);
+  reader.join();
+  CloseHandle(readEnd);
+  CloseHandle(pi.hProcess);
+  CloseHandle(pi.hThread);
+  return out;
+}
+
+static void testRealHostPageFrames() {
+  const std::wstring dir = testExeDir();
+  if (GetFileAttributesW((dir + L"\\app-host.exe").c_str()) == INVALID_FILE_ATTRIBUTES) {
+    if (GetEnvironmentVariableW(L"APP_REQUIRE_HAND_TIMELINE_FIXTURE", nullptr, 0)) {
+      std::fputs("Real-host page-frame check needs app-host.exe beside host-tests\n", stderr);
+      EXPECT(false);
+    } else std::puts("Real-host page-frame check skipped: no app-host.exe beside host-tests");
+    return;
+  }
+  // The child host keeps its log and browser cache in a folder under the run's managed test root, never in the user's profile, and
+  // two hosts cannot run at once (one instance mutex), so a held mutex or a missing root skips the check unless CI requires it.
+  const bool required = GetEnvironmentVariableW(L"APP_REQUIRE_HAND_TIMELINE_FIXTURE", nullptr, 0) != 0;
+  wchar_t testRoot[1024]{};
+  const DWORD rootLen = GetEnvironmentVariableW(L"APP_TEST_ROOT", testRoot, _countof(testRoot));
+  HANDLE other = OpenMutexW(SYNCHRONIZE, FALSE, L"Local\\XRHostRuntime");
+  if (other) CloseHandle(other);
+  if (!rootLen || rootLen >= _countof(testRoot) || other) {
+    const char* why = other ? "another host is running (instance mutex held)" : "APP_TEST_ROOT is not set";
+    if (required) { std::fprintf(stderr, "Real-host page-frame check cannot run: %s\n", why); EXPECT(false); }
+    else std::printf("Real-host page-frame check skipped: %s\n", why);
+    return;
+  }
+  const std::wstring dataDir = std::wstring(testRoot) + L"\\page-frames-" + std::to_wstring(GetCurrentProcessId());
+  std::filesystem::create_directories(dataDir);
+  SetEnvironmentVariableW(L"APP_HOST_DATA_DIR", dataDir.c_str());
+  bool exited = false;
+  const std::string log = runHostCapture(L"\"" + dir + L"\\app-host.exe\" --gpu=0 --window=640x480 --exit-after=5 --input=tinput --plugin-dir=\"" + dir +
+                                         L"\\test-plugins\" --plugin.tinput.pageFrames=true", 60000, &exited);
+  SetEnvironmentVariableW(L"APP_HOST_DATA_DIR", nullptr);
+  std::error_code removed;
+  std::filesystem::remove_all(dataDir, removed);
+  EXPECT(exited);
+  EXPECT(log.find("first page frame") != std::string::npos && log.find("shutting down") != std::string::npos);
+  unsigned expectedId = 1, done = 0;
+  std::vector<double> delays;
+  for (size_t at = log.find("[tinput] page frame "); at != std::string::npos; at = log.find("[tinput] page frame ", at + 1)) {
+    unsigned id = 0, status = 99;
+    double delay = -1;
+    if (sscanf_s(log.c_str() + at, "[tinput] page frame %u status %u delay %lf ms", &id, &status, &delay) != 3) { EXPECT(false); break; }
+    EXPECT(id == expectedId++);
+    EXPECT(delay >= 0);
+    done += status == XRB_PAGE_FRAME_DONE;
+    if (status == XRB_PAGE_FRAME_DONE) delays.push_back(delay);
+  }
+  EXPECT(expectedId > 3 && done > 0);  // several frames of a painting page, the finished ones DONE
+  EXPECT(log.find("[tinput error]") == std::string::npos);  // no out-of-order id and no call after stop()
+  std::sort(delays.begin(), delays.end());
+  std::printf("real host page frames: %u reported, %u done, done_ms minus submitted_ms median %.2f ms, largest %.2f ms\n", expectedId - 1, done,
+              delays.empty() ? 0.0 : delays[delays.size() / 2], delays.empty() ? 0.0 : delays.back());
+}
+
 // The plugin ABI header means the same layouts to a C plugin and to the C++ host.
 static void testPluginAbi() {
   const size_t cpp[] = {sizeof(XrbHand),     sizeof(XrbHandFrame), sizeof(XrbImage),     sizeof(XrbDisplayInfo), sizeof(XrbEyes),
@@ -304,13 +481,6 @@ static void testPluginAbi() {
   EXPECT(providers::pointerSpansPanel(d));
   d.size = (uint32_t)offsetof(XrbDisplayInfo, pointer_spans_panel);  // a 1.1 plugin's struct
   EXPECT(!providers::pointerSpansPanel(d));
-}
-
-static std::wstring testExeDir() {
-  wchar_t p[MAX_PATH];
-  GetModuleFileNameW(nullptr, p, MAX_PATH);
-  std::wstring s(p);
-  return s.substr(0, s.find_last_of(L"\\/"));
 }
 
 // Discovery against the test plugins (C, /MD) built next to host-tests.
@@ -336,7 +506,7 @@ static void testPluginCatalog() {
   plugins::Catalog empty;
   EXPECT(empty.names(XRB_ROLE_INPUT) == "none found");
   const std::string json = plugins::catalogJson(c, {{XRB_ROLE_INPUT, "none", "no hands"}});
-  EXPECT(json.rfind("{\"abi\":\"1.3\",\"plugins\":[{\"role\":\"input\",\"name\":\"none\"", 0) == 0);
+  EXPECT(json.rfind("{\"abi\":\"1.4\",\"plugins\":[{\"role\":\"input\",\"name\":\"none\"", 0) == 0);
   EXPECT(json.find("\"name\":\"tdisplay\"") != std::string::npos && json.find("\"builtin\":false") != std::string::npos);
   EXPECT(json.find("\"rejected\":[{\"path\":") != std::string::npos);
   std::string err;
@@ -1264,6 +1434,8 @@ int main(int argc, char** argv) {
   testHandProfiles();
   testShellPolicy();
   testPluginAbi();
+  testPageFrameTurn();
+  testRealHostPageFrames();
   testChannelV2();
   testRecordReplay();
   testPluginCatalog();

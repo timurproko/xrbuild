@@ -12,6 +12,7 @@
 
 #include "native_input.h"
 #include "hand_timeline.h"
+#include "page_frame_turn.h"
 
 class Presenter {
  public:
@@ -59,6 +60,13 @@ class Presenter {
   // Called inside CEF's paint callbacks (render thread).
   void copySharedTexture(HANDLE handle);
   void setHandTimeline(handtimeline::Trace* timeline);
+  // Reports each page frame's GPU copy as finished, or past pageturn::kTimeLimitMs (page_frame_done, ABI 1.4). Set from the
+  // render thread; while empty no GPU query is made. Clear it before the receiver goes away.
+  void setPageFrameDone(std::function<void(const XrbPageFrameDoneV1&)> deliver);
+  // Reads the queries of the frames copied so far and reports the finished ones. Render thread, once per loop pass.
+  void pollPageFrames();
+  // A frame's copy is queued and not yet reported: the loop should look again soon, not at the next display slot.
+  bool pageFramesWaiting() const { return pageFrames_ && pageFrames_->waiting() > 0; }
   void copySoftwareFrame(const void* bgra, int w, int h);
   bool hasFrame() const { return frames_ > 0; }
 
@@ -88,7 +96,10 @@ class Presenter {
   void tracedPresent(bool black);
   void pollTimelineCopies();
   void bracketTimelineCopy(uint32_t copyId);
+  void queuePageFrame();
   handtimeline::Trace* timeline_ = nullptr;
+  std::unique_ptr<pageturn::Frames> pageFrames_;
+  std::array<Microsoft::WRL::ComPtr<ID3D11Query>, pageturn::kCapacity> pageQueries_{};
   struct CopyQuery { Microsoft::WRL::ComPtr<ID3D11Query> query; uint32_t id = 0; };
   // Allocate diagnostic state and GPU queries only on the opt-in path.
   struct TimelineState {

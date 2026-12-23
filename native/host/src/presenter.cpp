@@ -354,6 +354,7 @@ void Presenter::copySharedTexture(HANDLE handle) {
     copyId = ++timing_->copyId;
     bracketTimelineCopy(copyId);
   }
+  queuePageFrame();
   ctx_->Flush();
   if (copyId) {
     timing_->image = handtimeline::ImageCopy::submitted(copyId, sd.Width, sd.Height, pageW_, pageH_);
@@ -368,6 +369,7 @@ void Presenter::copySoftwareFrame(const void* bgra, int w, int h) {
   ensurePageTexture(DXGI_FORMAT_B8G8R8A8_UNORM);
   if (timing_) timing_->image = {};
   ctx_->UpdateSubresource(page_.Get(), 0, nullptr, bgra, (UINT)w * 4, 0);
+  queuePageFrame();
   frames_++;
   softwareFrames_++;
 }
@@ -410,6 +412,34 @@ void Presenter::present() {
   }
   if (timing_ && timeline_->active()) tracedPresent(false);
   else swap_->Present(1, 0);
+}
+
+void Presenter::setPageFrameDone(std::function<void(const XrbPageFrameDoneV1&)> deliver) {
+  pageFrames_ = deliver ? std::make_unique<pageturn::Frames>(std::move(deliver)) : nullptr;
+  for (auto& q : pageQueries_) q.Reset();
+}
+
+// The query sits right after the frame's copy on the context, so it ends when the copy has run. Its slot is the frame id
+// modulo the queue's capacity: the queue evicts the oldest frame before a newer one could reuse its slot.
+void Presenter::queuePageFrame() {
+  if (!pageFrames_) return;
+  const uint32_t id = pageFrames_->submit(channel::hostTimeMs());
+  auto& query = pageQueries_[id % pageturn::kCapacity];
+  const D3D11_QUERY_DESC spec{D3D11_QUERY_EVENT, 0};
+  if (!query && FAILED(dev_->CreateQuery(&spec, &query))) return;  // reported LOST by poll
+  ctx_->End(query.Get());
+}
+
+void Presenter::pollPageFrames() {
+  if (!pageFrames_) return;
+  pageFrames_->poll(channel::hostTimeMs(), [&](uint32_t id) {
+    auto& query = pageQueries_[id % pageturn::kCapacity];
+    if (!query) return pageturn::Probe::failed;
+    BOOL done = FALSE;
+    const auto hr = ctx_->GetData(query.Get(), &done, sizeof(done), 0);
+    if (FAILED(hr)) return pageturn::Probe::failed;
+    return hr == S_OK && done ? pageturn::Probe::done : pageturn::Probe::pending;
+  });
 }
 
 void Presenter::bracketTimelineCopy(uint32_t copyId) {
