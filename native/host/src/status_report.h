@@ -45,6 +45,7 @@ struct HostStatus {
   std::optional<bool> frameGovernor;  // Present only when the managed host can receive live changes.
   int frameGovernorMinFps = 0, frameGovernorTargetHz = 0, frameGovernorStepFps = 0;  // The governor's tuning, reported with frameGovernor.
   std::string governor;         // the frame-rate governor's line for the Debug Session card; empty: not reported
+  std::string debugShortcut;    // the Debug overlay shortcut a managed host listens for and can change; empty: not reported
 };
 
 // One JSON object on a single line; unknown numbers are null.

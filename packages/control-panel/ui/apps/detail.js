@@ -1,5 +1,6 @@
 // Apps page script: detail.
-import { enhanceHelpText, setTabDot, installDropdowns, openColorPopover, installIcons, installNumberSteppers, installRanges, installTabs, installTooltips, openFloating, renderField } from '../design-system.js';
+import { enhanceHelpText, enhanceSelects, setTabDot, installDropdowns, openColorPopover, installIcons, installNumberSteppers, installRanges, installTabs, installTooltips, mountPositionPicker, openFloating, renderField } from '../design-system.js';
+import { mountShortcutRecorder } from '../shortcut.js';
 import { inReactRoot } from '../react-root.js';
 import { installLogFollowing } from '../job-log.js';
 import { LiveComponentEdits } from '../live-component-edits.js';
@@ -34,6 +35,7 @@ import { action, api, ask, busyFields, fieldBusy, report, runSettings, settingsW
 import { platformChoiceManifest, rebasePlatformChoice, refreshWorkflow, renderDetail, renderDetailAfterPress, saveSettings, showFieldErrors, workflowCtx } from './workflow.js';
 import { devMode, flatMode, previewTokenKey, refreshSettings, renderSettingsRollback, restoreNumberSlider, saveRunChoice, startManagedRun, vscodeLink } from './run-params.js';
 import { drawHandsAdjustFrame } from '../react/hands-adjust-dialog.tsx';
+import { drawDebugOverlayFrame } from '../react/debug-overlay-dialog.tsx';
 import { closeMenu, placeMenu, publishedVersions } from './menus.js';
 import { progressKind, renderProgressDialog, showProgressDialog } from './header.js';
 import { itemTitle, renderJobsSoon } from './debug.js';
@@ -355,6 +357,41 @@ export async function selectControllerSchema(p, id) {
 /** The app's Hands preset. Only a preset of the Hands list can be chosen: Custom values are saved as a preset first. */
 export async function saveAppHandPreset(projectId, presetId, name = '') {
   return saveRunChoice(projectId, () => runSettings.edit(projectId, (view) => runGroupValues(view.values, 'hands', { presetId })), { name });
+}
+
+/**
+ * The Debug page's Overlay settings in a dialog: shared by every app, saved as they are chosen and shown at once by a
+ * running app. The widgets stay on the Debug page, where they are arranged into presets.
+ */
+async function openDebugOverlaySettings() {
+  const dialog = document.createElement('dialog');
+  dialog.className = 'xrb-dialog debug-overlay-dialog';
+  dialog.setAttribute('aria-labelledby', 'debug-overlay-dialog-title');
+  drawDebugOverlayFrame(dialog, { icon: state.managedPlugins?.find((p) => p.id === 'bundled:debug') ?? { glyph: '〽️' } });
+  document.body.append(dialog);
+  installIcons(dialog);
+  dialog.tabIndex = -1; dialog.showModal(); dialog.focus();
+  let settings = null;
+  const stopSelects = enhanceSelects(dialog);
+  const close = () => { settings?.dispose(); stopSelects(); dialog.remove(); };
+  dialog.querySelector('.xrb-dialog-close').addEventListener('click', () => dialog.close());
+  dialog.addEventListener('close', close, { once: true });
+  const notify = (message, tone = 'warn') => toast({ id: 'debug-overlay-dialog', title: 'Debug', message, tone, timeoutMs: tone === 'warn' ? 8000 : 4000 });
+  try {
+    const status = await fetch('/api/debug', { cache: 'no-store' }).then((response) => response.json());
+    if (!status.available) throw new Error(status.reason || 'The Debug plugin is unavailable.');
+    if (!document.querySelector('link[data-debug-css]')) {
+      const link = document.createElement('link'); link.rel = 'stylesheet'; link.href = status.style; link.dataset.debugCss = ''; document.head.append(link);
+    }
+    const { mountOverlaySettings } = await import(status.board);
+    if (!dialog.isConnected) return;
+    const mounted = await mountOverlaySettings(dialog.querySelector('#debug-overlay-dialog-root'), { notify, shortcutRecorder: mountShortcutRecorder, positionPicker: mountPositionPicker });
+    if (dialog.isConnected) settings = mounted; else mounted.dispose();
+    dialog.querySelector('.debug-overlay-body')?.classList.remove('is-loading');
+  } catch (error) {
+    notify(`Could not show the overlay settings: ${error.message}`);
+    if (dialog.open) dialog.close();
+  }
 }
 
 async function openHandsAdjust(presetId, presetName) {
@@ -1783,6 +1820,11 @@ onControllerMappingsLoaded(() => { if (selected()?.manifest) renderDetail(true);
 
 // The apps using a schema: Headset and Browser apps (WebXR) whose effective choice names it; unset means Default.
 setControllerMappingUsage((id) => allProjects().filter((p) => p.manifest?.kind === 'app' && isHeadset(p.manifest) && (p.manifest.controllerMapping ?? 'default') === id).length);
+
+document.addEventListener('click', (event) => {
+  const button = event.target.closest?.('[data-debug-overlay-settings]');
+  if (button && !button.disabled) void openDebugOverlaySettings();
+});
 
 document.addEventListener('click', (event) => {
   const button = event.target.closest?.('[data-hands-adjust]');

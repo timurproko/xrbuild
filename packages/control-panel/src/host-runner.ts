@@ -29,6 +29,7 @@ import { ManagedNativeInputRun, type ManagedNativeInputOptions } from './recorde
 import { withoutRecordedInputEnvironment } from './recorded-input-socket.ts';
 import type { RecordedInputBroker } from './recorded-input.ts';
 import { DEBUG_SESSION_ID } from './debug-session.ts';
+import { validShortcut } from '../ui/shortcut.js';
 import { GOVERNOR_TUNING, type GovernorTuning } from '../ui/frame-governor-tuning.js';
 import { HandTimelineStore, handTimelineEnvironment, type TimelineStatus } from './hand-timeline.ts';
 import { appSettingsLaunchParameters, closeButtonLaunchParameters, renderingLaunchParameters, type AppSettingValues, type CursorStyle } from '@app/runtime';
@@ -48,6 +49,8 @@ export interface HostStatusLine {
   frameGovernorMinFps?: number;
   frameGovernorTargetHz?: number;
   frameGovernorStepFps?: number;
+  /** The Debug overlay shortcut a managed host listens for, reported when it can take a new one while it runs (older hosts: absent). */
+  debugShortcut?: string;
   pageFps: number | null;
   frameMs: number | null;
   latencyMs: number | null;
@@ -913,6 +916,17 @@ export class HostRunner extends EventEmitter {
     if (this.s.switchView) await this.send(this.s.channelUrl, !flat);
     this.addLog(`[panel] asked the host for ${flat ? '2D / Orthographic' : '3D / Perspective'}`);
     this.set({ flat });  // projection applies at once; a switchable host's next status line confirms the view
+  }
+
+  /**
+   * Has the running host listen for another Debug overlay shortcut. Only a host that reports the shortcut it listens for
+   * reads the command: an older one would take the shortcut's digits as frame-governor switches.
+   */
+  setDebugShortcut(shortcut: string): void {
+    const pipe = this.host?.stdin;
+    if (this.s.phase !== 'running' || !pipe?.writable || typeof this.s.status?.debugShortcut !== 'string' || !validShortcut(shortcut)) return;
+    pipe.write(`k${shortcut}\n`);
+    this.addLog(`[panel] asked the host to show the Debug overlay with ${shortcut}`);
   }
 
   /** A write reaching the pipe does not establish that the browser applied the new limit. */

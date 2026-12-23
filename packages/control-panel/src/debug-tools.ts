@@ -1,6 +1,6 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import type { DebugOverlayConfig } from '@app/runtime/core';
+import type { DebugOverlayConfig, DebugOverlaySharedOptions } from '@app/runtime/core';
 import { composeDebugLayouts } from './debug-layouts.ts';
 import type { DebugLayout, DebugOperationState, DebugOverlayOptions } from './debug-layouts.ts';
 import { readUserPluginConfigState, writeUserPluginConfigAtCommit } from './plugin-config.ts';
@@ -28,6 +28,7 @@ export class DebugTools {
   private closed = false;
   private readonly core: string;
   private readonly workspace: string;
+  private shared: { at: number; read: Promise<DebugOverlaySharedOptions | null> } | null = null;
   constructor(core: string, workspace: string) { this.core = core; this.workspace = workspace; }
   private async get(): Promise<Instance> {
     if (this.closed) throw new Error('Debug is closed.');
@@ -85,6 +86,18 @@ export class DebugTools {
     const { revision, layouts, overlay } = await instance.resolveLayouts();
     return { owner: owner.key, libraryRevision: revision, shortcutRevision: state.revision, shortcut: shortcut as string, layouts, overlay };
   }
+  /**
+   * The overlay options and shortcut every running app follows. Running apps ask several times a second, so one read
+   * serves them until a panel write clears it, or for two seconds when the files change some other way.
+   */
+  sharedOptions(): Promise<DebugOverlaySharedOptions | null> {
+    if (this.shared && Date.now() - this.shared.at < 2000) return this.shared.read;
+    const read = this.operationState().then(state => state && { overlay: { ...state.overlay }, shortcut: state.shortcut });
+    this.shared = { at: Date.now(), read };
+    read.catch(() => { if (this.shared?.read === read) this.shared = null; });
+    return read;
+  }
+  sharedOptionsChanged(): void { this.shared = null; }
   /** The overlay a panel-owned run shows; without a preset only the shortcut is registered, so a layout can be chosen mid-run. */
   managedConfig(state: Pick<DebugOperationState, 'shortcut'>, preset: DebugOverlayConfig['preset'] | null, panelUrl: string): DebugOverlayConfig {
     return { ...(preset ? {} : { available: false }), shortcut: state.shortcut, module: new URL('/debug/tools/cards.mjs', panelUrl).href, charts: new URL('/charts/index.js', panelUrl).href, preset: structuredClone(preset ?? { cards: [] }) };

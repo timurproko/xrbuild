@@ -553,7 +553,7 @@ export class Runtime {
       this.debugOverlay.setLiveControls(liveOverlayPresets({ href: typeof location === 'undefined' ? '' : location.href, channelUrl: this.host.channel.url,
         apply: next => this.debugOverlay?.setConfig(next) }));
       this.stopLiveDebugOverlay = watchLiveOverlay({ href: typeof location === 'undefined' ? '' : location.href, channelUrl: this.host.channel.url,
-        apply: next => this.debugOverlay?.setConfig(next) });
+        apply: next => this.debugOverlay?.setConfig(next), options: shared => this.debugOverlay?.setOptions(shared) });
     }
     this.iconOptions = { autoReady: options.icon?.autoReady ?? true, readyMs: options.icon?.readyMs ?? 1000 };
     this.pointer = options.pointer === false || this.icon ? null : new PointerEmulation({ element: renderer.domElement, captured: (handId) => !!this.interaction.captured(handId) });

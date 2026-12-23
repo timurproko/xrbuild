@@ -176,9 +176,10 @@ test('a report does not replace a text draft, and one field can follow an unknow
   } finally { panel.liveHands = null; panel.nativeHandPolicy = null; panel.runner.s = idle; }
 });
 
-// Intent: Upscale and Upscaler sit after Render scale; Upscaler waits for Upscale. Upscale offers shares below 50% and a run
-// that does not use Upscale carries no "Not used by this app" label, both as the owner asked.
-test('Render shows Upscale down to 25% and Upscaler after Render scale, with no label for a run that does not use Upscale',{ skip: !process.env.XRB_TEST_BROWSER, timeout: 45_000 }, async t => {
+// Intent: Upscale and Upscaler sit in their own Upscaler section after Eye width and before Adaptive FPS, labelled Resolution
+// and Type; Type waits for Resolution. Resolution offers shares below 50% and a run that does not use Upscale carries no
+// "Not used by this app" label, all as the owner asked.
+test('Render\'s Upscaler section shows Resolution down to 25% and Type, with no label for a run that does not use Upscale',{ skip: !process.env.XRB_TEST_BROWSER, timeout: 45_000 }, async t => {
   const f = await componentSettingsFixture(t), client = runSettingsClient(f.server.url);
   const panel = f.server.panel as any, idle = panel.runner.state();
   try {
@@ -194,7 +195,15 @@ test('Render shows Upscale down to 25% and Upscaler after Render scale, with no 
       await until(`!!document.querySelector('[name="rendering.upscaler"]')`);
       assert.deepEqual(await evaluate(`[...document.querySelectorAll('.rendering-settings-group [name^="rendering."]')].map(e=>e.name).slice(-4)`),
         ['rendering.renderScale', 'rendering.eyeWidth', 'rendering.upscale', 'rendering.upscaler'], 'Eye width, Upscale and Upscaler follow Render scale');
-      assert.deepEqual([await shown('upscale'), await shown('upscaler'), await disabled('upscaler')], ['Off', 'Linear', true], 'Upscaler waits for Upscale');
+      // Each section of Render in order, with its heading (none for the first) and its field labels.
+      assert.deepEqual(await evaluate(`[...document.querySelector('.rendering-settings-group [name="rendering.quality"]').closest('.settings-grid').parentElement.children]
+        .filter(e => e.matches('.settings-grid, section')).map(e => [e.querySelector(':scope > h3')?.textContent.trim() ?? '',
+          [...e.querySelectorAll('.dropdown')].map(d => d.closest('.xrb-field-label')?.firstChild?.textContent.trim())])`), [
+        ['', ['Quality', 'Ambient Occlusion', 'Anti-aliasing', 'Render scale', 'Eye width']],
+        ['Upscaler', ['Resolution', 'Type']],
+        ['Adaptive FPS', []],
+      ], 'Resolution and Type sit in their own Upscaler section, between the other Render fields and Adaptive FPS');
+      assert.deepEqual([await shown('upscale'), await shown('upscaler'), await disabled('upscaler')], ['Off', 'Linear', true], 'Type waits for Resolution');
       await evaluate(`${dropdown('upscale')}.querySelector('button').click()`);
       assert.deepEqual(await evaluate(`${options}.map(o=>o.textContent.trim())`), ['Off', '75%', '67%', '50%', '40%', '33%', '25%']);
       await evaluate(`${options}.find(o=>o.textContent.trim()==='25%').click()`);
@@ -220,7 +229,8 @@ test('Render shows Upscale down to 25% and Upscaler after Render scale, with no 
 });
 
 // Intent: Eye width offers Full and Panel before a run, and a run on a display that does not squeeze shows the one value.
-test('Eye width shows Full and Panel without a run, and one value when the run reports a display that does not squeeze', { skip: !process.env.XRB_TEST_BROWSER, timeout: 45_000 }, async t => {
+// The owner asked that it list no Default beside Panel, so picking the value its preset or app gives stops choosing it.
+test('Eye width shows Full and Panel and no Default, idle and running, and one value when the run reports a display that does not squeeze', { skip: !process.env.XRB_TEST_BROWSER, timeout: 45_000 }, async t => {
   const f = await componentSettingsFixture(t), client = runSettingsClient(f.server.url);
   const panel = f.server.panel as any, idle = panel.runner.state();
   try {
@@ -239,9 +249,20 @@ test('Eye width shows Full and Panel without a run, and one value when the run r
       await until(`!!document.querySelector('[name="rendering.eyeWidth"]')`);
       assert.equal(await shown(), 'Full');
       assert.deepEqual(await options(), ['Full', 'Panel'], 'no run: the display is unknown, so both stay');
-      await evaluate(`${dropdown}.querySelector('button').click(); [...document.querySelectorAll('.dropdown-list [role="option"]')].find(o=>o.textContent.trim()==='Panel').click()`);
-      for (let i = 0; i < 80 && (await client.view('launcher')).values.render?.eyeWidth !== 'panel'; i++) await sleep(50);
-      assert.deepEqual((await client.view('launcher')).values.render, { eyeWidth: 'panel' });
+      const pick = (value: string) => evaluate(`${dropdown}.querySelector('button').click(); [...document.querySelectorAll('.dropdown-list [role="option"]')].find(o=>o.textContent.trim()===${JSON.stringify(value)}).click()`);
+      const saved = async (expected: object | undefined) => {
+        for (let i = 0; i < 80 && !isDeepStrictEqual((await client.view('launcher')).values.render, expected); i++) await sleep(50);
+        assert.deepEqual((await client.view('launcher')).values.render, expected);
+      };
+      await pick('Panel');
+      await saved({ eyeWidth: 'panel' });
+      await until(`${dropdown}.querySelector('.xrb-option-label').textContent.trim() === 'Panel'`);
+      assert.deepEqual(await options(), ['Full', 'Panel'], 'Panel chosen: no Default');
+      await pick('Full');
+      await saved(undefined);
+      await until(`${dropdown}.querySelector('.xrb-option-label').textContent.trim() === 'Full'`);
+      await pick('Panel');
+      await saved({ eyeWidth: 'panel' });
 
       const run = { ...idle, projectId: 'launcher', phase: 'running', startedMs: Date.now() };
       panel.runner.s = run; f.server.hub.send('run', run);
@@ -251,7 +272,13 @@ test('Eye width shows Full and Panel without a run, and one value when the run r
         body: JSON.stringify({ authored: {}, eyeWidth }) })).status, 204);
       await report({ page: 3840, shown: 1920 });
       await until(`${dropdown}.querySelector('button') && !${dropdown}.querySelector('button').disabled`);
-      assert.deepEqual(await options(), ['Full', 'Panel', 'Default'], 'a display that squeezes keeps both, and Default clears the chosen Panel');
+      assert.equal(await shown(), 'Panel');
+      assert.deepEqual(await options(), ['Full', 'Panel'], 'a display that squeezes keeps both, with no Default beside the chosen Panel');
+      await pick('Full');
+      for (let i = 0; i < 80 && !panel.runtimeSettings('launcher')?.rendering; i++) await sleep(50);
+      assert.deepEqual(panel.runtimeSettings('launcher')?.rendering, {}, 'Full during the run keeps no Eye width choice for it: the run follows the app again');
+      await until(`${dropdown}.querySelector('.xrb-option-label').textContent.trim() === 'Full'`);
+      await saved({ eyeWidth: 'panel' });
       await report({ page: 1920, shown: 1920 });
       await until(`${dropdown}.querySelector('button').disabled`);
       assert.equal(await shown(), 'Full', 'a display that does not squeeze shows the one value');

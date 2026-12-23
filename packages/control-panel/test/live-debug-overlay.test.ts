@@ -7,7 +7,7 @@ import { createServer } from '../src/server.ts';
 import { REPO } from '../src/env.ts';
 import { freePort } from '../src/host-runner.ts';
 import { runSettingsClient, storeDebugLayouts } from './run-settings.client.ts';
-import { DebugOverlay, overlayColumns, type DebugOverlayConfig, type OverlayMount } from '@app/runtime/core';
+import { DebugOverlay, overlayColumns, type DebugOverlayConfig, type DebugOverlayOptions, type OverlayMount } from '@app/runtime/core';
 import { liveOverlayEndpoint, watchLiveOverlay, liveOverlayPresets } from '@app/runtime/testing';
 import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
 const config = (name: string): DebugOverlayConfig => ({ shortcut:'Ctrl+KeyD', module:'http://127.0.0.1:5182/debug/tools/cards.mjs', charts:'http://127.0.0.1:5182/charts/index.js', preset:{name,cards:[name === 'Cameras' ? 'core.cameras' : 'core.frame']} });
@@ -59,6 +59,77 @@ test('live polling applies explicit changes once, supports Off and disposes with
   for(let i=0;i<100&&applied.length<2;i++)await pause(5);
   stop();const count=calls;await pause();assert.deepEqual(applied,['Cameras',null]);assert.equal(calls,count);
   let offlineCalls=0;const dispose=watchLiveOverlay({href:'file:///app/index.html',channelUrl:channel,fetch:async()=>{offlineCalls++;throw new Error('offline')},apply(){assert.fail('offline update')}});await pause();dispose();assert.equal(offlineCalls,0);
+});
+
+// Intent, as requested: overlay settings changed in Debug (Position, Bar position, Size, Opacity, Shortcut) apply at once
+// to an app that is running, with no restart.
+test('live polling hands a running app the shared overlay options once per change, also without a live preset choice', async () => {
+  const first = { overlay: { position: 'bottom', align: 'center', toolbar: 'top', opacity: .6, size: 'medium' }, shortcut: 'Ctrl+KeyD' };
+  const second = { overlay: { position: 'top', align: 'left', toolbar: 'bottom', opacity: .9, size: 'small' }, shortcut: 'Ctrl+KeyF' };
+  const messages = [{ revision: 0, options: first }, { revision: 0, options: first }, { revision: 0, options: { ...second, overlay: { ...second.overlay, toolbar: 'left' } } },
+    { revision: 0, options: second }, { revision: 1, config: config('Cameras'), options: second }];
+  let calls = 0; const shared: unknown[] = [], applied: string[] = [];
+  const stop = watchLiveOverlay({ href, channelUrl: channel, intervalMs: 1, fetch: async () => new Response(JSON.stringify(messages[Math.min(calls++, messages.length - 1)])),
+    apply: next => { applied.push(next!.preset.name!); }, options: next => { shared.push(next); } });
+  for (let i = 0; i < 200 && applied.length < 1; i++) await pause(5);
+  stop();
+  assert.deepEqual(shared, [first, second], 'a repeated reading and an invalid Bar position change nothing');
+  assert.deepEqual(applied, ['Cameras'], 'a preset choice still arrives beside the options');
+});
+
+test('shared options redraw a shown overlay in place, replacing only the in-app choices the panel changed, and rebind its shortcut', async () => {
+  const start: DebugOverlayOptions = { position: 'bottom', align: 'center', toolbar: 'top', opacity: .6, size: 'medium' };
+  const drawn: DebugOverlayOptions[] = []; let mounts = 0, edit: ((options: DebugOverlayOptions) => void) | undefined;
+  const overlay = new DebugOverlay({ ...config('Performance'), preset: { ...config('Performance').preset, overlay: start } }, channel, false, async (_next, _url, _stereo, onOptions) => {
+    mounts++; edit = onOptions; return { rebuild() {}, dispose() {}, setOptions(options) { drawn.push(options); } };
+  });
+  await overlay.setVisible(true);
+  edit!({ ...start, opacity: .25 });
+  overlay.setOptions({ overlay: { position: 'top', align: 'left', toolbar: 'bottom', opacity: .6, size: 'small' }, shortcut: 'Ctrl+KeyF' });
+  assert.deepEqual(drawn, [{ position: 'top', align: 'left', toolbar: 'bottom', opacity: .25, size: 'small' }], 'the in-app opacity stays: the panel left opacity alone');
+  overlay.setOptions({ overlay: { position: 'top', align: 'left', toolbar: 'bottom', opacity: .6, size: 'small' }, shortcut: 'Ctrl+KeyF' });
+  assert.equal(drawn.length, 1, 'the same options again draw nothing');
+  overlay.setOptions({ overlay: { position: 'top', align: 'left', toolbar: 'bottom', opacity: .9, size: 'small' }, shortcut: 'Ctrl+KeyF' });
+  assert.equal(drawn[1].opacity, .9, 'an opacity chosen in the panel replaces the in-app one');
+  assert.equal(mounts, 1, 'the cards stay mounted');
+  const key = (code: string) => ({ code, ctrlKey: true, altKey: false, shiftKey: false, metaKey: false, repeat: false, preventDefault() {}, stopImmediatePropagation() {} }) as unknown as KeyboardEvent;
+  assert.equal(overlay.handleShortcut(key('KeyD')), null, 'the old shortcut no longer hides the overlay');
+  await overlay.handleShortcut(key('KeyF')); assert.equal(overlay.shown, false, 'the new shortcut hides it');
+  overlay.dispose();
+});
+
+test('a running app reads Debug writes at once, and only a host that reports its shortcut is sent the new one', async t => {
+  const root = await temporaryDirectory(t, { prefix: 'live-options' }), port = await freePort();
+  const server = await createServer({ repo: REPO, workspace: root, projects: root, port, nativeProviders: async () => ({ displays: [{ name: 'desktop', kind: 'display', title: 'Desktop', builtin: true }], inputs: [], platforms: [] }) });
+  server.server.listen(port, '127.0.0.1'); await once(server.server, 'listening');
+  onTeardown(t, () => server.close());
+  const base = `http://127.0.0.1:${port}`, runner = server.panel.runner as any, original = runner.state.bind(runner), writes: string[] = [];
+  const run = { ...original(), phase: 'running' as const, projectId: 'sample', channelUrl: channel, startedMs: 123, pid: null };
+  runner.state = () => run; t.after(() => { runner.state = original; });
+  server.panel.componentSettingsScope = params => params.get('project') === run.projectId && params.get('run') === 'secret';
+  runner.s = { ...runner.s, phase: 'running', status: { debugShortcut: 'Ctrl+KeyD' } };
+  runner.host = { stdin: { writable: true, write: (text: string) => { writes.push(text); } } };
+  t.after(() => { runner.host = null; runner.s = { ...runner.s, phase: 'idle', status: null }; });
+  await storeDebugLayouts(root);
+  const url = base + '/api/debug/overlay?project=sample&run=secret&channel=' + encodeURIComponent(channel);
+  const shared = async () => (await (await fetch(url)).json()).options;
+  const write = (method: string, address: string, body: unknown) => fetch(base + address, { method, headers: { Origin: base, 'content-type': 'application/json' }, body: JSON.stringify(body) });
+  const store = await (await fetch(base + '/api/debug/presets')).json();
+  assert.deepEqual(await shared(), { overlay: store.document.overlay, shortcut: 'Ctrl+KeyD' });
+  const overlay = { position: 'top', align: 'left', toolbar: 'bottom', opacity: .9, size: 'small' };
+  assert.equal((await write('PUT', '/api/debug/presets', { revision: store.revision, document: { ...store.document, overlay } })).status, 200);
+  assert.deepEqual((await shared()).overlay, overlay, 'the next reading has the saved options, not a cached one');
+  const { revision } = await (await fetch(base + '/api/debug/shortcut')).json();
+  assert.equal((await write('PUT', '/api/debug/shortcut', { shortcut: 'Alt+Shift+F2', revision })).status, 200);
+  assert.equal((await shared()).shortcut, 'Alt+Shift+F2');
+  for (let i = 0; i < 100 && !writes.length; i++) await pause();
+  assert.deepEqual(writes, ['kAlt+Shift+F2\n']);
+  // An older host reads each character of the pipe as a command, and the digits of F12 would switch Sync render with tracking.
+  runner.s = { ...runner.s, status: {} };
+  const next = await (await fetch(base + '/api/debug/shortcut')).json();
+  assert.equal((await write('PUT', '/api/debug/shortcut', { shortcut: 'F12', revision: next.revision })).status, 200);
+  await pause(50);
+  assert.deepEqual(writes, ['kAlt+Shift+F2\n']);
 });
 
 test('runtime preset controls use bounded authenticated reads and never change shared selection',async()=>{
@@ -118,7 +189,7 @@ test('managed overlay selection is run-scoped, revisioned and cannot mutate anot
   assert.equal((await fetch(url+'&preset=missing')).status,404);
   assert.equal((await fetch(url.replace(encodeURIComponent(channel),encodeURIComponent('ws://127.0.0.1:1/')))).status,404);
   assert.equal((await select({layoutIds:[]})).status,200);assert.equal((await(await fetch(url)).json()).config,null);
-  run={...run,startedMs:124};assert.deepEqual(await(await fetch(url)).json(),{revision:0});
+  run={...run,startedMs:124};const {options:_shared,...ended}=await(await fetch(url)).json();assert.deepEqual(ended,{revision:0});
   assert.equal((await select()).status,409);
   assert.equal(server.panel.jobs.list().length,0);
 });
@@ -154,7 +225,7 @@ test('several layouts reach a running app together; too many cards change nothin
   const composed = panel.debugTools.composed.bind(panel.debugTools), startedMs = panel.runner.state().startedMs; let release!: () => void, asked!: () => void; const gate = new Promise<void>(resolve => { release = resolve; }), reached = new Promise<void>(resolve => { asked = resolve; });
   panel.debugTools.composed = async (...args: unknown[]) => { asked(); await gate; return composed(...args); };
   const late = live(['half']); await reached; stop(); assert.equal((await client.act('sample', 'run', { mode: 'built' })).status, 200); release(); assert.equal((await late).status, 409); panel.debugTools.composed = composed;
-  assert.notEqual(panel.runner.state().startedMs, startedMs); assert.deepEqual(await current(), { revision: 0 }); assert.equal(configs[1].debug.preset.cards.length, 32, 'the next run shows the saved overlay again');
+  const { options: _shared, ...next } = await current(); assert.notEqual(panel.runner.state().startedMs, startedMs); assert.deepEqual(next, { revision: 0 }); assert.equal(configs[1].debug.preset.cards.length, 32, 'the next run shows the saved overlay again');
   // Switched off while idle by one client: off for every client and the next run, with the layouts kept.
   stop(); await second.overlay('sample', false); assert.deepEqual([(await client.view('sample')).debugOverlayEnabled, (await client.view('sample')).values.debug.layoutIds], [false, ['half']]);
   assert.equal((await client.act('sample', 'run', { mode: 'built' })).status, 200); assert.equal(configs[2].debug.available, false);

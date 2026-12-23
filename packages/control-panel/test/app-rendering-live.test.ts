@@ -83,7 +83,7 @@ test('the Render dropdowns stay editable during a run, and the runtime re-applie
   assert.match(app, /const LIVE_SETTINGS = .*antialias\|renderScale\|quality\|ambientOcclusion/);
   // During a run the edit goes to that run only; idle, it is saved in the app's Run settings (Render).
   assert.match(app, /if \(projectRunning\(p\)\) return applyRunOverride\(p, 'rendering', patch\);/);
-  assert.match(app, /saveRunChoice\(p\.id, \(\) => runSettings\.edit\(p\.id, \(\{ values \}\) => \{\s*if \(!Object\.hasOwn\(patch, 'preset'\)\) return runGroupValues\(values, 'render', patch\);/);
+  assert.match(app, /saveRunChoice\(p\.id, \(\) => runSettings\.edit\(p\.id, \(\{ values \}\) => \{\s*if \(Object\.hasOwn\(patch, 'preset'\)\) return \{ \.\.\.values, render: \{ preset: patch\.preset \} \};\s*if \(!patch\.eyeWidth\) return runGroupValues\(values, 'render', patch\);/);
   assert.match(runtime, /this\.stopLiveRendering = watchAppRendering\(/);
   assert.match(runtime, /next\.renderScale !== this\.view\.resolutionScale \|\| share !== eyeWidthShare\(previous\.eyeWidth, this\.shownEye\)\) \{\s*this\.view\.resolutionScale = next\.renderScale; this\.view\.setWidthShare\(share\); this\.view\.applyCanvasSize\(\);/);
   assert.match(runtime, /if \(next\.antialias !== previous\.antialias.*next\.ambientOcclusion !== previous\.ambientOcclusion\) this\.rebuildPasses\(\);/);

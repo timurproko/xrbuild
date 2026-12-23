@@ -531,7 +531,9 @@ function renderModel(p) {
   const selectedQuality = match && !complete ? `~match:${match}` : match;
   const matchLabel = QUALITY_CHOICES.find(([id]) => id === match)?.[1];
   const choose = (label, key, value, choices, tooltip, disabledOptions = [], unavailable = false) => {
-    const follow = key !== 'quality' && Object.hasOwn(chosen, key);
+    // Eye width lists no Default: of its two values, picking the one its preset or app gives already stops choosing it
+    // (saveRenderEdit while idle, patchRenderIntent during a run), so Default would only ever sit beside Panel.
+    const follow = key !== 'quality' && key !== 'eyeWidth' && Object.hasOwn(chosen, key);
     const options = follow ? [...choices, [FOLLOW_RENDERING, 'Default']] : choices;
     return { label, ...selectModel(`rendering.${key}`, value, {
       options: options.map(([id]) => id), optionLabels: {
@@ -546,21 +548,21 @@ function renderModel(p) {
   const aa = choose('Anti-aliasing', 'antialias', antialias, ANTIALIAS_MENU_CHOICES, 'Auto uses browser multisampling in 2D, none side by side. MSAA multisamples each eye; FXAA and SMAA filter it.');
   const specialScale = !RENDER_SCALE_CHOICES.includes(renderScale);
   const scales = (specialScale ? [...RENDER_SCALE_CHOICES, renderScale].sort((a, b) => a - b) : RENDER_SCALE_CHOICES).map(value => [String(value), scaleLabel(value)]);
-  const resolution = choose('Render scale', 'renderScale', String(renderScale), scales,
+  const scale = choose('Render scale', 'renderScale', String(renderScale), scales,
     'Pixels drawn per view pixel of each eye: above 100% supersamples (sharper, slower), below saves GPU.', specialScale ? [String(renderScale)] : []);
   // A run's report says who draws the scene smaller. Without a run, or from an app that reports nothing, there is no one to ask.
   const report = live ? live.renderingBaseline?.upscale : undefined;
   const unrunnable = UPSCALER_CHOICES.map(([id]) => id).filter(id => report && report.applied !== 'unused' && !report.types.includes(id));
-  const upscaling = choose('Upscale', 'upscale', upscale, UPSCALE_CHOICES,
+  const upscaling = choose('Resolution', 'upscale', upscale, UPSCALE_CHOICES,
     'Draws the 3D scene at this share of each eye\'s output, then enlarges it. Kit UI, hands and the cursor stay at full output.');
-  const upscaleType = choose('Upscaler', 'upscaler', upscaler, UPSCALER_CHOICES,
+  const upscaleType = choose('Type', 'upscaler', upscaler, UPSCALER_CHOICES,
     'How the smaller scene is enlarged. Linear is the only type so far.', unrunnable, upscale === 'off');
   // A run says whether its window shows each eye narrower than the page draws it. Without a run the display is unknown, so both choices stay.
   const squeezed = live ? live.renderingBaseline?.eyeWidth && live.renderingBaseline.eyeWidth.shown < live.renderingBaseline.eyeWidth.page : true;
   const eyeWidths = squeezed ? choose('Eye width', 'eyeWidth', eyeWidth, EYE_WIDTH_CHOICES,
     'Full draws each eye at the page\'s whole width. Panel draws it at the width the display shows, which costs less GPU; edges lose the smoothing the display\'s squeeze gave.')
     : choose('Eye width', 'eyeWidth', 'full', EYE_WIDTH_CHOICES.slice(0, 1), 'This display shows each eye at the width the page draws it, so there is one value.', [], true);
-  return { selects: [quality, occlusion, aa, resolution, eyeWidths, upscaling, upscaleType] };
+  return { selects: [quality, occlusion, aa, scale, eyeWidths], upscaler: [upscaling, upscaleType] };
 }
 
 export const appSettingRun = p => projectRunning(p) ? state.run.startedMs : null;
