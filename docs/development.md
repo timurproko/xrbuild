@@ -591,6 +591,12 @@ cleanup:pending` lists them (`--json`, `--item=<id>`, `--retry`); unknown sizes 
 an item gets fresh proof or one escalation naming a single next-action command; live, unique, KEEP or unmerged data is
 never deleted because of its age.
 
+Only the ledger creates its folder, private to the current user. Earlier versions of `pnpm panel:dev:clean` could
+create it first, open to every signed-in user when the home is below a second NTFS drive's root. At the next ledger
+write or `--retry`, a ledger folder that is open to others is renamed unread to
+`.xrb/maintenance.not-private-<time>-<id>` and a new private folder takes its place. Items the old ledger listed are
+not retried; review that folder and delete it. A folder whose check cannot run, or a link, is still refused.
+
 #### Bounded workspace output
 
 The panel keeps only a fixed number of generations of the output it owns in the selected workspace. Only proven,
