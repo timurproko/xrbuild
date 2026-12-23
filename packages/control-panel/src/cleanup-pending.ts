@@ -4,7 +4,8 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
 import { createHash, randomUUID } from 'node:crypto';
-import { plainDirectoryParents, privateRestriction, protectFromGit, takeExclusiveLock, type ExclusiveLock, type PrivateRestriction } from './private-storage.ts';
+import type { BigIntStats } from 'node:fs';
+import { NotPrivateError, plainDirectoryParents, privateRestriction, protectFromGit, takeExclusiveLock, type ExclusiveLock, type PrivateRestriction } from './private-storage.ts';
 
 export const CLEANUP_LEDGER_VERSION = 1;
 export const CLEANUP_RESULTS = ['removed', 'kept', 'failed'] as const;
@@ -136,7 +137,8 @@ const LOCK_WAIT_MS = 10_000;
 /**
  * Private local state, checked before every write: plain parents; never tracked, staged or left unignored by a
  * containing Git working tree (rechecked each time, so later tracking cannot bypass it); and a current-user-only folder,
- * created restricted, otherwise verified and never re-permissioned.
+ * created restricted, otherwise verified and never re-permissioned. Re-permissioning would make whatever others wrote
+ * into an open folder look private, so a folder the check finds open is set aside unread and a new one is created.
  */
 async function protectLedgerFolder(file: string, restrict: PrivateRestriction): Promise<void> {
   const directory = path.dirname(file);
@@ -146,19 +148,61 @@ async function protectLedgerFolder(file: string, restrict: PrivateRestriction): 
     const home = path.basename(directory) === 'maintenance' && path.basename(path.dirname(directory)) === '.xrb' ? path.dirname(path.dirname(directory)) : path.dirname(directory);
     await protectFromGit(home, directory, [path.basename(file), `${path.basename(file)}.lock`]);
     await fs.mkdir(path.dirname(directory), { recursive: true });
-    // Ownership and permissions are verified before every mutation, like Git tracking: never remembered. A new folder
-    // is restricted under a private staging name and then renamed into place, so a concurrent writer never sees it
-    // before it is restricted; the writer that loses that race verifies the winner's folder instead.
-    if (!await fs.lstat(directory).then(() => true, (e: NodeJS.ErrnoException) => { if (e.code === 'ENOENT') return false; throw e; })) {
-      const stage = `${directory}.${process.pid}.${randomUUID().slice(0, 8)}.new`;
-      await fs.mkdir(stage, { mode: 0o700 });
+    // Ownership and permissions are verified before every mutation, like Git tracking: never remembered. Another writer
+    // can create the folder, or set an open one aside, while this one checks it: a folder that changed is checked again.
+    for (let attempt = 1; ; attempt++) {
+      if (await createPrivateFolder(directory, restrict)) return;
+      const found = await folderAt(directory);
       try {
-        await restrict(stage, { create: true });
-        if (await fs.rename(stage, directory).then(() => true, (e: NodeJS.ErrnoException) => { if (['EEXIST', 'ENOTEMPTY', 'EPERM', 'EACCES'].includes(e.code ?? '')) return false; throw e; })) return;
-      } finally { await fs.rmdir(stage).catch(() => {}); } // our own empty staging folder only, when it was not renamed
+        if (!found) throw new Error('The ledger folder disappeared while it was checked');
+        await restrict(directory);
+        return;
+      } catch (e) {
+        if (attempt >= 4) throw e;
+        const now = await folderAt(directory);
+        if (!found || !now || now.dev !== found.dev || now.ino !== found.ino) continue;
+        // Only a verdict that the folder is open moves it; a check that could not run, or a link, stays a refusal.
+        if (!(e instanceof NotPrivateError) || found.isSymbolicLink() || !found.isDirectory()) throw e;
+        await setAsideOpenFolder(directory, found);
+      }
     }
-    await restrict(directory);
   } catch (e) { throw new CleanupLedgerError(`Cleanup ledger folder is not private local state (${sanitizeCleanupError(e)})`, directory); }
+}
+
+const folderAt = (directory: string) => fs.lstat(directory, { bigint: true }).catch((e: NodeJS.ErrnoException) => { if (e.code === 'ENOENT') return null; throw e; });
+
+/**
+ * Creates `directory` restricted under a private staging name and renames it into place, so a concurrent writer never
+ * sees it before it is restricted. False when a folder is already there, also when another writer won that race: the
+ * caller verifies it.
+ */
+async function createPrivateFolder(directory: string, restrict: PrivateRestriction): Promise<boolean> {
+  if (await folderAt(directory)) return false;
+  const stage = `${directory}.${process.pid}.${randomUUID().slice(0, 8)}.new`;
+  await fs.mkdir(stage, { mode: 0o700 });
+  try {
+    await restrict(stage, { create: true });
+    // Until it was restricted the stage had its parent's access, which below a second drive's root lets every signed-in
+    // user add files. Anything added then keeps its writer as owner, so such a stage never becomes the ledger folder.
+    if ((await fs.readdir(stage)).length) throw new Error('A new private folder already held entries when it was restricted; it was left in place');
+    return await fs.rename(stage, directory).then(() => true, (e: NodeJS.ErrnoException) => { if (['EEXIST', 'ENOTEMPTY', 'EPERM', 'EACCES'].includes(e.code ?? '')) return false; throw e; });
+  } finally { await fs.rmdir(stage).catch(() => {}); } // our own staging folder, removed only while empty and not renamed
+}
+
+/**
+ * Moves an open ledger folder aside as `<folder>.not-private-<time>-<id>` without reading it: anyone who could write
+ * there could have written its ledger, which names paths to delete. It is kept for the user to review and delete. Only
+ * the folder that failed the check moves; one another writer has since put in its place stays and is verified.
+ */
+async function setAsideOpenFolder(directory: string, found: BigIntStats): Promise<void> {
+  const current = await folderAt(directory);
+  if (!current || current.dev !== found.dev || current.ino !== found.ino) return;
+  const stamp = new Date().toISOString().replace(/[-:]|\.\d+/g, '');
+  try { await fs.rename(directory, `${directory}.not-private-${stamp}-${randomUUID().slice(0, 8)}`); }
+  catch (e) {
+    if ((e as NodeJS.ErrnoException).code === 'ENOENT') return;
+    throw new Error(`Private storage must be owned by and accessible only to the current user, and the open folder could not be set aside (${(e as NodeJS.ErrnoException).code ?? 'error'})`);
+  }
 }
 
 async function withLedger<T>(file: string, change: (ledger: CleanupLedger) => T | Promise<T>, restrict: PrivateRestriction = privateRestriction): Promise<T> {
@@ -272,6 +316,8 @@ export interface RetryReport { records: PendingRecord[]; escalations: PendingRec
  */
 export async function retryPendingCleanup(file: string, executors: Readonly<Record<string, CleanupRetryExecutor>>, options: RetryOptions = {}): Promise<RetryReport> {
   const clock = options.now ?? Date.now;
+  // Executors act on the rows read here, before any write would check the folder: an open folder's rows are never run.
+  await protectLedgerFolder(file, options.restrict ?? privateRestriction);
   const ledger = await readLedger(file);
   const pending = ledger.items.filter(item => item.state !== 'removed' && (!options.item || item.id === options.item));
   if (options.item && !pending.length && !ledger.items.some(item => item.id === options.item)) throw new Error(`No cleanup item ${options.item}`);
