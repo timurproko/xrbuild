@@ -47,6 +47,7 @@ export interface PluginSetting {
   /**
    * Runtime settings only: what the running app actually uses for this field, read from the plugin's hand status line.
    * `pattern` is matched against that line's text; `text` is shown after the field, `{1}` replaced by its first group.
+   * A pattern of fixed text around one group of fixed choices also shows on the Debug cards (debug-topic-contract.ts inUseLines).
    */
   inUse?: { pattern: string; text: string };
 }

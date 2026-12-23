@@ -153,7 +153,7 @@ export interface PackagerBuildOptions {
   /** the manifest's `plugins.<platform>` section: the declared identity fields, version included */
   identity: Record<string, string>;
   /** Complete frozen host configuration, identical to staged config.json; never serialize selection instead. */
-  config?: RoleSelection & { plugins: Record<string, unknown>; url?: string; debugTopics?: import('./debug-topic-contract.ts').PluginDebugConfig };
+  config?: RoleSelection & { plugins: Record<string, unknown>; url?: string; debugTopics?: import('./debug-topic-contract.ts').PluginDebugConfig; inUse?: import('./debug-topic-contract.ts').InputInUseConfig };
   /** Include and run the built app; omitted by older callers means true. Ignored for a published-only target. */
   embed?: boolean;
   /** Resolve-time content policy of a `content: 'published'` target: the package opens launchUrl and its target input has no embed member. */
