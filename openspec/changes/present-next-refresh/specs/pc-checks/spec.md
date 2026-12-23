@@ -12,7 +12,7 @@
 #### Scenario: Unknown check
 
 - **WHEN** a person types `9` at the menu
-- **THEN** the script names the checks 1 to 7 and asks again, running nothing
+- **THEN** the script names the checks 1 to 8 and asks again, running nothing
 
 #### Scenario: Option that does not fit the check
 

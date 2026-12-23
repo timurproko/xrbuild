@@ -24,7 +24,7 @@ test('a check is picked by its name or by its menu number, with options after it
   assert.equal(parseCommand(['3']).check, 'sync');
   assert.equal(parseCommand(['4', '--seconds', '30']).check, 'record');
   assert.equal(parseCommand(['5']).check, 'eyewidth');
-  assert.equal(parseCommand(['7']).check, 'present');
+  assert.equal(parseCommand(['8']).check, 'present');
   assert.equal(parseCommand(['present', '--app', 'Launcher']).app, 'Launcher');
   assert.equal(parseCommand(['eyewidth', '--app', 'Launcher']).app, 'Launcher');
   const turn = parseCommand(['6', '--seconds', '30']);
