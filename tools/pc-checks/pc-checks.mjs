@@ -24,7 +24,7 @@ export const CHECKS = [
   { id: 'sync', title: 'Sync render with tracking', about: () => 'on for 60 s, then off for 40 s, with the hand timeline', minutes: 3 },
   { id: 'record', title: 'Camera recording', seconds: 20, about: s => `records the cameras for ${s} s for bench:hands to replay; no app runs`, minutes: 2 },
   { id: 'eyewidth', title: 'Eye width Full and Panel', about: () => `Full for ${EYE_WIDTH_S} s, then Panel for ${EYE_WIDTH_S} s, then asks what you saw`, minutes: 3 },
-  { id: 'turn', title: 'Tracker turn wait', seconds: 20, about: s => `records the cameras for ${s} s, then replays them with the tracker's turn wait off and on, on TensorRT and CUDA`, minutes: 12 },
+  { id: 'turn', title: 'Turn wait', seconds: 20, about: s => `records the cameras for ${s} s, then replays them with the turn wait off and on`, minutes: 12 },
 ];
 const secondsOf = (id, options) => options.seconds ?? CHECKS.find(c => c.id === id).seconds;
 const ID_WIDTH = Math.max(...CHECKS.map(c => c.id.length));
