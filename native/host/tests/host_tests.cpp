@@ -477,7 +477,7 @@ static void testRealHostPageFrames() {
     unsigned afterPass = 99;
     if (sscanf_s(log.c_str() + at, "[tinput] page frame %u status %u delay %lf ms after hand pass %u", &id, &status, &delay, &afterPass) != 4) { EXPECT(false); break; }
     EXPECT(id == expectedId++);
-    EXPECT(afterPass == 0);  // no pacer runs here (software frames on the browser's own timer): the host started no frame for a hand pass
+    EXPECT(afterPass == 0);  // the pacer starts these frames on its clock (the test input sends no hand timing), so none is for a hand pass
     EXPECT(delay >= 0);
     done += status == XRB_PAGE_FRAME_DONE;
     if (status == XRB_PAGE_FRAME_DONE) delays.push_back(delay);

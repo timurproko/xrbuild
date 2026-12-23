@@ -294,5 +294,5 @@ A frame never reports before an older one. The call runs on the host's render th
 thread. A plugin caps its own wait for the signal (at most one camera interval) and never blocks on it. The host makes no query while no running input sets the member, and a plugin built against ABI 1.0 to 1.3, whose table ends
 before the member, loads and runs unchanged. The `host-tests` page-frame tests cover the order, the
 100 ms limit, a failed query, overflow, the table size rule and the `after_hand_pass` value and struct size; the frame-pacer tests cover when the pacer marks a frame as following a hand pass (and the Render-floor and publish-wait cases that it does not). A real-host check in `host-tests` runs `app-host.exe` with the test input
-(`--plugin.tinput.pageFrames=true`, software frames) and reads the ids, statuses and delays the presenter produced from its log, and that no call
+(`--plugin.tinput.pageFrames=true`, software frames) and reads the ids, statuses and delays the presenter produced from its log, that every frame reads `after_hand_pass` 0 (the test input publishes no hand timing, so the pacer starts every frame on its clock), and that no call
 comes after the input stopped.
