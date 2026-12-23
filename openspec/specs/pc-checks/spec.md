@@ -18,7 +18,7 @@ Defines the one script used for every check that needs the PC with the 3D displa
 #### Scenario: Unknown check
 
 - **WHEN** a person types `9` at the menu
-- **THEN** the script names the checks 1 to 5 and asks again, running nothing
+- **THEN** the script names the checks 1 to 6 and asks again, running nothing
 
 #### Scenario: Option that does not fit the check
 
@@ -101,3 +101,22 @@ The log's host pacing summary SHALL read pacing and Sync render with tracking li
 
 - **WHEN** host.log holds pacing reports in fps before and after a Sync render with tracking line and an Eye width Panel line
 - **THEN** the summary gives the median page fps, tracking fps and pass time for each of those states
+
+### Requirement: The turn check compares the tracker's turn wait off and on from one recording
+
+The `turn` check SHALL record the cameras as the record check does, then run the workspace's `pnpm bench:hands turn` on that recording for TensorRT and CUDA, each with the tracker's turn wait off, then on, with Sync render with tracking on at Render 45, Tracking 60 and Rate step 10. It SHALL write into one log the comparison table, each run's rates and turn wait totals, and whether the wait helps on each engine.
+
+#### Scenario: Every variant from one recording
+
+- **WHEN** the person runs `pc-checks.cmd 6`
+- **THEN** the script records the cameras with the still, slow and fast prompts, runs `bench:hands turn` on that recording for TensorRT and CUDA with nothing switched by hand, and the log gives the table, a line per run with tracking fps, page fps and turn wait totals, and the verdict per engine
+
+#### Scenario: Host or hand tracker needs Rebuild
+
+- **WHEN** the panel reports the host is not built, or a hand tracker plugin build older than its source
+- **THEN** the check stops before opening the cameras and its log says to press Rebuild in the panel
+
+#### Scenario: Workspace that cannot replay
+
+- **WHEN** the workspace's `bench:hands` has no `turn` command, or Ascendis has no build
+- **THEN** the check stops before opening the cameras and its log names the step to take

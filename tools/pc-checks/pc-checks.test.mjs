@@ -3,12 +3,13 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import fs from 'node:fs';
+import http from 'node:http';
 import net from 'node:net';
 import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { temporaryDirectory } from '@xr-build/test-runner/temp';
-import { eyeWidthResults, logFileFor, pacingSummary, parseCommand, recordingCue } from './pc-checks.mjs';
+import { eyeWidthResults, logFileFor, pacingSummary, parseCommand, recordingCue, turnResults, turnVerdicts } from './pc-checks.mjs';
 
 const folder = path.dirname(fileURLToPath(import.meta.url));
 const script = path.join(folder, 'pc-checks.mjs');
@@ -23,12 +24,15 @@ test('a check is picked by its name or by its menu number, with options after it
   assert.equal(parseCommand(['4', '--seconds', '30']).check, 'record');
   assert.equal(parseCommand(['5']).check, 'eyewidth');
   assert.equal(parseCommand(['eyewidth', '--app', 'Launcher']).app, 'Launcher');
+  const turn = parseCommand(['6', '--seconds', '30']);
+  assert.equal(turn.check, 'turn');
+  assert.equal(turn.seconds, 30);
 });
 
 test('an unknown check or option is refused with the reason the menu shows', () => {
-  assert.throws(() => parseCommand(['9']), /There is no check 9\. Choose 1 \(hands\), 2 \(delay\), 3 \(sync\), 4 \(record\), 5 \(eyewidth\)\./);
+  assert.throws(() => parseCommand(['9']), /There is no check 9\. Choose 1 \(hands\), 2 \(delay\), 3 \(sync\), 4 \(record\), 5 \(eyewidth\), 6 \(turn\)\./);
   assert.throws(() => parseCommand(['hands', '--seconds', '5']), /--seconds must be a whole number from 10 to 600\./);
-  assert.throws(() => parseCommand(['delay', '--seconds', '30']), /--seconds applies to the hands and record checks only\./);
+  assert.throws(() => parseCommand(['delay', '--seconds', '30']), /--seconds applies to the hands, record and turn checks only\./);
   assert.throws(() => parseCommand(['hands', '--render', '60', '--tracking', '30', '--step', '10']), /apply to the sync check only/);
 });
 
@@ -131,4 +135,157 @@ test('a check that cannot reach the panel still writes its log, saying why it st
   assert.match(text, new RegExp(`Stopped: No XR Build panel answers on port ${port}\\. Open that panel, then run this again\\.`));
   assert.match(text, /The check stopped\. Send this file to the agent; it says why:/);
   assert.match(stdout, /Stopped: No XR Build panel answers/);
+});
+
+// The ask for the turn check: record the cameras while the person moves a hand, then let bench:hands turn replay that
+// recording on TensorRT and CUDA with the tracker's turn wait off and on, and leave one log with the table, each run's
+// turn wait figures and the verdict. The table and result shapes are those bench:hands turn writes (tools/bench-hands in
+// the XR Build workspace); the readings are typed by hand.
+const TURN_TABLE = [
+  '| Engine | Tracking fps, wait off | Tracking fps, wait on | Page fps, wait off | Page fps, wait on | Passes that waited (timed out) | Host following share, wait on | Wait helps |',
+  '|---|---|---|---|---|---|---|---|',
+  '| tensorrt | 41.0 | 47.5 | 45.2 | 45.0 | 2802 (31) | 92% | yes |',
+  '| cuda | 38.0 | 38.6 | 45.1 | 44.9 | 0 | n/a | not judged: the wait never ran (no pass waited, or the host never followed) |',
+];
+const turnRun = (inference, turnWait, tracking, page, turnWaitTotals, followingShare, notes = []) => ({
+  inference, turnWait, label: `turn-${inference}-wait-${turnWait ? 'on' : 'off'}`, resultFile: `2026-12-23-turn-${inference}-wait-${turnWait ? 'on' : 'off'}.json`,
+  result: { settings: { syncRender: true, turnWait }, metrics: { trackingHz: { p50: tracking }, pageFps: { p50: page }, turnWait: turnWaitTotals, followingShare }, notes },
+});
+
+test('the turn results give the table, each run with its turn wait totals, and the verdict per engine', () => {
+  const fallback = 'TensorRT was requested but the hand models ran on CUDA; these figures are not TensorRT figures';
+  const runs = [
+    turnRun('tensorrt', false, 41, 45.2, null, 0.9, ['hand models ran on TensorRT']),
+    turnRun('tensorrt', true, 47.5, 45, { passesWaited: 2802, timedOut: 31, meanMs: 4.2 }, 0.92),
+    turnRun('cuda', false, 38, 45.1, null, null, [fallback]),
+    { ...turnRun('cuda', true, 38.6, 44.9, null, 0), result: null },
+  ];
+  const lines = turnResults({ recording: { folder: 'D:\\pc-checks\\pc-check-turn-x-recording', files: 3, bytes: 2.1e9 }, table: TURN_TABLE, runs, saved: 'D:\\bench\\results\\turn-2026-12-23-pc-check-x.json' });
+  assert.deepEqual(lines, [
+    'Recording: D:\\pc-checks\\pc-check-turn-x-recording (3 files, 2.10 GB). It holds camera images and stays on this PC: send only this log.',
+    "bench:hands turn replayed it with Sync render with tracking on, once per engine with the tracker's turn wait off and once on:",
+    ...TURN_TABLE,
+    '',
+    "Each run (median tracking and page fps; turn wait totals from the tracker's turn wait lines; following from the host's pacing lines):",
+    'TensorRT, turn wait off: tracking 41.0 fps, page 45.2 fps, Sync render on | turn wait: no pass waited | host followed tracking in 90% of its pacing reports',
+    'TensorRT, turn wait on: tracking 47.5 fps, page 45.0 fps, Sync render on | turn wait: 2802 passes waited, 31 timed out, mean 4.2 ms | host followed tracking in 92% of its pacing reports',
+    `CUDA, turn wait off: tracking 38.0 fps, page 45.1 fps, Sync render on | turn wait: no pass waited | no host pacing reports | ${fallback}`,
+    'CUDA, turn wait on: its result file 2026-12-23-turn-cuda-wait-on.json was not readable.',
+    '',
+    'Verdict, does the turn wait help:',
+    'TensorRT: yes',
+    'CUDA: not judged: the wait never ran (no pass waited, or the host never followed)',
+    'Comparison file: D:\\bench\\results\\turn-2026-12-23-pc-check-x.json',
+  ]);
+});
+
+test('the turn verdict is read by column heading, and a table without a Wait helps column gives none', () => {
+  const moved = TURN_TABLE.map(line => { const cells = line.split('|').slice(1, -1); return `|${[cells.at(-1), ...cells.slice(0, -1)].join('|')}|`; });
+  assert.deepEqual(turnVerdicts(moved), [{ engine: 'TensorRT', verdict: 'yes' }, { engine: 'CUDA', verdict: 'not judged: the wait never ran (no pass waited, or the host never followed)' }]);
+  assert.equal(turnVerdicts(['| Engine | Tracking fps |', '|---|---|', '| cuda | 38.0 |']), null);
+  assert.equal(turnVerdicts([]), null);
+});
+
+const rootPackageManager = JSON.parse(fs.readFileSync(path.join(folder, '..', '..', 'package.json'), 'utf8')).packageManager;
+const currentTracker = { exists: true, outdated: false, plugins: [{ dir: 'input-tracker', built: true, outdated: false, newestSource: null }, { dir: 'input-tracker/ort-wrapper', built: true, outdated: false, newestSource: null }] };
+
+/** A workspace whose bench:hands is the stand-in in fixtures/, with a built Ascendis. */
+async function standInWorkspace(t, { withoutTurn = false } = {}) {
+  const root = await temporaryDirectory(t, { prefix: 'pc-checks-workspace' });
+  const bench = path.join(folder, 'fixtures', 'bench-hands-stand-in.mjs');
+  fs.writeFileSync(path.join(root, 'package.json'), JSON.stringify({ name: 'stand-in-workspace', private: true, packageManager: rootPackageManager, scripts: { 'bench:hands': `node "${bench}"${withoutTurn ? ' --without-turn' : ''}` } }));
+  const app = path.join(root, 'projects', 'apps', 'ascendis', 'dist');
+  fs.mkdirSync(app, { recursive: true });
+  fs.writeFileSync(path.join(app, 'index.html'), '<!doctype html>');
+  return root;
+}
+
+/** A panel answering the routes the turn check reads: ping, the run state (no app running) and the host it runs. */
+async function standInPanel(t, { workspace, host }) {
+  const server = http.createServer((req, res) => {
+    const body = { '/api/ping': { app: 'xrb-control-panel', workspace }, '/api/run/state': { phase: 'idle' }, '/api/host': host }[req.url];
+    res.writeHead(body ? 200 : 404, { 'content-type': 'application/json' });
+    res.end(JSON.stringify(body ?? { error: 'not found' }));
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  return server.address().port;
+}
+
+/** Runs pc-checks.mjs unattended, as an agent tries a check, and resolves to its exit code, output folder and log. */
+async function runUnattended(t, args) {
+  const out = await temporaryDirectory(t, { prefix: 'pc-checks-out' });
+  const child = spawn(process.execPath, [script, ...args, '--out', out], { env: { ...process.env, XRB_PC_CHECKS_UNATTENDED: '1' }, stdio: ['ignore', 'pipe', 'pipe'] });
+  child.stdout.resume(); child.stderr.resume();
+  const code = await new Promise(resolve => child.on('exit', resolve));
+  const names = fs.readdirSync(out).sort();
+  const log = names.find(name => name.endsWith('.txt'));
+  return { code, out, names, log: log ? fs.readFileSync(path.join(out, log), 'utf8') : '' };
+}
+
+const escape = text => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+// bench:hands runs through cmd.exe and corepack, as on the PC with the cameras.
+const windowsOnly = { skip: process.platform !== 'win32' && 'bench:hands runs through cmd.exe' };
+
+test('the turn check records, replays with bench:hands turn and writes the table, runs and verdict into one log', windowsOnly, async t => {
+  const workspace = await standInWorkspace(t);
+  const exe = path.join(workspace, 'host', 'app-host.exe');
+  const port = await standInPanel(t, { workspace, host: { ...currentTracker, exe } });
+  const { code, out, names, log } = await runUnattended(t, ['turn', '--port', String(port), '--seconds', '10']);
+  assert.equal(code, 0, log);
+  const stamp = /^pc-check-turn-(\d{4}-\d{2}-\d{2}-\d{6})\.txt$/.exec(names.find(name => name.endsWith('.txt')))[1];
+  const recording = path.join(out, `pc-check-turn-${stamp}-recording`);
+  assert.deepEqual(names, [`pc-check-turn-${stamp}-recording`, `pc-check-turn-${stamp}.txt`]);
+  assert.equal(fs.existsSync(path.join(recording, 'manifest.json')), true);
+  for (let n = 1; n <= 7; n++) assert.match(log, new RegExp(`Step ${n} of 7: `));
+  assert.match(log, new RegExp(`Host: ${escape(exe)}, with a current hand tracker build\\.`));
+  assert.match(log, /The workspace's bench:hands has the turn command\./);
+  assert.match(log, new RegExp(escape(`corepack pnpm bench:hands record --seconds 10 --out "${recording}"`)));
+  const app = path.join(workspace, 'projects', 'apps', 'ascendis', 'dist');
+  assert.match(log, new RegExp(escape(`corepack pnpm bench:hands turn --recording "${recording}" --engines tensorrt,cuda --tag pc-check-${stamp} --app-dir "${app}" --host "${exe}"`)));
+  assert.match(log, /Run 1 of 4: TensorRT, turn wait off\.[\s\S]*Run 2 of 4: TensorRT, turn wait on\.[\s\S]*Run 3 of 4: CUDA, turn wait off\.[\s\S]*Run 4 of 4: CUDA, turn wait on\./);
+  const results = log.slice(log.indexOf('Step 7 of 7: results'));
+  assert.match(results, new RegExp(escape(`Recording: ${recording} (2 files, 0.00 GB).`)));
+  assert.match(results, /\| tensorrt \| 41\.0 \| 47\.5 \| 45\.2 \| 45\.0 \| 2802 \(31\) \| 92% \| yes \|/);
+  assert.match(results, /CUDA, turn wait on: tracking 38\.6 fps, page 44\.9 fps, Sync render on \| turn wait: 2290 passes waited, 64 timed out, mean 5\.8 ms \| host followed tracking in 88% of its pacing reports/);
+  assert.match(results, /Verdict, does the turn wait help:\r?\nTensorRT: yes\r?\nCUDA: no: tracking does not rise beyond 5% \(0\.6 fps\), page fps -0\.2\r?\n/);
+  assert.match(results, new RegExp(`bench:hands report of turn-cuda-wait-on-pc-check-${stamp}:\\r?\\n# Hand-load benchmark: turn-cuda-wait-on-pc-check-${stamp}`));
+  assert.match(results, /Finished\. Send this file to the agent:/);
+});
+
+test('the turn check stops before recording when the host or the hand tracker needs Rebuild', windowsOnly, async t => {
+  const workspace = await standInWorkspace(t);
+  const exe = path.join(workspace, 'host', 'app-host.exe');
+  const changed = 'plugins/input-tracker/src/hand_tracker.cpp';
+  const cases = [
+    [{ exe, exists: false, outdated: true, hostProblem: null, plugins: [] }, "Stopped: XR Build's host is not built. Press Rebuild in the panel, then run this again."],
+    [{ exe, exists: true, outdated: true, newestSource: changed, plugins: [{ dir: 'input-tracker', built: true, outdated: true, newestSource: changed }] },
+      `Stopped: The hand tracker plugin needs Rebuild (${changed} changed since it was built). Press Rebuild in the panel, then run this again.`],
+  ];
+  for (const [host, stopped] of cases) {
+    const port = await standInPanel(t, { workspace, host });
+    const { code, names, log } = await runUnattended(t, ['turn', '--port', String(port)]);
+    assert.equal(code, 1);
+    assert.deepEqual(names.filter(name => !name.endsWith('.txt')), [], 'no recording folder');
+    assert.match(log, /Step 2 of 7: checking that this PC has what the comparison needs/);
+    assert.doesNotMatch(log, /recording the cameras/);
+    assert.match(log, new RegExp(escape(stopped)));
+  }
+});
+
+test('the turn check stops before recording when the workspace has no turn command or no Ascendis build', windowsOnly, async t => {
+  const old = await standInWorkspace(t, { withoutTurn: true });
+  const oldPanel = await standInPanel(t, { workspace: old, host: { ...currentTracker, exe: path.join(old, 'host', 'app-host.exe') } });
+  const first = await runUnattended(t, ['turn', '--port', String(oldPanel)]);
+  assert.equal(first.code, 1);
+  assert.deepEqual(first.names.filter(name => !name.endsWith('.txt')), [], 'no recording folder');
+  assert.match(first.log, /Stopped: This workspace's bench:hands has no turn command\. Use Update in the panel menu, then run this again\./);
+
+  const unbuilt = await standInWorkspace(t);
+  fs.rmSync(path.join(unbuilt, 'projects', 'apps', 'ascendis', 'dist'), { recursive: true });
+  const unbuiltPanel = await standInPanel(t, { workspace: unbuilt, host: { ...currentTracker, exe: path.join(unbuilt, 'host', 'app-host.exe') } });
+  const second = await runUnattended(t, ['turn', '--port', String(unbuiltPanel)]);
+  assert.equal(second.code, 1);
+  assert.deepEqual(second.names.filter(name => !name.endsWith('.txt')), [], 'no recording folder');
+  assert.match(second.log, /Stopped: Ascendis has no build in .*, and the replays show Ascendis\. Run Ascendis once in XR Build so it builds, then run this again\./);
 });
