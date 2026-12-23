@@ -72,7 +72,7 @@ test('Publish and Build separate publication from package actions without a stan
   assert.match(platformState, /if \(queued && \(queued\.choice !== write\.choice \|\| queued\.surface !== write\.surface\)\)[\s\S]*?startWrite\(state, projectId, queued\.surface, queued\.choice, queued\.requests\)/, 'only the latest queued Platform choice is persisted after the active save');
   assert.match(app, /async function rebasePlatformChoice[\s\S]*api\('GET', projectUrl\(p\.id\)\)[\s\S]*platformChoiceManifest\(p, latest\.manifest, choice\)[\s\S]*mtimeMs: latest\.manifestMtimeMs/, 'a stale Platform save rebases the choice onto current settings');
   assert.match(platformState, /const \{ surface, choice: rebasing \} = write\.queued \?\? write/, 'a conflicting Platform save retries the latest queued choice');
-  assert.match(platformSave, /async function rebasePlatformWrite\(projectId, surface, choice\) \{\s*await saveRunPlatform\([\s\S]*?rebasePlatformChoice\(/);
+  assert.match(platformSave, /async function rebasePlatformWrite\(projectId, surface, choice\) \{\s*if \(surface === 'build'\) await rebasePlatformChoice\([\s\S]*?else await saveRunPlatform\(/);
   assert.doesNotMatch(platformSave, /Settings changed on disk/, 'background Platform saves never open the generic conflict dialog');
   assert.doesNotMatch(app, /state\.savingPlatform === p\.id \|\| button\.disabled/, 'a pending save does not ignore later Platform clicks');
   assert.match(app, /restore: \(\{ project \}\) => renderPlatformChange\(project\.id, false\)/, 'a failed Platform save shows the controls of what the panel has saved again');

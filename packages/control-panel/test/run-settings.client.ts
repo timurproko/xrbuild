@@ -17,7 +17,8 @@ export async function storeDebugLayouts(workspace: string, more: object[] = []):
 export async function withReceipt(origin: string, method: string, route: string, body?: object): Promise<object | undefined> {
   const app = method === 'POST' ? /^\/api\/projects\/[^/]+(?=\/(?:publish|package|export-source)$)/.exec(route)?.[0] : undefined;
   if (!app) return body;
-  const response = await fetch(new URL(`${app}/portable-run`, origin));
+  // Build and Export package the Build platform's values, so their receipt comes from the Build view, not Run's.
+  const response = await fetch(new URL(`${app}/portable-run${/\/(?:package|export-source)$/.test(route) ? '/build' : ''}`, origin));
   return { receipt: response.ok ? (await response.json() as any).receipt : { platform: 'desktop', revision: '0'.repeat(64) }, ...body };
 }
 /** Stored Debug layouts as a package takes them: admitted once, with the files they need offline. */
