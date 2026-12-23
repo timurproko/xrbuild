@@ -343,6 +343,8 @@ export function createCards(charts) {
       parts.tracking.textContent = hz === null ? NO_VALUE : hz.toFixed(1);
       parts.tracking.className = `app-debug-value${toneClass(TRACKING_FIELD, hz)}`;
     };
+    // The host's frame-rate limit is a session value, shown here with the page's own readings.
+    const showPageCap = () => { if (parts) parts.pageCap.textContent = formatValue(tracking?.pageFpsCap, 'fps'); };
     return {
       mount(element, declaration) {
         const doc = element.ownerDocument, field = (key) => declaration.fields?.find(f => f.key === key) ?? CORE_TOPICS['core.frame'].fields.find(f => f.key === key);
@@ -359,13 +361,15 @@ export function createCards(charts) {
           facts.append(el(doc, 'dt', '', label), value);
           cells[key] = { value, field: { ...field(key), unit } };
         }
+        const pageCap = el(doc, 'dd', 'app-debug-value', NO_VALUE);
+        facts.append(el(doc, 'dt', '', 'Page rate limit'), pageCap);
         const chart = el(doc, 'div', 'app-debug-frame-chart');
         root.append(headline, facts, chart);
         element.appendChild(root);
         const ms = field('frameMs');
         frames = bars(chart, { height: 36, capacity: 120, fitData: true, good: ms?.good, warn: ms?.warn });
-        parts = { fps, tracking: hands, cells, fields: { fps: field('fps') } };
-        showTracking();
+        parts = { fps, tracking: hands, pageCap, cells, fields: { fps: field('fps') } };
+        showTracking(); showPageCap();
       },
       update(values) {
         if (!parts) return;
@@ -380,7 +384,7 @@ export function createCards(charts) {
       },
       companion(topic, values) {
         if (topic !== 'core.session') return;
-        tracking = values; showTracking();
+        tracking = values; showTracking(); showPageCap();
       },
       dispose() { frames?.dispose(); frames = null; parts = null; tracking = null; root?.remove(); root = null; },
     };

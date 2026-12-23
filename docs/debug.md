@@ -273,7 +273,7 @@ sooner. A page already at the render target or slower gets no further cut.
 
 Once tracking recovers the host tries one higher limit at a time. It reverses harmful trials and spaces out retries,
 up to 48 seconds. It also checks whether a previously useful cap still helps when green is unreachable. Three seconds
-without inference restores 60 fps. See **Debug → Session → Page rate limit** and
+without inference restores 60 fps. See **Debug → FPS → Page rate limit** and
 **Frame governor**, or the `[host] frame governor: page` log, for limit changes. A limit is not a measured frame rate.
 
 ### Page frames in step with tracking

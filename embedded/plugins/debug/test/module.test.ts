@@ -401,6 +401,9 @@ test('FPS card shows the host session tracking rate beside the page fps, whichev
   session({ handState: 'off', handsHz: 0 });
   assert.deepEqual(stats()[1], ['Tracking, fps', formatValue(null), 'app-debug-value'], 'hands off shows no value');
   assert.match(card.textContent, /Render time/, 'the card words do not depend on the app runtime');
+  session({ handState: 'running', handsHz: 30, pageFpsCap: 45 });
+  const facts = card.byClass('app-debug-facts')[0].children.map((c: any) => c.textContent);
+  assert.equal(facts[facts.indexOf('Page rate limit') + 1], '45.0 fps', 'the host frame-rate limit reads on the FPS card');
   view.dispose();
   assert.equal([...client.subs.values()].reduce((n, s) => n + s.size, 0), 0, 'the session subscription is released with the card');
 });
