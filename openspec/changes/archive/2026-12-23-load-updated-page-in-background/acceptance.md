@@ -18,7 +18,7 @@ The maintainer integration decision accepts these scenarios:
   "archive": "openspec/changes/archive/2026-12-23-load-updated-page-in-background/",
   "acceptanceManifest": "openspec/changes/archive/2026-12-23-load-updated-page-in-background/acceptance.md",
   "finalizedDate": "2026-12-23",
-  "specBaseSha": "989aee010ae86c8f8dcb02494bf5e250230d8630",
+  "specBaseSha": "511e503566c980ae692c15653ecef73c5fcccfe3",
   "acceptanceScenarios": [
     "During a restart with changed files, Apps keeps scrolling and answering the pointer until the updated page is shown.",
     "The updated page appears with its startup reads finished and the saved scroll, without Reloading or a held frame.",
@@ -27,7 +27,7 @@ The maintainer integration decision accepts these scenarios:
     "Without prerendering, the reload holds the old frame with Reloading until the replacement is ready, as before."
   ],
   "archiveDigest": "14f9dd323bd21594291b7b8cf313bcf961e552b4b9f6e2208041bc7e4aa9a20b",
-  "specDigest": "68a8f78bfd437d96dd2203432c06665dd747379d188b54178f19ad16b17e2232",
+  "specDigest": "19c8cc4bc815cdc3e7b15fc64fe35fd6a701af27cebedab178b61e9df0e123e5",
   "tasksDigest": "f16e06304287296922afad50dfecf9036ab2fc37a0174fa27bca6bfeaf6f6c3a",
   "evidenceDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
   "knownGaps": []
