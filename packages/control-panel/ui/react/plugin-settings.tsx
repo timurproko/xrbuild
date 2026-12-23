@@ -34,7 +34,7 @@ export function SavingSpinner({ id }: { id: string }) {
 export function SettingControl({ setting, value, disabled, form, labelTitle }: { setting: PluginSetting; value: any; disabled: boolean; form?: string; labelTitle?: string }) {
   const link = form ? { form } : {};
   if (setting.type === 'boolean') {
-    return <div className="xrb-stack settings-boolean-field"><label className="toggle"><input type="checkbox" name={setting.key} defaultChecked={!!value} disabled={disabled} {...link} /> {setting.label}</label>{setting.hint ? <Help>{setting.hint}</Help> : null}</div>;
+    return <Field className="settings-boolean-field" label={setting.label} hint={setting.hint}><Switch name={setting.key} defaultChecked={!!value} disabled={disabled} {...link} /></Field>;
   }
   if (setting.type === 'select') {
     const options: string[] = setting.options.map((option: { value: string }) => option.value);
