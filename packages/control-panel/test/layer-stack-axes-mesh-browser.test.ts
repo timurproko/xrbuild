@@ -28,16 +28,23 @@ test('Joint axes beside a running hand mesh redraw the preview only, not the mes
   const descriptor = await run.start(plugin), profile = handProfile({});
   const constraints = { version: 1, key: 'core/constraints', provider: 'core/constraints', filteringPolicy: 'post-filter', settingsVersion: 1, settings: {} };
   try {
-    await withBrowser(async ({ navigate, evaluate, send }) => {
+    await withBrowser(async ({ navigate, evaluate, send, on }) => {
       await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
-      await send('Network.enable'); await send('Network.setBlockedURLs', { urls: ['https://*'] });
+      // https requests (the page's web fonts) are blocked by interception, not by the Network domain: Network events share
+      // this connection with every reply, the running mesh makes about 130 requests a second, and on a loaded runner
+      // Runtime.evaluate replies queued behind those events past their 10 s limit. Interception sends an event only for each
+      // request it blocks.
+      on<{ requestId: string }>('Fetch.requestPaused', ({ requestId }) => void send('Fetch.failRequest', { requestId, errorReason: 'BlockedByClient' }));
+      await send('Fetch.enable', { patterns: [{ urlPattern: 'https://*' }] });
       await navigate(`http://127.0.0.1:${port}/hands/`, `document.body?.dataset.handsView === 'ready'`);
       await evaluate(`(async()=>{window.v=(await import('/hands.js')).handsPage.view;window.meshFrames=[];window.writes=[];const original=fetch;window.fetch=(url,init)=>{if(String(url).endsWith('/frame'))meshFrames.push(JSON.parse(init.body));else if(init?.method&&init.method!=='GET')writes.push(init.method+' '+url);return original(url,init)};await v.setProfile(${JSON.stringify(profile)},{correction:${JSON.stringify(constraints)}});v.beginSession({epoch:'axes-mesh'});v.setMeshRuntime(${JSON.stringify(descriptor)});})()`);
       const frame = decodeMessage(handsMessage([{ id: 1, handedness: 1 }], 0));
       await evaluate(`window.inputFrame=${JSON.stringify(frame)};window.sourceSeq=0;window.feed=setInterval(()=>{const f=structuredClone(inputFrame),at=performance.now();f.hostTimeMs=f.captureTimeMs=at;v.pushFrame({epoch:'axes-mesh',sequence:sourceSeq++,capturePageMs:at,frame:f});},16)`);
       const freshFit = `v.meshStatus === 'Running' && meshFrames.some(f => f.hands.some(h => h.jointFrames))`;
+      // The first fit waits for the sidecar to configure and the hand's shaders to compile under software rendering, which
+      // takes several seconds on a loaded runner, so the wait is bounded by time rather than by a count of polls.
       let fitted = false;
-      for (let i = 0; i < 200 && !(fitted = await evaluate(freshFit)); i++) await sleep(25);
+      for (const deadline = Date.now() + 30000; !(fitted = await evaluate(freshFit)) && Date.now() < deadline;) await sleep(25);
       assert.ok(fitted, 'a fresh fit is drawn from frames with joint frames before toggling the overlay');
       const shot = async () => { await sleep(500); return (await send('Page.captureScreenshot', { format: 'png' })).data as string; };
       // Only the hand's own area of the viewport, so the ticked checkbox in the sidebar cannot make two captures differ.
