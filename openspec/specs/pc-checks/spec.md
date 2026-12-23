@@ -68,6 +68,11 @@ The record check SHALL close any app the panel runs and run the workspace's `pnp
 - **WHEN** the panel's workspace has no `bench:hands` command
 - **THEN** the check stops before opening the cameras and its log says why
 
+#### Scenario: Hand tracker without its bench exe
+
+- **WHEN** `XRB_TRACKER_BENCH_EXE` names no existing file and the workspace's `plugins/input-tracker/bin` has no `input-tracker-bench.exe`
+- **THEN** the check stops before asking the person to record, makes no recording folder, and its log says to use Update, then Rebuild in the panel to rebuild the hand tracker
+
 ### Requirement: The eyewidth check compares Eye width Full and Panel in one run
 
 The `eyewidth` check SHALL start the app once and switch Eye width to Full, then Panel, for that run only, holding each for 40 s while sampling page fps, hand tracking fps and the drawn eye size. It SHALL then keep Panel on screen and ask what the person sees, and write both readings, their difference and the answer into one log.
@@ -115,6 +120,16 @@ The `turn` check SHALL record the cameras as the record check does, then run the
 
 - **WHEN** the panel reports the host is not built, or a hand tracker plugin build older than its source
 - **THEN** the check stops before opening the cameras and its log says to press Rebuild in the panel
+
+#### Scenario: Hand tracker without its bench exe
+
+- **WHEN** `XRB_TRACKER_BENCH_EXE` names no existing file and the workspace's `plugins/input-tracker/bin` has no `input-tracker-bench.exe`
+- **THEN** the check stops at its preflight step, before it closes any app or asks the person to record, and its log says to use Update, then Rebuild in the panel to rebuild the hand tracker
+
+#### Scenario: Bench exe found
+
+- **WHEN** `XRB_TRACKER_BENCH_EXE` names an existing file, or the workspace's `plugins/input-tracker/bin` holds `input-tracker-bench.exe`
+- **THEN** the preflight logs that file and the check goes on to record
 
 #### Scenario: Workspace that cannot replay
 
