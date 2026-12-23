@@ -1,7 +1,5 @@
 // What app.js publishes for the Settings card: plain data (and a few callbacks), never markup. The components draw it.
-import type { SelectModel, SwitchSides } from './design-system/index.ts';
-
-type Attrs = Record<string, string | number | boolean | undefined>;
+import type { Attrs, SelectModel, SwitchSides } from './design-system/index.ts';
 
 export interface RunSwitchModel {
   labelId: string;

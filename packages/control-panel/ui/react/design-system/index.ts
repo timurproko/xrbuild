@@ -17,4 +17,5 @@ export { Switch, type SwitchProps, type SwitchSides } from './switch.tsx';
 export { CollapseButton, FoldingTabControls, Tabs, type TabModel } from './tabs.tsx';
 export { Text, Help, type TextTone, type TextVariant } from './text.tsx';
 export { Tooltip, tip } from './tooltip.tsx';
-export type { Size, Tone, XrbIconName } from './types.ts';
+export { join } from './types.ts';
+export type { Attrs, Size, Tone, XrbIconName } from './types.ts';
