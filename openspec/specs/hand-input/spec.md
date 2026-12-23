@@ -398,6 +398,10 @@ Correction modules SHALL declare `owns-smoothing`, `pre-filter` or, for core mod
 - **WHEN** correction is Off or no correction has been selected
 - **THEN** no correction callback or capture copy runs and existing filtering, prediction, gestures and native signals remain exactly unchanged
 
+#### Scenario: Display lead for an owns-smoothing sample
+- **WHEN** the page samples an owns-smoothing module for a frame that lights the panel 69 ms after its draw
+- **THEN** the module's sample request carries a 69 ms display lead beside the sample time, which already includes it
+
 ### Requirement: Recovery independent of tracking rejection
 When reliable current geometry persistently disagrees with the accepted prediction, capture refinement SHALL compare normal tracking with a measurement-initialized recovery using weaker temporal regularization. Both candidates SHALL use the same current eligible measurements and measurement-based score for selection. Prediction disagreement alone SHALL NOT exclude recovery evidence. Output SHALL remain finite and anatomically feasible.
 
