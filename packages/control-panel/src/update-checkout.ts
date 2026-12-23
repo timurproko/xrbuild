@@ -8,8 +8,9 @@ import { ownProcessBirth, recordedOwnerAlive } from './process-owner.ts';
 
 export const CHECKOUT_JOURNAL = 'xrb-update-checkout';
 export interface Entry { mode: string; oid: string; file: string }
-// `followed` lists workspace data files that take incoming changes; a resumed checkout must protect exactly what the first attempt did.
-interface Journal { version: 1 | 2 | 3; before: string; target: string; branch: string; projected: string; workspaceLock?: boolean; workspaceData?: boolean; followed?: string[] }
+// `followed` lists workspace data files that take incoming changes; `merged` lists edited files that stay as they are during the checkout
+// because the caller merges the incoming change into them afterwards. A resumed checkout must protect exactly what the first attempt did.
+interface Journal { version: 1 | 2 | 3; before: string; target: string; branch: string; projected: string; workspaceLock?: boolean; workspaceData?: boolean; followed?: string[]; merged?: string[] }
 export const records = (text: string) => text.split('\0').filter(Boolean);
 export const treeEntries = (text: string): Entry[] => records(text).map(record => {
   const match = /^(\d+) (?:blob|commit) ([0-9a-f]+)\t([\s\S]+)$/.exec(record);
@@ -21,9 +22,9 @@ const overlaps = (a: string, b: string) => key(a) === key(b) || key(a).startsWit
 export const keptWorkspacePath = (file: string) => /^(?:pnpm-lock\.yaml|projects|config|\.xrb-layout\.lock)$/.test(key(file))
   || /^xrb-(?:plugins|panel)\.json(?:$|\.lock$|\.[^/]+\.tmp$)/.test(key(file))
   || /^\.xrb-manifest-[^/]+\.tmp$/.test(key(file)) || key(file).startsWith('projects/') || key(file).startsWith('config/');
-const protectedBy = (journal: { workspaceLock?: boolean; workspaceData?: boolean; followed?: string[] }) => {
-  const followed = new Set((journal.followed ?? []).map(key));
-  return (file: string) => journal.workspaceData !== false && keptWorkspacePath(file) && !followed.has(key(file))
+const protectedBy = (journal: { workspaceLock?: boolean; workspaceData?: boolean; followed?: string[]; merged?: string[] }) => {
+  const followed = new Set((journal.followed ?? []).map(key)), merged = new Set((journal.merged ?? []).map(key));
+  return (file: string) => merged.has(key(file)) || journal.workspaceData !== false && keptWorkspacePath(file) && !followed.has(key(file))
     && (journal.workspaceLock !== false || key(file) !== 'pnpm-lock.yaml');
 };
 
@@ -38,7 +39,7 @@ export class CheckoutRefusal extends Error {
   }
 }
 export interface CheckoutOptions {
-  git: GitRunner; workspace: boolean; workspaceLock?: boolean; journaled?: boolean; followed?: string[]; before: string; target: string; branch: string;
+  git: GitRunner; workspace: boolean; workspaceLock?: boolean; journaled?: boolean; followed?: string[]; merged?: string[]; before: string; target: string; branch: string;
   ensureUnchanged: () => Promise<void>; line: (line: string) => void;
 }
 export function commands(dir: string, git: GitRunner, index?: string) {
@@ -155,7 +156,7 @@ function parseJournal(text: string): Journal {
   if (![1, 2, 3].includes(value.version) || ![value.before, value.target, value.projected].every(sha => typeof sha === 'string' && /^[0-9a-f]{40,64}$/.test(sha))
     || typeof value.branch !== 'string' || value.workspaceLock !== undefined && typeof value.workspaceLock !== 'boolean'
     || value.workspaceData !== undefined && typeof value.workspaceData !== 'boolean'
-    || value.followed !== undefined && !(Array.isArray(value.followed) && value.followed.every(file => typeof file === 'string')))
+    || [value.followed, value.merged].some(list => list !== undefined && !(Array.isArray(list) && list.every(file => typeof file === 'string'))))
     throw new Error('Invalid Update checkout journal; it was preserved');
   return value;
 }
@@ -170,7 +171,7 @@ async function readJournal(root: string): Promise<Journal | null> {
     if (next !== null) {
       // A partial old next write is disposable: the published immutable fields remain authoritative.
       let candidate: Journal | null = null; try { candidate = parseJournal(next); } catch { /* interrupted old write */ }
-      if (candidate && ['before', 'target', 'branch', 'projected', 'workspaceLock', 'workspaceData', 'followed'].some(field => JSON.stringify(candidate![field as keyof Journal]) !== JSON.stringify(journal[field as keyof Journal])))
+      if (candidate && ['before', 'target', 'branch', 'projected', 'workspaceLock', 'workspaceData', 'followed', 'merged'].some(field => JSON.stringify(candidate![field as keyof Journal]) !== JSON.stringify(journal[field as keyof Journal])))
         throw new Error('Conflicting Update journal.next; both records were preserved');
     }
     return journal;
@@ -351,8 +352,9 @@ export async function checkoutFetchedCommit(dir: string, options: CheckoutOption
     const old = new Map(oldEntries.map(entry => [entry.file, `${entry.mode} ${entry.oid}`]));
     const staged = new Set([...base.keys(), ...old.keys()].filter(file => protect(file) && base.get(file) !== old.get(file)));
     await replaceEntries(dir, git, final, [...fetchedEntries.filter(entry => !staged.has(entry.file)), ...oldEntries.filter(entry => staged.has(entry.file))], protect);
-    const followed = options.followed?.length ? options.followed : undefined;
-    const journal: Journal = { version: followed ? 3 : 2, before, target, branch, projected, workspaceLock: options.workspaceLock, workspaceData: options.workspace, ...(followed ? { followed } : {}) };
+    const followed = options.followed?.length ? options.followed : undefined, merged = options.merged?.length ? options.merged : undefined;
+    const journal: Journal = { version: followed || merged ? 3 : 2, before, target, branch, projected, workspaceLock: options.workspaceLock, workspaceData: options.workspace,
+      ...(followed ? { followed } : {}), ...(merged ? { merged } : {}) };
     await options.ensureUnchanged();
     await durableWrite(path.join(prep, 'journal.json'), JSON.stringify(journal));
     await fs.rename(prep, root); // all recovery inputs become visible together, never a partially written journal

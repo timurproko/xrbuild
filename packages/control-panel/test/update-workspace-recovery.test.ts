@@ -42,41 +42,36 @@ test('Update recreates an absent local default or repairs its missing tracking w
   });
 });
 
-// A default branch with commits of its own and no default tracking is still kept in place as a notice; every other
-// branch takes the update (update-live-branch.test.ts).
-test('Update keeps an unmerged default branch in place and explains why in a notice', async t => {
-  for (const kind of ['unmerged default'] as const) await t.test(kind, async t => {
-    const f = await fixture(t), dir = f.workspace.checkout;
-    if (kind !== 'unmerged default') git(dir, 'switch', '-qc', topic);
-    const file = kind === 'untracked' ? 'app-draft.json' : 'shared.txt';
-    await fs.writeFile(path.join(dir, file), 'Local app settings\n');
-    if (kind !== 'untracked') git(dir, 'add', '--', file);
-    if (kind.startsWith('unmerged')) git(dir, 'commit', '-qm', 'Save local app settings');
-    if (kind === 'unmerged default') git(dir, 'switch', '--no-track', '-qc', topic, 'origin/main');
-    await f.workspace.publish('other.txt', 'Remote app defaults\n');
-    const before = await snapshot(dir), localDefault = git(dir, 'rev-parse', 'main');
-    const localFile = await fs.readFile(path.join(dir, file), 'utf8');
-    const result = await runUpdate(dir, f.ctx, { core: f.core.checkout, git: f.runner });
-    assert.equal(result.state, 'up-to-date');
-    assert.equal(result.title, 'Already up to date');
-    const notice = keptWorkspaceNotice({ kind: 'update', state: 'done', result });
-    assert.ok(notice);
-    assert.equal(notice.title, 'Workspace stayed on its branch');
-    // Nothing new reached the workspace, so no plugin build waits on it; the default holds the unmerged commit there.
-    assert.equal(notice.message, kind === 'unmerged default' ? 'Branch main contains commits not on origin/main and was left in place.'
-      : kind === 'unmerged commit' ? `Branch ${topic} contains commits not on origin/main and was left in place.`
-      : `Branch ${topic} has uncommitted changes and was left in place.`);
-    assert.match(notice.details, /preserve local work, switch safely to main tracking origin\/main, then retry Update/);
-    assert.deepEqual(await snapshot(dir), before);
-    assert.equal(git(dir, 'rev-parse', 'main'), localDefault);
-    assert.equal(await fs.readFile(path.join(dir, file), 'utf8'), localFile);
-    assert.equal(git(dir, 'config', '--local', '--get-regexp', '^branch[.]'), 'branch.main.remote origin\nbranch.main.merge refs/heads/main');
-  });
+// A clean branch is only returned to the default when the local default holds nothing unmerged; otherwise the branch stays
+// and the quiet notice says why. Branches with uncommitted work or commits take the update (update-live-branch.test.ts).
+const keepUnmergedDefault = async (f: Awaited<ReturnType<typeof fixture>>) => {
+  const dir = f.workspace.checkout;
+  await fs.writeFile(path.join(dir, 'shared.txt'), 'Local app settings\n');
+  git(dir, 'add', '--', 'shared.txt'); git(dir, 'commit', '-qm', 'Save local app settings');
+  git(dir, 'switch', '--no-track', '-qc', topic, 'origin/main');
+};
+
+test('Update keeps a clean branch in place when the local default has unmerged commits and explains why in a notice', async t => {
+  const f = await fixture(t), dir = f.workspace.checkout;
+  await keepUnmergedDefault(f);
+  await f.workspace.publish('other.txt', 'Remote app defaults\n');
+  const before = await snapshot(dir), localDefault = git(dir, 'rev-parse', 'main');
+  const result = await runUpdate(dir, f.ctx, { core: f.core.checkout, git: f.runner });
+  assert.equal(result.state, 'up-to-date');
+  assert.equal(result.title, 'Already up to date');
+  const notice = keptWorkspaceNotice({ kind: 'update', state: 'done', result });
+  assert.ok(notice);
+  assert.equal(notice.title, 'Workspace stayed on its branch');
+  assert.equal(notice.message, 'Branch main contains commits not on origin/main and was left in place.');
+  assert.match(notice.details, /preserve local work, switch safely to main tracking origin\/main, then retry Update/);
+  assert.deepEqual(await snapshot(dir), before);
+  assert.equal(git(dir, 'rev-parse', 'main'), localDefault);
+  assert.equal(git(dir, 'config', '--local', '--get-regexp', '^branch[.]'), 'branch.main.remote origin\nbranch.main.merge refs/heads/main');
 });
 
-// Reported defect: an Update that advanced core while keeping the workspace on its branch ended in "Update needs attention"
+// Reported defect: an Update that advanced core past a workspace on its own branch ended in "Update needs attention"
 // with a Restart button, instead of the automatic restart a successful core Update gets.
-test('Update advances core past a workspace kept on its branch and asks for the automatic restart', async t => {
+test('Update advances core past a workspace branch with uncommitted work and asks for the automatic restart', async t => {
   const f = await fixture(t), dir = f.workspace.checkout;
   git(dir, 'switch', '-qc', topic);
   await fs.writeFile(path.join(dir, 'app-draft.json'), 'Local app settings\n');
@@ -94,8 +89,7 @@ test('Update advances core past a workspace kept on its branch and asks for the 
 // Only the kept workspace became a notice: a core that cannot update still fails the Update and opens the attention dialog.
 test('a core refusal still fails the Update when the workspace is also kept on its branch', async t => {
   const f = await fixture(t), dir = f.workspace.checkout;
-  git(dir, 'switch', '-qc', topic);
-  await fs.writeFile(path.join(dir, 'app-draft.json'), 'Local app settings\n');
+  await keepUnmergedDefault(f);
   await f.core.publish('shared.txt', 'Remote core change\n');
   await fs.writeFile(path.join(f.core.checkout, 'shared.txt'), 'Local core edit\n');
   await assert.rejects(runUpdate(dir, f.ctx, { core: f.core.checkout, git: f.runner }), (error: unknown) => {

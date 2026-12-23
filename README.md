@@ -287,7 +287,8 @@ edited are merged cleanly or held. A workspace on a live branch takes origin's d
 fast-forwards, or gets a merge commit when the branch has commits of its own, and uncommitted work stays. A conflicting
 merge leaves the workspace untouched and names the files in Logs and the Update tooltip. A workspace with unsuitable
 upstream tracking can return to origin's default branch when it has no uncommitted changes or commits outside that
-branch. When it cannot update safely for another reason, the dialog explains why. The other checkout is still attempted, and any
+branch. A branch whose local default has unmerged commits stays in place with a quiet notice; when the workspace cannot
+update safely for another reason, the dialog explains why. The other checkout is still attempted, and any
 failure shows both results.
 The compact result has one short line per repository; full revisions and steps stay in View job.
 Independent core setup/build continues if workspace source needs attention; only dependent work is deferred.

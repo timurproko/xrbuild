@@ -316,6 +316,36 @@ for (const mode of ['idle', 'app run'] as const) test(`Update with uncommitted w
   });
 });
 
+// XR2-445: a workspace branch that conflicts with the fetched default is held, not failed. Core still updates and the panel
+// restarts by itself; Logs name the files (carried across the restart) and no toast or attention dialog opens.
+test('Update that holds a conflicting workspace branch names the files in Logs after the restart and stays quiet', options, async t => {
+  const f = await activationFixture(t), dir = f.workspace.checkout;
+  git(dir, 'switch', '-qc', 'feature/live');
+  await fs.writeFile(path.join(dir, 'shared.txt'), 'mine\n');
+  git(dir, 'commit', '-qam', 'Checkpoint: shared');
+  await f.workspace.publish('shared.txt', 'theirs\n');
+  const workspace = () => [git(dir, 'symbolic-ref', 'HEAD'), git(dir, 'rev-parse', 'HEAD'), git(dir, 'status', '--porcelain')];
+  const before = workspace();
+  await withBrowser(async ({ navigate, evaluate }) => {
+    await navigate(f.url, appsReady);
+    await until(() => f.original.hub.size > 0, 'Apps event stream connected');
+    await evaluate(`window.__updateOldDocument = true; ${olderFiles};
+      new MutationObserver(() => { if (document.querySelector('[data-xrb-error-dialog][open]')) sessionStorage.setItem('test-error-dialog', '1'); })
+        .observe(document.body, { childList: true, subtree: true, attributes: true }); void 0;`);
+    const updated = new Promise<{ state: string }>(resolve => f.original.panel.jobs.on('end', job => { if (job.kind === 'update') resolve(job); }));
+    await evaluate(`import('/rebuild-dialog.js').then(({ updateInPlace }) => { void updateInPlace(location.origin); })`);
+    assert.equal((await updated).state, 'done');
+    await until(() => !!f.replacement()?.server.listening, 'replacement listening');
+    await until(() => evaluate(`!window.__updateOldDocument && !!document.xrbStatusBar`), 'the reloaded page is up');
+    await evaluate(`document.querySelector('[data-console-item="log"]').click()`);
+    await until(() => evaluate(`document.querySelector('#activity-log').innerText.includes('conflicts with it in shared.txt')`), 'Logs names the held file after the restart');
+    assert.equal(await evaluate(`!!document.querySelector('[data-toast-id="update-notice"]')`), false, 'no toast');
+    assert.equal(await evaluate(`sessionStorage.getItem('test-error-dialog')`), null, 'no attention dialog opened');
+    assert.equal(f.oldRestarts(), 1);
+    assert.deepEqual(workspace(), before);
+  });
+});
+
 // Reported defect: with nothing new to apply and the workspace kept on its branch, every Update opened "Update needs
 // attention", and its Retry ran the same Update into the same dialog again until the page was reloaded.
 test('Updating again with uncommitted work on a workspace branch stays quiet and never opens the attention dialog or offers Retry', options, async t => {

@@ -5,7 +5,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import type { GitRunner } from './update.ts';
-import { commands, key, records, treeEntries, type Entry } from './update-checkout.ts';
+import { commands, key, keptWorkspacePath, records, treeEntries } from './update-checkout.ts';
 
 export type MergeOutcome = { conflicts: string[] } | { commit: string };
 
@@ -25,12 +25,11 @@ export async function mergeFetched(dir: string, git: GitRunner, before: string, 
   return { commit: result.output.trim() };
 }
 
-export interface ProjectMerge { file: string; content: Buffer; original: Buffer }
 export interface ProjectPlan {
   /** Tracked projects/ files the person has not changed: they take the incoming change like any source file. */
   followed: string[];
-  /** Files the person changed and incoming also changed, merged cleanly into the working copy after the checkout. */
-  merges: ProjectMerge[];
+  /** Files the person changed and incoming also changed: merged into the working copy after the checkout, from the bytes it has then. */
+  merges: string[];
   /** Files whose changes clash on the same lines; the workspace is held. */
   conflicts: string[];
 }
@@ -39,63 +38,92 @@ const isProject = (file: string) => key(file).startsWith('projects/');
 const regularModes = new Set(['100644', '100755']);
 
 /**
- * Decides, per tracked file under projects/ that the update changes, whether it follows the incoming change.
- * Staged edits, deliberate deletions and paths that exist untracked or ignored stay protected: the checkout keeps them.
+ * Decides, per file the update changes, how the incoming change reaches the working copy.
+ * Tracked projects/ files the person has not changed follow it; staged project edits, deliberate project deletions and paths
+ * that exist untracked or ignored stay protected: the checkout keeps them. Elsewhere, a file the person edited is merged with
+ * the incoming change, and an edit that cannot be (an untracked file at an incoming path, a deleted or changed-type file,
+ * a same-line clash) holds the branch, so the checkout never refuses halfway.
  */
-export async function planProjectFiles(dir: string, git: GitRunner, before: string, landing: string): Promise<ProjectPlan> {
+export async function planWorkingCopy(dir: string, git: GitRunner, before: string, landing: string): Promise<ProjectPlan> {
   const { checked } = commands(dir, git);
-  const changed = records(await checked(['diff-tree', '--no-renames', '--no-commit-id', '--name-only', '-r', '-z', before, landing])).filter(isProject);
+  const changed = records(await checked(['diff-tree', '--no-renames', '--no-commit-id', '--name-only', '-r', '-z', before, landing]))
+    .filter(file => isProject(file) || !keptWorkspacePath(file));
   const plan: ProjectPlan = { followed: [], merges: [], conflicts: [] };
   if (!changed.length) return plan;
-  const side = async (commit: string) => new Map(treeEntries(await checked(['ls-tree', '-rz', commit, '--', 'projects'])).map(entry => [key(entry.file), entry]));
+  const side = async (commit: string) => new Map(treeEntries(await checked(['ls-tree', '-rz', commit])).map(entry => [key(entry.file), entry]));
   const was = await side(before), will = await side(landing);
   const staged = new Set(records(await checked(['diff', '--cached', '--name-only', '-z'])).map(key));
   const edited = new Set(records(await checked(['diff', '--name-only', '-z'])).map(key));
   const present = (file: string) => fs.lstat(path.join(dir, file)).then(() => true, error => { if (['ENOENT', 'ENOTDIR'].includes(error.code)) return false; throw error; });
-  const candidates: Array<{ file: string; base: Entry; theirs: Entry }> = [];
+  const candidates: Array<{ file: string }> = [];
   for (const file of changed) {
-    const old = was.get(key(file)), next = will.get(key(file));
+    const old = was.get(key(file)), next = will.get(key(file)), touched = staged.has(key(file)) || edited.has(key(file));
+    const mergeable = !!old && !!next && old.mode === next.mode && regularModes.has(old.mode) && await present(file);
+    if (!isProject(file)) {
+      if (touched && mergeable) candidates.push({ file });
+      else if (touched) plan.conflicts.push(file);
+      else if (!old && await present(file)) plan.conflicts.push(file);
+      continue;
+    }
     if (staged.has(key(file))) continue;
     if (edited.has(key(file))) {
-      if (old && next && old.mode === next.mode && regularModes.has(old.mode) && await present(file)) candidates.push({ file, base: old, theirs: next });
+      if (mergeable) candidates.push({ file });
       continue;
     }
     if (!old && await present(file)) continue;
     plan.followed.push(file);
   }
   if (!candidates.length) return plan;
+  const clashed = new Set((await mergeIntoWorkingCopy(dir, git, before, landing, candidates.map(candidate => candidate.file), false)).clashed);
+  for (const { file } of candidates) (clashed.has(file) ? plan.conflicts : plan.merges).push(file);
+  return plan;
+}
+
+/**
+ * Three-way merges `base`→`theirs` into each file's current working bytes with `git merge-file`; it exits 0 only when no
+ * hunk clashes (a binary file fails too). With `write`, a clean result replaces the file atomically so an interrupted write
+ * never loses the only copy of the person's edit. Running it again on an already merged file is clean and changes nothing.
+ */
+export async function mergeIntoWorkingCopy(dir: string, git: GitRunner, base: string, theirs: string, files: string[], write: boolean): Promise<{ merged: string[]; clashed: string[] }> {
+  const result = { merged: [] as string[], clashed: [] as string[] };
+  if (!files.length) return result;
   const scratch = await fs.mkdtemp(path.join(os.tmpdir(), 'xrb-update-merge-'));
   try {
     // checkout-index writes the exact bytes with the working copy's line-ending rules, which Git's blob output to a pipe would not.
     const extract = async (commit: string, name: string) => {
       const index = path.join(scratch, `${name}.index`), out = `${path.join(scratch, name)}/`;
       await commands(dir, git, index).checked(['read-tree', commit]);
-      await commands(dir, git, index).checked(['checkout-index', '-f', `--prefix=${out}`, '--', ...candidates.map(candidate => candidate.file)]);
+      await commands(dir, git, index).checked(['checkout-index', '-f', `--prefix=${out}`, '--', ...files]);
       return out;
     };
-    const base = await extract(before, 'base'), theirs = await extract(landing, 'theirs');
-    for (const { file } of candidates) {
-      const ours = path.join(scratch, 'ours', file), original = await fs.readFile(path.join(dir, file));
+    const baseDir = await extract(base, 'base'), theirsDir = await extract(theirs, 'theirs');
+    for (const file of files) {
+      const ours = path.join(scratch, 'ours', file), target = path.join(dir, file);
       await fs.mkdir(path.dirname(ours), { recursive: true });
-      await fs.writeFile(ours, original);
-      // git merge-file edits the first file in place and exits 0 only when no hunk clashes; a binary file fails too.
-      const merged = await commands(dir, git).run(['merge-file', ours, path.join(base, file), path.join(theirs, file)]);
-      if (merged.code === 0) plan.merges.push({ file, content: await fs.readFile(ours), original });
-      else plan.conflicts.push(file);
+      await fs.copyFile(target, ours);
+      const merged = await commands(dir, git).run(['merge-file', ours, path.join(baseDir, file), path.join(theirsDir, file)]);
+      if (merged.code !== 0) { result.clashed.push(file); continue; }
+      if (write) {
+        const next = `${target}.xrb-merge-${process.pid}`, mode = (await fs.stat(target)).mode;
+        try { await fs.copyFile(ours, next); await fs.chmod(next, mode); await fs.rename(next, target); } finally { await fs.rm(next, { force: true }); }
+      }
+      result.merged.push(file);
     }
   } finally { await fs.rm(scratch, { recursive: true, force: true }); }
-  return plan;
+  return result;
 }
 
-/** Writes the clean merges into the working copy; a file edited since the plan was made is left as the person has it. */
-export async function applyProjectMerges(dir: string, merges: ProjectMerge[]): Promise<{ merged: string[]; skipped: string[] }> {
-  const merged: string[] = [], skipped: string[] = [];
-  for (const merge of merges) {
-    const file = path.join(dir, merge.file);
-    const current = await fs.readFile(file).catch(() => null);
-    if (!current?.equals(merge.original)) { skipped.push(merge.file); continue; }
-    await fs.writeFile(file, merge.content);
-    merged.push(merge.file);
-  }
-  return { merged, skipped };
+/** Files the person edited without staging, that an interrupted Update moved from `from` to `to` and the checkout kept as they were. */
+export async function interruptedProjectEdits(dir: string, git: GitRunner, from: string, to: string, retained: string[]): Promise<string[]> {
+  const { checked } = commands(dir, git);
+  const candidates = retained.filter(file => isProject(file) || !keptWorkspacePath(file));
+  if (!candidates.length) return [];
+  const tree = async (commit: string) => new Map(treeEntries(await checked(['ls-tree', '-rz', commit])).map(entry => [key(entry.file), entry]));
+  const was = await tree(from), will = await tree(to);
+  const staged = new Set(records(await checked(['diff', '--cached', '--name-only', '-z'])).map(key));
+  const edited = new Set(records(await checked(['diff', '--name-only', '-z'])).map(key));
+  return candidates.filter(file => {
+    const old = was.get(key(file)), next = will.get(key(file));
+    return !staged.has(key(file)) && edited.has(key(file)) && old && next && old.mode === next.mode && regularModes.has(old.mode);
+  });
 }

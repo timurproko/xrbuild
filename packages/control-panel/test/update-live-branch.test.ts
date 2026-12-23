@@ -3,6 +3,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { test } from 'node:test';
 import { runUpdate, workspaceUpdateStatus } from '../src/update.ts';
+import { mergeIntoWorkingCopy, planWorkingCopy } from '../src/update-live.ts';
 import { fixture, git, snapshot } from './helpers/update-fixture.ts';
 
 type Fixture = Awaited<ReturnType<typeof fixture>>;
@@ -93,11 +94,17 @@ test('a conflicting branch commit writes nothing to the workspace, still updates
   assert.equal(f.core.head(), coreTarget);
   const workspace = result.repositories.find(repo => repo.role === 'workspace')!;
   assert.equal(workspace.state, 'up-to-date');
+  assert.equal(result.title, 'Updated; workspace branch needs a merge');
+  assert.match(result.repositoryLines.find(line => line.startsWith('Workspace'))!, /left as it is; origin\/main conflicts with it in shared\.txt/);
   assert.deepEqual(workspace.held, ['shared.txt']);
   assert.equal(workspace.recoveryBlock, undefined);
   assert.ok(f.lines.some(line => /conflicts with it in "shared\.txt"/.test(line)));
   const status = await workspaceUpdateStatus(dir, f.runner, f.core.checkout);
   assert.deepEqual(status.held, ['shared.txt']);
+  // Checkpoint commits come often on a live branch; the held files stay named until the fetched default is merged.
+  await write(f, 'mine.txt', 'Another checkpoint\n');
+  git(dir, 'add', 'mine.txt'); git(dir, 'commit', '-qm', 'Checkpoint: more');
+  assert.deepEqual((await workspaceUpdateStatus(dir, f.runner, f.core.checkout)).held, ['shared.txt']);
   assert.equal(await read(f, 'draft.txt'), 'Untracked draft\n');
 });
 
@@ -116,6 +123,98 @@ test('project files take incoming changes unless the person changed them; a file
   assert.equal(git(dir, 'status', '--porcelain'), 'M projects/app/edited.txt\n?? draft.txt');
   assert.equal(git(dir, 'diff', '--', 'projects/app/edited.txt').includes('-e\n+E local'), true);
   assert.equal(result.repositories.find(repo => repo.role === 'workspace')?.retained?.length ?? 0, 0);
+});
+
+test('a project file clash on a branch with its own commits holds it without claiming a merge', async t => {
+  const f = await fixture(t), dir = f.workspace.checkout;
+  await seedProjects(f);
+  await write(f, 'mine.txt', 'Checkpoint\n');
+  git(dir, 'add', '.'); git(dir, 'commit', '-qm', 'Checkpoint: app work');
+  await write(f, 'projects/app/clash.txt', 'x\nlocal\nz\n');
+  await publish(f, { 'projects/app/clash.txt': 'x\nremote\nz\n' });
+  const before = await snapshot(dir);
+  const result = await update(f);
+  assert.deepEqual(await snapshot(dir), before);
+  const workspace = result.repositories.find(repo => repo.role === 'workspace')!;
+  assert.deepEqual(workspace.held, ['projects/app/clash.txt']);
+  assert.equal(workspace.merged, undefined);
+  assert.equal(f.lines.some(line => /merged origin\/main into/.test(line)), false);
+});
+
+test('a staged project edit stays protected and the result line names the merge', async t => {
+  const f = await fixture(t), dir = f.workspace.checkout;
+  await seedProjects(f);
+  await write(f, 'mine.txt', 'Checkpoint\n');
+  git(dir, 'add', '.'); git(dir, 'commit', '-qm', 'Checkpoint: app work');
+  await write(f, 'projects/app/edited.txt', 'a\nb\nc\nd\nE staged\n');
+  git(dir, 'add', 'projects/app/edited.txt');
+  await publish(f, { 'projects/app/edited.txt': 'A remote\nb\nc\nd\ne\n' });
+  const result = await update(f);
+  assert.equal(await read(f, 'projects/app/edited.txt'), 'a\nb\nc\nd\nE staged\n');
+  assert.deepEqual(result.repositories.find(repo => repo.role === 'workspace')?.retained, ['projects/app/edited.txt']);
+  assert.match(result.repositoryLines.find(line => line.startsWith('Workspace'))!, /^Workspace: merged origin\/main into ascendis\/live-2026-12-22, [0-9a-f]{7} → [0-9a-f]{7}/);
+});
+
+// XR2-446 answer outside_projects = merge: an edit outside projects/ that incoming also changed merges on different lines.
+const seedPlugin = async (f: Fixture) => {
+  await publish(f, { 'plugins/tracker/main.cs': 'a\nb\nc\nd\ne\n' });
+  git(f.workspace.checkout, 'pull', '-q', '--ff-only');
+  git(f.workspace.checkout, 'switch', '-q', '--track', '-c', topic, 'origin/main');
+};
+
+test('an uncommitted edit outside projects merges with the incoming change on other lines', async t => {
+  const f = await fixture(t), dir = f.workspace.checkout;
+  await seedPlugin(f);
+  await write(f, 'plugins/tracker/main.cs', 'a\nb\nc\nd\nE local\n');
+  const target = await publish(f, { 'plugins/tracker/main.cs': 'A remote\nb\nc\nd\ne\n' });
+  const result = await update(f);
+  assert.equal(result.state, 'updated');
+  assert.equal(f.workspace.head(), target);
+  assert.equal(await read(f, 'plugins/tracker/main.cs'), 'A remote\nb\nc\nd\nE local\n');
+  assert.equal(git(dir, 'status', '--porcelain'), 'M plugins/tracker/main.cs');
+  assert.equal(git(dir, 'diff', '--', 'plugins/tracker/main.cs').includes('-e\n+E local'), true);
+});
+
+test('an uncommitted edit outside projects that clashes on the same lines holds the workspace', async t => {
+  const f = await fixture(t), dir = f.workspace.checkout;
+  await seedPlugin(f);
+  await write(f, 'plugins/tracker/main.cs', 'a\nb\nlocal\nd\ne\n');
+  await publish(f, { 'plugins/tracker/main.cs': 'a\nb\nremote\nd\ne\n', 'shared.txt': 'two\n' });
+  const before = await snapshot(dir);
+  const result = await update(f);
+  assert.deepEqual(await snapshot(dir), before);
+  assert.deepEqual(result.repositories.find(repo => repo.role === 'workspace')?.held, ['plugins/tracker/main.cs']);
+  assert.equal(await read(f, 'shared.txt'), 'one\n');
+});
+
+test('an untracked file or a deleted file at an incoming path outside projects holds the workspace instead of failing', async t => {
+  for (const kind of ['untracked', 'deleted'] as const) await t.test(kind, async t => {
+    const f = await fixture(t), dir = f.workspace.checkout;
+    await seedPlugin(f);
+    if (kind === 'deleted') await fs.rm(path.join(dir, 'plugins/tracker/main.cs'));
+    else await write(f, 'plugins/tracker/new.cs', 'my own file\n');
+    await publish(f, kind === 'deleted' ? { 'plugins/tracker/main.cs': 'a\nb\nc\nd\nE remote\n' } : { 'plugins/tracker/new.cs': 'incoming\n' });
+    const before = await snapshot(dir);
+    const result = await update(f);
+    assert.equal(result.state, 'up-to-date');
+    assert.deepEqual(await snapshot(dir), before);
+    assert.deepEqual(result.repositories.find(repo => repo.role === 'workspace')?.held, [kind === 'deleted' ? 'plugins/tracker/main.cs' : 'plugins/tracker/new.cs']);
+  });
+});
+
+test('a project file edited after the plan was made still receives the incoming change', async t => {
+  const f = await fixture(t), dir = f.workspace.checkout;
+  await seedProjects(f);
+  await write(f, 'projects/app/edited.txt', 'a\nb\nc\nd\nE local\n');
+  const before = f.workspace.head(), target = await publish(f, { 'projects/app/edited.txt': 'A remote\nb\nc\nd\ne\n' });
+  git(dir, 'fetch', '-q', 'origin');
+  const plan = await planWorkingCopy(dir, f.runner, before, target);
+  assert.deepEqual(plan.merges, ['projects/app/edited.txt']);
+  await write(f, 'projects/app/edited.txt', 'a\nb\nC edited meanwhile\nd\nE local\n');
+  const applied = await mergeIntoWorkingCopy(dir, f.runner, before, target, plan.merges, true);
+  assert.deepEqual(applied, { merged: ['projects/app/edited.txt'], clashed: [] });
+  assert.equal(await read(f, 'projects/app/edited.txt'), 'A remote\nb\nC edited meanwhile\nd\nE local\n');
+  assert.deepEqual((await fs.readdir(path.join(dir, 'projects/app'))).sort(), ['clash.txt', 'edited.txt', 'unchanged.txt']);
 });
 
 test('a project file both sides changed on the same lines holds the workspace untouched', async t => {
