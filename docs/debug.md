@@ -70,8 +70,9 @@ Machine, Renderer and System tell a CPU limit from a GPU limit, a memory problem
 - **Machine** figures are system-wide, as Task Manager shows them, not only this app. GPU load is the busiest engine
   of the adapter the host renders on, and video memory is that adapter's dedicated memory. CPU and GPU load need two
   samples, so they appear one second after the card is shown. A figure this machine cannot measure stays dimmed with -- (logged once in the app's log) while the others keep updating. Packaged apps measure it too.
-  Drives are the fixed drives with a letter: internal disks and most external ones, not removable, optical, network or
-  substituted (`subst`) drives. Used space is the total minus the free space, as File Explorer shows it, read with the
+  Drives are the fixed drives with a letter, each volume once under its own letter: internal disks and most external
+  ones, not removable, optical or network drives, and no alias letter such as a `subst` of another drive or a second
+  letter for the same volume. Used space is the total minus the free space, as File Explorer shows it, read with the
   other figures once a second on the host's own thread. A drive the host cannot read, such as a locked encrypted one,
   has no row; while no app runs the rows stay in place with --.
 - **Renderer** counts every eye pass, so a 3D frame of 100 draw calls per eye shows 200. The SDK reads the

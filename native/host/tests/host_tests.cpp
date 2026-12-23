@@ -8,8 +8,10 @@
 #include <mutex>
 #include <cstring>
 #include <cstdio>
+#include <cwchar>
 #include <cwctype>
 #include <map>
+#include <set>
 #include <string>
 #include <thread>
 #include <filesystem>
@@ -1358,6 +1360,28 @@ static void testLocalDrives() {
     EXPECT(d.total == total && apart < (1ull << 30));
   }
   EXPECT(listed == 1);
+  // Each volume once: no listed letter is a subst, and no two listed letters reach the same volume.
+  std::set<std::wstring> volumes;
+  for (const machine::Drive& d : drives) {
+    const wchar_t letterRoot[] = {wchar_t(d.letter), L':', L'\\', 0}, name[] = {wchar_t(d.letter), L':', 0};
+    wchar_t device[MAX_PATH]{}, volume[MAX_PATH]{};
+    EXPECT(QueryDosDeviceW(name, device, MAX_PATH) && wcsncmp(device, L"\\??\\", 4) != 0);
+    if (GetVolumeNameForVolumeMountPointW(letterRoot, volume, MAX_PATH)) EXPECT(volumes.insert(volume).second);
+  }
+}
+
+// The choice of letters, from what a PC with C:, D: and subst P: D:\ reports for each fixed letter: P: names "\??\D:",
+// reaches D:'s volume and that volume's own letter is D: (volume ids changed). The Machine card lists C: and D:, each once.
+static void testDistinctVolumes() {
+  const std::vector<machine::DriveLetter> recorded = {
+      {'C', L"\\Device\\HarddiskVolume4", L"\\\\?\\Volume{8c1f2b44-0a5e-4c3d-9b71-2e6d5a904c11}\\", 'C', 347592548352ull, 1022580748288ull},
+      {'D', L"\\Device\\HarddiskVolume1", L"\\\\?\\Volume{3e7a9d10-6b42-4f85-a0c3-91d4b8e25f07}\\", 'D', 241888145408ull, 1024208138240ull},
+      {'P', L"\\??\\D:", L"\\\\?\\Volume{3e7a9d10-6b42-4f85-a0c3-91d4b8e25f07}\\", 'D', 241888145408ull, 1024208138240ull},
+  };
+  const std::vector<machine::Drive> drives = machine::distinctVolumes(recorded);
+  EXPECT(drives.size() == 2);
+  EXPECT(drives.size() > 0 && drives[0].letter == 'C' && drives[0].used == 347592548352ull && drives[0].total == 1022580748288ull);
+  EXPECT(drives.size() > 1 && drives[1].letter == 'D' && drives[1].used == 241888145408ull && drives[1].total == 1024208138240ull);
 }
 
 static void testGpuCounters() {
@@ -1621,6 +1645,7 @@ int main(int argc, char** argv) {
   testDebugChannelLoopback();
   pageChannelTests();
   testMachineTopic();
+  testDistinctVolumes();
   testLocalDrives();
   testGpuCounters();
   testSystemRecord();

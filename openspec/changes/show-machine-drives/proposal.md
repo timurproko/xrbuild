@@ -5,7 +5,7 @@ The Machine card shows CPU, GPU, RAM and VRAM, but not how full the PC's drives 
 ## What Changes
 
 - The host's `core.machine` sample carries the used and total space of each local drive (`driveCUsed`, `driveCTotal`, `driveDUsed`, ...), read with the other figures once a second on the host's sampling thread while the topic is watched.
-- Local drives are the fixed drives with a letter: internal disks and most external ones. Removable, optical, network and substituted (`subst`) drives are left out, and so is a fixed drive that cannot be read, such as a locked encrypted one.
+- Local drives are the fixed drives with a letter: internal disks and most external ones. Each volume is listed once, under its own letter: an alias letter, such as a `subst` of another drive or a second letter for the same volume, is left out. Removable, optical and network drives are left out too, and so is a fixed drive that cannot be read, such as a locked encrypted one.
 - The Machine card shows one meter per drive under VRAM, labelled `C:`, `D:`, ..., with its value as used / total, such as `323.7 GB / 952.4 GB`. The bars are neutral grey and the drives have no history trace.
 - While no app runs the drive rows stay in place with `--`, as the other meters do; a drive the host no longer reads loses its row.
 
