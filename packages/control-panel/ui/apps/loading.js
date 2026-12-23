@@ -282,9 +282,13 @@ export const componentsPending = p => !!(state.host?.componentsNeedRebuild || p?
 
 export const servicesPending = () => state.projects.some(p => componentsPending(p));
 
-/** Plugins for platform choices: the live answer once loaded and complete, otherwise the last known one. */
+/**
+ * Plugins for platform choices: the live answer once loaded and complete, otherwise the last known one. A read the
+ * restarting panel refused leaves no live answer, so the last known one stands in until the next read: the lower
+ * Settings card then shows the Run platform's sections from its first frame instead of the app's own target's.
+ */
 export function pluginsView() {
-  if (state.pluginsLoaded && !servicesPending()) return state.plugins;
+  if (state.pluginsLoaded && state.plugins && !servicesPending()) return state.plugins;
   return readServicesCache().plugins ?? state.plugins;
 }
 
