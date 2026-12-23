@@ -92,6 +92,14 @@ async function nearestExisting(file: string): Promise<string> {
   }
 }
 
+/**
+ * The check read the storage and found another owner or access for someone else. A check that could not run throws a
+ * plain Error instead, so callers never treat an unverified folder as proven open.
+ */
+export class NotPrivateError extends Error {
+  constructor() { super('Private storage must be owned by and accessible only to the current user'); this.name = 'NotPrivateError'; }
+}
+
 /** Restricts (create) or verifies a private file or folder; the default is current-user-only ACL or 0700/0600. */
 export type PrivateRestriction = (file: string, options?: { create?: boolean }) => Promise<void>;
 export const privateRestriction: PrivateRestriction = async (file, { create = false } = {}) => {
@@ -108,11 +116,15 @@ foreach($r in $a.GetAccessRules($true,$true,[System.Security.Principal.SecurityI
     try {
       await exec(path.join(process.env.SystemRoot ?? 'C:/Windows', 'System32/WindowsPowerShell/v1.0/powershell.exe'),
         ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(script, 'utf16le').toString('base64')], { windowsHide: true });
-    } catch { throw new Error('Private storage must be owned by and accessible only to the current user'); }
+    } catch (e) {
+      // Exit 2 and 3 are the script's own verdicts (another owner, access for others); anything else left it unchecked.
+      const code = (e as { code?: unknown }).code;
+      throw code === 2 || code === 3 ? new NotPrivateError() : new Error('Private storage must be owned by and accessible only to the current user');
+    }
   } else {
     if (create) await fs.chmod(file, directory ? 0o700 : 0o600);
     const after = await fs.stat(file);
-    if (after.uid !== process.getuid!() || (after.mode & 0o077) !== 0) throw new Error('Private storage must be owned by and accessible only to the current user');
+    if (after.uid !== process.getuid!() || (after.mode & 0o077) !== 0) throw new NotPrivateError();
   }
 };
 

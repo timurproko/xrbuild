@@ -6,6 +6,7 @@
 // Flags before the command leave out what an older workspace lacks: `--without-turn`, `--without-fresh`,
 // `--without-sweep` and `--without-latency` (a sweep from before its --latency-variants option); `--fail-fresh` makes
 // `fresh` stop with an error after its first run.
+// `record` refuses, as the real one does, when the tracker's bench exe is in neither place the real one looks.
 import fs from 'node:fs';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
@@ -43,6 +44,15 @@ function writeResult(results, label, result, body) {
 
 function needRecording() {
   if (!fs.existsSync(path.join(path.resolve(v.recording), 'manifest.json'))) throw new Error(`no recording at ${path.resolve(v.recording)}; run \`pnpm bench:hands record\` first`);
+}
+
+// The places and order of findBenchExe in the workspace's tools/bench-hands/lib/record.mjs, which pnpm runs from the
+// workspace root; the stand-in takes no --bench-exe, as pc-checks passes none.
+function findBenchExe() {
+  const candidates = [process.env.XRB_TRACKER_BENCH_EXE, path.join(process.cwd(), 'plugins', 'input-tracker', 'bin', 'input-tracker-bench.exe')].filter(Boolean);
+  const found = candidates.find(c => fs.existsSync(c));
+  if (!found) throw new Error('no input-tracker-bench.exe; build the tracker plugin in dev mode (plugins/input-tracker/DEVELOPMENT.md) and pass --bench-exe <path>');
+  return found;
 }
 
 function turn() {
@@ -139,6 +149,7 @@ function sweep() {
 
 try {
   if (command === 'record') {
+    findBenchExe();
     const out = path.resolve(v.out);
     fs.mkdirSync(out, { recursive: true });
     fs.writeFileSync(path.join(out, 'manifest.json'), JSON.stringify({ cameras: [{ serial: 'A1', file: 'A1.frames' }], seconds: Number(v.seconds) }));

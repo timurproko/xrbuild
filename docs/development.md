@@ -544,7 +544,8 @@ Once, it also removes test folders that older repository tests left in your syst
 reviewed literal prefix from this repository's tests (for example `panel-host-`) plus exactly six generated characters,
 whose content looks like a test fixture. Folders with a link, a KEEP marker, key-like files, a Git repository (other
 than the old `finalize-` fixture), or recent writes are listed and left; nothing is checked while a repository test
-runs. A completed pass is recorded in `<home>/.xrb/maintenance/test-temp-migration-v1.json` and is not repeated.
+runs. A completed pass is recorded in `<home>/.xrb/state/test-temp-migration-v1.json` and is not repeated; a receipt
+that earlier versions wrote to `<home>/.xrb/maintenance/` still counts.
 
 Tests allocate temporary folders only with `temporaryDirectory`/`temporaryDirectorySync` from
 `@xr-build/test-runner/temp` (embedded tests: `@xr-build/plugin-api/testing-temp`), with `onTeardown` for servers and
@@ -589,6 +590,12 @@ cleanup:pending` lists them (`--json`, `--item=<id>`, `--retry`); unknown sizes 
 1 GiB of actionable pending bytes or 24 hours, with required-current storage counted apart. After 3 attempts or 7 days
 an item gets fresh proof or one escalation naming a single next-action command; live, unique, KEEP or unmerged data is
 never deleted because of its age.
+
+Only the ledger creates its folder, private to the current user. Earlier versions of `pnpm panel:dev:clean` could
+create it first, open to every signed-in user when the home is below a second NTFS drive's root. At the next ledger
+write or `--retry`, a ledger folder that is open to others is renamed unread to
+`.xrb/maintenance.not-private-<time>-<id>` and a new private folder takes its place. Items the old ledger listed are
+not retried; review that folder and delete it. A folder whose check cannot run, or a link, is still refused.
 
 #### Bounded workspace output
 
