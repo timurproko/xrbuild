@@ -3,7 +3,7 @@ import fs from 'node:fs/promises';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
-import { publicationResultHtml, publisherAccessExplains, publisherAccessShown } from '../ui/publisher-account.js';
+import { publicationResultHtml, publisherAccessExplains } from '../ui/publisher-account.js';
 import { appSource } from './app-source.ts';
 
 import { configControlValue, configDisabled, configIsDirty, hasPluginSettings, settingsFilters, shownConfigFields } from '../ui/plugin-model.js';
@@ -240,7 +240,8 @@ test('a missing prerequisite shows Install with the Prerequisite chip, and a blo
   const blocked = await card(t, azurePlugin({ configured: false, problem: 'x', publisher: 'azure', setup: { state: 'blocked', reason: 'No package manager on this computer.' } }));
   assert.match(blocked, /data-access-state="blocked"[^]*<span class="state busy">Prerequisite<\/span>[^]*No package manager on this computer\./);
   assert.doesNotMatch(blocked, /data-publisher-action/, 'no Install when it cannot be installed');
-  assert.equal(publisherAccessShown({ configured: true, publisher: 'plain' }), false, 'a publisher without account or setup gets no row');
+  const plain = await card(t, azurePlugin({ configured: true, publisher: 'plain' }));
+  assert.doesNotMatch(plain, /data-publisher-access/, 'a publisher without account or setup gets no row');
 });
 
 test('the result block has a warning and an error variant, both in the normal text colour', () => {

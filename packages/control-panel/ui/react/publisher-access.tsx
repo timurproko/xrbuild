@@ -1,6 +1,7 @@
 // A publisher's sign-in and prerequisite on its plugin's Settings, and in the design gallery. The panel binds the actions by their data
 // attributes (data-publisher-action, data-publisher).
 import type { ReactNode } from 'react';
+import { publisherAccessShown } from '../publisher-account.js';
 import { Badge, Help } from './design-system/index.ts';
 
 type Status = Record<string, any>;
@@ -31,7 +32,7 @@ function AccountRow({ name, account, busy, lock }: { name: string; account: Stat
  * `status` is one `destinationStatus` entry of the plugin inventory; `busy` names the action whose job is running.
  */
 export function PublisherAccess({ status, disabled = false, busy = null }: { status: Status | null | undefined } & Access) {
-  if (!status?.publisher) return null;
+  if (!status || !publisherAccessShown(status)) return null;
   const name: string = status.publisher, setup = status.setup, lock = disabled || !!busy, account = status.account;
   if (setup && setup.state !== 'ready') {
     const installable = setup.state === 'setup-required';
@@ -48,7 +49,6 @@ export function PublisherAccess({ status, disabled = false, busy = null }: { sta
       </>
     );
   }
-  if (!Object.hasOwn(status, 'account')) return null;
   return (
     <>
       <AccountRow name={name} account={account} busy={busy} lock={lock} />

@@ -435,10 +435,11 @@ input[type="radio"]:disabled { opacity: var(--xrb-opacity-disabled); }
 
 /* Design-system primitives (ui/react/design-system): sizes, loading and the rule. */
 .xrb-input-small, .xrb-number-control[data-size="sm"] input { min-height: 30px; padding-block: var(--xrb-space-4); }
+.xrb-icon > svg { display: block; }
 .xrb-icon[data-size="sm"] svg { width: 14px; height: 14px; }
 button.xrb-icon-button[data-size="sm"] { width: 24px; height: 24px; min-width: 24px; }
-button[aria-busy="true"]:not(.xrb-icon-button, .xrb-setup-install, .dropdown-btn, .xrb-toggle-pill) { position: relative; cursor: progress; }
-button[aria-busy="true"]:not(.xrb-icon-button, .xrb-setup-install, .dropdown-btn, .xrb-toggle-pill)::before { content: ""; box-sizing: border-box; width: 12px; height: 12px; margin-right: var(--xrb-space-6); display: inline-block; vertical-align: -1px; border: 2px solid color-mix(in srgb, currentColor 35%, transparent); border-top-color: currentColor; border-radius: var(--xrb-radius-round); animation: xrb-spin var(--xrb-duration-spin) linear infinite; }
+button[data-loading] { position: relative; cursor: progress; }
+button[data-loading]::before { content: ""; box-sizing: border-box; width: 12px; height: 12px; margin-right: var(--xrb-space-6); display: inline-block; vertical-align: -1px; border: 2px solid color-mix(in srgb, currentColor 35%, transparent); border-top-color: currentColor; border-radius: var(--xrb-radius-round); animation: xrb-spin var(--xrb-duration-spin) linear infinite; }
 .xrb-separator { display: block; flex: none; background: var(--xrb-border-default); }
 .xrb-separator[data-orientation="horizontal"] { width: 100%; height: 1px; }
 .xrb-separator[data-orientation="vertical"] { align-self: stretch; width: 1px; min-height: 16px; }

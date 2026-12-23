@@ -1,12 +1,20 @@
-## ADDED Requirements
+## MODIFIED Requirements
 
-### Requirement: The panel's React controls are design-system primitives
+### Requirement: React building blocks draw the design system's markup
 
-The control panel SHALL draw its React controls from the primitives in `ui/react/design-system/`: Button, IconButton, Icon, Input, Select, Checkbox, Radio, Switch, NumberInput, Slider, NumberSlider, ColorField, Badge, Separator, Tooltip and Text. Each SHALL draw the markup, classes and data attributes the design system already styles and take its variant, size and tone from a typed union.
+The panel's React building blocks SHALL draw the design system's finished markup, classes and data attributes, so a page looks and behaves the same whichever side draws it. The shared blocks live in `ui/react/design-system/` (Button, IconButton, Icon, Input, Select, Checkbox, Radio, Switch, NumberInput, Slider, NumberSlider, ColorField, Badge, Separator, Tooltip and Text), each taking its variant, size and tone from a typed union. The Hands page, the plugin settings toggle and the status bar, header rates, ask dialog and icon studio icons still draw their own markup until their parts land.
+
+#### Scenario: A block replaces enhanced markup
+
+- **WHEN** a React block draws a select, number field, switch, range or tab strip
+- **THEN** its markup matches what the enhancer would have produced for the same control
 
 #### Scenario: A primitive keeps the panel's DOM contract
+
 - **WHEN** a React area draws a switch, badge, icon button or number slider
 - **THEN** its DOM ids, classes and data attributes are those the stylesheet and the panel's scripts already use
+
+## ADDED Requirements
 
 ### Requirement: Primitives stay below features
 

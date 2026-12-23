@@ -13,5 +13,5 @@ export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
 
 /** The panel's text button. Hover, active, focus and disabled come from the stylesheet's button rules. */
 export function Button({ variant = 'default', size = 'md', loading, className, disabled, type = 'button', ...rest }: ButtonProps) {
-  return <button {...rest} type={type} className={join(variant !== 'default' && variant, size === 'sm' && 'small', className)} aria-busy={loading || undefined} disabled={disabled || loading} />;
+  return <button {...rest} type={type} className={join(variant !== 'default' && variant, size === 'sm' && 'small', className)} aria-busy={loading || undefined} data-loading={loading ? '' : undefined} disabled={disabled || loading} />;
 }

@@ -229,7 +229,10 @@ export const AUDITED_SETUP_RESOURCES = Object.freeze({
   // markers are the dot size custom property --xrb-status-dot (1145 -> 1149); no visible text, imports or URLs. Setup has no status bar.
   // An idle header rate's -- takes its unit's grey: one added rule with no markers, so the same 1149 markers in the same order,
   // shifted; no visible text, imports or URLs. Setup has no header rates.
-  'design-system.css': ['a62846938c4119c72fef4343c79e56dcd9809b3c701c9d6c59c503cbfd915eaa', 2616, 'e3e315f9a1752ad9b043f0fe52edeb0bdb907b082a30c885a6318554d4e82257'],
+  // Re-pinned (design-system primitives): design-system.css adds the radio, small-size, loading-spinner and separator rules and the number-slider grid
+  // (2616 -> 2650 markers: --xrb-* custom properties, the new .xrb-* classes and their data attributes); style.css drops the two slider-row
+  // grids that .xrb-number-slider replaces (379 -> 375). No visible text, imports or URLs; setup draws none of these controls.
+  'design-system.css': ['6306586310bf86baeeddc0f73dbc81016c2606fb6b4f8c3725607c6cb7ca0dbd', 2650, '0d3fe7eb8da214821cec79927eef1b915abd604f6f96985e89c9a3dff77dcd5d'],
   // Settings tab alignment, drag cursors and the first Application heading change only panel rules. Setup has neither card;
   // the two added markers are the existing .xrb-tab-dragging class (89 -> 91), with no visible text, imports or URLs added.
   // The App slider row uses three columns only when a unit readout follows the slider, which drops its number-width minimum.
@@ -238,7 +241,7 @@ export const AUDITED_SETUP_RESOURCES = Object.freeze({
   // marker is the existing --xrb-space-stack token (91 -> 92), with no visible text, imports or URLs; setup has no Render card.
   // The Runtime card's own accent Custom dot rule goes, now that design-system.css gives every presets button that dot. Its
   // .xrb-presets-custom selector was the one removed marker (92 -> 91); no visible text, imports or URLs. Setup has no Runtime card.
-  'style.css': ['4a503bef55411460e59da979121e9a8be4916a668c1c78c52a413e502c7704af', 379, '2d63b2308b3aa16dc81b9b22de85c21b57f04bd8d340fff0feb1b5e8cff8786b'],
+  'style.css': ['cc1cef4721ed0a07e1b956c6c21256383f5927e31a4030cfc3996bc873a8acf2', 375, 'bbee58f87cb037ea4ffd63011a2908383b46713ea10185c52560c83dc9f952c5'],
   // A layer card keeps its grip on the header row: only Layers tab rules change (grip position, title style and width,
   // header wrapping order), with one empty-content row break. The same 53 markers in the same order, shifted; no visible
   // text, imports or URLs. The setup view draws no layer cards.
