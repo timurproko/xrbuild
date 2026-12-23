@@ -275,6 +275,18 @@ test('entry completeness is rechecked when an omitted wildcard target appears du
   await assert.rejects(fs.access(out));
 });
 
+// A reported Export ZIP failure: an agent rewrote its proof under the app's .artifacts scratch while the export copied it.
+test('agent scratch under .artifacts is not exported, so a write there during staging does not fail the export', async t => {
+  const f = await sourceFixture(t), proof = path.join(f.source, '.artifacts/yorvi-ch1/proof.tsx');
+  await f.put('app/.artifacts/yorvi-ch1/proof.tsx', 'export const Proof = () => null;');
+  const tree = await prepareSourceDelivery({ ...f.options, log: line => {
+    if (line === 'pipeline: stage source') writeFileSync(proof, 'export const Proof = () => "rewritten";');
+  } }, f.folder);
+  assert.ok(tree.files['src/main.js']);
+  assert.deepEqual(Object.keys(tree.files).filter(name => name.includes('.artifacts')), []);
+  await assert.rejects(fs.access(path.join(tree.root, '.artifacts')));
+});
+
 test('source producer includes only selected native payloads and refuses binary branding', async t => {
   const f = await sourceFixture(t), runtimeDir = path.join(f.root, 'runtime'), plugin = path.join(f.root, 'provider');
   await fs.mkdir(runtimeDir); await fs.mkdir(plugin);
