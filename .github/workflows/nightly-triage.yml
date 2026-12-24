@@ -1,10 +1,9 @@
 name: Nightly triage
 
-# After the scheduled CI run on the default branch: a failure opens (or comments on) one draft PR `fix/nightly-<date>` labelled
-# `nightly-failure` with an OpenSpec change scaffold and the failure evidence (failing tests, log tails, merges since the last
-# green nightly); a green run is noted on it. A new failure also bisects up to five failing test files on Windows, one job
-# bounded to 40 minutes, and comments the first failing merge. Never merges.
-# See tools/pr-automation/nightly-triage.mjs and nightly-bisect.mjs. Dispatch with a run id to triage any CI run by hand.
+# Calls MyWorkflows' reusable nightly triage after the scheduled CI run on the default branch, or by hand with a run id.
+# A failure opens or comments on one draft PR `fix/nightly-<date>` labelled `nightly-failure`, with the failing tests, log
+# tails, the merges since the last green night and a bisect of up to five failing test files (commands in .delivery/ci.json).
+# It never merges. See docs/ci-build-gates.md#nightly-regression-and-triage.
 on:
   workflow_run:
     workflows: [CI]
@@ -23,85 +22,18 @@ concurrency:
 jobs:
   triage:
     name: Triage
-    outputs:
-      pr: ${{ steps.triage.outputs.pr }}
-      bisect: ${{ steps.triage.outputs.bisect }}
     if: >-
       github.event_name == 'workflow_dispatch' ||
       (github.event.workflow_run.event == 'schedule' && github.event.workflow_run.head_branch == github.event.repository.default_branch)
-    runs-on: ubuntu-latest
     permissions:
       actions: read
       contents: read
       issues: write
-    steps:
-      - name: Check out the default branch's scripts
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          path: base
-          persist-credentials: false
-      - id: bot
-        uses: ./base/.github/actions/app-token
-        with:
-          app-id: ${{ vars.DELIVERY_BOT_APP_ID }}
-          private-key: ${{ secrets.DELIVERY_BOT_PRIVATE_KEY }}
-      - name: Check out a working copy as the App
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          path: work
-          fetch-depth: 0
-          token: ${{ steps.bot.outputs.token }}
-      - id: triage
-        env:
-          GH_TOKEN: ${{ steps.bot.outputs.token }}
-          GH_WORKFLOW_TOKEN: ${{ github.token }}
-          AUTHOR: ${{ steps.bot.outputs.author }}
-          RUN_ID: ${{ github.event.workflow_run.id || inputs.run_id }}
-        run: node base/tools/pr-automation/nightly-triage.mjs --repo work --run "$RUN_ID" --author "$AUTHOR"
-
-  # Bisects up to five failing test files between the last green nightly and the failing commit, one file at a time, on
-  # Windows like the failing jobs. It runs only for a newly opened fix PR, never for a repeat failure.
-  bisect:
-    name: Bisect failing tests
-    needs: triage
-    if: needs.triage.outputs.bisect != '' && needs.triage.outputs.bisect != '{}'
-    runs-on: windows-latest
-    timeout-minutes: 40
-    permissions:
-      contents: read
-      issues: write
-    env:
-      XRB_TEST_BROWSER: 'C:/Program Files/Google/Chrome/Application/chrome.exe'
-      XRB_TEST_MESH_SUPERVISOR: ${{ github.workspace }}/work/.artifacts/mesh-supervisor/Release/xrb-mesh-supervisor.exe
-      BISECT: ${{ needs.triage.outputs.bisect }}
-    steps:
-      - name: Check out the default branch's scripts
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          path: base
-          persist-credentials: false
-      - name: Check out the failing commit with its history
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          path: work
-          fetch-depth: 0
-          persist-credentials: false
-      - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: 24
-      - name: Build the mesh supervisor the control-panel tests load
-        working-directory: work
-        run: |
-          cmake -S native/mesh-supervisor -B .artifacts/mesh-supervisor -A x64
-          cmake --build .artifacts/mesh-supervisor --config Release
-      - name: Bisect each failing test file
-        shell: bash
-        env:
-          # Only a comment on the fix PR is written, which the workflow token's Issues write covers; no App credential runs here.
-          GH_TOKEN: ${{ github.token }}
-          GH_WORKFLOW_TOKEN: ${{ github.token }}
-        run: |
-          node -e "const b=JSON.parse(process.env.BISECT);process.stdout.write([b.good,b.bad,b.pr,JSON.stringify(b.files)].join('\n'))" > "$RUNNER_TEMP/bisect-args.txt"
-          { read -r good; read -r bad; read -r pr; read -r files; } < "$RUNNER_TEMP/bisect-args.txt"
-          node base/tools/pr-automation/nightly-bisect.mjs --repo work --good "$good" --bad "$bad" --pr "$pr" --files "$files"
+    uses: timurproko/MyWorkflows/.github/workflows/nightly-triage.yml@main
+    with:
+      run_id: ${{ github.event.workflow_run.id || inputs.run_id }}
+      tools_ref: main
+      runs_on: windows-latest
+    secrets:
+      app_id: ${{ vars.DELIVERY_BOT_APP_ID }}
+      app_private_key: ${{ secrets.DELIVERY_BOT_PRIVATE_KEY }}

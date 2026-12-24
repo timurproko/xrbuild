@@ -3,7 +3,7 @@ name: CI
 # The shared MyWorkflows planner decides, from .delivery/ci.json, which jobs run and which control-panel test files each
 # group runs: a pull request runs what its change reaches (and the failed tests of its previous run); a push to main runs
 # what the merge reaches unless its merged pull request's green run tested the same tree; the nightly schedule and a
-# manual dispatch run every job and test and record footprints. "CI required" is the one check the main ruleset requires;
+# manual dispatch run every job; only the nightly records footprints. "CI required" is the one check the main ruleset requires;
 # it passes only when every planned job succeeded. A draft runs the light jobs; a ready pull request that adds an
 # unarchived OpenSpec change is held until the delivery bot archives it, and CI required fails meanwhile. Body/title edits
 # and label changes do not restart CI. Delivery rules are not checked here: the shared Delivery workflow publishes its own

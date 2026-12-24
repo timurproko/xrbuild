@@ -51,10 +51,11 @@ test('the public build job checks the reviewed prerequisite producer pin in an u
   assert.ok(build.indexOf('- run: pnpm install --frozen-lockfile --ignore-scripts') < build.indexOf('- name: Reviewed prerequisite producer pin'), 'dependencies are installed first');
 });
 
-test('control-panel groups keep each browser proof capture, its directory set on the record step', () => {
+test('control-panel groups keep each browser proof capture and drop the never-true browser steps', () => {
   const panel = job('control-panel');
   assert.match(panel, /^          XRB_PROOF_DIR: \$\{\{ runner\.temp \}\}\/panel-ui-proof$/m);
   assert.match(panel, /^          name: panel-ui-proof-\$\{\{ matrix\.group \}\}$/m);
+  assert.doesNotMatch(panel, /env\.XRB_TEST_BROWSER == ''/);
 });
 
 // Job-level env accepts only github, needs, strategy, matrix, vars, secrets and inputs; a runner reference there fails validation.
@@ -155,7 +156,7 @@ test('native GUI isolation preserves the canonical host CLI and runs actual pack
 test('every job is gated by the shared plan, and CI required reads that plan and every job it aggregates', () => {
   for (const name of ['names', 'node', 'control-panel', 'embedded', 'public-build', 'native']) {
     assert.match(job(name), /^    needs: \[plan\]$/m, name);
-    assert.match(job(name), /^    (?:if: \$\{\{ fromJSON\(needs\.plan\.outputs\.jobs\)(?:\.[\w-]+|\['[\w-]+'\]) == 'run' \}\}|name: )/m, name);
+    assert.match(job(name), /^    if: \$\{\{ fromJSON\(needs\.plan\.outputs\.jobs\)(?:\.[\w-]+|\['[\w-]+'\]) == 'run' \}\}$/m, name);
   }
   const required = job('required');
   assert.match(required, /needs: \[plan, names, node, control-panel, embedded, public-build, native\]/);
@@ -252,13 +253,15 @@ test('the embedded suite is selected by every path that selects the Node suite, 
   assert.match(job('node'), /pnpm check:types/);
 });
 
-test('only a scheduled default-branch failure automatically enters nightly triage with separate read and write credentials', () => {
+test('only a scheduled default-branch failure automatically enters nightly triage, through the shared reusable workflow', () => {
   assert.match(triage, /github\.event\.workflow_run\.event == 'schedule' && github\.event\.workflow_run\.head_branch == github\.event\.repository\.default_branch/);
   assert.match(triage, /workflows: \[CI\]/);
-  assert.match(triage, /actions: read/);
-  assert.match(triage, /issues: write/);
-  assert.match(triage, /GH_TOKEN: \$\{\{ steps\.bot\.outputs\.token \}\}/);
-  assert.match(triage, /GH_WORKFLOW_TOKEN: \$\{\{ github\.token \}\}/);
+  assert.match(triage, /uses: timurproko\/MyWorkflows\/\.github\/workflows\/nightly-triage\.yml@main/);
+  assert.match(triage, /^      actions: read$/m);
+  assert.match(triage, /^      issues: write$/m);
+  assert.match(triage, /app_id: \$\{\{ vars\.DELIVERY_BOT_APP_ID \}\}/);
+  assert.match(triage, /app_private_key: \$\{\{ secrets\.DELIVERY_BOT_PRIVATE_KEY \}\}/);
+  assert.doesNotMatch(triage, /nightly-triage\.mjs|nightly-bisect/);
 });
 
 test('every test file named in ci.yml exists, and only the native lane and two guards name a control-panel test outside the shards', () => {
@@ -364,8 +367,11 @@ test('the planner config is a global input, so a change to it runs every job', (
 });
 
 test('the smoke list names real test files of the main panel pages and the run, build and package flows', () => {
-  for (const file of config.jobs['control-panel'].smoke) {
+  const control = config.jobs['control-panel'];
+  for (const file of control.smoke) {
     assert.ok(existsSync(new URL('../../' + file, import.meta.url)), file);
+    assert.match(file, /^packages\/control-panel\/test\/[^/]+\.test\.ts$/, `${file} is a control-panel test file`);
+    assert.ok(!control.ignore.includes(file), `${file} is not ignored by the control-panel job`);
   }
 });
 

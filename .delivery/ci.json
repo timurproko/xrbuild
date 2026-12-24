@@ -59,7 +59,7 @@
         "packages/control-panel/test/console-browser.test.ts",
         "packages/control-panel/test/dev-launch.test.ts",
         "packages/control-panel/test/build-pipeline.test.ts",
-        "packages/control-panel/test/desktop-installer.test.ts"
+        "packages/control-panel/test/package-build-click-browser.test.ts"
       ]
     },
     "embedded": {
@@ -85,5 +85,7 @@
       "name": "Host build and tests",
       "inputs": []
     }
-  }
+  },
+  "bisect_setup_command": "corepack enable && pnpm install --frozen-lockfile --ignore-scripts && cmake -S native/mesh-supervisor -B .artifacts/mesh-supervisor -A x64 && cmake --build .artifacts/mesh-supervisor --config Release",
+  "bisect_command": "XRB_TEST_BROWSER=\"C:/Program Files/Google/Chrome/Application/chrome.exe\" XRB_TEST_MESH_SUPERVISOR=\"$PWD/.artifacts/mesh-supervisor/Release/xrb-mesh-supervisor.exe\" node tools/test-runner/run.mjs -- --test {file}"
 }

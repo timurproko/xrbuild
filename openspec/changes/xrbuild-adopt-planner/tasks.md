@@ -8,7 +8,7 @@
 
 - [x] 2.1 Re-type `ci-policy.test.mjs` to the planner wiring; keep each intent.
 - [x] 2.2 Update `docs/ci-build-gates.md` and `docs/development.md`.
-- [x] 2.3 Delete the dead tree-skip module and its test (approved by the captain).
+- [x] 2.3 Delete the dead tree-skip module and its test .
 
 ## 3. Proof on CI (after review)
 
