@@ -218,8 +218,11 @@ import { digest, plainPath } from './package-content.ts';
 // only --xrb-* custom property names and var() references (1149 -> 2616 in design-system.css, 91 -> 379 in style.css, 53 -> 164 in
 // hands.css, which also gains the mesh setup link rule). The setup view draws the same text and loads the same imports and URLs; design-system.js reads its panel-height
 // motion from the duration and easing tokens instead of literals, which the setup view does not call (same 63 markers).
+// job-log.js keeps each log's follow controller in a WeakMap instead of an xrbFollowLog member on the element, which was the
+// only short build-tool name in setup.mjs outside the joined markers. One controller per log as before; no text, import or
+// URL is added, the same 63 markers, shifted. The panel's xrb. storage keys are not in this bundle and are unchanged.
 export const AUDITED_SETUP_RESOURCES = Object.freeze({
-  'setup.mjs': ['9df80b3e6d7fa07de609ac9d2ea2ebebb2b1f97c7ddc34c1c41c1300151407d3', 63, '2453efe175742555f53d8c4f9ef95545e0e1d9a153db48ac2779643f71fc40d0'],
+  'setup.mjs': ['4638af036d6ebbd4cd077bc58b294c71f279cd2c4ae26df5137d56e48d99f31c', 63, 'fd982a57fab4bd155cd34ea223e394d6aade598be8101a30ae2272a962ca2aaf'],
   // Prerequisite buttons already use explicit action or icon sizing; its footer is not a shared dialog action row.
   // The selected-tab indicator rule paints a whole-device-pixel bottom border instead of a 1px fill. Only that rule's
   // declarations changed: the same 1145 marker identities in the same order, no visible text, imports or URLs. Setup draws no tabs.

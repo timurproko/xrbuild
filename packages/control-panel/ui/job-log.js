@@ -6,8 +6,12 @@ import { iconSvg } from './design-system.js';
  * at its bottom says the log goes on below; pressing it jumps to the latest line and following resumes. One controller
  * per log element: `show(text)` replaces the text, `toEnd()` jumps to the end (a new job in the same log).
  */
+// One controller per element, kept here rather than as a member of the element: the packaged setup view bundles this
+// file, and a member named with the build tool's short name is a build-tool marker in every package.
+const followedLogs = new WeakMap();
 export function followLog(pre) {
-  if (pre.xrbFollowLog) return pre.xrbFollowLog;
+  const followed = followedLogs.get(pre);
+  if (followed) return followed;
   const doc = pre.ownerDocument, host = pre.parentElement;
   const jump = doc.createElement('button');
   jump.type = 'button'; jump.className = 'xrb-icon-button xrb-log-jump'; jump.hidden = true;
@@ -33,7 +37,9 @@ export function followLog(pre) {
     if (pre.textContent !== text) pre.textContent = text;
     follow();
   };
-  return (pre.xrbFollowLog = { show, toEnd, sync });
+  const controller = { show, toEnd, sync };
+  followedLogs.set(pre, controller);
+  return controller;
 }
 
 const FOLLOWED_LOG = '.xrb-copy-block > pre.log';
