@@ -181,6 +181,12 @@ test('Update tooltip is quiet about ahead-only history and actionable for diverg
   assert.match(updateTooltip({ workspace: { ...workspace, behind: 1 } }), /diverged; reconcile them manually/);
 });
 
+// XR2-445: a held workspace names its conflicting files in the Update item's tooltip, even without an upstream.
+test('Update tooltip names the files a conflicting merge held', () => {
+  const workspace = { available: false, reason: 'The branch live has no upstream to update from.', held: ['projects/app/a.txt', 'shared.txt'] };
+  assert.match(updateTooltip({ workspace }), /conflicts with it in projects\/app\/a\.txt, shared\.txt\. Merge it into the branch yourself/);
+});
+
 test('closing a finished Rebuild that needs a restart restarts the panel; other outcomes just close', async () => {
   assert.equal(restartsOnClose({kind:'host-rebuild',state:'done',result:{restart:true}}),true);
   assert.equal(restartsOnClose({kind:'host-rebuild',state:'done',result:{restartRequired:true}}),true);

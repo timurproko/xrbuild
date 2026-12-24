@@ -1,6 +1,7 @@
 // The small launch hook is eager; the DOM renderer and the card/chart libraries are not.
 export interface DebugCameraOptions { device: string | null; mode: 'ir' | 'rgb' }
-export type DebugWidget = string | { id: string; topic: string; width?: 'block' | 'fill'; camera?: DebugCameraOptions };
+/** `hide`: the keys of the items the widget's card leaves out (such as `history` on Machine), chosen in Debug. */
+export type DebugWidget = string | { id: string; topic: string; width?: 'block' | 'fill'; camera?: DebugCameraOptions; hide?: string[] };
 export function validCameraOptions(value: unknown): value is DebugCameraOptions {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
   const camera = value as Record<string, unknown>;
@@ -12,9 +13,11 @@ export function validDebugWidget(value: unknown): value is DebugWidget {
   if (typeof value === 'string') return topic(value);
   if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
   const widget = value as Record<string, unknown>;
-  return Object.keys(widget).every(key => ['id', 'topic', 'width', 'camera'].includes(key)) &&
+  const hide = widget.hide;
+  return Object.keys(widget).every(key => ['id', 'topic', 'width', 'camera', 'hide'].includes(key)) &&
     typeof widget.id === 'string' && /^[a-z0-9][a-z0-9._-]{0,95}$/.test(widget.id) && topic(widget.topic) &&
-    (widget.width === undefined || widget.width === 'block' || widget.width === 'fill') && (widget.camera === undefined || validCameraOptions(widget.camera));
+    (widget.width === undefined || widget.width === 'block' || widget.width === 'fill') && (widget.camera === undefined || validCameraOptions(widget.camera)) &&
+    (hide === undefined || Array.isArray(hide) && hide.length <= 64 && hide.every(key => typeof key === 'string' && /^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$/.test(key)));
 }
 /** The most card instances one overlay shows, over all its layouts and with repeated topics counted each time. */
 export const MAX_DEBUG_OVERLAY_CARDS = 64;

@@ -2,10 +2,10 @@
 // cards grouped by source, and the presets menu. Every board edit saves into the active preset in the workspace
 // (PUT /api/debug/presets). Mounted by the core /debug/ page; the card library and the topic client stay
 // separate modules so the app page card and the later overlay can use them without the board.
-import { CORE_TOPICS, defaultReason, loadCards } from './cards.mjs';
+import { CORE_TOPICS, defaultReason, loadCards, widgetItems } from './cards.mjs';
 import { createDebugClient } from './client.mjs';
 import { pluginTopic, pluginReason } from './topic-sources.mjs';
-import { addCard, deletePreset, moveCard, removeCard, renamePreset, setCards, reorderPreset, setOverlay, setCamera, setWidth, cardKey, cardTopic, addWidget, overlayDefaults, CUSTOM, TOOLBAR_EDGES, forkCustom, savePresetFrom } from './presets.mjs';
+import { addCard, deletePreset, moveCard, removeCard, renamePreset, setCards, reorderPreset, setOverlay, setCamera, setWidth, cardKey, cardTopic, addWidget, overlayDefaults, CUSTOM, TOOLBAR_EDGES, forkCustom, savePresetFrom, setHidden } from './presets.mjs';
 
 /**
  * The library: every known topic (core topics, the running app's declarations and topics the preset lists),
@@ -111,10 +111,12 @@ export async function mountOverlaySettings(box, { fetch: request = globalThis.fe
 }
 
 /**
- * mountDebugBoard(root, { fetch, notify(message, tone) }) -> dispose
+ * mountDebugBoard(root, { fetch, notify(message, tone), itemsDialog }) -> dispose
  * root: an element containing the page skeleton (#debug-board, #debug-library, #debug-presets).
+ * itemsDialog({ title, items: [{ key, label }], hidden: keys, onChange(hiddenKeys) }) opens the dialog where a widget's
+ * items are chosen; without it the Widgets rows have no gear.
  */
-export async function mountDebugBoard(root, { fetch: request = globalThis.fetch, notify = () => {}, events = null, presetMenu, shortcutRecorder, positionPicker } = {}) {
+export async function mountDebugBoard(root, { fetch: request = globalThis.fetch, notify = () => {}, events = null, presetMenu, shortcutRecorder, positionPicker, itemsDialog = null } = {}) {
   const doc = root.ownerDocument;
   const cardsLib = await loadCards();
   const client = createDebugClient();
@@ -260,7 +262,7 @@ export async function mountDebugBoard(root, { fetch: request = globalThis.fetch,
     if (!cards.length) board.append(h(doc, 'p', { class: 'empty-note debug-board-empty', text: 'Drag widgets here.' }));
     for (const instance of cards) {
       const topic = cardTopic(instance), id = cardKey(instance), configuredPreset = active;
-      const card = cardsLib.mountTopicCard(board, topic, { client, running: () => !!run, instanceId: id, width: typeof instance === 'string' ? 'block' : instance.width, cameraSettings: typeof instance === 'string' ? preset().camera : instance.camera,
+      const card = cardsLib.mountTopicCard(board, topic, { client, running: () => !!run, instanceId: id, width: typeof instance === 'string' ? 'block' : instance.width, cameraSettings: typeof instance === 'string' ? preset().camera : instance.camera, hide: preset().hidden?.[topic] ?? [],
         configureCamera: camera => editActive(document => setCamera(document, CUSTOM, id, camera), false) });
       card.element.draggable = true;
       card.element.addEventListener('dragstart', (e) => { if (e.target.closest('button,select,input') && !e.target.closest('.debug-drag-handle')) { e.preventDefault(); return; } dragged = id; clearDrop(); e.dataTransfer?.setData('text/plain', id); if (e.dataTransfer) e.dataTransfer.effectAllowed = 'move'; card.element.classList.add('dragging'); });
@@ -286,17 +288,36 @@ export async function mountDebugBoard(root, { fetch: request = globalThis.fetch,
       mounted.push(card);
     }
   }
+  /** The declaration a widget's items come from: the running app's, else its plugin's or core's. */
+  const declarationOf = topic => client.declarations.get(topic) ?? pluginTopic(topic, client.plugins)?.declaration ?? CORE_TOPICS[topic] ?? null;
+  /** The gear on a Widgets row: which of the widget's items its cards show, saved with the template like other edits. */
+  function chooseItems(entry) {
+    const items = widgetItems(entry.topic, declarationOf(entry.topic)), current = preset()?.hidden?.[entry.topic] ?? [];
+    // Items this declaration does not list (such as a running app's extra Session rows) stay as they were chosen.
+    const unlisted = current.filter(key => !items.some(item => item.key === key));
+    itemsDialog({ title: entry.title, items, hidden: current.filter(key => !unlisted.includes(key)), onChange: keys => {
+      const hidden = [...unlisted, ...keys];
+      for (const card of mounted) if (card.topic === entry.topic) card.setHide(hidden);
+      void editActive(document => setHidden(document, CUSTOM, entry.topic, hidden), false);
+    } });
+  }
   function renderLibrary() {
     library.replaceChildren();
-    for (const group of libraryGroups({ declarations: client.declarations, values: client.values, plugins: client.plugins, running: !!run, appName: run?.name, cards: preset()?.cards ?? [] })) {
+    // A running app changes nothing here: the list keeps the groups it has while stopped, and its rows are disabled
+    // because widgets are added while no app runs.
+    const running = !!run;
+    for (const group of libraryGroups({ plugins: client.plugins, cards: preset()?.cards ?? [] })) {
       const list = h(doc, 'div', { class: 'debug-library-group' }, h(doc, 'h2', { text: group.group }));
       for (const entry of group.entries) {
-        const item = h(doc, 'button', { type: 'button', draggable: 'true', class: `debug-library-entry debug-widget-item${entry.available ? '' : ' unavailable'}`, 'data-topic': entry.topic, 'aria-label': `Add ${entry.title}`, 'data-no-tooltip': true, onclick: () => void editCards(cards => addWidget(cards, entry.topic)) },
-          h(doc, 'span', { 'data-app-icon': 'grip', 'aria-hidden': 'true' }), h(doc, 'span', { text: entry.title }),
+        const item = h(doc, 'button', { type: 'button', draggable: running ? 'false' : 'true', disabled: running, class: `debug-library-entry debug-widget-item${entry.available ? '' : ' unavailable'}`, 'data-topic': entry.topic, 'aria-label': `Add ${entry.title}`, 'data-no-tooltip': true, onclick: () => void editCards(cards => addWidget(cards, entry.topic)) },
+          running ? null : h(doc, 'span', { 'data-app-icon': 'grip', 'aria-hidden': 'true' }), h(doc, 'span', { text: entry.title }),
           entry.reason && entry.reason !== 'No app is running.' ? h(doc, 'span', { class: 'xrb-help debug-library-reason', text: entry.reason }) : null);
         item.addEventListener('dragstart', event => { incoming = entry.topic; dragged = null; event.dataTransfer?.setData('text/plain', entry.topic); if (event.dataTransfer) event.dataTransfer.effectAllowed = 'copy'; });
         item.addEventListener('dragend', () => { incoming = null; clearDrop(); });
-        list.append(item);
+        const gear = itemsDialog && widgetItems(entry.topic, declarationOf(entry.topic)).length
+          ? h(doc, 'button', { type: 'button', class: 'xrb-icon-button debug-widget-items-button', 'data-app-icon': 'settings', 'aria-label': `${entry.title} items`, 'aria-haspopup': 'dialog', 'data-no-tooltip': true, onclick: () => chooseItems(entry) })
+          : null;
+        list.append(h(doc, 'div', { class: 'debug-library-row', 'data-topic': entry.topic }, item, gear));
       }
       library.append(list);
     }
