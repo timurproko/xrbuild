@@ -18,7 +18,9 @@ interface BrowserSession {
 /**
  * Opt-in real-browser checks use isolated profiles and task-owned scratch. With `tab`, the session reaches the page through
  * its tab, so commands follow the page the tab shows when a prerendered page replaces it: Chrome turns prerendering off
- * for a page that DevTools attaches to directly. That mode has no Network trace, which attaches to the page directly.
+ * for a page that DevTools attaches to directly. A command sent while the page is replaced, which Chrome refuses or leaves
+ * unanswered because its page left the tab, goes to the page that replaced it. That mode has no Network trace, which
+ * attaches to the page directly.
  */
 export async function withBrowser(run: (browser: BrowserSession) => Promise<void>, { deviceScaleFactor, tab = false }: { deviceScaleFactor?: number; tab?: boolean } = {}) {
   // No test context here: the run boundary owns the profile; the file still removes it once the browser has exited.
@@ -68,39 +70,61 @@ export async function withBrowser(run: (browser: BrowserSession) => Promise<void
     });
     trace?.mark('targetConnectedMs');
     let id = 0, closing = false, started = false;
-    const pending = new Map<number, { resolve: (value: any) => void; reject: (error: unknown) => void }>();
+    // A page command goes to the page the tab shows (tab mode) or to the connected page; `key` and `session` are where it
+    // was last sent.
+    interface Command { method: string; params: object; page: boolean; key?: number; session?: string; resolve(value: any): void; reject(error: unknown): void }
+    const pending = new Map<number, Command>();
     // Tab mode: the tab's page sessions, newest last. A prerendered page becomes the shown one when it is activated.
     const pages = new Map<string, { targetId: string; subtype: string }>();
+    // Tab mode: page commands waiting for the tab to show a page. On activation Chrome detaches the leaving page before it
+    // reports the prerendered page as shown.
+    const unsent = new Set<Command>();
     let tabSession = '';
     const shownPage = () => [...pages].filter(([, page]) => page.subtype !== 'prerender').at(-1)?.[0];
+    const dispatch = (command: Command) => {
+      if (command.page && tab && !(command.session = shownPage())) { unsent.add(command); return; }
+      const key = command.key = ++id;
+      pending.set(key, command);
+      try { socket!.send(JSON.stringify({ id: key, method: command.method, params: command.params, ...(command.session ? { sessionId: command.session } : {}) })); }
+      catch (error) { pending.delete(key); command.reject(error); }
+    };
     socket.addEventListener('message', event => {
-      const message = JSON.parse(String(event.data)), entry = pending.get(message.id);
+      const message = JSON.parse(String(event.data)), command = pending.get(message.id);
       if (message.method) trace?.event(message.method, message.params);
       if (message.method === 'Target.attachedToTarget' && message.sessionId === tabSession && message.params.targetInfo.type === 'page')
         pages.set(message.params.sessionId, { targetId: message.params.targetInfo.targetId, subtype: message.params.targetInfo.subtype ?? '' });
-      if (message.method === 'Target.detachedFromTarget') pages.delete(message.params.sessionId);
+      if (message.method === 'Target.detachedFromTarget') {
+        pages.delete(message.params.sessionId);
+        // Chrome never answers a command the page had not answered when its session detached, as the page leaving the tab
+        // on a prerender activation does. It goes to the page that replaced it, so the leaving page may have run it too.
+        for (const [key, left] of pending) if (left.page && left.session === message.params.sessionId) { pending.delete(key); dispatch(left); }
+      }
       if (message.method === 'Target.targetInfoChanged') {
         for (const page of pages.values()) if (page.targetId === message.params.targetInfo.targetId) page.subtype = message.params.targetInfo.subtype ?? '';
       }
-      if (!entry) return;
+      if (unsent.size && shownPage()) for (const waiting of unsent) { unsent.delete(waiting); dispatch(waiting); }
+      if (!command) return;
       pending.delete(message.id);
-      if (message.error) entry.reject(message.error); else entry.resolve(message.result);
+      // A command that reached the page's session after it detached is refused unrun ("Session with given id not found"),
+      // whichever of the refusal and the detach arrives first: it goes to the page that replaced it.
+      if (message.error?.code === -32001 && command.page && command.session) { pages.delete(command.session); dispatch(command); return; }
+      if (message.error) command.reject(message.error); else command.resolve(message.result);
     });
     // Chrome may close the transport before replying to Browser.close.
     socket.addEventListener('close', () => {
-      for (const entry of pending.values()) {
-        if (closing) entry.resolve({}); else entry.reject(new Error('Browser connection closed'));
+      for (const command of [...pending.values(), ...unsent]) {
+        if (closing) command.resolve({}); else command.reject(new Error('Browser connection closed'));
       }
-      pending.clear();
+      pending.clear(); unsent.clear();
     });
-    const request = (method: string, params: object, timeoutMs: number, sessionId?: string) => new Promise<any>((resolve, reject) => {
-      const key = ++id, timeout = setTimeout(() => { pending.delete(key); reject(new Error(`Timed out: ${method}`)); }, timeoutMs);
-      const entry = { resolve: (value: any) => { clearTimeout(timeout); resolve(value); }, reject: (error: unknown) => { clearTimeout(timeout); reject(error); } };
-      pending.set(key, entry);
-      try { socket!.send(JSON.stringify({ id: key, method, params, ...(sessionId ? { sessionId } : {}) })); }
-      catch (error) { pending.delete(key); entry.reject(error); }
+    const issue = (method: string, params: object, timeoutMs: number, page: boolean, session?: string) => new Promise<any>((resolve, reject) => {
+      const timeout = setTimeout(() => { pending.delete(entry.key!); unsent.delete(entry); reject(new Error(`Timed out: ${method}`)); }, timeoutMs);
+      const entry: Command = { method, params, page, session,
+        resolve: value => { clearTimeout(timeout); resolve(value); }, reject: error => { clearTimeout(timeout); reject(error); } };
+      dispatch(entry);
     });
-    const pageRequest = (method: string, params: object, timeoutMs: number) => request(method, params, timeoutMs, tab ? shownPage() : undefined);
+    const request = (method: string, params: object, timeoutMs: number, sessionId?: string) => issue(method, params, timeoutMs, false, sessionId);
+    const pageRequest = (method: string, params: object, timeoutMs: number) => issue(method, params, timeoutMs, true);
     debugRequest = pageRequest;
     const send = (method: string, params: object = {}) => {
       try { return pageRequest(method, params, started ? 10000 : startup.remaining(method)); }
