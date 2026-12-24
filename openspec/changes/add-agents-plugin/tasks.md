@@ -4,7 +4,7 @@
 
 - [x] 1.1 Add the versioned agents contract and the extension host's `agents` service lookup.
 - [x] 1.2 Add the Agents plugin with provider adapters, key-store adapters, state and usage counting.
-- [x] 1.3 Test adapters, the key flow, key secrecy and the Cloudflare store against local stand-ins.
+- [x] 1.3 Test adapters, the key flow, key secrecy and the cloud key store against local stand-ins.
 
 ## 2. Settings and apps
 

@@ -102,10 +102,34 @@ test('Anthropic refuses pictures, and a wrong key reads as rejected', () => with
 test('a server that is not an AI service is reported, and an unreachable one names no key', async () => {
   const server = await serve((_request, _req, res) => json(res, 200, { hello: 'world' }));
   try {
-    await assert.rejects(providerAdapters.get('custom').listModels({ key: GOOD_KEY, headers: {} }, { baseUrl: server.origin }, { fetch, signal: AbortSignal.timeout(2000) }), /no model list/);
+    await assert.rejects(providerAdapters.get('openai').listModels({ key: GOOD_KEY, baseUrl: server.origin, headers: {} }, {}, { fetch, signal: AbortSignal.timeout(2000) }), /no model list/);
   } finally { await server.close(); }
-  await assert.rejects(providerAdapters.get('custom').listModels({ key: GOOD_KEY, headers: {} }, { baseUrl: 'http://127.0.0.1:1' }, { fetch, signal: AbortSignal.timeout(2000) }),
+  await assert.rejects(providerAdapters.get('openai').listModels({ key: GOOD_KEY, baseUrl: 'http://127.0.0.1:1', headers: {} }, {}, { fetch, signal: AbortSignal.timeout(2000) }),
     error => /could not be reached/.test(error.message) && !error.message.includes(GOOD_KEY));
+});
+
+test('a provider that echoes the key in a 400 or 429 answer keeps its reason but never the key', async () => {
+  const secret = 'sk-test-ECHOED-0123456789abcdef';
+  for (const status of [400, 429]) {
+    const server = await serve((request, _req, res) => json(res, status, { error: { message: `Bad request for ${request.headers.authorization.slice(7)} on model gpt-9` } }));
+    try {
+      await assert.rejects(providerAdapters.get('openai').listModels({ key: secret, baseUrl: server.origin, headers: {} }, {}, { fetch, signal: AbortSignal.timeout(2000) }), error => {
+        assert.match(error.message, /Bad request for \[key\] on model gpt-9/, 'the reason is kept');
+        assert.ok(!error.message.includes(secret) && !error.problem.includes(secret));
+        return true;
+      });
+    } finally { await server.close(); }
+  }
+});
+
+test('Gemini drops the models/ prefix of its list and names only its Imagen models as picture models', async () => {
+  const server = await serve((_request, _req, res) => json(res, 200, { data: [{ id: 'models/gemini-2.5-flash' }, { id: 'models/imagen-4.0-generate-001' }] }));
+  try {
+    const adapter = providerAdapters.get('gemini');
+    const models = await adapter.listModels({ key: 'AIza-test-key-0123456789', baseUrl: server.origin, headers: {} }, {}, { fetch, signal: AbortSignal.timeout(2000) });
+    assert.deepEqual(models, ['gemini-2.5-flash', 'imagen-4.0-generate-001']);
+    assert.deepEqual(adapter.imageModels(models), ['imagen-4.0-generate-001']);
+  } finally { await server.close(); }
 });
 
 test('through a gateway the adapter uses the gateway address and headers and sends no key of its own', () => withServer(openAiServer, async (server, options) => {

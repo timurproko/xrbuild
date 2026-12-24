@@ -3,13 +3,18 @@ import { createAgents, Refusal } from './src/service.mjs';
 import { windowsCredentialBackend } from './src/stores/credential-manager.mjs';
 import { CallError } from './src/http.mjs';
 
-/** `context.agentsTesting` lets tests replace the credential backend, the network and the clock; nothing else reads it. */
+/**
+ * Tests replace the credential backend, the network, the clock and Cloudflare's addresses through `context.agentsTesting`,
+ * or, when a test starts the whole panel server and cannot reach the context, through `globalThis[Symbol.for('app.agents.testing')]`.
+ * Both are read once, here, and nothing else reads them.
+ */
 export async function createPanelExtension(context) {
   const api = await import(pathToFileURL(context.pluginApi).href);
   if (context.version !== 1 || api.PANEL_EXTENSION_VERSION !== 1) throw new Error('Agents needs panel extension version 1');
-  let credentials = context.agentsTesting?.credentials ?? null, credentialsProblem = '';
+  const testing = context.agentsTesting ?? globalThis[Symbol.for('app.agents.testing')];
+  let credentials = testing?.credentials ?? null, credentialsProblem = '';
   if (!credentials) { try { credentials = windowsCredentialBackend(); } catch (error) { credentialsProblem = error.message; } }
-  const service = await createAgents({ workspace: context.workspace, pluginId: context.plugin.id, credentials, credentialsProblem, ...context.agentsTesting?.service });
+  const service = await createAgents({ workspace: context.workspace, pluginId: context.plugin.id, credentials, credentialsProblem, ...testing?.service });
   context.signal?.addEventListener('abort', () => { void service.close(); }, { once: true });
   return {
     version: 1,

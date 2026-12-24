@@ -30,6 +30,8 @@ export interface KeyStorageState {
   signInUrl?: string;
   /** What the sign-in button says, when the store has one (absent: nothing to sign in to). */
   signInLabel?: string;
+  /** A one-line fact the page shows under the store, for example that keys were moved. */
+  notice?: string;
   fields?: AgentsFieldDecl[];
   values?: Record<string, string>;
 }
@@ -54,6 +56,8 @@ export interface ProviderState {
   models: string[];
   defaultModel: string;
   imageModel: string;
+  /** The models that make images; empty while none is known. */
+  imageModels: string[];
   canImage: boolean;
   /** Key saved, store ready and the provider switched on. */
   ready: boolean;

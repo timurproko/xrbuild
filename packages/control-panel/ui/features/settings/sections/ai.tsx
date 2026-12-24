@@ -59,7 +59,7 @@ function Ai({ model }: SectionProps) {
           onChange={event => void save({ enabled: event.target.checked })} />
       </Field>
       <SelectField label="Provider" name="ai-provider" value={settings.provider} options={['', ...providers.map(entry => entry.id)]} raw
-        labels={{ '': 'Any ready provider', ...Object.fromEntries(providers.map(entry => [entry.id, entry.label])) }} disabled={!providers.length}
+        labels={{ '': 'Choose', ...Object.fromEntries(providers.map(entry => [entry.id, entry.label])) }} disabled={!providers.length}
         onChange={id => { if (id !== settings.provider) void save({ provider: id, model: '' }); }} />
       <SelectField label="Model" name="ai-model" value={settings.model} options={['', ...modelIds]} raw labels={{ '': defaultModel ? `Provider default (${defaultModel})` : 'Provider default' }}
         disabled={!modelIds.length} onChange={id => { if (id !== settings.model) void save({ model: id }); }} />

@@ -16,20 +16,20 @@ function parseJson(text) {
   try { return JSON.parse(text); } catch { throw new CallError('The model did not answer with the requested JSON.', 502); }
 }
 
-/** `spec`: { id, label, keyUrl, keyPrefix, baseUrl, gatewaySlug, gatewayPath, tokenParam, imageModel, imageResponseFormat, fields, canImage } */
+/** `spec`: { id, label, keyUrl, keyPrefix, baseUrl, gatewaySlug, gatewayPath, tokenParam, imageModel, imageModelPattern, imageResponseFormat, canImage } */
 export function openAiCompatible(spec) {
-  const baseOf = (route, values) => route.baseUrl ?? spec.baseUrl ?? String(values?.baseUrl ?? '').trim();
+  const baseOf = route => route.baseUrl ?? spec.baseUrl;
   return {
     id: spec.id, label: spec.label, group: 'API key', keyUrl: spec.keyUrl, keyPrefix: spec.keyPrefix,
-    canImage: !!spec.canImage, fields: spec.fields, defaultImageModel: spec.imageModel ?? '',
+    canImage: !!spec.canImage, defaultImageModel: spec.imageModel ?? '',
+    /** The listed model ids that make pictures; the provider's list does not say which they are. */
+    imageModels: models => spec.imageModelPattern ? models.filter(id => spec.imageModelPattern.test(id)) : [],
     gatewaySlug: spec.gatewaySlug ?? null,
     /** Appended to the gateway root in place of the provider's own base address. */
     gatewayPath: spec.gatewayPath ?? null,
-    baseUrl: values => spec.baseUrl ?? String(values?.baseUrl ?? '').trim(),
 
     async listModels(route, values, { fetch: fetchImpl, signal }) {
-      const base = baseOf(route, values);
-      if (!base) throw new CallError('Enter the server address first.', 400);
+      const base = baseOf(route);
       const response = await send(fetchImpl, joinUrl(base, 'models'), { headers: authHeaders(route), signal }, [route.key]);
       if (!response.ok) throw await failure(response, [route.key]);
       const json = await response.json().catch(() => null);
@@ -43,7 +43,7 @@ export function openAiCompatible(spec) {
       const body = { model: call.model, messages: wireMessages(call), [spec.tokenParam ?? 'max_tokens']: call.maxTokens,
         ...(call.jsonSchema ? { response_format: { type: 'json_schema', json_schema: { name: call.jsonSchema.name, schema: call.jsonSchema.schema, strict: true } } } : {}),
         ...(stream ? { stream: true, stream_options: { include_usage: true } } : {}) };
-      const response = await send(fetchImpl, joinUrl(baseOf(route, values), 'chat/completions'), { method: 'POST', headers: jsonHeaders(route), body: JSON.stringify(body), signal }, [route.key]);
+      const response = await send(fetchImpl, joinUrl(baseOf(route), 'chat/completions'), { method: 'POST', headers: jsonHeaders(route), body: JSON.stringify(body), signal }, [route.key]);
       if (!response.ok) throw await failure(response, [route.key]);
       let text = '', usage = { inputTokens: 0, outputTokens: 0 }, model = call.model;
       const take = json => {
@@ -70,7 +70,7 @@ export function openAiCompatible(spec) {
     async image(route, values, call, { fetch: fetchImpl, signal }) {
       if (!spec.canImage) throw new CallError(`${spec.label} cannot make pictures.`, 400);
       const body = { model: call.model, prompt: call.prompt, n: 1, ...(call.size ? { size: call.size } : {}), ...(spec.imageResponseFormat ? { response_format: 'b64_json' } : {}) };
-      const response = await send(fetchImpl, joinUrl(baseOf(route, values), 'images/generations'), { method: 'POST', headers: jsonHeaders(route), body: JSON.stringify(body), signal }, [route.key]);
+      const response = await send(fetchImpl, joinUrl(baseOf(route), 'images/generations'), { method: 'POST', headers: jsonHeaders(route), body: JSON.stringify(body), signal }, [route.key]);
       if (!response.ok) throw await failure(response, [route.key]);
       const json = await response.json().catch(() => null), data = json?.data?.[0]?.b64_json;
       if (!data) throw new CallError('The provider did not return a picture.', 502);

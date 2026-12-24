@@ -11,6 +11,12 @@ import { AgentsCallError, type AgentsServiceV1, type AiChatCall } from '../src/a
 
 const SECRET_PROMPT = 'prompt-text-that-must-never-be-stored-7731';
 const SECRET_ANSWER = 'answer-text-that-must-never-be-stored-5519';
+// The plugin cannot import core's class: it throws its own, shaped like embedded/plugins/agents/src/http.mjs.
+class PluginCallError extends Error {
+  status: number;
+  constructor(message: string, status: number) { super(message); this.name = 'CallError'; this.status = status; }
+}
+
 const ON = { enabled: true, provider: 'alpha', model: '', maxTokens: 64, callsPerMinute: 2 };
 
 function service(log: { chats: AiChatCall[]; aborted: number; images: number; hang: boolean }): AgentsServiceV1 {
@@ -22,6 +28,7 @@ function service(log: { chats: AiChatCall[]; aborted: number; images: number; ha
       if (log.hang) await new Promise<void>(resolve => signal.addEventListener('abort', () => { log.aborted++; resolve(); }, { once: true }));
       if (signal.aborted) throw new AgentsCallError('stopped', 499);
       if (call.messages.some(message => message.content === 'refuse')) throw new AgentsCallError('The provider refused the key', 401);
+      if (call.messages.some(message => message.content === 'plugin-refuse')) throw new PluginCallError('No model is chosen for this provider', 400);
       onText?.('answer-'); onText?.('text');
       return { text: SECRET_ANSWER, usage: { inputTokens: 3, outputTokens: 4 }, model: call.model ?? '' };
     },
@@ -156,4 +163,25 @@ test('without the plugin the call says why', async t => {
   const view = await (await post({ op: 'available' })).json();
   assert.equal(view.available, false);
   assert.match(view.reason, /Agents plugin/);
+});
+
+test('a refusal thrown by the plugin\'s own error class keeps its status and message', async t => {
+  // Intent: the real plugin's refusals (rejected key, no model, rate limit) must reach the app, not "The AI call failed".
+  const { post, save } = await fixture(t);
+  await save({ ...ON, callsPerMinute: 50 });
+  const refused = await post({ op: 'chat', messages: [{ role: 'user', content: 'plugin-refuse' }] });
+  assert.equal(refused.status, 400);
+  assert.equal((await refused.json()).error, 'No model is chosen for this provider');
+});
+
+test('Allow AI on with no provider chosen is refused with a reason that says to choose one', async t => {
+  // Intent: the AI tab's default provider is "Choose", which the route must not treat as an answerable choice.
+  const { post, save } = await fixture(t);
+  await save({ ...ON, provider: '', callsPerMinute: 50 });
+  const available = await (await post({ op: 'available' })).json();
+  assert.equal(available.available, false);
+  assert.match(available.reason, /Choose a provider/);
+  const chat = await post({ op: 'chat', messages: [{ role: 'user', content: 'hi' }] });
+  assert.equal(chat.status, 409);
+  assert.match((await chat.json()).error, /Choose a provider/);
 });

@@ -47,7 +47,6 @@ function Dot({ tone }: { tone: 'ok' | 'warn' | 'err' | 'idle' }) {
   return <span className={`xrb-status-dot${tone === 'ok' ? '' : ` ${tone === 'idle' ? 'warn' : tone}`}`} aria-hidden="true" />;
 }
 
-const IMAGE_MODEL = /image|imagen|dall/i;
 
 function ProviderCard({ provider, catalog, state, busy, collapsed, onToggle, run, askKey }: {
   provider: ProviderState; catalog: ProviderCatalogEntry | undefined; state: AgentsState; busy: string | null; collapsed: boolean; onToggle(): void;
@@ -55,7 +54,7 @@ function ProviderCard({ provider, catalog, state, busy, collapsed, onToggle, run
 }) {
   const bodyId = `agents-provider-${provider.id}-body`, saved = provider.key.state === 'saved', storageReady = state.storage.state === 'ready';
   const working = busy === `test:${provider.id}`;
-  const imageChoices = provider.models.filter(model => IMAGE_MODEL.test(model));
+  const imageChoices = provider.imageModels ?? [];
   const models = (name: string, label: string, value: string, options: string[], defaultLabel: string): Property => ({ kind: 'select', select: { label, name, value, options, raw: true, defaultLabel, hint: name === 'defaultModel' ? 'Choose one: a call with no model is refused.' : undefined } });
   const update = (patch: Record<string, unknown>) => run('provider/update', { id: provider.id, ...patch }, `update:${provider.id}`);
   const modelHost = useRef<HTMLDivElement>(null);
@@ -195,6 +194,16 @@ export function AgentsSection({ owner, enabled }: { owner: string; enabled: bool
   if (!state) return <p className="xrb-help" role="status">{problem || 'Loading…'}</p>;
   const added = state.providers.map(provider => provider.id), dialogProvider = state.providers.find(provider => provider.id === dialog?.id);
   const storageOption = state.storage.options.find(option => option.id === state.storage.selected);
+  // A store with an account returns no key once saved, so leaving it removes the keys: ask first.
+  const leavesAccountStore = !!(state.storage.signInLabel || state.storage.account) && state.providers.some(provider => provider.key.state === 'saved');
+  const chooseStorage = async (id: string) => {
+    if (leavesAccountStore) {
+      const ok = await confirmPanelAction(document, { title: `Switch to ${state.storage.options.find(option => option.id === id)?.label ?? id}?`,
+        message: `${storageOption?.label ?? 'This key store'} cannot hand keys back, so the saved keys are removed and you enter them again.`, ok: 'Switch and remove keys', cancel: 'Keep', danger: true });
+      if (!ok) return;
+    }
+    await run('storage/select', { id }, 'storage/select');
+  };
   const toggle = (id: string) => setCollapsed(current => { const next = new Set(current); if (!next.delete(id)) next.add(id); return next; });
   return (
     <div className="agents-section" data-agents-section="">
@@ -203,8 +212,9 @@ export function AgentsSection({ owner, enabled }: { owner: string; enabled: bool
       <h3 className="label agents-group-title">Key storage</h3>
       <SelectField label="Key storage" name="agents-storage" value={state.storage.selected} options={state.storage.options.map(option => option.id)} raw
         labels={Object.fromEntries(state.storage.options.map(option => [option.id, option.label]))} details={Object.fromEntries(state.storage.options.map(option => [option.id, option.note]))}
-        disabled={busy === 'storage/select' || signingIn} onChange={id => { if (id !== state.storage.selected) void run('storage/select', { id }, 'storage/select'); }} />
+        disabled={busy === 'storage/select' || signingIn} onChange={id => { if (id !== state.storage.selected) void chooseStorage(id); }} />
       <StorageCard state={state} busy={busy} run={run} />
+      {state.storage.notice ? <p className="xrb-help" data-agents-notice="">{state.storage.notice}</p> : null}
       <h3 className="label agents-group-title">Providers</h3>
       <Select name="agents-add" value="" options={state.catalog.map(entry => entry.id)} labels={Object.fromEntries(state.catalog.map(entry => [entry.id, entry.label]))}
         groups={Object.fromEntries(state.catalog.map(entry => [entry.id, entry.group]))} checked={added} disabledOptions={added} raw momentary placeholder="Add provider" defaultLabel="Add provider"

@@ -32,11 +32,19 @@ A key SHALL NOT appear in plugin settings, `xrb-plugins.json`, any page or API a
 
 ### Requirement: Key storage is a list
 
-The Key storage list SHALL offer Cloudflare first and This PC second. Cloudflare SHALL sign in with OAuth and PKCE, keep only its refresh token locally in Windows Credential Manager, save each tested key to Secrets Store as a gateway provider key and call through the gateway. Creating anything in Cloudflare SHALL need the person's consent. Add key SHALL stay off, with the reason, until the store is ready.
+The Key storage list SHALL offer a cloud key store first and This PC second. The cloud key store SHALL sign in with OAuth and PKCE, keep only its refresh token locally in Windows Credential Manager, save each tested key to its write-only secret store as a gateway provider key and call through the gateway. Creating anything in the cloud account SHALL need the person's consent.
 
 #### Scenario: Not signed in
-- **WHEN** Cloudflare is selected and not signed in
+- **WHEN** the cloud key store is selected and not signed in
 - **THEN** Add key is off and says to sign in first
+
+### Requirement: Changing the key store never loses keys by surprise
+
+Signing out SHALL keep the saved keys. Switching from This PC SHALL move its keys to the cloud store. Leaving the cloud store SHALL need confirmation, because it removes the keys.
+
+#### Scenario: Sign out
+- **WHEN** the person signs out of the cloud key store
+- **THEN** the keys stay saved and are unused until the next sign-in
 
 ### Requirement: Usage is counted, content is not
 

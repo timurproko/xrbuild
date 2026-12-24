@@ -5,17 +5,17 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { CallError } from './http.mjs';
 import { providerAdapters, providerCatalog } from './providers/index.mjs';
-import { cloudflareStore, CLOUDFLARE_DEFAULTS } from './stores/cloudflare.mjs';
+import { cloudflareStore } from './stores/cloudflare.mjs';
 import { thisPcStore } from './stores/this-pc.mjs';
 
 export class Refusal extends Error { constructor(message, status = 400) { super(message); this.name = 'Refusal'; this.status = status; } }
 
 const EMPTY = () => ({ version: 1, storage: { selected: 'cloudflare', values: {}, cloudflare: {} }, providers: [], usage: {} });
-const STORE_SETTINGS = new Set(['clientId', ...Object.keys(CLOUDFLARE_DEFAULTS)]);
 const MAX_TOKENS = 32768;
 const cloudflareNote = 'Keys go into your Cloudflare account\'s Secrets Store, where nobody can read them back. Apps call through your AI Gateway.';
 
-export async function createAgents({ workspace, pluginId = 'agents', credentials = null, credentialsProblem = '', fetch: fetchImpl = globalThis.fetch, listen, now = Date.now, timeoutMs }) {
+/** `endpoints` (Cloudflare's addresses and callback port) is a test seam: no setting or request can change where sign-in and keys are sent. */
+export async function createAgents({ workspace, pluginId = 'agents', credentials = null, credentialsProblem = '', fetch: fetchImpl = globalThis.fetch, listen, now = Date.now, timeoutMs, endpoints }) {
   const file = path.join(workspace, 'config', 'plugins', pluginId, 'state.json');
   let data = await load();
   let saving = Promise.resolve(), lock = Promise.resolve(), closed = false;
@@ -50,12 +50,12 @@ export async function createAgents({ workspace, pluginId = 'agents', credentials
 
   const persist = { read: () => data.storage.cloudflare ?? {}, write: facts => { data.storage.cloudflare = facts; return save(); } };
   const thisPc = thisPcStore({ credentials, problem: credentials ? '' : credentialsProblem });
-  const cloudflare = credentials ? cloudflareStore({ credentials, fetch: fetchImpl, persist, values: () => data.storage.values, listen, now, timeoutMs }) : null;
+  const cloudflare = credentials ? cloudflareStore({ credentials, fetch: fetchImpl, persist, values: () => data.storage.values, endpoints, listen, now, timeoutMs, onSignedIn: () => exclusive(moveKeys).catch(() => {}) }) : null;
   const stores = [cloudflare ?? unavailableCloudflare(credentialsProblem), thisPc];
-  await cloudflare?.init();
+  // Reading the saved sign-in starts PowerShell; the plugin must not wait for it to load, so each operation waits instead.
+  const booted = cloudflare?.init() ?? Promise.resolve();
   const selectedStore = () => stores.find(store => store.id === data.storage.selected) ?? stores[0];
-  /** Providers a gateway cannot front (a custom server) keep their key in Credential Manager whatever store is chosen. */
-  const storeFor = adapter => adapter.gatewaySlug || selectedStore() === thisPc ? selectedStore() : thisPc;
+  const storeFor = () => selectedStore();
 
   function unavailableCloudflare(problem) {
     return { id: 'cloudflare', label: 'Cloudflare', note: cloudflareNote, fields: [], describe: () => ({ state: 'unavailable', problem: problem || 'Cloudflare sign-in needs Windows Credential Manager.' }) };
@@ -68,31 +68,21 @@ export async function createAgents({ workspace, pluginId = 'agents', credentials
 
   function storageState() {
     const store = selectedStore(), view = store.describe(), keys = (store.fields ?? []).map(field => field.key);
-    return { selected: store.id, options: stores.map(({ id, label, note }) => ({ id, label, note })), ...view,
+    return { selected: store.id, options: stores.map(({ id, label, note }) => ({ id, label, note })), ...view, ...(data.storage.notice ? { notice: data.storage.notice } : {}),
       ...(store.fields?.length ? { fields: store.fields, values: Object.fromEntries(keys.map(key => [key, data.storage.values[key] ?? ''])) } : {}) };
   }
   function providerState(entry) {
-    const adapter = adapterOf(entry.id), view = storeFor(adapter).describe();
+    const adapter = adapterOf(entry.id), view = storeFor().describe();
     const saved = entry.key.state === 'saved';
     return { id: entry.id, label: adapter.label, enabled: entry.enabled,
       key: { state: entry.key.state, ...(saved && adapter.keyPrefix ? { hint: `${adapter.keyPrefix}…` } : {}), ...(entry.key.testedAt ? { testedAt: entry.key.testedAt } : {}), ...(entry.key.problem ? { problem: entry.key.problem } : {}) },
       tokensMonth: tokens(entry.id), models: entry.models, defaultModel: entry.defaultModel, imageModel: entry.imageModel || adapter.defaultImageModel, canImage: adapter.canImage,
-      ready: entry.enabled && saved && view.state === 'ready', ...(adapter.fields ? { fields: adapter.fields, values: entry.values } : {}) };
+      imageModels: adapter.imageModels(entry.models), ready: entry.enabled && saved && view.state === 'ready' && !data.storage.moveFromThisPc };
   }
   const state = () => ({ version: 1, storage: storageState(), catalog: providerCatalog(), providers: data.providers.map(providerState) });
 
-  function checkValues(adapter, values) {
-    const out = {};
-    for (const field of adapter.fields ?? []) {
-      const value = String(values?.[field.key] ?? '').trim();
-      if (field.required && !value) throw new Refusal(`${field.label} is required.`);
-      if (field.key === 'baseUrl' && value && !/^https?:\/\/[^\s/]+/i.test(value)) throw new Refusal('Enter an address that starts with http:// or https://.');
-      out[field.key] = value.slice(0, 300);
-    }
-    return out;
-  }
   const requireStoreReady = adapter => {
-    const view = storeFor(adapter).describe();
+    const view = storeFor().describe();
     if (view.state !== 'ready') throw new Refusal(view.state === 'signed-out' || view.state === 'signing-in' ? 'Sign in to Cloudflare first.' : view.problem || 'The key store is not ready.', 409);
   };
   const callOptions = signal => ({ fetch: fetchImpl, signal });
@@ -105,7 +95,7 @@ export async function createAgents({ workspace, pluginId = 'agents', credentials
     catch (error) { if (error instanceof CallError) return failureOf(error); throw error; }
   }
   async function testSaved(entry) {
-    const adapter = adapterOf(entry.id), store = storeFor(adapter);
+    const adapter = adapterOf(entry.id), store = storeFor();
     let route;
     try { route = await store.route(adapter, entry.id, entry); } catch (error) { if (error instanceof CallError) return failureOf(error); throw error; }
     if (!route) return { ok: false, problem: 'No key is saved.' };
@@ -119,57 +109,82 @@ export async function createAgents({ workspace, pluginId = 'agents', credentials
     if (entry.imageModel && models.length && !models.includes(entry.imageModel)) entry.imageModel = '';
   }
 
+  /** Takes a saved key out of whichever stores hold it; a key still waiting on this PC to move sits in Credential Manager. */
+  async function forget(entry) {
+    if (entry.key.state !== 'saved') return;
+    if (data.storage.moveFromThisPc) await thisPc.removeKey(entry.id).catch(() => {});
+    await storeFor().removeKey?.(entry.id, entry, adapterOf(entry.id)).catch(() => {});
+  }
+  /** Leaving Cloudflare: its keys cannot be read back, so they are removed there and entered again. */
   async function clearKeys() {
+    for (const entry of data.providers) { await forget(entry); entry.key = { state: 'none' }; entry.models = []; }
+  }
+  /** Moves keys saved on this PC into Cloudflare once it is ready, then removes them from this PC. */
+  async function moveKeys() {
+    if (!data.storage.moveFromThisPc || selectedStore() !== cloudflare || cloudflare.describe().state !== 'ready') return;
     for (const entry of data.providers) {
-      if (entry.key.state === 'saved') await storeFor(adapterOf(entry.id)).removeKey?.(entry.id, entry, adapterOf(entry.id)).catch(() => {});
-      entry.key = { state: 'none' }; entry.models = [];
+      if (entry.key.state !== 'saved') continue;
+      const adapter = adapterOf(entry.id), route = await thisPc.route(adapter, entry.id).catch(() => null);
+      if (!route) { entry.key = { state: 'none' }; entry.models = []; continue; }
+      try { await cloudflare.saveKey(entry.id, route.key, entry, adapter); }
+      catch (error) { data.storage.notice = `Some keys could not be moved to Cloudflare yet: ${error instanceof CallError ? error.message : 'try signing in again'}`.slice(0, 240); await save(); return; }
+      await thisPc.removeKey(entry.id).catch(() => {});
     }
+    data.storage.moveFromThisPc = false;
+    data.storage.notice = 'Keys moved to Cloudflare and removed from this PC.';
+    await save();
   }
 
   const operations = {
     state: async () => state(),
     'storage/select': async ({ id }) => {
       if (!stores.some(store => store.id === id)) throw new Refusal('Unknown key storage', 404);
-      if (id !== data.storage.selected) {
-        // Cloudflare never returns a saved key, so keys cannot move between stores; they are entered again.
-        await clearKeys();
-        data.storage.selected = id; await save();
+      if (id === data.storage.selected) return;
+      const leaving = data.storage.selected;
+      delete data.storage.notice;
+      if (leaving === 'cloudflare' && !data.storage.moveFromThisPc && data.providers.some(entry => entry.key.state === 'saved')) {
+        await clearKeys(); data.storage.notice = 'Keys saved in Cloudflare were removed. Add them again on this PC.';
       }
+      thisPc.forget();
+      data.storage.selected = id;
+      data.storage.moveFromThisPc = id === 'cloudflare' && data.providers.some(entry => entry.key.state === 'saved');
+      if (data.storage.moveFromThisPc) data.storage.notice = 'Keys on this PC move to Cloudflare once you sign in.';
+      await save();
+      await moveKeys();
     },
     'storage/sign-in': async () => {
       if (!cloudflare || selectedStore() !== cloudflare) throw new Refusal('This key storage has no sign-in.', 409);
       try { await cloudflare.signIn(); } catch (error) { if (error instanceof CallError) throw new Refusal(error.message, error.status === 502 ? 502 : 409); throw error; }
     },
-    'storage/sign-out': async () => { if (cloudflare && selectedStore() === cloudflare) { await clearKeys(); await cloudflare.signOut(); await save(); } },
+    // Signing out (or cancelling a sign-in) only stops using the keys: they stay in the account for the next sign-in.
+    'storage/sign-out': async () => { if (cloudflare && selectedStore() === cloudflare) await cloudflare.signOut(); },
     'storage/update': async ({ values }) => {
       if (!values || typeof values !== 'object') throw new Refusal('Values are required.');
       for (const [key, value] of Object.entries(values)) {
-        if (!STORE_SETTINGS.has(key) || typeof value !== 'string' || value.length > 300) throw new Refusal(`Setting ${key} is not accepted.`);
+        if (key !== 'clientId' || typeof value !== 'string' || value.length > 300) throw new Refusal(`Setting ${key} is not accepted.`);
         data.storage.values[key] = value.trim();
       }
       await save();
     },
-    'provider/add': async ({ id, values }) => {
+    'provider/add': async ({ id }) => {
       const adapter = adapterOf(id);
       if (entryOf(id)) throw new Refusal(`${adapter.label} is already added.`, 409);
-      data.providers.push({ id, enabled: true, defaultModel: '', imageModel: '', models: [], values: checkValues(adapter, values), key: { state: 'none' } });
+      data.providers.push({ id, enabled: true, defaultModel: '', imageModel: '', models: [], values: {}, key: { state: 'none' } });
       await save();
     },
     'provider/remove': async ({ id }) => {
       const entry = entryOf(id); if (!entry) throw new Refusal('That provider is not added.', 404);
-      if (entry.key.state === 'saved') await storeFor(adapterOf(id)).removeKey?.(id, entry, adapterOf(id)).catch(() => {});
+      await forget(entry);
       data.providers = data.providers.filter(item => item !== entry); await save();
     },
-    'provider/update': async ({ id, enabled, defaultModel, imageModel, values }) => {
+    'provider/update': async ({ id, enabled, defaultModel, imageModel }) => {
       const entry = entryOf(id); if (!entry) throw new Refusal('That provider is not added.', 404);
-      const adapter = adapterOf(id);
       if (enabled !== undefined) { if (typeof enabled !== 'boolean') throw new Refusal('enabled must be true or false.'); entry.enabled = enabled; }
       for (const [name, value] of [['defaultModel', defaultModel], ['imageModel', imageModel]]) {
         if (value === undefined) continue;
         if (typeof value !== 'string' || value.length > 200) throw new Refusal(`${name} must be a model id.`);
         entry[name] = value;
       }
-      if (values !== undefined) entry.values = checkValues(adapter, values);
       await save();
     },
     'key/test': async ({ id, key }) => {
@@ -190,7 +205,7 @@ export async function createAgents({ workspace, pluginId = 'agents', credentials
       // The provider must accept the key before anything is written, so a failed Replace leaves the old key in place.
       const result = await testDirect(entry, secret);
       if (!result.ok) return { result };
-      await storeFor(adapter).saveKey(id, secret, entry, adapter);
+      await storeFor().saveKey(id, secret, entry, adapter);
       entry.key = { state: 'saved', testedAt: new Date(now()).toISOString() };
       acceptModels(entry, result.models);
       await save();
@@ -198,12 +213,13 @@ export async function createAgents({ workspace, pluginId = 'agents', credentials
     },
     'key/remove': async ({ id }) => {
       const entry = entryOf(id); if (!entry) throw new Refusal('That provider is not added.', 404);
-      await storeFor(adapterOf(id)).removeKey?.(id, entry, adapterOf(id));
+      await forget(entry);
       entry.key = { state: 'none' }; entry.models = []; await save();
     },
   };
 
   async function request(action, method, body) {
+    await booted;
     if (closed) throw new Refusal('Agents is closed', 409);
     const get = action === 'state';
     if (!Object.hasOwn(operations, action)) throw new Refusal('Agents operation is unavailable', 404);
@@ -224,11 +240,12 @@ export async function createAgents({ workspace, pluginId = 'agents', credentials
     await save().catch(() => {});
   }
   async function begin(call, signal) {
+    await booted;
     if (closed) throw new CallError('Agents is closed', 409);
     const entry = entryOf(call.provider);
     if (!entry || !providerAdapters.has(call.provider)) throw new CallError('That provider is not added.', 404);
     if (typeof call.usageApp !== 'string' || !call.usageApp) throw new CallError('A call needs a usage name.', 400);
-    const adapter = adapterOf(call.provider), store = storeFor(adapter);
+    const adapter = adapterOf(call.provider), store = storeFor();
     if (!entry.enabled) throw new CallError(`${adapter.label} is switched off.`, 409);
     if (entry.key.state !== 'saved' || store.describe().state !== 'ready') throw new CallError(`${adapter.label} has no usable key.`, 409);
     const route = await store.route(adapter, entry.id, entry);
@@ -275,6 +292,6 @@ export async function createAgents({ workspace, pluginId = 'agents', credentials
   return {
     request, agents,
     busy: () => inflight.size > 0,
-    async close() { closed = true; for (const controller of inflight) controller.abort(); await saving.catch(() => {}); },
+    async close() { closed = true; thisPc.forget(); for (const controller of inflight) controller.abort(); await saving.catch(() => {}); },
   };
 }

@@ -10,7 +10,7 @@ const base = route => route.baseUrl ?? 'https://api.anthropic.com/v1';
 
 export const anthropic = {
   id: 'anthropic', label: 'Anthropic', group: 'API key', keyUrl: 'https://console.anthropic.com/settings/keys', keyPrefix: 'sk-ant-',
-  canImage: false, defaultImageModel: '', gatewaySlug: 'anthropic', gatewayPath: 'anthropic/v1', baseUrl: () => 'https://api.anthropic.com/v1',
+  canImage: false, defaultImageModel: '', imageModels: () => [], gatewaySlug: 'anthropic', gatewayPath: 'anthropic/v1', baseUrl: () => 'https://api.anthropic.com/v1',
 
   async listModels(route, _values, { fetch: fetchImpl, signal }) {
     const response = await send(fetchImpl, joinUrl(base(route), 'models'), { headers: headers(route), signal }, [route.key]);

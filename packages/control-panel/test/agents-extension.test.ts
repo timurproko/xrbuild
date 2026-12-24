@@ -40,7 +40,12 @@ test('through the panel server, a key the provider rejects is refused, not saved
   const provider = http.createServer((req, res) => { seen.push(`${req.method} ${req.url} ${req.headers.authorization}`); res.writeHead(401, { 'content-type': 'application/json' }); res.end('{"error":{"message":"Incorrect API key provided"}}'); });
   await new Promise<void>(r => provider.listen(0, '127.0.0.1', r));
   onTeardown(t, () => new Promise<void>(r => provider.close(() => r())));
-  const baseUrl = `http://127.0.0.1:${(provider.address() as AddressInfo).port}/v1`;
+  const standIn = `http://127.0.0.1:${(provider.address() as AddressInfo).port}`;
+  // The plugin reads this once at load: every provider request goes to the local stand-in, and keys sit in memory, not in Credential Manager.
+  const testing = Symbol.for('app.agents.testing'), kept = new Map<string, string>();
+  (globalThis as any)[testing] = { credentials: { get: async (key: string) => kept.get(key) ?? null, set: async (key: string, value: string) => { kept.set(key, value); }, delete: async (key: string) => { kept.delete(key); } },
+    service: { fetch: (url: string, init?: RequestInit) => fetch(standIn + new URL(url).pathname, init) } };
+  onTeardown(t, () => { delete (globalThis as any)[testing]; });
   const workspace = await temporaryDirectory(t, { prefix: 'agents-server' }), port = await freePort();
   const server = createServer({ repo: core, workspace, port });
   server.panel.remoteUpdates.git = async () => ({ code: 1, output: '' });
@@ -52,12 +57,15 @@ test('through the panel server, a key the provider rejects is refused, not saved
   const start = await fetch(origin + descriptor.api + 'state').then(r => r.json());
   assert.deepEqual(start.providers, []);
   assert.equal(start.storage.options[0].id, 'cloudflare');
-  assert.equal((await post('provider/add', { id: 'custom', values: { baseUrl } })).status, 200);
+  const id = start.catalog[0].id;
+  assert.equal((await post('storage/select', { id: 'this-pc' })).status, 200);
+  assert.equal((await post('provider/add', { id })).status, 200);
   const secret = 'sk-test-DISTINCTIVE-7f3a91c2';
-  const answer = await post('key/save', { id: 'custom', key: secret }).then(r => r.text());
+  const answer = await post('key/save', { id, key: secret }).then(r => r.text());
   assert.ok(seen.length >= 1 && seen[0]!.endsWith(`Bearer ${secret}`), 'the provider was asked with the key');
   assert.equal(answer.includes(secret), false, 'the answer never echoes the key');
   const after = await fetch(origin + descriptor.api + 'state').then(r => r.text());
   assert.equal(after.includes(secret), false);
   assert.equal(JSON.parse(after).providers[0].key.state, 'none');
+  assert.equal(kept.size, 0, 'a rejected key reaches no store');
 });

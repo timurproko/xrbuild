@@ -39,28 +39,35 @@ test('Settings > Agents adds a provider and saves a key only once the provider a
     assert.equal(await evaluate(`document.querySelector('[data-storage-state]').dataset.storageState`), 'signed-out');
     assert.equal(await evaluate(`!!document.querySelector('.plugin-symbol-emoji.xrb-glyph-detail')`), true, 'the Agents row draws its glyph with detail');
 
-    await evaluate(`[...document.querySelectorAll('[data-agents-storage] button')].find(b => b.textContent.trim() === 'Sign in to Cloudflare').click()`);
+    await evaluate(`[...document.querySelectorAll('[data-agents-storage] button')].find(b => b.textContent.trim() === 'Sign in to Cloud store').click()`);
     await wait(`document.querySelector('[data-storage-state]').dataset.storageState === 'ready'`);
     await evaluate(`document.querySelector('[aria-label="Add provider"]').click()`);
-    const openai = `[...document.querySelectorAll('[role=option]')].find(o => o.textContent.includes('OpenAI'))`;
-    await wait(`!!${openai}`);
-    await evaluate(`${openai}.click()`);
-    await wait(`!!document.querySelector('[data-agents-provider="openai"]')`);
-    assert.equal(await evaluate(`document.querySelector('[data-agents-key="openai"]').dataset.keyState`), 'none');
+    const exampleAi = `[...document.querySelectorAll('[role=option]')].find(o => o.textContent.includes('Example AI'))`;
+    await wait(`!!${exampleAi}`);
+    await evaluate(`${exampleAi}.click()`);
+    await wait(`!!document.querySelector('[data-agents-provider="example-ai"]')`);
+    assert.equal(await evaluate(`document.querySelector('[data-agents-key="example-ai"]').dataset.keyState`), 'none');
 
-    await evaluate(`[...document.querySelectorAll('[data-agents-key="openai"] button')].find(b => b.textContent.trim() === 'Add key').click()`);
-    await wait(`!!document.querySelector('dialog[open][data-agents-key-dialog="openai"]')`);
+    await evaluate(`[...document.querySelectorAll('[data-agents-key="example-ai"] button')].find(b => b.textContent.trim() === 'Add key').click()`);
+    await wait(`!!document.querySelector('dialog[open][data-agents-key-dialog="example-ai"]')`);
     const submit = async (key: string) => {
       await evaluate(`(() => { const input = document.querySelector('.agents-key-input input'); const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set; set.call(input, ${JSON.stringify(key)}); input.dispatchEvent(new Event('input', { bubbles: true })); })()`);
       await evaluate(`[...document.querySelectorAll('dialog[open] button')].find(b => b.textContent.includes('Test and save')).click()`);
     };
     await submit('sk-bad-0000');
     await wait(`/rejected this key/.test(document.querySelector('dialog[open]')?.textContent ?? '')`);
-    assert.equal(await evaluate(`document.querySelector('[data-agents-key="openai"]').dataset.keyState`), 'none', 'a rejected key is not saved');
+    assert.equal(await evaluate(`document.querySelector('[data-agents-key="example-ai"]').dataset.keyState`), 'none', 'a rejected key is not saved');
     await submit('sk-good-1234');
     await wait(`!document.querySelector('dialog[open]')`);
-    assert.equal(await evaluate(`document.querySelector('[data-agents-key="openai"]').dataset.keyState`), 'saved');
+    assert.equal(await evaluate(`document.querySelector('[data-agents-key="example-ai"]').dataset.keyState`), 'saved');
     assert.equal(await evaluate(`document.documentElement.outerHTML.includes('sk-good-1234') || JSON.stringify(localStorage).includes('sk-good') || [...document.querySelectorAll('input')].some(i => i.value.includes('sk-good'))`), false, 'the typed key is not left in the page or storage');
+    // Leaving a store that cannot hand keys back asks first and sends nothing until confirmed.
+    await evaluate(`document.querySelector('[name="agents-storage"], [data-agents-storage-select] button, .agents-section .xrb-select button')?.click()`);
+    await wait(`[...document.querySelectorAll('[role=option]')].some(o => o.textContent.includes('This PC'))`);
+    await evaluate(`[...document.querySelectorAll('[role=option]')].find(o => o.textContent.includes('This PC')).click()`);
+    await wait(`!!document.querySelector('dialog.ask[open]')`);
+    assert.equal(await evaluate(`window.__calls.some(c => c.action === 'storage/select')`), false, 'nothing is sent before the person confirms');
+    await evaluate(`[...document.querySelectorAll('dialog.ask button')].find(b => b.textContent === 'Keep').click()`);
     const calls = await evaluate(`window.__calls.filter(c => c.action === 'key/save')`);
     assert.equal(calls.length, 2);
     assert.ok(calls.every((call: { url: string }) => !call.url.includes('sk-')), 'a key travels in a body, never a URL');
@@ -80,6 +87,7 @@ test('Each app Settings card has an AI tab that saves on change', options, async
     await wait(`window.__calls.some(c => c.action === 'ai/put')`);
     const put = await evaluate(`window.__calls.find(c => c.action === 'ai/put').body`);
     assert.deepEqual(put, { settings: { enabled: true, provider: '', model: '', maxTokens: 2048, callsPerMinute: 10 }, revision: 1 });
+    assert.equal(await evaluate(`document.querySelector('[name="ai-provider"]').closest('.xrb-field, div').textContent.includes('Choose')`), true, 'the empty provider is labelled Choose');
   });
 });
 

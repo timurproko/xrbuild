@@ -7,21 +7,22 @@ import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { createAgents } from '../src/service.mjs';
-import { fakeCredentials, GOOD_KEY, OTHER_KEY, openAiServer, rewrite } from './standin.mjs';
+import { fakeCredentials, GOOD_KEY, OTHER_KEY, json, openAiServer, rewrite } from './standin.mjs';
 
 const BAD_KEY = 'sk-test-WRONG-0123456789abcdef';
 const keyTarget = 'xr-build/agents/key/openai';
 
 async function setup(t) {
   const workspace = await fs.mkdtemp(path.join(os.tmpdir(), 'agents-test-'));
-  const server = await openAiServer(), credentials = fakeCredentials();
+  const revoked = { on: false };
+  const server = await openAiServer((_request, res) => revoked.on && (json(res, 401, { error: { message: 'Incorrect API key provided' } }), true)), credentials = fakeCredentials();
   const now = () => Date.UTC(2026, 11, 24, 12, 0, 0);
   const agents = await createAgents({ workspace, credentials, fetch: rewrite(server), now });
   t.after(async () => { await agents.close(); await server.close(); await fs.rm(workspace, { recursive: true, force: true }); });
   const call = async (action, body, method = 'POST') => agents.request(action, method, body);
   await call('storage/select', { id: 'this-pc' });
   await call('provider/add', { id: 'openai' });
-  return { agents, call, server, credentials, workspace, stateFile: path.join(workspace, 'config', 'plugins', 'agents', 'state.json') };
+  return { agents, call, server, credentials, revoked, workspace, stateFile: path.join(workspace, 'config', 'plugins', 'agents', 'state.json') };
 }
 const provider = answer => answer.providers.find(entry => entry.id === 'openai');
 
@@ -55,13 +56,13 @@ test('Replace key keeps the old key when the new one fails and swaps it when it 
 });
 
 test('Test re-checks the saved key and records the time; a typed key is tested without saving', async t => {
-  const { call, credentials } = await setup(t);
+  const { call, credentials, revoked } = await setup(t);
   const typed = await call('key/test', { id: 'openai', key: GOOD_KEY });
   assert.equal(typed.result.ok, true);
   assert.equal(provider(typed).key.state, 'none');
   assert.equal(credentials.map.size, 0);
   await call('key/save', { id: 'openai', key: GOOD_KEY });
-  credentials.map.set(keyTarget, BAD_KEY);
+  revoked.on = true;
   const stale = await call('key/test', { id: 'openai' });
   assert.equal(stale.result.ok, false);
   assert.match(provider(stale).key.problem, /401/);
@@ -126,15 +127,6 @@ test('stopping the caller aborts the provider request and frees the service', as
   assert.equal(service.busy(), false);
 });
 
-test('switching key storage clears saved keys because they cannot move between stores', async t => {
-  const { call, credentials } = await setup(t);
-  await call('key/save', { id: 'openai', key: GOOD_KEY });
-  const switched = await call('storage/select', { id: 'cloudflare' });
-  assert.equal(provider(switched).key.state, 'none');
-  assert.equal(credentials.map.has(keyTarget), false);
-  assert.equal(switched.storage.selected, 'cloudflare');
-});
-
 test('Cloudflare shows why it is unavailable until an OAuth client id is entered, and Add key waits for the store', async t => {
   const { call } = await setup(t);
   const shown = await call('storage/select', { id: 'cloudflare' });
@@ -144,13 +136,65 @@ test('Cloudflare shows why it is unavailable until an OAuth client id is entered
   await assert.rejects(call('storage/sign-in', {}), /not set up/);
 });
 
-test('a custom server needs an address and keeps no key requirement of the provider catalog', async t => {
+test('moving from This PC to Cloudflare keeps the keys on this PC until the sign-in, and removing one then clears it from this PC', async t => {
+  const { call, credentials } = await setup(t);
+  await call('key/save', { id: 'openai', key: GOOD_KEY });
+  const switched = await call('storage/select', { id: 'cloudflare' });
+  assert.equal(switched.storage.selected, 'cloudflare');
+  assert.equal(provider(switched).key.state, 'saved');
+  assert.equal(provider(switched).ready, false);
+  assert.match(switched.storage.notice, /move to Cloudflare once you sign in/);
+  assert.equal(credentials.map.get(keyTarget), GOOD_KEY);
+  await call('key/remove', { id: 'openai' });
+  assert.equal(credentials.map.has(keyTarget), false);
+});
+
+test('leaving Cloudflare for This PC clears the keys, which Cloudflare never returns', async t => {
+  const { call, credentials } = await setup(t);
+  await call('storage/select', { id: 'cloudflare' });
+  const idle = await call('storage/select', { id: 'this-pc' });
+  assert.equal(idle.storage.notice, undefined, 'nothing was saved, so nothing was removed');
+  await call('key/save', { id: 'openai', key: GOOD_KEY });
+  await call('storage/select', { id: 'cloudflare' });
+  const back = await call('storage/select', { id: 'this-pc' });
+  assert.equal(provider(back).key.state, 'saved', 'keys still waiting on this PC were never in Cloudflare');
+  assert.equal(credentials.map.get(keyTarget), GOOD_KEY);
+});
+
+test('the catalog offers OpenAI, Anthropic and Gemini and lists each one\'s picture models', async t => {
   const { call } = await setup(t);
-  await assert.rejects(call('provider/add', { id: 'custom', values: {} }), /Server address is required/);
-  await assert.rejects(call('provider/add', { id: 'custom', values: { baseUrl: 'ftp://x' } }), /http/);
-  const added = await call('provider/add', { id: 'custom', values: { baseUrl: 'http://localhost:11434/v1' } });
-  assert.equal(added.providers.find(entry => entry.id === 'custom').values.baseUrl, 'http://localhost:11434/v1');
-  assert.deepEqual(added.catalog.map(entry => entry.id), ['openai', 'anthropic', 'gemini', 'openrouter', 'custom']);
+  const added = await call('provider/add', { id: 'gemini' });
+  assert.deepEqual(added.catalog.map(entry => entry.id), ['openai', 'anthropic', 'gemini']);
+  await call('provider/add', { id: 'anthropic' });
+  await call('key/save', { id: 'openai', key: GOOD_KEY });
+  const shown = await call('state', undefined, 'GET');
+  assert.deepEqual(provider(shown).imageModels, ['gpt-image-1']);
+  assert.deepEqual(shown.providers.find(entry => entry.id === 'anthropic').imageModels, []);
+  assert.deepEqual(shown.providers.find(entry => entry.id === 'gemini').imageModels, []);
+});
+
+test('the only store setting a request can change is the OAuth client id', async t => {
+  const { call } = await setup(t);
+  await call('storage/select', { id: 'cloudflare' });
+  await assert.rejects(call('storage/update', { values: { issuer: 'https://evil.example' } }), /not accepted/);
+  await assert.rejects(call('storage/update', { values: { callbackPort: '80' } }), /not accepted/);
+  const shown = await call('storage/update', { values: { clientId: 'client-1' } });
+  assert.equal(shown.storage.values.clientId, 'client-1');
+});
+
+test('a saved key is read from Credential Manager once, not for every call', async t => {
+  const { call, credentials, agents } = await setup(t);
+  await call('key/save', { id: 'openai', key: GOOD_KEY });
+  await call('provider/update', { id: 'openai', defaultModel: 'gpt-4o-mini' });
+  let reads = 0; const read = credentials.get; credentials.get = async target => { reads++; return read(target); };
+  const chat = () => agents.agents.chat({ provider: 'openai', maxTokens: 20, usageApp: 'a', messages: [{ role: 'user', content: 'Hi' }] }, { signal: new AbortController().signal });
+  await chat(); await chat();
+  assert.equal(reads, 0, 'the key saved in this run is already in memory');
+  await call('key/save', { id: 'openai', key: OTHER_KEY });
+  await chat();
+  assert.equal(reads, 0);
+  await call('key/remove', { id: 'openai' });
+  await assert.rejects(chat(), /no usable key/);
 });
 
 test('the extension hosts the contract: browser entry, request, agents service and a refusal as a panel error', async t => {
