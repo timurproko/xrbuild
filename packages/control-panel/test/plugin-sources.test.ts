@@ -392,5 +392,5 @@ test('a configuration file edited outside Settings refreshes services without a 
   await f.write('user/config/plugins/shared/config.json', { active: true });
   await f.panel.synchronizePluginServices(true);
   assert.notEqual(f.panel.publishers.found[0].publisher, before, 'publishers were recreated from the new configuration');
-  assert.deepEqual(f.panel.pluginServiceStatus(), { pending: false, problem: null });
+  assert.deepEqual(f.panel.pluginServiceStatus(), { pending: false, waiting: false, problem: null, recovery: null });
 });

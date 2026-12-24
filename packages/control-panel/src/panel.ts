@@ -993,6 +993,7 @@ export class Panel {
 
   /** A plugin-services refusal; when only a restart helps it carries the same reason the UI turns into a Restart action. */
   private servicesRefusal(fallback = 'Plugin services are unavailable'): HttpError {
+    if (this.servicesWaiting()) return new HttpError(503, 'Plugin discovery changed. The plugins load when running work finishes; retry then.', { code: 'plugin-discovery-pending' });
     return this.servicesPending && this.servicesNeedRestart
       ? new HttpError(409, launchBlocker({ servicesPending: true, servicesNeedRestart: true })!.message, { reason: 'restart-required', restart: true })
       : new HttpError(409, this.servicesProblem ?? fallback, { needsRebuild: true });
@@ -1159,7 +1160,18 @@ export class Panel {
     return createHash('sha256').update(`${await pluginPrefsRevision(this.workspace)}\0${await this.catalogFingerprint(catalog)}`).digest('hex');
   }
 
-  pluginServiceStatus() { return { pending: this.servicesPending || this.changingPlugins || this.maintainingCache, problem: this.servicesProblem }; }
+  /** Changed plugin files that the panel loads by itself once running work ends: a deferred reload, not a problem. */
+  private servicesWaiting(): boolean { return this.servicesPending && !this.servicesProblem; }
+
+  /** `recovery` names the action that clears a real `problem`; the page must not guess it from the message. */
+  pluginServiceStatus() {
+    return {
+      pending: this.servicesPending || this.changingPlugins || this.maintainingCache,
+      waiting: this.servicesWaiting(),
+      problem: this.servicesProblem,
+      recovery: this.servicesProblem ? (this.servicesNeedRestart ? 'restart' as const : 'rebuild' as const) : null,
+    };
+  }
 
   private codeChanged(snapshot: DiscoverySnapshot): boolean {
     for (const [file, stamp] of snapshot.code) if (this.executedPluginCode.has(file) && this.executedPluginCode.get(file) !== stamp) return true;
@@ -1277,7 +1289,7 @@ export class Panel {
         }
         if (snapshot.revision === this.servicesRevision && !snapshot.problem) return;
         this.servicesPending = true;
-        this.servicesProblem = snapshot.problem ?? 'Plugin discovery changed; wait for running work to finish';
+        this.servicesProblem = snapshot.problem ?? null;
         const restartRequired = this.codeChanged(snapshot);
         if (restartRequired) {
           markStage('extension invalidation');
