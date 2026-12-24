@@ -102,6 +102,7 @@ Each control-panel shard SHALL restore the mesh supervisor build with `actions/c
 #### Scenario: Supervisor source changes
 - **WHEN** a file under `native/mesh-supervisor/` or `native/cmake/` changes
 - **THEN** the cache key changes and the shards build the supervisor again
+
 ### Requirement: CI scans each produced archive
 
 The public build CI job SHALL extract each ZIP a desktop or source target produced and scan every file in it with the

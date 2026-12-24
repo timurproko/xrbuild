@@ -17,7 +17,7 @@ The maintainer integration decision accepts these scenarios:
   "archive": "openspec/changes/archive/2026-12-23-keep-build-tool-short-name-out-of-packages/",
   "acceptanceManifest": "openspec/changes/archive/2026-12-23-keep-build-tool-short-name-out-of-packages/acceptance.md",
   "finalizedDate": "2026-12-23",
-  "specBaseSha": "53dd4f82979b24adb71325dd58f65e35e23cf69a",
+  "specBaseSha": "146508fba60cd99c50ae46fd701dd7d1aadefe08",
   "acceptanceScenarios": [
     "A package whose host, plugin library or app script carries the short name as a settings key, export, type name, string or file name fails the package check and names the file.",
     "Chance letters in vendor libraries and minified variable names pass the package check.",
@@ -25,7 +25,7 @@ The maintainer integration decision accepts these scenarios:
     "CI required passes on the pushed head."
   ],
   "archiveDigest": "9f9cde48fd31313f81b0e22c6df75b47db6aaa07f7e527f31950a2f56a4d5f28",
-  "specDigest": "e20ef1c4aaf40e7d67f725ff664a20a3ef3d074781d1cdc608f242b0a0518695",
+  "specDigest": "6334d33034ba34f3ab8121aee6873200b8d3204b00b436c6e39c0583d754d41d",
   "tasksDigest": "d56c5882c0cf1fe466fad4e4e764b24fef7ded33cea93cefa9fdc05f83bbbd65",
   "evidenceDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
   "knownGaps": []
