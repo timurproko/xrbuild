@@ -3,6 +3,7 @@
 import { useRef } from 'react';
 import { MenuItem, Popover } from '../../design-system/composites/index.ts';
 import { Tabs, type TabModel, type XrbIconName } from '../../design-system/components/index.ts';
+import { HANDS_PAGE_PREFIX } from '../../state/hands-adjustments-store.ts';
 
 export interface HandsTabSpec { key: string; label: string; icon: XrbIconName }
 export const HANDS_TABS: readonly HandsTabSpec[] = [
@@ -11,6 +12,9 @@ export const HANDS_TABS: readonly HandsTabSpec[] = [
   { key: 'appearance', label: 'Display', icon: 'eye' },
   { key: 'post', label: 'Layers', icon: 'layers' },
 ];
+
+/** The panel each tab controls: the page draws Setup and Layers, the adjustment editor draws Transform and Display under the page's prefix. */
+const PANEL_IDS: Record<string, string> = { setup: 'hands-setup', geometry: `${HANDS_PAGE_PREFIX}-panel-geometry`, appearance: `${HANDS_PAGE_PREFIX}-panel-appearance`, post: 'hands-post-panel' };
 
 export interface HandsTabsProps {
   selected: string;
@@ -28,7 +32,7 @@ export interface HandsTabsProps {
 export function HandsTabs({ selected, onSelect, overflow = [], dots = {}, tabs = HANDS_TABS }: HandsTabsProps) {
   const buttons = useRef(new Map<string, HTMLButtonElement | null>());
   const models: TabModel[] = tabs.map(tab => ({
-    key: tab.key, label: tab.label, icon: tab.icon, dot: dots[tab.key]?.dot, dotLabel: dots[tab.key]?.label,
+    key: tab.key, label: tab.label, icon: tab.icon, id: `${HANDS_PAGE_PREFIX}-tab-${tab.key}`, panelId: PANEL_IDS[tab.key], dot: dots[tab.key]?.dot, dotLabel: dots[tab.key]?.label,
     props: { 'data-tab-label': tab.label, ref: (node: HTMLButtonElement | null) => { buttons.current.set(tab.key, node); } } as TabModel['props'],
   }));
   // A tab the layout hid is shown by it again once it is the selected one; the focus waits for that redraw.

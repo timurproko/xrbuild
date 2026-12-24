@@ -84,7 +84,7 @@ async function mountAdjustments(data) {
   // A refresh can mount the editor while another load awaits the same module.
   if (adjustments || disposed) return;
   adjustments = mountHandAdjustments($('hands-adjustments-root'), {
-    setup: $('hands-setup'),
+    setup: true,
     load: presetId => request('GET', null, presetId ? `/api/hands?presetId=${encodeURIComponent(presetId)}` : '/api/hands'),
     serialize: operation => enqueue(async () => {
       beginWrite();
@@ -239,14 +239,7 @@ function mountViewPreferences() {
   const meshSwatch = $('hands-mesh-color'), meshBrightness = $('hands-mesh-brightness'), meshRange = $('hands-mesh-brightness-range');
   if (meshSwatch) {
     let meshColor = '#e8b796', meshLight = 1;
-    const meshField = key => $('hands-adjustments-root').querySelector(`[data-field="appearance.${key}"]`);
-    const commitMesh = (commit) => {
-      if (document.xrbPanelRestarting) return;
-      const colorField = meshField('meshColorLinear'), lightField = meshField('meshBrightness');
-      if (!colorField || !lightField) return;
-      colorField.value = meshColor; lightField.value = String(meshLight);
-      for (const field of [colorField, lightField]) { field.dispatchEvent(new Event('input', { bubbles: true })); if (commit) field.dispatchEvent(new Event('change', { bubbles: true })); }
-    };
+    const commitMesh = commit => { if (!document.xrbPanelRestarting) adjustments?.setMeshAppearance({ color: meshColor, brightness: meshLight }, commit); };
     // While an app runs, a live drawing update previews every step at once; the preset is saved when the edit ends.
     const applyMesh = (tune = false) => { meshSwatch.style.backgroundColor = meshColor; meshBrightness.value = String(meshLight); meshRange.value = String(meshLight); view?.setMeshStyle?.({ color: meshColor, brightness: meshLight }); if (tune) tuneDrawing({ meshStyle: { color: meshColor, brightness: meshLight } }); };
     refreshMeshStyle = style => { meshColor = style?.color ?? meshColor; meshLight = style?.brightness ?? meshLight; applyMesh(); };
@@ -341,8 +334,7 @@ const renderDisplayChoices = () => {
     ...(displayLayer ? [{ heading: 'Hand mesh', choices: [choice('mesh', shortLayerName(displayLayer.label), displayLayer.ready, displayActivity, displayLayer.label)] }] : [])];
   publishDisplay({ value, groups, toggle: toggleDisplay, collapsed: displayCollapsed, setCollapsed: setDisplayCollapsed });
   // The skeleton's options apply only while it is displayed.
-  { const group = $('hands-adjustments-root').querySelector('[data-skeleton-group]');
-    if (group) { const on = value.includes('skeleton'); group.toggleAttribute('inert', !on); group.classList.toggle('is-disabled', !on); } }
+  adjustments?.setSkeletonOptionsEnabled(value.includes('skeleton'));
   renderJointAxes();
 };
 // Joint axes sits in the Constraints card's Show row, not in Display, but is kept with the Display choices in this browser.

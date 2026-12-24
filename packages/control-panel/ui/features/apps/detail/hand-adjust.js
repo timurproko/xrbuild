@@ -1,6 +1,6 @@
 import { drawDebugOverlayFrame } from '../debug-overlay-dialog.tsx';
 import { state } from '../core.js';
-import { installIcons, enhanceSelects, mountPositionPicker, setTabDot, openColorPopover, installNumberSteppers } from '../../../design-system/design-system.js';
+import { installIcons, enhanceSelects, mountPositionPicker, openColorPopover, installNumberSteppers } from '../../../design-system/design-system.js';
 import { toast } from '../../../design-system/enhancers/toast.js';
 import { mountShortcutRecorder } from '../../../shared/shortcut.js';
 import { drawHandsAdjustFrame } from '../hands-adjust-dialog.tsx';
@@ -73,7 +73,7 @@ export async function openHandsAdjust(presetId, presetName) {
   const close = () => { editor?.dispose(); mesh?.dispose(); presetsMenu?.dispose(); dialog.remove(); };
   dialog.querySelector('.xrb-dialog-close').addEventListener('click', () => dialog.close());
   dialog.addEventListener('close', close, { once: true });
-  const [{ mountHandAdjustments }, { handsRuntimeRequests, movedPreset }, { mountHandLayers, LAYER_COLORS, layerColorKey }, { applyTabOrder }] = await Promise.all([import('../../hands/hands-adjustments.js'), import('../../hands/hands-runtime-target.js'), import('../../hands/hands-layers.js'), import('../../../design-system/enhancers/tab-reorder.js')]);
+  const [{ mountHandAdjustments }, { handsRuntimeRequests, movedPreset }, { mountHandLayers, LAYER_COLORS, layerColorKey }] = await Promise.all([import('../../hands/hands-adjustments.js'), import('../../hands/hands-runtime-target.js'), import('../../hands/hands-layers.js')]);
   const moved = movedPreset();
   const send = async (method, body, endpoint) => {
     if (method !== 'GET' && document.xrbPanelRestarting) throw new Error('The panel is restarting');
@@ -127,22 +127,14 @@ export async function openHandsAdjust(presetId, presetName) {
   });
   // Layers: the Hands module's Layers tab as a third tab (same picker, cards, settings; saved and delivered the same way).
   // The tab keeps its `mesh` key, so a saved tab order still applies.
-  const root = dialog.querySelector('#hands-adjust-root'), tabs = root.previousElementSibling?.querySelector('[role="tablist"]');
-  const geometryTab = tabs?.querySelector('[data-tab="geometry"]');
-  if (!geometryTab) { body.style.visibility = ''; done(); return; }  // the editor always renders its tab strip
-  const prefix = geometryTab.id.replace(/-tab-geometry$/, '');
-  const tab = document.createElement('button');
-  Object.assign(tab, { type: 'button', className: 'xrb-tab', id: `${prefix}-tab-mesh`, textContent: 'Layers', tabIndex: -1 });
-  tab.setAttribute('role', 'tab'); tab.dataset.tab = 'mesh'; tab.setAttribute('aria-controls', `${prefix}-panel-mesh`); tab.setAttribute('aria-selected', 'false');
-  tabs.querySelector('[data-tab="appearance"]').after(tab);
+  const root = dialog.querySelector('#hands-adjust-root'), prefix = editor.prefix;
   const panel = document.createElement('section');
   Object.assign(panel, { id: `${prefix}-panel-mesh`, className: 'xrb-sidebar-section', hidden: true });
-  panel.setAttribute('role', 'tabpanel'); panel.setAttribute('aria-labelledby', tab.id);
+  panel.setAttribute('role', 'tabpanel'); panel.setAttribute('aria-labelledby', `${prefix}-tab-mesh`);
   panel.append(Object.assign(document.createElement('div'), { className: 'hands-adjust-mesh xrb-stack' }));
   root.append(panel);
-  // Opens on the first tab as the strip is ordered (tabs can be reordered by drag), not on the one first in markup.
-  applyTabOrder(tabs);
-  tabs.querySelector(':scope > [role="tab"]')?.click();
+  // The editor draws the tab and opens on the first tab as the strip is ordered (tabs can be reordered by drag).
+  const meshTab = editor.addTab({ key: 'mesh', label: 'Layers', panel });
   body.style.visibility = '';
   // The tabs show at once, first one active; the preset's values fill in as they load.
   // Everything the tabs show loads at once; the content stays behind one spinner until all of it is in, so the
@@ -160,7 +152,7 @@ export async function openHandsAdjust(presetId, presetName) {
   let displayLayer = () => {};
   mesh = mountHandLayers(panel.firstElementChild, {
     // The Layers tab carries an amber dot while a layer waits for its prerequisites, seen from every other tab too.
-    onNeedsSetup: needs => setTabDot(tab, needs ? 'warning' : null, 'Needs setup'),
+    onNeedsSetup: needs => meshTab.setDot(needs ? 'warning' : null, 'Needs setup'),
     mesh: {
       // Its first read is the request already in flight.
       load: id => (!id && !meshFirstUsed ? (meshFirstUsed = true, firstMeshRequest) : meshLoad(id)),
@@ -222,13 +214,7 @@ export async function openHandsAdjust(presetId, presetName) {
   const linearHex = rgb => '#' + rgb.map(v => Math.round(255 * (v <= .0031308 ? 12.92 * v : 1.055 * v ** (1 / 2.4) - .055)).toString(16).padStart(2, '0')).join('');
   let meshColor = linearHex(appearance.meshColorLinear ?? [.807, .473, .305]), meshLight = appearance.meshBrightness ?? 1;
   const swatch = panel.querySelector('#hands-mesh-color'), number = panel.querySelector('#hands-mesh-brightness'), range = panel.querySelector('#hands-mesh-brightness-range');
-  const field = key => root.querySelector(`[data-field="appearance.${key}"]`);
-  const commitMesh = commit => {
-    if (document.xrbPanelRestarting) return;
-    const colorField = field('meshColorLinear'), lightField = field('meshBrightness'); if (!colorField || !lightField) return;
-    colorField.value = meshColor; lightField.value = String(meshLight);
-    for (const f of [colorField, lightField]) { f.dispatchEvent(new Event('input', { bubbles: true })); if (commit) f.dispatchEvent(new Event('change', { bubbles: true })); }
-  };
+  const commitMesh = commit => { if (!document.xrbPanelRestarting) editor.setMeshAppearance({ color: meshColor, brightness: meshLight }, commit); };
   const show = () => { if (swatch) swatch.style.backgroundColor = meshColor; if (number) number.value = String(meshLight); if (range) range.value = String(meshLight); };
   const light = (value, commit) => { if (document.xrbPanelRestarting) { show(); return; } const next = Number.parseFloat(value); if (!Number.isFinite(next)) return; meshLight = Math.min(2, Math.max(0, next)); show(); commitMesh(commit); };
   range?.addEventListener('input', () => light(range.value, false)); range?.addEventListener('change', () => light(range.value, true));
@@ -243,15 +229,7 @@ export async function openHandsAdjust(presetId, presetName) {
   installNumberSteppers(panel); show();
   // Display tab: the same Display row as the Hands page (skeleton by provider name, mesh by layer name). While the app
   // runs it switches what the app draws; otherwise it is the Hands view preference shared with the Hands page.
-  const appearancePanel = root.querySelector('[id$="-panel-appearance"]');
-  if (appearancePanel) {
-    const field = document.createElement('div'); field.className = 'xrb-field-label';
-    // The tab is named Display.
-    const toggles = Object.assign(document.createElement('div'), { className: 'hands-display-toggles' });
-    toggles.setAttribute('role', 'group'); toggles.setAttribute('aria-label', 'Display'); toggles.dataset.handsAdjustDisplay = '';
-    field.append(toggles);
-    appearancePanel.prepend(field);
-    const row = field.querySelector('[data-hands-adjust-display]');
+  {
     let hands = null, layer = null;
     const stored = () => { try { const v = JSON.parse(localStorage.getItem('xrb.hands.display') ?? 'null'); return Array.isArray(v) ? v : ['skeleton', 'mesh']; } catch { return ['skeleton', 'mesh']; } };
     const current = () => hands?.runtime && hands.drawing ? ['skeleton', 'mesh'].filter(k => hands.drawing[k]) : stored();
@@ -259,23 +237,15 @@ export async function openHandsAdjust(presetId, presetName) {
       const value = current(), providerKey = hands?.selected ? `${hands.selected.owner}/${hands.selected.id}` : '';
       const skeleton = hands?.providers?.find(p => `${p.owner}/${p.id}` === providerKey)?.label ?? 'Skeleton';
       const choices = [['skeleton', skeleton, true, skeleton], ...(layer ? [['mesh', layer.short, layer.ready, layer.label]] : [])];
-      row.replaceChildren(...choices.map(([choice, label, ready, full]) => {
-        const toggle = document.createElement('label'); toggle.className = 'toggle';
-        if (!ready) toggle.dataset.tooltip = `Install ${full}'s prerequisites in the Layers tab first`;
-        const box = document.createElement('input'); box.type = 'checkbox'; box.checked = ready && value.includes(choice); box.disabled = !ready;
-        box.addEventListener('change', action(async () => {
-          const next = current().filter(item => item !== choice); if (box.checked) next.push(choice);
-          const drawing = { skeleton: next.includes('skeleton'), mesh: next.includes('mesh') };
-          if (hands?.runtime) { const result = await send('POST', { presetId: hands.presetId, drawing }, '/api/hands/drawing'); hands = { ...hands, ...result, drawing: result.drawing ?? drawing }; }
-          else { try { localStorage.setItem('xrb.hands.display', JSON.stringify(next)); } catch { /* storage unavailable */ } }
-          render();
-        }));
-        toggle.append(box, ` ${label}`);
-        return toggle;
+      editor.setDisplay(choices.map(([choice, label, ready, full]) => ({ key: choice, label, ready, checked: ready && value.includes(choice), hint: ready ? undefined : `Install ${full}'s prerequisites in the Layers tab first` })), action(async (choice, checked) => {
+        const next = current().filter(item => item !== choice); if (checked) next.push(choice);
+        const drawing = { skeleton: next.includes('skeleton'), mesh: next.includes('mesh') };
+        if (hands?.runtime) { const result = await send('POST', { presetId: hands.presetId, drawing }, '/api/hands/drawing'); hands = { ...hands, ...result, drawing: result.drawing ?? drawing }; }
+        else { try { localStorage.setItem('xrb.hands.display', JSON.stringify(next)); } catch { /* storage unavailable */ } }
+        render();
       }));
       // The skeleton's options apply only while it is displayed.
-      const group = root.querySelector('[data-skeleton-group]');
-      if (group) { const on = value.includes('skeleton'); group.toggleAttribute('inert', !on); group.classList.toggle('is-disabled', !on); }
+      editor.setSkeletonOptionsEnabled(value.includes('skeleton'));
     };
     try {
       [hands, layer] = await Promise.all([first, firstMesh.then(snapshot => {

@@ -42,7 +42,7 @@ test('the Hands layer editor pauses its writing controls while the panel reloads
     // Mesh brightness and a reset edit the adjustments, which save later: neither may change a value or stage a draft while away.
     const whole = async () => JSON.stringify((await readHandsState(core, workspace)).raw);
     const wholeBefore = await whole();
-    assert.deepEqual(await evaluate(`(()=>{const n=document.querySelector('#hands-mesh-brightness'),r=document.querySelector('#hands-mesh-brightness-range'),was=n.value;n.value='1.7';n.dispatchEvent(new Event('input',{bubbles:true}));n.dispatchEvent(new Event('change',{bubbles:true}));r.value='0.4';r.dispatchEvent(new Event('change',{bubbles:true}));return [was, n.value, r.value, document.querySelector('[data-field="appearance.meshBrightness"]').value]})()`), ['1', '1', '1', '1']);
+    assert.deepEqual(await evaluate(`(()=>{const n=document.querySelector('#hands-mesh-brightness'),r=document.querySelector('#hands-mesh-brightness-range'),was=n.value;n.value='1.7';n.dispatchEvent(new Event('input',{bubbles:true}));n.dispatchEvent(new Event('change',{bubbles:true}));r.value='0.4';r.dispatchEvent(new Event('change',{bubbles:true}));return [was, n.value, r.value, document.querySelector('#hands-adjustments-root').dataset.dirty]})()`), ['1', '1', '1', 'false']);
     await evaluate(`document.querySelector('[data-presets-button]').click()`);
     assert.equal(await evaluate(`(()=>{const b=document.querySelector('[data-preset-reset]');b.click();return b.getAttribute('data-tooltip')})()`), 'Waiting for the panel to reload');
     await sleep(200);

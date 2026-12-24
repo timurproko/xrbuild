@@ -12,6 +12,7 @@ import { DisplayWidget } from './display.tsx';
 import { LayersFrame } from './layers.tsx';
 import { useHandsPage, VIEW_CHOICES, type Choice } from '../../state/hands-page-store.ts';
 import { HandsTabs } from './tabs.tsx';
+import { HANDS_PAGE_PREFIX } from '../../state/hands-adjustments-store.ts';
 
 const toModel = (choices: Choice[]) => ({
   options: choices.map(choice => choice.value),
@@ -101,7 +102,7 @@ function SetupForm() {
 function Setup() {
   const { tab, message, recovery, on } = useHandsPage();
   return (
-    <div id="hands-setup" className="xrb-sidebar-content xrb-stack hands-source" hidden={tab !== 'setup'}>
+    <div id="hands-setup" className="xrb-sidebar-content xrb-stack hands-source" role="tabpanel" aria-labelledby={`${HANDS_PAGE_PREFIX}-tab-setup`} hidden={tab !== 'setup'}>
       <SetupForm />
       <p id="hands-message" className="field-error" role="alert" hidden>{message}</p>
       {/* Recovery is the toast's; this block holds the controllers' state for it. */}
@@ -131,7 +132,7 @@ export function HandsPage() {
         <Panel id="hands-panel" className="hands-panel" aria-label="Hand setup and adjustments">
           <HandsTabs selected={tab} onSelect={on.selectTab} overflow={overflow} dots={dots} />
           <Setup />
-          <Stack id="hands-post-panel" className="xrb-sidebar-content hands-layers" data-tab-panel="post" hidden={tab !== 'post'}><LayersFrame /></Stack>
+          <Stack id="hands-post-panel" className="xrb-sidebar-content hands-layers" data-tab-panel="post" role="tabpanel" aria-labelledby={`${HANDS_PAGE_PREFIX}-tab-post`} hidden={tab !== 'post'}><LayersFrame /></Stack>
           <div id="hands-adjustments-root" className="xrb-sidebar-content xrb-stack" hidden={tab !== 'geometry' && tab !== 'appearance'} />
         </Panel>
         } />

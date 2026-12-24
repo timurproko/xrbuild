@@ -121,7 +121,7 @@ test('workspace presets import once, reload all editors, retain their check and 
       assert.equal(await evaluate(`!!document.querySelector('.hands-adjustment-tabs [data-tab="log"]')`), false);
       // Preserve the shared color, hover, remembered-tab and disposal regression coverage.
       await evaluate(`document.querySelector('[data-tab="appearance"]').click();document.querySelector('[data-color="appearance.jointColorLinear"]').click()`);
-      const popover = await evaluate(`(()=>{const swatch=document.querySelector('[data-color="appearance.jointColorLinear"]'),pop=document.querySelector('.xrb-color-popover'),r=pop.getBoundingClientRect(),s=swatch.getBoundingClientRect();return {right:Math.round(s.right-r.right),clear:r.top>=s.bottom||r.bottom<=s.top,hex:pop.querySelector('.xrb-color-hex').value,field:document.querySelector('[data-field="appearance.jointColorLinear"]').value};})()`);
+      const popover = await evaluate(`(()=>{const swatch=document.querySelector('[data-color="appearance.jointColorLinear"]'),pop=document.querySelector('.xrb-color-popover'),r=pop.getBoundingClientRect(),s=swatch.getBoundingClientRect();return {right:Math.round(s.right-r.right),clear:r.top>=s.bottom||r.bottom<=s.top,hex:pop.querySelector('.xrb-color-hex').value,field:swatch.dataset.colorValue};})()`);
       assert.equal(popover.right, 0); assert.equal(popover.clear, true); assert.equal(popover.hex, popover.field);
       await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
       assert.equal(await evaluate(`!!document.querySelector('.xrb-color-popover')`), false);
@@ -144,9 +144,9 @@ test('workspace presets import once, reload all editors, retain their check and 
       await send('Browser.setPermission', { permission: { name: 'clipboard-write' }, setting: 'denied', origin: new URL(url).origin });
       await evaluate(`document.querySelector('[data-color-action="copy"]').click()`);
       assert.equal(await evaluate(colorMenu('indicatorColorLinear')), true);
-      assert.notEqual(await evaluate(`document.querySelector('[data-field="appearance.indicatorColorLinear"]').value`), popover.field);
+      assert.notEqual(await evaluate(`document.querySelector('[data-color="appearance.indicatorColorLinear"]').dataset.colorValue`), popover.field);
       await evaluate(`document.querySelector('[data-color-action="paste"]').click()`);
-      await wait(`document.querySelector('[data-field="appearance.indicatorColorLinear"]').value===${JSON.stringify(popover.field)} && document.getElementById('hands-adjustments-root').dataset.dirty==='false'`);
+      await wait(`document.querySelector('[data-color="appearance.indicatorColorLinear"]').dataset.colorValue===${JSON.stringify(popover.field)} && document.getElementById('hands-adjustments-root').dataset.dirty==='false'`);
       assert.equal(await evaluate(`document.querySelector('#hands-view-reset').textContent.trim()`), 'Reset');
       assert.equal(await evaluate(`document.querySelector('#hands-view-reset').hasAttribute('data-reset-menu')`), false);
       await evaluate(`(async()=>{const {mountHandAdjustments}=await import('/features/hands/hands-adjustments.js'),data=await (await fetch('/api/hands')).json();const holder=document.createElement('section'),root=document.createElement('aside');holder.append(root);document.body.append(holder);const editor=mountHandAdjustments(root,{load:async()=>data,apply:async()=>data});editor.refresh(data);window.extra={holder,editor};})()`);

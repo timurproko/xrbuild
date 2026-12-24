@@ -27,7 +27,10 @@ test('Hands has minimal persistent panels, stable live mounts and scene-only con
   assert.match(html, /<button type="button" class="xrb-run-button xrb-run-pause" id="hands-pause" data-run-pause="true" aria-label="Pause" disabled=""><\/button>/);
   assert.equal((html.match(/role="tab"/g) ?? []).length, 4, 'only the Setup, Transform, Display and Layers tabs (Hands lines are in the console\'s Logs)');
   assert.deepEqual([...html.matchAll(/role="tab"[^>]*data-tab-label="([^"]+)"/g)].map(match => match[1]), ['Setup', 'Transform', 'Display', 'Layers'], 'Layers follows Display');
-  assert.match(html, /<div class="xrb-stack xrb-sidebar-content hands-layers" id="hands-post-panel" data-tab-panel="post" hidden="">[\s\S]*?id="hands-layer-picker"/, 'the page draws the Layers frame itself, hidden until its tab is chosen');
+  assert.match(html, /<div class="xrb-stack xrb-sidebar-content hands-layers" id="hands-post-panel" data-tab-panel="post" role="tabpanel" aria-labelledby="hands-adjustments-page-tab-post" hidden="">[\s\S]*?id="hands-layer-picker"/, 'the page draws the Layers frame itself, hidden until its tab is chosen');
+  // The page's strip and panels carry the ids and roles that tie them together; the editor writes none of them.
+  assert.match(html, /id="hands-adjustments-page-tab-geometry"[^>]*data-tab="geometry" role="tab" aria-controls="hands-adjustments-page-panel-geometry"/);
+  assert.match(html, /id="hands-adjustments-page-tab-setup"[^>]*role="tab" aria-controls="hands-setup"/);
   const live = await fs.readFile(path.join(ui, 'features/hands/hands-live-controls.js'), 'utf8');
   const state = await fs.readFile(path.join(ui, 'state/hands-page-store.ts'), 'utf8');
   assert.match(state, /next Start or app launch/);
@@ -36,7 +39,7 @@ test('Hands has minimal persistent panels, stable live mounts and scene-only con
   const markup = html;
   for (const id of ['hands-view-reset', 'hands-fullscreen']) assert.match(markup, new RegExp(`id="${id}"[^>]*data-no-tooltip`));
   assert.match(markup, /aria-label="View options" data-no-tooltip/);
-  assert.match(markup, /<section class="xrb-card hands-viewport" id="hands-viewport"[\s\S]*<section class="xrb-card hands-panel" id="hands-panel" aria-label="Hand setup and adjustments">[\s\S]*?role="tablist"[\s\S]*?<\/div>\s*<div id="hands-setup" class="xrb-sidebar-content xrb-stack hands-source">/, 'setup moved into the single right card after the viewer');
+  assert.match(markup, /<section class="xrb-card hands-viewport" id="hands-viewport"[\s\S]*<section class="xrb-card hands-panel" id="hands-panel" aria-label="Hand setup and adjustments">[\s\S]*?role="tablist"[\s\S]*?<\/div>\s*<div id="hands-setup" class="xrb-sidebar-content xrb-stack hands-source" role="tabpanel" aria-labelledby="hands-adjustments-page-tab-setup">/, 'setup moved into the single right card after the viewer');
   assert.equal((markup.match(/class="xrb-card hands-panel"/g) ?? []).length, 1);
   assert.match(markup, /<div class="hands-header-run xrb-run-control" data-react-island=""><div id="hands-session-actions" class="hands-session-actions" data-panel-run-control="true"><button type="button" id="hands-start-stop" class="xrb-run-button"[^>]*disabled=""><svg[\s\S]*?<span class="xrb-visually-hidden">Start<\/span><\/button><button type="button" class="xrb-run-button xrb-run-pause" id="hands-pause" data-run-pause="true" aria-label="Pause" disabled=""><\/button><span id="hands-live-state" class="xrb-run-status" role="status" data-tone="idle">Ready<\/span><\/div><\/div>/, 'Start is the header play icon from the first paint, disabled until live controls load');
   assert.match(live, /document\.getElementById\('hands-start-stop'\) \?\? document\.createElement\('button'\)/);
@@ -74,7 +77,7 @@ test('Hands has minimal persistent panels, stable live mounts and scene-only con
   assert.match(live, /for \(const label of \['Start', 'Stop'\]\)/, 'Start keeps one width for every label');
   assert.match(live, /button\.id = 'hands-start-stop'; button\.className = 'xrb-run-button';/);
   assert.doesNotMatch(live, /Press Start to track the saved provider/);
-  assert.match(await fs.readFile(path.join(ui, 'pages/hands.js'), 'utf8'), /setup: \$\('hands-setup'\)/);
+  assert.match(await fs.readFile(path.join(ui, 'pages/hands.js'), 'utf8'), /setup: true,/, 'the page tells the editor its tab strip, Setup panel and selected tab are the page\'s own');
   const shell = await fs.readFile(path.join(ui, 'features/hands/hands-shell.js'), 'utf8');
   assert.match(shell, /requestFullscreen\(\)/); assert.match(shell, /ArrowLeft/);
   assert.doesNotMatch(shell, /fetch\(|innerHTML\s*=.*tabpanel|replaceChildren/);
@@ -214,7 +217,8 @@ test('adjustment save failures show as a toast with Retry instead of an inline b
   const ui = path.resolve(import.meta.dirname, '../ui');
   const [js, css] = await Promise.all(['features/hands/hands-adjustments.js', 'features/hands/hands.css'].map(file => fs.readFile(path.join(ui, file), 'utf8')));
   assert.match(js, /toast\(\{ id: TOAST_ID, title: 'Hand adjustments', message: text, tone: 'err', timeoutMs: 0,/);
-  assert.match(js, /label: 'Retry', onClick: \(\) => \{ if \(!retry\.disabled\) retry\.click\(\); \}/);
+  assert.match(js, /label: 'Retry', onClick: \(\) => retryNow\(\) \}/);
+  assert.match(js, /function retryNow\(\) \{\s*if \(busy\) return;/, 'Retry does nothing while a save is in flight');
   assert.match(js, /if \(!text\) \{ closeToast\(TOAST_ID\); return; \}/);
   assert.match(css, /\.hands-adjustments-recovery \{ display: none !important; \}/);
 });

@@ -141,7 +141,7 @@ test('the Hands dialog uses the shared editor with the app preset or its running
 test('the Hands dialog adds the Layers tab, and clearing the log is instant', async () => {
   const app = await appSource();
   assert.match(app, /mesh = mountHandLayers\(panel\.firstElementChild, \{/, 'the same Layers tab as the Hands page');
-  assert.match(app, /textContent: 'Layers'/);
+  assert.match(app, /editor\.addTab\(\{ key: 'mesh', label: 'Layers', panel \}\)/, 'the editor draws the tab; its key keeps a saved tab order');
   // Log clear: the list empties before the server answers, and comes back only if the request fails.
   const consoleSource = await fs.readFile(new URL('../ui/features/console/console.js', import.meta.url), 'utf8');
   assert.match(consoleSource, /runLines = \[\]; activity = \[\]; cleared = Date\.now\(\);[^\n]*\r?\n    renderLogs\(\);\r?\n    try \{ await Promise\.all\(\[post\('\/api\/run\/clear-log'\), post\('\/api\/activity\/clear'\)\]\); \}/);
