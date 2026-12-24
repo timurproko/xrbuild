@@ -68,7 +68,7 @@ test('after a plugin setting save, the Rebuild needed toast appears only once th
     assert.equal(await evaluate(rebuildShown), false, 'nothing needs a rebuild before the save');
 
     const form = await evaluate(`document.querySelector('form[data-plugin-config]').id`);
-    await evaluate(`document.querySelector('[form="${form}"][name="tensorrt"]').click(); document.querySelector('button[type="submit"][form="${form}"]').click()`);
+    await evaluate(`document.querySelector('[form="${form}"][name="tensorrt"]').click();`);
     // The host read answers that a rebuild is needed; the page keeps it and starts its plugin list read.
     await until(`window.__reads.pluginsAfterHost > 0`, 'the plugin list read after the host read starts');
     // The Apps detail redraws; the panel's next event shows the page has handled it (events arrive in order).

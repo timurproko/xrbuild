@@ -88,8 +88,8 @@ test('a restart with changed files keeps Apps working while the updated page loa
     await switched;
     for (const deadline = Date.now() + 20000; !hiddenRead; await sleep(30)) assert.ok(Date.now() < deadline, 'Chrome did not load the updated page out of sight');
 
-    // While the updated page loads, the first page is still the one in view, says Reloading... and scrolls under the wheel.
-    assert.deepEqual(await evaluate(`({ first: window.firstApps === true, label: ${label}?.hidden === false && ${label}.textContent.trim() })`), { first: true, label: 'Reloading...' });
+    // While the updated page loads, the first page is still the one in view, says Reloading and scrolls under the wheel.
+    assert.deepEqual(await evaluate(`({ first: window.firstApps === true, label: ${label}?.hidden === false && ${label}.textContent.trim() })`), { first: true, label: 'Reloading' });
     const box = await evaluate(`(() => { const r = document.querySelector('${pane}').getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
     await send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: box.x, y: box.y, deltaX: 0, deltaY: 240 });
     await waitFor(`window.firstApps === true && document.querySelector('${pane}').scrollTop > 0`, 'a scrolled settings column on the first page', 5000);

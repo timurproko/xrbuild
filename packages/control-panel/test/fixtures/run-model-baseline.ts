@@ -11,7 +11,7 @@ export const BASELINE_FIELDS = {
   desktop: {
     // Dropdowns first (half columns), then the switches line; Dev server only on the Platform row of Run, never in the dialog.
     fields: [
-      { id: 'display', label: 'Display', control: 'dropdown', options: 'monitors and display providers (desktop:<index> | provider name)', default: 'desktop:0' },
+      { id: 'display', label: 'Output', control: 'dropdown', options: 'monitors and display providers (desktop:<index> | provider name)', default: 'desktop:0' },
       { id: 'inputs', label: 'Input', control: 'multi-select', options: [['mouse', 'Mouse'], ['keyboard', 'Keyboard'], ['hand', 'Hands']], handsOnlyWhenOffered: true, default: ['mouse', 'keyboard'] },
     ],
     switches: [
@@ -22,7 +22,7 @@ export const BASELINE_FIELDS = {
   },
   browser: {
     fields: [
-      { id: 'display', label: 'Display', control: 'dropdown', options: 'monitors only (desktop:<index>)', default: 'desktop:0' },
+      { id: 'display', label: 'Output', control: 'dropdown', options: 'monitors only (desktop:<index>)', default: 'desktop:0' },
       { id: 'inputs', label: 'Input', control: 'multi-select', options: [['mouse', 'Mouse'], ['keyboard', 'Keyboard'], ['hand', 'Hands']], handsOnlyWhenOffered: true, default: ['mouse', 'keyboard'] },
     ],
     switches: [

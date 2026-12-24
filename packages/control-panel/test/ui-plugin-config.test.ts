@@ -71,13 +71,13 @@ test('a destination that is off shows only its row; its fields and form are not 
   assert.match(html, /<form id="plugin-config-w-localhost"[^>]*data-plugin-config="w"[^>]*data-config-group="localhost"[^>]*hidden=""/);
 });
 
-test('configuration fields belong to their destination form, with Advanced folded and a Save per row', async t => {
+test('configuration fields belong to their destination form, with Advanced folded and no Save button', async t => {
   const html = await card(t, plugin({ configValues: { productionOrigin: 'https://site.example' } }));
   assert.match(html, /<input [^>]*name="productionOrigin"[^>]*value="https:\/\/site\.example"|<input [^>]*value="https:\/\/site\.example"[^>]*name="productionOrigin"/);
   assert.match(html, /form="plugin-config-w-production"/);
   assert.match(html, /<details class="xrb-disclosure settings-config-advanced"><summary>Advanced<\/summary><div class="settings-card-fields">[^]*name="productionTimeoutMs"/);
   assert.doesNotMatch(html.slice(0, html.indexOf('<details')), /name="productionTimeoutMs"/, 'advanced fields stay folded');
-  assert.equal([...html.matchAll(/<button type="submit" form="plugin-config-w-(localhost|production)" class="action-button">Save<\/button>/g)].length, 2);
+  assert.doesNotMatch(html, /<button[^>]*>Save<\/button>/, 'configuration saves on change, so no Save button is drawn');
   assert.match(html, /<p class="errors" id="plugin-config-w-production-error" data-config-error="" role="alert" hidden=""><\/p>/);
 });
 
@@ -97,10 +97,9 @@ test('configuration not tied to a setting renders as its own block', async t => 
 test('disabled plugins and unreadable files keep configuration read-only and say why', async t => {
   const disabled = await card(t, plugin({ enabled: false }));
   assert.match(disabled, /<input [^>]*name="productionOrigin"[^>]*disabled=""|<input [^>]*disabled=""[^>]*name="productionOrigin"/);
-  assert.match(disabled, /<button type="submit" form="plugin-config-w-production" class="action-button" disabled="">Save<\/button>/);
+  assert.doesNotMatch(disabled, /<button[^>]*>Save<\/button>/);
   const broken = await card(t, plugin({ configProblem: 'Invalid JSON in plugin config: <file>' }));
   assert.match(broken, /<p class="errors" role="alert">Invalid JSON in plugin config: &lt;file&gt;<\/p>/);
-  assert.match(broken, /class="action-button" disabled="">Save/);
 });
 
 class ApiError extends Error {

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { maintenanceBlockers, requirePanelAssetsRestart, visibleMaintenance } from '../ui/status-bar.js';
+import { maintenanceBlockers, requirePanelAssetsRestart, visibleMaintenance, workingLabel } from '../ui/status-bar.js';
 
 test('maintenance shows only the first needed action: Restart, Rebuild, then Update', () => {
   assert.deepEqual(visibleMaintenance({ restart: true, rebuild: true, update: true }), ['restart']);
@@ -42,4 +42,15 @@ test('browser asset state survives until a new document and can be recorded befo
   requirePanelAssetsRestart(doc);
   assert.equal(paints, 1);
   assert.equal(doc.xrbPanelAssetsChanged, true);
+});
+
+// Asked for: while any progress-dialog job runs, the bar shows its label with a spinner, even after the dialog closed.
+test('the bar names the running progress-dialog job, in priority order, without an ellipsis', () => {
+  assert.equal(workingLabel(['package']), 'Building');
+  assert.equal(workingLabel(['source-export']), 'Exporting');
+  assert.equal(workingLabel(['publication']), 'Publishing');
+  assert.equal(workingLabel(['package', 'update']), 'Updating', 'Update first, as before');
+  assert.equal(workingLabel(['web-build']), '', 'a web build without a Rebuild need shows no label');
+  assert.equal(workingLabel(['web-build'], true), 'Rebuilding', 'a Rebuild need while a web build runs keeps Rebuilding');
+  assert.equal(workingLabel([]), '');
 });
