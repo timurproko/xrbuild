@@ -590,7 +590,7 @@ test('widget resizing snaps between one and two blocks with cancellation and sav
       assert.ok(p.hit?.includes('debug-size-handle'),JSON.stringify(p));
       await send('Input.dispatchMouseEvent',{type:'mouseMoved',x:p.x,y:p.y});
       await send('Input.dispatchMouseEvent',{type:'mousePressed',x:p.x,y:p.y,button:'left',buttons:1,clickCount:1});
-      await send('Input.dispatchMouseEvent',{type:'mouseMoved',x:p.x+delta,y:p.y,buttons:1});
+      await send('Input.dispatchMouseEvent',{type:'mouseMoved',x:p.x+delta,y:p.y,button:'left',buttons:1});
       if(cancel)await send('Input.dispatchKeyEvent',{type:'keyDown',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
       await send('Input.dispatchMouseEvent',{type:'mouseReleased',x:p.x+delta,y:p.y,button:'left',buttons:0,clickCount:1});
     };
