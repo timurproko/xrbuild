@@ -449,6 +449,8 @@ int main() {
                                    : presenter.frameWaitable() ? "as before: a waitable swap chain paced by Sync render with tracking"
                                                                : "as before: Present blocks until the display takes the frame");
     presentgate::Gate presentGate(presenter.refreshMs());
+    // Sync interval 0 on the flip chain: a fresh picture replaces one still queued, so none can wait behind another.
+    if (presentOnPaint) presenter.presentInterval = 0;
     // CEF's own word on when it has work, so the loop sleeps on that and on the swap chain's slot alone.
     struct CefWake {
       HANDLE handle = CreateEventW(nullptr, FALSE, FALSE, nullptr);
@@ -1029,7 +1031,7 @@ int main() {
     if (governorPipe && GetFileType(governorPipe) != FILE_TYPE_PIPE) governorPipe = nullptr;
     std::string governorCommands;
     bool firstFrameLogged = false;
-    ULONGLONG lastPresentMs = 0, nextPageLogMs = 0, nextPaintLogMs = 1, paintLogAtMs = 0;
+    ULONGLONG lastPresentMs = 0, nextModeLogMs = 0, nextPageLogMs = 0, nextPaintLogMs = 1, paintLogAtMs = 0;
     long long paintedBefore = 0;
     const ULONGLONG startMs = GetTickCount64();
     ULONGLONG nextStatusMs = startMs + 1000;
@@ -1289,19 +1291,26 @@ int main() {
           firstFrameLogged = true;
           LOGI("[host] first page frame (%s)", presenter.sharedFrames() ? "GPU shared texture" : "software");
         }
-        if (viewSwitching) presenter.presentBlack();
-        else presenter.present();
-        if (presentOnPaint) presentGate.presented(channel::hostTimeMs());
-        lastPresentMs = GetTickCount64();
-        {
+        if (presentOnPaint && !presentGate.mayPresent()) {
+          presentGate.passedWithoutPresent(channel::hostTimeMs());  // a Present without a slot signal would queue a picture
+        } else {
+          if (viewSwitching) presenter.presentBlack();
+          else presenter.present();
+          if (presentOnPaint) presentGate.presented(channel::hostTimeMs());
+          lastPresentMs = GetTickCount64();
           const auto timing = presenter.displayTiming(externalFrames);
           chan.publish(channel::kDisplay, &timing, sizeof(timing));
+          frame++;
         }
-        frame++;
+        if (presentOnPaint && GetTickCount64() >= nextModeLogMs) {
+          nextModeLogMs = GetTickCount64() + 5000;
+          LOGI("[host] presentation mode %s", presenter.presentationMode().c_str());
+        }
       }
     }
 
     LOGI("[host] shutting down after %lld frames", frame);
+    presenter.presentInterval = 1;  // the exit's black frames rely on Present blocking for the display's mode change
     // The display's own exit, with the window still up (e.g. stereo off -> black frames -> end of
     // its session -> time for the panel to switch back to 2D).
     for (uint32_t i = 0, n = display.api->begin_exit(display.self); i < n; i++) presenter.presentBlack();

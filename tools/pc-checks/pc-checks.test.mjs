@@ -9,7 +9,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { temporaryDirectory } from '../test-runner/temp.mjs';
-import { analyseTimeline, AppRun, busiestGpuEngine, cameraRates, cameraViewResults, eyeWidthResults, handReadiness, HANDS_LATE_S, logFileFor, pacingSummary, parseCommand, presentResults, recordingCue, refreshRepeats, runCheck, RunLog, sampleTable, sceneLevels, sceneResults, settledTimeline, timelineReport, trimTimeline, turnResults, turnVerdicts, wristSteps } from './pc-checks.mjs';
+import { queuedAhead, analyseTimeline, AppRun, busiestGpuEngine, cameraRates, cameraViewResults, eyeWidthResults, handReadiness, HANDS_LATE_S, logFileFor, pacingSummary, parseCommand, presentResults, recordingCue, refreshRepeats, runCheck, RunLog, sampleTable, sceneLevels, sceneResults, settledTimeline, timelineReport, trimTimeline, turnResults, turnVerdicts, wristSteps } from './pc-checks.mjs';
 import { sweepRows, tensorrtState, tuneVerdicts } from './tune.mjs';
 
 const folder = path.dirname(fileURLToPath(import.meta.url));
@@ -452,9 +452,20 @@ test('the present check says better, worse, no gain or not tested from the two v
   assert.match(verdictOf({ off, on: { analysis: faster, phase: { name: 'on', samples: statusSamples(60, 17) }, optionSeen: true } }), /^Verdict: Worse: .*tracking fps fell 6\.0\./);
   assert.match(verdictOf({ off, on: { analysis: faster, phase: off.phase, optionSeen: false } }), /^Verdict: Not tested: the host did not present at the next refresh with the option on/);
   const table = presentResults({ off, on: { analysis: faster, phase: off.phase, optionSeen: true } }).join('\n');
-  for (const label of ['present call (ms)', 'present to sync (ms)', 'draw to paint (ms)', 'sample to sync (ms)', 'page (fps)', 'tracking (fps)', 'refreshes that repeated a picture']) assert.ok(table.includes(label), label);
+  for (const label of ['present call (ms)', 'present to sync (ms)', 'draw to paint (ms)', 'sample to sync (ms)', 'presents with a picture queued ahead', 'page (fps)', 'tracking (fps)', 'refreshes that repeated a picture']) assert.ok(table.includes(label), label);
   assert.match(table, /refreshes that repeated a picture\s+31 of 180\s+31 of 180/);
   assert.doesNotMatch(table, /\bHz\b/);
+});
+
+// Intent (XR2-593): the present check reports the share of presents made while an earlier picture was still unshown.
+// Presents start at 0, 8, 16, 24 ms. Present 2 starts while present 1 (shown at 16) is queued. Present 2 is replaced (no sync).
+// Present 3 starts at 16, the moment present 1 shows, so nothing is queued. Present 4 starts while present 3 (shown at 33) waits.
+test('queued ahead counts presents made before an earlier present was shown', () => {
+  const p = (id, start) => [4, id, id, 1, 0, start, start + 0.2];
+  const sync = (id, at) => [id, [5, id, 0, 0, 0, at, 0]];
+  const presents = [p(1, 0), p(2, 8), p(3, 16), p(4, 24)];
+  assert.deepEqual(queuedAhead(presents, new Map([sync(1, 16), sync(3, 33), sync(4, 50)])), { presents: 4, queued: 2, share: 50 });
+  assert.deepEqual(queuedAhead([], new Map()), { presents: 0, queued: 0, share: null });
 });
 
 // Intent: the check runs by itself against a local panel. The stand-in panel answers the calls the check makes with the

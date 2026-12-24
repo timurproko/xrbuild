@@ -355,8 +355,10 @@ them. A host that does not report all three values keeps the steppers locked unt
 host blocks in `Present(1, 0)` for the refresh the swap chain is behind (15.9 ms in the Dec 22 PC capture) and the picture then shows one refresh
 after the call returns. With it the swap chain is waitable, the main loop sleeps on the frame-latency handle and on CEF's own request for work (the
 browser's external message pump), and `present_gate.h` sends the picture as soon as a new page paint has been copied and the swap chain has a free
-slot. When no paint comes, the last picture goes out once the slot has been free for one refresh, and a window that never frees a slot still gets a
-Present every 100 ms. Page frames stay on the browser's own timer. With Sync render with tracking on at launch the option changes nothing: the
+slot, with `Present(0, 0)` on the flip chain (no tearing flag) so a newer picture replaces one still queued and none waits behind another. Every Present
+takes a slot signal, the first pass included. When no paint comes, the last picture goes out once the slot has been free for one refresh. A window that
+never frees a slot still runs its frame pass every 100 ms but presents nothing. Every 5 s the host logs `[host] presentation mode composed|overlay|none`
+from DXGI's media statistics (`none` is a direct flip), so whether the window is composed is read, not inferred. Page frames stay on the browser's own timer. With Sync render with tracking on at launch the option changes nothing: the
 host already waits on the swap chain and presents on its own clock. Either way the host logs one `[host] present ...` line at start that says which
 path it took.
 

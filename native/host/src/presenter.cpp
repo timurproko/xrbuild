@@ -425,7 +425,20 @@ void Presenter::present() {
     ID3D11ShaderResourceView* none = nullptr;
     ctx_->PSSetShaderResources(0, 1, &none);
   }
-  measureDisplay(timing_ && timeline_->active() ? tracedPresent(false) : swap_->Present(1, 0), true);
+  measureDisplay(timing_ && timeline_->active() ? tracedPresent(false) : swap_->Present(presentInterval, 0), true);
+}
+
+std::string Presenter::presentationMode() const {
+  ComPtr<IDXGISwapChainMedia> media;
+  DXGI_FRAME_STATISTICS_MEDIA stats{};
+  if (!swap_ || FAILED(swap_.As(&media)) || FAILED(media->GetFrameStatisticsMedia(&stats))) return "unavailable";
+  switch (stats.CompositionMode) {
+    case DXGI_FRAME_PRESENTATION_MODE_COMPOSED: return "composed";
+    case DXGI_FRAME_PRESENTATION_MODE_OVERLAY: return "overlay";
+    case DXGI_FRAME_PRESENTATION_MODE_NONE: return "none (direct flip)";
+    case DXGI_FRAME_PRESENTATION_MODE_COMPOSITION_FAILURE: return "composition failure";
+    default: return "unknown " + std::to_string(int(stats.CompositionMode));
+  }
 }
 
 void Presenter::measureDisplay(HRESULT result, bool page) {
@@ -503,7 +516,7 @@ HRESULT Presenter::tracedPresent(bool black) {
   const uint32_t id = ++timing_->presentId;
   const auto image = black ? handtimeline::ImageCopy{} : timing_->image;
   const double start = channel::hostTimeMs();
-  const auto result = swap_->Present(1, 0);
+  const auto result = swap_->Present(presentInterval, 0);
   const double end = channel::hostTimeMs();
   timeline_->put({handtimeline::present, id, image.id, image.whole, static_cast<uint32_t>(result), start, end});
   pollTimelineCopies();
@@ -575,7 +588,7 @@ void Presenter::presentBlack() {
   resizeBackBuffer();
   const float black[4] = {0, 0, 0, 1};
   ctx_->ClearRenderTargetView(backRtv_.Get(), black);
-  measureDisplay(timing_ && timeline_->active() ? tracedPresent(true) : swap_->Present(1, 0), false);
+  measureDisplay(timing_ && timeline_->active() ? tracedPresent(true) : swap_->Present(presentInterval, 0), false);
 }
 
 void Presenter::pumpMessages() {

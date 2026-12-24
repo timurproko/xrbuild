@@ -917,6 +917,20 @@ static void testPresentGate() {
     GOV_EXPECT(gate.due(1100));   // ...and still gets a Present every 100 ms
   }
   {
+    // XR2-593: a Present without a slot signal queued a picture ahead of the next, doubling present to sync.
+    presentgate::Gate gate(kRefresh);
+    GOV_EXPECT(gate.due(5000));          // the first pass is forced (nothing presented yet)...
+    GOV_EXPECT(!gate.mayPresent());      // ...but has no slot signal, so it presents nothing
+    gate.passedWithoutPresent(5000);
+    GOV_EXPECT(!gate.due(5050));         // the forced pass is not repeated every loop turn
+    GOV_EXPECT(gate.due(5100));          // a window that takes no frames still gets its pass every 100 ms
+    GOV_EXPECT(!gate.mayPresent());
+    gate.slotOpened(5110);
+    GOV_EXPECT(gate.mayPresent());       // a Present only with the signal taken
+    gate.presented(5110);
+    GOV_EXPECT(!gate.mayPresent());      // and one Present per signal
+  }
+  {
     presentgate::Gate gate(kRefresh);
     gate.presented(1000);
     GOV_EXPECT(gate.waitMs(1000) == presentgate::kMaxIdleMs);  // the loop looks at CEF at least every 30 ms
