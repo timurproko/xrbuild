@@ -1,12 +1,13 @@
 name: CI
 
-# Every PR to main runs the checks its changes need; "CI required" collects them and is the one check the main ruleset
-# requires. A draft runs the light jobs and public build gates; marking it ready runs the rest. A ready pull request that adds
-# an unarchived OpenSpec change runs only the light jobs until the delivery bot archives it; CI required fails meanwhile.
-# Body/title edits and label changes do not restart CI. A push to main skips the heavy jobs when its tree already passed on
-# its merged pull request. The nightly schedule, and a dispatch that sets the native input, also build and test the
-# native host. Delivery
-# rules are not checked here: the shared Delivery workflow publishes its own check. Manual lanes run in ci-lanes.yml.
+# The shared MyWorkflows planner decides, from .delivery/ci.json, which jobs run and which control-panel test files each
+# group runs: a pull request runs what its change reaches (and the failed tests of its previous run); a push to main runs
+# what the merge reaches unless its merged pull request's green run tested the same tree; the nightly schedule and a
+# manual dispatch run every job and test and record footprints. "CI required" is the one check the main ruleset requires;
+# it passes only when every planned job succeeded. A draft runs the light jobs; a ready pull request that adds an
+# unarchived OpenSpec change is held until the delivery bot archives it, and CI required fails meanwhile. Body/title edits
+# and label changes do not restart CI. Delivery rules are not checked here: the shared Delivery workflow publishes its own
+# check. Manual lanes run in ci-lanes.yml.
 on:
   pull_request:
     branches: [main]
@@ -16,11 +17,6 @@ on:
   schedule:
     - cron: '17 1 * * *'
   workflow_dispatch:
-    inputs:
-      native:
-        description: Also build and test the native host (about an hour on Windows)
-        type: boolean
-        default: false
 
 permissions:
   contents: read
@@ -33,76 +29,30 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  changes:
-    name: Changes
+  plan:
+    name: Plan
     runs-on: ubuntu-latest
     permissions:
       contents: read
       actions: read
       pull-requests: read
     outputs:
-      ready: ${{ steps.select.outputs.ready }}
-      hold: ${{ steps.select.outputs.hold }}
-      # A push to main skips the heavy jobs when its tree already passed on its merged pull request (tree step below).
-      node: ${{ steps.tree.outputs.node || steps.select.outputs.node }}
-      embedded: ${{ steps.tree.outputs.embedded || steps.select.outputs.embedded }}
-      tree_run: ${{ steps.tree.outputs.tree_run }}
+      mode: ${{ steps.plan.outputs.mode }}
+      plan: ${{ steps.plan.outputs.plan }}
+      jobs: ${{ steps.plan.outputs.jobs }}
+      matrix: ${{ steps.plan.outputs.matrix }}
     steps:
+      # The planner reads the pushed range and the previous runs' artifacts, so it needs full history.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
-      - id: select
-        env:
-          EVENT: ${{ github.event_name }}
-          DRAFT: ${{ github.event.pull_request.draft }}
-          BASE: ${{ github.event.pull_request.base.sha }}
-          HEAD: ${{ github.event.pull_request.head.sha }}
-        run: |
-          if [ "$EVENT" = "pull_request" ] && [ "$DRAFT" = "true" ]; then ready=false; else ready=true; fi
-          echo "ready=$ready" >> "$GITHUB_OUTPUT"
-          if [ "$EVENT" != "pull_request" ]; then
-            echo "node=true" >> "$GITHUB_OUTPUT"; echo "embedded=true" >> "$GITHUB_OUTPUT"; echo "hold=false" >> "$GITHUB_OUTPUT"; exit 0
-          fi
-          # Hold: a ready pull request that adds an unarchived OpenSpec change runs only the light jobs until the delivery
-          # bot archives it. Only directories this pull request adds count, measured from the merge base: a branch cut before
-          # main archived a change still has it at its branch point, and the bot archives only the linked change.
-          base_point=$(git merge-base "$BASE" "$HEAD")
-          added=$(comm -13 <(git ls-tree --name-only "$base_point" openspec/changes/ | sort) <(git ls-tree --name-only "$HEAD" openspec/changes/ | sort) | grep -v '^openspec/changes/archive$' || true)
-          if [ "$ready" = "true" ] && [ -n "$added" ]; then hold=true; else hold=false; fi
-          echo "hold=$hold" >> "$GITHUB_OUTPUT"
-          echo "held by: $added"
-          files=$(git diff --name-only "$BASE...$HEAD")
-          echo "$files"
-          # A change to CI itself selects all PR-eligible jobs; the host lane remains nightly/manual.
-          match() { echo "$files" | grep -qE "$1" && echo true || echo false; }
-          echo "node=$(match '^(packages/|tools/|templates/|embedded/|native/(plugin-sdk|mesh-supervisor)/|package\.json$|pnpm-lock\.yaml$|pnpm-workspace\.yaml$|tsconfig\.json$|\.github/)')" >> "$GITHUB_OUTPUT"
-          # Every Node selection also selects Embedded: the embedded suite runs only there.
-          echo "embedded=$(match '^(packages/|tools/|templates/|embedded/|native/(host|plugin-sdk|mesh-supervisor)/|package\.json$|pnpm-lock\.yaml$|pnpm-workspace\.yaml$|tsconfig\.json$|\.github/)')" >> "$GITHUB_OUTPUT"
-      # The tree this pull request tested (its merge commit, the one the heavy jobs check out). A later push to main with
-      # the same tree skips them; see tools/pr-automation/tested-tree.mjs.
-      # Optional: a missing tree only means the merge's main push runs every job, so it never fails this job.
-      - if: github.event_name == 'pull_request'
-        continue-on-error: true
-        run: git rev-parse 'HEAD^{tree}' > tested-tree.txt
-      - if: github.event_name == 'pull_request'
-        continue-on-error: true
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        with:
-          name: tested-tree
-          path: tested-tree.txt
-          retention-days: 30
-      - id: tree
-        if: github.event_name == 'push'
-        # Any lookup failure leaves the outputs empty and runs everything: the select step's values apply.
-        continue-on-error: true
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GITHUB_REPOSITORY: ${{ github.repository }}
-          RUNNER_TEMP: ${{ runner.temp }}
-        run: node tools/pr-automation/tested-tree.mjs decide
+      - id: plan
+        uses: timurproko/MyWorkflows/actions/ci-plan@main
 
   names:
     name: Name guard
+    needs: [plan]
+    if: ${{ fromJSON(needs.plan.outputs.jobs).names == 'run' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -132,8 +82,8 @@ jobs:
 
   node:
     name: Node tests
-    needs: [changes]
-    if: needs.changes.outputs.ready == 'true' && needs.changes.outputs.hold != 'true' && needs.changes.outputs.node == 'true'
+    needs: [plan]
+    if: ${{ fromJSON(needs.plan.outputs.jobs).node == 'run' }}
     runs-on: windows-latest
     env:
       XRB_FAILED_TESTS_FILE: ${{ github.workspace }}/.artifacts/failed-tests.ndjson
@@ -162,7 +112,7 @@ jobs:
       - id: panel-bootstrap
         run: pnpm --filter @xr-build/panel-bootstrap test
       # --no-bail: every suite reports, not only the first that fails; this step also runs when panel-bootstrap failed.
-      # control-panel runs in the shard jobs below, and the embedded suite in Embedded public boundaries.
+      # control-panel runs in the matrix jobs below, and the embedded suite in Embedded public boundaries.
       - if: success() || steps.panel-bootstrap.outcome == 'failure'
         run: pnpm -r --no-bail --if-present --filter '!@xr-build/control-panel' --filter '!@xr-build/panel-bootstrap' test
         env:
@@ -179,21 +129,27 @@ jobs:
           retention-days: 7
 
   control-panel:
-    name: Node tests (control-panel ${{ matrix.shard }}/6)
+    name: ${{ matrix.name }}
+    needs: [plan]
+    if: ${{ fromJSON(needs.plan.outputs.jobs).control-panel == 'run' }}
     env:
       XRB_FAILED_TESTS_FILE: ${{ github.workspace }}/.artifacts/failed-tests.ndjson
       XRB_TEST_BROWSER: 'C:/Program Files/Google/Chrome/Application/chrome.exe'
       XRB_TEST_MESH_SUPERVISOR: ${{ github.workspace }}/.artifacts/mesh-supervisor/Release/xrb-mesh-supervisor.exe
-    needs: [changes]
-    if: needs.changes.outputs.ready == 'true' && needs.changes.outputs.hold != 'true' && needs.changes.outputs.node == 'true'
-    runs-on: windows-latest
-    # Shards run 10 to 14 minutes; a hung test file would otherwise hold a runner for the 6-hour default.
-    timeout-minutes: 20
-    # Every shard reports; CI required fails when any shard fails, is cancelled or is skipped.
+      XRB_TEST_BROWSER_FAILURE_DIR: ${{ runner.temp }}/control-panel-browser-failures
+      # Chrome profiles and test workspaces on the runner's temp drive. Writes on the OS drive took tens of ms and
+      # stalled for seconds while the runner image installed Windows and Defender updates a few minutes into each
+      # job, so Chrome's first page or module requests waited past the tests' limits.
+      XRB_TEST_ROOT: ${{ runner.temp }}/control-panel
+      XRB_PROOF_DIR: ${{ runner.temp }}/panel-ui-proof
+    # The planner's matrix: one entry per group of test files, balanced by the duration map (equal weights until it exists).
     strategy:
       fail-fast: false
-      matrix:
-        shard: [1, 2, 3, 4, 5, 6]
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix)['control-panel'] }}
+    runs-on: windows-latest
+    # A group runs about 146 files until the footprint map exists; a hung test file must not hold a runner for the 6-hour
+    # default.
+    timeout-minutes: 30
     steps:
       - name: Require Chrome for control-panel browser tests
         shell: pwsh
@@ -223,27 +179,21 @@ jobs:
       - if: steps.mesh-cache.outputs.cache-hit != 'true'
         run: cmake --build .artifacts/mesh-supervisor --config Release
       - run: corepack install
-      # The shard's files come from control-panel-shards.json, balanced by measured duration. A test file the map does not
-      # list runs in the shard its path hashes to; the script fails only when a listed file is missing or listed twice.
-      - name: Run the shard's control-panel test files
-        shell: pwsh
-        working-directory: packages/control-panel
-        run: |
-          $files = node ../../tools/pr-automation/control-panel-shards.mjs ${{ matrix.shard }}
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          node ../../tools/test-runner/run.mjs -- --test-concurrency=2 $files
-        env:
-          XRB_TEST_BROWSER_FAILURE_DIR: ${{ runner.temp }}/control-panel-browser-failures
-          # Chrome profiles and test workspaces on the runner's temp drive. Writes on the OS drive took tens of ms and
-          # stalled for seconds while the runner image installed Windows and Defender updates a few minutes into each
-          # job, so Chrome's first page or module requests waited past the tests' limits.
-          XRB_TEST_ROOT: ${{ runner.temp }}/control-panel
-          XRB_PROOF_DIR: ${{ runner.temp }}/panel-ui-proof
-      - name: Keep the shard's UI captures
+      # The shared record step runs the group's files through the repository's test runner, writes failed-tests.json for a
+      # failed group, and on the nightly records each file's footprint. The files are repository paths from the plan.
+      - name: Run the group's control-panel test files
+        uses: timurproko/MyWorkflows/actions/ci-record@main
+        with:
+          job: control-panel
+          group: ${{ matrix.group }}
+          args: --test-concurrency=2 ${{ join(matrix.files, ' ') }}
+          runner: node tools/test-runner/run.mjs --
+          footprints: ${{ github.event_name == 'schedule' && 'true' || 'false' }}
+      - name: Keep the group's UI captures
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: panel-ui-proof-${{ matrix.shard }}
+          name: panel-ui-proof-${{ matrix.group }}
           path: ${{ runner.temp }}/panel-ui-proof/*.png
           if-no-files-found: warn
           retention-days: 7
@@ -251,7 +201,7 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: control-panel-${{ matrix.shard }}-browser-failures
+          name: control-panel-${{ matrix.group }}-browser-failures
           path: ${{ runner.temp }}/control-panel-browser-failures
           if-no-files-found: warn
           retention-days: 7
@@ -266,10 +216,19 @@ jobs:
           path: ${{ runner.temp }}/failed-tests/failed-tests.json
           retention-days: 7
 
+  footprints:
+    name: Merge the nightly footprints
+    needs: [control-panel]
+    # The nightly's control-panel groups each uploaded a part; the merged map is what the planner reads from the next night.
+    if: ${{ always() && github.event_name == 'schedule' && needs.control-panel.result == 'success' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: timurproko/MyWorkflows/actions/ci-footprints@main
+
   embedded:
     name: Embedded public boundaries
-    needs: [changes]
-    if: needs.changes.outputs.ready == 'true' && needs.changes.outputs.hold != 'true' && needs.changes.outputs.embedded == 'true'
+    needs: [plan]
+    if: ${{ fromJSON(needs.plan.outputs.jobs).embedded == 'run' }}
     runs-on: windows-latest
     env:
       XRB_FAILED_TESTS_FILE: ${{ github.workspace }}/.artifacts/failed-tests.ndjson
@@ -304,7 +263,9 @@ jobs:
 
   public-build:
     name: Public build targets and leak gates
+    needs: [plan]
     # Every PR, including drafts and docs-only changes; fixture payloads need no CEF or devices.
+    if: ${{ fromJSON(needs.plan.outputs.jobs)['public-build'] == 'run' }}
     runs-on: windows-latest
     timeout-minutes: 20
     env:
@@ -360,9 +321,9 @@ jobs:
 
   native:
     name: Host build and tests
-    needs: [changes]
-    # Deliberately skip every PR and main push; a dispatch can check a sensitive change before merge.
-    if: needs.changes.outputs.ready == 'true' && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.native))
+    needs: [plan]
+    # Runs on a full plan only: the nightly schedule, a manual dispatch and a change to a global input.
+    if: ${{ fromJSON(needs.plan.outputs.jobs).native == 'run' }}
     runs-on: windows-latest
     env:
       XRB_FAILED_TESTS_FILE: ${{ github.workspace }}/.artifacts/failed-tests.ndjson
@@ -485,18 +446,10 @@ jobs:
     name: CI required
     # Still collect failed needs, but never publish a failure for a cancelled/superseded run.
     if: ${{ !cancelled() && (github.event_name != 'pull_request' || !github.event.pull_request.draft) }}
-    needs: [changes, names, node, control-panel, embedded, public-build, native]
+    needs: [plan, names, node, control-panel, embedded, public-build, native]
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: timurproko/MyWorkflows/actions/ci-required@main
         with:
-          ref: ${{ github.event.pull_request.head.sha || github.sha }}
-          persist-credentials: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: 24
-      - env:
-          NEEDS: ${{ toJSON(needs) }}
-          EVENT: ${{ github.event_name }}
-          NATIVE: ${{ inputs.native }}
-        run: node tools/pr-automation/required.mjs
+          plan: ${{ needs.plan.outputs.plan }}
+          needs: ${{ toJSON(needs) }}

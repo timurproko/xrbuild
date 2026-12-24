@@ -1,0 +1,71 @@
+{
+  "main_push": "reached",
+  "fix_scope": "failed-plus-reach",
+  "max_test_jobs": { "pull_request": 4, "night": 6 },
+  "global_inputs": [
+    ".github/**",
+    "package.json",
+    "pnpm-lock.yaml",
+    "pnpm-workspace.yaml",
+    "tsconfig.json",
+    "tools/test-runner/**",
+    "packages/control-panel/test/helpers/**"
+  ],
+  "durations": {},
+  "jobs": {
+    "names": {
+      "name": "Name guard",
+      "inputs": ["**"],
+      "light": true
+    },
+    "node": {
+      "name": "Node tests",
+      "inputs": [
+        "packages/**",
+        "tools/**",
+        "templates/**",
+        "embedded/**",
+        "native/plugin-sdk/**",
+        "native/mesh-supervisor/**"
+      ],
+      "ignore": ["packages/control-panel/**"]
+    },
+    "control-panel": {
+      "name": "Control-panel tests",
+      "inputs": ["packages/control-panel/**"],
+      "tests": ["packages/control-panel/test/**/*.test.ts"],
+      "ignore": [
+        "packages/control-panel/test/prerequisite-producer.test.ts",
+        "packages/control-panel/test/user-prerequisite.test.ts"
+      ],
+      "smoke": [
+        "packages/control-panel/test/hands-page.test.ts",
+        "packages/control-panel/test/app-panel-load-browser.test.ts",
+        "packages/control-panel/test/dev-launch.test.ts",
+        "packages/control-panel/test/build-pipeline.test.ts",
+        "packages/control-panel/test/desktop-installer.test.ts"
+      ]
+    },
+    "embedded": {
+      "name": "Embedded public boundaries",
+      "inputs": [
+        "packages/**",
+        "tools/**",
+        "templates/**",
+        "embedded/**",
+        "native/host/**",
+        "native/plugin-sdk/**",
+        "native/mesh-supervisor/**"
+      ]
+    },
+    "public-build": {
+      "name": "Public build targets and leak gates",
+      "inputs": ["**"],
+      "light": true
+    },
+    "native": {
+      "name": "Host build and tests",
+      "inputs": []
+    }
+  }
+}
