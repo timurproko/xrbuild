@@ -22,6 +22,7 @@
 #include <atomic>
 #include <algorithm>
 #include <cstring>
+#include <limits>
 #include <stdexcept>
 #include <memory>
 #include <unordered_map>
@@ -34,6 +35,7 @@
 #include "debug_topics.h"
 #include "frame_governor.h"
 #include "frame_pacer.h"
+#include "present_gate.h"
 #include "machine_counters_win.h"
 #include "machine_topics.h"
 #include "debug_shortcut.h"
@@ -437,8 +439,31 @@ int main() {
     auto shownEyeW = [&] { return channel::shownEyeWidth(presenter.clientW(), eyeW, stereo, dinfo.mono_left_half && !stereo); };
     // Host-driven frames need a waitable swap chain, so the choice is made before the device. Without a hand input there
     // is no tracker to follow, and an icon render is not shown: those keep the browser's timer and a blocking Present.
-    presenter.waitable = governor.enabled() && !sel.inputs.empty() && !iconRender;
+    // --present-next-refresh=on makes it waitable with Sync off as well, for a hand input that is shown on a display.
+    presenter.waitable = (governor.enabled() || (args.presentNextRefresh && !args.background)) && !sel.inputs.empty() && !iconRender;
     presenter.createDevice(pageW, pageH);
+    // With Sync on the host starts the page frames and presents on its own clock, so the option has nothing to change there.
+    const bool presentOnPaint = args.presentNextRefresh && presenter.frameWaitable() && !governor.enabled();
+    LOGI("[host] present %s", presentOnPaint ? "at the next display refresh: waitable swap chain, a picture goes out as soon as a paint is copied and a slot is free, never waiting inside Present"
+         : args.presentNextRefresh ? "as before: --present-next-refresh needs a hand input on a display with Sync render with tracking off"
+                                   : presenter.frameWaitable() ? "as before: a waitable swap chain paced by Sync render with tracking"
+                                                               : "as before: Present blocks until the display takes the frame");
+    presentgate::Gate presentGate(presenter.refreshMs());
+    // CEF's own word on when it has work, so the loop sleeps on that and on the swap chain's slot alone.
+    struct CefWake {
+      HANDLE handle = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+      std::atomic<double> dueMs{(std::numeric_limits<double>::max)()};
+      ~CefWake() { CloseHandle(handle); }
+    } cefWake;
+    if (presentOnPaint) {
+      cefApp->onScheduleWork = [&](int64_t delayMs) {
+        const double at = channel::hostTimeMs() + (std::max<int64_t>)(delayMs, 0);
+        double due = cefWake.dueMs.load();
+        while (at < due && !cefWake.dueMs.compare_exchange_weak(due, at)) {}
+        SetEvent(cefWake.handle);
+      };
+      timeBeginPeriod(1);
+    }
 
     // ---- page
     std::wstring appDir;
@@ -470,6 +495,7 @@ int main() {
     cs.no_sandbox = true;
     cs.windowless_rendering_enabled = true;
     cs.multi_threaded_message_loop = false;
+    cs.external_message_pump = presentOnPaint;
     // Icon renders keep the page's transparency; the panel always gets an opaque black page.
     const cef_color_t background = iconRender ? CefColorSetARGB(0, 0, 0, 0) : CefColorSetARGB(255, 0, 0, 0);
     cs.background_color = background;
@@ -1022,10 +1048,22 @@ int main() {
       // One pass per display frame slot, as Present(1) paced it before. With host-driven frames the loop also wakes for a
       // tracker pass end, starts the page frame it owes and goes back to waiting; only a frame slot presents.
       bool slot = true;
+      if (presentOnPaint) {
+        // Sleep until CEF has work or the swap chain takes another picture, whichever comes first; Present itself then returns at once.
+        const double now = channel::hostTimeMs();
+        double sleepMs = (std::min)(presentGate.waitMs(now), (std::max)(0.0, cefWake.dueMs.load() - now));
+        if (presenter.pageFramesWaiting()) sleepMs = (std::min)(sleepMs, 1.0);
+        // A signaled slot waits for its Present: waiting on it again would take a second one.
+        const HANDLE handles[2] = {cefWake.handle, presenter.frameWaitable()};
+        const DWORD count = presentGate.slotFree() ? 1 : 2;
+        if (MsgWaitForMultipleObjects(count, handles, FALSE, DWORD(std::ceil(sleepMs)), QS_ALLINPUT) == WAIT_OBJECT_0 + 1 && count == 2)
+          presentGate.slotOpened(channel::hostTimeMs());
+        slot = false;  // decided below, once CEF has delivered what it had
+      }
       const framepace::Limits paceLimits{governor.enabled() ? governor.fps() : pageLimitFps,
                                          governor.enabled() ? governor.tuning().floorFps : 30,
                                          governor.tuning().targetHz};
-      if (HANDLE waitable = presenter.frameWaitable()) {
+      if (HANDLE waitable = presentOnPaint ? nullptr : presenter.frameWaitable()) {
         const HANDLE handles[2] = {waitable, trackerWake.handle};
         double sleepMs = externalFrames ? pacer.waitMs(channel::hostTimeMs(), paceLimits) : 100;
         // A tracker waits for page_frame_done: read the copy's query every millisecond while a frame is in flight, so the signal
@@ -1036,8 +1074,13 @@ int main() {
         slot = woke == WAIT_OBJECT_0 || (woke == WAIT_TIMEOUT && GetTickCount64() - lastPresentMs > 100);
       }
       presenter.pumpMessages();
+      cefWake.dueMs = (std::numeric_limits<double>::max)();  // before the work, so a request made during it stays
       CefDoMessageLoopWork();
       presenter.pollPageFrames();
+      if (presentOnPaint) {
+        presentGate.paints(presenter.sharedFrames() + presenter.softwareFrames());
+        slot = presentGate.due(channel::hostTimeMs());
+      }
       prerequisiteDialog.pump();
       // CreateBrowser is asynchronous. Do not consume the optional prompt until
       // the owning application browser exists; providers keep running meanwhile.
@@ -1248,6 +1291,7 @@ int main() {
         }
         if (viewSwitching) presenter.presentBlack();
         else presenter.present();
+        if (presentOnPaint) presentGate.presented(channel::hostTimeMs());
         lastPresentMs = GetTickCount64();
         {
           const auto timing = presenter.displayTiming(externalFrames);

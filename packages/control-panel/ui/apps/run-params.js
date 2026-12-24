@@ -19,7 +19,7 @@ import { isPanelNetworkError } from '../panel-availability.js';
 import { currentHandPresetBadge, handsOffered, handsRunOnPlatform, isHeadset, platformFlow, preferenceId, projectById, projectRunning, projectSurface, refreshHandPresetStatus, representProject, runOverrides, runProject, savedManifest, selectControllerSchema, selected, watchStatusFields } from './detail.js';
 import { loadMonitors, loadProjects, loadRun, monitorsQuiet, monitorsRequest, pluginRequests, pluginsView } from './loading.js';
 import { $, state } from './core.js';
-import { activity, api, busyFields, renderSettingsStatus, report, runSettings, runSettingsRecovery, settingsWriter } from './api.js';
+import { activity, api, busyFields, renderSettingsStatus, report, runSettingsRecovery, settingsOfShownTab, settingsWriter, shownSettings } from './api.js';
 import { animateDetailHeights, cursorScaleDraftBase, editedFields, renderDetail, renderDetailAfterPress, settingsRefreshPending } from './workflow.js';
 import { renderRun } from './host-run.js';
 import { renderJobsSoon } from './debug.js';
@@ -79,7 +79,7 @@ const runPreferences = (p, declaration) => Object.fromEntries(runPreferenceNames
 
 /** The app's saved screen as the Display field names it: a connected one by its option, else the label it was chosen with. */
 function pickedMonitor(p) {
-  const view = p.runShown ? runSettings.view(p.id) : null, slot = view?.values.general?.monitor;
+  const view = p.runShown ? shownSettings(p.id).view(p.id) : null, slot = view?.values.general?.monitor;
   if (view?.pendingMonitor) return { option: view.pendingMonitor };
   if (!slot || slot === 'primary') return { option: 'primary' };
   const screen = state.monitors.find((candidate) => candidate.slots?.includes(slot));
@@ -226,7 +226,7 @@ export async function saveRunChoice(id, write, { name = '', after = () => {} } =
   const p = projectById(id);
   if (!p?.manifest) throw new Error('The app is no longer listed');
   if (projectRunning(p)) throw new Error('Stop the app to change its Run values');
-  if (!runSettings.view(id)) await runSettings.ensure(id);
+  if (!shownSettings(id).view(id)) await shownSettings(id).ensure(id);
   const shownRun = () => runProject(projectById(id));
   if (!shownRun()?.runShown) {
     // The platform just chosen is still being saved: the change belongs to it, so it waits for that.
@@ -306,7 +306,7 @@ export async function editRunParameter(project, input, { dialog = false, after =
     return;
   }
   const { id, optionSource } = edit.param, screen = optionSource && input.value.startsWith('desktop:') ? input.value.slice('desktop:'.length) : null;
-  await saveRunChoice(p.id, () => screen ? runSettings.monitor(p.id, screen) : runSettings.edit(p.id, (saved) => runFieldValues(saved, id, edit.value)),
+  await saveRunChoice(p.id, () => screen ? shownSettings(p.id).monitor(p.id, screen) : shownSettings(p.id).edit(p.id, (saved) => runFieldValues(saved, id, edit.value)),
     { name: input.type === 'checkbox' ? '' : input.name, after });
 }
 
@@ -354,7 +354,7 @@ function presetsSlot() {
 }
 
 /** What every Run presets menu of one app reads and writes; `after` runs once a change landed. */
-const runPresetOptions = (projectId, after = () => {}) => ({ projectId, settings: runSettings, onError: report, after,
+const runPresetOptions = (projectId, after = () => {}) => ({ projectId, settings: settingsOfShownTab, onError: report, after,
   locked: () => { const p = projectById(projectId); return !!p && projectRunning(p); },
   // The Run platform the page shows, which names the menu until the first read answers.
   platform: () => { const p = projectById(projectId); return (p && runEntryFor(panelRunRegistry(), runProject(p).manifest)?.ownerKey) ?? null; } });
@@ -520,7 +520,7 @@ function renderModel(p) {
   const live = runOverrides(p);
   const intent = live?.rendering ?? renderIntent(m);
   // What was chosen here, over the app's own: only that can be cleared again.
-  const chosen = live?.rendering ?? (p.runShown ? runSettings.view(p.id)?.values.render : null) ?? {};
+  const chosen = live?.rendering ?? (p.runShown ? shownSettings(p.id).view(p.id)?.values.render : null) ?? {};
   const values = renderValues(m, intent, live?.renderingBaseline);
   // An unreported field has a display default, not an app setting or an inferred quality preset.
   const { antialias = 'off', renderScale = 1, ambientOcclusion = 'off', upscale = 'off', upscaler = 'linear', eyeWidth = 'full' } = values;
@@ -761,7 +761,7 @@ function generalModel(rp, { renderShown = true } = {}) {
   if (!view) return null;
   const fields = runParameterFields(rp, view);
   const core = view.entry.runPlatform.startsWith('core:');
-  const displayWaiting = (monitorsRequest && !monitorsQuiet) || !state.monitorsLoaded || pluginRequests > 0 || !state.pluginsLoaded || (!runSettings.view(rp.id) && !runSettings.problem(rp.id));
+  const displayWaiting = (monitorsRequest && !monitorsQuiet) || !state.monitorsLoaded || pluginRequests > 0 || !state.pluginsLoaded || (!shownSettings(rp.id).view(rp.id) && !shownSettings(rp.id).problem(rp.id));
   const dropdowns = fields.filter(f => f.group === 'dropdowns').map(f =>
     runDropdownModel(core && f.id === 'display' && displayWaiting ? { ...f, refreshing: true } : f));
   // Idle projection edits need the saved Run values; live edits use the running app's reported projection instead.
@@ -796,7 +796,7 @@ function governorStepperModels(rp) {
   const running = view.facts.running, status = state.run?.status, epoch = state.run?.capture?.epoch;
   // A host that does not report the values cannot take them live either.
   const liveReady = GOVERNOR_TUNING.every(setting => typeof status?.[setting.key] === 'number');
-  const saved = (rp.runShown ? runSettings.view(rp.id)?.values.general : null) ?? {};
+  const saved = (rp.runShown ? shownSettings(rp.id).view(rp.id)?.values.general : null) ?? {};
   const disabled = !!governor.disabled || !governor.value || (running && !liveReady);
   const reason = governor.disabled ? governor.reason ?? governor.tooltip : !governor.value ? 'Turn on Sync render with tracking to change this.'
     : running && !liveReady ? 'This run cannot change it. Stop the app to change it.' : null;

@@ -1,5 +1,5 @@
-// Pure platform state: the shared selected slot, surface switches and Run pins (selection), the queued platform writes
-// that carry presses (saves), and the shared slot order (order). Reducers take (state, event, context) and return
+// Pure platform state: Run's selected slot, surface switches and Run pins (selection), the queued platform writes
+// that carry presses (saves), and the slot order (order). Reducers take (state, event, context) and return
 // { state, effects } as new data; an adapter performs the effects (storage, fetch, render, toasts) and feeds their
 // completions back as events with the request/press ids it supplied. Nothing here reads globals, storage or the clock.
 import { PLATFORM_SLOT_MAPPING } from './platform-declarations.js';
@@ -22,8 +22,10 @@ export function slotChoice(slot, surface, mapping = PLATFORM_SLOT_MAPPING) {
 export function projectSurface(project, storage, pin = null, slot = null, mapping = PLATFORM_SLOT_MAPPING) {
   if (pin) return pin.surface;
   const { current } = project, options = project.options ?? {};
-  // The slot names a platform for every tab, so a chosen tab stays chosen also where that platform is not offered now.
-  const offered = surface => (options[surface] ?? []).includes(current) || !!options[surface]?.length && slotChoice(slot, surface, mapping) !== null;
+  // Run's slot names a platform for the Run tab, so that tab stays chosen also where that platform is not offered now. Build
+  // has a platform of its own: it is shown whenever it offers any.
+  const offered = surface => surface === 'build' ? !!options.build?.length
+    : (options[surface] ?? []).includes(current) || !!options[surface]?.length && slotChoice(slot, surface, mapping) !== null;
   const stored = read(storage, SURFACE_KEY) ?? read(storage, `panel.surface.${project.id}`);
   if (stored === 'publish' && project.kind === 'app' && project.publishShown) return 'publish';
   // A Build tab locked until rebuild stays Build whatever the app's platform is meanwhile.
@@ -41,10 +43,14 @@ export function runPlatformChoice(project, slot, surface, mapping = PLATFORM_SLO
   const remembered = slotChoice(slot, 'display', mapping);
   return remembered && options.includes(remembered) ? remembered : options[0];
 }
-/** The platform a switch to Run or Build shows: the slot's, else that surface's first; with no slot, the app's own if offered. */
+/**
+ * The platform a switch to Run or Build shows. Run: the slot's, else its first; with no slot, the app's own if offered.
+ * Build: the app's own saved Build platform (`saved`) if offered, else its first, whatever Run's slot is.
+ */
 export function surfacePlatformChoice(project, slot, surface, mapping = PLATFORM_SLOT_MAPPING) {
   const options = project.options?.[surface] ?? [];
   if (!options.length) return null;
+  if (surface === 'build') { const own = project.saved ?? project.current; return options.includes(own) ? own : options[0]; }
   const remembered = slotChoice(slot, surface, mapping);
   return remembered ? (options.includes(remembered) ? remembered : options[0]) : options.includes(project.current) ? project.current : options[0];
 }
@@ -81,7 +87,8 @@ export function platformSelectionReducer(state, event, context = {}) {
   switch (event.type) {
     case 'platform-press': {
       const { projectId, surface, choice, request } = event;
-      const slot = platformSlotFor(choice, surface, mapping), project = projectOf(state, projectId);
+      // Only Run's platform is the slot; a Build press saves the app's Build platform and leaves Run's alone.
+      const slot = surface === 'build' ? null : platformSlotFor(choice, surface, mapping), project = projectOf(state, projectId);
       const owner = { ...project, latestPress: request, ...(project.hasConfirmed ? {} : { hasConfirmed: true, confirmed: current }) };
       const next = withRequest(withProject(state, projectId, owner), request, { kind: 'press', projectId, choice, slot, switches: project.switches });
       return { state: next, effects: [...(slot ? [slotTo(projectId, slot)] : []), save(projectId, surface, choice, request)] };
@@ -99,7 +106,7 @@ export function platformSelectionReducer(state, event, context = {}) {
         } else {
           const switched = project.switches !== entry.switches;
           next = withProject(next, id, { ...project, hasConfirmed: false, confirmed: null });
-          if (saved === false || (!switched && saved !== entry.choice)) effects.push(slotTo(id, project.confirmed), render(id));
+          if (saved === false || (!switched && saved !== entry.choice)) effects.push(...(entry.slot ? [slotTo(id, project.confirmed)] : []), render(id));
         }
       }
       if (event.error) effects.push({ type: 'raise', error: event.error });

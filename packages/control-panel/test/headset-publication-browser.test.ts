@@ -84,7 +84,7 @@ test('Build > Headset is refused until the app is published, says so with Go to 
 
       // The server refuses on its own when the page is bypassed, before any job.
       for (let i = 0; i < 100 && JSON.parse(await fs.readFile(path.join(dir, 'app.json'), 'utf8')).platform !== 'headset'; i++) await sleep(100);
-      const direct = await evaluate(`fetch('/api/projects/glasses/portable-run').then(r => r.json()).then(({ receipt }) => fetch('/api/projects/glasses/package', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ receipt, version: '0.2.1' }) })).then(async r => r.status + ' ' + await r.text())`);
+      const direct = await evaluate(`fetch('/api/projects/glasses/portable-run/build').then(r => r.json()).then(({ receipt }) => fetch('/api/projects/glasses/package', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ receipt, version: '0.2.1' }) })).then(async r => r.status + ' ' + await r.text())`);
       assert.match(String(direct), /^409 .*Publish the app first/);
       assert.equal(server.panel.jobs.list().length, jobsBefore, 'a refused Build starts no job');
 

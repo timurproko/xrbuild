@@ -24,7 +24,7 @@ test('Build uses the fresh receipt on the first press after a passive read fails
   await new Promise<void>(r => server.server.listen(server.port, '127.0.0.1', r));
   onTeardown(t, () => server.close());
   const id = 'receipt-refresh', client = runSettingsClient(server.url);
-  const previous = (await client.view(id)).receipt.revision;
+  const previous = (await client.buildView(id)).receipt.revision;
   await withBrowser(async ({ navigate, evaluate }) => {
     const until = async (condition: string, label: string) => {
       for (let i = 0; i < 120; i++) { if (await evaluate(condition)) return; await sleep(40); }
@@ -43,7 +43,7 @@ test('Build uses the fresh receipt on the first press after a passive read fails
       });
       window.fetch = async (url, init) => {
         const route = new URL(url, location.href).pathname;
-        if (route === '/api/projects/receipt-refresh/portable-run' && init?.method === 'GET' && ++receiptReads === 1) {
+        if (route === '/api/projects/receipt-refresh/portable-run/build' && init?.method === 'GET' && ++receiptReads === 1) {
           return new Promise((_, reject) => { window.failPassiveRead = () => reject(new Error('older passive read failed')); });
         }
         if (route === '/api/projects/receipt-refresh/package' && init?.method === 'POST') {
@@ -55,7 +55,8 @@ test('Build uses the fresh receipt on the first press after a passive read fails
     }`);
     server.hub.send('hands-changed', {});
     await until(`!!window.failPassiveRead`, 'a passive GET for this app is held');
-    const { receipt } = await client.choose(id, { general: { perspective: false } });
+    await client.choose(id, { general: { perspective: false } });
+    const { receipt } = await client.buildView(id);
     assert.notEqual(receipt.revision, previous, 'a saved Run change invalidates the first receipt');
     await until(`window.refreshAnnounced===true`, 'the server announces the edit while the passive read is held');
     await evaluate(`window.failPassiveRead(); ${build}.click()`);

@@ -120,8 +120,17 @@ export interface PreviewRequest {
   liveRuntime?: { source: string; target: string };
 }
 
+/** `presentNextRefresh` passes --present-next-refresh=on. `syncRender` false passes --frame-governor=off and true --frame-governor=on; absent keeps the saved setting. */
+export interface HostLaunchOptions { presentNextRefresh?: boolean; syncRender?: boolean }
+
+export function hostLaunchArgs(launch: HostLaunchOptions | undefined): string[] {
+  return [...launch?.syncRender === undefined ? [] : [`--frame-governor=${launch.syncRender ? 'on' : 'off'}`], ...launch?.presentNextRefresh ? ['--present-next-refresh=on'] : []];
+}
+
 export interface RunRequest {
   handTimeline?: boolean;
+  /** Launch options for this run only (pc-checks `present`). */
+  hostLaunch?: HostLaunchOptions;
   captureInputKinds?: string[];
   projectId: string;
   projectName?: string;
@@ -656,7 +665,7 @@ export class HostRunner extends EventEmitter {
         reservation = await this.reserveAcquisition(req.acquisitionHelper, `App ${req.projectId}`);
         current(); this.handReservation = reservation;
       }
-      const args = [...req.hostArgs, '--status=stdout', '--governor-control=stdin', ...(this.s.cameraAvailable ? ['--camera-view=on', `--camera-stream=${req.cameraView ? 'on' : 'off'}`] : [])];
+      const args = [...req.hostArgs, ...hostLaunchArgs(req.hostLaunch), '--status=stdout', '--governor-control=stdin', ...(this.s.cameraAvailable ? ['--camera-view=on', `--camera-stream=${req.cameraView ? 'on' : 'off'}`] : [])];
       if (req.mode === 'dev') {
         const devUrl = new URL(await this.startDev(req));
         if (req.panelUrl) {

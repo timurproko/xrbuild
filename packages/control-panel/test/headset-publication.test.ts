@@ -102,7 +102,10 @@ for (const versioned of [false, true]) test(`the ${versioned ? 'versioned' : 'le
     assert.match(published.page.__APP_CONTROLLER_SCHEMA__.revision, /^[a-f0-9]+$/);
     assert.ok(published.html.indexOf('__APP_XR_INPUTS__') < published.html.indexOf('type="module"'));
     if (versioned) assert.match(published.html, /0\.1\.0/);
+    // Build packages its own platform's values: with Headset chosen as the build target, the same ones Publish staged.
+    await f.write(path.join(f.dir, 'app.json'), { ...JSON.parse(original), target: 'webxr', platform: 'headset' });
     const own = await f.project(), build = await panel.deliveryInputs(own.manifest, await panel.admitDelivery(own, 'build', {}));
+    await f.write(path.join(f.dir, 'app.json'), original);
     assert.deepEqual(build.selection.headsetInputs, declared, 'Build stages the same values');
     assert.deepEqual(build.controllers.mapping.bindings, published.page.__APP_CONTROLLER_MAPPING__.bindings);
     const models = published.files.filter(file => file.startsWith('xr-controllers'));

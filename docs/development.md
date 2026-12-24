@@ -85,7 +85,7 @@ platform a plugin declares with its own fields has no slot or presets; its field
 
 ### Fast Run/preset model tests
 
-Pure modules decide the panel's Run fields, preset choices, summary chips, feature tabs, shared platform slot/order
+Pure modules decide the panel's Run fields, preset choices, summary chips, feature tabs, per-surface platform choice/order
 and queued settings saves (`packages/control-panel/ui/run-model.js`, `run-preset-model.js`,
 `platform-state.js`, `settings-save-state.js`, with `run-parameter-summary.js` and `platform-order.js`). They take
 supplied data and return data and effects. The page consumes them through thin adapters:

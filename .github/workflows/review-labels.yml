@@ -3,7 +3,7 @@ name: Review labels
 
 on:
   pull_request_target:
-    types: [labeled, unlabeled, synchronize, edited, converted_to_draft, ready_for_review, reopened, closed]
+    types: [synchronize, edited, converted_to_draft, ready_for_review, reopened, closed]
   pull_request_review:
     types: [submitted, dismissed]
   workflow_run:

@@ -1,7 +1,7 @@
 // Types of the page's Run settings copy (run-settings-state.js).
 export function runFieldValues(view: { platform: string; values: any }, field: string, value: any): any;
 export function runGroupValues(values: any, group: 'mouse' | 'render' | 'hands' | 'debug' | 'general', patch: Record<string, unknown>): any;
-export interface RunSettingsIO { request(method: string, route: string, body?: unknown): Promise<any>; route(projectId: string): string; changed(projectId: string): void }
+export interface RunSettingsIO { request(method: string, route: string, body?: unknown): Promise<any>; route(projectId: string): string; changed(projectId: string): void; surface?: 'run' | 'build' }
 export interface PageRunSettings {
   ensure(id: string): Promise<any>; reload(id: string, options?: { forReceipt?: boolean }): Promise<any>;
   reloadAll(options?: { forReceipt?: boolean }): Promise<unknown>;

@@ -70,14 +70,15 @@ test('Build and Export package the same run configuration from a Run preset and 
   }
 });
 
-test('an app on Browser builds and exports for Station: the shared choices go along, Station keeps its own display and fullscreen', async t => {
+test('a Station build or export packages Desktop\'s values, whichever platform Run is on', async t => {
   const f = await fixture(t, { target: 'webxr', platform: '', inputs: ['mouse'] });
-  await f.client.platform('sample', 'browser');
+  // Station packages Desktop's saved values, whichever platform Run is on.
+  await f.client.platform('sample', 'desktop');
   await f.client.choose('sample', { general: { inputs: ['keyboard'], fullscreen: true, perspective: false, monitor: 'primary' }, mouse: { cursor: 'ring' }, render: { quality: 'low' } });
-  // Chosen here, built from another page after a reload: the saved platform decides, not the page.
+  await f.client.platform('sample', 'browser');
   for (const action of ['package', 'export-source'] as const) {
     const r = await f.through(action), host = packaged(r);
-    assert.deepEqual([host.platform, host.display, host.cursor, host.cameraProjection, host.plugins.desktop.fullscreen], ['station', 'desktop', 'ring', 'orthographic', false], action);
+    assert.deepEqual([host.platform, host.display, host.cursor, host.cameraProjection, host.plugins.desktop.fullscreen], ['station', 'desktop', 'ring', 'orthographic', true], action);
     assert.deepEqual(host.inputs, ['keyboard'], action); assert.equal(r.m.rendering.quality, 'low');
   }
   assert.equal((await f.client.view('sample')).platform, 'browser', 'building does not choose a platform');
@@ -106,7 +107,7 @@ for (const wait of ['host rebuild', 'preparation'] as const) test(`a Build waiti
 });
 
 test('a Build or Export of other settings than the panel has is refused before anything starts, also after a confirmation', async t => {
-  const f = await fixture(t, { inputs: ['mouse'] }), { client, panel } = f, { receipt } = await client.view('sample');
+  const f = await fixture(t, { inputs: ['mouse'] }), { client, panel } = f, { receipt } = await client.buildView('sample');
   for (const action of ['package', 'export-source']) {
     for (const body of [{}, { run: { display: 'desktop' } }, { receipt, runPreset: 'r-00000000-0000-4000-8000-000000000001' }, { receipt, run: {} }, { receipt, debugPreset: 'cameras' }]) assert.equal((await client.request('POST', `/api/projects/sample/${action}`, body)).status, 400, JSON.stringify(body));
   }
