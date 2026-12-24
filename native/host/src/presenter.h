@@ -82,6 +82,10 @@ class Presenter {
   bool waitable = false;
   // The refresh period of the monitor the window is on, in ms; 1000/60 when Windows does not say.
   double refreshMs() const;
+  // Sync interval of every Present: 1 waits for the display; 0 (next-refresh mode) replaces a picture still queued.
+  UINT presentInterval = 1;
+  // How the display takes the swap chain's newest frame, from DXGI's media statistics: composed, overlay or none (direct flip).
+  std::string presentationMode() const;
   void present();  // draws the page texture to the back buffer and presents with vsync
   void presentBlack();
   // Saves the current page texture (both eyes side by side) as a PNG. For diagnostics.

@@ -636,6 +636,22 @@ export function refreshRepeats(syncs, presentById) {
   return { total, repeated: Math.max(0, total - pictures.size), pictures: pictures.size };
 }
 
+/**
+ * Presents made while an earlier picture was still unshown (XR2-593: one queued picture doubled present to sync to two refreshes).
+ * `presents` are sorted by start (field 5); an earlier present counts as queued while its sync (field 5 of `syncByPresent`) is later
+ * than this start. A present with no sync was replaced before it showed, so it queues nothing.
+ */
+export function queuedAhead(presents, syncByPresent) {
+  let queued = 0;
+  presents.forEach((p, i) => {
+    for (let j = i - 1; j >= 0 && j >= i - 8; j--) {
+      const s = syncByPresent.get(presents[j][1]);
+      if (s && s[5] > p[5]) { queued++; return; }
+    }
+  });
+  return { presents: presents.length, queued, share: presents.length ? (100 * queued) / presents.length : null };
+}
+
 export function analyseTimeline(trace) {
   const by = Object.fromEntries(Object.keys(K).map(k => [k, []]));
   const names = Object.fromEntries(Object.entries(K).map(([k, v]) => [v, k]));
@@ -716,6 +732,7 @@ export function analyseTimeline(trace) {
     }
   }
   out.lookAhead = lead;
+  out.queuedAhead = queuedAhead(presents, syncByPresent);
   out.refreshes = refreshRepeats(by.sync, unique(by.present, e => e[1]));
   const gaps = list => list.slice(1).map((t, i) => t - list[i]);
   out.presentGap = gaps(presentStarts);
@@ -763,6 +780,7 @@ export function timelineReport(a, label) {
     row('eye poll->sync slow', a.eyeToSyncSlow),
     row('capture->sync fast', a.captureToSyncFast),
     row('capture->sync slow', a.captureToSyncSlow),
+    `queued ahead ${a.queuedAhead.queued} of ${a.queuedAhead.presents} presents had an earlier picture still unshown${a.queuedAhead.share === null ? '' : ` (${a.queuedAhead.share.toFixed(0)}%)`}`,
     `refreshes ${a.refreshes.total}, of which ${a.refreshes.repeated} showed a picture again (${a.refreshes.pictures} pictures)`,
     wristRow(a),
   ].join('\n');
@@ -792,6 +810,7 @@ export function presentReadings({ analysis, phase }) {
     drawToPaint: [median(analysis.drawToPaintFast), median(analysis.drawToPaintSlow)],
     sampleToSync: [median(analysis.sampleToSyncFast), median(analysis.sampleToSyncSlow)],
     pageFps: median(settled.map(s => s.pageFps)), trackingFps: median(settled.map(s => s.handsHz)),
+    queuedShare: analysis.queuedAhead.share,
     refreshes: analysis.refreshes.total, repeated: analysis.refreshes.repeated, repeatedShare: share,
   };
 }
@@ -813,6 +832,7 @@ export function presentResults({ off, on }) {
       ['present to sync (ms)', x => fmt(x.presentToSync)],
       ['draw to paint (ms)', x => range(x.drawToPaint)],
       ['sample to sync (ms)', x => range(x.sampleToSync)],
+      ['presents with a picture queued ahead', x => x.queuedShare === null ? '-' : `${fmt(x.queuedShare)} %`],
       ['page (fps)', x => fmt(x.pageFps)],
       ['tracking (fps)', x => fmt(x.trackingFps)],
       ['refreshes that repeated a picture', x => x.refreshes ? `${x.repeated} of ${x.refreshes}` : '-'],
@@ -900,7 +920,7 @@ const RUNNERS = {
       const file = options.logFile.replace(/\.txt$/, `-${name}-hand-timeline.json`);
       const trace = await run.saveTimeline(file);
       const logs = await run.close();
-      const host = (logs.hostLines ?? []).filter(line => /\[host\] present /.test(line));
+      const host = (logs.hostLines ?? []).filter(line => /\[host\] present(ation mode)? /.test(line));
       variants.push({ name, phase, file: trace ? file : null, trace, host, optionSeen: host.some(line => /\[host\] present at the next display refresh/.test(line)) });
       run.log.record('');
       run.log.record(`host.log of the run with the option ${name}, present lines: ${host.join(' | ') || 'none'}`);
