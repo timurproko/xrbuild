@@ -389,7 +389,7 @@ test('empty Debug surfaces share styling and palette rows align with shared sect
     assert.equal(style.shared, true); assert.equal(style.border, 'dashed'); assert.equal(style.align, 'center');
     assert.ok(await evaluate(`Array.from(document.querySelectorAll('.debug-widget-item')).every(e=>{const a=e.children[0].getBoundingClientRect(),b=e.children[1].getBoundingClientRect();return Math.abs((a.top+a.height/2)-(b.top+b.height/2))<1})`),'grips and labels share a vertical center');
     assert.ok(await evaluate(`Array.from(document.querySelectorAll('.debug-library-group>h2')).every(e=>getComputedStyle(e).textTransform==='uppercase')`),'palette uses shared uppercase section headings');
-    const paletteSpacing = await evaluate(`(()=>{const groups=Array.from(document.querySelectorAll('.debug-library-group')),first=groups[0].querySelector('h2'),next=groups[1].querySelector('h2');return {first:first.getBoundingClientRect().top-document.querySelector('.debug-panel-tabs').getBoundingClientRect().bottom,next:next.getBoundingClientRect().top-groups[0].getBoundingClientRect().bottom,height:first.getBoundingClientRect().height}})()`);
+    const paletteSpacing = await evaluate(`(()=>{const groups=Array.from(document.querySelectorAll('.debug-library-group')),first=groups[0].querySelector('h2'),next=groups[1].querySelector('h2');return {first:first.getBoundingClientRect().top-document.querySelector('.debug-panel-tabs').getBoundingClientRect().bottom,next:next.getBoundingClientRect().top-groups[0].getBoundingClientRect().bottom,height:first.getBoundingClientRect().height,sidebarTop:parseFloat(getComputedStyle(document.querySelector('#debug-sidebar')).paddingTop)}})()`);
     await send('Page.addScriptToEvaluateOnNewDocument', { source: `localStorage.setItem('panel.selected','sample');` });
     fakeRun(server, 'sample', `ws://127.0.0.1:${await freePort()}/`);
     const hands = '#settings-sections [data-settings-section="hands"]';
@@ -398,7 +398,8 @@ test('empty Debug surfaces share styling and palette rows align with shared sect
     assert.deepEqual(await evaluate(`(()=>{const e=document.querySelector('#run-debug-empty'),s=getComputedStyle(e);return {border:s.borderStyle,align:s.textAlign,font:s.fontSize,padding:s.padding}})()`), { border:'none',align:style.align,font:style.font,padding:style.padding });
     // Compare the space inside the Hands divider; intervening Runtime controls do not contribute to heading spacing.
     const handsSpacing = await evaluate(`(()=>{const section=document.querySelector('${hands}'),h=section.querySelector('h2').getBoundingClientRect();return {gap:h.top-section.getBoundingClientRect().top-section.clientTop,height:h.height}})()`);
-    assert.ok(Math.abs(paletteSpacing.first-handsSpacing.gap)<1, JSON.stringify({paletteSpacing,handsSpacing}));
+    // Widgets starts at the sidebar's shared top padding, the same as the Overlay tab, not at the section gap.
+    assert.ok(Math.abs(paletteSpacing.first-paletteSpacing.sidebarTop)<1, JSON.stringify({paletteSpacing,handsSpacing}));
     assert.ok(Math.abs(paletteSpacing.next-handsSpacing.gap)<1, 'Capture has the same section spacing as Hands');
     assert.equal(paletteSpacing.height,handsSpacing.height);
   });
