@@ -26,6 +26,19 @@ test('a queued Run starts with what was shown when it was pressed, whatever is e
   f.idle(); assert.equal((await f.client.act('desk', 'run', { mode: 'built' })).status, 200); const next = f.started[1];
   assert.deepEqual(next.config.inputs, []); assert.equal(next.config.input, 'none'); assert.equal(next.config.plugins.desktop.fullscreen, false); assert.equal(flag(next.request, '--camera-projection'), 'perspective'); assert.equal(next.request.handPolicy, 'off');
 });
+// Intent (XR2-415 part present-next-refresh): the pc-checks present check starts the app with Sync render with tracking off and the
+// host's present option off, then on, for one run each; the values reach the host's start request and a non-boolean is refused.
+test('a Run carries host launch options for that run only', async t => {
+  const f = await fixture(t);
+  await f.client.choose('desk', { general: { inputs: [] } });
+  const bad = await f.client.act('desk', 'run', { mode: 'built', presentNextRefresh: 'on' });
+  assert.equal(bad.status, 400); assert.match(JSON.stringify(bad.json), /presentNextRefresh must be a boolean/); assert.equal(f.started.length, 0);
+  const run = await f.client.act('desk', 'run', { mode: 'built', syncRender: false, presentNextRefresh: true });
+  assert.ok([200, 202].includes(run.status), JSON.stringify(run.json)); if (run.status === 202) await f.done(run.json.id);
+  assert.deepEqual(f.started[0].request.hostLaunch, { presentNextRefresh: true, syncRender: false });
+  f.idle(); await f.client.act('desk', 'run', { mode: 'built' });
+  assert.equal(f.started[1].request.hostLaunch, undefined, 'a run that names neither keeps the saved settings');
+});
 test('what a waiting Run needs is checked again and never replaced; a failed or cancelled wait starts nothing', async t => {
   const f = await fixture(t), hands = await f.tracker('Near', 'simulated', .8); await f.client.choose('desk', { general: { inputs: ['hand'] }, hands: { presetId: hands } });
   let held = f.hold(), queued = await f.client.act('desk', 'run', { mode: 'built' }); f.trackers.native = false; held.gate.open();

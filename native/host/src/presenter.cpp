@@ -390,6 +390,18 @@ void Presenter::resizeBackBuffer() {
   backH_ = clientH_;
 }
 
+double Presenter::refreshMs() const {
+  MONITORINFOEXW mi{};
+  mi.cbSize = sizeof(mi);
+  DEVMODEW mode{};
+  mode.dmSize = sizeof(mode);
+  // dmDisplayFrequency is 0 or 1 when the driver does not report one.
+  if (hwnd_ && GetMonitorInfoW(MonitorFromWindow(hwnd_, MONITOR_DEFAULTTONEAREST), &mi) &&
+      EnumDisplaySettingsW(mi.szDevice, ENUM_CURRENT_SETTINGS, &mode) && mode.dmDisplayFrequency > 1)
+    return 1000.0 / mode.dmDisplayFrequency;
+  return 1000.0 / 60;
+}
+
 void Presenter::present() {
   resizeBackBuffer();
   const float clear[4] = {0, 0, 0, 1};

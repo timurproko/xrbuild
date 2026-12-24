@@ -14,6 +14,7 @@
 
 #include "../src/frame_governor.h"
 #include "../src/frame_pacer.h"
+#include "../src/present_gate.h"
 
 inline int g_governorFailures = 0;
 #define GOV_EXPECT(cond)                                                 \
@@ -868,6 +869,64 @@ static void testFollowingGuard() {
   }
 }
 
+// ---- present gate (--present-next-refresh=on). Intent: a picture goes out at the first free slot after its paint, never after
+// a blocking wait, and a display that gets no new picture still gets a Present within one refresh (60 Hz: 16.7 ms).
+static void testPresentGate() {
+  constexpr double kRefresh = 1000.0 / 60;
+  {
+    presentgate::Gate gate(kRefresh);
+    gate.presented(1000);
+    gate.paints(1);
+    GOV_EXPECT(!gate.due(1005));  // a new picture, but the swap chain has no free slot
+    gate.slotOpened(1010);
+    GOV_EXPECT(gate.due(1010));  // as soon as a slot opens
+    gate.presented(1010);
+    GOV_EXPECT(!gate.due(1011));  // one Present per slot
+  }
+  {
+    presentgate::Gate gate(kRefresh);
+    gate.presented(1000);
+    gate.slotOpened(1016.7);
+    GOV_EXPECT(!gate.due(1020));  // free slot, nothing new to show: wait for the paint, not for the refresh
+    gate.paints(1);
+    GOV_EXPECT(gate.due(1020));  // the paint lands 3.3 ms after the slot opened and goes out at once
+  }
+  {
+    presentgate::Gate gate(kRefresh);
+    gate.presented(1000);
+    gate.slotOpened(1016.7);
+    GOV_EXPECT(!gate.due(1016.7 + kRefresh - 0.5));
+    GOV_EXPECT(gate.due(1016.7 + kRefresh));  // no paint for a whole refresh: the old picture goes out again
+  }
+  {
+    presentgate::Gate gate(kRefresh);
+    gate.presented(1000);
+    gate.paints(3);
+    gate.paints(4);
+    gate.paints(5);  // three paints before the slot opens show as one Present
+    gate.slotOpened(1012);
+    GOV_EXPECT(gate.due(1012));
+    gate.presented(1012);
+    gate.slotOpened(1029);
+    GOV_EXPECT(!gate.due(1029));  // the paints were shown with the last Present
+  }
+  {
+    presentgate::Gate gate(kRefresh);
+    gate.presented(1000);
+    GOV_EXPECT(!gate.due(1050));  // a hidden window never opens a slot...
+    GOV_EXPECT(gate.due(1100));   // ...and still gets a Present every 100 ms
+  }
+  {
+    presentgate::Gate gate(kRefresh);
+    gate.presented(1000);
+    GOV_EXPECT(gate.waitMs(1000) == presentgate::kMaxIdleMs);  // the loop looks at CEF at least every 30 ms
+    gate.slotOpened(1005);
+    GOV_EXPECT(std::abs(gate.waitMs(1005) - kRefresh) < 1e-9);  // and when the slot has been free a refresh
+    gate.paints(1);
+    GOV_EXPECT(gate.waitMs(1005) == presentgate::kMaxIdleMs);
+  }
+}
+
 inline int testFrameGovernors() {
   g_governorFailures = 0;
   testFrameGovernor();
@@ -877,5 +936,6 @@ inline int testFrameGovernors() {
   testSyncNeverWorse();
   testGovernorBaseline();
   testFollowingGuard();
+  testPresentGate();
   return g_governorFailures;
 }
