@@ -217,7 +217,6 @@ function LiveSection({ rows, actions }: { rows: LiveRowModel[]; actions: Workflo
             </>} value={<>
               <IconButton icon="trash" label={`Unpublish from ${row.label}`} tooltip="Unpublish" className="package-delete publication-live-unpublish" data-publisher={row.publisher}
                 aria-busy={row.busy ? true : undefined} disabled={row.locked} onClick={() => actions.unpublish(row.publisher)} />
-              {row.busy ? <BusyAfter label="Unpublishing…" /> : null}
             </>} />
           ))}
         </div>

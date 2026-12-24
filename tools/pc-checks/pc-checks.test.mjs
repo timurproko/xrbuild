@@ -9,7 +9,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { temporaryDirectory } from '@xr-build/test-runner/temp';
-import { AppRun, analyseTimeline, busiestGpuEngine, eyeWidthResults, HANDS_LATE_S, handReadiness, logFileFor, pacingSummary, parseCommand, presentResults, recordingCue, refreshRepeats, RunLog, runCheck, sampleTable, sceneLevels, sceneResults, settledTimeline, trimTimeline, turnResults, turnVerdicts } from './pc-checks.mjs';
+import { AppRun, analyseTimeline, busiestGpuEngine, cameraRates, cameraViewResults, eyeWidthResults, HANDS_LATE_S, handReadiness, logFileFor, pacingSummary, parseCommand, presentResults, recordingCue, refreshRepeats, RunLog, runCheck, sampleTable, sceneLevels, sceneResults, settledTimeline, trimTimeline, turnResults, turnVerdicts } from './pc-checks.mjs';
 import { sweepRows, tensorrtState, tuneVerdicts } from './tune.mjs';
 
 const folder = path.dirname(fileURLToPath(import.meta.url));
@@ -24,7 +24,7 @@ test('a check is picked by its name or by its menu number, with options after it
   assert.equal(parseCommand(['3']).check, 'sync');
   assert.equal(parseCommand(['4', '--seconds', '30']).check, 'record');
   assert.equal(parseCommand(['5']).check, 'eyewidth');
-  assert.equal(parseCommand(['9']).check, 'present');
+  assert.equal(parseCommand(['10']).check, 'present');
   assert.equal(parseCommand(['present', '--app', 'Launcher']).app, 'Launcher');
   assert.equal(parseCommand(['eyewidth', '--app', 'Launcher']).app, 'Launcher');
   const turn = parseCommand(['6', '--seconds', '30']);
@@ -32,12 +32,15 @@ test('a check is picked by its name or by its menu number, with options after it
   assert.equal(turn.seconds, 30);
   assert.equal(parseCommand(['7', '--seconds', '30']).check, 'tune');
   assert.equal(parseCommand(['tune']).check, 'tune');
+  assert.equal(parseCommand(['9']).check, 'cameraview');
+  assert.equal(parseCommand(['cameraview', '--app', 'Ascendis']).app, 'Ascendis');
 });
 
 test('an unknown check or option is refused with the reason the menu shows', () => {
-  assert.throws(() => parseCommand(['10']), /There is no check 10\. Choose 1 \(hands\), 2 \(delay\), 3 \(sync\), 4 \(record\), 5 \(eyewidth\), 6 \(turn\), 7 \(tune\), 8 \(scene\), 9 \(present\)./);
+  assert.throws(() => parseCommand(['11']), /There is no check 11\. Choose 1 \(hands\), 2 \(delay\), 3 \(sync\), 4 \(record\), 5 \(eyewidth\), 6 \(turn\), 7 \(tune\), 8 \(scene\), 9 \(cameraview\), 10 \(present\)./);
   assert.throws(() => parseCommand(['hands', '--seconds', '5']), /--seconds must be a whole number from 10 to 600\./);
   assert.throws(() => parseCommand(['delay', '--seconds', '30']), /--seconds applies to the hands, record, turn and tune checks only\./);
+  assert.throws(() => parseCommand(['cameraview', '--seconds', '30']), /--seconds applies to the hands, record, turn and tune checks only\./);
   assert.throws(() => parseCommand(['hands', '--render', '60', '--tracking', '30', '--step', '10']), /apply to the sync check only/);
 });
 
@@ -229,12 +232,15 @@ async function standInPanel(t, { workspace, host }) {
 /**
  * Runs pc-checks.mjs unattended, as an agent tries a check, and resolves to its exit code, output folder and log.
  * `benchExe` sets XRB_TRACKER_BENCH_EXE; the caller's own is left out, so a developer's setting cannot supply the exe.
+ * `localAppData` stands in for the folder whose XRBuild\logs\host.log the script reads, so a test never reads the
+ * developer's own host.log.
  */
-async function runUnattended(t, args, { benchExe } = {}) {
+async function runUnattended(t, args, { benchExe, localAppData } = {}) {
   const out = await temporaryDirectory(t, { prefix: 'pc-checks-out' });
   const env = { ...process.env, XRB_PC_CHECKS_UNATTENDED: '1' };
   delete env.XRB_TRACKER_BENCH_EXE;
   if (benchExe) env.XRB_TRACKER_BENCH_EXE = benchExe;
+  if (localAppData) env.LOCALAPPDATA = localAppData;
   const child = spawn(process.execPath, [script, ...args, '--out', out], { env, stdio: ['ignore', 'pipe', 'pipe'] });
   child.stdout.resume(); child.stderr.resume();
   const code = await new Promise(resolve => child.on('exit', resolve));
@@ -718,4 +724,141 @@ test('the per-second table names the tracker\'s status while hand tracking does 
   const rows = sampleTable(await run.hold('Hands', 2)).slice(1);
   assert.match(rows[0], /\| running$/);
   assert.match(rows.at(-1), new RegExp(`\\| device-missing: ${escape(MISSING)}$`));
+});
+
+// The ask for the cameraview check: run the hands check with the camera view off, then on, in one log, with tracking fps
+// and each camera's frames a second, so the log says whether tracking fps with the view on stays within 5% of off and
+// each camera gives about 60 frames a second in both. Status readings are typed by hand; host.log lines are in the form
+// the host writes them (native/host/src/main.cpp).
+const viewPhase = (name, handsHz) => ({
+  name,
+  samples: Array.from({ length: 60 }, (_, t) => ({ t, pageFps: t < 10 ? 30 : 60, handsHz: t < 10 ? handsHz / 2 : handsHz, hands: handsHz > 0 ? 1 : 0, handState: 'running' })),
+});
+const viewCameras = (...fps) => fps.map((rate, camera) => ({ input: 0, camera, fps: rate }));
+const VIEW_HEADER = "Status samples after 10 s settling (median, lowest); camera frames a second from the last 30 s of each run's hand timeline:";
+const VIEW_VERDICT = 'Verdict, does tracking fps hold with the camera view on, and do the cameras give about 60 frames a second:';
+
+test('the cameraview results give both runs their tracking fps and camera frames a second, and say when tracking holds', () => {
+  assert.deepEqual(cameraViewResults([
+    { name: 'View off', on: false, phase: viewPhase('View off', 58), cameras: viewCameras(59.9, 60.1), cameraDrops: 0, hostLines: [] },
+    { name: 'View on', on: true, phase: viewPhase('View on', 57.5), cameras: viewCameras(59.8, 60), cameraDrops: 0, hostLines: ['   14.207 [host] camera images on'] },
+  ]), [
+    VIEW_HEADER,
+    'View off  page 60.0 fps (lowest 60.0) | hands 58.0 fps (lowest 58.0) | a hand seen in 60 of 60 s | camera frames a second: camera 1 59.9, camera 2 60.1',
+    'View on   page 60.0 fps (lowest 60.0) | hands 57.5 fps (lowest 57.5) | a hand seen in 60 of 60 s | camera frames a second: camera 1 59.8, camera 2 60.0',
+    'View off: the host streamed no camera images.',
+    'View on: the host streamed the camera images from 14.2 s after it started.',
+    '',
+    VIEW_VERDICT,
+    'Tracking fps with the camera view on: 57.5 against 58.0 with it off, -0.9%: within 5% of off, so it holds.',
+    'Camera frames a second: about 60 per camera in both, 59.8 to 60.1.',
+  ]);
+});
+
+// The off run's 70.9 and 86.7 are the rig's readings from a tracker that counted each delivery of its cameras as a frame
+// (the fixture of the camera frames test below).
+test('the cameraview results say when tracking drops with the view on, which camera is not near 60, and when images streamed with the view off', () => {
+  assert.deepEqual(cameraViewResults([
+    { name: 'View off', on: false, phase: viewPhase('View off', 58), cameras: viewCameras(70.9, 86.7), cameraDrops: 3, hostLines: ['   31.522 [host] camera images on'] },
+    { name: 'View on', on: true, phase: viewPhase('View on', 50), cameras: viewCameras(59.9, 52.4), cameraDrops: 0, hostLines: ['    8.962 [host] camera images on'] },
+  ]), [
+    VIEW_HEADER,
+    'View off  page 60.0 fps (lowest 60.0) | hands 58.0 fps (lowest 58.0) | a hand seen in 60 of 60 s | camera frames a second: camera 1 70.9, camera 2 86.7 (the timeline dropped 3 camera records)',
+    'View on   page 60.0 fps (lowest 60.0) | hands 50.0 fps (lowest 50.0) | a hand seen in 60 of 60 s | camera frames a second: camera 1 59.9, camera 2 52.4',
+    'View off: the host streamed the camera images from 31.5 s: a Cameras card in Debug or in the app showed them, so this run is not a reading with the camera view off. Close that card, then run this again.',
+    'View on: the host streamed the camera images from 9.0 s after it started.',
+    '',
+    VIEW_VERDICT,
+    'Tracking fps with the camera view on: 50.0 against 58.0 with it off, -13.8%: more than 5% below off, so it does not hold.',
+    'Camera frames a second: not about 60 (57.0 to 63.0): with the camera view off, camera 1 gave 70.9; with the camera view off, camera 2 gave 86.7; with the camera view on, camera 2 gave 52.4. Above 63.0, the hand tracker counted deliveries that carried no new camera frame; below 57.0, the camera gave fewer frames.',
+  ]);
+});
+
+test('the cameraview results give no verdict without a tracking rate or camera frames, and say why', () => {
+  assert.deepEqual(cameraViewResults([
+    { name: 'View off', on: false, phase: viewPhase('View off', 0), cameras: [], cameraDrops: 0, hostLines: [] },
+    { name: 'View on', on: true, phase: viewPhase('View on', 57), cameras: null, cameraDrops: 0, hostLines: null },
+  ]), [
+    VIEW_HEADER,
+    'View off  page 60.0 fps (lowest 60.0) | hands 0.0 fps (lowest 0.0) | a hand seen in 0 of 60 s | camera frames: none in the hand timeline',
+    'View on   page 60.0 fps (lowest 60.0) | hands 57.0 fps (lowest 57.0) | a hand seen in 60 of 60 s | camera frames: no hand timeline',
+    'View off: the host streamed no camera images.',
+    'View on: host.log was not readable, so it does not say whether the host streamed the camera images.',
+    '',
+    VIEW_VERDICT,
+    'Tracking fps: no verdict, the hand tracker reported no rate with the camera view off. Keep a hand moving in front of the cameras and run this again.',
+    'Camera frames a second: no verdict, the camera view off run has no camera frames in its hand timeline and the camera view on run has no hand timeline.',
+  ]);
+});
+
+// The fixture holds the camera and frame set member records of the last 10 s of a 60-second hand timeline exported on
+// the rig PC with the camera view on, by a tracker that counted each delivery of its cameras as a frame. Its camera
+// records were counted apart from this code: 709 from camera 1 and 867 from camera 2.
+test('each camera\'s frames a second are its camera records in the hand timeline over the timeline\'s seconds', () => {
+  const trace = JSON.parse(fs.readFileSync(path.join(folder, 'fixtures', 'hand-timeline-camera-records.json'), 'utf8'));
+  assert.deepEqual(cameraRates(trace), [{ input: 0, camera: 0, frames: 709, fps: 70.9 }, { input: 0, camera: 1, frames: 867, fps: 86.7 }]);
+});
+
+// The pacing lines are the lab run's of the Sync and Eye width test above.
+test('the pacing summary names the run it reads and keeps the reports before and after the camera images switch apart', () => {
+  const hostLines = [
+    '    5.301 [host] pacing (one frame per tracking pass): page 57.3 fps, tracking 45.7 fps, pass 16.0 ms',
+    '    9.412 [host] camera images on',
+    '   10.308 [host] pacing (one frame per tracking pass): page 46.9 fps, tracking 50.3 fps, pass 14.1 ms',
+    '   15.310 [host] pacing (one frame per tracking pass): page 48.0 fps, tracking 51.2 fps, pass 13.6 ms',
+  ];
+  assert.deepEqual(pacingSummary(hostLines, 'camera view on'), [
+    'Host pacing reports of the camera view on run, every 5 s (median page fps, tracking fps, tracker pass ms; pass max):',
+    'start (saved settings): page 57.3 | tracking 45.7 fps | pass 16.0 ms (max 16.0) | 1 reports',
+    'camera images on: page 46.9 | tracking 50.3 fps | pass 13.6 ms (max 14.1) | 2 reports',
+  ]);
+});
+
+/**
+ * A panel with one app, Ascendis, whose Run starts it at once with hand tracking running and whose Stop ends it.
+ * `cameras` answers POST /api/run/cameras as [status, body].
+ */
+async function standInCameraPanel(t, { host, cameras }) {
+  const requests = [];
+  let phase = 'idle', startedMs = null;
+  const server = http.createServer((req, res) => {
+    requests.push(`${req.method} ${req.url}`);
+    let status = 200, body;
+    if (req.url === '/api/ping') body = { app: 'xrb-control-panel', workspace: 'C:/xrb' };
+    else if (req.url === '/api/projects') body = { projects: [{ id: 'apps/ascendis', manifest: { name: 'Ascendis' } }] };
+    else if (req.url === '/api/host') body = host;
+    else if (req.url === '/api/run/state') body = phase === 'idle' ? { phase } : { phase, projectId: 'apps/ascendis', startedMs, capture: { epoch: 'run-1' }, status: runStatus('running', TRACKING, 58) };
+    else if (req.url === '/api/run') body = { state: { phase }, log: [] };
+    else if (req.url === '/api/run/stop') { phase = 'idle'; body = {}; }
+    else if (req.url === '/api/run/cameras') [status, body] = cameras();
+    else if (req.url === '/api/projects/apps/ascendis/portable-run') body = { platform: 'desktop', receipt: { revision: 'r1' } };
+    else if (req.url === '/api/projects/apps/ascendis/run') { phase = 'running'; startedMs = Date.now(); body = {}; }
+    res.writeHead(body ? status : 404, { 'content-type': 'application/json' });
+    res.end(JSON.stringify(body ?? { error: 'not found' }));
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  return { port: server.address().port, requests };
+}
+
+const builtHost = { ...currentTracker, exe: 'C:/xrb/host/app-host.exe' };
+const posts = requests => requests.filter(line => line.startsWith('POST'));
+
+test('the cameraview check stops before starting the app when the hand tracker needs Rebuild', async t => {
+  const changed = 'plugins/input-tracker/src/camera_capture.cpp';
+  const host = { ...builtHost, plugins: [{ dir: 'input-tracker', built: true, outdated: true, newestSource: changed }] };
+  const panel = await standInCameraPanel(t, { host, cameras: () => [200, { cameraView: true }] });
+  const { code, log } = await runUnattended(t, ['cameraview', '--app', 'Ascendis', '--port', String(panel.port)], { localAppData: await temporaryDirectory(t, { prefix: 'pc-checks-appdata' }) });
+  assert.equal(code, 1);
+  assert.match(log, /Step 2 of 6: checking that the host and the hand tracker builds are current/);
+  assert.match(log, new RegExp(escape(`Stopped: The hand tracker plugin needs Rebuild (${changed} changed since it was built). Press Rebuild in the panel, then run this again.`)));
+  assert.deepEqual(posts(panel.requests), []);
+});
+
+test('the cameraview check stops with plain words for an app that has no camera input', async t => {
+  const panel = await standInCameraPanel(t, { host: builtHost, cameras: () => [409, { error: 'this app has no input camera views' }] });
+  const { code, log } = await runUnattended(t, ['cameraview', '--app', 'Ascendis', '--port', String(panel.port)], { localAppData: await temporaryDirectory(t, { prefix: 'pc-checks-appdata' }) });
+  assert.equal(code, 1);
+  assert.match(log, /Stopped: Ascendis runs with no camera input, so it has no camera view to switch\. Run this check with an app whose hands come from the hand tracker: add --app <name>\./);
+  assert.deepEqual(posts(panel.requests), ['POST /api/projects/apps/ascendis/run', 'POST /api/run/cameras', 'POST /api/run/stop']);
 });

@@ -478,6 +478,9 @@ function syncPanelIdentity() {
 async function onSettingsChange(event) {
   const form = event.target.closest?.('form[data-plugin-settings]');
   if (form && event.target.form === form) return whilePluginSaving(form.dataset.pluginSettings, () => savePluginSettings(form));  // not a configuration field inside a destination row
+  // A committed configuration field saves at once through its group's form, so the spinner and errors match a Save.
+  const config = event.target.form?.dataset?.configGroup !== undefined ? event.target.form : null;
+  if (config) return config.requestSubmit();
   if (event.target.closest?.('#panel-appearance')) window.xrbTheme.set(event.target.closest('form').elements.namedItem('theme').value);
 }
 

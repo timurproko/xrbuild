@@ -21,7 +21,7 @@ test('Runtime and Application keep the leading label steady and share the collap
     await motion('no-preference');
     await navigate(`${server.url}?project=launcher`, `!!document.querySelector('button.proj[data-id="launcher"]')`);
     await evaluate(`document.querySelector('button.proj[data-id="launcher"]').click()`);
-    const groups = [['settings', 'Runtime'], ['app', 'App']] as const;
+    const groups = [['settings', 'Display'], ['app', 'App']] as const;
     const results = [];
     for (const [key, label] of groups) {
       const result = await evaluate(`(async () => {

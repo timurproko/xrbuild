@@ -3,7 +3,7 @@
 // (docs/pc-checks.md). pc-checks.cmd beside it starts it. Every run starts an app through the local XR Build panel
 // (or, for a camera recording and its replays, the workspace's bench:hands), asks the person to move a hand, and writes
 // one log and any timeline export or recording into this folder. It changes no saved settings: Sync render with tracking,
-// Eye width and Scene detail are switched for the current run only.
+// Eye width, Scene detail and the camera view are switched for the current run only.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -19,6 +19,8 @@ const SETTLE_S = 10;
 const EYE_WIDTH_S = 40;
 // Each Scene detail level is held this long, with the same settling and 30 s of readings.
 const SCENE_S = 40;
+// Each camera view state is held as long as the hands check records; its run's 60-second hand timeline ends meanwhile.
+const CAMERA_VIEW_S = 60;
 // A hand tracker's first start on TensorRT builds its models' engines for 1.5 to 4 minutes, and closing the app meanwhile
 // throws that build away, so a check waits this long for hand tracking before it gives up.
 export const HANDS_WAIT_S = 360;
@@ -37,6 +39,7 @@ export const CHECKS = [
   { id: 'turn', title: 'Turn wait', seconds: 20, about: s => `records the cameras for ${s} s, then replays them with the turn wait off and on`, minutes: 12 },
   { id: 'tune', title: 'Tracker tuning', seconds: 20, about: s => `records the cameras for ${s} s, then compares turn wait, fresh frames, second-hand search, depth sample and smoothing on TensorRT and CUDA`, minutes: 90 },
   { id: 'scene', title: 'Scene detail High, Medium and Low', about: () => `${SCENE_S} s at each level while you move a hand; the app restarts for each level`, minutes: 6 },
+  { id: 'cameraview', title: 'Camera view off and on', about: () => `the hands check with the camera view off, then on, ${CAMERA_VIEW_S} s each; records tracking fps and each camera's frames a second`, minutes: 4 },
   { id: 'present', title: 'Present at the next refresh', about: () => 'Sync off with the option off, then on, 60 s each, with the hand timeline; compares the present path and the delay to the display', minutes: 4 },
 ];
 const secondsOf = (id, options) => options.seconds ?? CHECKS.find(c => c.id === id).seconds;
@@ -411,6 +414,14 @@ export class AppRun {
     }
   }
 
+  /**
+   * Switches the camera view for this run only: the host streams the cameras' images, as it does while a Debug Cameras
+   * card shows them, or stops. Resolves to the panel's run state.
+   */
+  async setCameraView(on) {
+    return api(this.port, 'POST', '/api/run/cameras', { enabled: on });
+  }
+
   async setSync(body) {
     if (!this.epoch) throw new Error('This run has no capture epoch, so Sync render with tracking cannot be switched.');
     return api(this.port, 'POST', '/api/run/frame-governor', { projectId: this.project.id, runEpoch: this.epoch, ...body });
@@ -482,25 +493,30 @@ export function sampleTable(phase) {
 // Hosts name tracking rates in fps; hosts built before that change wrote Hz.
 function pacingByPhase(lines) {
   const phases = new Map();
-  let sync = null, eye = null;
+  let sync = null, eye = null, images = null;
   for (const line of lines) {
     const g = /frame governor (on|off), lowest (\d+) fps, tracking target (\d+) (?:fps|Hz), step (\d+) fps/.exec(line);
     if (g) { sync = g[1] === 'off' ? 'Sync off' : `Sync on (Render ${g[2]}, Tracking ${g[3]}, Rate step ${g[4]})`; continue; }
     // The page logs Eye width only when it changes what it draws, so a run at Full has no such line until Panel.
     const e = /\[render\] eye width (?:full\b|panel: drawn (\d+x\d+))/.exec(line);
     if (e) { eye = e[1] ? `Eye width Panel (drawn ${e[1]} per eye)` : 'Eye width Full'; continue; }
+    const c = CAMERA_IMAGES.exec(line);
+    if (c) { images = `camera images ${c[2]}`; continue; }
     const p = /pacing \(([^)]*)\): page ([\d.]+) fps, tracking ([\d.]+) (?:fps|Hz), pass ([\d.]+) ms/.exec(line);
     if (!p) continue;
-    const current = [sync, eye].filter(Boolean).join(', ') || 'start (saved settings)';
+    const current = [sync, eye, images].filter(Boolean).join(', ') || 'start (saved settings)';
     if (!phases.has(current)) phases.set(current, []);
     phases.get(current).push({ page: Number(p[2]), tracking: Number(p[3]), pass: Number(p[4]) });
   }
   return phases;
 }
 
-/** The host's pacing reports from host.log, one line per state of Sync render with tracking and Eye width. */
-export function pacingSummary(hostLines) {
-  const out = ['Host pacing reports, every 5 s (median page fps, tracking fps, tracker pass ms; pass max):'];
+/**
+ * The host's pacing reports from host.log, one line per state of Sync render with tracking, Eye width and the camera
+ * images; `run` names the run when a check reads the host.log of more than one.
+ */
+export function pacingSummary(hostLines, run = null) {
+  const out = [`Host pacing reports${run ? ` of the ${run} run` : ''}, every 5 s (median page fps, tracking fps, tracker pass ms; pass max):`];
   if (!hostLines) return [...out, 'host.log was not readable.'];
   const phases = pacingByPhase(hostLines);
   if (!phases.size) out.push('No pacing reports: the host paced frames by its clock (no hand input or no host-driven frames).');
@@ -939,7 +955,134 @@ const RUNNERS = {
     }
     return { phases: results.map(r => r.phase), results: sceneResults(results) };
   },
+
+  // Each camera view state runs in its own start of the app: a camera's frames come only from the hand timeline, which
+  // covers 60 s from the start of a run. Each run is stopped and its host.log read before the next start replaces it.
+  async cameraview(run, options, step) {
+    step('checking that the host and the hand tracker builds are current');
+    await trackerPreflight(run);
+    const views = [];
+    for (const view of CAMERA_VIEWS) {
+      step(`camera view ${view.on ? 'ON' : 'OFF'} for ${CAMERA_VIEW_S} seconds: starting ${run.label}${view.on ? ' again' : ', which restarts for the camera view on'}. The first start after an update can take a few minutes. ${MOVE}`);
+      await run.start({ handTimeline: true });
+      await switchCameraView(run, view.on);
+      const phase = await run.hold(view.name, CAMERA_VIEW_S);
+      const trace = await run.timelineTrace();
+      await run.stopRun();
+      views.push({ ...view, phase, cameras: trace ? cameraRates(trimTimeline(trace, CAMERA_WINDOW_S)) : null, cameraDrops: trace?.drops?.[CAMERA_RECORD - 1] ?? 0, hostLines: await readHostLog() });
+    }
+    return {
+      phases: views.map(v => v.phase),
+      results: cameraViewResults(views),
+      pacing: views.flatMap(v => pacingSummary(v.hostLines, `camera view ${v.on ? 'on' : 'off'}`)),
+      // The log's own host.log section is read after the check, so it holds the camera view on run's only.
+      appendix: views[0].hostLines ? ['', `host.log of the camera view off run (${views[0].hostLines.length} lines):`, ...views[0].hostLines.slice(-3000)] : [],
+    };
+  },
 };
+
+const CAMERA_VIEWS = [{ name: 'View off', on: false }, { name: 'View on', on: true }];
+// Camera frames a second are read over the last 30 s of each run's hand timeline, when its camera view is switched and
+// settled.
+const CAMERA_WINDOW_S = 30;
+// The hand tracker streams its cameras at 60 fps.
+const CAMERA_FPS = 60;
+// Tracking fps holds when the reading with the camera view on is within this share of the reading with it off; a
+// camera's frames a second are about 60 within the same share of 60.
+const VIEW_TOLERANCE = 0.05;
+// A hand timeline camera record: [6, input, camera, frame number, 0, arrival ms, 0] (native/host/src/hand_timeline.h).
+const CAMERA_RECORD = 6;
+// The host logs each change of its camera image stream with the seconds since it started.
+const CAMERA_IMAGES = /^\s*([\d.]+) \[host\] camera images (on|off)\b/;
+
+/**
+ * Checks before any app starts that the host and the hand tracker are built from the workspace's current source, so the
+ * readings are of the tracker that Update brought. A panel that does not say leaves the builds as they are.
+ */
+async function trackerPreflight(run) {
+  let host;
+  try { host = await api(run.port, 'GET', '/api/host'); }
+  catch (error) { run.note(`The panel did not say which host and hand tracker builds it runs (${error.message}), so the check runs them as they are.`); return; }
+  const rebuild = rebuildNeeded(host);
+  if (rebuild) throw new Error(rebuild);
+  run.note(trackerBuilds(host).length ? `Host: ${host.exe}, with a current hand tracker build.` : `Host: ${host.exe}; the panel lists no hand tracker build.`);
+}
+
+/** Switches the camera view for this run only, and checks the panel's answer holds it. */
+async function switchCameraView(run, on) {
+  let state;
+  try { state = await run.setCameraView(on); }
+  catch (error) {
+    if (/no input camera views/.test(error.message)) throw new Error(`${run.label} runs with no camera input, so it has no camera view to switch. Run this check with an app whose hands come from the hand tracker: add --app <name>.`);
+    throw new Error(`Could not switch the camera view ${on ? 'on' : 'off'} (${error.message}).`);
+  }
+  if (state?.cameraView !== on) throw new Error(`The panel did not keep the camera view ${on ? 'on' : 'off'} for this run.`);
+  run.note(`Camera view ${on ? 'on' : 'off'} for this run.`);
+}
+
+/**
+ * Each camera's frames a second over a hand timeline, from its camera records, one per frame the hand tracker took
+ * from that camera: [{ input, camera, frames, fps }] in input and camera order.
+ */
+export function cameraRates(trace) {
+  const seconds = (trace.endQpcMs - trace.startQpcMs) / 1000;
+  const frames = new Map();
+  for (const e of trace.events) {
+    if (e[0] !== CAMERA_RECORD) continue;
+    const key = `${e[1]}:${e[2]}`;
+    frames.set(key, (frames.get(key) ?? 0) + 1);
+  }
+  return [...frames].map(([key, count]) => { const [input, camera] = key.split(':').map(Number); return { input, camera, frames: count, fps: count / seconds }; })
+    .sort((a, b) => a.input - b.input || a.camera - b.camera);
+}
+
+/** When the host streamed the cameras' images in a run, from its host.log: [{ at (s after it started), on }]. */
+function cameraImages(hostLines) {
+  return (hostLines ?? []).map(line => CAMERA_IMAGES.exec(line)).filter(Boolean).map(m => ({ at: Number(m[1]), on: m[2] === 'on' }));
+}
+
+/**
+ * The results of the cameraview check. `views` are the off and on runs, each { name, on, phase, cameras (cameraRates of
+ * its timeline's last seconds, null without a timeline), cameraDrops (camera records the timeline dropped), hostLines }.
+ */
+export function cameraViewResults(views) {
+  const inputs = new Set(views.flatMap(v => (v.cameras ?? []).map(c => c.input)));
+  const cameraName = c => `${inputs.size > 1 ? `input ${c.input + 1} ` : ''}camera ${c.camera + 1}`;
+  const camerasOf = v => {
+    if (!v.cameras) return 'camera frames: no hand timeline';
+    if (!v.cameras.length) return 'camera frames: none in the hand timeline';
+    return `camera frames a second: ${v.cameras.map(c => `${cameraName(c)} ${fmt(c.fps)}`).join(', ')}${v.cameraDrops ? ` (the timeline dropped ${v.cameraDrops} camera records)` : ''}`;
+  };
+  const out = [`Status samples after ${SETTLE_S} s settling (median, lowest); camera frames a second from the last ${CAMERA_WINDOW_S} s of each run's hand timeline:`,
+    ...views.map(v => `${phaseSummary(v.phase)} | ${camerasOf(v)}`)];
+  for (const v of views) {
+    const streamed = cameraImages(v.hostLines).find(change => change.on);
+    if (!v.hostLines) out.push(`${v.name}: host.log was not readable, so it does not say whether the host streamed the camera images.`);
+    else if (!v.on) out.push(streamed ? `${v.name}: the host streamed the camera images from ${fmt(streamed.at)} s: a Cameras card in Debug or in the app showed them, so this run is not a reading with the camera view off. Close that card, then run this again.` : `${v.name}: the host streamed no camera images.`);
+    else out.push(streamed ? `${v.name}: the host streamed the camera images from ${fmt(streamed.at)} s after it started.` : `${v.name}: host.log does not say the host streamed the camera images, so this run may not be a reading with the camera view on.`);
+  }
+  out.push('', `Verdict, does tracking fps hold with the camera view on, and do the cameras give about ${CAMERA_FPS} frames a second:`);
+  const [off, on] = views;
+  const tracking = v => median(v.phase.samples.filter(s => s.t >= SETTLE_S).map(s => s.handsHz));
+  const offHz = tracking(off), onHz = tracking(on);
+  if (!offHz || !onHz) out.push(`Tracking fps: no verdict, the hand tracker reported no rate with the camera view ${offHz ? 'on' : 'off'}. Keep a hand moving in front of the cameras and run this again.`);
+  else {
+    const change = (onHz - offHz) / offHz;
+    const share = `${VIEW_TOLERANCE * 100}%`;
+    const words = Math.abs(change) <= VIEW_TOLERANCE ? `within ${share} of off, so it holds` : change < 0 ? `more than ${share} below off, so it does not hold` : `more than ${share} above off`;
+    out.push(`Tracking fps with the camera view on: ${fmt(onHz)} against ${fmt(offHz)} with it off, ${signed(change * 100)}%: ${words}.`);
+  }
+  const without = views.filter(v => !v.cameras?.length);
+  if (without.length) out.push(`Camera frames a second: no verdict, ${without.map(v => `the camera view ${v.on ? 'on' : 'off'} run ${v.cameras ? 'has no camera frames in its hand timeline' : 'has no hand timeline'}`).join(' and ')}.`);
+  else {
+    const low = CAMERA_FPS * (1 - VIEW_TOLERANCE), high = CAMERA_FPS * (1 + VIEW_TOLERANCE);
+    const outside = views.flatMap(v => v.cameras.filter(c => c.fps < low || c.fps > high).map(c => `with the camera view ${v.on ? 'on' : 'off'}, ${cameraName(c)} gave ${fmt(c.fps)}`));
+    const all = views.flatMap(v => v.cameras.map(c => c.fps));
+    if (!outside.length) out.push(`Camera frames a second: about ${CAMERA_FPS} per camera in both, ${fmt(Math.min(...all))} to ${fmt(Math.max(...all))}.`);
+    else out.push(`Camera frames a second: not about ${CAMERA_FPS} (${fmt(low)} to ${fmt(high)}): ${outside.join('; ')}. Above ${fmt(high)}, the hand tracker counted deliveries that carried no new camera frame; below ${fmt(low)}, the camera gave fewer frames.`);
+  }
+  return out;
+}
 
 const SCENE_LEVELS = ['High', 'Medium', 'Low'];
 // A level's hand delay uses the last 30 s of its hand timeline, after the level is on and settled; the app stays at the
@@ -1178,6 +1321,17 @@ function requireBenchExe(workspace) {
 // The engines the turn check compares, in the order bench:hands runs them; each runs with the wait off, then on.
 const TURN_ENGINES = ['tensorrt', 'cuda'];
 
+// The panel lists each CMake project of a plugin: input-tracker and input-tracker/<part>.
+const trackerBuilds = host => (host.plugins ?? []).filter(p => String(p.dir ?? '').split('/')[0] === 'input-tracker');
+
+/** Why the host or its hand tracker needs Rebuild, from the panel's GET /api/host; null when both builds are current. */
+function rebuildNeeded(host) {
+  if (!host.exists) return `XR Build's host is not built${host.hostProblem ? ` (${host.hostProblem})` : ''}. Press Rebuild in the panel, then run this again.`;
+  const stale = trackerBuilds(host).find(p => !p.built || p.outdated);
+  if (stale) return `The hand tracker plugin needs Rebuild${stale.newestSource ? ` (${stale.newestSource} changed since it was built)` : stale.problem ? ` (${stale.problem})` : ''}. Press Rebuild in the panel, then run this again.`;
+  return null;
+}
+
 /**
  * Checks what the bench:hands replays need before the person records, so a missing piece stops the check before they
  * move a hand: the host the panel runs, a current hand tracker build, the tracker's camera recorder, a built Ascendis
@@ -1191,12 +1345,9 @@ async function benchPreflight(run, { requires = [], anyOf = [] }) {
   try { host = await api(run.port, 'GET', '/api/host'); }
   catch (error) { run.note(`The panel did not say which host it runs (${error.message}), so bench:hands uses its own default host.`); }
   if (host) {
-    if (!host.exists) throw new Error(`XR Build's host is not built${host.hostProblem ? ` (${host.hostProblem})` : ''}. Press Rebuild in the panel, then run this again.`);
-    // The panel lists each CMake project of a plugin: input-tracker and input-tracker/<part>.
-    const tracker = (host.plugins ?? []).filter(p => String(p.dir ?? '').split('/')[0] === 'input-tracker');
-    const stale = tracker.find(p => !p.built || p.outdated);
-    if (stale) throw new Error(`The hand tracker plugin needs Rebuild${stale.newestSource ? ` (${stale.newestSource} changed since it was built)` : stale.problem ? ` (${stale.problem})` : ''}. Press Rebuild in the panel, then run this again.`);
-    run.note(`Host: ${host.exe}${tracker.length ? ', with a current hand tracker build' : '; the panel lists no hand tracker build, so bench:hands will say if the host cannot load one'}.`);
+    const rebuild = rebuildNeeded(host);
+    if (rebuild) throw new Error(rebuild);
+    run.note(`Host: ${host.exe}${trackerBuilds(host).length ? ', with a current hand tracker build' : '; the panel lists no hand tracker build, so bench:hands will say if the host cannot load one'}.`);
     if (host.outdated) run.note(`The panel says another part needs Rebuild (${host.newestSource ?? 'unknown'}); the replays use the builds as they are.`);
   }
   run.note(`Camera recorder: ${requireBenchExe(workspace)}`);
@@ -1347,7 +1498,7 @@ function folderSize(folder) {
   return { files, bytes };
 }
 
-const STEP_COUNTS = { hands: 5, delay: 5, sync: 6, record: 5, eyewidth: 7, turn: 7, tune: 7, scene: 6, present: 7 };
+const STEP_COUNTS = { hands: 5, delay: 5, sync: 6, record: 5, eyewidth: 7, turn: 7, tune: 7, scene: 6, cameraview: 6, present: 7 };
 const LINE = '-'.repeat(72);
 
 /** Runs one check and writes its log. Resolves to the files to send back, or throws after logging why it stopped. */
@@ -1389,7 +1540,9 @@ export async function runCheck(options) {
   log.say(LINE);
   if (failure) log.say(`Stopped: ${failure.message}`);
   else log.say(outcome.results.join('\n'));
-  if (logs.hostLines) log.say(pacingSummary(logs.hostLines).join('\n'));
+  // A check that ran the app more than once gives each run's pacing; this host.log holds only the last run's.
+  const pacing = outcome?.pacing ?? (logs.hostLines ? pacingSummary(logs.hostLines) : null);
+  if (pacing) log.say(pacing.join('\n'));
   log.say(LINE);
   for (const phase of outcome?.phases ?? []) { log.record(''); for (const line of sampleTable(phase)) log.record(line); }
   for (const line of outcome?.appendix ?? []) log.record(line);

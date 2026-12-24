@@ -24,7 +24,7 @@ std::string sessionDeclaration(const std::vector<std::string>& inUseLabels) {
   json fields = json::array({field("uptime", "Uptime", "s"), field("clients", "Clients", nullptr),
                              field("handState", "Hand state", nullptr), field("handsHz", "Tracking, fps", nullptr),
                              field("hands", "Hands", nullptr), field("eyeSize", "Eye size", nullptr),
-                             field("latencyMs", "Hand latency", "ms"), field("pageFpsCap", "Page rate limit", "fps"),
+                             field("latencyMs", "Hand latency", "ms"),
                              field("frameGovernor", "Frame governor", nullptr)});
   for (size_t i = 0; i < inUseLabels.size() && i < kInUseMax; ++i) fields.push_back(field(inUseKey(i), inUseLabels[i], nullptr));
   return dumpJson(json{{"op", "declare"},

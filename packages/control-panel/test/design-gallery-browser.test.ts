@@ -667,7 +667,7 @@ test('React cases draw the Settings card sections and the building blocks with w
       await until(evaluate,`document.querySelector('#preview').contentDocument?.documentElement.dataset.fixtureReady==='true'`);
     };
     await open('react-settings','full');
-    assert.deepEqual(await frame(`[...doc.querySelectorAll('.settings-section-tabs [role=tab]')].map(tab=>tab.textContent.trim())`),['Runtime','Mouse','Hands','Debug','Render']);
+    assert.deepEqual(await frame(`[...doc.querySelectorAll('.settings-section-tabs [role=tab]')].map(tab=>tab.textContent.trim())`),['Display','Mouse','Hands','Debug','Render']);
     assert.equal(await frame(`doc.querySelectorAll('#settings-sections > [data-settings-section]:not([hidden])').length`),5,'expanded: every section shows');
     assert.equal(await frame(`!!doc.querySelector('.component-settings-card + .app-settings-card')`),true,'App is the card after Settings');
     assert.equal(await frame(`doc.querySelector('[data-settings-section="hands"] .dropdown-btn').textContent.trim()`),'Studio');
@@ -679,7 +679,7 @@ test('React cases draw the Settings card sections and the building blocks with w
     await open('react-settings','attention');
     assert.equal(await frame(`doc.querySelector('#settings-tab-hands').dataset.dot`),'warning','a Hands preset needing a prerequisite marks its tab');
     await open('react-settings','minimal');
-    assert.deepEqual(await frame(`[...doc.querySelectorAll('.settings-section-tabs [role=tab]')].map(tab=>tab.textContent.trim())`),['Runtime']);
+    assert.deepEqual(await frame(`[...doc.querySelectorAll('.settings-section-tabs [role=tab]')].map(tab=>tab.textContent.trim())`),['Display']);
     await open('react-workflow','run');
     assert.deepEqual(await frame(`[...doc.querySelectorAll('.project-workflow-tabs [role=tab]')].map(tab=>tab.textContent.trim())`),['Run','Publish','Build']);
     await open('react-workflow','locked-run');

@@ -96,7 +96,7 @@ test('requested reload retains Apps until startup data is ready, or shows loadin
       return { active: root.matches(':active-view-transition'), oldVisible: old.opacity === '1' && parseFloat(old.width) > 0,
         hidesNew: next.opacity === '0', label: ${label}.textContent.trim(), bodyPending: document.querySelector('#dashboard').inert };
     })()`);
-    assert.deepEqual(frame, { active: true, oldVisible: true, hidesNew: true, label: 'Reloading...', bodyPending: true });
+    assert.deepEqual(frame, { active: true, oldVisible: true, hidesNew: true, label: 'Reloading', bodyPending: true });
     await capture('status-reloading.png');
     await evaluate('releaseProjects()');
     await waitFor(`document.querySelector('#projects').innerText.includes('UI Kit') && ${label}.hidden && !document.documentElement.matches(':active-view-transition')`);

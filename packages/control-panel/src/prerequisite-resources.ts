@@ -240,7 +240,9 @@ export const AUDITED_SETUP_RESOURCES = Object.freeze({
   // names, the .xrb-switch-sides class they read and the existing spacing tokens they use);
   // style.css drops the .governor-steppers grid, now .xrb-compact-fields, and adds the line General's switches start under its
   // dropdowns (still 373: one --xrb-space-stack out, one in). No visible text, imports or URLs; setup draws no settings grid.
-  'design-system.css': ['f5a0b2948162a0e158eca138af52aa2335c6a5903c7e53a28053762f35bb0dad', 2704, '812406bf532e4570dcc23d0a7c4b899a6b884cd9c4815ed3ce92369e0348aa17'],
+  // The Jobs count number's weight is bold instead of semibold: one declaration, the same 2704 markers in the same order,
+  // shifted by the shorter token name; no visible text, imports or URLs. Setup has no status bar.
+  'design-system.css': ['4703d8525b501b65b4764c1fb2a2fd3804fc949c16ac8ec29cd4e9cd8c4114b8', 2704, '3c6ae63e8c0ac769657062bd9dd8fbf6ab266bfb82e2bf344bc254214e2881eb'],
   // Settings tab alignment, drag cursors and the first Application heading change only panel rules. Setup has neither card;
   // the two added markers are the existing .xrb-tab-dragging class (89 -> 91), with no visible text, imports or URLs added.
   // The App slider row uses three columns only when a unit readout follows the slider, which drops its number-width minimum.
@@ -255,7 +257,9 @@ export const AUDITED_SETUP_RESOURCES = Object.freeze({
   // Re-pinned (plugin boolean settings): the rule stretching a plugin's boolean setting across the settings grid goes, so it
   // takes one column like other fields. It held no marker (still 375, same order, later offsets shift). No visible text,
   // imports or URLs; setup has no plugin settings card.
-  'style.css': ['1e1b2489a5935da125a8e023c9c2bd4c843ed30fc9c2365ad871728f00e277b1', 375, '31218ee26b4ce8d396450e2100331f814279b10179e222b6da1c3e5bd05a8af0'],
+  // Re-pinned (plugin configuration saves on change): the unused .settings-config-actions rule (the removed Save row) goes.
+  // It held no marker (still 375); later offsets shift. No visible text, imports or URLs; setup has no plugin settings card.
+  'style.css': ['9bd0b3352861138ce91f3cb682dfea03ddd3c1a67662711b0f19aea24ed8d9c9', 375, 'a8b3f4e4a9189b7251d6b2845fb28ff15fc89efd22dbd02d9f547032a85a92f6'],
   // A layer card keeps its grip on the header row: only Layers tab rules change (grip position, title style and width,
   // header wrapping order), with one empty-content row break. The same 53 markers in the same order, shifted; no visible
   // text, imports or URLs. The setup view draws no layer cards.

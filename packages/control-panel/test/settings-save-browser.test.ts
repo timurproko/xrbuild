@@ -27,7 +27,7 @@ test('explicit-save Settings cards show a right-aligned Not saved label until sa
     assert.equal(await evaluate(`document.querySelector('[data-settings-owner="mock"] [data-settings-unsaved]').textContent`),'Not saved');
     assert.ok(await evaluate(`(()=>{const h=document.querySelector('[data-settings-owner="mock"] .settings-owner-heading'),b=h.querySelector('[data-settings-unsaved]');return b.getBoundingClientRect().left>h.querySelector('h2').getBoundingClientRect().right})()`));
     await evaluate(`{const i=document.querySelector('[data-settings-owner="mock"] [name=label]');i.value='Original';i.dispatchEvent(new Event('input',{bubbles:true}))}`);assert.equal(await hidden(),true);
-    await evaluate(`{const i=document.querySelector('[data-settings-owner="mock"] [name=label]');i.value='Saved value';i.dispatchEvent(new Event('change',{bubbles:true}));document.querySelector('[data-settings-owner="mock"] button[type=submit]').click()}`);
+    await evaluate(`{const i=document.querySelector('[data-settings-owner="mock"] [name=label]');i.value='Saved value';i.dispatchEvent(new Event('change',{bubbles:true}))}`);
     await wait(`document.querySelector('[data-settings-owner="mock"] [data-settings-unsaved]').hidden&&document.querySelector('[data-settings-owner="mock"] [name=label]').value==='Saved value'`);
     await navigate(app.url+'settings/',`document.querySelector('[data-settings-owner="mock"] [name=label]')?.value==='Saved value'`);assert.equal(await hidden(),true);
   });
