@@ -302,6 +302,7 @@ import { buildPrerequisiteResources } from './prerequisite-resources.ts';
 // the host and host-tests, and host_tests.cpp checks it. The prerequisite dialog, its
 // capability, consumers, audited setup resources, dependency pins, build recipe and admission checks are unchanged.
 // Restoring these inputs reproduces the producer fingerprint f2b35a21eaae4a4b6ce8804131373a84965b6a269c61a657a0c55c6f9fa6d9fc
+// of the review above. No recipe change.
 // Reviewed after present-next-refresh: the launch option --present-next-refresh (args.cpp/.h) makes main.cpp create a waitable swap chain with
 // Sync render with tracking off, sleep on the frame-latency handle and CEF's own work request (cef_client.h) and present through the new
 // device-free present_gate.h; presenter.cpp/.h read the monitor's refresh period; frame_governor_tests.h tests the gate. Without the option every path
