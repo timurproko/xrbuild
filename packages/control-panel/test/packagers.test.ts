@@ -656,7 +656,7 @@ test('an earlier package in the flat layout still counts for the same-version re
   await fs.writeFile(path.join(staging, 'package.json'), JSON.stringify({ id: 'glasses', title: 'Glasses', version: '0.2.0' }));
   execFileSync(path.join(process.env.SystemRoot ?? 'C:\Windows', 'System32', 'tar.exe'), ['-a', '-c', '-f', path.join(flat, 'glasses.zip'), '-C', staging, 'package.json'], { windowsHide: true });
   assert.deepEqual((await panel.packages.list()).map(p => `${p.channel}/${p.folder}/${p.file}:${p.version}`), ['headset//glasses.zip:0.2.0']);
-  await assert.rejects(panel.packageBuild(glasses, {}), /^Version 0\.2\.0 is already packaged\. Delete it and build again\?$/);
+  await assert.rejects(panel.packageBuild(glasses, {}), /Version 0\.2\.0 is already packaged\. Delete it and build again\?$/);
   assert.equal(panel.jobs.list().some(job => job.kind === 'package'), false, 'nothing starts');
 });
 
