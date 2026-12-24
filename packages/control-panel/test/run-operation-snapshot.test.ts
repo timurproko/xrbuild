@@ -49,7 +49,7 @@ async function fixture(t: TestContext, manifest: object = {}) {
   const hands = async (update: (presets: any[]) => void) => writeHandPresetsState(core, workspace, (await readHandPresetsState(core, workspace)).revision, state => update(state.presets));
   const preset = (id: string, key: string | null, name = id) => ({ id, name, provider: key ? { owner: 'workspace:trackers', id: key } : null, profile: structuredClone(base), postprocessing: meshChoice(undefined) });
   const bytes = async () => Object.fromEntries(await Promise.all((await fs.readdir(path.join(workspace, 'config'), { recursive: true, withFileTypes: true }).catch(() => [])).filter(item => item.isFile()).map(async item => { const file = path.join(item.parentPath, item.name); return [file, await fs.readFile(file, 'utf8')]; })));
-  return { core, workspace, dir, save, world, sources, choose, write, add, overlay, hands, preset, bytes, view: () => readRunIntentView(sources), capture: (operation: Parameters<typeof captureRunOperation>[1], receipt?: unknown) => captureRunOperation(sources, operation, receipt === undefined ? undefined : parseRunReceipt(receipt)) };
+  return { core, workspace, dir, save, world, sources, choose, write, add, overlay, hands, preset, bytes, view: (surface?: 'run' | 'build') => readRunIntentView(sources, surface), capture: (operation: Parameters<typeof captureRunOperation>[1], receipt?: unknown) => captureRunOperation(sources, operation, receipt === undefined ? undefined : parseRunReceipt(receipt)) };
 }
 
 test('matching prefers the previous choice only among equal presets, then list order, and keeps explicit values distinct', () => {
@@ -92,12 +92,13 @@ test('each platform admits its own values and writes nothing', async t => {
 test('a malformed receipt is refused, and any change after the view asks to reload', async t => {
   const f = await fixture(t);
   for (const bad of [undefined, null, 'x', {}, { platform: 'desktop' }, { platform: 'host:', revision: A }, { platform: 'desktop', revision: 'short' }, { platform: 'desktop', revision: A, runPreset: 'x' }]) assert.throws(() => parseRunReceipt(bad), status(400));
-  let { receipt } = await f.view();
-  const refused = async (change: () => Promise<unknown>) => { await change(); await assert.rejects(f.capture('build', receipt), status(409, /reload/)); receipt = (await f.view()).receipt; await f.capture('build', receipt); };
+  let { receipt } = await f.view('build');
+  const refused = async (change: () => Promise<unknown>) => { await change(); await assert.rejects(f.capture('build', receipt), status(409, /reload/)); receipt = (await f.view('build')).receipt; await f.capture('build', receipt); };
   await assert.rejects(f.capture('build', { platform: 'browser', revision: receipt.revision }), status(409, /reload/));
   await refused(() => f.write('desktop', { mouse: { cursorScale: 2 } })); await refused(() => f.add('desktop', 'Other', {})); await refused(() => f.overlay(true));
-  await refused(() => f.save({ plugins: { desktop: { fullscreen: true } } })); await refused(() => f.choose('desktop'));
-  // Settings that only packaging or publishing owns do not make the shown Run settings stale.
+  await refused(() => f.save({ plugins: { desktop: { fullscreen: true } } }));
+  // Choosing Run's platform, or settings that only packaging or publishing owns, do not make the shown Build settings stale.
+  await f.choose('browser'); await f.capture('build', receipt);
   await f.save({ plugins: { desktop: { fullscreen: true }, station: { version: '2.0.0' } } }); await f.capture('build', receipt);
 });
 test('a Hands or Debug library change before admission refuses, and after it never reaches the operation', async t => {
@@ -120,12 +121,12 @@ test('a Hands or Debug library change before admission refuses, and after it nev
   await assert.rejects(f.capture('native-run', receipt), status(409, /reload/)); assert.ok((await f.capture('native-run')).references.hands!.baseRevision);
 });
 test('Headset settings do not depend on the Hands or Debug libraries', async t => {
-  const f = await fixture(t, { inputs: ['hand'] }); await f.choose('headset');
-  const { receipt } = await f.view();
+  const f = await fixture(t, { target: 'webxr', platform: 'headset', inputs: ['hand'] }); await f.choose('headset');
+  const { receipt } = await f.view(), built = (await f.view('build')).receipt;
   await f.hands(presets => { presets.push(f.preset('p-one', 'native-a')); }); f.world.debug!.libraryRevision = 'd2'; f.world.hands = [];
-  await f.capture('publish', receipt); f.world.debug = null; await f.capture('build', receipt);
-  f.world.packagers = []; await assert.rejects(f.capture('build', receipt), status(409, /not available/));
-  assert.equal((await f.view()).problems[0].field, 'platform');
+  await f.capture('publish', receipt); f.world.debug = null; await f.capture('build', built);
+  f.world.packagers = []; await assert.rejects(f.capture('build', built), status(409, /not available/));
+  assert.equal((await f.view('build')).problems[0].field, 'platform');
 });
 test('a deleted Hands preset stays chosen and refuses; an unset one uses the only tracker without saving it', async t => {
   const f = await fixture(t, { inputs: ['hand'] });
@@ -158,12 +159,16 @@ test('a missing display or screen refuses and stays selected; a renumbered scree
   assert.deepEqual((await f.capture('build')).bindings, {}); // a package has its own screen policy
   await f.write('desktop', { general: { monitor: 'slot:elsewhere' } }); await assert.rejects(f.capture('native-run'), status(409, /not available/));
 });
-test('Build from Browser makes the paired native platform and keeps its own Hand and window', async t => {
+test('A Station build packages Desktop\'s values, whichever platform Run is on', async t => {
   const f = await fixture(t, { target: 'host', platform: 'station', inputs: ['mouse', 'keyboard'], plugins: { desktop: { fullscreen: true } } });
   await f.write('browser', { general: { inputs: ['mouse', 'hand'], fullscreen: false, perspective: false }, mouse: { cursorScale: 2 }, render: { preset: 'high' } });
-  const built = await f.capture('build'), manifest = projectRunOperation((await f.sources.app()).project.manifest!, built);
-  assert.equal(built.platform, 'browser'); assert.equal(built.target, 'host:station'); assert.deepEqual(built.selection, { inputs: ['mouse'], display: 'desktop', platform: 'station' });
-  assert.equal(built.flat, true); assert.equal(built.fullscreen, true); assert.equal(manifest.cursorScale, 2); assert.equal(manifest.renderingPreset, 'high'); assert.equal(built.debug, undefined);
+  await f.write('desktop', { general: { inputs: ['mouse'], fullscreen: false, perspective: false }, mouse: { cursorScale: 3 }, render: { preset: 'low' }, debug: { layoutIds: ['one'] } }); await f.overlay(true);
+  await f.choose('browser');
+  const shown = await f.view('build'), built = await f.capture('build', shown.receipt), manifest = projectRunOperation((await f.sources.app()).project.manifest!, built);
+  assert.equal((await f.view()).platform, 'browser'); assert.equal(shown.platform, 'desktop');
+  assert.equal(built.platform, 'desktop'); assert.equal(built.target, 'host:station'); assert.deepEqual(built.selection, { inputs: ['mouse'], display: 'desktop', platform: 'station' });
+  assert.equal(built.flat, true); assert.equal(built.fullscreen, false); assert.equal(manifest.cursorScale, 3); assert.equal(manifest.renderingPreset, 'low'); assert.deepEqual(built.debug!.layoutIds, ['one']);
+  await assert.rejects(f.capture('build', (await f.view()).receipt), status(409, /reload/));
 });
 test('Debug is off until switched on, refuses too many cards and keeps ids of an unavailable plugin', async t => {
   const f = await fixture(t); await f.write('desktop', { debug: { layoutIds: ['gone', 'one', 'two'] } });

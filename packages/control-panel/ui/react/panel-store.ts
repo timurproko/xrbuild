@@ -74,7 +74,6 @@ function createPanelState(initialNavigationRequest: { page: string | null }) {
     reportedPublicationFailures: new Set(),
     packageSetupSettledStatus: new Map(),
     actionPills: new Map(),
-    replacedRunPlatforms: new Map(),
     pendingRunValues: new Map(),
     shownPackages: new Map(),
     leavingPackages: new Map(),

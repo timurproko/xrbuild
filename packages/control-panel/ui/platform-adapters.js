@@ -147,8 +147,12 @@ export function createPlatformAdapters(io) {
   }
 
   return {
-    /** Choose a platform on a surface: the shared slot follows at once; a refused or failed save puts it back. */
-    press: (p, surface, choice) => select({ type: 'platform-press', projectId: p.id, surface, choice, request: nextRequest() }),
+    /** Choose a platform on a surface: Run's slot follows at once (Build's choice saves with the app); a refused or failed save puts it back. */
+    press: async (p, surface, choice) => {
+      // Run's slot and Build's platform are separate writes; the write queue keeps only the newest choice, so it holds one surface at a time.
+      while (saves.writes[p.id] && (saves.writes[p.id].queued ?? saves.writes[p.id]).surface !== surface) await settled(p.id);
+      return select({ type: 'platform-press', projectId: p.id, surface, choice, request: nextRequest() });
+    },
     switchSurface: (p, surface) => select({ type: 'surface-switch', projectId: p.id, surface }, { project: io.facts(p) }, { animate: true }),
     /**
      * A Run press: from Build or Publish a pin keeps the tab for the length of the run. `start` runs once every platform
@@ -177,6 +181,8 @@ export function createPlatformAdapters(io) {
     settled,
     /** The platform a project is still saving (the newest press wins), or null. */
     pendingChoice: (id) => { const write = saves.writes[id]; return write ? write.queued?.choice ?? write.choice : null; },
+    /** What a surface shows of the platform still being saved: only a choice pressed on that surface. */
+    pendingOn: (id, surface) => { const write = saves.writes[id], newest = write?.queued ?? write; return newest?.surface === surface ? newest.choice : null; },
     reorder,
     orderEpoch: () => order.epoch,
     /** For tests: the reducers' current states. */

@@ -53,6 +53,8 @@ test('General keeps half columns and a following switches line; busy ends at wri
       const tab = await evaluate(`!!document.querySelector('[data-surface="${surface}"]')`);
       if (!tab) continue;
       await evaluate(`document.querySelector('[data-surface="${surface}"]').click()`);
+      // Build has its own platform, so it shows the Headset fields only once Headset is chosen there.
+      if (surface === 'build') await evaluate(`document.querySelector('[data-choice="webxr:headset"]').click()`);
       await until(`document.querySelector('[data-surface="${surface}"]').getAttribute('aria-selected')==='true'&&!!document.querySelector('#component-settings [name="headsetInputs"]')`);
       assert.deepEqual(await structure(), { ...inert, display: false }, `${surface}: inert structure`);
     }

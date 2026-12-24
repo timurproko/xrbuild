@@ -2,7 +2,7 @@
 import { listenForToasts, toast, closeToast } from '../toast.js';
 import { controllerMappingsChanged } from '../controller-mapping.js';
 import { pageLoading } from '../page-loading.js';
-import { activity, api, iconSrc, legacyDiscovery, report, runSettings, statusBar } from './api.js';
+import { activity, api, buildSettings, iconSrc, legacyDiscovery, report, runSettings, statusBar } from './api.js';
 import { $, initialNavigationRequest, state } from './core.js';
 import { renderHost, renderRun } from './host-run.js';
 import { activePublicationJob, finishPublicationJob, handPresetStatus, hydrateRunOverrides, lockSavedSettingsWhileRunning, platformFlow, publicationJobTarget, releaseRunSurfacePins, reportPublicationFailure, selected, setPublicationJobView } from './detail.js';
@@ -89,14 +89,16 @@ function connect() {
   // The app's Run settings, or a library every app's settings refer to, changed here or in another page.
   on('run-settings-changed', ({ projectId }) => {
     const options = { forReceipt: true };
-    if (!projectId) void runSettings.reloadAll(options);
-    else if (runSettings.view(projectId)) void runSettings.reload(projectId, options).catch(() => {});
+    for (const store of [runSettings, buildSettings]) {
+      if (!projectId) void store.reloadAll(options);
+      else if (store.view(projectId)) void store.reload(projectId, options).catch(() => {});
+    }
   });
   on('controller-mappings-changed', () => { void controllerMappingsChanged(api); });
-  on('hands-changed', () => { handPresetStatus.clear(); void runSettings.reloadAll(); loadPlugins().catch(report); });
+  on('hands-changed', () => { handPresetStatus.clear(); void runSettings.reloadAll(); void buildSettings.reloadAll(); loadPlugins().catch(report); });
   on('plugins-changed', () => {
     void loadDebug().catch(() => {});
-    void runSettings.reloadAll();
+    void runSettings.reloadAll(); void buildSettings.reloadAll();
     state.packageSetup.clear(); state.packageSetupChecks.clear(); state.publicationOverrides.clear(); state.releaseOverrides.clear(); state.releaseSelection.clear();
     loadNavigation().catch(report);
     loadPlugins().catch(report);

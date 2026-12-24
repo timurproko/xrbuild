@@ -15,7 +15,7 @@ import { $, projectUrl, state } from './core.js';
 import { allProjects, componentsPending, loadProjects } from './loading.js';
 import { RENDER_FIELD, applyAppRunSetting, applyRunOverride, applyRuntimeSettings, choicesForSurface, choosePlatform, effectivePublicationStatus, effectiveReleases, freshProject, identityModels, isPackagedHeadset, liveRows, lockSavedSettingsWhileRunning, openProjectTools, openReleaseMenu, packageModel, packageSetupSettledStatus, packageSetupStatus, platformFlow, platformModel, projectRunning, projectSurface, publicationKey, publicationModel, publishFromPage, publishTabShown, reanchorProjectTools, refreshPackageSetup, releaseLabel, releasesOf, runOverrides, runPin, runProject, saveAppHandPreset, savedManifest, selectProjectSurface, selected, setupKey, startPublicationJob, surfaceKey, syncPackageId, syncPlatformSlotWidths, wirePlatformDrag } from './detail.js';
 import { FOLLOW_RENDERING, appSettingRun, clearAppSettingError, currentNumberValue, cursorScaleRange, discardNumberEdit, dropSettings, editRunParameter, hasAppSettingSlider, redrawSettingsCard, rememberCursorDot, rememberedCursorDot, runRowToggles, saveRunChoice, setGovernorTuningLive, settingsFocus, settingsHost, settingsManifestFor, showSettings, syncNumberSlider, wireNumberSlider } from './run-params.js';
-import { action, activity, api, ask, busyFields, confirmable, ensureRunSettings, renderSettingsStatus, report, runSettings, settingsWriter, statusBar, withRunReceipt } from './api.js';
+import { action, activity, api, ask, busyFields, confirmable, ensureRunSettings, renderSettingsStatus, report, buildSettings, settingsWriter, shownSettings, statusBar, withRunReceipt } from './api.js';
 import { closeMenu, placeMenu, publishedVersions, versionInputProblem, wireVersionField } from './menus.js';
 import { finishPackageSetup, finishedSetups, rebuildHost, renderProgressDialog, showProgressDialog } from './header.js';
 import { installPackageStep, openPackagerSettings } from './plugin-manager.js';
@@ -463,7 +463,7 @@ async function saveRenderEdit(p, patch) {
   if (p.readOnly) { renderDetail(true); return; }
   if (projectRunning(p)) return applyRunOverride(p, 'rendering', patch);
   // A Quality preset replaces every Render choice; an individual edit changes only that field.
-  await saveRunChoice(p.id, () => runSettings.edit(p.id, ({ values }) => {
+  await saveRunChoice(p.id, () => shownSettings(p.id).edit(p.id, ({ values }) => {
     if (Object.hasOwn(patch, 'preset')) return { ...values, render: { preset: patch.preset } };
     // Picking the value a field's preset or app gives stops choosing it, as a run does; Eye width relies on it, having no
     // Default (renderModel). `p.manifest` already carries the saved values, so the app's own choices come from `served`.
@@ -520,7 +520,7 @@ export async function saveSettings(p, form, changedName, field = null) {
       patch = { cursor: style === 'ring' && dot ? 'ring-dot' : style };
     }
     if (projectRunning(p)) return applyRunOverride(p, 'cursor', patch);
-    await saveRunChoice(p.id, () => runSettings.edit(p.id, ({ values }) => runGroupValues(values, 'mouse', patch)), { name: changedName }); return;
+    await saveRunChoice(p.id, () => shownSettings(p.id).edit(p.id, ({ values }) => runGroupValues(values, 'mouse', patch)), { name: changedName }); return;
   }
   const tuning = GOVERNOR_TUNING.find(setting => setting.key === changedName);
   if (tuning) {
@@ -528,7 +528,7 @@ export async function saveSettings(p, form, changedName, field = null) {
     const value = governorTuningPosition(tuning, Number.parseFloat(get(changedName)));
     if (value === undefined) return;
     if (projectRunning(p)) return setGovernorTuningLive(p, field, tuning.key, value);
-    await saveRunChoice(p.id, () => runSettings.edit(p.id, (saved) => runFieldValues(saved, tuning.key, value)), { name: changedName }); return;
+    await saveRunChoice(p.id, () => shownSettings(p.id).edit(p.id, (saved) => runFieldValues(saved, tuning.key, value)), { name: changedName }); return;
   }
   if (RENDER_FIELD.test(changedName ?? '')) {
     const key = changedName.split('.')[1], raw = get(changedName);
@@ -832,7 +832,7 @@ workflowActions = {
       const setup = packageSetupStatus(current);
       if (setup.state === 'setup-required' || setup.state === 'unavailable') { $('#job-progress').close(); renderDetail(); return; }
       // Build packages what RUN shows; a confirmation repeats the request over the same settings.
-      const job = await withRunReceipt(p.id, (receipt) => confirmable(`${projectUrl(p.id)}/package`, { version, receipt }));
+      const job = await withRunReceipt(p.id, (receipt) => confirmable(`${projectUrl(p.id)}/package`, { version, receipt }), buildSettings);
       if (!job) { $('#job-progress').close(); return; }
       state.jobs.set(job.id, { ...state.jobs.get(job.id), ...job, lines: job.lines?.length ? job.lines : state.jobs.get(job.id)?.lines ?? [] });
       if ($('#job-progress').open && state.progressJobId === null) { state.progressJobId = job.id; renderProgressDialog(); }
