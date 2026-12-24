@@ -793,7 +793,7 @@ test('widget readouts stay aligned, Machine colors match and graphs share a bott
       const size=e=>getComputedStyle(e).fontSize,session=root.querySelector('[data-topic="core.session"] dt');
       const rows=Array.from(document.querySelectorAll('#widget-layout-fixture [data-topic="core.frame"] dt')).filter(dt=>!dt.closest('.app-debug-headline-stat')).map(dt=>{const dd=dt.nextElementSibling,a=dt.getBoundingClientRect(),b=dd.getBoundingClientRect();return{label:dt.textContent,top:a.top,sameRow:Math.abs(a.top-b.top)<2&&a.right<=b.left,sizes:[size(dt),size(dd)]}});
       const sessionSizes=[size(session),size(session.nextElementSibling)];root.remove();return{rows,sessionSizes}})`);
-    assert.deepEqual(readings.rows.map((row: any) => row.label), ['Average', '1% low', 'Frame time', 'Render time', 'Hand latency']);
+    assert.deepEqual(readings.rows.map((row: any) => row.label), ['Average', '1% low', 'Frame time', 'Render time', 'Hand latency', 'Hand to display', 'Hand drops']);
     assert.ok(readings.rows.every((row: any, i: number) => row.sameRow && (i === 0 || row.top > readings.rows[i - 1].top)), 'each reading is its own row, label left and value right');
     assert.ok(readings.rows.every((row: any) => row.sizes[0] === readings.sessionSizes[0] && row.sizes[1] === readings.sessionSizes[1]), `readings use the Session rows' text size: ${JSON.stringify(readings)}`);
     assert.ok(await evaluate(`(()=>{const rows=Array.from(document.querySelectorAll('#widget-layout-fixture .app-debug-metric-chart')).map(c=>c.getBoundingClientRect());return rows.length===7&&rows.every(r=>Math.abs(r.left-rows[0].left)<1&&Math.abs(r.width-rows[0].width)<1)})()`), 'all Renderer sparklines start together and have identical width');
