@@ -65,7 +65,8 @@ test('review choice closes the front for a full restart when its loaded file cha
   await assert.rejects(fetch(`${origin}/api/ping`));
 });
 
-test('approved warm handoff never activates a replacement when the old service refuses to close', { timeout: 30000 }, async t => {
+// Update ends with this restart: a plugin service that fails to close must not leave the page refusing to connect.
+test('a warm handoff whose old service refuses to close keeps the port and opens the service again only after the old worker exits', { timeout: 30000 }, async t => {
   const root = await temporaryDirectory(t, { prefix: 'handoff-close' });
   const local = process.env.LOCALAPPDATA; process.env.LOCALAPPDATA = root; onTeardown(t, () => { if (local === undefined) delete process.env.LOCALAPPDATA; else process.env.LOCALAPPDATA = local; });
   const workspace = path.join(root, 'workspace'), plugin = path.join(workspace, 'plugins', 'station');
@@ -73,16 +74,42 @@ test('approved warm handoff never activates a replacement when the old service r
   await fs.mkdir(plugin, { recursive: true });
   await fs.writeFile(path.join(plugin, 'xrb-plugin.json'), JSON.stringify({ title: 'Station fixture', type: 'platform', version: '1.0.0' }));
   await fs.writeFile(path.join(plugin, 'package.json'), JSON.stringify({ name: 'station-fixture', type: 'module', xrBuild: { packager: './packager.mjs' } }));
-  await fs.writeFile(path.join(plugin, 'packager.mjs'), `import { appendFile } from 'node:fs/promises'; export async function createPackager() { await appendFile(${JSON.stringify(lifecycle)},'start\\n'); return { name:'station', identityFields:[], validate:()=>[], build:async()=>({}), async close() { throw new Error('Cannot release service'); } }; }`);
+  // Each start records whether the worker that opened the service before is still running.
+  await fs.writeFile(path.join(plugin, 'packager.mjs'), `import { appendFile, readFile } from 'node:fs/promises';
+export async function createPackager() {
+  const previous = (await readFile(${JSON.stringify(lifecycle)}, 'utf8').catch(() => '')).match(/start (\\d+)/g)?.at(-1)?.split(' ')[1];
+  let running = false; if (previous) try { process.kill(Number(previous), 0); running = true; } catch {}
+  await appendFile(${JSON.stringify(lifecycle)}, previous ? \`start \${process.pid} previous running \${running}\\n\` : \`start \${process.pid}\\n\`);
+  return { name:'station', identityFields:[], validate:()=>[], build:async()=>({}), async close() { await appendFile(${JSON.stringify(lifecycle)}, \`close failed \${process.pid}\\n\`); throw new Error('Cannot release service'); } };
+}`);
   const port = await freePort(), origin = `http://127.0.0.1:${port}`;
   const supervisor = createHandoffSupervisor({ port, repo: path.join(root, 'core'), workspace, projects: workspace });
   onTeardown(t, () => supervisor.close());
   await supervisor.start();
-  const outcome = Promise.race([once(supervisor.events, 'fatal').then(() => 'fatal'), once(supervisor.events, 'switched').then(() => 'switched')]);
+  const before = await fetch(`${origin}/api/ping`).then(response => response.json());
+  const outcome = Promise.race([once(supervisor.events, 'fatal').then(() => 'fatal'), once(supervisor.events, 'switched').then(() => 'switched'), once(supervisor.events, 'recovered').then(([reason]) => reason)]);
   const restart = await fetch(`${origin}/api/restart`, { method: 'POST', headers: { origin, 'content-type': 'application/json' }, body: '{}' });
   assert.equal(restart.status, 200);
-  assert.equal(await outcome, 'fatal');
-  assert.equal(await fs.readFile(lifecycle, 'utf8'), 'start\n');
+  const observations: Array<number | string> = [];
+  const pending = new Set<Promise<void>>();
+  const timer = setInterval(() => {
+    const request = fetch(`${origin}/api/ping`).then(response => { observations.push(response.status); }, error => { observations.push(String(error)); }).finally(() => pending.delete(request));
+    pending.add(request);
+  }, 20);
+  let reason: unknown;
+  try { reason = await outcome; } finally { clearInterval(timer); await Promise.all(pending); }
+  assert.equal(reason, 'Panel worker did not release its services: packager station (Station fixture) did not close: Cannot release service');
+  assert.ok(observations.length > 0);
+  assert.ok(observations.every(status => status === 200), JSON.stringify(observations));
+  const after = await fetch(`${origin}/api/ping`).then(response => response.json());
+  assert.notEqual(after.instanceId, before.instanceId);
+  const [first, failed, second, ...rest] = (await fs.readFile(lifecycle, 'utf8')).trim().split('\n');
+  const old = first.match(/^start (\d+)$/)?.[1];
+  assert.ok(old, first);
+  assert.equal(failed, `close failed ${old}`);
+  assert.match(second, /^start (\d+) previous running false$/);
+  assert.notEqual(second.split(' ')[1], old);
+  assert.deepEqual(rest, [], 'no other worker opened the service');
 });
 
 test('approved warm handoff preserves startup recovery when plugin discovery fails', { timeout: 30000 }, async t => {

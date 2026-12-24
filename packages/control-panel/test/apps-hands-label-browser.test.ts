@@ -5,6 +5,7 @@ import test from 'node:test';
 import { createServer } from '../src/server.ts';
 import { freePort } from '../src/host-runner.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
+import { BROWSER_STARTUP_MS } from './browser-launch.ts';
 import { readHandsState, saveHandsState } from '../src/hands-state.ts';
 import { temporaryDirectory } from '@xr-build/test-runner/temp';
 
@@ -19,7 +20,7 @@ const listed = `(async()=>{${drop}.querySelector('.dropdown-btn').click();await 
 const choose = (inputs: string[]) => `(()=>{${input}.value=${JSON.stringify(JSON.stringify(inputs))};${input}.dispatchEvent(new Event('change',{bubbles:true}));})()`;
 const saved = (url: string) => fetch(new URL('/api/projects/example/portable-run', url)).then(r => r.json()).then(v => v.values.general?.inputs);
 
-test('Apps Input shows Hands in option and summary, saves it to the Run settings, and keeps it checked as not available once unavailable', { skip: !process.env.XRB_TEST_BROWSER, timeout: 40000 }, async t => {
+test('Apps Input shows Hands in option and summary, saves it to the Run settings, and keeps it checked as not available once unavailable', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 40000 }, async t => {
   const root = await temporaryDirectory(t, { prefix: 'apps-hands-label' }), core = path.join(root, 'core'), workspace = path.join(root, 'workspace');
   const dir = path.join(workspace, 'projects/unsorted/example'); await fs.mkdir(dir, { recursive: true }); await fs.mkdir(core);
   const file = path.join(dir, 'xrb-project.json');
@@ -59,7 +60,7 @@ test('Apps Input shows Hands in option and summary, saves it to the Run settings
   } finally { await app.close(); }
 });
 
-test('Apps Input offers Hands per platform: a Desktop-only provider reads not available on Browser and is offered on Desktop', { skip: !process.env.XRB_TEST_BROWSER, timeout: 40000 }, async t => {
+test('Apps Input offers Hands per platform: a Desktop-only provider reads not available on Browser and is offered on Desktop', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 40000 }, async t => {
   const root = await temporaryDirectory(t, { prefix: 'apps-hands-platform' }), core = path.join(root, 'core'), workspace = path.join(root, 'workspace');
   const dir = path.join(workspace, 'projects/unsorted/example'); await fs.mkdir(dir, { recursive: true }); await fs.mkdir(core);
   const file = path.join(dir, 'xrb-project.json');

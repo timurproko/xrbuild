@@ -464,7 +464,8 @@ undeclared topic, an unknown kind, an oversized payload or a topic outside the s
 once. Topic names are `core.*` (core), `app.*` (the app page) and `plugin.<id>.*` (native plugins). A channel
 client may watch any namespace but cannot declare or publish plugin topics. Publishers sample
 only watched topics. Core topics: `core.frame` and `core.renderer` (SDK, four times a second), `core.session` and
-`core.machine` (host, once a second), `core.system` (host, once after start and on a view change, replayed to later
+`core.machine` (host, once a second; its values also carry `driveCUsed`, `driveCTotal`, ... in bytes for each local
+drive, keys its declaration does not list), `core.system` (host, once after start and on a view change, replayed to later
 watchers) and `core.cameras` (the input provider's images, which keep travelling as types 10..17; watching the topic turns the
 streams on, no watcher turns them off).
 
