@@ -1,10 +1,11 @@
 name: CI
 
 # Every PR to main runs the checks its changes need; "CI required" collects them and is the one check the main ruleset
-# requires. A draft runs the light jobs and public build gates; marking it ready runs the rest. Body/title edits and label changes do
-# not restart CI. Pushes to main run the fast jobs; the nightly schedule and explicit dispatch also build and test
-# the native host. Delivery
-# rules are not checked here: the shared Delivery workflow publishes its own check.
+# requires. A draft runs the light jobs and public build gates; marking it ready runs the rest. A ready pull request that adds
+# an unarchived OpenSpec change runs only the light jobs until the delivery bot archives it; CI required fails meanwhile.
+# Body/title edits and label changes do not restart CI. A push to main skips the heavy jobs when its tree already passed on
+# its merged pull request. The nightly schedule and explicit dispatch also build and test the native host. Delivery
+# rules are not checked here: the shared Delivery workflow publishes its own check. Manual lanes run in ci-lanes.yml.
 on:
   pull_request:
     branches: [main]
@@ -25,26 +26,20 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  readiness:
-    name: Readiness
-    runs-on: ubuntu-latest
-    outputs:
-      ready: ${{ steps.ready.outputs.ready }}
-    steps:
-      - id: ready
-        env:
-          EVENT: ${{ github.event_name }}
-          DRAFT: ${{ github.event.pull_request.draft }}
-        run: |
-          if [ "$EVENT" = "pull_request" ] && [ "$DRAFT" = "true" ]; then ready=false; else ready=true; fi
-          echo "ready=$ready" | tee -a "$GITHUB_OUTPUT"
-
   changes:
     name: Changes
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
     outputs:
-      node: ${{ steps.select.outputs.node }}
-      embedded: ${{ steps.select.outputs.embedded }}
+      ready: ${{ steps.select.outputs.ready }}
+      hold: ${{ steps.select.outputs.hold }}
+      # A push to main skips the heavy jobs when its tree already passed on its merged pull request (tree step below).
+      node: ${{ steps.tree.outputs.node || steps.select.outputs.node }}
+      embedded: ${{ steps.tree.outputs.embedded || steps.select.outputs.embedded }}
+      tree_run: ${{ steps.tree.outputs.tree_run }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -52,12 +47,23 @@ jobs:
       - id: select
         env:
           EVENT: ${{ github.event_name }}
+          DRAFT: ${{ github.event.pull_request.draft }}
           BASE: ${{ github.event.pull_request.base.sha }}
           HEAD: ${{ github.event.pull_request.head.sha }}
         run: |
+          if [ "$EVENT" = "pull_request" ] && [ "$DRAFT" = "true" ]; then ready=false; else ready=true; fi
+          echo "ready=$ready" >> "$GITHUB_OUTPUT"
           if [ "$EVENT" != "pull_request" ]; then
-            echo "node=true" >> "$GITHUB_OUTPUT"; echo "embedded=true" >> "$GITHUB_OUTPUT"; exit 0
+            echo "node=true" >> "$GITHUB_OUTPUT"; echo "embedded=true" >> "$GITHUB_OUTPUT"; echo "hold=false" >> "$GITHUB_OUTPUT"; exit 0
           fi
+          # Hold: a ready pull request that adds an unarchived OpenSpec change runs only the light jobs until the delivery
+          # bot archives it. Only directories this pull request adds count, measured from the merge base: a branch cut before
+          # main archived a change still has it at its branch point, and the bot archives only the linked change.
+          base_point=$(git merge-base "$BASE" "$HEAD")
+          added=$(comm -13 <(git ls-tree --name-only "$base_point" openspec/changes/ | sort) <(git ls-tree --name-only "$HEAD" openspec/changes/ | sort) | grep -v '^openspec/changes/archive$' || true)
+          if [ "$ready" = "true" ] && [ -n "$added" ]; then hold=true; else hold=false; fi
+          echo "hold=$hold" >> "$GITHUB_OUTPUT"
+          echo "held by: $added"
           files=$(git diff --name-only "$BASE...$HEAD")
           echo "$files"
           # A change to CI itself selects all PR-eligible jobs; the host lane remains nightly/manual.
@@ -65,6 +71,28 @@ jobs:
           echo "node=$(match '^(packages/|tools/|templates/|embedded/|native/(plugin-sdk|mesh-supervisor)/|package\.json$|pnpm-lock\.yaml$|pnpm-workspace\.yaml$|tsconfig\.json$|\.github/)')" >> "$GITHUB_OUTPUT"
           # Every Node selection also selects Embedded: the embedded suite runs only there.
           echo "embedded=$(match '^(packages/|tools/|templates/|embedded/|native/(host|plugin-sdk|mesh-supervisor)/|package\.json$|pnpm-lock\.yaml$|pnpm-workspace\.yaml$|tsconfig\.json$|\.github/)')" >> "$GITHUB_OUTPUT"
+      # The tree this pull request tested (its merge commit, the one the heavy jobs check out). A later push to main with
+      # the same tree skips them; see tools/pr-automation/tested-tree.mjs.
+      # Optional: a missing tree only means the merge's main push runs every job, so it never fails this job.
+      - if: github.event_name == 'pull_request'
+        continue-on-error: true
+        run: git rev-parse 'HEAD^{tree}' > tested-tree.txt
+      - if: github.event_name == 'pull_request'
+        continue-on-error: true
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: tested-tree
+          path: tested-tree.txt
+          retention-days: 30
+      - id: tree
+        if: github.event_name == 'push'
+        # Any lookup failure leaves the outputs empty and runs everything: the select step's values apply.
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          RUNNER_TEMP: ${{ runner.temp }}
+        run: node tools/pr-automation/tested-tree.mjs decide
 
   names:
     name: Name guard
@@ -91,22 +119,14 @@ jobs:
           else
             node tools/vendored/vendored.mjs verify --upstream
           fi
-
-  openspec:
-    name: OpenSpec
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: 24
       # The shared delivery workflow pins the one OpenSpec version; this runs that version, the same as finalization.
-      - uses: timurproko/MyWorkflows/actions/openspec@main
+      - if: ${{ !cancelled() }}
+        uses: timurproko/MyWorkflows/actions/openspec@main
 
   node:
     name: Node tests
-    needs: [readiness, changes]
-    if: needs.readiness.outputs.ready == 'true' && needs.changes.outputs.node == 'true'
+    needs: [changes]
+    if: needs.changes.outputs.ready == 'true' && needs.changes.outputs.hold != 'true' && needs.changes.outputs.node == 'true'
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -144,8 +164,8 @@ jobs:
     env:
       XRB_TEST_BROWSER: 'C:/Program Files/Google/Chrome/Application/chrome.exe'
       XRB_TEST_MESH_SUPERVISOR: ${{ github.workspace }}/.artifacts/mesh-supervisor/Release/xrb-mesh-supervisor.exe
-    needs: [readiness, changes]
-    if: needs.readiness.outputs.ready == 'true' && needs.changes.outputs.node == 'true'
+    needs: [changes]
+    if: needs.changes.outputs.ready == 'true' && needs.changes.outputs.hold != 'true' && needs.changes.outputs.node == 'true'
     runs-on: windows-latest
     # Every shard reports; CI required fails when any shard fails, is cancelled or is skipped.
     strategy:
@@ -169,8 +189,17 @@ jobs:
           node-version: 24
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: cmake -S native/mesh-supervisor -B .artifacts/mesh-supervisor -A x64
-      - run: cmake --build .artifacts/mesh-supervisor --config Release
+      # The build depends only on the supervisor and the CMake modules it includes; its key says so, and a hit skips both
+      # commands. The restored build keeps the same workspace path, so its CMake cache stays valid.
+      - id: mesh-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .artifacts/mesh-supervisor
+          key: mesh-supervisor-${{ runner.os }}-${{ hashFiles('native/mesh-supervisor/**', 'native/cmake/**') }}
+      - if: steps.mesh-cache.outputs.cache-hit != 'true'
+        run: cmake -S native/mesh-supervisor -B .artifacts/mesh-supervisor -A x64
+      - if: steps.mesh-cache.outputs.cache-hit != 'true'
+        run: cmake --build .artifacts/mesh-supervisor --config Release
       - run: corepack install
       # The shard's files come from control-panel-shards.json, balanced by measured duration. A test file the map does not
       # list runs in the shard its path hashes to; the script fails only when a listed file is missing or listed twice.
@@ -207,8 +236,8 @@ jobs:
 
   embedded:
     name: Embedded public boundaries
-    needs: [readiness, changes]
-    if: needs.readiness.outputs.ready == 'true' && needs.changes.outputs.embedded == 'true'
+    needs: [changes]
+    if: needs.changes.outputs.ready == 'true' && needs.changes.outputs.hold != 'true' && needs.changes.outputs.embedded == 'true'
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -276,9 +305,9 @@ jobs:
 
   native:
     name: Host build and tests
-    needs: [readiness]
+    needs: [changes]
     # Deliberately skip every PR and main push; a dispatch can check a sensitive change before merge.
-    if: needs.readiness.outputs.ready == 'true' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+    if: needs.changes.outputs.ready == 'true' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
     runs-on: windows-latest
     env:
       XRB_TEST_DESKTOP_RUNNER: ${{ github.workspace }}/.artifacts/prerequisite-native/Release/prerequisite-desktop-runner.exe
@@ -390,7 +419,7 @@ jobs:
     name: CI required
     # Still collect failed needs, but never publish a failure for a cancelled/superseded run.
     if: ${{ !cancelled() && (github.event_name != 'pull_request' || !github.event.pull_request.draft) }}
-    needs: [readiness, changes, names, openspec, node, control-panel, embedded, public-build, native]
+    needs: [changes, names, node, control-panel, embedded, public-build, native]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

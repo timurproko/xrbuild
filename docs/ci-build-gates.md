@@ -35,3 +35,12 @@ pnpm test:focus -- --test-concurrency=1 packages/control-panel/test/public-build
 Without `XRB_TEST_BROWSER`, the local run still builds and packages the apps but skips browser launches and WebGL readback.
 
 The runner gives the fixture one owned run below `DELIVERY_SCRATCH` (otherwise the documented fallback; see [development](development.md#test-and-native-check-scratch)) and removes it afterwards; `--keep` retains it. JSON diagnostics are retained outside the run, in ignored `.artifacts/public-build-reports/` (the folder CI uploads on failure), unless `XRB_BUILD_GATE_REPORTS` selects another folder; they survive the run's removal. The fixture uses compact names (`p-<6>/e/...`), a fixture-scoped package store and a 50-character pnpm virtual-store cap, and checks its real generated tree against the 196-character tail the runner budgets; CI runs it through the same runner below `runner.temp`. It removes its build snapshot on exit and starts no long-lived process. Run directly with `node --test`, it still falls back to ignored `.artifacts/build-gate/`.
+
+## Holds, skips and manual lanes
+
+- **OpenSpec hold.** A ready pull request that adds a directory under `openspec/changes/` (other than `archive`) runs only Changes, Name guard and Public build. `CI required` fails with `waiting for OpenSpec finalization` until the delivery bot archives the change and pushes its finalization commit; that commit starts the full run. A change already active on the base does not hold a pull request.
+- **Tested-tree skip.** Each pull request uploads `tested-tree.txt`, the tree of its merge commit. A push to `main` reads the newest pull request run on its merged head whose `CI required` and every heavy job succeeded, downloads that run's tree and skips node, control-panel and embedded when the tree equals `HEAD^{tree}`. `CI required` then reports `tree passed in run N`. A missing run, a missing artifact or a failed lookup runs every job.
+- **Manual lanes.** `ci-lanes.yml` runs only on dispatch: `lane` native runs the nightly host steps, `lane` files runs the `files` test paths back to back for `rounds` (1 to 10) in one job. It publishes no `CI required` check.
+- **Mesh supervisor.** Each control-panel shard restores the supervisor build from `actions/cache`, keyed on `native/mesh-supervisor/**` and `native/cmake/**`; a hit skips the configure and build.
+
+The tree skip compares trees, not commits: a squash merge creates a new commit, but its tree equals the tested tree only when `main` did not move past the pull request's base.
