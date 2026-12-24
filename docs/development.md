@@ -952,6 +952,14 @@ Discovery is thousands of awaited file reads, and each waits for a turn of the p
 slows it many times over while ping still answers. A package build therefore hashes, copies and scans every file above
 4 MiB on worker threads (`byte-workers.ts`); keep other heavy work off the panel's thread too.
 
+An error panel or plugin code throws without anything catching it, or a promise rejection nothing handles, is written
+with its stack to the same log (`kept running after ...`) and the panel keeps serving. When the worker still ends, or a
+restart fails after the old worker handed over (`Panel worker did not release its services: <reason>`), the front keeps
+the port, holds requests and starts a fresh worker: the log holds `[panel worker]` lines with what the worker printed
+to its error output, `The panel worker exited unexpectedly (<code or signal>)` or the restart's reason, then
+`Starting a fresh panel worker on the same port.` and `A fresh panel worker took over.` The job that worker ran is
+lost. A second failure within a minute ends the panel (`handoff failed: ...`), and the page shows Session closed.
+
 ## Hard-won facts (keep)
 
 - Pages on https://app.local are a "public" origin to Chromium: its Local Network Access checks silently drop the

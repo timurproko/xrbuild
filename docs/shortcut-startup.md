@@ -20,7 +20,9 @@ The setup log is under `%LOCALAPPDATA%\XRBuild\startup\startup-<checkout>.log`. 
 After startup, a long-lived front owns the selected loopback port and forwards requests to the serving panel worker.
 Restart prepares a replacement without opening plugin services while the current panel continues serving, then drains
 requests and releases the old worker's services before activating the replacement. A preparation failure leaves the
-current panel available and shows the existing Restart failed notice. Update, Rebuild and changes to runtime files
+current panel available and shows the existing Restart failed notice. If the old worker cannot release its services, the
+replacement fails after the handover, or the worker ends at any other time, the front keeps the port and starts a fresh
+worker once the old one has exited; a second such failure within a minute closes the panel. Update, Rebuild and changes to runtime files
 wait during preparation; ordinary work can continue and holds the switch. A confirmed Restart cancels runtime-file work
 at a safe boundary before preparation; already committed saves stay intact. If an in-place install or plugin setup is
 running, Restart is accepted and starts preparing automatically once setup finishes. Project settings read on demand can
