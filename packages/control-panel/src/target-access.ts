@@ -137,6 +137,11 @@ export async function withTargetAccess<T>(name: string, roots: string | readonly
   return result;
 }
 
+/** Runs panel work that a target's callback happened to trigger without that target's boundary or its violations. */
+export function outsideTargetAccess<T>(work: () => T): T {
+  return context.exit(work);
+}
+
 /** Bind once before target execution. Each zero-argument operation gets only its reviewed resources.
  * Preparers are trusted installed code just like setup hooks; review their resource paths and native
  * invocation before shipping them. A target cannot register operations or pass a command/callback.
