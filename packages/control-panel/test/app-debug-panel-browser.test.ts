@@ -954,10 +954,7 @@ const localRevision = async (server: { url: string }) => (await runSettingsClien
 test('Settings Debug layouts: an ordered multi-select by keyboard and an Overlay switch of each app, with widgets only in the console', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
   const server = await fixture(t);
   await withBrowser(async ({ navigate, evaluate, send }) => {
-    // The overlay writes are counted from Resource Timing. Its buffer keeps 250 entries by default and then drops new ones,
-    // and the panel page's modules and polls had filled it before the writes on slow CI runners, so they were never counted.
-    await send('Page.addScriptToEvaluateOnNewDocument', { source: `performance.setResourceTimingBufferSize(100000);
-      localStorage.setItem('panel.activityTab','debug');localStorage.setItem('panel.activityOpen','1');
+    await send('Page.addScriptToEvaluateOnNewDocument', { source: `localStorage.setItem('panel.activityTab','debug');localStorage.setItem('panel.activityOpen','1');
       if(!localStorage.getItem('panel.selected'))localStorage.setItem('panel.selected','sample');
       globalThis.__errors=[]; addEventListener('error',e=>__errors.push(e.message)); addEventListener('unhandledrejection',e=>__errors.push(String(e.reason)));
       globalThis.__sockets=[]; const NativeSocket=WebSocket;

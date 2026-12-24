@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
+import http from 'node:http';
 import { test } from 'node:test';
 import { browserArguments, browserStartupBudget, waitForBrowserPort, BROWSER_STARTUP_MS, BROWSER_STDERR_BYTES } from './browser-launch.ts';
-import { withBrowser } from './browser-fixture.ts';
+import { withBrowser, sleep } from './browser-fixture.ts';
 
 const alive = () => ({ exitCode: null, signalCode: null });
 const ready = '4567\n/devtools/browser/fixture-owned\n';
@@ -120,4 +121,23 @@ test('a fixture browser has already loaded a loopback page when the test starts'
     const pages = targetInfos.filter(target => target.type === 'page');
     assert.ok(pages.some(target => /^http:\/\/127\.0\.0\.1:\d+\/$/.test(target.url)), JSON.stringify(pages));
   });
+});
+
+// Browser tests count requests from Resource Timing (the Debug overlay writes, plugin discovery polls, portable-run reads).
+// Chrome keeps 250 entries by default and drops later ones, and on slow CI runners a counted request came past that.
+test('a fixture page keeps every Resource Timing entry past Chrome\'s 250-entry default', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async () => {
+  const server = http.createServer((request, response) => response.end(request.url === '/' ? '<!doctype html><title>Requests</title>' : 'ok'));
+  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+  try {
+    await withBrowser(async ({ navigate, evaluate }) => {
+      await navigate(`http://127.0.0.1:${(server.address() as { port: number }).port}/`, `document.title === 'Requests'`);
+      await evaluate(`Promise.all(Array.from({ length: 300 }, (_, i) => fetch('/request/' + i).then(response => response.text())))`);
+      // Chrome adds an entry when its network stack reports the load finished, which can come after the body has resolved.
+      const counted = `performance.getEntriesByType('resource').filter(entry => new URL(entry.name).pathname.startsWith('/request/')).length`;
+      for (const deadline = Date.now() + 5000; await evaluate(counted) < 300 && Date.now() < deadline;) await sleep(50);
+      assert.equal(await evaluate(counted), 300);
+    });
+  } finally {
+    await new Promise(resolve => server.close(resolve));
+  }
 });
