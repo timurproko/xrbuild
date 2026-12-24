@@ -9,6 +9,7 @@ export { Menu, MenuItem, MenuLink, Popover, type MenuProps } from './menu.tsx';
 export { NameEditor, useNameEditor, type NameEditorProps, type NameEditorType } from './name-editor.tsx';
 export { ProgressDialog, ProgressStatus, type ProgressDialogProps, type ProgressParts, type ProgressState, type ProgressStatusProps } from './progress.tsx';
 export { PropertyField, type Property, type Surface } from './property-field.tsx';
+export { Recovery, type RecoveryProps } from './recovery.tsx';
 export { SearchField } from './search-field.tsx';
 export { useAutoclose, type AutocloseStorage } from './use-autoclose.ts';
 export { useFloatingMenu } from './use-floating-menu.ts';

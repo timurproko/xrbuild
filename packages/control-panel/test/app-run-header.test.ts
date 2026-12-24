@@ -127,9 +127,11 @@ test('Synthetic hands offer an animation choice that travels with Start',async()
   assert.deepEqual([...SYNTHETIC_ANIMATIONS],['still','wave','pinch','grab','point','count','circle']);
   const ui=path.resolve(import.meta.dirname,'../ui');
   const [html,live,session]=await Promise.all([handsMarkup(),fs.readFile(path.join(ui,'hands-live-controls.js'),'utf8'),fs.readFile(path.resolve(import.meta.dirname,'../src/hand-session.ts'),'utf8')]);
-  for (const value of SYNTHETIC_ANIMATIONS) assert.match(html,new RegExp(`<option value="${value}">`));
-  assert.match(html,/id="hands-animation-field" hidden="">Animation<select id="hands-animation"/);
+  const options=html.match(/id="hands-animation"[^>]*>/)?.[0]??'',owner=html.slice(html.lastIndexOf('<div',html.indexOf('id="hands-animation"')));
+  assert.ok(options,'the animation field is drawn');
+  assert.match(owner,new RegExp(`data-options="${SYNTHETIC_ANIMATIONS.join('\\|')}"`));
+  assert.match(html,/id="hands-animation-field" hidden="" class="xrb-field-label">Animation/);
   assert.match(live,/key\(data\.selected\) === 'core\/simulated' \? \{ animation: animation\.value \|\| 'still' \} : \{\}/);
-  assert.match(live,/animationField\.hidden = provider\.value !== 'core\/simulated'/);
+  assert.match(live,/patchAnimation\(\{ visible: provider\.value === 'core\/simulated' \}\)/);
   assert.match(session,/throw new HttpError\(400, 'Unknown synthetic animation'\)/);
 });

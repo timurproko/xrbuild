@@ -1,7 +1,7 @@
 // The recording controls of the retained recorder API: Start recording, Export, Replay and Import. Each button is
 // hidden until hands-recorder.js has something for it to do.
 import type { ReactNode } from 'react';
-import { drawInto } from '../draw.tsx';
+import { mountInto } from '../mount.tsx';
 
 export function RecorderActions(): ReactNode {
   return (
@@ -18,6 +18,6 @@ export function RecorderActions(): ReactNode {
 /** A container holding the controls, for `mountProviderRecorder({ actions })`. */
 export function recorderActions(): HTMLDivElement {
   const actions = document.createElement('div');
-  drawInto(actions, <RecorderActions />);
+  mountInto(actions, <RecorderActions />);
   return actions;
 }

@@ -3,6 +3,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { once } from 'node:events';
 import test from 'node:test';
+import { PROVIDER_LABEL } from './helpers/hands-provider.ts';
 import { createServer } from '../src/server.ts';
 import { freePort } from '../src/host-runner.ts';
 import { readHandsState, saveHandsState } from '../src/hands-state.ts';
@@ -60,7 +61,7 @@ test('provider autosaves quietly, preserves failed choices, refreshes missing ch
       state = await readHandsState(core, workspace);
       await saveHandsState(core, workspace, { owner: 'workspace:missing', id: 'absent' }, state.revision);
       await until(evaluate, `document.querySelector('#hands-provider').value==='workspace:missing/absent'`);
-      assert.match(await evaluate(`document.querySelector('#hands-provider').selectedOptions[0].textContent`), /missing/);
+      assert.match(await evaluate(`${PROVIDER_LABEL}`), /missing/);
       assert.equal(await evaluate('captureCalls'), 0);
       assert.equal(app.panel.runner.state().phase, 'idle');
     });

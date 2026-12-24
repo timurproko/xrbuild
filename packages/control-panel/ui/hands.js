@@ -3,7 +3,7 @@ import { IDLE_RATE, headerRateText, headerRateTone } from './header-rates.js';
 import { handsActivity } from './hands-activity.js';
 import { toast, closeToast, listenForToasts } from './toast.js';
 import { mountToolNavigation, isPanelUnavailable } from './navigation.js';
-import { openColorPopover, closeColorPopover, installNumberSteppers, setTabDot } from './design-system.js';
+import { openColorPopover, closeColorPopover } from './design-system.js';
 import { mountHandsShell } from './hands-shell.js';
 import { mountProviderRecorder } from './hands-recorder.js';
 import { mountHandLayers, shortLayerName } from './hands-layers.js';
@@ -12,7 +12,10 @@ export { shortLayerName };
 import { handsWriteQueue, commitHandsFields } from './hands-commits.js';
 import { handsRuntimeRequests, movedPreset } from './hands-runtime-target.js';
 import { mountPanelSplitter, mountTabOverflow } from './hands-layout.js';
-import { publishDisplay, mountDisplayToggles } from './react/hands/display.tsx';
+import { publishDisplay } from './react/hands/display.tsx';
+import { ANIMATION_CHOICES, currentHandsPage, updateHandsPage, PROVIDER_FIXED_TITLE, PROVIDER_SAVED_TITLE } from './react/hands/page-state.ts';
+import { HANDS_TABS } from './react/hands/tabs.tsx';
+import { rememberedTab, rememberTab } from './hands-tab-memory.js';
 import { recorderActions } from './react/hands/recorder.tsx';
 const $ = id => document.getElementById(id), key = p => p ? `${p.owner}/${p.id}` : '';
 mountPanelSplitter($('hands-workspace'), $('hands-splitter'));
@@ -27,11 +30,11 @@ const beginWrite = () => { writes++; profileGeneration++; readGeneration++; };
 const endWrite = () => { writes--; profileGeneration++; };
 // Provider save/read problems are toasts with their recovery actions; the inline line stays hidden.
 function message(text = '') {
-  $('hands-message').textContent = text; $('hands-message').hidden = true;
+  updateHandsPage({ message: text });
   if (!text) { closeToast('hands-source'); return; }
   toast({ title: 'Skeleton provider', message: text, tone: 'err', id: 'hands-source', actions: [
-    { label: 'Retry', onClick: () => $('hands-source-retry').click() },
-    ...(sourceConflict ? [{ label: 'Use saved', onClick: () => $('hands-source-discard').click() }] : [])] });
+    { label: 'Retry', onClick: () => currentHandsPage().on.retry() },
+    ...(sourceConflict ? [{ label: 'Use saved', onClick: () => currentHandsPage().on.discard() }] : [])] });
 }
 const moved = movedPreset();
 const request = handsRuntimeRequests(sendRequest);
@@ -56,28 +59,18 @@ async function followCustom(token) {
 function renderSource() {
   if (!snapshot) return;
   renderDisplayChoices();
-  const select = $('hands-provider'), selected = sourceEdit?.value ?? key(snapshot.selected);
+  const selected = sourceEdit?.value ?? key(snapshot.selected);
   const missing = selected && !snapshot.providers.some(p => key(p) === selected);
   // Real trackers installed in the workspace and the built-in synthetic hands are offered; replay and WebXR sources
   // stay hidden unless one is already the saved choice.
   const listed = snapshot.providers.filter(p => p.owner.startsWith('workspace:') || key(p) === 'core/simulated' || key(p) === selected);
   const options = [null, ...listed, ...(missing ? [{ owner: selected.split('/')[0], id: selected.split('/')[1], label: `${selected} (missing)`, available: false }] : [])];
-  const signature = JSON.stringify(options);
-  if (select.dataset.options !== signature) {
-    select.replaceChildren();
-    for (const p of options) {
-      const option = document.createElement('option'); option.value = key(p);
-      option.textContent = p ? `${p.label}${p.available ? '' : ' (unavailable)'}` : 'Choose a provider';
-      option.disabled = !!p && !p.available; select.append(option);
-    }
-    select.dataset.options = signature;
-  }
-  select.value = selected; select.disabled = sourceBusy || snapshot.runtime;
-  select.title = snapshot.runtime ? 'The running source is fixed. Stop the app before choosing another provider.' : '';
+  const choices = options.map(p => p ? { value: key(p), label: `${p.label}${p.available ? '' : ' (unavailable)'}`, disabled: !p.available } : { value: '', label: 'Choose a provider' });
+  updateHandsPage({ provider: { choices, value: selected, disabled: sourceBusy || !!snapshot.runtime, title: snapshot.runtime ? PROVIDER_FIXED_TITLE : PROVIDER_SAVED_TITLE },
+    // Recovery actions live in the toast; the block only holds the controllers' state for it.
+    recovery: { visible: false, discard: !!sourceConflict } });
   document.body.toggleAttribute('data-hands-runtime', !!snapshot.runtime);
   presetsMenu?.setRuntime(snapshot.runtime ? snapshot.runningApp : null);
-  $('hands-source-recovery').hidden = true; // Recovery actions live in the toast.
-  $('hands-source-discard').hidden = !sourceConflict;
 }
 async function applyViewProfile(data, generation = profileGeneration) {
   if (!data.profile || !view || view.active || view.replaying || recorder.replaying || generation !== profileGeneration) return;
@@ -103,10 +96,7 @@ async function mountAdjustments(data) {
       snapshot = { ...snapshot, ...result }; renderSource(); await applyViewProfile(result); return result;
     },
   });
-  // The Display tab starts with what is drawn at all (the skeleton and the hand mesh), the same switches as the
-  // viewport's Display widget and kept in step with it.
-  const appearance = $('hands-adjustments-root').querySelector('[id$="-panel-appearance"]');
-  if (appearance && !$('hands-display-show')) mountDisplayToggles(appearance);  // the tab is named Display
+  // The Display tab starts with the same switches as the viewport's Display widget; the form draws them from the same model.
   renderDisplayChoices();
 }
 async function load(discard = false) {
@@ -131,7 +121,7 @@ async function load(discard = false) {
     adjustments?.updateDelivery(data.delivery, data.deliveryState, data.revision, epoch);
     await applyViewProfile(data, generation);
     drawn();
-  } catch (error) { if (read === readGeneration) drawn(); if (isPanelUnavailable(error)) return; if (!disposed && read === readGeneration && !sourceEdit) { sourceReadError = true; message(error.message); $('hands-source-recovery').hidden = false; } }
+  } catch (error) { if (read === readGeneration) drawn(); if (isPanelUnavailable(error)) return; if (!disposed && read === readGeneration && !sourceEdit) { sourceReadError = true; message(error.message); updateHandsPage({ recovery: { ...currentHandsPage().recovery, visible: true } }); } }
 }
 async function saveSource(review = false) {
   if (!sourceEdit || sourceBusy) return;
@@ -154,15 +144,25 @@ async function saveSource(review = false) {
     message(sourceConflict ? `Changed elsewhere. Saved: ${saved}. Retry your choice or use saved.` : `Couldn't save provider. ${error.message.replace(/;?\s*reload before (saving|applying)/ig, '')}`);
   } finally { sourceBusy = false; if (!disposed) { renderSource(); void load(); } }
 }
-$('hands-provider').addEventListener('change', () => {
-  if (!snapshot || sourceBusy || snapshot.runtime) return;
-  const value = $('hands-provider').value;
-  if (value && !snapshot.providers.some(p => key(p) === value && p.available)) { renderSource(); return; }
-  sourceEdit = { base: snapshot, value }; sourceConflict = null; void saveSource();
+// A choice in the source form comes back through the page model's callbacks; the page draws every control from the model.
+const sourceCallbacks = {
+  provider(value) {
+    if (!snapshot || sourceBusy || snapshot.runtime) return;
+    if (value && !snapshot.providers.some(p => key(p) === value && p.available)) { renderSource(); return; }
+    sourceEdit = { base: snapshot, value }; sourceConflict = null; void saveSource();
+  },
+  retry() { if (sourceEdit) void saveSource(true); else { message(); void load(); } },
+  discard() { sourceEdit = sourceConflict = null; message(); void load(); },
+};
+const savedTab = rememberedTab();
+updateHandsPage({
+  tab: HANDS_TABS.some(tab => tab.key === savedTab) ? savedTab : currentHandsPage().tab,
+  on: { ...currentHandsPage().on, ...sourceCallbacks,
+    selectTab(tab) { rememberTab(tab); if (adjustments) adjustments.closeMenus(); else closeColorPopover(); updateHandsPage({ tab }); },
+    resetView: () => view?.resetView(),
+    view(value) { updateHandsPage({ view: value }); view?.setViewOptions(JSON.parse(value)); },
+    animation(value) { updateHandsPage({ animation: { ...currentHandsPage().animation, value } }); } },
 });
-$('hands-form').addEventListener('submit', event => event.preventDefault());
-$('hands-source-retry').addEventListener('click', () => { if (sourceEdit) void saveSource(true); else { message(); void load(); } });
-$('hands-source-discard').addEventListener('click', () => { sourceEdit = sourceConflict = null; message(); void load(); });
 const navigation = mountToolNavigation($('hands-menu-button'), $('hands-menu'), { origin: location.origin, current: 'hands' });
 // Object shape and grid color are viewer preferences, remembered in this browser only.
 const stored = key => { try { return localStorage.getItem(key) ?? ''; } catch { return ''; } };
@@ -203,34 +203,36 @@ function tuneDrawing(drawing) {
   });
 }
 function mountViewPreferences() {
-  const object = $('hands-object'), swatch = $('hands-grid-color');
-  object.value = ['cube', 'sphere', 'suzanne'].includes(stored('xrb.hands.object')) ? stored('xrb.hands.object') : 'cube';
-  object.addEventListener('change', () => { store('xrb.hands.object', object.value); void view?.setObject(object.value); });
-  void view?.setObject(object.value);
-  const opacity = $('hands-grid-opacity'), range = $('hands-grid-opacity-range');
+  const page = currentHandsPage;
+  const objectValue = ['cube', 'sphere', 'suzanne'].includes(stored('xrb.hands.object')) ? stored('xrb.hands.object') : 'cube';
   const savedOpacity = Number.parseFloat(stored('xrb.hands.gridOpacity'));
   let gridColor = /^#[0-9a-f]{6}$/i.test(stored('xrb.hands.gridColor')) ? stored('xrb.hands.gridColor') : '#ffffff';
   let gridOpacity = Number.isFinite(savedOpacity) ? Math.min(1, Math.max(0, savedOpacity)) : .1;
-  const applyGrid = () => { swatch.style.backgroundColor = gridColor; opacity.value = String(gridOpacity); range.value = String(gridOpacity); view?.setGrid({ color: gridColor, opacity: gridOpacity }); };
-  const setOpacity = (value, save) => { const next = Number.parseFloat(value); if (!Number.isFinite(next)) return; gridOpacity = Math.min(1, Math.max(0, next)); applyGrid(); if (save) store('xrb.hands.gridOpacity', String(gridOpacity)); };
-  range.addEventListener('input', () => setOpacity(range.value, true));
-  opacity.addEventListener('input', () => setOpacity(opacity.value, false));
-  opacity.addEventListener('change', () => setOpacity(opacity.value, true));
-  applyGrid();
   // Object position (mm, panel space; default the screen centre 0, 0, 0).
-  let position = { x: 0, y: 0, z: 0 };
+  const position = { x: 0, y: 0, z: 0 };
   try { const saved = JSON.parse(stored('xrb.hands.objectPosition') || 'null'); if (saved) for (const axis of ['x', 'y', 'z']) if (Number.isFinite(saved[axis])) position[axis] = Math.min(300, Math.max(-300, saved[axis])); } catch { /* Defaults stay. */ }
-  const applyPosition = () => {
-    for (const axis of ['x', 'y', 'z']) $(`hands-object-${axis}`).value = String(position[axis]);
-    view?.setObjectPosition(position.x / 1000, position.y / 1000, position.z / 1000);
-  };
-  for (const field of document.querySelectorAll('[data-object-axis]')) {
-    const update = save => { const value = Number.parseFloat(field.value); if (!Number.isFinite(value)) return; position[field.dataset.objectAxis] = Math.min(300, Math.max(-300, value)); applyPosition(); if (save) store('xrb.hands.objectPosition', JSON.stringify(position)); };
-    field.addEventListener('input', () => update(false));
-    field.addEventListener('change', () => update(true));
-  }
+  const applyGrid = () => { updateHandsPage({ grid: { opacity: gridOpacity, color: gridColor } }); view?.setGrid({ color: gridColor, opacity: gridOpacity }); };
+  const applyPosition = () => { updateHandsPage({ position: { ...position } }); view?.setObjectPosition(position.x / 1000, position.y / 1000, position.z / 1000); };
+  // A field the person is still typing in (empty or just a sign) keeps what they typed; only a finite number changes the view.
+  updateHandsPage({ object: { ...page().object, value: objectValue }, on: { ...page().on,
+    object(value) { updateHandsPage({ object: { ...page().object, value } }); store('xrb.hands.object', value); void view?.setObject(value); },
+    gridOpacity(value) {
+      if (!Number.isFinite(value)) { updateHandsPage({ grid: { ...page().grid, opacity: '' } }); return; }
+      gridOpacity = Math.min(1, Math.max(0, value)); applyGrid(); store('xrb.hands.gridOpacity', String(gridOpacity));
+    },
+    position(axis, value) {
+      if (!Number.isFinite(value)) { updateHandsPage({ position: { ...page().position, [axis]: '' } }); return; }
+      position[axis] = Math.min(300, Math.max(-300, value)); applyPosition(); store('xrb.hands.objectPosition', JSON.stringify(position));
+    },
+    gridColor(swatch) {
+      const owner = snapshot?.presetId;
+      openColorPopover(swatch, { value: gridColor,
+        onInput: color => { if (snapshot?.presetId !== owner) return; gridColor = color; applyGrid(); },
+        onClose: color => { if (snapshot?.presetId !== owner) return; gridColor = color; store('xrb.hands.gridColor', color); applyGrid(); } });
+    } } });
+  void view?.setObject(objectValue);
+  applyGrid();
   applyPosition();
-  installNumberSteppers($('hands-setup'));
   // Mesh color (Post-process layer card): the preset's mesh colour and brightness (1 = as chosen, up to 2). Edits go
   // through the adjustments form, so they are saved with the preset and reach a running app like any other appearance.
   const meshSwatch = $('hands-mesh-color'), meshBrightness = $('hands-mesh-brightness'), meshRange = $('hands-mesh-brightness-range');
@@ -260,7 +262,6 @@ function mountViewPreferences() {
         onInput: color => { discarded = !!document.xrbPanelRestarting; if (discarded || snapshot?.presetId !== owner) return; meshColor = color; applyMesh(true); commitMesh(false); },
         onClose: color => { if (discarded || snapshot?.presetId !== owner || document.xrbPanelRestarting) return; meshColor = color; applyMesh(true); commitMesh(true); } });
     });
-    installNumberSteppers(meshSwatch.closest('.xrb-field-label'));
     applyMesh(false);
   }
   // Each skeleton layer's swatch, in its card's header, sets that layer's colour.
@@ -273,19 +274,13 @@ function mountViewPreferences() {
       onClose: color => { layerColors[slot] = color; try { localStorage.setItem(layerColorKey(slot), color); } catch { /* Storage may be blocked. */ } paint(); } }));
     paint();
   }
-  swatch.addEventListener('click', () => {
-    const owner = snapshot?.presetId;
-    openColorPopover(swatch, { value: gridColor,
-      onInput: color => { if (snapshot?.presetId !== owner) return; gridColor = color; applyGrid(); },
-      onClose: color => { if (snapshot?.presetId !== owner) return; gridColor = color; store('xrb.hands.gridColor', color); applyGrid(); } });
-  });
 }
 // A page cannot open Chrome's own pages; the panel opens its policy page as a new Chrome tab.
 const openChromePolicies = async () => {
   const response = await fetch('/api/browser/chrome-policy', { method: 'POST' }).catch(() => null);
   if (!response?.ok) toast({ title: 'Could not open Chrome policies', message: (await response?.json().catch(() => ({})))?.error ?? '', tone: 'err' });
 };
-const disposeShell = mountHandsShell({ resetView: () => view?.resetView(), setViewOptions: options => view?.setViewOptions(options), setHost: (...args) => view?.setHost(...args),
+const disposeShell = mountHandsShell({ setHost: (...args) => view?.setHost(...args),
   // Chrome opens a window fullscreen only on a click inside it, unless its policy allows this panel: one menu item adds
   // the panel to that policy and opens chrome://policy, where Reload policies applies it.
   autoFullscreen: {
@@ -370,7 +365,7 @@ const correctionRequest = async (method, body, suffix = '') => {
 // Its tab carries an amber dot while a layer waits for its prerequisites, seen from every other tab too.
 /** A skeleton layer's card has an edit or a save in flight. */
 const correctionBusy = () => ['hands-correction-root', 'hands-constraints-root'].some(id => $(id).dataset.dirty === 'true' || $(id).dataset.saving === 'true');
-const { correction, constraints, mesh: postprocessing } = mountHandLayers($('hands-post-panel'), { onNeedsSetup: needs => setTabDot(document.querySelector('[role="tab"][data-tab="post"]'), needs ? 'warning' : null, 'Needs setup'), correction: {
+const { correction, constraints, mesh: postprocessing } = mountHandLayers($('hands-post-panel'), { onNeedsSetup: needs => updateHandsPage({ dots: { ...currentHandsPage().dots, post: needs ? { dot: 'warning', label: 'Needs setup' } : undefined } }), correction: {
   // The corrected skeleton's row is named by the last enabled skeleton layer in run order and the row before it by the first,
   // while both are on. Joint axes follows whether Constraints is that last layer.
   onLayer: (layer, layers) => {
@@ -464,10 +459,10 @@ try {
     },
   });
   // Grid and axes follow the View menu from the first frame; the object starts hidden.
-  view.setViewOptions(JSON.parse($('hands-view-options').value));
+  view.setViewOptions(JSON.parse(currentHandsPage().view));
   applyDisplay();
   mountViewPreferences();
-} catch (error) { $('hands-view-error').hidden = false; $('hands-view-error').textContent = `3D view unavailable: ${error.message}`; }
+} catch (error) { updateHandsPage({ viewError: `3D view unavailable: ${error.message}` }); }
 // Retained integration API only: no recorder nodes or legacy tools enter the simplified page.
 const recorder = mountProviderRecorder({ actions: recorderActions(), status: document.createElement('p'), view,
   restoreProfile: async () => { profileKey = ''; const generation = profileGeneration; try { await applyViewProfile(await request('GET'), generation); } catch (error) { message(error.message); } } });
@@ -479,6 +474,8 @@ const session = createHandsSession({ view, replaying: () => recorder.replaying, 
 const recordingFormat = createProviderFormat({ decode: decodeMessage, normalize: handProfile });
 const { mountHandsLiveControls } = await import('./hands-live-controls.js');
 const liveControls = mountHandsLiveControls({ session, view, load: () => request('GET'),
+  page: { animationValues: ANIMATION_CHOICES.map(choice => choice.value), openSetup: () => currentHandsPage().on.selectTab('setup'),
+    patchAnimation(patch) { const shown = currentHandsPage().animation; if (Object.entries(patch).some(([name, value]) => shown[name] !== value)) updateHandsPage({ animation: { ...shown, ...patch } }); } },
   onTracking: tracking => { if (tracking?.text === displayTracking?.text && tracking?.tone === displayTracking?.tone) return; displayTracking = tracking; renderDisplayChoices(); } });
 export const handsPage = { get view() { return view; }, get snapshot() { return snapshot; }, recorder, session, recordingFormat, request };
 const events = new EventSource('/api/events');

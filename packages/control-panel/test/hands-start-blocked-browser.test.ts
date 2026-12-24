@@ -8,12 +8,12 @@ import { BROWSER_STARTUP_MS } from './browser-launch.ts';
 test('Start stays clickable and a click explains why Hands cannot start, in a corner toast with Open Setup', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 30000 }, async () => {
   const server = http.createServer((req, res) => { void (async () => {
     if (/^\/[\w-]+\.(js|css)$/.test(req.url ?? '')) { res.setHeader('content-type', req.url!.endsWith('.css') ? 'text/css' : 'text/javascript'); res.end(await fs.readFile(new URL(`../ui${req.url}`, import.meta.url))); return; }
-    res.setHeader('content-type', 'text/html'); res.end(`<link rel="stylesheet" href="/design-system.css"><div class="hands-adjustment-tabs"><button data-tab="setup" onclick="window.setupOpened=true">Setup</button></div>
+    res.setHeader('content-type', 'text/html'); res.end(`<link rel="stylesheet" href="/design-system.css">
       <label><select id="hands-provider"><option value="">Choose a provider</option><option value="core/fixture">Fixture</option></select></label><b id="hands-tracking-fps"></b><div id="hands-view-empty"><span></span></div><script type="module">
       import {mountHandsLiveControls} from '/hands-live-controls.js';
       window.session={active:false,stopping:false,subscribeLifecycle(fn){window.update=fn;return()=>{}},async status(){return {supported:true,owns:false,busy:false}}};
       window.providers={selected:null,revision:'r',registryRevision:'g',providers:[{owner:'core',id:'fixture',available:true,transport:'native'}]};
-      window.mount=()=>{window.controls=mountHandsLiveControls({session,view:{profile:{}},load:async()=>structuredClone(providers)})};mount();window.ready=true;
+      window.mount=()=>{window.controls=mountHandsLiveControls({session,view:{profile:{}},load:async()=>structuredClone(providers),page:{openSetup(){window.setupOpened=true}}})};mount();window.ready=true;
     </script>`);
   })().catch(error => { res.statusCode = 500; res.end(error.message); }); });
   await new Promise<void>(r => server.listen(0, '127.0.0.1', r));

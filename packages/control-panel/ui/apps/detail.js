@@ -470,7 +470,7 @@ async function openHandsAdjust(presetId, presetName) {
   });
   // Layers: the Hands module's Layers tab as a third tab (same picker, cards, settings; saved and delivered the same way).
   // The tab keeps its `mesh` key, so a saved tab order still applies.
-  const root = dialog.querySelector('#hands-adjust-root'), tabs = root.previousElementSibling;
+  const root = dialog.querySelector('#hands-adjust-root'), tabs = root.previousElementSibling?.querySelector('[role="tablist"]');
   const geometryTab = tabs?.querySelector('[data-tab="geometry"]');
   if (!geometryTab) { body.style.visibility = ''; done(); return; }  // the editor always renders its tab strip
   const prefix = geometryTab.id.replace(/-tab-geometry$/, '');

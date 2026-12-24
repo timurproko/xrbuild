@@ -2,7 +2,7 @@
 // Display tab. hands.js builds the model from the page's state (the provider, the filter and mesh layers, tracking and
 // layer status) and publishes it; these components only draw it and report a toggle.
 import { flushSync } from 'react-dom';
-import { drawInto } from '../draw.tsx';
+import { Checkbox, CollapseButton } from '../design-system/index.ts';
 import { useStoredFlag } from '../storage.ts';
 import { createStore, useStore } from '../store.ts';
 
@@ -55,10 +55,8 @@ export function DisplayWidget() {
     <div id="hands-display" className="hands-display-widget" role="group" aria-labelledby="hands-display-title" data-collapsed={collapsed ? '' : undefined}>
       <div className="hands-display-head">
         <span id="hands-display-title" className="label">Display</span><span id="hands-display-count" className="hands-display-count"><DisplayCount model={model} /></span>
-        <button id="hands-display-toggle" type="button" className="xrb-icon-button card-collapse hands-display-toggle" aria-expanded={!collapsed} aria-controls="hands-display-choices"
-          aria-label={`${collapsed ? 'Show' : 'Hide'} display options`} data-tooltip={collapsed ? 'Show' : 'Hide'} onClick={() => model?.setCollapsed(!collapsed)}>
-          <span className="card-chevron" aria-hidden="true" />
-        </button>
+        <CollapseButton id="hands-display-toggle" className="hands-display-toggle" name="hands-display" controls="hands-display-choices" collapsed={collapsed} label="display options" verbs={['Hide', 'Show']}
+          onToggle={() => model?.setCollapsed(!collapsed)} />
       </div>
       {/* No defaultValue: React writes it back into a hidden input's value on every redraw, which would undo the
           page's latest choice. The page owns this value and reads an empty field as the default, skeleton and mesh. */}
@@ -93,26 +91,15 @@ function DisplayChoices({ model }: { model: DisplayModel | null }) {
 }
 
 /** The Display tab's own checkboxes: the same choices, named by provider and layer. */
-function DisplayToggles() {
+export function DisplayToggles() {
   const { model } = useStore(displayStore);
   if (!model) return null;
   return (
-    <>
+    <div id="hands-display-show" className="hands-display-toggles" role="group" aria-label="Display">
       {model.groups.flatMap(group => group.choices).map(choice => (
-        <label key={choice.key} className="toggle" data-tooltip={choice.ready ? undefined : hint(choice)}>
-          <input type="checkbox" data-show-choice={choice.key} checked={isOn(model, choice)} disabled={!choice.ready} onChange={event => model.toggle(choice.key, event.target.checked)} />
-          {` ${choice.label}`}
-        </label>
+        <Checkbox key={choice.key} label={choice.label} data-show-choice={choice.key} hint={choice.ready ? undefined : hint(choice)} checked={isOn(model, choice)} disabled={!choice.ready}
+          onChange={event => model.toggle(choice.key, event.target.checked)} />
       ))}
-    </>
+    </div>
   );
-}
-
-/** Puts the Display tab's checkboxes first in `panel` (the adjustment editor draws the rest of the tab). */
-export function mountDisplayToggles(panel: Element): () => void {
-  const field = document.createElement('div');
-  field.className = 'xrb-field-label';
-  const dispose = drawInto(field, <div id="hands-display-show" className="hands-display-toggles" role="group" aria-label="Display"><DisplayToggles /></div>);
-  panel.prepend(field);
-  return dispose;
 }

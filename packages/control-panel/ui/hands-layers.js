@@ -1,9 +1,8 @@
 // The Layers tab: one Add layer picker for the skeleton layers (Smoothing, Constraints) and the hand mesh, a card per added layer, under a
 // heading for each layer type. Skeleton cards are listed in run order, and dragging one (or its grip's arrow keys) changes that order.
 // Every card collapses, and stays as it was left. The Hands page and the Hands dialog on the Apps page both mount it, each with its own requests.
-import { refreshDropdown } from './design-system.js';
 import { mountHandsPostprocessing } from './hands-postprocessing.js';
-import { drawLayersFrame } from './react/hands/layers.tsx';
+import { drawLayersFrame, publishLayerPicker } from './react/hands/layers.tsx';
 import { projectSlot, keyOf, slotOf, SLOT_DEFAULT, LAYER_COLORS, layerColorKey } from './hands-layer-slots.js';
 import { isPanelUnavailable } from './navigation.js';
 import { toast } from './toast.js';
@@ -26,12 +25,12 @@ function readCollapsed(storage) {
  */
 export function mountHandLayers(container, { correction: correctionOptions = {}, mesh: meshOptions = {}, onNeedsSetup = () => {}, jointAxes = false } = {}) {
   container.classList.add('hands-layers');
+  // The Hands page draws the frame with itself; the Apps dialog's container is empty until here.
   const disposeFrame = container.querySelector('#hands-layer-picker') ? null : drawLayersFrame(container);
   const doc = container.ownerDocument, storage = doc.defaultView?.localStorage;
   const find = id => container.querySelector(`#${id}`);
   const smoothingRoot = find('hands-correction-root'), constraintsRoot = find('hands-constraints-root'), meshRoot = find('hands-postprocessing-root');
   const skeletonGroup = container.querySelector('[data-layer-group="skeleton"]');
-  const picker = find('hands-layer-picker'), pickerValue = find('hands-layer-value'), none = find('hands-post-empty'), empty = find('hands-layers-empty');
   const serialize = correctionOptions.serialize ?? (operation => operation());
   // A preset being chosen or a panel restart takes no edit (panel-away.js).
   const paused = () => !!doc.xrbPanelRestarting || !!doc.xrbHandsSwitching;
@@ -99,8 +98,6 @@ export function mountHandLayers(container, { correction: correctionOptions = {},
   // A refresh with the page's own read of the stack goes to a card as the choice it edits.
   const viewOf = (editor, slot) => new Proxy(editor, { get: (target, name) => name === 'refresh' ? (data, options) => { settle(data); return target.refresh(projectSlot(data, slot), options); } : target[name] });
   const mesh = mountHandsPostprocessing(meshRoot, { ...meshOptions, title: shortLayerName, onLayer: layer => { cards(); meshOptions.onLayer?.(layer); } });
-  // With no layer plugin at all the tab shows a short note instead of an empty picker.
-  const showNone = () => { none.hidden = !meshRoot.hidden || !smoothingRoot.hidden || !constraintsRoot.hidden; };
   // Each section still owns its layers: a pick goes to that section's own (hidden) picker, which adds the layer as before.
   // A skeleton layer is added beside the others, so once added it is greyed in the picker (its card removes it); a hand mesh layer replaces the running one.
   const section = (root, kind, extra) => ({ root, layers: `[data-${kind}-layers]`, value: `[data-${kind}-layer-value]`, card: root.querySelector(`[data-${kind}-layer]`),
@@ -124,30 +121,25 @@ export function mountHandLayers(container, { correction: correctionOptions = {},
         if (value?.value === key) { checked.push(key); if (section.skeleton) added.push(key); }
       }
     }
-    picker.dataset.options = options.join('|'); picker.dataset.labels = JSON.stringify(labels);
-    picker.dataset.groups = JSON.stringify(groups); picker.dataset.checked = checked.join('|'); picker.dataset.disabled = added.join('|');
-    picker.hidden = !options.length; pickerValue.value = ''; refreshDropdown(picker);
     const shownCards = sections.some(section => !section.root.hidden && section.card.hidden === false);
-    empty.hidden = picker.hidden || shownCards;
-    showNone(); cards();
+    publishLayerPicker({ options, labels, groups, checked, disabled: added, choose: pick, beforeOpen: sync,
+      none: meshRoot.hidden && smoothingRoot.hidden && constraintsRoot.hidden, empty: !!options.length && !shownCards });
+    cards();
     const needs = needsSetup();
     if (needs !== reported) { reported = needs; onNeedsSetup(needs); }
   };
-  // Re-read before the list opens, and whenever a section re-renders its choices.
-  picker.addEventListener('pointerdown', sync, { capture: true }); picker.addEventListener('keydown', sync, { capture: true });
+  // The picker re-reads before its list opens (`beforeOpen`), and a section re-rendering its choices does too.
   const observer = new MutationObserver(sync);
   for (const section of sections) observer.observe(section.root, { attributes: true, subtree: true, attributeFilter: ['hidden', 'data-options', 'data-labels', 'data-prerequisite'] });
-  const pick = () => {
-    const key = pickerValue.value; if (!key) return;
-    if (paused()) { pickerValue.value = ''; return; }
+  function pick(key) {
+    if (!key || paused()) return;
     for (const section of sections) {
       const layers = section.root.querySelector(section.layers), value = section.root.querySelector(section.value);
       if (!value || !layers?.dataset.options.split('|').includes(key)) continue;
       value.value = key; value.dispatchEvent(new Event('change', { bubbles: true })); break;
     }
     sync();
-  };
-  pickerValue.addEventListener('change', pick);
+  }
   const sectionOf = element => sections.find(section => section.root.contains(element));
   /** The skeleton cards shown, in the order they stand. */
   const skeletonCards = () => [...skeletonGroup.children].map(sectionOf).filter(section => section?.skeleton && !section.root.hidden && !section.card.hidden);
@@ -229,7 +221,7 @@ export function mountHandLayers(container, { correction: correctionOptions = {},
     correction: viewOf(smoothing, 'smoothing'), constraints: viewOf(constraints, 'constraints'), mesh,
     correctionRoot: smoothingRoot, constraintsRoot, meshRoot, needsSetup,
     dispose() {
-      observer.disconnect(); pickerValue.removeEventListener('change', pick);
+      observer.disconnect();
       for (const [type, listener] of listeners) container.removeEventListener(type, listener);
       smoothing.dispose?.(); constraints.dispose?.(); mesh.dispose?.(); disposeFrame?.();
     },
