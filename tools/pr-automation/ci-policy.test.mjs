@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import { requiredProblems } from './required.mjs';
 import { discoverTests, hashedShard, planProblems, readMap, shardFiles, unlistedFiles } from './control-panel-shards.mjs';
 
-const ci = readFileSync(new URL('../../.github/workflows/ci.yml', import.meta.url), 'utf8');
+const ci = readFileSync(new URL('../../.github/workflows/ci.yml', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
 const triage = readFileSync(new URL('../../.github/workflows/nightly-triage.yml', import.meta.url), 'utf8');
 const delivery = readFileSync(new URL('../../.github/workflows/delivery.yml', import.meta.url), 'utf8');
 
@@ -128,7 +128,7 @@ test('the full host build is scheduled only at night or by explicit dispatch', (
 });
 
 test('every CI test command runs inside one managed run', () => {
-  const ci = readFileSync(new URL('../../.github/workflows/ci.yml', import.meta.url), 'utf8');
+  const ci = readFileSync(new URL('../../.github/workflows/ci.yml', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
   assert.doesNotMatch(ci, /\bnode --test\b/, 'direct node --test bypasses the managed run');
   for (const command of ['run.mjs --exec -- pnpm test:embedded', 'run.mjs --exec -- node native/prerequisite-tests/dialog-help.fixture.mjs']) assert.ok(ci.includes(command), command);
 });
@@ -379,7 +379,7 @@ test('each control-panel shard restores the mesh supervisor build by a key over 
   }
 });
 
-const lanes = readFileSync(new URL('../../.github/workflows/ci-lanes.yml', import.meta.url), 'utf8');
+const lanes = readFileSync(new URL('../../.github/workflows/ci-lanes.yml', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
 
 // Manual lanes run one lane or back-to-back files, dispatch only, and publish no CI required check.
 test('manual lanes are dispatch-only, take lane, files and rounds, and publish no CI required check', () => {

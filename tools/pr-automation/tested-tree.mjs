@@ -1,7 +1,7 @@
 // Decides whether a push to main may skip the heavy CI jobs: its tree must equal the tree of a pull request run whose
 // CI required passed with every heavy job run. Any lookup failure runs everything.
 import { execFileSync } from 'node:child_process';
-import { appendFileSync, existsSync, mkdtempSync, readFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 const SHARDS = 6;
@@ -36,7 +36,8 @@ function gh(args) {
 }
 
 function downloadTree(repo, runId, runTemp) {
-  const dir = mkdtempSync(join(runTemp, `tested-tree-${runId}-`));
+  const dir = join(runTemp, `tested-tree-${runId}`);
+  mkdirSync(dir, { recursive: true });
   try {
     execFileSync('gh', ['run', 'download', String(runId), '-R', repo, '-n', 'tested-tree', '-D', dir], { stdio: 'pipe' });
   } catch {
