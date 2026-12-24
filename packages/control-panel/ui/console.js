@@ -502,7 +502,10 @@ export function mountConsole(doc = document, { barView = null, origin = location
     renderLogs();
   }
   const readActivity = () => get('/api/activity').then(({ entries }) => { activity = [...entries, ...activity.filter(e => !entries.some(x => x.id === e.id))]; renderLogs(); });
-  const jobsReady = pageReady.then(readJobs);
+  // A page whose own content needs the jobs (Apps) starts that read itself instead of waiting for the page to be shown:
+  // waiting on each other ended only when the fallback timer fired. The run log, activity and event stream still wait.
+  let startJobsNow = () => {};
+  const jobsReady = Promise.race([pageReady, new Promise(resolve => { startJobsNow = resolve; })]).then(readJobs);
   jobsReady.catch(() => {});
   const runReady = pageReady.then(readRun).catch(() => {});
   const activityReady = pageReady.then(readActivity).catch(() => {});
@@ -602,6 +605,8 @@ export function mountConsole(doc = document, { barView = null, origin = location
       return latest;
     },
     jobsReady, runReady, activityReady, refreshData,
+    /** Starts the jobs read now; the page asks when its own content needs it before the page is shown. */
+    startJobsNow: () => startJobsNow(),
     /** Lists a line this page just added to /api/activity: it can land between the first read and the stream's connection. */
     addActivity,
     debug,

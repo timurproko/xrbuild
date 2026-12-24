@@ -38,3 +38,21 @@ test('real Apps load renders cards and icons, and Open JSON uses each selected m
     assert.deepEqual(await evaluate('globalThis.__errors'), []);
   });
 });
+
+// Source: the Apps load waited on the console's jobs read while that read waited for the page to be shown, so every load ended only when whenPageReady's 3,000 ms fallback fired.
+test('Apps asks for /api/jobs and shows well before the console startup fallback', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
+  const root = await temporaryDirectory(t, { prefix: 'app-panel-fallback' }), core = path.join(root, 'core'), workspace = path.join(root, 'workspace');
+  await fs.mkdir(core);
+  const dir = path.join(workspace, 'projects/unsorted', 'modern'); await fs.mkdir(dir, { recursive: true });
+  await fs.writeFile(path.join(dir, 'app.json'), JSON.stringify({ name: 'modern', kind: 'app', entry: 'dist', inputs: ['mouse'] }));
+  const server = createServer({ repo: core, workspace, port: await freePort() });
+  await new Promise<void>(resolve => server.server.listen(server.port, '127.0.0.1', resolve));
+  onTeardown(t, () => server.close());
+  await withBrowser(async ({ navigate, evaluate }) => {
+    await navigate(server.url, `document.querySelectorAll('#projects .proj').length===1`);
+    const { shownAt, jobsAt } = await evaluate(`({ shownAt: performance.now(), jobsAt: performance.getEntriesByType('resource').find(e => new URL(e.name).pathname === '/api/jobs')?.startTime ?? null })`);
+    assert.notEqual(jobsAt, null, '/api/jobs was requested');
+    assert.ok(jobsAt < 2000, `/api/jobs requested at ${Math.round(jobsAt)} ms, not after the 3,000 ms fallback`);
+    assert.ok(shownAt < 2500, `Apps shown at ${Math.round(shownAt)} ms, before the 3,000 ms fallback`);
+  });
+});

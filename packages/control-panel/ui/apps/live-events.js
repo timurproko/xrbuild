@@ -209,6 +209,7 @@ initialPage = ['plugins', 'settings'].includes(navigationRequest.page) ? navigat
 
 // The server already painted the destination frame. Hydrate independent surfaces concurrently;
 // projects need workspace identity and job overlays, not packages, native scans or menu discovery.
+activity.startJobsNow();
 jobsReady = activity.jobsReady.catch(report);
 
 identityReady = Promise.all([
