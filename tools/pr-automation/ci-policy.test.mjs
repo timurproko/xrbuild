@@ -355,7 +355,7 @@ test('control-panel selects every path the node job selects', () => {
   for (const glob of config.jobs.node.inputs) assert.ok(config.jobs['control-panel'].inputs.includes(glob), `control-panel selects ${glob}`);
 });
 
-test('the planner config is a global input, so a change to it runs every job', () => {
+test('the planner config is a global input, so a change to it plans every job a pull request runs', () => {
   assert.ok(config.global_inputs.includes('.delivery/ci.json'));
 });
 
