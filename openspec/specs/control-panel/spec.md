@@ -5263,3 +5263,15 @@ When panel or plugin code throws an error that nothing catches, or rejects a pro
 
 - **WHEN** Quit is confirmed and a plugin service throws while closing
 - **THEN** the worker exits and the panel closes
+
+### Requirement: A run can carry host launch options for that run only
+
+The panel's run call SHALL accept `presentNextRefresh` and `syncRender` booleans and pass them to the host as `--present-next-refresh` and `--frame-governor` for that run. A value that is not a boolean SHALL be refused, and no saved setting SHALL change.
+
+#### Scenario: Sync off and the option on for one run
+- **WHEN** a run is requested with `syncRender` false and `presentNextRefresh` true
+- **THEN** the host starts with `--frame-governor=off` and `--present-next-refresh=on`, and the app's saved Sync render with tracking setting is unchanged
+
+#### Scenario: A value that is not a boolean
+- **WHEN** a run is requested with `presentNextRefresh` set to a string
+- **THEN** the call is refused with a message naming the field
