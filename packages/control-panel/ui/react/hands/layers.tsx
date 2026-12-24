@@ -6,7 +6,7 @@ import type { ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import { EmptyState } from '../composites/index.ts';
 import { Section, Select } from '../design-system/index.ts';
-import { createRootMount } from '../mount.tsx';
+import { mountInto } from '../mount.tsx';
 import { createStore, useStore } from '../store.ts';
 
 /** What the Add layer picker offers: every layer the three sections can add, with the group each belongs to. */
@@ -64,8 +64,4 @@ export function LayersFrame(): ReactNode {
 }
 
 /** Draws the frame into a host the Apps page owns; the host becomes a React root, so the design-system enhancers leave it alone. */
-export function drawLayersFrame(container: HTMLElement): () => void {
-  const mount = createRootMount();
-  mount.show(container, <LayersFrame />);
-  return () => { mount.hide(); container.replaceChildren(); };
-}
+export const drawLayersFrame = (container: HTMLElement) => mountInto(container, <LayersFrame />);

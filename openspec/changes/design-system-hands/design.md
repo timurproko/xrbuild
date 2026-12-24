@@ -2,7 +2,7 @@
 
 ## One root, a model and islands
 
-`HandsPage` mounts once through `createRootMount`. Controllers write the page's model with `updateHandsPage(patch)`, which merges and flushes, and read it with `currentHandsPage()`. The three.js canvas, the header run control and frame-rate dock, the view's run and frame-rate slots, the fullscreen button and the presets slot stay plain DOM that a controller owns; each is marked `data-react-island`, which lets the design-system enhancers work inside it, and React renders it once.
+`HandsPage` mounts once through `createRootMount`. Controllers write the page's model with `updateHandsPage(patch)`, which merges and flushes, and read it with `currentHandsPage()`. The three.js canvas, the header run control and frame-rate dock, the view's run and frame-rate slots, and the fullscreen button stay plain DOM that a controller owns; each is marked `data-react-island`, which lets the design-system enhancers work inside it, and React renders it once. `hands-presets.js` adds the presets slot to the tab strip itself.
 
 ## Editors that stay state machines
 

@@ -63,6 +63,9 @@ test('Hands post-processing autosaves independently through real profile APIs an
       await saveHandsState(core, workspace, null, state.revision);
       await choose('workspace:example/surface');
       assert.equal((await readHandsState(core, workspace)).provider, null);
+      // Intent: a bug fix. A select setting of a plugin that cannot run is locked, and its dropdown button must be too.
+      await fs.unlink(path.join(plugin, 'runtime.exe'));
+      await wait(`document.querySelector('[data-mesh-field="quality"]').closest('.dropdown').querySelector('.dropdown-btn').disabled`);
       await fs.unlink(manifest);
       await wait(`document.querySelector('#hands-postprocessing-root').hidden`);
       assert.equal((await readHandsState(core, workspace)).raw.postprocessing && (await readHandsState(core, workspace)).provider, null);

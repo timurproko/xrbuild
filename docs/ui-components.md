@@ -118,8 +118,8 @@ before `hands.js` runs. `#hands-app` is `display: contents`, so the header and w
   (`AdjustmentsForm`, `PostprocessingForm`, `LayersFrame`, shared with the Apps Hands dialog). The Add layer dropdown and its empty
   states are published through `publishLayerPicker`.
 - Islands a controller owns stay plain DOM inside the root and carry `data-react-island`: the three.js canvas, the header run control
-  and frame-rate dock, the view's run and frame-rate slots, the fullscreen button and the presets slot. The marker lets the
-  enhancers work inside them; React renders them once. `hands-layout.js` still measures the header and writes `hidden` and
+  and frame-rate dock, the view's run and frame-rate slots, and the fullscreen button. The marker lets the enhancers work
+  inside them and React renders them once; `hands-presets.js` adds one more, the presets slot, to the tab strip. `hands-layout.js` still measures the header and writes `hidden` and
   `data-icon-tabs` itself.
 - A script draws a React tree into a host element it owns with `mountInto(host, node)` (`react/mount.tsx`), which draws once as a root and returns what
   removes it. `drawInto` (`react/draw.tsx`) stays for the dialogs and menus that enhancers still finish; the Hands page uses neither's old contract.
