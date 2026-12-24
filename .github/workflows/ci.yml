@@ -4,7 +4,8 @@ name: CI
 # requires. A draft runs the light jobs and public build gates; marking it ready runs the rest. A ready pull request that adds
 # an unarchived OpenSpec change runs only the light jobs until the delivery bot archives it; CI required fails meanwhile.
 # Body/title edits and label changes do not restart CI. A push to main skips the heavy jobs when its tree already passed on
-# its merged pull request. The nightly schedule and explicit dispatch also build and test the native host. Delivery
+# its merged pull request. The nightly schedule, and a dispatch that sets the native input, also build and test the
+# native host. Delivery
 # rules are not checked here: the shared Delivery workflow publishes its own check. Manual lanes run in ci-lanes.yml.
 on:
   pull_request:
@@ -15,14 +16,20 @@ on:
   schedule:
     - cron: '17 1 * * *'
   workflow_dispatch:
+    inputs:
+      native:
+        description: Also build and test the native host (about an hour on Windows)
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
-# A new push to a PR cancels its older run; runs on main (push, nightly, dispatch) each get their own group, so every
+# A new push to a branch cancels its older run, whether the run came from its pull request or from a dispatch on it, so
+# a stale run never keeps queuing Windows jobs. Runs on main (push, nightly, dispatch) each get their own group, so every
 # commit on main is checked to the end.
 concurrency:
-  group: ${{ github.event_name == 'pull_request' && format('ci-pr-{0}', github.event.pull_request.number) || format('ci-run-{0}', github.run_id) }}
+  group: ${{ github.event_name == 'pull_request' && format('ci-branch-{0}', github.head_ref) || (github.event_name == 'workflow_dispatch' && github.ref_name != github.event.repository.default_branch && format('ci-branch-{0}', github.ref_name)) || format('ci-run-{0}', github.run_id) }}
   cancel-in-progress: true
 
 jobs:
@@ -309,7 +316,7 @@ jobs:
     name: Host build and tests
     needs: [changes]
     # Deliberately skip every PR and main push; a dispatch can check a sensitive change before merge.
-    if: needs.changes.outputs.ready == 'true' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+    if: needs.changes.outputs.ready == 'true' && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.native))
     runs-on: windows-latest
     env:
       XRB_TEST_DESKTOP_RUNNER: ${{ github.workspace }}/.artifacts/prerequisite-native/Release/prerequisite-desktop-runner.exe
@@ -434,4 +441,5 @@ jobs:
       - env:
           NEEDS: ${{ toJSON(needs) }}
           EVENT: ${{ github.event_name }}
+          NATIVE: ${{ inputs.native }}
         run: node tools/pr-automation/required.mjs

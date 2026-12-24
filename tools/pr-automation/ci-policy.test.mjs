@@ -75,7 +75,12 @@ test('only code and readiness events start PR CI; Delivery retains description e
   assert.doesNotMatch(ci, /pull_request\.(title|body)|GITHUB_EVENT_PATH/);
   assert.match(delivery, /^  pull_request_target:\r?\n    types: \[opened, synchronize, ready_for_review, converted_to_draft, reopened, edited, closed, auto_merge_enabled, auto_merge_disabled\]$/m);
   assert.match(ci, /cancel-in-progress: true/);
-  assert.ok(ci.includes("format('ci-pr-{0}', github.event.pull_request.number)"));
+  // A newer push cancels an older run of the same branch, from its pull request or a dispatch; main keeps one group per run.
+  const group = ci.match(/^  group: \$\{\{ (.+) \}\}$/m)?.[1];
+  const groupOf = github => new Function('github', 'format', `return ${group};`)({ run_id: 7, ...github, event: { repository: { default_branch: 'main' } } }, (text, ...values) => text.replace(/\{(\d)\}/g, (_, i) => values[i]));
+  assert.equal(groupOf({ event_name: 'pull_request', head_ref: 'feature-a' }), 'ci-branch-feature-a');
+  assert.equal(groupOf({ event_name: 'workflow_dispatch', ref_name: 'feature-a' }), 'ci-branch-feature-a');
+  for (const event_name of ['push', 'schedule', 'workflow_dispatch']) assert.equal(groupOf({ event_name, ref_name: 'main' }), 'ci-run-7', event_name);
 });
 
 test('cancelled aggregates skip, while failures and intentional skips still reach the existing validator', () => {
@@ -102,9 +107,9 @@ test('the full host build is scheduled only at night or by explicit dispatch', (
   const native = job('native');
   assert.match(native, /needs: \[changes\]/);
   const gate = native.match(/^    if: (.+)$/m)?.[1];
-  assert.equal(gate, "needs.changes.outputs.ready == 'true' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')");
+  assert.equal(gate, "needs.changes.outputs.ready == 'true' && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.native))");
   // The gate is independent of changed paths: native-only and CI-only PRs both skip the host.
-  const runsNative = (event, draft = false) => (event !== 'pull_request' || !draft) && (event === 'schedule' || event === 'workflow_dispatch');
+  const runsNative = (event, draft = false, native = false) => (event !== 'pull_request' || !draft) && (event === 'schedule' || (event === 'workflow_dispatch' && native));
   for (const [event, draft, changed, selected] of [
     ['pull_request', true, ['native/host/CMakeLists.txt'], false],
     ['pull_request', false, ['native/host/CMakeLists.txt'], false],
@@ -112,9 +117,9 @@ test('the full host build is scheduled only at night or by explicit dispatch', (
     ['push', false, ['native/host/CMakeLists.txt'], false],
     ['schedule', false, [], true],
     ['workflow_dispatch', false, [], true],
-  ]) assert.equal(runsNative(event, draft), selected, `${event} (${changed.join(', ') || 'no changes'}, draft=${draft})`);
+  ]) assert.equal(runsNative(event, draft, true), selected, `${event} (${changed.join(', ') || 'no changes'}, draft=${draft})`);
   assert.match(ci, /cron: '17 1 \* \* \*'/);
-  assert.match(ci, /^  workflow_dispatch:$/m);
+  assert.match(ci, /^  workflow_dispatch:\n    inputs:\n      native:\n[\s\S]*?default: false/m);
   assert.match(native, /uses: actions\/cache@/);
   assert.match(native, /^          path: \.cache\/native-deps$/m, 'the fetched core native dependencies are cached from .cache/native-deps');
   assert.ok(native.includes('key: native-deps-${{ hashFiles('));
@@ -166,9 +171,11 @@ test('fast PR checks remain path-selected and the required check accepts only in
     assert.ok(requiredProblems({ ...ready, [name]: { ...ready[name], result: 'failure' } }, 'pull_request').length, `${name}: real failure`);
   }
   for (const event of ['schedule', 'workflow_dispatch']) {
-    assert.deepEqual(requiredProblems({ ...ready, native: { result: 'success' } }, event), []);
-    assert.ok(requiredProblems({ ...ready, native: { result: 'failure' } }, event).length, `${event}: real host failure`);
+    assert.deepEqual(requiredProblems({ ...ready, native: { result: 'success' } }, event, true), []);
+    assert.ok(requiredProblems({ ...ready, native: { result: 'failure' } }, event, true).length, `${event}: real host failure`);
   }
+  assert.deepEqual(requiredProblems(ready, 'workflow_dispatch'), []);
+  assert.ok(requiredProblems({ ...ready, native: { result: 'success' } }, 'workflow_dispatch').length);
   for (const node of ['true', 'false']) for (const embedded of ['true', 'false']) {
     const selected = { ...ready, changes: { result: 'success', outputs: { ready: 'true', hold: 'false', node, embedded } },
       node: { result: node === 'true' ? 'success' : 'skipped' }, 'control-panel': { result: node === 'true' ? 'success' : 'skipped' },
