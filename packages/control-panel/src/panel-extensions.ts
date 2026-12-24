@@ -143,16 +143,17 @@ export class PanelExtensions {
       } catch (error) { this.problems.push(`${owner.key}: ${(error as Error).message}`); }
     }
   }
-  async status() {
-    await this.refresh();
+  async status({ reconcile = true } = {}) {
+    if (reconcile) await this.refresh();
     return { version: 1, extensions: [...this.loaded.values()].map(e => e.descriptor), problems: this.problems };
   }
-  async handle(req: IncomingMessage, res: ServerResponse): Promise<boolean> {
+  /** Without reconcile, the request is answered from the extensions already loaded, without reading their declarations. */
+  async handle(req: IncomingMessage, res: ServerResponse, { reconcile = true } = {}): Promise<boolean> {
     const pathname = new URL(req.url ?? '/', 'http://localhost').pathname;
-    if (pathname === '/api/panel-extensions' && req.method === 'GET') { sendJson(res, 200, await this.status()); return true; }
+    if (pathname === '/api/panel-extensions' && req.method === 'GET') { sendJson(res, 200, await this.status({ reconcile })); return true; }
     const asset = pathname.startsWith('/panel-extensions/'), api = pathname.startsWith('/api/panel-extensions/');
     if (!asset && !api) return false;
-    await this.refresh();
+    if (reconcile) await this.refresh();
     if (this.closed) throw new HttpError(503, 'Panel extensions are closed');
     const prefix = asset ? '/panel-extensions/' : '/api/panel-extensions/';
     const at = pathname.indexOf('/', prefix.length);
