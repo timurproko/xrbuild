@@ -2,34 +2,16 @@
 // getting answers until it showed Session closed. Large files now go to worker threads: these tests hold that the
 // panel's thread stays free while they are checked, and that digests and verdicts are the same as before.
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { performance } from 'node:perf_hooks';
-import { test, type TestContext } from 'node:test';
+import { test } from 'node:test';
 import { temporaryDirectory } from '@xr-build/test-runner/temp';
 import { checkedCopy, digest } from '../src/package-content.ts';
 import { deliveryFindings } from '../src/delivery-gates.ts';
 import { rangeDigest } from '../src/mesh-archive.ts';
 import { scanOnWorker, WORKER_BYTES } from '../src/byte-workers.ts';
-
-const MiB = 1024 * 1024;
-const sha256 = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex');
-
-/**
- * A plugin's model file well above WORKER_BYTES: bytes no decoding reads as text, an author path in UTF-16 at an odd
- * offset and the build tool's name across a 1 MiB read boundary.
- */
-async function largePlugin(t: TestContext, size = 24 * MiB) {
-  const root = await temporaryDirectory(t, { prefix: 'byte-workers' });
-  const bytes = Buffer.alloc(size);
-  for (let i = 0; i < size; i++) bytes[i] = 0x80 | (i * 31 & 0x7f);
-  Buffer.from('C:\\Users\\author\\build\\tracker.pdb\0', 'utf16le').copy(bytes, 9 * MiB + 1);
-  Buffer.from('xrb_tracker', 'latin1').copy(bytes, 17 * MiB - 4);
-  const relative = 'plugins/tracker/model.bin', file = path.join(root, relative);
-  await fs.mkdir(path.dirname(file), { recursive: true }); await fs.writeFile(file, bytes);
-  return { root, file, relative, bytes, declared: { [relative]: sha256(bytes) } };
-}
+import { largePlugin, MiB, sha256 } from './fixtures/large-plugin.ts';
 
 test('large files hash, copy and scan to the same digests and findings as their bytes give', async t => {
   const f = await largePlugin(t);

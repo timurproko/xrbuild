@@ -190,7 +190,10 @@ mechanism and does not untrack an existing file. In a separately approved privat
 
 Loaded plugin services are not a prerequisite for Git recovery: stale JS, missing runtimes and restart-required
 service discovery do not veto either repository's attempt. Active plugin mutation/consumption, settings writes,
-cache maintenance, desktop setup, running/starting apps, another job or panel shutdown still exclude Update.
+cache maintenance, desktop setup, Hands capture, another job or panel shutdown still exclude Update.
+Pressing Update while an app runs or starts is not refused: the panel fetches origin at once, shows **Update waiting**
+in the status bar and moves nothing the app uses (no checkout, install or rebuild). When the app stops, the rest of
+Update runs by itself and the panel restarts as usual; the next Run uses the new core. No dialog or notice appears.
 After the desktop-busy check, Update reserves its job synchronously before any status/Git await; native launches,
 browser previews and a second Update honor that reservation. An older status read drains first; later status
 requests reuse the cache while Update runs (before the first snapshot they return only the updating flag).

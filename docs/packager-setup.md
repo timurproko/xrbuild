@@ -90,7 +90,7 @@ The runtime must come from the current reviewed, sealed managed host producer or
 
 ## Reviewed external-tool operations
 
-Raw `spawn`, `exec`, `execFile`, worker creation and native addon loading remain forbidden in target builds. Use the fixed `archiveVerifiedFolder(folder, file)` capability for ZIP output: it accepts checked paths, not a shell command, and archives the complete directory including hidden files.
+Raw `spawn`, `exec`, `execFile`, worker creation and native addon loading remain forbidden in target builds. Core's own file workers, which hash, copy and scan package files above 4 MiB, start outside the boundary and work only on files the build opened or checked inside it. Use the fixed `archiveVerifiedFolder(folder, file)` capability for ZIP output: it accepts checked paths, not a shell command, and archives the complete directory including hidden files.
 
 A trusted packager needing signing or native build/device tools may additionally implement `prepare(input)`. This is a resolve-time hook, before target execution, not an installation hook. It must validate the explicitly provisioned toolchain and signing identity (already prepared by the explicit Build hook when needed), bind commands/arguments to this invocation's immutable metadata and output paths, and return named **zero-argument** operations:
 

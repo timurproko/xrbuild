@@ -438,6 +438,8 @@ async function startAndFollowJob(origin, route, placeholder, options, label, set
     const response = await fetch(new URL(route, safe), options.all ? {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify({all: true})} : {method: 'POST'});
     const body = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(body.error || `${label} failed (${response.status})`);
+    // An Update pressed while an app runs is accepted and waits: the status bar says so; no dialog or notice.
+    if (body.queued) { progress.close({ restart: false }); return null; }
     started = body;
     progress.render(started);
     options.onJob?.(started);

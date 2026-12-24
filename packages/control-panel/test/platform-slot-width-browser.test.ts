@@ -43,7 +43,8 @@ test('paired slot width uses only min-width; main geometry survives surfaces, na
     await until(`parseFloat(document.querySelector('[data-choice="webxr:"]').style.minWidth)===${original}`);
     await evaluate(`window.__slotProbes=0;new MutationObserver(records=>{for(const r of records)for(const n of r.addedNodes)if(n.tagName==='BUTTON'&&n.style.left==='-10000px')window.__slotProbes++;}).observe(document.body,{childList:true})`);
     await send('Emulation.setDeviceMetricsOverride', { width: 760, height: 1100, deviceScaleFactor: 1.25, mobile: false });
-    await until(`window.__slotProbes>0`);
-    const zoomRun = await metrics(); await surface('build'); const zoomBuild = await metrics(); assert.equal(zoomBuild.total, zoomRun.total);
+    // A zoom-only change keeps the window width, so no resize event arrives; the next render measures at the new zoom.
+    await surface('build'); await until(`window.__slotProbes>0`);
+    const zoomBuild = await metrics(); await surface('display'); const zoomRun = await metrics(); assert.equal(zoomBuild.total, zoomRun.total);
   });
 });

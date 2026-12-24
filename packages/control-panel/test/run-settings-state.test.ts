@@ -301,3 +301,28 @@ test('a Reset during an older read does not show that read\'s failure while the 
   fresh.reject(unreadable);
   await Promise.all([reset, first]);
 });
+
+// A change notice that arrived while an app's first read was under way started no read, so the page kept the settings and
+// receipt from before the change, and the next Run or Build presented that receipt for the panel to refuse.
+for (const [notice, announce] of [
+  ['A notice for every app', (settings: any) => settings.reloadAll({ forReceipt: true })],
+  ['A notice for this app', (settings: any) => settings.refresh('a', { forReceipt: true })],
+] as const) {
+  test(`${notice} during the app's first read reads again once that read answers`, { timeout: 3000 }, async () => {
+    const view = (fullscreen: boolean, revision: string) => ({ platform: 'desktop', values: { general: { fullscreen } },
+      workingRevision: `w-${revision}`, receipt: { platform: 'desktop', revision } });
+    const beforeChange = Promise.withResolvers<any>();
+    const answers = [() => beforeChange.promise, async () => view(true, 'r2')];
+    let gets = 0;
+    const settings = createRunSettings({ route: id => `/api/projects/${id}`, changed() {}, async request() { return answers[gets++](); } });
+    const first = settings.ensure('a');
+    await flush();
+    assert.equal(gets, 1, 'the first read is under way');
+    const announced = announce(settings);
+    beforeChange.resolve(view(false, 'r1'));
+    await Promise.all([first, announced]);
+    assert.equal(gets, 2, 'the notice reads again after the first read answers');
+    assert.equal(settings.view('a').values.general.fullscreen, true, 'the page shows the settings saved after the change');
+    assert.equal((await settings.receipt('a')).revision, 'r2', 'Run and Build present the receipt of the saved change');
+  });
+}

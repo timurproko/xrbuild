@@ -16,8 +16,9 @@ const escapeHtml = value => String(value).replace(/[&<>"']/g, c => ({ '&': '&amp
  * revision the caller sends, so a list changed elsewhere meanwhile is refused instead of edited.
  * `onChoose(id)` hears a row's click at once, before the wait for a list read still out and before `mutate('select')`;
  * the function it returns is called once that choice has ended, whether it was made or refused.
+ * `readOnRefresh()` says whether `refresh()` without a list reads it again; opening the menu and Retry always read.
  */
-export function mountPresetMenu(slot, { load, mutate, reset, onSelected = async () => {}, onChoose = () => () => {}, onError = () => {}, protectedId = null, readOnlyIds = new Set(), customValues = true, confirmText = () => 'Confirm delete', confirmDelete = false, maxName = 40, classPrefix = 'xrb', label = 'Presets', bound = false, nameProblem = () => null, disabledReason = () => null, waitForInitialLoad = false }) {
+export function mountPresetMenu(slot, { load, mutate, reset, onSelected = async () => {}, onChoose = () => () => {}, onError = () => {}, protectedId = null, readOnlyIds = new Set(), customValues = true, confirmText = () => 'Confirm delete', confirmDelete = false, maxName = 40, classPrefix = 'xrb', label = 'Presets', bound = false, nameProblem = () => null, disabledReason = () => null, waitForInitialLoad = false, readOnRefresh = () => true }) {
   const doc = slot.ownerDocument, events = new AbortController(), signal = events.signal;
   // `label` names the button and its menu (a function is read again on each sync: the Run menu names its platform).
   const name = () => escapeHtml(typeof label === 'function' ? label() : label);
@@ -237,5 +238,5 @@ export function mountPresetMenu(slot, { load, mutate, reset, onSelected = async 
   doc.defaultView.addEventListener('resize', close, { signal });
   void refreshRead();
   syncLock();
-  return { close, refresh(next) { syncLock(); if (next) { readSequence++; state = next; finishInitialLoad(); sync(); if (!editing) render(); } else if (!editing) void refreshRead(); }, dispose() { disposed = true; events.abort(); saveDialog?.remove(); slot.replaceChildren(); } };
+  return { close, refresh(next) { syncLock(); if (next) { readSequence++; state = next; finishInitialLoad(); sync(); if (!editing) render(); } else if (!editing && readOnRefresh()) void refreshRead(); }, dispose() { disposed = true; events.abort(); saveDialog?.remove(); slot.replaceChildren(); } };
 }

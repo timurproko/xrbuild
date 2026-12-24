@@ -8,6 +8,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import { promisify } from 'node:util';
 import { isMainThread, parentPort, Worker, workerData } from 'node:worker_threads';
+import { outsideTargetAccess } from './target-access.ts';
 // Types only: a static import would close an import cycle through package-content.ts. Workers import it on first use.
 import type { PinnedVendorScan, scanDeliveryFile } from './delivery-scan.ts';
 
@@ -33,7 +34,11 @@ let ids = 0, idle: ReturnType<typeof setTimeout> | undefined;
 const pending = () => workers.reduce((sum, entry) => sum + entry.replies.size, 0);
 
 function start(): Entry {
-  const entry: Entry = { worker: new Worker(new URL(import.meta.url), { workerData: { role: 'byte-workers' } }), replies: new Map() };
+  // A target build's boundary refuses every worker started inside it, and a package target hashes and copies its large
+  // files through this pool. The pool is panel work that outlives the build; a worker reads and writes only descriptors
+  // the caller opened, or a path it stat'ed, under that boundary.
+  const worker = outsideTargetAccess(() => new Worker(new URL(import.meta.url), { workerData: { role: 'byte-workers' } }));
+  const entry: Entry = { worker, replies: new Map() };
   entry.worker.on('message', (reply: Reply) => { const settle = entry.replies.get(reply.id); entry.replies.delete(reply.id); settle?.(reply); });
   // A worker that fails or ends fails the work it holds, so a digest or a gate reports it rather than passing it.
   const stopped = (error: Error) => {

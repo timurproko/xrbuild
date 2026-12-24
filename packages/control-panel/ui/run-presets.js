@@ -44,6 +44,9 @@ export function mountRunPresets(slot, { projectId, settings, onError, after = ()
   const menu = mountPresetMenu(slot, {
     classPrefix: 'run', noun: 'Run', onError, bound: true, nameProblem: runPresetNameProblem, disabledReason: () => locked() ? 'Stop the app to change its Run presets' : null, label: () => `${PLATFORM_NAMES[settings.view(projectId)?.platform ?? platform()] ?? ''} Run presets`.trim(),
     load: async () => { await settings.settled(projectId); return view(); },
+    // Settings redraws the menu often (each card render, each run status). Settings that failed and were never read are
+    // read again only when asked, as ensureRunSettings does: otherwise every redraw would send another GET that fails.
+    readOnRefresh: () => !!settings.view(projectId) || !settings.problem(projectId),
     mutate,
     reset: async () => { unlocked(); await settings.clear(projectId); after(); },
   });

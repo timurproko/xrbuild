@@ -1623,9 +1623,9 @@ function shownPlatformChoice(p, view, surface) {
   return surfacePlatformChoice(facts, slot, surface, mapping);
 }
 
-/** Shows every copy of an app the page holds afresh, from what the panel served for it. */
-export function representProject(id) {
-  for (const list of [state.projects, state.archived]) for (const project of list) if (project.id === id && project.served) Object.assign(project, presentProject(project.served));
+/** Shows every copy of an app the page holds afresh, from what the panel served for it. `except` is a copy left as it is. */
+export function representProject(id, except = null) {
+  for (const list of [state.projects, state.archived]) for (const project of list) if (project.id === id && project !== except && project.served) Object.assign(project, presentProject(project.served));
 }
 
 /**

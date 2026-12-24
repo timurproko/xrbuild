@@ -4,6 +4,7 @@ import { execFileSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 import path from 'node:path';
 import { test, type TestContext } from 'node:test';
+import { Worker } from 'node:worker_threads';
 import { withTargetAccess } from '../src/target-access.ts';
 import { temporaryDirectory } from '@xr-build/test-runner/temp';
 
@@ -53,4 +54,10 @@ test('Windows path aliases do not permit verified writes, external reads or link
   await assert.rejects(withTargetAccess('alias-target', f.stage, [f.output], () => fs.readFile(path.join(alias.short, 'output/escape/outside.txt'))), /linked or inaccessible path/);
   assert.equal(await fs.readFile(path.join(f.stage, 'input.txt'), 'utf8'), 'verified bytes');
   assert.equal(await fs.readFile(path.join(f.root, 'outside.txt'), 'utf8'), 'outside bytes');
+});
+
+// docs/packager-setup.md: worker creation stays forbidden in target builds; only core's own file workers start outside them.
+test('a target cannot start a worker inside its build boundary', async t => {
+  const f = await fixture(t);
+  await assert.rejects(withTargetAccess('worker-target', f.stage, [f.output], async () => { new Worker('', { eval: true }); }), /worker refused/);
 });

@@ -197,6 +197,10 @@ test('opening the console on Hands preselects Hands for that opening and shows h
     assert.equal(await evaluate(`!!document.querySelector('#hands-log, #hands-log-panel, #hands-log-clear, .hands-adjustment-tabs [data-tab="log"]')`), false, 'the Hands page has no Log tab of its own');
     await until(`localStorage.getItem('xrb.hands.tab')!=='log'`);
     assert.equal(await evaluate(`document.querySelector('.hands-adjustment-tabs [aria-selected="true"]')?.dataset.tab`), 'setup', 'a remembered Log tab opens the first tab instead');
+    // The dot marks errors that arrive on the console's live stream; one posted before the stream connects comes in with
+    // the history read and lights nothing. The Hands tabs can be drawn before the console connects (it connects when it
+    // starts that read), so post once the read is done and the stream it then listens to is open.
+    await until(`document.xrbConsole.activityReady.then(()=>document.xrbConsole.events?.readyState===1)`);
     await evaluate(`fetch('/api/activity',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({source:'hands',level:'err',text:'Mesh: fixture failure'})})`);
     await until(`!document.querySelector('[data-console-item="log"] .xrb-console-alert').hidden`);
     assert.equal(await evaluate(`document.querySelector('[data-console-item="log"]').getAttribute('aria-label')`), 'Logs (new errors)', 'an error while Logs is unseen marks the Logs item');

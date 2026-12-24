@@ -74,7 +74,7 @@ import { disabledPluginReferences, pluginByReference, pluginEnabled, pluginOwnsP
 import { HttpError, readBody, readJson, sendJson, type EventHub } from './http.ts';
 import { ActivityLog, ActivityRejected } from './activity-log.ts';
 import { cancelBlockedReason, JobFailure, JobRefused, JobRunner, publishCancelState, runProcess, throwIfJobCancelled, type Job, type JobContext } from './jobs.ts';
-import { loadedUpdateRevisions, pendingUpdateWorkspace, runUpdate, updateStatus, type LoadedUpdateRevisions, type UpdateDeps, type UpdateResult, type UpdateStatus } from './update.ts';
+import { fetchUpdateSources, loadedUpdateRevisions, pendingUpdateWorkspace, runUpdate, updateStatus, type LoadedUpdateRevisions, type UpdateDeps, type UpdateResult, type UpdateStatus } from './update.ts';
 import { RemoteUpdates, type RemoteTip } from './remote-updates.ts';
 import { discoverPackagers, discoverPackagersWithCatalog, packagerFor, platformsFor, publishedOnly, targetOf, validSetupStatus, type BuildTarget, type IdentityField, type PackagerDiscovery, type PackagerSetupStatus, type RoleSelection } from './packagers.ts';
 import { declaredCapabilities, runRegistryOf, type RunRegistry } from './run-declarations.ts';
@@ -303,6 +303,7 @@ interface PublicationSelection { handPolicy: 'off' | 'native' | 'webxr'; handPro
 const dependencyOwners = (needs: DeliveryNeeds) => needs.mesh ? [...needs.owners, needs.mesh] : needs.owners;
 type PanelPreparationRequest = PreparationRequest<DeliveryNeeds>;
 const PLUGIN_SETUP_JOBS = new Set<Job['kind']>(['packager-setup', 'publisher-setup']);
+const QUEUED_UPDATE_RETRY_MS = 2_000;
 const RUNTIME_FILE_JOBS = new Set<Job['kind']>(['update', 'host-rebuild', 'cache-cleanup', 'desktop-setup', 'mesh-setup', 'tool-setup', ...PLUGIN_SETUP_JOBS]);
 const RESTART_SETUP_TIMEOUT_MS = 15 * 60_000;
 const READY: PreparationCheck = { ready: true };
@@ -661,6 +662,7 @@ export class Panel {
         if (result?.restartRequired) this.queueUpdateActivation(job.id, result);
         else void this.refreshEmbeddedWorkingCopies(job.kind === 'update' ? 'after Update' : 'after Rebuild');
       } else if (job.kind !== 'project-refresh') this.retryDeferredWorkingCopyRefresh();
+      this.startQueuedUpdate();
     });
     this.packages = new PackageList(path.join(workspace, 'builds'));
     this.jobs.on('change', (j: Job) => {
@@ -681,7 +683,7 @@ export class Panel {
     this.runner.on('state', (s) => {
       if (s.phase === 'idle') { this.endRun(); void this.stopMesh().catch(() => { this.meshStatus = 'Skeleton fallback: mesh child cleanup failed'; }); }
       this.syncNativeHandObserver(s);
-      if (s.phase === 'idle') void this.remoteUpdates.checkWhenStarted();
+      if (s.phase === 'idle') { void this.remoteUpdates.checkWhenStarted(); this.startQueuedUpdate(); }
       // What a run reported it uses belongs to that run: once it ends, the Hands section shows the selected values again.
       if (s.phase === 'idle' && this.settingsInUse.size) {
         this.settingsInUse.clear();
@@ -1418,6 +1420,51 @@ export class Panel {
       return result;
     } finally { ctx.signal?.removeEventListener('abort', stop); }
   }
+
+  /** An Update pressed while an app ran: accepted, fetched at once, and started by itself when the app stops. */
+  private updateQueued = false;
+
+  /** An app that is starting or running holds the host and workspace plugin files an Update replaces. */
+  private appHoldsHost(): boolean { return this.preparingNativeRun || this.preparingPreview || this.runner.busy; }
+
+  private startUpdateJob(): Job {
+    return this.startJob('update', null, 'update', async ctx => {
+      await this.updateStatusRead?.catch(() => {});
+      return runUpdate(this.workspace, ctx, { core: this.repo, ...this.updateDeps, activation: await this.updateActivationOrigin() });
+    });
+  }
+
+  private setUpdateQueued(queued: boolean): void {
+    if (this.updateQueued === queued) return;
+    this.updateQueued = queued;
+    this.hub.send('update-queued', { queued });
+  }
+
+  /**
+   * Fetch now; checkout, dependency setup, native rebuild and the panel restart wait for the app to stop. Capture and other
+   * maintenance keep their own refusals, so a press they would refuse is refused here too.
+   */
+  private queueUpdate(): { queued: true } {
+    this.refuseCaptureConflict();
+    if (this.restartPending) throw new HttpError(409, 'The panel is restarting');
+    if (this.handSessions.busy) throw new HttpError(409, 'Hands owns capture. Stop it before changing runtime files.');
+    if (this.updateQueued) return { queued: true };
+    this.setUpdateQueued(true);
+    void fetchUpdateSources(this.workspace, text => log(`[update] ${text}`), { core: this.repo, git: this.updateDeps.git });
+    return { queued: true };
+  }
+
+  /** Runs a queued Update once nothing holds the host; a refusal keeps it queued for the next idle moment. */
+  private startQueuedUpdate(): void {
+    if (!this.updateQueued || this.appHoldsHost() || this.restartPending) return;
+    try { this.startUpdateJob(); this.setUpdateQueued(false); }
+    catch (error) {
+      // A job or setting write that is still ending refuses this moment; nothing else signals when it clears.
+      log(`[update] queued Update waits: ${(error as Error).message}`);
+      this.queuedUpdateRetry ??= setTimeout(() => { this.queuedUpdateRetry = null; this.startQueuedUpdate(); }, QUEUED_UPDATE_RETRY_MS).unref();
+    }
+  }
+  private queuedUpdateRetry: NodeJS.Timeout | null = null;
 
   private startJob(...args: Parameters<JobRunner['start']>): Job {
     return this.startPreparedJob(jobPreparation(args[0]), ...args);
@@ -3183,7 +3230,7 @@ ${target.identity.slug}`;
         return this.preparePreview(effective, mode, settings, token, options.clientPort);
       }, release => this.holdProjectRun(release));
     }
-    finally { this.preparingPreview = false; }
+    finally { this.preparingPreview = false; this.startQueuedUpdate(); }
   }
   /** The settings a launch uses, taken once. While plugins are exchanged nothing can be judged, so that is waited for or refused first. */
   private async admitLaunch(p: Project, operation: RunOperation, { settings, receipt }: RunAdmission): Promise<AdmittedRunSettings> {
@@ -3387,7 +3434,7 @@ ${target.identity.slug}`;
         await this.runNative(p, mode, launch);
       }, release => this.holdProjectRun(release));
     }
-    finally { this.preparingNativeRun = false; }
+    finally { this.preparingNativeRun = false; this.startQueuedUpdate(); }
   }
 
   private async nativeRecordedDocument(url: string, root: ManagedInputRoute): Promise<ManagedInputRoute | null> {
@@ -4282,7 +4329,7 @@ ${target.identity.slug}`;
         return true;
       }
       case 'GET panel':
-        sendJson(res, 200, { ...this.panelFreshness(), instanceId: this.instanceId, updateActivation: this.updateActivation() });
+        sendJson(res, 200, { ...this.panelFreshness(), instanceId: this.instanceId, updateActivation: this.updateActivation(), updateQueued: this.updateQueued });
         return true;
       case 'GET plugins': {
         // Host providers and packagers are independent; disabled plugins are excluded from both.
@@ -4389,17 +4436,16 @@ ${target.identity.slug}`;
           finally { if (this.updateStatusRead === scan) this.updateStatusRead = null; }
         }
         // Before the first completed scan, only updating=true is available; never start another Git read beside it.
-        sendJson(res, 200, { ...this.updateLast, updating: this.jobs.active().some(job => job.kind === 'update') });
+        sendJson(res, 200, { ...this.updateLast, updating: this.jobs.active().some(job => job.kind === 'update'), queued: this.updateQueued });
         return true;
       }
       case 'POST update': {
         if (await this.desktopSetup.isBusy()) throw new HttpError(409, 'Wait for desktop setup to finish before updating');
+        // A running or starting app loads files Update replaces, so Update waits for it to stop instead of being refused.
+        if (this.appHoldsHost()) { sendJson(res, 202, this.queueUpdate()); return true; }
         // startJob revalidates launch/mutation guards and reserves Update synchronously after this last await.
         // Repository eligibility belongs inside the job, never in a global workspace or plugin-services preflight.
-        sendJson(res, 202, jobSummary(this.startJob('update', null, 'update', async ctx => {
-          await this.updateStatusRead?.catch(() => {});
-          return runUpdate(this.workspace, ctx, { core: this.repo, ...this.updateDeps, activation: await this.updateActivationOrigin() });
-        })));
+        sendJson(res, 202, jobSummary(this.startUpdateJob()));
         return true;
       }
       case 'GET preview/hands': {
