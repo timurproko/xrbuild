@@ -3,7 +3,7 @@
 // everything that changes state: saving, the enable switch's request and the source change.
 import { Fragment, useLayoutEffect, useRef, type FormEvent, type MouseEvent, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
-import { pendingSwitch } from '../../shared/models/pending-switch.js';
+import { pendingSwitch } from './pending-switch.js';
 import type { Plugin } from '../../shared/models/plugin-model.js';
 import { pluginDetailView, pluginHeroView, pluginRowView, pluginSectionsView } from './plugin-view.ts';
 import { Badge, Glyph, Help, IconButton, SelectField, Switch, tip } from '../../design-system/components/index.ts';

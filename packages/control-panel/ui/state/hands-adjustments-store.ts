@@ -2,8 +2,8 @@
 // (what it shows, whether it is valid), the tabs and the Retry block, and the callbacks a person's edit comes back
 // through. One editor, one store: the Hands page and each Apps dialog mount their own. The controller publishes and
 // reads this; it never looks the controls up in the page.
-import { flushSync } from 'react-dom';
-import { createStore, type Store } from './store.ts';
+import type { ControlReading } from '../shared/native-control.ts';
+import { createModelStore, type ModelStore } from './store.ts';
 
 export type AdjustKind = 'number' | 'checkbox' | 'color';
 export interface AdjustFieldSpec {
@@ -41,8 +41,6 @@ export const adjustField = (key: string): AdjustFieldSpec => ADJUST_FIELDS.find(
 /** The ids the Hands page's tab strip and the editor's panels share: the page strip is drawn by the page, the panels by the editor. */
 export const HANDS_PAGE_PREFIX = 'hands-adjustments-page';
 
-/** What a control reports of itself: its text, its number and the browser's verdict on them. */
-export interface AdjustReading { text: string; number: number; checked: boolean; valid: boolean; message: string }
 
 /** One control as shown: the number field's text (a half-typed value stays as typed), the slider, a checkbox, or a colour as `#rrggbb` in `text`. */
 export interface AdjustFieldView { text: string; slider: number | ''; checked: boolean; error: string }
@@ -71,10 +69,10 @@ export interface AdjustmentsModel {
 
 export interface AdjustmentsCallbacks {
   /** A control's `input` event (a number or checkbox being edited, a slider moving) and its `change` event (finished). */
-  input(key: string, reading: AdjustReading, source: 'field' | 'slider'): void;
-  change(key: string, reading: AdjustReading, source: 'field' | 'slider'): void;
+  input(key: string, reading: ControlReading, source: 'field' | 'slider'): void;
+  change(key: string, reading: ControlReading, source: 'field' | 'slider'): void;
   /** Enter in a field finishes it. */
-  enter(key: string, reading: AdjustReading): void;
+  enter(key: string, reading: ControlReading): void;
   swatch(key: string, button: HTMLElement): void;
   colorMenu(key: string, button: HTMLElement, at: { x: number; y: number }): void;
   colorAction(action: 'copy' | 'paste'): void;
@@ -98,22 +96,6 @@ export const initialAdjustments = (prefix: string): AdjustmentsModel => ({
   recovery: { visible: false, text: '', discard: false, busy: false }, colorMenu: { open: false, x: 0, y: 0, serial: 0 }, on: NO_ADJUSTMENT_CALLBACKS,
 });
 
-export interface AdjustmentsStore {
-  store: Store<AdjustmentsModel>;
-  model(): AdjustmentsModel;
-  /** Merges `patch` and draws before returning: the controller reads the result on its next line. */
-  update(patch: Partial<AdjustmentsModel>): void;
-  /** For a call made while React is drawing (an effect), where a synchronous draw is not allowed. */
-  updateLater(patch: Partial<AdjustmentsModel>): void;
-}
+export type AdjustmentsStore = ModelStore<AdjustmentsModel>;
 
-export function createAdjustmentsStore(prefix: string): AdjustmentsStore {
-  const store = createStore<AdjustmentsModel>();
-  store.publish(initialAdjustments(prefix));
-  const model = () => store.getSnapshot().model!;
-  return {
-    store, model,
-    update: patch => flushSync(() => store.publish({ ...model(), ...patch })),
-    updateLater: patch => store.publish({ ...model(), ...patch }),
-  };
-}
+export const createAdjustmentsStore = (prefix: string): AdjustmentsStore => createModelStore(initialAdjustments(prefix));

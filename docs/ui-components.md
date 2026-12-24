@@ -1,7 +1,7 @@
 # Shared UI components
 
 The Design page (`/design?case=main`) shows the shared components and their states. Reuse
-`/design-system.css` and `/design-system.js` rather than copying product-specific styles.
+`/design-system/design-system.css` and `/design-system/design-system.js` rather than copying product-specific styles.
 
 ## Compact dropdown
 
@@ -146,6 +146,8 @@ before `hands.js` runs. `#hands-app` is `display: contents`, so the header and w
   dialog, and the tab strip draws its own ids and roles. A controller never looks a control up in the document; the three section roots
   and the skeleton group are mount points it still finds by id. The Add layer dropdown and its empty states are published through
   `publishLayerPicker`.
+  Both stores come from `createModelStore` (`ui/state/store.ts`), and their controls report edits through one `useNativeControl`
+  hook (`ui/shared/native-control.ts`); the layer card draws a plugin's declared settings through `PropertyField`.
 - Islands a controller owns stay plain DOM inside the root and carry `data-react-island`: the three.js canvas, the header run control
   and frame-rate dock, the view's run and frame-rate slots, and the fullscreen button. The marker lets the enhancers work
   inside them and React renders them once; `hands-presets.js` adds one more, the presets slot, to the tab strip. `hands-layout.js` still measures the header and writes `hidden` and

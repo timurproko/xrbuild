@@ -3,8 +3,8 @@
 // shows, the status lines, and the callbacks a person's edits come back through. One section, one store; the
 // controller publishes this and never looks the controls up in the page. The page (or the Apps dialog) that hosts the
 // card adds its own part through `host`: the mesh colour and brightness, a skeleton layer's swatch, the Joint axes box.
-import { flushSync } from 'react-dom';
-import { createStore, type Store } from './store.ts';
+import type { ControlReading } from '../shared/native-control.ts';
+import { createModelStore, type ModelStore } from './store.ts';
 
 /** A setting a plugin declares. */
 export interface LayerSetting {
@@ -21,14 +21,12 @@ export interface LayerSetting {
 /** One setting as shown: a number's text (a half-typed value stays as typed), its slider, a switch, and the problem with it. */
 export interface LayerSettingView { text: string; slider: number | ''; checked: boolean; disabled: boolean; error: string }
 
-/** What a control reports of itself: its text, its number and the browser's verdict on them. */
-export interface LayerReading { text: string; number: number; checked: boolean; valid: boolean; message: string }
 
 export interface LayerCallbacks {
   /** A setting's `input` event (being edited) and its `change` event (finished); Enter in a number finishes it too. */
-  input(key: string, reading: LayerReading): void;
-  change(key: string, reading: LayerReading): void;
-  enter(key: string, reading: LayerReading): void;
+  input(key: string, reading: ControlReading): void;
+  change(key: string, reading: ControlReading): void;
+  enter(key: string, reading: ControlReading): void;
   /** The layer's own switch. */
   toggle(on: boolean): void;
   remove(): void;
@@ -98,16 +96,6 @@ export const initialLayer = (kind: LayerModel['kind'], swatchId = 'hands-correct
   axes: { checked: false, disabled: true, tooltip: '' }, host: NO_LAYER_HOST, on: NO_LAYER_CALLBACKS,
 });
 
-export interface LayerStore {
-  store: Store<LayerModel>;
-  model(): LayerModel;
-  /** Merges `patch` and draws before returning: the controller reads the result on its next line. */
-  update(patch: Partial<LayerModel>): void;
-}
+export type LayerStore = ModelStore<LayerModel>;
 
-export function createLayerStore(kind: LayerModel['kind'], swatchId?: string, jointAxes = false): LayerStore {
-  const store = createStore<LayerModel>();
-  store.publish(initialLayer(kind, swatchId, jointAxes));
-  const model = () => store.getSnapshot().model!;
-  return { store, model, update: patch => flushSync(() => store.publish({ ...model(), ...patch })) };
-}
+export const createLayerStore = (kind: LayerModel['kind'], swatchId?: string, jointAxes = false): LayerStore => createModelStore(initialLayer(kind, swatchId, jointAxes));

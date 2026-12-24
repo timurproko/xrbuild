@@ -18,7 +18,7 @@ Views read models from `state/` and feature hooks (`useStoreSelector`, `useRowMa
 
 ## Hands editors
 
-The editors publish their models and callbacks through the Hands page store. A controller no longer queries the rendered controls, and the tab strip and `#hands-setup` carry their ids and roles from React.
+The editors publish their models and callbacks through their own stores (the adjustments and layer stores). A controller no longer queries the rendered controls, and the tab strip and `#hands-setup` carry their ids and roles from React.
 
 ## Browser tests and the resource timing buffer
 

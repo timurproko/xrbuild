@@ -4,69 +4,36 @@
 // attributes below are the markup tests and styles know the controls by: the mesh section's are `data-mesh-*`, the
 // filter section's `data-correction-*`, so the two keep separate DOM identities. The declared settings are always
 // `data-mesh-field` and `data-mesh-range`, in both sections. Every control is a design-system component.
-import { useEffect, useMemo, useRef, type MouseEvent, type ReactNode, type RefObject } from 'react';
-import { Badge, Button, Checkbox, CollapseButton, Field, Flex, Help, IconButton, NumberSlider, SelectField, Stack, Swatch, Switch } from '../../design-system/components/index.ts';
-import { FormField, Recovery } from '../../design-system/composites/index.ts';
+import { useEffect, useMemo, useRef, type MouseEvent, type ReactNode } from 'react';
+import { Badge, Button, Checkbox, CollapseButton, Field, Flex, Help, IconButton, NumberSlider, Stack, Swatch, Switch } from '../../design-system/components/index.ts';
+import { PropertyField, Recovery } from '../../design-system/composites/index.ts';
 import { mountInto } from '../../shared/mount.tsx';
-import { createLayerStore, type LayerCallbacks, type LayerModel, type LayerReading, type LayerSetting, type LayerStore } from '../../state/hands-layer-store.ts';
+import { readControl, useNativeControl, type ControlReading } from '../../shared/native-control.ts';
+import { createLayerStore, type LayerModel, type LayerSetting, type LayerStore } from '../../state/hands-layer-store.ts';
 import { useStore } from '../../state/store.ts';
 
 export type MeshSetting = LayerSetting;
 
 const flag = (kind: string, name: string): Record<string, string> => ({ [`data-${kind}-${name}`]: '' });
 
-const reading = (control: HTMLInputElement): LayerReading => ({ text: control.value, number: control.valueAsNumber, checked: control.checked, valid: control.validity.valid, message: control.validationMessage });
-
-/**
- * Native `input` and `change` events, not React's `onChange`: a value set from outside and then announced (a test, a
- * paste) must reach the editor as a person's edit does, and React's change filter drops it. `read` says what the
- * control reports; a slider reports through the number it mirrors.
- */
-function useControl(on: LayerCallbacks, key: string, read?: (control: HTMLInputElement) => LayerReading, enter = false): RefObject<HTMLInputElement | null> {
-  const control = useRef<HTMLInputElement>(null);
-  useEffect(() => {
-    const element = control.current;
-    if (!element) return;
-    const report = (control: HTMLInputElement) => (read ? read(control) : reading(control));
-    const input = () => on.input(key, report(element)), change = () => on.change(key, report(element));
-    const keydown = (event: KeyboardEvent) => { if (event.key === 'Enter') { event.preventDefault(); on.enter(key, report(element)); } };
-    element.addEventListener('input', input); element.addEventListener('change', change);
-    if (enter) element.addEventListener('keydown', keydown);
-    return () => { element.removeEventListener('input', input); element.removeEventListener('change', change); element.removeEventListener('keydown', keydown); };
-  }, [on, key, read, enter]);
-  return control;
-}
-
-function NumberSetting({ setting, model }: { setting: LayerSetting; model: LayerModel }) {
-  const { key, label, hint, min, max, step } = setting, view = model.values[key]!;
-  const number = useControl(model.on, key, undefined, true);
+/** One declared setting, drawn by the shared PropertyField with the layer's view and the native listeners the editor reads edits through. */
+function Setting({ setting, model }: { setting: LayerSetting; model: LayerModel }) {
+  const { key, label, hint, min, max, step, options = [], type } = setting, view = model.values[key]!, { on } = model;
+  const handlers = useMemo(() => ({
+    input: (reading: ControlReading) => on.input(key, reading), change: (reading: ControlReading) => on.change(key, reading),
+    enter: type === 'number' ? (reading: ControlReading) => on.enter(key, reading) : undefined,
+  }), [on, key, type]);
+  const number = useNativeControl(handlers);
   // The slider mirrors the number: its move is the number's text, and the number's verdict decides whether it counts.
-  const mirrored = useMemo(() => (control: HTMLInputElement) => { const n = number.current ?? control; n.value = control.value; return reading(n); }, [number]);
-  const sliderControl = useControl(model.on, key, mirrored);
-  return (
-    <FormField label={label} hint={hint}>
-      <NumberSlider className="hands-number-row" label={label} name={key} min={min} max={max} step={step ?? 'any'} text={view.text} value={view.slider} error={view.error || undefined} disabled={view.disabled} invalid={!!view.error} required
-        numberProps={{ 'aria-label': label, 'data-mesh-field': key, ref: number }} sliderProps={{ 'aria-label': `${label} slider`, 'data-mesh-range': key, ref: sliderControl }} />
-    </FormField>
-  );
-}
-
-function BooleanSetting({ setting, model }: { setting: LayerSetting; model: LayerModel }) {
-  const { key, label, hint } = setting, view = model.values[key]!, control = useControl(model.on, key);
-  return (
-    <FormField label={label} hint={hint}>
-      <Switch name={key} aria-label={label} checked={view.checked} disabled={view.disabled} onChange={event => model.on.input(key, reading(event.currentTarget))} data-mesh-field={key} ref={control} />
-    </FormField>
-  );
-}
-
-function SelectSetting({ setting, model }: { setting: LayerSetting; model: LayerModel }) {
-  const { key, label, hint, options = [] } = setting, view = model.values[key]!;
-  return (
-    <SelectField label={label} hint={hint} name={key} value={view.text} options={options.map(option => option.value)} labels={Object.fromEntries(options.map(option => [option.value, option.label]))} raw
-      disabled={view.disabled} attributes={{ 'data-mesh-field': key, disabled: view.disabled }}
-      onChange={text => model.on.change(key, { text, number: Number.NaN, checked: false, valid: true, message: '' })} />
-  );
+  const mirrored = useMemo(() => (control: HTMLInputElement) => { const n = number.current ?? control; n.value = control.value; return readControl(n); }, [number]);
+  const slider = useNativeControl({ input: handlers.input, change: handlers.change }, mirrored);
+  const common = { label, name: key, hint, disabled: view.disabled, attributes: { 'data-mesh-field': key } };
+  if (type === 'boolean') return <PropertyField property={{ kind: 'boolean', ...common, checked: view.checked, controlled: { onChange: event => on.input(key, readControl(event.currentTarget)), ref: number } }} />;
+  if (type === 'select') {
+    return <PropertyField property={{ kind: 'select', select: { label, hint, name: key, value: view.text, options: options.map(option => option.value), labels: Object.fromEntries(options.map(option => [option.value, option.label])), raw: true,
+      disabled: view.disabled, attributes: { 'data-mesh-field': key, disabled: view.disabled }, onChange: text => on.change(key, { text, number: Number.NaN, checked: false, valid: true, message: '' }) } }} />;
+  }
+  return <PropertyField property={{ kind: 'number', ...common, value: view.text, min, max, step: step ?? 'any', error: view.error || undefined, rangeAttributes: { 'data-mesh-range': key }, controlled: { text: view.text, slider: view.slider, numberRef: number, sliderRef: slider } }} />;
 }
 
 /**
@@ -88,25 +55,15 @@ function SettingFields({ model, kind }: { model: LayerModel; kind: string }) {
     <Stack key={model.settingsKey} onClickCapture={stepAny} {...flag(kind, 'fields')}>
       {model.settings.map(setting => {
         if (!model.values[setting.key]) return null;
-        if (setting.type === 'boolean') return <BooleanSetting key={setting.key} setting={setting} model={model} />;
-        if (setting.type === 'select') return <SelectSetting key={setting.key} setting={setting} model={model} />;
-        return <NumberSetting key={setting.key} setting={setting} model={model} />;
+        return <Setting key={setting.key} setting={setting} model={model} />;
       })}
     </Stack>
   );
 }
 
-function useBrightness(model: LayerModel) {
-  const { host } = model, number = useRef<HTMLInputElement>(null), slider = useRef<HTMLInputElement>(null);
-  useEffect(() => {
-    const controls = [number.current, slider.current].filter((control): control is HTMLInputElement => !!control), off = new AbortController();
-    for (const control of controls) {
-      control.addEventListener('input', () => host.brightness(control.value, false), { signal: off.signal });
-      control.addEventListener('change', () => host.brightness(control.value, true), { signal: off.signal });
-    }
-    return () => off.abort();
-  }, [host]);
-  return { number, slider };
+function useBrightness({ host }: LayerModel) {
+  const handlers = useMemo(() => ({ input: (reading: ControlReading) => host.brightness(reading.text, false), change: (reading: ControlReading) => host.brightness(reading.text, true) }), [host]);
+  return { number: useNativeControl(handlers), slider: useNativeControl(handlers) };
 }
 
 function Brightness({ model }: { model: LayerModel }) {
@@ -133,24 +90,10 @@ export function PostprocessingForm({ correction, swatchId = 'hands-correction-co
   const model = useSection(store, correction, swatchId, jointAxes), { on } = model, kind = correction ? 'correction' : 'mesh';
   const a = (name: string) => flag(kind, name);
   const bodyId = correction ? `${swatchId}-layer-body` : 'hands-mesh-layer-body';
-  const switchRef = useRef<HTMLInputElement>(null);
-  useEffect(() => {
-    const element = switchRef.current;
-    if (!element) return;
-    const change = () => on.toggle(element.checked);
-    element.addEventListener('change', change);
-    return () => element.removeEventListener('change', change);
-  }, [on]);
+  const switchRef = useNativeControl(useMemo(() => ({ change: (reading: ControlReading) => on.toggle(reading.checked) }), [on]));
   const cardRef = useRef<HTMLElement>(null);
   useEffect(() => { on.card(cardRef.current); return () => on.card(null); }, [on]);
-  const axes = useRef<HTMLInputElement>(null);
-  useEffect(() => {
-    const element = axes.current;
-    if (!element) return;
-    const change = () => model.host.axes(element.checked);
-    element.addEventListener('change', change);
-    return () => element.removeEventListener('change', change);
-  }, [model.host]);
+  const axes = useNativeControl(useMemo(() => ({ change: (reading: ControlReading) => model.host.axes(reading.checked) }), [model.host]));
   const { badge, recovery } = model;
   return (
     <Stack as="form" className="hands-postprocessing" aria-label={correction ? 'Hand correction' : 'Hand post-processing'} onSubmit={event => event.preventDefault()}>

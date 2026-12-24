@@ -1134,7 +1134,7 @@ The Hands page SHALL be one React root drawn from the design-system primitives a
 
 #### Scenario: The page reads no document nodes
 
-- **WHEN** the files in `ui/features/hands/` are read
+- **WHEN** the page's React files in `ui/features/hands/` (`.ts` and `.tsx`) are read
 - **THEN** none calls `document.querySelector` or `document.getElementById` outside the boot file, and none draws once with `drawInto`
 
 ### Requirement: Display choices follow the page's state

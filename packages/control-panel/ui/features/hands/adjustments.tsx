@@ -7,9 +7,10 @@ import { Checkbox, Field, NumberSlider, Section, Stack, Swatch, Tabs, type TabMo
 import { positionFloating } from '../../design-system/design-system.js';
 import { Menu, MenuItem, Recovery } from '../../design-system/composites/index.ts';
 import { mountInto } from '../../shared/mount.tsx';
-import { DisplayToggles } from './display.tsx';
+import { DisplayToggles, PageDisplayToggles } from './display.tsx';
+import { readControl, useNativeControl, type ControlReading } from '../../shared/native-control.ts';
 import { useHandsPage } from '../../state/hands-page-store.ts';
-import { ADJUST_FIELDS, adjustField, createAdjustmentsStore, type AdjustFieldSpec, type AdjustReading, type AdjustmentsCallbacks, type AdjustmentsModel, type AdjustmentsStore } from '../../state/hands-adjustments-store.ts';
+import { ADJUST_FIELDS, adjustField, createAdjustmentsStore, type AdjustFieldSpec, type AdjustmentsCallbacks, type AdjustmentsModel, type AdjustmentsStore } from '../../state/hands-adjustments-store.ts';
 import { useStore } from '../../state/store.ts';
 
 const rows = (section: AdjustFieldSpec['section']) => ADJUST_FIELDS.filter(spec => spec.kind === 'number' && spec.listed && spec.section === section);
@@ -25,19 +26,12 @@ function useAdjustments(store: AdjustmentsStore['store'] | undefined, prefix: st
   return useStore(store ?? fallback).model!;
 }
 
-const reading = (control: HTMLInputElement): AdjustReading => ({ text: control.value, number: control.valueAsNumber, checked: control.checked, valid: control.validity.valid, message: control.validationMessage });
-
 function useControl(on: AdjustmentsCallbacks, key: string, source: 'field' | 'slider') {
-  const control = useRef<HTMLInputElement>(null);
-  useEffect(() => {
-    const element = control.current;
-    if (!element) return;
-    const input = () => on.input(key, reading(element), source), change = () => on.change(key, reading(element), source);
-    const keydown = (event: KeyboardEvent) => { if (event.key === 'Enter' && source === 'field') { event.preventDefault(); on.enter(key, reading(element)); } };
-    element.addEventListener('input', input); element.addEventListener('change', change); element.addEventListener('keydown', keydown);
-    return () => { element.removeEventListener('input', input); element.removeEventListener('change', change); element.removeEventListener('keydown', keydown); };
-  }, [on, key, source]);
-  return control;
+  const handlers = useMemo(() => ({
+    input: (reading: ControlReading) => on.input(key, reading, source), change: (reading: ControlReading) => on.change(key, reading, source),
+    enter: source === 'field' ? (reading: ControlReading) => on.enter(key, reading) : undefined,
+  }), [on, key, source]);
+  return useNativeControl(handlers);
 }
 
 
@@ -65,21 +59,14 @@ function NumberRow({ spec, model }: { spec: AdjustFieldSpec; model: AdjustmentsM
 
 function ShowToggle({ model, spec }: { model: AdjustmentsModel; spec: AdjustFieldSpec }) {
   const { key, label } = spec, control = useControl(model.on, key, 'field');
-  return <Checkbox label={label} data-field={key} ref={control} checked={model.fields[key]!.checked} disabled={!model.ready} onChange={event => model.on.input(key, reading(event.currentTarget), 'field')} />;
+  return <Checkbox label={label} data-field={key} ref={control} checked={model.fields[key]!.checked} disabled={!model.ready} onChange={event => model.on.input(key, readControl(event.currentTarget), 'field')} />;
 }
 
 /** The dialog's Display switches: the skeleton, and the mesh layer when there is one. */
 function DisplayRow({ model }: { model: AdjustmentsModel }) {
   if (!model.display) return null;
-  return (
-    <div className="xrb-field-label">
-      <div className="hands-display-toggles" role="group" aria-label="Display" data-hands-adjust-display="">
-        {model.display.map(choice => (
-          <Checkbox key={choice.key} label={choice.label} hint={choice.hint} checked={choice.checked} disabled={!choice.ready} onChange={event => model.on.display(choice.key, event.currentTarget.checked)} />
-        ))}
-      </div>
-    </div>
-  );
+  const choices = model.display.map(choice => ({ key: choice.key, label: choice.label, hint: choice.hint, checked: choice.checked, disabled: !choice.ready }));
+  return <div className="xrb-field-label"><DisplayToggles choices={choices} onToggle={model.on.display} data-hands-adjust-display="" /></div>;
 }
 
 /**
@@ -96,7 +83,7 @@ export function AdjustmentsForm({ prefix, setup, store }: { prefix: string; setu
           {TRANSFORM.map(spec => <NumberRow key={spec.key} spec={spec} model={model} />)}
         </Section>
         <Section className="xrb-sidebar-section" role="tabpanel" id={`${prefix}-panel-appearance`} aria-labelledby={`${prefix}-tab-appearance`} hidden={tab !== 'appearance'}>
-          {setup ? <DisplayToggles /> : <DisplayRow model={model} />}
+          {setup ? <PageDisplayToggles /> : <DisplayRow model={model} />}
           {/* The skeleton's own options; dimmed and inert while the skeleton is not displayed. */}
           <div className={`hands-skeleton-group${model.skeletonOn ? '' : ' is-disabled'}`} data-skeleton-group inert={!model.skeletonOn}>
             <h2 className="hands-skeleton-heading">Skeleton</h2>

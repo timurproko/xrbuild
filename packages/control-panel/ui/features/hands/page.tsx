@@ -1,6 +1,6 @@
 // The Hands page: header, the 3D view with its tools, the splitter and the side panel. It is one React root
 // (`data-react-root`, made by boot.tsx) built from the design system. What the page's controllers own is a model
-// (page-state.ts) they publish and a set of callbacks a choice comes back through. Six parts are islands that scripts own
+// (state/hands-page-store.ts) they publish and a set of callbacks a choice comes back through. Six parts are islands that scripts own
 // and mark `data-react-island`: the header run control and frame-rate dock, the view's run and frame-rate slots
 // (hands-live-controls.js fills them and hands-shell.js moves them into the fullscreen view), the 3D canvas (hands-view.js),
 // and the fullscreen button (hands-shell.js rewrites its icon). The marker lets the design-system enhancers work inside

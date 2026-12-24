@@ -1,4 +1,5 @@
 import { installNumberSteppers } from '../../design-system/design-system.js';
+import { pendingState } from '../../shared/models/pending-state.js';
 import { drawPostprocessingForm } from './postprocessing.tsx';
 import { createLayerStore } from '../../state/hands-layer-store.ts';
 import { isPanelUnavailable } from '../../shared/panel-availability.js';
@@ -60,7 +61,7 @@ export function mountHandsPostprocessing(root, { load = presetId => request('GET
   }
   // The layer switch moves and locks on click, the badge follows the request, and it unlocks once the saved state matches.
   const layerSwitch = (() => {
-    let pending = null, confirmed = false;
+    const state = pendingState();
     const commit = next => {
       if (paused()) throw new Error(away() ? 'The panel is restarting' : 'A preset is being chosen');
       const presetId = snapshot?.presetId;
@@ -77,24 +78,22 @@ export function mountHandsPostprocessing(root, { load = presetId => request('GET
       });
     };
     return {
-      /** The requested side while a change is in flight, else null. */
-      get pending() { return pending; },
+      get pending() { return state.pending; },
       async toggle(next) {
-        if (pending !== null) { forced = true; draw(); return; }
-        pending = next; if (!disposed) render();
-        try { await commit(pending); }
+        if (!state.request(next)) { forced = true; draw(); return; }
+        if (!disposed) render();
+        try { await commit(next); }
         catch (error) {
           // Failed: back to the last confirmed side, unlocked, and the person is told why.
-          pending = null; if (!disposed) render();
+          state.fail(); if (!disposed) render();
           if (!disposed && !isPanelUnavailable(error)) { failure = `Couldn't switch the layer. ${error.message}`; buttons(); }
         }
       },
       /** The side to present: a pending request stays shown and locked until the confirmed state reaches it. */
       sync(value) {
-        confirmed = !!value;
-        if (pending !== null && confirmed !== pending) return pending;
-        if (pending !== null) { pending = null; if (!disposed) render(); }
-        return confirmed;
+        const next = state.sync(value);
+        if (next.settled && !disposed) render();
+        return next.value;
       },
     };
   })();

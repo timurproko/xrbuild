@@ -40,7 +40,7 @@ async function saveStudioIcon(p, png) {
 
 
 /** The studio's preview of a project's 3D icon (the build's icon.js) alone, without the app. */
-const studioPreviewUrl = (p) => `/icon-preview.html?model=${encodeURIComponent(p.icon.model)}`;
+const studioPreviewUrl = (p) => `/pages/icon-preview.html?model=${encodeURIComponent(p.icon.model)}`;
 
 
 /** Take, Reset and the controls hint: shown for a 3D icon, enabled once its preview answers. */

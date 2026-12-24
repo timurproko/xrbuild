@@ -90,16 +90,25 @@ function DisplayChoices({ model }: { model: DisplayModel | null }) {
   );
 }
 
-/** The Display tab's own checkboxes: the same choices, named by provider and layer. */
-export function DisplayToggles() {
-  const { model } = useStore(displayStore);
-  if (!model) return null;
+/** One Display checkbox as a list draws it, whichever surface (the page's tab or the Apps dialog) owns the state. */
+export interface DisplayToggle { key: string; label: string; checked: boolean; disabled: boolean; hint?: string }
+
+/** The Display group of checkboxes. `choiceAttribute` names the data attribute each box carries its key in, when a script or test finds it that way. */
+export function DisplayToggles({ choices, onToggle, choiceAttribute, ...group }: { choices: DisplayToggle[]; onToggle(key: string, on: boolean): void; choiceAttribute?: string } & { id?: string; [attribute: `data-${string}`]: string | undefined }) {
   return (
-    <div id="hands-display-show" className="hands-display-toggles" role="group" aria-label="Display">
-      {model.groups.flatMap(group => group.choices).map(choice => (
-        <Checkbox key={choice.key} label={choice.label} data-show-choice={choice.key} hint={choice.ready ? undefined : hint(choice)} checked={isOn(model, choice)} disabled={!choice.ready}
-          onChange={event => model.toggle(choice.key, event.target.checked)} />
+    <div className="hands-display-toggles" role="group" aria-label="Display" {...group}>
+      {choices.map(choice => (
+        <Checkbox key={choice.key} label={choice.label} {...(choiceAttribute ? { [choiceAttribute]: choice.key } : {})} hint={choice.hint} checked={choice.checked} disabled={choice.disabled}
+          onChange={event => onToggle(choice.key, event.target.checked)} />
       ))}
     </div>
   );
+}
+
+/** The Display tab's own checkboxes: the same choices, named by provider and layer. */
+export function PageDisplayToggles() {
+  const { model } = useStore(displayStore);
+  if (!model) return null;
+  const choices = model.groups.flatMap(group => group.choices).map(choice => ({ key: choice.key, label: choice.label, checked: isOn(model, choice), disabled: !choice.ready, hint: choice.ready ? undefined : hint(choice) }));
+  return <DisplayToggles id="hands-display-show" choices={choices} onToggle={(key, on) => model.toggle(key, on)} choiceAttribute="data-show-choice" />;
 }

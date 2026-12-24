@@ -45,7 +45,7 @@ export function createProviderRecording({ producer, format, onComplete = () => {
 
 /**
  * Live PR supplies producer + format {validate(document), replay(document,{view}) -> disposer}.
- * `actions` holds the controls react/hands/recorder.tsx draws.
+ * `actions` holds the controls features/hands/recorder.tsx draws.
  */
 export function mountProviderRecorder({ actions, status, view, restoreProfile = () => {} }) {
   let capture = null, producer = null, format = null, documentFormat = null, document = null, saved = true, stopReplay = null, replayBusy = false, disposed = false, disposeLifecycle = null;

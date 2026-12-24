@@ -1,8 +1,7 @@
 // What the Hands page controllers tell its React root: one model of the controls the page itself owns (the source form,
 // the view tools, the grid and the side panel's tab), and the callbacks a person's choice comes back through. hands.js
 // publishes; page.tsx draws. A controller never queries the page for these controls.
-import { flushSync } from 'react-dom';
-import { createStore, useStore } from './store.ts';
+import { createModelStore, useStore } from './store.ts';
 
 export interface Choice { value: string; label: string; disabled?: boolean }
 
@@ -71,17 +70,16 @@ export const INITIAL_STATE: HandsPageState = {
   on: { provider: none, animation: none, object: none, position: none, gridOpacity: none, gridColor: none, view: none, retry: none, discard: none, selectTab: none, resetView: none, toggleSidebar: none },
 };
 
-export const handsPageStore = createStore<HandsPageState>();
+const page = createModelStore<HandsPageState>(INITIAL_STATE);
+export const handsPageStore = page.store;
 
 /** The model now shown; the initial one until a controller publishes. */
-export const currentHandsPage = (): HandsPageState => handsPageStore.getSnapshot().model ?? INITIAL_STATE;
+export const currentHandsPage = page.model;
 
 /**
  * Merges `patch` into the model and draws before returning: the page's controllers read the result (a field's value, the
  * selected tab) on their next line.
  */
-export function updateHandsPage(patch: Partial<HandsPageState>) {
-  flushSync(() => handsPageStore.publish({ ...currentHandsPage(), ...patch }));
-}
+export const updateHandsPage = page.update;
 
 export const useHandsPage = (): HandsPageState => useStore(handsPageStore).model ?? INITIAL_STATE;

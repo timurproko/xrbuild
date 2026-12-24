@@ -749,6 +749,21 @@ test('serves the icon preview page with three.js and the SDK icon modules as bro
   assert.equal((await request('GET', '/sdk/index.js')).status, 404, 'only the icon modules');
 });
 
+// A page the panel or its tools open by URL moved with the folders (ui/pages, ui/features/*); a stale literal such as the icon
+// studio's preview address answered 404 and the preview never loaded.
+test('every page URL written in the panel sources is served', async () => {
+  const sources: string[] = [];
+  for (const dir of ['ui', 'src']) {
+    for (const entry of await fs.readdir(path.join(import.meta.dirname, '..', dir), { recursive: true, withFileTypes: true })) {
+      if (entry.isFile() && /\.(?:js|ts|tsx)$/.test(entry.name) && !entry.parentPath.includes('gallery')) sources.push(path.join(entry.parentPath, entry.name));
+    }
+  }
+  const urls = new Set<string>();
+  for (const file of sources) for (const match of (await fs.readFile(file, 'utf8')).matchAll(/['"`](\/(?:pages|features)\/[\w/-]+\.html)/g)) urls.add(match[1]!);
+  assert.ok(urls.has('/pages/icon-preview.html'), 'the icon studio builds its preview address from a page under /pages');
+  for (const url of urls) assert.equal((await request('GET', url)).status, 200, url);
+});
+
 test('reports the 3D icon of a build that has icon.js, served from the preview route', async () => {
   const model = async () => (await request('GET', '/api/projects/demo')).json.icon.model;
   assert.equal(await model(), null, 'no icon.js: no model');

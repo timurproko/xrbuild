@@ -10,7 +10,7 @@ export function mountPanelSplitter(workspace, splitter) {
 
 /**
  * Prefer labels, then compact icons, and only then overflow; the selected tab stays visible. The bar is the one
- * `HandsTabs` draws (react/hands/tabs.tsx), with its icons, labels and "more tabs" control; this decides what fits and
+ * `HandsTabs` draws (features/hands/tabs.tsx), with its icons, labels and "more tabs" control; this decides what fits and
  * hands the tabs that do not to that control's menu.
  */
 export function mountTabOverflow(bar) {

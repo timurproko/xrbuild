@@ -685,6 +685,9 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
       }
       if (await managedTools.handle(req, res, url.pathname)) return;
       if (method !== 'GET') throw new HttpError(405, 'method not allowed');
+      // The documented page and plugin UI import `/toast.js`; the file now lives with the design-system enhancers. A redirect
+      // (not a copy) makes the module's own relative imports resolve from its real folder.
+      if (url.pathname === '/toast.js') { res.writeHead(302, { location: '/design-system/enhancers/toast.js' }); res.end(); return; }
       if (isUiModule(url.pathname)) return serveUiModule(res, uiDir, url.pathname);
       return serveStatic(res, uiDir, url.pathname);
     }

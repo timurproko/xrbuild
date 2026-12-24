@@ -225,7 +225,7 @@ small { font-weight: var(--xrb-font-weight-regular); }
 .spacer { flex: 1; }
 .row, .xrb-flex { display: flex; gap: var(--xrb-space-8); align-items: center; flex-wrap: wrap; }
 
-/* Layout components (react/design-system/layout.tsx): Flex, Grid, Panel, ScrollArea, SplitPane, ResizeHandle and ResizablePanel. */
+/* Layout components (design-system/components/layout.tsx): Flex, Grid, Panel, ScrollArea, SplitPane, ResizeHandle and ResizablePanel. */
 .xrb-flex[data-direction="column"] { flex-direction: column; align-items: stretch; flex-wrap: nowrap; }
 .xrb-flex[data-wrap="false"] { flex-wrap: nowrap; }
 .xrb-flex[data-align="start"] { align-items: flex-start; } .xrb-flex[data-align="end"] { align-items: flex-end; } .xrb-flex[data-align="stretch"] { align-items: stretch; }
@@ -457,7 +457,7 @@ input[type="radio"]:checked { background: var(--xrb-interactive); border-color: 
 input[type="radio"]:checked::before { opacity: 1; }
 input[type="radio"]:disabled { opacity: var(--xrb-opacity-disabled); }
 
-/* Design-system primitives (ui/react/design-system): sizes, loading and the rule. */
+/* Design-system primitives (ui/design-system/components): sizes, loading and the rule. */
 .xrb-input-small, .xrb-number-control[data-size="sm"] input { min-height: 30px; padding-block: var(--xrb-space-4); }
 .xrb-icon > svg { display: block; }
 .xrb-icon[data-size="sm"] svg { width: 14px; height: 14px; }

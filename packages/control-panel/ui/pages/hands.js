@@ -108,7 +108,7 @@ async function load(discard = false) {
       // A run boundary always retires its drafts. They must never leak into an idle preset or another app.
       if (snapshot.runtime || data.runtime) { moved.clear(); await reloadPreset(data); return; }
       // Another browser changed the workspace selection. Never rebase this page's drafts into that preset.
-      if (!sourceEdit && !correctionBusy() && $('hands-adjustments-root').dataset.dirty !== 'true' && !postprocessing?.dirty && !postprocessing?.saving) { moved.adopt(data.presetId); await reloadPreset(data); }
+      if (!sourceEdit && !correctionBusy() && !adjustments?.dirty && !postprocessing?.dirty && !postprocessing?.saving) { moved.adopt(data.presetId); await reloadPreset(data); }
       return;
     }
     const drawingChanged = data.runtime && JSON.stringify(snapshot?.drawing) !== JSON.stringify(data.drawing);
@@ -315,7 +315,7 @@ const toggleDisplay = (choice, on) => {
 // Collapsing the Display card is remembered per browser.
 let displayCollapsed = stored('xrb.hands.displayCollapsed') === '1';
 const setDisplayCollapsed = collapsed => { displayCollapsed = collapsed; store('xrb.hands.displayCollapsed', collapsed ? '1' : '0'); renderDisplayChoices(); };
-/** What the Display widget and the Display tab's checkboxes show (react/hands/display.tsx draws it). */
+/** What the Display widget and the Display tab's checkboxes show (features/hands/display.tsx draws it). */
 const renderDisplayChoices = () => {
   // Two groups: the skeleton (named by its provider) and the hand mesh layer (short name, then its state badge).
   // A layer whose prerequisites are not installed cannot draw anything: its choice is shown disabled and unchecked.
@@ -427,7 +427,7 @@ const endSwitch = () => { document.xrbHandsSwitching = false; };
     onSelected: () => { moved.clear(); return enqueue(async () => { try { if (!disposed) await reloadPreset(); } finally { endSwitch(); } }); }, beforeChange: async () => {
     if (snapshot?.runtime) throw new Error('Stop the app before editing workspace presets.');
     await enqueue(async () => {});
-    if (correctionBusy() || sourceBusy || $('hands-adjustments-root').dataset.dirty === 'true' || postprocessing?.dirty || postprocessing?.saving) throw new Error('Finish saving the current preset before switching.');
+    if (correctionBusy() || sourceBusy || adjustments?.dirty || postprocessing?.dirty || postprocessing?.saving) throw new Error('Finish saving the current preset before switching.');
   } }); }
 // The viewer's own side of the mesh stream: whether it got the stream address and whether its connection works.
 { let lastMesh = '';

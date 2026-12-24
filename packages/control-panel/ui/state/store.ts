@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react';
+import { flushSync } from 'react-dom';
 
 export interface Snapshot<Model> {
   model: Model | null;
@@ -26,6 +27,27 @@ export function createStore<Model>(): Store<Model> {
       snapshot = { model, epoch: snapshot.epoch + (remount ? 1 : 0) };
       for (const listener of [...listeners]) listener();
     },
+  };
+}
+
+/** A store that always holds a model, with the merge-and-draw update every editor store offers its controller. */
+export interface ModelStore<Model> {
+  store: Store<Model>;
+  model(): Model;
+  /** Merges `patch` and draws before returning: the controller reads the result on its next line. */
+  update(patch: Partial<Model>): void;
+  /** For a call made while React is drawing (an effect), where a synchronous draw is not allowed. */
+  updateLater(patch: Partial<Model>): void;
+}
+
+export function createModelStore<Model>(initial: Model): ModelStore<Model> {
+  const store = createStore<Model>();
+  store.publish(initial);
+  const model = () => store.getSnapshot().model!;
+  return {
+    store, model,
+    update: patch => flushSync(() => store.publish({ ...model(), ...patch })),
+    updateLater: patch => store.publish({ ...model(), ...patch }),
   };
 }
 

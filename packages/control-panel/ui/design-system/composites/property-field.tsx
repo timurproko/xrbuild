@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import type { ChangeEvent, ReactNode, Ref } from 'react';
 import { ColorField, NumberInput, NumberSlider, Select, SelectField, Switch, tip, type Attrs, type SelectModel } from '../components/index.ts';
 import { FormField } from './form-field.tsx';
 
@@ -15,14 +15,21 @@ interface Common {
 }
 
 /**
+ * A setting whose view an editor owns (the Hands layer card): the control shows the editor's text and reports through
+ * refs the editor attaches its native listeners to, where an uncontrolled setting keeps its own value until a form is read.
+ */
+export interface ControlledNumber { text: string; slider: number | ''; numberRef?: Ref<HTMLInputElement>; sliderRef?: Ref<HTMLInputElement> }
+export interface ControlledBoolean { onChange(event: ChangeEvent<HTMLInputElement>): void; ref?: Ref<HTMLInputElement> }
+
+/**
  * One declared setting, as a plain model: the kind says which control draws it. The Runtime and App cards, the Plugins and
  * Settings pages and the Hands post-processing form each turn what a plugin or an app declares into one of these.
  */
 export type Property =
-  | (Common & { kind: 'boolean'; checked: boolean; className?: string })
-  | { kind: 'select'; select: SelectModel & { label: string; hint?: string; after?: ReactNode } }
+  | (Common & { kind: 'boolean'; checked: boolean; className?: string; controlled?: ControlledBoolean })
+  | { kind: 'select'; select: SelectModel & { label: string; hint?: string; after?: ReactNode; onChange?(value: string): void } }
   | (Common & { kind: 'text'; value: string; maxLength?: number; url?: boolean; shortcut?: boolean })
-  | (Common & { kind: 'number'; value: number | string; min?: number; max?: number; step?: number | 'any'; required?: boolean; rangeAttributes?: Attrs })
+  | (Common & { kind: 'number'; value: number | string; min?: number; max?: number; step?: number | 'any'; required?: boolean; rangeAttributes?: Attrs; controlled?: ControlledNumber })
   | (Common & { kind: 'range'; value: number | string; min: number; max: number; step: number; unit: string })
   | (Common & { kind: 'color'; value: string });
 
@@ -50,7 +57,9 @@ export function PropertyField({ property, surface = 'react' }: { property: Prope
   const link = (attributes ?? {}) as object;
   if (property.kind === 'boolean') {
     return <FormField label={label} hint={hint} error={error} className={property.className}>
-      <Switch hint={title} name={name} aria-label={label} defaultChecked={property.checked} disabled={disabled} {...link} />
+      {property.controlled
+        ? <Switch hint={title} name={name} aria-label={label} checked={property.checked} onChange={property.controlled.onChange} ref={property.controlled.ref} disabled={disabled} {...link} />
+        : <Switch hint={title} name={name} aria-label={label} defaultChecked={property.checked} disabled={disabled} {...link} />}
     </FormField>;
   }
   if (property.kind === 'text') {
@@ -82,9 +91,10 @@ export function PropertyField({ property, surface = 'react' }: { property: Prope
   }
   if (property.rangeAttributes) {
     // The number is the form field; the slider beside it mirrors it, and carries the attributes a script finds it by.
-    return <FormField label={label} hint={hint} error={error}>
-      <NumberSlider className="hands-number-row" label={label} name={name} {...bounds} step={property.step ?? 'any'} defaultValue={property.value} required disabled={disabled} invalid={!!error}
-        numberProps={{ 'aria-label': label, ...(link as object) }} sliderProps={{ 'aria-label': `${label} slider`, ...(property.rangeAttributes as object) }} />
+    const { controlled } = property, shown = controlled ? { text: controlled.text, value: controlled.slider, error: error || undefined } : { defaultValue: property.value };
+    return <FormField label={label} hint={hint} error={controlled ? undefined : error}>
+      <NumberSlider className="hands-number-row" label={label} name={name} {...bounds} step={property.step ?? 'any'} {...shown} required disabled={disabled} invalid={!!error}
+        numberProps={{ 'aria-label': label, ref: controlled?.numberRef, ...(link as object) }} sliderProps={{ 'aria-label': `${label} slider`, ref: controlled?.sliderRef, ...(property.rangeAttributes as object) }} />
     </FormField>;
   }
   return <FormField label={label} hint={hint} error={error}>

@@ -6,4 +6,4 @@ The maintainer integration decision accepts these scenarios:
 - The panel's Apps, Settings, Plugins, Hands and console pages load and behave as before from the new folders.
 - A file in a lower layer that imports a higher layer fails the layer test.
 - The Plugins page and the plugin settings form get their view rules from feature modules.
-- The Hands editors read and write through the Hands page store.
+- The Hands editors read and write through their own stores (the adjustments and layer stores).
