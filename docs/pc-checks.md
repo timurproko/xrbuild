@@ -50,8 +50,8 @@ When no panel answers, the script opens XR Build with its Start menu shortcut.
 Once the app runs, a check waits for its hand tracking to run before it records, and the window shows what the hand
 tracker reports meanwhile. The first start on TensorRT after an update builds the hand models for 1.5 to 4 minutes:
 the check waits up to 6 minutes and keeps the app open, since closing it would throw that build away. When hand
-tracking needs setup or fails, the check stops and gives the tracker's reason. The hand timeline of `delay`, `sync`
-and `scene` counts its 60 seconds from the app's start, so when hand tracking ran 15 s or more after the start, the
+tracking needs setup or fails, the check stops and gives the tracker's reason. The hand timeline of `delay`, `sync`,
+`scene` and `present` count its 60 seconds from the app's start, so when hand tracking ran 15 s or more after the start, the
 check restarts the app once and records from the new start.
 
 Options, typed after the number or after `pc-checks.cmd`:

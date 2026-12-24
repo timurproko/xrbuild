@@ -459,7 +459,7 @@ test('the present check starts the app with the option off, then on, and prints 
   fs.mkdirSync(path.join(local, 'XRBuild', 'logs'), { recursive: true });
   const trace = loadSlice();
   const runs = [];
-  let phase = 'idle';
+  let phase = 'idle', startedMs = null;
   const server = http.createServer((req, res) => {
     let body = '';
     req.on('data', chunk => { body += chunk; });
@@ -469,12 +469,14 @@ test('the present check starts the app with the option off, then on, and prints 
       const status = { stereo: true, eyeW: 2880, eyeH: 1620, pageFpsCap: 60, frameGovernor: false, pageFps: 60, handsHz: 23, hands: 1, handState: 'running' };
       if (url.pathname === '/api/ping') return send({ app: 'xrb-control-panel', repo: null, workspace: 'stand-in' });
       if (url.pathname === '/api/projects') return send({ projects: [{ id: 'launcher', manifest: { name: 'Launcher' } }] });
-      if (url.pathname === '/api/run/state') return send(phase === 'idle' ? { phase, last: { projectId: 'launcher' } } : { phase, projectId: 'launcher', startedMs: Date.now(), capture: { epoch: 'e' }, status, handTimeline: { id: 'timeline', projectId: 'launcher', phase: 'ready' } });
+      if (url.pathname === '/api/run/state') return send(phase === 'idle' ? { phase, last: { projectId: 'launcher' } } : { phase, projectId: 'launcher', startedMs, capture: { epoch: 'e' }, status, handTimeline: { id: 'timeline', projectId: 'launcher', phase: 'ready' } });
       if (url.pathname === '/api/projects/launcher/portable-run') return send({ platform: 'desktop', receipt: 'receipt' });
       if (url.pathname === '/api/projects/launcher/run' && req.method === 'POST') {
         const request = JSON.parse(body);
         runs.push(request);
         phase = 'running';
+        // The first start reports its hand tracking as running late, so the check restarts that run once with the same launch options.
+        startedMs = Date.now() - (runs.length === 1 ? (HANDS_LATE_S + 5) * 1000 : 0);
         const line = request.presentNextRefresh ? '[host] present at the next display refresh: waitable swap chain' : '[host] present as before: Present blocks until the display takes the frame';
         fs.writeFileSync(path.join(local, 'XRBuild', 'logs', 'host.log'), `    0.001 ${line}\n`);
         return send({});
@@ -493,6 +495,7 @@ test('the present check starts the app with the option off, then on, and prints 
   t.after(() => { for (const [name, value] of [['LOCALAPPDATA', saved.local], ['XRB_PC_CHECKS_UNATTENDED', saved.unattended]]) { if (value === undefined) delete process.env[name]; else process.env[name] = value; } });
   const files = await runCheck({ ...parseCommand(['present', '--port', String(server.address().port), '--out', out]), holdSeconds: 2 });
   assert.deepEqual(runs.map(({ receipt, ...launch }) => launch), [
+    { handTimeline: true, syncRender: false, presentNextRefresh: false },
     { handTimeline: true, syncRender: false, presentNextRefresh: false },
     { handTimeline: true, syncRender: false, presentNextRefresh: true },
   ]);
