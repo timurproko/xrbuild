@@ -120,6 +120,22 @@ Three.js transmission and the app's own render targets do not inherit the choice
 headset session draws through WebXR and its own framebuffer, so Rendering does not apply there. A workspace app's
 `runtime/` copy must include this runtime version for the settings to apply.
 
+## AI
+
+```ts
+import { ai } from '@app/runtime';
+if ((await ai.available()).available) {
+  const answer = await ai.chat({ prompt: 'Name this level', maxTokens: 40, onText: piece => console.log(piece) });
+  const picture = await ai.image({ prompt: 'a small lighthouse icon' }); // { mime, dataBase64 }
+}
+```
+
+- `ai.available()` resolves `{ available, reason?, provider?, model?, images }`. It is `false` with a reason when AI is off for the app, no provider has a working key, or the page is not a run started from the development panel (packages and published pages for now).
+- `ai.chat({ prompt | messages, system?, jsonSchema?, maxTokens?, onText?, signal? })` answers `{ text, json?, usage, model }`. Messages may carry `{ type: 'image', mime, dataBase64 }` parts. With `onText` the answer streams. `maxTokens` never exceeds the app's own tokens per call.
+- `ai.image({ prompt, size?, signal? })` answers `{ mime, dataBase64, usage, model }` where the chosen provider makes images.
+- A refused call rejects with `AiError` (`status`, and a message safe to show): AI off, no key, too many calls per minute, or the provider's own refusal.
+- The panel holds the provider keys and applies the app's AI settings (Allow AI, provider, model, tokens per call, calls per minute). Calls stop when the run stops. Only token counts are kept, never prompts or answers.
+
 ## App assets
 
 An app keeps its own files (models, textures, HDRIs, sounds, fonts) in its root `assets/` folder, in any subfolders.

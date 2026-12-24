@@ -1,0 +1,170 @@
+// Intent: the captain's brief - Sign in to Cloudflare uses OAuth with PKCE, the refresh token lives only in Credential
+// Manager, a key goes to Secrets Store as a gateway provider key only once the provider accepts it, and calls go through
+// the gateway. Everything runs against a local stand-in; no Cloudflare resource is touched.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { createAgents } from '../src/service.mjs';
+import { fakeCredentials, GOOD_KEY, json, openAiServer, serve } from './standin.mjs';
+
+const BAD_KEY = 'sk-test-WRONG-0123456789abcdef';
+const REFRESH = 'refresh-token-DISTINCT-9d41';
+
+/** Records the authorize URL's challenge so the token step can verify the verifier against it. */
+async function cloudflareServer(gatewayHits) {
+  const seen = { challenge: null, grants: [], order: [] };
+  const server = await serve((request, _req, res) => {
+    const url = new URL(request.path, 'http://x'), form = request.headers['content-type']?.includes('x-www-form') ? new URLSearchParams(request.raw) : null;
+    if (url.pathname === '/.well-known/openid-configuration') return json(res, 200, { authorization_endpoint: `${server.origin}/oauth2/auth`, token_endpoint: `${server.origin}/oauth2/token` });
+    if (url.pathname === '/oauth2/token') {
+      seen.grants.push(Object.fromEntries(form));
+      if (form.get('grant_type') === 'authorization_code') {
+        const challenge = crypto.createHash('sha256').update(form.get('code_verifier')).digest('base64url');
+        if (challenge !== seen.challenge || form.get('code') !== 'code-1') return json(res, 400, { error: 'invalid_grant' });
+        return json(res, 200, { access_token: 'access-token-1', refresh_token: REFRESH, expires_in: 3600 });
+      }
+      return json(res, 200, { access_token: 'access-token-2', expires_in: 3600 });
+    }
+    if (url.pathname.startsWith('/client/v4/')) {
+      const api = url.pathname.slice('/client/v4'.length);
+      if (!/^Bearer access-token-[12]$/.test(request.headers.authorization ?? '')) return json(res, 401, { success: false, errors: [{ message: 'Authentication error' }] });
+      seen.order.push(`${request.method} ${api}`);
+      if (api === '/accounts') return json(res, 200, { success: true, result: [{ id: 'acc1', name: 'Studio account' }] });
+      if (api === '/accounts/acc1/secrets_store/stores' && request.method === 'GET') return json(res, 200, { success: true, result: [] });
+      if (api === '/accounts/acc1/secrets_store/stores') return json(res, 200, { success: true, result: { id: 'store1', name: 'default_secrets_store' } });
+      if (api === '/accounts/acc1/ai-gateway/gateways') return json(res, 200, { success: true, result: { id: request.body.id } });
+      if (api === '/accounts/acc1/secrets_store/stores/store1/secrets' && request.method === 'POST') return json(res, 200, { success: true, result: [{ id: 'secret1', name: request.body[0].name }] });
+      if (/\/provider_configs$/.test(api)) return json(res, 200, { success: true, result: { id: 'config1' } });
+      return json(res, 200, { success: true, result: {} });
+    }
+    if (url.pathname.startsWith('/v1/acc1/')) return gatewayHits(request, res);
+    json(res, 404, {});
+  });
+  server.seen = seen;
+  return server;
+}
+
+async function setup(t) {
+  const workspace = await fs.mkdtemp(path.join(os.tmpdir(), 'agents-cf-'));
+  const provider = await openAiServer(), credentials = fakeCredentials();
+  const gatewayCalls = [];
+  const cloudflare = await cloudflareServer((request, res) => {
+    gatewayCalls.push(request);
+    if (request.headers['cf-aig-authorization'] !== 'Bearer access-token-1' || request.headers.authorization) return json(res, 401, { error: 'bad gateway auth' });
+    return json(res, 200, { object: 'list', data: [{ id: 'gpt-4o-mini' }] });
+  });
+  // The typed key is tested against the provider directly, so the provider's real address is steered to its stand-in.
+  const fetchImpl = (url, init) => String(url).startsWith('https://api.openai.com') ? fetch(`${provider.origin}${new URL(url).pathname}`, init) : fetch(url, init);
+  const service = await createAgents({ workspace, credentials, fetch: fetchImpl, timeoutMs: 5000 });
+  t.after(async () => { await service.close(); await provider.close(); await cloudflare.close(); await fs.rm(workspace, { recursive: true, force: true }); });
+  const call = (action, body, method = 'POST') => service.request(action, method, body);
+  await call('storage/update', { values: { clientId: 'client-xrb', issuer: cloudflare.origin, apiBase: `${cloudflare.origin}/client/v4`, gatewayBase: `${cloudflare.origin}/v1`, callbackPort: '0' } });
+  await call('provider/add', { id: 'openai' });
+  return { service, call, cloudflare, provider, credentials, gatewayCalls, workspace };
+}
+
+async function signIn({ call }, code = 'code-1') {
+  const started = await call('storage/sign-in', {});
+  assert.equal(started.storage.state, 'signing-in');
+  const url = new URL(started.storage.signInUrl);
+  const redirect = new URL(url.searchParams.get('redirect_uri'));
+  redirect.searchParams.set('code', code); redirect.searchParams.set('state', url.searchParams.get('state'));
+  return { url, finish: async () => { await fetch(redirect); for (let i = 0; i < 100; i++) { const now = await call('state', undefined, 'GET'); if (now.storage.state !== 'signing-in') return now; await new Promise(r => setTimeout(r, 20)); } throw new Error('sign-in never finished'); } };
+}
+
+test('Sign in builds a PKCE S256 authorization request and exchanges the code with the verifier', async t => {
+  const context = await setup(t);
+  const { url, finish } = await signIn(context);
+  assert.equal(url.origin, context.cloudflare.origin);
+  assert.equal(url.pathname, '/oauth2/auth');
+  assert.equal(url.searchParams.get('code_challenge_method'), 'S256');
+  assert.equal(url.searchParams.get('client_id'), 'client-xrb');
+  assert.match(url.searchParams.get('redirect_uri'), /^http:\/\/127\.0\.0\.1:\d+\/callback$/);
+  context.cloudflare.seen.challenge = url.searchParams.get('code_challenge');
+  const done = await finish();
+  assert.equal(done.storage.state, 'ready');
+  assert.equal(done.storage.account, 'Studio account');
+  const exchange = context.cloudflare.seen.grants[0];
+  assert.equal(exchange.grant_type, 'authorization_code');
+  assert.equal(exchange.redirect_uri, url.searchParams.get('redirect_uri'));
+  assert.equal(exchange.client_secret, undefined);
+});
+
+test('a callback with the wrong state is refused and the sign-in stays pending', async t => {
+  const context = await setup(t);
+  const { url } = await signIn(context);
+  const redirect = new URL(url.searchParams.get('redirect_uri'));
+  redirect.searchParams.set('code', 'code-1'); redirect.searchParams.set('state', 'forged');
+  assert.equal((await fetch(redirect)).status, 400);
+  assert.equal((await context.call('state', undefined, 'GET')).storage.state, 'signing-in');
+  await context.call('storage/sign-out', {});
+});
+
+test('the refresh token goes only to Credential Manager, never to settings files or answers', async t => {
+  const context = await setup(t);
+  const { url, finish } = await signIn(context);
+  context.cloudflare.seen.challenge = url.searchParams.get('code_challenge');
+  const done = await finish();
+  assert.equal(context.credentials.map.get('xr-build/agents/cloudflare-refresh-token'), REFRESH);
+  const files = [];
+  for (const entry of await fs.readdir(context.workspace, { recursive: true, withFileTypes: true })) if (entry.isFile()) files.push(await fs.readFile(path.join(entry.parentPath, entry.name), 'utf8'));
+  assert.ok(!(JSON.stringify(done) + files.join('')).includes(REFRESH));
+  assert.ok(!(JSON.stringify(done) + files.join('')).includes('access-token-1'));
+});
+
+test('sign-in makes the secrets store and a gateway once; a key reaches Secrets Store only after the provider accepts it', async t => {
+  const context = await setup(t);
+  const { url, finish } = await signIn(context);
+  context.cloudflare.seen.challenge = url.searchParams.get('code_challenge');
+  await finish();
+  const { order } = context.cloudflare.seen;
+  assert.deepEqual(order.slice(0, 4), ['GET /accounts', 'GET /accounts/acc1/secrets_store/stores', 'POST /accounts/acc1/secrets_store/stores', 'POST /accounts/acc1/ai-gateway/gateways']);
+
+  const rejected = await context.call('key/save', { id: 'openai', key: BAD_KEY });
+  assert.equal(rejected.result.ok, false);
+  assert.equal(order.filter(entry => entry.endsWith('/secrets')).length, 0, 'a rejected key must not reach Secrets Store');
+
+  await context.call('key/save', { id: 'openai', key: GOOD_KEY });
+  const secrets = context.cloudflare.requests.filter(request => request.path.endsWith('/secrets') && request.method === 'POST');
+  assert.equal(secrets.length, 1);
+  assert.match(secrets[0].body[0].name, /^agents-[0-9a-f]{6}_openai_default$/);
+  assert.deepEqual(secrets[0].body[0].scopes, ['ai_gateway']);
+  const config = context.cloudflare.requests.find(request => request.path.endsWith('/provider_configs'));
+  assert.deepEqual(config.body, { provider_slug: 'openai', alias: 'default', secret_id: 'secret1' });
+});
+
+test('with Cloudflare the saved key is never read back: calls and tests go through the gateway with the gateway token only', async t => {
+  const context = await setup(t);
+  const { url, finish } = await signIn(context);
+  context.cloudflare.seen.challenge = url.searchParams.get('code_challenge');
+  await finish();
+  await context.call('key/save', { id: 'openai', key: GOOD_KEY });
+  const tested = await context.call('key/test', { id: 'openai' });
+  assert.equal(tested.result.ok, true);
+  const request = context.gatewayCalls.at(-1);
+  assert.match(request.path, /^\/v1\/acc1\/agents-[0-9a-f]{6}\/openai\/models$/);
+  assert.equal(request.headers['cf-aig-authorization'], 'Bearer access-token-1');
+  assert.equal(request.headers.authorization, undefined);
+  assert.equal(context.credentials.map.has('xr-build/agents/key/openai'), false);
+});
+
+test('Add key stays off until Cloudflare is signed in', async t => {
+  const context = await setup(t);
+  await assert.rejects(context.call('key/save', { id: 'openai', key: GOOD_KEY }), /Sign in to Cloudflare first/);
+  assert.equal((await context.call('state', undefined, 'GET')).storage.state, 'signed-out');
+});
+
+test('after sign-out the sign-in is gone from Credential Manager and keys read as removed', async t => {
+  const context = await setup(t);
+  const { url, finish } = await signIn(context);
+  context.cloudflare.seen.challenge = url.searchParams.get('code_challenge');
+  await finish();
+  await context.call('key/save', { id: 'openai', key: GOOD_KEY });
+  const out = await context.call('storage/sign-out', {});
+  assert.equal(out.storage.state, 'signed-out');
+  assert.equal(context.credentials.map.has('xr-build/agents/cloudflare-refresh-token'), false);
+  assert.equal(out.providers[0].key.state, 'none');
+});

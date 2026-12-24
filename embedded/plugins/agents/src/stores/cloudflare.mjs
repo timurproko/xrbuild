@@ -1,0 +1,176 @@
+// Key storage in the person's own Cloudflare account.
+//  - Sign in: OAuth authorization code with PKCE (S256), a public client (no client secret). The redirect is a loopback
+//    listener this store opens only while a sign-in is pending: a panel extension route cannot read the query string.
+//  - The refresh token goes to the credential backend only; access tokens live in memory.
+//  - Each tested key is written to Secrets Store (scope ai_gateway) as {gateway}_{provider slug}_{alias}, which is the name
+//    AI Gateway looks keys up by, and registered as a provider config. Secrets Store values cannot be read back, so calls go
+//    through the gateway, which adds the stored key.
+//  - Calls carry the OAuth access token as `cf-aig-authorization`, because the gateway is created with authentication on.
+import crypto from 'node:crypto';
+import http from 'node:http';
+import { CallError, failure, redact, send } from '../http.mjs';
+
+const REFRESH_TARGET = 'xr-build/agents/cloudflare-refresh-token';
+const ALIAS = 'default';
+export const CLOUDFLARE_DEFAULTS = {
+  issuer: 'https://dash.cloudflare.com', apiBase: 'https://api.cloudflare.com/client/v4', gatewayBase: 'https://gateway.ai.cloudflare.com/v1',
+  callbackPort: '53682', scope: 'offline_access account:read ai-gateway:write secrets-store:write',
+};
+const b64url = buffer => buffer.toString('base64url');
+
+function defaultListen(port, handler) {
+  return new Promise((resolve, reject) => {
+    const server = http.createServer(handler);
+    server.once('error', reject);
+    server.listen(Number(port), '127.0.0.1', () => resolve({ port: server.address().port, close: () => server.close() }));
+  });
+}
+
+/**
+ * `persist`: { read(): object, write(object) } for the non-secret facts (account, gateway, secret ids).
+ * `values()`: the person's settings for this store (client id and the overridable endpoints).
+ */
+export function cloudflareStore({ credentials, fetch: fetchImpl, persist, values, listen = defaultListen, now = Date.now, timeoutMs = 5 * 60_000 }) {
+  let pending = null, signedIn = false, problem = '', access = null, booting = null;
+  const setting = key => (values()[key] || CLOUDFLARE_DEFAULTS[key] || '').trim();
+  const secretsToHide = () => [access?.token];
+
+  async function endpoints() {
+    const issuer = setting('issuer').replace(/\/+$/, '');
+    const discovered = await send(fetchImpl, `${issuer}/.well-known/openid-configuration`, {}).then(r => r.ok ? r.json() : null, () => null);
+    return { authorize: discovered?.authorization_endpoint ?? `${issuer}/oauth2/auth`, token: discovered?.token_endpoint ?? `${issuer}/oauth2/token` };
+  }
+
+  async function tokenRequest(form) {
+    const { token } = await endpoints();
+    const response = await send(fetchImpl, token, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ client_id: setting('clientId'), ...form }) });
+    if (!response.ok) throw await failure(response);
+    const json = await response.json().catch(() => null);
+    if (!json?.access_token) throw new CallError('Cloudflare did not return an access token.', 502);
+    access = { token: json.access_token, expires: now() + Math.max(30, (json.expires_in ?? 3600) - 60) * 1000 };
+    if (json.refresh_token) await credentials.set(REFRESH_TARGET, json.refresh_token);
+    return json;
+  }
+
+  async function accessToken() {
+    if (access && access.expires > now()) return access.token;
+    const refresh = await credentials.get(REFRESH_TARGET);
+    if (!refresh) { signedIn = false; throw new CallError('Sign in to Cloudflare again.', 401); }
+    try { await tokenRequest({ grant_type: 'refresh_token', refresh_token: refresh }); }
+    catch (error) { if (error.status === 401 || error.status === 403 || error.status === 502 && /400/.test(error.message)) { signedIn = false; problem = 'Cloudflare sign-in expired. Sign in again.'; } throw error; }
+    return access.token;
+  }
+
+  async function api(method, path, body) {
+    const token = await accessToken();
+    const response = await send(fetchImpl, `${setting('apiBase').replace(/\/+$/, '')}${path}`, { method, headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) }, [token]);
+    const json = await response.json().catch(() => null);
+    if (!response.ok || json?.success === false) {
+      const reason = json?.errors?.[0]?.message ?? `${response.status}`;
+      throw new CallError(`Cloudflare refused the request: ${redact(reason, [token]).slice(0, 200)}`, response.status === 401 || response.status === 403 ? response.status : 502);
+    }
+    return json?.result;
+  }
+
+  async function provision() {
+    const facts = persist.read();
+    let { accountId, accountName, gatewayId, secretsStoreId } = facts;
+    if (!accountId) {
+      const accounts = await api('GET', '/accounts');
+      if (!accounts?.length) throw new CallError('This Cloudflare sign-in has no account.', 409);
+      ({ id: accountId, name: accountName } = accounts[0]);
+    }
+    if (!secretsStoreId) {
+      const stores = await api('GET', `/accounts/${accountId}/secrets_store/stores`);
+      secretsStoreId = stores?.[0]?.id ?? (await api('POST', `/accounts/${accountId}/secrets_store/stores`, { name: 'default_secrets_store' })).id;
+    }
+    if (!gatewayId) {
+      gatewayId = `agents-${crypto.randomBytes(3).toString('hex')}`;
+      await api('POST', `/accounts/${accountId}/ai-gateway/gateways`, { id: gatewayId, authentication: true, collect_logs: false, cache_ttl: 0, cache_invalidate_on_update: false, rate_limiting_interval: 0, rate_limiting_limit: 0, rate_limiting_technique: 'fixed' });
+    }
+    await persist.write({ ...facts, accountId, accountName, gatewayId, secretsStoreId });
+  }
+
+  async function finishSignIn(code, verifier, redirectUri) {
+    await tokenRequest({ grant_type: 'authorization_code', code, redirect_uri: redirectUri, code_verifier: verifier });
+    await provision();
+    signedIn = true; problem = '';
+  }
+
+  const ready = () => { const facts = persist.read(); if (!signedIn || !facts.gatewayId) throw new CallError('Sign in to Cloudflare first.', 409); return facts; };
+
+  return {
+    id: 'cloudflare', label: 'Cloudflare', note: 'Keys go into your Cloudflare account\'s Secrets Store, where nobody can read them back. Apps call through your AI Gateway.',
+    fields: [{ key: 'clientId', label: 'OAuth client id', type: 'text', hint: 'The public OAuth client made in your Cloudflare account for XR Build.' }],
+    /** Reads whether a refresh token is already saved, so a restart stays signed in. */
+    init() { return booting ??= credentials.get(REFRESH_TARGET).then(token => { signedIn = !!token; }, () => {}); },
+    describe() {
+      const facts = persist.read();
+      if (pending) return { state: 'signing-in', signInUrl: pending.url, signInLabel: 'Sign in to Cloudflare' };
+      if (signedIn && facts.gatewayId) return { state: 'ready', account: facts.accountName ?? 'Cloudflare account' };
+      if (!setting('clientId')) return { state: 'unavailable', problem: 'The Cloudflare OAuth client is not set up yet. Enter its client id to enable sign-in.', signInLabel: 'Sign in to Cloudflare' };
+      return { state: 'signed-out', signInLabel: 'Sign in to Cloudflare', ...(problem ? { problem } : {}) };
+    },
+
+    async signIn() {
+      if (!setting('clientId')) throw new CallError('The Cloudflare OAuth client is not set up yet.', 409);
+      if (pending) return;
+      const verifier = b64url(crypto.randomBytes(48)), state = b64url(crypto.randomBytes(16));
+      const challenge = b64url(crypto.createHash('sha256').update(verifier).digest());
+      const { authorize } = await endpoints();
+      let redirectUri = '', done = false, timer;
+      const end = () => { done = true; clearTimeout(timer); server?.close(); pending = null; };
+      const server = await listen(setting('callbackPort'), (req, res) => {
+        const url = new URL(req.url, 'http://127.0.0.1');
+        if (url.pathname !== '/callback') { res.writeHead(404).end(); return; }
+        const reply = text => { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }).end(`<!doctype html><title>Cloudflare</title><p>${text}</p>`); };
+        if (done || url.searchParams.get('state') !== state) { res.writeHead(400).end(); return; }
+        const code = url.searchParams.get('code');
+        if (!code) { problem = url.searchParams.get('error') === 'access_denied' ? 'Cloudflare sign-in was cancelled.' : 'Cloudflare did not complete the sign-in.'; reply('Sign-in did not finish. You can close this tab.'); end(); return; }
+        reply('Signed in. You can close this tab and return to XR Build.');
+        finishSignIn(code, verifier, redirectUri).catch(error => { problem = `Cloudflare sign-in failed: ${redact(error.message, secretsToHide())}`.slice(0, 240); }).finally(end);
+      });
+      redirectUri = `http://127.0.0.1:${server.port}/callback`;
+      const url = new URL(authorize);
+      for (const [key, value] of Object.entries({ response_type: 'code', client_id: setting('clientId'), redirect_uri: redirectUri, scope: setting('scope'), state, code_challenge: challenge, code_challenge_method: 'S256' })) url.searchParams.set(key, value);
+      problem = '';
+      timer = setTimeout(() => { if (!done) { problem = 'Cloudflare sign-in timed out.'; end(); } }, timeoutMs);
+      timer.unref?.();
+      pending = { url: url.href, close: end };
+    },
+    async signOut() {
+      pending?.close();
+      await credentials.delete(REFRESH_TARGET);
+      access = null; signedIn = false; problem = '';
+      // Secrets, provider configs and the gateway stay in the account until the person removes them there.
+    },
+
+    async saveKey(providerId, key, _entry, adapter) {
+      const facts = ready(), name = `${facts.gatewayId}_${adapter.gatewaySlug}_${ALIAS}`, known = facts.secrets?.[providerId];
+      const base = `/accounts/${facts.accountId}`;
+      let secretId = known?.secretId;
+      if (secretId) await api('PATCH', `${base}/secrets_store/stores/${facts.secretsStoreId}/secrets/${secretId}`, { value: key, scopes: ['ai_gateway'] });
+      else secretId = (await api('POST', `${base}/secrets_store/stores/${facts.secretsStoreId}/secrets`, [{ name, value: key, scopes: ['ai_gateway'], comment: 'XR Build provider key' }]))?.[0]?.id;
+      if (!secretId) throw new CallError('Cloudflare did not confirm the saved key.', 502);
+      let configId = known?.configId;
+      if (!configId) configId = (await api('POST', `${base}/ai-gateway/gateways/${facts.gatewayId}/provider_configs`, { provider_slug: adapter.gatewaySlug, alias: ALIAS, secret_id: secretId }))?.id ?? null;
+      await persist.write({ ...persist.read(), secrets: { ...persist.read().secrets, [providerId]: { secretId, configId, name } } });
+    },
+    async removeKey(providerId, _entry, adapter) {
+      const facts = persist.read(), known = facts.secrets?.[providerId];
+      if (!known) return;
+      const rest = { ...facts.secrets }; delete rest[providerId];
+      await persist.write({ ...facts, secrets: rest });
+      if (!signedIn) return;
+      const base = `/accounts/${facts.accountId}`;
+      if (known.configId) await api('DELETE', `${base}/ai-gateway/gateways/${facts.gatewayId}/provider_configs/${known.configId}`).catch(() => {});
+      await api('DELETE', `${base}/secrets_store/stores/${facts.secretsStoreId}/secrets/${known.secretId}`).catch(() => {});
+    },
+    async route(adapter, providerId) {
+      const facts = ready();
+      if (!facts.secrets?.[providerId]) return null;
+      const token = await accessToken();
+      return { baseUrl: `${setting('gatewayBase').replace(/\/+$/, '')}/${facts.accountId}/${facts.gatewayId}/${adapter.gatewayPath}`, headers: { 'cf-aig-authorization': `Bearer ${token}` } };
+    },
+  };
+}

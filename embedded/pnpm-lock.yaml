@@ -42,6 +42,8 @@ importers:
         specifier: 4.20.6
         version: 4.20.6
 
+  plugins/agents: {}
+
   plugins/debug: {}
 
   plugins/hand-recorder: {}

@@ -11,6 +11,8 @@ import { isRunPlatform } from './portable-run-plugins.ts';
 import { checkPortableRunAppScope, copyPortableRunPresetToWorkingCopy, mutatePortableRunLibrary, readPortableRunWorkingCopy, resetReplacedPortableRunApp, writePortableRunWorkingCopy, type LibraryEdit, type PortableRunAppScope, type PortableRunLibrary, type PortableRunReset } from './portable-run-store.ts';
 import type { MonitorChoice, PortableRunValues, RunPlatform } from './portable-run-values.ts';
 import { liveId, type Manifest, type Project } from './projects.ts';
+import { readAppAiSettings, saveAppAiSettings } from './app-ai-settings.ts';
+import type { AiAvailability, AppAiSettings } from './agents-contract.ts';
 import type { RunRegistry } from './run-declarations.ts';
 import { bindMonitor, MonitorHandles, readMonitorBindings, type MonitorOption } from './run-local-bindings.ts';
 import { readActiveRunSlot, readRunLocalSettings, RUN_LOCAL_COMPANIONS, runSlotSeed, saveActiveRunSlot, saveRunLocalSettings, type ActiveRunSlot } from './run-local-settings.ts';
@@ -63,8 +65,9 @@ export class RunSettings {
   private readonly handles = new MonitorHandles();
   /** Whether this app runs now: its saved overlay switch then stays as it is. */
   private readonly running: (projectId: string) => boolean;
-  constructor(options: { core: string; workspace: string; projects: string; hub: Pick<EventHub, 'send'>; machine: RunCapabilitySources; running: (projectId: string) => boolean }) {
-    ({ core: this.core, workspace: this.workspace, projects: this.projects, hub: this.hub, machine: this.machine, running: this.running } = options);
+  private readonly aiAvailability: () => Promise<AiAvailability> | null;
+  constructor(options: { core: string; workspace: string; projects: string; hub: Pick<EventHub, 'send'>; machine: RunCapabilitySources; running: (projectId: string) => boolean; aiAvailability: () => Promise<AiAvailability> | null }) {
+    ({ core: this.core, workspace: this.workspace, projects: this.projects, hub: this.hub, machine: this.machine, running: this.running, aiAvailability: this.aiAvailability } = options);
   }
   private async app(id: string) {
     const catalog = await discoverProjectCatalog(this.core, this.workspace, this.projects), selected = catalog.projects.find(entry => entry.key === id || entry.project.id === id);
@@ -161,6 +164,21 @@ export class RunSettings {
     this.changed(p);
     return this.view(p, surface);
   }
+  /** The app's AI settings by project id; the app route reads them on every call, so a save applies to the run at once. */
+  async appAiSettings(id: string): Promise<AppAiSettings> { return (await readAppAiSettings(this.workspace, (await this.app(id)).scope)).settings; }
+  /** The settings and what the Agents plugin offers to fill their choices; unavailable carries the reason. */
+  async aiView(p: Project, saved?: { settings: AppAiSettings; revision: string }) {
+    const view = saved ?? await readAppAiSettings(this.workspace, (await this.app(p.key ?? p.id)).scope);
+    const offered = await this.aiAvailability();
+    if (!offered) return { ...view, providers: [], available: false, reason: 'The Agents plugin is off or unavailable' };
+    return { ...view, providers: offered.providers, available: offered.available, ...(offered.reason ? { reason: offered.reason } : {}) };
+  }
+  async saveAi(p: Project, body: unknown) {
+    const { settings, revision } = fields(body, ['settings', 'revision']);
+    const saved = await saveAppAiSettings(this.workspace, (await this.app(p.key ?? p.id)).scope, settings, revision);
+    this.changed(p);
+    return this.aiView(p, saved);
+  }
   /**
    * After the app's folder was replaced by another of the same name: removes only the Run documents that folder left, never this
    * folder's own. Needs the explicit confirmation and a stopped app.
@@ -201,6 +219,8 @@ export class RunSettings {
     if (route === 'GET portable-run/build') return this.view(p, 'build');
     if (route === 'PUT portable-run') return this.edit(p, await body());
     if (route === 'PUT portable-run/overlay') return this.saveOverlay(p, await body());
+    if (route === 'GET ai') return this.aiView(p);
+    if (route === 'PUT ai') return this.saveAi(p, await body());
     if (route === 'POST portable-run/reset') return this.resetReplaced(p, await body());
     return undefined;
   }

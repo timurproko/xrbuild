@@ -221,6 +221,6 @@ export function buildSettingsModel(p, rp) {
   return {
     ownerId: rp.id, scope: `${rp.id}:${platformChoiceOf(rp.manifest)}`, features, recovery: runSettingsRecovery(p), presetsMenu: sharedRun(p),
     general: generalModel(rp, { renderShown: !!render }), mouse: features.includes('mouse') ? mouseModel(rp) : null, hands: handsPart,
-    debug: features.includes('debug') ? debugModel(rp) : null, render: render && { ...render, ...renderSwitchModels(rp) }, app: appModel(p, rp, hands), actions: settingsActions,
+    debug: features.includes('debug') ? debugModel(rp) : null, ai: { projectId: p.id }, render: render && { ...render, ...renderSwitchModels(rp) }, app: appModel(p, rp, hands), actions: settingsActions,
   };
 }

@@ -38,7 +38,10 @@ export const configGroupFields = (plugin, group) => (plugin.config ?? []).filter
 /** Fields whose controlling runtime setting is on; a field without `shownWhen` is always shown. Hidden fields never are. */
 export const shownConfigFields = (plugin) => (plugin.config ?? []).filter(setting => !setting.hidden && !debugShortcutField(plugin, setting)).filter((setting) => !setting.shownWhen || plugin.values?.[setting.shownWhen] === true);
 
-export const hasPluginSettings = (plugin) => (plugin.settings?.length ?? 0) > 0 || (plugin.panelSettings?.length ?? 0) > 0 || shownConfigFields(plugin).length > 0 || publisherAccessShown(plugin.destinationStatus?.['']);
+/** The Agents plugin declares no settings of its own: core draws its page from the plugin's state (agents-contract.ts). */
+export const isAgentsPlugin = (plugin) => plugin.key === 'bundled:agents';
+
+export const hasPluginSettings = (plugin) => isAgentsPlugin(plugin) || (plugin.settings?.length ?? 0) > 0 || (plugin.panelSettings?.length ?? 0) > 0 || shownConfigFields(plugin).length > 0 || publisherAccessShown(plugin.destinationStatus?.['']);
 
 export const configFormId = (plugin, group) => `plugin-config-${plugin.id}-${group || 'general'}`;
 

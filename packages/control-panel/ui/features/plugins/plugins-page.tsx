@@ -17,7 +17,7 @@ import type { PluginListModel, PluginSortMenuModel, PluginDetailModel } from '..
 import type { PluginContext } from '../../state/models/plugin-view-models.ts';
 
 /** A plugin's icon: its own image, else its glyph, else the puzzle piece. */
-export const PluginIcon = ({ plugin }: { plugin: Plugin }) => plugin.icon ? <img src={plugin.icon} alt="" /> : <Glyph symbol={plugin.glyph || '🧩'} />;
+export const PluginIcon = ({ plugin }: { plugin: Plugin }) => plugin.icon ? <img src={plugin.icon} alt="" /> : <Glyph symbol={plugin.glyph || '🧩'} detailed={plugin.glyphDetail === true} />;
 
 function PluginRow({ plugin, selected, onSelect }: { plugin: Plugin; selected: boolean; onSelect(id: string): void }) {
   const { issue, name, type } = pluginRowView(plugin);

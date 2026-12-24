@@ -1,0 +1,127 @@
+// The versioned agents contract (version 1) between core and an Agents plugin. Core never names a provider: it knows
+// roles (a provider id the plugin lists, a model it offers) and these shapes. The plugin exposes two things on its
+// panel-extension instance:
+//   1. `request(action, method, body)` - the JSON operations the Settings > Agents page uses (AGENTS_ACTIONS).
+//   2. `agents` - the in-process service panel features and the app AI route call (AgentsServiceV1).
+// No prompt, answer, image or key is ever kept by either side; only token counts are.
+
+export const AGENTS_CONTRACT_VERSION = 1;
+/** The panel-extension owner id (plugin id) core looks up for the contract. */
+export const AGENTS_PLUGIN_ID = 'agents';
+
+// ---- Settings page operations: GET/POST /api/panel-extensions/<owner>/<action> ----
+
+export type KeyStorageId = string;
+export type StorageStateName = 'ready' | 'signed-out' | 'signing-in' | 'unavailable';
+
+/** A setting an adapter (provider or key store) declares; the page draws it with the shared property renderer. */
+export interface AgentsFieldDecl { key: string; label: string; type: 'text' | 'select' | 'number'; hint?: string; options?: Array<{ value: string; label: string }>; placeholder?: string; required?: boolean }
+
+export interface KeyStorageState {
+  selected: KeyStorageId;
+  /** Every store the plugin supports, the first being the recommended one. */
+  options: Array<{ id: KeyStorageId; label: string; note: string }>;
+  state: StorageStateName;
+  /** Present when signed in, for example "Studio account". */
+  account?: string;
+  /** Why the store cannot be used yet; also the reason Add key stays off. */
+  problem?: string;
+  /** While `signing-in`: where the person finishes the sign-in. */
+  signInUrl?: string;
+  /** What the sign-in button says, when the store has one (absent: nothing to sign in to). */
+  signInLabel?: string;
+  fields?: AgentsFieldDecl[];
+  values?: Record<string, string>;
+}
+
+export interface ProviderCatalogEntry {
+  id: string;
+  label: string;
+  /** The Add provider picker's group heading. */
+  group: 'API key' | 'Agent tool on this PC';
+  keyUrl?: string;
+  keyPrefix?: string;
+  canImage: boolean;
+  fields?: AgentsFieldDecl[];
+}
+
+export interface ProviderState {
+  id: string;
+  label: string;
+  enabled: boolean;
+  key: { state: 'none' | 'saved'; hint?: string; testedAt?: string; problem?: string };
+  tokensMonth: number;
+  models: string[];
+  defaultModel: string;
+  imageModel: string;
+  canImage: boolean;
+  /** Key saved, store ready and the provider switched on. */
+  ready: boolean;
+  fields?: AgentsFieldDecl[];
+  values?: Record<string, string>;
+}
+
+export interface AgentsState { version: 1; storage: KeyStorageState; catalog: ProviderCatalogEntry[]; providers: ProviderState[] }
+
+/**
+ * GET  state
+ * POST storage/select {id}        POST storage/sign-in {}       POST storage/sign-out {}   POST storage/update {values}
+ * POST provider/add {id, values?} POST provider/remove {id}     POST provider/update {id, enabled?, defaultModel?, imageModel?, values?}
+ * POST key/test {id, key?}  - tests the typed key, or the saved one when `key` is absent
+ * POST key/save {id, key}   - tests first; saves only when the provider accepts it, otherwise the old key stays
+ * POST key/remove {id}
+ * Each answers the new AgentsState, plus `result` for the key operations.
+ */
+export const AGENTS_ACTIONS = ['state', 'storage/select', 'storage/sign-in', 'storage/sign-out', 'storage/update', 'provider/add', 'provider/remove', 'provider/update', 'key/test', 'key/save', 'key/remove'] as const;
+export interface KeyResult { ok: boolean; problem?: string; models?: string[]; status?: number }
+export type AgentsAnswer = AgentsState & { result?: KeyResult };
+
+// ---- In-process service ----
+
+export type AiContentPart = { type: 'text'; text: string } | { type: 'image'; mime: string; dataBase64: string };
+export interface AiMessage { role: 'user' | 'assistant'; content: string | AiContentPart[] }
+export interface AiChatCall {
+  provider: string;
+  /** Empty: the provider's default model. */
+  model?: string;
+  system?: string;
+  messages: AiMessage[];
+  /** Ask for JSON matching this schema. */
+  jsonSchema?: { name: string; schema: Record<string, unknown> };
+  maxTokens: number;
+  /** Who is counted for the tokens (an app id or a feature name); never a prompt. */
+  usageApp: string;
+}
+export interface AiUsage { inputTokens: number; outputTokens: number }
+export interface AiChatResult { text: string; json?: unknown; usage: AiUsage; model: string }
+export interface AiImageCall { provider: string; model?: string; prompt: string; size?: '1024x1024' | '1536x1024' | '1024x1536'; usageApp: string }
+export interface AiImageResult { mime: string; dataBase64: string; usage: AiUsage; model: string }
+export interface AiAvailability { available: boolean; reason?: string; providers: Array<{ id: string; label: string; models: string[]; defaultModel: string; imageModel: string; canImage: boolean }> }
+
+export interface AgentsServiceV1 {
+  version: 1;
+  availability(): Promise<AiAvailability>;
+  /** `onText` receives answer text as it streams; the promise resolves with the whole answer. Rejects with AgentsCallError. */
+  chat(call: AiChatCall, options: { signal: AbortSignal; onText?: (text: string) => void }): Promise<AiChatResult>;
+  image(call: AiImageCall, options: { signal: AbortSignal }): Promise<AiImageResult>;
+}
+
+/** A refused or failed call; `message` is safe to show (it never holds a key or a prompt). */
+export class AgentsCallError extends Error {
+  readonly status: number;
+  constructor(message: string, status = 502) { super(message); this.name = 'AgentsCallError'; this.status = status; }
+}
+
+// ---- The app route: POST /api/app-ai (text/plain JSON body, the run scope in the query like the other app routes) ----
+
+export type AppAiRequest =
+  | { op: 'available' }
+  | { op: 'chat'; messages: AiMessage[]; system?: string; jsonSchema?: { name: string; schema: Record<string, unknown> }; maxTokens?: number; stream?: boolean }
+  | { op: 'image'; prompt: string; size?: AiImageCall['size'] };
+/** `available`/`image`: one JSON document. `chat` with stream: application/x-ndjson lines {text}, then {done:true,result} or {error}. */
+export interface AppAiAvailable { available: boolean; reason?: string; provider?: string; model?: string; images: boolean }
+
+/** The per-app AI settings, kept beside the app's working copy on this PC (never in a preset, manifest or package). */
+export interface AppAiSettings { enabled: boolean; provider: string; model: string; maxTokens: number; callsPerMinute: number }
+export const APP_AI_DEFAULTS: AppAiSettings = { enabled: false, provider: '', model: '', maxTokens: 2048, callsPerMinute: 10 };
+export const APP_AI_LIMITS = { maxTokens: { min: 16, max: 32768 }, callsPerMinute: { min: 1, max: 600 } } as const;
