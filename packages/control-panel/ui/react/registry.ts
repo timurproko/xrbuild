@@ -10,6 +10,8 @@ export interface SectionEntry {
   key: string;
   /** The tab's label and, expanded, the section's heading. */
   title: string;
+  /** The tab's label when it differs from the title; the card heading keeps the title. */
+  tabLabel?: string;
   /** Whether the app shows the section, from the active Run platform's features and what the model holds. */
   when(features: string[], model: SettingsModel): boolean;
   Component: ComponentType<SectionProps>;

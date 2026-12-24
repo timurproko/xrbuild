@@ -91,7 +91,6 @@ function ConfigBody({ plugin, group, problem = '', ctx }: { plugin: Plugin; grou
       {advanced.length ? <details className="xrb-disclosure settings-config-advanced"><summary>Advanced</summary>{controls(advanced)}</details> : null}
       {problem ? <Help as="p" className="settings-destination-problem">{problem}</Help> : null}
       <p className="errors" id={`${formId}-error`} data-config-error="" role="alert" hidden />
-      <div className="settings-config-actions"><button type="submit" form={formId} className="action-button" disabled={configDisabled(plugin)}>Save</button></div>
     </>
   );
 }

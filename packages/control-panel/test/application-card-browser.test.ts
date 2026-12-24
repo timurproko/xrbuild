@@ -71,7 +71,7 @@ test('Runtime and App label their first tabs, omit first-section headings, and k
     // The folded Runtime tab names its first section after its card, while expanded content has no General heading.
     await evaluate(`document.querySelector('[data-collapse="settings"]').click()`);
     await until(`document.querySelector('.component-settings-card').hasAttribute('data-collapsed')`, 'Runtime folds');
-    assert.deepEqual(await evaluate(`[...document.querySelectorAll('.settings-section-tabs [role="tab"]')].map(tab => tab.textContent)[0]`), 'Runtime');
+    assert.deepEqual(await evaluate(`[...document.querySelectorAll('.settings-section-tabs [role="tab"]')].map(tab => tab.textContent)[0]`), 'Display');
     assert.deepEqual(await evaluate(`[...document.querySelectorAll('[data-settings-section="general"] h2, [data-settings-section="general"] h3')].map(h => h.textContent)`), []);
     await evaluate(`document.querySelector('[data-collapse="settings"]').click()`);
     await until(`!document.querySelector('.component-settings-card').hasAttribute('data-collapsed')`, 'Runtime expands');

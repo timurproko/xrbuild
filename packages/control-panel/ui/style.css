@@ -32,7 +32,6 @@ body.plugins-page .run-dock, body.plugins-page .stats-dock, body.settings-page .
 .settings-prerequisite-head { display: flex; align-items: center; gap: var(--xrb-space-10); flex-wrap: wrap; }
 .settings-prerequisite > .xrb-help { margin: 0; }
 .settings-destination-body > .errors, .settings-config > .errors, .settings-destination-problem { margin: 0; }
-.settings-config-actions { display: flex; justify-content: flex-start; }
 .settings-card-disabled { opacity: var(--xrb-opacity-strong); }
 
 /* ---- project and plugin list content */

@@ -126,17 +126,18 @@ ${url}`, 'the title carries the version; the address ends the message on its own
       await evaluate(`document.querySelector('#ask-ok').click()`);
       // A publish ends in its job dialog with the live version and address; closing it is the person's choice.
       const closePublished = async () => { await until(`document.querySelector('#job-progress').open && document.querySelector('#job-progress-title').textContent.includes('Published')`, 'the publish ends in its dialog'); await evaluate(`document.querySelector('#job-progress-close').click()`); await until(`!document.querySelector('#job-progress').open`); };
-      // A busy action keeps its label and is disabled, the row keeps its buttons, and one spinner (with the status text)
-      // follows the row's last button. A Delete from a version's menu has no button: Activate waits, disabled, not busy.
+      // A busy action keeps its label and is disabled, the row keeps its buttons and shows no spinner of its own: the status
+      // bar's spinner label (the publication job's "Publishing") is the one place that shows it runs. A Delete from a
+      // version's menu has no button: Activate waits, disabled, not busy.
       const busyRow = (id: string, label: string, status: string, others: string[] = [], busy = true) => `(() => {
-        const button = document.querySelector('#${id}'), row = button?.closest('.project-actions'), spinner = row?.querySelector('.xrb-busy-after');
+        const button = document.querySelector('#${id}'), row = button?.closest('.project-actions');
         if (!button || (button.getAttribute('aria-busy') === 'true') !== ${busy} || !button.disabled || button.textContent.trim() !== ${JSON.stringify(label)}) return false;
-        if (!spinner || spinner !== row.lastElementChild || spinner.getAttribute('role') !== 'status' || spinner.textContent.trim() !== ${JSON.stringify(status)}) return false;
-        const buttons = [...row.querySelectorAll('button')];
-        if (spinner.getBoundingClientRect().left < buttons.at(-1).getBoundingClientRect().right) return false;
+        if (row?.querySelector('.xrb-busy-after')) return false;
+        const working = document.querySelector('[data-status-working]');
+        if (!working || working.hidden || working.textContent.trim() !== ${JSON.stringify(status)}) return false;
         return ${JSON.stringify(others)}.every(other => document.querySelector('#' + other)?.disabled === true);
       })()`;
-      await until(busyRow('act-publish', 'Publish', 'Publishing…'), 'Publish keeps its label, disabled, with the spinner after it');
+      await until(busyRow('act-publish', 'Publish', 'Publishing'), 'Publish keeps its label, disabled, and the status bar shows Publishing');
       assert.equal(await evaluate(`document.querySelector('[name="publication.version"]').disabled`), true, 'version editing is locked during publication');
       await until(`!!document.querySelector('#act-update:not(:disabled)')`);
       await closePublished();
@@ -168,7 +169,7 @@ ${url}`, 'the title carries the version; the address ends the message on its own
       assert.equal(await evaluate(`document.querySelector('#ask-message').textContent`), `Sample will be built from your current source at
 ${url}`, 'every publish asks in the same sentence');
       await evaluate(`document.querySelector('#ask-ok').click()`);
-      await until(busyRow('act-update', 'Publish', 'Publishing…'), 'an update keeps Publish in place, disabled, with the spinner after it');
+      await until(busyRow('act-update', 'Publish', 'Publishing'), 'an update keeps Publish in place, disabled, and the status bar shows Publishing');
       assert.equal(await liveText(), '0.5.0', 'the previous live version holds until verification');
       await until(`!!document.querySelector('#act-update:not(:disabled)') && ${liveExpr('0.5.1')}`);
       await closePublished();
@@ -226,7 +227,7 @@ ${url}`, 'every publish asks in the same sentence');
       await evaluate(`document.querySelector('#act-make-live').click()`);
       await until(`document.querySelector('#ask').open`);
       await evaluate(`document.querySelector('#ask-ok').click()`);
-      await until(busyRow('act-make-live', 'Activate', 'Activating…'), 'Activate stays, disabled, with the spinner after it');
+      await until(busyRow('act-make-live', 'Activate', 'Publishing'), 'Activate stays, disabled, and the status bar shows Publishing');
       assert.equal(await evaluate(`${liveBtn}.disabled`), true, 'Live version is locked while a version is activated');
       assert.equal(await liveText(), '0.5.0', 'Live version still shows the version being activated');
       // Focus moved to Live version within a moment of the job's end stays there: only a change of saved state remakes the
@@ -331,7 +332,7 @@ ${url}`, 'every publish asks in the same sentence');
       await deleteFromMenu();
       await until(`document.querySelector('#ask').open`);
       await evaluate(`document.querySelector('#ask-ok').click()`);
-      await until(busyRow('act-make-live', 'Activate', 'Deleting…', [], false), 'Activate stays, disabled, with the Deleting… spinner after it');
+      await until(busyRow('act-make-live', 'Activate', 'Publishing', [], false), 'Activate stays, disabled, and the status bar shows Publishing');
       const deleting = await liveText();
       assert.equal(await evaluate(`${liveBtn}.disabled`), true, 'Live version is locked while a version is deleted');
       await until(`!!document.querySelector('#act-publish') && !document.querySelector('#act-make-live')`, 'a finished deletion ends the inspection');
@@ -351,7 +352,7 @@ ${url}`, 'every publish asks in the same sentence');
       await deleteFromMenu();
       await until(`document.querySelector('#ask').open`);
       await evaluate(`document.querySelector('#ask-ok').click()`);
-      await until(busyRow('act-make-live', 'Activate', 'Deleting…', [], false), 'the refused Delete is busy first');
+      await until(busyRow('act-make-live', 'Activate', 'Publishing', [], false), 'the refused Delete is busy first');
       await until(`[...document.querySelectorAll('.xrb-toast')].some(t => t.textContent.includes('Not deleted') && t.textContent.includes('The host refused to remove this version'))`, 'the reason is shown');
       await until(`!!document.querySelector('#act-make-live:not(:disabled)') && !document.querySelector('.project-actions .xrb-busy-after')`, 'after the refusal the version is usable again');
       assert.equal(await liveText(), kept, 'the refused version stays chosen');

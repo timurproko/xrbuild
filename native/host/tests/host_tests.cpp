@@ -984,7 +984,7 @@ static void testDebugCoreTopics() {
   EXPECT(jsonOr(decl, "kind", "") == "record" && jsonOr(decl, "topic", "") == "core.session");
   std::vector<std::string> keys;
   for (const auto& f : decl["fields"]) keys.push_back(jsonOr(f, "key", "") + "/" + jsonOr(f, "unit", ""));
-  EXPECT(keys == std::vector<std::string>({"uptime/s", "clients/", "handState/", "handsHz/", "hands/", "eyeSize/", "latencyMs/ms", "pageFpsCap/fps", "frameGovernor/"}));
+  EXPECT(keys == std::vector<std::string>({"uptime/s", "clients/", "handState/", "handsHz/", "hands/", "eyeSize/", "latencyMs/ms", "frameGovernor/"}));
   EXPECT(jsonOr(decl["fields"][3], "label", "") == "Tracking, fps");
   const nlohmann::json cams = nlohmann::json::parse(debugtopics::camerasDeclaration(), nullptr, false);
   EXPECT(jsonOr(cams, "kind", "") == "images" && cams["fields"].is_array() && cams["fields"].empty());
