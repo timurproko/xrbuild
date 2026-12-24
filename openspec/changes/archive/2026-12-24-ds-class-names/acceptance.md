@@ -16,14 +16,14 @@ The maintainer integration decision accepts these scenarios:
   "archive": "openspec/changes/archive/2026-12-24-ds-class-names/",
   "acceptanceManifest": "openspec/changes/archive/2026-12-24-ds-class-names/acceptance.md",
   "finalizedDate": "2026-12-24",
-  "specBaseSha": "127b978ef7be5c4e628a7ef5461892670d625ccd",
+  "specBaseSha": "4f89ca51a80812ac379fb0a0d6b2dbdf1bfd9a41",
   "acceptanceScenarios": [
     "The six prerequisite resources carry zero marker occurrences, and the audit passes with the re-recorded pins",
     "The package check refuses a build-tool marker in a prerequisite resource copy under another name",
     "The dialog draws the same pixels and text as before"
   ],
   "archiveDigest": "9eea98b81b9e2cd719086aabdef71d8df7c0794ea09225974c003a6172e0bd10",
-  "specDigest": "8fb0680b75290bd8856425c8d48aac2c91e95c1d9e9f1a3c99a368c0e246cde8",
+  "specDigest": "4946b1cc1155b6c26901927df18da5ab55455b07c42f9725d0e88da077558eee",
   "tasksDigest": "af82537459e7b42d9714c077103114b7cd4d68f60fbac4691f9657cae24ccc66",
   "evidenceDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
   "knownGaps": []
