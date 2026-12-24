@@ -77,6 +77,14 @@ test('Run carries its Debug layouts through launch preparation into host config 
   await client.overlay('example', false); request = config = undefined; assert.equal((await run()).status, 200); assert.equal(config.debug, undefined); assert.deepEqual(await saved(), ['left']);
 });
 
+// Source: the request to hide items of a widget's card per template; an app showing two layouts that both hold Machine,
+// one hiding its history graph, keeps each card's own choice (layouts arrive with each card's `hide`).
+test('several layouts keep the items each card leaves out', () => {
+  const overlay = { position: 'top', size: 'small', opacity: .5 } as any;
+  const hiding = { id: 'a', name: 'A', cards: [{ id: 'core.machine', topic: 'core.machine', hide: ['history'] }] }, showing = { id: 'b', name: 'B', cards: ['core.machine'] };
+  assert.deepEqual(composeDebugLayouts([hiding, showing], overlay)!.cards, [{ id: 'a.core.machine', topic: 'core.machine', hide: ['history'] }, { id: 'b.core.machine', topic: 'core.machine' }]);
+});
+
 test('several layouts keep every card and its camera; one layout stays exactly as it is', () => {
   const overlay = { position: 'top', size: 'small', opacity: .5 } as any, frames = (count: number) => Array.from({ length: count }, (_, index) => ({ id: `w${index}`, topic: 'core.frame' }));
   const rgb = { device: 'one', mode: 'rgb' } as any, ir = { device: 'two', mode: 'ir' } as any, own = { device: null, mode: 'depth' } as any;
