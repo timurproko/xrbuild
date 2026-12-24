@@ -34,8 +34,8 @@ test('Build uses the fresh receipt on the first press after a passive read fails
     await evaluate(`[...document.querySelectorAll('nav button')].find(b=>b.textContent.trim()==='Receipt refresh').click();
       document.querySelector('[data-surface="build"]').click()`);
     const build = `document.querySelector('#act-package')`;
-    // Build presents the Build view, which a change notice reloads only once it has been read: on the Build tab, Output
-    // stops showing Refreshing when that view is in. Run's own read says nothing about it.
+    // The held GET has to be a passive read of the Build view, which Build presents: on the Build tab, Output stops showing
+    // Refreshing when that view is in. Run's own read says nothing about it.
     const output = `document.querySelector('#component-settings [name="display"]')?.closest('.dropdown')?.querySelector('.dropdown-btn')`;
     await until(`${build}?.disabled===false && !!${output} && ${output}.textContent.trim()!=='Refreshing'`, 'Build has the selected app’s saved Build settings');
     await evaluate(`{

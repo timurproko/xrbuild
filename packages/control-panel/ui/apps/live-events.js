@@ -91,7 +91,7 @@ function connect() {
     const options = { forReceipt: true };
     for (const store of [runSettings, buildSettings]) {
       if (!projectId) void store.reloadAll(options);
-      else if (store.view(projectId)) void store.reload(projectId, options).catch(() => {});
+      else void store.refresh(projectId, options).catch(() => {});
     }
   });
   on('controller-mappings-changed', () => { void controllerMappingsChanged(api); });
