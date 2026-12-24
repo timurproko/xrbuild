@@ -492,6 +492,9 @@ dialog.ask .log { max-height: 200px; }
 .settings-subgroup-heading { display: flex; align-items: center; gap: var(--xrb-space-8); min-width: 0; }
 .settings-subgroup-heading > h3 { flex: 1 1 auto; }
 .settings-subgroup-heading > .controller-presets { display: flex; flex: none; font-size: var(--xrb-font-size-md); }
+/* The LEFT and RIGHT headers of Controllers are plain section titles, as UPSCALER is, not the band a section label draws. */
+.controller-settings-group > h4.xrb-section-label { height: auto; margin: 0; padding: 0; border-bottom: 0; background: transparent; }
+.controller-settings > .settings-subgroup-heading { justify-content: flex-end; }
 .governor-stepper { display: block; min-width: 0; }
 .settings-empty { margin: 0; }
 .controller-settings-group > .xrb-controller-map { grid-template-columns: minmax(0, 1fr); }
