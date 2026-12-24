@@ -63,7 +63,7 @@ int main(int argc, char** argv) {
     check(hand_tracking::parseConfig("{}", config, error), "default configuration");
     for (const char* bad : {"{", "[]", "{\"hz\":0}", "{\"hz\":121}", "{\"hz\":2.5}", "{\"hands\":3}", "{\"hands\":true}", "{\"scenario\":\"camera\"}"})
       check(!hand_tracking::parseConfig(bad, config, error) && !error.empty(), "reject malformed/unsupported configuration");
-    check(hand_tracking::parseConfig("{\"hz\":60.0,\"hands\":2,\"scenario\":\"stationary\",\"xrb\":{}}", config, error), "panel numeric values / host metadata");
+    check(hand_tracking::parseConfig("{\"hz\":60.0,\"hands\":2,\"scenario\":\"stationary\",\"host\":{}}", config, error), "panel numeric values / host metadata");
     auto stationary = hand_tracking::generate(config, 0), later = hand_tracking::generate(config, 20);
     check(std::memcmp(stationary.hands.data(), later.hands.data(), sizeof(stationary.hands)) == 0, "stationary determinism");
     check(stationary.count == 2 && stationary.hands[0].id == 1 && stationary.hands[1].id == 2, "two stable IDs");

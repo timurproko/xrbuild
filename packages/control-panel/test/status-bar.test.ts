@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { maintenanceBlockers, requirePanelAssetsRestart, visibleMaintenance, workingLabel } from '../ui/status-bar.js';
+import { chipsHiddenWhileWorking, maintenanceBlockers, requirePanelAssetsRestart, visibleMaintenance, workingLabel } from '../ui/status-bar.js';
 
 test('maintenance shows only the first needed action: Restart, Rebuild, then Update', () => {
   assert.deepEqual(visibleMaintenance({ restart: true, rebuild: true, update: true }), ['restart']);
@@ -53,4 +53,14 @@ test('the bar names the running progress-dialog job, in priority order, without 
   assert.equal(workingLabel(['web-build']), '', 'a web build without a Rebuild need shows no label');
   assert.equal(workingLabel(['web-build'], true), 'Rebuilding', 'a Rebuild need while a web build runs keeps Rebuilding');
   assert.equal(workingLabel([]), '');
+});
+
+// Asked for (captain): while a progress job runs, the bar shows only its spinner and label; Rebuild returns when it ends.
+test('a running progress job hides the Rebuild and Update chips, and setup keeps them', () => {
+  assert.equal(chipsHiddenWhileWorking(['package']), true, 'a build hides Rebuild');
+  assert.equal(chipsHiddenWhileWorking(['source-export']), true, 'an export hides them');
+  assert.equal(chipsHiddenWhileWorking(['update']), true, 'an update hides them');
+  assert.equal(chipsHiddenWhileWorking(['desktop-setup']), false, 'Rebuild stays clickable during desktop setup');
+  assert.equal(chipsHiddenWhileWorking([], ''), false, 'an idle bar shows its chips');
+  assert.equal(chipsHiddenWhileWorking(['web-build'], 'Rebuilding'), true, 'Rebuilding hides them');
 });

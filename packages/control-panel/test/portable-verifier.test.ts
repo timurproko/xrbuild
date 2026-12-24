@@ -24,8 +24,9 @@ import { temporaryDirectory } from '@xr-build/test-runner/temp';
  * Keep verifier 2 for the UTF-16 alignment fix: copying the same bytes changes no completed verdict,
  * and an interrupted scan could not record a verdict for reuse.
  * Keep verifier 2 for the pinned vendor scan options: the portable verifier never passes them, so no verdict changes.
+ * Verifier 3: the marker scan also finds the build tool's short name on its own, so a native file can newly be marked.
  */
-const RECORDED = { verifier: 2, files: 'df58ab8871b68e1832490dc2ff8098406f32c5a67c8b81c45bb60bb8fddef465' };
+const RECORDED = { verifier: 3, files: '0b7de85ddc03e03c001c2dfbbfae53b43ea29afad44942c3b8eaeddfdfcacf5d' };
 
 async function verifierFilesHash(repo: string): Promise<string> {
   const hash = createHash('sha256').update('portable-verifier-files\0');

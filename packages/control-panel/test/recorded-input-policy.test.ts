@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { appLaunchUrl, appResumeUrl, compatibleLaunchUrl } from '@app/runtime/core';
+import { appLaunchUrl, appResumeUrl } from '@app/runtime/core';
+import { compatibleLaunchUrl } from '../src/launch-aliases.ts';
 import { nativeInputDocumentPolicy, nativeInputKinds } from '../src/recorded-input-policy.ts';
 import { RecordedInputBroker } from '../src/recorded-input.ts';
 const origin = 'http://127.0.0.1:5180';

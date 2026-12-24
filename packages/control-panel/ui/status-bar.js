@@ -39,6 +39,10 @@ export const EXPORTING_LABEL = 'Exporting';
 export const PROGRESS_LABELS = Object.freeze({ update: UPDATING_LABEL, 'host-rebuild': REBUILDING_LABEL, package: 'Building',
   'source-export': EXPORTING_LABEL, publication: 'Publishing', 'packager-setup': 'Setting up', 'tool-setup': 'Setting up',
   'desktop-setup': 'Setting up', 'mesh-setup': 'Setting up' });
+/** The job kinds that set up tools rather than build or export; the bar keeps its chips beside them. */
+export const SETUP_KINDS = Object.freeze(['packager-setup', 'tool-setup', 'desktop-setup', 'mesh-setup']);
+/** Whether the chips (Rebuild, Update) are hidden while work runs: any progress job but setup, or Rebuilding or Updating. */
+export const chipsHiddenWhileWorking = (activeKinds = [], label = '') => activeKinds.some(kind => kind in PROGRESS_LABELS && !SETUP_KINDS.includes(kind)) || [REBUILDING_LABEL, UPDATING_LABEL, UPDATE_WAITING_LABEL].includes(label);
 /** The spinner label for the queued or running job kinds, or '' when none has one; a Rebuild need while a web build runs shows Rebuilding. */
 export function workingLabel(activeKinds = [], rebuildingNeeded = false) {
   const kind = Object.keys(PROGRESS_LABELS).find(key => activeKinds.includes(key));
@@ -193,10 +197,10 @@ export function mountStatusBar(doc = document, { actions = {}, origin = null, co
     // Running maintenance takes the bar's item place, so the bar never offers a greyed Rebuild or Update beside it. An
     // app's own build is maintenance only while Rebuild is needed: a Run builds its app too.
     const label = closed || away ? '' : workingLabel(activeKinds, rebuilding && needed.rebuild) || (updateQueued ? UPDATE_WAITING_LABEL : '');
-    // Only Rebuild and Update take an item's place; other jobs' labels show beside the items, which stay pressable (a
-    // Rebuild stays available while desktop setup runs).
-    const takesItem = [REBUILDING_LABEL, UPDATING_LABEL, UPDATE_WAITING_LABEL].includes(label);
-    for (const [id, entry] of items) entry.view.hidden = away || (takesItem && !entry.inMenu) || !visible.includes(id);
+    // While a progress job runs, the bar shows only its spinner and label: the chips (Rebuild, Update) wait until it ends.
+    // Setup jobs keep the chips, so Rebuild stays available while desktop setup runs.
+    const hidesChips = chipsHiddenWhileWorking(activeKinds, label);
+    for (const [id, entry] of items) entry.view.hidden = away || (hidesChips && !entry.inMenu) || !visible.includes(id);
     working.hidden = !label;
     if (label) Object.assign(working, { label, tooltip: label === UPDATE_WAITING_LABEL ? 'Update starts by itself when the running app stops' : `${label} is running: Jobs shows its progress` });
     reloading.hidden = !away || closed;
