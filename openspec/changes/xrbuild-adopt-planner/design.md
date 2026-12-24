@@ -13,4 +13,7 @@ xrbuild ran every control-panel test in six shards on every ready pull request, 
 ## Risks and open items
 
 - Control-panel selection needs a footprint map. Until the nightly run produces one, the planner runs every control-panel file in each group, so a pull request does not yet narrow the control-panel tests.
-- The proof on CI (tasks 3.1 to 3.3) runs after review and is not part of this design's implementation.
+- Proof on CI, run after merge on small pull requests into main (the planner is on main only after this change merges):
+  - [ ] Docs-only, test-only, panel-page and global-input pull requests select what the spec says.
+  - [ ] A forced failure then a fix push runs only the expected files.
+  - [ ] Three clean rounds; report Windows minutes per week and time to green before and after.
