@@ -229,7 +229,9 @@ async function main(a) {
   const date = (run.created_at ?? new Date().toISOString()).slice(0, 10);
   const change = `fix-nightly-${date}`;
   const branch = `fix/nightly-${date}`;
-  git('checkout', '--quiet', '-B', branch, run.head_sha);
+  // Start from the default branch the workflow checked out, not the failing commit: the failing commit's history can carry
+  // workflow-file edits from before main, which the App token may not push (GitHub refuses the whole push).
+  git('checkout', '--quiet', '-B', branch, 'HEAD');
   for (const [file, text] of Object.entries(scaffold({ change, date, runUrl: run.html_url, sha: run.head_sha, jobs, summary }))) {
     fs.mkdirSync(path.dirname(path.join(a.repo, file)), { recursive: true });
     fs.writeFileSync(path.join(a.repo, file), text);
