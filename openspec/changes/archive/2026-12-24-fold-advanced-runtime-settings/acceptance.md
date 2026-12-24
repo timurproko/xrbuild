@@ -17,7 +17,7 @@ The maintainer integration decision accepts these scenarios:
   "archive": "openspec/changes/archive/2026-12-24-fold-advanced-runtime-settings/",
   "acceptanceManifest": "openspec/changes/archive/2026-12-24-fold-advanced-runtime-settings/acceptance.md",
   "finalizedDate": "2026-12-24",
-  "specBaseSha": "aa650078f5a82be62d65217e693542c859ac6178",
+  "specBaseSha": "5ae7a5902a31fc4af6ef5ec95d4cce875479bc63",
   "acceptanceScenarios": [
     "A runtime setting marked advanced loads, and its settings card shows it only inside a closed Advanced disclosure at the end of its own section, with no divider line above it.",
     "An advanced runtime setting draws no section heading of its own.",
@@ -25,7 +25,7 @@ The maintainer integration decision accepts these scenarios:
     "Changing a folded field saves it at once, storing only the chosen value as other runtime settings do."
   ],
   "archiveDigest": "7990c4b724e418feb5b42f33cce07902dede6c738c3235b34364754a522500e9",
-  "specDigest": "e591a974c64d39d0f1a579ea7e879291ee573b69e8ab20e7a86a058f578c1798",
+  "specDigest": "09a96b2bbed59a4484a4b1e2fe27f637806e5b71bedacf2e5081328460410982",
   "tasksDigest": "1467f326a7e65139c4a2e5546f006169bd4854fd0574d59a0312a4bb275a6d85",
   "evidenceDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
   "knownGaps": []
