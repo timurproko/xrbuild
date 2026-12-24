@@ -6,6 +6,8 @@ import { after } from 'node:test';
 import { temporaryDirectory } from '@xr-build/test-runner/temp';
 import { browserArguments, browserStartupBudget, serveFirstPage, waitForBrowserPort, BROWSER_STDERR_BYTES } from './browser-launch.ts';
 import { collectBrowserFailure, observeBrowserFailure, type BrowserNavigationState } from './browser-failure-diagnostics.ts';
+// A panel server the test starts as a child process inherits this, so the nightly's served-module record names the test.
+process.env.XRB_SERVED_TEST ||= process.argv[1];
 export const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 
 interface BrowserSession {

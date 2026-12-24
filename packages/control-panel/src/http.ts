@@ -78,6 +78,18 @@ const MIME: Record<string, string> = {
 };
 
 /**
+ * The nightly CI records which repository files each browser test's page was served, because the test's own process
+ * never loads them. When XRB_SERVED_MODULES_FILE names a file, every file the panel sends appends one NDJSON line to it,
+ * keyed by the test file that is running (XRB_SERVED_TEST, which a browser test's child servers inherit, else this
+ * process's entry script). Lines are short, so concurrent test processes appending to one file stay whole.
+ */
+function recordServedFile(file: string): void {
+  const log = process.env.XRB_SERVED_MODULES_FILE;
+  if (!log) return;
+  fs.appendFileSync(log, `${JSON.stringify({ test: process.env.XRB_SERVED_TEST || process.argv[1], file })}\n`);
+}
+
+/**
  * The file `urlPath` (still percent-encoded) names under `root`: a path that leaves `root`, by name or through a link,
  * is refused, and a folder resolves to its index.html. One guard serves every file the panel sends, transformed or not.
  */
@@ -99,6 +111,7 @@ export function resolveServedFile(root: string, urlPath: string): { file: string
   if (!stat?.isFile()) throw new HttpError(404, `not found: ${rel}`);
   const realRoot = fs.realpathSync.native(root), realFile = fs.realpathSync.native(file);
   if (!isInside(realRoot, realFile)) throw new HttpError(403, 'path outside the served folder');
+  recordServedFile(file);
   return { file, rel, stat };
 }
 
