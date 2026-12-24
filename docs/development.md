@@ -594,7 +594,10 @@ removed, kept with a named reason or failed with a named error, and kept or fail
 cleanup:pending` lists them (`--json`, `--item=<id>`, `--retry`); unknown sizes print as unknown. A warning appears at
 1 GiB of actionable pending bytes or 24 hours, with required-current storage counted apart. After 3 attempts or 7 days
 an item gets fresh proof or one escalation naming a single next-action command; live, unique, KEEP or unmerged data is
-never deleted because of its age.
+never deleted because of its age. The ledger folder is private to the current user. On Windows a new one gets a
+protected access list naming only that user, and its owner is rewritten only when it is not already that user:
+rewriting needs the take-ownership right, which a standard user lacks below the root of a second NTFS drive, where
+users may only modify.
 
 Only the ledger creates its folder, private to the current user. Earlier versions of `pnpm panel:dev:clean` could
 create it first, open to every signed-in user when the home is below a second NTFS drive's root. At the next ledger

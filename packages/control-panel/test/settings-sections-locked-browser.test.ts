@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import { componentSettingsFixture } from './component-settings.fixture.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
 import { HEADSET_DECLARATION } from './fixtures/headset-run-declaration.ts';
+import { runPlatformChoiceOn } from '../ui/portable-run-adapter.js';
 
 const packager = (name: string, label: string, target?: 'webxr') => ({ name, label, ...(target ? { target } : {}), needs: { built: true as const },
   identityFields: [{ key: 'title', label: 'Title', kind: 'text', required: true }, { key: 'version', label: 'Version', kind: 'version', required: true }],
@@ -29,8 +30,16 @@ test('a tab locked until rebuild shows the same Settings sections as unlocked', 
 
   await withBrowser(async ({ evaluate, navigate }) => {
     const until = async (expr: string, message = expr) => { for (let i = 0; i < 150; i++) { if (await evaluate(expr)) return; await sleep(50); } assert.fail(`${message}\n${await evaluate(`document.querySelector('#detail')?.innerText ?? ''`)}`); };
-    // Run and Publish show the Run platform's settings and Build its own, so the scope names a platform only where the test chose it.
-    const settingsOn = (scope?: string) => until(`document.querySelector('#component-settings')?.dataset.dropdownScope?.startsWith(${JSON.stringify(`launcher:${scope ?? ''}`)})`, `Settings belongs to Launcher${scope ? ` on ${scope}` : ''}`);
+    // Build gets no scope where the test cannot know its platform (Headset without its cached declaration, a Browser app): any of Launcher's counts.
+    const settingsOn = (scope?: string) => until(scope ? `document.querySelector('#component-settings')?.dataset.dropdownScope === ${JSON.stringify(`launcher:${scope}`)}`
+      : `document.querySelector('#component-settings')?.dataset.dropdownScope?.startsWith('launcher:')`, `Settings belongs to Launcher${scope ? ` on ${scope}` : ''}`);
+    // Run and Publish show the Run platform the panel has saved. Until Run chooses one it follows the app's platform, so a Build save
+    // can move it (Station makes it Browser, Headset makes it Headset); the page draws the earlier one until its Run settings read returns.
+    const runScope = async () => {
+      const { platform } = (await f.request('GET', '/api/projects/launcher/portable-run')).json, scope = runPlatformChoiceOn(platform);
+      assert.ok(scope, `the saved Run platform ${platform} is one of the shared slots`);
+      return scope;
+    };
     const sections = () => evaluate(`(() => { const card = document.querySelector('.component-settings-card');
       return card ? [...card.querySelectorAll('.settings-section-tabs [role="tab"]')].map(t => t.textContent.trim().toLowerCase()) : []; })()`) as Promise<string[]>;
     const openTab = () => evaluate(`document.querySelector('.component-settings-card .settings-section-tabs [aria-selected="true"]')?.dataset.tab ?? null`) as Promise<string | null>;
@@ -39,7 +48,7 @@ test('a tab locked until rebuild shows the same Settings sections as unlocked', 
       await until(`document.querySelector('[data-surface="${surface}"]')?.getAttribute('aria-selected') === 'true'`, `the ${surface} tab is shown`);
       if (surface !== 'display') await until(`${locked ? '!!' : '!'}document.querySelector('[data-locked-by-rebuild]')`, `${surface} is ${locked ? '' : 'not '}locked`);
       await until(`!!document.querySelector('#component-settings > .app-settings-card')?.getClientRects().length`, 'App is drawn even without a platform declaration');
-      await settingsOn(scope);
+      await settingsOn(surface === 'build' ? scope : await runScope());
       return sections();
     };
     const choose = async (label: string, buildChoice: string) => {

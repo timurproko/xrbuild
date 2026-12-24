@@ -22,9 +22,9 @@ test("the app's launchers are reserved export destinations; start.cmd is no long
   for (const file of ['my app.CMD', 'My App.sh', 'start.mjs']) assert.throws(() => planSourcePayload([{ from: path.resolve('app'), to: '.', inventory: inventory([file]) }], 'My App'), /reserved export destination/, file);
 });
 
-test('source payload retains dot folders and dependency outputs, but not Git, installations, caches or secrets', () => {
-  for (const file of ['.hidden/index.js', 'src/.components/main.ts', '.compiled/main.js', '.artifacts/index.js', 'dist/index.js', 'build/index.js', '.gitignore', '.app-runtime/src/index.ts']) assert.equal(sourcePayloadPath(file), true, file);
-  for (const file of ['.git/index', 'src/node_modules/helper/index.js', '.cache/index.js', 'src/.vite/out.js', '.env', '.hidden/.env.local', 'secrets/config.json', '.ssh/id_ecdsa', '.aws/credentials', '.azure/accessTokens.json', '.hidden/credentials.json', '.hidden/key.pem', '.xrbuild/private.js', '.npmrc']) assert.equal(sourcePayloadPath(file), false, file);
+test('source payload retains dot folders and dependency outputs, but not Git, installations, caches, agent scratch or secrets', () => {
+  for (const file of ['.hidden/index.js', 'src/.components/main.ts', '.compiled/main.js', 'dist/index.js', 'build/index.js', '.gitignore', '.app-runtime/src/index.ts']) assert.equal(sourcePayloadPath(file), true, file);
+  for (const file of ['.git/index', 'src/node_modules/helper/index.js', '.cache/index.js', 'src/.vite/out.js', '.artifacts/check-1/proof.tsx', 'src/.artifacts/profile/Default/Cookies', '.env', '.hidden/.env.local', 'secrets/config.json', '.ssh/id_ecdsa', '.aws/credentials', '.azure/accessTokens.json', '.hidden/credentials.json', '.hidden/key.pem', '.xrbuild/private.js', '.npmrc']) assert.equal(sourcePayloadPath(file), false, file);
 });
 
 test('private plugin signing subtrees are excluded wholesale, but authored signing assets stay', () => {
