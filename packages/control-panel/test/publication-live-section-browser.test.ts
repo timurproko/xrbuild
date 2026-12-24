@@ -51,12 +51,35 @@ test('the Publish tab lists every publisher where the app is live, in place of t
   try {
     await withBrowser(async ({ evaluate, navigate, send }) => {
       // One Station build in the Builds list, named as a real one: Name.zip · version · size.
+      // The first page also meets the order a slow runner met: its startup plugins answer arrives after the publisher
+      // save has answered and before the page has read the projects again, so the page draws the app afresh from the
+      // project it read before the save. The projects read waits for the test, which looks at the form in between.
       await send('Page.addScriptToEvaluateOnNewDocument', { source: `
-        const realFetch = window.fetch;
+        const realFetch = window.fetch, ordered = !sessionStorage.getItem('publication-live-ordered');
+        let releasePlugins, pluginsHeld = false, saved = false;
+        const pluginsGo = new Promise(resolve => { releasePlugins = resolve; }), projectsGo = new Promise(resolve => { window.__releaseProjects = resolve; });
         window.fetch = async (url, options) => {
-          if (/\\/api\\/packages$/.test(String(url)) && (options?.method ?? 'GET') === 'GET')
+          const method = options?.method ?? 'GET', route = new URL(String(url), location.href).pathname;
+          if (route === '/api/packages' && method === 'GET')
             return new Response(JSON.stringify({ packages: [{ channel: 'station', id: 'com.example.sample', file: 'Sample.zip', folder: null, version: '0.1.5', sizeBytes: 1850000000 }] }), { status: 200, headers: { 'content-type': 'application/json' } });
-          return realFetch(url, options);
+          if (ordered && route === '/api/plugins' && !pluginsHeld) {
+            pluginsHeld = true;
+            const response = await realFetch(url, options);
+            await pluginsGo;
+            // The page applies an answer in the microtasks after reading it: a task later it has drawn the app from it.
+            const read = response.json.bind(response);
+            response.json = () => read().then(data => { setTimeout(() => { window.__pluginsDrawn = true; }); return data; });
+            return response;
+          }
+          if (ordered && saved && pluginsHeld && route === '/api/projects') {
+            releasePlugins();
+            const response = await realFetch(url, options);
+            await projectsGo;
+            return response;
+          }
+          const response = await realFetch(url, options);
+          if (method === 'PUT' && route.endsWith('/manifest')) { saved = true; sessionStorage.setItem('publication-live-ordered', '1'); }
+          return response;
         };
       ` });
       const key = async (name: string, code = name, keyCode = 0) => {
@@ -123,6 +146,10 @@ test('the Publish tab lists every publisher where the app is live, in place of t
       await until(`[...document.querySelectorAll('.dropdown-list [role="option"]')].some(o => /beta/i.test(o.textContent))`, 'the beta option is listed');
       await evaluate(`[...document.querySelectorAll('.dropdown-list [role="option"]')].find(o => /beta/i.test(o.textContent)).click()`);
       await until(`document.querySelector('[name="publication.publisher"]').value === 'beta'`, 'beta is chosen');
+      await until(`window.__pluginsDrawn === true`, 'the save has answered and the page has drawn the app again before reading the projects');
+      assert.deepEqual(await evaluate(`[document.querySelector('[name="publication.publisher"]').value, document.querySelector('#publication-live-list .publication-live-link').href]`),
+        ['beta', urls.beta], 'a redraw from the project read before the save keeps the saved publisher, first in the list');
+      await evaluate(`window.__releaseProjects()`);
       await until(`document.querySelectorAll('#publication-live-list .item').length === 2 && document.querySelector('#publication-live-list .publication-live-link').href === ${JSON.stringify(urls.beta)}`, 'the list follows every publisher, the selected one first');
       assert.deepEqual((await rows()).map(r => [r.href, r.served]), [[urls.beta, false], [urls.alpha, true]]);
 
