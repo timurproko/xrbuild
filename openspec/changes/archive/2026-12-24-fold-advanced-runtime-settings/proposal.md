@@ -10,9 +10,9 @@ the manifest refused `advanced` on them.
 ## What Changes
 
 - A plugin's runtime `settings` field may set `advanced: true`, as a `config` field may. Panel settings still refuse it.
-- The plugin's settings card, on the Plugins page and on the Settings page, draws its advanced runtime settings last, in
-  a collapsed Advanced disclosure below a divider, after every other section and whatever `section` they name. Opened,
-  it lays the fields in the card's two columns.
+- The plugin's settings card, on the Plugins page and on the Settings page, draws a section's advanced runtime settings
+  in a collapsed Advanced disclosure at the end of that section, with no divider line above it, as a publisher's
+  configuration draws its Advanced. Opened, it lays the fields in the card's two columns.
 - The folded fields stay in the runtime settings form, so a change to one saves at once like any other runtime setting.
 
 People will notice the Advanced disclosure only on a plugin that marks settings advanced; no saved value changes.
@@ -21,7 +21,7 @@ People will notice the Advanced disclosure only on a plugin that marks settings 
 
 ### Modified Capabilities
 
-- `control-panel`: plugin runtime settings may be folded under a last, collapsed Advanced section of the settings card.
+- `control-panel`: plugin runtime settings may be folded under a collapsed Advanced at the end of their section of the settings card.
 
 ## Impact
 

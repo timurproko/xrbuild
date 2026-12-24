@@ -8,14 +8,16 @@ heading wherever `section` changes. The page saves the whole form on every chang
 
 - **Same flag, same control.** Runtime settings take the existing `advanced` flag and the existing disclosure look, so a
   plugin author learns one rule and the card shows one kind of Advanced control.
-- **Last, whatever the section.** The disclosure is the card's last section, so an advanced field declared between other
-  fields, or with its own `section`, moves into it and draws no heading of its own; no second Advanced heading repeats it.
+- **At the end of its own section.** Each section's advanced fields fold into one disclosure after that section's other
+  fields and before the next section heading, so they stay beside the fields they belong to. A field without a `section`
+  belongs to the section before it, as for unfolded fields; the disclosure draws no heading of its own.
 - **Inside the form.** The disclosure is a child of the runtime form, so its inputs stay in `form.elements` while it is
   closed and the instant save keeps reading every declared field.
-- **Section rhythm.** The disclosure takes the section heading's grid span, divider and top margin; its fields sit in a
-  nested two-column grid. This changes `style.css`, so its audited setup resource pin moves with it.
+- **No divider.** Like a publisher configuration's Advanced, the disclosure has no divider line or section margin; it
+  sits one field gap below its section's fields and spans the grid, with its own fields in a nested two-column grid. The
+  span changes `style.css`, so its audited setup resource pin moves with it.
 - **Runtime settings only.** Panel settings keep refusing the flag; nothing asked for them.
 
 ## Risks
 
-- A destination switch marked advanced would open its configuration inside the folded section; no plugin does this.
+- A destination switch marked advanced would open its configuration inside the fold; no plugin does this.

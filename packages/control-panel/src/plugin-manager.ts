@@ -35,8 +35,8 @@ export interface PluginSetting {
   /** Config only: the plugin's boolean runtime setting that must be on for this field to be shown. */
   shownWhen?: string;
   /**
-   * Runtime settings and config: rarely changed; Settings folds it under Advanced. Folded runtime settings form the
-   * card's last section, whatever their `section`.
+   * Runtime settings and config: rarely changed; Settings folds it under Advanced. A runtime setting folds at the end of
+   * its own `section`.
    */
   advanced?: boolean;
   /** Config only: kept in the plugin's config file but not shown in Settings (the plugin's own setup writes it). */

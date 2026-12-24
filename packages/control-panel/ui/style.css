@@ -9,10 +9,10 @@ body.plugins-page .run-dock, body.plugins-page .stats-dock, body.settings-page .
 .settings-owner-heading > .settings-saving { margin-left: auto; }
 .settings-owner-section + .settings-owner-section { margin-top: var(--xrb-space-20); }
 .settings-card-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--xrb-space-stack); }
-/* A runtime form's folded Advanced section spans the card like a section heading; its own grid keeps the two columns. */
+/* A section's folded Advanced spans the card under that section's fields; its own grid keeps the two columns. */
 .settings-card-fields > :is(.settings-section, .settings-advanced) { grid-column: 1 / -1; }
 .settings-card-fields > label { min-width: 0; }
-.settings-section, :is(.settings-subgroup, .settings-advanced).xrb-section-divider { margin: var(--xrb-space-field) 0 0; }
+.settings-section, .settings-subgroup.xrb-section-divider { margin: var(--xrb-space-field) 0 0; }
 /* Every settings block starts its content the same distance below its title row, section heading or not. */
 .settings-card-fields > .settings-section:first-child, .settings-destination:first-child .settings-section { margin-top: 0; }
 /* Destination sections: the same heading and divider as other settings sections, with a switch on the right;
