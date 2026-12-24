@@ -23,7 +23,9 @@ test('pending plugin services show Rebuild in the status bar, so closing the toa
   server.panel.packagers = { found: [], problems: [] };
   server.panel.publishers = { found: [], problems: [] };
   await new Promise<void>(r => server.server.listen(port, '127.0.0.1', r));
-  const pending = (value: boolean) => { (server.panel as unknown as { servicesPending: boolean }).servicesPending = value; };
+  // Pending with a problem only a rebuild clears; pending alone is a reload the panel finishes by itself and asks for no rebuild.
+  const pending = (value: boolean) => Object.assign(server.panel as unknown as { servicesPending: boolean; servicesProblem: string | null },
+    { servicesPending: value, servicesProblem: value ? 'Plugin discovery unavailable: plugins/sample-input/xrb-plugin.json is not valid JSON' : null });
   try {
     pending(true);
     const host = await fetch(new URL('/api/host', server.url)).then(r => r.json());

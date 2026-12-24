@@ -48,7 +48,7 @@ import { DEFAULT_SCHEMA_ID } from '@app/runtime';
 /** A package's size as the delete confirmation names it: `812 MB`, `1.4 GB`. */
 const packageSize = (bytes: number) => bytes >= 1024 ** 3 ? `${(bytes / 1024 ** 3).toFixed(1)} GB` : `${Math.max(1, Math.round(bytes / 1024 ** 2))} MB`;
 
-import { launchBlocker, restartBlocker, type LaunchState } from './launch-blockers.ts';
+import { launchBlocker, PLUGINS_WAITING_MESSAGE, restartBlocker, type LaunchState } from './launch-blockers.ts';
 import { log } from './env.ts';
 import { pluginApiPath } from './plugin-api-location.ts';
 import { resolvedHostFreshness, listProviders, resolvedPluginBinDirs, clearProviderCache } from './host-build.ts';
@@ -860,8 +860,10 @@ export class Panel {
           if (services.needsBuild) return { ready: false, reason: 'Application components changed; Rebuild prepares them.' };
           if ((request.action === 'rebuild' || request.action === 'startup') && !services.installed && await this.embeddedServicesDeclared()) return { ready: false, reason: 'Application components are not installed yet.' };
           if (request.force && await this.embeddedServicesDeclared()) return { ready: false, reason: 'Rebuild all prepares application components again.' };
-          // Plugin code left pending also locks Publish and Build until a rebuild; actions refuse it themselves.
-          if (['notice', 'startup', 'rebuild'].includes(request.action) && this.servicesPending) return { ready: false, reason: 'Plugin code changed since the panel started.' };
+          // Plugin code left pending also locks Publish and Build until a rebuild; actions refuse it themselves. A deferred
+          // reload loads by itself once running work ends, so the notice does not ask for Rebuild; a Rebuild still loads it.
+          const pendingCounts = request.action === 'notice' ? !this.servicesWaiting() : ['startup', 'rebuild'].includes(request.action);
+          if (pendingCounts && this.servicesPending) return { ready: false, reason: 'Plugin code changed since the panel started.' };
           return READY;
         },
         preparedBy: request => request.action !== 'notice',
@@ -993,7 +995,7 @@ export class Panel {
 
   /** A plugin-services refusal; when only a restart helps it carries the same reason the UI turns into a Restart action. */
   private servicesRefusal(fallback = 'Plugin services are unavailable'): HttpError {
-    if (this.servicesWaiting()) return new HttpError(503, 'Plugin discovery changed. The plugins load when running work finishes; retry then.', { code: 'plugin-discovery-pending' });
+    if (this.servicesWaiting()) return new HttpError(503, PLUGINS_WAITING_MESSAGE, { code: 'plugin-discovery-pending' });
     return this.servicesPending && this.servicesNeedRestart
       ? new HttpError(409, launchBlocker({ servicesPending: true, servicesNeedRestart: true })!.message, { reason: 'restart-required', restart: true })
       : new HttpError(409, this.servicesProblem ?? fallback, { needsRebuild: true });

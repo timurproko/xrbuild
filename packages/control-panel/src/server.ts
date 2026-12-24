@@ -57,6 +57,7 @@ import { listProviders } from './host-build.ts';
 import type { ProviderSettingsOptions } from './project-provider-settings.ts';
 import { publicationCard } from './publication.ts';
 import { ManagedTools } from './managed-tools.ts';
+import { PLUGINS_WAITING_MESSAGE } from './launch-blockers.ts';
 import { within } from './plugin-reload.ts';
 import { isRetiredHandsPath } from '../ui/hands-routes.js';
 import { HandsTools } from './hands-tools.ts';
@@ -329,7 +330,8 @@ export async function describeProject(projects: string, p: Project, panel: Panel
     card: m ? publicationCard(m, iconModelMs !== null) : null,
     canDev: !!m?.scripts?.dev,
     archived: isArchivedId(p.id),
-    componentsNeedRebuild: panel.pluginServiceStatus().pending,
+    // A deferred plugin reload loads by itself once running work ends: not a rebuild need, though actions wait for it.
+    componentsNeedRebuild: (status => status.pending && !status.waiting)(panel.pluginServiceStatus()),
     packaging: panel.packagingOf(m, discoveryPending),
     packagingChoices: panel.packagingChoicesOf(m, discoveryPending),
     publication,
@@ -396,7 +398,7 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
     finally { discoveryReaders.delete(res); res.off('close', disconnect); }
   }
   panel.restartActivities = () => [...activeMutations, ...managedTools.pendingActivities()];
-  const managedTools = new ManagedTools({ core, workspace, projects, port, server: () => server, prepare: () => panel.prepareManagedTools(), available: () => { const status = panel.pluginServiceStatus(); return status.pending ? status.problem ?? 'Plugin services are changing; wait for setup/refresh to finish' : null; } });
+  const managedTools = new ManagedTools({ core, workspace, projects, port, server: () => server, prepare: () => panel.prepareManagedTools(), available: () => { const status = panel.pluginServiceStatus(); return status.waiting ? PLUGINS_WAITING_MESSAGE : status.pending ? status.problem ?? 'Plugin services are changing; wait for setup/refresh to finish' : null; } });
   panel.onPluginSourcesInvalidated = () => managedTools.invalidatePluginRuntimes();
   panel.onPluginSourcesChanged = async () => { await managedTools.navigation(); };
   const handsTools = new HandsTools(core, workspace);
