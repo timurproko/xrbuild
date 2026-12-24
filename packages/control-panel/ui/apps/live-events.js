@@ -112,13 +112,15 @@ function connect() {
 
 /**
  * A plugin-services problem is a notice with its recovery action, not an inline banner. It is raised once per
- * distinct message (re-renders do not reopen a dismissed one) and closes when the problem clears.
+ * distinct message (re-renders do not reopen a dismissed one) and closes when the problem clears. The panel names the
+ * recovery; a deferred reload (`waiting`) that the panel loads by itself raises nothing, and neither does a restart.
  */
-export function syncPluginServicesToast(problem) {
-  if (!problem || maintenanceRunning()) { if (syncPluginServicesToast.shown) closeToast('plugin-services'); syncPluginServicesToast.shown = null; return; }
+export function syncPluginServicesToast(services) {
+  const problem = services?.problem;
+  if (!problem || !services.recovery || maintenanceRunning() || document.xrbPanelRestarting) { if (syncPluginServicesToast.shown) closeToast('plugin-services'); syncPluginServicesToast.shown = null; return; }
   if (problem === syncPluginServicesToast.shown) return;
   syncPluginServicesToast.shown = problem;
-  const restart = /restart/i.test(problem) && !/rebuild/i.test(problem);
+  const restart = services.recovery === 'restart';
   toast({ id: 'plugin-services', title: restart ? 'Restart needed' : 'Rebuild needed', message: problem, tone: restart ? 'err' : 'rebuild',
     actions: [{ label: restart ? 'Restart' : 'Rebuild', onClick: () => void (restart ? restartPanel() : rebuildHost()).catch(report) }] });
 }
@@ -146,7 +148,7 @@ activity.onJob((j, prev) => {
   // A Run that waits in the queue shows Queued on the Run button until it starts or is cancelled.
   if (['run', 'preview-run'].includes(j.kind) && j.projectId === selected()?.id && (j.state === 'queued' || prev?.state === 'queued') && prev?.state !== j.state) renderDetail();
   // Starting a rebuild or update hides its Rebuild needed notices; the end reloads and re-renders below.
-  if ((j.kind === 'host-rebuild' || j.kind === 'update') && (j.state === 'queued' || j.state === 'running') && prev?.state !== j.state) { renderDetail(); syncPluginServicesToast(state.pluginServices?.problem); }
+  if ((j.kind === 'host-rebuild' || j.kind === 'update') && (j.state === 'queued' || j.state === 'running') && prev?.state !== j.state) { renderDetail(); syncPluginServicesToast(state.pluginServices); }
   if (j.kind === 'publication' && (j.state === 'queued' || j.state === 'running')) {
     const p = allProjects().find((project) => project.id === j.projectId);
     const active = p ? activePublicationJob(p.id) : null;
@@ -176,7 +178,7 @@ activity.onJob((j, prev) => {
   }
   // An app's Rebuild (a web build) can clear "Apps out of date": the status bar's Rebuild is read again when it ends too.
   if (['done', 'failed', 'cancelled'].includes(j.state) && prev?.state !== j.state && j.kind === 'web-build') loadHost().then(() => renderHost()).catch(report);
-  if (['done', 'failed', 'cancelled'].includes(j.state) && (j.kind === 'host-rebuild' || j.kind === 'update')) loadHost().then(() => { renderDetail(); syncPluginServicesToast(state.pluginServices?.problem); }).catch(report);
+  if (['done', 'failed', 'cancelled'].includes(j.state) && (j.kind === 'host-rebuild' || j.kind === 'update')) loadHost().then(() => { renderDetail(); syncPluginServicesToast(state.pluginServices); }).catch(report);
 });
 
 addEventListener('pageshow', event => { if(event.persisted)connect(); });

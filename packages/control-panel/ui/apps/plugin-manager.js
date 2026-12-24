@@ -221,7 +221,7 @@ function renderManagedPlugins() {
   renderPluginList();
   const p = state.managedPlugins.find((item) => item.id === state.managedId);
   if (!p) { showPluginDetail(null); return; }
-  syncPluginServicesToast(state.pluginServices?.problem);
+  syncPluginServicesToast(state.pluginServices);
   const hasSettings = hasPluginSettings(p);
   if (hasSettings && !p.problem) prepareChoices([p]);
   showPluginDetail({ plugin: p, ctx: pluginContext, hasSettings, actions: detailActions(p) });
