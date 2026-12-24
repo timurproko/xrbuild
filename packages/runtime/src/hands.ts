@@ -8,6 +8,7 @@ import { OneEuro, type OneEuroParams } from './one-euro.ts';
 import { RigidHandFilter } from './hand-rigid-filter.ts';
 import { DEFAULT_DISPLAY_LEAD_MS, displayLeadShiftMs } from './display-lead.ts';
 import { drawnBeforeArrival, glideDurationMs, glideLeft, glideOffsets } from './hand-glide.ts';
+import { MAX_PLAUSIBLE_DELAY_MS, NOMINAL_INTERVAL_MS, PREDICTION_CEILING_MS, TIMING_SMOOTHING, predictionLeadMs, predictionWindow } from './hand-prediction-window.ts';
 import { ALL_CAPABILITIES, NUM_KEYPOINTS, type HandCapabilities, type HandsMessage, type Vec3, type WireHand } from './protocol.ts';
 
 export const KP = {
@@ -78,7 +79,7 @@ export const DEFAULT_HAND_INPUT: Settings & { smoothing: OneEuroParams } = {
   smoothing: { minCutoff: 1.5, beta: 40, dCutoff: 3 },
   prediction: true,
   maxPredictionMs: 50,
-  maxPredictionCeilingMs: 150,
+  maxPredictionCeilingMs: PREDICTION_CEILING_MS,
   gaps: 'predict',
   predictionVelocity: 'window',
   rigid: true,
@@ -276,20 +277,7 @@ interface Track {
 }
 
 const dist = (a: Vec3, b: Vec3) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
-/** Interval assumed until a hand has two poses: tracking at 60 fps. */
-const NOMINAL_INTERVAL_MS = 1000 / 60;
-/** Capture-to-arrival delays outside this are clock mismatches, not measurements. */
-const MAX_PLAUSIBLE_DELAY_MS = 200;
 const MAX_INTERVAL_MS = 100;
-const TIMING_SMOOTHING = 0.25;
-/**
- * A pose is late once the measured delay plus one interval passed since its predecessor's capture. The look-ahead keeps
- * its speed for this many intervals more and then fades out over LATE_POSE_FADE_INTERVALS. Passes of a tracker that
- * shares the GPU with the page vary (seen: 95th percentile about twice the median), so a hold of zero slowed a moving
- * hand at most poses; each interval held adds one interval of travel past a stop that falls on a late pose.
- */
-const LATE_POSE_HOLD_INTERVALS = 0.5;
-const LATE_POSE_FADE_INTERVALS = 1;
 const zeros = (n: number) => Array.from({ length: n }, () => [0, 0, 0] as Vec3);
 
 /**
@@ -540,21 +528,6 @@ export class HandInput {
   }
 
   /**
-   * Where the look-ahead's full speed ends and where its limit is, ms after capture. The velocity keeps its speed until
-   * the next pose is half an interval overdue (the measured delay plus 1.5 tracker intervals, never before
-   * `maxPredictionMs`), then fades out over one interval: the limit is the delay plus 2.5 intervals, up to
-   * `maxPredictionCeilingMs`. A pose that is late then slows the hand down instead of freezing it, and at 60 fps the
-   * floor keeps the old 50 ms look-ahead. All of it moves out by `shift`, the display lead past the default: a draw
-   * shown that much later still finds the next pose as overdue as before.
-   */
-  private predictionWindow(t: Track, shift: number): { limit: number; fadeStart: number } {
-    const o = this.opts, fade = LATE_POSE_FADE_INTERVALS * t.intervalMs;
-    const ceiling = Math.max(o.maxPredictionMs, o.maxPredictionCeilingMs) + shift;
-    const fadeStart = Math.max(0, Math.min(Math.max(o.maxPredictionMs, t.delayMs + (1 + LATE_POSE_HOLD_INTERVALS) * t.intervalMs) + shift, ceiling - fade));
-    return { limit: Math.min(fadeStart + fade, ceiling), fadeStart };
-  }
-
-  /**
    * The joints each hand of `msg` had at the newest draw, for the hands a new pose may glide: the pose follows its
    * predecessor, its arrival is known and a draw happened within one tracker interval before it. Slower draws, a
    * hidden page or a recording without arrival times leave the map empty and the pose applies at once, as it does
@@ -587,13 +560,10 @@ export class HandInput {
     t.glideMs = glideDurationMs(t.intervalMs);
   }
 
-  /** The look-ahead in seconds a velocity covers when the pose is shown `lateMs` after its capture. Continuous and rising up to the limit. */
+  /** The look-ahead in seconds a velocity covers when the pose is shown `lateMs` after its capture: see hand-prediction-window.ts. */
   private effectiveLead(t: Track, lateMs: number, shift: number): number {
-    const { limit, fadeStart } = this.predictionWindow(t, shift);
-    const x = Math.max(lateMs, 0);
-    if (x <= fadeStart) return x / 1000;
-    const u = Math.min(x, limit) - fadeStart, w = limit - fadeStart;
-    return (fadeStart + u - (u * u) / (2 * w)) / 1000;
+    const o = this.opts;
+    return predictionLeadMs(lateMs, predictionWindow(o.maxPredictionMs, o.maxPredictionCeilingMs, t.delayMs, t.intervalMs, shift)) / 1000;
   }
 
   private updateDistancePinch(t: Track): void {

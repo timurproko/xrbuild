@@ -591,6 +591,36 @@ test('machine card: a neutral meter per local drive under VRAM, kept with -- whi
   view.dispose();
 });
 
+// The request: the gear on a Widgets row lists the items of that widget's card, and unticking one, such as Machine's
+// history graph or FPS's Page rate limit and Hand drops, leaves it out of the card; ticking it again brings it back.
+test('cards leave out the items their widget hides and show them again once ticked', () => {
+  const lib = createCards(charts), client = fakeClient(), root = doc();
+  assert.deepEqual(lib.widgetItems('core.machine').map((item: any) => item.label), ['CPU', 'GPU', 'RAM', 'VRAM', 'Drives', 'History graph']);
+  assert.deepEqual(lib.widgetItems('core.frame').map((item: any) => item.label), ['Render, fps', 'Tracking, fps', 'Average', '1% low', 'Frame time', 'Render time', 'Hand latency', 'Hand to display', 'Hand drops', 'Page rate limit', 'Frame-time bars']);
+  assert.deepEqual(lib.widgetItems('core.cameras'), [], 'the camera preview has no items to leave out');
+  const view = lib.mountCards(root, [{ id: 'core.frame', topic: 'core.frame', hide: ['pageCap', 'handDrops'] }, { id: 'core.machine', topic: 'core.machine', hide: ['history'] }], { client });
+  const [fps, machine] = view.cards;
+  const labels = () => fps.element.byClass('app-debug-facts')[0].children.filter((_: any, i: number) => i % 2 === 0).map((c: any) => c.textContent);
+  const sample = { cpu: 14.7, gpu: 3, memoryTotal: 68112736256, memoryUsed: 21613240320, videoMemoryTotal: 25309478912, videoMemoryUsed: 1137090560, driveCTotal: 1022580748288, driveCUsed: 347592548352 };
+  client.emit('core.frame', { declaration: CORE_TOPICS['core.frame'], values: { fps: 60, frameMs: 16.7, avgFps: 60, low1: 58, renderMs: 4, latencyMs: 30, handDrops: 2 } });
+  client.emit('core.session', { declaration: CORE_TOPICS['core.session'], values: { handState: 'running', handsHz: 30, pageFpsCap: 45 } });
+  client.emit('core.machine', { declaration: CORE_TOPICS['core.machine'], values: sample });
+  assert.deepEqual(labels(), ['Average', '1% low', 'Frame time', 'Render time', 'Hand latency', 'Hand to display'], 'FPS leaves out Hand drops and Page rate limit');
+  assert.equal(fps.element.byClass('app-debug-headline-stat').length, 2, 'and keeps both rates');
+  assert.equal(fps.element.byClass('app-debug-frame-chart').length, 1, 'and its frame-time bars');
+  assert.equal(machine.element.byClass('app-chart-graph').length, 0, 'Machine leaves out its history graph');
+  assert.deepEqual(machine.element.byClass('app-chart-meter').map((m: any) => m.children[0].children[0].textContent), ['CPU', 'GPU', 'RAM', 'VRAM', 'C:'], 'and keeps its meters');
+  fps.setHide([]); machine.setHide(['drives', 'cpu']);
+  assert.deepEqual(labels(), ['Average', '1% low', 'Frame time', 'Render time', 'Hand latency', 'Hand to display', 'Hand drops', 'Page rate limit'], 'ticked again, both rows return');
+  assert.equal(labels().length * 2, fps.element.byClass('app-debug-facts')[0].children.length);
+  const facts = fps.element.byClass('app-debug-facts')[0].children.map((c: any) => c.textContent);
+  assert.deepEqual([facts[facts.indexOf('Hand drops') + 1], facts[facts.indexOf('Page rate limit') + 1]], ['2', '45.0 fps'], 'with the last readings, without waiting for the next sample');
+  assert.equal(machine.element.byClass('app-chart-graph').length, 1, 'the history graph returns');
+  assert.deepEqual(machine.element.byClass('app-chart-meter').map((m: any) => m.children[0].children[0].textContent), ['GPU', 'RAM', 'VRAM'], 'and the newly hidden meters go');
+  view.dispose();
+  assert.equal([...client.subs.values()].reduce((n, s) => n + s.size, 0), 0);
+});
+
 test('renderer and system cards render recorded messages with the generic cards', () => {
   const lib = createCards(charts), client = fakeClient(), root = doc();
   const view = lib.mountCards(root, ['core.renderer', 'core.system'], { client });
@@ -705,4 +735,47 @@ test('the layouts an app names come from one read, in library order; what is onl
   const both = await tools.resolveLayouts([ids[1], 'gone', ids[0]]); assert.deepEqual(both.layouts.map((layout: any) => [layout.id, layout.cards.length]), [[ids[0], 32], [ids[1], 32]]); assert.deepEqual(both.missingIds, ['gone']);
   assert.equal(both.revision, state.revision); assert.deepEqual(both.overlay, state.document.overlay); both.layouts[0].cards.length = 0; assert.equal((await tools.resolveLayouts([ids[0]])).layouts[0].cards.length, 32, 'an answer is a copy');
   await tools.store.write(presets.deletePreset(state.document, ids[0]), state.revision); assert.deepEqual((await tools.resolveLayouts(ids)).missingIds, [ids[0]]); assert.equal((await tools.resolveLayouts()).layouts.some((layout: any) => layout.id === ids[0]), false);
+});
+
+// The request: the gear on a Widgets row hides items of that widget's card (Machine's history graph, FPS's Page rate limit
+// and Hand drops), and the choice is stored per template: Save preset keeps it, and a template saved before it shows every item.
+test('item choices are board edits that Save preset keeps per template; older templates show every item', async t => {
+  let doc = presets.forkCustom(presets.defaultPresets(), 'performance');
+  const before = structuredClone(doc.presets.find((p: any) => p.id === 'performance'));
+  const chosen = { 'core.machine': ['history'], 'core.frame': ['pageCap', 'handDrops'] };
+  doc = presets.setHidden(presets.setHidden(doc, presets.CUSTOM, 'core.machine', ['history']), presets.CUSTOM, 'core.frame', ['pageCap', 'handDrops']);
+  assert.deepEqual(doc.custom.hidden, chosen);
+  assert.deepEqual(doc.presets.find((p: any) => p.id === 'performance'), before, 'choosing items alone changes no template');
+  assert.deepEqual(presets.validatePresets(JSON.parse(JSON.stringify(doc))).custom.hidden, chosen, 'unsaved choices survive a reload of the library');
+  const saved = presets.savePresetFrom(doc, presets.CUSTOM, { id: 'performance' }).document, template = (d: any, id: string) => d.presets.find((p: any) => p.id === id);
+  assert.deepEqual(template(saved, 'performance').hidden, chosen, 'Save preset stores them with the template');
+  assert.deepEqual(template(presets.savePresetFrom(doc, presets.CUSTOM, { newId: 'mine', name: 'Mine' }).document, 'mine').hidden, chosen, 'and with a new template');
+  assert.deepEqual(template(presets.duplicatePreset(saved, 'performance', 'copy').document, 'copy').hidden, chosen, 'a duplicate keeps them');
+  assert.equal(template(saved, 'cameras').hidden, undefined, 'other templates keep their own');
+  let reopened = presets.forkCustom(saved, 'performance');
+  assert.deepEqual(reopened.custom.hidden, chosen, 'opening the template again shows its choices');
+  reopened = presets.setHidden(presets.setHidden(reopened, presets.CUSTOM, 'core.machine', []), presets.CUSTOM, 'core.frame', []);
+  assert.equal('hidden' in reopened.custom, false, 'ticking every item again leaves no choice behind');
+  assert.deepEqual(template(presets.savePresetFrom(reopened, presets.CUSTOM, { id: 'performance' }).document, 'performance'), before, 'and saving stores the template as it was before');
+  assert.deepEqual(presets.resolveAppPreset({ ...doc, presets: [] }, null).preset.hidden, chosen, 'with no template saved, apps use the custom choices');
+
+  const drawn = presets.shownPreset(template(saved, 'performance'));
+  assert.equal('hidden' in drawn, false);
+  assert.deepEqual(drawn.cards.map((card: any) => [presets.cardTopic(card), card.hide ?? []]), before.cards.map((card: any) => [presets.cardTopic(card), chosen[presets.cardTopic(card) as keyof typeof chosen] ?? []]), 'apps get each card\'s choices on the card');
+  const older = presets.defaultPresets();
+  assert.equal(presets.validatePresets(JSON.parse(JSON.stringify(older))).presets.some((p: any) => 'hidden' in p), false);
+  assert.deepEqual(older.presets.map((p: any) => presets.shownPreset(p).cards), older.presets.map((p: any) => p.cards), 'a template saved before item choices shows every item');
+
+  for (const hidden of [[], { 'core.frame': [] }, { 'core.frame': ['pageCap', 'pageCap'] }, { 'not a topic': ['history'] }, { 'core.frame': ['-pageCap'] }, { 'core.frame': 'pageCap' }]) {
+    assert.throws(() => presets.validatePresets({ ...doc, custom: { ...doc.custom, hidden } }), /custom item choices/, JSON.stringify(hidden));
+    assert.throws(() => presets.validatePresets({ ...saved, presets: saved.presets.map((p: any) => p.id === 'performance' ? { ...p, hidden } : p) }), /item choices/, JSON.stringify(hidden));
+  }
+
+  const workspace = await temporaryDirectory(t, { prefix: 'debug-item-choices' }), { createDebugTools } = await import('../debug-tools.mjs'), tools = createDebugTools({ workspace }) as any;
+  const first = await tools.store.read(), stored = await tools.store.write(presets.setHidden(first.document, 'performance', 'core.machine', ['history']), first.revision);
+  const id = stored.ids.performance, machine = (layout: any) => layout.cards.find((card: any) => presets.cardTopic(card) === 'core.machine');
+  const resolved = await tools.resolvePreset(id);
+  assert.deepEqual(machine(resolved).hide, ['history'], 'an app running the template leaves the history graph out');
+  assert.equal(resolved.hidden, undefined);
+  assert.deepEqual(machine((await tools.resolveLayouts([id])).layouts[0]).hide, ['history'], 'and so does a layout an app names');
 });
