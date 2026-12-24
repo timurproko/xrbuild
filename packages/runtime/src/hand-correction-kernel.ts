@@ -189,11 +189,12 @@ export function poseStep(m: PoseMeasurement, previous: PoseState | null, s: Pose
 }
 
 /**
- * The displayed pose at leadMs after capture. Bone lengths come from the learned lengths only (blended with this
- * frame's measured length by the lock), never from the predicted points, so prediction cannot stretch a finger.
+ * The displayed pose at leadMs after capture, predicted at most `limitMs` ahead. Bone lengths come from the learned
+ * lengths only (blended with this frame's measured length by the lock), never from the predicted points, so prediction
+ * cannot stretch a finger.
  */
-export function poseJoints(st: PoseState, leadMs: number, s: PoseCorrectorSettings): V3[] {
-  const kj = Math.min(Math.max(leadMs, 0), s.predictionMs) / 1000, k = kj * (1 - T.JOINT_PRED);
+export function poseJoints(st: PoseState, leadMs: number, s: PoseCorrectorSettings, limitMs = s.predictionMs): V3[] {
+  const kj = Math.min(Math.max(leadMs, 0), limitMs) / 1000, k = kj * (1 - T.JOINT_PRED);
   const origin = k > 0 ? add(st.origin, mul(st.originMotion.velocity, k)) : st.origin;
   const rot = k > 0 ? qnorm(qmul(qexp(mul(st.rotationMotion.velocity, k)), st.rotation)) : st.rotation;
   const out: V3[] = Array.from({ length: 21 }, () => [0, 0, 0] as V3);
