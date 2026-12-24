@@ -26,9 +26,17 @@ export function handsRuntime(report: () => void, mouse = false) {
   const draw = () => { if (!frozen) { app.render(scene, camera); renders++; } };
   const timer = setInterval(() => { draw(); report(); }, 20);
   const internal = app as any, source = () => internal.nativeHands;
+  // null: no recorded-input barrier, so any pinch may press. Otherwise the hands whose fresh live neutral pose the
+  // barrier has accepted; only those may press. An open pose on a coasting or stale frame shows in hands but not here.
+  // 'unreadable': PointerEmulation no longer has these private fields, and the fixture fails instead of skipping its wait.
+  const pointerRearmed = () => {
+    const pointer = app.pointer as any;
+    if (typeof pointer?.recordedBarrier !== 'boolean' || !(pointer.rearm instanceof Map)) return 'unreadable';
+    return pointer.recordedBarrier ? [...pointer.rearm].filter(([, state]: any) => state.neutral).map(([id]: any) => id) : null;
+  };
   return {
     snapshot() { return { active: source()?.active, inputTime: source()?.source.inputTime, capture: source()?.source.visibleCapture,
-      pointerDown: app.pointer?.state.down ?? false, dom, mouseDom, hands: app.currentHands.map(h => ({ id: h.id, pinching: h.pinching, grabbing: h.grabbing, tip: h.tip })), events, contacts,
+      pointerDown: app.pointer?.state.down ?? false, pointerRearmed: pointerRearmed(), dom, mouseDom, hands: app.currentHands.map(h => ({ id: h.id, pinching: h.pinching, grabbing: h.grabbing, tip: h.tip })), events, contacts,
       held: target?.state.held ?? false, renders, policy: internal.handIngress.policy, stereo: app.stereo,
       liveCapture: internal.liveHandCapture, received: internal.channel?.counts.hands ?? 0, connected: internal.channel?.connected, profile: internal.handIngress.profile.offsetMm }; },
     async command(command: any) {
