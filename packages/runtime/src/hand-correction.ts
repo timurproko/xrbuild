@@ -77,6 +77,12 @@ export interface CorrectionCaptureOutput {
 export interface CorrectionSampleRequest {
   readonly token: CorrectionToken;
   readonly samplePageMs: number;
+  /**
+   * Owns-smoothing modules only: how far `samplePageMs` lies past the page's own draw, the measured time until the frame
+   * lights the panel (8 ms where nothing measures it). A look-ahead limit tuned for 8 ms moves out by the rest, so the
+   * hand drawn on a slower display still reaches the panel time. Missing from an older runtime: read it as 8 ms.
+   */
+  readonly displayLeadMs?: number;
   /** Post-filter modules only: the joints shown at this time, which the module returns constrained. */
   readonly hands?: readonly { readonly id: number; readonly handedness: -1 | 0 | 1; readonly keypoints: readonly CorrectionPoint[] }[];
 }

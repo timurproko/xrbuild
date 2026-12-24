@@ -9,7 +9,7 @@ import { pluginTopic, pluginReason } from './topic-sources.mjs';
 
 /** What core publishes, known before any app runs: the library lists these and cards render empty states. */
 export const CORE_TOPICS = Object.freeze({
-  'core.frame': { op: 'declare', topic: 'core.frame', title: 'Performance', group: 'Performance', kind: 'metrics', fields: [
+  'core.frame': { op: 'declare', topic: 'core.frame', title: 'FPS', group: 'Performance', kind: 'metrics', fields: [
     { key: 'fps', label: 'Render, fps', unit: 'fps', good: 57, warn: 30 },
     { key: 'frameMs', label: 'Frame time', unit: 'ms', good: 17.5, warn: 33.4 },
     { key: 'avgFps', label: 'Average', unit: 'fps', good: 57, warn: 30 },
@@ -290,14 +290,52 @@ export function createCards(charts) {
   }
 
   /**
-   * The Performance card: page fps and the host's tracking fps (core.session handsHz, handed in through `companion`),
-   * average and 1% low, frame time, render time and hand latency, what the selected inputs report they use (core.session
-   * fields inUse1, inUse2, ... under their declared labels, such as the hand model engine), then frame-time bars. Its labels
-   * are its own so an app built with an older runtime, which declares "Frame" and "Render", still shows the current words.
+   * The FPS card: page fps and the host's tracking fps (core.session handsHz, handed in through `companion`),
+   * average and 1% low, frame time, render time and hand latency, then the fields the app publishes on app.in-use (such
+   * as Scene detail: High, Medium or Low), then frame-time bars. Its labels are its own so an app built with an older
+   * runtime, which declares "Frame" and "Render", still shows the current words.
    */
+  /**
+   * The Session card: the record's fields, then the rows of what the app reports it uses (`app.in-use`, such as Scene
+   * detail: High, Medium or Low). Rows exist only while an app publishes that topic; the card shows -- until it reports.
+   */
+  function sessionCard() {
+    const base = recordCard();
+    let root = null, appUse = null, appUseFields = [], inUse = [];
+    const showInUse = () => { for (const row of inUse) row.value.textContent = formatValue(appUse?.[row.key]); };
+    // Rebuilt only from an app.in-use declaration: when the app stops the rows keep their labels and show --.
+    const buildInUse = () => {
+      if (!root) return;
+      for (const row of inUse) { row.label.remove(); row.value.remove(); }
+      const doc = root.ownerDocument;
+      inUse = appUseFields.map(({ key, label: text }) => {
+        const label = el(doc, 'dt', '', text ?? key), value = el(doc, 'dd', 'app-debug-value', NO_VALUE);
+        root.append(label, value);
+        return { key, label, value };
+      });
+      showInUse();
+    };
+    return {
+      mount(element, declaration) {
+        base.mount(element, declaration);
+        root = element.children[element.children.length - 1];
+        buildInUse();
+      },
+      update(values) { base.update(values); showInUse(); },
+      companion(topic, values, declaration) {
+        if (topic !== APP_USE_TOPIC) return;
+        appUse = values;
+        const fields = declaration ? (declaration.fields ?? []) : appUseFields;
+        if (JSON.stringify(fields) !== JSON.stringify(appUseFields)) { appUseFields = fields; buildInUse(); }
+        showInUse();
+      },
+      dispose() { base.dispose(); root = null; appUse = null; appUseFields = []; inUse = []; },
+    };
+  }
+
   function frameCard() {
-    let root = null, parts = null, frames = null, tracking = null, inUseFields = [];
     const FACTS = [['avgFps', 'Average', 'fps'], ['low1', '1% low', 'fps'], ['frameMs', 'Frame time', 'ms'], ['renderMs', 'Render time', 'ms'], ['latencyMs', 'Hand latency', 'ms'], ['displayMs', 'Hand to display', 'ms'], ['handDrops', 'Hand drops', undefined]];
+    let root = null, parts = null, frames = null, tracking = null;
     const showTracking = () => {
       if (!parts) return;
       // Coloured by the one-decimal value shown, so 44.96 reads 45.0 in green rather than amber.
@@ -305,19 +343,8 @@ export function createCards(charts) {
       parts.tracking.textContent = hz === null ? NO_VALUE : hz.toFixed(1);
       parts.tracking.className = `app-debug-value${toneClass(TRACKING_FIELD, hz)}`;
     };
-    const showInUse = () => { for (const row of parts?.inUse ?? []) row.value.textContent = formatValue(tracking?.[row.key]); };
-    // Rebuilt only from a session declaration: when the app stops the rows keep their labels and show --.
-    const buildInUse = () => {
-      if (!parts) return;
-      for (const row of parts.inUse) { row.label.remove(); row.value.remove(); }
-      const doc = parts.facts.ownerDocument;
-      parts.inUse = inUseFields.map(({ key, label: text }) => {
-        const label = el(doc, 'dt', '', text ?? key), value = el(doc, 'dd', 'app-debug-value', NO_VALUE);
-        parts.facts.append(label, value);
-        return { key, label, value };
-      });
-      showInUse();
-    };
+    // The host's frame-rate limit is a session value, shown here with the page's own readings.
+    const showPageCap = () => { if (parts) parts.pageCap.textContent = formatValue(tracking?.pageFpsCap, 'fps'); };
     return {
       mount(element, declaration) {
         const doc = element.ownerDocument, field = (key) => declaration.fields?.find(f => f.key === key) ?? CORE_TOPICS['core.frame'].fields.find(f => f.key === key);
@@ -334,13 +361,15 @@ export function createCards(charts) {
           facts.append(el(doc, 'dt', '', label), value);
           cells[key] = { value, field: { ...field(key), unit } };
         }
+        const pageCap = el(doc, 'dd', 'app-debug-value', NO_VALUE);
+        facts.append(el(doc, 'dt', '', 'Page rate limit'), pageCap);
         const chart = el(doc, 'div', 'app-debug-frame-chart');
         root.append(headline, facts, chart);
         element.appendChild(root);
         const ms = field('frameMs');
         frames = bars(chart, { height: 36, capacity: 120, fitData: true, good: ms?.good, warn: ms?.warn });
-        parts = { fps, tracking: hands, cells, facts, inUse: [], fields: { fps: field('fps') } };
-        showTracking(); buildInUse();
+        parts = { fps, tracking: hands, pageCap, cells, fields: { fps: field('fps') } };
+        showTracking(); showPageCap();
       },
       update(values) {
         if (!parts) return;
@@ -353,14 +382,11 @@ export function createCards(charts) {
         }
         if (!values) frames.clear(); else if (finite(v.frameMs)) frames.update(v.frameMs);
       },
-      companion(topic, values, declaration) {
+      companion(topic, values) {
         if (topic !== 'core.session') return;
-        tracking = values;
-        const fields = declaration ? (declaration.fields ?? []).filter(f => /^inUse\d+$/.test(f.key)) : inUseFields;
-        if (JSON.stringify(fields) !== JSON.stringify(inUseFields)) { inUseFields = fields; buildInUse(); }
-        showTracking(); showInUse();
+        tracking = values; showTracking(); showPageCap();
       },
-      dispose() { frames?.dispose(); frames = null; parts = null; tracking = null; inUseFields = []; root?.remove(); root = null; },
+      dispose() { frames?.dispose(); frames = null; parts = null; tracking = null; root?.remove(); root = null; },
     };
   }
 
@@ -448,9 +474,11 @@ export function createCards(charts) {
   }
 
   const KINDS = { metrics: metricsCard, record: recordCard, images: imagesCard };
-  const SPECIALISED = { 'core.frame': frameCard, 'core.machine': machineCard };
+  const SPECIALISED = { 'core.frame': frameCard, 'core.session': sessionCard, 'core.machine': machineCard };
+  // The app's own use report (such as Scene detail: High, Medium or Low) is published by the app, not core.
+  const APP_USE_TOPIC = 'app.in-use';
   /** Other topics a specialised card also watches; their values reach `card.companion(topic, values, declaration)`. */
-  const COMPANIONS = { 'core.frame': ['core.session'] };
+  const COMPANIONS = { 'core.frame': ['core.session'], 'core.session': [APP_USE_TOPIC] };
   /** The card factory for a topic: a specialised card when one is registered, else the kind's generic card. */
   const cardFor = (topic, kind) => SPECIALISED[topic] ?? KINDS[kind] ?? null;
 
@@ -484,7 +512,7 @@ export function createCards(charts) {
       if (key === mountedWith) return;
       card?.dispose(); card = null; clear(body); mountedWith = key;
       if (!declaration) return;
-      title.textContent = topic === 'core.cameras' ? 'Camera' : topic === 'core.frame' ? 'Performance' : declaration.title ?? topic;
+      title.textContent = topic === 'core.cameras' ? 'Camera' : topic === 'core.frame' ? 'FPS' : declaration.title ?? topic;
       const factory = cardFor(topic, declaration.kind);
       if (!factory) return;
       card = factory();

@@ -8,6 +8,12 @@ export const SCAN_OUT_MS = 8;
 /** Larger measured leads are clamped: past this a prediction guesses more than it knows, ms. */
 export const MAX_DISPLAY_LEAD_MS = 150;
 /**
+ * How much later than the default a frame drawn with `leadMs` lights the panel, ms: the amount a look-ahead window tuned
+ * for the default lead moves out by. An 8 ms lead, a shorter one and a missing one move nothing.
+ */
+export const displayLeadShiftMs = (leadMs: number | undefined): number =>
+  leadMs !== undefined && Number.isFinite(leadMs) ? Math.min(Math.max(leadMs, DEFAULT_DISPLAY_LEAD_MS), MAX_DISPLAY_LEAD_MS) - DEFAULT_DISPLAY_LEAD_MS : 0;
+/**
  * A page frame painted at the browser's own timer reaches the host one compositor frame after its draw ends: on a PC at
  * 60 fps a draw after an idle gap was painted 15.5 to 21.7 ms after its end, never sooner. So with the browser's timer the
  * frame a draw made is the first copy at least this many page frame intervals after the draw ended; the copy before it

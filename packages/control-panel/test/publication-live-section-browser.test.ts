@@ -149,8 +149,8 @@ test('the Publish tab lists every publisher where the app is live, in place of t
       await until(`document.querySelector('#ask').open && document.querySelector('#ask-title').textContent === 'Unpublish WebXR app?'`, 'the same confirmation as Unpublish had');
       assert.equal(await evaluate(`document.querySelector('#ask-ok').textContent.trim()`), 'Unpublish');
       await evaluate(`document.querySelector('#ask-ok').click()`);
-      await until(`${alphaButton}?.getAttribute('aria-busy') === 'true' && ${alphaButton}.disabled && ${alphaButton}.parentElement.querySelector('.xrb-busy-after')?.textContent.trim() === 'Unpublishing…'`, 'the row is busy: its button disabled, the spinner after it');
-      assert.equal(await evaluate(`!!document.querySelector('.project-actions .xrb-busy-after')`), false, 'the form shows no spinner for an unpublish from a row');
+      await until(`${alphaButton}?.getAttribute('aria-busy') === 'true' && ${alphaButton}.disabled && !${alphaButton}.parentElement.querySelector('.xrb-busy-after') && document.querySelector('[data-status-working]:not([hidden])')?.textContent.trim() === 'Publishing'`, 'the row is busy: its button disabled, and the status bar shows Publishing');
+      assert.equal(await evaluate(`!!document.querySelector('.project-actions .xrb-busy-after')`), false, 'the form and the row show no inline spinner for an unpublish');
       await until(`[...document.querySelectorAll('.xrb-toast')].some(t => t.textContent.includes('The host refused to unpublish'))`, 'the reason is shown');
       await until(`!!${alphaButton} && !${alphaButton}.disabled && !${alphaButton}.hasAttribute('aria-busy')`, 'the refused row stays, pressable again');
       assert.deepEqual(unpublished, []);

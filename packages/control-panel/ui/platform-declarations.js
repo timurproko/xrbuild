@@ -61,7 +61,7 @@ export const BUILTIN_RUN_ADMISSION = Object.freeze({ paths: ['display', 'inputs'
 const DESKTOP_RUN = {
   version: 1, platform: 'desktop', presets: { kind: 'desktop', legacy: { fallback: true } }, capabilities: { debugOverlay: true },
   parameters: [
-    { id: 'display', label: 'Display', control: 'dropdown', optionSource: 'displays', default: 'desktop:0', disabledWhen: lockedWhileRunning, binding: { projection: 'display-monitor' }, record: { projection: 'display-monitor' } },
+    { id: 'display', label: 'Output', control: 'dropdown', optionSource: 'displays', default: 'desktop:0', disabledWhen: lockedWhileRunning, binding: { projection: 'display-monitor' }, record: { projection: 'display-monitor' } },
     INPUTS,
     { id: 'fullscreen', label: 'Fullscreen', control: 'switch', defaultSource: 'runDefaults', tooltip: 'Run borderless on the selected display.',
       forced: { when: EXTERNAL, value: true, reason: '3D displays always run fullscreen.' },
@@ -79,7 +79,7 @@ const DESKTOP_RUN = {
 const BROWSER_RUN = {
   version: 1, platform: 'browser', presets: { kind: 'browser', legacy: { match: { platform: 'browser' }, constants: { platform: 'browser', display: 'desktop' } } }, capabilities: {},
   parameters: [
-    { id: 'display', label: 'Display', control: 'dropdown', optionSource: 'monitors', default: 'desktop:0', disabledWhen: lockedWhileRunning, binding: { projection: 'monitor' }, record: { projection: 'monitor' } },
+    { id: 'display', label: 'Output', control: 'dropdown', optionSource: 'monitors', default: 'desktop:0', disabledWhen: lockedWhileRunning, binding: { projection: 'monitor' }, record: { projection: 'monitor' } },
     INPUTS,
     { id: 'fullscreen', label: 'Fullscreen', control: 'switch', defaultSource: 'runDefaults', tooltip: 'Open the browser preview in fullscreen on the selected display.',
       disabledWhen: notWhile, binding: { preference: 'fullscreen', manifestDefault: 'plugins.desktop.fullscreen' }, record: { path: 'fullscreen' } },

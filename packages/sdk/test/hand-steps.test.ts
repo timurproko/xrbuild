@@ -1,11 +1,14 @@
 // A hand tracked at about 60 fps moved in small, constant jumps on a PC whose hand models run on its faster engine, beside a
-// page drawing at 60 fps with a 69 ms display lead. This replay gives the SDK filter that PC's own camera arrivals and draw
-// times and the rig recording's hand motion, and measures how evenly the drawn wrist advances.
+// page drawing at 60 fps with a 69 ms display lead. This replay gives the SDK filter, or the Smoothing layer in its place,
+// that PC's own camera arrivals and draw times and the rig recording's hand motion, and measures how evenly the drawn wrist
+// advances.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import pose from '@app/runtime/hand-correction-pose';
 import { HandInput, KP } from '../src/hands.ts';
+import { HandFrameIngress } from '../src/hand-source.ts';
 import type { HandsMessage, Vec3 } from '../src/protocol.ts';
 import { readHandsRecording } from './recording.ts';
 
@@ -84,21 +87,31 @@ const TRUE_PATH = RECORDING.map((m, i) => {
  * Plays the tracker's poses into the filter at three points of the recording (0, 10 and 20 s in) and compares each draw's
  * wrist step, along the direction of travel, with the true step at the time the frame lights the panel, while the hand
  * moves faster than 0.3 m/s. `uneven`: the share of steps under half or over 1.5 times the true one; `errorMm`: their root
- * mean square difference; `lagMm`: how far the drawn wrist trails the true one on average.
+ * mean square difference; `lagMm`: how far the drawn wrist trails the true one on average. `smoothing`: the poses go
+ * through the Smoothing layer, which predicts in place of the filter, told the display lead `leadMs`.
  */
-function drawnSteps(): { draws: number; uneven: number; errorMm: number; lagMm: number } {
+function drawnSteps(smoothing?: { leadMs: number }): { draws: number; uneven: number; errorMm: number; lagMm: number } {
   const poses = trackerPoses();
   let draws = 0, uneven = 0, error2 = 0, lag = 0;
   for (const startS of [0, 10, 20]) {
     const offset = RECORDING[0].captureTimeMs + startS * 1000, input = new HandInput(), recorded = { i: 0 }, truePath = { i: 0 };
-    input.displayLeadMs = LEAD_MS;
+    let clock = 0, seq = 0;
+    const ingress = smoothing ? new HandFrameIngress(input, 'native', () => clock) : null;
+    if (ingress) {
+      ingress.configureCorrectionLayers([{ module: pose }], () => clock);
+      ingress.displayLeadMs = smoothing!.leadMs;
+    } else input.displayLeadMs = LEAD_MS;
     let next = 0, before: { drawn: Vec3; truth: Vec3 } | null = null;
     for (const draw of TIMING.draws) {
       while (next < poses.length && poses[next].arrival <= draw) {
         const p = poses[next++], frame = recordedAt(RECORDING, p.image + offset, recorded);
-        input.push({ ...(frame ?? RECORDING[recorded.i]), hands: frame?.hands ?? [], captureTimeMs: p.capture }, p.capture, undefined, undefined, p.arrival);
+        const message = { ...(frame ?? RECORDING[recorded.i]), hands: frame?.hands ?? [], captureTimeMs: p.capture, seq: ++seq };
+        clock = p.arrival;
+        if (ingress) ingress.push('native', message, p.capture);
+        else input.push(message, p.capture, undefined, undefined, p.arrival);
       }
-      const hand = input.sample(draw + LEAD_MS).find(h => h.id === HAND_ID);
+      clock = draw;
+      const hand = (ingress ?? input).sample(draw + LEAD_MS).find(h => h.id === HAND_ID);
       const truth = recordedAt(TRUE_PATH, draw + LEAD_MS + offset, truePath)?.hands[0].keypoints[KP.WRIST];
       const now = hand && !hand.coasting && truth ? { drawn: hand.keypoints[KP.WRIST], truth } : null, from = before;
       before = now;
@@ -116,12 +129,27 @@ function drawnSteps(): { draws: number; uneven: number; errorMm: number; lagMm: 
   return { draws, uneven: uneven / draws, errorMm: Math.sqrt(error2 / draws) * 1000, lagMm: lag / draws * 1000 };
 }
 
-test('tracking about 60 fps with a 69 ms display lead: the drawn wrist advances in even steps', () => {
-  const m = drawnSteps();
-  console.log(`about 60 fps, ${LEAD_MS} ms lead: ${m.draws} fast draws, ${(m.uneven * 100).toFixed(0)}% uneven, step error ${m.errorMm.toFixed(2)} mm, lag ${m.lagMm.toFixed(2)} mm`);
+/** The drawn wrist's steps are even: few draws step under half or over 1.5 times the hand's own step, and the hand keeps up. */
+function assertEvenSteps(m: ReturnType<typeof drawnSteps>): void {
   assert.ok(m.draws > 300, `the recording has fast motion: ${m.draws}`);
   assert.ok(m.uneven < 0.45, `${(m.uneven * 100).toFixed(0)}% of draws step under half or over 1.5 times the hand's own step`);
   assert.ok(m.errorMm < 6.5, `step error ${m.errorMm.toFixed(2)} mm`);
   // The glide spends some of the look-ahead; the drawn hand must still keep up with the real one.
   assert.ok(m.lagMm < 12, `the drawn wrist trails by ${m.lagMm.toFixed(2)} mm`);
+}
+const described = (m: ReturnType<typeof drawnSteps>) => `${m.draws} fast draws, ${(m.uneven * 100).toFixed(0)}% uneven, step error ${m.errorMm.toFixed(2)} mm, lag ${m.lagMm.toFixed(2)} mm`;
+
+test('tracking about 60 fps with a 69 ms display lead: the drawn wrist advances in even steps', () => {
+  const m = drawnSteps();
+  console.log(`about 60 fps, ${LEAD_MS} ms lead: ${described(m)}`);
+  assertEvenSteps(m);
+});
+
+// With the Smoothing layer on, it predicts in place of the filter, to the display lead it is told. Spreading each new
+// pose's correction the filter's way keeps its steps as even as the filter's: applied at once, 47% of draws were uneven,
+// with a 6.27 mm step error.
+test('with Smoothing on, tracking about 60 fps with a 69 ms display lead: the drawn wrist advances in even steps', () => {
+  const m = drawnSteps({ leadMs: LEAD_MS });
+  console.log(`Smoothing on, about 60 fps, ${LEAD_MS} ms lead: ${described(m)}`);
+  assertEvenSteps(m);
 });
