@@ -6,7 +6,6 @@
 //   node tools/pr-automation/served-modules.mjs <json out> -- <runner command and its arguments>
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
-import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -29,14 +28,14 @@ export function servedModules(ndjson, cwd = process.cwd()) {
 }
 
 export function runRecordingServedModules(out, command, { cwd = process.cwd(), env = process.env } = {}) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'served-'));
-  const log = path.join(dir, 'served.ndjson');
+  // Beside the output the caller chose, so the recording lives where the caller already keeps its scratch.
+  const log = `${path.resolve(out)}.ndjson`;
+  fs.mkdirSync(path.dirname(log), { recursive: true });
   const [program, ...args] = command;
   const result = spawnSync(program, args, { stdio: 'inherit', cwd, env: { ...env, XRB_SERVED_MODULES_FILE: log } });
   const text = fs.existsSync(log) ? fs.readFileSync(log, 'utf8') : '';
-  fs.mkdirSync(path.dirname(path.resolve(out)), { recursive: true });
   fs.writeFileSync(out, `${JSON.stringify(servedModules(text, cwd), null, 2)}\n`);
-  fs.rmSync(dir, { recursive: true, force: true });
+  fs.rmSync(log, { force: true });
   return result.status ?? 1;
 }
 
