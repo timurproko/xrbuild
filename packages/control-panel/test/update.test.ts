@@ -233,8 +233,14 @@ test('update, rebuild, status and native run exclusion guards remain effective',
   assert.equal((await f.request('POST', '/api/update')).status, 409); assert.equal(f.calls.length, calls);
   await assert.rejects(panel.run({ id: 'demo', manifest: {} } as never, 'native'), /wait for the update to finish/);
   f.gate.release(); assert.equal((await panel.jobs.wait(panel.jobs.get(started.data.id)!)).state, 'done');
+  // OpenSpec (control-panel): Update during a starting host is queued, not refused; it does no Git until the host stops.
   (panel as unknown as { preparingNativeRun: boolean }).preparingNativeRun = true;
-  assert.equal((await f.request('POST', '/api/update')).status, 409);
+  const afterJob = f.calls.length;
+  const queued = await f.request('POST', '/api/update');
+  assert.equal(queued.status, 202); assert.equal(queued.data.queued, true);
+  assert.equal(panel.jobs.active().length, 0);
+  assert.deepEqual(f.calls.slice(afterJob).filter(call => !['ls-remote', 'check-ref-format', 'fetch'].includes(call.args[0]!)), []);
+  (panel as unknown as { preparingNativeRun: boolean }).preparingNativeRun = false;
 });
 
 test('the job runner excludes all other jobs in both directions and retains long-running update step', async () => {
