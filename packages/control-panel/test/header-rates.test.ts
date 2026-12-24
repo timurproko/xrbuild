@@ -8,6 +8,7 @@ import { createServer } from '../src/server.ts';
 import { freePort } from '../src/host-runner.ts';
 import { REPO } from '../src/env.ts';
 import { withBrowser } from './browser-fixture.ts';
+import { BROWSER_STARTUP_MS } from './browser-launch.ts';
 
 // Settings and Plugins share the Apps markup but hide its dock through page-specific CSS.
 const visibleRates = `[...document.querySelectorAll('header .stats-dock .stat')].filter(chip => chip.checkVisibility())`;
@@ -28,7 +29,7 @@ test('header rates show -- with no rate and live rates in whole fps', () => {
   assert.equal(headerRateText(0), '0');
 });
 
-test('Apps and Hands idle header widgets have exactly equal computed size, spacing, fonts and placeholder text', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+test('Apps and Hands idle header widgets have exactly equal computed size, spacing, fonts and placeholder text', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
   const root = await temporaryDirectory(t, { prefix: 'header-rates' }), workspace = path.join(root, 'workspace'), project = path.join(workspace, 'projects/unsorted/fixture');
   await fs.mkdir(path.join(project, 'dist'), { recursive: true });
   await fs.writeFile(path.join(project, 'app.json'), JSON.stringify({ name: 'Rates fixture', kind: 'app', entry: 'dist', display: 'desktop', inputs: [] }));

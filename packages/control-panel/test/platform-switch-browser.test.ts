@@ -6,9 +6,10 @@ import { test } from 'node:test';
 import { createServer } from '../src/server.ts';
 import { packager } from '@xr-build/desktop-package/testing';
 import { withBrowser, sleep } from './browser-fixture.ts';
+import { BROWSER_STARTUP_MS } from './browser-launch.ts';
 import { temporaryDirectory } from '@xr-build/test-runner/temp';
 
-test('a platform choice stays selected when projects reload while its save is still pending', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+test('a platform choice stays selected when projects reload while its save is still pending', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
   const repo = path.resolve(import.meta.dirname, '../../..');
   const workspace = await temporaryDirectory(t, { prefix: 'platform-switch' });
   const project = path.join(workspace, 'projects/Apps/switch-proof');

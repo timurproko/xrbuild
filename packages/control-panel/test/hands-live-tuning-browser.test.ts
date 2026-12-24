@@ -9,13 +9,14 @@ import { handProfile } from '@app/runtime/core';
 import { MSG_SET_HAND_PROFILE, MSG_HAND_PROFILE_ACK, decodeProfileControl, encodeProfileControl } from '@app/runtime/core';
 import { readHandsState, saveHandsState } from '../src/hands-state.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
+import { BROWSER_STARTUP_MS } from './browser-launch.ts';
 import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
 
 async function until(evaluate: (s: string) => Promise<any>, expression: string) {
   for (let i = 0; i < 160; i++) { if (await evaluate(expression)) return; await sleep(25); }
   assert.fail(expression);
 }
-for (const presetName of ['Default', 'Mesh preset']) test(`Hands keeps preset ${presetName} icon-only with stable tabs across run and idle`, { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+for (const presetName of ['Default', 'Mesh preset']) test(`Hands keeps preset ${presetName} icon-only with stable tabs across run and idle`, { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
   const presetId = presetName === 'Default' ? 'default' : 'p-launch-fixture';
   const workspace = await temporaryDirectory(t, { prefix: 'hands-tuning-ui' }), core = path.resolve(import.meta.dirname, '../../..');
   const plugin = path.join(workspace, 'plugins/example'); await fs.mkdir(plugin, { recursive: true });

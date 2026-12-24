@@ -6,6 +6,7 @@ import test from 'node:test';
 import { once } from 'node:events';
 import { componentSettingsFixture } from './component-settings.fixture.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
+import { BROWSER_STARTUP_MS } from './browser-launch.ts';
 import { runSettingsClient, runSettingsRead } from './run-settings.client.ts';
 
 const appSettings = [
@@ -87,7 +88,7 @@ test('Runtime and App label their first tabs, omit first-section headings, and k
 });
 
 // The live comparison belongs to one desktop process, never to the saved Run choice or the next launch.
-test('Sync render with tracking follows host confirmation, survives a reload and returns to the saved value at Stop', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+test('Sync render with tracking follows host confirmation, survives a reload and returns to the saved value at Stop', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
   const { server, request, local } = await componentSettingsFixture(t, { launcher: { name: 'Viewer', inputs: ['mouse', 'keyboard'] } });
   server.panel.nativeProviders = async () => ({ providers: [], error: null, rejected: [] });
   const runner = server.panel.runner, client = runSettingsClient(server.url);
@@ -157,7 +158,7 @@ test('Sync render with tracking follows host confirmation, survives a reload and
 });
 
 // Intent: the owner wants to try Sync render variants quickly, so its steppers reach the running desktop app and nothing is saved.
-test('Sync render with tracking steppers change a running desktop app and return to the saved values at Stop', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+test('Sync render with tracking steppers change a running desktop app and return to the saved values at Stop', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
   const { server, request, local } = await componentSettingsFixture(t, { launcher: { name: 'Viewer', inputs: ['mouse', 'keyboard'] } });
   server.panel.nativeProviders = async () => ({ providers: [], error: null, rejected: [] });
   const runner = server.panel.runner, client = runSettingsClient(server.url);

@@ -3,8 +3,9 @@ import test from 'node:test';
 import http from 'node:http';
 import fs from 'node:fs/promises';
 import { withBrowser, sleep } from './browser-fixture.ts';
+import { BROWSER_STARTUP_MS } from './browser-launch.ts';
 
-test('mounted controls follow healthy and terminal states without a page-level log', { skip: !process.env.XRB_TEST_BROWSER, timeout: 30000 }, async () => {
+test('mounted controls follow healthy and terminal states without a page-level log', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 30000 }, async () => {
   const server = http.createServer((req, res) => { void (async () => {
     // Serve the controls and the UI modules they import.
     if (/^\/[\w-]+\.js$/.test(req.url ?? '')) { res.setHeader('content-type', 'text/javascript'); res.end(await fs.readFile(new URL(`../ui${req.url}`, import.meta.url))); return; }

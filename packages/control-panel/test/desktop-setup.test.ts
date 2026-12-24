@@ -11,6 +11,7 @@ import { JobRunner, type JobContext } from '../src/jobs.ts';
 import { desktopChecklistHtml } from '../ui/desktop-setup.js';
 import { rebuildPresentation } from '../ui/rebuild-dialog.js';
 import { withBrowser, sleep } from './browser-fixture.ts';
+import { BROWSER_STARTUP_MS } from './browser-launch.ts';
 import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
 
 async function fixture(t: TestContext) {
@@ -264,7 +265,7 @@ const injectSetupNetworkFaults = async (evaluate: (expression: string) => Promis
   };
 `);
 
-for (const droppedReads of [2, 3]) test(`browser recovers ${droppedReads} interrupted job reads without repeating installation or retaining a false failure`, { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+for (const droppedReads of [2, 3]) test(`browser recovers ${droppedReads} interrupted job reads without repeating installation or retaining a false failure`, { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
   const f = await serverFixture(t);
   await withBrowser(async ({navigate,evaluate}) => {
     await navigate(f.server.url, `!!${neededRebuild}`);
@@ -284,7 +285,7 @@ for (const droppedReads of [2, 3]) test(`browser recovers ${droppedReads} interr
   });
 });
 
-test('browser bounds persistent read retries and explains unknown status without claiming installation failed', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+test('browser bounds persistent read retries and explains unknown status without claiming installation failed', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
   const f = await serverFixture(t);
   await withBrowser(async ({navigate,evaluate}) => {
     await navigate(f.server.url, `!!${neededRebuild}`);
@@ -307,7 +308,7 @@ test('browser bounds persistent read retries and explains unknown status without
   });
 });
 
-test('browser never repeats an installation POST after its accepted response is lost', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+test('browser never repeats an installation POST after its accepted response is lost', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
   const f = await serverFixture(t);
   await withBrowser(async ({navigate,evaluate}) => {
     await navigate(f.server.url, `!!${neededRebuild}`);
@@ -329,7 +330,7 @@ test('browser never repeats an installation POST after its accepted response is 
   });
 });
 
-test('browser checklist uses install-click consent without a checkbox, shows progress and rebuilds explicitly', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+test('browser checklist uses install-click consent without a checkbox, shows progress and rebuilds explicitly', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
   const f = await serverFixture(t); let release!: () => void;
   f.state.gate = new Promise<void>(resolve => { release = resolve; });
   const start = f.server.panel.jobs.start.bind(f.server.panel.jobs);
@@ -368,7 +369,7 @@ test('browser checklist uses install-click consent without a checkbox, shows pro
   });
 });
 
-test('browser grouped build tools provide one direct-install button without a package manager', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+test('browser grouped build tools provide one direct-install button without a package manager', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
   const f = await serverFixture(t); f.state.libraries = true;
   f.setTools({cmake:null,compiler:null,sdk:null,manager:null,directInstaller:true});
   let calls = 0;
@@ -389,7 +390,7 @@ test('browser grouped build tools provide one direct-install button without a pa
   });
 });
 
-test('browser compact cards align titles and Install actions without output links/descriptions in narrow/wide light/dark views', {skip:!process.env.XRB_TEST_BROWSER,timeout:60000}, async t => {
+test('browser compact cards align titles and Install actions without output links/descriptions in narrow/wide light/dark views', {skip:!process.env.XRB_TEST_BROWSER,timeout:BROWSER_STARTUP_MS + 60000}, async t => {
   const f = await serverFixture(t);
   f.setTools({cmake:'checked',compiler:'checked',sdk:'checked',manager:null});
   const prior=f.server.panel.jobs.start('desktop-setup',null,'install core native libraries',async ctx=>ctx.line('synthetic prior library setup'));
@@ -431,7 +432,7 @@ test('browser compact cards align titles and Install actions without output link
   });
 });
 
-test('browser restart keeps required badges without a redundant red restart notice', {skip:!process.env.XRB_TEST_BROWSER,timeout:60000}, async t=>{
+test('browser restart keeps required badges without a redundant red restart notice', {skip:!process.env.XRB_TEST_BROWSER,timeout:BROWSER_STARTUP_MS + 60000}, async t=>{
   const f=await serverFixture(t);f.state.libraries=true;f.state.code=3010;
   const status=(await f.request('GET','/api/host/setup')).data;
   const started=await f.request('POST','/api/host/setup',{action:'toolchain',revision:status.revision,confirm:true});
@@ -450,7 +451,7 @@ test('browser restart keeps required badges without a redundant red restart noti
   });
 });
 
-test('browser Refresh stays disabled as Checking... through competing renders and restores after success or failure', {skip:!process.env.XRB_TEST_BROWSER,timeout:60000}, async t=>{
+test('browser Refresh stays disabled as Checking... through competing renders and restores after success or failure', {skip:!process.env.XRB_TEST_BROWSER,timeout:BROWSER_STARTUP_MS + 60000}, async t=>{
   const f=await serverFixture(t);
   await withBrowser(async({navigate,evaluate})=>{
     await navigate(f.server.url, `!!${neededRebuild}`);
@@ -490,7 +491,7 @@ test('browser Refresh stays disabled as Checking... through competing renders an
   });
 });
 
-test('browser unavailable setup explains blocked reasons, consistent spacing and recovery without a manual route', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+test('browser unavailable setup explains blocked reasons, consistent spacing and recovery without a manual route', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
   const f = await serverFixture(t);
   f.setTools({ cmake: null, compiler: null, sdk: null, manager: null });
   await withBrowser(async ({navigate,evaluate}) => {
@@ -553,7 +554,7 @@ test('browser unavailable setup explains blocked reasons, consistent spacing and
   });
 });
 
-test('browser setup failure retains output and retry guidance without automatic retries', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+test('browser setup failure retains output and retry guidance without automatic retries', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
   const f = await serverFixture(t); f.state.code = 5;
   await withBrowser(async ({navigate,evaluate}) => {
     await navigate(f.server.url, `!!${neededRebuild}`);
@@ -577,7 +578,7 @@ test('browser setup failure retains output and retry guidance without automatic 
   });
 });
 
-test('reload leaves installation running and explicit Rebuild resumes its existing progress', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+test('reload leaves installation running and explicit Rebuild resumes its existing progress', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
   const f = await serverFixture(t); f.state.libraries = true;
   let release!: () => void; f.state.gate = new Promise<void>(resolve => { release = resolve; });
   await withBrowser(async ({navigate,evaluate}) => {

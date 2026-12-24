@@ -4,8 +4,9 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { test } from 'node:test';
 import { withBrowser } from './browser-fixture.ts';
+import { BROWSER_STARTUP_MS } from './browser-launch.ts';
 
-test('the setup dialog asks for a required file, waits for it, then copies it before starting the install', { skip: !process.env.XRB_TEST_BROWSER, timeout: 40000 }, async () => {
+test('the setup dialog asks for a required file, waits for it, then copies it before starting the install', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 40000 }, async () => {
   const ui = path.resolve(import.meta.dirname, '../ui'), received: { headers: http.IncomingHttpHeaders; body: string }[] = [], installs: unknown[] = [];
   const server = http.createServer(async (req, res) => {
     const pathname = new URL(req.url!, 'http://localhost').pathname;
@@ -42,7 +43,7 @@ test('the setup dialog asks for a required file, waits for it, then copies it be
   } finally { await new Promise<void>(resolve => server.close(() => resolve())); }
 });
 
-test('Install starts at once when no file is needed, keeps the plan lines and shows every job line with the jump arrow', { skip: !process.env.XRB_TEST_BROWSER, timeout: 40000 }, async () => {
+test('Install starts at once when no file is needed, keeps the plan lines and shows every job line with the jump arrow', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 40000 }, async () => {
   const ui = path.resolve(import.meta.dirname, '../ui'), installs: unknown[] = [];
   const lines = Array.from({ length: 450 }, (_, i) => `step ${i + 1}`);
   let polls = 0;
@@ -79,7 +80,7 @@ test('Install starts at once when no file is needed, keeps the plan lines and sh
   } finally { await new Promise<void>(resolve => server.close(() => resolve())); }
 });
 
-test('every log in a copy block follows its output, including one added later', { skip: !process.env.XRB_TEST_BROWSER, timeout: 40000 }, async () => {
+test('every log in a copy block follows its output, including one added later', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 40000 }, async () => {
   const ui = path.resolve(import.meta.dirname, '../ui');
   const server = http.createServer(async (req, res) => {
     const pathname = new URL(req.url!, 'http://localhost').pathname;

@@ -5,11 +5,12 @@ import http from 'node:http';
 import path from 'node:path';
 import { createServer } from '../src/server.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
+import { BROWSER_STARTUP_MS } from './browser-launch.ts';
 import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
 
 // A publish always ends visibly: the job dialog follows it, then shows why it failed (with Retry and the log) or the
 // version that is live and where it is reachable. Never a silent return to the form.
-test('Publish follows its job: a failure shows the reason and Retry; a success shows the live version and address', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+test('Publish follows its job: a failure shows the reason and Retry; a success shows the live version and address', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
   const root = path.resolve(import.meta.dirname, '../../..');
   const workspace = await temporaryDirectory(t, { prefix: 'publish-visible' });
   const project = path.join(workspace, 'projects/Apps/sample');

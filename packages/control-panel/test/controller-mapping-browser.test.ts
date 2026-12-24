@@ -7,6 +7,7 @@ import { test } from 'node:test';
 import { createServer, sdkModuleSource } from '../src/server.ts';
 import { packager } from '@xr-build/desktop-package/testing';
 import { withBrowser, sleep } from './browser-fixture.ts';
+import { BROWSER_STARTUP_MS } from './browser-launch.ts';
 import { HEADSET_DECLARATION } from './fixtures/headset-run-declaration.ts';
 
 test('App > Controllers: headset apps only, shipped presets are editable, choosing one saves it, edits save to the app Custom and survive a reload', { skip: !process.env.XRB_TEST_BROWSER, timeout: 120000 }, async t => {
@@ -301,7 +302,7 @@ test('App > Controllers: headset apps only, shipped presets are editable, choosi
   } finally { await server.close(); }
 });
 
-test('controller illustration toggles menus and tints linked controls while hovered, focused or open', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async () => {
+test('controller illustration toggles menus and tints linked controls while hovered, focused or open', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async () => {
   const repo = path.resolve(import.meta.dirname, '../../..');
   const files = new Map<string, { bytes: string | Buffer; type: string }>();
   for (const name of ['controller-map.js', 'design-system.js', 'design-system.css', 'scrollbars.js', 'workspace-layout.js', 'range-control.js', 'tab-reorder.js', 'horizontal-drop.js', 'dom-controls.js', 'react-root.js']) {

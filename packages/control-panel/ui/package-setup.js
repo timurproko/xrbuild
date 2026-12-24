@@ -1,6 +1,5 @@
 // Packager prerequisites checklist, opened by Build's Setup action. Same layout as Desktop setup: one card listing each
 // prerequisite with its state. It only reads status; nothing installs from opening or refreshing it.
-import {iconSvg} from './design-system.js';
 const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const labels = {ready: 'Ready', missing: 'Missing', blocked: 'Blocked'};
 
@@ -30,14 +29,20 @@ export function packageChecklistHtml(status, accepted = new Set()) {
  * Shows the checklist until closed. `refresh()` re-reads status; Build is enabled once status is ready and resolves `true`.
  * Resolves `false` on Close or Escape.
  */
-export function openPackageSetupChecklist({label, status, refresh, install, refreshOnOpen = false, document: doc = globalThis.document}) {
+export async function openPackageSetupChecklist({label, status, refresh, install, refreshOnOpen = false, document: doc = globalThis.document}) {
+  const { drawSetupHeader } = await import('./react/status-dialogs.tsx');
   return new Promise(resolve => {
     const dialog = doc.createElement('dialog');
     dialog.className = 'xrb-dialog xrb-progress-dialog xrb-rebuild-dialog';
     dialog.dataset.packageSetup = '';
     dialog.setAttribute('aria-labelledby', 'package-setup-title');
     dialog.setAttribute('aria-describedby', 'package-setup-message');
-    dialog.innerHTML = `<div class="xrb-stack"><header class="xrb-progress-status xrb-setup-dialog-header"><span class="xrb-progress-status-icon" aria-hidden="true">${iconSvg('settings')}</span><div><h3 id="package-setup-title">${esc(label)} setup</h3><p id="package-setup-message" class="muted">Install missing prerequisites, then build the package.</p></div><span class="xrb-dialog-corner-actions"><button type="button" class="xrb-icon-button xrb-dialog-close" data-package-refresh aria-label="Refresh" data-tooltip="Refresh">${iconSvg('refresh')}</button><button type="button" class="xrb-dialog-close" data-dialog-x aria-label="Close" data-tooltip="Close">${iconSvg('close')}</button></span></header><div data-package-steps></div><p class="xrb-help field-error" data-package-error role="alert" hidden></p><div class="row xrb-dialog-actions"><span class="spacer"></span><button type="button" class="action-button" data-package-close data-away-safe>Close</button><button type="button" class="action-button primary" data-package-build>Build</button></div></div>`;
+    dialog.innerHTML = `<div class="xrb-stack"><div data-setup-header></div><div data-package-steps></div><p class="xrb-help field-error" data-package-error role="alert" hidden></p><div class="row xrb-dialog-actions"><span class="spacer"></span><button type="button" class="action-button" data-package-close data-away-safe>Close</button><button type="button" class="action-button primary" data-package-build>Build</button></div></div>`;
+    const header = dialog.querySelector('[data-setup-header]');
+    // The header is a React root of its own inside the checklist's stack; it takes no box of its own in the layout.
+    header.style.display = 'contents';
+    drawSetupHeader(header, { title: `${label} setup`, titleId: 'package-setup-title', message: 'Install missing prerequisites, then build the package.', messageId: 'package-setup-message',
+      refresh: { 'data-package-refresh': '' }, close: { 'data-dialog-x': '' } });
     doc.body.append(dialog);
     let latest = status, checking = false, ended = false;
     const steps = dialog.querySelector('[data-package-steps]'), error = dialog.querySelector('[data-package-error]');

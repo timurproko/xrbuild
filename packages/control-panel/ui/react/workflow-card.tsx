@@ -11,6 +11,7 @@ import { createRootMount } from './mount.tsx';
 import { useStoredFlag } from './storage.ts';
 import { useStore } from './store.ts';
 import { panelStore } from './panel-store.ts';
+import { EmptyState } from './composites/index.ts';
 import type {
   ActionRowModel, BuildFormModel, BuildRowModel, BuildsModel, LiveRowModel, NoticeModel, PlatformModel, PublicationModel,
   PublicationResultModel, Surface, TextFieldModel, ToggleModel, WorkflowActions, WorkflowModel,
@@ -286,7 +287,7 @@ function WorkflowCard({ hostRoot }: { hostRoot: () => HTMLElement | null }) {
   }
   const lockedByRun = model.lock === 'run';
   const content: ReactNode = model.lock === 'rebuild'
-    ? <p className="empty-note" data-locked-by-rebuild="">Locked until rebuild.</p>
+    ? <EmptyState as="p" data-locked-by-rebuild="">Locked until rebuild.</EmptyState>
     : (() => {
       const body = (
         <>

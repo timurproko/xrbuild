@@ -5,9 +5,10 @@ import { test } from 'node:test';
 import { createServer } from '../src/server.ts';
 import { freePort } from '../src/host-runner.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
+import { BROWSER_STARTUP_MS } from './browser-launch.ts';
 import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
 
-test('standalone View job links still open retained jobs without holding up the destination shell', {skip:!process.env.XRB_TEST_BROWSER,timeout:30000},async t=>{
+test('standalone View job links still open retained jobs without holding up the destination shell', {skip:!process.env.XRB_TEST_BROWSER,timeout:BROWSER_STARTUP_MS + 30000},async t=>{
   const root=path.resolve(import.meta.dirname,'../../..'),scratch=process.env.XRB_TEST_ROOT??path.join(root,'.artifacts');
   await fs.mkdir(scratch,{recursive:true});
   const workspace=await temporaryDirectory(t,{prefix:'view-job'}),port=await freePort();

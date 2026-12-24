@@ -29,7 +29,6 @@ export interface RebuildProgressController {
   close():void;
   dispose():void;
 }
-export const REBUILD_AUTOCLOSE_KEY:string;
 export function rebuildPresentation(job:RebuildJob|null,error?:string):RebuildPresentation;
 export function rebuildProgressDialog(options?:{document?:Document;storage?:Storage|null;container?:HTMLElement;idPrefix?:string}):RebuildProgressController;
 export interface JobProgressAction extends Pick<RebuildProgressController, 'show' | 'setLogReader' | 'setRecovery'> {

@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { withPostprocessing, pictures } from './helpers/postprocessing-browser.ts';
+import { BROWSER_STARTUP_MS } from './browser-launch.ts';
 const skip = !process.env.XRB_TEST_BROWSER;
 const settle = 'new Promise(r=>setTimeout(r,30))';
 
-test('saved settings are not Applied before the matching generation ACK, including repreparation', { skip, timeout: 30000 }, async () => {
+test('saved settings are not Applied before the matching generation ACK, including repreparation', { skip, timeout: BROWSER_STARTUP_MS + 30000 }, async () => {
   await withPostprocessing(async browser => {
     const { evaluate } = browser;
     await evaluate(`snapshot.running=true;snapshot.sessionRunning=true;snapshot.delivery=meshState();component.refresh(snapshot)`);
@@ -27,7 +28,7 @@ test('saved settings are not Applied before the matching generation ACK, includi
   });
 });
 
-test('Failed preserves desired values and Retry uses exact current run/revision, without another write', { skip, timeout: 30000 }, async () => {
+test('Failed preserves desired values and Retry uses exact current run/revision, without another write', { skip, timeout: BROWSER_STARTUP_MS + 30000 }, async () => {
   await withPostprocessing(async ({ evaluate }) => {
     await evaluate(`snapshot.running=true;snapshot.delivery=meshState({phase:'Failed',requestedGeneration:2,appliedGeneration:1,reason:'Preparation failed'});component.refresh(snapshot)`);
     assert.match(await evaluate(`root.querySelector('[data-mesh-runtime]').textContent`), /Failed: Preparation failed/);
@@ -45,7 +46,7 @@ test('Failed preserves desired values and Retry uses exact current run/revision,
   });
 });
 
-test('old polls, generations and retired run/retry responses cannot claim new application', { skip, timeout: 30000 }, async () => {
+test('old polls, generations and retired run/retry responses cannot claim new application', { skip, timeout: BROWSER_STARTUP_MS + 30000 }, async () => {
   await withPostprocessing(async ({ evaluate }) => {
     await evaluate(`snapshot.running=true;snapshot.delivery=meshState();component.refresh(snapshot);window.finishOld=null;window.loadGate=()=>{window.loadGate=null;return new Promise(r=>finishOld=r)};component.reload()`); await evaluate(settle);
     await evaluate(`const f=root.querySelector('[data-mesh-field="detail"]');f.value='.8';f.dispatchEvent(new Event('change',{bubbles:true}))`); await evaluate(settle);
@@ -62,7 +63,7 @@ test('old polls, generations and retired run/retry responses cannot claim new ap
   });
 });
 
-test('retry refuses unseen run/revision changes and never retries an idle owner', { skip, timeout: 30000 }, async () => {
+test('retry refuses unseen run/revision changes and never retries an idle owner', { skip, timeout: BROWSER_STARTUP_MS + 30000 }, async () => {
   await withPostprocessing(async ({ evaluate }) => {
     await evaluate(`snapshot.running=true;snapshot.delivery=meshState({phase:'Failed',reason:'Runtime unavailable'});component.refresh(snapshot);snapshot.revision='b'.repeat(64);root.querySelector('[data-mesh-delivery-retry]').click()`); await evaluate(settle);
     assert.equal(await evaluate('retries.length'), 0);
@@ -74,7 +75,7 @@ test('retry refuses unseen run/revision changes and never retries an idle owner'
   });
 });
 
-test('legacy Ready, unknown evidence, wrong identity and None cleanup are honest', { skip, timeout: 30000 }, async () => {
+test('legacy Ready, unknown evidence, wrong identity and None cleanup are honest', { skip, timeout: BROWSER_STARTUP_MS + 30000 }, async () => {
   await withPostprocessing(async ({ evaluate }) => {
     await evaluate(`snapshot.running=true;plugin.declaration.version=1;snapshot.delivery=meshState();component.refresh(snapshot)`);
     assert.equal(await evaluate('root.dataset.meshState'), 'unsupported');

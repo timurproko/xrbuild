@@ -7,8 +7,9 @@ import { REPO } from '../src/env.ts';
 import { createServer } from '../src/server.ts';
 import { freePort } from '../src/host-runner.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
+import { BROWSER_STARTUP_MS } from './browser-launch.ts';
 
-test('the diagnostic scene publishes real nonempty renderer counters without devices or project writes', { skip: !process.env.XRB_TEST_BROWSER, timeout: 30000 }, async t => {
+test('the diagnostic scene publishes real nonempty renderer counters without devices or project writes', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 30000 }, async t => {
   const workspace = await temporaryDirectory(t, { prefix: 'debug-scene' });
   const server = createServer({ repo: REPO, workspace, port: await freePort() });
   await new Promise<void>(resolve => server.server.listen(server.port, '127.0.0.1', resolve));

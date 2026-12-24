@@ -119,6 +119,7 @@ import { recordReleaseRetention } from './release-retention.ts';
 /** Providers compiled into app-host: never shipped as plugin folders. */
 /** How long Run and Preview wait for a plugin services update already in flight before refusing. */
 export const PLUGIN_CHANGE_WAIT_MS = 60_000;
+const PENDING_DISCOVERY_MAX_AGE_MS = 1000;
 const BUILTIN_PROVIDERS = new Set(['desktop', 'none', 'mouse', 'keyboard', 'replay', 'simulated']);
 const TARGET_LABEL: Record<BuildTarget, string> = { host: 'Desktop', webxr: 'WebXR' };
 
@@ -437,7 +438,13 @@ export class Panel {
   private servicesSync: { work: Promise<void>; deadline: number; onTimeout: () => void; serviceChange: Promise<void> | null } | null = null;
   private servicesCheckedMs = 0;
   private readonly executedPluginCode = new Map<string, string>();
-  discoveryMaxAgeMs = 1000;
+  /**
+   * How old the last plugin discovery may be before a page read starts another. Discovery is thousands of awaited file
+   * reads (seconds with installed application components), and an open page polls gated reads several times a second,
+   * so an age of a second or two keeps discovery running most of the time. Changes the panel makes refresh services at
+   * once and every action rescans first, so this only bounds how late a read shows a change made outside the panel.
+   */
+  discoveryMaxAgeMs = 30_000;
   discoveryTimeoutMs = 10_000;
   discoverPluginServices = pluginDiscoverySnapshot;
   onPluginSourcesInvalidated: () => void = () => {};
@@ -1226,7 +1233,10 @@ export class Panel {
     if (this.disposing) return null;
     if (this.servicesSync) return this.servicesSync;
     if (this.captureOwner || this.handSessions.busy) return null;
-    if (this.changingPlugins || !force && Date.now() - this.servicesCheckedMs < this.discoveryMaxAgeMs) return null;
+    // While services are pending (a change found during running work waits to load, or discovery reported a problem),
+    // reads keep rescanning every second: the change loads soon after the work ends and a fixed problem clears.
+    const maxAgeMs = this.servicesPending ? Math.min(this.discoveryMaxAgeMs, PENDING_DISCOVERY_MAX_AGE_MS) : this.discoveryMaxAgeMs;
+    if (this.changingPlugins || !force && Date.now() - this.servicesCheckedMs < maxAgeMs) return null;
     const started = performance.now(), slowMs = 2000, timings: string[] = [];
     let stage = 'catalog', stageStarted = started;
     const markStage = (next: string) => {

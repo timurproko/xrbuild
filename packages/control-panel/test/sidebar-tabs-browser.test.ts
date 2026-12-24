@@ -7,9 +7,10 @@ import { createServer } from '../src/server.ts';
 import { freePort } from '../src/host-runner.ts';
 import { REPO } from '../src/env.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
+import { BROWSER_STARTUP_MS } from './browser-launch.ts';
 import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
 
-test('shared sidebar defaults, compact minimum, icon-first Hands tabs and balanced footer padding',{skip:!process.env.XRB_TEST_BROWSER,timeout:60000},async t=>{
+test('shared sidebar defaults, compact minimum, icon-first Hands tabs and balanced footer padding',{skip:!process.env.XRB_TEST_BROWSER,timeout:BROWSER_STARTUP_MS + 60000},async t=>{
   const root=await temporaryDirectory(t,{prefix:'sidebar-tabs'}),app=createServer({repo:REPO,workspace:root,port:await freePort()});
   const project=path.join(root,'projects/unsorted/sample');await fs.mkdir(project,{recursive:true});await fs.writeFile(path.join(project,'app.json'),JSON.stringify({name:'Sample',entry:'dist',inputs:['mouse']}));
   app.panel.nativeProviders=async()=>({providers:[],error:null,rejected:[]});app.server.listen(app.port,'127.0.0.1');await once(app.server,'listening');

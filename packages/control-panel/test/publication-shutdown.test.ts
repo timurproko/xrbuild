@@ -10,6 +10,7 @@ import { freePort } from '../src/host-runner.ts';
 import type { Job } from '../src/jobs.ts';
 import { createServer } from '../src/server.ts';
 import { withBrowser } from './browser-fixture.ts';
+import { BROWSER_STARTUP_MS } from './browser-launch.ts';
 
 const actions = ['restart', 'quit'] as const;
 const project = '/api/projects/sample';
@@ -151,7 +152,7 @@ test('Quit closes admission to a publication already preparing', { timeout: 20_0
 });
 
 // Publication shutdown contract: the real job stream disables Restart in Chrome until the loopback release is live.
-test('the status bar explains why Restart is unavailable until publication finishes', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60_000 }, async t => {
+test('the status bar explains why Restart is unavailable until publication finishes', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60_000 }, async t => {
   const panel = await isolatedPanel(t, true);
   assert.ok(panel.local?.releases, 'the loopback publisher supports releases');
   // Model changed server code without touching the checkout. The status route refreshes even during publishing.

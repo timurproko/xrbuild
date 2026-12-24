@@ -6,8 +6,9 @@ import {freePort} from '../src/host-runner.ts';
 import {REPO} from '../src/env.ts';
 import {onTeardown,temporaryDirectory} from '@xr-build/test-runner/temp';
 import {withBrowser,sleep} from './browser-fixture.ts';
+import { BROWSER_STARTUP_MS } from './browser-launch.ts';
 
-test('shared preset menus open instantly, refresh without disabling and do not reopen after dismissal',{skip:!process.env.XRB_TEST_BROWSER,timeout:30000},async t=>{
+test('shared preset menus open instantly, refresh without disabling and do not reopen after dismissal',{skip:!process.env.XRB_TEST_BROWSER,timeout:BROWSER_STARTUP_MS + 30000},async t=>{
   const workspace=await temporaryDirectory(t,{prefix:'preset-instant'}),app=createServer({repo:REPO,workspace,port:await freePort()});
   app.panel.nativeProviders=async()=>({providers:[],error:null,rejected:[]});app.server.listen(app.port,'127.0.0.1');await once(app.server,'listening');
   onTeardown(t,()=>app.close());

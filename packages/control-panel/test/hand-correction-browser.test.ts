@@ -6,13 +6,14 @@ import { createServer } from '../src/server.ts';
 import { freePort } from '../src/host-runner.ts';
 import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
 import { withBrowser, sleep } from './browser-fixture.ts';
+import { BROWSER_STARTUP_MS } from './browser-launch.ts';
 import { readHandsState } from '../src/hands-state.ts';
 import { LiveHands } from '../src/hands-live.ts';
 import { handProfile } from '@app/runtime/core';
 import { decodeMessage } from '@app/runtime';
 import { handsMessage } from '@app/runtime/testing';
 
-test('correction reuses layer controls, stays Off by default and saves without capture or altering mesh/adjustment drafts', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+test('correction reuses layer controls, stays Off by default and saves without capture or altering mesh/adjustment drafts', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
   const workspace = await temporaryDirectory(t, { prefix: 'correction-browser' }), core = path.resolve(import.meta.dirname, '../../..');
   const port = await freePort(), app = createServer({ repo: core, workspace, port });
   app.panel.nativeProviders = async () => ({ providers: [], rejected: [], error: null });
@@ -53,7 +54,7 @@ async function openWithV1(t: import('node:test').TestContext, correction: object
   return { port, workspace };
 }
 const smoothingKey = { owner: 'core', id: 'experimental-refiner' };
-test('a format 1 preset opens as one Smoothing card with its saved values', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+test('a format 1 preset opens as one Smoothing card with its saved values', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
   const { port } = await openWithV1(t, { version: 1, selected: smoothingKey, settings: { 'core/experimental-refiner': { version: 2, values: { predictionMs: 20 } } } });
   await withBrowser(async ({ navigate, evaluate }) => {
     await navigate(`http://127.0.0.1:${port}/hands/`, `document.body?.dataset.handsView==='ready' && !!document.querySelector('#hands-correction-root [data-correction-layer]')`);
@@ -64,7 +65,8 @@ test('a format 1 preset opens as one Smoothing card with its saved values', { sk
     await evaluate(`dispatchEvent(new Event('pagehide'))`);
   });
 });
-test('a format 1 preset with correction Off keeps one switched-off card, no module adds none and a missing module shows one card marked missing', { skip: !process.env.XRB_TEST_BROWSER, timeout: 90000 }, async t => {
+// Three Chrome starts, each with its own startup allowance: one per case.
+test('a format 1 preset with correction Off keeps one switched-off card, no module adds none and a missing module shows one card marked missing', { skip: !process.env.XRB_TEST_BROWSER, timeout: 3 * BROWSER_STARTUP_MS + 90000 }, async t => {
   const cases = [{ correction: { version: 1, selected: smoothingKey, enabled: false, settings: {} }, cards: ['Smoothing'] }, { correction: { version: 1, selected: null, settings: {} }, cards: [] }, { correction: { version: 1, selected: { owner: 'workspace:gone', id: 'missing' }, settings: {} }, cards: ['workspace:gone/missing (missing)'] }];
   for (const { correction, cards } of cases) {
     const { port } = await openWithV1(t, correction);
@@ -83,7 +85,7 @@ test('a format 1 preset with correction Off keeps one switched-off card, no modu
 });
 
 // Intent: Constraints works alone through its own card, with its six settings and a saved choice.
-test('the picker offers Constraints, its card shows the six settings and the choice saves', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+test('the picker offers Constraints, its card shows the six settings and the choice saves', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
   const workspace = await temporaryDirectory(t, { prefix: 'constraints-browser' }), core = path.resolve(import.meta.dirname, '../../..');
   const port = await freePort(), app = createServer({ repo: core, workspace, port });
   app.panel.nativeProviders = async () => ({ providers: [], rejected: [], error: null });
@@ -103,7 +105,7 @@ test('the picker offers Constraints, its card shows the six settings and the cho
 
 // Intent: hands-module spec, Correction mode agrees and Raw comparison. The uncorrected row is named by the skeleton
 // provider (scenario A filter is on), so the test finds it by its choice key, never by its wording.
-test('checked correction drives the same app/Hands pose and the existing raw checkbox only changes drawing', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+test('checked correction drives the same app/Hands pose and the existing raw checkbox only changes drawing', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
   const workspace = await temporaryDirectory(t, { prefix: 'correction-compare' }), core = path.resolve(import.meta.dirname, '../../..'), plugin = path.join(workspace, 'plugins/example');
   await fs.mkdir(plugin, { recursive: true });
   await fs.writeFile(path.join(plugin, 'xrb-plugin.json'), JSON.stringify({ title: 'Example', type: 'plugin', version: '1.0.0', handCorrection: { version: 1, id: 'clean', label: 'Example correction', module: 'main.js', settingsVersion: 1, filteringPolicy: 'pre-filter', settings: [] } }));
@@ -210,7 +212,7 @@ test('checked correction drives the same app/Hands pose and the existing raw che
 
 // Intent: Smoothing and Constraints run together from the Layers tab; Display lists both layers, each in its own colour, and the
 // Constraints card's Show row offers Joint axes (owner's ask: Joint axes belongs to Constraints, not Display).
-test('Smoothing and Constraints are added side by side, both listed in Display, and Joint axes is in the Constraints card', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+test('Smoothing and Constraints are added side by side, both listed in Display, and Joint axes is in the Constraints card', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
   const workspace = await temporaryDirectory(t, { prefix: 'layer-stack-browser' }), core = path.resolve(import.meta.dirname, '../../..');
   const port = await freePort(), app = createServer({ repo: core, workspace, port });
   app.panel.nativeProviders = async () => ({ providers: [], rejected: [], error: null });
@@ -252,7 +254,7 @@ test('Smoothing and Constraints are added side by side, both listed in Display, 
 
 // Intent: dragging a skeleton card on the Hands page saves the run order in the preset; the Display rows follow the new order, the
 // Constraints card's Joint axes is offered only while Constraints is last, and the order and a collapsed card are kept after a reload.
-test('a skeleton card dragged on the Hands page saves the run order, and the order and a collapsed card survive a reload', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+test('a skeleton card dragged on the Hands page saves the run order, and the order and a collapsed card survive a reload', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
   const workspace = await temporaryDirectory(t, { prefix: 'layer-order-browser' }), core = path.resolve(import.meta.dirname, '../../..');
   const port = await freePort(), app = createServer({ repo: core, workspace, port });
   app.panel.nativeProviders = async () => ({ providers: [], rejected: [], error: null });
@@ -324,7 +326,7 @@ test('a skeleton card dragged on the Hands page saves the run order, and the ord
 });
 
 // Intent: picking one skeleton layer while the other is still saving keeps both (add-layer-picker's adverse case).
-test('picking Constraints while Smoothing is still saving keeps both layers', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+test('picking Constraints while Smoothing is still saving keeps both layers', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
   const workspace = await temporaryDirectory(t, { prefix: 'layer-stack-race' }), core = path.resolve(import.meta.dirname, '../../..');
   const port = await freePort(), app = createServer({ repo: core, workspace, port });
   app.panel.nativeProviders = async () => ({ providers: [], rejected: [], error: null });

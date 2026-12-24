@@ -52,7 +52,7 @@ const model = {
   app: full
     ? { own: [
         { key: 'general', title: 'General', controls: [{ kind: 'select', select: { label: 'Layout', ...select('appSettings.layout', 'left', ['left', 'right'], { left: 'Left hand', right: 'Right hand' }) } }] },
-        { key: 'own-sound', title: 'Sound', controls: [{ kind: 'switch', label: 'Music', name: 'appSettings.music', checked: true, disabled: false, title: '' }, { kind: 'number', label: 'Volume', name: 'appSettings.volume', value: 0.5, min: 0, max: 1, step: 0.1, disabled: false, title: '' }] },
+        { key: 'own-sound', title: 'Sound', controls: [{ kind: 'boolean', label: 'Music', name: 'appSettings.music', checked: true, disabled: false, title: '' }, { kind: 'number', label: 'Volume', name: 'appSettings.volume', value: 0.5, min: 0, max: 1, step: 0.1, disabled: false, title: '' }] },
       ],
         libraries: [{ id: 'theme', title: 'Theme', fields: [{ kind: 'color', label: 'Accent colour', name: 'componentSettings.theme.accent', value: '#3366ff', error: null }] }], controllers: { running: false } }
     : { own: [], libraries: [], controllers: null },

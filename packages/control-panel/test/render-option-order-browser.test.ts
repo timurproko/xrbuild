@@ -3,10 +3,11 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { test } from 'node:test';
 import { sleep, withBrowser } from './browser-fixture.ts';
+import { BROWSER_STARTUP_MS } from './browser-launch.ts';
 import { componentSettingsFixture } from './component-settings.fixture.ts';
 
 // The Render menu order request applies to the options as shown, not the order of the runtime's modes.
-test('Render lists Off before Auto without changing the selected value', { skip: !process.env.XRB_TEST_BROWSER, timeout: 45_000 }, async t => {
+test('Render lists Off before Auto without changing the selected value', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 45_000 }, async t => {
   const { server } = await componentSettingsFixture(t, { launcher: { rendering: { antialias: 'off', ambientOcclusion: 'off' } } });
   await withBrowser(async ({ navigate, evaluate, send }) => {
     await send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });

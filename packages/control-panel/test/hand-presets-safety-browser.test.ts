@@ -6,6 +6,7 @@ import test from 'node:test';
 import { createServer } from '../src/server.ts';
 import { freePort } from '../src/host-runner.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
+import { BROWSER_STARTUP_MS } from './browser-launch.ts';
 import { withPostprocessing } from './helpers/postprocessing-browser.ts';
 import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
 
@@ -29,7 +30,7 @@ async function fixture(t: test.TestContext) {
   let list = await request('/presets'); list = await request('/presets', 'POST', { name: 'Named', revision: list.revision });
   return { workspace, base, request, id: list.selected as string };
 }
-const browserOnly = { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 };
+const browserOnly = { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 };
 
 test('a mesh toggle refuses a deleted-preset read instead of saving its Default fallback', browserOnly, async () => {
   await withPostprocessing(async ({ evaluate }) => {

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { componentSettingsFixture } from './component-settings.fixture.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
+import { BROWSER_STARTUP_MS } from './browser-launch.ts';
 import { HEADSET_DECLARATION } from './fixtures/headset-run-declaration.ts';
 
 // A packager that declares the WebXR target (the panel lists it as a headset platform) and one for the host target.
@@ -11,7 +12,7 @@ const packager = (name: string, label: string, target?: 'webxr') => ({ name, lab
 
 // Settings has no MOUSE on a WebXR platform (Headset): it runs in a headset browser, with no mouse cursor. Desktop and
 // Station keep MOUSE, on Build and Run alike, as does the stacked view's section list.
-test('Build on a WebXR platform (Headset) hides MOUSE; Desktop, Station and Run keep it', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+test('Build on a WebXR platform (Headset) hides MOUSE; Desktop, Station and Run keep it', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
   const f = await componentSettingsFixture(t);
   f.server.panel.packagers = { found: [{ dir: f.core, packager: packager('headset', 'Headset', 'webxr') as any, run: HEADSET_DECLARATION }, { dir: f.core, packager: packager('station', 'Station') as any }], problems: [] };
   const plugins = await f.request('GET', '/api/plugins');

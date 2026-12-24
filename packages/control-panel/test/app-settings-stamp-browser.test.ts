@@ -5,8 +5,9 @@ import { test } from 'node:test';
 import { temporaryDirectory } from '@xr-build/test-runner/temp';
 import { resolvePackagerInputs, stageResolvedInputs } from '../src/package-staging.ts';
 import { withBrowser } from './browser-fixture.ts';
+import { BROWSER_STARTUP_MS } from './browser-launch.ts';
 
-test('delivered Hand, App and Render stamps preserve standards mode and quoted head attributes', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+test('delivered Hand, App and Render stamps preserve standards mode and quoted head attributes', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
   const root = await temporaryDirectory(t, { prefix: 'app-stamps' });
   const app = path.join(root, 'dist');
   await fs.mkdir(app);

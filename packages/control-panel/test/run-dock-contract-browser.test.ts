@@ -2,8 +2,9 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { componentSettingsFixture } from './component-settings.fixture.ts';
 import { withBrowser } from './browser-fixture.ts';
+import { BROWSER_STARTUP_MS } from './browser-launch.ts';
 
-test('selected app header retains the run, pause and status DOM mounts', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+test('selected app header retains the run, pause and status DOM mounts', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
   const fixture = await componentSettingsFixture(t);
   await withBrowser(async ({ navigate, evaluate }) => {
     await navigate(fixture.server.url, `!!document.querySelector('#run-dock [data-panel-run-control] #run-state') && !document.querySelector('#run-dock').hidden`);

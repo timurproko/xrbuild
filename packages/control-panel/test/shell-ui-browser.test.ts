@@ -5,9 +5,10 @@ import http from 'node:http';
 import path from 'node:path';
 import { createServer } from '../src/server.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
+import { BROWSER_STARTUP_MS } from './browser-launch.ts';
 import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
 
-test('Activity header and Settings remain accessible in narrow/wide and light/dark layouts', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+test('Activity header and Settings remain accessible in narrow/wide and light/dark layouts', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
   const root = path.resolve(import.meta.dirname, '../../..'), artifacts = process.env.XRB_TEST_ROOT ?? path.join(root, '.artifacts');
   await fs.mkdir(artifacts, { recursive: true });
   const workspace = await temporaryDirectory(t, { prefix: 'shell-ui' });

@@ -7,9 +7,10 @@ import { temporaryDirectory } from '@xr-build/test-runner/temp';
 import { createServer } from '../src/server.ts';
 import { packager } from '@xr-build/desktop-package/testing';
 import { withBrowser, sleep } from './browser-fixture.ts';
+import { BROWSER_STARTUP_MS } from './browser-launch.ts';
 import { HEADSET_DECLARATION } from './fixtures/headset-run-declaration.ts';
 
-test('Headset General offers Hands and Controllers, Hand ray off and Realistic models by default on Run and Build, and saves each change to the working copy', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+test('Headset General offers Hands and Controllers, Hand ray off and Realistic models by default on Run and Build, and saves each change to the working copy', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
   const repo = path.resolve(import.meta.dirname, '../../..');
   const workspace = await temporaryDirectory(t, { prefix: 'headset-inputs-browser' });
   const project = path.join(workspace, 'projects/Apps/headset-proof');

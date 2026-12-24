@@ -11,6 +11,7 @@ import { panelStore } from './panel-store.ts';
 import { OwnerHeading, PluginSettingsCard, UnsavedLabel, type PluginContext } from './plugin-settings.tsx';
 import { SidebarEmpty, SidebarItem, SidebarList, SidebarRowContent, SidebarSection } from './sidebar-list.tsx';
 import { useStore } from './store.ts';
+import { MenuItem } from './composites/index.ts';
 
 
 /** A plugin's icon: its own image, else its glyph, else the puzzle piece. */
@@ -60,7 +61,7 @@ function PluginList() {
 function SortMenu() {
   const { model } = useStore(panelStore.pluginSortMenu);
   if (!model) return null;
-  return <>{(['name', 'type'] as const).map(sort => <button key={sort} type="button" role="menuitemradio" data-sort={sort} aria-checked={model.sort === sort}>Sort by {sort}</button>)}</>;
+  return <>{(['name', 'type'] as const).map(sort => <MenuItem key={sort} data-sort={sort} checked={model.sort === sort}>Sort by {sort}</MenuItem>)}</>;
 }
 
 /** The enable switch moves and locks on click, the label follows the request, and the reloaded page shows the confirmed state. */

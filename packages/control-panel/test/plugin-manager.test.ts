@@ -226,7 +226,7 @@ test('the panel keeps what a run reported in use and shows it right after the se
   assert.match(chips, /<Badge key=\{item\.text\} tone=\{item\.running \? 'ok' : 'neutral'\} data-hands-in-use/, 'the Ready/Running chip style: neutral when selected, green while running');
   assert.match(panel, /if \(s\.phase === 'idle' && this\.settingsInUse\.size\) \{\s*this\.settingsInUse\.clear\(\);/, 'what a run used ends with the run');
   assert.match(app, /on\('hands-in-use', \(data\) => \{/);
-  assert.match(pluginPagesSourceSync(), /const after = setting\.inUseText \? <span className="muted settings-in-use" data-setting-in-use="">\{setting\.inUseText\}<\/span> : undefined;\s*return <SelectField label=\{setting\.label\} name=\{setting\.key\} value=\{value \?\? ''\} options=\{options\} labels=\{labels\} disabled=\{disabled\} hint=\{setting\.hint\} after=\{after\}/);
+  assert.match(pluginPagesSourceSync(), /const after = setting\.inUseText \? <span className="muted settings-in-use" data-setting-in-use="">\{setting\.inUseText\}<\/span> : undefined;\s*return \{ kind: 'select', select: \{ label: setting\.label, hint: setting\.hint, name: setting\.key, value: value \?\? '', options, labels, disabled, after,/);
 });
 
 // The Hands section shows each selected value before any run; a backend reads as its label spells it ("TensorRT", "CUDA"), not as stored.
