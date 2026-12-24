@@ -47,6 +47,13 @@ the commands they use (**Update**): `turn` needs `turn`; `tune` needs at least o
 replay starts once the graphics card has cooled and shows Ascendis on the display for about a minute.
 When no panel answers, the script opens XR Build with its Start menu shortcut.
 
+Once the app runs, a check waits for its hand tracking to run before it records, and the window shows what the hand
+tracker reports meanwhile. The first start on TensorRT after an update builds the hand models for 1.5 to 4 minutes:
+the check waits up to 6 minutes and keeps the app open, since closing it would throw that build away. When hand
+tracking needs setup or fails, the check stops and gives the tracker's reason. The hand timeline of `delay`, `sync`
+and `scene` counts its 60 seconds from the app's start, so when hand tracking ran 15 s or more after the start, the
+check restarts the app once and records from the new start.
+
 Options, typed after the number or after `pc-checks.cmd`:
 
 | Option | Meaning |
@@ -69,12 +76,14 @@ Logs, exports and recordings in the script's folder are ignored by Git, so they 
   off) switches every variant itself during one run and writes one log covering all of them. Never ask the person to
   switch a setting by hand between runs.
 - The log starts with the computer, Node.js version, panel port, workspace and the core commit that ran. Then come
-  the steps with a time each, the results (rates, pacing and the hand timeline summary), the per-second samples, the
-  panel's lines of the run and the run's `host.log`. `turn` and `tune` add the `bench:hands` report of each replay after the
+  the steps with a time each, the hand tracker's status while the check waited for it, the results (rates, pacing and
+  the hand timeline summary), the per-second samples (with the tracker's status in any second hand tracking did not
+  run), the panel's lines of the run and the run's `host.log`. `turn` and `tune` add the `bench:hands` report of each replay after the
   results.
 - A check that is missing belongs in `pc-checks.mjs`: add it to `CHECKS` (the menu, in order), `RUNNERS` and
   `STEP_COUNTS`, keep its results in the same log, add its row to the table above and ship it in its own pull request.
   The person updates XR Build before running it.
 - To try a check where the devices are missing, run it against a local panel without the menu, the closing pause or
   Explorer: `set XRB_PC_CHECKS_UNATTENDED=1` and `pc-checks.cmd hands --app Launcher --port <port> --out <folder>`.
-  The app's hand rates stay at zero there, and `host.log` is read from that panel's `%LOCALAPPDATA%`.
+  Launcher has no hand input, so the check records at once and the hand rates stay at zero; an app with hand input
+  waits for hand tracking as on the PC. `host.log` is read from that panel's `%LOCALAPPDATA%`.
