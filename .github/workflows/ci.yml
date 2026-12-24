@@ -167,6 +167,8 @@ jobs:
     needs: [changes]
     if: needs.changes.outputs.ready == 'true' && needs.changes.outputs.hold != 'true' && needs.changes.outputs.node == 'true'
     runs-on: windows-latest
+    # Shards run 10 to 14 minutes; a hung test file would otherwise hold a runner for the 6-hour default.
+    timeout-minutes: 20
     # Every shard reports; CI required fails when any shard fails, is cancelled or is skipped.
     strategy:
       fail-fast: false
