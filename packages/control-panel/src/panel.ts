@@ -1206,13 +1206,24 @@ export class Panel {
     return this.firstDiscoverySettled = true;
   }
 
-  /** A view can wait for discovery, or render from the loaded service descriptions after a short grace period. */
+  /**
+   * While a job runs, a discovery check never replaces the loaded plugin services (checkPluginServices leaves that refresh
+   * until the job ends), so a read waiting for the check would only hold one of the browser's six connections to the
+   * panel. A page polling panel extensions fills all six while a slow check runs, and its own ping can then not reach the
+   * panel, so the page shows Session closed. Reads answer from the loaded services instead; mutations keep their gate.
+   */
+  readsUseLoadedServices(): boolean { return this.jobs.active().length > 0; }
+
+  /**
+   * A view can wait for discovery, or render from the loaded service descriptions after a short grace period. True when it
+   * answers while a check is still running (see readsUseLoadedServices).
+   */
   async readPluginServices({ allowStale = false, afterDiscovery = false } = {}): Promise<boolean> {
     // A read refreshing a flagged response needn't trigger a second scan just to display the one that settled.
     const scan = afterDiscovery ? this.servicesSync : this.checkPluginServices(false);
     if (!scan) return allowStale && this.changingPlugins;
+    if (this.readsUseLoadedServices()) return true;
     if (!allowStale) { await scan.work; return false; }
-    if (this.jobs.active().length) return true;
     return within(scan.work, 150, 'Plugin view grace period').then(() => false, () => true);
   }
 

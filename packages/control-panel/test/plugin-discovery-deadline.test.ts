@@ -3,6 +3,7 @@ import { once } from 'node:events';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import test from 'node:test';
+import { setTimeout as delay } from 'node:timers/promises';
 import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
 import { openLog } from '../src/env.ts';
 import { freePort } from '../src/host-runner.ts';
@@ -38,10 +39,8 @@ test('slow discovery during a build serves read-only views but keeps fresh-servi
   const request = (route: string, ms = 5000, options?: RequestInit) => fetch(new URL(route, app.url), { signal: AbortSignal.timeout(ms), ...options });
   const build = app.panel.jobs.start('package', null, 'build and package', () => finishBuild.promise);
   try {
-    let extensionAnswered = false;
-    const extensions = request('/api/panel-extensions').then(response => { extensionAnswered = true; return response; });
-    void extensions.catch(() => {});
-    await Promise.race([entered.promise, extensions.then(() => assert.fail('discovery never entered'))]);
+    assert.equal((await request('/api/projects', 1500)).status, 200);
+    await entered.promise;
     const [health, runState, preparation] = await Promise.all(['/api/ping', '/api/run/state', '/api/preparing'].map(route => request(route, 1500)));
     assert.equal(health.status, 200);
     assert.equal((await health.json()).instanceId, app.panel.instanceId);
@@ -66,20 +65,83 @@ test('slow discovery during a build serves read-only views but keeps fresh-servi
       assert.match(body.error, /Checking plugins.*retry the action/i);
       assert.doesNotMatch(body.error, /restart/i);
     }
-    assert.equal(extensionAnswered, false, 'a read requiring fresh discovery still waits after the action deadline');
     assert.equal((await request('/api/projects', 1500)).status, 200, 'new readers also succeed after the deadline');
     assert.equal(scans, 1);
     const log = await fs.readFile(logfile, 'utf8');
     assert.match(log, /Warning: discovery still running in runtime lookup after \d+ ms \(catalog=\d+ ms, runtime lookup=\d+ ms\)/);
     assert.match(log, /Warning: discovery deadline exceeded in runtime lookup/);
     finish.resolve();
-    assert.equal((await extensions).status, 200, 'the waiting read completes on the same scan');
+    await (app.panel as any).servicesSync?.work;
     assert.deepEqual(await (await request('/api/plugins/discovery')).json(), { checking: false });
     assert.equal((await request('/api/projects?afterDiscovery=1')).headers.get('x-xrb-plugin-discovery'), null);
     assert.ok(validated > 0, 'the settled view uses the checked plugin services normally');
     assert.equal(scans, 1, 'repainting a settled view does not trigger a scan');
   } finally {
     finish.resolve(); finishBuild.resolve();
+    await app.panel.jobs.wait(build);
+  }
+});
+
+// Intent: late in a package build the open page showed Session closed while the panel and the build kept running. A hand
+// recorder's state polls and the extension list each waited for a slow discovery check, held all six of the browser's
+// connections to the panel with the event stream, and the page's own ping could not reach the panel.
+test('during a job, extension reads answer from the loaded extensions without waiting for discovery', { timeout: 15_000 }, async t => {
+  const root = await temporaryDirectory(t, { prefix: 'discovery-job-reads' });
+  const repo = path.join(root, 'core'), workspace = path.join(root, 'workspace'), plugin = path.join(workspace, 'plugins/recorder');
+  await fs.mkdir(repo);
+  await fs.mkdir(plugin, { recursive: true });
+  await fs.writeFile(path.join(plugin, 'xrb-plugin.json'), JSON.stringify({ type: 'plugin', title: 'Recorder', version: '0.1.0', exports: { 'panel-extension': './server.mjs' } }));
+  await fs.writeFile(path.join(plugin, 'browser.mjs'), 'export default { version: 1, mount() {} };');
+  await fs.writeFile(path.join(plugin, 'server.mjs'), `let reads = 0;
+export function createPanelExtension() {
+  return { version: 1, browser: { entry: 'browser.mjs', files: ['browser.mjs'] }, request(action) { if (action === 'state') return { recording: false, reads: ++reads }; throw new Error('unknown action'); } };
+}`);
+  const app = createServer({ repo, workspace, port: await freePort() });
+  const listening = once(app.server, 'listening');
+  app.server.listen(app.port, '127.0.0.1');
+  onTeardown(t, () => app.close());
+  await listening;
+  assert.deepEqual((await app.panel.extensions.status()).extensions.map(e => e.key), ['workspace:recorder']);
+  const entered = Promise.withResolvers<void>(), finish = Promise.withResolvers<void>(), finishBuild = Promise.withResolvers<void>();
+  app.panel.discoverPluginServices = async () => {
+    entered.resolve();
+    await finish.promise;
+    return { revision: 'fixture', code: new Map(), roots: [], problem: null };
+  };
+  // Re-reading the extension declarations waits on the disk like discovery does: hold it too.
+  const reread = Promise.withResolvers<void>();
+  t.mock.method(app.panel.extensions, 'refresh', () => reread.promise);
+  const request = (route: string, ms = 1500) => fetch(new URL(route, app.url), { signal: AbortSignal.timeout(ms) });
+  const owner = encodeURIComponent('workspace:recorder');
+  const build = app.panel.jobs.start('package', null, 'build and package', () => finishBuild.promise);
+  try {
+    const list = await request('/api/panel-extensions');
+    await entered.promise;
+    assert.equal(list.status, 200);
+    assert.deepEqual((await list.json()).extensions.map((e: { key: string }) => e.key), ['workspace:recorder']);
+    const state = await request(`/api/panel-extensions/${owner}/state`);
+    assert.equal(state.status, 200);
+    assert.deepEqual(await state.json(), { recording: false, reads: 1 });
+    const asset = await request(`/panel-extensions/${owner}/browser.mjs`);
+    assert.equal(asset.status, 200);
+    assert.equal(await asset.text(), 'export default { version: 1, mount() {} };');
+    const navigation = await request('/api/navigation');
+    assert.equal(navigation.status, 200, 'a gated API read without a grace period answers too');
+    assert.equal(navigation.headers.get('x-xrb-plugin-discovery'), 'checking');
+    assert.deepEqual(await (await request('/api/plugins/discovery')).json(), { checking: true }, 'the check is still running');
+
+    finishBuild.resolve();
+    await app.panel.jobs.wait(build);
+    let answered = false;
+    const waiting = request(`/api/panel-extensions/${owner}/state`, 5000).then(response => { answered = true; return response; });
+    await delay(300);
+    assert.equal(answered, false, 'with no job running, an extension read waits for the check');
+    finish.resolve(); reread.resolve();
+    const settled = await waiting;
+    assert.equal(settled.status, 200);
+    assert.deepEqual(await settled.json(), { recording: false, reads: 2 });
+  } finally {
+    finish.resolve(); reread.resolve(); finishBuild.resolve();
     await app.panel.jobs.wait(build);
   }
 });
