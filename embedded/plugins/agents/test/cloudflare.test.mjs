@@ -71,14 +71,14 @@ async function setup(t) {
   return { service, call, cloudflare, provider, credentials, gatewayCalls, workspace, fetchImpl, endpoints };
 }
 
-// The sign-in is over before the key move that follows it, so a finished sign-in also waits for the move's notice to change.
+// The sign-in is over before the key move that follows it, so a finished sign-in also waits for the move to end.
 async function signIn({ call }, code = 'code-1') {
   const started = await call('storage/sign-in', {});
   assert.equal(started.storage.state, 'signing-in');
   const url = new URL(started.storage.signInUrl);
   const redirect = new URL(url.searchParams.get('redirect_uri'));
   redirect.searchParams.set('code', code); redirect.searchParams.set('state', url.searchParams.get('state'));
-  return { url, finish: async () => { await fetch(redirect); for (let i = 0; i < 100; i++) { const now = await call('state', undefined, 'GET'); if (now.storage.state !== 'signing-in' && !/move to Cloudflare once you sign in/.test(now.storage.notice ?? '')) return now; await new Promise(r => setTimeout(r, 20)); } throw new Error('sign-in never finished'); } };
+  return { url, finish: async () => { await fetch(redirect); for (let i = 0; i < 100; i++) { const now = await call('state', undefined, 'GET'); if (now.storage.state !== 'signing-in' && !now.storage.moving && !/move to Cloudflare once you sign in/.test(now.storage.notice ?? '')) return now; await new Promise(r => setTimeout(r, 20)); } throw new Error('sign-in never finished'); } };
 }
 
 test('Sign in builds a PKCE S256 authorization request and exchanges the code with the verifier', async t => {
