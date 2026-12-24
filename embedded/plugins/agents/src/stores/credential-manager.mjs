@@ -55,3 +55,12 @@ export function windowsCredentialBackend() {
   if (process.platform !== 'win32') throw new Error('Windows Credential Manager is available on Windows only');
   return { get: target => run('get', target), set: async (target, secret) => { await run('set', target, secret); }, delete: async target => { await run('delete', target); } };
 }
+
+/** Under the test runner the panel must never reach the real Credential Manager, so a run uses keys held in memory. */
+export function defaultCredentialBackend(env = process.env, windows = windowsCredentialBackend) {
+  if (env.XRB_TEST_RUN && env.XRB_TEST_ROOT) {
+    const map = new Map();
+    return { get: async target => map.get(target) ?? null, set: async (target, secret) => { map.set(target, secret); }, delete: async target => { map.delete(target); } };
+  }
+  return windows();
+}

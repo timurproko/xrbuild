@@ -1,6 +1,6 @@
 import { pathToFileURL } from 'node:url';
 import { createAgents, Refusal } from './src/service.mjs';
-import { windowsCredentialBackend } from './src/stores/credential-manager.mjs';
+import { defaultCredentialBackend } from './src/stores/credential-manager.mjs';
 import { CallError } from './src/http.mjs';
 
 /**
@@ -13,7 +13,7 @@ export async function createPanelExtension(context) {
   if (context.version !== 1 || api.PANEL_EXTENSION_VERSION !== 1) throw new Error('Agents needs panel extension version 1');
   const testing = context.agentsTesting ?? globalThis[Symbol.for('app.agents.testing')];
   let credentials = testing?.credentials ?? null, credentialsProblem = '';
-  if (!credentials) { try { credentials = windowsCredentialBackend(); } catch (error) { credentialsProblem = error.message; } }
+  if (!credentials) { try { credentials = defaultCredentialBackend(); } catch (error) { credentialsProblem = error.message; } }
   const service = await createAgents({ workspace: context.workspace, pluginId: context.plugin.id, credentials, credentialsProblem, ...testing?.service });
   context.signal?.addEventListener('abort', () => { void service.close(); }, { once: true });
   return {
