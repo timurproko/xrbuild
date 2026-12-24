@@ -78,12 +78,38 @@ editable.
 
 Preset rows are draggable, support Alt+Up/Down, and use the first row as the implicit default. Reordering preserves selection and revision protection. Explicit-save settings cards show a right-aligned **Not saved** label only while their values differ from saved values.
 
+## Folders and naming
+
+The panel's `ui/` folder has seven layers. A file may import its own layer and any layer below it, never one above;
+`test/ui-layers.test.ts` fails and names the file, line and both layers when one does.
+
+| Layer | Folder | Holds |
+| --- | --- | --- |
+| 0 | `shared/` | Helpers with no panel knowledge: storage, draw and mount helpers, formatting, and `shared/models/`, the pure rules the server and tests also import. |
+| 1 | `design-system/` | Components, composites and the enhancers that finish plain markup. It knows no feature. |
+| 2 | `services/` | Calls to the panel's server and streams: settings writer, poll, Hands routes. |
+| 3 | `state/` | Stores (`store.ts`, `panel-store.ts`, `hands-page-store.ts`) and the view models they publish (`state/models/`). |
+| 4 | `features/` | One folder per feature (`apps`, `plugins`, `settings`, `hands`, `console`, `shell`, `calibration`, `debug`): its components, hooks, controllers and styles. |
+| 5 | `pages/` | The pages themselves (`index.html`, `hands.html`, ...) and the script that composes the features into each. |
+| 6 | `gallery/` | The design gallery, which may draw anything above. |
+
+A view reads a store through a hook of its feature (`useRowMark`) or takes props; the rules a page applies to its data (which
+plugins show, how a setting groups) live in a feature module (`plugin-view.ts`) or in `shared/models/`, not in the component.
+The big controllers keep their start-up and shared state in their own file (`features/apps/detail.js`) and the rest in a folder
+of the same name (`features/apps/detail/`); the entry file re-exports what other modules import.
+
+Naming rule for new files and components: a file is lower-case with hyphens and named for what it holds
+(`sidebar-project-list.tsx`); a component file exports one component named after it in PascalCase (`SidebarProjectList`);
+a hook file is `use-<thing>.ts` and its hook `use<Thing>`; a store is `<thing>-store.ts`; a view model is in
+`state/models/<thing>.ts`; a test is `test/<name>.test.ts`; a design-system class starts with `xrb-`. Existing CSS class
+names stay as they are: they are the DOM contract that scripts and tests read.
+
 ## React components
 
 The panel's browser code is plain ES modules with no build step. Files ending in `.ts` or `.tsx` under `packages/control-panel/ui/`
 are turned into JavaScript by the panel server when a page asks for them (cached until the file changes), and React 19 comes from
 the server's `/vendor/` route through the import map in `ui/pages/index.html`. Import another module with its extension
-(`./design-system/index.ts`, `../design-system.js`). The app's lower Runtime and Application cards and the Hands page draw with React (`ui/react/`).
+(`./design-system/index.ts`, `../design-system.js`). The Apps, Plugins, Settings and Hands pages and the console draw with React (`ui/features/`, `ui/design-system/`).
 
 How React and the existing scripts share a page:
 
@@ -93,13 +119,13 @@ How React and the existing scripts share a page:
 - One enhancer still touches a React strip: `data-react-enhance` on a tab strip opts back into `installTabs`, which sets `draggable`
   on the tabs, moves them when a person reorders them and fires `xrb-tabs-reordered`. A component that draws such a strip (`Tabs`)
   must redraw on that event so React's order follows the DOM's.
-- `ui/pages/app.js` keeps the panel's state. Where it redraws a view it builds a plain model and publishes it to the view's store
+- `ui/pages/app.js` starts the Apps page and `ui/features/apps/` keeps its state. Where a controller redraws a view it builds a plain model and publishes it to the view's store
   (`ui/state/store.ts`); components read the model with `useStore`. A redraw from the state remounts the form's controls (uncontrolled
   inputs use `defaultValue`), as the string rendering made them again; a publish with `remount: false` keeps them. A remount drops
   keyboard focus, so `showSettings` gives it back to the same control, with a text field's caret, when the card still shows the same
   app and platform: a redraw can land between a person's click into a field and their first key.
 - Keep DOM ids, classes and data attributes. Delegated listeners in `app.js` and the design system read them.
-- Tab strips, cards, folding sections, list rows and page layouts come from `ui/react/design-system/` (`Tabs`, `Card`, `Collapsible`, `Item`, `Stack`, `Flex`, `Grid`, `Panel`, `Section`, `Header`, `Sidebar`, `Toolbar`, `ScrollArea`, `SplitPane`, `ResizablePanel`); a view keeps no copy of them. A remembered fold or tab uses `useStoredFlag` or `useStoredValue` (`react/storage.ts`), and a view that draws into a host element uses `createRootMount` (`react/mount.tsx`). The Design gallery's React blocks case shows each in its Layout group.
+- Tab strips, cards, folding sections, list rows and page layouts come from `ui/design-system/components/` (`Tabs`, `Card`, `Collapsible`, `Item`, `Stack`, `Flex`, `Grid`, `Panel`, `Section`, `Header`, `Sidebar`, `Toolbar`, `ScrollArea`, `SplitPane`, `ResizablePanel`); a view keeps no copy of them. A remembered fold or tab uses `useStoredFlag` or `useStoredValue` (`ui/shared/storage.ts`), and a view that draws into a host element uses `createRootMount` (`ui/shared/mount.tsx`). The Design gallery's React blocks case shows each in its Layout group.
 
 ### The Hands page
 
@@ -110,7 +136,7 @@ before `hands.js` runs. `#hands-app` is `display: contents`, so the header and w
   the design-system primitives and composites (`Select`, `NumberSlider`, `Swatch`, `Checkbox`, `Tabs`, `Recovery`), drawn finished.
   A dropdown is a hidden input (`#hands-provider`, `#hands-object`, `#hands-animation`) beside its button; a controller reads
   `.value` and the `change` event, and the choices live in the owner's `data-options`, never in `<option>` nodes.
-- The page's state is a store (`react/hands/page-state.ts`: `updateHandsPage`, `currentHandsPage`, `useHandsPage`). Controllers
+- The page's state is a store (`ui/state/hands-page-store.ts`: `updateHandsPage`, `currentHandsPage`, `useHandsPage`). Controllers
   publish models (provider choices, recovery, dots, overflow, fullscreen, the active tab) and receive changes through the model's
   `on` callbacks; `hands/tabs.tsx` and the other page files never query the document (`test/hands-page-components.test.ts`).
 - The adjustment, post-processing and layer editors (`hands-adjustments.js`, `hands-postprocessing.js`, `hands-layers.js`) are
@@ -121,8 +147,8 @@ before `hands.js` runs. `#hands-app` is `display: contents`, so the header and w
   and frame-rate dock, the view's run and frame-rate slots, and the fullscreen button. The marker lets the enhancers work
   inside them and React renders them once; `hands-presets.js` adds one more, the presets slot, to the tab strip. `hands-layout.js` still measures the header and writes `hidden` and
   `data-icon-tabs` itself.
-- A script draws a React tree into a host element it owns with `mountInto(host, node)` (`react/mount.tsx`), which draws once as a root and returns what
-  removes it. `drawInto` (`react/draw.tsx`) stays for the dialogs and menus that enhancers still finish; the Hands page uses neither's old contract.
+- A script draws a React tree into a host element it owns with `mountInto(host, node)` (`ui/shared/mount.tsx`), which draws once as a root and returns what
+  removes it. `drawInto` (`ui/shared/draw.tsx`) stays for the dialogs and menus that enhancers still finish; the Hands page uses neither's old contract.
 - A `.js` module that a Node test imports cannot import a `.tsx` file; pass it the page's callbacks instead (`hands-live-controls.js`
   takes `page`), or import it dynamically.
 - Test the markup with `renderHands` (`test/helpers/hands-markup.ts`), which renders a component to static HTML. A browser test
@@ -132,7 +158,7 @@ before `hands.js` runs. `#hands-app` is `display: contents`, so the header and w
 
 ### Composites
 
-`ui/react/composites/` builds on the primitives and may import only its own files, `../design-system/index.ts`, React and three shared scripts (`design-system.js`, `menu-keyboard.js`, `progress-autoclose.js`); `test/composites-boundary.test.ts` enforces it. Behaviour is in hooks (`useAutoclose`, `useFloatingMenu`, `useNameEditor`), markup in components:
+`ui/design-system/composites/` builds on the primitives and may import only its own files, `../components/index.ts`, React and the shared scripts (`design-system.js`, `enhancers/menu-keyboard.js`, `shared/progress-autoclose.js`); `test/composites-boundary.test.ts` enforces it. Behaviour is in hooks (`useAutoclose`, `useFloatingMenu`, `useNameEditor`), markup in components:
 
 - `Dialog`, `DialogHeader`, `DialogClose`: the titled header with the corner close button the ask, Hands adjust, Debug overlay, icon studio and progress dialogs share. The `<dialog>` element belongs to the page.
 - `ProgressDialog` and `ProgressStatus`: the Rebuild/Update dialog and the job progress dialog, and the status header of the setup checklists and Session closed. Buttons are always Cancel, Retry, Restart, Close. Autoclose on finish is `panel.progressAutoclose`; an older `panel.rebuildAutoclose` value is carried over once. `preparation-progress.js` and `mesh-setup-view.js` keep their own header markup (the first is served without React, the second has pinned bytes).
@@ -143,7 +169,7 @@ The panel has no React notification or context menu yet (`toast.js` and the cont
 
 ### Add a component
 
-1. Put the component in `ui/react/design-system/` if it is a building block (it may import only its own files, React and the two shared script modules; `test/design-system-boundary.test.ts` enforces it), or beside the view that owns it. A dialog, menu or field that several views repeat is a composite in `ui/react/composites/` (it may import only its own files, the primitives, React and the three shared scripts; `test/composites-boundary.test.ts` enforces it), with its states in the Composites gallery case (`ui/gallery/react-composites.tsx`).
+1. Put the component in `ui/design-system/components/` if it is a building block (it may import only its own files, React and the two shared script modules; `test/design-system-boundary.test.ts` enforces it), or beside the view that owns it. A dialog, menu or field that several views repeat is a composite in `ui/design-system/composites/` (it may import only its own files, the primitives, React and the three shared scripts; `test/composites-boundary.test.ts` enforces it), with its states in the Composites gallery case (`ui/gallery/react-composites.tsx`).
 2. Draw today's design-system markup and classes, not a variant. Read the enhancer that would have rewritten the markup
    (`design-system.js`) and write its result: a select is `.dropdown` with a hidden input and a button the design system's
    `drawDropdown` fills (call it from `useLayoutEffect`; give the button no React children), a number field is
@@ -153,7 +179,7 @@ The panel has no React notification or context menu yet (`toast.js` and the cont
 ### The workflow card
 
 The app's Run, Publish and Build tabs are one component, `WorkflowCard` (`ui/features/apps/workflow-card.tsx`), drawn into a `div.workflow-host`
-that is the first child of `#detail`. `buildWorkflowModel` in `ui/pages/app.js` turns the panel's state into a `WorkflowModel`
+that is the first child of `#detail`. `buildWorkflowModel` in `ui/features/apps/workflow/card.js` turns the panel's state into a `WorkflowModel`
 (`ui/state/workflow-types.ts`): data and a few callbacks, never markup. `renderDetail(force, { animate })` publishes it; a forced
 redraw remounts the forms' controls, any other keeps them, so a focused field and a value being typed stay. Callbacks and form
 listeners read the selected app from `workflowCtx`, which `renderDetail` fills, so they are wired once per element. To add a field or
@@ -163,11 +189,11 @@ that list. The gallery case `react-workflow` (`ui/gallery/react-workflow.tsx`) s
 
 ### The Plugins and Settings pages
 
-Apps, Plugins and Settings are drawn only by React. Each page's controller in `ui/apps/` (`plugin-manager.js` for the last two) loads
+Apps, Plugins and Settings are drawn only by React. Each page's controller in `ui/features/apps/` (`ui/features/plugins/plugin-manager.js` for the last two) loads
 data, saves and keeps the selection; it builds a plain model and publishes it with `showPluginList`, `showPluginDetail`,
 `showSettingsFilters` and `showSettingsContent` (`ui/features/plugins/plugins-page.tsx`, `ui/features/settings/settings-page.tsx`). The sidebars of all three
 pages share `SidebarList`, `SidebarSection` and `SidebarItem` (`ui/design-system/composites/sidebar-list.tsx`). The pure rules (ordering, issues,
-configuration groups, drafts, which plugins Settings lists) are in `ui/shared/models/plugin-model.js`, which has no markup.
+configuration groups, drafts, which plugins Settings lists) are in `ui/shared/models/plugin-model.js`, which has no markup. A component asks `ui/features/plugins/plugin-view.ts` and `plugin-config-view.tsx` for what it shows and calls no rule itself.
 
 - A plugin's settings card (`PluginSettingsCard` in `ui/features/plugins/plugin-settings.tsx`) draws the same markup on both pages. Forms carry
   `data-plugin-settings` and `data-plugin-config`; the controller reads the forms by those attributes and saves through delegated
@@ -181,8 +207,8 @@ configuration groups, drafts, which plugins Settings lists) are in `ui/shared/mo
 
 ### Add a Settings section
 
-1. Add its data to `SettingsModel` (`ui/state/types.ts`) and build it in `buildSettingsModel` in `ui/pages/app.js` from the panel's state.
-2. Write `ui/react/sections/<key>.tsx` and call `registerSection({ key, title, when(features, model), Component })` in it. Add
+1. Add its data to `SettingsModel` (`ui/state/types.ts`) and build it in `buildSettingsModel` in `ui/features/apps/run-params/settings-models.js` from the panel's state.
+2. Write `ui/features/settings/sections/<key>.tsx` and call `registerSection({ key, title, when(features, model), Component })` in it. Add
    `Heading` for a custom heading and `className` for extra classes on the section. The tab's attention dot needs nothing
    more: it shows while the section has an error badge or a Prerequisite one. App is no section: it is the card after Settings.
 3. Import the file from `ui/features/settings/sections/index.ts`; registration order is the default tab order. The saved drag order,

@@ -10,6 +10,7 @@ import { withBrowser } from './browser-fixture.ts';
 import { BROWSER_STARTUP_MS } from './browser-launch.ts';
 import { handsMarkup, renderHands } from './helpers/hands-markup.ts';
 import { temporaryDirectory } from '@xr-build/test-runner/temp';
+import { designSystemSource } from './design-system-source.ts';
 
 const ui = path.resolve(import.meta.dirname, '../ui');
 test('Hands has minimal persistent panels, stable live mounts and scene-only controls', async () => {
@@ -249,7 +250,7 @@ test('the Display box groups the skeleton provider and the short mesh layer name
 test('one Add layer picker lists Skeleton, then a line and Hand mesh, and hands each pick to its section', async () => {
   const { readFile } = await import('node:fs/promises');
   const html = await readFile(new URL('../ui/pages/hands.html', import.meta.url), 'utf8'), js = await readFile(new URL('../ui/pages/hands.js', import.meta.url), 'utf8');
-  const css = await readFile(new URL('../ui/features/hands/hands.css', import.meta.url), 'utf8'), system = await readFile(new URL('../ui/design-system/design-system.js', import.meta.url), 'utf8');
+  const css = await readFile(new URL('../ui/features/hands/hands.css', import.meta.url), 'utf8'), system = designSystemSource();
   // The tab's wiring is the shared module that the Apps dialog mounts too.
   const layers = await readFile(new URL('../ui/features/hands/hands-layers.js', import.meta.url), 'utf8');
   assert.match(js, /mountHandLayers\(\$\('hands-post-panel'\), \{ onNeedsSetup: needs => updateHandsPage\(\{ dots: \{ \.\.\.currentHandsPage\(\)\.dots, post: needs \? \{ dot: 'warning', label: 'Needs setup' \} : undefined \} \}\), correction: \{/, 'the page mounts the shared Layers tab, its tab dot following the Prerequisite chip');

@@ -4,6 +4,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { compareVersions, nextPublicationVersion } from '../ui/shared/models/package-version.js';
 import { appSource } from './app-source.ts';
+import { designSystemSource } from './design-system-source.ts';
 const ui = path.resolve(import.meta.dirname, '..', 'ui');
 
 test('the next publication version follows the highest retained version, including after a rollback', () => {
@@ -22,7 +23,7 @@ test('release-capable publishers get Update, a confirmed secondary Unpublish, Ne
   const app = await appSource();
   const css = await fs.readFile(path.join(ui, 'pages/style.css'), 'utf8');
   const index = await fs.readFile(path.join(ui, 'pages/index.html'), 'utf8');
-  const shared = await fs.readFile(path.join(ui, 'design-system/design-system.js'), 'utf8');
+  const shared = designSystemSource();
   const sharedCss = await fs.readFile(path.join(ui, 'design-system/design-system.css'), 'utf8');
   assert.match(app, /const releases = releasesOf\(p\);[\s\S]*const versioned = !!releases && !!selectedPublisher && info\.available;/, 'version controls exist only for a release-capable, available publisher');
   assert.doesNotMatch(app, /publication-version-action/, 'the version row holds fields only');

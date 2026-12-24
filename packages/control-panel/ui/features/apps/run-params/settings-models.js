@@ -1,0 +1,226 @@
+import { pluginsView, monitorsRequest, monitorsQuiet, pluginRequests } from '../loading.js';
+import { projectSurface, runOverrides, projectRunning, refreshHandPresetStatus, currentHandPresetBadge } from '../detail.js';
+import { platformChoiceOf, switchRunSettings, selectPlatform } from '../../../shared/models/platform-choice.js';
+import { state } from '../core.js';
+import { appSettingTabs } from '../../../shared/models/app-setting-sections.js';
+import { activity, shownSettings, api, report, runSettingsRecovery } from '../api.js';
+import { GOVERNOR_TUNING } from '../../../shared/models/frame-governor-tuning.js';
+import { renderDetail } from '../workflow.js';
+import { runSettingsFeatures } from '../../../shared/models/run-page-model.js';
+import { platformCapabilities } from '../../../shared/models/platform-declarations.js';
+import { cursorChoices, loadCursorChoices, cursorScaleRange, autoCursorFor, cursorPreviewImage, rememberedCursorDot } from './cursor.js';
+import { selectModel, projectRunView, runParameterFields, runDropdownModel, runSwitchModel, pendingGovernorFor, holdGovernorRequest, releaseGovernorRequest, governorRequestHeld } from './run-fields.js';
+import { hasAppSettingSlider } from './number-sliders.js';
+import { settingsView, settingsActions } from '../run-params.js';
+import { renderModel } from './rendering-model.js';
+import { sharedRun } from './presets.js';
+
+/**
+ * Whether the Build tab packages this app for a WebXR platform: a platform whose packager declares the WebXR target
+ * (the panel lists those as headsetPlatforms; today Headset). Such a package runs in a headset browser with no mouse
+ * cursor, so Settings has no MOUSE there. Browser (WebXR without a platform), Desktop, Station, Run and Publish keep it.
+ */
+export function buildsForHeadset(p) {
+  const m = p.manifest;
+  return m?.target === 'webxr' && !!m.platform && (pluginsView()?.headsetPlatforms ?? []).includes(m.platform) && projectSurface(p) === 'build';
+}
+
+/** The app's manifest as it is on another platform choice, with that choice's own Display and Input. */
+export function settingsManifestFor(m, choice) {
+  if (choice === platformChoiceOf(m)) return m;
+  try { return switchRunSettings(m, selectPlatform(m, choice), choice); } catch { return m; }
+}
+
+/** The MOUSE section; shown only where the platform's Run declaration shows the `mouse` feature (buildSettingsModel). */
+export function mouseModel(p) {
+  // While the app runs, its temporary cursor shows; the saved one is back when the run ends.
+  const live = runOverrides(p)?.cursor;
+  const m = live ? { ...p.manifest, cursor: live.cursor, cursorScale: live.cursorScale } : p.manifest;
+  if (m?.kind !== 'app') return null;
+  if (!cursorChoices) void loadCursorChoices();
+  const styles = (cursorChoices?.styles ?? []).filter((style) => style.value !== 'ring-dot');
+  const label = (value) => cursorChoices?.styles.find((style) => style.value === value)?.label ?? value;
+  const stored = m.cursor ?? cursorChoices?.default ?? '', style = stored === 'ring-dot' ? 'ring' : stored;
+  // A scale stored below the minimum (from before it was 1) shows, and is used, as the minimum.
+  const range = cursorScaleRange(), scale = typeof m.cursorScale === 'number' ? Math.min(range.max, Math.max(range.min, m.cursorScale)) : range.default;
+  const shown = stored === 'auto' ? autoCursorFor(p) : stored, image = cursorChoices ? cursorPreviewImage(shown) : null;
+  // Ring's Dot switch: an option of that cursor only. Cursor, Dot and Scale stay live while the app runs: a change is saved and reaches the running app at once.
+  const dotOn = stored === 'ring-dot' || stored !== 'ring' && rememberedCursorDot(p);
+  return {
+    cursor: selectModel('cursor', style, { options: styles.map((entry) => entry.value), optionLabels: Object.fromEntries(styles.map((entry) => [entry.value, entry.label])), raw: true, busyLabel: cursorChoices ? null : 'Loading' }),
+    preview: { shown, title: label(shown), image: image ? { src: image.src, ratio: image.ratio.toFixed(4) } : null },
+    scale: { value: scale, min: range.min, max: range.max, step: range.step },
+    dot: style === 'ring' ? { on: dotOn } : null,
+  };
+}
+
+/** Own app settings as the APP section's controls: each setting's type picks its control (settings-model data, never markup). */
+/**
+ * The app's own settings as APPLICATION tabs: General (the settings no section names), then the sections its app.json
+ * declares in `appSettingSections` (Sound), each with its controls.
+ */
+export function appOwnSections(rp) {
+  const settings = rp.manifest?.appSettings;
+  if (!settings?.length) return [];
+  const values = { ...rp.manifest.appSettingValues, ...runOverrides(rp)?.appSettings };
+  const disabled = !!rp.readOnly, title = disabled ? 'Duplicate this app to change its app settings' : '';
+  const control = setting => {
+    const name = `appSettings.${setting.id}`, label = setting.label, value = values[setting.id] ?? setting.default;
+    if (setting.type === 'enum') return { kind: 'select', select: { label, ...selectModel(name, value, { raw: true, disabled, title,
+      options: setting.choices.map(choice => choice.id), optionLabels: Object.fromEntries(setting.choices.map(choice => [choice.id, choice.label])) }) } };
+    if (setting.type === 'toggle') return { kind: 'boolean', label, name, checked: !!value, disabled, title };
+    if (setting.type === 'text') {
+      return { kind: 'text', label, name, value: value ?? '', disabled, title, error: (!disabled && state.fieldErrors[name]) || null, maxLength: setting.maxLength, url: setting.format === 'url' };
+    }
+    const bounds = { min: setting.min, max: setting.max, step: setting.step };
+    if (hasAppSettingSlider(setting)) return { kind: 'range', label, name, value, ...bounds, unit: setting.unit ?? '', disabled, title, error: (!disabled && state.fieldErrors[name]) || null };
+    return { kind: 'number', label, name, value, ...bounds, disabled, title, error: (!disabled && state.fieldErrors[name]) || null };
+  };
+  return appSettingTabs(settings, rp.manifest.appSettingSections).map(tab => ({ key: tab.key, title: tab.title, controls: tab.settings.map(control) }));
+}
+
+/**
+ * APPLICATION, the card under Runtime, always present: the app's own settings (General and its declared sections), then the
+ * settings of each library it exposes (UI Kit's Theme), then its controller mapping where the platform has controllers, each
+ * a tab. Each keeps its own storage and live behaviour; none is a Run value.
+ */
+export function appModel(p, rp, hands) {
+  const m = rp.manifest, live = runOverrides(rp)?.componentSettings;
+  const libraries = (rp.componentGroups ?? []).map(group => {
+    const value = name => live?.[group.id]?.[name] ?? m.componentSettings?.[group.id]?.[name] ?? group.values[name];
+    const values = Object.fromEntries(Object.keys(group.parameters).map(name => [name, value(name)]));
+    // A parameter with `when` shows only while its sibling parameters have those values (Accent colour for Accent).
+    const shown = Object.entries(group.parameters).filter(([, parameter]) => Object.entries(parameter.when ?? {}).every(([sibling, wanted]) => values[sibling] === wanted));
+    // A library named like the section (App) says it is the library, so the two groups read apart.
+    const title = group.label.trim().toLowerCase() === 'app' ? `${group.label} (library)` : group.label;
+    return { id: group.id, title, fields: shown.map(([name, parameter]) => {
+      const full = `componentSettings.${group.id}.${name}`;
+      return parameter.type === 'color'
+        ? { kind: 'color', label: parameter.label, name: full, value: values[name], error: state.fieldErrors[full] ?? null }
+        : { kind: 'select', select: { label: parameter.label, ...selectModel(full, values[name], { options: parameter.options.map(option => option.value), optionLabels: Object.fromEntries(parameter.options.map(option => [option.value, option.label])), raw: true }) } };
+    }) };
+  });
+  return { own: appOwnSections(rp), libraries, controllers: hands.length ? { running: projectRunning(p) } : null };
+}
+
+/** Hands settings belong to apps that take hand input where the platform runs the preset's hands; its readiness shows beside it. */
+export function handsModel(p, rp) {
+  const m = rp.manifest, presets = (rp.handPresets ?? []).filter(preset => preset.id !== 'default');
+  // An unset choice follows the list's first preset; a chosen one that was deleted stays chosen and says so.
+  // `default` and `custom`, which an app may still hold from before, are no preset of the list: they read as unset.
+  const chosenPreset = ['default', 'custom'].includes(m.handPreset) ? undefined : m.handPreset;
+  const missingPreset = !!chosenPreset && !presets.some(preset => preset.id === chosenPreset);
+  const appPreset = chosenPreset ?? presets[0]?.id ?? '', presetId = missingPreset ? '' : appPreset;
+  if (presetId) refreshHandPresetStatus(presetId);
+  const badge = presetId ? currentHandPresetBadge(presetId, rp.id) : null;
+  return {
+    select: selectModel('handPreset', appPreset, { options: presets.map(preset => preset.id), raw: true, defaultLabel: 'No presets', disabled: projectRunning(p) || !presets.length,
+      optionLabels: { ...Object.fromEntries(presets.map(preset => [preset.id, preset.name])), ...(missingPreset ? { [appPreset]: 'Deleted preset (not available)' } : {}) } }),
+    presetId,
+    status: badge ? { projectId: rp.id, tone: badge.tone ?? 'neutral', label: badge.label ?? '', tooltip: badge.tip ?? '' } : null,
+    // What hand plugins use (e.g. the tracking library version), after the preset's status.
+    inUse: (state.plugins?.handsInUse ?? []).filter(item => item?.text).map(item => ({ text: item.text, running: !!item.running })),
+  };
+}
+
+/** DEBUG: the Overlay switch and the Close button, saved for the app's next runs. */
+export function debugModel(rp) {
+  // Presets: any of the Debug library's, in its order; a deleted one is silently gone. The overlay needs at least one.
+  const layouts = activity.debug.layouts(), chosen = activity.debug.selection(rp);
+  return {
+    layouts: selectModel('debugLayouts', chosen, { options: layouts.map(layout => layout.id), optionLabels: Object.fromEntries(layouts.map(layout => [layout.id, layout.name])),
+      raw: true, multiple: true, defaultLabel: layouts.length ? 'None' : 'No presets', disabled: !layouts.length }),
+    overlay: { on: activity.debug.overlayOn(rp), empty: !chosen.length },
+    closeButton: rp.manifest?.closeButton === true,
+  };
+}
+
+/**
+ * The GENERAL section's dropdowns and the switches under them, from the Run declaration; null when it declares none.
+ * Switches placed in Render (Sync render with tracking) join them only where the app has no RENDER section (`renderShown` false).
+ */
+export function generalModel(rp, { renderShown = true } = {}) {
+  const view = projectRunView(rp);
+  if (!view) return null;
+  const fields = runParameterFields(rp, view);
+  const core = view.entry.runPlatform.startsWith('core:');
+  const displayWaiting = (monitorsRequest && !monitorsQuiet) || !state.monitorsLoaded || pluginRequests > 0 || !state.pluginsLoaded || (!shownSettings(rp.id).view(rp.id) && !shownSettings(rp.id).problem(rp.id));
+  const dropdowns = fields.filter(f => f.group === 'dropdowns').map(f =>
+    runDropdownModel(core && f.id === 'display' && displayWaiting ? { ...f, refreshing: true } : f));
+  // Idle projection edits need the saved Run values; live edits use the running app's reported projection instead.
+  const projectionWaiting = core && !rp.runShown && !view.facts.running;
+  const switches = fields.filter(f => f.group === 'switches' || (f.group === 'render' && !renderShown)).map(f =>
+    runSwitchModel(projectionWaiting && f.id === 'flat' ? { ...f, disabled: true } : f, core));
+  return dropdowns.length || switches.length ? { dropdowns, switches } : null;
+}
+
+/**
+ * The Run declaration's switches placed in the RENDER section, under its dropdowns. Sync render with tracking takes its
+ * own cell with its steppers under it.
+ */
+export function renderSwitchModels(rp) {
+  const view = projectRunView(rp);
+  if (!view) return { switches: [], syncRender: null };
+  const core = view.entry.runPlatform.startsWith('core:');
+  const fields = runParameterFields(rp, view).filter(f => f.group === 'render'), governor = fields.find(f => f.id === 'frameGovernor');
+  return { switches: fields.filter(f => f !== governor).map(f => runSwitchModel(f, core)),
+    syncRender: governor ? { toggle: runSwitchModel(governor, core), steppers: governorStepperModels(rp) } : null };
+}
+
+/**
+ * Sync render with tracking's steppers under its switch, for a desktop app: the saved values, or while the app runs the
+ * values that run uses. They follow the switch: off, or locked as it is, they are disabled too.
+ */
+export function governorStepperModels(rp) {
+  const view = projectRunView(rp);
+  if (view?.entry.runPlatform !== 'core:desktop') return [];
+  const governor = runParameterFields(rp, view).find(f => f.id === 'frameGovernor');
+  if (!governor) return [];
+  const running = view.facts.running, status = state.run?.status, epoch = state.run?.capture?.epoch;
+  // A host that does not report the values cannot take them live either.
+  const liveReady = GOVERNOR_TUNING.every(setting => typeof status?.[setting.key] === 'number');
+  const saved = (rp.runShown ? shownSettings(rp.id).view(rp.id)?.values.general : null) ?? {};
+  const disabled = !!governor.disabled || !governor.value || (running && !liveReady);
+  const reason = governor.disabled ? governor.reason ?? governor.tooltip : !governor.value ? 'Turn on Sync render with tracking to change this.'
+    : running && !liveReady ? 'This run cannot change it. Stop the app to change it.' : null;
+  return GOVERNOR_TUNING.map(setting => ({
+    name: setting.key, label: setting.label, unit: setting.unit, min: setting.min, max: setting.max, step: setting.step,
+    value: (running ? pendingGovernorFor(setting.key) ?? status?.[setting.key] : saved[setting.key]) ?? setting.default,
+    disabled, tooltip: reason ?? setting.tooltip, attributes: running ? { 'data-governor-run': epoch ?? '' } : {},
+  }));
+}
+
+/** A stepper changed during a run: that run takes every stepper's value, and the saved ones stay as they are. */
+export async function setGovernorTuningLive(p, input, key, value) {
+  const runEpoch = input?.dataset.governorRun, status = state.run?.status;
+  if (!runEpoch || runEpoch !== state.run?.capture?.epoch || !GOVERNOR_TUNING.every(setting => typeof status?.[setting.key] === 'number') || governorRequestHeld()) {
+    renderDetail(true); return;
+  }
+  const tuning = { ...Object.fromEntries(GOVERNOR_TUNING.map(setting => [setting.key, status[setting.key]])), [key]: value };
+  const request = holdGovernorRequest({ projectId: p.id, runEpoch, tuning });
+  renderDetail(true);
+  try {
+    const applied = await api('POST', '/api/run/frame-governor', request);
+    if (state.run?.capture?.epoch === runEpoch && projectRunning(p)) state.run.status = applied;
+  } catch (error) {
+    if (state.run?.capture?.epoch === runEpoch && projectRunning(p)) report(error);
+  } finally {
+    releaseGovernorRequest(request);
+    if (state.run?.capture?.epoch === runEpoch) renderDetail(true);
+  }
+}
+
+export function buildSettingsModel(p, rp) {
+  const features = runSettingsFeatures(projectRunView(rp), { capabilities: platformCapabilities(rp.manifest, pluginsView()) });
+  const hands = ['left', 'right'].filter((hand) => features.includes(`controller-${hand}`));
+  const usesHands = features.includes('hands');
+  Object.assign(settingsView, { p, rp, hands });
+  const handsPart = usesHands ? handsModel(p, rp) : null;
+  settingsView.handsKey = JSON.stringify(handsPart);
+  const render = renderModel(rp);
+  return {
+    ownerId: rp.id, scope: `${rp.id}:${platformChoiceOf(rp.manifest)}`, features, recovery: runSettingsRecovery(p), presetsMenu: sharedRun(p),
+    general: generalModel(rp, { renderShown: !!render }), mouse: features.includes('mouse') ? mouseModel(rp) : null, hands: handsPart,
+    debug: features.includes('debug') ? debugModel(rp) : null, render: render && { ...render, ...renderSwitchModels(rp) }, app: appModel(p, rp, hands), actions: settingsActions,
+  };
+}

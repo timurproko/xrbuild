@@ -31,7 +31,7 @@ test('design-system enhancers rewrite plain markup but leave a React root alone,
   const base = await panelUrl(t);
   await withBrowser(async browser => {
     const { evaluate } = browser;
-    await open(browser, `${base}/design-system/react-blocks.html?state=fields`);
+    await open(browser, `${base}/gallery/react-blocks.html?state=fields`);
     const sample = `<select name="pick"><option value="a">A</option></select><input type="number" name="count" value="1"><span class="probe" title="Hint"></span><p class="xrb-help probe-help">no full stop</p><span class="probe-icon" data-xrb-icon="folder"></span><div class="probe-tabs" role="tablist"><button type="button" role="tab" class="xrb-tab" aria-selected="true">One</button></div>`;
     // The panel installs these two enhancers on its own pages; the preview page installs the rest.
     await evaluate(`import('/design-system/design-system.js').then(system => { system.enhanceSelects(document); system.enhanceHelpText(document); })`);
@@ -56,7 +56,7 @@ test('the Runtime card draws its tabs and panels from the registry, in order, wi
   const base = await panelUrl(t);
   await withBrowser(async browser => {
     const { evaluate } = browser;
-    await open(browser, `${base}/design-system/react-settings.html?state=attention`);
+    await open(browser, `${base}/gallery/react-settings.html?state=attention`);
     assert.deepEqual(await evaluate(`[...document.querySelectorAll('.settings-section-tabs [role=tab]')].map(tab => tab.dataset.tab)`), ['general', 'mouse', 'hands', 'debug', 'render', 'controllers']);
     assert.deepEqual(await evaluate(`import('/features/settings/registry.ts').then(registry => registry.sectionKeys())`), ['general', 'mouse', 'hands', 'debug', 'render', 'controllers'], 'the registry is the one list of sections');
     assert.equal(await evaluate(`document.querySelector('.component-settings-card + .app-settings-card [data-settings-library], .component-settings-card + .app-settings-card h2') !== null`), true, 'App is a card of its own after Settings, not a tab');
@@ -77,7 +77,7 @@ test('the Runtime card remembers its tab and its collapse, and keeps a dragged o
   const base = await panelUrl(t);
   await withBrowser(async browser => {
     const { evaluate, send } = browser;
-    await open(browser, `${base}/design-system/react-settings.html?state=compact`);
+    await open(browser, `${base}/gallery/react-settings.html?state=compact`);
     const visible = () => evaluate(`[...document.querySelectorAll('#settings-sections > [data-settings-section]')].filter(section => !section.hidden).map(section => section.dataset.settingsSection)`);
     assert.deepEqual(await visible(), ['general']);
     await evaluate(`document.querySelector('#settings-tab-debug').click()`);
@@ -122,7 +122,7 @@ test('a switch says On or Off on its right unless it has side labels of its own'
   const base = await panelUrl(t);
   await withBrowser(async browser => {
     const { evaluate } = browser;
-    await open(browser, `${base}/design-system/react-blocks.html?state=controls`);
+    await open(browser, `${base}/gallery/react-blocks.html?state=controls`);
     const words = (name: string) => evaluate(`(() => { const input = document.querySelector('[name="${name}"]'), box = input.getBoundingClientRect();
       return [...input.closest('.xrb-switch').children].filter(e => e !== input && e.getClientRects().length).map(e => [e.textContent, e.getBoundingClientRect().left >= box.right]); })()`);
     assert.deepEqual(await words('sample-switch'), [['On', true]]);
@@ -140,7 +140,7 @@ test('the App card folds to its own section tabs and keeps its tab, fold and ord
   const base = await panelUrl(t);
   await withBrowser(async browser => {
     const { evaluate, send } = browser;
-    await open(browser, `${base}/design-system/react-settings.html?state=full`);
+    await open(browser, `${base}/gallery/react-settings.html?state=full`);
     const view = () => evaluate(`(() => { const card = document.querySelector('.app-settings-card'), sections = [...card.querySelectorAll('#app-sections > [data-app-section]')];
       return { title: card.querySelector('#app-settings-title').textContent, folded: card.hasAttribute('data-collapsed'), tabs: card.querySelector('.app-section-tabs').hidden ? null : [...card.querySelectorAll('.app-section-tabs [role=tab]')].map(tab => tab.textContent),
         sections: sections.map(s => s.dataset.appSection), shown: sections.filter(s => s.getClientRects().length).map(s => s.dataset.appSection),

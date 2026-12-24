@@ -32,8 +32,8 @@ test('maintenance Cancel in Chrome', { skip: !process.env.XRB_TEST_BROWSER }, as
           if (req.url === '/') { res.setHeader('content-type', 'text/html'); return res.end('<html><head><script type="importmap">{"imports":{"react":"/vendor/react.js","react/jsx-runtime":"/vendor/react-jsx-runtime.js","react-dom":"/vendor/react-dom.js","react-dom/client":"/vendor/react-dom-client.js"}}</script><link rel="stylesheet" href="/design-system/design-system.css"></head><body></body></html>'); }
           // The rebuild dialog's markup is a React module that imports React through the page's import map.
           if (req.url!.startsWith('/vendor/') && await serveVendorModule(res, req.url!.slice('/vendor/'.length))) return;
-          if (req.url!.startsWith('/react/') && isUiModule(req.url!)) return serveUiModule(res, path.join(import.meta.dirname, '../ui'), req.url!);
-          if (!/^\/[a-z-]+\.(js|css)$/.test(req.url!)) { res.writeHead(404); return res.end(); }
+          if (isUiModule(req.url!)) return serveUiModule(res, path.join(import.meta.dirname, '../ui'), req.url!);
+          if (!/^\/[a-z/-]+\.(js|css)$/.test(req.url!) || req.url!.includes('..')) { res.writeHead(404); return res.end(); }
           try { res.setHeader('content-type', req.url!.endsWith('.css') ? 'text/css' : 'text/javascript'); res.end(await fs.readFile(path.join(import.meta.dirname, '../ui', req.url!.slice(1)))); }
           catch { res.writeHead(404); res.end(); }
         });

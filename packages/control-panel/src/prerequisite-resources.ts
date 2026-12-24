@@ -223,8 +223,11 @@ import { digest, plainPath } from './package-content.ts';
 // URL is added, the same 63 markers, shifted. The panel's xrb. storage keys are not in this bundle and are unchanged.
 // Recordings rename buttons: design-system.js adds a pencil icon to the shared icon table that the bundled setup view
 // carries. The setup view draws no pencil. No visible text, import or URL is added; the same 63 markers, shifted.
+// Re-pinned (design-system split): design-system.js keeps its exports and its code now sits in one file per enhancer under
+// design-system/enhancers/, which the bundled setup view carries in the bundler's order. The same 63 markers, shifted by two
+// bytes of module glue; no text, import or URL is added and the stylesheets are unchanged.
 export const AUDITED_SETUP_RESOURCES = Object.freeze({
-  'setup.mjs': ['4827dc3f2f1621653b76d8018a5b0d8d8635ebd3ceda61f165aba498486a5ae2', 63, '90c53af17241cd319db2f38025edb808cb2c8759b91453105fff053e6bab642a'],
+  'setup.mjs': ['bee4979fd6be6b664f77151ec69cae70f3e5cc9f818ad416760c56c48e37026e', 63, 'd4e9279d5e0bc7baee8fed3f828a6b963b9a8913169be763cf83d94468b59684'],
   // Prerequisite buttons already use explicit action or icon sizing; its footer is not a shared dialog action row.
   // The selected-tab indicator rule paints a whole-device-pixel bottom border instead of a 1px fill. Only that rule's
   // declarations changed: the same 1145 marker identities in the same order, no visible text, imports or URLs. Setup draws no tabs.

@@ -23,7 +23,7 @@ async function panelUrl(t: TestContext) {
 
 type Browser = Parameters<Parameters<typeof withBrowser>[0]>[0];
 async function open({ navigate, evaluate }: Browser, base: string, state: string) {
-  await navigate(`${base}/design-system/react-workflow.html?state=${state}`, "document.documentElement.dataset.fixtureReady === 'true'");
+  await navigate(`${base}/gallery/react-workflow.html?state=${state}`, "document.documentElement.dataset.fixtureReady === 'true'");
   await evaluate('new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))');
 }
 
