@@ -378,7 +378,9 @@ settingsOfShownTab = new Proxy({}, { get: (_, name) => (id, ...rest) => CHANGES.
 /** The settings the lower Settings card shows and edits: Build's own on the Build tab, Run's on every other tab. */
 shownSettings = (id) => {
   const p = allProjects().find((project) => project.id === id);
-  return p && platformFlow.surface(p) === 'build' ? buildSettings : runSettings;
+  // An app whose manifest turned invalid has no platform surface (asking throws), yet its Run presets menu still asks for
+  // its settings on each redraw.
+  return p?.manifest && platformFlow.surface(p) === 'build' ? buildSettings : runSettings;
 };
 
 document.addEventListener('click', (event) => {
