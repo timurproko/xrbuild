@@ -82,7 +82,7 @@ The page's hand input SHALL keep a tracked hand moving between tracker poses, al
 #### Scenario: Tracking at 60 fps
 
 - **WHEN** poses arrive 25 ms after capture at tracking 60 fps
-- **THEN** the drawn hand equals the output before the measured delay was used, within 1 mm
+- **THEN** the drawn hand equals the output for the same poses arriving with no delay, within 1 mm
 
 #### Scenario: A pose half an interval overdue
 
@@ -118,18 +118,30 @@ A hand missing from the newest pose SHALL keep a look-ahead that fades out over 
 
 ### Requirement: A new pose glides in from the last draw
 
-With `predict`, a new pose SHALL move each drawn joint from where the newest draw showed it to the pose's own look-ahead over one capture interval, when that draw's display time lies within one interval before the pose arrived. The glide SHALL cover at most twice the joint's own movement since the previous pose; the rest applies at once. Without a known arrival time or such a draw, and with `interpolate`, the pose SHALL apply at once.
+With `predict`, a new pose SHALL move each drawn joint from where the newest draw showed it to the pose's own look-ahead over one capture interval, or three at intervals of 20 ms or less, when that draw's display time lies within one interval before the pose arrived. The glide SHALL cover at most twice the joint's own movement since the previous pose; the rest applies at once. Without a known arrival time or such a draw, and with `interpolate`, the pose SHALL apply at once.
 
 #### Scenario: Tracking at 28 fps beside a page drawing at 60 fps
 
 - **WHEN** the recorded rig wrist moves faster than 0.3 m/s, tracker passes take 35 ms and each takes the newest 60 fps camera frame
 - **THEN** the drawn wrist's step along the direction of travel changes by under 5.5 mm, root mean square, from one draw to the next
 
+#### Scenario: Tracking at about 60 fps with a 69 ms display lead
+
+- **WHEN** the recorded rig wrist moves faster than 0.3 m/s, passes of 15.2 ms take frame sets at a PC's own camera arrival times with the camera view on, and the page draws at that PC's draw times 69 ms ahead
+- **THEN** under 45% of the draws move the wrist, along its direction of travel, under half or over 1.5 times its true step
+- **AND** the steps differ from the true ones by under 6.5 mm, root mean square, and the drawn wrist trails the true one by under 12 mm
+
 #### Scenario: A hand that sped up
 
-- **WHEN** a pose puts a hand further along than the look-ahead drawn 5 ms before it arrived
+- **WHEN** at tracking 30 fps a pose puts a hand further along than the look-ahead drawn 5 ms before it arrived
 - **THEN** a draw at that same display time shows the hand where it was drawn before
 - **AND** half of the correction is left half a capture interval later and none one interval later
+
+#### Scenario: A hand that sped up at tracking 60 fps
+
+- **WHEN** at tracking 60 fps a pose puts a hand further along than the look-ahead drawn 5 ms before it arrived
+- **THEN** a draw at that same display time shows the hand where it was drawn before
+- **AND** two thirds of the correction are left one capture interval later, half one and a half intervals later and none three intervals later
 
 #### Scenario: A hand that stopped
 

@@ -7,6 +7,7 @@ import { validateRunOverrides } from '../src/project-run-settings.ts';
 import { runSettingsClient } from './run-settings.client.ts';
 import { componentSettingsFixture } from './component-settings.fixture.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
+import { BROWSER_STARTUP_MS } from './browser-launch.ts';
 import { listedPresets } from '../ui/hands-presets.js';
 import { appSource } from './app-source.ts';
 
@@ -43,7 +44,7 @@ test('source refresh treats preset references as personal choices without weaken
   assert.equal(Object.hasOwn(refreshManifest(base, source, next, process.cwd())!, 'handPreset'), false, 'a local removal remains absent');
 });
 
-test('Apps lists exactly the Hands presets, resolves legacy defaults without writes and locks selection during a run', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+test('Apps lists exactly the Hands presets, resolves legacy defaults without writes and locks selection during a run', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
   const f = await componentSettingsFixture(t), client = runSettingsClient(f.server.url);
   const saved = async (id: string) => (await client.view(id)).values.hands?.presetId;
   let list = (await f.request('GET', '/api/hands/presets')).json;

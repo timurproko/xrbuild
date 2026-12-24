@@ -6,9 +6,10 @@ import { createServer, type PanelServer } from '../src/server.ts';
 import { freePort } from '../src/host-runner.ts';
 import { PANEL_DIR, REPO } from '../src/env.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
+import { BROWSER_STARTUP_MS } from './browser-launch.ts';
 import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
 
-const browser = { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 };
+const browser = { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 };
 
 /** A development panel that serves and watches a copy of the panel's ui folder, so a test can save its files. */
 async function developmentPanel(t: { after(fn: () => Promise<void>): void }, name: string, developerMode = true, realCore = false): Promise<{ panel: PanelServer; ui: string }> {

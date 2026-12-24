@@ -18,6 +18,7 @@ import { defaultIcon } from '@xr-build/app-icon';
 import { reviewWorkingCache, cleanWorkingCache } from '../src/cache-maintenance.ts';
 import { readProjectRunSettings, saveProjectRunSettings } from '../src/project-run-settings.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
+import { BROWSER_STARTUP_MS } from './browser-launch.ts';
 import type { Manifest } from '../src/projects.ts';
 import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
 import { runSettingsClient, withReceipt } from './run-settings.client.ts';
@@ -681,7 +682,7 @@ test('Apps UI has no routine source-update explanation or acknowledgement contro
   assert.doesNotMatch(app, /sourceUpdate|keep-working-sources|Keep my working sources|Installed sources changed/);
 });
 
-test('real browser shows normal embedded workflows after an installed update without source-review UI', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+test('real browser shows normal embedded workflows after an installed update without source-review UI', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
   const f = await fixture(t);
   await prepareEmbeddedProject(f.core, f.workspace, f.projects, await f.bundled());
   await f.write(path.join(f.source, 'new-after-pull.js'), 'new installed browser input');

@@ -11,7 +11,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { platformSlotsFor } from '../ui/platform-order.js';
-import { ARCHIVE, discoverProjects, liveFolderRefusal, liveId, moveProject, MoveRefused, PROJECTS, removeIfEmpty, sectionFolders, sectionNameProblem, UNSORTED, type Project } from './projects.ts';
+import { ARCHIVE, discoverProjects, liveFolderRefusal, liveId, moveProject, MoveRefused, PROJECTS, removeIfEmpty, replaceFile, sectionFolders, sectionNameProblem, UNSORTED, type Project } from './projects.ts';
 
 export const LAYOUT_FILE = 'xrb-panel.json';
 
@@ -138,7 +138,7 @@ async function save(ws: string, l: Layout): Promise<void> {
   try {
     try { await handle.writeFile(JSON.stringify(clean, null, 2) + '\n'); await handle.sync(); }
     finally { await handle.close(); }
-    await fs.rename(temp, file);
+    await replaceFile(temp, file);
   } finally { await fs.unlink(temp).catch((error: NodeJS.ErrnoException) => { if (error.code !== 'ENOENT') throw error; }); }
 }
 

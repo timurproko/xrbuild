@@ -4,8 +4,9 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { componentSettingsFixture } from './component-settings.fixture.ts';
 import { sleep, withBrowser } from './browser-fixture.ts';
+import { BROWSER_STARTUP_MS } from './browser-launch.ts';
 
-test('Settings shows both kept Reset paths and reasons despite a failed settings reload', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60_000 }, async t => {
+test('Settings shows both kept Reset paths and reasons despite a failed settings reload', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60_000 }, async t => {
   const f = await componentSettingsFixture(t);
   f.server.panel.remoteUpdates.git = async () => ({ code: 1, output: '' });
   const base = '/api/projects/launcher/';

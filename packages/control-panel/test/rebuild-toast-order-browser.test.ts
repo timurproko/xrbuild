@@ -7,6 +7,7 @@ import { test } from 'node:test';
 import { createServer } from '../src/server.ts';
 import { freePort } from '../src/host-runner.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
+import { BROWSER_STARTUP_MS } from './browser-launch.ts';
 import { copyPanelRuntimeModules } from './component-settings.fixture.ts';
 import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
 
@@ -16,7 +17,7 @@ import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
  * plugin list asks the native host for its providers). Here they wait for the test, the Apps detail redraws meanwhile
  * (a Hands in-use update from the panel), and then the bar's own status read shows Rebuild before they end.
  */
-test('after a plugin setting save, the Rebuild needed toast appears only once the status bar shows Rebuild, and as soon as it does', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+test('after a plugin setting save, the Rebuild needed toast appears only once the status bar shows Rebuild, and as soon as it does', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
   const root = await temporaryDirectory(t, { prefix: 'rebuild-toast-order' }), core = path.join(root, 'core'), workspace = path.join(root, 'user');
   const write = async (relative: string, data: unknown) => { const file = path.join(root, relative); await fs.mkdir(path.dirname(file), { recursive: true }); await fs.writeFile(file, typeof data === 'string' ? data : JSON.stringify(data)); };
   await write('core/embedded/plugins/engine/xrb-plugin.json', { title: 'Engine', type: 'publisher', version: '1.0.0', config: [{ key: 'tensorrt', label: 'TensorRT engine', type: 'boolean', default: false }] });

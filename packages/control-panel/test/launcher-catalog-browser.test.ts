@@ -7,9 +7,10 @@ import { createServer } from '../src/server.ts';
 import { freePort } from '../src/host-runner.ts';
 import { REPO } from '../src/env.ts';
 import { withBrowser } from './browser-fixture.ts';
+import { BROWSER_STARTUP_MS } from './browser-launch.ts';
 import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
 
-test('development Launcher reads the selected panel across ports and recovers without inventory fallback', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+test('development Launcher reads the selected panel across ports and recovers without inventory fallback', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
   const workspace = await temporaryDirectory(t, { prefix: 'launcher-catalog' });
   const core = path.join(workspace, 'core');
   const project = async (root: string, relative: string, kind = 'app') => {

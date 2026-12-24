@@ -4,8 +4,9 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { componentSettingsFixture } from './component-settings.fixture.ts';
 import { sleep, withBrowser } from './browser-fixture.ts';
+import { BROWSER_STARTUP_MS } from './browser-launch.ts';
 
-test('project menu updates actions for local, embedded, legacy and archived projects', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+test('project menu updates actions for local, embedded, legacy and archived projects', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
   const fixture = await componentSettingsFixture(t);
   for (const owner of [fixture.workspace, path.join(fixture.core, 'embedded')]) {
     const dir = path.join(owner, 'projects/archive/old');

@@ -3,8 +3,9 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { componentSettingsFixture } from './component-settings.fixture.ts';
 import { sleep, withBrowser } from './browser-fixture.ts';
+import { BROWSER_STARTUP_MS } from './browser-launch.ts';
 
-test('icon studio pans and zooms an uploaded image and Reset restores the fit', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+test('icon studio pans and zooms an uploaded image and Reset restores the fit', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
   const fixture = await componentSettingsFixture(t);
   const image = path.resolve(import.meta.dirname, '../../../embedded/projects/core/launcher/icon.png');
   await withBrowser(async ({ navigate, evaluate, send }) => {

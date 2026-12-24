@@ -10,6 +10,7 @@ import { freePort } from '../src/host-runner.ts';
 import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
 import { readPluginPrefs, updatePluginPrefs } from '../src/plugin-manager.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
+import { BROWSER_STARTUP_MS } from './browser-launch.ts';
 
 function deferred() {
   let resolve!: () => void;
@@ -304,7 +305,7 @@ test('independent preference writers preserve unrelated settings without lost up
   await assert.rejects(fs.access(path.join(f.workspace, 'xrb-plugins.json.lock')));
 });
 
-test('real plugin-source form resolves conflict and switches services without restarting panel', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+test('real plugin-source form resolves conflict and switches services without restarting panel', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
   const f = await fixture(t), instance = f.panel.instanceId;
   await withBrowser(async ({ navigate, evaluate }) => {
     await navigate(`${f.server.url}plugins/`, `!!document.querySelector('#plugin-source-form')`);

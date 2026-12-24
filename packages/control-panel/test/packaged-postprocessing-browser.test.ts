@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { withPostprocessing, pictures } from './helpers/postprocessing-browser.ts';
+import { BROWSER_STARTUP_MS } from './browser-launch.ts';
 
-test('Hands Mesh has no supported-context footer or empty layout slot and starts no work', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async () => {
+test('Hands Mesh has no supported-context footer or empty layout slot and starts no work', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async () => {
   await withPostprocessing(async browser => {
     assert.equal(await browser.evaluate(`root.querySelector('[data-mesh-context]')`), null);
     assert.equal(await browser.evaluate(`root.textContent.includes('Hands sessions, panel desktop runs')`), false);

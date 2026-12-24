@@ -11,9 +11,10 @@ import { HandMeshProcess } from '../src/hand-mesh-process.ts';
 import { readHandsState, saveHandsState } from '../src/hands-state.ts';
 import { HandMeshClient, MESH_CAPABILITIES } from '@app/runtime/core';
 import { withBrowser, sleep } from './browser-fixture.ts';
+import { BROWSER_STARTUP_MS } from './browser-launch.ts';
 import { temporaryDirectory } from '@xr-build/test-runner/temp';
 
-test('merged post-processing controls apply, prepare, fail/retry, select None and switch plugins on a real Hands mesh owner', { skip: !process.env.XRB_TEST_BROWSER || !process.env.XRB_TEST_MESH_SUPERVISOR, timeout: 45000 }, async t => {
+test('merged post-processing controls apply, prepare, fail/retry, select None and switch plugins on a real Hands mesh owner', { skip: !process.env.XRB_TEST_BROWSER || !process.env.XRB_TEST_MESH_SUPERVISOR, timeout: BROWSER_STARTUP_MS + 45000 }, async t => {
   const workspace = await temporaryDirectory(t, { prefix: 'hands-controls' }), core = path.resolve(import.meta.dirname, '../../..'), port = await freePort();
   for (const id of ['example', 'alternate']) {
     const dir = path.join(workspace, 'plugins', id); await fs.mkdir(dir, { recursive: true }); await fs.writeFile(path.join(dir, 'worker.exe'), 'inert discovery fixture');

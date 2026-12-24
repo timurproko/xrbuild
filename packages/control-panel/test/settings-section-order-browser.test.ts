@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import { componentSettingsFixture } from './component-settings.fixture.ts';
 import { runSettingsRead } from './run-settings.client.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
+import { BROWSER_STARTUP_MS } from './browser-launch.ts';
 
 // Settings has one section order for both views: dragging a tab in the compact view moves its section in the stacked
 // view too, the first section has no top divider and every other one has it, and the order survives a reload (the
@@ -97,7 +98,7 @@ test('reordering the Settings tabs reorders the stacked sections; App stays sepa
   });
 });
 
-test('the compact selection falls back to the first remaining section when the open one disappears, and remembers it', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+test('the compact selection falls back to the first remaining section when the open one disappears, and remembers it', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
   const f = await componentSettingsFixture(t);
   await withBrowser(async ({ evaluate, navigate }) => {
     const until = async (expr: string, message = expr) => { for (let i = 0; i < 160; i++) { if (await evaluate(expr)) return; await sleep(50); } assert.fail(message); };

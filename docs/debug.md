@@ -30,7 +30,7 @@ page's library still groups available cards by source. Open that page from the a
 
 | Card | Source | Shows |
 | --- | --- | --- |
-| Performance | the app page (SDK), and the host for tracking and what the inputs use | Render, fps (the page's frames per second) and Tracking, fps (the host session's hand rate, as in the Apps header badge: green from 45, amber below, -- with hands off), then the average and the 1% low fps over the last 1024 frames, frame time, render time, hand latency, a row for each value the selected inputs report they use (see below), and frame-time bars |
+| Performance | the app page (SDK), and the host for tracking and what the inputs use | Render, fps (the page's frames per second) and Tracking, fps (the host session's hand rate, as in the Apps header badge: green from 45, amber below, -- with hands off), then the average and the 1% low fps over the last 1024 frames, frame time, render time, hand latency, hand to display, hand drops, a row for each value the selected inputs report they use (see below), and frame-time bars |
 | Session | the host | uptime, channel clients, hand state, tracking fps, hand count, size per eye, latency, page rate limit, the frame-rate governor's last change and what the inputs use |
 | Machine | the host | CPU, GPU, RAM and VRAM as four full-width stacked meters with their totals, matching distinct colors in the bottom history graph, then a grey meter per local drive (C:, D:, ...) with its used and total space |
 | Renderer | the app page (SDK) | three.js draw calls and triangles per frame summed over both eyes, geometries, textures, shader programs, eye size |
@@ -197,6 +197,19 @@ first copy after the draw. Its lead is its median sample-to-copy time plus the h
 150 ms; the app's `displayLatencyMs` is used until both sides have 8 frames. The hand timeline's `look-ahead used (ms)` row
 shows the lead, and its `sync-target` rows, the vblank minus the time the hands were predicted to, read about -8 ms (the
 scan-out) when the lead is right.
+
+### Hand to display and Hand drops
+
+Beside Hand latency the Performance card has two more hand readings. **Hand latency** ends when a tracked hand reaches the page.
+**Hand to display** is the median over the last second of the time from the pose's camera frame arrival to the display refresh
+that shows it: Hand latency, plus the time the pose waits before a page frame samples it, plus the page's share and the host's
+measured draw-to-vblank delay (see the display lead above). It is good at 60 ms or less and warns at 100 ms or more. It still
+excludes the camera's exposure and the panel's scan-out, and it shows -- on a run where the host gives no measured delay. Only
+the newest pose each page frame found counts; a pose a newer one replaced before a frame sampled it never reached the screen.
+
+**Hand drops** counts, over the last minute, the times a tracked hand went missing from the tracker's results and came back within
+the page's hold (`graceMs`, 400 ms). Each is a freeze of about the gap on screen. A hand missing longer than the hold is a lost
+hand, not a drop. It reads -- until the first hand result arrives.
 
 Eye poses are filtered once per host message, at the time the host polled them, and each eye is predicted from that poll to
 the frame's display time from its velocity (low-passed at 4 Hz), at most 100 ms ahead. Below 5 cm/s nothing is predicted and

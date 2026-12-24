@@ -114,7 +114,7 @@ test('spawn errors and signals fail promptly without restarting or accepting sta
 
 // Hosted Windows runners stalled the first test navigation of a fresh profile past its 10 s command limit while Chrome
 // finished one-time network setup; the launch tab's first page now pays that inside the startup deadline.
-test('a fixture browser has already loaded a loopback page when the test starts', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async () => {
+test('a fixture browser has already loaded a loopback page when the test starts', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async () => {
   await withBrowser(async browser => {
     const { targetInfos } = await browser.send('Target.getTargets') as { targetInfos: { type: string; url: string }[] };
     const pages = targetInfos.filter(target => target.type === 'page');

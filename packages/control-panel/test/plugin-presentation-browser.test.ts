@@ -6,9 +6,10 @@ import http from 'node:http';
 import path from 'node:path';
 import { createServer } from '../src/server.ts';
 import { withBrowser } from './browser-fixture.ts';
+import { BROWSER_STARTUP_MS } from './browser-launch.ts';
 
 test('Plugins omit empty Settings and render Debug through the manifest emoji path used by Hands', {
-  skip: !process.env.XRB_TEST_BROWSER, timeout: 60000,
+  skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000,
 }, async t => {
   const repo = path.resolve(import.meta.dirname, '../../..');
   const workspace = await temporaryDirectory(t, { prefix: 'plugin-presentation' });

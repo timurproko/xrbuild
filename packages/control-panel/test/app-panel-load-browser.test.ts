@@ -8,9 +8,10 @@ import { cameraProjectionFromLaunch } from '@app/runtime';
 import { createServer } from '../src/server.ts';
 import { freePort } from '../src/host-runner.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
+import { BROWSER_STARTUP_MS } from './browser-launch.ts';
 import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
 
-test('real Apps load renders cards and icons, and Open JSON uses each selected manifest', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+test('real Apps load renders cards and icons, and Open JSON uses each selected manifest', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
   const root = await temporaryDirectory(t, { prefix: 'app-panel-load' }), core = path.join(root, 'core'), workspace = path.join(root, 'workspace');
   await fs.mkdir(core);
   for (const [id, file] of [['legacy', 'xrb-project.json'], ['modern', 'app.json']]) {

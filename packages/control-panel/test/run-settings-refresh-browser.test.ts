@@ -7,9 +7,10 @@ import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
 import { freePort } from '../src/host-runner.ts';
 import { createServer } from '../src/server.ts';
 import { sleep, withBrowser } from './browser-fixture.ts';
+import { BROWSER_STARTUP_MS } from './browser-launch.ts';
 import { runSettingsClient, runSettingsRead } from './run-settings.client.ts';
 
-test('Build uses the fresh receipt on the first press after a passive read fails', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60_000 }, async t => {
+test('Build uses the fresh receipt on the first press after a passive read fails', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60_000 }, async t => {
   const repo = path.resolve(import.meta.dirname, '../../..');
   const workspace = await temporaryDirectory(t, { prefix: 'receipt-refresh' });
   const project = path.join(workspace, 'projects/Apps/receipt-refresh');

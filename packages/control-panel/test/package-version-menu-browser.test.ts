@@ -7,8 +7,9 @@ import { createServer } from '../src/server.ts';
 import { packager } from '@xr-build/desktop-package/testing';
 import { temporaryDirectory } from '@xr-build/test-runner/temp';
 import { sleep, withBrowser } from './browser-fixture.ts';
+import { BROWSER_STARTUP_MS } from './browser-launch.ts';
 
-test('Build package version menu previews choices and saves the selected bump', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+test('Build package version menu previews choices and saves the selected bump', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
   const repo = path.resolve(import.meta.dirname, '../../..');
   const workspace = await temporaryDirectory(t, { prefix: 'version-menu-browser' });
   const project = path.join(workspace, 'projects/Apps/version-menu');

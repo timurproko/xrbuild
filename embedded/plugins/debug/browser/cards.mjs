@@ -17,6 +17,8 @@ export const CORE_TOPICS = Object.freeze({
     { key: 'low01', label: '0.1% low', unit: 'fps', good: 57, warn: 30 },
     { key: 'renderMs', label: 'Render time', unit: 'ms', good: 8, warn: 16 },
     { key: 'latencyMs', label: 'Hand latency', unit: 'ms', good: 30, warn: 60 },
+    { key: 'displayMs', label: 'Hand to display', unit: 'ms', good: 60, warn: 100 },
+    { key: 'handDrops', label: 'Hand drops' },
   ] },
   'core.session': { op: 'declare', topic: 'core.session', title: 'Session', group: 'Performance', kind: 'record', fields: [
     { key: 'uptime', label: 'Uptime', unit: 's' }, { key: 'clients', label: 'Clients' }, { key: 'handState', label: 'Hand state' },
@@ -295,7 +297,7 @@ export function createCards(charts) {
    */
   function frameCard() {
     let root = null, parts = null, frames = null, tracking = null, inUseFields = [];
-    const FACTS = [['avgFps', 'Average', 'fps'], ['low1', '1% low', 'fps'], ['frameMs', 'Frame time', 'ms'], ['renderMs', 'Render time', 'ms'], ['latencyMs', 'Hand latency', 'ms']];
+    const FACTS = [['avgFps', 'Average', 'fps'], ['low1', '1% low', 'fps'], ['frameMs', 'Frame time', 'ms'], ['renderMs', 'Render time', 'ms'], ['latencyMs', 'Hand latency', 'ms'], ['displayMs', 'Hand to display', 'ms'], ['handDrops', 'Hand drops', undefined]];
     const showTracking = () => {
       if (!parts) return;
       // Coloured by the one-decimal value shown, so 44.96 reads 45.0 in green rather than amber.

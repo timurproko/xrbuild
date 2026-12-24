@@ -38,12 +38,13 @@ import { nativeCursorStyle, resolveCursorScale, resolveCursorStyle, resolveEffec
 import { installAppShell } from './app-shell.ts';
 export { CURSOR_SCALE, CURSOR_STYLES, DEFAULT_CURSOR_STYLE, isCursorScale, isStoredCursorScale, nativeCursorStyle, resolveCursorScale, resolveCursorStyle, resolveEffectiveStyle, isCursorStyle, type CursorStyle, type EffectiveCursorStyle, type NativeCursorStyle } from './cursor-style.ts';
 import { HandVisual, HandVisualPrecompile } from './hand-visual.ts';
-import { HandInput, isValidHand, type Hand, type HandEvent, type HandInputOptions } from './hands.ts';
+import { HandInput, DEFAULT_HAND_INPUT, isValidHand, type Hand, type HandEvent, type HandInputOptions } from './hands.ts';
 import { HandMeshClient, meshRuntime, pageMeshRuntime } from './hand-mesh-client.ts';
 import { Interactor, type InteractorOptions } from './interaction/core/interactor.ts';
 import { MouseCursor } from './interaction/core/cursor.ts';
 import { watchAppCursor } from './app-cursor-client.ts';
 import { DisplayLead, DEFAULT_DISPLAY_LEAD_MS } from './display-lead.ts';
+import { HandToDisplay, HandDrops } from './hand-display-timing.ts';
 import { EyePredictor } from './eye-prediction.ts';
 import { DEFAULT_DISPLAY, getHostInfo, type DisplayInfo, type HostInfo } from './host.ts';
 import { connectNativeRecordedInput } from './recorded-input-native.ts';
@@ -258,6 +259,8 @@ export class Runtime {
   private readonly eyePrediction = new EyePredictor();
   // Performance goes to the host (and from there to the control panel); the app draws none.
   private readonly deliveryMs: number[] = [];
+  private readonly handToDisplay = new HandToDisplay();
+  private readonly handDrops = new HandDrops(DEFAULT_HAND_INPUT.graceMs);
   private readonly frameIntervals: number[] = [];
   /** the `core.frame` debug topic; samples only while some client watches it (null without a host) */
   private readonly frameTopic: FrameTopic | null;
@@ -450,7 +453,7 @@ export class Runtime {
     this.debug = new AppDebug(this.channel, () => this.host?.hostNow() ?? performance.now());
     const host = this.host;
     if (!this.icon) this.timeline = handTimeline(host);
-    this.frameTopic = this.channel && host ? new FrameTopic(this.channel, { hostNow: () => host.hostNow(), latencyMs: () => this.handLatencyMs() }) : null;
+    this.frameTopic = this.channel && host ? new FrameTopic(this.channel, { hostNow: () => host.hostNow(), latencyMs: () => this.handLatencyMs(), displayMs: () => this.handToDisplayMs(), handDrops: () => this.handDropCount() }) : null;
     this.hands = new HandInput(options.hands);
     this.handIngress = new HandFrameIngress(this.hands, handSourcePolicy(!!this.host, globalThis.location?.search ?? '', (globalThis as { __APP_HAND_POLICY__?: unknown }).__APP_HAND_POLICY__));
     this.xrInputs = headsetInputs(this.handIngress.policy, (globalThis as { __APP_XR_INPUTS__?: unknown }).__APP_XR_INPUTS__);
@@ -480,7 +483,10 @@ export class Runtime {
         const ids = m.hands.filter(isValidHand).map(h => h.id);
         this.meshClient.observed(ids);
       }
-      this.deliveryMs.push(this.host!.hostNow() - m.captureTimeMs);
+      const deliveryMs = this.host!.hostNow() - m.captureTimeMs;
+      this.handToDisplay.posed(deliveryMs, performance.now());
+      this.handDrops.result(m.hands.filter(isValidHand).length, capture);
+      this.deliveryMs.push(deliveryMs);
       if (this.deliveryMs.length > 60) this.deliveryMs.shift();
     });
     const eye = this.host?.eye ?? { width: innerWidth, height: innerHeight };
@@ -1256,6 +1262,7 @@ export class Runtime {
     this.renderMs = drawEnd - t0;
     if (!xr && this.channel) this.displayLead.drawn(now, drawEnd);
     if (drawQpc !== undefined) trace?.drawn(drawQpc);
+    if (!xr && !replayHands) this.handToDisplay.sampled(now);
     this.frameTopic?.frame(now, this.renderMs);
     this.rendererTopic?.frame(now);
     this.revealResumeCover();
@@ -1448,6 +1455,16 @@ export class Runtime {
   /** Median camera-to-page hand delivery over about the last second (it arrives at the tracking rate), ms. */
   private handLatencyMs(): number | null {
     return median(this.deliveryMs.slice(-Math.max(1, Math.round(this.channel?.hands?.trackingHz ?? 60))));
+  }
+
+  /** Median over about the last second of a hand's camera frame arrival to the display refresh showing it, ms; null without a measured host delay. */
+  private handToDisplayMs(): number | null {
+    return this.handToDisplay.medianMs(performance.now(), this.displayLead.pageShareMs, this.displayLead.copyToVblankMs);
+  }
+
+  /** Hands that went missing and came back within the page's hold over the last minute; null before any hand result. */
+  private handDropCount(): number | null {
+    return this.liveHandCapture === null ? null : this.handDrops.count(performance.now());
   }
 
   /** Physical part of the panel currently visible after mono cover-cropping. */

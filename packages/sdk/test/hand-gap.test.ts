@@ -97,11 +97,12 @@ test('tracking 26 fps, pose 61 ms late: the wrist never repeats while it moves f
 test('tracking 60 fps: knowing the measured delay changes the drawn wrist by under 1 mm', () => {
   const poses = resample(RECORDING, 60);
   const measured = play(poses, 25, HAND_ID);
+  // A pose glides in only when its arrival is known, so both sides give one; here it reads as no delay at all.
   const unknown = (() => {
     const input = new HandInput(), out: Shown[] = [];
     let next = 0;
     for (let draw = poses[0].captureTimeMs + 25; draw < poses[poses.length - 1].captureTimeMs; draw += DRAW_MS) {
-      while (next < poses.length && poses[next].captureTimeMs + 25 <= draw) { input.push(poses[next], poses[next].captureTimeMs); next++; }
+      while (next < poses.length && poses[next].captureTimeMs + 25 <= draw) { input.push(poses[next], poses[next].captureTimeMs, undefined, undefined, poses[next].captureTimeMs); next++; }
       const hand = input.sample(draw + AHEAD_MS).find(h => h.id === HAND_ID);
       if (hand) out.push({ t: draw + AHEAD_MS, wrist: hand.keypoints[KP.WRIST], coasting: hand.coasting, moving: true });
     }
@@ -241,14 +242,14 @@ test('tracking 28 fps: a wrist faster than 0.3 m/s advances in even steps, not s
   assert.ok(m.drawn < 0.0055, `${(m.drawn * 1000).toFixed(2)} mm`);
 });
 
-/** A hand moving along +x, a pose every 33.3 ms that arrives 40 ms after its capture. `metres[i]` is the wrist's x at pose i. */
-function sweep(metres: number[], input: HandInput, from = 0): { capture: number; arrival: number } {
+/** A hand moving along +x, a pose every 33.3 ms (or at `fps`) that arrives `delayMs` after its capture. `metres[i]` is the wrist's x at pose i. */
+function sweep(metres: number[], input: HandInput, from = 0, fps = 30, delayMs = 40): { capture: number; arrival: number } {
   let capture = 0;
   for (let i = from; i < metres.length; i++) {
-    capture = 1000 + i * (1000 / 30);
-    input.push(decodeMessage(handsMessage([{ id: 1, keypoints: openHand([0, 0, 0.15]).map(p => [p[0] + metres[i], p[1], p[2]] as Vec3) }], capture)) as HandsMessage, capture, undefined, undefined, capture + 40);
+    capture = 1000 + i * (1000 / fps);
+    input.push(decodeMessage(handsMessage([{ id: 1, keypoints: openHand([0, 0, 0.15]).map(p => [p[0] + metres[i], p[1], p[2]] as Vec3) }], capture)) as HandsMessage, capture, undefined, undefined, capture + delayMs);
   }
-  return { capture, arrival: capture + 40 };
+  return { capture, arrival: capture + delayMs };
 }
 const wristX = (input: HandInput, t: number) => input.sample(t)[0].keypoints[KP.WRIST][0] - openHand([0, 0, 0.15])[KP.WRIST][0];
 
@@ -266,6 +267,23 @@ test('a new pose moves the drawn hand to its own look-ahead over one tracker int
   assert.ok(Math.abs(wristX(drawn, lastDraw) - before) < 1e-9, 'the draw the pose arrives after is where the glide starts');
   assert.ok(Math.abs(wristX(drawn, lastDraw + interval / 2) - (own[1] - 0.5 * (own[0] - before))) < 1e-9, 'half the correction is left half an interval later');
   assert.ok(Math.abs(wristX(drawn, lastDraw + interval) - own[2]) < 1e-9, 'none is left one interval later');
+});
+
+test('tracking 50 fps and above: a new pose moves the drawn hand to its own look-ahead over three tracker intervals', () => {
+  // At 60 fps a 60 fps page draws about once per pose, so over one interval the next draw would carry the whole correction.
+  // Six poses at 0.6 m/s, 20 ms late, then the hand sped up: the seventh is 2 cm on.
+  const steady = [0, 0.01, 0.02, 0.03, 0.04, 0.05], faster = [...steady, 0.07], interval = 1000 / 60;
+  const drawn = new HandInput({ smoothing: false }), undrawn = new HandInput({ smoothing: false });
+  sweep(steady, drawn, 0, 60, 20); sweep(steady, undrawn, 0, 60, 20);
+  const lastDraw = 1000 + 6 * interval + 20 - 5;
+  const before = wristX(drawn, lastDraw);
+  sweep(faster, drawn, 6, 60, 20); sweep(faster, undrawn, 6, 60, 20);
+  const own = [0, interval, 1.5 * interval, 3 * interval].map(later => wristX(undrawn, lastDraw + later));
+  assert.ok(own[0] - before > 0.01, `the pose corrects the drawn wrist by ${own[0] - before} m`);
+  assert.ok(Math.abs(wristX(drawn, lastDraw) - before) < 1e-9, 'the draw the pose arrives after is where the glide starts');
+  assert.ok(Math.abs(wristX(drawn, lastDraw + interval) - (own[1] - (2 / 3) * (own[0] - before))) < 1e-9, 'two thirds of the correction are left at the next draw');
+  assert.ok(Math.abs(wristX(drawn, lastDraw + 1.5 * interval) - (own[2] - 0.5 * (own[0] - before))) < 1e-9, 'half is left one and a half intervals later');
+  assert.ok(Math.abs(wristX(drawn, lastDraw + 3 * interval) - own[3]) < 1e-9, 'none is left three intervals later');
 });
 
 test('dropping lost hands with expire is not a draw: the next pose still glides from the last sample', () => {

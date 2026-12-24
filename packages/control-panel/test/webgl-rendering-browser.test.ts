@@ -4,6 +4,7 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { build } from 'vite';
 import { withBrowser } from './browser-fixture.ts';
+import { BROWSER_STARTUP_MS } from './browser-launch.ts';
 
 type Browser = Parameters<Parameters<typeof withBrowser>[0]>[0];
 
@@ -54,7 +55,7 @@ async function openCloseModal({ send, evaluate }: Browser) {
   for (const type of ['mousePressed', 'mouseReleased']) await send('Input.dispatchMouseEvent', { type, ...point, button: 'left', clickCount: 1 });
 }
 
-test('fullscreen close releases a trusted held key at its original focused canvas', { skip: !process.env.XRB_TEST_BROWSER, timeout: 45000 }, async () => {
+test('fullscreen close releases a trusted held key at its original focused canvas', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 45000 }, async () => {
   const bundle = await closeKeyProbeBundle();
   await withBrowser(async browser => {
     const { evaluate, send } = browser;
@@ -79,7 +80,7 @@ test('fullscreen close releases a trusted held key at its original focused canva
   });
 });
 
-test('fullscreen close calls app input cancellation for a focused closed-shadow canvas', { skip: !process.env.XRB_TEST_BROWSER, timeout: 45000 }, async () => {
+test('fullscreen close calls app input cancellation for a focused closed-shadow canvas', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 45000 }, async () => {
   const bundle = await closeKeyProbeBundle();
   await withBrowser(async browser => {
     const { evaluate, send } = browser;
@@ -106,7 +107,7 @@ test('fullscreen close calls app input cancellation for a focused closed-shadow 
   });
 });
 
-test('fullscreen close stops takeover if an input cancellation hook disposes the runtime', { skip: !process.env.XRB_TEST_BROWSER, timeout: 45000 }, async () => {
+test('fullscreen close stops takeover if an input cancellation hook disposes the runtime', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 45000 }, async () => {
   const bundle = await closeKeyProbeBundle();
   await withBrowser(async browser => {
     const { evaluate } = browser;
@@ -120,7 +121,7 @@ test('fullscreen close stops takeover if an input cancellation hook disposes the
 });
 
 // Bundle the public runtime like a standalone app, not from the panel's import map.
-test('WebGL paints both eyes and mono with each AA mode and compiles transmissive glass', { skip: !process.env.XRB_TEST_BROWSER, timeout: 45000 }, async () => {
+test('WebGL paints both eyes and mono with each AA mode and compiles transmissive glass', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 45000 }, async () => {
   const root = path.dirname(fileURLToPath(import.meta.resolve('@app/runtime'))), entry = path.join(root, 'render-probe.js');
   const [bundle] = await build({ configFile: false, root, logLevel: 'silent',
     plugins: [{ name: 'render-probe', resolveId: id => id === entry ? id : null, load: id => id === entry ? `

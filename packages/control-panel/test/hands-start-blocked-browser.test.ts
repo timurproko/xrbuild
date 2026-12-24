@@ -3,8 +3,9 @@ import test from 'node:test';
 import http from 'node:http';
 import fs from 'node:fs/promises';
 import { withBrowser, sleep } from './browser-fixture.ts';
+import { BROWSER_STARTUP_MS } from './browser-launch.ts';
 
-test('Start stays clickable and a click explains why Hands cannot start, in a corner toast with Open Setup', { skip: !process.env.XRB_TEST_BROWSER, timeout: 30000 }, async () => {
+test('Start stays clickable and a click explains why Hands cannot start, in a corner toast with Open Setup', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 30000 }, async () => {
   const server = http.createServer((req, res) => { void (async () => {
     if (/^\/[\w-]+\.(js|css)$/.test(req.url ?? '')) { res.setHeader('content-type', req.url!.endsWith('.css') ? 'text/css' : 'text/javascript'); res.end(await fs.readFile(new URL(`../ui${req.url}`, import.meta.url))); return; }
     res.setHeader('content-type', 'text/html'); res.end(`<link rel="stylesheet" href="/design-system.css"><div class="hands-adjustment-tabs"><button data-tab="setup" onclick="window.setupOpened=true">Setup</button></div>

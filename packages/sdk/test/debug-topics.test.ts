@@ -208,7 +208,7 @@ test('core.frame: while watched, data four times a second; stops and clears when
     assert.equal(d.topic, FRAME_TOPIC);
     assert.ok(validDebugData(d));
   }
-  assert.deepEqual(data[0].values, { fps: 50, frameMs: 20, avgFps: 50, low1: 50, low01: 50, renderMs: 4, latencyMs: 42 });
+  assert.deepEqual(data[0].values, { fps: 50, frameMs: 20, avgFps: 50, low1: 50, low01: 50, renderMs: 4, latencyMs: 42, displayMs: null, handDrops: null });
   assert.equal(data[0].t, 100_000 + 13 * 20, 'host clock at the send');
   assert.equal(topic.times.count, 52);
   ch.setWatched([]);
@@ -229,6 +229,20 @@ test('core.frame: hand latency is null without hands', () => {
   ch.setWatched([FRAME_TOPIC]);
   for (let i = 0; i <= 13; i++) topic.frame(i * 20, 1);
   assert.equal((sent.at(-1) as DebugData).values.latencyMs, null);
+});
+
+// The ask: Hand to display (good 60 ms, warn 100 ms) and Hand drops beside Hand latency; unmeasured stays null.
+test('core.frame: sends Hand to display and Hand drops, with thresholds 60 and 100 ms', () => {
+  const { ch, sent } = fakeChannel();
+  const topic = new FrameTopic(ch, { hostNow: () => 0, latencyMs: () => 30, displayMs: () => 88.1234, handDrops: () => 3 });
+  ch.setWatched([FRAME_TOPIC]);
+  for (let i = 0; i <= 13; i++) topic.frame(i * 20, 1);
+  const values = (sent.at(-1) as DebugData).values;
+  assert.equal(values.displayMs, 88.12);
+  assert.equal(values.handDrops, 3);
+  const field = FRAME_DECLARATION.fields.find(f => f.key === 'displayMs')!;
+  assert.deepEqual([field.label, field.good, field.warn], ['Hand to display', 60, 100]);
+  assert.equal(FRAME_DECLARATION.fields.find(f => f.key === 'handDrops')!.label, 'Hand drops');
 });
 
 test('lows: 1024 frames of 16.67 ms with 10 frames of 50 ms', () => {

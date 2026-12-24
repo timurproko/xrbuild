@@ -3,11 +3,12 @@ import test from 'node:test';
 import { packager as desktopPackager } from '@xr-build/desktop-package/testing';
 import { componentSettingsFixture } from './component-settings.fixture.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
+import { BROWSER_STARTUP_MS } from './browser-launch.ts';
 
 const fakePackager = (name: string, target?: string) => ({ dir: '', packager: { name, label: name === 'headset' ? 'Headset' : 'Station', target,
   needs: { built: true }, identityFields: [], validate: () => [], build: async () => { throw Error('No builds in UI fixture'); } } as any });
 
-test('paired slot width uses only min-width; main geometry survives surfaces, narrow windows, fonts and zoom', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+test('paired slot width uses only min-width; main geometry survives surfaces, narrow windows, fonts and zoom', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
   const f = await componentSettingsFixture(t);
   f.server.panel.packagers = { found: [{ dir: f.core, packager: desktopPackager }, fakePackager('headset', 'webxr'), fakePackager('station')], problems: [] };
   f.server.panel.nativeProviders = async () => ({ providers: [], error: null, rejected: [] });

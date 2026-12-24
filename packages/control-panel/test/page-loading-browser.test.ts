@@ -6,9 +6,10 @@ import { freePort } from '../src/host-runner.ts';
 import { REPO } from '../src/env.ts';
 import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
 import { withBrowser, sleep } from './browser-fixture.ts';
+import { BROWSER_STARTUP_MS } from './browser-launch.ts';
 
 const pages=[['Apps','/','/api/projects'],['Plugins','/plugins/','/api/plugins/manage'],['Settings','/settings/','/api/plugins/manage'],['Hands','/hands/','/api/hands'],['Debug','/debug/','/api/debug'],['Cameras','/calibration/','/api/calibration'],['Design','/design?case=main','/design-system/components.html']];
-for(const [name,route,held]of pages)test(`${name} uses delayed Loading until its page content and resources are ready`,{skip:!process.env.XRB_TEST_BROWSER,timeout:45000},async t=>{
+for(const [name,route,held]of pages)test(`${name} uses delayed Loading until its page content and resources are ready`,{skip:!process.env.XRB_TEST_BROWSER,timeout:BROWSER_STARTUP_MS + 45000},async t=>{
   const root=await temporaryDirectory(t,{prefix:'page-loading'}),app=createServer({repo:REPO,workspace:root,port:await freePort()});
   app.panel.nativeProviders=async()=>({providers:[],error:null,rejected:[]});app.server.listen(app.port,'127.0.0.1');await once(app.server,'listening');
   onTeardown(t,()=>app.close());

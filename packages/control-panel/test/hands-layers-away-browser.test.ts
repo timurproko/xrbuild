@@ -5,11 +5,12 @@ import { createServer } from '../src/server.ts';
 import { freePort } from '../src/host-runner.ts';
 import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
 import { withBrowser, sleep } from './browser-fixture.ts';
+import { BROWSER_STARTUP_MS } from './browser-launch.ts';
 import { readHandsState } from '../src/hands-state.ts';
 
 // Intent: while the panel reloads, the Hands layer editor (page and Apps dialog share it) pauses every control that
 // writes and queues nothing; the control-panel spec says controls that send to the panel are disabled with a tooltip.
-test('the Hands layer editor pauses its writing controls while the panel reloads and writes again once it is back', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+test('the Hands layer editor pauses its writing controls while the panel reloads and writes again once it is back', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
   const workspace = await temporaryDirectory(t, { prefix: 'layers-away' }), core = path.resolve(import.meta.dirname, '../../..');
   const port = await freePort(), app = createServer({ repo: core, workspace, port });
   app.panel.nativeProviders = async () => ({ providers: [], rejected: [], error: null });

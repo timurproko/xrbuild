@@ -5,10 +5,11 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { IMPORT_MAP, serveUiFile } from './helpers/ui-files.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
+import { BROWSER_STARTUP_MS } from './browser-launch.ts';
 
 // One tab dot for every tab strip: text tabs (the Hands dialog) and icon tabs (the Hands page's icon row). The Layers
 // tab shows the amber dot exactly while a layer's Prerequisite chip shows, also while another tab is selected.
-test('the Layers tab dot follows the Prerequisite chip on text and icon tabs', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async () => {
+test('the Layers tab dot follows the Prerequisite chip on text and icon tabs', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async () => {
   const ui = path.resolve(import.meta.dirname, '../ui');
   const page = `<!doctype html><meta charset="utf-8">${IMPORT_MAP}<link rel="stylesheet" href="/design-system.css"><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/hands.css">
 <div class="xrb-tabs" role="tablist" id="text-tabs"><button type="button" class="xrb-tab" role="tab" aria-selected="true">Transform</button><button type="button" class="xrb-tab" role="tab" aria-selected="false">Display</button><button type="button" class="xrb-tab" role="tab" aria-selected="false" id="text-layers">Layers</button></div>
