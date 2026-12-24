@@ -221,8 +221,10 @@ import { digest, plainPath } from './package-content.ts';
 // job-log.js keeps each log's follow controller in a WeakMap instead of an xrbFollowLog member on the element, which was the
 // only short build-tool name in setup.mjs outside the joined markers. One controller per log as before; no text, import or
 // URL is added, the same 63 markers, shifted. The panel's xrb. storage keys are not in this bundle and are unchanged.
+// Recordings rename buttons: design-system.js adds a pencil icon to the shared icon table that the bundled setup view
+// carries. The setup view draws no pencil. No visible text, import or URL is added; the same 63 markers, shifted.
 export const AUDITED_SETUP_RESOURCES = Object.freeze({
-  'setup.mjs': ['4638af036d6ebbd4cd077bc58b294c71f279cd2c4ae26df5137d56e48d99f31c', 63, 'fd982a57fab4bd155cd34ea223e394d6aade598be8101a30ae2272a962ca2aaf'],
+  'setup.mjs': ['4827dc3f2f1621653b76d8018a5b0d8d8635ebd3ceda61f165aba498486a5ae2', 63, '90c53af17241cd319db2f38025edb808cb2c8759b91453105fff053e6bab642a'],
   // Prerequisite buttons already use explicit action or icon sizing; its footer is not a shared dialog action row.
   // The selected-tab indicator rule paints a whole-device-pixel bottom border instead of a 1px fill. Only that rule's
   // declarations changed: the same 1145 marker identities in the same order, no visible text, imports or URLs. Setup draws no tabs.
