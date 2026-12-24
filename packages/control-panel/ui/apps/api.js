@@ -15,7 +15,7 @@ import { allProjects, loadProjects } from './loading.js';
 import { loadManagedPlugins } from './plugin-manager.js';
 import { platformFlow, presentProject, projectRunning, representProject, selected } from './detail.js';
 import { renderSettingsRollback, restoreAppSettingsFields } from './run-params.js';
-import { renderDetail, renderDetailAfterPress, showFieldErrors } from './workflow.js';
+import { renderDetail, showFieldErrors } from './workflow.js';
 import { renderRun } from './host-run.js';
 import { pressPauseDock, pressRunDock } from './run-dock.js';
 
@@ -366,7 +366,7 @@ const settingsChanged = (id) => {
   if (shownRunSettings.get(id) === key) return;
   shownRunSettings.set(id, key);
   representProject(id);
-  if (selected()?.id === id) { renderDetailAfterPress(false); renderRun(); }
+  if (selected()?.id === id) { renderDetail(false); renderRun(); }
   document.dispatchEvent(new CustomEvent('run-settings-shown', { detail: { id } }));
 };
 runSettings = createRunSettings({ request: (method, route, body) => api(method, route, body), route: (id) => projectUrl(id), changed: settingsChanged });
