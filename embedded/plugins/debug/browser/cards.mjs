@@ -43,9 +43,34 @@ export const CORE_TOPICS = Object.freeze({
   'core.cameras': { op: 'declare', topic: 'core.cameras', title: 'Camera', group: 'Input', kind: 'images', fields: [] },
 });
 
+/** The FPS card's reading rows: key, label and the unit it shows. */
+const FRAME_FACTS = [['avgFps', 'Average', 'fps'], ['low1', '1% low', 'fps'], ['frameMs', 'Frame time', 'ms'], ['renderMs', 'Render time', 'ms'], ['latencyMs', 'Hand latency', 'ms'], ['displayMs', 'Hand to display', 'ms'], ['handDrops', 'Hand drops', undefined]];
+const item = (key, label) => ({ key, label });
+const FRAME_ITEMS = Object.freeze([item('fps', 'Render, fps'), item('tracking', 'Tracking, fps'), ...FRAME_FACTS.map(([key, label]) => item(key, label)), item('pageCap', 'Page rate limit'), item('chart', 'Frame-time bars')]);
+const MACHINE_ITEMS = Object.freeze([item('cpu', 'CPU'), item('gpu', 'GPU'), item('memoryUsed', 'RAM'), item('videoMemoryUsed', 'VRAM'), item('drives', 'Drives'), item('history', 'History graph')]);
+/** The host's per-input use lines on core.session (inUse1, inUse2, ...); one Session item, In use, covers them all. */
+const IN_USE_FIELD = /^inUse\d+$/;
+/** An item key a preset can store (presets.mjs checks the same pattern). */
+const ITEM_KEY = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$/;
+/**
+ * The items a topic's card can leave out, in the order the card shows them: [{ key, label }]. `declaration` is the best
+ * known one for the topic (the running app's, a plugin's or core's); generic cards list its fields. The camera card has
+ * none.
+ */
+export function widgetItems(topic, declaration = CORE_TOPICS[topic] ?? null) {
+  if (topic === 'core.frame') return [...FRAME_ITEMS];
+  if (topic === 'core.machine') return [...MACHINE_ITEMS];
+  if (topic === 'core.cameras' || declaration?.kind === 'images') return [];
+  const fields = (declaration?.fields ?? []).filter(field => typeof field?.key === 'string' && ITEM_KEY.test(field.key));
+  if (topic !== 'core.session') return fields.map(field => item(field.key, field.label ?? field.key));
+  const rows = fields.filter(field => !IN_USE_FIELD.test(field.key)).map(field => item(field.key, field.label ?? field.key));
+  if (!rows.some(row => row.key === 'frameGovernor')) rows.push(item('frameGovernor', 'Frame governor'));
+  return [...rows, item('inUse', 'In use')];
+}
+
 const STYLE_ID = 'app-debug-cards-style';
 const STYLE = `
-.app-debug-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr));gap:var(--app-debug-grid-gap,16px);align-items:stretch}
+.app-debug-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,260px),1fr));gap:var(--app-debug-grid-gap,16px);align-items:stretch}
 .app-debug-grid>.app-debug-card{align-content:stretch;grid-template-rows:auto minmax(0,1fr)}
 .app-debug-card[data-width=fill]{grid-column:span 2}
 .app-debug-card{display:grid;gap:8px;min-width:0;padding:12px 14px;border:1px solid var(--line,#d7dce5);border-radius:8px;background:var(--surface,#fff);color:var(--fg,#1a2230);font-family:var(--font-sans,system-ui,sans-serif);font-size:.82rem}
@@ -137,11 +162,11 @@ export function createCards(charts) {
   function metricsCard() {
     let root = null, rows = [];
     return {
-      mount(element, declaration) {
+      mount(element, declaration, { hide = new Set() } = {}) {
         const doc = element.ownerDocument;
         root = el(doc, 'div', 'app-debug-metrics');
         element.appendChild(root);
-        rows = (declaration.fields ?? []).map((field) => {
+        rows = (declaration.fields ?? []).filter(field => !hide.has(field.key)).map((field) => {
           const row = el(doc, 'div', 'app-debug-metric'), value = el(doc, 'span', 'app-debug-value', NO_VALUE), chart = el(doc, 'div', 'app-debug-metric-chart');
           row.append(el(doc, 'span', 'app-debug-metric-label', field.label ?? field.key), value, chart);
           root.appendChild(row);
@@ -164,11 +189,11 @@ export function createCards(charts) {
   function recordCard() {
     let root = null, rows = [];
     return {
-      mount(element, declaration) {
+      mount(element, declaration, { hide = new Set() } = {}) {
         const doc = element.ownerDocument;
         root = el(doc, 'dl', 'app-debug-record');
         element.appendChild(root);
-        rows = (declaration.fields ?? []).map((field) => {
+        rows = (declaration.fields ?? []).filter(field => !hide.has(field.key)).map((field) => {
           const value = el(doc, 'dd', 'app-debug-value', NO_VALUE);
           root.append(el(doc, 'dt', '', field.label ?? field.key), value);
           return { field, value };
@@ -301,14 +326,14 @@ export function createCards(charts) {
    */
   function sessionCard() {
     const base = recordCard();
-    let root = null, appUse = null, appUseFields = [], inUse = [];
+    let root = null, appUse = null, appUseFields = [], inUse = [], showsInUse = true;
     const showInUse = () => { for (const row of inUse) row.value.textContent = formatValue(appUse?.[row.key]); };
     // Rebuilt only from an app.in-use declaration: when the app stops the rows keep their labels and show --.
     const buildInUse = () => {
       if (!root) return;
       for (const row of inUse) { row.label.remove(); row.value.remove(); }
       const doc = root.ownerDocument;
-      inUse = appUseFields.map(({ key, label: text }) => {
+      inUse = (showsInUse ? appUseFields : []).map(({ key, label: text }) => {
         const label = el(doc, 'dt', '', text ?? key), value = el(doc, 'dd', 'app-debug-value', NO_VALUE);
         root.append(label, value);
         return { key, label, value };
@@ -316,8 +341,11 @@ export function createCards(charts) {
       showInUse();
     };
     return {
-      mount(element, declaration) {
-        base.mount(element, declaration);
+      mount(element, declaration, { hide = new Set() } = {}) {
+        // In use stands for every use row: the host's per-input lines and what the app reports on app.in-use.
+        showsInUse = !hide.has('inUse');
+        const fields = (declaration.fields ?? []).filter(field => showsInUse || !IN_USE_FIELD.test(field.key));
+        base.mount(element, { ...declaration, fields }, { hide });
         root = element.children[element.children.length - 1];
         buildInUse();
       },
@@ -334,53 +362,59 @@ export function createCards(charts) {
   }
 
   function frameCard() {
-    const FACTS = [['avgFps', 'Average', 'fps'], ['low1', '1% low', 'fps'], ['frameMs', 'Frame time', 'ms'], ['renderMs', 'Render time', 'ms'], ['latencyMs', 'Hand latency', 'ms'], ['displayMs', 'Hand to display', 'ms'], ['handDrops', 'Hand drops', undefined]];
     let root = null, parts = null, frames = null, tracking = null;
     const showTracking = () => {
-      if (!parts) return;
+      if (!parts?.tracking) return;
       // Coloured by the one-decimal value shown, so 44.96 reads 45.0 in green rather than amber.
       const hz = tracking && tracking.handState === 'running' && finite(tracking.handsHz) ? Math.round(tracking.handsHz * 10) / 10 : null;
       parts.tracking.textContent = hz === null ? NO_VALUE : hz.toFixed(1);
       parts.tracking.className = `app-debug-value${toneClass(TRACKING_FIELD, hz)}`;
     };
     // The host's frame-rate limit is a session value, shown here with the page's own readings.
-    const showPageCap = () => { if (parts) parts.pageCap.textContent = formatValue(tracking?.pageFpsCap, 'fps'); };
+    const showPageCap = () => { if (parts?.pageCap) parts.pageCap.textContent = formatValue(tracking?.pageFpsCap, 'fps'); };
     return {
-      mount(element, declaration) {
+      mount(element, declaration, { hide = new Set() } = {}) {
         const doc = element.ownerDocument, field = (key) => declaration.fields?.find(f => f.key === key) ?? CORE_TOPICS['core.frame'].fields.find(f => f.key === key);
+        const shown = key => !hide.has(key);
         root = el(doc, 'div', 'app-debug-frame');
-        const headline = el(doc, 'div', 'app-debug-headline'), fps = el(doc, 'span', 'app-debug-value', NO_VALUE), hands = el(doc, 'span', 'app-debug-value', NO_VALUE);
-        const rate = el(doc, 'div', 'app-debug-headline-stat'), trackingStat = el(doc, 'div', 'app-debug-headline-stat');
-        rate.append(el(doc, 'span', 'app-debug-card-group', 'Render, fps'), fps);
-        trackingStat.append(el(doc, 'span', 'app-debug-card-group', 'Tracking, fps'), hands);
-        headline.append(rate, trackingStat);
+        const stat = (label) => {
+          const value = el(doc, 'span', 'app-debug-value', NO_VALUE), cell = el(doc, 'div', 'app-debug-headline-stat');
+          cell.append(el(doc, 'span', 'app-debug-card-group', label), value);
+          return { cell, value };
+        };
+        const fps = shown('fps') ? stat('Render, fps') : null, hands = shown('tracking') ? stat('Tracking, fps') : null;
+        if (fps || hands) { const headline = el(doc, 'div', 'app-debug-headline'); headline.append(...[fps, hands].filter(Boolean).map(s => s.cell)); root.append(headline); }
         // The readings are rows like the Session card's: label left, value right, at the card's text size.
         const facts = el(doc, 'dl', 'app-debug-record app-debug-facts'), cells = {};
-        for (const [key, label, unit] of FACTS) {
+        for (const [key, label, unit] of FRAME_FACTS.filter(([key]) => shown(key))) {
           const value = el(doc, 'dd', 'app-debug-value', NO_VALUE);
           facts.append(el(doc, 'dt', '', label), value);
           cells[key] = { value, field: { ...field(key), unit } };
         }
-        const pageCap = el(doc, 'dd', 'app-debug-value', NO_VALUE);
-        facts.append(el(doc, 'dt', '', 'Page rate limit'), pageCap);
-        const chart = el(doc, 'div', 'app-debug-frame-chart');
-        root.append(headline, facts, chart);
+        const pageCap = shown('pageCap') ? el(doc, 'dd', 'app-debug-value', NO_VALUE) : null;
+        if (pageCap) facts.append(el(doc, 'dt', '', 'Page rate limit'), pageCap);
+        if (facts.firstChild) root.append(facts);
+        if (shown('chart')) {
+          const chart = el(doc, 'div', 'app-debug-frame-chart'), ms = field('frameMs');
+          root.append(chart);
+          frames = bars(chart, { height: 36, capacity: 120, fitData: true, good: ms?.good, warn: ms?.warn });
+        }
         element.appendChild(root);
-        const ms = field('frameMs');
-        frames = bars(chart, { height: 36, capacity: 120, fitData: true, good: ms?.good, warn: ms?.warn });
-        parts = { fps, tracking: hands, pageCap, cells, fields: { fps: field('fps') } };
+        parts = { fps: fps?.value ?? null, tracking: hands?.value ?? null, pageCap, cells, fields: { fps: field('fps') } };
         showTracking(); showPageCap();
       },
       update(values) {
         if (!parts) return;
         const v = values ?? {};
-        parts.fps.textContent = finite(v.fps) ? v.fps.toFixed(1) : NO_VALUE;
-        parts.fps.className = `app-debug-value${toneClass(parts.fields.fps, v.fps)}`;
+        if (parts.fps) {
+          parts.fps.textContent = finite(v.fps) ? v.fps.toFixed(1) : NO_VALUE;
+          parts.fps.className = `app-debug-value${toneClass(parts.fields.fps, v.fps)}`;
+        }
         for (const [key, cell] of Object.entries(parts.cells)) {
           cell.value.textContent = formatValue(v[key], cell.field?.unit);
           cell.value.className = `app-debug-value${toneClass(cell.field, v[key])}`;
         }
-        if (!values) frames.clear(); else if (finite(v.frameMs)) frames.update(v.frameMs);
+        if (!values) frames?.clear(); else if (finite(v.frameMs)) frames?.update(v.frameMs);
       },
       companion(topic, values) {
         if (topic !== 'core.session') return;
@@ -424,13 +458,13 @@ export function createCards(charts) {
       { key: 'videoMemoryUsed', label: 'VRAM', series: 'video', color: 'violet', format: formatBytes, total: (v) => v.videoMemoryTotal },
     ];
     return {
-      mount(element, declaration) {
+      mount(element, declaration, { hide = new Set() } = {}) {
         const doc = element.ownerDocument, field = (key) => declaration.fields?.find(f => f.key === key) ?? CORE_TOPICS['core.machine'].fields.find(f => f.key === key);
         root = el(doc, 'div', 'app-debug-machine');
-        const grid = el(doc, 'div', 'app-debug-machine-meters'), chart = el(doc, 'div', 'app-debug-machine-chart');
-        root.append(grid, chart);
+        const grid = el(doc, 'div', 'app-debug-machine-meters');
+        root.append(grid);
         element.appendChild(root);
-        const meters = METERS.map((m) => {
+        const meters = METERS.filter(m => !hide.has(m.key)).map((m) => {
           const cell = el(doc, 'div', 'app-debug-machine-meter'), na = el(doc, 'span', 'app-debug-machine-na', 'unavailable');
           na.hidden = true;
           grid.appendChild(cell);
@@ -439,9 +473,16 @@ export function createCards(charts) {
           cell.appendChild(na);
           return { ...m, meter: chartMeter, na, element: cell };
         });
-        const history = graph(chart, { height: 36, capacity: 60, fitData: true, series: METERS.map(m => ({ key: m.series, label: m.label, color: m.color })) });
-        parts = { meters, history, grid, drives: [] };
-        showDrives(lastDrives);
+        // The history traces the loads the card shows; with none of them shown there is nothing to trace.
+        let history = null;
+        if (!hide.has('history') && meters.length) {
+          const chart = el(doc, 'div', 'app-debug-machine-chart');
+          root.append(chart);
+          history = graph(chart, { height: 36, capacity: 60, fitData: true, series: meters.map(m => ({ key: m.series, label: m.label, color: m.color })) });
+        }
+        if (!grid.firstChild && hide.has('drives')) grid.remove();
+        parts = { meters, history, grid, drives: [], showsDrives: !hide.has('drives') };
+        if (parts.showsDrives) showDrives(lastDrives);
         for (const d of parts.drives) d.meter.update(null);
       },
       update(values) {
@@ -455,20 +496,22 @@ export function createCards(charts) {
           m.element.dataset.state = value === null ? 'unavailable' : 'available';
           points[m.series] = value !== null && finite(total) && total > 0 ? Math.min(100, value * 100 / total) : null;
         }
-        // A sample lists every drive the host read; no sample (the app stopped) keeps the rows to show --.
-        const letters = values ? sampleDrives(v) : lastDrives;
-        if (letters.join() !== parts.drives.map(d => d.letter).join()) showDrives(letters);
-        for (const d of parts.drives) {
-          const used = finite(v[`drive${d.letter}Used`]) ? v[`drive${d.letter}Used`] : null, total = v[`drive${d.letter}Total`];
-          d.meter.update(finite(total) ? { value: used, total } : used);
-          d.element.dataset.state = used === null ? 'unavailable' : 'available';
+        if (parts.showsDrives) {
+          // A sample lists every drive the host read; no sample (the app stopped) keeps the rows to show --.
+          const letters = values ? sampleDrives(v) : lastDrives;
+          if (letters.join() !== parts.drives.map(d => d.letter).join()) showDrives(letters);
+          for (const d of parts.drives) {
+            const used = finite(v[`drive${d.letter}Used`]) ? v[`drive${d.letter}Used`] : null, total = v[`drive${d.letter}Total`];
+            d.meter.update(finite(total) ? { value: used, total } : used);
+            d.element.dataset.state = used === null ? 'unavailable' : 'available';
+          }
         }
-        if (values) parts.history.update(points); else parts.history.clear();
+        if (values) parts.history?.update(points); else parts.history?.clear();
       },
       dispose() {
         for (const m of parts?.meters ?? []) m.meter.dispose();
         for (const d of parts?.drives ?? []) d.meter.dispose();
-        parts?.history.dispose(); parts = null; root?.remove(); root = null;
+        parts?.history?.dispose(); parts = null; root?.remove(); root = null;
       },
     };
   }
@@ -485,9 +528,10 @@ export function createCards(charts) {
   /**
    * One topic in a card frame: title, an optional tool row (the board adds remove/drag there), the card
    * body and a note for empty or unavailable states. Subscribes to `client` and remounts when the declaration
-   * changes. options: { client, running() -> boolean, unavailableReason(topic) -> string | null }
+   * changes. options: { client, running() -> boolean, unavailableReason(topic) -> string | null, hide: item keys the
+   * card leaves out (see widgetItems) }
    */
-  function mountTopicCard(element, topic, { client, running = () => !!client?.connected, unavailableReason = defaultReason, cameraSettings, configureCamera, instanceId = topic, width = 'block' } = {}) {
+  function mountTopicCard(element, topic, { client, running = () => !!client?.connected, unavailableReason = defaultReason, cameraSettings, configureCamera, instanceId = topic, width = 'block', hide = [] } = {}) {
     const doc = element.ownerDocument;
     installStyle(doc, element.getRootNode?.());
     const root = el(doc, 'section', 'app-debug-card');
@@ -499,24 +543,25 @@ export function createCards(charts) {
     element.appendChild(root);
     const fitWidth = () => {
       const tracks = doc.defaultView?.getComputedStyle?.(element)?.gridTemplateColumns;
-      const count = tracks && tracks !== 'none' ? tracks.split(/\s+/).length : element.clientWidth >= 616 ? 2 : 1;
+      // Without computed tracks: two 260px tracks and the 16px gap (the grid's minimum) need 536px.
+      const count = tracks && tracks !== 'none' ? tracks.split(/\s+/).length : element.clientWidth >= 536 ? 2 : 1;
       root.style.gridColumn = `span ${root.dataset.width === 'fill' && count > 1 ? 2 : 1}`;
     };
     const Observer = doc.defaultView?.ResizeObserver;
     const widthObserver = Observer ? new Observer(fitWidth) : null;
     widthObserver?.observe(element); fitWidth();
-    let card = null, mountedWith = '', seen = false, lastValues = null;
+    let card = null, mountedWith = '', mountedDeclaration = null, seen = false, lastValues = null, hidden = new Set(hide);
     const companionValues = {}, companionDeclarations = {};
     const remount = (declaration) => {
       const key = declaration ? JSON.stringify(declaration) : '';
       if (key === mountedWith) return;
-      card?.dispose(); card = null; clear(body); mountedWith = key;
+      card?.dispose(); card = null; clear(body); mountedWith = key; mountedDeclaration = declaration;
       if (!declaration) return;
       title.textContent = topic === 'core.cameras' ? 'Camera' : topic === 'core.frame' ? 'FPS' : declaration.title ?? topic;
       const factory = cardFor(topic, declaration.kind);
       if (!factory) return;
       card = factory();
-      card.mount(body, declaration, { tools, cameraSettings, configureCamera });
+      card.mount(body, declaration, { tools, cameraSettings, configureCamera, hide: hidden });
       if (lastValues) card.update(lastValues);
       for (const [name, values] of Object.entries(companionValues)) card.companion?.(name, values, companionDeclarations[name]);
     };
@@ -544,6 +589,8 @@ export function createCards(charts) {
     return {
       element: root, tools, topic,
       setWidth(next) { root.dataset.width = next === 'fill' ? 'fill' : 'block'; fitWidth(); },
+      /** Shows the card without the items `keys` names; it redraws from its last readings, so nothing waits for data. */
+      setHide(keys) { hidden = new Set(keys); const declaration = mountedDeclaration; mountedWith = null; remount(declaration); },
       dispose() { unsubscribe(); for (const off of unsubscribeCompanions) off(); widthObserver?.disconnect(); card?.dispose(); card = null; root.remove(); },
     };
   }
@@ -552,12 +599,12 @@ export function createCards(charts) {
   function mountCards(element, topics, options = {}) {
     const cards = topics.map(instance => {
       const topic = typeof instance === 'string' ? instance : instance.topic;
-      return mountTopicCard(element, topic, { ...options, instanceId: typeof instance === 'string' ? instance : instance.id, width: typeof instance === 'string' ? 'block' : instance.width, cameraSettings: typeof instance === 'string' ? options.cameraSettings : instance.camera });
+      return mountTopicCard(element, topic, { ...options, instanceId: typeof instance === 'string' ? instance : instance.id, width: typeof instance === 'string' ? 'block' : instance.width, cameraSettings: typeof instance === 'string' ? options.cameraSettings : instance.camera, hide: typeof instance === 'string' ? [] : instance.hide ?? [] });
     });
     return { cards, dispose() { for (const card of cards) card.dispose(); } };
   }
 
-  return { cardFor, mountTopicCard, mountCards, KINDS, SPECIALISED, COMPANIONS, CORE_TOPICS, formatValue, formatBytes };
+  return { cardFor, mountTopicCard, mountCards, KINDS, SPECIALISED, COMPANIONS, CORE_TOPICS, formatValue, formatBytes, widgetItems };
 }
 
 /** Why a topic shows no live data. */

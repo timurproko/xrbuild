@@ -3,7 +3,7 @@
 The **Debug** page (`/debug/`, in the menu after Hands) shows live diagnostic cards on a board you arrange once
 and save as a **preset**. Each supported app keeps a **Debug** card across Develop, Publish, Build and Settings.
 Its header's right-hand dropdown selects the preset without a tooltip. Cards use the same responsive grid,
-spacing and preset order as the Debug page, with fewer columns in narrower space and equal card heights per row. They show live values while
+spacing and preset order as the Debug page, with fewer columns in narrower space and equal card heights per row. Two cards sit side by side once each can be 260 px wide, so the Debug page shows two columns with its sidebar beside the board. They show live values while
 that app runs and empty values while stopped, without repeated “No app is running” messages.
 
 Debug comes from the embedded **Debug** plugin. When Debug is unavailable, the app page hides the entire Debug
@@ -18,7 +18,9 @@ Opening the Debug page starts nothing and writes nothing.
 ## The board
 
 - **Widgets** tab (right sidebar): available cards, with Performance first, Capture (Cameras) second, then other sources. Synthetic hand sample widgets are omitted without altering saved presets. Group headings use the shared section-heading typography and spacing, matching app Settings. Drag a palette item onto the board, or activate it with a pointer or keyboard, to add an independent widget instance. Add the same widget repeatedly, reorder or remove instances individually, and configure each Camera instance through the gear before its close button. Disabled plugins and their empty groups are omitted without changing saved instances. Plugin changes refresh Widgets without changing presets.
-  Source reasons remain available in Widgets and accessible card metadata, without yellow notices inside cards.
+  Source reasons remain available in accessible card metadata, without yellow notices inside cards.
+- Hovering or focusing a **Widgets** row shows a gear at its right. It opens a dialog with a checkbox for each item of that widget's card (see [Choosing a widget's items](#choosing-a-widgets-items)).
+- While an app runs, **Widgets** keeps the groups and rows it shows while stopped, without explanation lines. Its rows are disabled and show no grip, so widgets are added while no app runs; the gears still work.
 - **Board** (left): the active preset's cards. A six-dot grip at each card's top center indicates dragging. The full destination slot is highlighted with a filled placeholder, not a line or outline. The grid stays steady until drop, which moves the widget to that slot; cancelling changes nothing. Arrow keys on a focused grip move the card one position; **×** removes it using the standard shared icon and hover target. Every edit saves at once into the active preset. Each widget's bottom-right resize handle snaps between **One block** and **Two blocks**: drag right to widen to two grid blocks, drag left to return to one block, or focus it and press Enter/Space to toggle. Escape/pointer cancellation restores the starting width without saving. Width is stored per instance and honored by read-only app cards and overlays. Overlay columns stay consistent for sparse presets: two Camera instances each use one block, while a widened System occupies two blocks rather than stretching across the viewport. A narrow one-column layout clamps widened widgets to one visible column; there are no custom pixel widths. Resizing keeps live widget nodes and chart history intact.
 - With no app running the board keeps its cards with empty values and stays editable. When an app starts, the
   cards fill in without reloading the page. The board repeats neither the Debug heading nor a running-status line; status lives in the header.
@@ -46,12 +48,31 @@ image streams on while it is shown and off when no card shows it; the app does n
 Cameras toggle any more.
 
 Installed plugins may declare additional data-only cards, listed under their plugin title even before an app
-runs, but disabled plugins are hidden from Widgets. A plugin declaring a Capture topic appears beside Cameras, while other plugin topics retain their source grouping. Already saved board cards remain dimmed when unavailable. Reasons stay in Widgets and accessible card metadata, never in yellow widget footers. Missing measurements use dashes; stopping/disconnecting clears plotted history and camera pixels without collapsing their space.
-Apps can declare their own topics through [`runtime.debug`](../packages/sdk/README.md#app-debug-topics); those are
-grouped under the running app's name. Presets keep unavailable topics rather than removing them.
+runs, but disabled plugins are hidden from Widgets. A plugin declaring a Capture topic appears beside Cameras, while other plugin topics retain their source grouping. Already saved board cards remain dimmed when unavailable. Reasons stay in accessible card metadata, never in Widgets or yellow widget footers. Missing measurements use dashes; stopping/disconnecting clears plotted history and camera pixels without collapsing their space.
+Apps can declare their own topics through [`runtime.debug`](../packages/sdk/README.md#app-debug-topics); Widgets lists
+such a topic under **App** once a preset holds it; the list does not change while an app runs. Presets keep unavailable topics rather than removing them.
 
 Nothing is sampled or sent while no card shows a topic: an app with no visible FPS card does not measure frame
 statistics.
+
+### Choosing a widget's items
+
+The gear on a **Widgets** row lists that widget's items in card order; untick one to leave it out of every card of that
+widget in the preset, and tick it to show it again. Each change shows at once on the board.
+
+| Widget | Items |
+| --- | --- |
+| FPS | Render, fps; Tracking, fps; Average; 1% low; Frame time; Render time; Hand latency; Hand to display; Hand drops; Page rate limit; Frame-time bars |
+| Machine | CPU, GPU, RAM and VRAM (each also leaves its trace out of the graph), Drives, History graph |
+| Session | its rows, and **In use** for what the inputs and the app report they use |
+| Renderer, System and plugin or app cards | their fields |
+| Camera | none, so its row has no gear |
+
+The choice is a board edit like a width change: with a saved preset active it moves the board to its Custom values, and
+**Save preset** stores it in the preset (template); duplicating a preset keeps it. Every item is shown by default, also in
+presets saved before. The app page and console **Debug** cards, the in-app overlay and packages leave the same items out;
+cards of several presets shown together keep their own preset's choice. An app built with an older runtime refuses a live
+overlay change whose cards leave items out until it is rebuilt.
 
 ### What the inputs use
 

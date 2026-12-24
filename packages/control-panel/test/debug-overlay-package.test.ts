@@ -48,6 +48,15 @@ test('portable Debug configs preserve independent instance settings and binary w
   ]) assert.throws(()=>portableDebugConfig({...source,preset:{cards}} as any),/preset/);
 });
 
+// Source: the request to hide items of a widget's card per template; a package freezes each card's choice (`hide`), so a
+// packaged app leaves out what its template hid.
+test('portable Debug configs keep the items each card leaves out and refuse malformed choices', () => {
+  const source = { shortcut: 'Ctrl+KeyD', module: './app-debug/cards.mjs', charts: './app-debug/charts/index.js', preset: { cards: [{ id: 'core.machine', topic: 'core.machine', hide: ['history'] }, { id: 'core.frame', topic: 'core.frame', hide: ['pageCap', 'handDrops'] }] } };
+  assert.deepEqual(portableDebugConfig(source).preset.cards, source.preset.cards);
+  for (const hide of ['history', [''], ['-history'], [7]])
+    assert.throws(() => portableDebugConfig({ ...source, preset: { cards: [{ id: 'core.machine', topic: 'core.machine', hide }] } } as any), /preset/, `refuses ${JSON.stringify(hide)}`);
+});
+
 // Source: the request for one Bar position (Top or Bottom) for every app's debug overlay toolbar; a package freezes the
 // overlay options it was built with, so a packaged app shows its toolbar where the Debug page said when it was built.
 test('portable Debug configs keep the toolbar\'s Bar position and refuse an edge that is not Top or Bottom', () => {
