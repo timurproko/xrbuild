@@ -277,3 +277,27 @@ test('a Reset during an older read reads again once that read fails', async () =
   assert.equal(gets, 2, 'the Reset reads again after the older read fails');
   assert.equal(settings.problem('a'), unreadable, 'the refusal the Reset cleared does not come back');
 });
+
+// Main's browser CI: the older read's failure was kept while the read after the Reset was under way, so a redraw meanwhile
+// showed it, and the fresh read's equal refusal then changed nothing on screen (run-settings-reset-browser.test.ts).
+test('a Reset during an older read does not show that read\'s failure while the read after the Reset is under way', async () => {
+  const replaced = Object.assign(new Error('belong to another app'), { status: 409, data: { details: { reason: 'app-replaced' } } });
+  const unreadable = Object.assign(new Error('one document cannot be read'), { status: 409 });
+  const older = Promise.withResolvers<any>(), fresh = Promise.withResolvers<any>();
+  const answers = [older.promise, fresh.promise];
+  let gets = 0;
+  const settings = createRunSettings({ route: id => `/api/projects/${id}`, changed() {}, async request(method) {
+    if (method === 'POST') return { reset: ['config/slot.json'], kept: [{ document: 'config/working.json', reason: unreadable.message }] };
+    return answers[gets++];
+  } });
+  const first = settings.ensure('a').catch(() => {});
+  await flush();
+  const reset = settings.resetReplaced('a');
+  await flush();
+  older.reject(replaced);
+  await flush();
+  assert.equal(gets, 2, 'the read after the Reset is under way');
+  assert.equal(settings.problem('a'), null, 'the refusal the Reset cleared does not show meanwhile');
+  fresh.reject(unreadable);
+  await Promise.all([reset, first]);
+});
