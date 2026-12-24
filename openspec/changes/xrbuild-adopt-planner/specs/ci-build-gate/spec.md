@@ -1,16 +1,9 @@
+## RENAMED Requirements
+
+- FROM: `### Requirement: A ready pull request that adds an unarchived change runs only the light jobs`
+- TO: `### Requirement: A ready pull request that adds an unarchived change plans no test job`
+
 ## MODIFIED Requirements
-
-### Requirement: The Node suite runs in parallel jobs
-
-CI SHALL run every control-panel test file once, across the planned groups of the control-panel job, and the other packages' tests in Node tests. The shared planner SHALL plan both jobs from `.delivery/ci.json`. `CI required` SHALL fail when a planned job failed, was cancelled or was skipped.
-
-#### Scenario: One shard fails
-- **WHEN** a test in one control-panel group fails on a ready pull request
-- **THEN** the other groups still finish and `CI required` fails
-
-#### Scenario: Shard job skipped although selected
-- **WHEN** the planner plans the control-panel job to run but it reports skipped
-- **THEN** `CI required` fails and names the job
 
 ### Requirement: The embedded suite runs once
 
@@ -38,11 +31,11 @@ Each control-panel group SHALL restore the mesh supervisor build with `actions/c
 
 ### Requirement: The scheduled run is the full regression and each failure opens a fix pull request
 
-The scheduled CI run on main SHALL plan every job, including the Host build and tests lane and every control-panel group. A failed scheduled run SHALL open or comment on one draft pull request `fix/nightly-<date>` labelled `nightly-failure`, whose evidence names each failing test file and test name per job and carries the last 40 log lines of each failing job. Nightly triage SHALL never merge, mark ready or arm auto-merge.
+The scheduled CI run on main SHALL plan every job, including the Host build and tests lane and every control-panel group. A failed scheduled run SHALL open or comment on one draft pull request `fix/nightly-<date>` labelled `nightly-failure`, whose evidence names each failing test per job, carries the failed steps and the last 40 log lines of each failing job, and lists the merges since the last green night. Nightly triage SHALL never merge, mark ready or arm auto-merge.
 
 #### Scenario: A failed night opens a draft with its failing tests
 - **WHEN** a scheduled run on main fails in a job that names a failing test
-- **THEN** a draft pull request labelled `nightly-failure` names that test file, line and test, and carries the job's last 40 log lines
+- **THEN** a draft pull request labelled `nightly-failure` names that test, and carries the job's failed steps and last 40 log lines
 
 #### Scenario: A repeat failure comments on the open pull request
 - **WHEN** a scheduled run fails while a `nightly-failure` pull request is open
@@ -50,27 +43,19 @@ The scheduled CI run on main SHALL plan every job, including the Host build and 
 
 ### Requirement: Failing test jobs upload failed-tests.json
 
-Every test job that fails SHALL upload an artifact `failed-tests-<job>` containing `failed-tests.json`, which lists for each record the job and the failing test's file, line and name. Each control-panel group that fails SHALL instead upload `failed-test-names-control-panel-<group>` with the same record, and the shared record step SHALL upload `failed-tests-<job>-<group>` for the planner's reruns. A job whose failure names no node test SHALL upload one record naming the job.
+Every test job that fails SHALL upload `failed-tests.json` as an artifact `failed-tests-<job>`, with the failing files for the nightly bisect and one record per failing test. Each control-panel group SHALL upload its records under its own name.
 
 #### Scenario: A failing node test
 - **WHEN** a node test named in the test runner's failing tests block fails in a job
-- **THEN** the job uploads `failed-tests.json` with that test's file, line and name
+- **THEN** the job uploads `failed-tests.json` listing that test's file once in `files` and its file, line and name in `records`
+
+#### Scenario: A job names no node test
+- **WHEN** a job fails without a named node test
+- **THEN** the job lists no file and uploads one record naming the job
 
 #### Scenario: Two control-panel groups fail
 - **WHEN** two control-panel groups fail in one run
-- **THEN** each group's failed-test record uploads under its own artifact name
-
-### Requirement: A ready pull request that adds an unarchived change runs only the light jobs
-
-A ready pull request whose head adds a directory under `openspec/changes/` other than `archive` SHALL plan no test job until the delivery bot archives that change. `CI required` SHALL fail while the hold stands. A change already active on the base SHALL NOT hold a pull request.
-
-#### Scenario: Pull request adds an active change
-- **WHEN** a ready pull request adds `openspec/changes/<name>/`
-- **THEN** no test job runs and `CI required` fails
-
-#### Scenario: Finalization archives the change
-- **WHEN** the delivery bot archives the change and pushes its finalization commit
-- **THEN** the new head runs its planned jobs and `CI required` reports their result
+- **THEN** each group's failed-test record uploads under its own artifact name, `failed-test-names-control-panel-<group>`, and the planner's rerun record under `failed-tests-<job>-<group>`
 
 ### Requirement: A push to main skips the heavy jobs when its tree already passed
 
@@ -88,7 +73,21 @@ A push to main SHALL plan with the shared planner's `main_push` mode: the tests 
 
 ### Requirement: Drafts run no control-panel shard job
 
+### Requirement: The Node suite runs in parallel jobs
+
 ## ADDED Requirements
+
+### Requirement: The control-panel and Node suites run in planned jobs
+
+CI SHALL run every control-panel test file once, across the planned groups of the control-panel job, and the other packages' tests in Node tests. The shared planner SHALL plan both jobs from `.delivery/ci.json`. `CI required` SHALL fail when a planned job failed, was cancelled or was skipped.
+
+#### Scenario: One group fails
+- **WHEN** a test in one control-panel group fails on a ready pull request
+- **THEN** the other groups still finish and `CI required` fails
+
+#### Scenario: Planned job skipped
+- **WHEN** the planner plans the control-panel job to run but it reports skipped
+- **THEN** `CI required` fails and names the job
 
 ### Requirement: The shared planner selects the control-panel tests of each run
 

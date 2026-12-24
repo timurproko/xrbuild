@@ -31,7 +31,7 @@ jobs:
       issues: write
     uses: timurproko/MyWorkflows/.github/workflows/nightly-triage.yml@main
     with:
-      run_id: ${{ github.event.workflow_run.id || inputs.run_id }}
+      run_id: ${{ format('{0}', github.event.workflow_run.id || inputs.run_id) }}
       tools_ref: main
       runs_on: windows-latest
     secrets:

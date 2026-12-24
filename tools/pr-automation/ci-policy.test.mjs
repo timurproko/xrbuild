@@ -257,6 +257,8 @@ test('only a scheduled default-branch failure automatically enters nightly triag
   assert.match(triage, /github\.event\.workflow_run\.event == 'schedule' && github\.event\.workflow_run\.head_branch == github\.event\.repository\.default_branch/);
   assert.match(triage, /workflows: \[CI\]/);
   assert.match(triage, /uses: timurproko\/MyWorkflows\/\.github\/workflows\/nightly-triage\.yml@main/);
+  // The shared input is a string; workflow_run.id is a number, which GitHub's type check rejects without format().
+  assert.match(triage, /run_id: \$\{\{ format\('\{0\}', github\.event\.workflow_run\.id \|\| inputs\.run_id\) \}\}/);
   assert.match(triage, /^      actions: read$/m);
   assert.match(triage, /^      issues: write$/m);
   assert.match(triage, /app_id: \$\{\{ vars\.DELIVERY_BOT_APP_ID \}\}/);
