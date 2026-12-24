@@ -6,7 +6,7 @@ The Widgets list is built by `libraryGroups`, which regroups entries and adds re
 
 ## Goals / Non-Goals
 
-**Goals:** choose per preset which items each widget's cards show; apps and packages honor the choice; a Widgets list that looks the same running or stopped; two board columns wherever the sidebar sits beside the board.
+**Goals:** choose per preset which items each widget's cards show; apps and packages honor the choice; a Widgets list that looks the same running or stopped; two board columns wherever the sidebar, at its default width, sits beside the board.
 
 **Non-goals:** per-instance item choices (two Machine cards of one preset share them); changing what any card can show; a way to add app-declared topics while stopped.
 
@@ -18,7 +18,7 @@ The Widgets list is built by `libraryGroups`, which regroups entries and adds re
 - **Board edits as usual.** A gear change goes through `editActive`, so it forks a saved preset into the custom values like a width change, and mounted cards redraw from their last readings without a full board redraw.
 - **The dialog uses shared components.** `debug-widget-items-dialog.tsx` composes the shared `Dialog` and `Checkbox` in an `xrb-dialog xrb-progress-dialog`; the core Debug page passes it to the board, which shows no gear without it.
 - **Running list equals stopped list.** The board builds the list from plugins and the preset's cards only, never live declarations, and disables its rows and drops their grips while an app runs. The gear stays usable, as the board's cards stay editable while an app runs.
-- **260 px minimum track.** Two tracks and the 16 px gap need 536 px, which the board has at every width that keeps the sidebar beside it (the page stacks below 1001 px). The app page shares the rule.
+- **260 px minimum track.** Two tracks and the 16 px gap need 536 px, which the board has at every width that keeps the sidebar beside it at its default width (the page stacks below 1001 px; a test checks 1001 and 1040 px). A sidebar widened by hand can still leave room for one column. The app page shares the rule.
 
 ## Risks / Trade-offs
 

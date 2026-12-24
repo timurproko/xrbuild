@@ -8,7 +8,7 @@ Some Debug widgets carry items a person does not want: the Machine card's bottom
 - Item choices are saved per preset (template) with the other board edits: they go into the board's values and Save preset stores them. Duplicating keeps them. Every item is shown by default, also in presets saved before.
 - Apps honor the choices: the app page and console Debug cards, the in-app overlay and packages leave the same items out.
 - While an app runs, the Widgets list keeps the groups and rows it shows while stopped, without explanation lines. Its rows are disabled and show no drag grip.
-- The shared widget grid fits two cards side by side once each can be 260 px wide (was 300 px), so the board shows two columns wherever the Debug sidebar sits beside it.
+- The shared widget grid fits two cards side by side once each can be 260 px wide (was 300 px), so the board shows two columns wherever the Debug sidebar sits beside it at its default width.
 
 ## Capabilities
 

@@ -3,7 +3,7 @@
 The **Debug** page (`/debug/`, in the menu after Hands) shows live diagnostic cards on a board you arrange once
 and save as a **preset**. Each supported app keeps a **Debug** card across Develop, Publish, Build and Settings.
 Its header's right-hand dropdown selects the preset without a tooltip. Cards use the same responsive grid,
-spacing and preset order as the Debug page, with fewer columns in narrower space and equal card heights per row. Two cards sit side by side once each can be 260 px wide, so the Debug page shows two columns with its sidebar beside the board. They show live values while
+spacing and preset order as the Debug page, with fewer columns in narrower space and equal card heights per row. Two cards sit side by side once each can be 260 px wide, so the Debug page shows two columns beside its sidebar at the sidebar's default width. They show live values while
 that app runs and empty values while stopped, without repeated “No app is running” messages.
 
 Debug comes from the embedded **Debug** plugin. When Debug is unavailable, the app page hides the entire Debug
