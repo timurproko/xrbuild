@@ -184,22 +184,6 @@ The `scene` check SHALL run the app named by `--app`, Ascendis by default, at Sc
 - **WHEN** hand tracking reports no rate at High
 - **THEN** the verdict says there is none and to run the check again with a hand moving
 
-### Requirement: The present check compares the present option off and on
-
-The present check SHALL start the app twice in one run with Sync render with tracking off, first with the host's present option off and then on, each with the hand timeline, and SHALL print for both the present call, present to sync, draw to paint, sample to sync, page fps, tracking fps and the display refreshes that repeated a picture, then a verdict. It SHALL change no saved setting and say not tested when the host did not take the option.
-
-#### Scenario: Both variants in one log
-- **WHEN** a person runs `pc-checks.cmd present`
-- **THEN** one log holds both variants' readings side by side and a verdict, and two hand timeline exports sit beside it
-
-#### Scenario: A host without the option
-- **WHEN** the host's log has no line saying it presented at the next refresh for the option-on run
-- **THEN** the verdict says not tested and names what to do
-
-#### Scenario: Unattended against a local panel
-- **WHEN** the check runs with `XRB_PC_CHECKS_UNATTENDED=1` and `--port` naming a local panel
-- **THEN** it completes without prompts and writes its log
-
 ### Requirement: A check records only once hand tracking runs
 
 After a check starts the app, it SHALL wait up to 6 minutes for the run's hand tracking to run before it records, keeping the app open and logging each new status the hand tracker reports. It SHALL stop with the tracker's reason when hand tracking needs setup or fails. A check that records the hand timeline SHALL restart the app once when hand tracking ran 15 s or more after the app started.
@@ -230,3 +214,19 @@ After a check starts the app, it SHALL wait up to 6 minutes for the run's hand t
 
 - **WHEN** hand tracking does not run in a second of a recording
 - **THEN** that second's sample in the log names the tracker's status
+
+### Requirement: The present check compares the present option off and on
+
+The present check SHALL start the app twice in one run with Sync render with tracking off, first with the host's present option off and then on, each with the hand timeline, and SHALL print for both the present call, present to sync, draw to paint, sample to sync, page fps, tracking fps and the display refreshes that repeated a picture, then a verdict. It SHALL change no saved setting and say not tested when the host did not take the option.
+
+#### Scenario: Both variants in one log
+- **WHEN** a person runs `pc-checks.cmd present`
+- **THEN** one log holds both variants' readings side by side and a verdict, and two hand timeline exports sit beside it
+
+#### Scenario: A host without the option
+- **WHEN** the host's log has no line saying it presented at the next refresh for the option-on run
+- **THEN** the verdict says not tested and names what to do
+
+#### Scenario: Unattended against a local panel
+- **WHEN** the check runs with `XRB_PC_CHECKS_UNATTENDED=1` and `--port` naming a local panel
+- **THEN** it completes without prompts and writes its log

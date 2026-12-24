@@ -16,14 +16,14 @@ The maintainer integration decision accepts these scenarios:
   "archive": "openspec/changes/archive/2026-12-23-present-next-refresh/",
   "acceptanceManifest": "openspec/changes/archive/2026-12-23-present-next-refresh/acceptance.md",
   "finalizedDate": "2026-12-23",
-  "specBaseSha": "53dd4f82979b24adb71325dd58f65e35e23cf69a",
+  "specBaseSha": "ef5a6da3c09cd42cbc0da1023791a360fc2223a3",
   "acceptanceScenarios": [
     "With the option off the host presents as before.",
     "With the option on a new page picture is presented at the next free slot, never later than the next one.",
     "The present check runs unattended and prints the present call, present to sync, draw to paint, sample to sync, page fps, tracking fps and repeated refreshes for both, then a verdict."
   ],
   "archiveDigest": "ecc7c4a8c67ecdaa71994121327cb178bfb4a5fd0b5e478eea99bd061e3e53f8",
-  "specDigest": "3f6766df86c0469e37ae129d563456cc77c25b0c4aa12926ea3daa1e6382679d",
+  "specDigest": "694d1218aab94cd3e7225baf11af6aa0bb9631e5ba1ecb357dee06bf372d81cc",
   "tasksDigest": "664641926f63f86695edb4f154da2a8e57edd802da67b6b67629240228fe4288",
   "evidenceDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
   "knownGaps": []
