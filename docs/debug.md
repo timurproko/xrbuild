@@ -221,7 +221,7 @@ scan-out) when the lead is right.
 
 ### Hand to display and Hand drops
 
-Beside Hand latency the Performance card has two more hand readings. **Hand latency** ends when a tracked hand reaches the page.
+Beside Hand latency the FPS card has two more hand readings. **Hand latency** ends when a tracked hand reaches the page.
 **Hand to display** is the median over the last second of the time from the pose's camera frame arrival to the display refresh
 that shows it: Hand latency, plus the time the pose waits before a page frame samples it, plus the page's share and the host's
 measured draw-to-vblank delay (see the display lead above). It is good at 60 ms or less and warns at 100 ms or more. It still
