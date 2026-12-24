@@ -439,7 +439,7 @@ Hands and managed live apps SHALL share validated correction delivery and proces
 
 ### Requirement: Extensible experimental correction module
 
-The shared registration path SHALL expose Smoothing as an engine that owns smoothing and prediction, with seven declared settings, and allow another module to register without provider-specific ingress code. Off SHALL remain the default and correction SHALL NOT be enabled by default. Smoothing's Prediction limit SHALL move later by the page's display lead beyond 8 ms. Smoothing SHALL glide each new pose in from its newest draw by the hand filter's rule.
+The shared registration path SHALL expose Smoothing as an engine that owns smoothing and prediction, with seven declared settings, and allow another module to register without provider-specific ingress code. Off SHALL remain the default and correction SHALL NOT be enabled by default. Smoothing SHALL predict through the hand filter's late-pose window with Prediction as its floor, moved by the display lead beyond 8 ms. Smoothing SHALL glide each new pose in by the hand filter's rule.
 
 #### Scenario: First available module
 - **WHEN** the person explicitly selects Smoothing in a compatible live consumer
@@ -464,7 +464,10 @@ The shared registration path SHALL expose Smoothing as an engine that owns smoot
 #### Scenario: Smoothing at a measured display lead
 - **WHEN** Smoothing predicts a hand moving at 1 m/s tracked at 60 fps, poses arrive 25 ms after capture and the page's display lead is 69 ms
 - **THEN** every draw until the next pose shows the wrist within 3 mm of where it is when the frame lights the panel
-- **AND** a pose too old for the limit is carried at most Prediction plus 61 ms past its capture
+
+#### Scenario: Smoothing's look-ahead follows the measured delay
+- **WHEN** Smoothing at a 69 ms display lead draws a pose far older than its window, tracked at 60 fps with poses 25 ms late or at 30 fps with poses 40 ms late
+- **THEN** the pose is carried to the window's limit: the delay plus 1.5 intervals, never under Prediction, plus 61 ms and half an interval of fade
 
 #### Scenario: Smoothing at the default display lead
 - **WHEN** the display lead is 8 ms or shorter
@@ -473,6 +476,10 @@ The shared registration path SHALL expose Smoothing as an engine that owns smoot
 #### Scenario: Smoothing glides a new pose in
 - **WHEN** Smoothing, told a 69 ms display lead, draws a recorded hand with a PC's own camera arrivals and draw times at tracking about 59 fps
 - **THEN** under 45% of the moving wrist's draws step under half or over 1.5 times its true step, with a step error under 6.5 mm and the wrist trailing under 12 mm
+
+#### Scenario: Smoothing at slower tracking
+- **WHEN** Smoothing, told a 69 ms display lead, draws that recorded hand with the PC's own camera arrivals and draw times and tracker passes long enough for tracking about 31 or 26 fps
+- **THEN** the moving wrist trails where it is when the frame lights the panel by no more than 1 mm beyond what the hand filter's wrist trails in the same replay
 
 ### Requirement: Correction distribution remains explicitly deferred
 
