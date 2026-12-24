@@ -218,6 +218,11 @@ test('control-panel runs one shard per matrix entry, each from its own balanced 
   assert.ok(job('node').includes("run: pnpm -r --no-bail --if-present --filter '!@xr-build/control-panel' --filter '!@xr-build/panel-bootstrap' test"));
 });
 
+test('control-panel shards are time-bounded so a hung test file cannot hold a runner for the 6-hour default', () => {
+  const jobSettings = job('control-panel').split(/^    steps:/m)[0];
+  assert.match(jobSettings, /^    timeout-minutes: 20$/m);
+});
+
 test('panel-bootstrap runs alone before the recursive run, which still reports when it fails', () => {
   const node = job('node');
   const alone = node.indexOf("      - id: panel-bootstrap\n        run: pnpm --filter @xr-build/panel-bootstrap test\n");
