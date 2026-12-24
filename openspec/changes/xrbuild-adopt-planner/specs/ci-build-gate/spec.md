@@ -69,6 +69,34 @@ A push to main SHALL plan with the shared planner's `main_push` mode: the tests 
 - **WHEN** the merged pull request or its run cannot be read
 - **THEN** the planner plans more tests and the heavy jobs are not skipped
 
+### Requirement: A ready pull request that adds an unarchived change plans no test job
+
+A ready pull request whose head adds a directory under `openspec/changes/` other than `archive` SHALL plan no test job until the delivery bot archives that change. `CI required` SHALL fail while the hold stands. A change already active on the base SHALL NOT hold a pull request.
+
+#### Scenario: Pull request adds an active change
+- **WHEN** a ready pull request adds `openspec/changes/<name>/`
+- **THEN** no test job runs and `CI required` fails
+
+#### Scenario: Finalization archives the change
+- **WHEN** the delivery bot archives the change and pushes its finalization commit
+- **THEN** the new head runs its planned jobs and `CI required` reports their result
+
+### Requirement: A new nightly failure bisects its failing test files
+
+Every failed scheduled run on main that has an earlier green scheduled run SHALL bisect up to five failing test files between that green run and the failing commit, running only each file, in the Windows triage job, bounded to 40 minutes. The triage comment SHALL name the first failing merge for each file, or say that the bisect was inconclusive and why. A file that does not fail at the failing commit, or does not pass at the green one, SHALL be reported inconclusive without bisecting.
+
+#### Scenario: A file breaks at one merge
+- **WHEN** a failing test file passes at the green commit and fails at the failing commit
+- **THEN** the comment names the first failing merge for that file
+
+#### Scenario: A repeat failure is bisected
+- **WHEN** a scheduled run fails while a `nightly-failure` pull request is open
+- **THEN** the triage comment on that pull request bisects the failing files the same way
+
+#### Scenario: The deadline passes
+- **WHEN** the shared 40-minute bound passes before a file's bisect ends
+- **THEN** the comment says that file's bisect was inconclusive
+
 ## REMOVED Requirements
 
 ### Requirement: Drafts run no control-panel shard job

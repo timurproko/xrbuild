@@ -3,7 +3,7 @@
 //   test at packages\control-panel\test\x.fixture.ts:92:1
 //   ✖ the test's name (2212.1196ms)
 // A failing job writes failed-tests.json (artifact `failed-tests-<job>`): `files`, the failing test files the shared nightly
-// triage bisects, and `records`, the evidence it quotes in the fix pull request.
+// triage bisects, and `records`, kept for a person reading the artifact.
 //
 //   node tools/pr-automation/failing-tests.mjs --job "<job name>" --out <file.json>
 //        (XRB_FAILED_TESTS_FILE: the NDJSON that tools/test-runner/run.mjs appended to during this job)
