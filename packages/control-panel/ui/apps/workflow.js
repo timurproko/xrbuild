@@ -13,7 +13,7 @@ import { GOVERNOR_TUNING, governorTuningPosition } from '../frame-governor-tunin
 import { versionFieldProblem } from '../package-version.js';
 import { $, projectUrl, state } from './core.js';
 import { allProjects, componentsPending, loadProjects } from './loading.js';
-import { RENDER_FIELD, adoptServedProject, applyAppRunSetting, applyRunOverride, applyRuntimeSettings, choicesForSurface, choosePlatform, effectivePublicationStatus, effectiveReleases, freshProject, identityModels, isPackagedHeadset, liveRows, lockSavedSettingsWhileRunning, openProjectTools, openReleaseMenu, packageModel, packageSetupSettledStatus, packageSetupStatus, platformFlow, platformModel, projectRunning, projectSurface, publicationKey, publicationModel, publishFromPage, publishTabShown, reanchorProjectTools, refreshPackageSetup, releaseLabel, releasesOf, runOverrides, runPin, runProject, saveAppHandPreset, savedManifest, selectProjectSurface, selected, setupKey, startPublicationJob, surfaceKey, syncPackageId, syncPlatformSlotWidths, wirePlatformDrag } from './detail.js';
+import { RENDER_FIELD, adoptServedProject, applyAppRunSetting, applyRunOverride, applyRuntimeSettings, choicesForSurface, choosePlatform, effectivePublicationStatus, effectiveReleases, freshProject, identityModels, isPackagedHeadset, liveRows, lockSavedSettingsWhileRunning, openProjectTools, openReleaseMenu, packageModel, packageSetupSettledStatus, packageSetupStatus, platformFlow, platformModel, projectRunning, projectSurface, publicationKey, publicationModel, publishFromPage, publishTabShown, reanchorProjectTools, refreshPackageSetup, releaseLabel, releasesOf, representProject, runOverrides, runPin, runProject, saveAppHandPreset, savedManifest, selectProjectSurface, selected, setupKey, startPublicationJob, surfaceKey, syncPackageId, syncPlatformSlotWidths, wirePlatformDrag } from './detail.js';
 import { FOLLOW_RENDERING, appSettingRun, clearAppSettingError, currentNumberValue, cursorScaleRange, discardNumberEdit, dropSettings, editRunParameter, hasAppSettingSlider, redrawSettingsCard, rememberCursorDot, rememberedCursorDot, runRowToggles, saveRunChoice, setGovernorTuningLive, settingsFocus, settingsHost, settingsManifestFor, showSettings, syncNumberSlider, wireNumberSlider } from './run-params.js';
 import { action, activity, api, ask, busyFields, confirmable, ensureRunSettings, renderSettingsStatus, report, buildSettings, settingsWriter, shownSettings, statusBar, withRunReceipt } from './api.js';
 import { closeMenu, placeMenu, publishedVersions, versionInputProblem, wireVersionField } from './menus.js';
@@ -640,6 +640,9 @@ export async function saveSettings(p, form, changedName, field = null) {
     if (publicationSave && state.savingPublication.get(p.id) === publicationSave) {
       state.savingPublication.delete(p.id);
       if (saved) adoptServedProject(p.id, saved);
+      // Other copies of the app show its publication again as the panel holds it; the form's own copy keeps what was typed
+      // or is rolled back by the caller.
+      else representProject(p.id, p);
       // The fields were locked while this saved. A projects load already under way can finish after this and draw nothing new,
       // so the card is drawn unlocked here.
       if (selected()?.id === p.id) renderDetail();
@@ -648,6 +651,9 @@ export async function saveSettings(p, form, changedName, field = null) {
   if (publicationSave) {
     state.publicationJobViews.delete(p.id);
     state.savingPublication.set(p.id, publicationSave);
+    // The page may hold a newer copy of this app than the one this form was drawn from (a projects read that landed and
+    // waits to be drawn). Presented before this save began, it would draw the old publisher until the save answers.
+    representProject(p.id, p);
     p.manifest = m;
     p.publication = { ...previousPublication, status: publicationSave.status };
   }
