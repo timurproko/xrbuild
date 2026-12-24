@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import path from 'node:path';
 import {test} from 'node:test';
-import {monitorNames,monitorTargetKey,listMonitors} from '../src/monitors.ts';
+import {onTeardown,temporaryDirectory} from '@xr-build/test-runner/temp';
+import {monitorNames,monitorTargetKey,listMonitors,readMonitorScript} from '../src/monitors.ts';
 
 const screen={index:0,device:'\\\\.\\DISPLAY5',name:'',primary:true,width:1920,height:1080};
 test('monitor labels preserve routing identities and indices while naming confirmed internal panels',()=>{
@@ -39,4 +42,22 @@ test('invalid probe rows are discarded and singleton Windows JSON remains suppor
 test('Windows display enumeration returns human-readable labels without changing monitor configuration', {skip:process.platform!=='win32',timeout:15000},async()=>{
   const monitors=await listMonitors();
   for(const monitor of monitors){assert.ok(monitor.name);assert.notEqual(monitor.name,monitor.device);assert.ok(Number.isInteger(monitor.index));}
+});
+test('a screen read past its limit ends the processes PowerShell started, so none keeps a TEMP file open', {skip:process.platform!=='win32',timeout:30000},async t=>{
+  // Intent (bug fix): a slow read used to end PowerShell alone. The C# compiler Add-Type had started kept its output
+  // files in TEMP open, and the CI test runner could not remove its run folder (EBUSY) after every test passed.
+  // ping.exe stands in for that compiler: PowerShell starts it with its output redirected to a file in TEMP.
+  const dir=await temporaryDirectory(t,{prefix:'monitors'});
+  const held=path.join(dir,'held.out'),started=path.join(dir,'child.pid'),script=path.join(dir,'slow-read.ps1');
+  await fs.writeFile(script,[
+    `$child = Start-Process -FilePath ping.exe -ArgumentList '-n','120','127.0.0.1' -RedirectStandardOutput '${held}' -NoNewWindow -PassThru`,
+    `Set-Content -LiteralPath '${started}' -Value $child.Id`,
+    'Start-Sleep -Seconds 120',
+  ].join('\n'));
+  let pid=0;
+  onTeardown(t,()=>{ if(pid) try{process.kill(pid);}catch{/* the read has already ended it */} });
+  assert.deepEqual(await readMonitorScript(script,5000),[]);
+  pid=Number(await fs.readFile(started,'utf8').catch(()=>assert.fail('PowerShell had not started its child within the 5 s limit')));
+  await fs.rm(held);
+  assert.throws(()=>process.kill(pid,0),{code:'ESRCH'});
 });
