@@ -846,9 +846,9 @@ The Session card SHALL show the fields an app publishes on its `app.in-use` topi
 - **WHEN** a desktop package is built with that input selected
 - **THEN** its host config carries the same lines for the selected inputs only
 
-### Requirement: The Performance card shows Hand to display and Hand drops
+### Requirement: The FPS card shows Hand to display and Hand drops
 
-The Performance card SHALL show Hand to display and then Hand drops after Hand latency. Hand to display SHALL be the median over the last second from a tracked hand's camera frame arrival to the display refresh that shows it. Hand drops SHALL count, over the last minute, the times a tracked hand went missing from the tracker's results and came back within the page's hold.
+The FPS card SHALL show Hand to display and then Hand drops after Hand latency. Hand to display SHALL be the median over the last second from a tracked hand's camera frame arrival to the display refresh that shows it. Hand drops SHALL count, over the last minute, the times a tracked hand went missing from the tracker's results and came back within the page's hold.
 
 #### Scenario: Measured run
 - **WHEN** an app with hands runs on a host that measures its display delay
