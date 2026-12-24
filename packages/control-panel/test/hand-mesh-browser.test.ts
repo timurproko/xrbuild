@@ -48,6 +48,8 @@ test('Hands post-processing autosaves independently through real profile APIs an
       let state = await readHandsState(core, workspace);
       assert.deepEqual(state.provider, { owner: 'core', id: 'simulated' }); assert.equal(state.profile.sizeFactor, 1);
       assert.deepEqual((state.raw.postprocessing as any).settings['workspace:example/surface'].values, { quality: 'low', iterations: 2, normals: false });
+      // Intent: a bug fix. A select setting is a dropdown whose button must show the saved choice and the field's lock.
+      assert.deepEqual(await evaluate(`(()=>{const b=document.querySelector('[data-mesh-field="quality"]').closest('.dropdown').querySelector('.dropdown-btn');return [b.textContent.trim(),b.disabled];})()`), ['Low', false]);
       assert.equal(await evaluate(`document.querySelector('[data-mesh-field="iterations"]').value`), '4', 'unfinished plugin number survived another commit');
       await evaluate(`document.querySelector('[data-mesh-field="iterations"]').dispatchEvent(new Event('change',{bubbles:true}))`);
       await wait(`document.querySelector('#hands-postprocessing-root').dataset.dirty==='false'`);
@@ -61,6 +63,9 @@ test('Hands post-processing autosaves independently through real profile APIs an
       await saveHandsState(core, workspace, null, state.revision);
       await choose('workspace:example/surface');
       assert.equal((await readHandsState(core, workspace)).provider, null);
+      // Intent: a bug fix. A select setting of a plugin that cannot run is locked, and its dropdown button must be too.
+      await fs.unlink(path.join(plugin, 'runtime.exe'));
+      await wait(`document.querySelector('[data-mesh-field="quality"]').closest('.dropdown').querySelector('.dropdown-btn').disabled`);
       await fs.unlink(manifest);
       await wait(`document.querySelector('#hands-postprocessing-root').hidden`);
       assert.equal((await readHandsState(core, workspace)).raw.postprocessing && (await readHandsState(core, workspace)).provider, null);

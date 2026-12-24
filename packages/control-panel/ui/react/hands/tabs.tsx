@@ -1,9 +1,8 @@
-// The Hands side panel's tab strip and its "more tabs" menu. The strip draws its finished markup (the icon and label
-// spans the compact layout switches between); selection stays with the adjustment editor, which adopts the strip.
-import { useSyncExternalStore } from 'react';
-import { iconSvg, type XrbIconName } from '../../design-system.js';
+// The Hands side panel's tab strip and its "more tabs" menu, drawn by the shared Tabs component. The page's controller
+// keeps the selected tab and what the layout moved into the menu; this only draws them and reports a choice.
+import { useRef } from 'react';
 import { MenuItem, Popover } from '../composites/index.ts';
-import { createStore } from '../store.ts';
+import { Tabs, type TabModel, type XrbIconName } from '../design-system/index.ts';
 
 export interface HandsTabSpec { key: string; label: string; icon: XrbIconName }
 export const HANDS_TABS: readonly HandsTabSpec[] = [
@@ -13,39 +12,41 @@ export const HANDS_TABS: readonly HandsTabSpec[] = [
   { key: 'post', label: 'Layers', icon: 'layers' },
 ];
 
-/** The tabs the layout moved into the "more" menu, in tab order. */
-export interface OverflowModel { items: Array<{ key: string; label: string }> }
-export const overflowStore = createStore<OverflowModel>();
-const NO_ITEMS: OverflowModel['items'] = [];
-const overflowItems = () => overflowStore.getSnapshot().model?.items ?? NO_ITEMS;
+export interface HandsTabsProps {
+  selected: string;
+  onSelect(key: string, options?: { focus?: boolean }): void;
+  /** The tabs the layout moved into the "more" menu, in tab order. */
+  overflow?: ReadonlyArray<{ key: string; label: string }>;
+  dots?: Record<string, { dot: 'warning' | 'neutral'; label: string } | undefined>;
+  tabs?: readonly HandsTabSpec[];
+}
 
-function TabMore() {
-  const items = useSyncExternalStore(overflowStore.subscribe, overflowItems, () => NO_ITEMS);
-  const choose = (key: string, close: () => void) => {
-    close();
-    const tab = document.querySelector<HTMLElement>(`.hands-adjustment-tabs > [role="tab"][data-tab="${key}"]`);
-    if (tab) { tab.hidden = false; tab.click(); tab.focus(); }
+/**
+ * The strip. hands-layout.js measures it: it shows every tab, switches the strip to icons and hides tabs by writing `hidden`
+ * and `data-icon-tabs` itself, since a measurement cannot wait for a redraw. The menu lists the tabs it hid.
+ */
+export function HandsTabs({ selected, onSelect, overflow = [], dots = {}, tabs = HANDS_TABS }: HandsTabsProps) {
+  const buttons = useRef(new Map<string, HTMLButtonElement | null>());
+  const models: TabModel[] = tabs.map(tab => ({
+    key: tab.key, label: tab.label, icon: tab.icon, dot: dots[tab.key]?.dot, dotLabel: dots[tab.key]?.label,
+    props: { 'data-tab-label': tab.label, ref: (node: HTMLButtonElement | null) => { buttons.current.set(tab.key, node); } } as TabModel['props'],
+  }));
+  // A tab the layout hid is shown by it again once it is the selected one; the focus waits for that redraw.
+  const choose = (key: string) => {
+    onSelect(key, { focus: true });
+    requestAnimationFrame(() => buttons.current.get(key)?.focus());
   };
-  // hands-layout.js measures with the control shown and hidden, so it owns `hidden` on the wrapper; React sets it once.
   return (
-    <Popover icon="more" label="More tabs" wrapperClassName="hands-tab-more" hiddenAtFirst watch={items}>
-      {close => items.map(item => <MenuItem key={item.key} onClick={() => choose(item.key, close)}>{item.label}</MenuItem>)}
-    </Popover>
+    <Tabs label="Hand adjustments" stripId="hands-adjustments" className="hands-adjustment-tabs" tabs={models} selected={selected} onSelect={key => onSelect(key)}
+      overflow={<TabMore items={overflow} onChoose={choose} />} />
   );
 }
 
-/** The strip, with `selected` marking the tab shown at first paint (later selection belongs to the adjustment editor). */
-export function HandsTabs({ selected, tabs = HANDS_TABS }: { selected: string; tabs?: readonly HandsTabSpec[] }) {
+/** The menu of tabs that did not fit. The layout owns `hidden` on the wrapper: it measures with the control shown and hidden. */
+function TabMore({ items, onChoose }: { items: ReadonlyArray<{ key: string; label: string }>; onChoose(key: string): void }) {
   return (
-    <div className="xrb-tabs hands-adjustment-tabs" role="tablist" aria-label="Hand adjustments" data-xrb-tabs-id="hands-adjustments">
-      {tabs.map(tab => (
-        <button key={tab.key} type="button" className="xrb-tab" role="tab" data-tab={tab.key} aria-selected={selected === tab.key} tabIndex={selected === tab.key ? 0 : -1}
-          aria-label={tab.label} data-tab-label={tab.label}>
-          <span className="xrb-tab-icon" dangerouslySetInnerHTML={{ __html: iconSvg(tab.icon) }} />
-          <span className="xrb-tab-label">{tab.label}</span>
-        </button>
-      ))}
-      <TabMore />
-    </div>
+    <Popover icon="more" label="More tabs" wrapperClassName="hands-tab-more" hiddenAtFirst watch={items}>
+      {close => items.map(item => <MenuItem key={item.key} onClick={() => { close(); onChoose(item.key); }}>{item.label}</MenuItem>)}
+    </Popover>
   );
 }

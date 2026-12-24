@@ -103,21 +103,31 @@ How React and the existing scripts share a page:
 
 ### The Hands page
 
-`hands.html` holds the head, the import map and an empty `#hands-app`; `ui/react/hands/boot.tsx` draws the page into it before
-`hands.js` runs. `#hands-app` is `display: contents`, so the header and workspace lay out as the body's children.
+`hands.html` holds the head, the import map and an empty `#hands-app`; `ui/react/hands/boot.tsx` mounts `HandsPage` into it
+before `hands.js` runs. `#hands-app` is `display: contents`, so the header and workspace lay out as the body's children.
 
-- The page is **not** a `data-react-root`. Its selects, number fields and ranges are still enhanced by the design system, and the
-  controllers read them as native form controls (`#hands-provider`, `change` events, `.options`). A tree drawn with `drawInto`
-  (`ui/react/draw.tsx`: createRoot and flushSync) is rendered once and never again, so what an enhancer or a controller changes
-  in it (hidden, values, `aria-selected`) is not overwritten.
-- The controllers (`hands.js`, `hands-adjustments.js`, `hands-postprocessing.js`, `hands-layers.js`, `hands-layout.js`) adopt the
-  drawn nodes by id and data attribute. Their forms come from `drawAdjustmentsForm`, `drawPostprocessingForm`, `drawLayersFrame`
-  and the other `draw*` helpers in `ui/react/hands/`; none builds markup from a string.
-- Parts whose shape changes with state are store-driven: the Display widget and the Display tab's switches (`publishDisplay`),
-  the More tabs menu (`overflowStore`, published by `hands-layout.js`) and the declared setting fields of a post-processing plugin.
-- A `.js` module that a Node test imports cannot import a `.tsx` file; let its caller draw the markup, or import it dynamically.
-- Test the drawn markup with `renderHands` (`test/helpers/hands-markup.ts`), which renders a component to static HTML. A fixture
-  server that serves `ui/` files uses `serveUiFile` (`test/helpers/ui-files.ts`) so `.tsx` files and React load as in the panel.
+- The page is **one `data-react-root`**. Its dropdowns, number fields with sliders, swatches, switches, tabs and recovery blocks are
+  the design-system primitives and composites (`Select`, `NumberSlider`, `Swatch`, `Checkbox`, `Tabs`, `Recovery`), drawn finished.
+  A dropdown is a hidden input (`#hands-provider`, `#hands-object`, `#hands-animation`) beside its button; a controller reads
+  `.value` and the `change` event, and the choices live in the owner's `data-options`, never in `<option>` nodes.
+- The page's state is a store (`react/hands/page-state.ts`: `updateHandsPage`, `currentHandsPage`, `useHandsPage`). Controllers
+  publish models (provider choices, recovery, dots, overflow, fullscreen, the active tab) and receive changes through the model's
+  `on` callbacks; `hands/tabs.tsx` and the other page files never query the document (`test/hands-page-components.test.ts`).
+- The adjustment, post-processing and layer editors (`hands-adjustments.js`, `hands-postprocessing.js`, `hands-layers.js`) are
+  state machines that still adopt their controls by data attribute under persistent roots built from the same primitives
+  (`AdjustmentsForm`, `PostprocessingForm`, `LayersFrame`, shared with the Apps Hands dialog). The Add layer dropdown and its empty
+  states are published through `publishLayerPicker`.
+- Islands a controller owns stay plain DOM inside the root and carry `data-react-island`: the three.js canvas, the header run control
+  and frame-rate dock, the view's run and frame-rate slots, and the fullscreen button. The marker lets the enhancers work
+  inside them and React renders them once; `hands-presets.js` adds one more, the presets slot, to the tab strip. `hands-layout.js` still measures the header and writes `hidden` and
+  `data-icon-tabs` itself.
+- A script draws a React tree into a host element it owns with `mountInto(host, node)` (`react/mount.tsx`), which draws once as a root and returns what
+  removes it. `drawInto` (`react/draw.tsx`) stays for the dialogs and menus that enhancers still finish; the Hands page uses neither's old contract.
+- A `.js` module that a Node test imports cannot import a `.tsx` file; pass it the page's callbacks instead (`hands-live-controls.js`
+  takes `page`), or import it dynamically.
+- Test the markup with `renderHands` (`test/helpers/hands-markup.ts`), which renders a component to static HTML. A browser test
+  reads a provider's choices through `test/helpers/hands-provider.ts`. A fixture server that serves `ui/` files uses
+  `serveUiFile` (`test/helpers/ui-files.ts`) so `.tsx` files and React load as in the panel.
 - The prerequisite setup view (`mesh-setup-view.js`) keeps its own markup: it is bundled for the packaged setup with pinned bytes.
 
 ### Composites
@@ -126,7 +136,7 @@ How React and the existing scripts share a page:
 
 - `Dialog`, `DialogHeader`, `DialogClose`: the titled header with the corner close button the ask, Hands adjust, Debug overlay, icon studio and progress dialogs share. The `<dialog>` element belongs to the page.
 - `ProgressDialog` and `ProgressStatus`: the Rebuild/Update dialog and the job progress dialog, and the status header of the setup checklists and Session closed. Buttons are always Cancel, Retry, Restart, Close. Autoclose on finish is `panel.progressAutoclose`; an older `panel.rebuildAutoclose` value is carried over once. `preparation-progress.js` and `mesh-setup-view.js` keep their own header markup (the first is served without React, the second has pinned bytes).
-- `PropertyField` and `FormField`: one renderer for a declared setting (`boolean`, `select`, `text`, `number`, `range`, `color`). A boolean is a switch that names On and Off. `surface="drawn"` is for the Hands page, whose markup design-system.js finishes after it is drawn.
+- `PropertyField` and `FormField`: one renderer for a declared setting (`boolean`, `select`, `text`, `number`, `range`, `color`). A boolean is a switch that names On and Off. `surface="drawn"` is for plain markup that design-system.js finishes after it is drawn; only the design gallery's sample uses it now. A number with `rangeAttributes` draws a `NumberSlider`.
 - `Menu`, `MenuItem`, `MenuLink`, `Popover`, `SearchField`, `EmptyState` and `NameEditor`.
 
 The panel has no React notification or context menu yet (`toast.js` and the context-menu handlers are scripts), so the composites have none. Every state is in the design gallery's **Composites** case (`ui/design-system/react-composites.tsx`).

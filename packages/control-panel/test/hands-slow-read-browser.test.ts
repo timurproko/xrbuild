@@ -29,7 +29,7 @@ test('Hands receives its data and its tabs switch when each read takes longer th
 
 // Intent: a page that shows is ready, so a tab chosen as soon as Hands shows switches to it. A Layers tab click made right
 // after the page showed was lost on hosted CI: the page showed after its first state read although the read the event
-// stream's first run message started had overtaken it, and the editors that switch tabs mount only from the newer read.
+// stream's first run message started had overtaken it, and the provider choices and editors come only from the newer read.
 test('Hands shows only once its tabs switch when a newer state read overtakes the first', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
   const root = await temporaryDirectory(t, { prefix: 'hands-overtaken' }), app = createServer({ repo: REPO, workspace: root, port: await freePort() });
   app.panel.nativeProviders = async () => ({ providers: [], error: null, rejected: [] }); app.server.listen(app.port, '127.0.0.1'); await once(app.server, 'listening');

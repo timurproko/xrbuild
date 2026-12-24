@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, type HTMLAttributes, type ReactNode } from 'react';
 import { drawDropdown } from '../../design-system.js';
 import { Field } from './field.tsx';
 import { tip } from './tooltip.tsx';
@@ -32,6 +32,18 @@ export interface SelectModel {
   compact?: boolean;
   fitOptions?: boolean;
   alignEnd?: boolean;
+  /** A multiple choice shows this word whatever is chosen (the View menu); without it the button names the choice. */
+  summary?: string;
+  /** Group titles by option value: the list shows a heading where the group changes. */
+  groups?: Record<string, string>;
+  /** Option values drawn as already chosen (a layer added elsewhere) without being the field's value. */
+  checked?: string[];
+  /** The dropdown's own element: its id, `hidden`, and the handlers that run before it opens. */
+  owner?: Omit<HTMLAttributes<HTMLDivElement>, 'children' | 'className'> & Record<`data-${string}`, string | undefined>;
+  /** Hears the value (a JSON list for a multiple choice) each time the person picks; a value a script sets is not reported. */
+  onChange?(value: string): void;
+  /** A list of commands (Add layer): a pick is reported, then the field goes back to its own value and the button to its own label. */
+  momentary?: boolean;
 }
 
 /**
@@ -40,18 +52,31 @@ export interface SelectModel {
  * button has no React children for that reason: the script owns what is inside it.
  */
 export function Select(model: SelectModel) {
-  const owner = useRef<HTMLDivElement>(null);
+  const owner = useRef<HTMLDivElement>(null), input = useRef<HTMLInputElement>(null), heard = useRef(model.onChange), momentary = useRef(model.momentary);
+  heard.current = model.onChange; momentary.current = model.momentary;
   const { name, options, labels = {}, multiple, busyLabel } = model;
   const invalid = model.error ? true : undefined, variant = model.compact || model.fitOptions || model.alignEnd;
   useLayoutEffect(() => { if (owner.current && !busyLabel) drawDropdown(owner.current); });
+  // The dropdown script writes the hidden input and fires a native change; React's onChange does not hear a hidden input.
+  useEffect(() => {
+    const field = input.current;
+    if (!field) return;
+    const report = () => {
+      const chosen = field.value;
+      if (momentary.current) { field.value = field.defaultValue; if (owner.current) drawDropdown(owner.current); }
+      heard.current?.(chosen);
+    };
+    field.addEventListener('change', report);
+    return () => field.removeEventListener('change', report);
+  }, []);
   const value = multiple ? JSON.stringify(model.value) : String(model.value ?? '');
   return (
-    <div ref={owner} className={join('dropdown', variant && 'xrb-select', model.fitOptions && 'xrb-select-fit-options', model.compact && 'xrb-select-compact', model.alignEnd && 'xrb-select-align-end')} aria-busy={model.busy ? true : undefined}
+    <div ref={owner} className={join('dropdown', variant && 'xrb-select', model.fitOptions && 'xrb-select-fit-options', model.compact && 'xrb-select-compact', model.alignEnd && 'xrb-select-align-end')} aria-busy={model.busy ? true : undefined} {...model.owner}
       data-options={options.join('|')} data-disabled={model.disabledOptions?.length ? model.disabledOptions.join('|') : undefined}
       data-default={model.defaultLabel ?? ''} data-placeholder={model.placeholder || undefined} data-labels={JSON.stringify(labels)}
       data-marks={model.marks ? JSON.stringify(model.marks) : undefined} data-details={model.details ? JSON.stringify(model.details) : undefined}
-      data-raw={model.raw ? '1' : undefined} data-multi={multiple ? '1' : undefined} data-live={multiple ? '1' : undefined} {...tip(model.title)}>
-      <input type="hidden" name={name} defaultValue={value} aria-invalid={invalid} {...(model.attributes as object)} />
+      data-summary={model.summary} data-groups={model.groups ? JSON.stringify(model.groups) : undefined} data-checked={model.checked ? model.checked.join('|') : undefined} data-raw={model.raw ? '1' : undefined} data-multi={multiple ? '1' : undefined} data-live={multiple ? '1' : undefined} {...tip(model.title)}>
+      <input ref={input} type="hidden" name={name} defaultValue={value} aria-invalid={invalid} {...(model.attributes as object)} />
       {busyLabel
         ? <button key="busy" type="button" className="dropdown-btn" aria-haspopup="listbox" aria-expanded="false" aria-busy="true" aria-labelledby={model.labelledBy} disabled><span className="xrb-option-label">{busyLabel}</span></button>
         : <button key="ready" type="button" className="dropdown-btn" aria-haspopup="listbox" aria-expanded="false" aria-invalid={invalid} aria-labelledby={model.labelledBy} disabled={model.disabled} {...model.buttonAttributes} />}

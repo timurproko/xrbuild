@@ -28,7 +28,7 @@ export type Property =
 
 /**
  * `react` draws the finished controls (a dropdown, a number with steppers) because React owns the subtree; `drawn` is for
- * a page whose markup design-system.js finishes after it is drawn (the Hands page, until it is a React root), so a select
+ * a page whose markup design-system.js finishes after it is drawn (the design gallery's plain-markup sample), so a select
  * and a number are the plain elements the script enhances.
  */
 export type Surface = 'react' | 'drawn';
@@ -78,6 +78,13 @@ export function PropertyField({ property, surface = 'react' }: { property: Prope
         <input type="number" aria-label={label} {...link} {...bounds} step={step} required />
         <input type="range" className="xrb-range" aria-label={`${label} slider`} {...bounds} step={step} {...(property.rangeAttributes as object)} />
       </span>
+    </FormField>;
+  }
+  if (property.rangeAttributes) {
+    // The number is the form field; the slider beside it mirrors it, and carries the attributes a script finds it by.
+    return <FormField label={label} hint={hint} error={error}>
+      <NumberSlider className="hands-number-row" label={label} name={name} {...bounds} step={property.step ?? 'any'} defaultValue={property.value} required disabled={disabled} invalid={!!error}
+        numberProps={{ 'aria-label': label, ...(link as object) }} sliderProps={{ 'aria-label': `${label} slider`, ...(property.rangeAttributes as object) }} />
     </FormField>;
   }
   return <FormField label={label} hint={hint} error={error}>

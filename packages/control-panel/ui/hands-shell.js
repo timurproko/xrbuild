@@ -1,6 +1,7 @@
 import { enhanceSelects, installDropdowns, installTabs, installIcons, installTooltips, installWorkspaceLayout, installOverlayScrollbars, installRanges, iconSvg } from './design-system.js';
 import { installFullscreenScreenMenu } from './fullscreen-screens.js';
 import { openViewWindow } from './hands-view-window.js';
+import { currentHandsPage, updateHandsPage } from './react/hands/page-state.ts';
 
 const TEXT_FIELD = 'input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"], [type="button"], [type="submit"], [type="reset"], [type="file"], [type="image"], [type="hidden"]), textarea, select, [contenteditable]:not([contenteditable="false"])';
 
@@ -27,12 +28,9 @@ export function mountHandsShell(view) {
       select(tabs[next]); tabs[next].focus();
     }, { signal });
   }
-  document.getElementById('hands-view-reset').addEventListener('click', () => view?.resetView(), { signal });
-  document.getElementById('hands-view-options').addEventListener('change', event => view?.setViewOptions(JSON.parse(event.target.value)), { signal });
   // Fullscreen holds the whole workspace (view, splitter and side panel), so the side panel can open beside the view
   // with its menus, which attach inside the fullscreen element; it starts hidden on every entry.
   const workspace = document.getElementById('hands-workspace'), viewport = document.getElementById('hands-viewport'), button = document.getElementById('hands-fullscreen');
-  const sidebarToggle = document.getElementById('hands-sidebar-toggle');
   // The open side panel floats over the view's right edge, above the Display card's corner. A panel tall enough to
   // reach the card would cover it, so the card then sits left of the panel, on the same bottom line. Whether it reaches
   // is judged from where the card's corner would be (the view and the card's height), never from where the card is
@@ -50,19 +48,13 @@ export function mountHandsShell(view) {
   const placement = new ResizeObserver(placeDisplay);
   for (const element of [viewport, panel, displayCard]) placement.observe(element);
   signal.addEventListener('abort', () => placement.disconnect());
-  const showSidebar = open => {
-    workspace.toggleAttribute('data-sidebar-open', open);
-    sidebarToggle.innerHTML = iconSvg('sidebar');
-    sidebarToggle.setAttribute('aria-label', open ? 'Hide sidebar' : 'Show sidebar');
-    sidebarToggle.setAttribute('aria-expanded', String(open));
-    placeDisplay();
-  };
-  sidebarToggle.addEventListener('click', () => showSidebar(!workspace.hasAttribute('data-sidebar-open')), { signal });
+  // The page draws the sidebar button and the workspace's open state from its model; this owns when they change.
+  const showSidebar = open => { updateHandsPage({ fullscreen: { ...currentHandsPage().fullscreen, sidebarOpen: open } }); placeDisplay(); };
+  updateHandsPage({ on: { ...currentHandsPage().on, toggleSidebar: () => showSidebar(!currentHandsPage().fullscreen.sidebarOpen) } });
   let controlHome = null, wasActive = false;
   const sync = () => {
     const active = document.fullscreenElement === workspace, detached = !!away;
-    if (active !== wasActive) { wasActive = active; showSidebar(false); }
-    sidebarToggle.hidden = !active;
+    if (active !== wasActive) { wasActive = active; updateHandsPage({ fullscreen: { active, sidebarOpen: false } }); placeDisplay(); }
     // The whole run control (Start/Stop, Pause and status in one pill) moves into the fullscreen viewport and back.
     const control = document.querySelector('.hands-header-run'), slot = viewport.querySelector('.hands-view-run');
     if (control && slot) {
@@ -74,7 +66,7 @@ export function mountHandsShell(view) {
     button.innerHTML = iconSvg('fullscreen');
     button.setAttribute('aria-label', detached ? 'Bring the view back' : active ? 'Exit fullscreen' : 'Enter fullscreen');
   };
-  const report = work => void work.catch(error => { const output = document.getElementById('hands-view-error'); output.textContent = error.message; output.hidden = false; });
+  const report = work => void work.catch(error => updateHandsPage({ viewError: error.message }));
   // Left click opens on the chosen display (the primary one by default); right click picks another connected display.
   // "Keep panel here" shows only the view, in its own window on that display, and leaves this page where it is.
   let away = null;

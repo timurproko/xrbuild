@@ -7,7 +7,11 @@ import { setHeaderRunStatus as setRunStatus } from './run-status.js';
 import { setRunControlTarget } from './run-control-target.js';
 const key = source => source ? `${source.owner}/${source.id}` : '';
 /** Only acquisition controls: no source writes, status paragraphs, recorder or adjustment editor. */
-export function mountHandsLiveControls({ session, view, load, provider = document.getElementById('hands-provider'), onTracking = () => {} }) {
+/**
+ * `page` is how the controls reach the Hands page's model: `animationValues`, the clips the field offers; `patchAnimation(patch)`,
+ * the clip field's visibility, value and lock; `openSetup()`, the Setup tab. Without a page (a bare fixture) they do nothing.
+ */
+export function mountHandsLiveControls({ session, view, load, provider = document.getElementById('hands-provider'), onTracking = () => {}, page = {} }) {
   const root = document.getElementById('hands-session-actions') ?? document.createElement('div');
   root.id = 'hands-session-actions'; root.className = 'hands-session-actions'; root.hidden = false;
   // Adopt the page's Start and status (shown disabled before this loads) so nothing appears or disappears.
@@ -27,13 +31,13 @@ export function mountHandsLiveControls({ session, view, load, provider = documen
     for (const label of ['Start', 'Stop']) { setRunButtonLabel(button, label); widest = Math.max(widest, button.getBoundingClientRect().width); }
     widest = Math.max(widest, document.getElementById('hands-view-reset')?.getBoundingClientRect().width ?? 0);
     setRunButtonLabel(button, current); if (widest) button.style.minWidth = `${widest}px`; };
-  provider.title = 'Provider changes are saved for the next Start or app launch; the active session is not switched.';
   let status = { phase: 'not-started' }, data = null, supported = true, starting = false, stopping = false, closed = false, polling = false, generation = 0, blockedReason = '', pausing = false;
   const rates = document.getElementById('hands-tracking-fps');
   // Synthetic hands' clip: shown only for that provider, remembered per browser; a change restarts a running session.
-  const animation = document.getElementById('hands-animation') ?? document.createElement('select'), animationField = document.getElementById('hands-animation-field');
-  try { const saved = localStorage.getItem('xrb.hands.syntheticAnimation'); if (saved && [...animation.options].some(o => o.value === saved)) animation.value = saved; } catch { /* storage unavailable */ }
-  const showAnimation = () => { if (animationField) animationField.hidden = provider.value !== 'core/simulated'; };
+  const animation = document.getElementById('hands-animation') ?? document.createElement('input');
+  const patchAnimation = patch => page.patchAnimation?.(patch);
+  try { const saved = localStorage.getItem('xrb.hands.syntheticAnimation'); if (saved && page.animationValues?.includes(saved)) { animation.value = saved; patchAnimation({ value: saved }); } } catch { /* storage unavailable */ }
+  const showAnimation = () => patchAnimation({ visible: provider.value === 'core/simulated' });
   function render() {
     if (closed) return;
     lockWidth();
@@ -48,7 +52,7 @@ export function mountHandsLiveControls({ session, view, load, provider = documen
     if (button.textContent !== buttonLabel || !button.classList.contains('xrb-run-button')) setRunButtonLabel(button, buttonLabel);
     // Start stays clickable when only the provider is missing or unavailable; a click explains why instead.
     button.disabled = !!data?.runtime || stopping || !cleanupPending && (stoppingNow || !active && (!data || !view?.profile || phase === 'occupied' && !status.takeoverAvailable || !!view?.replaying));
-    animation.disabled = !!data?.runtime;
+    patchAnimation({ disabled: !!data?.runtime });
     blockedReason = !active && !cleanupPending ? unavailable : '';
     if (!blockedReason) closeToast('hands-start-blocked');
     // The header is the run's lifecycle; how tracking is going (waiting, no hands, stalled, dropped) shows in Display.
@@ -69,9 +73,8 @@ export function mountHandsLiveControls({ session, view, load, provider = documen
   // Why Start cannot run right now. Start stays clickable; a click shows the reason as a toast with Open Setup, which
   // closes by itself once Start can run.
   function explainBlocked() {
-    const setup = document.querySelector('.hands-adjustment-tabs [data-tab="setup"]');
     toast({ id: 'hands-start-blocked', title: "Hands can't start", message: blockedReason, tone: 'warn', timeoutMs: 0,
-      actions: setup ? [{ label: 'Open Setup', onClick: () => setup.click() }] : [] });
+      actions: [{ label: 'Open Setup', onClick: () => page.openSetup?.() }] });
   }
   function update(next) { status = next.phase === 'retired' ? { ...next, phase: next.reason ? 'failed' : 'stopping' } : next; render(); }
   const unsubscribe = session.subscribeLifecycle(update);

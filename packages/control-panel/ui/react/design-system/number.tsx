@@ -1,4 +1,4 @@
-import type { ChangeEvent, InputHTMLAttributes } from 'react';
+import type { ChangeEvent, InputHTMLAttributes, ReactNode } from 'react';
 import { join, type Size } from './types.ts';
 
 export interface NumberInputProps extends Omit<InputHTMLAttributes<HTMLInputElement>, 'type' | 'size'> {
@@ -42,7 +42,7 @@ export interface NumberSliderProps {
   max?: number;
   step?: number | 'any';
   /** Controlled: both inputs show `value` and report each change through `onChange`. Leave it out for an uncontrolled pair. */
-  value?: number;
+  value?: number | '';
   defaultValue?: number | string;
   onChange?(value: number): void;
   disabled?: boolean;
@@ -57,10 +57,12 @@ export interface NumberSliderProps {
   numberProps?: PartProps;
   sliderProps?: PartProps;
   unitProps?: DataAttributes;
+  /** A control after the slider in its own column (a colour swatch). */
+  after?: ReactNode;
 }
 
 /** A number with its slider in one grid row (`xrb-number-slider`): the number is the form field, the slider mirrors it. */
-export function NumberSlider({ label, name, min, max, step, value, defaultValue, onChange, disabled, required, invalid, unit, className, fill, numberProps, sliderProps, unitProps }: NumberSliderProps) {
+export function NumberSlider({ label, name, min, max, step, value, defaultValue, onChange, disabled, required, invalid, unit, className, fill, numberProps, sliderProps, unitProps, after }: NumberSliderProps) {
   const bounds = { min, max, step };
   const controlled = value !== undefined;
   const state = controlled ? { value, onChange: (event: ChangeEvent<HTMLInputElement>) => onChange?.(event.currentTarget.valueAsNumber) } : { defaultValue };
@@ -69,6 +71,7 @@ export function NumberSlider({ label, name, min, max, step, value, defaultValue,
       <NumberInput label={label} name={name} aria-label={`${label} value`} {...bounds} {...state} disabled={disabled} required={required} invalid={invalid} {...numberProps} />
       <Slider aria-label={label} {...bounds} {...state} disabled={disabled} fill={fill} {...sliderProps} />
       {unit ? <span data-xrb-slider-unit="" aria-hidden="true" {...unitProps}>{unit}</span> : null}
+      {after}
     </span>
   );
 }

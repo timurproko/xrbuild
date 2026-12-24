@@ -1,11 +1,26 @@
 import type { HTMLAttributes, ReactNode } from 'react';
 import { join } from './types.ts';
 
+export interface CollapseButtonProps {
+  name: string;
+  controls: string;
+  collapsed: boolean;
+  onToggle?(): void;
+  label: string;
+  id?: string;
+  className?: string;
+  /** The words of the accessible name and the hint, in the order fold and unfold: "Hide" and "Show" where a box says so. */
+  verbs?: [fold: string, unfold: string];
+  /** Attributes a script reads the chevron by (`data-layer-collapse`). */
+  attributes?: Record<string, string | undefined>;
+}
+
 /** The chevron that folds a card or a list section; only it toggles, and the owner keeps the choice. */
-export function CollapseButton({ name, controls, collapsed, onToggle, label }: { name: string; controls: string; collapsed: boolean; onToggle(): void; label: string }) {
+export function CollapseButton({ name, controls, collapsed, onToggle, label, id, className, verbs = ['Collapse', 'Expand'], attributes }: CollapseButtonProps) {
+  const verb = verbs[collapsed ? 1 : 0];
   return (
-    <button type="button" className="xrb-icon-button card-collapse" data-collapse={name} aria-controls={controls} aria-expanded={!collapsed}
-      aria-label={`${collapsed ? 'Expand' : 'Collapse'} ${label}`} data-tooltip={collapsed ? 'Expand' : 'Collapse'}
+    <button type="button" id={id} className={join('xrb-icon-button card-collapse', className)} data-collapse={name} aria-controls={controls} aria-expanded={!collapsed}
+      aria-label={`${verb} ${label}`} data-tooltip={verb} {...attributes}
       onClick={onToggle}><span className="card-chevron" aria-hidden="true" /></button>
   );
 }

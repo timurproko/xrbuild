@@ -3,14 +3,14 @@ import { setFieldError, installNumberSteppers, enhanceHelpText, openFloating, po
 import { menuKeyboard } from './navigation.js';
 import { toast, closeToast } from './toast.js';
 import { drawAdjustmentsForm, drawAdjustmentTabs, drawColorMenu } from './react/hands/adjustments.tsx';
+import { HANDS_TAB_KEY } from './hands-tab-memory.js';
+export { HANDS_TAB_KEY };
 
 export const linearToHex = rgb => '#' + rgb.map(v => Math.round(255 * (v <= .0031308 ? 12.92 * v : 1.055 * v ** (1 / 2.4) - .055)).toString(16).padStart(2, '0')).join('');
 export const hexToLinear = hex => [1, 3, 5].map(i => { const v = parseInt(hex.slice(i, i + 2), 16) / 255; return v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4; });
 const equal = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const set = (profile, key, value) => { const parts = key.split('.'); if (parts.length === 2) profile[parts[0]][parts[1]] = structuredClone(value); else profile[key] = structuredClone(value); };
 let mounts = 0;
-/** The selected side-panel tab survives reloads and restarts in this browser only. */
-export const HANDS_TAB_KEY = 'xrb.hands.tab';
 /** Dims and locks the Display tab's skeleton options while the skeleton is not displayed. */
 export function setSkeletonOptionsEnabled(root, enabled) {
   const group = root?.querySelector('[data-skeleton-group]');
@@ -18,23 +18,18 @@ export function setSkeletonOptionsEnabled(root, enabled) {
   group.toggleAttribute('inert', !enabled);
   group.classList.toggle('is-disabled', !enabled);
 }
-// The Log tab moved to the console's Logs: a remembered 'log' is forgotten, so the page opens on its first tab.
-const rememberedTab = () => { try { const saved = localStorage.getItem(HANDS_TAB_KEY) ?? ''; if (saved === 'log') { localStorage.removeItem(HANDS_TAB_KEY); return ''; } return saved; } catch { return ''; } };
-const rememberTab = section => { try { localStorage.setItem(HANDS_TAB_KEY, section); } catch { /* Storage may be blocked; the tab still works. */ } };
 /** Root-scoped editor. Only finished values enter the serialized revision-safe save path. */
 export function mountHandAdjustments(root, { load, apply, serialize = operation => operation(), setup = null }) {
   const prefix = `hands-adjustments-${++mounts}`, disposers = [];
   // The page may already hold the tab bar (shown before this editor loads); adopt it instead of rebuilding.
   const adopted = setup?.parentElement?.querySelector(':scope > .hands-adjustment-tabs') ?? null;
-  const tabs = adopted ?? root.ownerDocument.createElement('div');
-  if (!adopted) {
-    tabs.className = 'xrb-tabs hands-adjustment-tabs'; tabs.setAttribute('role', 'tablist'); tabs.setAttribute('aria-label', 'Hand adjustments'); tabs.dataset.xrbTabsId = 'hands-adjustments';
-    disposers.push(drawAdjustmentTabs(tabs, prefix, !!setup));
-  } else for (const item of tabs.querySelectorAll('[data-tab]')) { item.id = `${prefix}-tab-${item.dataset.tab}`; item.setAttribute('aria-controls', `${prefix}-panel-${item.dataset.tab}`); }
-  if (setup) { setup.id ||= `${prefix}-panel-setup`; setup.setAttribute('role', 'tabpanel'); setup.setAttribute('aria-labelledby', `${prefix}-tab-setup`); tabs.querySelector('[data-tab="setup"]').setAttribute('aria-controls', setup.id); root.hidden = true; }
-  if (!adopted) (setup ?? root).before(tabs);
-  // Further page panels (such as Mesh) live beside Setup and switch with their tab.
-  const pagePanels = adopted ? [...tabs.parentElement.querySelectorAll(':scope > [data-tab-panel]')] : [];
+  // An editor with no page strip (the Apps dialog) draws its own, in a host the layout looks through.
+  const tabsHost = adopted ? null : root.ownerDocument.createElement('div');
+  if (tabsHost) { tabsHost.style.display = 'contents'; disposers.push(drawAdjustmentTabs(tabsHost, prefix, !!setup)); }
+  const tabs = adopted ?? tabsHost.firstElementChild;
+  if (adopted) for (const item of tabs.querySelectorAll('[data-tab]')) { item.id = `${prefix}-tab-${item.dataset.tab}`; item.setAttribute('aria-controls', `${prefix}-panel-${item.dataset.tab}`); }
+  if (setup) { setup.id ||= `${prefix}-panel-setup`; setup.setAttribute('role', 'tabpanel'); setup.setAttribute('aria-labelledby', `${prefix}-tab-setup`); tabs.querySelector('[data-tab="setup"]').setAttribute('aria-controls', setup.id); if (!adopted) root.hidden = true; }
+  if (tabsHost) (setup ?? root).before(tabsHost);
   disposers.push(drawAdjustmentsForm(root, prefix, !!setup));
   const form = root.querySelector('form'), status = root.querySelector('[data-status]'), recovery = root.querySelector('[data-recovery]');
   const retry = root.querySelector('[data-action="retry"]'), discard = root.querySelector('[data-action="discard"]');
@@ -240,21 +235,19 @@ export function mountHandAdjustments(root, { load, apply, serialize = operation 
     if (event.key === 'Enter' && event.target.matches('[data-field]')) { event.preventDefault(); commit(event.target); }
   };
   const submit = event => event.preventDefault();
-  function selectTab(section, focus = false, remember = true) {
-    if (remember && adopted) rememberTab(section);
-    closeMenu(); closeColorPopover();
+  // On the Hands page the tab is the page's own state (hands.js); the editor only closes what the old tab opened.
+  const closeMenus = () => { closeMenu(); closeColorPopover(); };
+  function selectTab(section, focus = false) {
+    closeMenus();
     for (const item of tabs.querySelectorAll('[data-tab]')) {
       const selected = item.dataset.tab === section;
       item.setAttribute('aria-selected', String(selected)); item.tabIndex = selected ? 0 : -1;
       if (selected && focus) item.focus();
     }
-    for (const action of tabs.querySelectorAll('[data-tab-action]')) action.hidden = action.dataset.tabAction !== section;
     for (const panel of root.querySelectorAll('[role="tabpanel"]')) panel.hidden = panel.id !== `${prefix}-panel-${section}`;
-    for (const panel of pagePanels) panel.hidden = panel.dataset.tabPanel !== section;
-    if (setup) { setup.hidden = section !== 'setup'; root.hidden = section !== 'geometry' && section !== 'appearance'; }
   }
   const tabKeydown = event => {
-    const current = event.target.closest('[data-tab]');
+    const current = adopted ? null : event.target.closest('[data-tab]');
     if (current && ['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) {
       const all = [...tabs.querySelectorAll('[data-tab]')], index = all.indexOf(current);
       const next = event.key === 'Home' ? all[0] : event.key === 'End' ? all.at(-1) : all[(index + (event.key === 'ArrowRight' ? 1 : all.length - 1)) % all.length];
@@ -263,7 +256,7 @@ export function mountHandAdjustments(root, { load, apply, serialize = operation 
     keydown(event);
   };
   const click = event => {
-    const tabButton = event.target.closest('[data-tab]');
+    const tabButton = adopted ? null : event.target.closest('[data-tab]');
     if (tabButton) { selectTab(tabButton.dataset.tab); return; }
     const menuButton = event.target.closest('[data-reset-menu]');
     if (menuButton) {
@@ -342,8 +335,6 @@ export function mountHandAdjustments(root, { load, apply, serialize = operation 
   document.addEventListener('pointerdown', colorOutside, { capture: true, signal: menuEvents.signal });
   const beforeunload = event => { if (edits.size || busy) { event.preventDefault(); event.returnValue = ''; } };
   addEventListener('beforeunload', beforeunload);
-  // Only the Hands page (whose tab bar this editor adopted) restores the remembered tab.
-  if (adopted) { const saved = rememberedTab(); if (tabs.querySelector(`[data-tab="${saved}"]`)) selectTab(saved, false, false); }
   form.addEventListener('input', input); form.addEventListener('change', change); form.addEventListener('keydown', keydown); form.addEventListener('submit', submit); root.addEventListener('click', click); tabs.addEventListener('click', click); tabs.addEventListener('keydown', tabKeydown);
   render();
   // The shared presets menu (hands-presets.js) captures, compares and applies every Transform and Display value.
@@ -358,10 +349,10 @@ export function mountHandAdjustments(root, { load, apply, serialize = operation 
       if (!conflict) { failure = null; return flush(); }
     },
   };
-  return { ...presetApi, get presetReady() { return !!state; }, refresh, markStale() { void load().then(refresh).catch(error => { failure = error.message; buttons(); }); }, reviewToken: () => undefined,
+  return { ...presetApi, get presetReady() { return !!state; }, closeMenus, refresh, markStale() { void load().then(refresh).catch(error => { failure = error.message; buttons(); }); }, reviewToken: () => undefined,
     get dirty() { return edits.size > 0; }, get revision() { return state?.revision; }, get deliveryEpoch() { return deliveryEpoch; },
     updateDelivery(_text, deliveryState, revision, epoch) {
       if (epoch === deliveryEpoch && revision === state?.revision && !edits.size && !busy) { retryDelivery = deliveryState === 'failed'; buttons(); }
     },
-    dispose() { disposed = true; closeToast(TOAST_ID); removeEventListener('beforeunload', beforeunload); form.removeEventListener('input', input); form.removeEventListener('change', change); form.removeEventListener('keydown', keydown); form.removeEventListener('submit', submit); root.removeEventListener('click', click); root.removeEventListener('contextmenu', contextmenu); closeColorPopover(); colorMenu.remove(); tabs.removeEventListener('click', click); tabs.removeEventListener('keydown', tabKeydown); if (adopted) tabs.querySelectorAll('[data-tab-action]').forEach(node => node.remove()); else tabs.remove(); if (setup) { setup.hidden = false; setup.removeAttribute('role'); setup.removeAttribute('aria-labelledby'); root.hidden = false; } disposers.reverse().forEach(fn => fn()); root.replaceChildren(); } };
+    dispose() { disposed = true; closeToast(TOAST_ID); removeEventListener('beforeunload', beforeunload); form.removeEventListener('input', input); form.removeEventListener('change', change); form.removeEventListener('keydown', keydown); form.removeEventListener('submit', submit); root.removeEventListener('click', click); root.removeEventListener('contextmenu', contextmenu); closeColorPopover(); colorMenu.remove(); tabs.removeEventListener('click', click); tabs.removeEventListener('keydown', tabKeydown); tabsHost?.remove(); if (setup) { setup.removeAttribute('role'); setup.removeAttribute('aria-labelledby'); } disposers.reverse().forEach(fn => fn()); root.replaceChildren(); } };
 }

@@ -42,3 +42,10 @@ export function createRootMount({ reactRoot = true }: { reactRoot?: boolean } = 
     hide,
   };
 }
+
+/** Draws `node` in `host` once as a React root (the design-system enhancers then leave `host` alone) and returns what takes it away. */
+export function mountInto(host: HTMLElement, node: ReactNode): () => void {
+  const mount = createRootMount();
+  mount.show(host, node);
+  return () => { mount.hide(); host.replaceChildren(); };
+}

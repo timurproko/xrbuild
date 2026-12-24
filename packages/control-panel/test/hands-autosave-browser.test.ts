@@ -3,6 +3,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { once } from 'node:events';
 import test from 'node:test';
+import { PROVIDER_CHOICES } from './helpers/hands-provider.ts';
 import { createServer } from '../src/server.ts';
 import { freePort } from '../src/host-runner.ts';
 import { saveHandsState, readHandsState } from '../src/hands-state.ts';
@@ -43,7 +44,7 @@ test('autosave retains network failures, queues finished edits with source write
         assert.ok(heldEditor);
         await installTracker('gamma');
         app.hub.send('plugins-changed', {});
-        await until(evaluate, `!!document.querySelector('#hands-provider option[value="workspace:gamma/gamma"]')`);
+        await until(evaluate, `${PROVIDER_CHOICES}.includes("workspace:gamma/gamma")`);
         await send('Fetch.continueRequest', { requestId: heldEditor.requestId });
       } finally {
         unsubscribe();

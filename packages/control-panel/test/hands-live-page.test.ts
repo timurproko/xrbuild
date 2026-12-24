@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { PROVIDER_CHOICES } from './helpers/hands-provider.ts';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { randomBytes } from 'node:crypto';
@@ -53,7 +54,7 @@ test('top-level Start/Stop and SDK pinch/drag use actual native frames, preserve
       assert.equal(await evaluate('livePage.view.testState.visible'), true, 'explicit View Object selection enables targets');
       assert.equal(await evaluate(`document.querySelector('#hands-save, #hands-reload, #hands-recordings-panel, #hands-session-status') === null`), true);
       assert.equal(await evaluate(`document.querySelector('[data-action="apply"]') === null`), true);
-      assert.equal(await evaluate(`document.querySelector('#hands-start-stop').getBoundingClientRect().top < document.querySelector('#hands-provider').getBoundingClientRect().top`), true);
+      assert.equal(await evaluate(`document.querySelector('#hands-start-stop').getBoundingClientRect().top < document.querySelector('#hands-provider').closest('.dropdown').getBoundingClientRect().top`), true);
       // Cancel before the controller's source read completes: no delayed consent may open a worker.
       await evaluate(`(()=>{window.originalFetch=fetch;window.startReadHeld=false;window.fetch=(url,options)=>{if(!startReadHeld&&url==='/api/hands'&&options?.method==='GET'){startReadHeld=true;return new Promise(resolve=>{window.releaseStartRead=()=>resolve(originalFetch(url,options))})}return originalFetch(url,options)};document.querySelector('#hands-start-stop').click();})()`);
       await wait('window.startReadHeld===true');
@@ -95,7 +96,7 @@ test('top-level Start/Stop and SDK pinch/drag use actual native frames, preserve
       await wait('livePage.view.profile.offsetMm.x===15');
       assert.ok((await evaluate('ends')).includes('lost')); assert.equal((await evaluate('ends')).includes('release'), false);
       await wait('livePage.view.testState.pinch.held && livePage.view.testState.drag.held');
-      assert.equal(await evaluate(`Array.from(document.querySelector('#hands-provider').options).some(o=>o.value==='core/webxr')`), false, 'unsaved built-ins are intentionally absent from the picker');
+      assert.equal(await evaluate(`${PROVIDER_CHOICES}.includes("core/webxr")`), false, 'unsaved built-ins are intentionally absent from the picker');
       await evaluate(`(()=>{const s=document.querySelector('#hands-provider');s.value='';s.dispatchEvent(new Event('change',{bubbles:true}));})()`);
       await wait('livePage.snapshot.selected===null');
       assert.equal(await evaluate('livePage.session.recordingSource().source.id'), 'fixture', 'autosaving no source never replaces active acquisition');

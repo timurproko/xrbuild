@@ -1,5 +1,5 @@
 // Hands page layout: a draggable split between the viewer and the side panel, and a "more" menu for tabs that do not fit.
-import { overflowStore } from './react/hands/tabs.tsx';
+import { updateHandsPage } from './react/hands/page-state.ts';
 
 import { mountRightPanelSplitter } from './right-panel-splitter.js';
 
@@ -19,7 +19,7 @@ export function mountTabOverflow(bar) {
   const tabs = () => [...bar.querySelectorAll(':scope > [role="tab"]')];
   const close = () => { menu.hidden = true; button.setAttribute('aria-expanded', 'false'); };
   let shownItems = '[]';
-  const publish = items => { const next = JSON.stringify(items); if (next !== shownItems) { shownItems = next; overflowStore.publish({ items }); } };
+  const publish = items => { const next = JSON.stringify(items); if (next !== shownItems) { shownItems = next; updateHandsPage({ overflow: items }); } };
   const layout = () => {
     const all = tabs();
     for (const tab of all) { tab.hidden = false; delete tab.dataset.tooltip; }

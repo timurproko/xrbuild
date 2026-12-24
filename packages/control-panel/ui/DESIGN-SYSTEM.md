@@ -155,3 +155,5 @@ A subtree marked `data-react-root` is skipped by `installIcons`, `installTooltip
 ## React composites
 
 The composites in `ui/react/composites/` build on the primitives above: `Dialog`, `ProgressDialog`/`ProgressStatus`, `FormField`/`PropertyField`, `Menu`/`MenuItem`/`MenuLink`/`Popover`, `SearchField`, `EmptyState` and `NameEditor`. They draw the same markup, classes and data attributes, with no CSS of their own. A declared boolean setting is a switch that names On and Off; the progress dialogs order their buttons Cancel, Retry, Restart, Close and share one Autoclose setting. The Design gallery case **Composites (React)** has a state for each group. See `docs/ui-components.md`, "Composites".
+
+The Hands page is built from these parts as one React root (`ui/react/hands/page.tsx`, state in `page-state.ts`); its dropdowns are hidden inputs beside a button, its colour pickers are `Swatch`, and its Retry and Use saved blocks are `Recovery`. See `docs/ui-components.md`.
