@@ -4259,7 +4259,7 @@ The panel's React building blocks SHALL draw the design system's finished markup
 #### Scenario: Some areas still draw their own markup
 
 - **WHEN** a later part has not yet moved an area
-- **THEN** the Hands page, the plugin settings toggle and the More button, header rates, ask dialog and icon studio icons keep their own markup
+- **THEN** the plugin settings toggle and the More button, header rates, ask dialog and icon studio icons keep their own markup
 
 #### Scenario: A primitive keeps the panel's DOM contract
 
@@ -5394,3 +5394,12 @@ A plugin's runtime setting MAY set `advanced: true`. Its settings card on the Pl
 #### Scenario: A folded field is changed
 - **WHEN** a person opens Advanced and changes the calibration path
 - **THEN** the plugin's runtime settings store the new path, as they would for an unfolded field
+
+### Requirement: The Hands page reuses the shared parts
+
+The Hands page SHALL draw its swatches, Retry and Use saved blocks, number rows with sliders, switches and tab strips with the shared `Swatch`, `Recovery`, `NumberSlider`, `Switch` and `Tabs`, and a layer picker or editor SHALL be the same component in the Hands page and the Apps Hands dialog.
+
+#### Scenario: A failed save on the Hands page
+
+- **WHEN** an adjustment fails to save
+- **THEN** the Retry block is the shared `Recovery`, with Use saved shown only after a conflict
