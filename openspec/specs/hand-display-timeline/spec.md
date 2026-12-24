@@ -61,7 +61,7 @@ Managed native runs SHALL offer explicit run-scoped activation and local export 
 #### Scenario: Export from the owning run
 
 - **WHEN** a person finishes an opted-in capture or the owning run stops
-- **THEN** the local bounded export contains only allowlisted timing records, run-local IDs, counts and wrist positions, with incomplete tails identified, no camera imagery and no joint other than the wrist
+- **THEN** the local bounded export contains only allowlisted timing records, run-local IDs and counts, with incomplete tails identified and no camera imagery or joint data
 - **AND** the summary gives rates and p50/p95 ages and gaps with sample counts, differentiating missing evidence from measured zero
 
 #### Scenario: Capture expires while the app runs
@@ -187,27 +187,3 @@ On the managed Windows display path the host SHALL measure each page frame's del
 
 - **WHEN** the page presents to a WebXR headset
 - **THEN** hands and eyes keep the headset's own prediction and the display lead is not applied
-
-### Requirement: Drawn and tracker wrist positions
-
-An opted-in timeline SHALL record each hand a traced draw showed as its wrist position with the draw's ID, the hand's ID, whether it was coasting, the draw start and its display target, and each hand of an admitted pose as its wrist position at the pose's capture time. Positions SHALL be integer micrometres in the panel frame. The host SHALL refuse a page record whose position is on a timing kind, missing from a wrist kind, not finite, or beyond 100 m.
-
-#### Scenario: A drawn hand
-
-- **WHEN** a traced draw shows a hand whose wrist is at -0.0425, -0.0071 and 0.31 m
-- **THEN** the export holds a drawn wrist record with that draw's ID, the hand's ID, the draw start, the display target and -42500, -7100 and 310000 µm
-
-#### Scenario: An admitted pose
-
-- **WHEN** the page admits a pose holding a tracked hand
-- **THEN** the export holds a tracker wrist record with the pose's sequence, the hand's ID and the pose's capture time on the host clock
-
-#### Scenario: A malformed page record
-
-- **WHEN** a page record carries a position on a timing kind, no position on a wrist kind, a value that is not finite, or a position beyond 100 m
-- **THEN** the host records nothing for it
-
-#### Scenario: A host that records no wrist
-
-- **WHEN** the page sends a wrist record to a host built before wrist records
-- **THEN** the host ignores it and records the page's timing records as before
