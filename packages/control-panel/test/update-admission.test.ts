@@ -141,7 +141,7 @@ test('regression: reserving Update before status yields excludes real launches a
   assert.equal((await f.finish(started.data.id)).state, 'done');
 });
 
-for (const kind of ['native', 'preview', 'hands']) test(`launch winning the final desktop-status await excludes Update (${kind})`, { timeout: 90000 }, async t => {
+for (const kind of ['native', 'preview', 'hands']) test(`launch winning the final desktop-status await keeps Update from running (${kind})`, { timeout: 90000 }, async t => {
   const f = await serverFixture(t), checked = gate(), check = gate(), launchEntered = gate(), launch = gate();
   f.onCleanup(() => { check.release(); launch.release(); });
   await f.core.publish(); const before = f.core.head();
@@ -170,9 +170,12 @@ for (const kind of ['native', 'preview', 'hands']) test(`launch winning the fina
     : f.server.panel.preview(f.project, 'built', 'token', { clientPort: f.server.port });
   await launchEntered.wait; check.release();
   const response = await update;
-  assert.equal(response.status, 409); assert.match(response.data.error, /starting/);
-  assert.equal(f.server.panel.jobs.list().length, 0); assert.equal(f.core.head(), before);
-  assert.equal(f.calls.length, 0, 'refusal occurs before Git'); launch.release(); await starting;
+  // OpenSpec (control-panel): an Update that lost the race to a launch waits for it instead of being refused.
+  assert.equal(response.status, 202); assert.equal(response.data.queued, true);
+  assert.equal(f.server.panel.jobs.list().length, 0, 'no Update job runs while the launch prepares'); assert.equal(f.core.head(), before);
+  launch.release(); await starting;
+  const queued = f.server.panel.jobs.list()[0]!;
+  assert.equal(queued.kind, 'update'); assert.equal((await f.finish(queued.id)).state, 'done');
 });
 
 test('Update keeps active mutation, restart and setup guards despite the services-only recovery exception', async t => {

@@ -28,6 +28,8 @@ export const MORE_ITEMS = Object.freeze([
 /** Labels the bar shows with a spinner in the maintenance item's place while that work runs, as it shows Reloading for a restart. */
 export const REBUILDING_LABEL = 'Rebuilding';
 export const UPDATING_LABEL = 'Updating';
+/** An Update pressed while an app runs: accepted, fetched, and finishing by itself once the app stops. */
+export const UPDATE_WAITING_LABEL = 'Update waiting';
 /** A source export shows the same way, so the bar still says it runs after its dialog is closed; it takes no item's place. */
 export const EXPORTING_LABEL = 'Exporting';
 /**
@@ -40,7 +42,7 @@ export const PROGRESS_LABELS = Object.freeze({ update: UPDATING_LABEL, 'host-reb
 /** The job kinds that set up tools rather than build or export; the bar keeps its chips beside them. */
 export const SETUP_KINDS = Object.freeze(['packager-setup', 'tool-setup', 'desktop-setup', 'mesh-setup']);
 /** Whether the chips (Rebuild, Update) are hidden while work runs: any progress job but setup, or Rebuilding or Updating. */
-export const chipsHiddenWhileWorking = (activeKinds = [], label = '') => activeKinds.some(kind => kind in PROGRESS_LABELS && !SETUP_KINDS.includes(kind)) || [REBUILDING_LABEL, UPDATING_LABEL].includes(label);
+export const chipsHiddenWhileWorking = (activeKinds = [], label = '') => activeKinds.some(kind => kind in PROGRESS_LABELS && !SETUP_KINDS.includes(kind)) || [REBUILDING_LABEL, UPDATING_LABEL, UPDATE_WAITING_LABEL].includes(label);
 /** The spinner label for the queued or running job kinds, or '' when none has one; a Rebuild need while a web build runs shows Rebuilding. */
 export function workingLabel(activeKinds = [], rebuildingNeeded = false) {
   const kind = Object.keys(PROGRESS_LABELS).find(key => activeKinds.includes(key));
@@ -175,6 +177,8 @@ export function mountStatusBar(doc = document, { actions = {}, origin = null, co
   let rebuilding = false;
   /** The kinds of the running jobs, as syncBlocked last read them. */
   let activeKinds = [];
+  /** The panel holds an accepted Update until the running app stops. */
+  let updateQueued = false;
   /** One just ended: Rebuild stays hidden until the status routes are read again, so the old need never flashes back. */
   let settling = false;
   /** Shows only the highest needed action. */
@@ -192,13 +196,13 @@ export function mountStatusBar(doc = document, { actions = {}, origin = null, co
     const away = !!doc.xrbPanelRestarting || doc.documentElement.hasAttribute('data-restart-handoff');
     // Running maintenance takes the bar's item place, so the bar never offers a greyed Rebuild or Update beside it. An
     // app's own build is maintenance only while Rebuild is needed: a Run builds its app too.
-    const label = closed || away ? '' : workingLabel(activeKinds, rebuilding && needed.rebuild);
+    const label = closed || away ? '' : workingLabel(activeKinds, rebuilding && needed.rebuild) || (updateQueued ? UPDATE_WAITING_LABEL : '');
     // While a progress job runs, the bar shows only its spinner and label: the chips (Rebuild, Update) wait until it ends.
     // Setup jobs keep the chips, so Rebuild stays available while desktop setup runs.
     const hidesChips = chipsHiddenWhileWorking(activeKinds, label);
     for (const [id, entry] of items) entry.view.hidden = away || (hidesChips && !entry.inMenu) || !visible.includes(id);
     working.hidden = !label;
-    if (label) Object.assign(working, { label, tooltip: `${label} is running: Jobs shows its progress` });
+    if (label) Object.assign(working, { label, tooltip: label === UPDATE_WAITING_LABEL ? 'Update starts by itself when the running app stops' : `${label} is running: Jobs shows its progress` });
     reloading.hidden = !away || closed;
     if (away) reloading.tooltip = doc.xrbPanelAwayDetail || 'The page stays as it is and the panel returns in a moment';
   };
@@ -337,6 +341,9 @@ export function mountStatusBar(doc = document, { actions = {}, origin = null, co
     event.detail?.addEventListener?.('update-activation', message => {
       try { activation?.observe(JSON.parse(message.data)); } catch {}
     });
+    event.detail?.addEventListener?.('update-queued', message => {
+      try { updateQueued = !!JSON.parse(message.data).queued; repaint(); } catch {}
+    });
     event.detail?.addEventListener?.('remote-update', message => {
       try {
         const status = JSON.parse(message.data);
@@ -355,6 +362,7 @@ export function mountStatusBar(doc = document, { actions = {}, origin = null, co
     if (panel) {
       clearConnectionNotice();
       activation?.ping({ app: 'xrb-control-panel', instanceId: panel.instanceId, updateActivation: panel.updateActivation });
+      updateQueued = !!panel.updateQueued; repaint();
       set('restart', { needed: !!panel.outdated, reason: restartReason(panel) });
     }
     if (host) set('rebuild', { needed: rebuildNeeded(host), reason: rebuildReason(host) });
