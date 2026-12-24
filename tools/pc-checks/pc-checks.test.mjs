@@ -9,7 +9,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { temporaryDirectory } from '@xr-build/test-runner/temp';
-import { busiestGpuEngine, eyeWidthResults, logFileFor, pacingSummary, parseCommand, recordingCue, sceneLevels, sceneResults, trimTimeline, turnResults, turnVerdicts } from './pc-checks.mjs';
+import { AppRun, busiestGpuEngine, eyeWidthResults, HANDS_LATE_S, handReadiness, logFileFor, pacingSummary, parseCommand, recordingCue, RunLog, sampleTable, sceneLevels, sceneResults, trimTimeline, turnResults, turnVerdicts } from './pc-checks.mjs';
 import { sweepRows, tensorrtState, tuneVerdicts } from './tune.mjs';
 
 const folder = path.dirname(fileURLToPath(import.meta.url));
@@ -532,4 +532,82 @@ test('the scene check ends with a clear message, and starts nothing, for an app 
   assert.equal(run.code, 1);
   assert.match(run.log, /Stopped: Launcher has no Scene detail App setting \(sceneDetail\), so there is nothing to compare\. Run this check with an app that has one, such as Ascendis: add --app Ascendis\./);
   assert.deepEqual(requests.filter(line => !/^GET \/api\/(ping|projects|run\/state)$/.test(line)), []);
+});
+
+// The ask: hands did not track when the delay check started an app, yet did when the same app ran from the panel. A
+// check must record only once the app's hand tracking runs, wait while the tracker prepares, and stop with the tracker's
+// own words when it cannot track. Statuses are the panel's run status as a PC reported it (the calibration path is
+// neutral), and the preparing line is the hand tracker's own wording.
+const PREPARING = 'Preparing hand tracking (first start on this graphics card takes 1.5 to 4 minutes, 65 s so far; stopping restarts the build) - pipeline config';
+const TRACKING = 'tracking with 2 camera(s), calibration C:\\ProgramData\\tracker\\calib_param_v1.json';
+const runStatus = (handState, handText, handsHz = 0) => ({ uptimeS: 1, session: true, stereo: true, pageFps: null, frameMs: null, latencyMs: null, eyeW: null, eyeH: null, pageAgeMs: null, handsHz, handState, hands: 0, clients: 2, frameGovernor: false, pageFpsCap: 60, frameGovernorMinFps: 45, frameGovernorTargetHz: 60, frameGovernorStepFps: 10, debugShortcut: 'Ctrl+KeyD', ...(handText ? { handText } : {}) });
+
+test('a check records once hand tracking runs, waits while it starts or a camera is missing, and stops when it cannot track', () => {
+  assert.deepEqual(handReadiness(runStatus('running', TRACKING, 58)), { kind: 'ready', text: TRACKING });
+  assert.deepEqual(handReadiness(runStatus('starting', PREPARING)), { kind: 'wait', text: PREPARING });
+  assert.equal(handReadiness(runStatus('device-missing', 'calibrated camera(s) missing: 123456789012 - 1 of 2 calibrated camera(s) present, 2 needed (minCameras). Waiting for it.')).kind, 'wait');
+  assert.equal(handReadiness(runStatus('off')).kind, 'ready');
+  // A panel from before the tracker's status text, and one from before hand states.
+  assert.deepEqual(handReadiness(runStatus('starting')), { kind: 'wait', text: 'starting' });
+  assert.equal(handReadiness({ pageFps: 60, handsHz: 0 }).kind, 'ready');
+  const failed = handReadiness(runStatus('failed', 'hand models could not be loaded'));
+  assert.equal(failed.kind, 'stop');
+  assert.match(failed.text, /^Hand tracking failed: hand models could not be loaded\. /);
+  assert.match(handReadiness(runStatus('needs-setup', 'no calibration found')).text, /^Hand tracking needs setup: no calibration found\. /);
+});
+
+/**
+ * A panel running one app: Run starts it at once, Stop ends it. `statuses(run, poll)` gives the status of the run-th
+ * start at its poll-th state read after starting, and `lateS` how many seconds before that start the panel says it began.
+ */
+async function standInRun(t, { statuses, lateS = () => 0 }) {
+  const requests = [];
+  let runs = 0, polls = 0, phase = 'idle', startedMs = null;
+  const server = http.createServer((req, res) => {
+    requests.push(`${req.method} ${req.url}`);
+    let body;
+    if (req.url === '/api/run/state') body = phase === 'idle' ? { phase } : { phase, projectId: 'apps/ascendis', startedMs, capture: { epoch: `run-${runs}` }, status: statuses(runs, polls++) };
+    else if (req.url === '/api/run/stop') { phase = 'idle'; body = {}; }
+    else if (req.url === '/api/projects/apps/ascendis/portable-run') body = { platform: 'desktop', receipt: { revision: 'r1' } };
+    else if (req.url === '/api/projects/apps/ascendis/run') { runs++; polls = 0; phase = 'running'; startedMs = Date.now() - lateS(runs) * 1000; body = {}; }
+    res.writeHead(body ? 200 : 404, { 'content-type': 'application/json' });
+    res.end(JSON.stringify(body ?? { error: 'not found' }));
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  const file = path.join(await temporaryDirectory(t, { prefix: 'pc-checks-run' }), 'pc-check-delay.txt');
+  const run = new AppRun({ port: server.address().port, project: { id: 'apps/ascendis' }, label: 'Ascendis', workspace: 'C:/xrb' }, new RunLog(file));
+  return { run, requests, log: () => fs.readFileSync(file, 'utf8') };
+}
+
+test('a started app is held only once its hand tracking runs, and the log says what the tracker said meanwhile', async t => {
+  const preparing = poll => PREPARING.replace('65 s', `${65 + poll} s`);
+  const { run, log } = await standInRun(t, { statuses: (_, poll) => poll < 4 ? runStatus('starting', preparing(poll)) : runStatus('running', TRACKING, 45) });
+  await run.start({ handTimeline: true });
+  assert.equal(log().split('\n').filter(line => line.includes('Waiting for hand tracking: Preparing hand tracking')).length, 1);
+  assert.match(log(), new RegExp(`Hand tracking runs after \\d+ s: ${escape(TRACKING)}\\n`));
+});
+
+test('a check stops with the tracker\'s words when hand tracking fails while the app starts', async t => {
+  const { run } = await standInRun(t, { statuses: (_, poll) => poll < 2 ? runStatus('starting', PREPARING) : runStatus('failed', 'hand models could not be loaded') });
+  await assert.rejects(run.start({ handTimeline: true }), /^Error: Hand tracking failed: hand models could not be loaded\. The check needs a tracked hand/);
+});
+
+test('a hand timeline run whose tracking ran late restarts once, and a run without the timeline does not', { timeout: 20000 }, async t => {
+  const late = await standInRun(t, { statuses: () => runStatus('running', TRACKING, 60), lateS: () => HANDS_LATE_S + 5 });
+  await late.run.start({ handTimeline: true });
+  assert.deepEqual(late.requests.filter(line => line.startsWith('POST')), ['POST /api/projects/apps/ascendis/run', 'POST /api/run/stop', 'POST /api/projects/apps/ascendis/run']);
+  assert.match(late.log(), new RegExp(`Restarting Ascendis once: its hand tracking ran ${HANDS_LATE_S + 5} s after it started`));
+  const plain = await standInRun(t, { statuses: () => runStatus('running', TRACKING, 60), lateS: () => HANDS_LATE_S + 5 });
+  await plain.run.start({ handTimeline: false });
+  assert.deepEqual(plain.requests.filter(line => line.startsWith('POST')), ['POST /api/projects/apps/ascendis/run']);
+});
+
+test('the per-second table names the tracker\'s status while hand tracking does not run', async t => {
+  const MISSING = 'calibrated camera(s) missing: 123456789012 - 1 of 2 calibrated camera(s) present, 2 needed (minCameras). Waiting for it.';
+  const { run } = await standInRun(t, { statuses: (_, poll) => poll < 3 ? runStatus('running', TRACKING, 60) : runStatus('device-missing', MISSING) });
+  await run.start({ handTimeline: false });
+  const rows = sampleTable(await run.hold('Hands', 2)).slice(1);
+  assert.match(rows[0], /\| running$/);
+  assert.match(rows.at(-1), new RegExp(`\\| device-missing: ${escape(MISSING)}$`));
 });
