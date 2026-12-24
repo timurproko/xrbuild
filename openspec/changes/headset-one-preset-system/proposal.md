@@ -8,7 +8,7 @@ preset for one setup. The Headset block should have one preset system too.
 
 - Headset Run values gain `controllers`: both controllers' bindings, in a schema's shape. The block's one Run presets
   menu saves, applies, marks Custom and resets them with the rest of the Headset settings.
-- Application > Controllers loses its Controller schemas menu. A binding edit is a Run edit, so it shows as Custom
+- Display > Controllers loses its Controller schemas menu. A binding edit is a Run edit, so it shows as Custom
   and can be saved as a Headset Run preset.
 - Without saved bindings, the drawings show the app's own mapping: the schema its `controllerMapping` names, or
   Default. The app's own mapping is not changed by the panel any more.
@@ -38,4 +38,4 @@ None.
 - `packages/control-panel/ui/controller-mapping.js`, `ui/apps/run-params.js`, `detail.js`, `workflow.js`,
   `ui/react/sections/controllers.tsx` and `ui/style.css`.
 - The controller schema REST routes stay in place; nothing in the panel writes them now.
-- `docs/controller-mappings.md`.
+- `docs/controller-mappings.md` and `README.md`.
