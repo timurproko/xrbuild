@@ -42,7 +42,7 @@ test('owned contributions mount after Pause, share console lifecycle and fence r
   await fs.mkdir(plugin, { recursive: true });
   await fs.writeFile(path.join(plugin, 'xrb-plugin.json'), JSON.stringify({ type: 'plugin', title: 'Example', version: '0.1.0', exports: { 'panel-extension': './server.mjs' } }));
   await fs.writeFile(path.join(plugin, 'server.mjs'), `export function createPanelExtension(){return {version:1,browser:{entry:'browser.mjs',files:['browser.mjs']},request(){return {}}}}`);
-  await fs.writeFile(path.join(plugin, 'browser.mjs'), `export const version=1;export function mount(host){window.__extensionHost=host;const tab=host.consoleTabs.register({id:'example',label:'Example'});tab.body.innerHTML='<div class="empty-note">No examples yet.</div>';tab.strip.textContent='Fixed strip';host.runControls.register(context=>{(window.__extensionRuns??=[]).push(context);const {element}=context;const b=element.ownerDocument.createElement('button');b.textContent='Example control';element.append(b);return ()=>b.remove()});}`);
+  await fs.writeFile(path.join(plugin, 'browser.mjs'), `export const version=1;export function mount(host){window.__extensionHost=host;const tab=host.consoleTabs.register({id:'example',label:'Example'});tab.body.innerHTML='<div class="empty-note">No examples yet.</div>';tab.strip.textContent='Fixed strip';tab.center.textContent='Header controls';host.runControls.register(context=>{(window.__extensionRuns??=[]).push(context);const {element}=context;const b=element.ownerDocument.createElement('button');b.textContent='Example control';element.append(b);return ()=>b.remove()});}`);
   const server = createServer({ repo: REPO, workspace, port: await freePort() });
   server.panel.nativeProviders = async () => ({ providers: [], error: null, rejected: [] });
   server.panel.remoteUpdates.git = async () => ({ code: 1, output: '' });
@@ -58,6 +58,9 @@ test('owned contributions mount after Pause, share console lifecycle and fence r
       assert.equal(await evaluate(`document.querySelector('.xrb-console-title').textContent`), 'Example');
       assert.equal(await evaluate(`document.querySelector('.xrb-status-bar [role=tab][aria-selected=true]').getAttribute('aria-controls')`), 'activity-plugin-workspace-example-example');
       assert.equal(await evaluate('document.querySelector("#activity-plugin-workspace-example-example .empty-note").textContent'), 'No examples yet.');
+      // Asked for so the Recordings playback controls can sit in the drawer header: a tab's header mount spans the whole
+      // width between the title and the toolbar actions, apart from the toolbar's two 8px grid gaps.
+      assert.deepEqual(await evaluate(`(()=>{const c=document.querySelector('#activity-plugin-workspace-example-example-center'),bar=c.closest('.xrb-tab-toolbar'),mid=bar.querySelector('.xrb-tab-toolbar-center'),start=mid.previousElementSibling.getBoundingClientRect(),end=bar.querySelector('.xrb-tab-toolbar-end').getBoundingClientRect(),r=c.getBoundingClientRect();return [c.textContent,Math.round(r.left-start.right),Math.round(end.left-r.right)]})()`), ['Header controls', 8, 8]);
       assert.equal(await evaluate('Math.round(document.xrbConsole.element.getBoundingClientRect().height)'), 320);
       assert.equal(await evaluate('document.querySelector("[data-panel-run-control] [data-run-pause], [data-panel-run-control] .xrb-run-pause").nextElementSibling.className'), 'xrb-run-extension');
       await evaluate('document.querySelector("[data-console-item=plugin-workspace-example-example]").click()');

@@ -1,4 +1,4 @@
-export type XrbIconName='folder'|'screen'|'open'|'rewind'|'play'|'pause'|'stop'|'search'|'close'|'code'|'copy'|'trash'|'camera'|'reset'|'fullscreen'|'exit-fullscreen'|'sidebar'|'sidebar-open'|'check-circle'|'error-circle'|'power'|'transform'|'eye'|'layers'|'hand'|'terminal'|'settings'|'arrow-down'|'grip'|'presets'|'check'|'more'|'more-vertical'|'plus'|'refresh'|'play-circle';
+export type XrbIconName='folder'|'screen'|'open'|'rewind'|'play'|'pause'|'stop'|'search'|'close'|'code'|'copy'|'pencil'|'trash'|'camera'|'reset'|'fullscreen'|'exit-fullscreen'|'sidebar'|'sidebar-open'|'check-circle'|'error-circle'|'power'|'transform'|'eye'|'layers'|'hand'|'terminal'|'settings'|'arrow-down'|'grip'|'presets'|'check'|'more'|'more-vertical'|'plus'|'refresh'|'play-circle';
 export function iconSvg(name:XrbIconName):string;
 export function busyAfter(label:string):string;
 export function installWorkspaceLayout(document?:Document):()=>void;

@@ -116,6 +116,7 @@ function Drawer({ store, handlers }: { store: ReturnType<typeof createStore<Cons
         <div id="activity-jobs-filters" className="log-filters xrb-filter-group" role="group" aria-label="Jobs by status" hidden={tab !== 'jobs'}>
           {jobs.states.map(chip => <Chip key={chip.id} chip={chip} group="jobStates" attr="data-state" kind="job-filter " onChip={handlers.chip} />)}
         </div>
+        {model.extensions.map(extension => <div key={extension.id} id={`activity-${extension.id}-center`} className="xrb-extension-center" data-react-island="" hidden={tab !== extension.id}></div>)}
     </>} end={<>
         <span id="activity-log-actions" hidden={tab !== 'log'}>{clear('log-clear', 'Clear logs', logs.clearDisabled, handlers.clearLogs, 'log-clear')}</span>
         <span id="activity-debug-actions" hidden={tab !== 'debug'}></span>
