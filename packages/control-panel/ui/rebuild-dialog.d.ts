@@ -2,7 +2,7 @@ export interface RebuildJob {
   id?:number;
   kind?:string;
   step?:string|null;
-  result?:{state?:string;summary?:string;restartRequired?:boolean;restart?:boolean;title?:string;repositoryLines?:string[];nextAction?:string;repositories?:Array<{role:string;roles?:string[];state:string;from?:string|null;to?:string|null;error?:string|null}>}|null;
+  result?:{state?:string;summary?:string;restartRequired?:boolean;restart?:boolean;title?:string;repositoryLines?:string[];nextAction?:string;repositories?:Array<{role:string;roles?:string[];state:string;held?:string[];merged?:{branch:string;commit:string};defaultBranch?:string|null;from?:string|null;to?:string|null;error?:string|null}>}|null;
   state:'queued'|'running'|'done'|'failed'|'cancelled';
   cancelled?:boolean;
   cancelling?:boolean;
@@ -44,6 +44,6 @@ export const UPDATE_STEPS:readonly Readonly<{id:'check'|'fetch'|'lfs'|'pull'|'se
 export function rebuildHostInPlace(origin?:string,options?:JobInPlaceOptions):Promise<RebuildJob|null>;
 export function updateInPlace(origin?:string,options?:JobInPlaceOptions):Promise<RebuildJob|null>;
 export function followStartedJobInPlace(origin:string,job:RebuildJob,options?:JobInPlaceOptions):Promise<RebuildJob|null>;
-export interface UpdateRepoStatus {role:'core'|'workspace';available:boolean;reason:string|null;branch:string|null;upstream:string|null;ahead:number;behind:number;dirty:number;checkedMs:number|null;unfinished:boolean;sameAsCore?:boolean}
+export interface UpdateRepoStatus {role:'core'|'workspace';available:boolean;reason:string|null;branch:string|null;upstream:string|null;ahead:number;behind:number;dirty:number;checkedMs:number|null;unfinished:boolean;sameAsCore?:boolean;held?:string[]}
 export function updateTooltip(status:{core?:UpdateRepoStatus|null;workspace?:UpdateRepoStatus|null}|null,now?:number):string;
 export function autoRestartsAfter(job:RebuildJob|null|undefined):boolean;

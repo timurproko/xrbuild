@@ -8,7 +8,7 @@ import { freePort } from '../src/host-runner.ts';
 import { createServer } from '../src/server.ts';
 import { sleep, withBrowser } from './browser-fixture.ts';
 import { BROWSER_STARTUP_MS } from './browser-launch.ts';
-import { runSettingsClient, runSettingsRead } from './run-settings.client.ts';
+import { runSettingsClient } from './run-settings.client.ts';
 
 test('Build uses the fresh receipt on the first press after a passive read fails', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60_000 }, async t => {
   const repo = path.resolve(import.meta.dirname, '../../..');
@@ -34,7 +34,10 @@ test('Build uses the fresh receipt on the first press after a passive read fails
     await evaluate(`[...document.querySelectorAll('nav button')].find(b=>b.textContent.trim()==='Receipt refresh').click();
       document.querySelector('[data-surface="build"]').click()`);
     const build = `document.querySelector('#act-package')`;
-    await until(`${build}?.disabled===false && ${runSettingsRead(id)}`, 'Build has the selected app’s saved Run settings');
+    // Build presents the Build view, which a change notice reloads only once it has been read: on the Build tab, Output
+    // stops showing Refreshing when that view is in. Run's own read says nothing about it.
+    const output = `document.querySelector('#component-settings [name="display"]')?.closest('.dropdown')?.querySelector('.dropdown-btn')`;
+    await until(`${build}?.disabled===false && !!${output} && ${output}.textContent.trim()!=='Refreshing'`, 'Build has the selected app’s saved Build settings');
     await evaluate(`{
       const realFetch = window.fetch.bind(window);
       window.receiptReads = 0; window.buildReceipts = [];

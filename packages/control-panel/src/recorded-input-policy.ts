@@ -1,5 +1,6 @@
 // Pure CORE policy resolution, not authority. Only the authenticated owned-native lane may use its result.
-import { appLaunchContext, launchParameters } from '@app/runtime/core';
+import { appLaunchContext } from '@app/runtime/core';
+import { launchParameters } from './launch-aliases.ts';
 import type { ManagedInputRoute } from './managed-recorded-input.ts';
 export interface NativeInputChildPolicy { prefix: string; generations: boolean; appId: string; label: string; enabledKinds: string[] }
 export function nativeInputKinds(inputs: readonly string[], nativeHands?: boolean): string[] {

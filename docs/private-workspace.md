@@ -87,19 +87,26 @@ never leave it.
 ## Update and recovery
 
 Update uses `origin` explicitly, discovers its advertised default branch (not a hard-coded branch name or cached
-`origin/HEAD`), fetches that branch even with a narrow refspec, and fast-forwards to the captured fetched commit.
+`origin/HEAD`), fetches that branch even with a narrow refspec, and brings that captured fetched commit into the current branch (a fast-forward, or a merge commit for a workspace branch
+with commits of its own, below).
 Remote changes after that fetch are picked up on the next Update. Cached menu hints are not proof of remote
 currentness: only a successful fresh fetch can produce the job's already-up-to-date result.
 
 Update can recover an independent workspace on a branch with missing, removed or unsuitable upstream tracking. It
 selects the advertised default branch and sets up its matching origin tracking only after checking that the workspace
 has no uncommitted changes and both the current and local default histories are included in the freshly fetched default.
-It leaves the original branch in place. A workspace with uncommitted changes or commits missing from the fetched
-default stays on its branch, untouched; that does not fail Update, so the panel still restarts for new core code, and a
-dismissible notice and Logs name the branch, while **Details** gives the recovery steps. If recovery would change
-protected data, overwrite an ignored file or disturb another Git operation, it refuses; the attention dialog explains
-what to resolve. The running core still requires a
-correctly tracked default branch. Update never stashes, resets, forces refs or reconciles divergence.
+It leaves the original branch in place. A workspace on another branch with uncommitted changes or commits missing from
+the fetched default takes the default into that branch instead of leaving it behind. A branch with no commits of its
+own fast-forwards itself, keeping its name and tracking. A branch with its own (checkpoint) commits gets a merge commit
+(`Merge origin/<default> into <branch>`, parents HEAD and the fetched commit) built in the object database with
+`git merge-tree --write-tree`, then advances through the recoverable checkout, so uncommitted, staged and untracked
+work stays where it is. If that merge conflicts, nothing in the workspace is written, core still updates, and Logs and
+the Update item's tooltip name the files; merge `origin/<default>` into the branch yourself, then Update again. If
+recovery would change protected data, overwrite an ignored file or disturb another Git operation, it refuses; the
+attention dialog explains what to resolve. The running core still requires a correctly tracked default branch. Update
+never stashes, resets, rebases, forces refs or reconciles a diverged default branch, and never moves a branch that has
+uncommitted work or its own commits to another branch (only a clean branch already inside the default returns to it).
+A workspace branch whose local default has unmerged commits still stays in place, with a quiet notice.
 
 This cleanliness check is only for branch recovery. On a correctly tracked default branch, non-overlapping tracked,
 staged, untracked and deleted source files survive a safe fast-forward; collisions name the first few paths. A matching
@@ -108,22 +115,31 @@ appears only in the detailed job log.
 
 ### Personal files are not source conflicts
 
-Workspace-root `xrb-plugins.json`, `xrb-panel.json`, panel-owned `config/` and user `projects/` are local user data.
+Workspace-root `xrb-plugins.json`, `xrb-panel.json`, panel-owned `config/` and your untracked projects are local user data.
 Update leaves their working copies and deliberate deletions exactly as they are, even if incoming commits edit,
-add or remove the same paths. Existing staged user-data entries are preserved too. The locally present generated
+add or remove the same paths (tracked project files you have not changed follow incoming changes, below). Existing staged user-data entries are preserved too. The locally present generated
 workspace `pnpm-lock.yaml` is kept rather than silently regenerated; explicit package preparation owns reconciling
 the workspace dependency graph. Core's curated dependency lock remains source and uses frozen installation.
 
 When incoming defaults differ, Update succeeds and names the skipped paths. Inspect them with
 `git show <captured-commit>:<path>` (the job output supplies the commit/path), then explicitly adopt wanted settings
 through the panel. Never replace personal settings blindly, merge JSON automatically or commit credentials to make
-Update work. Incoming project changes never replace the person's local project tree.
+Update work. Tracked files under `projects/` that you have not changed take incoming changes, on the default branch as on a live branch. A tracked project file
+you edited (unstaged) that incoming also changed is merged into your working copy with `git merge-file` and kept only
+when clean; a same-line clash holds the workspace like a commit conflict. Untracked projects, staged project edits and
+deliberate deletions are never replaced.
+
+On a workspace branch other than the default, edits outside protected user data get the same merge: a tracked file you edited that incoming also changed is merged into
+your working copy on different lines; an edit you staged is merged in the index too, so committing it keeps the incoming
+lines. A same-line clash (in the working copy or in the staged version), an untracked file at an incoming path or a file you deleted that
+incoming changes holds the branch quietly (nothing is written, core still updates, Logs and the tooltip name the files). On the default branch only `projects/` files are
+planned this way, and only when Update fast-forwards; other overlaps there are refused as before.
 
 Current checkouts do not run a checkout procedure. CLI updates normally use plain `git merge --ff-only` with
 autostash disabled and untracked/ignored-file protection, including source already staged exactly as incoming.
 Panel updates use the recoverable index-aware checkout for every fast-forward so Cancel is safe during Pull;
 CLI updates also use it when incoming protected data differs locally. Protected working paths are excluded and
-the branch advances to the exact fetched commit without a merge commit.
+the branch advances to the exact fetched commit, or to the merge commit built from it for a branch with its own commits.
 
 The recoverable checkout publishes one immutable prepared journal directory under Git metadata (`xrb-update-checkout`),
 separately from build resume markers. It has no mutable checkout/ready phase or owner-token file writes. A complete

@@ -370,7 +370,7 @@ test('a version already packaged is deleted on confirmation and the same version
   };
   // Asked first: the version, the file and its size; nothing is deleted and no job starts.
   await assert.rejects(panel.packageBuild(project, {}), (error: any) => error.status === 409 && error.details?.needsConfirm === 'replace-version'
-    && error.message === 'Version 1.0.5 is already packaged (D1.zip, 812 MB). Delete it and build again?' && error.details.version === '1.0.5');
+    && error.message === 'Version 1.0.5 is already packaged. Delete it and build again?' && error.details.version === '1.0.5');
   assert.deepEqual(deleted, []);
   assert.equal(panel.jobs.list().some(job => job.kind === 'package'), false, 'Cancel changes nothing: no job was started');
   // A locked package: the job fails with the reason, and the package stays.
@@ -656,7 +656,7 @@ test('an earlier package in the flat layout still counts for the same-version re
   await fs.writeFile(path.join(staging, 'package.json'), JSON.stringify({ id: 'glasses', title: 'Glasses', version: '0.2.0' }));
   execFileSync(path.join(process.env.SystemRoot ?? 'C:\Windows', 'System32', 'tar.exe'), ['-a', '-c', '-f', path.join(flat, 'glasses.zip'), '-C', staging, 'package.json'], { windowsHide: true });
   assert.deepEqual((await panel.packages.list()).map(p => `${p.channel}/${p.folder}/${p.file}:${p.version}`), ['headset//glasses.zip:0.2.0']);
-  await assert.rejects(panel.packageBuild(glasses, {}), /Version 0\.2\.0 is already packaged \(glasses\.zip, \d+ MB\)\. Delete it and build again\?/);
+  await assert.rejects(panel.packageBuild(glasses, {}), /Version 0\.2\.0 is already packaged\. Delete it and build again\?$/);
   assert.equal(panel.jobs.list().some(job => job.kind === 'package'), false, 'nothing starts');
 });
 

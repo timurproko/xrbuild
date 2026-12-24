@@ -6,6 +6,7 @@ import { mountRightPanelSplitter } from './right-panel-splitter.js';
 import { mountDebugRun } from './debug-run.js';
 import { mountPresetMenu } from './preset-menu.js';
 import { mountShortcutRecorder } from './shortcut.js';
+import { openWidgetItemsDialog } from './react/debug-widget-items-dialog.tsx';
 
 // The core Debug page: shell, route and menu entry. The board, card library and presets come from the plugin
 // that exports the debug module; without it the page says so and offers Plugins.
@@ -22,7 +23,7 @@ try {
     closeToast('debug-availability');
     const { mountDebugBoard } = await import(status.board);
     if (!disposed) {
-      const dispose = await mountDebugBoard(root, { notify, presetMenu: mountPresetMenu, shortcutRecorder: mountShortcutRecorder, positionPicker: mountPositionPicker });
+      const dispose = await mountDebugBoard(root, { notify, presetMenu: mountPresetMenu, shortcutRecorder: mountShortcutRecorder, positionPicker: mountPositionPicker, itemsDialog: openWidgetItemsDialog });
       if (disposed) dispose(); else {
         disposers.push(dispose); root.hidden = false;
         disposers.push(mountRightPanelSplitter(root, document.getElementById('debug-splitter'), { key: 'xrb.debug.panelWidth', property: '--debug-panel-w', panel: '#debug-sidebar', resizingClass: 'debug-resizing' }));

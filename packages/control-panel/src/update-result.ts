@@ -29,9 +29,13 @@ export function compactUpdateResult(repositories: RepoOutcome[], steps: Followup
     const successful = repositories.find(repo => repo.state === 'updated');
     title = successful && refused.length === 1
       ? `${updateRepoLabel(successful)} updated; ${updateRepoLabel(refused[0]!).toLowerCase()} needs attention` : 'Update needs attention';
+  } else if (repositories.some(repo => repo.held?.length) && !pending.length) {
+    title = changed ? 'Updated; workspace branch needs a merge' : 'Workspace branch needs a merge';
   } else if (pending.length) title = changed ? 'Updated; preparation needs attention' : 'Update needs attention';
   const repositoryLines = repositories.map(repo => {
-    const revision = repo.state === 'up-to-date' ? 'already up to date' : `${repo.from?.slice(0, 7) ?? 'unknown'} → ${repo.to?.slice(0, 7) ?? 'unknown'}`;
+    const revision = repo.held?.length ? `left as it is; origin/${repo.defaultBranch ?? 'main'} conflicts with it in ${oneLine(repo.held.join(', '), 120)}; merge it into the branch yourself`
+      : repo.state === 'up-to-date' ? 'already up to date'
+      : `${repo.merged ? `merged origin/${repo.defaultBranch ?? 'main'} into ${repo.merged.branch}, ` : ''}${repo.from?.slice(0, 7) ?? 'unknown'} → ${repo.to?.slice(0, 7) ?? 'unknown'}`;
     const failure = (repo.error ?? 'See View job for recovery details').replace(/^(?:Check|Fetch|LFS|Pull|Dependencies|Rebuild):\s*(?:Core|Workspace):\s*/i, '').replace(/\.$/, '');
     const split = failure.lastIndexOf('; ');
     // Long path lists may be shortened; do not throw away the recovery instruction after them.
