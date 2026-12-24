@@ -21,11 +21,11 @@ test('correction reuses layer controls, stays Off by default and saves without c
   onTeardown(t, () => app.close());
   await withBrowser(async ({ navigate, evaluate, send }) => {
     await send('Page.addScriptToEvaluateOnNewDocument', { source: `window.captureCalls=0;if(navigator.mediaDevices)navigator.mediaDevices.getUserMedia=()=>{captureCalls++;throw Error('forbidden')};` });
-    await navigate(`http://127.0.0.1:${port}/hands/`, `document.body?.dataset.handsView==='ready' && !!document.querySelector('[data-correction-selector] option[value="core/experimental-refiner"]')`);
-    assert.equal(await evaluate(`document.querySelector('[data-correction-selector]').value`), '');
-    assert.equal(await evaluate(`document.querySelector('[data-correction-selector] option[value="core/experimental-refiner"]').textContent`), 'Smoothing');
+    await navigate(`http://127.0.0.1:${port}/hands/`, `document.body?.dataset.handsView==='ready' && (document.querySelector('#hands-layer-picker')?.dataset.options ?? '').split('|').includes('core/experimental-refiner')`);
+    assert.equal(await evaluate(`document.querySelector('#hands-correction-root [data-correction-layer]').hidden`), true);
+    assert.equal(await evaluate(`JSON.parse(document.querySelector('#hands-layer-picker').dataset.labels)['core/experimental-refiner']`), 'Smoothing');
     await assert.rejects(fs.stat(path.join(workspace, 'config/hands/profile.json')), /ENOENT/);
-    await evaluate(`{ const draft=document.querySelector('[data-field="sizeFactor"]');draft.value='.9';draft.dispatchEvent(new Event('input',{bubbles:true}));const select=document.querySelector('[data-correction-selector]');select.value='core/experimental-refiner';select.dispatchEvent(new Event('change',{bubbles:true})); }`);
+    await evaluate(`{ const draft=document.querySelector('[data-field="sizeFactor"]');draft.value='.9';draft.dispatchEvent(new Event('input',{bubbles:true}));const select=document.querySelector('#hands-layer-value');select.value='core/experimental-refiner';select.dispatchEvent(new Event('change',{bubbles:true})); }`);
     for (let i = 0; i < 100; i++) { if (await evaluate(`document.querySelector('#hands-correction-root').dataset.dirty==='false' && document.querySelector('#hands-correction-root').dataset.saving==='false'`)) break; await sleep(30); }
     let state = await readHandsState(core, workspace); assert.deepEqual((state.raw.correction as any).layers.map((l: any) => l.key), [{ owner: 'core', id: 'experimental-refiner' }]);
     assert.equal(state.profile.sizeFactor, 1); assert.equal(state.raw.postprocessing, undefined);
@@ -34,7 +34,7 @@ test('correction reuses layer controls, stays Off by default and saves without c
     assert.equal(await evaluate(`document.querySelector('#hands-correction-root [data-correction-context]')`), null);
     assert.equal(await evaluate(`document.querySelector('#hands-correction-root #hands-mesh-color')===null`), true);
     await evaluate(`document.querySelector('[data-correction-layer-remove]').click()`);
-    for (let i = 0; i < 100; i++) { if (await evaluate(`document.querySelector('[data-correction-selector]').value==='' && document.querySelector('#hands-correction-root').dataset.saving==='false'`)) break; await sleep(30); }
+    for (let i = 0; i < 100; i++) { if (await evaluate(`document.querySelector('#hands-correction-root [data-correction-layer]').hidden && document.querySelector('#hands-correction-root').dataset.saving==='false'`)) break; await sleep(30); }
     state = await readHandsState(core, workspace); assert.deepEqual((state.raw.correction as any).layers, []);
     assert.equal(await evaluate('captureCalls'), 0); assert.equal(app.panel.handSessions.busy, false); assert.equal(app.panel.runner.busy, false);
     await evaluate(`dispatchEvent(new Event('pagehide'))`);
@@ -92,9 +92,9 @@ test('the picker offers Constraints, its card shows the six settings and the cho
   await new Promise<void>(r => app.server.listen(port, '127.0.0.1', r));
   onTeardown(t, () => app.close());
   await withBrowser(async ({ navigate, evaluate }) => {
-    await navigate(`http://127.0.0.1:${port}/hands/`, `document.body?.dataset.handsView==='ready' && !!document.querySelector('#hands-constraints-root [data-correction-selector] option[value="core/constraints"]')`);
-    assert.equal(await evaluate(`document.querySelector('#hands-constraints-root [data-correction-selector] option[value="core/constraints"]').textContent`), 'Constraints');
-    await evaluate(`{const select=document.querySelector('#hands-constraints-root [data-correction-selector]');select.value='core/constraints';select.dispatchEvent(new Event('change',{bubbles:true}));}`);
+    await navigate(`http://127.0.0.1:${port}/hands/`, `document.body?.dataset.handsView==='ready' && (document.querySelector('#hands-layer-picker')?.dataset.options ?? '').split('|').includes('core/constraints')`);
+    assert.equal(await evaluate(`JSON.parse(document.querySelector('#hands-layer-picker').dataset.labels)['core/constraints']`), 'Constraints');
+    await evaluate(`{const select=document.querySelector('#hands-layer-value');select.value='core/constraints';select.dispatchEvent(new Event('change',{bubbles:true}));}`);
     for (let i = 0; i < 100; i++) { if (await evaluate(`document.querySelector('#hands-constraints-root').dataset.dirty==='false' && document.querySelector('#hands-constraints-root').dataset.saving==='false'`)) break; await sleep(30); }
     const state = await readHandsState(core, workspace); assert.deepEqual((state.raw.correction as any).layers.map((l: any) => l.key), [{ owner: 'core', id: 'constraints' }]);
     const labels = await evaluate(`[...document.querySelectorAll('#hands-constraints-root label, #hands-constraints-root .hands-setting-label')].map(x => x.textContent.trim()).join('|')`) as string;
@@ -119,8 +119,8 @@ test('checked correction drives the same app/Hands pose and the existing raw che
   assert.ok(descriptor?.layers[0]?.url, descriptor?.layers[0]?.problem ?? 'No checked correction artifact');
   await withBrowser(async ({ navigate, evaluate, send }) => {
     await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false });
-    await navigate(`http://127.0.0.1:${port}/hands/`, `document.body?.dataset.handsView==='ready' && !!document.querySelector('#hands-correction-root [data-correction-selector] option[value="workspace:example/clean"]')`);
-    await evaluate(`{const select=document.querySelector('#hands-correction-root [data-correction-selector]');select.value='workspace:example/clean';select.dispatchEvent(new Event('change',{bubbles:true}));}`);
+    await navigate(`http://127.0.0.1:${port}/hands/`, `document.body?.dataset.handsView==='ready' && (document.querySelector('#hands-layer-picker')?.dataset.options ?? '').split('|').includes('workspace:example/clean')`);
+    await evaluate(`{const select=document.querySelector('#hands-layer-value');select.value='workspace:example/clean';select.dispatchEvent(new Event('change',{bubbles:true}));}`);
     await evaluate(`new Promise((resolve, reject) => {
       const root = document.querySelector('#hands-correction-root');
       const timer = setTimeout(() => {
@@ -219,11 +219,11 @@ test('Smoothing and Constraints are added side by side, both listed in Display, 
   await new Promise<void>(r => app.server.listen(port, '127.0.0.1', r));
   onTeardown(t, () => app.close());
   await withBrowser(async ({ navigate, evaluate }) => {
-    await navigate(`http://127.0.0.1:${port}/hands/`, `document.body?.dataset.handsView==='ready' && !!document.querySelector('#hands-constraints-root [data-correction-selector] option[value="core/constraints"]')`);
+    await navigate(`http://127.0.0.1:${port}/hands/`, `document.body?.dataset.handsView==='ready' && (document.querySelector('#hands-layer-picker')?.dataset.options ?? '').split('|').includes('core/constraints')`);
     const settle = async (root: string) => { for (let i = 0; i < 100; i++) { if (await evaluate(`document.querySelector('${root}').dataset.dirty==='false' && document.querySelector('${root}').dataset.saving==='false'`)) return; await sleep(30); } };
     const rows = () => evaluate(`[...document.querySelectorAll('.hands-display-check')].map(x => x.textContent.trim())`) as Promise<string[]>;
     const jointAxes = () => evaluate(`(() => { const box = document.querySelector('#hands-constraints-root [data-joint-axes]'); return box && { enabled: !box.disabled, label: box.closest('label').textContent.trim() }; })()`) as Promise<{ enabled: boolean; label: string } | null>;
-    const pick = (root: string, key: string) => evaluate(`{const select=document.querySelector('${root} [data-correction-selector]');select.value='${key}';select.dispatchEvent(new Event('change',{bubbles:true}));}`);
+    const pick = (root: string, key: string) => evaluate(`{const select=document.querySelector('#hands-layer-value');select.value='${key}';select.dispatchEvent(new Event('change',{bubbles:true}));}`);
     await pick('#hands-correction-root', 'core/experimental-refiner'); await settle('#hands-correction-root');
     await pick('#hands-constraints-root', 'core/constraints'); await settle('#hands-constraints-root');
     const state = await readHandsState(core, workspace);
@@ -239,8 +239,6 @@ test('Smoothing and Constraints are added side by side, both listed in Display, 
     const picker = await evaluate(`({ groups: Object.values(JSON.parse(document.querySelector('#hands-layer-picker').dataset.groups)), disabled: document.querySelector('#hands-layer-picker').dataset.disabled })`) as { groups: string[]; disabled: string };
     assert.deepEqual(picker.groups.slice(0, 2), ['Skeleton', 'Skeleton']);
     assert.equal(picker.disabled, 'core/experimental-refiner|core/constraints', 'an added layer is greyed in the picker');
-    // A card ignores a click while its own selector is disabled for a save, so wait for it to be usable.
-    for (let i = 0; i < 100 && await evaluate(`document.querySelector('#hands-constraints-root [data-correction-selector]').disabled`); i++) await sleep(30);
     await evaluate(`document.querySelector('#hands-constraints-root [data-correction-layer-remove]').click()`); await settle('#hands-constraints-root');
     for (let i = 0; i < 100 && (await rows()).includes('Constraints'); i++) await sleep(30);
     const after = await rows();
@@ -264,9 +262,9 @@ test('a skeleton card dragged on the Hands page saves the run order, and the ord
     const url = `http://127.0.0.1:${port}/hands/`;
     // Room for both cards beside the viewer, so the drag happens on screen.
     await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 1000, deviceScaleFactor: 1, mobile: false });
-    await navigate(url, `document.body?.dataset.handsView==='ready' && !!document.querySelector('#hands-constraints-root [data-correction-selector] option[value="core/constraints"]')`);
+    await navigate(url, `document.body?.dataset.handsView==='ready' && (document.querySelector('#hands-layer-picker')?.dataset.options ?? '').split('|').includes('core/constraints')`);
     const settle = async (root: string) => { for (let i = 0; i < 100; i++) { if (await evaluate(`document.querySelector('${root}').dataset.dirty==='false' && document.querySelector('${root}').dataset.saving==='false'`)) return; await sleep(30); } };
-    const pick = (root: string, key: string) => evaluate(`{const select=document.querySelector('${root} [data-correction-selector]');select.value='${key}';select.dispatchEvent(new Event('change',{bubbles:true}));}`);
+    const pick = (root: string, key: string) => evaluate(`{const select=document.querySelector('#hands-layer-value');select.value='${key}';select.dispatchEvent(new Event('change',{bubbles:true}));}`);
     const rows = () => evaluate(`[...document.querySelectorAll('.hands-display-check')].map(x => x.textContent.trim())`) as Promise<string[]>;
     const axesEnabled = () => evaluate(`!document.querySelector('#hands-constraints-root [data-joint-axes]').disabled`) as Promise<boolean>;
     const saved = async () => ((await readHandsState(core, workspace)).raw.correction as any)?.layers?.map((l: any) => l.key.id) ?? [];
@@ -333,7 +331,7 @@ test('picking Constraints while Smoothing is still saving keeps both layers', { 
   await new Promise<void>(r => app.server.listen(port, '127.0.0.1', r));
   onTeardown(t, () => app.close());
   await withBrowser(async ({ navigate, evaluate }) => {
-    await navigate(`http://127.0.0.1:${port}/hands/`, `document.body?.dataset.handsView==='ready' && !!document.querySelector('#hands-constraints-root [data-correction-selector] option[value="core/constraints"]')`);
+    await navigate(`http://127.0.0.1:${port}/hands/`, `document.body?.dataset.handsView==='ready' && (document.querySelector('#hands-layer-picker')?.dataset.options ?? '').split('|').includes('core/constraints')`);
     // Hold the first real PUT until the second pick, independently of browser or server speed.
     await evaluate(`(() => {
       const fetch = window.fetch.bind(window);

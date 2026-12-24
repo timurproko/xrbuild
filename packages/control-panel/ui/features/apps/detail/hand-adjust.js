@@ -1,6 +1,6 @@
 import { drawDebugOverlayFrame } from '../debug-overlay-dialog.tsx';
 import { state } from '../core.js';
-import { installIcons, enhanceSelects, mountPositionPicker, openColorPopover, installNumberSteppers } from '../../../design-system/design-system.js';
+import { installIcons, enhanceSelects, mountPositionPicker, openColorPopover } from '../../../design-system/design-system.js';
 import { toast } from '../../../design-system/enhancers/toast.js';
 import { mountShortcutRecorder } from '../../../shared/shortcut.js';
 import { drawHandsAdjustFrame } from '../hands-adjust-dialog.tsx';
@@ -199,34 +199,31 @@ export async function openHandsAdjust(presetId, presetName) {
     });
   }
   // Each skeleton layer's colour is the Hands view's own preference, kept per browser as on the Hands page; the swatch sits in its card's header.
-  for (const [slot, rootId] of [['smoothing', 'hands-correction-root'], ['constraints', 'hands-constraints-root']]) {
-    const layerSwatch = panel.querySelector(`#${rootId} [data-corrective-swatch]`);
-    if (!layerSwatch) continue;
+  for (const [slot, editor] of [['smoothing', mesh.correction], ['constraints', mesh.constraints]]) {
     let color = LAYER_COLORS[slot];
     try { color = localStorage.getItem(layerColorKey(slot)) || color; } catch { /* storage unavailable */ }
-    const paint = () => { layerSwatch.style.backgroundColor = color; };
-    paint();
-    layerSwatch.addEventListener('click', () => openColorPopover(layerSwatch, { value: color,
-      onInput: next => { color = next; paint(); },
-      onClose: next => { color = next; paint(); try { localStorage.setItem(layerColorKey(slot), next); } catch { /* storage unavailable */ } } }));
+    editor.setSwatch(color);
+    editor.setHost({ swatch: button => openColorPopover(button, { value: color,
+      onInput: next => { color = next; editor.setSwatch(color); },
+      onClose: next => { color = next; editor.setSwatch(color); try { localStorage.setItem(layerColorKey(slot), next); } catch { /* storage unavailable */ } } }) });
   }
   // The layer card's colour and brightness are the preset's mesh appearance: edit them through the adjustments form.
   const linearHex = rgb => '#' + rgb.map(v => Math.round(255 * (v <= .0031308 ? 12.92 * v : 1.055 * v ** (1 / 2.4) - .055)).toString(16).padStart(2, '0')).join('');
   let meshColor = linearHex(appearance.meshColorLinear ?? [.807, .473, .305]), meshLight = appearance.meshBrightness ?? 1;
-  const swatch = panel.querySelector('#hands-mesh-color'), number = panel.querySelector('#hands-mesh-brightness'), range = panel.querySelector('#hands-mesh-brightness-range');
   const commitMesh = commit => { if (!document.xrbPanelRestarting) editor.setMeshAppearance({ color: meshColor, brightness: meshLight }, commit); };
-  const show = () => { if (swatch) swatch.style.backgroundColor = meshColor; if (number) number.value = String(meshLight); if (range) range.value = String(meshLight); };
-  const light = (value, commit) => { if (document.xrbPanelRestarting) { show(); return; } const next = Number.parseFloat(value); if (!Number.isFinite(next)) return; meshLight = Math.min(2, Math.max(0, next)); show(); commitMesh(commit); };
-  range?.addEventListener('input', () => light(range.value, false)); range?.addEventListener('change', () => light(range.value, true));
-  number?.addEventListener('input', () => light(number.value, false)); number?.addEventListener('change', () => light(number.value, true));
-  swatch?.addEventListener('click', () => {
-    // The popover keeps the colour typed during a reload; once the panel is back, closing must not save it unless a fresh colour was chosen since.
-    let discarded = false;
-    openColorPopover(swatch, { value: meshColor, paused: () => !!document.xrbPanelRestarting,
-      onInput: color => { discarded = !!document.xrbPanelRestarting; if (discarded) return; meshColor = color; show(); commitMesh(false); },
-      onClose: color => { if (discarded || document.xrbPanelRestarting) return; meshColor = color; show(); commitMesh(true); } });
+  const show = (force = false) => mesh.mesh.setAppearance({ color: meshColor, brightness: String(meshLight) }, force);
+  const light = (value, commit) => { if (document.xrbPanelRestarting) { show(true); return; } const next = Number.parseFloat(value); if (!Number.isFinite(next)) return; meshLight = Math.min(2, Math.max(0, next)); show(); commitMesh(commit); };
+  mesh.mesh.setHost({
+    brightness: light,
+    swatch: button => {
+      // The popover keeps the colour typed during a reload; once the panel is back, closing must not save it unless a fresh colour was chosen since.
+      let discarded = false;
+      openColorPopover(button, { value: meshColor, paused: () => !!document.xrbPanelRestarting,
+        onInput: color => { discarded = !!document.xrbPanelRestarting; if (discarded) return; meshColor = color; show(); commitMesh(false); },
+        onClose: color => { if (discarded || document.xrbPanelRestarting) return; meshColor = color; show(); commitMesh(true); } });
+    },
   });
-  installNumberSteppers(panel); show();
+  show();
   // Display tab: the same Display row as the Hands page (skeleton by provider name, mesh by layer name). While the app
   // runs it switches what the app draws; otherwise it is the Hands view preference shared with the Hands page.
   {

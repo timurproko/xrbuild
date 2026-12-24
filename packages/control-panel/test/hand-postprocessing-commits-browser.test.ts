@@ -75,10 +75,10 @@ test('newer edits survive pending writes and plugin/None switches retain stored 
     assert.equal(await evaluate(`root.dataset.dirty`), 'false');
     // Selection is an immediate commit and does not discard an unfinished field.
     await evaluate(change('detail', '.9', 'input'));
-    await evaluate(`root.querySelector('[data-mesh-selector]').value='';root.querySelector('[data-mesh-selector]').dispatchEvent(new Event('change',{bubbles:true}))`); await evaluate(settle);
+    await evaluate(`component.choose('')`); await evaluate(settle);
     assert.equal(await evaluate('snapshot.choice.selected'), null);
     assert.equal(await evaluate(`snapshot.choice.settings['workspace:example/surface'].values.detail`), .8);
-    await evaluate(`root.querySelector('[data-mesh-selector]').value='workspace:example/surface';root.querySelector('[data-mesh-selector]').dispatchEvent(new Event('change',{bubbles:true}))`); await evaluate(settle);
+    await evaluate(`component.choose('workspace:example/surface')`); await evaluate(settle);
     assert.equal(await evaluate(`root.querySelector('[data-mesh-field="detail"]').value`), '.9');
     assert.equal(await evaluate('requests.at(-1).values.detail'), .8, 'unfinished field is not submitted on selection');
     await evaluate(change('detail', '.9')); await evaluate(settle);
@@ -106,7 +106,7 @@ test('schema/selection conflicts and failed saves preserve intentions, retry is 
     await evaluate(change('detail', '.6')); await evaluate(settle);
     assert.equal(await evaluate('requests.length'), 3, 'a foreign selection must not be switched silently');
     await evaluate(`root.querySelector('[data-mesh-discard]').click()`); await evaluate(settle);
-    assert.equal(await evaluate(`root.querySelector('[data-mesh-selector]').value`), '');
+    assert.equal(await evaluate(`component.listing().selected`), '');
   });
 });
 
@@ -117,9 +117,11 @@ test('continuous number stepper, stale reads, invalid saved state and disposal r
     assert.equal(await evaluate('requests[0].values.detail'), .61);
     await evaluate(`window.finishRead=null;window.loadGate=()=>new Promise(r=>finishRead=r);component.reload()`); await evaluate(settle);
     await evaluate(`component.refresh({...snapshot,revision:'z'.repeat(64),choice:{...snapshot.choice,selected:null}});window.loadGate=null;finishRead()`); await evaluate(settle);
-    assert.equal(await evaluate(`root.querySelector('[data-mesh-selector]').value`), '');
+    assert.equal(await evaluate(`component.listing().selected`), '');
     await evaluate(`component.refresh({...snapshot,problem:'Invalid saved profile'})`);
-    assert.equal(await evaluate(`root.querySelector('[data-mesh-selector]').disabled`), true);
+    // A section with a problem takes no layer choice.
+    await evaluate(`component.choose('')`); await evaluate(settle);
+    assert.equal(await evaluate('component.listing().selected'), 'workspace:example/surface');
     assert.match(await evaluate(`root.querySelector('[data-mesh-message]').textContent`), /Invalid saved profile/);
     await evaluate(`component.refresh(snapshot);window.release=null;window.saveGate=()=>new Promise(r=>release=r)`);
     await evaluate(change('detail', '.8')); await evaluate(settle);

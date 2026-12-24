@@ -232,7 +232,7 @@ test('a post-processing layer at work shows after its name in Display, and Displ
   assert.match(js, /choice\('raw', skeletonName\(\), true, tracking\), \.\.\.\(displayFirst \? \[choice\('layer', displayFirst\.label, true, null\)\] : \[\]\), choice\('skeleton', displayCorrection\.label, true, null\)\] : \[choice\('skeleton', skeletonName\(\), true, tracking\)\]/, 'tracking stays on the provider row, each skeleton layer row is drawing-only, the mesh keeps its own state');
   assert.match(js, /choice\('mesh', shortLayerName\(displayLayer\.label\), displayLayer\.ready, displayActivity, displayLayer\.label\)/);
   assert.match(await fs.readFile(path.join(ui, 'features/hands/display.tsx'), 'utf8'), /<span className="hands-display-slot">\s*<span className="hands-display-state" data-tone=\{choice\.badge\?\.tone \?\? ''\} data-empty=\{choice\.badge \? undefined : ''\}>/, 'every row holds its badge slot');
-  assert.match(post, /const shown = !layer\.hidden && p && label;\s*onActivity\(shown \? \{ text: label, tone \} : null\);/, 'any layer state, not only work or failure, reaches Display');
+  assert.match(post, /const shown = !cardHidden && p && label;\s*onActivity\(shown \? \{ text: label, tone \} : null\);/, 'any layer state, not only work or failure, reaches Display');
   assert.match(post, /: \['Ready', 'neutral'\];/, 'a ready layer is grey, not green');
   assert.match(js, /onActivity: activity =>/);
   const css = await fs.readFile(path.join(ui, 'features/hands/hands.css'), 'utf8');
@@ -278,8 +278,8 @@ test('one Add layer picker lists Skeleton, then a line and Hand mesh, and hands 
   assert.doesNotMatch(card, />Color</, 'the card has no Color title');
   assert.match(js, /view\?\.setLayerColors\?\.\(\{ last: layerColors\[layerOrder\.last\], first: layerColors\[layerOrder\.first\] \}\)/, 'each layer\'s chosen colour reaches the view');
   assert.match(await handsMarkup(), /data-tab="post"[^>]*data-tab-label="Layers"/, 'the tab is named Layers');
-  assert.match(layers, /section\(smoothingRoot, 'correction', \{ group: 'Skeleton'[\s\S]*section\(constraintsRoot, 'correction', \{ group: 'Skeleton'[\s\S]*section\(meshRoot, 'mesh', \{ group: 'Hand mesh'/, 'skeleton layers come first, then hand meshes');
-  assert.match(layers, /value\.value = key; value\.dispatchEvent\(new Event\('change', \{ bubbles: true \}\)\)/, 'a pick goes to its section');
-  assert.match(css, /\.hands-layers :is\(\[data-mesh-layers\], \[data-correction-layers\]\) \{ display: none; \}/, 'the sections hide their own pickers');
+  assert.match(layers, /section\(smoothingRoot, smoothing, \{ id: 'smoothing', group: 'Skeleton'[\s\S]*section\(constraintsRoot, constraints, \{ id: 'constraints', group: 'Skeleton'[\s\S]*section\(meshRoot, mesh, \{ id: 'mesh', group: 'Hand mesh'/, 'skeleton layers come first, then hand meshes');
+  assert.match(layers, /section\.editor\.listing\(\)\.keys\.includes\(key\)\)\?\.editor\.choose\(key\)/, 'a pick goes to its section');
+  assert.doesNotMatch(css, /data-mesh-layers|data-correction-layers/, 'the sections have no pickers of their own to hide');
   assert.match(system, /\|\|owner\.dataset\.placeholder\|\|/, 'dropdowns show a placeholder while nothing is chosen');
 });

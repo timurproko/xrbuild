@@ -74,9 +74,9 @@ test('merged post-processing controls apply, prepare, fail/retry, select None an
       phase = 'opening Hands in Chrome';
       await send('Page.addScriptToEvaluateOnNewDocument', { source: `window.controlCalls=[];const realFetch=fetch;window.fetch=(url,options)=>{if(String(url).includes('/api/hands/postprocessing'))controlCalls.push({url:String(url),method:options?.method||'GET',body:options?.body?JSON.parse(options.body):null});return realFetch(url,options)};window.captureCalls=0;if(navigator.mediaDevices)navigator.mediaDevices.getUserMedia=()=>{captureCalls++;throw Error('forbidden')};` });
       await send('Network.enable'); await send('Network.setBlockedURLs', { urls: ['https://*'] });
-      await navigate(app.url + 'hands/', `document.querySelector('[data-mesh-selector]')?.options.length===3`);
+      await navigate(app.url + 'hands/', `(document.querySelector('#hands-layer-picker')?.dataset.options ?? '').split('|').includes('workspace:alternate/surface')`);
       const until = async (expression: string) => { for (let i = 0; i < 200; i++) { if (await evaluate(expression)) return; await sleep(25); } assert.fail(`Controls did not settle: ${expression}; ${await evaluate(`document.querySelector('[data-mesh-runtime]').textContent`)}`); };
-      const choose = (value: string) => evaluate(`(()=>{const e=document.querySelector('[data-mesh-selector]');e.value=${JSON.stringify(value)};e.dispatchEvent(new Event('change',{bubbles:true}));})()`);
+      const choose = (value: string) => evaluate(`(()=>{if(!${JSON.stringify(value)}){document.querySelector('#hands-postprocessing-root [data-mesh-layer-remove]').click();return}const e=document.querySelector('#hands-layer-value');e.value=${JSON.stringify(value)};e.dispatchEvent(new Event('change',{bubbles:true}));})()`);
       const state = (name: string) => {
         phase = `waiting for mesh state ${name}`;
         return until(`document.querySelector('#hands-postprocessing-root').dataset.meshState===${JSON.stringify(name)}`);

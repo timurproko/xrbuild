@@ -29,13 +29,13 @@ for (const next of ['', 'workspace:other/surface']) test(`completed settings dra
     const { evaluate } = browser;
     await evaluate(`const other=structuredClone(plugin);other.owner='workspace:other';other.label='Other surface';snapshot.plugins.push(other);component.refresh(snapshot);window.release=null;window.saveGate=()=>new Promise(r=>release=r);const f=root.querySelector('[data-mesh-field="detail"]');f.value='.7';f.dispatchEvent(new Event('change',{bubbles:true}))`);
     await wait(browser, '!!window.release');
-    await evaluate(`(()=>{const f=root.querySelector('[data-mesh-field="detail"]');f.value='.8';f.dispatchEvent(new Event('change',{bubbles:true}));const s=root.querySelector('[data-mesh-selector]');s.value=${JSON.stringify(next)};s.dispatchEvent(new Event('change',{bubbles:true}));window.saveGate=null;release()})()`);
+    await evaluate(`(()=>{const f=root.querySelector('[data-mesh-field="detail"]');f.value='.8';f.dispatchEvent(new Event('change',{bubbles:true}));component.choose(${JSON.stringify(next)});window.saveGate=null;release()})()`);
     await wait(browser, `root.dataset.saving==='false'`);
     assert.deepEqual(await evaluate(`requests.map(r=>[r.selected?.owner??null,r.values.detail??null])`), [
       ['workspace:example', .7], ['workspace:example', .8], [next ? 'workspace:other' : null, next ? .6 : null],
     ]);
     assert.equal(await evaluate(`snapshot.choice.settings['workspace:example/surface'].values.detail`), .8);
-    assert.equal(await evaluate(`root.querySelector('[data-mesh-selector]').value`), next);
+    assert.equal(await evaluate(`component.listing().selected`), next);
     assert.equal(await evaluate('root.dataset.dirty'), 'false');
     assert.equal(await evaluate(`root.querySelector('[data-mesh-message]').textContent`), '');
     assert.notEqual(await evaluate(`root.querySelector('[data-mesh-runtime]').textContent`), 'Not yet saved.');
@@ -47,13 +47,13 @@ test('completed settings for several plugins drain without losing the final requ
     const { evaluate } = browser;
     await evaluate(`const other=structuredClone(plugin);other.owner='workspace:other';other.label='Other surface';snapshot.plugins.push(other);component.refresh(snapshot);window.release=null;window.saveGate=()=>new Promise(r=>release=r);const f=root.querySelector('[data-mesh-field="detail"]');f.value='.7';f.dispatchEvent(new Event('change',{bubbles:true}))`);
     await wait(browser, '!!window.release');
-    await evaluate(`(()=>{const f=root.querySelector('[data-mesh-field="detail"]');f.value='.8';f.dispatchEvent(new Event('change',{bubbles:true}));const s=root.querySelector('[data-mesh-selector]');s.value='workspace:other/surface';s.dispatchEvent(new Event('change',{bubbles:true}));const other=root.querySelector('[data-mesh-field="detail"]');other.value='.9';other.dispatchEvent(new Event('change',{bubbles:true}));s.value='workspace:example/surface';s.dispatchEvent(new Event('change',{bubbles:true}));window.saveGate=null;release()})()`);
+    await evaluate(`(()=>{const f=root.querySelector('[data-mesh-field="detail"]');f.value='.8';f.dispatchEvent(new Event('change',{bubbles:true}));component.choose('workspace:other/surface');const other=root.querySelector('[data-mesh-field="detail"]');other.value='.9';other.dispatchEvent(new Event('change',{bubbles:true}));component.choose('workspace:example/surface');window.saveGate=null;release()})()`);
     await wait(browser, `root.dataset.saving==='false' && root.dataset.dirty==='false'`);
     assert.deepEqual(await evaluate('requests.map(r=>[r.selected.owner,r.values.detail])'), [
       ['workspace:example', .7], ['workspace:example', .8], ['workspace:other', .9], ['workspace:example', .8],
     ]);
     assert.equal(await evaluate(`snapshot.choice.settings['workspace:other/surface'].values.detail`), .9);
-    assert.equal(await evaluate(`root.querySelector('[data-mesh-selector]').value`), 'workspace:example/surface');
+    assert.equal(await evaluate(`component.listing().selected`), 'workspace:example/surface');
   });
 });
 

@@ -69,25 +69,18 @@ export function mountHandLayers(container, { correction: correctionOptions = {},
     return data;
   };
   let collapsed = (storage && readCollapsed(storage)) ?? new Set();
-  /** Each card's chevron, body and grip. Writes only what changed: the sections' observer hears `hidden`. */
+  /** Each card's fold and grip, published into the section's own store (which draws only what changed). */
   const cards = () => {
-    const skeletons = sections.filter(section => section.skeleton && !section.root.hidden && !section.card.hidden).length;
+    const skeletons = sections.filter(section => section.skeleton && section.editor.listing().cardShown).length;
     for (const section of sections) {
-      const { card, body, collapse, grip } = section, key = section.root.querySelector(section.value)?.value ?? '';
-      const name = section.title.textContent || 'layer', folded = !!key && collapsed.has(key);
-      if (card.hasAttribute('data-collapsed') !== folded) card.toggleAttribute('data-collapsed', folded);
-      if (body.hidden !== folded) body.hidden = folded;
-      collapse.setAttribute('aria-expanded', String(!folded)); collapse.setAttribute('aria-label', `${folded ? 'Expand' : 'Collapse'} ${name}`);
-      collapse.dataset.tooltip = folded ? 'Expand' : 'Collapse';
-      if (!grip) continue;
-      if (grip.hidden !== skeletons < 2) grip.hidden = skeletons < 2;
-      grip.setAttribute('aria-label', `Reorder ${name}`);
+      const { selected } = section.editor.listing(), folded = !!selected && collapsed.has(selected);
+      section.editor.setChrome(section.skeleton ? { collapsed: folded, gripHidden: skeletons < 2 } : { collapsed: folded });
     }
   };
   const slotEditor = (slot, root, swatchId, extra = {}) => {
     const sent = result => { settle({ ...latest, ...result }); return projectSlot(latest, slot); };
     const own = () => latest?.choice?.layers?.find(l => slotOf(keyOf(l.key)) === slot)?.key ?? SLOT_DEFAULT[slot];
-    return mountHandsPostprocessing(root, { ...correctionOptions, ...extra, correction: true, swatchId,
+    return mountHandsPostprocessing(root, { ...correctionOptions, ...extra, correction: true, swatchId, onState: () => sync(), onCollapse: () => fold(slot),
       load: async presetId => projectSlot(await readStack(presetId), slot),
       save: async body => sent(await correctionOptions.save({ ...body, layer: body.selected ?? own() })),
       retry: async body => sent(await correctionOptions.retry(body)),
@@ -97,56 +90,47 @@ export function mountHandLayers(container, { correction: correctionOptions = {},
   const constraints = slotEditor('constraints', constraintsRoot, 'hands-constraints-color', { jointAxes });
   // A refresh with the page's own read of the stack goes to a card as the choice it edits.
   const viewOf = (editor, slot) => new Proxy(editor, { get: (target, name) => name === 'refresh' ? (data, options) => { settle(data); return target.refresh(projectSlot(data, slot), options); } : target[name] });
-  const mesh = mountHandsPostprocessing(meshRoot, { ...meshOptions, title: shortLayerName, onLayer: layer => { cards(); meshOptions.onLayer?.(layer); } });
-  // Each section still owns its layers: a pick goes to that section's own (hidden) picker, which adds the layer as before.
+  const mesh = mountHandsPostprocessing(meshRoot, { ...meshOptions, title: shortLayerName, onState: () => sync(), onCollapse: () => fold('mesh'), onLayer: layer => { cards(); meshOptions.onLayer?.(layer); } });
+  // Each section still owns its layers: a pick goes to the section that lists the layer, which adds it as before.
   // A skeleton layer is added beside the others, so once added it is greyed in the picker (its card removes it); a hand mesh layer replaces the running one.
-  const section = (root, kind, extra) => ({ root, layers: `[data-${kind}-layers]`, value: `[data-${kind}-layer-value]`, card: root.querySelector(`[data-${kind}-layer]`),
-    title: root.querySelector(`[data-${kind}-layer-title]`), body: root.querySelector('[data-layer-body]'), collapse: root.querySelector('[data-layer-collapse]'), grip: null, ...extra });
+  const section = (root, editor, extra) => ({ root, editor, ...extra });
   sections = [
-    section(smoothingRoot, 'correction', { group: 'Skeleton', name: label => label, skeleton: true, slot: 'smoothing', grip: smoothingRoot.querySelector('[data-layer-grip]') }),
-    section(constraintsRoot, 'correction', { group: 'Skeleton', name: label => label, skeleton: true, slot: 'constraints', grip: constraintsRoot.querySelector('[data-layer-grip]') }),
-    section(meshRoot, 'mesh', { group: 'Hand mesh', name: shortLayerName }),
+    section(smoothingRoot, smoothing, { id: 'smoothing', group: 'Skeleton', name: label => label, skeleton: true }),
+    section(constraintsRoot, constraints, { id: 'constraints', group: 'Skeleton', name: label => label, skeleton: true }),
+    section(meshRoot, mesh, { id: 'mesh', group: 'Hand mesh', name: shortLayerName }),
   ];
   // Exactly when a Prerequisite chip shows in a section that shows.
-  const needsSetup = () => sections.some(section => !section.root.hidden && [...section.root.querySelectorAll('[data-prerequisite="true"]')].some(chip => !chip.hidden));
+  const needsSetup = () => sections.some(section => section.editor.prerequisite);
   let reported = null;
   const sync = () => {
-    const options = [], labels = {}, groups = {}, checked = [], added = [];
-    for (const section of sections) {
-      const layers = section.root.querySelector(section.layers), value = section.root.querySelector(section.value);
-      if (section.root.hidden || !layers?.dataset.options) continue;
-      const names = JSON.parse(layers.dataset.labels || '{}');
-      for (const key of layers.dataset.options.split('|').filter(Boolean)) {
+    if (!sections.length) return;
+    const options = [], labels = {}, groups = {}, checked = [], added = [], listed = sections.map(section => section.editor.listing());
+    sections.forEach((section, i) => {
+      const { keys, labels: names, selected, visible } = listed[i];
+      if (!visible || !keys.length) return;
+      for (const key of keys) {
         options.push(key); labels[key] = section.name(names[key] ?? key); groups[key] = section.group;
-        if (value?.value === key) { checked.push(key); if (section.skeleton) added.push(key); }
+        if (selected === key) { checked.push(key); if (section.skeleton) added.push(key); }
       }
-    }
-    const shownCards = sections.some(section => !section.root.hidden && section.card.hidden === false);
+    });
+    const shownCards = listed.some(item => item.visible && item.cardShown);
     publishLayerPicker({ options, labels, groups, checked, disabled: added, choose: pick, beforeOpen: sync,
-      none: meshRoot.hidden && smoothingRoot.hidden && constraintsRoot.hidden, empty: !!options.length && !shownCards });
+      none: !listed.some(item => item.visible), empty: !!options.length && !shownCards });
     cards();
     const needs = needsSetup();
     if (needs !== reported) { reported = needs; onNeedsSetup(needs); }
   };
-  // The picker re-reads before its list opens (`beforeOpen`), and a section re-rendering its choices does too.
-  const observer = new MutationObserver(sync);
-  for (const section of sections) observer.observe(section.root, { attributes: true, subtree: true, attributeFilter: ['hidden', 'data-options', 'data-labels', 'data-prerequisite'] });
   function pick(key) {
     if (!key || paused()) return;
-    for (const section of sections) {
-      const layers = section.root.querySelector(section.layers), value = section.root.querySelector(section.value);
-      if (!value || !layers?.dataset.options.split('|').includes(key)) continue;
-      value.value = key; value.dispatchEvent(new Event('change', { bubbles: true })); break;
-    }
+    sections.find(section => section.editor.listing().keys.includes(key))?.editor.choose(key);
     sync();
   }
   const sectionOf = element => sections.find(section => section.root.contains(element));
   /** The skeleton cards shown, in the order they stand. */
-  const skeletonCards = () => [...skeletonGroup.children].map(sectionOf).filter(section => section?.skeleton && !section.root.hidden && !section.card.hidden);
+  const skeletonCards = () => [...skeletonGroup.children].map(sectionOf).filter(section => section?.skeleton && section.editor.listing().cardShown);
   // A collapsed card is remembered by its layer, so a layer keeps its state across presets, reloads and the Apps page's dialog.
-  const toggle = event => {
-    const button = event.target.closest?.('[data-layer-collapse]'), section = button && sectionOf(button);
-    const key = section?.root.querySelector(section.value)?.value; if (!key) return;
+  const fold = id => {
+    const key = sections.find(section => section.id === id)?.editor.listing().selected; if (!key) return;
     collapsed = (storage && readCollapsed(storage)) ?? collapsed;
     if (!collapsed.delete(key)) collapsed.add(key);
     try { storage?.setItem(COLLAPSED_STORAGE_KEY, JSON.stringify([...collapsed])); } catch { /* storage unavailable: this page only */ }
@@ -154,7 +138,7 @@ export function mountHandLayers(container, { correction: correctionOptions = {},
   };
   /** Saves the skeleton cards in the order given; the cards move at once and go back if the save is refused. */
   const move = ordered => {
-    const keys = ordered.map(section => section.root.querySelector(section.value)?.value ?? ''), saved = (latest?.choice?.layers ?? []).map(l => keyOf(l.key));
+    const keys = ordered.map(section => section.editor.listing().selected), saved = (latest?.choice?.layers ?? []).map(l => keyOf(l.key));
     // A layer still being added or removed is not in the saved stack yet: the order waits for it.
     if (moving || paused() || keys.join('|') === saved.join('|') || keys.length !== saved.length || keys.some(key => !saved.includes(key))) return;
     placeRoots(ordered.map(section => section.root));
@@ -172,15 +156,15 @@ export function mountHandLayers(container, { correction: correctionOptions = {},
   let drag = null;
   const endDrag = () => {
     if (!drag) return;
-    for (const section of sections) { delete section.card.dataset.dragging; delete section.card.dataset.drop; }
+    for (const section of sections) section.editor.setChrome({ dragging: false, drop: '' });
     delete container.dataset.layerDragging; drag = null;
   };
   const dragStart = event => {
     const grip = event.target.closest?.('[data-layer-grip]'), section = grip && sectionOf(grip);
-    if (!section?.skeleton || grip.hidden || event.button !== 0 || drag || moving || paused()) return;
+    if (!section?.skeleton || section.editor.listing().gripHidden || event.button !== 0 || drag || moving || paused()) return;
     event.preventDefault(); grip.setPointerCapture?.(event.pointerId);
     drag = { section, pointerId: event.pointerId, target: null, place: null };
-    section.card.dataset.dragging = ''; container.dataset.layerDragging = '';
+    section.editor.setChrome({ dragging: true }); container.dataset.layerDragging = '';
   };
   // The card under the pointer, or the first or last one past the ends, takes the drop before or after it.
   const dragMove = event => {
@@ -188,14 +172,14 @@ export function mountHandLayers(container, { correction: correctionOptions = {},
     const others = skeletonCards().filter(section => section !== drag.section);
     let target = null, place = null;
     for (const section of others) {
-      const box = section.card.getBoundingClientRect();
-      if (event.clientY >= box.top && event.clientY <= box.bottom) { target = section; place = event.clientY < box.top + box.height / 2 ? 'before' : 'after'; }
+      const box = section.editor.cardRect();
+      if (box && event.clientY >= box.top && event.clientY <= box.bottom) { target = section; place = event.clientY < box.top + box.height / 2 ? 'before' : 'after'; }
     }
     if (!target && others.length) {
-      if (event.clientY < others[0].card.getBoundingClientRect().top) [target, place] = [others[0], 'before'];
-      else if (event.clientY > others.at(-1).card.getBoundingClientRect().bottom) [target, place] = [others.at(-1), 'after'];
+      if (event.clientY < others[0].editor.cardRect().top) [target, place] = [others[0], 'before'];
+      else if (event.clientY > others.at(-1).editor.cardRect().bottom) [target, place] = [others.at(-1), 'after'];
     }
-    for (const section of others) { if (section === target) section.card.dataset.drop = place; else delete section.card.dataset.drop; }
+    for (const section of others) section.editor.setChrome({ drop: section === target ? place : '' });
     drag.target = target; drag.place = place;
   };
   const dragEnd = event => {
@@ -214,14 +198,13 @@ export function mountHandLayers(container, { correction: correctionOptions = {},
     if (at < 0 || to < 0 || to >= ordered.length) return;
     ordered.splice(at, 1); ordered.splice(to, 0, section); void move(ordered);
   };
-  const listeners = [['click', toggle], ['pointerdown', dragStart], ['pointermove', dragMove], ['pointerup', dragEnd], ['pointercancel', endDrag], ['lostpointercapture', endDrag], ['keydown', keyMove]];
+  const listeners = [['pointerdown', dragStart], ['pointermove', dragMove], ['pointerup', dragEnd], ['pointercancel', endDrag], ['lostpointercapture', endDrag], ['keydown', keyMove]];
   for (const [type, listener] of listeners) container.addEventListener(type, listener);
   sync(); applyOrder();
   return {
     correction: viewOf(smoothing, 'smoothing'), constraints: viewOf(constraints, 'constraints'), mesh,
     correctionRoot: smoothingRoot, constraintsRoot, meshRoot, needsSetup,
     dispose() {
-      observer.disconnect();
       for (const [type, listener] of listeners) container.removeEventListener(type, listener);
       smoothing.dispose?.(); constraints.dispose?.(); mesh.dispose?.(); disposeFrame?.();
     },

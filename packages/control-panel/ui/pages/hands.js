@@ -108,7 +108,7 @@ async function load(discard = false) {
       // A run boundary always retires its drafts. They must never leak into an idle preset or another app.
       if (snapshot.runtime || data.runtime) { moved.clear(); await reloadPreset(data); return; }
       // Another browser changed the workspace selection. Never rebase this page's drafts into that preset.
-      if (!sourceEdit && !correctionBusy() && $('hands-adjustments-root').dataset.dirty !== 'true' && $('hands-postprocessing-root').dataset.dirty !== 'true' && $('hands-postprocessing-root').dataset.saving !== 'true') { moved.adopt(data.presetId); await reloadPreset(data); }
+      if (!sourceEdit && !correctionBusy() && $('hands-adjustments-root').dataset.dirty !== 'true' && !postprocessing?.dirty && !postprocessing?.saving) { moved.adopt(data.presetId); await reloadPreset(data); }
       return;
     }
     const drawingChanged = data.runtime && JSON.stringify(snapshot?.drawing) !== JSON.stringify(data.drawing);
@@ -236,37 +236,33 @@ function mountViewPreferences() {
   installNumberSteppers($('hands-setup'));
   // Mesh color (Post-process layer card): the preset's mesh colour and brightness (1 = as chosen, up to 2). Edits go
   // through the adjustments form, so they are saved with the preset and reach a running app like any other appearance.
-  const meshSwatch = $('hands-mesh-color'), meshBrightness = $('hands-mesh-brightness'), meshRange = $('hands-mesh-brightness-range');
-  if (meshSwatch) {
+  // The card is the layer editor's: the page gives it its handlers and publishes the colour and brightness it shows.
+  {
     let meshColor = '#e8b796', meshLight = 1;
     const commitMesh = commit => { if (!document.xrbPanelRestarting) adjustments?.setMeshAppearance({ color: meshColor, brightness: meshLight }, commit); };
     // While an app runs, a live drawing update previews every step at once; the preset is saved when the edit ends.
-    const applyMesh = (tune = false) => { meshSwatch.style.backgroundColor = meshColor; meshBrightness.value = String(meshLight); meshRange.value = String(meshLight); view?.setMeshStyle?.({ color: meshColor, brightness: meshLight }); if (tune) tuneDrawing({ meshStyle: { color: meshColor, brightness: meshLight } }); };
+    const applyMesh = (tune = false, force = false) => { postprocessing.setAppearance({ color: meshColor, brightness: String(meshLight) }, force); view?.setMeshStyle?.({ color: meshColor, brightness: meshLight }); if (tune) tuneDrawing({ meshStyle: { color: meshColor, brightness: meshLight } }); };
     refreshMeshStyle = style => { meshColor = style?.color ?? meshColor; meshLight = style?.brightness ?? meshLight; applyMesh(); };
-    const setMeshLight = (value, commit) => { if (document.xrbPanelRestarting) { applyMesh(); return; } const next = Number.parseFloat(value); if (!Number.isFinite(next)) return; meshLight = Math.min(2, Math.max(0, next)); applyMesh(true); commitMesh(commit); };
-    meshRange.addEventListener('input', () => setMeshLight(meshRange.value, false));
-    meshRange.addEventListener('change', () => setMeshLight(meshRange.value, true));
-    meshBrightness.addEventListener('input', () => setMeshLight(meshBrightness.value, false));
-    meshBrightness.addEventListener('change', () => setMeshLight(meshBrightness.value, true));
-    meshSwatch.addEventListener('click', () => {
-      const owner = snapshot?.presetId;
-      // The popover keeps the colour typed during a reload; once the panel is back, closing must not save it unless a fresh colour was chosen since.
-      let discarded = false;
-      openColorPopover(meshSwatch, { value: meshColor, paused: () => !!document.xrbPanelRestarting,
-        onInput: color => { discarded = !!document.xrbPanelRestarting; if (discarded || snapshot?.presetId !== owner) return; meshColor = color; applyMesh(true); commitMesh(false); },
-        onClose: color => { if (discarded || snapshot?.presetId !== owner || document.xrbPanelRestarting) return; meshColor = color; applyMesh(true); commitMesh(true); } });
+    const setMeshLight = (value, commit) => { if (document.xrbPanelRestarting) { applyMesh(false, true); return; } const next = Number.parseFloat(value); if (!Number.isFinite(next)) return; meshLight = Math.min(2, Math.max(0, next)); applyMesh(true); commitMesh(commit); };
+    postprocessing.setHost({
+      brightness: setMeshLight,
+      swatch: button => {
+        const owner = snapshot?.presetId;
+        // The popover keeps the colour typed during a reload; once the panel is back, closing must not save it unless a fresh colour was chosen since.
+        let discarded = false;
+        openColorPopover(button, { value: meshColor, paused: () => !!document.xrbPanelRestarting,
+          onInput: color => { discarded = !!document.xrbPanelRestarting; if (discarded || snapshot?.presetId !== owner) return; meshColor = color; applyMesh(true); commitMesh(false); },
+          onClose: color => { if (discarded || snapshot?.presetId !== owner || document.xrbPanelRestarting) return; meshColor = color; applyMesh(true); commitMesh(true); } });
+      },
     });
-    installNumberSteppers(meshSwatch.closest('.xrb-field-label'));
     applyMesh(false);
   }
   // Each skeleton layer's swatch, in its card's header, sets that layer's colour.
-  for (const [slot, root] of [['smoothing', 'hands-correction-root'], ['constraints', 'hands-constraints-root']]) {
-    const layerSwatch = $(root).querySelector('[data-corrective-swatch]');
-    if (!layerSwatch) continue;
-    const paint = () => { layerSwatch.style.backgroundColor = layerColors[slot]; applyLayerColors(); };
-    layerSwatch.addEventListener('click', () => openColorPopover(layerSwatch, { value: layerColors[slot],
+  for (const [slot, editor] of [['smoothing', correction], ['constraints', constraints]]) {
+    const paint = () => { editor.setSwatch(layerColors[slot]); applyLayerColors(); };
+    editor.setHost({ swatch: button => openColorPopover(button, { value: layerColors[slot],
       onInput: color => { layerColors[slot] = color; paint(); },
-      onClose: color => { layerColors[slot] = color; try { localStorage.setItem(layerColorKey(slot), color); } catch { /* Storage may be blocked. */ } paint(); } }));
+      onClose: color => { layerColors[slot] = color; try { localStorage.setItem(layerColorKey(slot), color); } catch { /* Storage may be blocked. */ } paint(); } }) });
     paint();
   }
 }
@@ -339,11 +335,11 @@ const renderDisplayChoices = () => {
 };
 // Joint axes sits in the Constraints card's Show row, not in Display, but is kept with the Display choices in this browser.
 // It can be turned on only while Constraints is the last layer that is on: only then are its joint frames the final joints'.
-let jointAxesBox = null;
+let jointAxesEditor = null, correction, constraints, postprocessing;
 const renderJointAxes = () => {
-  if (!jointAxesBox) return;
-  jointAxesBox.checked = displayValue().includes('axes'); jointAxesBox.disabled = !displayAxes;
-  jointAxesBox.closest('[data-joint-axes-choice]').dataset.tooltip = displayAxes ? 'Each joint\'s frame, in this preview only' : 'Shown while Constraints is the last layer that is on';
+  if (!jointAxesEditor) return;
+  jointAxesEditor.setAxes({ checked: displayValue().includes('axes'), disabled: !displayAxes,
+    tooltip: displayAxes ? 'Each joint\'s frame, in this preview only' : 'Shown while Constraints is the last layer that is on' });
 };
 const showLayer = layer => {
   if (layer?.label === displayLayer?.label && layer?.ready === displayLayer?.ready) return; displayLayer = layer;
@@ -358,8 +354,8 @@ const correctionRequest = async (method, body, suffix = '') => {
 // The Layers tab (filters and hand meshes behind one Add layer picker) is the shared module the Apps dialog mounts too.
 // Its tab carries an amber dot while a layer waits for its prerequisites, seen from every other tab too.
 /** A skeleton layer's card has an edit or a save in flight. */
-const correctionBusy = () => ['hands-correction-root', 'hands-constraints-root'].some(id => $(id).dataset.dirty === 'true' || $(id).dataset.saving === 'true');
-const { correction, constraints, mesh: postprocessing } = mountHandLayers($('hands-post-panel'), { onNeedsSetup: needs => updateHandsPage({ dots: { ...currentHandsPage().dots, post: needs ? { dot: 'warning', label: 'Needs setup' } : undefined } }), correction: {
+const correctionBusy = () => [correction, constraints].some(editor => editor?.dirty || editor?.saving);
+({ correction, constraints, mesh: postprocessing } = mountHandLayers($('hands-post-panel'), { onNeedsSetup: needs => updateHandsPage({ dots: { ...currentHandsPage().dots, post: needs ? { dot: 'warning', label: 'Needs setup' } : undefined } }), correction: {
   // The corrected skeleton's row is named by the last enabled skeleton layer in run order and the row before it by the first,
   // while both are on. Joint axes follows whether Constraints is that last layer.
   onLayer: (layer, layers) => {
@@ -383,9 +379,9 @@ const { correction, constraints, mesh: postprocessing } = mountHandLayers($('han
     beginWrite();
     try { return await operation(); } finally { endWrite(); }
   }),
-}, jointAxes: true });
-jointAxesBox = $('hands-constraints-root').querySelector('[data-joint-axes]');
-jointAxesBox.addEventListener('change', () => toggleDisplay('axes', jointAxesBox.checked));
+}, jointAxes: true }));
+constraints.setHost({ axes: checked => toggleDisplay('axes', checked) });
+jointAxesEditor = constraints;
 renderJointAxes();
 // Only the newest reload applies: one overtaken while its reads were out (a passive selection, a follow of Custom) must not render over it.
 let reloadGeneration = 0, latestReload = null;
@@ -431,7 +427,7 @@ const endSwitch = () => { document.xrbHandsSwitching = false; };
     onSelected: () => { moved.clear(); return enqueue(async () => { try { if (!disposed) await reloadPreset(); } finally { endSwitch(); } }); }, beforeChange: async () => {
     if (snapshot?.runtime) throw new Error('Stop the app before editing workspace presets.');
     await enqueue(async () => {});
-    if (correctionBusy() || sourceBusy || $('hands-adjustments-root').dataset.dirty === 'true' || $('hands-postprocessing-root').dataset.dirty === 'true' || $('hands-postprocessing-root').dataset.saving === 'true') throw new Error('Finish saving the current preset before switching.');
+    if (correctionBusy() || sourceBusy || $('hands-adjustments-root').dataset.dirty === 'true' || postprocessing?.dirty || postprocessing?.saving) throw new Error('Finish saving the current preset before switching.');
   } }); }
 // The viewer's own side of the mesh stream: whether it got the stream address and whether its connection works.
 { let lastMesh = '';

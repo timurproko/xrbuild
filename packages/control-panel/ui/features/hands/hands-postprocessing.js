@@ -1,10 +1,10 @@
-import { setFieldError, installNumberSteppers, refreshDropdown } from '../../design-system/design-system.js';
-import { drawPostprocessingForm, drawSettingFields } from './postprocessing.tsx';
+import { installNumberSteppers } from '../../design-system/design-system.js';
+import { drawPostprocessingForm } from './postprocessing.tsx';
+import { createLayerStore } from '../../state/hands-layer-store.ts';
 import { isPanelUnavailable } from '../../shared/panel-availability.js';
 import { openMeshSetup } from './hands-mesh-setup.js';
 import { handsActivity } from './hands-activity.js';
 import { toast, closeToast } from '../../design-system/enhancers/toast.js';
-import { pendingSwitch } from '../../shared/models/pending-switch.js';
 const key = p => p ? `${p.owner}/${p.id}` : '';
 const identity = value => value ? { owner: value.slice(0, value.lastIndexOf('/')), id: value.slice(value.lastIndexOf('/') + 1) } : null;
 const equal = (a, b) => JSON.stringify(a) === JSON.stringify(b);
@@ -17,27 +17,51 @@ async function request(method, body, suffix = '') {
 /**
  * Independent root and revision-safe editor. Preview, persistence and runtime evidence are separate. `title` names the card from the plugin label.
  * `jointAxes` draws the card's Show row with a Joint axes checkbox, which this editor never reads or saves.
+ * The card is React's: the editor publishes what it shows into a store and takes edits back through the store's callbacks.
+ * `onState` hears every change of what the section offers or shows (the layers tab keeps its picker and cards in step with it).
  */
-export function mountHandsPostprocessing(root, { load = presetId => request('GET', null, presetId ? `?presetId=${encodeURIComponent(presetId)}` : ''), save = body => request('PUT', body), retry = body => request('POST', body, '/retry'), pollMs = 1000, onLayer = () => {}, onActivity = () => {}, serialize = operation => operation(), correction = false, swatchId, title = label => label, jointAxes = false } = {}) {
+export function mountHandsPostprocessing(root, { load = presetId => request('GET', null, presetId ? `?presetId=${encodeURIComponent(presetId)}` : ''), save = body => request('PUT', body), retry = body => request('POST', body, '/retry'), pollMs = 1000, onLayer = () => {}, onActivity = () => {}, serialize = operation => operation(), correction = false, swatchId, title = label => label, jointAxes = false, onState = () => {}, onCollapse = () => {} } = {}) {
   root.hidden = true;
   const toastId = correction ? 'hands-correction' : 'hands-postprocessing';
-  const disposeForm = drawPostprocessingForm(root, correction, swatchId, jointAxes);
-  const find = (selector, within = root) => within.querySelector(correction ? selector.replaceAll('data-mesh-', 'data-correction-') : selector);
-  const form = find('form'), select = find('[data-mesh-selector]'), fields = find('[data-mesh-fields]');
-  const message = find('[data-mesh-message]'), recovery = find('[data-mesh-recovery]');
-  const retryButton = find('[data-mesh-retry]'), discard = find('[data-mesh-discard]');
-  const layers = find('[data-mesh-layers]'), layerValue = find('[data-mesh-layer-value]'), layer = find('[data-mesh-layer]');
-  const ready = find('[data-mesh-ready]'), install = find('[data-mesh-install]'), layerOn = find('[data-mesh-layer-enabled]');
+  const layer = createLayerStore(correction ? 'correction' : 'mesh', swatchId, jointAxes);
   // While the panel reloads nothing is queued: each entry point to a write returns here, so resuming sends nothing (panel-away.js).
   const away = () => !!root.ownerDocument.xrbPanelRestarting;
   // A preset is being chosen: an action taken now would capture the old preset's identity, so the layer controls take none until the chosen one is shown.
   const paused = () => away() || !!root.ownerDocument.xrbHandsSwitching;
-  let shownProblem = '';
+  let shownProblem = '', cardElement = null;
+  // What the card shows besides the settings, which are worked out from the state each time (see view()).
+  const draft = {
+    shown: false, title: '', prerequisite: false, off: false, badge: { label: 'Ready', tone: 'ok', prerequisite: false, hidden: true },
+    install: { hidden: true, disabled: false }, deliveryRetry: { hidden: true, disabled: true }, layerSwitch: { on: false, disabled: false, pending: false },
+    readiness: '', runtime: '', recovery: { message: '', discard: false, busy: false },
+  };
+  const document = root.ownerDocument, errors = new Map(), sliders = new Map(), events = new AbortController(), edits = new Map();
+  let snapshot = null, selected = '', disposed = false, busy = false, reading = false, epoch = 0, version = 0, installing = false;
+  let failure = null, conflict = null, cardHidden = true, drawn = '', forced = false;
+  let delivery = null, observedRun = null, highestGeneration = -1, retrying = false, deliveryFailure = null;
+  const retiredRuns = new Set();
+  const needsInstall = p => !!(p?.setup && (p.needsSetup || p.setupNeeded));
+  /** The settings the chosen plugin declares, each with what its control shows. */
+  function view() {
+    const p = snapshot ? plugin() : null, settings = p?.declaration.settings ?? [], prerequisite = needsInstall(p);
+    const values = Object.fromEntries(settings.map(f => {
+      const edit = edits.get(editKey(selected, f.key)), value = edit ? edit.value : valueAt(snapshot, selected, f.key);
+      if (Number.isFinite(value)) sliders.set(f.key, value);
+      return [f.key, { text: f.type === 'boolean' ? '' : String(edit?.raw ?? value ?? ''), slider: sliders.get(f.key) ?? '', checked: f.type === 'boolean' && !!value,
+        disabled: !(p.available || p.needsSetup) || !!snapshot.problem || prerequisite && f.key !== p.setupNeeded?.setting, error: errors.get(f.key) ?? '' }];
+    }));
+    return { settingsKey: JSON.stringify([selected, snapshot ? schema(snapshot, selected) : null]), settings, values };
+  }
+  /** Publishes the card when something it shows changed; `forced` puts back values a refused edit left in a control. */
+  function draw() {
+    const next = { ...draft, ...view() }, same = JSON.stringify(next);
+    if (!forced && same === drawn) return;
+    forced = false; drawn = same; layer.update(next); onState();
+  }
   // The layer switch moves and locks on click, the badge follows the request, and it unlocks once the saved state matches.
-  const layerSwitch = pendingSwitch(layerOn, {
-    onPending: () => { if (!disposed) render(); },
-    onError: error => { if (!disposed && !isPanelUnavailable(error)) { failure = `Couldn't switch the layer. ${error.message}`; buttons(); } },
-    commit: next => {
+  const layerSwitch = (() => {
+    let pending = null, confirmed = false;
+    const commit = next => {
       if (paused()) throw new Error(away() ? 'The panel is restarting' : 'A preset is being chosen');
       const presetId = snapshot?.presetId;
       epoch++; // Capture the originating preset before waiting for another editor's write.
@@ -51,13 +75,29 @@ export function mountHandsPostprocessing(root, { load = presetId => request('GET
         const result = await save({ presetId, selected: identity(target), enabled: next, values, revision: current.revision, registryRevision: current.registryRevision });
         if (!disposed) { failure = null; epoch++; incorporate({ ...current, ...result }); }
       });
-    },
-  });
-  const events = new AbortController(), document = root.ownerDocument, edits = new Map();
-  let snapshot = null, selected = '', disposed = false, busy = false, reading = false, epoch = 0, version = 0, installing = false;
-  let failure = null, conflict = null, rendered = '', stepperDispose = () => {}, disposeFields = () => {};
-  let delivery = null, observedRun = null, highestGeneration = -1, retrying = false, deliveryFailure = null;
-  const retiredRuns = new Set(), deliveryRetry = find('[data-mesh-delivery-retry]');
+    };
+    return {
+      /** The requested side while a change is in flight, else null. */
+      get pending() { return pending; },
+      async toggle(next) {
+        if (pending !== null) { forced = true; draw(); return; }
+        pending = next; if (!disposed) render();
+        try { await commit(pending); }
+        catch (error) {
+          // Failed: back to the last confirmed side, unlocked, and the person is told why.
+          pending = null; if (!disposed) render();
+          if (!disposed && !isPanelUnavailable(error)) { failure = `Couldn't switch the layer. ${error.message}`; buttons(); }
+        }
+      },
+      /** The side to present: a pending request stays shown and locked until the confirmed state reaches it. */
+      sync(value) {
+        confirmed = !!value;
+        if (pending !== null && confirmed !== pending) return pending;
+        if (pending !== null) { pending = null; if (!disposed) render(); }
+        return confirmed;
+      },
+    };
+  })();
   const plugin = (data = snapshot, id = selected) => data?.plugins.find(p => key(p) === id);
   const schema = (data, id) => { const p = plugin(data, id); return p ? JSON.stringify([p.declaration.settingsVersion, p.declaration.settings]) : null; };
   const valueAt = (data, id, field) => {
@@ -67,82 +107,42 @@ export function mountHandsPostprocessing(root, { load = presetId => request('GET
   const editKey = (id, field) => `${id}#${field}`;
   function buttons() {
     root.dataset.dirty = String(edits.size > 0); root.dataset.saving = String(busy || layerSwitch.pending !== null);
-    select.disabled = !snapshot || !!snapshot.problem;
-    layers.querySelector('.dropdown-btn').disabled = select.disabled || !snapshot?.plugins.length;
-    message.textContent = failure ?? snapshot?.problem ?? '';
+    const problem = failure ?? snapshot?.problem ?? '';
     // Problems show as a toast with Retry (and Use saved after a conflict); the inline recovery block stays hidden.
-    recovery.hidden = true; retryButton.disabled = busy;
-    const problem = message.textContent, key = `${problem}|${!!conflict}`;
+    draft.recovery = { message: problem, discard: !!conflict, busy };
+    const key = `${problem}|${!!conflict}`;
     if (key !== shownProblem) {
       shownProblem = key;
       if (!problem) closeToast(toastId);
       else toast({ title: plugin()?.label ?? 'Mesh', message: problem, tone: 'err', id: toastId, actions: [
-        { label: 'Retry', sendsToPanel: true, holdWhile: paused, onClick: () => retryButton.click() }, ...(conflict ? [{ label: 'Use saved', onClick: () => discard.click() }] : [])] });
+        { label: 'Retry', sendsToPanel: true, holdWhile: paused, onClick: retrySave }, ...(conflict ? [{ label: 'Use saved', onClick: discardSaved }] : [])] });
     }
-    discard.hidden = !conflict; discard.disabled = busy;
     renderRuntime();
   }
-  function render() {
+  function render(force = false) {
+    if (force) forced = true;
     if (!snapshot || disposed) { buttons(); return; }
     root.hidden = !snapshot.plugins.length;
-    const p = plugin(), signature = JSON.stringify([selected, schema(snapshot, selected)]);
-    // Do not reconstruct controls on every status poll or write completion: retain focus and partial input.
-    const rebuilt = signature !== rendered;
-    if (rebuilt) {
-      stepperDispose(); rendered = signature;
-      disposeFields(); disposeFields = drawSettingFields(fields, p?.declaration.settings ?? []);
-      stepperDispose = installNumberSteppers(fields);
-    }
-    const options = [null, ...snapshot.plugins, ...(selected && !p ? [{ ...identity(selected), label: `${selected} (missing)`, available: false }] : [])];
-    const optionsKey = JSON.stringify(options.map(p => [key(p), p?.label, p?.available]));
-    if (select.dataset.options !== optionsKey) {
-      select.replaceChildren(); select.dataset.options = optionsKey;
-      for (const p of options) {
-        const option = document.createElement('option'); option.value = key(p); option.textContent = p ? `${p.label}${p.available ? '' : ' (unavailable)'}` : correction ? 'Off' : 'None';
-        option.disabled = !!p && !p.available && !p.needsSetup && key(p) !== selected; select.append(option);
-      }
-    }
-    select.value = selected;
-    // Layers: the picker lists every post-processing plugin; one hand-mesh layer runs at a time, so adding one replaces another.
-    layers.dataset.options = snapshot.plugins.map(key).join('|');
-    layers.dataset.labels = JSON.stringify(Object.fromEntries(snapshot.plugins.map(p => [key(p), p.label])));
-    layerValue.value = selected ?? '';
-    layer.hidden = !selected;
-    find('[data-mesh-layer-title]', layer).textContent = p ? title(p.label) : (selected ? `${selected} (missing)` : '');
+    const p = plugin();
+    for (const f of p?.declaration.settings ?? []) { const edit = edits.get(editKey(selected, f.key)); errors.set(f.key, edit?.invalid ? edit.message : ''); }
+    cardHidden = !selected;
+    draft.shown = !cardHidden;
+    draft.title = p ? title(p.label) : (selected ? `${selected} (missing)` : '');
     // Like Build prerequisites: a small Install while setup is missing, Ready once the plugin can run.
     // Install shows while the runtime is missing, or while the current settings need another declared runtime (GPU).
     // While a prerequisite is missing only Install acts; the setting that asks for it stays editable, so it can be switched back.
-    const prerequisite = !!(p?.setup && (p.needsSetup || p.setupNeeded));
-    install.hidden = !prerequisite;
-    layer.classList.toggle('is-prerequisite', prerequisite);
+    const prerequisite = needsInstall(p);
+    draft.install = { hidden: !prerequisite, disabled: installing };
+    draft.prerequisite = prerequisite;
     // The Display widget offers the layer only once its prerequisites are installed.
     onLayer(p && (layerSwitch.pending ?? snapshot.choice?.enabled !== false) ? { label: p.label, ready: !prerequisite } : null);
     // The switch shows the saved state; off keeps the layer and its settings but runs nothing.
-    const shownOn = layerSwitch.sync(snapshot.choice?.enabled !== false,
-      { disabled: busy || prerequisite || !selected || key(snapshot.choice?.selected) !== selected || !!snapshot.problem });
-    layer.classList.toggle('is-off', !shownOn);
-    for (const control of layer.querySelectorAll('#hands-mesh-brightness, #hands-mesh-brightness-range, #hands-mesh-color')) control.disabled = prerequisite;
-    install.disabled = installing;
-    for (const field of fields.querySelectorAll('[data-mesh-field]')) {
-      const f = p.declaration.settings.find(f => f.key === field.dataset.meshField), edit = edits.get(editKey(selected, f.key));
-      const value = edit ? edit.value : valueAt(snapshot, selected, f.key);
-      if (field.type === 'checkbox') field.checked = value;
-      // Chrome keeps partial numbers (for example '-') outside .value. Reassigning even '' destroys that text.
-      else if (field.type !== 'number' || !edit || rebuilt) field.value = edit?.raw ?? value;
-      field.disabled = !(p.available || p.needsSetup) || !!snapshot.problem || prerequisite && f.key !== p.setupNeeded?.setting;
-      // A dropdown's value and lock live on a hidden input; its button shows them only after a redraw. Redraw only when
-      // what the button last showed differs: render runs on every poll, and a redraw would rebuild a list the person has open.
-      const dropdown = field.closest('.dropdown'), shown = `${field.value}|${field.disabled}`;
-      if (dropdown && dropdown.dataset.shown !== shown) { dropdown.dataset.shown = shown; dropdown.querySelector('.dropdown-btn').disabled = field.disabled; refreshDropdown(dropdown); }
-      const range = fields.querySelector(`[data-mesh-range="${f.key}"]`);
-      if (range) { if (Number.isFinite(value)) range.value = value; range.disabled = field.disabled; }
-      setFieldError(field, edit?.invalid ? field.validationMessage : '');
-    }
-    const readiness = find('[data-mesh-readiness]');
+    const shownOn = layerSwitch.sync(snapshot.choice?.enabled !== false);
+    draft.layerSwitch = { on: shownOn, disabled: busy || prerequisite || !selected || key(snapshot.choice?.selected) !== selected || !!snapshot.problem, pending: layerSwitch.pending !== null };
+    draft.off = !shownOn;
     const stored = snapshot.choice?.settings?.[selected];
-    readiness.textContent = selected && !p?.available && !p?.needsSetup ? p?.reason ?? 'Selected plugin is missing.'
+    draft.readiness = selected && !p?.available && !p?.needsSetup ? p?.reason ?? 'Selected plugin is missing.'
       : stored && stored.version !== p?.declaration.settingsVersion ? 'Saved settings schema changed. Review defaults with Reset to defaults.' : '';
-    readiness.hidden = !readiness.textContent;
     buttons();
   }
   function acceptDelivery(data) {
@@ -162,7 +162,7 @@ export function mountHandsPostprocessing(root, { load = presetId => request('GET
     highestGeneration = next.requestedGeneration; delivery = next;
   }
   function renderRuntime() {
-    const status = find('[data-mesh-runtime]'), d = delivery;
+    const d = delivery;
     let text = '', state = 'saved';
     const pending = [...edits.values()].some(edit => edit.committed);
     const chosen = snapshot?.choice?.selected;
@@ -184,27 +184,27 @@ export function mountHandsPostprocessing(root, { load = presetId => request('GET
     // While the layer only waits for Install, the header says so; no extra status line.
     if (plugin()?.needsSetup && state !== 'saving') text = '';
     // The layer badge carries the live state; the line below only explains a failure or an unsupported change.
-    const p = plugin(), badge = find('[data-mesh-ready]');
+    const p = plugin();
     const percent = /(\d+)%/.exec(text)?.[1];
     // Shown from the first render, also while a layer choice saves, so Install never appears before its badge.
-    const prerequisite = !!(p?.setup && (p.needsSetup || p.setupNeeded));
+    const prerequisite = needsInstall(p);
     // While the switch waits, the badge already names the requested state.
     const requested = layerSwitch.pending, on = requested ?? snapshot?.choice?.enabled !== false;
     const [label, tone] = prerequisite ? ['Prerequisite', 'busy'] : !p?.available ? ['', ''] : !on ? ['Off', 'neutral'] : requested === true ? ['Starting', 'busy'] : state === 'preparing' ? [percent ? `Preparing ${percent}%` : 'Preparing', 'busy']
       : state === 'applying' ? ['Starting', 'busy'] : state === 'applied' ? ['Running', 'ok'] : state === 'failed' ? ['Failed', 'err']
       : state === 'saving' ? ['Saving', 'neutral'] : ['Ready', 'neutral'];
-    badge.textContent = label; badge.className = `state ${tone}`; badge.hidden = !label || layer.hidden;
     // The Layers tab's dot follows this chip.
-    badge.dataset.prerequisite = String(label === 'Prerequisite');
+    draft.badge = { label, tone, prerequisite: label === 'Prerequisite', hidden: !label || cardHidden };
     // The layer's state (Ready, Preparing, Running, Failed…) shows after its name in the viewport's Display box.
-    const shown = !layer.hidden && p && label;
+    const shown = !cardHidden && p && label;
     onActivity(shown ? { text: label, tone } : null);
     // Details go to the console's Logs (source Hands) under the plugin's name; the card only shows the badge.
     const logged = state === 'preparing' ? 'Preparing' : state === 'applied' ? 'Running' : state === 'applying' ? 'Starting' : ['failed', 'unsupported'].includes(state) ? text : '';
-    if (p && logged && !layer.hidden) handsActivity(logged, { subject: p.label.split(/\s+/)[0], level: state === 'failed' ? 'err' : state === 'unsupported' ? 'warn' : 'info' });
-    status.textContent = text; status.hidden = true; root.dataset.meshState = state;
-    deliveryRetry.hidden = !d || state !== 'failed' || prerequisite; // Install, not Retry, while a runtime is missing
-    deliveryRetry.disabled = busy || retrying || pending || !!snapshot?.problem;
+    if (p && logged && !cardHidden) handsActivity(logged, { subject: p.label.split(/\s+/)[0], level: state === 'failed' ? 'err' : state === 'unsupported' ? 'warn' : 'info' });
+    draft.runtime = text; root.dataset.meshState = state;
+    // Install, not Retry, while a runtime is missing
+    draft.deliveryRetry = { hidden: !d || state !== 'failed' || prerequisite, disabled: busy || retrying || pending || !!snapshot?.problem };
+    draw();
   }
   function incorporate(data) {
     // Public refresh and request epochs both fence a retired owner; generations are ordered only within a run.
@@ -235,30 +235,28 @@ export function mountHandsPostprocessing(root, { load = presetId => request('GET
     }
     finally { reading = false; }
   }
-  function editField(field, committed = false) {
-    if (paused()) { render(); return; }
+  function editField(name, read, committed = false) {
+    if (paused()) { render(true); return; }
     if (!snapshot || snapshot.problem || !(plugin()?.available || plugin()?.needsSetup)) return;
-    const id = selected, name = field.dataset.meshField ?? field.dataset.meshRange;
-    const f = plugin().declaration.settings.find(f => f.key === name); if (!f) return;
-    const canonical = fields.querySelector(`[data-mesh-field="${name}"]`), range = fields.querySelector(`[data-mesh-range="${name}"]`);
-    if (field.type === 'range') canonical.value = field.value;
-    const value = f.type === 'boolean' ? canonical.checked : f.type === 'number' ? canonical.valueAsNumber : canonical.value;
-    if (range && canonical.validity.valid) range.value = value;
-    const idKey = editKey(id, name), previous = edits.get(idKey), invalid = !canonical.checkValidity();
+    const id = selected, f = plugin().declaration.settings.find(f => f.key === name); if (!f) return;
+    const value = f.type === 'boolean' ? read.checked : f.type === 'number' ? read.number : read.text;
+    const idKey = editKey(id, name), previous = edits.get(idKey), invalid = !read.valid;
     if (!previous && equal(value, valueAt(snapshot, id, name)) && !invalid) return;
-    if (!previous || !equal(previous.value, value) || previous.raw !== canonical.value) {
-      edits.set(idKey, { id, name, base: previous?.base ?? valueAt(snapshot, id, name), value, raw: f.type === 'number' ? canonical.value : undefined,
+    if (!previous || !equal(previous.value, value) || previous.raw !== read.text) {
+      edits.set(idKey, { id, name, base: previous?.base ?? valueAt(snapshot, id, name), value, raw: f.type === 'number' ? read.text : undefined, message: read.message,
         schema: previous?.schema ?? schema(snapshot, id), selectionBase: previous?.selectionBase ?? key(snapshot.choice?.selected), committed: false, invalid, version: ++version });
     }
     const edit = edits.get(idKey);
     if (committed && !invalid) edit.committed = true;
-    setFieldError(canonical, committed && invalid ? canonical.validationMessage : ''); buttons();
+    errors.set(name, committed && invalid ? read.message : ''); buttons();
     if (committed && !invalid && !conflict) { failure = null; void flush(); }
   }
-  function choose() {
-    if (!snapshot || select.disabled || disposed) return;
-    if (paused()) { select.value = selected ?? ''; render(); return; }
-    const next = select.value, previous = edits.get('$selection');
+  /** A layer picked (or none, `''`): the choice is saved like any edit. */
+  function choose(next) {
+    if (!snapshot || snapshot.problem || disposed) return;
+    if (paused()) { render(true); return; }
+    const previous = edits.get('$selection');
+    next = next || '';
     if (next === selected) return;
     selected = next;
     edits.set('$selection', { base: previous?.base ?? key(snapshot.choice?.selected), value: next, committed: true, version: ++version });
@@ -362,7 +360,7 @@ export function mountHandsPostprocessing(root, { load = presetId => request('GET
     if (snapshot && [...edits.values()].some(edit => edit.committed)) void flush(); else void read();
   }
   async function retryDelivery() {
-    if (busy || retrying || disposed || away() || !snapshot || !delivery || deliveryRetry.disabled) return;
+    if (busy || retrying || disposed || away() || !snapshot || !delivery || draft.deliveryRetry.disabled) return;
     const expected = { runId: delivery.runId, revision: snapshot.revision, generation: delivery.requestedGeneration };
     const token = ++epoch; retrying = true; deliveryFailure = null; buttons();
     try {
@@ -382,42 +380,28 @@ export function mountHandsPostprocessing(root, { load = presetId => request('GET
     } catch (error) { if (!disposed && token === epoch && !isPanelUnavailable(error)) deliveryFailure = `Couldn't apply post-processing. ${error.message}`; }
     finally { retrying = false; if (!disposed) buttons(); }
   }
-  const on = (element, name, listener, options = {}) => element.addEventListener(name, listener, { ...options, signal: events.signal });
-  on(form, 'keydown', event => {
-    if (event.key === 'Enter' && event.target.matches('[data-mesh-field]')) { event.preventDefault(); editField(event.target, true); }
-  });
-  on(form, 'submit', event => event.preventDefault());
-  on(select, 'change', choose);
-  on(layerValue, 'change', () => {
-    // A single choice: the picked layer replaces the running one (only one hand-mesh layer can run).
-    select.value = layerValue.value || ''; choose();
-  });
-  on(find('[data-mesh-layer-remove]'), 'click', () => { select.value = ''; choose(); });
-  on(install, 'click', async () => {
+  async function installPrerequisite() {
     const p = plugin(); if (!p || installing) return;
     installing = true; buttons(); render();
     try { if (await openMeshSetup({ owner: p.owner, label: p.label, start: true })) await read(); }
     finally { installing = false; render(); }
-  });
-  on(fields, 'input', event => editField(event.target)); on(fields, 'change', event => editField(event.target, true));
-  // Shared native stepUp/Down rejects step=any. Supply a local bounded continuous increment instead.
-  on(fields, 'click', event => {
-    const button = event.target.closest('[data-number-step]'), input = button?.closest('.xrb-number-control')?.querySelector('input');
-    if (!input || input.disabled || input.step !== 'any') return;
-    event.preventDefault(); event.stopImmediatePropagation();
-    const min = Number(input.min), max = Number(input.max), delta = (max - min) / 100 || 1;
-    input.value = Math.min(max, Math.max(min, (Number.isFinite(input.valueAsNumber) ? input.valueAsNumber : min) + (button.dataset.numberStep === 'up' ? delta : -delta)));
-    input.dispatchEvent(new Event('change', { bubbles: true }));
-  }, { capture: true });
-  on(retryButton, 'click', retrySave);
-  on(deliveryRetry, 'click', () => { void retryDelivery(); });
-  on(discard, 'click', () => {
+  }
+  function discardSaved() {
     if (!conflict || busy) return;
     const current = conflict.current;
     for (const name of conflict.keys) edits.delete(name);
     // Use saved resolves the local conflict; other pending edits wait for a fresh action once the panel is back.
     failure = conflict = null; incorporate(current); if (!paused()) void flush();
-  });
+  }
+  layer.update({ on: {
+    input: (name, read) => editField(name, read), change: (name, read) => editField(name, read, true), enter: (name, read) => editField(name, read, true),
+    toggle: next => { void layerSwitch.toggle(next); }, remove: () => choose(''), install: () => { void installPrerequisite(); }, deliveryRetry: () => { void retryDelivery(); },
+    retry: retrySave, discard: discardSaved, collapse: onCollapse, card: element => { cardElement = element; },
+  } });
+  // The number steppers of the settings and of the mesh brightness are the design system's.
+  const stepperDispose = installNumberSteppers(root);
+  const disposeForm = drawPostprocessingForm(root, correction, swatchId, jointAxes, layer.store);
+  const on = (element, name, listener, options = {}) => element.addEventListener(name, listener, { ...options, signal: events.signal });
   on(document.defaultView, 'beforeunload', event => { if (edits.size || busy) { event.preventDefault(); event.returnValue = ''; } });
   const timer = pollMs ? setInterval(() => { void read(); }, pollMs) : null;
   void read();
@@ -431,8 +415,6 @@ export function mountHandsPostprocessing(root, { load = presetId => request('GET
       const idKey = editKey(selected, f.key), previous = edits.get(idKey);
       edits.set(idKey, { id: selected, name: f.key, base: previous?.base ?? valueAt(snapshot, selected, f.key), value: structuredClone(values[f.key]),
         schema: previous?.schema ?? schema(snapshot, selected), selectionBase: previous?.selectionBase ?? key(snapshot.choice?.selected), committed: true, reviewed: true, version: ++version });
-      const field = fields.querySelector(`[data-mesh-field="${f.key}"]`);
-      if (field) { if (field.type === 'checkbox') field.checked = values[f.key]; else field.value = values[f.key]; }
     }
   }
   const presetApi = {
@@ -442,13 +424,26 @@ export function mountHandsPostprocessing(root, { load = presetId => request('GET
       && Object.entries(values.settings ?? {}).every(([name, value]) => !meshSettings().some(f => f.key === name) || equal(value, meshValue(selected, name))),
     applyPreset(values) {
       if (!snapshot || snapshot.problem || disposed || paused()) return;
-      if (Object.hasOwn(values, 'layer') && values.layer !== selected && !select.disabled) { select.value = values.layer ?? ''; choose(); }
+      if (Object.hasOwn(values, 'layer') && values.layer !== selected) choose(values.layer ?? '');
       if (values.settings && selected && (plugin()?.available || plugin()?.needsSetup)) applyMeshSettings(values.settings);
       render(); if (!conflict) { failure = null; return flush(); }
     },
   };
-  return { ...presetApi, get presetReady() { return !!snapshot && !snapshot.problem; }, refresh, reload: () => { void read(true); }, dispose() {
+  /** What the layers tab needs of this section: the layers it offers, the one chosen, and whether its card shows. */
+  const listing = () => ({ keys: snapshot ? snapshot.plugins.map(key) : [], labels: snapshot ? Object.fromEntries(snapshot.plugins.map(p => [key(p), p.label])) : {}, selected, visible: !root.hidden, cardShown: !root.hidden && !cardHidden, gripHidden: layer.model().gripHidden });
+  const patchLayer = (patch, force = false) => { const model = layer.model(); if (force || Object.entries(patch).some(([name, value]) => JSON.stringify(model[name]) !== JSON.stringify(value))) layer.update(patch); };
+  return { ...presetApi, listing, choose, get dirty() { return edits.size > 0; }, get saving() { return busy || layerSwitch.pending !== null; },
+    get prerequisite() { return !!draft.badge.prerequisite && !draft.badge.hidden && !root.hidden; },
+    /** The card's fold, grip and drag marks, which the layers tab owns. */
+    setChrome: patchLayer, cardRect: () => cardElement?.getBoundingClientRect() ?? null,
+    /** What the hosting page owns on the card: its handlers (`brightness`, `swatch`, `axes`), the mesh colour and brightness, a skeleton layer's swatch colour, the Joint axes box. */
+    setHost: host => layer.update({ host: { ...layer.model().host, ...host } }),
+    /** `force` redraws even when nothing changed, which puts back what a refused edit left in the controls. */
+    setAppearance: (appearance, force = false) => patchLayer({ appearance: { ...layer.model().appearance, ...appearance } }, force),
+    setSwatch: color => patchLayer({ swatch: { color } }),
+    setAxes: axes => patchLayer({ axes: { ...layer.model().axes, ...axes } }),
+    get presetReady() { return !!snapshot && !snapshot.problem; }, refresh, reload: () => { void read(true); }, dispose() {
     if (disposed) return;
-    disposed = true; epoch++; if (timer) clearInterval(timer); events.abort(); stepperDispose(); disposeFields(); disposeForm();
+    disposed = true; epoch++; if (timer) clearInterval(timer); events.abort(); stepperDispose(); disposeForm();
   } };
 }

@@ -27,9 +27,9 @@ test('Hands post-processing autosaves independently through real profile APIs an
     await withBrowser(async ({ navigate, evaluate, send }) => {
       await send('Network.enable'); await send('Network.setBlockedURLs', { urls: ['https://*'] });
       await send('Page.addScriptToEvaluateOnNewDocument', { source: `window.meshReads=0;window.meshWrites=0;const originalFetch=window.fetch;window.fetch=(...args)=>{if(String(args[0]).includes('/api/hands/postprocessing')){meshReads++;if(args[1]?.method==='PUT')meshWrites++}return originalFetch(...args)};window.captureCalls=0;if(navigator.mediaDevices)navigator.mediaDevices.getUserMedia=()=>{captureCalls++;throw Error('forbidden')};if(navigator.xr)navigator.xr.requestSession=()=>{captureCalls++;throw Error('forbidden')};` });
-      await navigate(`http://127.0.0.1:${port}/hands/`, `document.querySelector('[data-field="sizeFactor"]')?.value==='1' && document.querySelector('[data-mesh-selector]')?.options.length===2`);
-      assert.equal(await evaluate(`document.querySelectorAll('[data-mesh-selector]').length`), 1);
-      assert.equal(await evaluate(`document.querySelector('#hands-form').contains(document.querySelector('[data-mesh-selector]'))`), false);
+      await navigate(`http://127.0.0.1:${port}/hands/`, `document.querySelector('[data-field="sizeFactor"]')?.value==='1' && (document.querySelector('#hands-layer-picker')?.dataset.options ?? '').split('|').includes('workspace:example/surface')`);
+      assert.equal(await evaluate(`document.querySelectorAll('#hands-layer-picker').length`), 1);
+      assert.equal(await evaluate(`document.querySelector('#hands-form').contains(document.querySelector('#hands-layer-picker'))`), false);
       assert.equal(await evaluate(`document.querySelector('#hands-view-error').hidden`), true);
       assert.equal(await fs.readFile(path.join(workspace, 'config/hands/profile.json'), 'utf8'), initial);
       await evaluate(`const size=document.querySelector('[data-field="sizeFactor"]');size.value='.9';size.dispatchEvent(new Event('input',{bubbles:true}));`);
@@ -38,7 +38,7 @@ test('Hands post-processing autosaves independently through real profile APIs an
         assert.fail(`Not settled: ${expression}; ${await evaluate(`document.querySelector('[data-mesh-message]').textContent`)}`);
       };
       const choose = async (value: string) => {
-        await evaluate(`(()=>{const e=document.querySelector('[data-mesh-selector]');e.value=${JSON.stringify(value)};e.dispatchEvent(new Event('change',{bubbles:true}));})()`);
+        await evaluate(`(()=>{if(!${JSON.stringify(value)}){document.querySelector('#hands-postprocessing-root [data-mesh-layer-remove]').click();return}const e=document.querySelector('#hands-layer-value');e.value=${JSON.stringify(value)};e.dispatchEvent(new Event('change',{bubbles:true}));})()`);
         await wait(`document.querySelector('#hands-postprocessing-root').dataset.saving==='false' && document.querySelector('#hands-postprocessing-root').dataset.dirty==='false'`);
       };
       await choose('workspace:example/surface');

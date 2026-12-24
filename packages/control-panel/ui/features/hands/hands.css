@@ -146,12 +146,10 @@
 .hands-preset-name > input { height: 36px; }
 /* Post-process tab: one card per post-processing layer. */
 /* No fill, so the fields inside keep their normal outline and contrast. */
-/* The sections' own pickers give way to the shared Add layer picker at the top of the tab. */
-.hands-layers :is([data-mesh-layers], [data-correction-layers]) { display: none; }
 /* A section with nothing to show (no layer, no status) takes no room, so the panel ends right under the picker. */
-.hands-layers :is(#hands-correction-root, #hands-constraints-root, #hands-postprocessing-root):not(:has(> form > :not([hidden], [data-mesh-layers], [data-correction-layers]))) { display: none; }
+.hands-layers :is(#hands-correction-root, #hands-constraints-root, #hands-postprocessing-root):not(:has(> form > :not([hidden]))) { display: none; }
 /* A layer type's heading (Skeleton, Hand mesh) shows only while one of its sections has something to show. */
-.hands-layer-group:not(:has(> div:not([hidden]) > form > :not([hidden], [data-mesh-layers], [data-correction-layers]))) { display: none; }
+.hands-layer-group:not(:has(> div:not([hidden]) > form > :not([hidden]))) { display: none; }
 /* A heading sits nearer its own cards than the cards of the group before it. */
 .hands-layer-group > .hands-layer-group-title { margin: var(--xrb-space-6) 0 calc(-1 * var(--xrb-space-2)); }
 /* Empty state, as the console shows it: plain muted text, no box. */

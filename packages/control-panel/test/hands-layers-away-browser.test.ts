@@ -17,9 +17,9 @@ test('the Hands layer editor pauses its writing controls while the panel reloads
   await new Promise<void>(r => app.server.listen(port, '127.0.0.1', r));
   onTeardown(t, () => app.close());
   await withBrowser(async ({ navigate, evaluate }) => {
-    await navigate(`http://127.0.0.1:${port}/hands/`, `document.body?.dataset.handsView==='ready' && !!document.querySelector('[data-correction-selector] option[value="core/experimental-refiner"]')`);
+    await navigate(`http://127.0.0.1:${port}/hands/`, `document.body?.dataset.handsView==='ready' && (document.querySelector('#hands-layer-picker')?.dataset.options ?? '').split('|').includes('core/experimental-refiner')`);
     await evaluate(`document.querySelector('[data-tab="post"]').click()`);
-    await evaluate(`(()=>{const s=document.querySelector('[data-correction-selector]');s.value='core/experimental-refiner';s.dispatchEvent(new Event('change',{bubbles:true}))})()`);
+    await evaluate(`(()=>{const s=document.querySelector('#hands-layer-value');s.value='core/experimental-refiner';s.dispatchEvent(new Event('change',{bubbles:true}))})()`);
     const settled = `document.querySelector('#hands-correction-root').dataset.saving==='false' && document.querySelector('#hands-correction-root [data-correction-layer]')?.hidden===false`;
     for (let i = 0; i < 100 && !(await evaluate(settled)); i++) await sleep(50);
     const layers = async () => ((await readHandsState(core, workspace)).raw.correction as any).layers.length;
