@@ -19,7 +19,7 @@ The maintainer integration decision accepts these scenarios:
   "archive": "openspec/changes/archive/2026-12-24-design-system-hands/",
   "acceptanceManifest": "openspec/changes/archive/2026-12-24-design-system-hands/acceptance.md",
   "finalizedDate": "2026-12-24",
-  "specBaseSha": "08474c6bd143a612ee6780f6f6bd0e563f3bf1df",
+  "specBaseSha": "529276d2a9ca325e4fece7bbd55e71a47501be00",
   "acceptanceScenarios": [
     "The Hands page opens with its header, run control, Setup form and four tabs drawn by React from the design system.",
     "The Setup and Display controls change the page and persist as before.",
@@ -29,7 +29,7 @@ The maintainer integration decision accepts these scenarios:
     "The Hands page's React files read no node out of the document."
   ],
   "archiveDigest": "a9c7982f2b7c5e00ea930d532d6da343b69e56a47f46ba665e66d58bffaf66e0",
-  "specDigest": "aa6c3decabcccc34d243aa6bd12953f0b7596e30665eb7494af9a7824113c412",
+  "specDigest": "0240fbcd5f2de2234deaaaa0f2d2e2a5ab66e40f999fb48cbbcc0b79f54b7078",
   "tasksDigest": "e719befdcf438ca2b3bdb8dc12fd53d98edfe534ee87cea440bd2ae2e6cd4b57",
   "evidenceDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
   "knownGaps": []
