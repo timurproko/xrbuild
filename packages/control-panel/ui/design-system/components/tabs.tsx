@@ -56,6 +56,8 @@ export interface TabsProps {
   keys?: boolean;
   /** Extra attributes on the strip, such as a data attribute a page's layout reads. */
   stripProps?: HTMLAttributes<HTMLDivElement> & DataAttrs;
+  /** Told the tabs' keys in the order the strip shows them, each time the strip puts its saved order back. */
+  onOrdered?(keys: string[]): void;
   /** The menu of tabs the strip had no room for, which the page draws; placed right after the tabs. */
   overflow?: ReactNode;
   /** What follows the tabs: a spacer, actions. */
@@ -77,12 +79,16 @@ function Content({ tab }: { tab: TabModel }) {
  * enhancement (data-react-enhance) draws the sliding underline and makes the tabs draggable; the strip puts the order it
  * saved back when a redraw adds or removes a tab. Arrow keys select, Home and End jump, Alt+Left and Alt+Right move a tab.
  */
-export function Tabs({ label, stripId, stripClass = 'xrb-tabs', className, tabClass = 'xrb-tab', hidden, tabs, selected = null, onSelect, idPrefix, icons, order, keys = true, stripProps, overflow, children }: TabsProps) {
+export function Tabs({ label, stripId, stripClass = 'xrb-tabs', className, tabClass = 'xrb-tab', hidden, tabs, selected = null, onSelect, onOrdered, idPrefix, icons, order, keys = true, stripProps, overflow, children }: TabsProps) {
   const strip = useRef<HTMLDivElement>(null);
   const names = tabs.map(tab => tab.key).join(' ');
   // React leaves keyed tabs where a person's drag put them; a tab added or removed is placed by React's own order, so the
   // saved one is applied again then.
-  useLayoutEffect(() => { if (strip.current) applyTabOrder(strip.current); }, [names]);
+  useLayoutEffect(() => {
+    if (!strip.current) return;
+    applyTabOrder(strip.current);
+    onOrdered?.([...strip.current.querySelectorAll<HTMLElement>(':scope > [role="tab"]')].map(tab => tab.dataset.tab!));
+  }, [names]);
   const keydown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (!keys) return;
     const tab = (event.target as HTMLElement).closest<HTMLElement>('[role="tab"]');

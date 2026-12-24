@@ -1,7 +1,7 @@
-import type { InputHTMLAttributes, ReactNode } from 'react';
+import type { InputHTMLAttributes, ReactNode, Ref } from 'react';
 import { join } from './types.ts';
 
-type ChoiceProps = Omit<InputHTMLAttributes<HTMLInputElement>, 'type' | 'size'> & { label: ReactNode; labelClassName?: string; /** The hover hint of the whole row. */ hint?: string; /** Attributes on the row, which a script reads it by. */ labelAttributes?: Record<string, string | undefined> };
+type ChoiceProps = Omit<InputHTMLAttributes<HTMLInputElement>, 'type' | 'size'> & { ref?: Ref<HTMLInputElement>; label: ReactNode; labelClassName?: string; /** The hover hint of the whole row. */ hint?: string; /** Attributes on the row, which a script reads it by. */ labelAttributes?: Record<string, string | undefined> };
 
 /** A checkbox with its label; the whole row is the target. Controlled with `checked` and `onChange`, or uncontrolled with `defaultChecked`. */
 export function Checkbox({ label, labelClassName, hint, labelAttributes, ...input }: ChoiceProps) {
