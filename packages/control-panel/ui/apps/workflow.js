@@ -613,6 +613,9 @@ export async function saveSettings(p, form, changedName, field = null) {
   }
   if (changedName?.startsWith('publication.') || changedName === 'platform-choice') syncPackageId(m, p.manifest, p.packaging);
   for (const k of Object.keys(m)) if (m[k] === undefined) delete m[k];
+  // The field a save spins on. The card draws the spinner from busyFields when it draws, so a save also sets and clears the
+  // attribute on the field itself: a save that ends with no later redraw would otherwise leave the field spinning.
+  const busyOwner = () => document.querySelector(`#detail :is(.dropdown, .version-field):has(input[name="${CSS.escape(changedName ?? '')}"])`);
   if (!changedName?.startsWith('publication.') && changedName !== 'platform-choice') {
     const liveInput = !!document.querySelector(`.dropdown[data-live="1"] [name="${CSS.escape(changedName ?? '')}"]`);
     const saving = settingsWriter.enqueue(p.id, previousManifest, m, { rollbackOnError: liveInput });
@@ -623,9 +626,8 @@ export async function saveSettings(p, form, changedName, field = null) {
     // Show the choice at once (Hands settings appear with Hands); the saved manifest refreshes it after the write.
     renderDetail(true);
     // The spinner represents this write only, not subsequent project-catalogue refreshes.
-    const owner = () => document.querySelector(`#detail :is(.dropdown, .version-field):has(input[name="${CSS.escape(changedName ?? '')}"])`);
-    const busy = setTimeout(() => { busyFields.add(changedName); owner()?.setAttribute('aria-busy', 'true'); }, 150);
-    try { await saving; } finally { clearTimeout(busy); busyFields.delete(changedName); owner()?.removeAttribute('aria-busy'); }
+    const busy = setTimeout(() => { busyFields.add(changedName); busyOwner()?.setAttribute('aria-busy', 'true'); }, 150);
+    try { await saving; } finally { clearTimeout(busy); busyFields.delete(changedName); busyOwner()?.removeAttribute('aria-busy'); }
     await loadProjects();
     renderSettingsStatus();
     return;
@@ -667,9 +669,9 @@ export async function saveSettings(p, form, changedName, field = null) {
     for (const name of Object.keys(state.fieldErrors)) if (name.startsWith('publication.')) delete state.fieldErrors[name];
   }
   if (publicationSave) renderDetail(true);
-  // Next version saves as Package version does: a save that takes noticeable time spins on the field, which keeps the value.
-  const versionOwner = () => document.querySelector(`#detail .version-field:has(input[name="${CSS.escape(changedName ?? '')}"])`);
-  const versionBusy = setTimeout(() => { busyFields.add(changedName); versionOwner()?.setAttribute('aria-busy', 'true'); }, 150);
+  // A save that takes noticeable time spins on its field, which keeps the value: the Publisher dropdown, or Next version as
+  // Package version does.
+  const busy = setTimeout(() => { busyFields.add(changedName); busyOwner()?.setAttribute('aria-busy', 'true'); }, 150);
   try {
     const saved = await api('PUT', `${projectUrl(p.id)}/manifest`, { manifest: written, mtimeMs: p.manifestMtimeMs, revision: p.manifestRevision });
     state.fieldErrors = {};
@@ -737,9 +739,9 @@ export async function saveSettings(p, form, changedName, field = null) {
     }
     throw error;
   } finally {
-    clearTimeout(versionBusy);
+    clearTimeout(busy);
     busyFields.delete(changedName);
-    versionOwner()?.removeAttribute('aria-busy');
+    busyOwner()?.removeAttribute('aria-busy');
   }
 }
 
