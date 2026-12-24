@@ -59,7 +59,7 @@ ANTIALIAS_MENU_CHOICES = [...ANTIALIAS_CHOICES].sort(([a], [b]) => antialiasOrde
 wiredSliders = new WeakSet();
 
 /**
- * The Runtime and Application cards are React (react/settings-card.tsx). They draw one model, built here from the panel's
+ * The Runtime and Application cards are React (features/settings/settings-card.tsx). They draw one model, built here from the panel's
  * state: Runtime's GENERAL, MOUSE, HANDS, DEBUG and RENDER where the active Run platform applies them, and the Application
  * card's tabs, always present. `p` is the app on the tab shown, whose run lock applies; `rp` is the app as the Run tab
  * shows it.

@@ -1,6 +1,6 @@
 // Apps page script: plugin-manager. The controller of the Plugins and Settings pages: it loads the plugin inventory, saves
-// what a person changes and publishes what each page draws; the pages themselves are React (react/plugins-page.tsx,
-// react/settings-page.tsx).
+// what a person changes and publishes what each page draws; the pages themselves are React (features/plugins/plugins-page.tsx,
+// features/settings/settings-page.tsx).
 import { ApiError } from '../../shared/panel-api-error.js';
 import { openFloating, setPageIdentity } from '../../design-system/design-system.js';
 import { menuKeyboard } from '../shell/navigation.js';

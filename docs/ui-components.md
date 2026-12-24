@@ -109,7 +109,7 @@ names stay as they are: they are the DOM contract that scripts and tests read.
 The panel's browser code is plain ES modules with no build step. Files ending in `.ts` or `.tsx` under `packages/control-panel/ui/`
 are turned into JavaScript by the panel server when a page asks for them (cached until the file changes), and React 19 comes from
 the server's `/vendor/` route through the import map in `ui/pages/index.html`. Import another module with its extension
-(`./design-system/index.ts`, `../design-system.js`). The Apps, Plugins, Settings and Hands pages and the console draw with React (`ui/features/`, `ui/design-system/`).
+(`./components/index.ts`, `design-system/design-system.js`). The Apps, Plugins, Settings and Hands pages and the console draw with React (`ui/features/`, `ui/design-system/`).
 
 How React and the existing scripts share a page:
 

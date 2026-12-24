@@ -1059,7 +1059,7 @@ dialog.xrb-rebuild-dialog, dialog.xrb-job-progress-dialog { width: min(660px, ca
 .xrb-progress-dialog .ask-buttons.is-building button { visibility: hidden; pointer-events: none; }
 .xrb-rebuild-dialog .ask-buttons.is-building button[data-xrb-rebuild-cancel], .xrb-progress-dialog .ask-buttons.is-building button#job-progress-cancel { visibility: visible; pointer-events: auto; }
 .xrb-progress-dialog .ask-buttons .toggle { margin: 0; }
-/* Toasts (ui/toast.js): bottom-right notices with a tone dot, a title, a quieter line and optional actions. */
+/* Toasts (design-system/enhancers/toast.js): bottom-right notices with a tone dot, a title, a quieter line and optional actions. */
 /* Toasts stand just above the status bar (its reserve is 0 on pages without one). */
 .xrb-toasts { position: fixed; inset: auto var(--xrb-space-16) calc(var(--xrb-bottom-reserve, 0px) + 12px) auto; margin: 0; padding: 0; border: 0; background: transparent; overflow: visible; z-index: var(--xrb-z-toast); display: flex; flex-direction: column; align-items: flex-end; gap: var(--xrb-space-8); pointer-events: none; }
 .xrb-toast { pointer-events: auto; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: start; gap: var(--xrb-space-12); width: min(360px, calc(100vw - 32px)); padding: var(--xrb-space-12) var(--xrb-space-10) var(--xrb-space-12) var(--xrb-space-16); background: var(--xrb-surface-raised); border: 1px solid var(--xrb-border-default); border-radius: var(--xrb-radius-lg); box-shadow: var(--xrb-shadow-overlay); animation: xrb-toast-in var(--xrb-duration-base) ease-out; }

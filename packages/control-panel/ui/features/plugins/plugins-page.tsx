@@ -1,4 +1,4 @@
-// The Plugins page: the installed plugins in the sidebar and the selected plugin's detail. apps/plugin-manager.js
+// The Plugins page: the installed plugins in the sidebar and the selected plugin's detail. features/plugins/plugin-manager.js
 // publishes what each shows, built from the plugin inventory; these components draw it. The page's controller keeps
 // everything that changes state: saving, the enable switch's request and the source change.
 import { Fragment, useLayoutEffect, useRef, type FormEvent, type MouseEvent, type ReactNode } from 'react';

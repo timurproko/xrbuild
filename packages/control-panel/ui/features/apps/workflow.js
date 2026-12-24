@@ -47,7 +47,7 @@ export let workflowActions;
 
 export function init() {
 
-// ---- the workflow card: the Run, Publish and Build tabs (react/workflow-card.tsx draws it) ----
+// ---- the workflow card: the Run, Publish and Build tabs (features/apps/workflow-card.tsx draws it) ----
 
 /** The app the card is drawn for, read by the card's handlers when they run: the card stays mounted between redraws. */
 workflowCtx = state.workflowCtx;

@@ -1,5 +1,5 @@
 // The global Settings page: a filter sidebar (All, Apps, then each plugin with settings) and the settings of what the
-// filter shows, with the Theme under Apps. apps/plugin-manager.js publishes both views; saving stays with it.
+// filter shows, with the Theme under Apps. features/plugins/plugin-manager.js publishes both views; saving stays with it.
 import { Fragment, type FormEvent } from 'react';
 import { flushSync } from 'react-dom';
 import type { Plugin } from '../../shared/models/plugin-model.js';

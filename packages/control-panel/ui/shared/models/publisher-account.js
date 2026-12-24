@@ -1,5 +1,5 @@
 // What the panel needs to know about a publisher's sign-in and prerequisite, and the Publish tab's result block. The
-// sign-in row itself is the PublisherAccess component (react/publisher-access.tsx); the design gallery draws that same one.
+// sign-in row itself is the PublisherAccess component (features/plugins/publisher-access.tsx); the design gallery draws that same one.
 
 const esc = (value) => String(value ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 
