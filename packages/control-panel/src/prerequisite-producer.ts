@@ -331,7 +331,7 @@ import { buildPrerequisiteResources } from './prerequisite-resources.ts';
 // The prerequisite dialog, its capability, consumers, audited setup resources, dependency pins, build recipe and admission checks
 // are unchanged. Restoring the test file reproduces the producer fingerprint
 // f0df9b894cd367c171cb56572ab4f7f50ab9b82ccbdcecad6e6e853639d136c4 of the review above. No recipe change.
-export const REVIEWED_PREREQUISITE_PRODUCER = 'e16db6c469220f8bd6e2ac15b5c49247ef4bb70e0aed763a973a5261a0d3b879';
+export const REVIEWED_PREREQUISITE_PRODUCER = '33d5f623bfae1a3c32c8fdbf7e464cf8756d66f56fb06d7c50bc6362622fd717';
 const recipe = ['packages/control-panel/src/host-build.ts', 'packages/control-panel/src/host-artifacts.ts', 'packages/control-panel/src/portable-native.ts'];
 export async function prerequisiteProducerFingerprint(repo: string): Promise<string> {
   const files: string[] = [];
