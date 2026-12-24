@@ -6,7 +6,7 @@ import { activity, api, buildSettings, iconSrc, legacyDiscovery, report, runSett
 import { $, initialNavigationRequest, state } from './core.js';
 import { renderHost, renderRun } from './host-run.js';
 import { activePublicationJob, finishPublicationJob, handPresetStatus, hydrateRunOverrides, lockSavedSettingsWhileRunning, platformFlow, publicationJobTarget, releaseRunSurfacePins, reportPublicationFailure, selected, setPublicationJobView } from './detail.js';
-import { renderDetail, renderDetailAfterPress } from './workflow.js';
+import { renderDetail } from './workflow.js';
 import { allProjects, loadHost, loadMonitors, loadPackages, loadPanelFreshness, loadPlugins, loadProjects, loadRun, loadWorkspace } from './loading.js';
 import { renderProjects } from './projects-list.js';
 import { loadManagedPlugins, renderSettingsViews, showPage } from './plugin-manager.js';
@@ -58,7 +58,7 @@ function connect() {
     const held = state.runtime?.[projectId];
     state.runtime = { ...state.runtime, [projectId]: { startedMs, values: { ...(held?.startedMs === startedMs ? held.values : {}), renderingBaseline: baseline } } };
     // Leave an in-progress settings draft alone; the next safe render reads the updated baseline from state.
-    if (selected()?.id === projectId) renderDetailAfterPress(false);
+    if (selected()?.id === projectId) renderDetail(false);
   });
   on('status', (s) => {
     // Host status is asynchronous; evidence from a retired run must not affect the new run.

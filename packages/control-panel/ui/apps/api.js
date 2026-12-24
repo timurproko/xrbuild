@@ -13,9 +13,9 @@ import { rebuildHost, restartPanel, updateBoth } from './header.js';
 import { $, projectUrl, state } from './core.js';
 import { allProjects, loadProjects } from './loading.js';
 import { loadManagedPlugins } from './plugin-manager.js';
-import { platformFlow, presentProject, projectRunning, representProject, selected } from './detail.js';
+import { adoptServedProject, platformFlow, projectRunning, representProject, selected } from './detail.js';
 import { renderSettingsRollback, restoreAppSettingsFields } from './run-params.js';
-import { renderDetail, renderDetailAfterPress, showFieldErrors } from './workflow.js';
+import { renderDetail, showFieldErrors } from './workflow.js';
 import { renderRun } from './host-run.js';
 import { pressPauseDock, pressRunDock } from './run-dock.js';
 
@@ -326,12 +326,7 @@ provisionalViews = state.provisionalViews;
 settingsWriter = new SettingsWriter({
   read: (id) => api('GET', projectUrl(id)),
   write: (id, manifest, current) => api('PUT', `${projectUrl(id)}/manifest`, { manifest, mtimeMs: current.manifestMtimeMs, revision: current.manifestRevision }),
-  saved: (id, result) => {
-    for (const list of [state.projects, state.archived]) {
-      const index = list.findIndex((project) => project.id === id);
-      if (index >= 0) list[index] = presentProject(result);
-    }
-  },
+  saved: adoptServedProject,
   rolledBack: (id, _manifest, error) => {
     const previous = selected()?.id === id ? selected().manifest : null;
     representProject(id);
@@ -366,7 +361,7 @@ const settingsChanged = (id) => {
   if (shownRunSettings.get(id) === key) return;
   shownRunSettings.set(id, key);
   representProject(id);
-  if (selected()?.id === id) { renderDetailAfterPress(false); renderRun(); }
+  if (selected()?.id === id) { renderDetail(false); renderRun(); }
   document.dispatchEvent(new CustomEvent('run-settings-shown', { detail: { id } }));
 };
 runSettings = createRunSettings({ request: (method, route, body) => api(method, route, body), route: (id) => projectUrl(id), changed: settingsChanged });

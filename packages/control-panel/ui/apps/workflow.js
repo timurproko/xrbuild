@@ -13,7 +13,7 @@ import { GOVERNOR_TUNING, governorTuningPosition } from '../frame-governor-tunin
 import { versionFieldProblem } from '../package-version.js';
 import { $, projectUrl, state } from './core.js';
 import { allProjects, componentsPending, loadProjects } from './loading.js';
-import { RENDER_FIELD, applyAppRunSetting, applyRunOverride, applyRuntimeSettings, choicesForSurface, choosePlatform, effectivePublicationStatus, effectiveReleases, freshProject, identityModels, isPackagedHeadset, liveRows, lockSavedSettingsWhileRunning, openProjectTools, openReleaseMenu, packageModel, packageSetupSettledStatus, packageSetupStatus, platformFlow, platformModel, projectRunning, projectSurface, publicationKey, publicationModel, publishFromPage, publishTabShown, reanchorProjectTools, refreshPackageSetup, releaseLabel, releasesOf, runOverrides, runPin, runProject, saveAppHandPreset, savedManifest, selectProjectSurface, selected, setupKey, startPublicationJob, surfaceKey, syncPackageId, syncPlatformSlotWidths, wirePlatformDrag } from './detail.js';
+import { RENDER_FIELD, adoptServedProject, applyAppRunSetting, applyRunOverride, applyRuntimeSettings, choicesForSurface, choosePlatform, effectivePublicationStatus, effectiveReleases, freshProject, identityModels, isPackagedHeadset, liveRows, lockSavedSettingsWhileRunning, openProjectTools, openReleaseMenu, packageModel, packageSetupSettledStatus, packageSetupStatus, platformFlow, platformModel, projectRunning, projectSurface, publicationKey, publicationModel, publishFromPage, publishTabShown, reanchorProjectTools, refreshPackageSetup, releaseLabel, releasesOf, runOverrides, runPin, runProject, saveAppHandPreset, savedManifest, selectProjectSurface, selected, setupKey, startPublicationJob, surfaceKey, syncPackageId, syncPlatformSlotWidths, wirePlatformDrag } from './detail.js';
 import { FOLLOW_RENDERING, appSettingRun, clearAppSettingError, currentNumberValue, cursorScaleRange, discardNumberEdit, dropSettings, editRunParameter, hasAppSettingSlider, redrawSettingsCard, rememberCursorDot, rememberedCursorDot, runRowToggles, saveRunChoice, setGovernorTuningLive, settingsFocus, settingsHost, settingsManifestFor, showSettings, syncNumberSlider, wireNumberSlider } from './run-params.js';
 import { action, activity, api, ask, busyFields, confirmable, ensureRunSettings, renderSettingsStatus, report, buildSettings, settingsWriter, shownSettings, statusBar, withRunReceipt } from './api.js';
 import { closeMenu, placeMenu, publishedVersions, versionInputProblem, wireVersionField } from './menus.js';
@@ -220,7 +220,7 @@ function wireComponentSettings(form) {
       const project = rangeProject(), run = rangeRun.get(slider);
       rangeRun.delete(slider);
       if (!project) return;
-      if (run !== undefined && run !== appSettingRun(project)) { renderDetailAfterPress(true); return; }
+      if (run !== undefined && run !== appSettingRun(project)) { renderDetail(true); return; }
       if (run != null) return; // Live input already applied.
       // Scale normally snaps to its bounds, but an invalid edit must never overwrite a newer choice.
       const scale = input.name === 'cursorScale';
@@ -271,9 +271,11 @@ document.addEventListener('xrb-status-shown', () => {
 /**
  * Draws the selected app's view. A redraw from the state (`force`) makes the forms' controls again; any other redraw
  * updates the card where it stands, so a value being typed, the focused control and the tools button keep their place.
- * `animate` eases the card from the height it has now to its new one.
+ * `animate` eases the card from the height it has now to its new one. One asked for during a mouse press waits for its
+ * release (endPress).
  */
 export function renderDetail(force = false, { animate = false } = {}) {
+  if (pointerPressed) { afterPress = { force: force || !!afterPress?.force, animate: animate || !!afterPress?.animate }; return; }
   const p = selected();
   // Keep what is being typed in the Settings card: its redraw waits for the edit to end.
   const typing = document.activeElement;
@@ -447,15 +449,19 @@ async function rebasePublicationSettings(p, desired, confirm = []) {
 }
 
 
-// A field that saves on blur blurs on the press of the next control, such as Build. Redrawing the panel then would
-// replace that control between press and release, and the browser would drop its click: the redraw waits for the
-// release, and runs after the click it ends.
-let pointerPressed = false;
+// A redraw makes the Settings card's controls again. One drawn between a mouse press and its release would replace the
+// pressed control, and the browser would drop its click: whatever asks for it then, such as a background load that
+// answers or a field that saves on blur when the next control is pressed, the redraw waits for the release. The asks
+// made during one press become one redraw, which runs after the click the release ends.
+let pointerPressed = false, afterPress = null;
 
-export function renderDetailAfterPress(force) {
-  if (!pointerPressed) { renderDetail(force); return; }
-  const release = () => { document.removeEventListener('pointerup', release, true); document.removeEventListener('pointercancel', release, true); setTimeout(() => renderDetail(force)); };
-  document.addEventListener('pointerup', release, true); document.addEventListener('pointercancel', release, true);
+function endPress() {
+  pointerPressed = false;
+  if (afterPress) setTimeout(() => {
+    const asked = afterPress;
+    afterPress = null;
+    if (asked) renderDetail(asked.force, { animate: asked.animate });
+  });
 }
 
 
@@ -537,7 +543,7 @@ export async function saveSettings(p, form, changedName, field = null) {
   }
   if (changedName?.startsWith('appSettings.')) {
     const setting = m.appSettings?.find(setting => changedName === `appSettings.${setting.id}`);
-    if (p.readOnly || !setting) { renderDetailAfterPress(true); return; }
+    if (p.readOnly || !setting) { renderDetail(true); return; }
     const text = setting.type === 'text' ? String(form.get(changedName) ?? '') : get(changedName);
     const value = setting.type === 'toggle' ? form.has(changedName) : setting.type === 'number' ? (text ? Number(text) : NaN) : text;
     const prior = runOverrides(p)?.appSettings?.[setting.id] ?? m.appSettingValues?.[setting.id] ?? setting.default;
@@ -553,7 +559,7 @@ export async function saveSettings(p, form, changedName, field = null) {
     if (value === setting.default) delete saved[setting.id]; else saved[setting.id] = value;
     const saving = settingsWriter.enqueue(p.id, previousManifest, { ...m, appSettingValues: saved }, { rollbackOnError: true });
     for (const candidate of allProjects()) if (candidate.id === p.id) candidate.manifest = settingsWriter.overlay(p.id, candidate.manifest);
-    if (!slider) renderDetailAfterPress(true);
+    if (!slider) renderDetail(true);
     await saving;
     return;
   }
@@ -615,7 +621,7 @@ export async function saveSettings(p, form, changedName, field = null) {
     // set too, or the next redraw would put the earlier one back until the save lands.
     for (const list of [state.projects, state.archived]) for (const project of list) if (project.id === p.id && project !== p) project.manifest = settingsWriter.overlay(p.id, project.manifest);
     // Show the choice at once (Hands settings appear with Hands); the saved manifest refreshes it after the write.
-    renderDetailAfterPress(true);
+    renderDetail(true);
     // The spinner represents this write only, not subsequent project-catalogue refreshes.
     const owner = () => document.querySelector(`#detail :is(.dropdown, .version-field):has(input[name="${CSS.escape(changedName ?? '')}"])`);
     const busy = setTimeout(() => { busyFields.add(changedName); owner()?.setAttribute('aria-busy', 'true'); }, 150);
@@ -633,9 +639,13 @@ export async function saveSettings(p, form, changedName, field = null) {
     publication: structuredClone(m.publication),
     status: switchingPublisher ? destination?.status ?? null : previousPublication?.status ?? null,
   } : null;
-  const clearPublicationSave = () => {
+  // `saved` is the app as the panel answered the write. The page's copies are taken from it: the copy read before the save
+  // still names the old publisher, and a redraw from it before the next projects read lands (a plugins or Run settings
+  // answer) would show that publisher again, and give it to an unpublish started meanwhile.
+  const clearPublicationSave = (saved = null) => {
     if (publicationSave && state.savingPublication.get(p.id) === publicationSave) {
       state.savingPublication.delete(p.id);
+      if (saved) adoptServedProject(p.id, saved);
       // The fields were locked while this saved. A projects load already under way can finish after this and draw nothing new,
       // so the card is drawn unlocked here.
       if (selected()?.id === p.id) renderDetail();
@@ -655,18 +665,18 @@ export async function saveSettings(p, form, changedName, field = null) {
   const versionOwner = () => document.querySelector(`#detail .version-field:has(input[name="${CSS.escape(changedName ?? '')}"])`);
   const versionBusy = setTimeout(() => { busyFields.add(changedName); versionOwner()?.setAttribute('aria-busy', 'true'); }, 150);
   try {
-    await api('PUT', `${projectUrl(p.id)}/manifest`, { manifest: written, mtimeMs: p.manifestMtimeMs, revision: p.manifestRevision });
+    const saved = await api('PUT', `${projectUrl(p.id)}/manifest`, { manifest: written, mtimeMs: p.manifestMtimeMs, revision: p.manifestRevision });
     state.fieldErrors = {};
-    clearPublicationSave();
+    clearPublicationSave(saved);
     await loadProjects();
   } catch (e) {
     let error = e;
     if (publicationSave && state.savingPublication.get(p.id) !== publicationSave) return;
     if (editingPublication && error instanceof ApiError && error.status === 409 && !error.data?.details?.needsConfirm) {
       try {
-        await rebasePublicationSettings(p, m.publication);
+        const saved = await rebasePublicationSettings(p, m.publication);
         state.fieldErrors = {};
-        clearPublicationSave();
+        clearPublicationSave(saved);
         await loadProjects();
         return;
       } catch (retryError) {
@@ -683,11 +693,12 @@ export async function saveSettings(p, form, changedName, field = null) {
     if (error instanceof ApiError && error.status === 409 && error.data?.details?.needsConfirm === 'publication-route') {
       const yes = await ask({ title: 'Move published route?', message: `${error.message} The old route is not kept automatically.`, ok: 'Move', danger: true });
       if (yes) {
+        let saved = null;
         try {
-          if (editingPublication) await rebasePublicationSettings(p, m.publication, ['publication-route']);
+          if (editingPublication) saved = await rebasePublicationSettings(p, m.publication, ['publication-route']);
           else await api('PUT', `${projectUrl(p.id)}/manifest`, { manifest: written, mtimeMs: p.manifestMtimeMs, revision: p.manifestRevision, confirm: ['publication-route'] });
         } finally {
-          clearPublicationSave();
+          clearPublicationSave(saved);
         }
         await loadProjects();
       } else {
@@ -911,5 +922,8 @@ workflowActions = {
   animating: (ms) => { state.detailAnimationUntil = performance.now() + ms; },
 };
 
-for (const type of ['pointerdown', 'pointerup', 'pointercancel']) document.addEventListener(type, () => { pointerPressed = type === 'pointerdown'; }, true);
+document.addEventListener('pointerdown', () => { pointerPressed = true; }, true);
+for (const type of ['pointerup', 'pointercancel']) document.addEventListener(type, endPress, true);
+// A release the page missed must not hold the redraws back: the next move with no button down ends the press.
+document.addEventListener('pointermove', (event) => { if (pointerPressed && !event.buttons) endPress(); }, true);
 }

@@ -51,7 +51,7 @@ test('Publish and Build separate publication from package actions without a stan
   assert.match(app, /async function rebasePublicationSettings[\s\S]*api\('GET', projectUrl\(p\.id\)\)[\s\S]*\.\.\.latest\.manifest[\s\S]*publication: \{ \.\.\.desired[\s\S]*mtimeMs: latest\.manifestMtimeMs/, 'a stale publication edit rebases only publication data onto current settings');
   assert.match(app, /editingPublication && error instanceof ApiError && error\.status === 409[\s\S]*await rebasePublicationSettings\(p, m\.publication\)/, 'Publisher and Slug conflicts retry automatically');
   assert.doesNotMatch(app, /Settings changed on disk/, 'publication and ordinary settings never open the generic conflict dialog');
-  assert.match(app, /if \(editingPublication\) await rebasePublicationSettings\(p, m\.publication, \['publication-route'\]\)/, 'confirmed route moves also use the latest manifest');
+  assert.match(app, /if \(editingPublication\) saved = await rebasePublicationSettings\(p, m\.publication, \['publication-route'\]\)/, 'confirmed route moves also use the latest manifest');
   assert.match(app, /tone: reachable \? 'ok' : 'warn',\r?\n      tooltip: reachable \? '' : `Not served right now\. \$\{reason\}`,/, 'a live row says whether it is served by its edge bar alone, the reason as its tooltip');
   assert.doesNotMatch(app, /publication-live-state/, 'no dot before the address');
   assert.match(app, /url\.replace\(\/\^\[a-z\]\[a-z0-9\+\.-\]\*:\\\/\\\/\/i, ''\)/, 'the address is shown without its scheme');

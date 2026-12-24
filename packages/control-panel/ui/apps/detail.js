@@ -32,7 +32,7 @@ import { createPlatformAdapters } from '../platform-adapters.js';
 import { allProjects, componentsPending, loadProjects, pluginsView } from './loading.js';
 import { $, esc, projectUrl, state } from './core.js';
 import { action, api, ask, buildSettings, busyFields, fieldBusy, report, runSettings, settingsWriter, shownSettings, withRunReceipt } from './api.js';
-import { platformChoiceManifest, rebasePlatformChoice, refreshWorkflow, renderDetail, renderDetailAfterPress, saveSettings, showFieldErrors, workflowCtx } from './workflow.js';
+import { platformChoiceManifest, rebasePlatformChoice, refreshWorkflow, renderDetail, saveSettings, showFieldErrors, workflowCtx } from './workflow.js';
 import { devMode, flatMode, previewTokenKey, refreshSettings, renderSettingsRollback, restoreNumberSlider, saveRunChoice, startManagedRun, vscodeLink } from './run-params.js';
 import { drawHandsAdjustFrame } from '../react/hands-adjust-dialog.tsx';
 import { drawDebugOverlayFrame } from '../react/debug-overlay-dialog.tsx';
@@ -161,7 +161,7 @@ export async function applyAppRunSetting(p, id, value, slider) {
   };
   const ticket = edits.begin({ app: { [id]: value } });
   show();
-  if (!slider) renderDetailAfterPress(true); // The slider already shows the edit; retain pointer capture and focus.
+  if (!slider) renderDetail(true); // The slider already shows the edit; retain pointer capture and focus.
   // Send in gesture order so an older value cannot reach the server last.
   held.running = (held.running ?? Promise.resolve()).then(async () => {
     if (!active()) return;
@@ -204,14 +204,14 @@ export async function applyRunOverride(p, kind, changed) {
   };
   const base = previous ?? savedRunValues(p, kind);
   show(kind === 'rendering' ? patchRenderIntent(p.manifest, base, changed, runOverrides(p)?.renderingBaseline) : { ...base, ...changed });
-  renderDetailAfterPress(true);
+  renderDetail(true);
   try {
     const send = () => api('PUT', `/api/projects/${encodeURIComponent(p.id)}/runtime-settings`, { run: startedMs, [kind]: changed });
     const writeKey = `${key}|${startedMs}`;
     const request = kind === 'rendering' ? (runRenderWrites.get(writeKey) ?? Promise.resolve()).catch(() => {}).then(send) : send();
     if (kind === 'rendering') runRenderWrites.set(writeKey, request);
     const result = await request.finally(() => { if (runRenderWrites.get(writeKey) === request) runRenderWrites.delete(writeKey); });
-    if (runOverrideSeq.get(key) === seq && result?.[kind]) { show(result[kind]); if (kind === 'rendering') renderDetailAfterPress(true); }
+    if (runOverrideSeq.get(key) === seq && result?.[kind]) { show(result[kind]); if (kind === 'rendering') renderDetail(true); }
   } catch (error) {
     if (runOverrideSeq.get(key) !== seq) return;
     show(previous);
@@ -233,7 +233,7 @@ export async function hydrateRunOverrides() {
     const local = state.runtime?.[projectId]?.startedMs === startedMs ? state.runtime[projectId].values : {};
     state.runtime = { ...state.runtime, [projectId]: { startedMs, values: { ...(values ?? {}), ...local } } };
     // A redraw would replace a native slider and end any pointer gesture it has in flight.
-    if (selected()?.id === projectId) renderDetailAfterPress();
+    if (selected()?.id === projectId) renderDetail();
   } catch { hydratingRuns.delete(key); }
 }
 
@@ -1626,6 +1626,17 @@ function shownPlatformChoice(p, view, surface) {
 /** Shows every copy of an app the page holds afresh, from what the panel served for it. */
 export function representProject(id) {
   for (const list of [state.projects, state.archived]) for (const project of list) if (project.id === id && project.served) Object.assign(project, presentProject(project.served));
+}
+
+/**
+ * The app as the panel answered a write: what the page holds of it from now on. Until the next projects read lands, a
+ * redraw from the copy read before the write would show the old values again.
+ */
+export function adoptServedProject(id, served) {
+  for (const list of [state.projects, state.archived]) {
+    const index = list.findIndex((project) => project.id === id);
+    if (index >= 0) list[index] = presentProject(served);
+  }
 }
 
 /** The app as lower Settings shows it: on Build, on Build's own platform; on every other tab, on the active Run platform. */

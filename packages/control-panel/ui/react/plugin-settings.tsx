@@ -118,15 +118,32 @@ function DestinationRow({ plugin, setting, on, divided, ctx }: { plugin: Plugin;
 
 export function SettingsForm({ plugin, scope, fields, values, divided = false, ctx }: { plugin: Plugin; scope: 'settings' | 'panelSettings'; fields: PluginSetting[]; values: Record<string, unknown>; divided?: boolean; ctx: PluginContext }) {
   if (!fields.length) return null;
-  let section: string | null = null, hasContent = false;
-  const controls: ReactNode[] = fields.map(field => {
-    const heading = field.section && field.section !== section ? <h2 className={`settings-section${hasContent ? ' xrb-section-divider' : ''}`}>{field.section}</h2> : null;
-    if (field.section) section = field.section;
-    const control = scope === 'settings' && configGroupFields(plugin, field.key).length
-      ? <DestinationRow plugin={plugin} setting={field} on={values[field.key] === true} divided={hasContent} ctx={ctx} />
-      : <SettingControl setting={field} value={values[field.key]} disabled={!plugin.enabled} />;
-    hasContent = true;
-    return <Fragment key={field.key}>{heading}{control}</Fragment>;
+  // Consecutive fields of one section form a run; a field without a section stays in the run before it.
+  const runs: { section: string | null; fields: PluginSetting[] }[] = [];
+  for (const field of fields) {
+    const last = runs.at(-1);
+    if (last && (!field.section || field.section === last.section)) last.fields.push(field);
+    else runs.push({ section: field.section ?? null, fields: [field] });
+  }
+  let hasContent = false;
+  const control = (field: PluginSetting, divider: boolean) => scope === 'settings' && configGroupFields(plugin, field.key).length
+    ? <DestinationRow plugin={plugin} setting={field} on={values[field.key] === true} divided={divider} ctx={ctx} />
+    : <SettingControl setting={field} value={values[field.key]} disabled={!plugin.enabled} />;
+  const controls: ReactNode[] = runs.map((run, index) => {
+    const heading = run.section ? <h2 className={`settings-section${hasContent ? ' xrb-section-divider' : ''}`}>{run.section}</h2> : null;
+    const basic = run.fields.filter(field => !field.advanced).map(field => {
+      const drawn = control(field, hasContent);
+      hasContent = true;
+      return <Fragment key={field.key}>{drawn}</Fragment>;
+    });
+    // A run's folded fields stay inside this form, so the page's instant save still reads and saves them while closed.
+    const advanced = run.fields.filter(field => field.advanced);
+    if (advanced.length) hasContent = true;
+    const folded = advanced.length
+      ? <details className="xrb-disclosure settings-advanced"><summary>Advanced</summary>
+        <div className="settings-card-fields">{advanced.map(field => <Fragment key={field.key}>{control(field, false)}</Fragment>)}</div></details>
+      : null;
+    return <Fragment key={`${index}:${run.section ?? ''}`}>{heading}{basic}{folded}</Fragment>;
   });
   return <form className={`settings-card-fields${divided ? ' xrb-section-divider' : ''}`} data-plugin-settings={plugin.id} data-settings-scope={scope}>{controls}</form>;
 }

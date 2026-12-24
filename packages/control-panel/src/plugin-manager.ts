@@ -34,7 +34,10 @@ export interface PluginSetting {
   targetMachinePath?: boolean;
   /** Config only: the plugin's boolean runtime setting that must be on for this field to be shown. */
   shownWhen?: string;
-  /** Config only: rarely changed; Settings folds it under Advanced. */
+  /**
+   * Runtime settings and config: rarely changed; Settings folds it under Advanced. A runtime setting folds at the end of
+   * its own `section`.
+   */
   advanced?: boolean;
   /** Config only: kept in the plugin's config file but not shown in Settings (the plugin's own setup writes it). */
   hidden?: boolean;
@@ -191,7 +194,7 @@ function settingFields(pluginId: string, source: string, value: unknown): Plugin
     if (raw.hint !== undefined && (typeof raw.hint !== 'string' || raw.hint.length > 240 || /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/.test(raw.hint))) throw new Error(`${pluginId}: ${source}.${raw.key} has an invalid hint`);
     if (raw.section !== undefined && !settingText(raw.section, 80)) throw new Error(`${pluginId}: ${source}.${raw.key} has an invalid section`);
     if (raw.targetMachinePath !== undefined && (source !== 'settings' || raw.type !== 'text' || typeof raw.targetMachinePath !== 'boolean')) throw new Error(`${pluginId}: ${source}.${raw.key} has an invalid targetMachinePath flag`);
-    if (raw.advanced !== undefined && (source !== 'config' || typeof raw.advanced !== 'boolean')) throw new Error(`${pluginId}: ${source}.${raw.key} has an invalid advanced flag`);
+    if (raw.advanced !== undefined && ((source !== 'settings' && source !== 'config') || typeof raw.advanced !== 'boolean')) throw new Error(`${pluginId}: ${source}.${raw.key} has an invalid advanced flag`);
     if (raw.hidden !== undefined && (source !== 'config' || typeof raw.hidden !== 'boolean')) throw new Error(`${pluginId}: ${source}.${raw.key} has an invalid hidden flag`);
     if (raw.shownWhen !== undefined && (source !== 'config' || typeof raw.shownWhen !== 'string' || !KEY.test(raw.shownWhen))) throw new Error(`${pluginId}: ${source}.${raw.key} has an invalid shownWhen`);
     // A choice's options come from the plugin at runtime, so only the user's own config can declare one.

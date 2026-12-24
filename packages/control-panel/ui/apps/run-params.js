@@ -20,7 +20,7 @@ import { currentHandPresetBadge, handsOffered, handsRunOnPlatform, isHeadset, pl
 import { loadMonitors, loadProjects, loadRun, monitorsQuiet, monitorsRequest, pluginRequests, pluginsView } from './loading.js';
 import { $, state } from './core.js';
 import { activity, api, busyFields, renderSettingsStatus, report, runSettingsRecovery, settingsOfShownTab, settingsWriter, shownSettings } from './api.js';
-import { animateDetailHeights, cursorScaleDraftBase, editedFields, renderDetail, renderDetailAfterPress, settingsRefreshPending } from './workflow.js';
+import { animateDetailHeights, cursorScaleDraftBase, editedFields, renderDetail, settingsRefreshPending } from './workflow.js';
 import { renderRun } from './host-run.js';
 import { renderJobsSoon } from './debug.js';
 
@@ -236,7 +236,7 @@ export async function saveRunChoice(id, write, { name = '', after = () => {} } =
   }
   if (!shownRun()?.runShown) throw new Error('These settings belong to another platform than the app runs on. Choose the platform on Run first.');
   const saving = write();
-  renderDetailAfterPress(true); after();
+  renderDetail(true); after();
   const owner = () => name ? document.querySelector(`#detail .dropdown:has(input[name="${CSS.escape(name)}"])`) : null;
   const busy = name ? setTimeout(() => { busyFields.add(name); owner()?.setAttribute('aria-busy', 'true'); }, 150) : null;
   const ended = () => { clearTimeout(busy); busyFields.delete(name); owner()?.removeAttribute('aria-busy'); };
@@ -300,7 +300,7 @@ export async function editRunParameter(project, input, { dialog = false, after =
     // The platform's own declared field: a value of the app's manifest, shown at once and saved like its other settings.
     const saving = settingsWriter.enqueue(p.id, p.served?.manifest ?? p.manifest, savedManifest(p, edit.manifest), { rollbackOnError: true });
     representProject(p.id);
-    renderDetailAfterPress(true); after();
+    renderDetail(true); after();
     await saving; await loadProjects();
     after();
     return;
@@ -617,7 +617,7 @@ export function discardNumberEdit(number) {
   // A press on a different stepper can cause this blur. Give it the new value before the click runs,
   // but leave its button in place until the press (or the browser's Tab navigation) has finished.
   number.form.querySelectorAll(':is(.cursor-scale-row, .app-setting-range-row) input[type="number"]').forEach(restoreNumberSlider);
-  setTimeout(() => { if (number.isConnected && settingsRefreshPending) renderDetailAfterPress(); });
+  setTimeout(() => { if (number.isConnected && settingsRefreshPending) renderDetail(); });
 }
 
 export function renderSettingsRollback(name) {
