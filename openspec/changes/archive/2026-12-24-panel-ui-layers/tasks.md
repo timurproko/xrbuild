@@ -16,7 +16,7 @@
 
 ## 4. Hands editors
 
-- [ ] 4.1 Move the adjustment, post-processing and layer editors onto the Hands page store.
+- [x] 4.1 Move the adjustment, post-processing and layer editors onto the Hands page store.
 
 ## 5. Specs and tests
 

@@ -140,9 +140,12 @@ before `hands.js` runs. `#hands-app` is `display: contents`, so the header and w
   publish models (provider choices, recovery, dots, overflow, fullscreen, the active tab) and receive changes through the model's
   `on` callbacks; `hands/tabs.tsx` and the other page files never query the document (`test/hands-page-components.test.ts`).
 - The adjustment, post-processing and layer editors (`hands-adjustments.js`, `hands-postprocessing.js`, `hands-layers.js`) are
-  state machines that still adopt their controls by data attribute under persistent roots built from the same primitives
-  (`AdjustmentsForm`, `PostprocessingForm`, `LayersFrame`, shared with the Apps Hands dialog). The Add layer dropdown and its empty
-  states are published through `publishLayerPicker`.
+  state machines (drafts, autosave, conflicts) that publish their models and callbacks into their own stores
+  (`ui/state/hands-adjustments-store.ts`, one per mounted editor, and `ui/state/hands-layer-store.ts`, one per layer section) and read
+  edits back through those callbacks. The forms (`AdjustmentsForm`, `PostprocessingForm`, `LayersFrame`) are shared with the Apps Hands
+  dialog, and the tab strip draws its own ids and roles. A controller never looks a control up in the document; the three section roots
+  and the skeleton group are mount points it still finds by id. The Add layer dropdown and its empty states are published through
+  `publishLayerPicker`.
 - Islands a controller owns stay plain DOM inside the root and carry `data-react-island`: the three.js canvas, the header run control
   and frame-rate dock, the view's run and frame-rate slots, and the fullscreen button. The marker lets the enhancers work
   inside them and React renders them once; `hands-presets.js` adds one more, the presets slot, to the tab strip. `hands-layout.js` still measures the header and writes `hidden` and
