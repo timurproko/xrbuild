@@ -1,4 +1,3 @@
-import { launchParameters } from './launch-parameters.ts';
 import { componentSceneProps, type ComponentMetadata, type ComponentValues } from './component-settings.ts';
 const loopback = (url: URL) => url.protocol === 'http:' && ['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname) && !!url.port && !url.username && !url.password;
 
@@ -9,7 +8,7 @@ export function componentSettingsEndpoint(href: string): URL | null {
 
 export function managedSettingsEndpoint(href: string, pathname: string): URL | null {
   try {
-    const app = new URL(href), parameters = launchParameters(app.searchParams), panel = new URL(parameters.get('app-panel') ?? '');
+    const app = new URL(href), parameters = app.searchParams, panel = new URL(parameters.get('app-panel') ?? '');
     if (!loopback(panel) || panel.pathname !== '/' || panel.search || panel.hash) return null;
     const project = parameters.get('app-project');
     if (!project || project.length > 160) return null;

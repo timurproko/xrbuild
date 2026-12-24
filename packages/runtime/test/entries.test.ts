@@ -43,7 +43,7 @@ test('all shipped source stays neutral and within the package', async () => {
   for (const name of await fs.readdir(root, { recursive: true })) {
     if (!/\.(ts|tsx)$/.test(name)) continue;
     const text = await fs.readFile(path.join(root, name), 'utf8');
-    assert.doesNotMatch(text, /xr[ -]?build|xrb[-_]|XRB_CORE/i, name);
+    assert.doesNotMatch(text, /xr[ -]?build|xrb[-_]|XRB_CORE|\bxrb\b/i, name);
     for (const match of text.matchAll(/(?:from\s*|import\s*\()['"]([^'"]+)['"]/g)) {
       if (!match[1].startsWith('.')) continue;
       const target = path.resolve(root, path.dirname(name), match[1]);

@@ -3,8 +3,7 @@ export function relayPreviewNotice(message: string): { remove(): void } | null {
   if (typeof window === 'undefined' || window.parent === window) return null;
   try {
     const params = new URLSearchParams(window.location.search);
-    // Keep the historical launch query wire contract readable as well as current managed launches.
-    const get = (key: string) => params.get(`app-preview-${key}`) ?? params.get(['xrb', 'preview', key].join('-'));
+    const get = (key: string) => params.get(`app-preview-${key}`);
     const token = get('token'), session = get('session'), route = get('route');
     const panel = new URL(get('panel') ?? '');
     const loopback = (hostname: string) => ['127.0.0.1', 'localhost', '::1', '[::1]'].includes(hostname.toLowerCase());

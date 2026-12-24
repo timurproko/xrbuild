@@ -34,7 +34,6 @@ test('the close X is off by default; a launch choice wins over the built page, w
   assert.equal(closeButtonWanted(false, page, { closeButton: true }), true);
   assert.equal(closeButtonWanted(false, `${page}?app-close-button=1`, { closeButton: false }), true, 'the run choice wins');
   assert.equal(closeButtonWanted(true, `${page}?app-close-button=0`, { closeButton: true }), false);
-  assert.equal(closeButtonWanted(false, `${page}?xrb-close-button=1`, undefined), true, 'the historical namespace is read too');
   assert.equal(closeButtonWanted(false, `${page}?app-close-button=yes`, undefined), false, 'anything else is ignored');
   assert.deepEqual(closeButtonLaunchParameters(undefined), []);
   assert.deepEqual(closeButtonLaunchParameters(true), [['app-close-button', '1']]);

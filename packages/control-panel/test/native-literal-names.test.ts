@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { test } from 'node:test';
-import { MARKER } from '../src/delivery-scan.ts';
+import { holdsBuildToolName } from '../src/delivery-scan.ts';
 
 // Sources compiled into what a package ships: the host, the headers it includes from provider-session, the plugin SDK
 // header and core plugins. Their string literals reach the binaries, so the package check would refuse the build-tool
@@ -23,6 +23,9 @@ async function sources(dir: string, out: string[] = []) {
   return out;
 }
 
+// The compiler stores each literal NUL-terminated, which is how the package check reads strings in a binary.
+const compiledName = (text: string) => holdsBuildToolName(`\0${text}\0`, true);
+
 /** C/C++ string literal bodies (any prefix), with escapes resolved to the bytes the compiler stores. */
 export function stringLiterals(code: string) {
   const out: { text: string; line: number }[] = [];
@@ -38,14 +41,16 @@ test('shipped native sources carry no build-tool name in string literals', async
   const findings: string[] = [];
   for (const root of roots) for (const file of await sources(root)) {
     for (const { text, line } of stringLiterals(await fs.readFile(path.join(repo, file), 'utf8')))
-      if (MARKER.test(text)) findings.push(`${file}:${line}: "${text}"`);
+      if (compiledName(text)) findings.push(`${file}:${line}: "${text}"`);
   }
   assert.deepEqual(findings, [], 'use neutral app_/app- names (docs/confidentiality.md); there is no exception');
 });
 
 test('the literal check sees through prefixes and escapes, and ignores comments', () => {
   const found = stringLiterals('#include "xrb_plugin.h" // "xrb-comment"\nauto a = L"Local\\\\XRBuildHost"; /* "xrb_x" */ auto b = "app-host";')
-    .filter(({ text }) => MARKER.test(text));
+    .filter(({ text }) => compiledName(text));
   assert.deepEqual(found, [{ text: 'Local\\XRBuildHost', line: 2 }]);
-  assert.equal(stringLiterals('auto c = L"\\\\xrb_*.dll";').some(({ text }) => MARKER.test(text)), true, "former compatibility names fail");
+  assert.equal(stringLiterals('auto c = L"\\\\xrb_*.dll";').some(({ text }) => compiledName(text)), true, "former compatibility names fail");
+  assert.equal(stringLiterals('c["xrb"] = config;').some(({ text }) => compiledName(text)), true, 'the former host block key fails');
+  assert.equal(stringLiterals('c["host"] = config;').some(({ text }) => compiledName(text)), false);
 });

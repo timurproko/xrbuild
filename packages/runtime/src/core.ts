@@ -31,7 +31,6 @@ export * from './interaction/core/interactor.ts';
 export * from './interaction/dot-shell.ts';
 export * from './interaction/grab.ts';
 export * from './launch-context.ts';
-export * from './launch-parameters.ts';
 export * from './one-euro.ts';
 export * from './pointer.ts';
 export * from './return-control.ts';

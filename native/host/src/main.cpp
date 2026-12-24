@@ -370,7 +370,7 @@ int main() {
       std::wstring pluginDir = dir;
       for (const plugins::Plugin& p : catalog.all())
         if (name == p.info.name) pluginDir = p.dir;
-      c["xrb"] = {{"exeDir", narrow(dir)}, {"dataDir", narrow(dataDir)}, {"pluginDir", narrow(pluginDir)},
+      c["host"] = {{"exeDir", narrow(dir)}, {"dataDir", narrow(dataDir)}, {"pluginDir", narrow(pluginDir)},
                   {"debugImages", args.cameraView}, {"view", sel.view}};
       return c.dump(-1, ' ', false, nlohmann::json::error_handler_t::replace);
     };

@@ -58,6 +58,6 @@ export async function prepareHandSession(core: string, workspace: string, expect
     presetId: preset.id, source: { owner: row.owner, id: row.id, label: row.label, version },
     runtimeName: row.runtimeName!, pluginPath, workerExe, helperExe, revision: state.revision, profile: state.profile,
     postprocessing: structuredClone(state.raw.postprocessing), correction: structuredClone(state.raw.correction),
-    config: { ...settings, xrb: { pluginDir, exeDir: runtime.releaseDir, debugImages: false, view: '3d' } },
+    config: { ...settings, host: { pluginDir, exeDir: runtime.releaseDir, debugImages: false, view: '3d' } },
   };
 }
