@@ -81,6 +81,31 @@ test('configuration fields belong to their destination form, with Advanced folde
   assert.match(html, /<p class="errors" id="plugin-config-w-production-error" data-config-error="" role="alert" hidden=""><\/p>/);
 });
 
+// Asked for so a tracker's calibration path and interaction area fold under Advanced inside their own Tracking section,
+// with no divider line, as a publisher's configuration folds its rarely changed fields.
+test('advanced runtime settings fold into a closed Advanced at the end of their own section, with no divider', async t => {
+  const html = await card(t, { id: 't', enabled: true, config: [], values: {}, settings: [
+    { key: 'trackingLibrary', label: 'Tracking library', type: 'text', default: '', section: 'Tracking' },
+    { key: 'calibrationPath', label: 'Calibration data path', type: 'text', default: '', section: 'Tracking', advanced: true },
+    { key: 'interactionArea', label: 'Interaction area', type: 'text', default: '', advanced: true },
+    { key: 'takeTurns', label: 'Take turns with rendering on GPU', type: 'boolean', default: false, section: 'Tracking' },
+    { key: 'minCameras', label: 'Minimum cameras', type: 'number', default: 0, section: 'Cameras' },
+    { key: 'exposureUs', label: 'IR exposure (microseconds)', type: 'number', default: 0, section: 'Cameras' },
+  ] });
+  const form = html.slice(html.indexOf('<form'), html.indexOf('</form>') + '</form>'.length);
+  const names = (part: string) => [...part.matchAll(/name="([^"]+)"/g)].map(match => match[1]);
+  const fold = '<details class="xrb-disclosure settings-advanced"><summary>Advanced</summary><div class="settings-card-fields">';
+  const [tracking, rest] = form.split(fold);
+  assert.ok(rest, 'one Advanced fold without a divider line');
+  const [folded, after] = rest.split('</div></details>');
+  assert.deepEqual(names(tracking), ['trackingLibrary', 'takeTurns'], 'Tracking keeps its other fields above the fold');
+  assert.deepEqual(names(folded), ['calibrationPath', 'interactionArea'], 'the fold holds both advanced fields');
+  assert.match(after, /^<h2 class="settings-section xrb-section-divider">Cameras<\/h2>/, 'the fold ends Tracking, right before the Cameras heading');
+  assert.deepEqual(names(after), ['minCameras', 'exposureUs']);
+  assert.doesNotMatch(form, /<details[^>]* open/, 'Advanced starts collapsed');
+  assert.deepEqual([...form.matchAll(/<h2 class="settings-section[^"]*">([^<]+)<\/h2>/g)].map(match => match[1]), ['Tracking', 'Cameras'], 'the fold adds no heading');
+});
+
 test('typed drafts survive a redraw', async t => {
   const { drafts } = await markup(t);
   drafts.set('w', { productionBranch: 'pages' });
