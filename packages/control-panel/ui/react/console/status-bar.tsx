@@ -1,34 +1,15 @@
-// The status bar along the bottom of every panel page: More, the maintenance chips, the "Rebuilding" or "Updating"
-// label that takes a chip's place while its job runs (or "Exporting" beside them during a source export), the
-// "Reloading" label and, once the console exists, its Jobs, Logs and Debug tabs. status-bar.js and console.js decide
-// what each part shows and publish it here; this file draws it with the ids, classes and data attributes the panel's
-// tests and styles read.
-// The status bar along the bottom of every panel page: More, the maintenance chips, the "Rebuilding" or "Updating"
-// label that takes a chip's place while its job runs (or "Exporting" beside them during a source export), the
-// "Reloading" label and, once the console exists, its Jobs, Logs and Debug tabs. status-bar.js and console.js decide
-// what each part shows and publish it here; this file draws it with the ids, classes and data attributes the panel's
-// tests and styles read.
-// The status bar along the bottom of every panel page: More, the maintenance chips, the "Rebuilding" or "Updating"
-// label that takes a chip's place while its job runs (or "Exporting" beside them during a source export), the
-// "Reloading" label and, once the console exists, its Jobs, Logs and Debug tabs. status-bar.js and console.js decide
-// what each part shows and publish it here; this file draws it with the ids, classes and data attributes the panel's
-// tests and styles read.
-// The status bar along the bottom of every panel page: More, the maintenance chips, the "Rebuilding" or "Updating"
-// label that takes a chip's place while its job runs (or "Exporting" beside them during a source export), the
-// "Reloading" label and, once the console exists, its Jobs, Logs and Debug tabs. status-bar.js and console.js decide
-// what each part shows and publish it here; this file draws it with the ids, classes and data attributes the panel's
-// tests and styles read.
-// The status bar along the bottom of every panel page: More, the maintenance chips, the "Rebuilding" or "Updating"
-// label that takes a chip's place while its job runs (or "Exporting" beside them during a source export), the
-// "Reloading" label and, once the console exists, its Jobs, Logs and Debug tabs. status-bar.js and console.js decide
-// what each part shows and publish it here; this file draws it with the ids, classes and data attributes the panel's
-// tests and styles read.
+// The status bar along the bottom of every panel page. From the left: More, then, once the console exists, its Jobs, Logs,
+// Debug and contributed tabs that the person keeps shown (More lists a checkbox for each). From the right: the maintenance
+// chips, the "Rebuilding" or "Updating" label that takes a chip's place while its job runs (or "Exporting" beside them
+// during a source export) and the "Reloading" label. status-bar.js and console.js decide what each part shows and publish
+// it here; this file draws it with the ids, classes and data attributes the panel's tests and styles read.
 import { flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
 import { createStore, useStore } from '../store.ts';
 import { iconSvg } from '../../design-system.js';
 import { Tabs, type TabModel } from '../design-system/index.ts';
 import { MenuItem } from '../composites/index.ts';
+import { sharedTabOrder } from '../../tab-reorder.js';
 
 export interface StatusItemView { id: string; label: string; inMenu: boolean; hidden: boolean; needed: boolean; disabled: boolean; tooltip: string; ariaLabel: string }
 export interface MoreItemView { id: string; label: string; disabled: boolean; tooltip: string }
@@ -40,21 +21,36 @@ export interface StatusBarModel {
   /** Rebuilding or Updating, shown with a spinner in the maintenance item's place while that job runs, or Exporting during a source export. */
   working: { hidden: boolean; tooltip?: string; label: string };
 }
-export interface ConsoleTabView { id: string; label: string; selected: boolean; current: boolean; tooltip: string; ariaLabel?: string; busy?: number; alert?: boolean }
+/** `shown`: the person keeps the tab in the bar (its checkbox in More is ticked). */
+export interface ConsoleTabView { id: string; label: string; shown: boolean; selected: boolean; current: boolean; tooltip: string; ariaLabel?: string; busy?: number; alert?: boolean }
 export interface StatusBarHandlers {
   more(): void;
   item(id: string): void;
   moreItem(id: string): void;
   tab(id: string): void;
   tabKey(event: KeyboardEvent, button: HTMLElement): void;
+  /** A console tab's checkbox in More: show the tab in the bar or hide it. */
+  showTab(id: string, shown: boolean): void;
 }
 
 interface Stores { bar: ReturnType<typeof createStore<StatusBarModel>>; tabs: ReturnType<typeof createStore<ConsoleTabView[]>> }
 
+const CONSOLE_ORDER = 'console';
+/** The tabs in the order the person dragged them into, which keeps a place for hidden tabs; unknown ones follow in their own order. */
+function inSavedOrder(tabs: ConsoleTabView[]) {
+  const order = sharedTabOrder(CONSOLE_ORDER) ?? [];
+  const rank = (tab: ConsoleTabView) => { const at = order.indexOf(tab.id); return at < 0 ? order.length + tabs.indexOf(tab) : at; };
+  return [...tabs].sort((a, b) => rank(a) - rank(b));
+}
+
 function ConsoleTabs({ tabs, handlers }: { tabs: ConsoleTabView[]; handlers: StatusBarHandlers }) {
-  const models: TabModel[] = tabs.map(tab => ({
+  const shown = tabs.filter(tab => tab.shown);
+  if (!shown.length) return null;
+  // The strip keeps one Tab stop: while the console's current tab is hidden, the first shown tab takes it.
+  const stop = shown.some(tab => tab.current) ? null : inSavedOrder(shown)[0].id;
+  const models: TabModel[] = shown.map(tab => ({
     key: tab.id, label: tab.label, id: `activity-${tab.id}-tab`, panelId: `activity-${tab.id}`, className: 'xrb-status-item xrb-console-item',
-    selected: tab.selected, current: tab.current, ariaLabel: tab.ariaLabel, tooltip: tab.tooltip,
+    selected: tab.selected, current: tab.current || tab.id === stop, ariaLabel: tab.ariaLabel, tooltip: tab.tooltip,
     props: { 'data-console-item': tab.id, onKeyDown: event => handlers.tabKey(event.nativeEvent, event.currentTarget) },
     content: <>
       <span>{tab.label}</span>
@@ -62,10 +58,7 @@ function ConsoleTabs({ tabs, handlers }: { tabs: ConsoleTabView[]; handlers: Sta
       {tab.id === 'log' ? <span className="xrb-console-alert" hidden={!tab.alert} aria-hidden="true"></span> : null}
     </>,
   }));
-  return <>
-    <span className="xrb-status-spacer" aria-hidden="true"></span>
-    <Tabs label="Console" stripClass="xrb-console-tabs" order={{ id: 'console', shared: true }} keys={false} tabs={models} onSelect={handlers.tab} />
-  </>;
+  return <Tabs label="Console" stripClass="xrb-console-tabs" order={{ id: CONSOLE_ORDER, shared: true }} keys={false} tabs={models} onSelect={handlers.tab} />;
 }
 
 function Bar({ stores, handlers }: { stores: Stores; handlers: StatusBarHandlers }) {
@@ -75,6 +68,8 @@ function Bar({ stores, handlers }: { stores: Stores; handlers: StatusBarHandlers
   return <>
     <button type="button" className="xrb-status-item xrb-status-more" data-status-menu="more" aria-label="More actions" aria-haspopup="menu" aria-expanded={model.moreExpanded} data-tooltip="More actions"
       onClick={handlers.more} dangerouslySetInnerHTML={{ __html: iconSvg('more-vertical') }} />
+    {tabs ? <ConsoleTabs tabs={tabs} handlers={handlers} /> : null}
+    <span className="xrb-status-spacer" aria-hidden="true"></span>
     {model.items.filter(item => !item.inMenu).map(item => (
       <button key={item.id} type="button" className="xrb-status-item" data-status-item={item.id} data-needed={String(item.needed)} aria-disabled={item.disabled} aria-label={item.ariaLabel} data-tooltip={item.tooltip} hidden={item.hidden}
         onClick={() => handlers.item(item.id)}>
@@ -87,12 +82,12 @@ function Bar({ stores, handlers }: { stores: Stores; handlers: StatusBarHandlers
     <span className="xrb-status-item xrb-status-reloading" data-status-reloading="" role="status" hidden={model.reloading.hidden} data-tooltip={model.reloading.tooltip}>
       <span className="xrb-status-reloading-spinner" aria-hidden="true"></span><span>{model.reloading.label}</span>
     </span>
-    {tabs ? <ConsoleTabs tabs={tabs} handlers={handlers} /> : null}
   </>;
 }
 
 function MoreMenu({ stores, handlers }: { stores: Stores; handlers: StatusBarHandlers }) {
   const { model } = useStore(stores.bar);
+  const tabs = useStore(stores.tabs).model;
   if (!model) return null;
   return <>
     {model.moreItems.map(entry => (
@@ -102,12 +97,21 @@ function MoreMenu({ stores, handlers }: { stores: Stores; handlers: StatusBarHan
       <MenuItem key={item.id} data-status-item={item.id} data-needed={String(item.needed)} aria-disabled={item.disabled} aria-label={item.ariaLabel} data-tooltip={item.tooltip} hidden={item.hidden}
         onClick={() => handlers.item(item.id)}>{item.label}</MenuItem>
     ))}
+    {tabs?.length ? <>
+      <hr />
+      {inSavedOrder(tabs).map(tab => (
+        <button key={tab.id} type="button" role="menuitemcheckbox" className="xrb-status-show" aria-checked={tab.shown} data-status-show={tab.id}
+          onClick={() => handlers.showTab(tab.id, !tab.shown)}>
+          <span className="xrb-status-show-box" aria-hidden="true"></span><span>{tab.label}</span>
+        </button>
+      ))}
+    </> : null}
   </>;
 }
 
 export interface StatusBarView {
   publish(model: StatusBarModel): void;
-  /** The console's tabs, drawn after the spacer; null removes them. */
+  /** The console's tabs, drawn after More and listed with a checkbox each in More's menu; null removes them. */
   publishTabs(tabs: ConsoleTabView[] | null): void;
   /** The console adds the handlers for its tabs once it exists. */
   setHandlers(next: Partial<StatusBarHandlers>): void;

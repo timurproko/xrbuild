@@ -31,8 +31,8 @@ test('the console opens from the status bar on every page, resizes, closes with 
     await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false });
     for (const page of ['/', '/hands/', '/plugins/', '/calibration/']) {
       await navigate(new URL(page, panel.url).href, ready, { loading: true });
-      assert.deepEqual(await evaluate(items), ['more', 'rebuild', 'update', 'jobs', 'log', 'debug'], `${page}: maintenance left, console right`);
-      assert.ok(await evaluate(`(()=>{const r=document.querySelector('[data-console-item="debug"]').getBoundingClientRect(),b=document.querySelector('.xrb-status-bar').getBoundingClientRect();return b.right-r.right<60&&r.left>b.left+b.width/2})()`), `${page}: console items sit at the right end`);
+      assert.deepEqual(await evaluate(items), ['more', 'jobs', 'log', 'debug', 'rebuild', 'update'], `${page}: console left after More, maintenance right`);
+      assert.ok(await evaluate(`(()=>{const box=s=>document.querySelector(s).getBoundingClientRect(),b=box('.xrb-status-bar'),more=box('[data-status-menu="more"]'),jobs=box('[data-console-item="jobs"]'),debug=box('[data-console-item="debug"]');return jobs.left-more.right<12&&debug.right<b.left+b.width/2})()`), `${page}: console items sit on the left, right after More`);
       assert.deepEqual(await evaluate(`[...document.querySelectorAll('[data-console-item]')].map(b=>b.dataset.tooltip)`), ['Show jobs', 'Show logs', 'Show debug']);
       assert.equal(await evaluate(`document.querySelector('#xrb-console').hidden`), true, `${page}: closed until asked`);
       await evaluate(`document.querySelector('[data-console-item="log"]').click()`);
@@ -101,10 +101,10 @@ test('the console opens from the status bar on every page, resizes, closes with 
     await evaluate(`(()=>{const dt=new DataTransfer(),from=document.querySelector('#activity-jobs-tab'),to=document.querySelector('#activity-debug-tab'),r=to.getBoundingClientRect(),at={bubbles:true,cancelable:true,dataTransfer:dt,clientX:r.right-2,clientY:r.top+4};
       from.dispatchEvent(new DragEvent('dragstart',{bubbles:true,dataTransfer:dt}));to.dispatchEvent(new DragEvent('dragover',at));to.dispatchEvent(new DragEvent('drop',at));from.dispatchEvent(new DragEvent('dragend',{bubbles:true,dataTransfer:dt}));})()`);
     assert.equal(await evaluate(`document.xrbConsole.open && document.querySelector('.xrb-console-title').textContent`), 'Debug');
-    await until(`${items}.join()==='more,rebuild,update,log,debug,jobs'`);
+    await until(`${items}.join()==='more,log,debug,jobs,rebuild,update'`);
     for (const page of ['/', '/hands/']) {
       await navigate(new URL(page, panel.url).href, ready, { loading: true });
-      await until(`${items}.join()==='more,rebuild,update,log,debug,jobs'`);
+      await until(`${items}.join()==='more,log,debug,jobs,rebuild,update'`);
       assert.equal(await evaluate(`document.querySelector('.xrb-status-bar [aria-selected=true]').dataset.tab`), 'debug', `${page}: saved selection survives reorder`);
     }
 
@@ -355,12 +355,13 @@ test('with the console open on Apps, the status bar keeps the standard page inse
     for (const width of [1500, 2200, 1000]) {
       await send('Emulation.setDeviceMetricsOverride', { width, height: 1000, deviceScaleFactor: 1, mobile: false });
       await navigate(panel.url, `${ready} && !!document.querySelector('.component-settings-card .card-collapse') && !!document.querySelector('#projects .nav-tabs [role="tab"], #projects .nav-tabs .xrb-tab')`);
+      // A needed Rebuild is the bar's last item, at its right end.
       const x = await evaluate(`(()=>{const box=s=>document.querySelector(s).getBoundingClientRect();
+        document.xrbStatusBar.set('restart',{needed:false});document.xrbStatusBar.set('rebuild',{needed:true,reason:'Host sources changed'});
         const panel=document.querySelector('#activity-jobs'),s=getComputedStyle(panel),p=panel.getBoundingClientRect();
         const header=getComputedStyle(document.querySelector('.xrb-app-bar'));
-        const lastTab=[...document.querySelectorAll('[data-console-item]')].at(-1).getBoundingClientRect();
         return {sidebar:box('#projects').left,card:box('.component-settings-card').right,title:box('.xrb-console-title').left,chevron:box('.xrb-console-close').right,
-          moreInset:box('[data-status-menu="more"]').left,tabInset:document.documentElement.clientWidth-lastTab.right,
+          moreInset:box('[data-status-menu="more"]').left,endInset:document.documentElement.clientWidth-box('[data-status-item="rebuild"]').right,
           pageInset:{left:parseFloat(header.paddingLeft),right:parseFloat(header.paddingRight)},
           line:{left:p.left+parseFloat(s.paddingLeft),right:p.right-parseFloat(s.paddingRight)}}})()`);
       const near = (a: number, b: number, what: string) => assert.ok(Math.abs(a - b) <= 2, `${width}px: ${what} ${JSON.stringify(x)}`);
@@ -370,7 +371,7 @@ test('with the console open on Apps, the status bar keeps the standard page inse
       near(x.line.right, x.card, 'console lists end at the content card right edge');
       // The requested Hands alignment uses the same window inset as the header, even when Apps content is centered.
       near(x.moreInset, x.pageInset.left, 'More uses the standard left page inset');
-      near(x.tabInset, x.pageInset.right, 'the last console tab uses the standard right page inset');
+      near(x.endInset, x.pageInset.right, 'the maintenance item at the right end uses the standard right page inset');
       // Asked for wide monitors: the content keeps its capped width while the page scrollbar sits at the window edge, as on
       // narrower windows, and the sidebar starts level with the content.
       const edges = await evaluate(`(async()=>{const track=()=>document.querySelector('.xrb-scrollbar-y[aria-controls="dashboard"]:not([hidden])');
@@ -404,5 +405,59 @@ test('the Logs dot clears when a new run empties the log list while Logs is not 
     assert.equal(await evaluate(`document.querySelector('[data-console-item="log"]').getAttribute('aria-label')`), 'Logs', 'an empty log list leaves no unread error to mark');
     await evaluate(`document.querySelector('[data-console-item="log"]').click()`);
     assert.equal(await evaluate(`document.querySelector('#log-empty')?.textContent`), 'No logs yet.', 'Logs opens on the empty list');
+  });
+});
+
+// Asked for: the console tabs sit beside More, and More lists a checkbox for each under a separator that shows or hides it
+// in the status bar; every tab starts shown and the choice is kept across reloads.
+test('More\'s checkboxes show or hide each console tab in the status bar, kept across reloads and pages', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
+  const panel = await fixture(t);
+  await withBrowser(async ({ navigate, evaluate }) => {
+    const shownReady = `!!document.xrbConsole && !!document.querySelector('.xrb-status-bar [data-console-item="log"]')`;
+    const bar = `[...document.querySelectorAll('.xrb-status-bar [role=tablist] > [role=tab]')].map(t=>t.dataset.consoleItem).join()`;
+    const menu = `[...document.querySelectorAll('.xrb-status-more-menu > :not([hidden])')].map(e=>e.matches('hr')?'---':e.getAttribute('role')==='menuitemcheckbox'?e.textContent+':'+e.getAttribute('aria-checked'):e.textContent)`;
+    const openMore = () => evaluate(`(()=>{if(document.querySelector('.xrb-status-more-menu').hidden)document.querySelector('[data-status-menu="more"]').click();return true})()`);
+    const tick = (id: string) => evaluate(`document.querySelector('[data-status-show="${id}"]').click()`);
+    const contribute = () => evaluate(`window.recordings=document.xrbConsole.registerTab({id:'recordings',label:'Recordings'});true`);
+    await navigate(new URL('/calibration/', panel.url).href, shownReady, { loading: true });
+    await contribute();
+    assert.equal(await evaluate(bar), 'jobs,log,debug,recordings', 'every tab starts shown, a contributed one too');
+    await openMore();
+    assert.deepEqual(await evaluate(menu), ['Rebuild all', '---', 'Jobs:true', 'Logs:true', 'Debug:true', 'Recordings:true']);
+    await tick('debug');
+    assert.equal(await evaluate(bar), 'jobs,log,recordings', 'an unticked tab leaves the bar');
+    assert.deepEqual(await evaluate(`[document.querySelector('.xrb-status-more-menu').hidden,document.querySelector('[data-status-show="debug"]').getAttribute('aria-checked')]`), [false, 'false'], 'More stays open with Debug unticked');
+    // Hiding a tab the drawer does not show leaves the drawer on its view; hiding the shown one closes the drawer.
+    await evaluate(`document.body.click();document.querySelector('[data-console-item="jobs"]').click()`);
+    await openMore();
+    await tick('recordings');
+    assert.deepEqual(await evaluate(`[document.xrbConsole.open,document.xrbConsole.tab]`), [true, 'jobs']);
+    await tick('jobs');
+    assert.equal(await evaluate(`document.xrbConsole.open`), false, 'hiding the shown tab closes the drawer');
+    await tick('recordings');
+    assert.equal(await evaluate(bar), 'log,recordings');
+    assert.deepEqual(await evaluate(`[...document.querySelectorAll('.xrb-status-bar [role=tab]')].map(t=>t.tabIndex)`), [0, -1], 'with Jobs (the current tab) hidden, the first shown tab keeps the one Tab stop');
+    for (const page of ['/calibration/', '/plugins/']) {
+      await navigate(new URL(page, panel.url).href, shownReady, { loading: true });
+      await contribute();
+      assert.equal(await evaluate(bar), 'log,recordings', `${page}: the choice is kept`);
+      await openMore();
+      assert.deepEqual(await evaluate(menu), ['Rebuild all', '---', 'Jobs:false', 'Logs:true', 'Debug:false', 'Recordings:true'], `${page}: More shows the kept choice`);
+      await evaluate(`document.body.click()`);
+    }
+    // A tab ticked again returns to its place in the dragged order, and More lists the tabs in that order.
+    await evaluate(`window.recordings.dispose();true`);
+    await openMore();
+    await tick('jobs'); await tick('debug');
+    await evaluate(`(()=>{const dt=new DataTransfer(),from=document.querySelector('#activity-jobs-tab'),to=document.querySelector('#activity-debug-tab'),r=to.getBoundingClientRect(),at={bubbles:true,cancelable:true,dataTransfer:dt,clientX:r.right-2,clientY:r.top+4};
+      from.dispatchEvent(new DragEvent('dragstart',{bubbles:true,dataTransfer:dt}));to.dispatchEvent(new DragEvent('dragover',at));to.dispatchEvent(new DragEvent('drop',at));from.dispatchEvent(new DragEvent('dragend',{bubbles:true,dataTransfer:dt}));})()`);
+    assert.equal(await evaluate(bar), 'log,debug,jobs');
+    await evaluate(`document.body.click()`);
+    await openMore();
+    assert.deepEqual(await evaluate(menu), ['Rebuild all', '---', 'Logs:true', 'Debug:true', 'Jobs:true']);
+    await tick('debug');
+    assert.equal(await evaluate(bar), 'log,jobs');
+    await tick('debug');
+    assert.equal(await evaluate(bar), 'log,debug,jobs', 'Debug returns between Logs and Jobs');
   });
 });

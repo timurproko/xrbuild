@@ -1092,7 +1092,7 @@ dialog.xrb-rebuild-dialog, dialog.xrb-job-progress-dialog { width: min(660px, ca
 .xrb-setup-heading:has(> .xrb-setup-checks .xrb-setup-terms) > .xrb-help { flex: 1; min-width: 0; }
 .xrb-setup-heading > .xrb-setup-checks:has(.xrb-setup-terms) { flex: none; white-space: nowrap; }
 
-/* The status bar leaves the left side to More and needed maintenance, and the right to console tabs.
+/* The status bar leaves the left side to More and the console tabs, and the right to needed maintenance and its labels.
    Pages reserve its height so nothing sits underneath it. */
 /* The drawer follows the workspace's content edges even when the workspace reaches its maximum width. */
 :root { --xrb-content-inline: calc(max(0px, (100vw - var(--xrb-workspace-max)) / 2) + var(--xrb-workspace-inline)); }
@@ -1109,10 +1109,18 @@ body.xrb-has-status-bar { --xrb-bottom-reserve: 30px; padding-bottom: var(--xrb-
 .xrb-status-more { padding: 0 var(--xrb-space-4); }
 .xrb-status-more svg { display: block; }
 .xrb-status-more-menu [role="menuitem"][aria-disabled="true"] { opacity: var(--xrb-opacity-disabled); cursor: default; }
+/* Below More's actions, one checkbox per console tab: a ticked box keeps the tab in the bar. The box wears the shared checkbox's face. */
+.xrb-status-more-menu .xrb-status-show { display: flex; align-items: center; gap: var(--xrb-space-10); }
+.xrb-status-show-box { flex: none; width: 16px; height: 16px; display: grid; place-content: center; border-radius: var(--xrb-radius-sm); border: 1.5px solid var(--xrb-check-idle-line); background: var(--xrb-surface-subtle); }
+.xrb-status-show-box::before { content: ""; width: var(--xrb-check-width); height: var(--xrb-check-height); border: solid var(--xrb-text-on-interactive); border-width: 0 0 var(--xrb-check-stroke) var(--xrb-check-stroke); transform: translateY(var(--xrb-check-shift-y)) rotate(-45deg); opacity: 0; }
+.xrb-status-show:is(:hover, :focus-visible)[aria-checked="false"] .xrb-status-show-box { border-color: var(--xrb-border-hover); }
+.xrb-status-show[aria-checked="true"] .xrb-status-show-box { background: var(--xrb-interactive); border-color: var(--xrb-interactive); }
+.xrb-status-show[aria-checked="true"] .xrb-status-show-box::before { opacity: 1; }
 /* Reload feedback is not a control, so it has no hover or pointer. */
 .xrb-status-reloading { cursor: default; color: var(--xrb-text-secondary); }
 .xrb-status-reloading:hover { background: transparent; color: var(--xrb-text-secondary); }
-/* The spinner stands where an item's dot does: centered on it and as wide in the row, so the label starts where the item's did. */
+/* The spinner stands where an item's dot does: as wide in the row and on the same centre line, so a label that takes an
+   item's place at the bar's right end ends where the item did, with its spinner level with the dot. */
 .xrb-status-reloading-spinner { width: 1em; height: 1em; margin-inline: calc((var(--xrb-status-dot) - 1em) / 2); flex: none; border-radius: var(--xrb-radius-round); border: 2px solid var(--xrb-border-default); border-top-color: var(--xrb-interactive); animation: xrb-spin var(--xrb-duration-spin) linear infinite; }
 /* Controls that send to the panel wait while it is away (panel-away.js); the tooltip says why. */
 html[data-panel-away] [data-away-disabled] { opacity: var(--xrb-opacity-disabled); cursor: default; }
