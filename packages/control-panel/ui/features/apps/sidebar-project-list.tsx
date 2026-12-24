@@ -1,7 +1,6 @@
 import type { DragEvent, MouseEvent } from 'react';
-import { useStore } from '../../state/store.ts';
 import { Badge, type Tone } from '../../design-system/components/index.ts';
-import { panelStore } from '../../state/panel-store.ts';
+import { useRowMark, useSectionDropInto } from './drag-marks.ts';
 import { EmptyState, NameEditor } from '../../design-system/composites/index.ts';
 import { SidebarEmpty, SidebarItem } from '../../design-system/composites/sidebar-list.tsx';
 import type { SidebarNameEdit, ProjectRow, Section, Body, ProjectActions } from '../../state/models/sidebar-model.ts';
@@ -19,8 +18,7 @@ const Empty = ({ text }: { text: string }) => <SidebarEmpty>{text}</SidebarEmpty
 
 function Project({ row, actions }: { row: ProjectRow; actions: ProjectActions }) {
   const { pill, publication } = row;
-  const { model: marks } = useStore(panelStore.dragMarks);
-  const mark = `${marks?.dragging === row.id ? ' dragging' : ''}${marks?.row?.id === row.id ? ` drop-${marks.row.position}` : ''}`;
+  const mark = useRowMark(row.id);
   return <SidebarItem details className={`proj ${row.kind} ${row.selected ? 'selected' : ''}${mark}`} data-id={row.id} aria-current={row.selected} draggable={row.draggable || undefined} onClick={() => actions.onSelect(row.id)} onContextMenu={event => actions.onMenu(row.id, event)} onDragStart={row.draggable ? event => actions.onDragStart(row.id, event) : undefined} onDragEnd={row.draggable ? actions.onDragEnd : undefined}>
     <span className="stripe" />
     <img data-icon-src={row.icon} alt="" draggable={false} />
@@ -31,8 +29,8 @@ function Project({ row, actions }: { row: ProjectRow; actions: ProjectActions })
 }
 
 function ProjectSection({ section, actions }: { section: Section; actions: ProjectActions }) {
-  const { model: marks } = useStore(panelStore.dragMarks);
-  return <section className={`xrb-sidebar-list-section sec${marks?.section === section.index ? ' drop-into' : ''}`} data-sec={section.index} onDragOver={actions.onSectionDragOver} onDragLeave={actions.onSectionDragLeave} onDrop={actions.onSectionDrop}>
+  const dropInto = useSectionDropInto(section.index);
+  return <section className={`xrb-sidebar-list-section sec${dropInto ? ' drop-into' : ''}`} data-sec={section.index} onDragOver={actions.onSectionDragOver} onDragLeave={actions.onSectionDragLeave} onDrop={actions.onSectionDrop}>
     <h2 className="xrb-sidebar-list-label sec-head" data-tooltip={section.nameEdit ? undefined : 'Double-click to rename'} onDoubleClick={event => actions.onSectionRename(section.index, event)} onContextMenu={event => actions.onSectionMenu(section.index, event)}>{section.nameEdit ? <SidebarNameEditor edit={section.nameEdit} /> : <span className="xrb-sidebar-list-label-text sec-name" data-tooltip-anchor="">{section.name}</span>}</h2>
     <div className="xrb-sidebar-list-items">{section.rows.length ? section.rows.map(row => <Project key={row.id} row={row} actions={actions} />) : <Empty text="Drag projects here." />}</div>
   </section>;

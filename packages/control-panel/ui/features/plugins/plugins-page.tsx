@@ -4,7 +4,8 @@
 import { Fragment, useLayoutEffect, useRef, type FormEvent, type MouseEvent, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import { pendingSwitch } from '../../shared/models/pending-switch.js';
-import { managerName, managerType, pluginBuildProblem, pluginIssue, pluginOriginLabels, pluginSections, sortPlugins, type Plugin } from '../../shared/models/plugin-model.js';
+import type { Plugin } from '../../shared/models/plugin-model.js';
+import { pluginDetailView, pluginHeroView, pluginRowView, pluginSectionsView } from './plugin-view.ts';
 import { Badge, Glyph, Help, IconButton, SelectField, Switch, tip } from '../../design-system/components/index.ts';
 import { drawInto } from '../../shared/draw.tsx';
 import { panelStore } from '../../state/panel-store.ts';
@@ -19,11 +20,11 @@ import type { PluginContext } from '../../state/models/plugin-view-models.ts';
 export const PluginIcon = ({ plugin }: { plugin: Plugin }) => plugin.icon ? <img src={plugin.icon} alt="" /> : <Glyph symbol={plugin.glyph || '🧩'} />;
 
 function PluginRow({ plugin, selected, onSelect }: { plugin: Plugin; selected: boolean; onSelect(id: string): void }) {
-  const issue = pluginIssue(plugin), name = managerName(plugin);
+  const { issue, name, type } = pluginRowView(plugin);
   const pill = issue ? <span className="pill"><span className={`run-dot plugin-issue ${issue.tone}`} data-tooltip={issue.label} aria-label={issue.label} /></span> : null;
   return (
     <SidebarItem details className={`proj ${selected ? 'selected' : ''} ${plugin.enabled ? '' : 'plugin-disabled'}`} data-plugin={plugin.id} aria-current={selected} aria-label={plugin.enabled ? undefined : `${name}, disabled`} onClick={() => onSelect(plugin.id)}>
-      <SidebarRowContent icon={<PluginIcon plugin={plugin} />} name={name} meta={managerType(plugin)} pill={pill} />
+      <SidebarRowContent icon={<PluginIcon plugin={plugin} />} name={name} meta={type} pill={pill} />
     </SidebarItem>
   );
 }
@@ -31,15 +32,16 @@ function PluginRow({ plugin, selected, onSelect }: { plugin: Plugin; selected: b
 function PluginList() {
   const { model } = useStore(panelStore.pluginList);
   if (!model) return null;
-  const { plugins, selected, sort, onSelect, onSortMenu } = model;
+  const sections = pluginSectionsView(model.plugins, model.sort);
+  const { selected, onSelect, onSortMenu } = model;
   return <>
     <div className="xrb-workspace-sidebar-heading">
       <h2>Plugins</h2>
       <IconButton icon="more-vertical" id="plugin-sort" tooltip="Sort plugins" label="Sort plugins" aria-haspopup="menu" aria-expanded="false" aria-controls="plugin-sort-menu" onClick={(event: MouseEvent<HTMLButtonElement>) => onSortMenu(event.currentTarget)} />
     </div>
     <SidebarList>
-      {plugins.length ? pluginSections(plugins).map(({ name, items }) => <SidebarSection key={name} heading={name}>
-        {sortPlugins(items, sort).map(plugin => <PluginRow key={plugin.id} plugin={plugin} selected={plugin.id === selected} onSelect={onSelect} />)}
+      {sections.length ? sections.map(({ name, items }) => <SidebarSection key={name} heading={name}>
+        {items.map(plugin => <PluginRow key={plugin.id} plugin={plugin} selected={plugin.id === selected} onSelect={onSelect} />)}
       </SidebarSection>) : <SidebarEmpty>No plugins installed yet.</SidebarEmpty>}
     </SidebarList>
   </>;
@@ -60,19 +62,18 @@ function EnableSwitch({ plugin, actions }: { plugin: Plugin; actions: PluginDeta
   }, []);
   return (
     <Switch bare ref={input} wrapperClassName="plugin-toggle-action" hint="Disabled plugins remain installed, but cannot run or package apps. Stop running apps and jobs before changing this setting."
-      className="plugin-enable" aria-label={`Enable ${managerName(plugin)}`} defaultChecked={plugin.enabled} disabled={plugin.selected === false}><span className="xrb-switch-state">{plugin.enabled ? 'Enabled' : 'Disabled'}</span></Switch>
+      className="plugin-enable" aria-label={`Enable ${pluginRowView(plugin).name}`} defaultChecked={plugin.enabled} disabled={plugin.selected === false}><span className="xrb-switch-state">{plugin.enabled ? 'Enabled' : 'Disabled'}</span></Switch>
   );
 }
 
 const sentenceCase = (text: string) => String(text).replace(/^./, c => c.toUpperCase()).replace(/[.]*$/, '.');
 
 function Hero({ plugin, actions }: { plugin: Plugin; actions: PluginDetailModel['actions'] }) {
-  const buildProblem = pluginBuildProblem(plugin);
-  const version = plugin.version || plugin.providers.find((item: { version?: string }) => item.version)?.version;
+  const { name, buildProblem, version } = pluginHeroView(plugin);
   return (
     <div className="card hero plugin-hero-card">
       <div className="hero-top plugin-hero-top"><div className="plugin-hero-icon"><PluginIcon plugin={plugin} /></div>
-        <div className="plugin-identity"><h3>{managerName(plugin)}</h3></div>
+        <div className="plugin-identity"><h3>{name}</h3></div>
         <div className="plugin-hero-links">
           <IconButton icon="folder" id="open-plugin-folder" className="plugin-hero-folder" tooltip="Open plugin folder" label="Open plugin folder" onClick={(event: MouseEvent<HTMLButtonElement>) => actions.openFolder(event.currentTarget)} /></div>
         <div className="plugin-hero-actions">
@@ -92,13 +93,13 @@ function PluginDetail() {
   if (!model) return null;
   const { plugin, ctx, actions } = model;
   const samples: Array<{ id: string; name: string; description?: string }> = plugin.samples ?? [];
-  const description = plugin.description || (plugin.packager ? `Builds packages for ${managerName(plugin)} apps.` : 'No description provided.');
+  const { description, originLabels } = pluginDetailView(plugin);
   const settings: ReactNode = model.hasSettings && !plugin.problem
     ? <PluginSettingsCard plugin={plugin} ctx={ctx} onConfigSubmit={actions.submitConfig} heading={<OwnerHeading id={plugin.id} title="Settings"><UnsavedLabel plugin={plugin} /></OwnerHeading>} /> : null;
   return <Fragment key={epoch}>
     <Hero plugin={plugin} actions={actions} />
     {plugin.availableOrigins?.length > 1 || plugin.selected === false ? <form className="card" id="plugin-source-form" onSubmit={actions.changeSource}>
-      <SelectField label="Plugin source" name="origin" value={plugin.selectedOrigin ?? (plugin.selected ? plugin.origin : '')} options={plugin.availableOrigins ?? []} labels={pluginOriginLabels} defaultLabel="Choose a source" raw />
+      <SelectField label="Plugin source" name="origin" value={plugin.selectedOrigin ?? (plugin.selected ? plugin.origin : '')} options={plugin.availableOrigins ?? []} labels={originLabels} defaultLabel="Choose a source" raw />
       <Help as="p">Selects the whole plugin: services, settings, tools and native providers. Stop running apps and jobs first. Changed tool sources still require a panel restart.</Help>
       <button type="submit" className="action-button">Use selected source</button>
     </form> : null}

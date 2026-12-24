@@ -30,3 +30,11 @@ export function createStore<Model>(): Store<Model> {
 }
 
 export const useStore = <Model,>(store: Store<Model>): Snapshot<Model> => useSyncExternalStore(store.subscribe, store.getSnapshot, store.getSnapshot);
+
+/**
+ * Reads one derived value of the store. The view redraws only when that value changes, so a model that moves for the
+ * sake of other views (a drag mark on one row) leaves the rest alone. `select` must return a primitive or a value
+ * that is the same object while nothing changed, or React redraws on every read.
+ */
+export const useStoreSelector = <Model, Selected>(store: Store<Model>, select: (snapshot: Snapshot<Model>) => Selected): Selected =>
+  useSyncExternalStore(store.subscribe, () => select(store.getSnapshot()), () => select(store.getSnapshot()));

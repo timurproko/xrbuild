@@ -5,8 +5,9 @@ import { Fragment, type ReactNode } from 'react';
 import { Badge, Help, Switch, tip } from '../../design-system/components/index.ts';
 import { PropertyField, type Property } from '../../design-system/composites/index.ts';
 import { PublisherAccess } from './publisher-access.tsx';
-import { pluginConfigDrafts, settingsSaving, usePluginUi } from './plugin-ui.ts';
-import { choiceDependencies, configControlValue, configDisabled, configFormId, configGroupFields, configIsDirty, configValue, managerName, shownConfigFields, type Plugin, type PluginSetting } from '../../shared/models/plugin-model.js';
+import { settingsSaving, usePluginUi } from './plugin-ui.ts';
+import { managerName, type Plugin, type PluginSetting } from '../../shared/models/plugin-model.js';
+import { choiceProperty, configControlView, configForms, configGroupView, configUnsaved, isDestination, pluginProperty, sectionRuns } from './plugin-config-view.tsx';
 import { publisherAccessExplains } from '../../shared/models/publisher-account.js';
 import type { PluginContext } from '../../state/models/plugin-view-models.ts';
 
@@ -15,7 +16,7 @@ import type { PluginContext } from '../../state/models/plugin-view-models.ts';
 /** The Not saved label of a plugin's configuration; it follows the typed drafts without a redraw. */
 export function UnsavedLabel({ plugin }: { plugin: Plugin }) {
   usePluginUi();
-  return <span className="xrb-unsaved-label" data-settings-unsaved="" role="status" hidden={!configIsDirty(plugin, pluginConfigDrafts.get(plugin.id))}>Not saved</span>;
+  return <span className="xrb-unsaved-label" data-settings-unsaved="" role="status" hidden={!configUnsaved(plugin)}>Not saved</span>;
 }
 
 /** The spinner at the right end of a settings heading while the plugin's change is being applied. */
@@ -24,58 +25,25 @@ export function SavingSpinner({ id }: { id: string }) {
   return settingsSaving.has(id) ? <span className="xrb-spinner xrb-spinner-small xrb-spinner-accent settings-saving" role="status" aria-label="Saving" /> : null;
 }
 
-/** What a plugin declares for one setting, as the shared setting renderer draws it. `form` links the control to a configuration form. */
-export function pluginProperty(setting: PluginSetting, value: any, disabled: boolean, form?: string): Property {
-  const common = { label: setting.label, name: setting.key, hint: setting.hint, disabled, attributes: form ? { form } : undefined };
-  if (setting.type === 'boolean') return { ...common, kind: 'boolean', checked: !!value };
-  if (setting.type === 'select') {
-    const options: string[] = setting.options.map((option: { value: string }) => option.value);
-    const labels = Object.fromEntries(setting.options.map((option: { value: string; label: string }) => [option.value, option.label]));
-    // What the last run actually used, right after the dropdown (the plugin reports it, e.g. the loaded library version).
-    const after = setting.inUseText ? <span className="muted settings-in-use" data-setting-in-use="">{setting.inUseText}</span> : undefined;
-    return { kind: 'select', select: { label: setting.label, hint: setting.hint, name: setting.key, value: value ?? '', options, labels, disabled, after, attributes: common.attributes } };
-  }
-  if (setting.type === 'number') return { ...common, kind: 'number', value: value ?? '', min: setting.min, max: setting.max, step: setting.step };
-  return { ...common, kind: 'text', value: value ?? '', shortcut: setting.type === 'shortcut' };
-}
-
 /** One setting's control: a switch, a dropdown, a shortcut field, a number or text field. */
 export function SettingControl({ setting, value, disabled, form }: { setting: PluginSetting; value: any; disabled: boolean; form?: string }) {
   return <PropertyField property={pluginProperty(setting, value, disabled, form)} />;
 }
 
-function ChoiceControl({ plugin, setting, draft, ctx, form }: { plugin: Plugin; setting: PluginSetting; draft?: Record<string, unknown>; ctx: PluginContext; form: string }) {
-  const value = configValue(plugin, setting.key, draft), dependencies = choiceDependencies(plugin, setting, draft);
-  const missing = (setting.dependsOn ?? []).map((key: string) => plugin.config.find((item: PluginSetting) => item.key === key)).filter((item: PluginSetting | undefined) => item && !dependencies[item.key]);
-  const link = { form };
-  if (missing.length) {
-    return <PropertyField property={{ kind: 'select', select: { label: setting.label, name: setting.key, value: value ?? '', options: value ? [value] : [], raw: true, defaultLabel: 'None', disabled: true, attributes: link,
-      hint: `Choose ${missing.map((item: PluginSetting) => item.label).join(' and ')} first.` } }} />;
-  }
-  const disabled = configDisabled(plugin), entry = ctx.choice(plugin, setting);
-  const options = entry?.options ?? [], offered = options.some(option => option.value === value);
-  // A saved value the plugin no longer offers stays selected and is flagged, never silently replaced.
-  const stale = !!value && !entry?.loading && !offered;
-  const values = [...options.map(option => option.value), ...(stale ? [value] : [])];
-  const labels = Object.fromEntries([...options.map(option => [option.value, option.label]), ...(stale ? [[value, `${value} (not offered)`]] : [])]);
-  const details = Object.fromEntries(options.filter(option => option.detail).map(option => [option.value, option.detail!]));
-  const hint = entry?.problem || (stale ? 'This saved value is no longer offered. Choose another one.' : setting.hint);
-  return <PropertyField property={{ kind: 'select', select: { label: setting.label, name: setting.key, value: value ?? '', options: values, labels, details, raw: true, defaultLabel: options.length ? 'Choose…' : 'None',
-    disabled: disabled || !!entry?.loading || !values.length, busyLabel: entry?.loading ? 'Loading…' : null, hint,
-    attributes: link, buttonAttributes: stale ? { 'aria-invalid': true, 'data-choice-stale': '' } : undefined } }} />;
+function ChoiceControl({ plugin, setting, ctx, form }: { plugin: Plugin; setting: PluginSetting; ctx: PluginContext; form: string }) {
+  return <PropertyField property={choiceProperty(plugin, setting, ctx, form)} />;
 }
 
 /** A configuration field belongs to its group's own form, so typing never triggers the instant runtime-settings save. */
 function ConfigControl({ plugin, setting, formId, ctx }: { plugin: Plugin; setting: PluginSetting; formId: string; ctx: PluginContext }) {
-  const draft = pluginConfigDrafts.get(plugin.id);
-  if (setting.type === 'choice') return <ChoiceControl plugin={plugin} setting={setting} draft={draft} ctx={ctx} form={formId} />;
-  return <SettingControl setting={setting} value={configValue(plugin, setting.key, draft)} disabled={configDisabled(plugin)} form={formId} />;
+  if (setting.type === 'choice') return <ChoiceControl plugin={plugin} setting={setting} ctx={ctx} form={formId} />;
+  const { value, disabled } = configControlView(plugin, setting);
+  return <SettingControl setting={setting} value={value} disabled={disabled} form={formId} />;
 }
 
 /** Fields, folded Advanced fields, problems, the inline error and Save for one configuration group. */
 function ConfigBody({ plugin, group, problem = '', ctx }: { plugin: Plugin; group: string; problem?: string; ctx: PluginContext }) {
-  const fields = configGroupFields(plugin, group), formId = configFormId(plugin, group);
-  const basic = fields.filter(setting => !setting.advanced), advanced = fields.filter(setting => setting.advanced);
+  const { formId, basic, advanced } = configGroupView(plugin, group);
   const controls = (list: PluginSetting[]) => <div className="settings-card-fields">{list.map(setting => <ConfigControl key={setting.key} plugin={plugin} setting={setting} formId={formId} ctx={ctx} />)}</div>;
   return (
     <>
@@ -111,15 +79,9 @@ function DestinationRow({ plugin, setting, on, divided, ctx }: { plugin: Plugin;
 
 export function SettingsForm({ plugin, scope, fields, values, divided = false, ctx }: { plugin: Plugin; scope: 'settings' | 'panelSettings'; fields: PluginSetting[]; values: Record<string, unknown>; divided?: boolean; ctx: PluginContext }) {
   if (!fields.length) return null;
-  // Consecutive fields of one section form a run; a field without a section stays in the run before it.
-  const runs: { section: string | null; fields: PluginSetting[] }[] = [];
-  for (const field of fields) {
-    const last = runs.at(-1);
-    if (last && (!field.section || field.section === last.section)) last.fields.push(field);
-    else runs.push({ section: field.section ?? null, fields: [field] });
-  }
+  const runs = sectionRuns(fields);
   let hasContent = false;
-  const control = (field: PluginSetting, divider: boolean) => scope === 'settings' && configGroupFields(plugin, field.key).length
+  const control = (field: PluginSetting, divider: boolean) => scope === 'settings' && isDestination(plugin, field)
     ? <DestinationRow plugin={plugin} setting={field} on={values[field.key] === true} divided={divider} ctx={ctx} />
     : <SettingControl setting={field} value={values[field.key]} disabled={!plugin.enabled} />;
   const controls: ReactNode[] = runs.map((run, index) => {
@@ -145,16 +107,15 @@ export function SettingsForm({ plugin, scope, fields, values, divided = false, c
 function GeneralConfigBlock({ plugin, ctx }: { plugin: Plugin; ctx: PluginContext }) {
   // A publisher without an enabling setting shows its account or prerequisite here, above the general fields.
   const status = plugin.enabled ? plugin.destinationStatus?.[''] : null, busy = ctx.busy(status?.publisher);
-  const fields = configGroupFields(plugin, '');
+  const { hasFields } = configGroupView(plugin, '');
   const access = <PublisherAccess status={status} busy={busy} />;
-  if (fields.length) return <div className="settings-config">{access}<ConfigBody plugin={plugin} group="" problem={status && !status.configured && !publisherAccessExplains(status) ? status.problem : ''} ctx={ctx} /></div>;
+  if (hasFields) return <div className="settings-config">{access}<ConfigBody plugin={plugin} group="" problem={status && !status.configured && !publisherAccessExplains(status) ? status.problem : ''} ctx={ctx} /></div>;
   return status?.publisher ? <div className="settings-config">{access}</div> : null;
 }
 
 /** One empty form per shown group; its fields and Save button attach through the `form` attribute. */
 function ConfigForms({ plugin, onSubmit }: { plugin: Plugin; onSubmit(event: React.FormEvent<HTMLFormElement>, form: HTMLFormElement): void }) {
-  const groups = [...new Set(shownConfigFields(plugin).map(setting => setting.shownWhen ?? ''))];
-  return <>{groups.map(group => <form key={group} id={configFormId(plugin, group)} data-plugin-config={plugin.id} data-config-group={group} hidden onSubmit={event => onSubmit(event, event.currentTarget)} />)}</>;
+  return <>{configForms(plugin).map(({ group, id }) => <form key={group} id={id} data-plugin-config={plugin.id} data-config-group={group} hidden onSubmit={event => onSubmit(event, event.currentTarget)} />)}</>;
 }
 
 /** The plugin's settings card; `heading` is the card's first row (title, labels and the saving spinner). */

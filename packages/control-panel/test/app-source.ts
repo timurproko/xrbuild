@@ -16,6 +16,6 @@ const withoutImports = (text: string) => text.replace(/^import\b[^;]*?from\s+['"
 /** The same script with its import statements removed, for tests that evaluate slices of it as a function body. */
 export const appCode = async () => withoutImports(await appSource());
 
-const pluginPageFiles = ['shared/models/plugin-model.js', 'features/plugins/plugins-page.tsx', 'features/settings/settings-page.tsx', 'features/plugins/plugin-settings.tsx', 'features/plugins/publisher-access.tsx'];
+const pluginPageFiles = ['shared/models/plugin-model.js', 'features/plugins/plugins-page.tsx', 'features/settings/settings-page.tsx', 'features/plugins/plugin-settings.tsx', 'features/plugins/plugin-config-view.tsx', 'features/plugins/plugin-view.ts', 'features/plugins/publisher-access.tsx'];
 /** The Plugins and Settings pages' components and rules, for tests that read what they draw. Their controller is in the page script above. */
 export const pluginPagesSourceSync = () => join(pluginPageFiles.map(file => readFileSync(new URL(`../ui/${file}`, import.meta.url), 'utf8')));
