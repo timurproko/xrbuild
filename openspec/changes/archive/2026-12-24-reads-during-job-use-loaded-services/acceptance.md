@@ -17,7 +17,7 @@ The maintainer integration decision accepts these scenarios:
   "archive": "openspec/changes/archive/2026-12-24-reads-during-job-use-loaded-services/",
   "acceptanceManifest": "openspec/changes/archive/2026-12-24-reads-during-job-use-loaded-services/acceptance.md",
   "finalizedDate": "2026-12-24",
-  "specBaseSha": "ef5a6da3c09cd42cbc0da1023791a360fc2223a3",
+  "specBaseSha": "daf275aeed2f107bf22b5e014d665f2f87e06846",
   "acceptanceScenarios": [
     "During a job with a discovery check held, the extension list, an extension's state read, its browser file and the navigation read answer within 1.5 s.",
     "With no job running, an extension read waits for the running discovery check and answers once it settles.",
@@ -25,7 +25,7 @@ The maintainer integration decision accepts these scenarios:
     "Actions that need fresh plugin services still wait for the check and refuse with retry guidance at the deadline."
   ],
   "archiveDigest": "841a33eda7c72e643fa9ed1224e4fddeebcdc66e35e6e00537fc7e5666db600b",
-  "specDigest": "673268ccbf65b2a01ec83e04bcb6668949838d28de375d0aff1c8a6549659c74",
+  "specDigest": "57247973532b951d95360e0449b2cc8762608282c2b7142892ea0d901c70f1c1",
   "tasksDigest": "8879b858d2f9da78feaa75935092456ba4bce49fa25cbc28aef932c6e2b5f33a",
   "evidenceDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
   "knownGaps": []
