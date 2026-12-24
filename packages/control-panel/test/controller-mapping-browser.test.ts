@@ -167,6 +167,7 @@ test('App > Controllers: headset apps only, shipped presets are editable, choosi
       assert.equal(await evaluate(`${card}.hasAttribute('data-collapsed')`), true);
       assert.equal(await evaluate(`${presets}.querySelector('[data-preset-id="default"]').getAttribute('aria-checked')`), 'true');
       await evaluate(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
+      await evaluate(`document.querySelector('.component-settings-card [data-tab="controllers"]').click()`);
       assert.deepEqual(await evaluate(`[...${app}.querySelectorAll('[data-controller-settings][data-controller-hand]')].filter(e=>e.getClientRects().length).map(e=>e.dataset.controllerHand)`), ['left', 'right'], 'both controller sides remain visible beside compact Settings');
       assert.equal(await evaluate(`${app}.querySelector('[data-controller-hand="right"] .xrb-controller-half').dataset.hand`), 'right');
       await evaluate(`${card}.querySelector('[data-collapse]').click()`);
