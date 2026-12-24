@@ -99,6 +99,9 @@ export function createRunSettings({ request, route, changed, surface = 'run' }) 
       changed(id);
     })().catch(() => { changed(id); }).finally(() => { app.recovering = null; });
   }
+  // A change notice reaches an app whose first read is under way too: that read may have begun before the change, and joining
+  // it reads once more after it answers. An app never read reads the change when it is first needed.
+  const known = app => !!(app?.view || app?.reading);
   const ensure = async id => { const app = of(id); return app.view ?? app.reading ?? reload(id); };
   /** The view once a read under way has answered: what a menu shows after another client changed it. */
   const settled = async id => { const app = of(id); return app.reading ? app.reading : ensure(id); };
@@ -138,8 +141,10 @@ export function createRunSettings({ request, route, changed, surface = 'run' }) 
   const act = (id, action, body, show, working) => write(id, view => request('PUT', `${route(id)}/portable-run`, on({ action, platform: view.platform, revision: working ?? view.workingRevision, ...body(view) })), show, true);
   return {
     ensure, reload, settled,
-    /** Every app shown before is read again when it is next needed (a shared library changed). */
-    reloadAll: options => Promise.allSettled([...apps].filter(([, app]) => app.view).map(([id]) => reload(id, options))),
+    /** Every app shown or being read is read again (a shared library changed). */
+    reloadAll: options => Promise.allSettled([...apps].filter(([, app]) => known(app)).map(([id]) => reload(id, options))),
+    /** One app's change notice: it is read again if it was shown or is being read. */
+    refresh: (id, options) => known(apps.get(id)) ? reload(id, options) : Promise.resolve(null),
     problem: id => apps.get(id)?.problem ?? null,
     resetKept: id => apps.get(id)?.resetKept ?? [],
     saving: id => !!apps.get(id)?.writing,

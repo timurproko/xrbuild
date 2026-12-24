@@ -191,7 +191,7 @@ export function createConsoleDebug({ origin, elements }) {
     /** The run state from the page's or the console's own events. */
     setRun(next) { run = next; if (next?.phase === 'idle' || runChoice && runChoice.startedMs !== next?.startedMs) runChoice = null; if (next?.phase === 'idle') projects.clear(); render(); },
     /** The Run settings of an app (or of every app) changed; a page that holds them itself reads them itself. */
-    settingsChanged(projectId) { if (hooks.settings) return; if (!projectId) void own.reloadAll(); else if (own.view(projectId)) void own.reload(projectId).catch(() => {}); },
+    settingsChanged(projectId) { if (hooks.settings) return; if (!projectId) void own.reloadAll(); else void own.refresh(projectId).catch(() => {}); },
     configure(next) { hooks = { ...hooks, ...next }; render(); },
     get available() { return !!view.status?.available; },
     get loaded() { return view.loaded; },
