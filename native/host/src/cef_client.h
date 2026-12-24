@@ -202,16 +202,15 @@ class HostClient : public CefClient, public CefRenderHandler, public CefLifeSpan
     if (name == "app-hand-timeline") {
       if (!handTimeline || !handTimeline->active() || current != handTimelineUrl || !handTimelineDocument) return true;
       if (values->GetSize() == 2) { handTimeline->buffer().markPageTailUnknown(); return true; }
-      if (values->GetSize() != 8) return true;
-      double n[6]{};
-      for (size_t i = 0; i < 6; ++i) {
+      const size_t fields = values->GetSize() - 2;
+      if (fields != 6 && fields != 9) return true;
+      double n[9]{};
+      for (size_t i = 0; i < fields; ++i) {
         if (values->GetType(i + 2) != VTYPE_DOUBLE) return true;
         n[i] = values->GetDouble(i + 2);
-        if (!std::isfinite(n[i]) || n[i] < 0 || (i < 4 && (n[i] > UINT32_MAX || std::floor(n[i]) != n[i]))) return true;
       }
-      if (n[0] < static_cast<double>(handtimeline::admit) || n[0] > static_cast<double>(handtimeline::direct) || !n[1]) return true;
-      handTimeline->put({static_cast<handtimeline::Kind>(n[0]), handTimelineDocument, static_cast<uint32_t>(n[1]),
-        static_cast<uint32_t>(n[2]), static_cast<uint32_t>(n[3]), n[4], n[5]});
+      if (!handtimeline::validPageRecord(n, fields)) return true;
+      handTimeline->put(handtimeline::pageEvent(handTimelineDocument, n, fields));
     } else if (name == "app-shell-close") {
       if (shell_.mayClose(fullscreen, current, url, nonce) && onShellClose) onShellClose();
     } else if (values->GetSize() == 3 && values->GetType(2) == VTYPE_STRING) {

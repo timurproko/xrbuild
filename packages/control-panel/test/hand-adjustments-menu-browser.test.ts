@@ -17,7 +17,7 @@ test('workspace presets import once, reload all editors, retain their check and 
   try {
     await withBrowser(async ({ navigate, evaluate, send }) => {
       const url = `http://127.0.0.1:${port}/hands/`;
-      const wait = async (expression: string) => { for (let i = 0; i < 100; i++) { if (await evaluate(expression)) return; await sleep(50); } assert.fail(expression); };
+      const wait = async (expression: string, message = expression) => { for (let i = 0; i < 100; i++) { if (await evaluate(expression)) return; await sleep(50); } assert.fail(message); };
       const open = async () => { await wait(`!document.querySelector('[data-presets-button]').disabled`); await evaluate(`document.querySelector('[data-presets-button]').click()`); await wait(`!document.querySelector('.hands-presets-menu').hidden && !!document.querySelector('[data-preset-store]')`); };
       const context = async (id: string) => evaluate(`document.querySelector('[data-preset-id="${id}"]').dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true,clientX:300,clientY:200}))`);
       await navigate(url, `!!document.querySelector('[data-field="sizeFactor"]')?.value`);
@@ -42,9 +42,10 @@ test('workspace presets import once, reload all editors, retain their check and 
       await evaluate(`document.querySelector('[data-tab="geometry"]').click();{const f=document.querySelector('[data-field="sizeFactor"]');f.value='1.3';f.dispatchEvent(new Event('change',{bubbles:true}))}`);
       await wait(`document.getElementById('hands-adjustments-root').dataset.dirty==='false' && document.getElementById('hands-adjustments-root').dataset.saving==='false'`);
       await open();
+      // The save ends before the page follows it to Custom, and an opened menu draws the list it holds before its own read
+      // returns: on a busy runner that list still had Imported checked.
+      await wait(`document.querySelector('[data-preset-name="Imported"]')?.getAttribute('aria-checked')==='false' && document.querySelector('.hands-presets-menu [data-preset-custom]')?.getAttribute('aria-checked')==='true'`, 'an edit moves to Custom and leaves the preset as saved');
       const id = await evaluate(`document.querySelector('[data-preset-name="Imported"]').dataset.presetId`);
-      assert.equal(await evaluate(`document.querySelector('[data-preset-name="Imported"]').getAttribute('aria-checked')`), 'false', 'an edit moves to Custom and leaves the preset as saved');
-      assert.equal(await evaluate(`document.querySelector('.hands-presets-menu [data-preset-custom]')?.getAttribute('aria-checked')`), 'true');
       await context(id); await evaluate(`document.querySelector('[data-preset-action="rename"]').click();document.querySelector('[data-preset-input]').value='Renamed';document.querySelector('[data-preset-input]').dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}))`);
       await wait(`!!document.querySelector('[data-preset-name="Renamed"]')`);
       assert.equal(await evaluate(`document.querySelector('[data-preset-name="Renamed"]').dataset.presetId`), id);

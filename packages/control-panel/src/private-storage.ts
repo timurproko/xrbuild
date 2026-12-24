@@ -108,9 +108,11 @@ export const privateRestriction: PrivateRestriction = async (file, { create = fa
   const directory = stat.isDirectory();
   if (process.platform === 'win32') {
     const quoted = `'${file.replaceAll("'", "''")}'`, kind = directory ? 'Directory' : 'File';
+    // Writing the owner needs the take-ownership right even when it is unchanged. A standard user lacks it under a
+    // volume root that grants only Modify (a second NTFS drive's default), so the owner is written only when it differs.
     const script = `$ErrorActionPreference='Stop'; $p=${quoted}; $sid=[System.Security.Principal.WindowsIdentity]::GetCurrent().User;
 $item=[System.IO.${kind}Info]::new($p);
-${create ? `$a=[System.Security.AccessControl.${kind}Security]::new(); $a.SetOwner($sid); $a.SetAccessRuleProtection($true,$false); $r=[System.Security.AccessControl.FileSystemAccessRule]::new($sid,'FullControl',${directory ? "'ContainerInherit,ObjectInherit','None'," : ''}'Allow'); $a.AddAccessRule($r); $item.SetAccessControl($a);` : ''}
+${create ? `$a=[System.Security.AccessControl.${kind}Security]::new(); if($item.GetAccessControl('Owner').GetOwner([System.Security.Principal.SecurityIdentifier]).Value -ne $sid.Value){$a.SetOwner($sid)}; $a.SetAccessRuleProtection($true,$false); $r=[System.Security.AccessControl.FileSystemAccessRule]::new($sid,'FullControl',${directory ? "'ContainerInherit,ObjectInherit','None'," : ''}'Allow'); $a.AddAccessRule($r); $item.SetAccessControl($a);` : ''}
 $a=$item.GetAccessControl(); if($a.GetOwner([System.Security.Principal.SecurityIdentifier]).Value -ne $sid.Value){exit 2};
 foreach($r in $a.GetAccessRules($true,$true,[System.Security.Principal.SecurityIdentifier])){if($r.AccessControlType -eq 'Allow' -and $r.IdentityReference.Value -ne $sid.Value -and $r.IdentityReference.Value -ne 'S-1-5-18' -and $r.IdentityReference.Value -ne 'S-1-5-32-544'){exit 3}}`;
     try {

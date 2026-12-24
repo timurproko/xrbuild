@@ -88,3 +88,33 @@ test('default-off SDK and admitted samples emit only clock readings and IDs', ()
   assert.deepEqual(events.map(values => values[0]), [13, 12]);
   assert.equal(events[0][5], 0, 'an unavailable replay target is not mapped to the live clock');
 });
+
+// The PC checks measure how evenly the drawn wrist steps from the hand timeline (docs/pc-checks.md).
+test('a traced draw sends each drawn wrist with its draw start and display target, and an admission each tracker wrist', () => {
+  const events: number[][] = [];
+  const trace = handTimeline({ hostNow: () => performance.now() + 1000, handTimelineDeadline: 1e12, handTimeline: (...args: number[]) => events.push(args) } as HostInfo)!;
+  const input = new HandInput();
+  const t = performance.now();
+  const pose = frame(4, -0.0425);
+  input.push(pose, t, undefined, 4);
+  trace.admit(4, { captureTimeMs: 2000.5, hands: pose.hands });
+  assert.deepEqual(events.slice(1), [[18, 4, 1, 0, 2000.5, 0, -0.0425, 0, 0]], 'the tracker put the wrist 42.5 mm left of the panel centre');
+
+  events.length = 0;
+  const draw = trace.sample(t + 8, true);
+  const hands = input.sample(t + 8, draw.observe);
+  const start = draw.drawBegin();
+  draw.drawn(start, hands);
+  const sample = events.find(e => e[0] === 13)!, drawn = events.find(e => e[0] === 12)!;
+  assert.ok(sample[5] > 0, 'a live draw has a display target');
+  assert.deepEqual(events.filter(e => e[0] === 17), [[17, drawn[1], 1, 0, start, sample[5], ...hands[0].keypoints[0]]]);
+
+  input.push(frame(5, 0, true), t + 20, undefined, 5);
+  events.length = 0;
+  const next = trace.sample(t + 24, true);
+  const coasting = input.sample(t + 24, next.observe);
+  assert.ok(coasting[0].coasting);
+  next.drawn(next.drawBegin(), [...coasting, { id: -2, keypoints: [[0.1, 0, 0]] }, { id: 6, keypoints: [[Number.NaN, 0, 0]] }]);
+  assert.deepEqual(events.filter(e => e[0] === 17).map(e => [e[2], e[3]]), [[1, 1], [2 ** 32 - 2, 0]],
+    'a coasting hand is marked, a negative hand id keeps its 32 bits and a wrist the host would refuse is not sent');
+});

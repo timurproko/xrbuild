@@ -56,7 +56,11 @@ Core SHALL publish a frame topic (render fps, frame time, average, 1% low, rende
 
 #### Scenario: Governor change on the Session card
 - **WHEN** the frame-rate governor lowers the page rate while the session topic is watched
-- **THEN** the Session card shows the new page rate limit and the change with the tracking rate and inference time that caused it
+- **THEN** the Session card's Frame governor line shows the change with the tracking rate and inference time that caused it, and the Session card has no page rate limit row
+
+#### Scenario: Page rate limit on the FPS card
+- **WHEN** the frame-rate governor lowers the page rate while the FPS card is shown
+- **THEN** the FPS card's Page rate limit row shows the new limit
 
 ### Requirement: Debug page composes a board of cards
 

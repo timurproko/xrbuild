@@ -319,12 +319,19 @@ import { buildPrerequisiteResources } from './prerequisite-resources.ts';
 // consumers, audited setup resources, dependency pins, build recipe and admission checks are unchanged. Restoring these
 // three inputs reproduces the producer fingerprint b481921a4660203c9e2f878b513a2da93141b10cda03547bd8009c9efe2a813f of
 // the review above. No recipe change.
+// Reviewed for wrist records in the hand timeline: hand_timeline.h adds the drawnWrist and poseWrist kinds with x, y, z in
+// micrometres, validPageRecord (6 numbers for the page's timing kinds, 9 only for a wrist kind, finite, within 100 m),
+// pageEvent and writeEvent, and raises the run capacity to 131,072 records and the page quota to 65,536; cef_client.h and
+// host_info.cpp take 6 or 9 numbers and both call validPageRecord; host_tests.cpp checks it. The prerequisite dialog, its
+// capability, consumers, audited setup resources, dependency pins, build recipe and admission checks are unchanged.
+// Restoring these inputs and host_tests.cpp reproduces the producer fingerprint
+// 5b25566da3fc99dce484f5e36ae5e3d3efdf3d9278cc765eafa86ea5bc5de1cc of the review above. No recipe change.
 // Reviewed after the in-use Session field check: host_tests.cpp alone changes. Its in-use check reads the count of the host's own
 // core.session fields from the list its core topics check types, so it expects inUse1 right after them. No host source changes.
 // The prerequisite dialog, its capability, consumers, audited setup resources, dependency pins, build recipe and admission checks
 // are unchanged. Restoring the test file reproduces the producer fingerprint
-// 5b25566da3fc99dce484f5e36ae5e3d3efdf3d9278cc765eafa86ea5bc5de1cc of the review above. No recipe change.
-export const REVIEWED_PREREQUISITE_PRODUCER = 'e04d64bc61185e1650f5aefc86121b58e11c3e30a0ca713443664ed43dc6c8b6';
+// f0df9b894cd367c171cb56572ab4f7f50ab9b82ccbdcecad6e6e853639d136c4 of the review above. No recipe change.
+export const REVIEWED_PREREQUISITE_PRODUCER = 'e16db6c469220f8bd6e2ac15b5c49247ef4bb70e0aed763a973a5261a0d3b879';
 const recipe = ['packages/control-panel/src/host-build.ts', 'packages/control-panel/src/host-artifacts.ts', 'packages/control-panel/src/portable-native.ts'];
 export async function prerequisiteProducerFingerprint(repo: string): Promise<string> {
   const files: string[] = [];
