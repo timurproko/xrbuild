@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import fs from 'node:fs';
 import path from 'node:path';
-import { temporaryDirectorySync } from '@xr-build/test-runner/temp';
+import { temporaryDirectorySync } from '../test-runner/temp.mjs';
 import { failedTestRecords, parseFailingTests, readRunnerTests } from './failing-tests.mjs';
 
 const HOST_BUILD_LOG = [

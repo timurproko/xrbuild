@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { temporaryDirectory } from '@xr-build/test-runner/temp';
+import { temporaryDirectory } from '../test-runner/temp.mjs';
 import { syncSources, HashMismatchError, freshOutputRoot, LOCK_PATH } from './fetch-deps.mjs';
 
 async function fixture(t) {

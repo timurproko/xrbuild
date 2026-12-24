@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { temporaryDirectory } from '@xr-build/test-runner/temp';
+import { temporaryDirectory } from '../test-runner/temp.mjs';
 import { depGroups, syncGroup, syncSources, managedDownloadPaths, HashMismatchError } from './fetch-deps.mjs';
 import { isManagedDownloads } from './managed-downloads.mjs';
 

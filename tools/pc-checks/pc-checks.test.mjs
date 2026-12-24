@@ -8,7 +8,7 @@ import net from 'node:net';
 import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { temporaryDirectory } from '@xr-build/test-runner/temp';
+import { temporaryDirectory } from '../test-runner/temp.mjs';
 import { AppRun, analyseTimeline, busiestGpuEngine, cameraRates, cameraViewResults, eyeWidthResults, HANDS_LATE_S, handReadiness, logFileFor, pacingSummary, parseCommand, presentResults, recordingCue, refreshRepeats, RunLog, runCheck, sampleTable, sceneLevels, sceneResults, settledTimeline, trimTimeline, turnResults, turnVerdicts } from './pc-checks.mjs';
 import { sweepRows, tensorrtState, tuneVerdicts } from './tune.mjs';
 
