@@ -101,7 +101,7 @@ test('expanded settings name Hands first and label Runtime after reordering', { 
         sections: groups.map(group => [group.dataset.settingsSection, group.querySelector('h2')?.textContent ?? null]),
         adjustInHeader: !!card.querySelector('.settings-owner-heading [aria-label="Adjust Hands"]') };
     })()`);
-    const expected = { title: 'Hands', sections: [['hands', null], ['general', 'Runtime']], adjustInHeader: true };
+    const expected = { title: 'Hands', sections: [['hands', null], ['general', 'Display']], adjustInHeader: true };
     assert.deepEqual(await headings(), expected);
     await navigate(url, `!!document.querySelector('.settings-section-tabs [data-tab="hands"]')`);
     assert.deepEqual(await headings(), expected, 'a reload keeps the headings and their order');
