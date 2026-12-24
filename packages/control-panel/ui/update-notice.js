@@ -6,6 +6,7 @@ import { toast } from './toast.js';
 
 export const UPDATE_NOTICE_ID = 'update-notice';
 const CARRY_KEY = 'panel.updateNotice';
+const CARRY_HELD_KEY = 'panel.updateHeld';
 // The restart waits for an app run or recording to stop; a notice older than this belongs to an earlier Update.
 const CARRY_MS = 30 * 60_000;
 
@@ -53,9 +54,26 @@ function showNotice(notice, doc, origin) {
     .then(response => response.ok ? response.json() : null).then(body => body?.entry ?? null).catch(() => null);
 }
 
+/** A workspace branch Update left as it was because merging origin's default conflicts: Logs names the files, nothing pops up. */
+export function heldWorkspaceEntry(job) {
+  if (job?.kind !== 'update' || job.state !== 'done') return null;
+  const held = job.result?.repositories?.find(repo => repo.held?.length);
+  return held ? `Workspace branch left as it was: origin/${held.defaultBranch ?? 'main'} conflicts with it in ${held.held.join(', ')}. Merge it into the branch yourself, then run Update again.` : null;
+}
+
+const postHeld = (text, doc, origin) => doc.defaultView.fetch(new URL('/api/activity', origin), { method: 'POST', headers: { 'content-type': 'application/json' },
+  body: JSON.stringify({ source: 'panel', level: 'warn', text }) }).then(response => response.ok ? response.json() : null).then(body => body?.entry ?? null).catch(() => null);
+
 /** Shows the notice for a finished Update job, and keeps it for the page that loads after the Update's restart. */
 export function announceUpdateNotice(job, { doc = globalThis.document, origin = null } = {}) {
-  const notice = keptWorkspaceNotice(job);
+  const notice = keptWorkspaceNotice(job), held = heldWorkspaceEntry(job);
+  if (held && doc) {
+    // Logs live in the panel's memory, so a restart empties them: the page that loads after it posts the entry again.
+    if (job.result?.restartRequired === true) {
+      try { doc.defaultView.sessionStorage.setItem(CARRY_HELD_KEY, JSON.stringify({ at: Date.now(), text: held })); } catch { /* Logged now only. */ }
+    }
+    if (origin) void postHeld(held, doc, origin);
+  }
   if (!notice || !doc) return null;
   if (job.result?.restartRequired === true) {
     try { doc.defaultView.sessionStorage.setItem(CARRY_KEY, JSON.stringify({ at: Date.now(), ...notice })); } catch { /* Shown now only. */ }
@@ -73,6 +91,12 @@ export function showCarriedUpdateNotice(doc = globalThis.document, origin = null
     doc.addEventListener('prerenderingchange', () => { showCarriedUpdateNotice(doc, origin, { onLogged }); }, { once: true });
     return null;
   }
+  try {
+    const storage = doc.defaultView.sessionStorage, raw = storage.getItem(CARRY_HELD_KEY);
+    storage.removeItem(CARRY_HELD_KEY);
+    const held = raw ? JSON.parse(raw) : null;
+    if (origin && held && Date.now() - held.at < CARRY_MS && typeof held.text === 'string') void postHeld(held.text, doc, origin).then(entry => { if (entry) onLogged?.(entry); });
+  } catch { /* Nothing carried. */ }
   let carried = null;
   try {
     const storage = doc.defaultView.sessionStorage, raw = storage.getItem(CARRY_KEY);
