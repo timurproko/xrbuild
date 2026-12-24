@@ -286,7 +286,10 @@ export const AUDITED_SETUP_RESOURCES = Object.freeze({
   // A layer card keeps its grip on the header row: only Layers tab rules change (grip position, title style and width,
   // header wrapping order), with one empty-content row break. The same 53 markers in the same order, shifted; no visible
   // text, imports or URLs. The setup view draws no layer cards.
-  'hands.css': ['caabf26182a5d78677d964646e3669a5005d8909149f70c2d03cca8a9d27ae0b', 164, '5864e3839d718800d66b83b32946e1a6ea8831e24af4407d3a357b027bdb2bf2'],
+  // Re-pinned (Hands layer sections on a store): hands.css drops the rule that hid the hidden layer section pickers, which the
+  // setup view never draws. The same 164 markers (no marker sat in the removed rule), shifted;
+  // no visible text, imports or URLs.
+  'hands.css': ['a8bc552816f72773930450601aca378f34443969aca607e007dfbcb04cdc0c7a', 164, '6fd3eaa0a1bb733ce4912b60fef70801cdf3a21b1cea5cbe02ba74c3b08a987b'],
   'host.css': ['7c0e72e0cb59c11331f6d706dc57ff4a5b5d619dc5b8f0013dd5f7fef595a5ab', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
   'index.html': ['d2e37d16a947ee837daeb42a157bafbcae67108daef51ffd826dce20d51044fd', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
 } as const);
