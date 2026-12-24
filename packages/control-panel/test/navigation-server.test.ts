@@ -67,7 +67,7 @@ test('Design short route and legacy redirect preserve queries without exposing a
   const port=await freePort(),panel=createServer({workspace:root,port});panel.server.listen(port,'127.0.0.1');await once(panel.server,'listening');
   try{
     const base=`http://127.0.0.1:${port}`;
-    for(const route of ['/design/','/gallery/design-system.html']){
+    for(const route of ['/design/','/design-system.html']){
       const response=await fetch(`${base}${route}?case=install-dependencies&state=partial`,{redirect:'manual'});
       assert.equal(response.status,302);assert.equal(response.headers.get('location'),'/design?case=install-dependencies&state=partial');
     }
