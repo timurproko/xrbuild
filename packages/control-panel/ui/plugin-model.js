@@ -13,8 +13,8 @@ export const managerType = (p) => p.type || [...new Set([...p.providers.map((v) 
 /** The badge-worthy issue of a plugin, if any: invalid metadata outranks a missing native build. */
 export function pluginIssue(p) {
   const buildProblem = !p.built && /native build/i.test(p.problem ?? '');
-  if (p.problem && !buildProblem) return { tone: 'err', label: p.selected === false ? 'source not selected' : 'invalid' };
-  if (!p.built) return { tone: 'rebuild', label: 'not compiled' };
+  if (p.problem && !buildProblem) return { tone: 'err', label: p.selected === false ? 'Source not selected' : 'Invalid' };
+  if (!p.built) return { tone: 'rebuild', label: 'Not compiled' };
   return null;
 }
 

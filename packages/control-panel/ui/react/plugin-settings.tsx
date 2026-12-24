@@ -99,8 +99,8 @@ function ConfigBody({ plugin, group, problem = '', ctx }: { plugin: Plugin; grou
 function DestinationRow({ plugin, setting, on, divided, ctx }: { plugin: Plugin; setting: PluginSetting; on: boolean; divided: boolean; ctx: PluginContext }) {
   const status = on ? plugin.destinationStatus?.[setting.key] : null;
   const chip = !status ? null : status.configured
-    ? <Badge tone="ok">ready</Badge>
-    : <Badge tone="warn" {...tip(status.problem)}>not configured</Badge>;
+    ? <Badge tone="ok">Ready</Badge>
+    : <Badge tone="warn" {...tip(status.problem)}>Not configured</Badge>;
   return (
     <section className={`settings-destination${divided ? ' xrb-section-divider' : ''}`} data-destination={setting.key}>
       <div className="settings-destination-head">
