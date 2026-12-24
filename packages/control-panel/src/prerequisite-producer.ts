@@ -306,14 +306,20 @@ import { buildPrerequisiteResources } from './prerequisite-resources.ts';
 // Reviewed after the page rate limit moved to the FPS card: debug_topics.cpp stops declaring pageFpsCap on the core.session
 // topic (the values still carry it), and host_tests.cpp expects the shorter field list. Restoring these inputs reproduces
 // the producer fingerprint f3bb0083cf9ba4dabacbda810c27c13779d2516e7e80d7e8e447a09168df812d. No recipe change.
+// Reviewed after present-next-refresh: the launch option --present-next-refresh (args.cpp/.h) makes main.cpp create a waitable swap chain with
+// Sync render with tracking off, sleep on the frame-latency handle and CEF's own work request (cef_client.h) and present through the new
+// device-free present_gate.h; presenter.cpp/.h read the monitor's refresh period; frame_governor_tests.h tests the gate. Without the option every path
+// is as before. The prerequisite dialog, its capability, consumers, audited setup resources, dependency pins, build recipe and admission
+// checks are unchanged. Restoring these inputs and the test file reproduces the producer fingerprint
+// f3bb0083cf9ba4dabacbda810c27c13779d2516e7e80d7e8e447a09168df812d of the review above. No recipe change.
 // Reviewed for wrist records in the hand timeline: hand_timeline.h adds the drawnWrist and poseWrist kinds with x, y, z in
 // micrometres, validPageRecord (6 numbers for the page's timing kinds, 9 only for a wrist kind, finite, within 100 m),
 // pageEvent and writeEvent, and raises the run capacity to 131,072 records and the page quota to 65,536; cef_client.h and
 // host_info.cpp take 6 or 9 numbers and both call validPageRecord; host_tests.cpp checks it. The prerequisite dialog, its
 // capability, consumers, audited setup resources, dependency pins, build recipe and admission checks are unchanged.
 // Restoring these inputs and host_tests.cpp reproduces the producer fingerprint
-// f3bb0083cf9ba4dabacbda810c27c13779d2516e7e80d7e8e447a09168df812d of the review above. No recipe change.
-export const REVIEWED_PREREQUISITE_PRODUCER = 'ff4ad2d43580171c52d5392d37d9227e1cce3226bb12521b59f1f2c84e4fdeb7';
+// b481921a4660203c9e2f878b513a2da93141b10cda03547bd8009c9efe2a813f of the review above. No recipe change.
+export const REVIEWED_PREREQUISITE_PRODUCER = '89bd5645692692c6dfb9476a682893177c41bbf0b783b3ba81abee5a70ebdaa4';
 const recipe = ['packages/control-panel/src/host-build.ts', 'packages/control-panel/src/host-artifacts.ts', 'packages/control-panel/src/portable-native.ts'];
 export async function prerequisiteProducerFingerprint(repo: string): Promise<string> {
   const files: string[] = [];

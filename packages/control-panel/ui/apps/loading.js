@@ -4,7 +4,7 @@ import { isPanelUnavailable } from '../navigation.js';
 import { loadControllerMappings } from '../controller-mapping.js';
 import { $, projectUrl, state } from './core.js';
 import { syncRunDock } from './run-dock.js';
-import { activity, api, ask, provisionalViews, report, runSettings } from './api.js';
+import { activity, api, ask, buildSettings, provisionalViews, report, runSettings } from './api.js';
 import { renderProjects } from './projects-list.js';
 import { renderDetail } from './workflow.js';
 import { renderHost, renderPanelFreshness, renderRun } from './host-run.js';
@@ -218,7 +218,7 @@ async function loadProjectsOnce(afterDiscovery) {
   // while the portable Run view waits for fresh capabilities. Its existing change callback redraws on arrival.
   const shown = selected();
   if (shown?.manifest?.kind === 'app') {
-    const runView = runSettings.reload(shown.id).catch(() => {});
+    const runView = Promise.all([runSettings, buildSettings].map((store) => store.reload(shown.id).catch(() => {})));
     if (!provisionalViews.has('/api/projects')) await runView;
   }
   if (sequence !== projectsLoadSequence) return;

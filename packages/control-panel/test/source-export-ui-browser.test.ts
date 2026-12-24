@@ -133,7 +133,7 @@ test('the admitted Headset settings are in the exported source, with simple rays
   panel.packagers = { found: [{ dir: f.workspace, run: HEADSET_DECLARATION, plugin: { key: 'bundled:platform-headset' }, packager: { name: 'headset', label: 'Headset', target: 'webxr', content: 'published', identityFields: [], validate: () => [],
     setupStatus: async () => { touched.push('setup'); return { state: 'setup-required' }; }, prepareBuild: async () => { touched.push('signing'); }, build: async () => { touched.push('build'); return {}; } } }], problems: [] };
   panel.publishers = { found: [], problems: [] };
-  await f.put('projects/unsorted/sample/app.json', JSON.stringify({ name: 'Source sample', kind: 'app', entry: 'dist', inputs: ['mouse'], plugins: { headset: { embed: 'true' } } }));
+  await f.put('projects/unsorted/sample/app.json', JSON.stringify({ name: 'Source sample', kind: 'app', entry: 'dist', inputs: ['mouse'], target: 'webxr', platform: 'headset', plugins: { headset: { embed: 'true' } } }));
   await client.platform('sample', 'headset'); const before = await fs.readFile(file), index = await fs.readFile(path.join(path.dirname(file), 'index.html'));
   let round = 0;
   for (const [controllerModels, declared] of [['realistic', 'simple'], ['simple', 'simple'], ['off', 'off']]) {
@@ -159,7 +159,7 @@ test('project tools export the admitted settings the page shows, once its own la
     await evaluate(`(document.querySelector('[data-run-param="fullscreen"]')).click(); document.querySelector('#project-tools').click(); document.querySelector('#export-source').click()`);
     await until(`document.querySelector('#job-progress-title')?.textContent === 'Source exported'`);
   });
-  const { receipt, values } = await client.view('sample');
+  const { receipt, values } = await client.buildView('sample');
   assert.equal(values.general?.fullscreen, true, 'the last edit was saved');
   assert.deepEqual(bodies, [{ receipt }], 'Export sends the receipt of what was just saved, and nothing else');
 });

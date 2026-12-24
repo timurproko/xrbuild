@@ -453,8 +453,8 @@ it is not a real native build. It also checks the reviewed prerequisite producer
 does not move the pin fails before merge. The control-panel browser tests run once each in the six control-panel shard jobs on ready PRs, not on drafts. Gate diagnostics are uploaded on failure. See [public build gates](docs/ci-build-gates.md)
 for coverage, the focused command and timing.
 Pushes to `main` also omit the several-minute host lane. The full Windows host build and native tests run on the scheduled
-nightly CI for `main`, or when CI is manually dispatched from Actions for a chosen ref before merging a sensitive
-change. A nightly failure opens a draft `fix/nightly-<date>` PR; it cannot retroactively block an earlier merge.
+nightly CI for `main`, or when `ci-lanes.yml` is dispatched with lane `native` for a chosen ref before merging a sensitive
+change (it publishes no required check). A ready PR that adds an unarchived OpenSpec change runs only the name guard, OpenSpec and public build jobs until the delivery bot archives it; `CI required` fails with "waiting for OpenSpec finalization" in the meantime. A push to `main` whose tree already passed on its merged PR skips the Node, control-panel and embedded jobs. See [CI build gates](docs/ci-build-gates.md#holds-skips-and-manual-lanes). A nightly failure opens a draft `fix/nightly-<date>` PR; it cannot retroactively block an earlier merge.
 
 The `main` ruleset and the Actions event policy are declared in `protection/repositories.json` of
 `timurproko/MyWorkflows` and installed with `delivery protect --repo timurproko/xrbuild --apply`.

@@ -29,10 +29,11 @@ The window stays open until you press a key.
 | 7 | `tune` | Records the cameras for 20 s like `record`, then replays the recording unattended with the workspace's `pnpm bench:hands`: `turn` (turn wait off and on), `fresh` (fresher frames off and on) and `sweep --latency-variants` (second-hand search every 10th pass, a wider depth sample and lighter smoothing against the shipped settings), each on TensorRT and CUDA. The log ends with one line per setting (turnWait, freshFrames, second-hand search interval, depth sample, smoothing) saying keep or change with the numbers behind it, hand drops included, and whether the hand models ran on TensorRT | 90 min | the log and a `…-recording` folder |
 | 8 | `scene` | Runs Ascendis (or the app you name) at its **Scene detail** App setting High, then Medium, then Low for 40 s each while you move a hand, restarting the app for each level. For each level the log gives page fps, hand tracking fps, hand delay from camera to display (as `delay` measures it), GPU load and the page's frame time, then how much Medium and Low sped hands up against High | 6 min | `pc-check-scene-<time>.txt` |
 | 9 | `cameraview` | Runs the app with the camera view off for 60 s, then restarts it with the camera view on for 60 s, while you move a hand. For each it gives page fps, hand tracking fps and each camera's frames a second, then whether tracking fps with the view on stays within 5% of off and each camera gives about 60 frames a second in both | 4 min | `pc-check-cameraview-<time>.txt` |
+| 10 | `present` | Runs the app twice with **Sync render with tracking** off, each time for 60 s with the hand timeline while you move a hand: first with the host's present option off, then on. Prints the present call, present to sync, draw to paint, sample to sync, page fps, tracking fps and the count of display refreshes that repeated a picture for both, then a verdict | 4 min | the log and two `…-hand-timeline.json` files (`-off-`, `-on-`) |
 
 The script changes no saved settings. It closes any app XR Build is running, starts the app with its saved Run
 settings (the app's Run platform must be Desktop), and switches **Sync render with tracking**, **Eye width**,
-**Scene detail** and the camera view for that run only. `eyewidth` needs an app of your own: an app XR Build ships cannot change its Render settings. `scene` needs an app with
+**Scene detail**, the camera view and, for `present`, the host's present option for that run only. `eyewidth` needs an app of your own: an app XR Build ships cannot change its Render settings. `scene` needs an app with
 a Scene detail App setting, such as Ascendis (the default for `scene`), and an app of your own too; an app without that
 setting ends the check with a message saying so. Its GPU load is the busiest GPU engine as Windows counts it (the figure
 of Debug's Machine card), read once a second; it shows as not available where Windows does not give it. The page reports
@@ -57,7 +58,7 @@ Once the app runs, a check waits for its hand tracking to run before it records,
 tracker reports meanwhile. The first start on TensorRT after an update builds the hand models for 1.5 to 4 minutes:
 the check waits up to 6 minutes and keeps the app open, since closing it would throw that build away. When hand
 tracking needs setup or fails, the check stops and gives the tracker's reason. The hand timeline of `delay`, `sync`,
-`scene` and `cameraview` counts its 60 seconds from the app's start, so when hand tracking ran 15 s or more after the start, the
+`scene`, `cameraview` and `present` count their 60 seconds from the app's start, so when hand tracking ran 15 s or more after the start, the
 check restarts the app once and records from the new start.
 
 The hand timeline summary of `delay` and `sync` ends with the `wrist steps` line. It compares the wrist the page drew

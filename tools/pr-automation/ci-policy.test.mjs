@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import { requiredProblems } from './required.mjs';
 import { discoverTests, hashedShard, planProblems, readMap, shardFiles, unlistedFiles } from './control-panel-shards.mjs';
 
-const ci = readFileSync(new URL('../../.github/workflows/ci.yml', import.meta.url), 'utf8');
+const ci = readFileSync(new URL('../../.github/workflows/ci.yml', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
 const triage = readFileSync(new URL('../../.github/workflows/nightly-triage.yml', import.meta.url), 'utf8');
 const delivery = readFileSync(new URL('../../.github/workflows/delivery.yml', import.meta.url), 'utf8');
 
@@ -75,7 +75,12 @@ test('only code and readiness events start PR CI; Delivery retains description e
   assert.doesNotMatch(ci, /pull_request\.(title|body)|GITHUB_EVENT_PATH/);
   assert.match(delivery, /^  pull_request_target:\r?\n    types: \[opened, synchronize, ready_for_review, converted_to_draft, reopened, edited, closed, auto_merge_enabled, auto_merge_disabled\]$/m);
   assert.match(ci, /cancel-in-progress: true/);
-  assert.ok(ci.includes("format('ci-pr-{0}', github.event.pull_request.number)"));
+  // A newer push cancels an older run of the same branch, from its pull request or a dispatch; main keeps one group per run.
+  const group = ci.match(/^  group: \$\{\{ (.+) \}\}$/m)?.[1];
+  const groupOf = github => new Function('github', 'format', `return ${group};`)({ run_id: 7, ...github, event: { repository: { default_branch: 'main' } } }, (text, ...values) => text.replace(/\{(\d)\}/g, (_, i) => values[i]));
+  assert.equal(groupOf({ event_name: 'pull_request', head_ref: 'feature-a' }), 'ci-branch-feature-a');
+  assert.equal(groupOf({ event_name: 'workflow_dispatch', ref_name: 'feature-a' }), 'ci-branch-feature-a');
+  for (const event_name of ['push', 'schedule', 'workflow_dispatch']) assert.equal(groupOf({ event_name, ref_name: 'main' }), 'ci-run-7', event_name);
 });
 
 test('cancelled aggregates skip, while failures and intentional skips still reach the existing validator', () => {
@@ -100,11 +105,11 @@ test('cancelled aggregates skip, while failures and intentional skips still reac
 
 test('the full host build is scheduled only at night or by explicit dispatch', () => {
   const native = job('native');
-  assert.match(native, /needs: \[readiness\]/);
+  assert.match(native, /needs: \[changes\]/);
   const gate = native.match(/^    if: (.+)$/m)?.[1];
-  assert.equal(gate, "needs.readiness.outputs.ready == 'true' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')");
+  assert.equal(gate, "needs.changes.outputs.ready == 'true' && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.native))");
   // The gate is independent of changed paths: native-only and CI-only PRs both skip the host.
-  const runsNative = (event, draft = false) => (event !== 'pull_request' || !draft) && (event === 'schedule' || event === 'workflow_dispatch');
+  const runsNative = (event, draft = false, native = false) => (event !== 'pull_request' || !draft) && (event === 'schedule' || (event === 'workflow_dispatch' && native));
   for (const [event, draft, changed, selected] of [
     ['pull_request', true, ['native/host/CMakeLists.txt'], false],
     ['pull_request', false, ['native/host/CMakeLists.txt'], false],
@@ -112,9 +117,9 @@ test('the full host build is scheduled only at night or by explicit dispatch', (
     ['push', false, ['native/host/CMakeLists.txt'], false],
     ['schedule', false, [], true],
     ['workflow_dispatch', false, [], true],
-  ]) assert.equal(runsNative(event, draft), selected, `${event} (${changed.join(', ') || 'no changes'}, draft=${draft})`);
+  ]) assert.equal(runsNative(event, draft, true), selected, `${event} (${changed.join(', ') || 'no changes'}, draft=${draft})`);
   assert.match(ci, /cron: '17 1 \* \* \*'/);
-  assert.match(ci, /^  workflow_dispatch:$/m);
+  assert.match(ci, /^  workflow_dispatch:\n    inputs:\n      native:\n[\s\S]*?default: false/m);
   assert.match(native, /uses: actions\/cache@/);
   assert.match(native, /^          path: \.cache\/native-deps$/m, 'the fetched core native dependencies are cached from .cache/native-deps');
   assert.ok(native.includes('key: native-deps-${{ hashFiles('));
@@ -128,7 +133,7 @@ test('the full host build is scheduled only at night or by explicit dispatch', (
 });
 
 test('every CI test command runs inside one managed run', () => {
-  const ci = readFileSync(new URL('../../.github/workflows/ci.yml', import.meta.url), 'utf8');
+  const ci = readFileSync(new URL('../../.github/workflows/ci.yml', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
   assert.doesNotMatch(ci, /\bnode --test\b/, 'direct node --test bypasses the managed run');
   for (const command of ['run.mjs --exec -- pnpm test:embedded', 'run.mjs --exec -- node native/prerequisite-tests/dialog-help.fixture.mjs']) assert.ok(ci.includes(command), command);
 });
@@ -150,27 +155,29 @@ test('fast PR checks remain path-selected and the required check accepts only in
   assert.match(changes, /echo "node=\$\(match/);
   assert.doesNotMatch(ci, /workspace_assets|hand_tracking_runtime|\.xrbuild\/|lfs: true|CORE_READ_TOKEN/);
   assert.match(changes, /\\\.github\//);
-  for (const name of ['node', 'control-panel']) assert.match(job(name), /^    if: needs\.readiness\.outputs\.ready == 'true' && needs\.changes\.outputs\.node == 'true'$/m);
+  for (const name of ['node', 'control-panel']) assert.match(job(name), /^    if: needs\.changes\.outputs\.ready == 'true' && needs\.changes\.outputs\.hold != 'true' && needs\.changes\.outputs\.node == 'true'$/m);
   const required = job('required');
-  assert.match(required, /needs: \[readiness, changes, names, openspec, node, control-panel, embedded, public-build, native\]/);
+  assert.match(required, /needs: \[changes, names, node, control-panel, embedded, public-build, native\]/);
   assert.match(required, /!cancelled\(\) && \(github\.event_name != 'pull_request' \|\| !github\.event\.pull_request\.draft\)/);
   assert.match(required, /node tools\/pr-automation\/required\.mjs/);
-  const ready = { readiness: { result: 'success', outputs: { ready: 'true' } }, changes: { result: 'success', outputs: { node: 'true', embedded: 'true' } },
-    names: { result: 'success' }, openspec: { result: 'success' }, 'public-build': { result: 'success' }, node: { result: 'success' }, 'control-panel': { result: 'success' }, embedded: { result: 'success' }, native: { result: 'skipped' } };
+  const ready = { changes: { result: 'success', outputs: { ready: 'true', hold: 'false', node: 'true', embedded: 'true' } },
+    names: { result: 'success' }, 'public-build': { result: 'success' }, node: { result: 'success' }, 'control-panel': { result: 'success' }, embedded: { result: 'success' }, native: { result: 'skipped' } };
   assert.deepEqual(requiredProblems(ready, 'pull_request'), []);
   for (const result of ['skipped', 'failure', 'cancelled', undefined]) {
     for (const name of ['node', 'control-panel', 'embedded']) assert.ok(requiredProblems({ ...ready, [name]: { result } }, 'pull_request').length, `${name}: ${result}`);
   }
-  assert.ok(requiredProblems({ ...ready, readiness: { result: 'success', outputs: { ready: 'false' } } }, 'pull_request').length);
-  for (const name of ['readiness', 'changes', 'names', 'openspec', 'node', 'control-panel', 'embedded', 'public-build']) {
+  assert.ok(requiredProblems({ ...ready, changes: { result: 'success', outputs: { ...ready.changes.outputs, ready: 'false' } } }, 'pull_request').length);
+  for (const name of ['changes', 'names', 'node', 'control-panel', 'embedded', 'public-build']) {
     assert.ok(requiredProblems({ ...ready, [name]: { ...ready[name], result: 'failure' } }, 'pull_request').length, `${name}: real failure`);
   }
   for (const event of ['schedule', 'workflow_dispatch']) {
-    assert.deepEqual(requiredProblems({ ...ready, native: { result: 'success' } }, event), []);
-    assert.ok(requiredProblems({ ...ready, native: { result: 'failure' } }, event).length, `${event}: real host failure`);
+    assert.deepEqual(requiredProblems({ ...ready, native: { result: 'success' } }, event, true), []);
+    assert.ok(requiredProblems({ ...ready, native: { result: 'failure' } }, event, true).length, `${event}: real host failure`);
   }
+  assert.deepEqual(requiredProblems(ready, 'workflow_dispatch'), []);
+  assert.ok(requiredProblems({ ...ready, native: { result: 'success' } }, 'workflow_dispatch').length);
   for (const node of ['true', 'false']) for (const embedded of ['true', 'false']) {
-    const selected = { ...ready, changes: { result: 'success', outputs: { node, embedded } },
+    const selected = { ...ready, changes: { result: 'success', outputs: { ready: 'true', hold: 'false', node, embedded } },
       node: { result: node === 'true' ? 'success' : 'skipped' }, 'control-panel': { result: node === 'true' ? 'success' : 'skipped' },
       embedded: { result: embedded === 'true' ? 'success' : 'skipped' } };
     assert.deepEqual(requiredProblems(selected, 'pull_request'), []);
@@ -216,6 +223,11 @@ test('control-panel runs one shard per matrix entry, each from its own balanced 
   // Scratch on the OS drive stalled Chrome's profile writes for seconds and failed a different browser test each run.
   assert.match(shards, /^          XRB_TEST_ROOT: \$\{\{ runner\.temp \}\}\/control-panel$/m);
   assert.ok(job('node').includes("run: pnpm -r --no-bail --if-present --filter '!@xr-build/control-panel' --filter '!@xr-build/panel-bootstrap' test"));
+});
+
+test('control-panel shards are time-bounded so a hung test file cannot hold a runner for the 6-hour default', () => {
+  const jobSettings = job('control-panel').split(/^    steps:/m)[0];
+  assert.match(jobSettings, /^    timeout-minutes: 20$/m);
 });
 
 test('panel-bootstrap runs alone before the recursive run, which still reports when it fails', () => {
@@ -332,4 +344,83 @@ test('a control-panel test file the map does not list runs in a hashed shard and
   }
   const hashed = testFiles.map(file => hashedShard(file, count));
   assert.ok(hashed.every(shard => shard >= 1 && shard <= count), 'a hashed shard is one of the matrix shards');
+});
+
+// A ready pull request that adds an unarchived OpenSpec change runs only the light jobs.
+test('a ready pull request that adds an unarchived OpenSpec change is held until the delivery bot archives it', () => {
+  const changes = job('changes');
+  assert.match(changes, /base_point=\$\(git merge-base "\$BASE" "\$HEAD"\)/);
+  assert.match(changes, /added=\$\(comm -13 <\(git ls-tree --name-only "\$base_point" openspec\/changes\/ \| sort\) <\(git ls-tree --name-only "\$HEAD" openspec\/changes\/ \| sort\) \| grep -v '\^openspec\/changes\/archive\$' \|\| true\)/);
+  assert.match(changes, /if \[ "\$ready" = "true" \] && \[ -n "\$added" \]; then hold=true; else hold=false; fi/);
+  assert.match(changes, /echo "hold=\$hold" >> "\$GITHUB_OUTPUT"/);
+  assert.deepEqual(requiredProblems({ changes: { result: 'success', outputs: { ready: 'true', hold: 'true', node: 'true', embedded: 'true' } }, node: { result: 'skipped' } }, 'pull_request'), ['waiting for OpenSpec finalization']);
+  // The held pull request's heavy jobs skip on purpose; no other problem is reported beside the hold.
+  for (const name of ['node', 'control-panel', 'embedded']) assert.match(job(name), /needs\.changes\.outputs\.hold != 'true'/, name);
+});
+
+// OpenSpec runs as a step of Name guard, and the readiness job is gone.
+test('OpenSpec runs as a step of Name guard and Readiness is folded into Changes', () => {
+  assert.match(job('names'), /uses: timurproko\/MyWorkflows\/actions\/openspec@main/);
+  assert.throws(() => job('openspec'), /missing openspec job/);
+  assert.doesNotMatch(ci, /^  readiness:$/m);
+  assert.match(job('changes'), /^      ready: \$\{\{ steps\.select\.outputs\.ready \}\}$/m);
+});
+
+// A push to main skips the heavy jobs only when its tree already passed on a merged pull request.
+test('a pull request uploads its tested tree and a push to main reads the skip from tested-tree.mjs', () => {
+  const changes = job('changes');
+  assert.match(changes, /continue-on-error: true\n\s+run: git rev-parse 'HEAD\^\{tree\}' > tested-tree\.txt/);
+  assert.match(changes, /continue-on-error: true\n\s+uses: actions\/upload-artifact@/);
+  assert.match(changes, /name: tested-tree\n\s+path: tested-tree\.txt/);
+  assert.match(changes, /id: tree\n\s+if: github\.event_name == 'push'\n\s+# Any lookup failure[^\n]*\n\s+continue-on-error: true/);
+  assert.match(changes, /run: node tools\/pr-automation\/tested-tree\.mjs decide/);
+  assert.match(changes, /node: \$\{\{ steps\.tree\.outputs\.node \|\| steps\.select\.outputs\.node \}\}/);
+  assert.match(changes, /embedded: \$\{\{ steps\.tree\.outputs\.embedded \|\| steps\.select\.outputs\.embedded \}\}/);
+  assert.equal(existsSync(new URL('../../tools/pr-automation/tested-tree.mjs', import.meta.url)), true);
+  assert.match(job('required'), /node tools\/pr-automation\/required\.mjs/);
+});
+
+// The mesh supervisor build is cached on exactly the inputs it is built from.
+test('each control-panel shard restores the mesh supervisor build by a key over its sources and CMake modules', () => {
+  const shards = job('control-panel');
+  assert.match(shards, /uses: actions\/cache@[a-f0-9]{40}/);
+  assert.match(shards, /key: mesh-supervisor-\$\{\{ runner\.os \}\}-\$\{\{ hashFiles\('native\/mesh-supervisor\/\*\*', 'native\/cmake\/\*\*'\) \}\}/);
+  assert.equal(existsSync(new URL('../../native/cmake/PortableArtifacts.cmake', import.meta.url)), true, 'the CMake module the supervisor includes is hashed');
+  for (const command of ['cmake -S native/mesh-supervisor', 'cmake --build .artifacts/mesh-supervisor']) {
+    assert.match(shards, new RegExp(`if: steps\\.mesh-cache\\.outputs\\.cache-hit != 'true'\\n\\s+run: ${command.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`));
+  }
+});
+
+const lanes = readFileSync(new URL('../../.github/workflows/ci-lanes.yml', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+
+// Manual lanes run one lane or back-to-back files, dispatch only, and publish no CI required check.
+test('manual lanes are dispatch-only, take lane, files and rounds, and publish no CI required check', () => {
+  assert.match(lanes, /^on:\n  workflow_dispatch:\n/m);
+  assert.doesNotMatch(lanes, /^  (pull_request|push|schedule):/m);
+  assert.doesNotMatch(lanes, /^ {4}name: CI required$|^ {2}required:$/m);
+  for (const input of ['lane', 'files', 'rounds']) assert.match(lanes, new RegExp(`^      ${input}:$`, 'm'), input);
+  assert.deepEqual(lanes.match(/rounds:[\s\S]*?options: \[([^\]]+)\]/)[1].split(',').map(option => option.trim().replace(/'/g, '')), ['1', '2', '3', '4', '5', '6', '7', '8', '9', '10']);
+  assert.match(lanes, /options: \[files, native\]/);
+});
+
+// The native lane copies the nightly host job from its native dependency cache on. Both sides must match step for step
+// (comments and the lane's own if removed) and in job env, so a step, command or value changed on either side fails.
+test('the native lane and the nightly host job run the same steps with the same job env', () => {
+  const withoutComments = text => text.split('\n').filter(line => !line.trim().startsWith('#')).join('\n');
+  const canonical = block => block.replace(/\s*if: inputs\.lane == 'native'/, '').replace(/\s+/g, ' ').trim();
+  const hostJob = withoutComments(job('native'));
+  const hostSteps = hostJob.slice(hostJob.indexOf('      - uses: actions/cache@')).split(/\n(?=      - )/).map(canonical);
+  const laneText = withoutComments(lanes);
+  const laneSteps = laneText.slice(laneText.indexOf("      - if: inputs.lane == 'native'\n        uses: actions/cache@")).split(/\n(?=      - )/)
+    .filter(block => !block.includes("inputs.lane == 'files'")).map(canonical);
+  assert.ok(laneSteps.length > 15, 'the native lane has its host steps');
+  assert.deepEqual(laneSteps, hostSteps);
+  const jobEnv = text => text.match(/^    env:\n((?:      \S.*\n)+)/m)?.[1].trim();
+  assert.equal(jobEnv(lanes), jobEnv(job('native')).replace(/^    env:\n/, ''));
+});
+
+test('the files lane refuses a missing file and runs the named files for every round in one job', () => {
+  assert.match(lanes, /for file in \$FILES; do test -f "\$file" \|\| \{ echo "missing test file: \$file" >&2; exit 1; \}; done/);
+  assert.match(lanes, /for round in \$\(seq 1 "\$ROUNDS"\); do/);
+  assert.match(lanes, /node tools\/test-runner\/run\.mjs -- --test-concurrency=2 \$FILES/);
 });

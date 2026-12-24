@@ -58,7 +58,7 @@ test('the surface shown follows a pin, then a fitting stored tab, then the app p
     ['publish needs an app', { kind: 'library' }, { 'panel.surface': 'publish' }, null, 'display'],
     ['locked Build stays', { current: 'webxr:', componentsPending: true }, { 'panel.surface': 'build' }, null, 'build'],
     ['stored Build fits', {}, { 'panel.surface': 'build' }, null, 'build'],
-    ['stored Build does not fit Browser', { current: 'webxr:' }, { 'panel.surface': 'build' }, null, 'display'],
+    ['stored Build fits whatever Run shows', { current: 'webxr:' }, { 'panel.surface': 'build' }, null, 'build'],
     ['stored Run does not fit Station', { current: 'host:station' }, { 'panel.surface': 'display' }, null, 'build'],
     ['per-project old key', { current: 'host:station' }, { 'panel.surface.a': 'build' }, null, 'build'],
     ['nothing fits', { current: 'x' }, {}, null, 'display'],
@@ -91,26 +91,28 @@ test('a surface lacking the slot platform shows its first option without writing
 const SWITCHES = [
   { name: 'none', storage: { [SLOT]: 'desktop', 'panel.surface': 'display' }, press: ['display', 'webxr:'], to: null, effects: [] },
   { name: 'Run->Build', storage: { [SLOT]: 'desktop', 'panel.surface': 'display' }, press: ['display', 'webxr:'], to: 'build', current: 'webxr:',
-    effects: [set('panel.surface', 'build'), present('host:station'), render] },
+    saved: 'host:station', effects: [set('panel.surface', 'build'), present('host:station'), render] },
   { name: 'Build->Run', storage: { [SLOT]: 'desktop', 'panel.surface': 'build' }, press: ['build', 'host:station'], to: 'display', current: 'host:station',
-    effects: [set('panel.surface', 'display'), present('webxr:'), render] },
+    effects: [set('panel.surface', 'display'), present('host:'), render] },
   { name: 'Publish', storage: { [SLOT]: 'desktop', 'panel.surface': 'display' }, press: ['display', 'webxr:'], to: 'publish', current: 'webxr:',
     effects: [set('panel.surface', 'publish'), render] },
 ] as const;
 const error = new Error('500');
 const SETTLEMENTS = [
-  { name: 'saved its own choice', settle: (own: string) => ({ saved: own }), effects: () => [] },
-  { name: 'saved a different choice', settle: () => ({ saved: 'host:' }), effects: (switched: boolean) => switched ? [] : [slotTo('desktop'), render] },
-  { name: 'refused (400/409): false', settle: () => ({ saved: false }), effects: () => [slotTo('desktop'), render] },
-  { name: 'thrown error', settle: () => ({ saved: false, error }), effects: () => [slotTo('desktop'), render, { type: 'raise', error }] },
+  { name: 'saved its own choice', settle: (own: string) => ({ saved: own }), effects: (_: boolean, __: boolean) => [] },
+  { name: 'saved a different choice', settle: () => ({ saved: 'host:' }), effects: (switched: boolean, slotted: boolean) => switched ? [] : [...slotted ? [slotTo('desktop')] : [], render] },
+  { name: 'refused (400/409): false', settle: () => ({ saved: false }), effects: (_: boolean, slotted: boolean) => [...slotted ? [slotTo('desktop')] : [], render] },
+  { name: 'thrown error', settle: () => ({ saved: false, error }), effects: (_: boolean, slotted: boolean) => [...slotted ? [slotTo('desktop')] : [], render, { type: 'raise', error }] },
 ];
 for (const row of SWITCHES) for (const outcome of SETTLEMENTS) {
   test(`press, switch ${row.name}, ${outcome.name}`, () => {
     const s = selection(row.storage);
     const [surface, choice] = row.press;
-    assert.deepEqual(s.send({ type: 'platform-press', projectId: 'a', surface, choice, request: 'p1' }), [slotTo('alt'), save(surface, choice, 'p1')]);
-    if (row.to) assert.deepEqual(s.send({ type: 'surface-switch', projectId: 'a', surface: row.to }, { project: project({ current: row.current }) }), row.effects);
-    assert.deepEqual(s.send({ type: 'platform-settled', request: 'p1', ...outcome.settle(choice) }), outcome.effects(!!row.to));
+    // Only a Run press is the slot; a Build press saves Build's own platform and leaves Run's slot alone.
+    const slotted = surface === 'display';
+    assert.deepEqual(s.send({ type: 'platform-press', projectId: 'a', surface, choice, request: 'p1' }), slotted ? [slotTo('alt'), save(surface, choice, 'p1')] : [save(surface, choice, 'p1')]);
+    if (row.to) assert.deepEqual(s.send({ type: 'surface-switch', projectId: 'a', surface: row.to }, { project: project({ current: row.current, ...'saved' in row ? { saved: row.saved } : {} }) }), row.effects);
+    assert.deepEqual(s.send({ type: 'platform-settled', request: 'p1', ...outcome.settle(choice) }), outcome.effects(!!row.to, slotted));
     assert.deepEqual(s.state.projects.a, { latestPress: 'p1', switches: row.to ? 1 : 0, hasConfirmed: false, confirmed: null });
     assert.equal(s.state.requests.p1, undefined);
   });
@@ -119,11 +121,11 @@ for (const row of SWITCHES) for (const outcome of SETTLEMENTS) {
 test('an older failure never undoes a newer press; an earlier press saved becomes the rollback target', () => {
   const s = selection({ [SLOT]: 'desktop' });
   s.send({ type: 'platform-press', projectId: 'a', surface: 'display', choice: 'webxr:', request: 'p1' });
-  assert.deepEqual(s.send({ type: 'platform-press', projectId: 'a', surface: 'build', choice: 'webxr:headset', request: 'p2' }), [slotTo('headset'), save('build', 'webxr:headset', 'p2')]);
+  assert.deepEqual(s.send({ type: 'platform-press', projectId: 'a', surface: 'build', choice: 'webxr:headset', request: 'p2' }), [save('build', 'webxr:headset', 'p2')]);
   assert.equal(s.state.projects.a.confirmed, 'desktop', 'the slot before the first pending press');
   assert.deepEqual(s.send({ type: 'platform-settled', request: 'p1', saved: 'webxr:' }), []);
   assert.equal(s.state.projects.a.confirmed, 'alt');
-  assert.deepEqual(s.send({ type: 'platform-settled', request: 'p2', saved: false }), [slotTo('alt'), render]);
+  assert.deepEqual(s.send({ type: 'platform-settled', request: 'p2', saved: false }), [render], 'a Build press has no slot to put back');
 
   const t = selection({ [SLOT]: 'desktop' });
   t.send({ type: 'platform-press', projectId: 'a', surface: 'display', choice: 'webxr:', request: 'p1' });

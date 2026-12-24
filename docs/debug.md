@@ -328,6 +328,21 @@ The steppers work the same way during a desktop run: the panel writes `t<render 
 control pipe, the host starts again from 60 fps with fresh timing, and the panel shows the values once the host reports
 them. A host that does not report all three values keeps the steppers locked until Stop.
 
+### Presenting at the next refresh
+
+`--present-next-refresh=on` (off unless given) is for a run with Sync render with tracking off and a hand input shown on a display. Without it the
+host blocks in `Present(1, 0)` for the refresh the swap chain is behind (15.9 ms in the Dec 22 PC capture) and the picture then shows one refresh
+after the call returns. With it the swap chain is waitable, the main loop sleeps on the frame-latency handle and on CEF's own request for work (the
+browser's external message pump), and `present_gate.h` sends the picture as soon as a new page paint has been copied and the swap chain has a free
+slot. When no paint comes, the last picture goes out once the slot has been free for one refresh, and a window that never frees a slot still gets a
+Present every 100 ms. Page frames stay on the browser's own timer. With Sync render with tracking on at launch the option changes nothing: the
+host already waits on the swap chain and presents on its own clock. Either way the host logs one `[host] present ...` line at start that says which
+path it took.
+
+The hand timeline reads both paths the same way: its Present events keep the page copy they show, so the present call, present to sync and the
+count of refreshes that repeated a picture (PC check `present`, [PC checks](pc-checks.md)) compare them directly. The panel's run call takes
+`presentNextRefresh` and `syncRender` booleans for one run; no saved setting changes.
+
 ### Telling a tracker when a page frame's copy is done
 
 An input plugin built against plugin ABI 1.4 or later (`native/plugin-sdk/include/xrb_plugin.h`) may set the optional `page_frame_done` member

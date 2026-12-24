@@ -23,7 +23,7 @@ const HAND = openHand([0, 0, 0.15]);
 function sweep(fps: number, delayMs: number, leadMs: number, after: readonly number[]): number[] {
   let clock = 0;
   const ingress = new HandFrameIngress(new HandInput(), 'native', () => clock);
-  ingress.configureCorrectionLayers([{ module: pose }], () => 0);
+  ingress.configureCorrectionLayers([{ module: pose }], () => clock);
   ingress.displayLeadMs = leadMs;
   const start = 1000, interval = 1000 / fps;
   let capture = start;
@@ -50,16 +50,24 @@ test('Smoothing at a 69 ms display lead draws a hand moving at 1 m/s where it is
   const capped = sweep(60, 25, DEFAULT_LEAD_MS, after);
   console.log(`Smoothing at a ${LEAD_MS} ms lead, wrist error at the panel: given the lead ${mm(led)} mm, not given ${mm(capped)} mm`);
   for (const e of led) assert.ok(Math.abs(e) < 0.003, `${(e * 1000).toFixed(2)} mm from where the hand is`);
-  // Capped at Prediction (50 ms after capture) the wrist is shown 94 to 110 ms of motion late, at least 44 mm behind.
-  for (const e of capped) assert.ok(e < -0.04, `${(e * 1000).toFixed(1)} mm behind`);
+  // Not told the lead, the look-ahead stops 58.3 ms after capture (Prediction's 50 ms, then the fade's half interval), while
+  // the wrist is shown 94 to 110 ms after capture: at least 35 mm behind.
+  for (const e of capped) assert.ok(e < -0.035, `${(e * 1000).toFixed(1)} mm behind`);
 });
 
-test('Smoothing at a 69 ms display lead still stops predicting at its Prediction setting past the default lead', () => {
-  // The newest pose 300 ms old at the panel: far past any limit, so the drawn wrist rests where the limit puts it.
-  const [late] = sweep(60, 25, LEAD_MS, [300 - 25 - LEAD_MS]);
-  // The pose's own wrist is 300 mm behind the hand; Prediction plus the lead past 8 ms carries it 50 + 61 = 111 mm on.
-  const expected = -(300 - (PREDICTION_MS + LEAD_MS - DEFAULT_LEAD_MS)) / 1000;
-  assert.ok(Math.abs(late - expected) < 0.003, `${(late * 1000).toFixed(1)} mm against ${(expected * 1000).toFixed(1)} mm`);
+// Intent: with the Smoothing layer on, the look-ahead follows the measured tracker delay and interval as the SDK's does, with
+// Prediction as its least value, instead of stopping at Prediction while slower poses are older when drawn.
+test('Smoothing at a 69 ms display lead stops predicting at a limit that follows the measured delay and interval', () => {
+  const shift = LEAD_MS - DEFAULT_LEAD_MS;
+  // The look-ahead keeps its speed until the next pose is half an interval overdue (the delay plus 1.5 intervals, never
+  // before Prediction) plus the lead past 8 ms, then fades over one interval, which carries it half an interval further.
+  for (const [fps, delayMs, aheadMs] of [[60, 25, Math.max(PREDICTION_MS, 25 + 25) + shift + 1000 / 120], [30, 40, Math.max(PREDICTION_MS, 40 + 50) + shift + 1000 / 60]]) {
+    // The newest pose 300 ms old at the panel: far past the limit, so the drawn wrist rests where the limit puts it.
+    const [late] = sweep(fps, delayMs, LEAD_MS, [300 - delayMs - LEAD_MS]);
+    // The pose's own wrist is 300 mm behind the hand; the look-ahead carries it `aheadMs` of motion on.
+    const expected = -(300 - aheadMs) / 1000;
+    assert.ok(Math.abs(late - expected) < 0.003, `${fps} fps: ${(late * 1000).toFixed(1)} mm against ${(expected * 1000).toFixed(1)} mm`);
+  }
 });
 
 test('Smoothing draws the same joints at the default 8 ms display lead, a shorter one or none given', async () => {

@@ -44,14 +44,15 @@ function matched(view) {
  * io: request(method, route, body) resolves to the answer or rejects with an error carrying `status`; route(projectId) is the
  * app's API address; changed(projectId) redraws it.
  */
-export function createRunSettings({ request, route, changed }) {
+export function createRunSettings({ request, route, changed, surface = 'run' }) {
+  const forBuild = surface === 'build', on = body => forBuild ? { ...body, surface } : body;
   const apps = new Map();
   const of = id => {
     if (!apps.has(id)) apps.set(id, { view: null, edits: [], writing: 0, changing: 0, queue: Promise.resolve(), reading: null,
       recovering: null, reloadVersion: 0, refreshForReceipt: 0, stale: false, problem: null, resetKept: [] });
     return apps.get(id);
   };
-  const read = (id, app, current = () => true) => request('GET', `${route(id)}/portable-run`).then(view => {
+  const read = (id, app, current = () => true) => request('GET', `${route(id)}/portable-run${forBuild ? '/build' : ''}`).then(view => {
     if (current()) { app.view = view; app.problem = null; }
     return view;
   }, error => { if (current()) app.problem = error; throw error; });
@@ -134,7 +135,7 @@ export function createRunSettings({ request, route, changed }) {
     if (edit) changed(id);
     return done;
   }
-  const act = (id, action, body, show, working) => write(id, view => request('PUT', `${route(id)}/portable-run`, { action, platform: view.platform, revision: working ?? view.workingRevision, ...body(view) }), show, true);
+  const act = (id, action, body, show, working) => write(id, view => request('PUT', `${route(id)}/portable-run`, on({ action, platform: view.platform, revision: working ?? view.workingRevision, ...body(view) })), show, true);
   return {
     ensure, reload, settled,
     /** Every app shown before is read again when it is next needed (a shared library changed). */
@@ -187,7 +188,7 @@ export function createRunSettings({ request, route, changed }) {
     /** `pendingMonitor` is the picked screen until the panel names its slot. */
     monitor: (id, handle) => act(id, 'monitor', () => ({ handle }), view => ({ ...view, pendingMonitor: handle,
       values: view.platform === 'desktop' ? withGroup(view.values, 'general', { display: 'desktop' }) : view.values })),
-    overlay: (id, enabled) => write(id, view => request('PUT', `${route(id)}/portable-run/overlay`, { enabled, revision: view.localRevision }), view => ({ ...view, debugOverlayEnabled: enabled })),
+    overlay: (id, enabled) => write(id, view => request('PUT', `${route(id)}/portable-run/overlay`, on({ enabled, revision: view.localRevision })), view => ({ ...view, debugOverlayEnabled: enabled })),
     platform: (id, platform) => write(id, view => request('PUT', `${route(id)}/active-run-slot`, { platform, revision: view.slotRevision }), undefined, true),
     /** A change of the presets of the app's platform; `revision` is what the menu showed. Returns the library's answer. */
     async library(id, edit, revision) {

@@ -155,7 +155,8 @@ test('Headset Run configures shared presets, Build starts with Runtime and heads
     for (let i = 0; i < 100 && (await saved()).general.controllerModels !== 'off'; i++) await sleep(50);
     assert.deepEqual(await saved(), values, 'the preset\'s values are the app\'s now');
     await evaluate(`document.querySelector('[data-surface="display"]').click()`);
-    await until(`!!document.querySelector('[name="headsetInputs"]')`);
+    // Run reads the record Build just changed, so it shows the new values once its own read of them lands.
+    await until(`JSON.stringify(JSON.parse(document.querySelector('[name="headsetInputs"]')?.value ?? '[]')) === '["hand","controller"]'`);
     assert.deepEqual(await evaluate(`JSON.parse(document.querySelector('[name="headsetInputs"]').value)`), ['hand', 'controller']);
     assert.equal(await evaluate(`document.querySelector('[name="headsetControllerModels"]').value`), 'off');
     const rayPosition = () => evaluate(`(()=>{const grid=document.querySelector('#component-settings .runtime-settings'),field=grid.querySelector('[data-headset-input="handRay"]').closest('.xrb-field-label'),a=grid.getBoundingClientRect(),b=field.getBoundingClientRect();return {slot:[...grid.children].indexOf(field.parentElement),x:Math.round(b.x-a.x),y:Math.round(b.y-a.y)};})()`);
