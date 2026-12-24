@@ -4260,7 +4260,7 @@ Every design-system enhancer that rewrites existing markup SHALL skip a subtree 
 
 ### Requirement: React building blocks draw the design system's markup
 
-The panel's React building blocks SHALL draw the design system's finished markup, classes and data attributes, so a page looks and behaves the same whichever side draws it. The shared blocks live in `ui/react/design-system/` and take their variant, size and tone from typed unions.
+The panel's React building blocks SHALL draw the design system's finished markup, classes and data attributes, so a page looks and behaves the same whichever side draws it. The shared blocks live in `ui/design-system/components/` and take their variant, size and tone from typed unions.
 
 #### Scenario: A block replaces enhanced markup
 
@@ -5037,10 +5037,10 @@ The design gallery SHALL offer a Design tokens case that lists each tier with it
 
 ### Requirement: Primitives stay below features
 
-The `ui/react/design-system/` folder SHALL NOT import a store, a feature, a controller or a page module.
+The `ui/design-system/components/` folder SHALL NOT import a store, a feature, a controller or a page module.
 
 #### Scenario: A primitive imports a store
-- **WHEN** a file in `ui/react/design-system/` imports a store, feature, controller or page module
+- **WHEN** a file in `ui/design-system/components/` imports a store, feature, controller or page module
 - **THEN** the design-system boundary test fails naming the file, line and target
 
 ### Requirement: The design gallery shows every primitive state
@@ -5207,10 +5207,10 @@ Only the cleanup ledger SHALL create its folder, always private to the current u
 
 ### Requirement: Composites build on the primitives
 
-The panel's dialogs, progress dialogs, setting fields, menus, search field, empty states and name editor SHALL be drawn by the composites in `ui/react/composites/`, which import only their own files, the design-system primitives, React and the shared menu, icon and Autoclose scripts. Composites keep the panel's existing DOM ids, classes and data attributes.
+The panel's dialogs, progress dialogs, setting fields, menus, search field, empty states and name editor SHALL be drawn by the composites in `ui/design-system/composites/`, which import only their own files, the design-system primitives, React and the shared menu, icon and Autoclose scripts. Composites keep the panel's existing DOM ids, classes and data attributes.
 
 #### Scenario: A composite imports a store
-- **WHEN** a file in `ui/react/composites/` imports a store, feature, controller or page module
+- **WHEN** a file in `ui/design-system/composites/` imports a store, feature, controller or page module
 - **THEN** the composites boundary test fails naming the file, line and target
 
 ### Requirement: Progress dialogs share one button order and one Autoclose setting
