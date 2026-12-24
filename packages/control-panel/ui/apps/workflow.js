@@ -500,17 +500,6 @@ export async function saveSettings(p, form, changedName, field = null) {
     }
     m.closeButton = on;
   }
-  if (changedName === 'controllerMapping') {
-    // A Headset app's controller mapping schema; a bundled app keeps it as a personal choice. Locked while it runs.
-    const id = get('controllerMapping');
-    if (projectRunning(p) || !id || id === '__missing__') { renderDetail(true); return; }
-    if (p.readOnly) {
-      const current = await api('GET', `${projectUrl(p.id)}/run-settings`);
-      await api('PUT', `${projectUrl(p.id)}/run-settings`, { revision: current.revision, overrides: { ...current.overrides, controllerMapping: id } });
-      await loadProjects(); return;
-    }
-    m.controllerMapping = id;
-  }
   if (changedName === 'cursor' || changedName === 'cursorDot' || changedName === 'cursorScale') {
     // A deferred refresh can leave sibling fields stale. Patch only the edited choice, idle or live.
     let patch;

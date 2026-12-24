@@ -143,6 +143,27 @@ test('a preset and Custom values publish alike; old request fields, stale settin
   assert.equal(jobs.list().length, count, 'refused requests start no job');
 });
 
+// Intent: Headset's whole first settings block, Controllers included, is one Run preset system, so Publish on Headset
+// takes the controller bindings its Run settings carry.
+test('controller bindings in Headset Run settings publish as the mapping, named after their preset or Custom', async t => {
+  const f = await fixture(t); await f.client.platform('sample', 'headset');
+  const own = await f.publishPage();
+  assert.equal(own.page.__APP_CONTROLLER_SCHEMA__.id, mappingId, 'without saved bindings the app\'s own mapping publishes');
+  const mirror = { left: { squeeze: 'grab' }, right: { trigger: 'press', 'button-a': 'fire' } };
+  const id = await f.client.addPreset('sample', 'headset', 'Mirror', { controllers: mirror });
+  const before = await f.client.view('sample');
+  await f.client.request('PUT', '/api/projects/sample/portable-run', { action: 'apply', platform: 'headset', revision: before.workingRevision, libraryRevision: before.libraryRevision, presetId: id });
+  const named = await f.publishPage();
+  assert.deepEqual(named.page.__APP_CONTROLLER_MAPPING__.bindings, mirror);
+  assert.deepEqual([named.page.__APP_CONTROLLER_SCHEMA__.id, named.page.__APP_CONTROLLER_SCHEMA__.name], [id, 'Mirror']);
+  assert.ok(named.job.lines.some((line: string) => line.startsWith(`controller mapping: Mirror (${id}), revision `)), named.job.lines.join('\n'));
+  const custom = { left: {}, right: { trigger: 'fire' } };
+  await f.client.choose('sample', { controllers: custom });
+  const edited = await f.publishPage();
+  assert.deepEqual(edited.page.__APP_CONTROLLER_MAPPING__.bindings, custom);
+  assert.deepEqual([edited.page.__APP_CONTROLLER_SCHEMA__.id, edited.page.__APP_CONTROLLER_SCHEMA__.name], ['custom', 'Custom']);
+});
+
 test('an app on Desktop or Browser publishes an ordinary page, though its Headset settings are filled in', async t => {
   const f = await fixture(t);
   await f.client.platform('sample', 'headset'); await f.client.choose('sample', values({ hands: true, controllers: true, handRay: true, controllerModels: 'realistic' }));
