@@ -119,10 +119,12 @@ export class HandCorrectionStage {
   poseFrame(hands: readonly { keypoints: readonly (readonly number[])[] }[]): HandsMessage {
     return { ...this.raw!, hands: this.raw!.hands.map((h, i) => ({ ...h, keypoints: hands[i].keypoints.map(p => [...p] as Vec3) })) };
   }
-  sample(samplePageMs: number): HandsMessage | null {
+  /** `displayLeadMs`: how far `samplePageMs` lies past the page's draw (see CorrectionSampleRequest). */
+  sample(samplePageMs: number, displayLeadMs?: number): HandsMessage | null {
     if (!this.output || !this.input || !this.instance || this.policy !== 'owns-smoothing') return null;
     try {
-      const start = this.now(), result = correctionSampleOutput(this.input, this.instance.sample({ token: this.input.token, samplePageMs }), samplePageMs);
+      const request = displayLeadMs === undefined ? { token: this.input.token, samplePageMs } : { token: this.input.token, samplePageMs, displayLeadMs };
+      const start = this.now(), result = correctionSampleOutput(this.input, this.instance.sample(request), samplePageMs);
       this.checkHeld(result);
       if (this.overran(this.now() - start)) throw new Error('overrun');
       this.failures = 0; this.state = { ...this.state, failures: 0 };

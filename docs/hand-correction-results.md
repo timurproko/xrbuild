@@ -17,8 +17,9 @@ Correction stays off by default. Definitions of the shared metrics are in [the s
    limits are not here: they moved to the separate [Constraints layer](#constraints-measured-results).
 4. One Euro filters on the wrist vector, the palm rotation and each unit bone direction (**Palm steadiness**,
    **Finger steadiness**, **Responsiveness**).
-5. Sampling predicts the pose to the display time (**Prediction**, 0 to 50 ms) with window-style velocity gating, and never
-   re-derives lengths from the predicted points. **Outlier rejection** turns the gate off.
+5. Sampling predicts the pose to the display time (**Prediction**, 0 to 50 ms after capture, plus the measured
+   [display lead](hands.md#to-the-time-the-frame-lights-the-panel) beyond 8 ms) with window-style velocity gating, and
+   never re-derives lengths from the predicted points. **Outlier rejection** turns the gate off.
 
 All seven settings appear on the Smoothing layer card in Hands and apply to the running filter without a reset.
 Defaults: steadiness 1.5 Hz for palm and fingers, responsiveness 1, prediction 50 ms, bone length lock 0.75, palm

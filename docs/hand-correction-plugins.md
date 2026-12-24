@@ -150,9 +150,13 @@ Import types/helpers from `@app/runtime/hand-correction`; lazy registration is a
   Neither form rewrites scores. `correctionProcessOutput` checks these forms, while `correctionSampleOutput`
   validates separately time-labelled prediction (whose wrist may move).
 - `HandCorrectionModule.create({version:1, settingsVersion, settings})` returns a synchronous instance with
-  `process(capture)`, `sample({token,samplePageMs})`, `reset(context)` and `dispose()`. `process` owns capture
+  `process(capture)`, `sample({token,samplePageMs,displayLeadMs})`, `reset(context)` and `dispose()`. `process` owns capture
   correction/smoothing; `sample` owns constraint-preserving prediction and returns its target sample time
   separately from source/capture identity in owns-smoothing mode. Pre-filter never invokes module.sample.
+  In owns-smoothing mode `displayLeadMs` says how far `samplePageMs` lies past the page's draw: the measured time until
+  the frame lights the panel, 8 ms where nothing measures it ([display lead](hands.md#to-the-time-the-frame-lights-the-panel)).
+  A look-ahead limit tuned for 8 ms moves out by the rest, as Smoothing's **Prediction** does. A runtime that sends no
+  `displayLeadMs` means 8 ms.
   Repeated sampling cannot refresh evidence. Runtime scheduling, sample validation, returned soft-budget checks,
   latched bypass and safe no-click resets are shared by Hands and apps.
 

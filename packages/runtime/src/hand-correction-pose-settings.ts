@@ -6,7 +6,7 @@ export interface PoseCorrectorSettings {
   fingerSteadiness: number;
   /** 0 smooths everything at the resting cutoff; higher opens the filters faster in motion. */
   responsiveness: number;
-  /** Cap on how far ahead of capture the display pose is predicted. */
+  /** Cap on how far ahead of capture the display pose is predicted at the default 8 ms display lead; a longer lead adds the difference. */
   predictionMs: number;
   /** 0 follows each frame's measured bone lengths, 1 uses only the learned lengths. */
   boneLengthLock: number;
