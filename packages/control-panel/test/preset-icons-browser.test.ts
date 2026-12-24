@@ -46,6 +46,11 @@ test('every presets icon opens its menu on a real click', { skip: !process.env.X
     await evaluate(`document.querySelector('[data-id="sample"]').click()`);
     await wait(`!!document.querySelector('[data-surface="display"]')`);
     await evaluate(`document.querySelector('[data-surface="display"]').click()`);
+    // A load that answers between a press and its release redraws Settings into a new card, and the click is lost. Press
+    // once the loads that selecting the app starts are in: the startup reads, Output's screens with the saved Run
+    // settings, and the cursor preview.
+    const output = `document.querySelector('#component-settings [name="display"]')?.closest('.dropdown')?.querySelector('.dropdown-btn')`;
+    await wait(`document.body.dataset.panelLoaded !== undefined && !!${output} && ${output}.textContent.trim() !== 'Refreshing' && !!document.querySelector('#component-settings .cursor-preview img')`, 'Settings has the reads it started');
     await opens('.component-settings-card .settings-owner-heading .run-presets-menu', 'Settings header');
     for (const surface of ['build', 'display']) {
       await evaluate(`document.querySelector('[data-surface="${surface}"]').click()`);

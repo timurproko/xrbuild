@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { temporaryDirectorySync } from '@xr-build/test-runner/temp';
+import { temporaryDirectorySync } from '../test-runner/temp.mjs';
 import { collect, violations, repo } from './scan.mjs';
 
 test('repository has no module boundary violations or baseline escape hatch', () => {
@@ -37,4 +37,14 @@ import '@test/a'; import '@test/a/testing';`);
   assert.equal(violations(root, [{ ...allowed, reason: 'fixture data' }]).length, 9);
   assert.equal(violations(root, [{ ...allowed, reason: '' }]).length, 12);
   assert.ok(violations(root).some(v => v.file === 'packages/b/index.ts' && v.line === 1));
+});
+test('tools tests may load the temp helper by path, but not other tools internals', t => {
+  // Intent: captain's choice on XR2-510 (option 1): tools tests import the temp helper by relative path without install.
+  const root = temporaryDirectorySync(t, { prefix: 'temp-exempt' });
+  const put = (name, value) => { const f = path.join(root, name); fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, value); };
+  put('tools/fetch-deps/a.test.mjs', "import { temporaryDirectory } from '../test-runner/temp.mjs';");
+  put('tools/fetch-deps/b.test.mjs', "import { other } from '../test-runner/other.mjs';");
+  put('tools/test-runner/temp.mjs', 'export const x = 1;');
+  const found = collect(root).map(v => `${v.file}:${v.target}`);
+  assert.deepEqual(found, ['tools/fetch-deps/b.test.mjs:../test-runner/other.mjs']);
 });

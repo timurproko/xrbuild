@@ -314,6 +314,26 @@ test('tracking and ownership are revalidated before every write, also after Git 
   assert.equal(await fs.readFile(ledger, 'utf8'), before);
 });
 
+// A reported Export ZIP warning: below a second NTFS drive's root the ledger folder was never created, because
+// restricting it rewrote its unchanged owner, which needs a take-ownership right a standard user does not have there.
+test('the ledger folder is created private to the current user below a drive root that lets users only modify', { skip: process.platform !== 'win32' && 'Windows ACLs' }, async t => {
+  const f = await fixture(t), home = path.join(f.base, 'drive-home'), ledger = cleanupLedgerFile(home);
+  await fs.mkdir(home);
+  // The root ACL Windows gives a second NTFS drive: no CREATOR OWNER entry, and authenticated users may only modify.
+  const icacls = spawnSync('icacls', [home, '/inheritance:r', '/grant:r', '*S-1-5-32-544:(OI)(CI)F', '*S-1-5-18:(OI)(CI)F', '*S-1-5-11:(OI)(CI)M', '*S-1-5-32-545:(OI)(CI)RX'], { encoding: 'utf8', windowsHide: true });
+  assert.equal(icacls.status, 0, icacls.stdout + icacls.stderr);
+  await recordCleanupOutcome(ledger, f.outcome('a'), { now: f.now });
+  assert.deepEqual((await readCleanupLedger(ledger)).items.map(item => path.basename(item.path)), ['a']);
+  // Only .NET calls: Windows PowerShell started from PowerShell 7 (as on CI runners) cannot load Get-Acl's module.
+  const read = spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', `$a=[System.IO.DirectoryInfo]::new('${path.dirname(ledger).replaceAll("'", "''")}').GetAccessControl(); $id=[System.Security.Principal.SecurityIdentifier];
+[System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value; $a.GetOwner($id).Value; $a.AreAccessRulesProtected; foreach($r in $a.GetAccessRules($true,$true,$id)){$r.IdentityReference.Value}`], { encoding: 'utf8', windowsHide: true });
+  assert.equal(read.status, 0, read.stderr);
+  const [me, owner, isProtected, ...rules] = read.stdout.trim().split(/\r?\n/);
+  assert.equal(owner, me);
+  assert.equal(isProtected, 'True', 'nothing is inherited from the drive root');
+  assert.deepEqual(rules, [me]);
+});
+
 test('a writer racing the first creation of the ledger folder never sees it before it is restricted', async t => {
   const f = await fixture(t), ledger = cleanupLedgerFile(path.join(f.base, 'race-home')), parent = path.dirname(path.dirname(ledger));
   // Restriction of a new folder is held until both writers are under way; verifying an existing folder passes only

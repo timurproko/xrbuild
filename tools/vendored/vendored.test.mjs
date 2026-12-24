@@ -4,7 +4,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { test } from 'node:test';
 import { deflateRawSync, gzipSync } from 'node:zlib';
-import { temporaryDirectory } from '@xr-build/test-runner/temp';
+import { temporaryDirectory } from '../test-runner/temp.mjs';
 import { readArchive } from './archive.mjs';
 import { LIMITS, globRegex, manifestProblems, sha256, verifyArea } from './manifest.mjs';
 import { NOTICE, stageVendored } from './stage.mjs';

@@ -341,6 +341,76 @@ test('Debug Library refreshes disabled plugin visibility without rewriting saved
   });
 });
 
+// The request: a gear at the right of a Widgets row, shown on hover, opens checkboxes for the items of that widget's card;
+// unticking one hides it, and saving the template keeps the choice. While an app runs the Widgets list keeps its stopped
+// groups and rows, disabled and without drag grips. At about 1040 px the board shows two cards side by side.
+test('Widgets rows choose the items a card shows, keep their layout while an app runs, and the board fits two cards a row at 1040 px', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
+  const server = await fixture(t);
+  await seedDefaultCards(server, FIVE_CARDS);
+  await withBrowser(async ({ navigate, evaluate, send }) => {
+    const wait = async (expression: string) => { for (let i = 0; i < 150; i++) { if (await evaluate(expression)) return; await sleep(20); } assert.fail(expression); };
+    const machine = '#debug-board [data-topic="core.machine"]', row = '#debug-library .debug-library-row[data-topic="core.machine"]', dialog = 'dialog.debug-widget-items-dialog[open]';
+    const columns = (width: number) => evaluate(`(async()=>{const board=document.querySelector('#debug-board'),panel=document.querySelector('.debug-panel');
+      return {width:innerWidth,columns:getComputedStyle(board).gridTemplateColumns.split(' ').length,beside:panel.getBoundingClientRect().left>=board.getBoundingClientRect().right,
+        firstRow:Array.from(board.children).filter(c=>Math.abs(c.getBoundingClientRect().top-board.children[0].getBoundingClientRect().top)<1).length};})()`).then((layout: any) => { assert.equal(layout.width, width); return layout; });
+    await send('Page.addScriptToEvaluateOnNewDocument', { source: `localStorage.setItem('panel.selected','sample');` });
+    await send('Emulation.setDeviceMetricsOverride', { width: 1040, height: 900, deviceScaleFactor: 1, mobile: false });
+    await navigate(server.url + 'debug/', `document.querySelectorAll('#debug-board > .app-debug-card').length===5 && !!document.querySelector('${row}')`);
+    await evaluate(`document.querySelector('#debug-library-tab').click()`);
+    assert.deepEqual(await columns(1040), { width: 1040, columns: 2, beside: true, firstRow: 2 }, 'two cards side by side beside the sidebar at 1040 px');
+    await send('Emulation.setDeviceMetricsOverride', { width: 1001, height: 900, deviceScaleFactor: 1, mobile: false });
+    assert.deepEqual(await columns(1001), { width: 1001, columns: 2, beside: true, firstRow: 2 }, 'and at the narrowest width that keeps the sidebar beside the board');
+    await send('Emulation.setDeviceMetricsOverride', { width: 1040, height: 900, deviceScaleFactor: 1, mobile: false });
+
+    const gear = `document.querySelector('${row} > .debug-widget-items-button')`;
+    assert.equal(await evaluate(`getComputedStyle(${gear}).opacity`), '0', 'the gear stays out of sight until the row is hovered');
+    const point = await evaluate(`(()=>{const r=document.querySelector('${row}').getBoundingClientRect();return {x:r.left+r.width/2,y:r.top+r.height/2}})()`);
+    await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: point.x, y: point.y });
+    await wait(`getComputedStyle(${gear}).opacity==='1'`);
+    assert.deepEqual(await evaluate(`(()=>{const g=${gear},r=g.getBoundingClientRect(),row=document.querySelector('${row}').getBoundingClientRect();return {label:g.getAttribute('aria-label'),icon:!!g.querySelector('svg'),right:Math.round(row.right-r.right),inside:r.top>=row.top&&r.bottom<=row.bottom}})()`), { label: 'Machine items', icon: true, right: 5, inside: true }, 'a gear icon at the row\'s right edge');
+
+    await evaluate(`${gear}.click()`);
+    await wait(`!!document.querySelector('${dialog}')`);
+    const items = () => evaluate(`Array.from(document.querySelectorAll('${dialog} label.toggle')).map(l=>[l.textContent.trim(),l.querySelector('input[type=checkbox]').checked])`);
+    assert.equal(await evaluate(`document.querySelector('${dialog} #debug-widget-items-title').textContent`), 'Machine');
+    assert.deepEqual(await items(), [['CPU', true], ['GPU', true], ['RAM', true], ['VRAM', true], ['Drives', true], ['History graph', true]], 'every item is shown until unticked');
+    assert.equal(await evaluate(`!!document.querySelector('${machine} .app-chart-graph')`), true);
+    await evaluate(`Array.from(document.querySelectorAll('${dialog} label.toggle')).find(l=>l.textContent.trim()==='History graph').querySelector('input').click()`);
+    await wait(`!document.querySelector('${machine} .app-chart-graph')`);
+    for (let i = 0; i < 100 && JSON.stringify((await debugLibrary(server)).document.custom?.hidden) !== JSON.stringify({ 'core.machine': ['history'] }); i++) await sleep(20);
+    assert.deepEqual((await debugLibrary(server)).document.custom?.hidden, { 'core.machine': ['history'] }, 'the choice is kept with the board\'s other edits');
+    await evaluate(`document.querySelector('${dialog} .xrb-dialog-close').click()`);
+    await wait(`!document.querySelector('dialog.debug-widget-items-dialog')`);
+
+    await saveBoardToDefault(server, evaluate);
+    const library = await debugLibrary(server);
+    assert.deepEqual(library.document.presets.find((p: any) => p.id === library.document.defaultPreset).hidden, { 'core.machine': ['history'] }, 'Save preset stores the choice with the template');
+    await navigate(server.url + 'debug/', `!!document.querySelector('${machine} .app-debug-machine') && !!document.querySelector('${row}')`);
+    assert.equal(await evaluate(`!!document.querySelector('${machine} .app-chart-graph')`), false, 'the saved template opens without the history graph');
+    await evaluate(`${gear}.click()`);
+    await wait(`!!document.querySelector('${dialog}')`);
+    assert.deepEqual((await items()).at(-1), ['History graph', false], 'and its gear shows the choice');
+    await evaluate(`document.querySelector('${dialog} .xrb-dialog-close').click()`);
+    await wait(`!document.querySelector('dialog.debug-widget-items-dialog')`);
+
+    const listed = `Array.from(document.querySelectorAll('#debug-library .debug-library-group')).map(g=>[g.querySelector('h2').textContent,Array.from(g.querySelectorAll('.debug-library-row')).map(r=>[r.dataset.topic,r.querySelector('.debug-widget-item').textContent,!!r.querySelector('.debug-widget-items-button')])])`;
+    const stopped = await evaluate(listed);
+    assert.equal(await evaluate(`Array.from(document.querySelectorAll('#debug-library .debug-widget-item')).every(b=>!b.disabled&&b.draggable&&!!b.querySelector('[data-app-icon="grip"]'))`), true, 'stopped rows can be dragged onto the board');
+    fakeRun(server, 'sample', `ws://127.0.0.1:${await freePort()}/`);
+    await wait(`Array.from(document.querySelectorAll('#debug-library .debug-widget-item')).every(b=>b.disabled)`);
+    assert.deepEqual(await evaluate(listed), stopped, 'a running app changes no group, row or line of the list');
+    assert.equal(await evaluate(`Array.from(document.querySelectorAll('#debug-library .debug-widget-item')).every(b=>!b.draggable&&!b.querySelector('[data-app-icon="grip"]'))`), true, 'running rows have no drag grip and cannot be dragged');
+    assert.equal(await evaluate(`!!document.querySelector('${machine} .app-chart-graph')`), false, 'the running board keeps the choice');
+    fakeRun(server, null);
+    await wait(`Array.from(document.querySelectorAll('#debug-library .debug-widget-item')).every(b=>!b.disabled)`);
+
+    fakeRun(server, 'sample', `ws://127.0.0.1:${await freePort()}/`);
+    await navigate(server.url, `!!document.querySelector('#run-debug [data-topic="core.machine"] .app-debug-machine')`);
+    assert.equal(await evaluate(`!!document.querySelector('#run-debug [data-topic="core.machine"] .app-chart-graph')`), false, 'the app\'s Debug widgets leave the history graph out too');
+    assert.equal(await evaluate(`!!document.querySelector('#run-debug [data-topic="core.frame"] .app-debug-frame-chart')`), true, 'and keep what the template shows');
+  });
+});
+
 test('Debug drag grips highlight full destination slots and persist their positions across grid layouts', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
   const server = await fixture(t);
   await seedDefaultCards(server, FIVE_CARDS);
@@ -389,7 +459,7 @@ test('empty Debug surfaces share styling and palette rows align with shared sect
     assert.equal(style.shared, true); assert.equal(style.border, 'dashed'); assert.equal(style.align, 'center');
     assert.ok(await evaluate(`Array.from(document.querySelectorAll('.debug-widget-item')).every(e=>{const a=e.children[0].getBoundingClientRect(),b=e.children[1].getBoundingClientRect();return Math.abs((a.top+a.height/2)-(b.top+b.height/2))<1})`),'grips and labels share a vertical center');
     assert.ok(await evaluate(`Array.from(document.querySelectorAll('.debug-library-group>h2')).every(e=>getComputedStyle(e).textTransform==='uppercase')`),'palette uses shared uppercase section headings');
-    const paletteSpacing = await evaluate(`(()=>{const groups=Array.from(document.querySelectorAll('.debug-library-group')),first=groups[0].querySelector('h2'),next=groups[1].querySelector('h2');return {first:first.getBoundingClientRect().top-document.querySelector('.debug-panel-tabs').getBoundingClientRect().bottom,next:next.getBoundingClientRect().top-groups[0].getBoundingClientRect().bottom,height:first.getBoundingClientRect().height}})()`);
+    const paletteSpacing = await evaluate(`(()=>{const groups=Array.from(document.querySelectorAll('.debug-library-group')),first=groups[0].querySelector('h2'),next=groups[1].querySelector('h2');return {first:first.getBoundingClientRect().top-document.querySelector('.debug-panel-tabs').getBoundingClientRect().bottom,next:next.getBoundingClientRect().top-groups[0].getBoundingClientRect().bottom,height:first.getBoundingClientRect().height,sidebarTop:parseFloat(getComputedStyle(document.querySelector('#debug-sidebar')).paddingTop)}})()`);
     await send('Page.addScriptToEvaluateOnNewDocument', { source: `localStorage.setItem('panel.selected','sample');` });
     fakeRun(server, 'sample', `ws://127.0.0.1:${await freePort()}/`);
     const hands = '#settings-sections [data-settings-section="hands"]';
@@ -398,7 +468,8 @@ test('empty Debug surfaces share styling and palette rows align with shared sect
     assert.deepEqual(await evaluate(`(()=>{const e=document.querySelector('#run-debug-empty'),s=getComputedStyle(e);return {border:s.borderStyle,align:s.textAlign,font:s.fontSize,padding:s.padding}})()`), { border:'none',align:style.align,font:style.font,padding:style.padding });
     // Compare the space inside the Hands divider; intervening Runtime controls do not contribute to heading spacing.
     const handsSpacing = await evaluate(`(()=>{const section=document.querySelector('${hands}'),h=section.querySelector('h2').getBoundingClientRect();return {gap:h.top-section.getBoundingClientRect().top-section.clientTop,height:h.height}})()`);
-    assert.ok(Math.abs(paletteSpacing.first-handsSpacing.gap)<1, JSON.stringify({paletteSpacing,handsSpacing}));
+    // Widgets starts at the sidebar's shared top padding, the same as the Overlay tab, not at the section gap.
+    assert.ok(Math.abs(paletteSpacing.first-paletteSpacing.sidebarTop)<1, JSON.stringify({paletteSpacing,handsSpacing}));
     assert.ok(Math.abs(paletteSpacing.next-handsSpacing.gap)<1, 'Capture has the same section spacing as Hands');
     assert.equal(paletteSpacing.height,handsSpacing.height);
   });
@@ -590,7 +661,7 @@ test('widget resizing snaps between one and two blocks with cancellation and sav
       assert.ok(p.hit?.includes('debug-size-handle'),JSON.stringify(p));
       await send('Input.dispatchMouseEvent',{type:'mouseMoved',x:p.x,y:p.y});
       await send('Input.dispatchMouseEvent',{type:'mousePressed',x:p.x,y:p.y,button:'left',buttons:1,clickCount:1});
-      await send('Input.dispatchMouseEvent',{type:'mouseMoved',x:p.x+delta,y:p.y,buttons:1});
+      await send('Input.dispatchMouseEvent',{type:'mouseMoved',x:p.x+delta,y:p.y,button:'left',buttons:1});
       if(cancel)await send('Input.dispatchKeyEvent',{type:'keyDown',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
       await send('Input.dispatchMouseEvent',{type:'mouseReleased',x:p.x+delta,y:p.y,button:'left',buttons:0,clickCount:1});
     };

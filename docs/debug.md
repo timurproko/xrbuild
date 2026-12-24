@@ -3,7 +3,7 @@
 The **Debug** page (`/debug/`, in the menu after Hands) shows live diagnostic cards on a board you arrange once
 and save as a **preset**. Each supported app keeps a **Debug** card across Develop, Publish, Build and Settings.
 Its header's right-hand dropdown selects the preset without a tooltip. Cards use the same responsive grid,
-spacing and preset order as the Debug page, with fewer columns in narrower space and equal card heights per row. They show live values while
+spacing and preset order as the Debug page, with fewer columns in narrower space and equal card heights per row. Two cards sit side by side once each can be 260 px wide, so the Debug page shows two columns beside its sidebar at the sidebar's default width. They show live values while
 that app runs and empty values while stopped, without repeated “No app is running” messages.
 
 Debug comes from the embedded **Debug** plugin. When Debug is unavailable, the app page hides the entire Debug
@@ -18,7 +18,9 @@ Opening the Debug page starts nothing and writes nothing.
 ## The board
 
 - **Widgets** tab (right sidebar): available cards, with Performance first, Capture (Cameras) second, then other sources. Synthetic hand sample widgets are omitted without altering saved presets. Group headings use the shared section-heading typography and spacing, matching app Settings. Drag a palette item onto the board, or activate it with a pointer or keyboard, to add an independent widget instance. Add the same widget repeatedly, reorder or remove instances individually, and configure each Camera instance through the gear before its close button. Disabled plugins and their empty groups are omitted without changing saved instances. Plugin changes refresh Widgets without changing presets.
-  Source reasons remain available in Widgets and accessible card metadata, without yellow notices inside cards.
+  Source reasons remain available in accessible card metadata, without yellow notices inside cards.
+- Hovering or focusing a **Widgets** row shows a gear at its right. It opens a dialog with a checkbox for each item of that widget's card (see [Choosing a widget's items](#choosing-a-widgets-items)).
+- While an app runs, **Widgets** keeps the groups and rows it shows while stopped, without explanation lines. Its rows are disabled and show no grip, so widgets are added while no app runs; the gears still work.
 - **Board** (left): the active preset's cards. A six-dot grip at each card's top center indicates dragging. The full destination slot is highlighted with a filled placeholder, not a line or outline. The grid stays steady until drop, which moves the widget to that slot; cancelling changes nothing. Arrow keys on a focused grip move the card one position; **×** removes it using the standard shared icon and hover target. Every edit saves at once into the active preset. Each widget's bottom-right resize handle snaps between **One block** and **Two blocks**: drag right to widen to two grid blocks, drag left to return to one block, or focus it and press Enter/Space to toggle. Escape/pointer cancellation restores the starting width without saving. Width is stored per instance and honored by read-only app cards and overlays. Overlay columns stay consistent for sparse presets: two Camera instances each use one block, while a widened System occupies two blocks rather than stretching across the viewport. A narrow one-column layout clamps widened widgets to one visible column; there are no custom pixel widths. Resizing keeps live widget nodes and chart history intact.
 - With no app running the board keeps its cards with empty values and stays editable. When an app starts, the
   cards fill in without reloading the page. The board repeats neither the Debug heading nor a running-status line; status lives in the header.
@@ -30,8 +32,8 @@ page's library still groups available cards by source. Open that page from the a
 
 | Card | Source | Shows |
 | --- | --- | --- |
-| FPS | the app page (SDK), and the host for tracking and what the inputs use | Render, fps (the page's frames per second) and Tracking, fps (the host session's hand rate, as in the Apps header badge: green from 45, amber below, -- with hands off), then the average and the 1% low fps over the last 1024 frames, frame time, render time, hand latency, a row for each value the selected inputs report they use (see below), and frame-time bars |
-| Session | the host | uptime, channel clients, hand state, tracking fps, hand count, size per eye, latency, page rate limit, the frame-rate governor's last change and what the inputs use |
+| FPS | the app page (SDK), and the host for tracking, the page rate limit and what the inputs use | Render, fps (the page's frames per second) and Tracking, fps (the host session's hand rate, as in the Apps header badge: green from 45, amber below, -- with hands off), then the average and the 1% low fps over the last 1024 frames, frame time, render time, hand latency, the host's page rate limit, a row for each value the selected inputs report they use (see below), and frame-time bars |
+| Session | the host | uptime, channel clients, hand state, tracking fps, hand count, size per eye, latency, the frame-rate governor's last change and what the inputs use |
 | Machine | the host | CPU, GPU, RAM and VRAM as four full-width stacked meters with their totals, matching distinct colors in the bottom history graph, then a grey meter per local drive (C:, D:, ...) with its used and total space |
 | Renderer | the app page (SDK) | three.js draw calls and triangles per frame summed over both eyes, geometries, textures, shader programs, eye size |
 | System | the host | screen and refresh rate, window, GPU, CPU and cores, memory, operating system, display provider and its current view (2D or 3D), input providers |
@@ -46,12 +48,31 @@ image streams on while it is shown and off when no card shows it; the app does n
 Cameras toggle any more.
 
 Installed plugins may declare additional data-only cards, listed under their plugin title even before an app
-runs, but disabled plugins are hidden from Widgets. A plugin declaring a Capture topic appears beside Cameras, while other plugin topics retain their source grouping. Already saved board cards remain dimmed when unavailable. Reasons stay in Widgets and accessible card metadata, never in yellow widget footers. Missing measurements use dashes; stopping/disconnecting clears plotted history and camera pixels without collapsing their space.
-Apps can declare their own topics through [`runtime.debug`](../packages/sdk/README.md#app-debug-topics); those are
-grouped under the running app's name. Presets keep unavailable topics rather than removing them.
+runs, but disabled plugins are hidden from Widgets. A plugin declaring a Capture topic appears beside Cameras, while other plugin topics retain their source grouping. Already saved board cards remain dimmed when unavailable. Reasons stay in accessible card metadata, never in Widgets or yellow widget footers. Missing measurements use dashes; stopping/disconnecting clears plotted history and camera pixels without collapsing their space.
+Apps can declare their own topics through [`runtime.debug`](../packages/sdk/README.md#app-debug-topics); Widgets lists
+such a topic under **App** once a preset holds it; the list does not change while an app runs. Presets keep unavailable topics rather than removing them.
 
 Nothing is sampled or sent while no card shows a topic: an app with no visible FPS card does not measure frame
 statistics.
+
+### Choosing a widget's items
+
+The gear on a **Widgets** row lists that widget's items in card order; untick one to leave it out of every card of that
+widget in the preset, and tick it to show it again. Each change shows at once on the board.
+
+| Widget | Items |
+| --- | --- |
+| FPS | Render, fps; Tracking, fps; Average; 1% low; Frame time; Render time; Hand latency; Hand to display; Hand drops; Page rate limit; Frame-time bars |
+| Machine | CPU, GPU, RAM and VRAM (each also leaves its trace out of the graph), Drives, History graph |
+| Session | its rows, and **In use** for what the inputs and the app report they use |
+| Renderer, System and plugin or app cards | their fields |
+| Camera | none, so its row has no gear |
+
+The choice is a board edit like a width change: with a saved preset active it moves the board to its Custom values, and
+**Save preset** stores it in the preset (template); duplicating a preset keeps it. Every item is shown by default, also in
+presets saved before. The app page and console **Debug** cards, the in-app overlay and packages leave the same items out;
+cards of several presets shown together keep their own preset's choice. An app built with an older runtime refuses a live
+overlay change whose cards leave items out until it is rebuilt.
 
 ### What the inputs use
 
@@ -172,13 +193,13 @@ browser run and a windowed desktop run do not show it (see the SDK README, Close
 
 ## Hand timeline
 
-The Debug console does not start, summarize, or download a hand timeline. Diagnostic tools can opt in for a single managed Windows desktop run by sending `handTimeline: true` with the run settings receipt to `POST /api/projects/<id>/run`. Ordinary **Run** never collects it. Capture stops after 60 seconds or when the app stops. Read its status and capture ID from `GET /api/run`, then download the latest completed capture for that app from `GET /api/projects/<id>/hand-timeline/<capture-id>`. This does not change settings, Debug presets, or packages. The background Debug app, browser previews and headset runs are not timeline targets. Rebuild the host and the app's runtime to include page admission and draw timing. The [PC checks](pc-checks.md) script's `delay` and `sync` checks capture and summarise one on the PC with the cameras.
+The Debug console does not start, summarize, or download a hand timeline. Diagnostic tools can opt in for a single managed Windows desktop run by sending `handTimeline: true` with the run settings receipt to `POST /api/projects/<id>/run`. Ordinary **Run** never collects it. Capture stops after 60 seconds or when the app stops. Read its status and capture ID from `GET /api/run`, then download the latest completed capture for that app from `GET /api/projects/<id>/hand-timeline/<capture-id>`. This does not change settings, Debug presets, or packages. The background Debug app, browser previews and headset runs are not timeline targets. Rebuild the host and the app's runtime to include page admission, draw timing and wrist positions. The [PC checks](pc-checks.md) script's `delay` and `sync` checks capture and summarise one on the PC with the cameras.
 
-The JSON download contains only run-local numeric IDs, clock readings and counts. Use it to compare per-camera, raw input, live channel, admitted hand and draw rates and p50/p95 gaps. Pose age uses the observation anchor and is not the age of predicted geometry. Direct previous raw inputs to prediction are separate from anchors; a recursive-state flag is not an exhaustive dependency list. Replay and unsupported pose processing do not inherit live pose IDs; an unmapped sample target is unavailable. Providers can opt into ABI 1.3 camera arrival, frame-set and inference timing. Older providers still have before-drop raw publication timing. An arrival is host callback time, not the sensor exposure time.
+The JSON download contains only run-local numeric IDs, clock readings, counts and wrist positions. Each record is `[kind, a, b, c, d, qpcMs, endOrTargetMs]`. Two kinds add the wrist's x, y and z in micrometres in the panel frame, the only joint the timeline holds: a drawn wrist (17) for each hand the page drew, with the page document, the draw's ID, the hand's ID, 1 when the hand was coasting, the draw start and the display target the hand was predicted to; and a tracker wrist (18) for each hand of a pose the page admitted, with the page document, the pose's sequence, the hand's ID and the pose's capture time. Comparing the two shows how evenly the drawn hand steps while it moves. Use it to compare per-camera, raw input, live channel, admitted hand and draw rates and p50/p95 gaps. Pose age uses the observation anchor and is not the age of predicted geometry. Direct previous raw inputs to prediction are separate from anchors; a recursive-state flag is not an exhaustive dependency list. Replay and unsupported pose processing do not inherit live pose IDs; an unmapped sample target is unavailable. Providers can opt into ABI 1.3 camera arrival, frame-set and inference timing. Older providers still have before-drop raw publication timing. An arrival is host callback time, not the sensor exposure time.
 
 Native accelerated paints, copies, observed copy completions and Presents have a separate exact-ID chain. The pinned browser does **not** expose the compositor identity needed to attach a draw to that chain. There is no estimated draw-to-paint or hand-to-display value; a partial copy leaves whole-image attribution unavailable even inside the native chain. DXGI sync, when matched by Present count, is not panel scan-out. Copy completion is first observed by nonblocking polling, not GPU execution duration. Failed Presents and reuse do not count as distinct matched images.
 
-Records are bounded (65,536 per run, 32,768 page IPC records per document, 16 in-flight copy queries, and 16 distinct IDs for each type of per-draw dependency). The export reports drops and unmatched counts. The camera-to-raw summary deduplicates set membership and evaluates at most 65,536 pairs; it reports how many candidate pairs were omitted without removing source records. The renderer IPC tail is unknown at cutoff because there is no end-of-stream acknowledgement; the page IPC limit can also truncate it. Zero reported drops means no counted drops, not a fully drained renderer queue. A crashed host or timed-out writer may leave no completed export; the panel marks that capture unavailable instead of treating it as empty. No camera images, joint data or device identifiers are collected.
+Records are bounded (131,072 per run, 65,536 page IPC records per document, 16 in-flight copy queries, and 16 distinct IDs for each type of per-draw dependency). The export reports drops and unmatched counts. The camera-to-raw summary deduplicates set membership and evaluates at most 65,536 pairs; it reports how many candidate pairs were omitted without removing source records. The renderer IPC tail is unknown at cutoff because there is no end-of-stream acknowledgement; the page IPC limit can also truncate it. Zero reported drops means no counted drops, not a fully drained renderer queue. A crashed host or timed-out writer may leave no completed export; the panel marks that capture unavailable instead of treating it as empty. No camera images, device identifiers or joints other than the wrist are collected.
 
 For A/A overhead checks, run the same app/build, scene, window size and deterministic input with the timeline off and on. Use the same independent measurements in both, warm up, compare equal steady windows, counterbalance the order and repeat off/off to gauge noise. Compare rates, p50/p95 frame gaps and CPU draw time as well as enabled join/loss counts; do not treat a healthy FPS as proof of healthy hand cadence.
 
@@ -274,7 +295,7 @@ sooner. A page already at the render target or slower gets no further cut.
 Once tracking recovers the host tries one higher limit at a time. It reverses harmful trials and spaces out retries,
 up to 48 seconds. It also checks whether a previously useful cap still helps when green is unreachable. Three seconds
 without inference restores 60 fps. See **Debug → FPS → Page rate limit** and
-**Frame governor**, or the `[host] frame governor: page` log, for limit changes. A limit is not a measured frame rate.
+**Debug → Session → Frame governor**, or the `[host] frame governor: page` log, for limit changes. A limit is not a measured frame rate.
 
 ### Page frames in step with tracking
 

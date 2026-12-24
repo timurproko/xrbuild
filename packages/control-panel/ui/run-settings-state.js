@@ -52,10 +52,10 @@ export function createRunSettings({ request, route, changed, surface = 'run' }) 
       recovering: null, reloadVersion: 0, refreshForReceipt: 0, stale: false, problem: null, resetKept: [] });
     return apps.get(id);
   };
-  const read = (id, app, current = () => true) => request('GET', `${route(id)}/portable-run${forBuild ? '/build' : ''}`).then(view => {
+  const read = (id, app, current = () => true, keepFailure = current) => request('GET', `${route(id)}/portable-run${forBuild ? '/build' : ''}`).then(view => {
     if (current()) { app.view = view; app.problem = null; }
     return view;
-  }, error => { if (current()) app.problem = error; throw error; });
+  }, error => { if (keepFailure()) app.problem = error; throw error; });
   /** Read again after the writes under way, so an older answer never replaces a newer one. */
   function reload(id, { forReceipt = false } = {}) {
     const app = of(id);
@@ -68,13 +68,14 @@ export function createRunSettings({ request, route, changed, surface = 'run' }) 
           const queue = app.queue;
           await queue;
           if (queue !== app.queue) continue;
-          const version = app.reloadVersion;
           app.stale = false;
-          try { await read(id, app, () => queue === app.queue); }
+          // A reload asked for after this GET began (a receipt notification, a Reset) still gets its own read, and this GET's
+          // failure is not kept meanwhile: it may describe documents that are already gone, and a redraw before the fresh
+          // answer would show it (after a Reset, the refusal the Reset cleared). The fresh read belongs to this loop, so an
+          // already waiting action keeps one deadline across both passes.
+          try { await read(id, app, () => queue === app.queue, () => queue === app.queue && !app.stale); }
           catch (error) {
-            // A receipt notification arrived after this GET began. Its fresh read still belongs to this loop,
-            // so an already waiting action keeps one deadline across both passes.
-            if (app.refreshForReceipt > version) continue;
+            if (app.stale) continue;
             throw error;
           }
           if (queue !== app.queue) app.stale = true;

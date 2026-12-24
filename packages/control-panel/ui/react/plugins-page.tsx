@@ -73,7 +73,7 @@ function EnableSwitch({ plugin, actions }: { plugin: Plugin; actions: PluginDeta
   }, []);
   return (
     <Switch bare ref={input} wrapperClassName="plugin-toggle-action" hint="Disabled plugins remain installed, but cannot run or package apps. Stop running apps and jobs before changing this setting."
-      className="plugin-enable" aria-label={`Enable ${managerName(plugin)}`} defaultChecked={plugin.enabled} disabled={plugin.selected === false}><span>{plugin.enabled ? 'Enabled' : 'Disabled'}</span></Switch>
+      className="plugin-enable" aria-label={`Enable ${managerName(plugin)}`} defaultChecked={plugin.enabled} disabled={plugin.selected === false}><span className="xrb-switch-state">{plugin.enabled ? 'Enabled' : 'Disabled'}</span></Switch>
   );
 }
 

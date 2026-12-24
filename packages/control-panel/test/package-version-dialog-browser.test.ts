@@ -34,7 +34,7 @@ test('the "Version already packaged" dialog: Cancel or a red Delete; Delete cont
   });
   await started;
   const job = server.panel.jobs.list().find(item => item.kind === 'package')!;
-  const conflict = { error: 'Version 0.1.5 is already packaged (progress.zip, 812 MB). Delete it and build again?', details: { needsConfirm: 'replace-version', version: '0.1.5', suggested: '0.1.6', packages: [{ file: 'progress.zip', sizeBytes: 812 * 1024 * 1024 }] } };
+  const conflict = { error: 'Version 0.1.5 is already packaged. Delete it and build again?', details: { needsConfirm: 'replace-version', version: '0.1.5', suggested: '0.1.6', packages: [{ file: 'progress.zip', sizeBytes: 812 * 1024 * 1024 }] } };
   try {
     await withBrowser(async ({ navigate, evaluate, send }) => {
       // The build request: 409 (already packaged) until it carries the delete confirmation, then the running job.
@@ -75,7 +75,7 @@ test('the "Version already packaged" dialog: Cancel or a red Delete; Delete cont
       await build();
       const asked = await dialog();
       assert.equal(asked.title, 'Version already packaged');
-      assert.equal(asked.message, 'Version 0.1.5 is already packaged (progress.zip, 812 MB). Delete it and build again?');
+      assert.equal(asked.message, 'Version 0.1.5 is already packaged. Delete it and build again?');
       assert.equal(asked.field, false, 'no version to type');
       assert.deepEqual(asked.buttons, ['Cancel', 'Delete']);
       assert.match(asked.okClass, /\bdanger-solid\b/, "the design system's destructive button");

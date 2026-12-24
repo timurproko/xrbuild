@@ -6,7 +6,7 @@ import path from 'node:path';
 import test from 'node:test';
 import { audit } from './audit.mjs';
 import { hashOf } from '@xr-build/name-guard';
-import { temporaryDirectorySync } from '@xr-build/test-runner/temp';
+import { temporaryDirectorySync } from '../test-runner/temp.mjs';
 
 const banned = new Set([hashOf('restrictedfixture')]);
 const options = { banned };

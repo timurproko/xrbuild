@@ -28,7 +28,7 @@
 .debug-board-empty { grid-column: 1 / -1; }
 .debug-board .app-debug-card-head { align-items: center; }
 .debug-board .app-debug-card-tools { align-self: start; margin: -8px -8px -4px auto; }
-.debug-panel > .debug-library { display: grid; gap: var(--xrb-space-stack); padding-top: var(--xrb-space-stack); }
+.debug-panel > .debug-library { display: grid; gap: var(--xrb-space-stack); }
 .debug-library-group { display: grid; gap: 8px; }
 /* At rest each widget is an outlined tile like + New project, so it reads as something to drag onto the board. */
 .debug-widget-item { width: 100%; min-height: 38px; padding: 7px 12px 7px 10px; line-height: 1.4; font-weight: 400; text-align: left; background: transparent; border: 1px solid var(--line); border-radius: 6px; cursor: grab; }
@@ -40,9 +40,21 @@
 .debug-library-entry { display: grid; grid-template-columns: 16px minmax(0, 1fr); align-items: center; column-gap: 8px; color: var(--fg); font-size: .85rem; }
 .debug-library-entry.unavailable { color: var(--muted); }
 .debug-library-reason { grid-column: 2; margin: 0; font-size: .74rem; }
+/* While an app runs the rows are disabled and drop their grip, so the title takes the grip's column. */
+.debug-widget-item:disabled { cursor: default; }
+.debug-library-entry:disabled { grid-template-columns: minmax(0, 1fr); }
+.debug-library-entry:disabled > .debug-library-reason { grid-column: 1; }
+/* The gear sits inside the tile's right edge and shows while the row is hovered or focused. */
+.debug-library-row { position: relative; }
+.debug-library-row:has(> .debug-widget-items-button) > .debug-widget-item { padding-right: 40px; }
+.debug-library-row:hover > .debug-widget-item:not(:disabled) { background: var(--surface-2); border-color: var(--muted); }
+.debug-library-row > button.debug-widget-items-button { position: absolute; top: 5px; right: 5px; margin: 0; opacity: 0; }
+.debug-library-row:is(:hover, :focus-within) > button.debug-widget-items-button { opacity: 1; }
+@media (hover: none) { .debug-library-row > button.debug-widget-items-button { opacity: 1; } }
 .debug-preset-actions { flex-wrap: wrap; }
 .debug-opacity-controls { display: grid; grid-template-columns: 92px minmax(0, 1fr); align-items: center; gap: 12px; }
 .debug-opacity-controls input { min-width: 0; width: 100%; }
 .debug-shortcut-button { width: 100%; text-align: left; font-family: var(--font-mono); }
 .debug-shortcut-button[aria-pressed=true] { border-color: var(--accent); color: var(--accent); }
 .debug-library-group > h2 { margin: 0; padding: 0; border: 0; background: none; }
+.debug-widget-items { grid-template-columns: minmax(0, 1fr); }

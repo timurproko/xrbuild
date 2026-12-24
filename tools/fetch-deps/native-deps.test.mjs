@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { coreNativeDepsDir, coreDownloadsDir, gitEnv, migrateLegacyNativeDeps } from './native-deps.mjs';
 import { sha256File, syncSources } from './fetch-deps.mjs';
-import { temporaryDirectorySync } from '@xr-build/test-runner/temp';
+import { temporaryDirectorySync } from '../test-runner/temp.mjs';
 
 const quiet = () => { const lines = []; return { lines, log: (l) => lines.push(l), warn: (l) => lines.push(`warn: ${l}`) }; };
 function checkout(t) {

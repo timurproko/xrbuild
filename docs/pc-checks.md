@@ -21,7 +21,7 @@ The window stays open until you press a key.
 | No. | Check | What it does | Takes | Writes beside the script |
 |---|---|---|---|---|
 | 1 | `hands` | Runs the app for 60 s while you move a hand; records page and hand rates every second and the app's logs | 2 min | `pc-check-hands-<time>.txt` |
-| 2 | `delay` | Runs the app with the 60-second hand timeline ([Debug](debug.md)) and summarises each step from camera to display | 2 min | the log and `…-hand-timeline.json` |
+| 2 | `delay` | Runs the app with the 60-second hand timeline ([Debug](debug.md)) and summarises each step from camera to display, and how evenly the drawn hand steps while you move it | 2 min | the log and `…-hand-timeline.json` |
 | 3 | `sync` | **Sync render with tracking** on for 60 s, then off for 40 s, with the hand timeline during the first part | 3 min | the log and `…-hand-timeline.json` |
 | 4 | `record` | Closes the app and records the cameras for 20 s with the workspace's `pnpm bench:hands record`, while you hold a hand still, then move it slowly, then fast | 2 min | the log and a `…-recording` folder |
 | 5 | `eyewidth` | Runs the app at **Eye width** Full for 40 s, then Panel for 40 s, while you move a hand, and records page and hand rates and how wide each eye is drawn. It then keeps Panel on screen and asks what you see at thin edges, small text and the hand: press Enter alone to switch between Panel and Full, then type your answer | 3 min | `pc-check-eyewidth-<time>.txt` |
@@ -60,6 +60,13 @@ the check waits up to 6 minutes and keeps the app open, since closing it would t
 tracking needs setup or fails, the check stops and gives the tracker's reason. The hand timeline of `delay`, `sync`,
 `scene`, `cameraview` and `present` count their 60 seconds from the app's start, so when hand tracking ran 15 s or more after the start, the
 check restarts the app once and records from the new start.
+
+The hand timeline summary of `delay` and `sync` ends with the `wrist steps` line. It compares the wrist the page drew
+in each frame with the hand tracker's own wrist at that frame's display target (each tracker pose the mean of the seven
+around it), over the frames where the hand moves faster than 0.3 m/s: `uneven` is the share of frames whose step is under
+half or over one and a half times the tracker's, `step error` their root mean square difference and `lag` how far the
+drawn wrist trails the tracker's along the hand's path. A host built before the timeline recorded wrists gives a line
+saying to use **Update**, then **Rebuild**; a run that drew no hand gives a line saying so.
 
 Options, typed after the number or after `pc-checks.cmd`:
 
