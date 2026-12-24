@@ -253,7 +253,10 @@ export const AUDITED_SETUP_RESOURCES = Object.freeze({
   // --xrb-border-hover, --xrb-surface-subtle, --xrb-text-on-interactive, --xrb-check-width, --xrb-check-height,
   // --xrb-check-stroke (2), --xrb-check-shift-y and --xrb-check-idle-line tokens. The tick's content is empty; no visible
   // text, imports or URLs. Setup has no status bar.
-  'design-system.css': ['aa14a1f5419f15eb3b7e2d25469ad6e73886b2ef91c4d732ab858434f82f76e9', 2727, '71eb592bf11180b06da11e1bcabd3a22d23ca21d078295dd291483e836b6f63d'],
+  // Re-pinned (shared hover): design-system.css adds one --xrb-hover-line token to each theme block and uses it for every
+  // control and menu hover border, in place of the stronger --xrb-border-hover (2727 -> 2738 markers: that --xrb-* name and
+  // the hover rules that now read it). No visible text, imports or URLs; setup draws no hover states from these rules.
+  'design-system.css': ['94d0930ceaa958e0215a1207b4db3f820c9badb1bbd9f71d947b6bafe8751929', 2738, '09b309a39a02c68c23d68060c3de87b32b94cc779b07454303ee468171585215'],
   // Settings tab alignment, drag cursors and the first Application heading change only panel rules. Setup has neither card;
   // the two added markers are the existing .xrb-tab-dragging class (89 -> 91), with no visible text, imports or URLs added.
   // The App slider row uses three columns only when a unit readout follows the slider, which drops its number-width minimum.
@@ -273,7 +276,10 @@ export const AUDITED_SETUP_RESOURCES = Object.freeze({
   // Re-pinned (advanced runtime settings): the settings grid also spans .settings-advanced, a section's folded Advanced
   // in a plugin's runtime settings, across both columns. No marker is added (still 375, same order, later offsets shift);
   // no visible text, imports or URLs. Setup has no plugin settings card.
-  'style.css': ['6ddadd40520cb06c133d5d94aa9b3a71e0f1f2ea17d3db59911c6936f5d0fe6b', 375, 'a633dc07e6d2ad59d43ca0c1685b425dfaaa3c83ac443528234f7da2ba4c7c6b'],
+  // Re-pinned (Controllers tab): style.css draws the LEFT and RIGHT headers of a controller as plain section titles, with one
+  // rule that resets the band (375 -> 376 markers: the existing .xrb-section-label class in that selector). No visible text,
+  // imports or URLs; setup draws no controller settings.
+  'style.css': ['2b07e7bf3045bea8cb650877556186cc358b57243631742cca0bef63b09e6839', 376, '0bed503616698a2327259a5e96b2c8f8c814f9319257f3de53d96157ff5c4bed'],
   // A layer card keeps its grip on the header row: only Layers tab rules change (grip position, title style and width,
   // header wrapping order), with one empty-content row break. The same 53 markers in the same order, shifted; no visible
   // text, imports or URLs. The setup view draws no layer cards.
