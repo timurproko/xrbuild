@@ -83,8 +83,9 @@ inline bool validPageRecord(const double* n, size_t fields) {
     if (i < 4 && (n[i] > UINT32_MAX || std::floor(n[i]) != n[i])) return false;
     if (i >= 6 && std::abs(n[i]) > maxWristMetres) return false;
   }
-  const bool wrist = n[0] == drawnWrist || n[0] == poseWrist;
-  return n[1] != 0 && (fields == 9 ? wrist : n[0] >= admit && n[0] <= direct);
+  const auto kind = [](Kind k) { return static_cast<double>(k); };
+  const bool wrist = n[0] == kind(drawnWrist) || n[0] == kind(poseWrist);
+  return n[1] != 0 && (fields == 9 ? wrist : n[0] >= kind(admit) && n[0] <= kind(direct));
 }
 inline Event pageEvent(uint32_t document, const double* n, size_t fields) {
   Event e{static_cast<Kind>(n[0]), document, static_cast<uint32_t>(n[1]), static_cast<uint32_t>(n[2]), static_cast<uint32_t>(n[3]), n[4], n[5]};
