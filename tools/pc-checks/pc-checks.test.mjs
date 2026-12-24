@@ -9,7 +9,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { temporaryDirectory } from '../test-runner/temp.mjs';
-import { AppRun, analyseTimeline, busiestGpuEngine, cameraRates, cameraViewResults, eyeWidthResults, HANDS_LATE_S, handReadiness, logFileFor, pacingSummary, parseCommand, presentResults, recordingCue, refreshRepeats, RunLog, runCheck, sampleTable, sceneLevels, sceneResults, settledTimeline, trimTimeline, turnResults, turnVerdicts } from './pc-checks.mjs';
+import { analyseTimeline, AppRun, busiestGpuEngine, cameraRates, cameraViewResults, eyeWidthResults, handReadiness, HANDS_LATE_S, logFileFor, pacingSummary, parseCommand, presentResults, recordingCue, refreshRepeats, runCheck, RunLog, sampleTable, sceneLevels, sceneResults, settledTimeline, timelineReport, trimTimeline, turnResults, turnVerdicts, wristSteps } from './pc-checks.mjs';
 import { sweepRows, tensorrtState, tuneVerdicts } from './tune.mjs';
 
 const folder = path.dirname(fileURLToPath(import.meta.url));
@@ -724,6 +724,49 @@ test('the per-second table names the tracker\'s status while hand tracking does 
   const rows = sampleTable(await run.hold('Hands', 2)).slice(1);
   assert.match(rows[0], /\| running$/);
   assert.match(rows.at(-1), new RegExp(`\\| device-missing: ${escape(MISSING)}$`));
+});
+
+// The PC checks measure how evenly the drawn wrist steps on the PC, as the replay in packages/sdk/test/hand-steps.test.ts
+// does offline. A hand sweeps right at 0.75 m/s, 5 cm above and 30 cm in front of the panel centre: the tracker sees it
+// every 16 ms, 12 mm further each time, and the page draws it every 16 ms aimed halfway between two poses.
+const POSE = (i, um = 12000) => [18, 1, 100 + i, 3, 0, 1000 + 16 * i, 0, um * i, 50000, 300000];
+const DRAWN = (j, x, coasting = 0) => [17, 1, 200 + j, 3, coasting, 1000 + 16 * j, 1072 + 16 * j, x, 50000, 300000];
+/** Where the hand truly is at draw j's target, 4.5 poses in. */
+const TRUE_X = j => 54000 + 12000 * j;
+const POSES = Array.from({ length: 30 }, (_, i) => POSE(i));
+/** Draw 10 repeats draw 9 and draw 11 catches up: one stall and one double step among 20 steps. */
+const STALLED = Array.from({ length: 21 }, (_, j) => DRAWN(j, j === 10 ? TRUE_X(9) : TRUE_X(j)));
+const timeline = (events, drops = 18) => ({ startQpcMs: 1000, endQpcMs: 1500, drops: Array(drops).fill(0), pageTailUnknown: false, events });
+
+test('a stalled draw and its catch-up are the drawn wrist\'s only uneven steps', () => {
+  const steps = wristSteps(STALLED, POSES);
+  assert.equal(steps.draws, 20);
+  assert.equal(steps.uneven, 2 / 20);
+  // The stall and the catch-up each miss the hand's own 12 mm step by 12 mm; only the stalled draw trails, by 12 mm.
+  assert.ok(Math.abs(steps.errorMm - Math.sqrt((12 ** 2 + 12 ** 2) / 20)) < 1e-6, String(steps.errorMm));
+  assert.ok(Math.abs(steps.lagMm - 12 / 20) < 1e-6, String(steps.lagMm));
+  const even = wristSteps(STALLED.map((d, j) => DRAWN(j, TRUE_X(j))), POSES);
+  assert.deepEqual([even.draws, even.uneven], [20, 0]);
+});
+
+test('a coasting draw, a slow hand and another hand\'s poses give no step', () => {
+  const coasting = wristSteps(STALLED.map((d, j) => j === 15 ? DRAWN(j, TRUE_X(j), 1) : d), POSES);
+  assert.equal(coasting.draws, 18, 'the steps into and out of the coasting draw are not counted');
+  // 3 mm a pose is 0.19 m/s.
+  const slow = wristSteps(Array.from({ length: 21 }, (_, j) => DRAWN(j, 13500 + 3000 * j)), Array.from({ length: 30 }, (_, i) => POSE(i, 3000)));
+  assert.equal(slow.draws, 0);
+  assert.equal(wristSteps(STALLED, POSES.map(p => [...p.slice(0, 3), 4, ...p.slice(4)])).draws, 0, 'hand 4\'s poses are not hand 3\'s path');
+});
+
+test('the hand timeline summary gives the wrist steps, or why it has none', () => {
+  const report = events => timelineReport(analyseTimeline(timeline(events)), 'Ascendis').split('\n');
+  assert.equal(report([...POSES, ...STALLED]).at(-1), `${'wrist steps'.padEnd(26)} uneven 10%  step error 3.79 mm  lag 0.6 mm  n 20`);
+  assert.match(report([...POSES, ...STALLED])[2], /drawnWrists 21 poseWrists 30/);
+  assert.equal(report([]).at(-1), `${'wrist steps'.padEnd(26)} no drawn wrist: no hand was drawn, or the app was built before wrist records.`);
+  assert.equal(timelineReport(analyseTimeline(timeline([], 16)), 'Ascendis').split('\n').at(-1),
+    `${'wrist steps'.padEnd(26)} not recorded: this host records no wrist. Use Update, then Rebuild in the panel, and run the check again.`);
+  const slow = [...Array.from({ length: 30 }, (_, i) => POSE(i, 3000)), ...Array.from({ length: 21 }, (_, j) => DRAWN(j, 13500 + 3000 * j))];
+  assert.equal(report(slow).at(-1), `${'wrist steps'.padEnd(26)} none with the hand moving faster than 0.3 m/s, of 21 drawn wrists`);
 });
 
 // The ask for the cameraview check: run the hands check with the camera view off, then on, in one log, with tracking fps

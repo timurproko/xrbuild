@@ -7,7 +7,7 @@ import { temporaryDirectory } from '@xr-build/test-runner/temp';
 import { createServer } from '@xr-build/control-panel/dev';
 import { REPO, dataDir } from '../src/env.ts';
 import { freePort } from '../src/host-runner.ts';
-import { HandTimelineStore, handTimelineEnvironment, parseHandTimeline, summarizeHandTimeline } from '../src/hand-timeline.ts';
+import { HandTimelineStore, MAX_EVENTS, handTimelineEnvironment, parseHandTimeline, summarizeHandTimeline } from '../src/hand-timeline.ts';
 
 const sample = {
   version: 1, drawToPaint: false, startQpcMs: 100, endQpcMs: 1100, drops: Array(16).fill(0), pageTailUnknown: true,
@@ -65,9 +65,22 @@ test('camera joins deduplicate repeated membership and bound distinct-pair expan
 
 test('malformed telemetry and unbounded records cannot reach export', () => {
   assert.throws(() => parseHandTimeline(Buffer.alloc(12 * 1024 * 1024 + 1)), /bound/);
-  assert.throws(() => parseHandTimeline(encode({ ...sample, events: Array(65537).fill(sample.events[0]) })), /Invalid/);
+  assert.throws(() => parseHandTimeline(encode({ ...sample, events: Array(MAX_EVENTS + 1).fill(sample.events[0]) })), /Invalid/);
   assert.throws(() => parseHandTimeline(encode({ ...sample, events: [[11, 1, 2, 0, 0, 110, 'payload']] })), /event/);
   assert.throws(() => parseHandTimeline(encode({ ...sample, drawToPaint: true })), /Invalid/);
+});
+
+// The PC checks measure how evenly the drawn wrist steps from the export (docs/pc-checks.md).
+test('a wrist record keeps its position and no other kind carries one', () => {
+  // Draw 4 of document 2 drew hand 3 left of, below and in front of the panel centre; tracker pose 21 put it 1 mm further left.
+  const drawn = [17, 2, 4, 3, 0, 127, 196, -42500, -7100, 310000], pose = [18, 2, 21, 3, 0, 102, 0, -43500, -7100, 310000];
+  const trace = parseHandTimeline(encode({ ...sample, drops: Array(18).fill(0), events: [...sample.events, drawn, pose] }));
+  assert.deepEqual(trace.events.slice(-2), [drawn, pose]);
+  assert.equal(summarizeHandTimeline(trace).drops.poseWrist, 0);
+  assert.equal(parseHandTimeline(encode(sample)).drops.length, 16, 'a host built before wrist records still exports');
+  for (const event of [[17, 2, 4, 3, 0, 127, 196], [12, 2, 4, 1, 0, 127, 131, 0, 0, 0], [17, 2, 4, 3, 0, 127, 196, -42500.5, 0, 0], [16, 2, 4, 0, 0, 127, 0]])
+    assert.throws(() => parseHandTimeline(encode({ ...sample, events: [event] })), /event/, JSON.stringify(event));
+  assert.throws(() => parseHandTimeline(encode({ ...sample, drops: Array(17).fill(0) })), /Invalid/);
 });
 
 test('only explicit launches get a capture ticket; expiry publishes only to the same project and capture', async t => {
