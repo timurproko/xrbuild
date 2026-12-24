@@ -686,7 +686,10 @@ test('real browser shows normal embedded workflows after an installed update wit
   const f = await fixture(t);
   await prepareEmbeddedProject(f.core, f.workspace, f.projects, await f.bundled());
   await f.write(path.join(f.source, 'new-after-pull.js'), 'new installed browser input');
-  f.server.panel.publishers = { found: [{ dir: f.workspace, publisher: { name: 'fixture', origin: 'https://example.test', validate: () => [], status: async () => ({ state: 'unpublished', selectedUrl: '' }), publish: async () => ({ url: '' }), unpublish: async () => ({}) } }], problems: [] };
+  // A real publisher reads its status remotely, and the Publish form keeps the slug field locked until that answer is
+  // drawn. Answering a second late makes every run meet the lock, as a loaded CI runner did.
+  const status = async () => { await sleep(1000); return { state: 'unpublished' as const, selectedUrl: '' }; };
+  f.server.panel.publishers = { found: [{ dir: f.workspace, publisher: { name: 'fixture', origin: 'https://example.test', validate: () => [], status, publish: async () => ({ url: '' }), unpublish: async () => ({}) } }], problems: [] };
   await withBrowser(async ({ navigate, evaluate, send }) => {
     await send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
     await navigate(f.server.url, `!!document.querySelector('.project-workflow-tabs')`);
@@ -710,7 +713,9 @@ test('real browser shows normal embedded workflows after an installed update wit
     await evaluate(`document.querySelector('[data-surface="publish"]').click()`);
     await until(`!!document.querySelector('[name="publication.slug"]')`);
     for (let i = 0; i < 100 && !(await f.request('GET', '/api/projects/bundled%3Asample')).json.manifest.publication?.publisher; i++) await sleep(50);
-    await sleep(350);
+    // The form drops an edit made while its slug field is locked, as it is while the chosen publisher's status is
+    // checked. Publish is offered only once that publisher is saved and checked, so the edit waits for it.
+    await until(`!!document.querySelector('#act-publish:not(:disabled)') && !document.querySelector('[name="publication.slug"]').disabled`);
     const initialPublication = (await f.request('GET', '/api/projects/bundled%3Asample')).json.manifest.publication;
     assert.ok(initialPublication, await evaluate(`document.body.innerText`));
     assert.equal(initialPublication.slug, 'sample', 'automatic publisher selection never persists the bundled namespace in the slug');
