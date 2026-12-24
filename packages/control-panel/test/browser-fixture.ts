@@ -153,6 +153,11 @@ export async function withBrowser(run: (browser: BrowserSession) => Promise<void
     // limit, so the failure trace listens on a connection of its own.
     chromeEvents = trace && !tab ? recordChromeEvents(target.webSocketDebuggerUrl, trace, startup.remaining('diagnostics connection')) : undefined;
     await send('Page.enable');
+    // Chrome keeps 250 Resource Timing entries per page and silently drops later ones. A panel page's module loads and
+    // polls come close to that before a test acts, so tests counting requests from Resource Timing missed requests that
+    // reached the server on slow runners. The script runs in every frame of the page before the frame's own scripts;
+    // in tab mode it reaches only the page shown at start, not a prerendered page that replaces it.
+    await send('Page.addScriptToEvaluateOnNewDocument', { source: 'performance.setResourceTimingBufferSize(100000)' });
     await send('Page.bringToFront');
     await chromeEvents?.enabled;
     startup.remaining('initial CDP readiness');
