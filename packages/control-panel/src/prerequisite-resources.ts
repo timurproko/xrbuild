@@ -227,7 +227,7 @@ import { digest, plainPath } from './package-content.ts';
 // design-system/enhancers/, which the bundled setup view carries in the bundler's order. The same 63 markers, shifted by two
 // bytes of module glue; no text, import or URL is added and the stylesheets are unchanged.
 export const AUDITED_SETUP_RESOURCES = Object.freeze({
-  'setup.mjs': ['bee4979fd6be6b664f77151ec69cae70f3e5cc9f818ad416760c56c48e37026e', 63, 'd4e9279d5e0bc7baee8fed3f828a6b963b9a8913169be763cf83d94468b59684'],
+  'setup.mjs': ['bb3d1dc664d10b50c4bf021e61ec734940a12ffe849df91463046a13d9b521cd', 63, 'd4e9279d5e0bc7baee8fed3f828a6b963b9a8913169be763cf83d94468b59684'],
   // Prerequisite buttons already use explicit action or icon sizing; its footer is not a shared dialog action row.
   // The selected-tab indicator rule paints a whole-device-pixel bottom border instead of a 1px fill. Only that rule's
   // declarations changed: the same 1145 marker identities in the same order, no visible text, imports or URLs. Setup draws no tabs.
