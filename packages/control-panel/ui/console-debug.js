@@ -76,6 +76,8 @@ export function createConsoleDebug({ origin, elements }) {
     if (active() && run.projectId === p.id && Array.isArray(run.debugLayoutIds)) return { layoutIds: run.debugLayoutIds.length ? run.debugLayoutIds : saved?.values?.debug?.layoutIds, on: !!run.debugLayoutIds.length };
     return { layoutIds: saved?.values?.debug?.layoutIds, on: !!saved?.debugOverlayEnabled };
   }
+  /** Layouts composed as the overlay draws them: each card carries the items its layout leaves out (`hide`). */
+  const composeShown = layouts => composeLayouts(layouts.map(layout => view.presetsModule.shownPreset(layout)));
   /** The layouts an app's Debug tab shows, in library order: the chosen ones that still exist, else the library's first. */
   function layoutsOf(p) {
     const { layoutIds } = choiceOf(p), doc = view.presets, chosen = doc.presets.filter(x => layoutIds?.includes(x.id));
@@ -86,7 +88,7 @@ export function createConsoleDebug({ origin, elements }) {
   function profileOf(p) {
     if (!p || !view.status?.available || !view.presets || !view.presetsModule) return null;
     const { on, layoutIds } = choiceOf(p), chosen = on ? view.presets.presets.filter(x => layoutIds?.includes(x.id)) : [];
-    return chosen.length ? { id: chosen[0].id, preset: composeLayouts(chosen) } : { id: 'none', preset: null };
+    return chosen.length ? { id: chosen[0].id, preset: composeShown(chosen) } : { id: 'none', preset: null };
   }
   /** The Debug a run or package carries: none on Browser (WebXR), which has no host debug channel. */
   const resolved = (p) => (p && !isHeadset(p.manifest) ? profileOf(p) : null);
@@ -110,7 +112,7 @@ export function createConsoleDebug({ origin, elements }) {
     // Every app shows its Debug profile; the live widgets need a running Desktop app (Browser has no channel). They
     // follow the profile whether the in-app overlay is on or off.
     const chosen = profileOf(p), browser = !!chosen && isHeadset(p.manifest);
-    const preset = chosen && !browser ? composeLayouts(layoutsOf(p).shown) : null;
+    const preset = chosen && !browser ? composeShown(layoutsOf(p).shown) : null;
     const live = !!preset && running;
     view.client?.connect(live && run.phase === 'running' && run.channelUrl ? run.channelUrl : null);
     view.client?.setPaused?.(!!run?.paused);

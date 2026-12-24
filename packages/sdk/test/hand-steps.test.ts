@@ -1,7 +1,8 @@
 // A hand tracked at about 60 fps moved in small, constant jumps on a PC whose hand models run on its faster engine, beside a
 // page drawing at 60 fps with a 69 ms display lead. This replay gives the SDK filter, or the Smoothing layer in its place,
 // that PC's own camera arrivals and draw times and the rig recording's hand motion, and measures how evenly the drawn wrist
-// advances.
+// advances. With longer tracker passes, as when the tracker shares the GPU with the page, it measures how far the drawn
+// wrist trails at tracking 26 to 32 fps.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -39,11 +40,11 @@ function frameSets(arrivals: number[]): { arrival: number; image: number }[] {
 }
 
 /**
- * The tracker loop: a pass starts once every camera has a new set, or 25 ms after the first one did, and takes each
- * camera's newest set. Its pose shows the hand at the mean of the sets' image times, carries the newest set's arrival as
- * its capture time (fresher frames off, the default) and reaches the page when the pass ends.
+ * The tracker loop with passes of `passMs`: a pass starts once every camera has a new set, or 25 ms after the first one
+ * did, and takes each camera's newest set. Its pose shows the hand at the mean of the sets' image times, carries the newest
+ * set's arrival as its capture time (fresher frames off, the default) and reaches the page when the pass ends.
  */
-function trackerPoses(): { image: number; capture: number; arrival: number }[] {
+function trackerPoses(passMs: number): { image: number; capture: number; arrival: number }[] {
   const cameras = TIMING.cameras.map(frameSets), newest = cameras.map(() => -1), taken = cameras.map(() => -1), fresh = cameras.map(() => false);
   const end = Math.min(...cameras.map(c => c[c.length - 1].arrival)), poses: ReturnType<typeof trackerPoses> = [];
   let t = Math.max(...cameras.map(c => c[0].arrival)), firstFresh = 0;
@@ -59,8 +60,8 @@ function trackerPoses(): { image: number; capture: number; arrival: number }[] {
     }
     fresh.fill(false); firstFresh = 0;
     const sets = cameras.map((c, i) => c[taken[i]]);
-    poses.push({ image: sets.reduce((sum, s) => sum + s.image, 0) / sets.length, capture: Math.max(...sets.map(s => s.arrival)), arrival: t + PASS_MS });
-    t += PASS_MS;
+    poses.push({ image: sets.reduce((sum, s) => sum + s.image, 0) / sets.length, capture: Math.max(...sets.map(s => s.arrival)), arrival: t + passMs });
+    t += passMs;
   }
   return poses;
 }
@@ -88,10 +89,11 @@ const TRUE_PATH = RECORDING.map((m, i) => {
  * wrist step, along the direction of travel, with the true step at the time the frame lights the panel, while the hand
  * moves faster than 0.3 m/s. `uneven`: the share of steps under half or over 1.5 times the true one; `errorMm`: their root
  * mean square difference; `lagMm`: how far the drawn wrist trails the true one on average. `smoothing`: the poses go
- * through the Smoothing layer, which predicts in place of the filter, told the display lead `leadMs`.
+ * through the Smoothing layer, which predicts in place of the filter, told the display lead `leadMs`. `passMs`: each
+ * tracker pass's duration.
  */
-function drawnSteps(smoothing?: { leadMs: number }): { draws: number; uneven: number; errorMm: number; lagMm: number } {
-  const poses = trackerPoses();
+function drawnSteps(smoothing?: { leadMs: number }, passMs = PASS_MS): { draws: number; uneven: number; errorMm: number; lagMm: number } {
+  const poses = trackerPoses(passMs);
   let draws = 0, uneven = 0, error2 = 0, lag = 0;
   for (const startS of [0, 10, 20]) {
     const offset = RECORDING[0].captureTimeMs + startS * 1000, input = new HandInput(), recorded = { i: 0 }, truePath = { i: 0 };
@@ -153,3 +155,17 @@ test('with Smoothing on, tracking about 60 fps with a 69 ms display lead: the dr
   console.log(`Smoothing on, about 60 fps, ${LEAD_MS} ms lead: ${described(m)}`);
   assertEvenSteps(m);
 });
+
+// Intent: with the Smoothing layer on at tracking 26 to 32 fps, a moving hand is drawn as close to where it is when the
+// frame lights the panel as with Smoothing off. Smoothing stopped its look-ahead at its Prediction setting (50 ms past
+// capture plus the lead beyond 8 ms) while these poses are older when drawn, so its wrist trailed 14 mm at 31 fps and
+// 20 mm at 26 fps, against 11.5 and 14 mm with Smoothing off.
+for (const [passMs, fps] of [[32, 31], [38, 26]]) {
+  test(`tracking about ${fps} fps with a ${LEAD_MS} ms display lead: Smoothing on keeps the wrist as close as Smoothing off`, () => {
+    const off = drawnSteps(undefined, passMs), on = drawnSteps({ leadMs: LEAD_MS }, passMs);
+    console.log(`passes of ${passMs} ms, ${LEAD_MS} ms lead: Smoothing off ${described(off)}; on ${described(on)}`);
+    assert.ok(on.draws > 300, `the recording has fast motion: ${on.draws}`);
+    // The two filters smooth differently (at about 60 fps Smoothing trails 0.6 mm less): within 1 mm counts as as close.
+    assert.ok(on.lagMm < off.lagMm + 1, `Smoothing on trails by ${on.lagMm.toFixed(2)} mm, off by ${off.lagMm.toFixed(2)} mm`);
+  });
+}

@@ -135,6 +135,8 @@ jobs:
     needs: [changes]
     if: needs.changes.outputs.ready == 'true' && needs.changes.outputs.hold != 'true' && needs.changes.outputs.node == 'true'
     runs-on: windows-latest
+    env:
+      XRB_FAILED_TESTS_FILE: ${{ github.workspace }}/.artifacts/failed-tests.ndjson
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
@@ -165,10 +167,21 @@ jobs:
         run: pnpm -r --no-bail --if-present --filter '!@xr-build/control-panel' --filter '!@xr-build/panel-bootstrap' test
         env:
           XRB_WORKFLOW_HOME: ${{ github.workspace }}/.artifacts/workflow
+      - name: Write the job's failed tests
+        if: failure()
+        run: node tools/pr-automation/failing-tests.mjs --job "Node tests" --out "${{ runner.temp }}/failed-tests/failed-tests.json"
+      - name: Upload the job's failed tests
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: failed-tests-node
+          path: ${{ runner.temp }}/failed-tests/failed-tests.json
+          retention-days: 7
 
   control-panel:
     name: Node tests (control-panel ${{ matrix.shard }}/6)
     env:
+      XRB_FAILED_TESTS_FILE: ${{ github.workspace }}/.artifacts/failed-tests.ndjson
       XRB_TEST_BROWSER: 'C:/Program Files/Google/Chrome/Application/chrome.exe'
       XRB_TEST_MESH_SUPERVISOR: ${{ github.workspace }}/.artifacts/mesh-supervisor/Release/xrb-mesh-supervisor.exe
     needs: [changes]
@@ -242,12 +255,24 @@ jobs:
           path: ${{ runner.temp }}/control-panel-browser-failures
           if-no-files-found: warn
           retention-days: 7
+      - name: Write the job's failed tests
+        if: failure()
+        run: node tools/pr-automation/failing-tests.mjs --job "Node tests (control-panel ${{ matrix.shard }}/6)" --out "${{ runner.temp }}/failed-tests/failed-tests.json"
+      - name: Upload the job's failed tests
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: failed-tests-control-panel-${{ matrix.shard }}
+          path: ${{ runner.temp }}/failed-tests/failed-tests.json
+          retention-days: 7
 
   embedded:
     name: Embedded public boundaries
     needs: [changes]
     if: needs.changes.outputs.ready == 'true' && needs.changes.outputs.hold != 'true' && needs.changes.outputs.embedded == 'true'
     runs-on: windows-latest
+    env:
+      XRB_FAILED_TESTS_FILE: ${{ github.workspace }}/.artifacts/failed-tests.ndjson
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
@@ -266,6 +291,16 @@ jobs:
           node tools/test-runner/run.mjs --exec -- pnpm test:embedded --workspace=.artifacts/embedded-boundary-ci
       # Compiles both synthetic origins against the public ABI header without CEF, devices or private assets.
       - run: node tools/test-runner/run.mjs -- --test-concurrency=1 packages/control-panel/test/native-build.fixture.ts packages/control-panel/test/embedded-workflows.fixture.ts
+      - name: Write the job's failed tests
+        if: failure()
+        run: node tools/pr-automation/failing-tests.mjs --job "Embedded public boundaries" --out "${{ runner.temp }}/failed-tests/failed-tests.json"
+      - name: Upload the job's failed tests
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: failed-tests-embedded
+          path: ${{ runner.temp }}/failed-tests/failed-tests.json
+          retention-days: 7
 
   public-build:
     name: Public build targets and leak gates
@@ -273,6 +308,7 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 20
     env:
+      XRB_FAILED_TESTS_FILE: ${{ github.workspace }}/.artifacts/failed-tests.ndjson
       XRB_BUILD_GATE_REPORTS: ${{ github.workspace }}/.artifacts/public-build-reports
       XRB_TEST_BROWSER_FAILURE_DIR: ${{ github.workspace }}/.artifacts/public-build-reports/browser-failures
     steps:
@@ -311,6 +347,16 @@ jobs:
           path: .artifacts/public-build-reports
           if-no-files-found: warn
           retention-days: 7
+      - name: Write the job's failed tests
+        if: failure()
+        run: node tools/pr-automation/failing-tests.mjs --job "Public build targets and leak gates" --out "${{ runner.temp }}/failed-tests/failed-tests.json"
+      - name: Upload the job's failed tests
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: failed-tests-public-build
+          path: ${{ runner.temp }}/failed-tests/failed-tests.json
+          retention-days: 7
 
   native:
     name: Host build and tests
@@ -319,6 +365,7 @@ jobs:
     if: needs.changes.outputs.ready == 'true' && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.native))
     runs-on: windows-latest
     env:
+      XRB_FAILED_TESTS_FILE: ${{ github.workspace }}/.artifacts/failed-tests.ndjson
       XRB_TEST_DESKTOP_RUNNER: ${{ github.workspace }}/.artifacts/prerequisite-native/Release/prerequisite-desktop-runner.exe
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -423,6 +470,16 @@ jobs:
         env:
           XRB_TEST_NATIVE_WORKSPACE: ${{ github.workspace }}/.artifacts/native-ci
           XRB_TEST_ROOT: ${{ runner.temp }}/native-package-checks
+      - name: Write the job's failed tests
+        if: failure()
+        run: node tools/pr-automation/failing-tests.mjs --job "Host build and tests" --out "${{ runner.temp }}/failed-tests/failed-tests.json"
+      - name: Upload the job's failed tests
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: failed-tests-native
+          path: ${{ runner.temp }}/failed-tests/failed-tests.json
+          retention-days: 7
 
   required:
     name: CI required

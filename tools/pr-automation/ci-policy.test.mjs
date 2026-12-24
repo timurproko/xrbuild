@@ -407,7 +407,7 @@ test('manual lanes are dispatch-only, take lane, files and rounds, and publish n
 // (comments and the lane's own if removed) and in job env, so a step, command or value changed on either side fails.
 test('the native lane and the nightly host job run the same steps with the same job env', () => {
   const withoutComments = text => text.split('\n').filter(line => !line.trim().startsWith('#')).join('\n');
-  const canonical = block => block.replace(/\s*if: inputs\.lane == 'native'/, '').replace(/\s+/g, ' ').trim();
+  const canonical = block => block.replace(/if: inputs\.lane == 'native' && failure\(\)/, 'if: failure()').replace(/\s*if: inputs\.lane == 'native'/, '').replace(/\s+/g, ' ').trim();
   const hostJob = withoutComments(job('native'));
   const hostSteps = hostJob.slice(hostJob.indexOf('      - uses: actions/cache@')).split(/\n(?=      - )/).map(canonical);
   const laneText = withoutComments(lanes);
