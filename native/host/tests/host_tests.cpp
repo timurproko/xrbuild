@@ -975,6 +975,9 @@ static void testDebugRetentionAndWatch() {
   EXPECT(!d.removeClient(3));  // never watched anything
 }
 
+// core.session's own fields as key/unit, in declared order; input in-use fields follow them.
+static const std::vector<std::string> kSessionFields = {"uptime/s", "clients/", "handState/", "handsHz/", "hands/", "eyeSize/", "latencyMs/ms", "frameGovernor/"};
+
 // core.session from the @status values (2.2) and core.cameras on and off from watch state (2.3).
 static void testDebugCoreTopics() {
   channel::DebugTopics d;
@@ -984,7 +987,7 @@ static void testDebugCoreTopics() {
   EXPECT(jsonOr(decl, "kind", "") == "record" && jsonOr(decl, "topic", "") == "core.session");
   std::vector<std::string> keys;
   for (const auto& f : decl["fields"]) keys.push_back(jsonOr(f, "key", "") + "/" + jsonOr(f, "unit", ""));
-  EXPECT(keys == std::vector<std::string>({"uptime/s", "clients/", "handState/", "handsHz/", "hands/", "eyeSize/", "latencyMs/ms", "frameGovernor/"}));
+  EXPECT(keys == kSessionFields);
   EXPECT(jsonOr(decl["fields"][3], "label", "") == "Tracking, fps");
   const nlohmann::json cams = nlohmann::json::parse(debugtopics::camerasDeclaration(), nullptr, false);
   EXPECT(jsonOr(cams, "kind", "") == "images" && cams["fields"].is_array() && cams["fields"].empty());
@@ -1051,8 +1054,9 @@ static void testDebugInputInUse() {
   const std::string declaration = debugtopics::sessionDeclaration(inUse.labels());
   EXPECT(d.accept(declaration, false).kind == channel::DebugResult::kDeclared);
   const nlohmann::json decl = nlohmann::json::parse(declaration, nullptr, false);
-  EXPECT(decl["fields"].size() == 10 && jsonOr(decl["fields"][9], "key", "") == "inUse1" && jsonOr(decl["fields"][9], "label", "") == "Hand model engine");
-  EXPECT(!decl["fields"][9].contains("unit"));
+  const size_t inUse1 = kSessionFields.size();
+  EXPECT(decl["fields"].size() == inUse1 + 1 && jsonOr(decl["fields"][inUse1], "key", "") == "inUse1" && jsonOr(decl["fields"][inUse1], "label", "") == "Hand model engine");
+  EXPECT(!decl["fields"][inUse1].contains("unit"));
   HostStatus s;
   s.inUse = {""};
   std::string data = debugtopics::sessionData(s, 1);
