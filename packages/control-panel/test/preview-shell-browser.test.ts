@@ -21,7 +21,7 @@ test('real browser Escape only returns; explicit close relay rejects foreign sou
     await fs.mkdir(dist, { recursive: true });
     await fs.writeFile(path.join(project, 'xrb-project.json'), JSON.stringify({ name: id, kind: 'app', entry: 'dist', target: 'webxr' }));
     // Copy the standalone runtime's browser modules, not the SDK's package re-exports.
-    for (const module of ['app-shell', 'launch-context', 'launch-parameters', 'return-overlay', 'cursor-style']) {
+    for (const module of ['app-shell', 'launch-context', 'return-overlay', 'cursor-style']) {
       const source = stripTypeScriptTypes(await fs.readFile(new URL(`./${module}.ts`, import.meta.resolve('@app/runtime/core')), 'utf8')).replaceAll('.ts\'', '.js\'');
       await fs.writeFile(path.join(dist, `${module}.js`), source);
     }

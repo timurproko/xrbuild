@@ -281,11 +281,14 @@ and 3D, shows the input provider's camera view and renders app icons.
 
 **Update** freshly fetches and fast-forwards both the running core checkout and the selected workspace to each
 `origin`'s default branch. Current repositories succeed even with local work; safe non-overlapping source edits stay
-in place. Workspace settings and user projects always stay local, including when upstream changes those paths;
-skipped defaults are reported for explicit adoption. A workspace with unsuitable upstream tracking can return to
-origin's default branch when it has no uncommitted changes or commits outside that branch. Otherwise Update leaves it
-on its branch without failing: a dismissible notice and Logs say why, and **Details** lists the recovery steps. When
-it cannot recover safely for another reason, the dialog explains why. The other checkout is still attempted, and any
+in place. Workspace settings, untracked projects and deliberate deletions always stay local; skipped defaults are
+reported for explicit adoption, while tracked project files you have not changed take incoming changes and ones you
+edited are merged cleanly or held. A workspace on a live branch takes origin's default into that branch: it
+fast-forwards, or gets a merge commit when the branch has commits of its own, and uncommitted work stays. A conflicting
+merge leaves the workspace untouched and names the files in Logs and the Update tooltip. A workspace with unsuitable
+upstream tracking can return to origin's default branch when it has no uncommitted changes or commits outside that
+branch. A branch whose local default has unmerged commits stays in place with a quiet notice; when the workspace cannot
+update safely for another reason, the dialog explains why. The other checkout is still attempted, and any
 failure shows both results.
 The compact result has one short line per repository; full revisions and steps stay in View job.
 Independent core setup/build continues if workspace source needs attention; only dependent work is deferred.
@@ -454,7 +457,7 @@ does not move the pin fails before merge. The control-panel browser tests run on
 for coverage, the focused command and timing.
 Pushes to `main` also omit the several-minute host lane. The full Windows host build and native tests run on the scheduled
 nightly CI for `main`, or when `ci-lanes.yml` is dispatched with lane `native` for a chosen ref before merging a sensitive
-change (it publishes no required check). A ready PR that adds an unarchived OpenSpec change runs only the name guard, OpenSpec and public build jobs until the delivery bot archives it; `CI required` fails with "waiting for OpenSpec finalization" in the meantime. A push to `main` whose tree already passed on its merged PR skips the Node, control-panel and embedded jobs. See [CI build gates](docs/ci-build-gates.md#holds-skips-and-manual-lanes). A nightly failure opens a draft `fix/nightly-<date>` PR; it cannot retroactively block an earlier merge.
+change (it publishes no required check). A ready PR that adds an unarchived OpenSpec change runs only the name guard, OpenSpec and public build jobs until the delivery bot archives it; `CI required` fails with "waiting for OpenSpec finalization" in the meantime. A push to `main` whose tree already passed on its merged PR skips the Node, control-panel and embedded jobs. See [CI build gates](docs/ci-build-gates.md#holds-skips-and-manual-lanes). The scheduled run is the full regression: every job, including the host lane and the six control-panel shards. A nightly failure opens a draft `fix/nightly-<date>` PR labelled `nightly-failure` with the failing test files and names, the last 40 log lines of each failing job, the merges since the last green night, and a bisect of up to five failing test files that names the first failing merge. It cannot retroactively block an earlier merge. See [nightly regression triage](docs/ci-build-gates.md#nightly-regression-and-triage).
 
 The `main` ruleset and the Actions event policy are declared in `protection/repositories.json` of
 `timurproko/MyWorkflows` and installed with `delivery protect --repo timurproko/xrbuild --apply`.

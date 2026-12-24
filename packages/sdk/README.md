@@ -377,7 +377,7 @@ Use an app-unique prefix such as `app.example.*` so different apps' preset cards
 Declarations survive channel reconnects. `publish` returns `false` without a host, while disconnected, or
 when nobody watches the topic; it sends no values in those cases. To avoid expensive sampling, check
 `runtime.channel?.debugWatched.has('app.example.counters')` before computing them. The Debug library groups
-live app topics under the app's display name. Presets can keep topics from another app; those cards remain
+app topics a preset holds under App; the list does not change while an app runs. Presets can keep topics from another app; those cards remain
 unavailable until that app publishes them again. Browser-only apps have the same API but no host transport.
 
 ## App icon

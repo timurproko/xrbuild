@@ -184,6 +184,37 @@ test('the host image has no branding exception, including its former compatibili
   }
 });
 
+// The forms in which the short name reached a Station build: the host's plugin config block key, the inference
+// runtime wrapper's export, the RTTI MSVC writes for a callback taking the SDK's host type, and the runtime's launch alias.
+test('the short name fails the package check in each form a build carried it', async t => {
+  const pe = (text: string | Buffer) => { const image = peFixture(['KERNEL32.dll']); (typeof text === 'string' ? Buffer.from(text, 'latin1') : text).copy(image, 3000); return image; };
+  for (const [file, content] of [
+    ['runtime/app-host.exe', '\0dataDir\0xrb\0pluginDir\0'],
+    ['plugins/tracker/inference-runtime.dll', pe('\0OrtGetApiBase\0XrbOrtWrapperConfigure\0')],
+    ['plugins/tracker/tracker.dll', pe('\0.?AV?$_Func_impl_no_alloc@V<lambda_883b88d239d8168b93ab071e6d30d8a4>@@XPEBUXrbHost@@@std@@\0')],
+    ['plugins/tracker/tracker.dll', pe(Buffer.from('\0XrbHost\0', 'utf16le'))],
+    ['app/assets/index.js', 'const s=e=>t.get(`app-preview-${e}`)??t.get(["xrb","preview",e].join("-"));'],
+    ['app/assets/index.js', 'n.xrb={dataDir:o};'],
+    ['app/assets/settings.json', '{"xrb":{"view":"3d"}}'],
+    ['app/xrb.json', '{}'],
+  ] as const) {
+    const f = await fixture(t);
+    await f.write(file, content);
+    await assert.rejects(verifyDelivery(f.root, f.declared), /build-tool marker/, `${file}: ${JSON.stringify(String(content))}`);
+  }
+});
+
+test('the short name rule passes chance letters in real vendor libraries and minified names', async t => {
+  const f = await fixture(t), pe = (text: string) => { const image = peFixture(['KERNEL32.dll']); image.write(text, 3000, 'latin1'); return image; };
+  // NUL-terminated runs read from a GPU math library, a depth camera library and an inference builder resource:
+  // compressed bytes, not names.
+  await f.write('plugins/tracker/gpu-math.dll', pe('\0$xrb \0'));
+  await f.write('plugins/tracker/depth-camera.dll', pe('\0Xrb\0'));
+  await f.write('plugins/tracker/inference-builder-resource.dll', pe('\0$xrb\0'));
+  await f.write('app/assets/index.js', 'class P{constructor(){this.xrButton=null}}function g(xrb){return xrb+1}');
+  await verifyDelivery(f.root, f.declared);
+});
+
 test('neutral host and plugin names pass without warnings', async t => {
   const f = await fixture(t), lines: string[] = [];
   await f.write('runtime/app-host.exe', '__APP_HOST__ __APP_HAND_POLICY__ x-app-mesh-state [app-icon] ready app_plugin_query');

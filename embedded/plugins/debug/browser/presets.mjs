@@ -31,9 +31,19 @@ export const TOOLBAR_EDGES = Object.freeze(['top', 'bottom']);
 export const cardKey = card => typeof card === 'string' ? card : card.id;
 export const cardTopic = card => typeof card === 'string' ? card : card.topic;
 const copyCards = cards => cards.map(card => typeof card === 'string' ? card : { ...card, ...(card.camera ? { camera: { ...card.camera } } : {}) });
+/** An item a widget can leave out (`hidden`), named by the key its card gives it, such as `history` or `pageCap`. */
+const ITEM = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$/;
+/**
+ * `hidden`: per widget topic, the items its cards leave out, chosen with the gear on a Widgets row. A topic with every item
+ * shown has no entry, and a preset with none has no `hidden`, so documents saved before it read the same.
+ */
+const validHidden = h => !!h && typeof h === 'object' && !Array.isArray(h) && Object.keys(h).length <= MAX_CARDS &&
+  Object.entries(h).every(([topic, keys]) => validTopic(topic) && Array.isArray(keys) && keys.length > 0 && keys.length <= 64 && keys.every(key => typeof key === 'string' && ITEM.test(key)) && new Set(keys).size === keys.length);
+const copyHidden = h => Object.fromEntries(Object.entries(h).map(([topic, keys]) => [topic, [...keys]]));
+const withHidden = h => h && Object.keys(h).length ? { hidden: copyHidden(h) } : {};
 const validCamera = c => !!c && typeof c === 'object' && !Array.isArray(c) && Object.keys(c).every(key => ['device', 'mode'].includes(key)) && ['ir', 'rgb'].includes(c.mode) && (c.device === null || typeof c.device === 'string' && c.device.length > 0 && c.device.length <= 128 && !/[\x00-\x1f\x7f]/.test(c.device));
 const validCard = card => typeof card === 'string' ? validTopic(card) : !!card && typeof card === 'object' && !Array.isArray(card) && Object.keys(card).every(key => ['id', 'topic', 'camera', 'width'].includes(key)) && typeof card.id === 'string' && /^[a-z0-9][a-z0-9._-]{0,95}$/.test(card.id) && validTopic(card.topic) && (card.camera === undefined || validCamera(card.camera)) && (card.width === undefined || ['block', 'fill'].includes(card.width));
-const copy = (preset) => ({ id: preset.id, name: preset.name, cards: copyCards(preset.cards), overlay: { ...(preset.overlay ?? DEFAULT_OVERLAY), position: preset.overlay?.position === 'fill' ? 'center' : preset.overlay?.position ?? DEFAULT_OVERLAY.position }, ...(preset.camera ? { camera: { ...preset.camera } } : {}) });
+const copy = (preset) => ({ id: preset.id, name: preset.name, cards: copyCards(preset.cards), overlay: { ...(preset.overlay ?? DEFAULT_OVERLAY), position: preset.overlay?.position === 'fill' ? 'center' : preset.overlay?.position ?? DEFAULT_OVERLAY.position }, ...(preset.camera ? { camera: { ...preset.camera } } : {}), ...withHidden(preset.hidden) });
 
 export function defaultPresets() {
   return { version: PRESETS_VERSION, defaultPreset: 'performance', presets: BUILTIN_PRESETS.map(copy), overlay: { ...PERFORMANCE_OVERLAY } };
@@ -48,17 +58,18 @@ export function validatePresets(value) {
   let custom;
   if (value.custom !== undefined) {
     const c = value.custom;
-    if (!c || typeof c !== 'object' || Array.isArray(c) || Object.keys(c).some(key => !['cards', 'camera'].includes(key))) fail('invalid custom values');
+    if (!c || typeof c !== 'object' || Array.isArray(c) || Object.keys(c).some(key => !['cards', 'camera', 'hidden'].includes(key))) fail('invalid custom values');
     if (!Array.isArray(c.cards) || c.cards.length > MAX_CARDS || !c.cards.every(validCard) || new Set(c.cards.map(cardKey)).size !== c.cards.length) fail('custom cards must have valid topics and distinct instance ids');
     if (c.camera !== undefined && !validCamera(c.camera)) fail('invalid custom camera options');
-    custom = { cards: copyCards(c.cards), ...(c.camera ? { camera: { ...c.camera } } : {}) };
+    if (c.hidden !== undefined && !validHidden(c.hidden)) fail('invalid custom item choices');
+    custom = { cards: copyCards(c.cards), ...(c.camera ? { camera: { ...c.camera } } : {}), ...withHidden(c.hidden) };
   }
   // No saved preset is valid: the board and every app then use the custom values.
   if (!Array.isArray(value.presets) || value.presets.length > MAX_PRESETS) fail('presets must be a list of up to 64');
   const ids = new Set(), presets = [];
   for (const preset of value.presets) {
     if (!preset || typeof preset !== 'object' || Array.isArray(preset)) fail('a preset is not an object');
-    if (Object.keys(preset).some(key => !['id', 'name', 'cards', 'overlay', 'camera'].includes(key))) fail('unknown preset field');
+    if (Object.keys(preset).some(key => !['id', 'name', 'cards', 'overlay', 'camera', 'hidden'].includes(key))) fail('unknown preset field');
     if (!validPresetId(preset.id) || ids.has(preset.id)) fail('preset ids must be distinct lower-case names');
     if (!validName(preset.name)) fail('a preset name is empty or too long');
     if (!Array.isArray(preset.cards) || preset.cards.length > MAX_CARDS || !preset.cards.every(validCard) || new Set(preset.cards.map(cardKey)).size !== preset.cards.length) fail('cards must have valid topics and distinct instance ids');
@@ -66,6 +77,7 @@ export function validatePresets(value) {
       const c = preset.camera;
       if (!validCamera(c)) fail('invalid camera options');
     }
+    if (preset.hidden !== undefined && !validHidden(preset.hidden)) fail('invalid item choices');
     ids.add(preset.id);
     const overlay = preset.overlay ?? DEFAULT_OVERLAY;
     if (!overlay || typeof overlay !== 'object' || Array.isArray(overlay) || Object.keys(overlay).some(key => !['position', 'align', 'toolbar', 'opacity', 'size'].includes(key)) ||
@@ -117,7 +129,7 @@ const mapCard = (cards, instanceId, patch) => cards.map(card => cardKey(card) ==
 export function forkCustom(doc, id) {
   const source = doc.presets.find(p => p.id === id);
   if (!source) throw new Error('No such preset.');
-  return validatePresets({ ...doc, custom: { cards: copyCards(source.cards), ...(source.camera ? { camera: { ...source.camera } } : {}) } });
+  return validatePresets({ ...doc, custom: { cards: copyCards(source.cards), ...(source.camera ? { camera: { ...source.camera } } : {}), ...withHidden(source.hidden) } });
 }
 /** Save preset: the shown values (custom, or a preset's) replace preset `target.id`, or become the new preset `target.newId` named `target.name`. */
 export function savePresetFrom(doc, sourceId, target) {
@@ -125,21 +137,23 @@ export function savePresetFrom(doc, sourceId, target) {
   if (!source) throw new Error('Nothing to save.');
   if (target.id) {
     if (!doc.presets.some(p => p.id === target.id)) throw new Error('No such preset.');
-    return { document: withPresets(doc, doc.presets.map(p => p.id === target.id ? { ...p, cards: copyCards(source.cards), ...(source.camera ? { camera: { ...source.camera } } : {}) } : p), doc.defaultPreset), id: target.id };
+    // The preset takes the shown item choices whole: a topic it hid items of that now shows everything keeps no entry.
+    const replace = ({ hidden: _hidden, ...p }) => ({ ...p, cards: copyCards(source.cards), ...(source.camera ? { camera: { ...source.camera } } : {}), ...withHidden(source.hidden) });
+    return { document: withPresets(doc, doc.presets.map(p => p.id === target.id ? replace(p) : p), doc.defaultPreset), id: target.id };
   }
   const existing = doc.presets.find(p => p.id === doc.defaultPreset)?.overlay;
-  return addPreset(doc, target.newId, target.name, copyCards(source.cards), existing ?? DEFAULT_OVERLAY, source.camera);
+  return addPreset(doc, target.newId, target.name, copyCards(source.cards), existing ?? DEFAULT_OVERLAY, source.camera, source.hidden);
 }
 /** `id` comes from the store: a preset's id is never used again, also not after it was deleted. */
-export function addPreset(doc, id, name, cards = [], overlay = DEFAULT_OVERLAY, camera) {
+export function addPreset(doc, id, name, cards = [], overlay = DEFAULT_OVERLAY, camera, hidden) {
   if (doc.presets.length >= MAX_PRESETS) throw new Error('At most 64 presets.');
   const label = uniqueName(String(name).trim() || 'Preset', doc.presets);
-  return { document: withPresets(doc, [...doc.presets, { id, name: label, cards: [...cards], overlay: { ...overlay }, ...(camera ? { camera: { ...camera } } : {}) }]), id };
+  return { document: withPresets(doc, [...doc.presets, { id, name: label, cards: [...cards], overlay: { ...overlay }, ...(camera ? { camera: { ...camera } } : {}), ...withHidden(hidden) }]), id };
 }
 export function duplicatePreset(doc, id, newId, name) {
   const source = doc.presets.find(p => p.id === id);
   if (!source) throw new Error('No such preset.');
-  return addPreset(doc, newId, name ?? `${source.name} copy`, source.cards, source.overlay, source.camera);
+  return addPreset(doc, newId, name ?? `${source.name} copy`, source.cards, source.overlay, source.camera, source.hidden);
 }
 export function renamePreset(doc, id, name) {
   if (!validName(name)) throw new Error('Enter a name of up to 60 characters.');
@@ -163,6 +177,31 @@ export function setCards(doc, id, cards) { if (id === CUSTOM) return editCustom(
 export function setCamera(doc, id, instanceId, camera) { if (id === CUSTOM) return editCustom(doc, c => ({ ...c, cards: mapCard(c.cards, instanceId, { camera: { ...camera } }) })); return withPresets(doc, doc.presets.map(p => p.id === id ? { ...p, cards: p.cards.map(card => cardKey(card) === instanceId ? { ...(typeof card === 'string' ? { id: card, topic: card } : card), camera: { ...camera } } : card) } : p)); }
 
 export function setWidth(doc, id, instanceId, width) { if (id === CUSTOM) return editCustom(doc, c => ({ ...c, cards: mapCard(c.cards, instanceId, { width }) })); return withPresets(doc, doc.presets.map(p => p.id === id ? { ...p, cards: p.cards.map(card => cardKey(card) === instanceId ? { ...(typeof card === 'string' ? { id: card, topic: card } : card), width } : card) } : p)); }
+
+/** The items `topic`'s cards leave out in preset `id` (or the custom values): `keys`; empty shows every item again. */
+export function setHidden(doc, id, topic, keys) {
+  if (!validTopic(topic)) throw new Error('Invalid widget topic.');
+  const next = values => {
+    const { hidden: current = {}, ...rest } = values, chosen = { ...current };
+    if (keys.length) chosen[topic] = [...new Set(keys)]; else delete chosen[topic];
+    return { ...rest, ...withHidden(chosen) };
+  };
+  if (id === CUSTOM) return editCustom(doc, next);
+  if (!doc.presets.some(p => p.id === id)) throw new Error('No such preset.');
+  return withPresets(doc, doc.presets.map(p => p.id === id ? next(p) : p), doc.defaultPreset);
+}
+/**
+ * A preset as apps and read-only views draw it: `hidden` moves onto its cards as each card's `hide`, so cards of several
+ * presets shown together keep their own preset's choices.
+ */
+export function shownPreset(value) {
+  const { hidden = {}, ...preset } = structuredClone(value);
+  const cards = (preset.cards ?? []).map(card => {
+    const keys = hidden[cardTopic(card)];
+    return keys?.length ? { ...(typeof card === 'string' ? { id: card, topic: card } : card), hide: [...keys] } : card;
+  });
+  return { ...preset, cards };
+}
 
 export const overlayDefaults = doc => doc.overlay ?? doc.presets.find(p => p.id === doc.defaultPreset)?.overlay ?? DEFAULT_OVERLAY;
 export function setOverlay(doc, id, overlay) { return validatePresets({ ...doc, overlay: { ...overlay } }); }
@@ -200,6 +239,6 @@ export function resolveAppPreset(doc, choice) {
   const own = typeof choice === 'string' && choice ? doc.presets.find(p => p.id === choice) : null;
   if (own) return { id: own.id, preset: { ...own, overlay: { ...overlayDefaults(doc) } }, fallback: false };
   const preset = doc.presets.find(p => p.id === doc.defaultPreset) ?? doc.presets[0]
-    ?? { id: CUSTOM, name: 'Custom', cards: copyCards(doc.custom?.cards ?? []), ...(doc.custom?.camera ? { camera: { ...doc.custom.camera } } : {}) };
+    ?? { id: CUSTOM, name: 'Custom', cards: copyCards(doc.custom?.cards ?? []), ...(doc.custom?.camera ? { camera: { ...doc.custom.camera } } : {}), ...withHidden(doc.custom?.hidden) };
   return { id: preset.id, preset: { ...preset, overlay: { ...overlayDefaults(doc) } }, fallback: typeof choice === 'string' && !!choice };
 }

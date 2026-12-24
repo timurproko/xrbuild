@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import {test} from 'node:test';
-import {temporaryDirectory} from '@xr-build/test-runner/temp';
+import {temporaryDirectory} from '../../test-runner/temp.mjs';
 import {assertContainedOwnedPath,isOwnedPathContained,measureOwnedTree,removeOwnedTree} from '../owned-storage.mjs';
 const io=file=>path.toNamespacedPath(file);
 async function fixture(t){

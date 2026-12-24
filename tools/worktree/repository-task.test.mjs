@@ -3,7 +3,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { test } from 'node:test';
-import { temporaryDirectory } from '@xr-build/test-runner/temp';
+import { temporaryDirectory } from '../test-runner/temp.mjs';
 import { routeRepositoryPaths, remoteIdentity, provisionTaskPrivate, verifyTaskCore, verifyPrivateRepository, repositoryInventory, recordTestedRepositories, verifyTestedRepositories, publicRepositorySummary } from './repository-task.mjs';
 const git = (cwd, ...args) => execFileSync('git', ['-C', cwd, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true }).trim();
 async function fixture(t) {

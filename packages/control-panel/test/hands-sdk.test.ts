@@ -23,7 +23,6 @@ test('Hands and diagnostic SDK browser graphs use bounded installed imports and 
       // Lazy modules (a correction layer's import()) are part of the closure too: a missing one only fails once it is added.
       for (const match of source.matchAll(/(?:from\s*|import\(\s*)['"](\.[^'"]+)['"]/g)) queue.push(new URL(match[1], base + name).pathname);
     }
-    assert.ok(seen.has('/sdk/launch-parameters.js'), 'source policy includes its bounded launch-compatibility helper');
     assert.ok(seen.has('/sdk/native-channel.js'), 'the shared channel includes its document-bound native transport');
     assert.ok(seen.has('/sdk/hand-mesh-visual.js'), 'standard drawing dependency is included in the exact browser closure');
     assert.ok(seen.has('/sdk/hand-mesh-skin.js'), 'the per-bone mesh skinning module is in the checked browser closure');

@@ -95,8 +95,9 @@ test('a press on Build while the packager is checked again disables Build and op
       await navigate(server.url, `!!document.querySelector('[data-surface="build"]')`);
       await open();
       await until(`document.querySelector('#act-package')?.disabled === false`, 'the first check answers ready and enables Build');
-      await evaluate(`sessionStorage.setItem('hold', '1'); location.reload()`);
-      await until(`!!document.querySelector('[data-surface="build"]')`, 'the panel reloads');
+      await evaluate(`sessionStorage.setItem('hold', '1')`);
+      // The Build tab is part of the page's first frame, even of the page being left: the app list comes later.
+      await navigate(server.url, `[...document.querySelectorAll('nav button')].some(b => b.textContent.trim() === 'Build recheck')`);
       await open();
       await until(`!!document.querySelector('#act-package')`, 'the Build tab shows Build');
       assert.equal(await evaluate(`document.querySelector('#act-package').disabled`), false, 'a packager last known ready keeps Build pressable while it is checked again');

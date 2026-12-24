@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import {randomBytes} from 'node:crypto';
-import {onTeardown,temporaryDirectorySync} from '@xr-build/test-runner/temp';
+import {onTeardown,temporaryDirectorySync} from '../../test-runner/temp.mjs';
 import {createCoordinator} from '../bootstrap.mjs';
 export const task = path.resolve(import.meta.dirname, '../../..');
 export function fixture(t) {

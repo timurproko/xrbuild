@@ -25,7 +25,6 @@ export { registerInputCancellation } from './debug-close-button.ts';
 import { MouseButtonTracker, suppressContextMenu, type MouseButtonListener, type MouseButtonName } from './mouse-buttons.ts';
 export { mouseButtonsOf, type MouseButtonEvent, type MouseButtonListener, type MouseButtonName } from './mouse-buttons.ts';
 import { installFramePause } from './frame-pause.ts';
-import { launchParameters, launchParameterNames } from './launch-parameters.ts';
 import { relayPreviewNotice } from './preview-notice.ts';
 import { FrameTopic } from './debug-frame.ts';
 import { AppDebug } from './debug.ts';
@@ -176,9 +175,9 @@ export interface RuntimeOptions {
  * what a built page carries (`__APP_RENDERING__`), else `fallback` (the app's own RuntimeOptions.rendering).
  */
 function pageRenderingChoice(fallback?: RenderingOption): RenderingChoice {
-  const launch = launchParameters(new URLSearchParams(globalThis.location?.search ?? ''));
+  const launch = new URLSearchParams(globalThis.location?.search ?? '');
   const page = (globalThis as { __APP_RENDERING__?: RenderingChoice }).__APP_RENDERING__;
-  return selectRendering(renderingFromLaunch(launch.get), page, fallback);
+  return selectRendering(renderingFromLaunch(key => launch.get(key)), page, fallback);
 }
 export function pageRendering(fallback?: RenderingOption): RenderingSettings {
   return resolveRendering(pageRenderingChoice(fallback));
@@ -395,7 +394,7 @@ export class Runtime {
     // A right click is app input: the browser's context menu never opens over the app (browser, desktop and 3D display).
     this.restoreContextMenu = suppressContextMenu(renderer.domElement.ownerDocument);
     this.host = getHostInfo();
-    const launch = launchParameters(new URLSearchParams(globalThis.location?.search ?? ''));
+    const launch = new URLSearchParams(globalThis.location?.search ?? '');
     this.managedHandPolicy = launch.has('app-hand') || (globalThis as { __APP_HAND_POLICY__?: unknown }).__APP_HAND_POLICY__ !== undefined;
     this.mouseEnabled = options.mouse !== false && this.host?.mouseEnabled !== false && launch.get('app-mouse') !== '0';
     // A run from the panel passes the app's style as `app-cursor`; a package records it in its host configuration.
@@ -631,12 +630,12 @@ export class Runtime {
   private configureHandProfile(): void {
     const g = globalThis as { __APP_HAND_PROFILE__?: unknown; __APP_HAND_PROFILE_FROZEN__?: boolean };
     const scope = !this.host && !g.__APP_HAND_PROFILE_FROZEN__ ? previewHandScope(globalThis.location?.search ?? '') : null;
-    const expectedNative = this.host && launchParameters(new URLSearchParams(globalThis.location?.search ?? '')).has('app-hand-profile-run');
+    const expectedNative = this.host && new URLSearchParams(globalThis.location?.search ?? '').has('app-hand-profile-run');
     if (expectedNative && !this.host?.handProfileRunId) {
       this.handIngress.ready = false; this.showHandProblem('Rebuild the host and relaunch to use Hands adjustments.', true); return;
     }
     const runId = this.host?.handProfileRunId ?? scope?.runId;
-    const panel = launchParameters(new URLSearchParams(globalThis.location?.search ?? '')).get('app-panel');
+    const panel = new URLSearchParams(globalThis.location?.search ?? '').get('app-panel');
     let correctionOrigin = globalThis.location?.origin ?? '';
     try { if (panel) correctionOrigin = new URL(panel).origin; } catch { /* Invalid metadata cannot supply a loader origin. */ }
     this.correctionLoader = new HandCorrectionLoader(correctionOrigin);
@@ -1744,7 +1743,7 @@ export function panelPreviewRoute(location = (globalThis as { location?: LaunchL
   const hostname = location?.hostname?.toLowerCase() ?? '';
   const pathname = location?.pathname ?? '';
   if (!['127.0.0.1', 'localhost', '::1', '[::1]'].includes(hostname)) return null;
-  const explicit = launchParameters(new URLSearchParams(location?.search ?? '')).get('app-preview-route');
+  const explicit = new URLSearchParams(location?.search ?? '').get('app-preview-route');
   const route = explicit?.startsWith('/preview/') ? explicit : pathname.startsWith('/preview/') ? pathname : null;
   return route ? (route.endsWith('/') ? route : `${route}/`) : null;
 }
@@ -1758,7 +1757,7 @@ export function cameraProjectionFromLaunch(
   const resumed = appResumeProjectionFromLocation(search, location);
   if (resumed) return resumed;
   if (!panelPreviewRoute(location)) return null;
-  const value = launchParameters(new URLSearchParams(search)).get('app-camera');
+  const value = new URLSearchParams(search).get('app-camera');
   return value === 'perspective' || value === 'orthographic' ? value : null;
 }
 
@@ -1775,9 +1774,9 @@ function subscribePreviewProjection(fn: (projection: CameraProjection) => void):
     if (message?.route === route && (message.projection === 'perspective' || message.projection === 'orthographic')) fn(message.projection);
   };
   const runtime = globalThis as typeof globalThis & { BroadcastChannel?: new (name: string) => BroadcastChannelLike };
-  const params = launchParameters(new URLSearchParams(runtime.location?.search ?? ''));
+  const params = new URLSearchParams(runtime.location?.search ?? '');
   const token = params.get('app-preview-token');
-  const channels = runtime.BroadcastChannel ? launchParameterNames(PREVIEW_PROJECTION_CHANNEL).map(name => new runtime.BroadcastChannel!(name)) : [];
+  const channels = runtime.BroadcastChannel ? [new runtime.BroadcastChannel(PREVIEW_PROJECTION_CHANNEL)] : [];
   for (const channel of channels) channel.onmessage = (event) => apply(event.data);
   let timer: ReturnType<typeof setTimeout> | null = null, disposed = false;
   try {

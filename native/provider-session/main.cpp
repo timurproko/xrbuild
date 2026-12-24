@@ -127,13 +127,13 @@ int main(int argc, char** argv) {
         if (!plugin || _wcsicmp(plugin->path.c_str(), selectedPath.c_str()) != 0) fail("Selected input binary identity changed");
       }
     } else if (name != "simulated" && name != "replay") fail("Selected input binary is missing");
-    auto config = bootstrap["config"]; if (!config.contains("xrb") || !config["xrb"].is_object()) config["xrb"] = json::object();
+    auto config = bootstrap["config"]; if (!config.contains("host") || !config["host"].is_object()) config["host"] = json::object();
 #ifndef XRB_PROVIDER_TEST
     // Preserve the app's existing provider-owned calibration/data lookup. New core state is workspace-owned.
-    config["xrb"]["dataDir"] = narrow(logx::dataDir());
+    config["host"]["dataDir"] = narrow(logx::dataDir());
 #endif
-    config["xrb"]["view"] = "3d";
-    config["xrb"]["debugImages"] = false;
+    config["host"]["view"] = "3d";
+    config["host"]["debugImages"] = false;
     if (!quit && !providers::createInput(name, catalog, config.dump(), &sink, &input, &why)) {
       std::string detail; { std::lock_guard<std::mutex> lock(reasonMutex); detail = providerLog; }
       fail(detail.empty() ? why : why + ": " + detail);
