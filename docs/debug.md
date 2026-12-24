@@ -32,8 +32,8 @@ page's library still groups available cards by source. Open that page from the a
 
 | Card | Source | Shows |
 | --- | --- | --- |
-| FPS | the app page (SDK), and the host for tracking and what the inputs use | Render, fps (the page's frames per second) and Tracking, fps (the host session's hand rate, as in the Apps header badge: green from 45, amber below, -- with hands off), then the average and the 1% low fps over the last 1024 frames, frame time, render time, hand latency, a row for each value the selected inputs report they use (see below), and frame-time bars |
-| Session | the host | uptime, channel clients, hand state, tracking fps, hand count, size per eye, latency, page rate limit, the frame-rate governor's last change and what the inputs use |
+| FPS | the app page (SDK), and the host for tracking, the page rate limit and what the inputs use | Render, fps (the page's frames per second) and Tracking, fps (the host session's hand rate, as in the Apps header badge: green from 45, amber below, -- with hands off), then the average and the 1% low fps over the last 1024 frames, frame time, render time, hand latency, the host's page rate limit, a row for each value the selected inputs report they use (see below), and frame-time bars |
+| Session | the host | uptime, channel clients, hand state, tracking fps, hand count, size per eye, latency, the frame-rate governor's last change and what the inputs use |
 | Machine | the host | CPU, GPU, RAM and VRAM as four full-width stacked meters with their totals, matching distinct colors in the bottom history graph, then a grey meter per local drive (C:, D:, ...) with its used and total space |
 | Renderer | the app page (SDK) | three.js draw calls and triangles per frame summed over both eyes, geometries, textures, shader programs, eye size |
 | System | the host | screen and refresh rate, window, GPU, CPU and cores, memory, operating system, display provider and its current view (2D or 3D), input providers |
@@ -295,7 +295,7 @@ sooner. A page already at the render target or slower gets no further cut.
 Once tracking recovers the host tries one higher limit at a time. It reverses harmful trials and spaces out retries,
 up to 48 seconds. It also checks whether a previously useful cap still helps when green is unreachable. Three seconds
 without inference restores 60 fps. See **Debug → FPS → Page rate limit** and
-**Frame governor**, or the `[host] frame governor: page` log, for limit changes. A limit is not a measured frame rate.
+**Debug → Session → Frame governor**, or the `[host] frame governor: page` log, for limit changes. A limit is not a measured frame rate.
 
 ### Page frames in step with tracking
 
