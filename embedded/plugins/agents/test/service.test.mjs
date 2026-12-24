@@ -156,7 +156,7 @@ test('moving from This PC to Cloudflare keeps the keys on this PC until the sign
   assert.equal(credentials.map.has(keyTarget), false);
 });
 
-test('leaving Cloudflare for This PC clears the keys, which Cloudflare never returns', async t => {
+test('leaving Cloudflare with nothing saved there removes nothing, and keys waiting on This PC stay', async t => {
   const { call, credentials } = await setup(t);
   await call('storage/select', { id: 'cloudflare' });
   const idle = await call('storage/select', { id: 'this-pc' });

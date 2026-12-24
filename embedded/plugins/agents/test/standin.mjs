@@ -55,7 +55,7 @@ export function openAiServer(extra = () => false) {
 /** A Messages server: accepts `GOOD_KEY` only. */
 export function anthropicServer() {
   return serve((request, _req, res) => {
-    if (request.headers['x-api-key'] !== GOOD_KEY) return json(res, 401, { type: 'error', error: { type: 'authentication_error', message: 'invalid x-api-key' } });
+    if (request.headers['x-api-key'] !== GOOD_KEY && request.headers['x-api-key'] !== OTHER_KEY) return json(res, 401, { type: 'error', error: { type: 'authentication_error', message: 'invalid x-api-key' } });
     if (request.path === '/v1/models') return json(res, 200, { data: [{ id: 'claude-sonnet-4-5', type: 'model' }, { id: 'claude-haiku-4-5', type: 'model' }], has_more: false });
     if (request.path === '/v1/messages') {
       if (request.body.stream) return sse(res, [

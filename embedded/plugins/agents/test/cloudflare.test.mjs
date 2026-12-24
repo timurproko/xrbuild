@@ -8,7 +8,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { createAgents } from '../src/service.mjs';
-import { anthropicServer, fakeCredentials, GOOD_KEY, json, openAiServer, serve } from './standin.mjs';
+import { anthropicServer, fakeCredentials, GOOD_KEY, json, openAiServer, OTHER_KEY, serve } from './standin.mjs';
 
 const BAD_KEY = 'sk-test-WRONG-0123456789abcdef';
 const REFRESH = 'refresh-token-DISTINCT-9d41';
@@ -346,4 +346,72 @@ test('with no keys in Cloudflare, leaving says nothing is removed', async t => {
   const shown = await context.call('state', undefined, 'GET');
   assert.equal(shown.storage.leaving.removesKeys, false);
   assert.match(shown.storage.leaving.message, /nothing is removed/);
+});
+
+test('leaving Cloudflare mid-move reads each key from where it is, and coming back sends only what is still on This PC', async t => {
+  // Intent: the captain's brief - keys are never lost or orphaned when the store changes during a move.
+  const context = await setup(t);
+  await savedOnThisPc(context);
+  context.cloudflare.seen.failSecretsFor = 'anthropic';
+  const { url, finish } = await signIn(context);
+  context.cloudflare.seen.challenge = url.searchParams.get('code_challenge');
+  await finish();
+  context.cloudflare.seen.failSecretsFor = '';
+
+  const left = await context.call('storage/select', { id: 'this-pc' });
+  assert.deepEqual(left.providers.map(entry => entry.key.state), ['none', 'saved'], 'the moved key left with Cloudflare; the unmoved one is still on this PC');
+  assert.ok(deletes(context).some(path => path.includes('/secrets/')), 'the moved key was deleted in the account');
+  assert.equal(context.credentials.map.get('xr-build/agents/key/anthropic'), GOOD_KEY);
+
+  await context.call('key/save', { id: 'anthropic', key: OTHER_KEY });
+  const back = await context.call('storage/select', { id: 'cloudflare' });
+  assert.equal(back.storage.state, 'ready');
+  assert.equal(secretPosts(context, 'anthropic').at(-1).body[0].value, OTHER_KEY, 'the replaced key is the one sent');
+  assert.equal(context.credentials.map.has('xr-build/agents/key/anthropic'), false);
+});
+
+test('keys left in the account while signed out are restored when switching back, even with another key waiting on This PC', async t => {
+  const context = await setup(t);
+  await savedOnThisPc(context);
+  context.cloudflare.seen.failSecretsFor = 'anthropic';
+  const { url, finish } = await signIn(context);
+  context.cloudflare.seen.challenge = url.searchParams.get('code_challenge');
+  await finish();
+  context.cloudflare.seen.failSecretsFor = '';
+  await context.call('storage/sign-out', {});
+
+  const left = await context.call('storage/select', { id: 'this-pc' });
+  assert.deepEqual(left.providers.map(entry => entry.key.state), ['none', 'saved']);
+  assert.deepEqual(deletes(context), [], 'signed out, nothing can be deleted in the account');
+  const back = await context.call('storage/select', { id: 'cloudflare' });
+  assert.deepEqual(back.providers.map(entry => entry.key.state), ['saved', 'saved'], 'the account key works again');
+  const done = await signInAgain(context);
+  assert.equal(done.storage.notice, 'Keys moved to Cloudflare and removed from this PC.');
+  assert.equal(secretPosts(context, 'openai').length, 1, 'the account key was not sent again');
+  assert.deepEqual(done.providers.map(entry => entry.ready), [true, true]);
+});
+
+test('removing a provider that has no key does not touch Credential Manager', async t => {
+  const context = await setup(t);
+  await context.call('storage/select', { id: 'this-pc' });
+  const calls = [];
+  const remove = context.credentials.delete;
+  context.credentials.delete = async target => { calls.push(target); return remove(target); };
+  const removed = await context.call('provider/remove', { id: 'openai' });
+  assert.deepEqual(removed.providers, []);
+  assert.deepEqual(calls, []);
+});
+
+test('the storage state says keys are moving only while the move runs', async t => {
+  const context = await setup(t);
+  await savedOnThisPc(context);
+  const waiting = await context.call('state', undefined, 'GET');
+  assert.equal(waiting.storage.moving, undefined, 'signed out: nothing is moving yet');
+  const read = context.credentials.get; const during = [];
+  context.credentials.get = async target => { during.push((await context.call('state', undefined, 'GET')).storage.moving); return read(target); };
+  const { url, finish } = await signIn(context);
+  context.cloudflare.seen.challenge = url.searchParams.get('code_challenge');
+  const done = await finish();
+  assert.ok(during.length > 0 && during.every(value => value === true), 'moving while keys were being read');
+  assert.equal(done.storage.moving, undefined);
 });

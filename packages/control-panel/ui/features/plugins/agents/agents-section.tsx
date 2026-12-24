@@ -176,11 +176,12 @@ export function AgentsSection({ owner, enabled }: { owner: string; enabled: bool
     if (signingIn && signInUrl && opened.current !== signInUrl) { opened.current = signInUrl; window.open(signInUrl, '_blank', 'noopener,noreferrer'); }
     if (!signingIn) opened.current = '';
   }, [signingIn, signInUrl]);
+  const moving = !!state?.storage.moving;
   useEffect(() => {
-    if (!signingIn) return;
+    if (!signingIn && !moving) return;
     const timer = setInterval(() => { agentsRequest(owner, 'state', 'GET', undefined, signal.current.signal).then(accept, () => {}); }, 1500);
     return () => clearInterval(timer);
-  }, [signingIn, owner, accept]);
+  }, [signingIn, moving, owner, accept]);
 
   // A rejected key is the dialog's to show, so this one keeps its failure out of the page's error line.
   async function saveKey(id: string, key: string): Promise<KeyResult> {

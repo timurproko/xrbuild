@@ -32,7 +32,9 @@ export interface KeyStorageState {
   signInLabel?: string;
   /** A one-line fact the page shows under the store, for example that keys were moved. */
   notice?: string;
-  /** What switching away from this store does to saved keys; the plugin works it out, the page only shows it. Absent when the store keeps nothing to leave. */
+  /** True while keys on This PC are being moved into this store; the page keeps refreshing until it clears. */
+  moving?: boolean;
+  /** What switching away from this store does to saved keys; the plugin works it out, the page only shows it. Sent for Cloudflare (even with no keys saved, then removing nothing); absent for This PC, which has nothing to leave. */
   leaving?: { removesKeys: boolean; message: string };
   fields?: AgentsFieldDecl[];
   values?: Record<string, string>;
