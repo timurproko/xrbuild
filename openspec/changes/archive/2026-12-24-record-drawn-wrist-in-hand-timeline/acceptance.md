@@ -17,7 +17,7 @@ The maintainer integration decision accepts these scenarios:
   "archive": "openspec/changes/archive/2026-12-24-record-drawn-wrist-in-hand-timeline/",
   "acceptanceManifest": "openspec/changes/archive/2026-12-24-record-drawn-wrist-in-hand-timeline/acceptance.md",
   "finalizedDate": "2026-12-24",
-  "specBaseSha": "127b978ef7be5c4e628a7ef5461892670d625ccd",
+  "specBaseSha": "74bfd4d585a1639af9cec67524d3f9abca47da87",
   "acceptanceScenarios": [
     "While the hand timeline is on, each drawn hand's wrist is recorded with its draw start and display target, and each admitted pose's tracker wrist at its capture time.",
     "The host refuses a page record with a position on a timing kind, none on a wrist kind, a value that is not finite or one beyond 100 m.",
@@ -25,7 +25,7 @@ The maintainer integration decision accepts these scenarios:
     "An export from a host built before wrist records still parses, and its wrist steps line says to use Update, then Rebuild."
   ],
   "archiveDigest": "aec411019e406da9c7a103cbdd5561c6f53191f1aa62c7fd7e9bf3d6fabe96a2",
-  "specDigest": "de91269a00c6ec2deab2ef6ec73756033a6f8a8a58687aa40056bc83cf9ec7f0",
+  "specDigest": "93851ae2959f58bfaeaec1d9cabcc1ec5ca9fbf18ba158bbc46939288b897228",
   "tasksDigest": "cbad840e53618b507bee481c73f7053edf62b9c88ac478b33cbb152ca3428c8c",
   "evidenceDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
   "knownGaps": []

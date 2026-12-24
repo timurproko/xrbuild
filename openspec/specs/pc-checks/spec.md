@@ -220,25 +220,6 @@ After a check starts the app, it SHALL wait up to 6 minutes for the run's hand t
 - **WHEN** hand tracking does not run in a second of a recording
 - **THEN** that second's sample in the log names the tracker's status
 
-### Requirement: The hand timeline summary gives the drawn wrist's steps
-
-The hand timeline summary of `delay` and `sync` SHALL end with the drawn wrist's steps between consecutive draws of a hand that is not coasting, while the tracker's wrist moves faster than 0.3 m/s: the share along the direction of travel under half or over 1.5 times the true step, their root mean square error and the mean lag. The true path SHALL be the tracker's wrists, each the mean of the 7 poses centred on it within 70 ms, at each draw's display target.
-
-#### Scenario: A stalled draw
-
-- **WHEN** a hand moves 12 mm between tracker poses every 16 ms and one of 21 draws shows the wrist where the draw before it did
-- **THEN** the summary gives `uneven 10%  step error 3.79 mm  lag 0.6 mm  n 20`
-
-#### Scenario: Draws that give no step
-
-- **WHEN** a drawn hand is coasting, moves slower than 0.3 m/s, or has no tracker poses of its own
-- **THEN** its draws give no step
-
-#### Scenario: An export without wrist records
-
-- **WHEN** the export comes from a host built before wrist records, or holds no drawn wrist
-- **THEN** the line says the host records no wrist and to use Update, then Rebuild, or that no hand was drawn
-
 ### Requirement: The cameraview check compares tracking with the camera view off and on
 
 The `cameraview` check SHALL run the app with the camera view off, then on, for 60 s each in its own run, switching the view for that run only, and log each run's page fps, hand fps and each camera's frames a second from the last 30 s of its hand timeline. Its verdict SHALL say whether tracking fps with the view on is within 5% of off and whether each camera gives 57 to 63 frames a second in both. The check SHALL stop before the app starts when a build needs Rebuild.
@@ -262,3 +243,22 @@ The `cameraview` check SHALL run the app with the camera view off, then on, for 
 
 - **WHEN** the panel reports that the hand tracker build is older than its source
 - **THEN** the check stops at its second step, naming the changed file and saying to press Rebuild, and starts no app
+
+### Requirement: The hand timeline summary gives the drawn wrist's steps
+
+The hand timeline summary of `delay` and `sync` SHALL end with the drawn wrist's steps between consecutive draws of a hand that is not coasting, while the tracker's wrist moves faster than 0.3 m/s: the share along the direction of travel under half or over 1.5 times the true step, their root mean square error and the mean lag. The true path SHALL be the tracker's wrists, each the mean of the 7 poses centred on it within 70 ms, at each draw's display target.
+
+#### Scenario: A stalled draw
+
+- **WHEN** a hand moves 12 mm between tracker poses every 16 ms and one of 21 draws shows the wrist where the draw before it did
+- **THEN** the summary gives `uneven 10%  step error 3.79 mm  lag 0.6 mm  n 20`
+
+#### Scenario: Draws that give no step
+
+- **WHEN** a drawn hand is coasting, moves slower than 0.3 m/s, or has no tracker poses of its own
+- **THEN** its draws give no step
+
+#### Scenario: An export without wrist records
+
+- **WHEN** the export comes from a host built before wrist records, or holds no drawn wrist
+- **THEN** the line says the host records no wrist and to use Update, then Rebuild, or that no hand was drawn
