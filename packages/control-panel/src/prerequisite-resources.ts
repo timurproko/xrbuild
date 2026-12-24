@@ -254,9 +254,9 @@ export const AUDITED_SETUP_RESOURCES = Object.freeze({
   // --xrb-check-stroke (2), --xrb-check-shift-y and --xrb-check-idle-line tokens. The tick's content is empty; no visible
   // text, imports or URLs. Setup has no status bar.
   // Re-pinned (shared hover): design-system.css adds one --xrb-hover-line token to each theme block and uses it for every
-  // control and menu hover border, in place of the stronger --xrb-border-hover (2727 -> 2738 markers: that --xrb-* name and
+  // control and menu hover border, in place of the stronger --xrb-border-hover (2727 -> 2734 markers: one --xrb-shadow-hover-ring token and the base --xrb-hover-line, which every theme reads;
   // the hover rules that now read it). No visible text, imports or URLs; setup draws no hover states from these rules.
-  'design-system.css': ['94d0930ceaa958e0215a1207b4db3f820c9badb1bbd9f71d947b6bafe8751929', 2738, '09b309a39a02c68c23d68060c3de87b32b94cc779b07454303ee468171585215'],
+  'design-system.css': ['16b719accf1d26ae83798673c437f22f829dd48e21595d5102a34933db106e68', 2734, '854ae3626c6829d7d1f2cbaa978b8e445ddab4d933b2d50baba1030218265de0'],
   // Settings tab alignment, drag cursors and the first Application heading change only panel rules. Setup has neither card;
   // the two added markers are the existing .xrb-tab-dragging class (89 -> 91), with no visible text, imports or URLs added.
   // The App slider row uses three columns only when a unit readout follows the slider, which drops its number-width minimum.

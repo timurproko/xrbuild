@@ -94,6 +94,7 @@
   --xrb-text-primary: var(--xrb-palette-neutral-800); --xrb-text-secondary: var(--xrb-palette-neutral-600); --xrb-text-on-interactive: var(--xrb-white);
   --xrb-border-default: var(--xrb-palette-neutral-200); --xrb-border-hover: var(--xrb-text-secondary);
   --xrb-hover-line: color-mix(in srgb, var(--xrb-text-secondary) 40%, var(--xrb-border-default));
+  --xrb-shadow-hover-ring: inset 0 0 0 1px var(--xrb-hover-line);
   --xrb-interactive: var(--xrb-palette-blue-600); --xrb-interactive-subtle: var(--xrb-palette-blue-50);
   --xrb-focus-ring: var(--xrb-interactive); --xrb-selection-border: var(--xrb-interactive); --xrb-selection-bg: var(--xrb-interactive-subtle);
   --xrb-success: var(--xrb-palette-green-700); --xrb-success-subtle: var(--xrb-palette-green-50);
@@ -116,7 +117,6 @@
   --xrb-surface-scrim: var(--xrb-alpha-black-55);
   --xrb-text-primary: var(--xrb-palette-neutral-150); --xrb-text-secondary: var(--xrb-palette-neutral-400); --xrb-text-on-interactive: var(--xrb-palette-neutral-900);
   --xrb-border-default: var(--xrb-palette-neutral-700);
-  --xrb-hover-line: color-mix(in srgb, var(--xrb-text-secondary) 40%, var(--xrb-border-default));
   --xrb-interactive: var(--xrb-palette-blue-300); --xrb-interactive-subtle: var(--xrb-palette-blue-900);
   --xrb-success: var(--xrb-palette-green-300); --xrb-success-subtle: var(--xrb-palette-green-900);
   --xrb-warning: var(--xrb-palette-amber-400); --xrb-warning-subtle: var(--xrb-palette-amber-900);
@@ -137,7 +137,6 @@
     --xrb-surface-scrim: var(--xrb-alpha-black-55);
     --xrb-text-primary: var(--xrb-palette-neutral-150); --xrb-text-secondary: var(--xrb-palette-neutral-400); --xrb-text-on-interactive: var(--xrb-palette-neutral-900);
     --xrb-border-default: var(--xrb-palette-neutral-700);
-    --xrb-hover-line: color-mix(in srgb, var(--xrb-text-secondary) 40%, var(--xrb-border-default));
     --xrb-interactive: var(--xrb-palette-blue-300); --xrb-interactive-subtle: var(--xrb-palette-blue-900);
     --xrb-success: var(--xrb-palette-green-300); --xrb-success-subtle: var(--xrb-palette-green-900);
     --xrb-warning: var(--xrb-palette-amber-400); --xrb-warning-subtle: var(--xrb-palette-amber-900);
@@ -681,7 +680,7 @@ input.xrb-color-hex { flex: 1; min-width: 0; font-family: var(--font-mono); text
 .dropdown-list .xrb-option-group { padding: var(--xrb-space-6) var(--xrb-space-12) var(--xrb-space-2); font-size: var(--xrb-font-size-2xs); font-weight: var(--xrb-font-weight-semibold); letter-spacing: .06em; text-transform: uppercase; color: var(--xrb-text-secondary); cursor: default; }
 .menu [aria-current="page"] { color: var(--xrb-interactive); background: var(--xrb-interactive-subtle); }
 .menu button:not(.xrb-swatch):focus-visible, .menu a[role="menuitem"]:focus-visible { background: var(--xrb-interactive-subtle); color: var(--xrb-interactive); outline: none; }
-.menu button:not(.xrb-swatch):hover:not(:disabled), .menu a[role="menuitem"]:hover { background: var(--xrb-surface-subtle); box-shadow: inset 0 0 0 1px var(--xrb-hover-line); outline: none; }
+.menu button:not(.xrb-swatch):hover:not(:disabled), .menu a[role="menuitem"]:hover { background: var(--xrb-surface-subtle); box-shadow: var(--xrb-shadow-hover-ring); outline: none; }
 .menu button.danger-item { color: var(--xrb-error); }
 .menu button.danger-item:hover:not(:disabled), .menu button.danger-item:focus-visible { background: var(--xrb-error-subtle); color: var(--xrb-error); }
 .menu.panel-menu :is(#panel-restart, #host-rebuild, #panel-update), .menu.panel-menu :is(#panel-restart, #host-rebuild, #panel-update):hover, .menu.panel-menu :is(#panel-restart, #host-rebuild, #panel-update):focus-visible { color: var(--xrb-text-primary); }
