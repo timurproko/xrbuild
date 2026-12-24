@@ -173,6 +173,8 @@ export function mountStatusBar(doc = document, { actions = {}, origin = null, co
   /** The panel stopped (Session closed): set by closeSession, cleared only when a preparation takes over. */
   let closed = false, reconnecting = null;
   const clearConnectionNotice = () => { reconnecting?.close(true); reconnecting = null; };
+  /** Counts failed page requests, so a status read can tell whether one failed after it began. */
+  let connectionLosses = 0;
   /** A Rebuild, Rebuild all or app Rebuild is queued or running: it answers the need, so Rebuild hides until it ends. */
   let rebuilding = false;
   /** The kinds of the running jobs, as syncBlocked last read them. */
@@ -324,6 +326,7 @@ export function mountStatusBar(doc = document, { actions = {}, origin = null, co
   // Failed page requests share one notice and the existing connectivity check; do not retry the original action.
   const connectionLost = () => {
     if (closed || busy() || !source) return;
+    connectionLosses++;
     reconnecting ??= toast({ id: 'panel-reconnecting', title: 'Panel is not reachable', message: 'Reconnecting…', timeoutMs: 0, dismissible: false }, doc);
     void checkLost();
   };
@@ -355,12 +358,14 @@ export function mountStatusBar(doc = document, { actions = {}, origin = null, co
   doc.addEventListener('xrb-events', watchStream);
   const refresh = async () => {
     if (!source || closed) return;
-    const wasSettling = settling, readingUpdate = ++updateRead;
+    const wasSettling = settling, readingUpdate = ++updateRead, lossesBefore = connectionLosses;
     const [panel, host, update] = await Promise.all([read('/api/panel'), read('/api/host'), read('/api/update/available')]);
     // A read begun before the rebuild ended cannot settle it; one begun after (the job-end refresh) does.
     if (!panel) void checkLost();
     if (panel) {
-      clearConnectionNotice();
+      // A page request failed after this read began, so its answer may predate the failure: Reconnecting stays until a
+      // later read or ping answers.
+      if (lossesBefore === connectionLosses) clearConnectionNotice();
       activation?.ping({ app: 'xrb-control-panel', instanceId: panel.instanceId, updateActivation: panel.updateActivation });
       updateQueued = !!panel.updateQueued; repaint();
       set('restart', { needed: !!panel.outdated, reason: restartReason(panel) });

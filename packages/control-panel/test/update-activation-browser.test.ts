@@ -191,11 +191,13 @@ test('Update restart tolerates a dropped in-flight Apps inventory refresh and re
   }
 });
 
+// Found by an intermittent CI failure: a status bar read begun before the disconnect answered after it and closed the notice.
 test('an unexpected Apps refresh disconnect shows reconnecting feedback until the panel answers', options, async t => {
   const f = await activationFixture(t);
-  let mode = '';
-  const pings: { response: ServerResponse; forward: () => void }[] = [];
+  let mode = '', holdStatus = false;
+  const pings: { response: ServerResponse; forward: () => void }[] = [], statusReads: (() => void)[] = [];
   interceptReads(f.original, (route, response, forward) => {
+    if (route === '/api/update/available' && holdStatus) { statusReads.push(forward); return true; }
     if (route === '/api/ping' && mode === 'offline') { pings.push({ response, forward }); return true; }
     if (route !== '/api/projects' || !mode) return false;
     if (mode === 'offline') response.destroy();
@@ -207,9 +209,16 @@ test('an unexpected Apps refresh disconnect shows reconnecting feedback until th
       await navigate(f.url, appsReady);
       await until(() => f.original.hub.size > 0, 'Apps event stream connected');
       await evaluate(observeRefreshFailures);
+      // A status read the panel answers before the disconnect, held so its reply lands after the notice shows.
+      holdStatus = true;
+      await evaluate('window.statusRead = document.xrbStatusBar.refresh(); void 0');
+      await until(() => statusReads.length, 'a status read began before the disconnect');
       mode = 'offline';
       f.original.hub.send('projects-changed', {});
       await until(() => evaluate(`window.failedRefreshes.includes('TypeError') && !!${reconnecting}`), 'network loss has friendly feedback');
+      holdStatus = false;
+      for (const forward of statusReads) forward();
+      assert.equal(await evaluate(`window.statusRead.then(() => !!${reconnecting})`), true, 'a reply to a read begun before the loss keeps the notice');
       assert.match(await evaluate(`${reconnecting}.textContent`), /Panel is not reachable.*Reconnecting/);
       assert.equal(await evaluate(errorModal), false);
       mode = '';
