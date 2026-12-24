@@ -59,14 +59,14 @@ test('Input updates General and the separate App card immediately; a failed writ
       const list = document.querySelector('.dropdown-list')?.getBoundingClientRect();
       const app = document.querySelector('.component-settings-card + .app-settings-card');
       return { inputs: JSON.parse(input.value), models: document.querySelector('[name="headsetControllerModels"]')?.value ?? null,
-        app: !!app?.getClientRects().length, controllers: !!app?.querySelector('[data-controller-group]')?.getClientRects().length,
+        app: !!app?.getClientRects().length, controllers: !!document.querySelector('.settings-section-tabs [data-tab="controllers"]'),
         tabs: [...document.querySelectorAll('.settings-section-tabs [data-tab]')].map(e=>e.dataset.tab),
         active: document.querySelector('.settings-section-tabs [aria-selected="true"]')?.dataset.tab,
         anchored: !!list && Math.abs(list.left-owner.left)<2 && Math.abs(list.top-owner.bottom-4)<2 };
     })()`;
     const expectInputs = (state: unknown, inputs: string[], anchored = true) => {
       const controllers = inputs.includes('controller');
-      assert.deepEqual(state, { inputs, models: controllers ? 'realistic' : null, app: true, controllers, tabs: ['general'], active: 'general', anchored });
+      assert.deepEqual(state, { inputs, models: controllers ? 'realistic' : null, app: true, controllers, tabs: controllers ? ['general', 'controllers'] : ['general'], active: 'general', anchored });
     };
     const toggle = (label = 'Controllers') => evaluate(`(() => { ${option(label)}; return ${snapshot}; })()`);
     const release = async () => {

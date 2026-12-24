@@ -41,7 +41,7 @@ test('Build on a WebXR platform (Headset) hides MOUSE; Desktop, Station and Run 
     // Build on Headset (WebXR target): no MOUSE, neither as a tab nor as a stacked section.
     await choose('webxr', 'headset');
     await open('build');
-    assert.deepEqual(await sections(), { tabs: ['display'], stacked: ['general'] }, 'Headset has only the Runtime tab for its inputs');
+    assert.deepEqual(await sections(), { tabs: ['display', 'controllers'], stacked: ['general', 'controllers'] }, 'Headset has the Display tab and its Controllers tab for its inputs');
 
     // Build on Station (host target) and on Desktop: MOUSE is there.
     await choose(undefined, 'station');
@@ -93,9 +93,9 @@ test('BUILD shows the sections of its own platform; RUN and PUBLISH keep the Run
     // A Run platform nobody has chosen follows the app's saved platform, which Build changes; choosing it pins Run.
     const pinned = await evaluate(`fetch('/api/projects/launcher/active-run-slot').then(r => r.json()).then(slot => fetch('/api/projects/launcher/active-run-slot', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ platform: 'desktop', revision: slot.revision }) })).then(r => r.status)`);
     assert.equal(pinned, 200, 'Run is pinned to Desktop');
-    const headset = ['display'];
+    const headset = ['display', 'controllers'];
     await tab('publish'); await settled(full, 'RUN -> PUBLISH: the same sections');
-    await tab('build'); await platform('webxr:headset'); await settled(headset, 'BUILD (Headset): Runtime only; no Mouse or Hands');
+    await tab('build'); await platform('webxr:headset'); await settled(headset, 'BUILD (Headset): Display and Controllers only; no Mouse or Hands');
     await tab('publish'); await settled(full, 'BUILD (Headset) -> PUBLISH: Publish follows Run, not Build');
     await tab('build'); await until(`!!document.querySelector('[data-choice="webxr:headset"][aria-pressed="true"]')`, 'Build keeps Headset');
     await settled(headset, 'PUBLISH -> BUILD: Headset again');
