@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { withPostprocessing, pictures } from './helpers/postprocessing-browser.ts';
+import { BROWSER_STARTUP_MS } from './browser-launch.ts';
 const skip = !process.env.XRB_TEST_BROWSER;
 
-test('post-processing declared controls, paired numeric layout and preset reset to declared defaults', { skip, timeout: 60000 }, async () => {
+test('post-processing declared controls, paired numeric layout and preset reset to declared defaults', { skip, timeout: BROWSER_STARTUP_MS + 60000 }, async () => {
   await withPostprocessing(async browser => {
     const { evaluate } = browser;
     await pictures(browser, 'after');
@@ -26,7 +27,7 @@ test('post-processing declared controls, paired numeric layout and preset reset 
   });
 });
 
-test('arbitrary declaration defaults, any-step values, escaped metadata and passive visibility', { skip, timeout: 30000 }, async () => {
+test('arbitrary declaration defaults, any-step values, escaped metadata and passive visibility', { skip, timeout: BROWSER_STARTUP_MS + 30000 }, async () => {
   await withPostprocessing(async ({ evaluate }) => {
     await evaluate(`(async()=>{component.dispose();plugin.declaration.settings=[{key:'arbitrary',label:'<img src=x onerror="window.injected=true">',hint:'<b>Plain hint</b>',type:'number',min:-2,max:2,default:.12345}];component=mountMesh(root,options);await new Promise(r=>setTimeout(r,0))})()`);
     assert.equal(await evaluate(`root.querySelector('[data-mesh-field]').value`), '0.12345');
@@ -49,7 +50,7 @@ test('arbitrary declaration defaults, any-step values, escaped metadata and pass
   });
 });
 
-test('a missing prerequisite shows Prerequisite and leaves only Install and the setting that asks for it', { skip, timeout: 30000 }, async () => {
+test('a missing prerequisite shows Prerequisite and leaves only Install and the setting that asks for it', { skip, timeout: BROWSER_STARTUP_MS + 30000 }, async () => {
   await withPostprocessing(async browser => {
     const { evaluate } = browser;
     const remount = async (patch: string) => {
@@ -71,7 +72,7 @@ test('a missing prerequisite shows Prerequisite and leaves only Install and the 
   });
 });
 
-test('the layer switch moves and locks on click, never flashes back, and unlocks once the saved state matches', { skip, timeout: 30000 }, async () => {
+test('the layer switch moves and locks on click, never flashes back, and unlocks once the saved state matches', { skip, timeout: BROWSER_STARTUP_MS + 30000 }, async () => {
   await withPostprocessing(async browser => {
     const { evaluate } = browser;
     // A save that waits for the test and records enabled like the real server does.

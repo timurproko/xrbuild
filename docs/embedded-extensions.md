@@ -83,7 +83,8 @@ repopulate the new cache. A failed new factory stays unavailable rather than reu
 Preferences use an exclusive `xrb-plugins.json.lock` and atomic replacement. On Windows, a briefly blocked rename retries under that same lock and rechecks the saved revision before each attempt. Unknown saved fields survive; malformed,
 oversized (over 64 KiB), linked or concurrently changed state is preserved and rejected. Leftover locks require verifying
 the writer stopped before manual recovery. Out-of-band preferences/catalog/declaration and installed-runtime changes
-are detected automatically; idle refresh publishes publisher/packager discoveries as one pair. Busy work keeps its pinned
+are detected automatically, by page reads within 30 seconds and by the next action at once; idle refresh publishes
+publisher/packager discoveries as one pair. Busy work keeps its pinned
 implementations, but new consumers are blocked until refresh. New actions recheck discovery rather than trusting the UI
 poll interval. Changed already-executed JS/TS/package code requires an actual restart: imports cannot safely unload its
 transitive state. Tool source/route/runtime changes invalidate executing tools and require restart, never old-source fallback.
@@ -249,7 +250,7 @@ adding a control does not hide the status or move the centered pill's buttons. C
 suppressed on Apps, Hands and active-app headers; existing app/provider detail and genuinely truncated captions retain
 their useful tooltips. Extension status overrides follow the same policy and preserve the core detail.
 
-`host.ui` supplies shared `iconSvg`, the actual Apps `mountNameEditor`, `notify({id,title,message,tone})` toasts and
+`host.ui` supplies shared `iconSvg`, the one shared `mountNameEditor` (also drawn by the Apps sidebar), `notify({id,title,message,tone})` toasts and
 standard `confirm({title,message,ok,cancel,danger})`. A retired UI cancels its pending confirmations. Live extension
 hosting uses a panel-only stylesheet and is never activated on the local-only Design gallery/previews. The test-only
 `@xr-build/plugin-api/testing` entry exposes `withBrowser` for isolated owner browser tests using published contracts.

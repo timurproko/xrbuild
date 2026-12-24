@@ -7,6 +7,7 @@ import { createServer } from '../src/server.ts';
 import { freePort } from '../src/host-runner.ts';
 import { JobRunner } from '../src/jobs.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
+import { BROWSER_STARTUP_MS } from './browser-launch.ts';
 import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
 import { execFileSync } from 'node:child_process';
 import vm from 'node:vm';
@@ -68,7 +69,7 @@ test('HTTP source export is a job, opens output only on success and reports gate
 });
 
 // Control-panel spec: the project tools keep the manifest link and start a logged source export.
-test('project tools preserve JSON, keyboard dismissal and source export progress', { skip: !process.env.XRB_TEST_BROWSER || process.platform !== 'win32', timeout: 60000 }, async t => {
+test('project tools preserve JSON, keyboard dismissal and source export progress', { skip: !process.env.XRB_TEST_BROWSER || process.platform !== 'win32', timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
   const f = await fixture(t, { browser: true });
   await withBrowser(async ({ navigate, evaluate, send }) => {
     const until = async (expression: string) => { for (let i = 0; i < 100; i++) { if (await evaluate(expression)) return; await sleep(50); } assert.fail(expression); };
@@ -149,7 +150,7 @@ test('the admitted Headset settings are in the exported source, with simple rays
 });
 
 // Source-export contract: the ZIP uses what the Run surface shows at the time of the press.
-test('project tools export the admitted settings the page shows, once its own last edit is saved', { skip: !process.env.XRB_TEST_BROWSER || process.platform !== 'win32', timeout: 60000 }, async t => {
+test('project tools export the admitted settings the page shows, once its own last edit is saved', { skip: !process.env.XRB_TEST_BROWSER || process.platform !== 'win32', timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
   const f = await fixture(t, { browser: true }), bodies: unknown[] = [], exportSource = f.server.panel.sourceExport.bind(f.server.panel), client = runSettingsClient(f.server.url);
   f.server.panel.sourceExport = async (p, body) => { bodies.push(structuredClone(body)); return exportSource(p, body); };
   await withBrowser(async ({ navigate, evaluate }) => {
@@ -165,7 +166,7 @@ test('project tools export the admitted settings the page shows, once its own la
 
 // Intent: the owner asked that a running export's dialog be titled Exporting, and that the status bar show Exporting... with
 // a spinner, as it shows Rebuilding... and Updating..., so a person who closes the dialog still sees the export at work.
-test('a running source export is titled Exporting and shows Exporting... in the status bar after its dialog closes', { skip: !process.env.XRB_TEST_BROWSER || process.platform !== 'win32', timeout: 60000 }, async t => {
+test('a running source export is titled Exporting and shows Exporting... in the status bar after its dialog closes', { skip: !process.env.XRB_TEST_BROWSER || process.platform !== 'win32', timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
   const f = await fixture(t, { browser: true }), gate = Promise.withResolvers<void>();
   // The export's own work waits for the test, so its running state stays to be read; the page and the job feed are real.
   f.server.panel.sourceExport = async p => f.server.panel.jobs.start('source-export', p.id, 'export source: Source sample', () => gate.promise);

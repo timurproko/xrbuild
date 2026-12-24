@@ -230,10 +230,6 @@ finishedSetups = new Map();
 // Copy takes the full stored lines, phase prefixes included.
 installJobLogCopy($('#job-progress-copy'), () => readJobLog(location.origin, state.jobs.get(state.progressJobId), state.jobs.get(state.progressJobId)?.lines?.join('\n') ?? $('#job-progress-output').textContent));
 
-$('#job-progress-autoclose').checked = localStorage.getItem('panel.progressAutoclose') === '1';
-
-$('#job-progress-autoclose').addEventListener('change', (e) => localStorage.setItem('panel.progressAutoclose', e.target.checked ? '1' : '0'));
-
 $('#job-progress-close').addEventListener('click', () => $('#job-progress').close());
 
 $('#job-progress-cancel').addEventListener('click', action(async () => {

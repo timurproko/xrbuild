@@ -2,10 +2,11 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { componentSettingsFixture } from './component-settings.fixture.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
+import { BROWSER_STARTUP_MS } from './browser-launch.ts';
 
 // Settings' chevron switches between every section stacked (expanded) and one section at a time under tabs on the
 // header row (compact). Only the chevron toggles: the title, empty header space and the tabs never do.
-test('Settings folds to tabs of its sections, one section at a time; only the chevron toggles; the view and tab survive a reload', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+test('Settings folds to tabs of its sections, one section at a time; only the chevron toggles; the view and tab survive a reload', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
   const f = await componentSettingsFixture(t);
   await withBrowser(async ({ evaluate, navigate, send }) => {
     const until = async (expr: string, message = expr) => { for (let i = 0; i < 100; i++) { if (await evaluate(expr)) return; await sleep(50); } assert.fail(message); };
@@ -135,7 +136,7 @@ test('Settings folds to tabs of its sections, one section at a time; only the ch
   });
 });
 
-test('App and a library named App share one card and obsolete tab selections fall back to the first visible tab', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+test('App and a library named App share one card and obsolete tab selections fall back to the first visible tab', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
   const f = await componentSettingsFixture(t, {
     libraryName: 'App', launcher: { appSettings: [{ id: 'music', label: 'Music', type: 'toggle', default: true }] },
   });

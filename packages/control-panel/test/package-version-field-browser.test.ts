@@ -7,6 +7,7 @@ import { createServer } from '../src/server.ts';
 import type { Job } from '../src/jobs.ts';
 import { packager } from '@xr-build/desktop-package/testing';
 import { withBrowser, sleep } from './browser-fixture.ts';
+import { BROWSER_STARTUP_MS } from './browser-launch.ts';
 import { temporaryDirectory } from '@xr-build/test-runner/temp';
 
 /** The panel on a workspace holding one app whose Desktop package is at version 0.1.3, its 0.1.2 already built. */
@@ -28,7 +29,7 @@ async function versionFieldPanel(t: TestContext, prefix: string) {
   return { server, project, saved };
 }
 
-test('a package version set by hand stays through redraws and is saved for its platform', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+test('a package version set by hand stays through redraws and is saved for its platform', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
   const { server, saved } = await versionFieldPanel(t, 'version-field-browser');
   try {
     await withBrowser(async ({ navigate, evaluate, send }) => {
@@ -67,7 +68,7 @@ test('a package version set by hand stays through redraws and is saved for its p
 
 // Reported bug: after a package build the Package version box kept the version just built, and showed the next one only
 // once the platform tab was switched away and back.
-test('a finished package build shows the next package version on the Build tab without a tab switch', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+test('a finished package build shows the next package version on the Build tab without a tab switch', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
   const { server, project } = await versionFieldPanel(t, 'version-after-build');
   // The page's real Build request reaches the panel; only the build itself is stood in for. It waits for the test, then
   // leaves app.json as a finished build does: lastPackaged is the version built and version the next one.

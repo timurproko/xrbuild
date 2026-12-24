@@ -2,7 +2,8 @@
 // destinations a setting switches on, configuration forms with their Save buttons, and a publisher's sign-in. The page
 // controller (apps/plugin-manager.js) saves; it reads these forms by their data attributes and by `form=` links.
 import { Fragment, type ReactNode } from 'react';
-import { Badge, Field, Help, NumberInput, SelectField, Switch, tip } from './design-system/index.ts';
+import { Badge, Help, Switch, tip } from './design-system/index.ts';
+import { PropertyField, type Property } from './composites/index.ts';
 import { PublisherAccess } from './publisher-access.tsx';
 import { pluginConfigDrafts, settingsSaving, usePluginUi } from './plugin-ui.ts';
 import { choiceDependencies, configControlValue, configDisabled, configFormId, configGroupFields, configIsDirty, configValue, managerName, shownConfigFields, type Plugin, type PluginSetting } from '../plugin-model.js';
@@ -30,24 +31,24 @@ export function SavingSpinner({ id }: { id: string }) {
   return settingsSaving.has(id) ? <span className="xrb-spinner xrb-spinner-small xrb-spinner-accent settings-saving" role="status" aria-label="Saving" /> : null;
 }
 
-/** One setting's control: a switch, a dropdown, a shortcut field, a number or text field. `form` links it to a configuration form. */
-export function SettingControl({ setting, value, disabled, form, labelTitle }: { setting: PluginSetting; value: any; disabled: boolean; form?: string; labelTitle?: string }) {
-  const link = form ? { form } : {};
-  if (setting.type === 'boolean') {
-    return <Field label={setting.label} hint={setting.hint}><Switch name={setting.key} defaultChecked={!!value} disabled={disabled} {...link} /></Field>;
-  }
+/** What a plugin declares for one setting, as the shared setting renderer draws it. `form` links the control to a configuration form. */
+export function pluginProperty(setting: PluginSetting, value: any, disabled: boolean, form?: string): Property {
+  const common = { label: setting.label, name: setting.key, hint: setting.hint, disabled, attributes: form ? { form } : undefined };
+  if (setting.type === 'boolean') return { ...common, kind: 'boolean', checked: !!value };
   if (setting.type === 'select') {
     const options: string[] = setting.options.map((option: { value: string }) => option.value);
     const labels = Object.fromEntries(setting.options.map((option: { value: string; label: string }) => [option.value, option.label]));
     // What the last run actually used, right after the dropdown (the plugin reports it, e.g. the loaded library version).
     const after = setting.inUseText ? <span className="muted settings-in-use" data-setting-in-use="">{setting.inUseText}</span> : undefined;
-    return <SelectField label={setting.label} name={setting.key} value={value ?? ''} options={options} labels={labels} disabled={disabled} hint={setting.hint} after={after} attributes={link} />;
+    return { kind: 'select', select: { label: setting.label, hint: setting.hint, name: setting.key, value: value ?? '', options, labels, disabled, after, attributes: common.attributes } };
   }
-  const bounds = { min: setting.min, max: setting.max, step: setting.step };
-  const control = setting.type === 'number'
-    ? <NumberInput label={setting.label} name={setting.key} defaultValue={value ?? ''} {...bounds} disabled={disabled} {...link} />
-    : <input {...(setting.type === 'shortcut' ? { 'data-shortcut': '', inputMode: 'none', autoComplete: 'off', placeholder: 'Press shortcut keys' } : {})} type="text" name={setting.key} defaultValue={value ?? ''} disabled={disabled} {...link} />;
-  return <Field label={setting.label} hint={setting.hint}>{control}</Field>;
+  if (setting.type === 'number') return { ...common, kind: 'number', value: value ?? '', min: setting.min, max: setting.max, step: setting.step };
+  return { ...common, kind: 'text', value: value ?? '', shortcut: setting.type === 'shortcut' };
+}
+
+/** One setting's control: a switch, a dropdown, a shortcut field, a number or text field. */
+export function SettingControl({ setting, value, disabled, form }: { setting: PluginSetting; value: any; disabled: boolean; form?: string }) {
+  return <PropertyField property={pluginProperty(setting, value, disabled, form)} />;
 }
 
 function ChoiceControl({ plugin, setting, draft, ctx, form }: { plugin: Plugin; setting: PluginSetting; draft?: Record<string, unknown>; ctx: PluginContext; form: string }) {
@@ -55,8 +56,8 @@ function ChoiceControl({ plugin, setting, draft, ctx, form }: { plugin: Plugin; 
   const missing = (setting.dependsOn ?? []).map((key: string) => plugin.config.find((item: PluginSetting) => item.key === key)).filter((item: PluginSetting | undefined) => item && !dependencies[item.key]);
   const link = { form };
   if (missing.length) {
-    return <SelectField label={setting.label} name={setting.key} value={value ?? ''} options={value ? [value] : []} raw defaultLabel="None" disabled attributes={link}
-      hint={`Choose ${missing.map((item: PluginSetting) => item.label).join(' and ')} first.`} />;
+    return <PropertyField property={{ kind: 'select', select: { label: setting.label, name: setting.key, value: value ?? '', options: value ? [value] : [], raw: true, defaultLabel: 'None', disabled: true, attributes: link,
+      hint: `Choose ${missing.map((item: PluginSetting) => item.label).join(' and ')} first.` } }} />;
   }
   const disabled = configDisabled(plugin), entry = ctx.choice(plugin, setting);
   const options = entry?.options ?? [], offered = options.some(option => option.value === value);
@@ -66,9 +67,9 @@ function ChoiceControl({ plugin, setting, draft, ctx, form }: { plugin: Plugin; 
   const labels = Object.fromEntries([...options.map(option => [option.value, option.label]), ...(stale ? [[value, `${value} (not offered)`]] : [])]);
   const details = Object.fromEntries(options.filter(option => option.detail).map(option => [option.value, option.detail!]));
   const hint = entry?.problem || (stale ? 'This saved value is no longer offered. Choose another one.' : setting.hint);
-  return <SelectField label={setting.label} name={setting.key} value={value ?? ''} options={values} labels={labels} details={details} raw defaultLabel={options.length ? 'Choose…' : 'None'}
-    disabled={disabled || !!entry?.loading || !values.length} busyLabel={entry?.loading ? 'Loading…' : null} hint={hint}
-    attributes={link} buttonAttributes={stale ? { 'aria-invalid': true, 'data-choice-stale': '' } : undefined} />;
+  return <PropertyField property={{ kind: 'select', select: { label: setting.label, name: setting.key, value: value ?? '', options: values, labels, details, raw: true, defaultLabel: options.length ? 'Choose…' : 'None',
+    disabled: disabled || !!entry?.loading || !values.length, busyLabel: entry?.loading ? 'Loading…' : null, hint,
+    attributes: link, buttonAttributes: stale ? { 'aria-invalid': true, 'data-choice-stale': '' } : undefined } }} />;
 }
 
 /** A configuration field belongs to its group's own form, so typing never triggers the instant runtime-settings save. */

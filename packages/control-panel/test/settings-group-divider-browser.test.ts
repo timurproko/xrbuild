@@ -5,9 +5,10 @@ import {test} from 'node:test';
 import {createServer} from '../src/server.ts';
 import {freePort} from '../src/host-runner.ts';
 import {withBrowser} from './browser-fixture.ts';
+import { BROWSER_STARTUP_MS } from './browser-launch.ts';
 import {onTeardown,temporaryDirectory} from '@xr-build/test-runner/temp';
 
-test('Theme has no Cursor beside it (Cursor is per app); plugin groups keep their dividers and field spacing', {skip:!process.env.XRB_TEST_BROWSER,timeout:60000}, async t=>{
+test('Theme has no Cursor beside it (Cursor is per app); plugin groups keep their dividers and field spacing', {skip:!process.env.XRB_TEST_BROWSER,timeout:BROWSER_STARTUP_MS + 60000}, async t=>{
   const root=await temporaryDirectory(t,{prefix:'settings-divider'}),core=path.join(root,'core'),plugin=path.join(root,'plugins/mock-input');
   await fs.mkdir(core);await fs.mkdir(plugin,{recursive:true});
   await fs.writeFile(path.join(plugin,'xrb-plugin.json'),JSON.stringify({title:'Mock settings',type:'input',version:'1.0.0',settings:[

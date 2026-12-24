@@ -7,8 +7,9 @@ import { REPO } from '../src/env.ts';
 import { freePort } from '../src/host-runner.ts';
 import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
 import { withBrowser, sleep } from './browser-fixture.ts';
+import { BROWSER_STARTUP_MS } from './browser-launch.ts';
 
-test('Hands keeps the open Recordings selection across navigation and late registration', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+test('Hands keeps the open Recordings selection across navigation and late registration', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
   const workspace = await temporaryDirectory(t, { prefix: 'extension-navigation' });
   const server = createServer({ repo: REPO, workspace, port: await freePort() });
   server.panel.nativeProviders = async () => ({ providers: [], error: null, rejected: [] });

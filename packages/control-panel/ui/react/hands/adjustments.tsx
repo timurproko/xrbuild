@@ -4,6 +4,7 @@
 import type { ReactNode } from 'react';
 import { drawInto } from '../draw.tsx';
 import { Field } from '../design-system/index.ts';
+import { MenuItem } from '../composites/index.ts';
 
 interface NumberSpec { key: string; label: string; min: number; max: number; step: number; swatch?: { key: string; label: string } }
 
@@ -92,8 +93,8 @@ export function AdjustmentTabs({ prefix, setup }: { prefix: string; setup: boole
 export function ColorMenuItems(): ReactNode {
   return (
     <>
-      <button type="button" role="menuitem" data-color-action="copy">Copy color</button>
-      <button type="button" role="menuitem" data-color-action="paste">Paste color</button>
+      <MenuItem data-color-action="copy">Copy color</MenuItem>
+      <MenuItem data-color-action="paste">Paste color</MenuItem>
     </>
   );
 }

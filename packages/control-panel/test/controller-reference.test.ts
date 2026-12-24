@@ -4,6 +4,7 @@ import fs from 'node:fs/promises';
 import test from 'node:test';
 import { componentSettingsFixture } from './component-settings.fixture.ts';
 import { withBrowser } from './browser-fixture.ts';
+import { BROWSER_STARTUP_MS } from './browser-launch.ts';
 import { buildPrerequisiteResources } from '../src/prerequisite-resources.ts';
 
 const read = async (name: string) => (await fs.readFile(new URL('../ui/'+name, import.meta.url),'utf8')).replace(/\r\n/g,'\n');
@@ -46,7 +47,7 @@ test('controller reference assets stay out of customer prerequisite payloads', a
   }
 });
 
-test('the actual loader renders distinct hands, stable input aliases and independent clip references', { skip: !process.env.XRB_TEST_BROWSER, timeout:30000 }, async t => {
+test('the actual loader renders distinct hands, stable input aliases and independent clip references', { skip: !process.env.XRB_TEST_BROWSER, timeout:BROWSER_STARTUP_MS + 30000 }, async t => {
   const f = await componentSettingsFixture(t);
   await withBrowser(async ({navigate,evaluate}) => {
     await navigate(f.server.url,`!!document.querySelector('#detail')`);

@@ -1,42 +1,12 @@
 import { useLayoutEffect, useRef, type ReactNode } from 'react';
-import { Card, CardHeading, ColorField, Field, FoldingTabControls, Grid, Help, NumberInput, NumberSlider, SelectField, Switch, packFields, tip } from '../design-system/index.ts';
+import { Card, CardHeading, FoldingTabControls, Grid, Help, packFields } from '../design-system/index.ts';
+import { PropertyField, type Property } from '../composites/index.ts';
 import { useFoldingTabs } from '../folding-tabs.ts';
 import type { SettingsModel } from '../types.ts';
 import type { AppControl, LibraryField } from '../types.ts';
 
-function Control({ control }: { control: AppControl }) {
-  if (control.kind === 'select') return <SelectField {...control.select} />;
-  const { label, name, title } = control;
-  if (control.kind === 'switch') {
-    return <Field label={label}><Switch hint={title} name={name} aria-label={label} defaultChecked={control.checked} disabled={control.disabled} /></Field>;
-  }
-  if (control.kind === 'text') {
-    return (
-      <Field label={label} error={control.error}>
-        <input type="text" data-app-setting-text="" name={name} aria-label={label} {...tip(title)} defaultValue={control.value} maxLength={control.maxLength}
-          inputMode={control.url ? 'url' : undefined} aria-invalid={control.error ? true : undefined} disabled={control.disabled} />
-      </Field>
-    );
-  }
-  const bounds = { min: control.min, max: control.max, step: control.step };
-  if (control.kind === 'range') {
-    const shown = `${control.value}${control.unit}`;
-    const locked = control.disabled ? tip(title) : {};
-    // The number is the form field; the unnamed slider mirrors it (wireNumberSlider), as the panel's number slider does.
-    // The stepper already shows the number, so the slider's end shows only the unit, and nothing when there is none.
-    return (
-      <Field as="div" label={label} error={control.error}>
-        <NumberSlider className="app-setting-range-row" label={label} name={name} {...bounds} defaultValue={control.value} required disabled={control.disabled} invalid={!!control.error} unit={control.unit || undefined} unitProps={{ 'data-app-setting-value': '' }}
-          numberProps={{ 'aria-label': `${label} value`, ...locked }} sliderProps={{ 'data-app-setting-range': control.unit, 'aria-valuetext': control.unit ? shown : undefined, ...locked }} />
-      </Field>
-    );
-  }
-  return <Field label={label} error={control.error}><NumberInput label={label} name={name} aria-label={label} aria-invalid={control.error ? true : undefined} {...tip(title)} {...bounds} defaultValue={control.value} required disabled={control.disabled} /></Field>;
-}
-
-function LibraryControl({ field }: { field: LibraryField }) {
-  return field.kind === 'color' ? <ColorField label={field.label} name={field.name} value={field.value} error={field.error} /> : <SelectField {...field.select} />;
-}
+/** An App setting as a property: the script that saves a text input finds it by data-app-setting-text, and a number is always required. */
+const appProperty = (control: AppControl): Property => control.kind === 'text' ? { ...control, attributes: { 'data-app-setting-text': '' } } : control.kind === 'number' ? { ...control, required: true } : control;
 
 type SectionFrame = { id: string; className: string; hidden: boolean; role?: 'tabpanel'; 'aria-labelledby'?: string; 'data-app-section': string };
 
@@ -74,14 +44,14 @@ export function AppCard({ model, host }: { model: SettingsModel; host: HTMLEleme
     <section key={section.key} {...frame} className={`${frame.className} app-own-settings`}>
       {!first ? <h3 className="xrb-section-label">{index === 0 ? APP_TITLE : section.title}</h3> : null}
       <Grid className="settings-grid">{packFields(section.controls.map(control => ({
-        key: control.kind === 'select' ? control.select.name : control.name, compact: control.kind === 'switch' || control.kind === 'number', node: <Control control={control} />,
+        key: control.kind === 'select' ? control.select.name : control.name, compact: control.kind === 'boolean' || control.kind === 'number', node: <PropertyField property={appProperty(control)} />,
       })))}</Grid>
     </section>
   ) });
   for (const library of libraries) sections.push({ key: libraryKey(library.id), title: library.title, draw: (frame, first) => (
     <section key={library.id} {...frame} data-settings-library={library.id}>
       {!first ? <h3 className="xrb-section-label">{library.title}</h3> : null}
-      <Grid className="settings-grid">{library.fields.map(field => <LibraryControl key={field.kind === 'select' ? field.select.name : field.name} field={field} />)}</Grid>
+      <Grid className="settings-grid">{library.fields.map(field => <PropertyField key={field.kind === 'select' ? field.select.name : field.name} property={field} />)}</Grid>
     </section>
   ) });
   if (controllers) sections.push({ key: 'controllers', title: 'Controllers', draw: frame => <Controllers key="controllers" model={model} frame={frame} /> });

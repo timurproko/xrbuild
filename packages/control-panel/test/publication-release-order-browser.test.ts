@@ -6,8 +6,9 @@ import { temporaryDirectory } from '@xr-build/test-runner/temp';
 import { createServer } from '../src/server.ts';
 import { freePort } from '../src/host-runner.ts';
 import { sleep, withBrowser } from './browser-fixture.ts';
+import { BROWSER_STARTUP_MS } from './browser-launch.ts';
 
-test('release history orders versions by age and marks live and requested releases separately', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+test('release history orders versions by age and marks live and requested releases separately', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
   const workspace = await temporaryDirectory(t, { prefix: 'release-order' });
   const project = path.join(workspace, 'projects/Apps/sample');
   await fs.mkdir(path.join(project, 'dist'), { recursive: true });

@@ -6,8 +6,9 @@ import { temporaryDirectory } from '@xr-build/test-runner/temp';
 import { createServer } from '../src/server.ts';
 import { freePort } from '../src/host-runner.ts';
 import { sleep, withBrowser } from './browser-fixture.ts';
+import { BROWSER_STARTUP_MS } from './browser-launch.ts';
 
-test('a duplicate section name needs acknowledgement and cannot be dismissed with Escape', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+test('a duplicate section name needs acknowledgement and cannot be dismissed with Escape', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
   const workspace = await temporaryDirectory(t, { prefix: 'section-duplicate-dialog' });
   for (const [section, name] of [['Demos', 'example'], ['Unsorted', 'loose']]) {
     const dir = path.join(workspace, 'projects', section, name);

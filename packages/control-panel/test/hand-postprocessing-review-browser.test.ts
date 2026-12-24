@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { withPostprocessing } from './helpers/postprocessing-browser.ts';
+import { BROWSER_STARTUP_MS } from './browser-launch.ts';
 import { handProfile, HAND_APPEARANCE_DEFAULTS } from '@app/runtime/core';
 const skip = !process.env.XRB_TEST_BROWSER;
 type Browser = Parameters<Parameters<typeof withPostprocessing>[0]>[0];
@@ -23,7 +24,7 @@ async function beginMinus(browser: Browser, selector: string) {
   assert.equal(await browser.evaluate(`document.querySelector(${JSON.stringify(selector)}).validity.badInput`), true, 'Chrome holds an incomplete minus, not a valid assigned value');
 }
 
-for (const next of ['', 'workspace:other/surface']) test(`completed settings drain before queued selection ${next || 'None'}`, { skip, timeout: 30000 }, async () => {
+for (const next of ['', 'workspace:other/surface']) test(`completed settings drain before queued selection ${next || 'None'}`, { skip, timeout: BROWSER_STARTUP_MS + 30000 }, async () => {
   await withPostprocessing(async browser => {
     const { evaluate } = browser;
     await evaluate(`const other=structuredClone(plugin);other.owner='workspace:other';other.label='Other surface';snapshot.plugins.push(other);component.refresh(snapshot);window.release=null;window.saveGate=()=>new Promise(r=>release=r);const f=root.querySelector('[data-mesh-field="detail"]');f.value='.7';f.dispatchEvent(new Event('change',{bubbles:true}))`);
@@ -41,7 +42,7 @@ for (const next of ['', 'workspace:other/surface']) test(`completed settings dra
   });
 });
 
-test('completed settings for several plugins drain without losing the final requested selection', { skip, timeout: 30000 }, async () => {
+test('completed settings for several plugins drain without losing the final requested selection', { skip, timeout: BROWSER_STARTUP_MS + 30000 }, async () => {
   await withPostprocessing(async browser => {
     const { evaluate } = browser;
     await evaluate(`const other=structuredClone(plugin);other.owner='workspace:other';other.label='Other surface';snapshot.plugins.push(other);component.refresh(snapshot);window.release=null;window.saveGate=()=>new Promise(r=>release=r);const f=root.querySelector('[data-mesh-field="detail"]');f.value='.7';f.dispatchEvent(new Event('change',{bubbles:true}))`);
@@ -56,7 +57,7 @@ test('completed settings for several plugins drain without losing the final requ
   });
 });
 
-for (const refresh of ['none', 'poll', 'unrelated completion']) test(`real keyboard partial number survives ${refresh} in post-processing`, { skip, timeout: 30000 }, async () => {
+for (const refresh of ['none', 'poll', 'unrelated completion']) test(`real keyboard partial number survives ${refresh} in post-processing`, { skip, timeout: BROWSER_STARTUP_MS + 30000 }, async () => {
   await withPostprocessing(async browser => {
     const selector = '[data-mesh-field="detail"]';
     await browser.evaluate(`component.dispose();plugin.declaration.settings[0].min=-2;plugin.declaration.settings[0].max=2;component=mountMesh(root,options)`);
@@ -80,7 +81,7 @@ for (const refresh of ['none', 'poll', 'unrelated completion']) test(`real keybo
   });
 });
 
-for (const refresh of ['none', 'poll', 'unrelated completion']) test(`real keyboard partial number survives ${refresh} in adjustments`, { skip, timeout: 30000 }, async () => {
+for (const refresh of ['none', 'poll', 'unrelated completion']) test(`real keyboard partial number survives ${refresh} in adjustments`, { skip, timeout: BROWSER_STARTUP_MS + 30000 }, async () => {
   await withPostprocessing(async browser => {
     await browser.evaluate(`(async()=>{component.dispose();const {mountHandAdjustments}=await import('/hands-adjustments.js');snapshot={revision:'a'.repeat(64),registryRevision:'registry',profile:${JSON.stringify(handProfile())},appearanceDefaults:${JSON.stringify(HAND_APPEARANCE_DEFAULTS)}};window.component=mountHandAdjustments(root,{load:async()=>structuredClone(snapshot),apply:async body=>{requests.push(structuredClone(body));if(window.saveGate)await saveGate();snapshot={...snapshot,profile:body.profile,revision:String.fromCharCode(97+requests.length).repeat(64)};return structuredClone(snapshot)}});component.refresh(snapshot)})()`);
     if (refresh === 'unrelated completion') {

@@ -4,8 +4,9 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { componentSettingsFixture } from './component-settings.fixture.ts';
 import { sleep, withBrowser } from './browser-fixture.ts';
+import { BROWSER_STARTUP_MS } from './browser-launch.ts';
 
-test('icon menu keeps its palette choice and changes actions for a custom image', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+test('icon menu keeps its palette choice and changes actions for a custom image', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
   const fixture = await componentSettingsFixture(t, { plain: { icon: 'icon.png' } });
   const source = path.resolve(import.meta.dirname, '../../../embedded/projects/core/launcher/icon.png');
   const custom = path.join(fixture.plain, 'icon.png');

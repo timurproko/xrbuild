@@ -2,8 +2,9 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { componentSettingsFixture } from './component-settings.fixture.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
+import { BROWSER_STARTUP_MS } from './browser-launch.ts';
 
-test('retiring a dragged contribution cancels the drop and releases unrelated drags', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+test('retiring a dragged contribution cancels the drop and releases unrelated drags', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
   const f = await componentSettingsFixture(t);
   await withBrowser(async ({ evaluate, navigate }) => {
     await navigate(f.server.url, `!!document.querySelector('#activity-jobs-tab')`);
@@ -34,7 +35,7 @@ test('retiring a dragged contribution cancels the drop and releases unrelated dr
   });
 });
 
-test('every tab strip reorders by drag and drop; the order is remembered per page and strip', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+test('every tab strip reorders by drag and drop; the order is remembered per page and strip', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
   const f = await componentSettingsFixture(t);
   await withBrowser(async ({ evaluate, navigate, send }) => {
     const until = async (expr: string) => { for (let i = 0; i < 100; i++) { if (await evaluate(expr)) return; await sleep(50); } assert.fail(expr); };

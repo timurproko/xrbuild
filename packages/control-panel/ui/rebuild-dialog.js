@@ -8,17 +8,10 @@ import {toast} from './toast.js';
 import {announceUpdateNotice, repoLabel, updateDetails} from './update-notice.js';
 import {displayJobLines, failureSummary, queuedJobText, stageProgress} from './job-lines.js';
 
-export const REBUILD_AUTOCLOSE_KEY = 'panel.rebuildAutoclose';
 const controllers = new WeakMap();
 // Reserve the whole interaction, including slow prerequisite checks, before another click can queue work.
 const maintenance = new Map();
 
-function storedAutoclose(storage) {
-  try { return storage?.getItem(REBUILD_AUTOCLOSE_KEY) === '1'; } catch { return false; }
-}
-function saveAutoclose(storage, checked) {
-  try { storage?.setItem(REBUILD_AUTOCLOSE_KEY, checked ? '1' : '0'); } catch { /* Storage can be unavailable in a restricted tool page. */ }
-}
 function safePanelOrigin(value) {
   try {
     const url = new URL(value);
@@ -267,7 +260,7 @@ export function rebuildProgressDialog({document: documentRef = globalThis.docume
   dialog.dataset.xrbRebuildDialog = '';
   dialog.setAttribute('aria-labelledby', `${idPrefix}-rebuilding-title`);
   dialog.setAttribute('aria-describedby', `${idPrefix}-rebuilding-message`);
-  const disposeMarkup = requireConsoleViews().drawRebuildDialog(dialog, idPrefix);
+  const disposeMarkup = requireConsoleViews().drawRebuildDialog(dialog, idPrefix, storage);
   const status = dialog.querySelector('[data-xrb-rebuild-status]');
   const title = dialog.querySelector('[data-xrb-rebuild-title]');
   const message = dialog.querySelector('[data-xrb-rebuild-message]');
@@ -303,8 +296,6 @@ export function rebuildProgressDialog({document: documentRef = globalThis.docume
   // The close event arrives later: a close that asked for no restart is remembered until then, even if the dialog reopens.
   dialog.addEventListener('close', () => { if (skipCloseRestart) { skipCloseRestart = false; return; } if (dialog.open || !restartOnClose) return; restartOnClose = false; void recovery.restart?.(); });
 
-  autoclose.checked = storedAutoclose(storage);
-  autoclose.addEventListener('change', () => saveAutoclose(storage, autoclose.checked));
   close.addEventListener('click', () => dialog.close());
   // The corner X (and Escape) only hides the dialog: the job keeps running and stays in Jobs.
   dialog.querySelector('[data-xrb-rebuild-x]').addEventListener('click', () => dialog.close());

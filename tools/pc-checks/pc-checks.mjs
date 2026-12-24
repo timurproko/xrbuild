@@ -19,6 +19,13 @@ const SETTLE_S = 10;
 const EYE_WIDTH_S = 40;
 // Each Scene detail level is held this long, with the same settling and 30 s of readings.
 const SCENE_S = 40;
+// A hand tracker's first start on TensorRT builds its models' engines for 1.5 to 4 minutes, and closing the app meanwhile
+// throws that build away, so a check waits this long for hand tracking before it gives up.
+export const HANDS_WAIT_S = 360;
+// The host's hand timeline covers the first 60 s of a run, and a tracker with built engines runs about 6 s after the
+// host starts. A timeline run whose hand tracking ran this long after the app started restarts once, so its timeline
+// holds tracked hands for most of its 60 s, not for a few seconds at its end or none.
+export const HANDS_LATE_S = 15;
 
 // `seconds` is the default of --seconds for the checks that take it; `about` names the length the run will use.
 export const CHECKS = [
@@ -100,7 +107,7 @@ export function logFileFor(check, outFolder, startedAt) {
 // ---------------------------------------------------------------------------------------------------------------
 // The log: every line goes to the console and to the file at once, so a run that stops halfway still leaves its log.
 
-class RunLog {
+export class RunLog {
   constructor(file) {
     this.file = file;
     fs.mkdirSync(path.dirname(file), { recursive: true });
@@ -230,7 +237,22 @@ function coreVersion(core) {
 // ---------------------------------------------------------------------------------------------------------------
 // One run of the app: start it, hold phases while sampling its status, close it and collect its logs.
 
-class AppRun {
+const HAND_STOPS = { 'needs-setup': 'needs setup', failed: 'failed' };
+
+/**
+ * What a check does with the hand tracking a run's status reports: measure ('ready'), wait ('wait') or stop ('stop'),
+ * with the words to show. The host's handState is off without a hand input; handText is the tracker's latest status
+ * line, which panels from before it leave out. A missing camera is waited for, as the tracker itself waits for it.
+ */
+export function handReadiness(status) {
+  const state = status?.handState, text = status?.handText || null;
+  if (state === undefined || state === 'running') return { kind: 'ready', text: text ?? 'running' };
+  if (state === 'off') return { kind: 'ready', text: 'This run has no hand input, so its hand rates stay at zero.' };
+  if (state === 'starting' || state === 'device-missing') return { kind: 'wait', text: text ?? (state === 'starting' ? 'starting' : 'a camera is missing') };
+  return { kind: 'stop', text: `Hand tracking ${HAND_STOPS[state] ?? state}: ${text ?? 'the tracker gave no reason'}. The check needs a tracked hand: run it again once hands work when you run the app in XR Build.` };
+}
+
+export class AppRun {
   constructor({ port, project, label, workspace }, log) {
     this.port = port; this.project = project; this.label = label; this.workspace = workspace; this.log = log;
     this.id = project ? String(project.id).split('/').map(encodeURIComponent).join('/') : null;
@@ -245,14 +267,23 @@ class AppRun {
   state() { return api(this.port, 'GET', '/api/run/state'); }
 
   async stopAny() {
-    let state = await this.state();
+    const state = await this.state();
     if (state.phase === 'idle') return;
     this.note(state.projectId === this.project?.id ? `${this.label} is already running; closing it so the check starts with a fresh run.` : `Closing ${state.projectName ?? state.projectId}, which XR Build is running.`);
-    await api(this.port, 'POST', '/api/run/stop', {});
-    for (let i = 0; i < 60 && (state = await this.state()).phase !== 'idle'; i++) await sleep(500);
+    await this.stopRun();
   }
 
-  async start({ handTimeline }) {
+  /** Asks the panel to stop the app it runs and waits up to 30 s for it to close. */
+  async stopRun() {
+    await api(this.port, 'POST', '/api/run/stop', {});
+    for (let i = 0; i < 60 && (await this.state()).phase !== 'idle'; i++) await sleep(500);
+  }
+
+  /**
+   * Starts the app with its saved Run settings and returns once its hand tracking runs. With the hand timeline, a run
+   * whose hand tracking ran late starts once more: a TensorRT build it waited for is kept, so the tracker runs at once.
+   */
+  async start({ handTimeline }, again = false) {
     this.timeline = { id: null, phase: null };
     await this.stopAny();
     const view = await api(this.port, 'GET', `/api/projects/${this.id}/portable-run`);
@@ -286,6 +317,43 @@ class AppRun {
     const s = this.first;
     this.note(`${this.label} is running: ${s.stereo ? '3D' : '2D'}, ${s.eyeW}x${s.eyeH} per eye, page limit ${s.pageFpsCap ?? '-'} fps.`);
     this.note(`Its saved Sync render with tracking: ${s.frameGovernor === undefined ? 'not switchable in this run' : s.frameGovernor ? 'On' : 'Off'}, Render ${s.frameGovernorMinFps ?? '-'}, Tracking ${s.frameGovernorTargetHz ?? '-'}, Rate step ${s.frameGovernorStepFps ?? '-'}.`);
+    await this.waitForHands();
+    // The panel's start time is the timeline's clock: the host starts its 60 s as the panel starts it.
+    const late = this.startedMs === null ? 0 : Math.floor((Date.now() - this.startedMs) / 1000);
+    if (handTimeline && late >= HANDS_LATE_S && !again) {
+      this.note(`Restarting ${this.label} once: its hand tracking ran ${late} s after it started, and the 60-second hand timeline counts from the start.`);
+      await this.stopRun();
+      await this.start({ handTimeline }, true);
+    }
+  }
+
+  /**
+   * Waits for the app's hand tracking to run, saying each new status the tracker gives meanwhile (a TensorRT first start
+   * says how long its build takes). Throws when the tracker reports a failure, the app stops or HANDS_WAIT_S pass. The
+   * app keeps running throughout: closing it would throw away a TensorRT build.
+   */
+  async waitForHands() {
+    const begun = Date.now();
+    let said = null, kept = -10;
+    for (;;) {
+      const state = await this.state();
+      if (state.phase !== 'running' || state.projectId !== this.project.id) throw new Error(`${this.label} stopped while its hand tracking was starting. ${(state.last?.lines ?? []).slice(-5).join(' | ')}`);
+      const s = state.status ?? {}, hands = handReadiness(s), waited = Math.floor((Date.now() - begun) / 1000);
+      if (hands.kind === 'stop') throw new Error(hands.text);
+      if (hands.kind === 'ready') {
+        this.log.clearProgress();
+        this.note(s.handState === 'off' ? hands.text : `Hand tracking runs${waited ? ` after ${waited} s` : ''}: ${hands.text}`);
+        return;
+      }
+      if (waited >= HANDS_WAIT_S) throw new Error(`Hand tracking did not start within ${HANDS_WAIT_S / 60} minutes. Its last status: ${hands.text}`);
+      // The tracker repeats its preparing status with the seconds so far: say it again only when its words change.
+      const words = hands.text.replace(/\d+/g, '#');
+      if (words !== said) { said = words; this.note(`Waiting for hand tracking: ${hands.text}`); }
+      const keep = waited >= kept + 10;
+      if (keep) kept = waited - (waited % 10);
+      this.log.progress(`Waiting for hand tracking: ${waited} s, at most ${HANDS_WAIT_S} s`, keep);
+      await sleep(1000);
+    }
   }
 
   /** Holds one phase for `seconds`, sampling page fps and hand rate every second, with a countdown on screen. */
@@ -298,13 +366,14 @@ class AppRun {
       const t = state.handTimeline;
       if (t && t.projectId === this.project.id) { this.timeline.id = t.id; this.timeline.phase = t.phase; }
       const elapsed = Math.floor((Date.now() - begun) / 1000), s = state.status ?? {};
-      samples.push({ t: elapsed, pageFps: s.pageFps ?? null, frameMs: s.frameMs ?? null, handsHz: s.handsHz ?? null, hands: s.hands ?? null, handState: s.handState ?? '', eyeW: s.eyeW ?? null, eyeH: s.eyeH ?? null });
+      samples.push({ t: elapsed, pageFps: s.pageFps ?? null, frameMs: s.frameMs ?? null, handsHz: s.handsHz ?? null, hands: s.hands ?? null, handState: s.handState ?? '', handText: s.handState === 'running' ? null : s.handText ?? null, eyeW: s.eyeW ?? null, eyeH: s.eyeH ?? null });
       const line = `${name}: ${elapsed} of ${seconds} s | page ${fmt(s.pageFps)} fps | hands ${fmt(s.handsHz)} fps | ${s.hands ?? 0} hand(s) seen`;
       const keep = elapsed >= kept + 10;
       if (keep) kept = elapsed - (elapsed % 10);
       this.log.progress(line, keep);
       if (!nudged && elapsed >= 10 && !samples.some(x => x.hands > 0)) {
-        this.log.say(`[${clock()}] No hand seen yet. Hold one hand in front of the cameras and keep it moving.`);
+        const tracking = s.handState === undefined || s.handState === 'running';
+        this.log.say(`[${clock()}] No hand seen yet. ${tracking ? 'Hold one hand in front of the cameras and keep it moving.' : `Hand tracking is ${s.handState}: ${s.handText ?? 'the tracker gave no reason'}.`}`);
         nudged = true;
       }
       await sleep(1000);
@@ -370,10 +439,7 @@ class AppRun {
       try { panelLines = ((await api(this.port, 'GET', '/api/run')).log ?? []).filter(line => line.startsWith('[panel]')); } catch { panelLines = []; }
     }
     if (this.started) {
-      try {
-        await api(this.port, 'POST', '/api/run/stop', {});
-        for (let i = 0; i < 60 && (await this.state()).phase !== 'idle'; i++) await sleep(500);
-      } catch (error) { this.note(`Could not close ${this.label}: ${error.message}`); }
+      try { await this.stopRun(); } catch (error) { this.note(`Could not close ${this.label}: ${error.message}`); }
     }
     // Before this run started the app, host.log still holds an earlier run.
     return { panelLines, hostLines: this.started ? await readHostLog() : null };
@@ -405,9 +471,9 @@ function phaseSummary(phase) {
   return `${phase.name.padEnd(9)} page ${fmt(median(page))} fps (lowest ${fmt(lowest(page))}) | hands ${fmt(median(hands))} fps (lowest ${fmt(lowest(hands))}) | a hand seen in ${seen} of ${phase.samples.length} s`;
 }
 
-function sampleTable(phase) {
+export function sampleTable(phase) {
   return [`${phase.name}, every second: s | page fps | hand fps | hands | hand state`,
-    ...phase.samples.map(s => `${String(s.t).padStart(4)} | ${fmt(s.pageFps).padStart(6)} | ${fmt(s.handsHz).padStart(6)} | ${s.hands ?? '-'} | ${s.handState}`)];
+    ...phase.samples.map(s => `${String(s.t).padStart(4)} | ${fmt(s.pageFps).padStart(6)} | ${fmt(s.handsHz).padStart(6)} | ${s.hands ?? '-'} | ${s.handState}${s.handText ? `: ${s.handText}` : ''}`)];
 }
 
 // Hosts name tracking rates in fps; hosts built before that change wrote Hz.

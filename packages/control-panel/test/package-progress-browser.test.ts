@@ -7,9 +7,10 @@ import { createServer } from '../src/server.ts';
 import { packager } from '@xr-build/desktop-package/testing';
 import type { JobContext } from '../src/jobs.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
+import { BROWSER_STARTUP_MS } from './browser-launch.ts';
 import { temporaryDirectory } from '@xr-build/test-runner/temp';
 
-test('the package dialog keeps its pipeline (X/4) through the archive and names the current activity with its count', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+test('the package dialog keeps its pipeline (X/4) through the archive and names the current activity with its count', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
   const repo = path.resolve(import.meta.dirname, '../../..');
   const workspace = await temporaryDirectory(t, { prefix: 'package-progress-browser' });
   const project = path.join(workspace, 'projects/Apps/progress');

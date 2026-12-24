@@ -6,9 +6,10 @@ import { createServer } from '../src/server.ts';
 import { REPO } from '../src/env.ts';
 import { freePort } from '../src/host-runner.ts';
 import { withBrowser } from './browser-fixture.ts';
+import { BROWSER_STARTUP_MS } from './browser-launch.ts';
 import { temporaryDirectory } from '@xr-build/test-runner/temp';
 
-test('Calibration uses shared loading, aligned controls and no purpose copy', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+test('Calibration uses shared loading, aligned controls and no purpose copy', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
   const workspace = await temporaryDirectory(t, { prefix: 'calibration-polish' }), port = await freePort();
   const app = createServer({ repo: REPO, workspace, port });
   await new Promise<void>(resolve => app.server.listen(port, '127.0.0.1', resolve));

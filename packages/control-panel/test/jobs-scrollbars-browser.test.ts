@@ -5,9 +5,10 @@ import { test } from 'node:test';
 import { createServer } from '../src/server.ts';
 import { freePort } from '../src/host-runner.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
+import { BROWSER_STARTUP_MS } from './browser-launch.ts';
 import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
 
-test('Jobs overlays target only usable visible overflow across output, tabs, updates and page switches', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+test('Jobs overlays target only usable visible overflow across output, tabs, updates and page switches', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
   const root = await temporaryDirectory(t, { prefix: 'jobs-scroll' }), core = path.join(root, 'core');
   await fs.mkdir(core); await fs.mkdir(path.join(root, 'projects/unsorted/sample'), { recursive: true });
   await fs.writeFile(path.join(root, 'projects/unsorted/sample/xrb-project.json'), JSON.stringify({ name: 'Sample', kind: 'app' }));

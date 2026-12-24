@@ -9,6 +9,7 @@ import { saveHandsState, readHandsState, saveHandAdjustments } from '../src/hand
 import { HAND_APPEARANCE_DEFAULTS } from '@app/runtime/core';
 import { temporaryDirectory } from '@xr-build/test-runner/temp';
 import { withBrowser, sleep } from './browser-fixture.ts';
+import { BROWSER_STARTUP_MS } from './browser-launch.ts';
 
 const numeric = [
   ['offsetMm.x', -150, 150, 1], ['offsetMm.y', -150, 150, 1], ['offsetMm.z', -150, 150, 1],
@@ -22,7 +23,7 @@ async function until(evaluate: (s: string) => Promise<any>, expression: string) 
   assert.fail(expression);
 }
 
-test('all numeric adjustments pair with sliders, retain commit timing and fit narrow themed sidebars', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+test('all numeric adjustments pair with sliders, retain commit timing and fit narrow themed sidebars', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
   const scratch = await temporaryDirectory(t, { prefix: 'adjustment-layout' });
   const core = path.resolve(import.meta.dirname, '../../..'), workspace = path.join(scratch, 'workspace');
   const state = await saveHandsState(core, workspace, { owner: 'core', id: 'simulated' }, (await readHandsState(core, workspace)).revision);

@@ -4,6 +4,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
 import { digest } from './package-content.ts';
+import { hashOnWorker, WORKER_BYTES } from './byte-workers.ts';
 import { STORED_ZIP_FORMAT, STORED_ZIP_MAX_MEMBERS } from './zip-writer.ts';
 
 export const MESH_ARCHIVE = 'runtime/hand-mesh/runtime.zip', MESH_MANIFEST = 'runtime/hand-mesh/mesh.json';
@@ -56,8 +57,10 @@ export async function rangeDigest(file: string, offset: number, size: number, si
   const hash = createHash('sha256');
   if (size) {
     const handle = await fs.open(file, 'r');
-    try { for await (const chunk of handle.createReadStream({ autoClose: false, start: offset, end: offset + size - 1, highWaterMark: 1024 * 1024 })) { signal?.throwIfAborted(); hash.update(chunk as Buffer); } }
-    finally { await handle.close(); }
+    try {
+      if (size > WORKER_BYTES) return await hashOnWorker(handle.fd, offset, offset + size, signal);
+      for await (const chunk of handle.createReadStream({ autoClose: false, start: offset, end: offset + size - 1, highWaterMark: 1024 * 1024 })) { signal?.throwIfAborted(); hash.update(chunk as Buffer); }
+    } finally { await handle.close(); }
   }
   return hash.digest('hex');
 }

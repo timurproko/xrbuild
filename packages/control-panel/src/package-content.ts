@@ -15,6 +15,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import { isCursorScale, isCursorStyle } from '@app/runtime';
 import { isAppVersion } from '@app/runtime/core';
 import { privateSigningPath } from './private-signing-path.ts';
+import { copyOnWorker, hashOnWorker, WORKER_BYTES } from './byte-workers.ts';
 
 export const RUNTIME_MANIFEST = 'xrb-runtime.json';
 const HOST_FILES = new Set(['app-host.exe', 'chrome_100_percent.pak', 'chrome_200_percent.pak', 'resources.pak', 'icudtl.dat', 'v8_context_snapshot.bin', 'snapshot_blob.bin', 'natives_blob.bin', 'libcef.dll', 'chrome_elf.dll', 'libEGL.dll', 'libGLESv2.dll', 'd3dcompiler_47.dll', 'dxcompiler.dll', 'dxil.dll', 'vk_swiftshader.dll', 'vk_swiftshader_icd.json', 'vulkan-1.dll']);
@@ -95,11 +96,16 @@ export async function digest(file: string, signal?: AbortSignal) {
   try {
     const stat = await handle.stat();
     if (!stat.isFile() || stat.nlink !== 1) throw new Error('Package input must be a regular unlinked file');
-    const hash = createHash('sha256');
-    for await (const bytes of handle.createReadStream({ autoClose: false })) { signal?.throwIfAborted(); hash.update(bytes); }
+    let hex: string;
+    if (stat.size > WORKER_BYTES) hex = await hashOnWorker(handle.fd, 0, Infinity, signal);
+    else {
+      const hash = createHash('sha256');
+      for await (const bytes of handle.createReadStream({ autoClose: false })) { signal?.throwIfAborted(); hash.update(bytes); }
+      hex = hash.digest('hex');
+    }
     const after = await handle.stat();
     if (after.size !== stat.size || after.mtimeMs !== stat.mtimeMs || after.nlink !== 1) throw new Error('Package input changed during reading');
-    return hash.digest('hex');
+    return hex;
   } finally { await handle.close(); }
 }
 async function planPass(root: string, files: string[]): Promise<ContentPlan> {
@@ -258,19 +264,24 @@ export async function checkedCopy(source: string, target: string, expected: stri
   try {
     const before = await input.stat();
     if (!before.isFile() || before.nlink !== 1) throw new Error('Package input must be a regular unlinked file');
-    const output = await fs.open(target, 'wx'), digester = createHash('sha256'), buffer = Buffer.allocUnsafe(256 * 1024);
+    const output = await fs.open(target, 'wx');
     try {
-      for (;;) {
-        signal?.throwIfAborted();
-        const { bytesRead } = await input.read(buffer, 0, buffer.length, null);
-        if (!bytesRead) break;
-        digester.update(buffer.subarray(0, bytesRead));
-        for (let written = 0; written < bytesRead;) written += (await output.write(buffer, written, bytesRead - written)).bytesWritten;
+      if (before.size > WORKER_BYTES) hash = (await copyOnWorker(input.fd, output.fd, signal)).hash;
+      else {
+        const digester = createHash('sha256'), buffer = Buffer.allocUnsafe(256 * 1024);
+        for (;;) {
+          signal?.throwIfAborted();
+          const { bytesRead } = await input.read(buffer, 0, buffer.length, null);
+          if (!bytesRead) break;
+          digester.update(buffer.subarray(0, bytesRead));
+          for (let written = 0; written < bytesRead;) written += (await output.write(buffer, written, bytesRead - written)).bytesWritten;
+        }
+        hash = digester.digest('hex');
       }
     } finally { await output.close(); }
     const after = await input.stat();
     if (after.size !== before.size || after.mtimeMs !== before.mtimeMs || after.nlink !== 1) throw new Error('Package inputs changed during copying');
-    size = before.size; hash = digester.digest('hex');
+    size = before.size;
   } finally { await input.close(); }
   if (hash !== expected) throw new Error('Package inputs changed before copying');
   if (await digest(target, signal) !== expected) throw new Error('Package inputs changed during copying');

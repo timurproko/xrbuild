@@ -4,10 +4,11 @@ import { test } from 'node:test';
 import { createServer } from '../src/server.ts';
 import { freePort } from '../src/host-runner.ts';
 import { withBrowser } from './browser-fixture.ts';
+import { BROWSER_STARTUP_MS } from './browser-launch.ts';
 import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
 
 // OpenSpec (control-panel): Passive remote updates share maintenance indicators.
-test('every page offers Update for new remote commits and sends one Update request when clicked', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60_000 }, async t => {
+test('every page offers Update for new remote commits and sends one Update request when clicked', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60_000 }, async t => {
   const root = path.resolve(import.meta.dirname, '../../..');
   const workspace = await temporaryDirectory(t, { prefix: 'remote-ui' });
   const port = await freePort();

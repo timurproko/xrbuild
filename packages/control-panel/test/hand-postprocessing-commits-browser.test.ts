@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { withPostprocessing } from './helpers/postprocessing-browser.ts';
+import { BROWSER_STARTUP_MS } from './browser-launch.ts';
 const skip = !process.env.XRB_TEST_BROWSER;
 const settle = 'new Promise(r=>setTimeout(r,30))';
 const change = (name: string, value: unknown, type = 'change') => `(()=>{const f=root.querySelector('[data-mesh-field="${name}"]');${typeof value === 'boolean' ? `f.checked=${value}` : `f.value=${JSON.stringify(String(value))}`};f.dispatchEvent(new Event('${type}',{bubbles:true}))})()`;
 
-test('finished edits save once, previews and invalid drafts stay local, reset saves one section', { skip, timeout: 30000 }, async () => {
+test('finished edits save once, previews and invalid drafts stay local, reset saves one section', { skip, timeout: BROWSER_STARTUP_MS + 30000 }, async () => {
   await withPostprocessing(async ({ evaluate }) => {
     await evaluate(change('detail', '.72', 'input'));
     assert.equal(await evaluate('requests.length'), 0);
@@ -32,7 +33,7 @@ test('finished edits save once, previews and invalid drafts stay local, reset sa
   });
 });
 
-test('writes rebase only intended fields and require explicit review of same-field conflicts', { skip, timeout: 30000 }, async () => {
+test('writes rebase only intended fields and require explicit review of same-field conflicts', { skip, timeout: BROWSER_STARTUP_MS + 30000 }, async () => {
   await withPostprocessing(async ({ evaluate }) => {
     await evaluate(change('detail', '.8', 'input'));
     await evaluate(`snapshot.revision='c'.repeat(64);snapshot.source='other';snapshot.choice.settings['workspace:example/surface']={version:1,values:{detail:.6,mode:'simple',smooth:true}}`);
@@ -62,7 +63,7 @@ test('writes rebase only intended fields and require explicit review of same-fie
   });
 });
 
-test('newer edits survive pending writes and plugin/None switches retain stored values', { skip, timeout: 30000 }, async () => {
+test('newer edits survive pending writes and plugin/None switches retain stored values', { skip, timeout: BROWSER_STARTUP_MS + 30000 }, async () => {
   await withPostprocessing(async ({ evaluate }) => {
     await evaluate(`window.release=null;window.saveGate=()=>new Promise(r=>release=r)`);
     await evaluate(change('detail', '.7')); await evaluate(settle);
@@ -85,7 +86,7 @@ test('newer edits survive pending writes and plugin/None switches retain stored 
   });
 });
 
-test('schema/selection conflicts and failed saves preserve intentions, retry is explicit', { skip, timeout: 30000 }, async () => {
+test('schema/selection conflicts and failed saves preserve intentions, retry is explicit', { skip, timeout: BROWSER_STARTUP_MS + 30000 }, async () => {
   await withPostprocessing(async ({ evaluate }) => {
     await evaluate(change('detail', '.7', 'input'));
     await evaluate(`snapshot.revision='c'.repeat(64);plugin.declaration.settings[0].max=.8;snapshot.plugins=[plugin]`);
@@ -109,7 +110,7 @@ test('schema/selection conflicts and failed saves preserve intentions, retry is 
   });
 });
 
-test('continuous number stepper, stale reads, invalid saved state and disposal remain safe', { skip, timeout: 30000 }, async () => {
+test('continuous number stepper, stale reads, invalid saved state and disposal remain safe', { skip, timeout: BROWSER_STARTUP_MS + 30000 }, async () => {
   await withPostprocessing(async ({ evaluate }) => {
     await evaluate(`(async()=>{component.dispose();delete plugin.declaration.settings[0].step;component=mountMesh(root,options);await new Promise(r=>setTimeout(r,0))})()`);
     await evaluate(`root.querySelector('[data-number-step="up"]').click()`); await evaluate(settle);
@@ -127,7 +128,7 @@ test('continuous number stepper, stale reads, invalid saved state and disposal r
   });
 });
 
-test('bounded revision races retry, transport failures do not loop, and incomplete defaults are persisted', { skip, timeout: 30000 }, async () => {
+test('bounded revision races retry, transport failures do not loop, and incomplete defaults are persisted', { skip, timeout: BROWSER_STARTUP_MS + 30000 }, async () => {
   await withPostprocessing(async ({ evaluate }) => {
     // A retained selection without a settings record must not turn Reset into a no-op.
     await evaluate(`component.applyPreset(component.presetDefaults())`); await evaluate(settle);

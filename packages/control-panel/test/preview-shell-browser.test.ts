@@ -10,9 +10,10 @@ import type { ChildProcess } from 'node:child_process';
 import { createServer } from '../src/server.ts';
 import { appLaunchUrl } from '@app/runtime/core';
 import { withBrowser, sleep } from './browser-fixture.ts';
+import { BROWSER_STARTUP_MS } from './browser-launch.ts';
 import { runSettingsClient } from './run-settings.client.ts';
 
-test('real browser Escape only returns; explicit close relay rejects foreign sources', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+test('real browser Escape only returns; explicit close relay rejects foreign sources', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
   const root = path.resolve(import.meta.dirname, '../../..');
   const workspace = await temporaryDirectory(t, { prefix: 'preview-shell' });
   for (const id of ['launcher', 'child']) {

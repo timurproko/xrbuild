@@ -2,9 +2,10 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { componentSettingsFixture } from './component-settings.fixture.ts';
 import { sleep, withBrowser } from './browser-fixture.ts';
+import { BROWSER_STARTUP_MS } from './browser-launch.ts';
 
 // The Apps loading fix distinguishes an inventory read from a confirmed missing saved display.
-test('Display shows disabled Refreshing while its choice or screens load', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+test('Display shows disabled Refreshing while its choice or screens load', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
   const { server } = await componentSettingsFixture(t, { plain: { name: 'Viewer', display: 'stereo-panel' } });
   server.panel.nativeProviders = async () => ({ providers: [], error: null, rejected: [] });
   const scope = `document.querySelector('#component-settings[data-dropdown-scope="plain:host:"]')`;

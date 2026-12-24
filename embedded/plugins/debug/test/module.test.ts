@@ -423,7 +423,7 @@ test('Performance card shows what the selected inputs report they use, such as t
   assert.equal(rows()['Hand model engine'], formatValue(null), 'declared, not reported yet');
   session({ handState: 'running', handsHz: 30, inUse1: 'CUDA' });
   assert.equal(rows()['Hand model engine'], 'CUDA');
-  assert.deepEqual(Object.keys(rows()).slice(-2), ['Hand latency', 'Hand model engine'], 'after the hand latency');
+  assert.deepEqual(Object.keys(rows()).slice(-4), ['Hand latency', 'Hand to display', 'Hand drops', 'Hand model engine'], 'after the hand readings');
   assert.match(sessionCard.textContent, /Hand model engineCUDA/, 'the Session card lists it too');
   session({ handState: 'running', handsHz: 30, inUse1: 'TensorRT (partly)' });
   assert.equal(rows()['Hand model engine'], 'TensorRT (partly)');

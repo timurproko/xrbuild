@@ -7,11 +7,10 @@ import {freePort} from '../src/host-runner.ts';
 import {createServer} from '../src/server.ts';
 import {fixture,git,snapshot} from './helpers/update-fixture.ts';
 import {restartPanelWhenIdle} from '../ui/navigation.js';
-import {REBUILD_AUTOCLOSE_KEY,UPDATE_STEPS,autoRestartsAfter,jobLineProgress,rebuildPresentation,restartsOnClose,rebuildRestartsAfter,updateTooltip} from '../ui/rebuild-dialog.js';
+import {UPDATE_STEPS,autoRestartsAfter,jobLineProgress,rebuildPresentation,restartsOnClose,rebuildRestartsAfter,updateTooltip} from '../ui/rebuild-dialog.js';
 import { appSource } from './app-source.ts';
 
 test('rebuild presentation has stable running, success and failure states',()=>{
-  assert.equal(REBUILD_AUTOCLOSE_KEY,'panel.rebuildAutoclose');
   assert.deepEqual(rebuildPresentation(null),{
     state:'running',title:'Rebuilding',message:'Build app-host…',output:'Waiting for build output…',progress:null,running:true,succeeded:false,
   });
@@ -96,18 +95,17 @@ test('setup action descriptions use sentence capitalization without changing job
 test('all host rebuild entry points consume one full dialog component',async()=>{
   const ui=path.resolve(import.meta.dirname,'../ui');
   const [component,navigation,app,index,system,product]=await Promise.all(['rebuild-dialog.js','navigation.js','app.js','index.html','design-system.css','style.css'].map(file=>/(?:^|[\/])app\.js$/.test(file)?appSource():fs.readFile(path.join(ui,file),'utf8')));
-  const markup=await fs.readFile(path.join(ui,'react/console/rebuild-dialog.tsx'),'utf8');
-  assert.match(markup,/data-xrb-rebuild-autoclose="" \/> Autoclose on finish/);
+  const markup=await fs.readFile(path.join(ui,'react/composites/progress.tsx'),'utf8');
+  assert.match(markup,/ Autoclose on finish/);
   assert.doesNotMatch(component,/data-xrb-rebuild-view|View job|onViewJob|setViewJob/);
-  assert.match(markup,/data-xrb-rebuild-close="" data-away-safe="">Close/);
+  assert.match(markup,/data-away-safe="" \{\.\.\.\(parts\.dismiss as object\)\}>Close/);
   assert.match(markup,/<Icon name="check-circle"/);assert.match(markup,/<Icon name="error-circle"/);
   assert.match(component,/\(presentation\.cancelled \|\| presentation\.succeeded && !restartOnClose && autoclose\.checked && job\?\.kind !== 'update'\) && dialog\.open/);
   assert.match(component,/close\.classList\.toggle\('primary', restart\.hidden\)/);
   assert.match(component,/copyBlock\.hidden = output\.hidden = !!presentation\.outputHidden/);
   assert.match(navigation,/import \{rebuildHostInPlace,updateInPlace\} from '\.\/rebuild-dialog\.js'/);
   for(const name of['rebuildHostInPlace','updateInPlace','followStartedJobInPlace','jobLineProgress','reserveJobProgress'])assert.match(app,new RegExp(`import \\{[^}]*\\b${name}\\b[^}]*\\} from '\\.\\./rebuild-dialog\\.js'`),`the page takes ${name} from the rebuild dialog`);
-  assert.match(markup,/data-xrb-rebuild-retry="" hidden>Retry/);
-  assert.match(markup,/data-xrb-rebuild-restart="" hidden>Restart/);
+  assert.match(markup,/>Retry<\/Button>\s*<Button variant="primary"[^\n]*>Restart<\/Button>/,'the buttons keep one order: Cancel, Retry, Restart, Close');
   assert.doesNotMatch(component,/The job could not start\./);
   assert.doesNotMatch(navigation,/data-xrb-rebuild-output|function rebuildDialog|function renderRebuild/);
   assert.doesNotMatch(app,/data-xrb-rebuild-output|id="host-rebuilding"/);
@@ -243,4 +241,24 @@ test('a Rebuild that loaded plugin services in place says so and does not restar
   const fallback = {kind:'host-rebuild',state:'done',lines:[],result:{restartRequired:true}};
   assert.equal(rebuildPresentation(fallback).title,'Restart needed'); assert.equal(rebuildRestartsAfter(fallback),true);
   assert.equal(rebuildPresentation({kind:'host-rebuild',state:'done',lines:[],result:{}}).message,'The host and workspace plugins are ready.');
+});
+
+// OpenSpec (control-panel): both progress dialogs share one Autoclose setting; the older Rebuild value is carried over once.
+test('Autoclose on finish is one setting; a value only the old Rebuild key holds moves to the surviving key once',async()=>{
+  const {readAutoclose,writeAutoclose,subscribeAutoclose,PROGRESS_AUTOCLOSE_KEY,LEGACY_REBUILD_AUTOCLOSE_KEY}=await import('../ui/progress-autoclose.js');
+  const make=(seed:Record<string,string>)=>{const map=new Map(Object.entries(seed));return{map,getItem:(k:string)=>map.get(k)??null,setItem:(k:string,v:string)=>void map.set(k,v),removeItem:(k:string)=>void map.delete(k)};};
+  assert.equal(PROGRESS_AUTOCLOSE_KEY,'panel.progressAutoclose');assert.equal(LEGACY_REBUILD_AUTOCLOSE_KEY,'panel.rebuildAutoclose');
+  const old=make({'panel.rebuildAutoclose':'1'});
+  assert.equal(readAutoclose(old),true,'a person who turned Autoclose on for Rebuild keeps it');
+  assert.deepEqual([...old.map],[['panel.progressAutoclose','1']],'the old key is removed after the move');
+  const both=make({'panel.rebuildAutoclose':'1','panel.progressAutoclose':'0'});
+  assert.equal(readAutoclose(both),false,'the surviving key holds the later choice');
+  assert.equal(both.map.has('panel.rebuildAutoclose'),false);
+  const fresh=make({});assert.equal(readAutoclose(fresh),false);
+  writeAutoclose(fresh,true);assert.equal(readAutoclose(fresh),true);
+  assert.equal(readAutoclose(null),false);
+  // Both progress dialogs live for the whole page: a choice made in one must reach the other.
+  let heard=0;const stop=subscribeAutoclose(()=>heard++);
+  writeAutoclose(fresh,false);assert.equal(heard,1);assert.equal(readAutoclose(fresh),false);
+  stop();writeAutoclose(fresh,true);assert.equal(heard,1,'a dialog that unmounted no longer listens');
 });

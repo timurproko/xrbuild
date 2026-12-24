@@ -7,6 +7,7 @@ import { createServer } from '../src/server.ts';
 import { freePort } from '../src/host-runner.ts';
 import { readHandsState, saveHandsState } from '../src/hands-state.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
+import { BROWSER_STARTUP_MS } from './browser-launch.ts';
 import { temporaryDirectory } from '@xr-build/test-runner/temp';
 
 async function until(evaluate: (s: string) => Promise<any>, expression: string) {
@@ -14,7 +15,7 @@ async function until(evaluate: (s: string) => Promise<any>, expression: string) 
   assert.fail(expression);
 }
 // Fake provider metadata only; no device or native host is started.
-test('provider autosaves quietly, preserves failed choices, refreshes missing choices and hides empty tools', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+test('provider autosaves quietly, preserves failed choices, refreshes missing choices and hides empty tools', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
   const workspace = await temporaryDirectory(t, { prefix: 'hands-picker' }), core = path.resolve(import.meta.dirname, '../../..'), port = await freePort();
   // Two metadata-only workspace trackers: the picker lists installed workspace providers, not built-in sources.
   for (const id of ['alpha', 'beta']) {

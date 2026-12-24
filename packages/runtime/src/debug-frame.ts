@@ -19,6 +19,8 @@ export const FRAME_DECLARATION: DebugDeclaration = {
     { key: 'low01', label: '0.1% low', unit: 'fps', good: 57, warn: 30 },
     { key: 'renderMs', label: 'Render time', unit: 'ms', good: 8, warn: 16 },
     { key: 'latencyMs', label: 'Hand latency', unit: 'ms', good: 30, warn: 60 },
+    { key: 'displayMs', label: 'Hand to display', unit: 'ms', good: 60, warn: 100 },
+    { key: 'handDrops', label: 'Hand drops' },
   ],
 };
 
@@ -81,6 +83,10 @@ export interface FrameTopicOptions {
   hostNow: () => number;
   /** hand capture-to-page latency, ms; null without hands */
   latencyMs: () => number | null;
+  /** hand camera-frame arrival to display refresh, ms; null while the host gives no measured delay */
+  displayMs?: () => number | null;
+  /** hand drops over the last minute; null without hands */
+  handDrops?: () => number | null;
 }
 
 /** Publishes `core.frame` while watched. Call `frame()` once per rendered frame. */
@@ -141,6 +147,8 @@ export class FrameTopic {
         low01: round(this.times.low(0.001)),
         renderMs: this.intervalRenders ? round(this.intervalRenderMs / this.intervalRenders) : null,
         latencyMs: round(this.options.latencyMs()),
+        displayMs: round(this.options.displayMs?.() ?? null),
+        handDrops: this.options.handDrops?.() ?? null,
       },
     });
     this.intervalStart = now;

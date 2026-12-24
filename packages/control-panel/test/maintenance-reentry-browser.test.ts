@@ -7,6 +7,7 @@ import { freePort } from '../src/host-runner.ts';
 import { type JobContext } from '../src/jobs.ts';
 import { fixture } from './helpers/update-fixture.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
+import { BROWSER_STARTUP_MS } from './browser-launch.ts';
 
 const gate = () => { let release!: () => void; const wait = new Promise<void>(resolve => { release = resolve; }); return { wait, release }; };
 const until = async (check: () => boolean | Promise<boolean>) => {
@@ -15,7 +16,7 @@ const until = async (check: () => boolean | Promise<boolean>) => {
   assert.fail('Timed out waiting for maintenance UI');
 };
 
-for (const action of ['rebuild', 'update'] as const) test(`${action}: delayed preflight and repeated action cannot reopen or start a second phase after Cancel`, { skip: !process.env.XRB_TEST_BROWSER, timeout: 30000 }, async t => {
+for (const action of ['rebuild', 'update'] as const) test(`${action}: delayed preflight and repeated action cannot reopen or start a second phase after Cancel`, { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 30000 }, async t => {
   const preflight = gate(), cleanup = gate();
   let server: ReturnType<typeof createServer> | undefined;
   t.after(async () => {

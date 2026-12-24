@@ -2,8 +2,9 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { componentSettingsFixture } from './component-settings.fixture.ts';
 import { withBrowser } from './browser-fixture.ts';
+import { BROWSER_STARTUP_MS } from './browser-launch.ts';
 
-test('publisher dropdown aligns marked and unmarked destinations and retains their status', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+test('publisher dropdown aligns marked and unmarked destinations and retains their status', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
   const fixture = await componentSettingsFixture(t);
   await withBrowser(async ({ navigate, evaluate }) => {
     await navigate(`${fixture.server.url}design-system/publisher-account.html?state=dropdown`, `document.documentElement.dataset.fixtureReady === 'true'`);

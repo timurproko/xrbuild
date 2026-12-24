@@ -10,6 +10,7 @@ import { LiveHands } from '../src/hands-live.ts';
 import { handProfile } from '@app/runtime/core';
 import { MSG_HAND_PROFILE_ACK, MSG_SET_HAND_PROFILE, decodeProfileControl, encodeProfileControl } from '@app/runtime/core';
 import { withBrowser, sleep } from './browser-fixture.ts';
+import { BROWSER_STARTUP_MS } from './browser-launch.ts';
 import { temporaryDirectory } from '@xr-build/test-runner/temp';
 
 async function fixture(t: TestContext) {
@@ -28,7 +29,7 @@ async function waitFor(evaluate: (expression: string) => Promise<any>, expressio
 }
 const editX = `(()=>{const x=document.querySelector('[data-field="offsetMm.x"]');x.value='25';x.dispatchEvent(new Event('change',{bubbles:true}));})()`;
 
-test('clean source refresh and a committed adjustment preserve another client selection without Reload', { skip: !process.env.XRB_TEST_BROWSER, timeout: 30000 }, async t => {
+test('clean source refresh and a committed adjustment preserve another client selection without Reload', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 30000 }, async t => {
   const f = await fixture(t);
   try {
     await withBrowser(async ({ navigate, evaluate }) => {
@@ -47,7 +48,7 @@ test('clean source refresh and a committed adjustment preserve another client se
   } finally { await f.close(); }
 });
 
-test('failed native delivery offers Retry for unchanged persisted values and succeeds after connectivity returns', { skip: !process.env.XRB_TEST_BROWSER, timeout: 30000 }, async t => {
+test('failed native delivery offers Retry for unchanged persisted values and succeeds after connectivity returns', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 30000 }, async t => {
   const f = await fixture(t), panel = f.app.panel as any;
   panel.liveHands = new LiveHands(handProfile(), f.state.revision); panel.nativeHandPolicy = 'native';
   panel.runner.s.phase = 'running'; panel.runner.s.channelUrl = null;

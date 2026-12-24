@@ -7,6 +7,7 @@ import { navigationItems } from '../ui/navigation.js';
 import { createServer } from '../src/server.ts';
 import { freePort } from '../src/host-runner.ts';
 import { withBrowser } from './browser-fixture.ts';
+import { BROWSER_STARTUP_MS } from './browser-launch.ts';
 import { handsMarkup, renderHands } from './helpers/hands-markup.ts';
 import { temporaryDirectory } from '@xr-build/test-runner/temp';
 
@@ -90,7 +91,7 @@ test('Hands has minimal persistent panels, stable live mounts and scene-only con
   assert.match(page, /view\.active \|\| view\.replaying/);
 });
 
-test('Hands grid opacity defaults to 0.1 and preserves stored values', { skip: !process.env.XRB_TEST_BROWSER, timeout: 30000 }, async t => {
+test('Hands grid opacity defaults to 0.1 and preserves stored values', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 30000 }, async t => {
   const workspace = await temporaryDirectory(t, { prefix: 'hands-grid' });
   const panel = createServer({ repo: path.resolve(ui, '../../..'), workspace, port: await freePort() });
   panel.panel.remoteUpdates.git = async () => ({ code: 1, output: '' });
@@ -115,7 +116,7 @@ test('Hands grid opacity defaults to 0.1 and preserves stored values', { skip: !
 
 // Intent: a bug fix. A redraw of the Display box (here folding and unfolding it) must keep the person's choices; putting
 // back the defaults showed an unchecked Skeleton as checked while the skeleton stayed hidden.
-test('a Display choice stays as set when the Display box redraws', { skip: !process.env.XRB_TEST_BROWSER, timeout: 30000 }, async t => {
+test('a Display choice stays as set when the Display box redraws', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 30000 }, async t => {
   const workspace = await temporaryDirectory(t, { prefix: 'hands-display' });
   const panel = createServer({ repo: path.resolve(ui, '../../..'), workspace, port: await freePort() });
   panel.panel.remoteUpdates.git = async () => ({ code: 1, output: '' });
@@ -205,7 +206,7 @@ test('one Add layer picker lists Skeleton, then a line and Hand mesh, and hands 
   assert.match(js, /mountHandLayers\(\$\('hands-post-panel'\), \{ onNeedsSetup: needs => setTabDot\(document\.querySelector\('\[role="tab"\]\[data-tab="post"\]'\), needs \? 'warning' : null, 'Needs setup'\), correction: \{/, 'the page mounts the shared Layers tab, its tab dot following the Prerequisite chip');
   const frame = await renderHands('layers.tsx', 'LayersFrame');
   assert.match(frame, /<div class="dropdown" id="hands-layer-picker" data-placeholder="Add layer"[^>]*data-groups="\{\}" data-checked=""[^>]*>/, 'the button always reads Add layer');
-  assert.match(frame, /<div id="hands-layers-empty" class="empty-note hands-layers-empty" hidden="">No layers yet\.<\/div>/, 'an empty state shows until a layer is added');
+  assert.match(frame, /<div class="empty-note hands-layers-empty" id="hands-layers-empty" hidden="">No layers yet\.<\/div>/, 'an empty state shows until a layer is added');
   assert.match(layers, /empty\.hidden = picker\.hidden \|\| shownCards;/, 'the empty state hides once a layer is added');
   const viewSource = await readFile(new URL('../ui/hands-view.js', import.meta.url), 'utf8'), cardSource = await readFile(new URL('../ui/hands-postprocessing.js', import.meta.url), 'utf8');
   assert.doesNotMatch(viewSource, /opacity: \.08/, 'the provider skeleton is no longer faded under a corrective layer');

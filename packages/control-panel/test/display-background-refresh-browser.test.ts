@@ -2,10 +2,11 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { componentSettingsFixture } from './component-settings.fixture.ts';
 import { sleep, withBrowser } from './browser-fixture.ts';
+import { BROWSER_STARTUP_MS } from './browser-launch.ts';
 
 // Captain's report: Display flashes a disabled "Refreshing" on its own, with nothing rebuilt or asked for.
 // The panel's background reads (host poll every 30 s, monitor re-read after 5 minutes) must keep the shown list.
-test('Display never shows Refreshing during the panel\'s own background reads', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+test('Display never shows Refreshing during the panel\'s own background reads', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
   const { server } = await componentSettingsFixture(t, { plain: { name: 'Viewer', display: 'primary' } });
   const owner = `document.querySelector('#component-settings[data-dropdown-scope="plain:host:"]')?.querySelector('[name="display"]')?.closest('.dropdown')`;
   const button = `${owner}?.querySelector('.dropdown-btn')`;

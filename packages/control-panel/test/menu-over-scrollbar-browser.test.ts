@@ -5,11 +5,12 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { createServer } from '../src/server.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
+import { BROWSER_STARTUP_MS } from './browser-launch.ts';
 import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
 
 // The overlay scrollbars live in a top-layer layer of their own. A menu opened over a scrolling list (the Apps list in
 // a small window) must paint above them: the menu, not the list's scrollbar, is what lies under the pointer.
-test('an open menu paints above the scrolling Apps list scrollbar, and so do its submenu and the dropdown lists', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+test('an open menu paints above the scrolling Apps list scrollbar, and so do its submenu and the dropdown lists', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
   const repo = path.resolve(import.meta.dirname, '../../..');
   const workspace = await temporaryDirectory(t, { prefix: 'menu-scrollbar-browser' });
   for (let i = 1; i <= 30; i++) {

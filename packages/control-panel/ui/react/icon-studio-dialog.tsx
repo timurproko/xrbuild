@@ -1,11 +1,9 @@
 import { drawInto } from './draw.tsx';
+import { Dialog } from './composites/index.ts';
 
 export function mountIconStudioDialog(dialog: HTMLElement) {
-  return drawInto(dialog, <form method="dialog" className="studio">
-    <div className="studio-head xrb-dialog-header xrb-dialog-header-compact">
-      <h1 id="studio-title">Change icon</h1>
-      <button value="cancel" className="xrb-dialog-close xrb-dialog-close-corner" aria-label="Close" title="Close" data-app-icon="close"></button>
-    </div>
+  return drawInto(dialog, <Dialog form={{ method: 'dialog', className: 'studio' }} title="Change icon" titleTag="h1" titleId="studio-title" headerClassName="studio-head xrb-dialog-header-compact"
+    close={{ type: 'submit', appIcon: true, attributes: { value: 'cancel', title: 'Close' } }}>
     <div className="studio-grid">
       <span className="label" id="studio-preview-label">Render preview</span>
       <span className="label studio-thumb-label">Thumbnail preview</span>
@@ -29,5 +27,5 @@ export function mountIconStudioDialog(dialog: HTMLElement) {
         <p id="studio-hint" className="studio-hint xrb-supporting-text" hidden>Drag to turn · middle-drag to pan · right-drag or scroll to zoom</p>
       </div>
     </div>
-  </form>);
+  </Dialog>);
 }

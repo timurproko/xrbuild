@@ -9,6 +9,7 @@ import { LiveHands } from '../src/hands-live.ts';
 import { handProfile } from '@app/runtime/core';
 import { MSG_HAND_PROFILE_ACK, MSG_SET_HAND_PROFILE, decodeProfileControl, encodeProfileControl } from '@app/runtime/core';
 import { withBrowser, sleep } from './browser-fixture.ts';
+import { BROWSER_STARTUP_MS } from './browser-launch.ts';
 import { temporaryDirectory } from '@xr-build/test-runner/temp';
 
 async function fixture(t: TestContext) {
@@ -77,7 +78,7 @@ function orderOwnNotification(ordering: 'before' | 'after') {
 
 // Hands' Honest Apply contract: an own notification cannot turn a runtime save into a conflict or hide a delivery failure.
 for (const ordering of ['before', 'after'] as const) for (const delivery of ['failed', 'applied', 'old-native-bundle'] as const) {
-  test(`Hands own notification ${ordering} the save response with ${delivery} runtime delivery`, { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+  test(`Hands own notification ${ordering} the save response with ${delivery} runtime delivery`, { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
     const f = await fixture(t);
     try {
       const live = new LiveHands(f.state.profile, f.state.revision);
@@ -152,7 +153,7 @@ test('browser delivery without a consumer times out, matches late ACK and retire
   } finally { await f.close(); }
 });
 
-test('foreign edits during delayed responses refresh clean controls but an older-hash reversion conflicts with unfinished input', { skip: !process.env.XRB_TEST_BROWSER, timeout: 25000 }, async t => {
+test('foreign edits during delayed responses refresh clean controls but an older-hash reversion conflicts with unfinished input', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 25000 }, async t => {
   const f = await fixture(t);
   try {
     await withBrowser(async ({ send, navigate, evaluate }) => {
@@ -177,7 +178,7 @@ test('foreign edits during delayed responses refresh clean controls but an older
   } finally { await f.close(); }
 });
 
-test('old browser bundle exposes unchanged retry and late acknowledgement recovers quietly', { skip: !process.env.XRB_TEST_BROWSER, timeout: 20000 }, async t => {
+test('old browser bundle exposes unchanged retry and late acknowledgement recovers quietly', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 20000 }, async t => {
   const f = await fixture(t), session = 'browser-session-12345678', token = 'browser-token-1234567890';
   f.panel.setLiveHands(new LiveHands(handProfile(), f.state.revision, session)); f.panel.nativeHandPolicy = null; f.panel.runner.s.phase = 'running';
   f.panel.previewProjection = { token, session, route: '/preview/fake/', projectId: 'fake', handPolicy: 'webxr' };
@@ -200,7 +201,7 @@ test('old browser bundle exposes unchanged retry and late acknowledgement recove
   } finally { await f.close(); }
 });
 
-test('an old delivery poll cannot overwrite a newer retry at the same saved revision', { skip: !process.env.XRB_TEST_BROWSER, timeout: 15000 }, async t => {
+test('an old delivery poll cannot overwrite a newer retry at the same saved revision', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 15000 }, async t => {
   const f = await fixture(t);
   try {
     await withBrowser(async ({ navigate, evaluate }) => {
