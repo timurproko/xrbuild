@@ -24,9 +24,9 @@ The maintainer integration decision accepts these scenarios:
     "Opened, the Advanced section spans the settings card and lays its fields in the card's two columns.",
     "Changing a folded field saves it at once, storing only the chosen value as other runtime settings do."
   ],
-  "archiveDigest": "183631d2334b02a5fe9335b0167e2530baee8a2c114ed1d9ce9dfbb3cd37cb6d",
-  "specDigest": "44d612fdfbf8941f80fcf55f686f5fb717fd3af872ca893ee42bb924e59688d5",
-  "tasksDigest": "039163ec3cb5445b2ce2f718f0249fab01f58fcae115dfcceaf34c4575ee445f",
+  "archiveDigest": "7990c4b724e418feb5b42f33cce07902dede6c738c3235b34364754a522500e9",
+  "specDigest": "e591a974c64d39d0f1a579ea7e879291ee573b69e8ab20e7a86a058f578c1798",
+  "tasksDigest": "1467f326a7e65139c4a2e5546f006169bd4854fd0574d59a0312a4bb275a6d85",
   "evidenceDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
   "knownGaps": []
 }
