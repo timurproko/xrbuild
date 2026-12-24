@@ -68,13 +68,13 @@ export function createRunSettings({ request, route, changed, surface = 'run' }) 
           const queue = app.queue;
           await queue;
           if (queue !== app.queue) continue;
-          const version = app.reloadVersion;
           app.stale = false;
           try { await read(id, app, () => queue === app.queue); }
           catch (error) {
-            // A receipt notification arrived after this GET began. Its fresh read still belongs to this loop,
-            // so an already waiting action keeps one deadline across both passes.
-            if (app.refreshForReceipt > version) continue;
+            // A reload asked for after this GET began (a receipt notification, a Reset) still gets its own read: this
+            // failure may describe documents that are already gone. The fresh read belongs to this loop, so an already
+            // waiting action keeps one deadline across both passes.
+            if (app.stale) continue;
             throw error;
           }
           if (queue !== app.queue) app.stale = true;

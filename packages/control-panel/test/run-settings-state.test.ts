@@ -254,3 +254,26 @@ test('a partial Reset keeps its report independent of the follow-up read and app
   assert.equal(await settings.resetReplaced('a'), view);
   assert.deepEqual(settings.resetKept('a'), []);
 });
+
+// Main's browser CI: a Reset pressed while an older read was under way joined that read, and its failure ended the reload
+// with no read after the Reset, so Settings kept a refusal about documents the Reset had already removed.
+test('a Reset during an older read reads again once that read fails', async () => {
+  const replaced = Object.assign(new Error('belong to another app'), { status: 409, data: { details: { reason: 'app-replaced' } } });
+  const unreadable = Object.assign(new Error('one document cannot be read'), { status: 409 });
+  const older = Promise.withResolvers<any>();
+  const answers = [() => older.promise, () => Promise.reject(unreadable)];
+  let gets = 0;
+  const settings = createRunSettings({ route: id => `/api/projects/${id}`, changed() {}, async request(method) {
+    if (method === 'POST') return { reset: ['config/slot.json'], kept: [{ document: 'config/working.json', reason: unreadable.message }] };
+    return answers[gets++]();
+  } });
+  const first = settings.ensure('a').catch(() => {});
+  await flush();
+  assert.equal(gets, 1, 'the older read is under way');
+  const reset = settings.resetReplaced('a');
+  await flush();
+  older.reject(replaced);
+  await Promise.all([reset, first]);
+  assert.equal(gets, 2, 'the Reset reads again after the older read fails');
+  assert.equal(settings.problem('a'), unreadable, 'the refusal the Reset cleared does not come back');
+});
