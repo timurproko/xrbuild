@@ -7,13 +7,15 @@ import { freePort } from '../src/host-runner.ts';
 import { sleep, withBrowser } from './browser-fixture.ts';
 import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
 
-/// Asked for so a tracker's calibration path and interaction area fold under Advanced inside their own Tracking section,
-// with no divider line, as the publisher configuration's Advanced sits.
+// Asked for so a tracker's calibration path and interaction area fold under Advanced inside their own Tracking section,
+// with no divider line, as the publisher configuration's Advanced sits. The calibration path folds through the
+// manifest's top-level advancedSettings list, asked for so the plugin still loads on a core older than the per-setting
+// flag; the interaction area keeps that flag, and both land in the same fold.
 test('a folded Advanced ends its own section without a line, keeps two columns and saves its fields', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
   const root = await temporaryDirectory(t, { prefix: 'plugin-advanced' }), core = path.join(root, 'core'), plugin = path.join(root, 'plugins/mock-tracker');
   await fs.mkdir(core); await fs.mkdir(plugin, { recursive: true });
-  await fs.writeFile(path.join(plugin, 'xrb-plugin.json'), JSON.stringify({ title: 'Mock tracking', type: 'input', version: '1.0.0', settings: [
-    { key: 'calibrationPath', label: 'Calibration data path', section: 'Tracking', type: 'text', default: '', targetMachinePath: true, advanced: true, hint: 'Rig calibration file; empty uses the default calibration.' },
+  await fs.writeFile(path.join(plugin, 'xrb-plugin.json'), JSON.stringify({ title: 'Mock tracking', type: 'input', version: '1.0.0', advancedSettings: ['calibrationPath'], settings: [
+    { key: 'calibrationPath', label: 'Calibration data path', section: 'Tracking', type: 'text', default: '', targetMachinePath: true, hint: 'Rig calibration file; empty uses the default calibration.' },
     { key: 'interactionArea', label: 'Interaction area', type: 'text', default: '', advanced: true, hint: 'Tracked box in calibration metres; empty uses the library default.' },
     { key: 'takeTurns', label: 'Take turns with rendering on GPU', type: 'boolean', default: false, hint: 'Tracking and rendering take turns on the GPU.' },
     { key: 'minCameras', label: 'Minimum cameras', section: 'Cameras', type: 'number', default: 0, min: 0, max: 8, step: 1, hint: 'Calibrated cameras needed to start, 0 for all.' },

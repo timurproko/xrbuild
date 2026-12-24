@@ -65,10 +65,10 @@ test('invalid and undeclared values are refused per field', async t => {
   await assert.rejects(fs.access(w.file));
 });
 
-async function metaWith(t: TestContext, config: unknown[], settings: unknown[] = [{ key: 'production', label: 'Production', type: 'boolean', default: false }, { key: 'mode', label: 'Mode', type: 'text', default: '' }]) {
+async function metaWith(t: TestContext, config: unknown[], settings: unknown[] = [{ key: 'production', label: 'Production', type: 'boolean', default: false }, { key: 'mode', label: 'Mode', type: 'text', default: '' }], manifest: Record<string, unknown> = {}) {
   const w = await workspace(t), dir = path.join(w.root, 'plugins', 'publisher');
   await fs.mkdir(dir, { recursive: true });
-  await fs.writeFile(path.join(dir, 'xrb-plugin.json'), JSON.stringify({ title: 'Publisher', type: 'publisher', version: '0.1.0', settings, config }));
+  await fs.writeFile(path.join(dir, 'xrb-plugin.json'), JSON.stringify({ title: 'Publisher', type: 'publisher', version: '0.1.0', settings, config, ...manifest }));
   return pluginMeta(w.root, 'publisher');
 }
 
@@ -98,4 +98,26 @@ test('config fields and runtime settings may be folded under Advanced; the flag 
   assert.deepEqual(headset.config.map((f: { key: string; hidden?: boolean }) => [f.key, f.hidden]), [['toolchainConfigured', true], ['toolchainFile', true]], 'Headset setup writes its toolchain settings; Settings does not show them');
   await assert.rejects(metaWith(t, [{ key: 'ready', label: 'Ready', type: 'boolean', hidden: 'yes' }]), /invalid hidden flag/);
   await assert.rejects(metaWith(t, [], [{ key: 'production', label: 'Production', type: 'boolean', hidden: true }]), /invalid hidden flag/);
+});
+
+// Asked for so a plugin folds its runtime settings from a top-level list, which a core older than the per-setting flag
+// ignores, so the plugin still loads there.
+test('a top-level advancedSettings list folds the runtime settings it names, as their own advanced flag does', async t => {
+  const tracker = [
+    { key: 'trackingLibrary', label: 'Tracking library', type: 'text', default: '', section: 'Tracking' },
+    { key: 'calibrationPath', label: 'Calibration data path', type: 'text', default: '', targetMachinePath: true },
+    { key: 'interactionArea', label: 'Interaction area', type: 'text', default: '' },
+    { key: 'minCameras', label: 'Minimum cameras', type: 'number', default: 0, section: 'Cameras', advanced: true },
+  ];
+  const meta = await metaWith(t, [], tracker, { advancedSettings: ['calibrationPath', 'interactionArea'] });
+  assert.deepEqual(meta.settings!.map(field => [field.key, field.advanced]),
+    [['trackingLibrary', undefined], ['calibrationPath', true], ['interactionArea', true], ['minCameras', true]], 'listed and flagged settings both fold');
+  assert.deepEqual(meta.settings![1], { key: 'calibrationPath', label: 'Calibration data path', type: 'text', default: '', targetMachinePath: true, advanced: true },
+    'the list changes nothing else about a setting');
+  const panel = { panel: { settings: [{ key: 'theme', label: 'Theme', type: 'text', default: '' }] } };
+  await assert.rejects(metaWith(t, [], tracker, { advancedSettings: ['calibrationPath', 'missing'] }), /advancedSettings names no runtime setting missing/);
+  await assert.rejects(metaWith(t, [], tracker, { ...panel, advancedSettings: ['theme'] }), /advancedSettings names no runtime setting theme/, 'panel settings do not fold');
+  await assert.rejects(metaWith(t, [], tracker, { advancedSettings: ['calibrationPath', 'calibrationPath'] }), /advancedSettings must be a list of distinct setting keys/);
+  await assert.rejects(metaWith(t, [], tracker, { advancedSettings: 'calibrationPath' }), /advancedSettings must be a list of distinct setting keys/);
+  await assert.rejects(metaWith(t, [], tracker, { advancedSettings: [1] }), /advancedSettings must be a list of distinct setting keys/);
 });
