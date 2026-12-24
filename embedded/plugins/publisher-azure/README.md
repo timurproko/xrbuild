@@ -4,8 +4,6 @@ Publishes WebXR apps to the static website of **your own** Azure Storage account
 default: until you turn **Azure** on in Settings it adds no Publisher entry, starts no process and contacts nothing.
 It ships no account, site, key or default destination, and it creates no Azure resource.
 
-**Everything published is public**, including every retained release.
-
 ## Setup
 
 1. Settings → Azure → turn **Azure** on.
