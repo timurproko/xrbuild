@@ -4266,7 +4266,7 @@ The panel's React building blocks SHALL draw the design system's finished markup
 #### Scenario: Some areas still draw their own markup
 
 - **WHEN** a later part has not yet moved an area
-- **THEN** the Hands page, the plugin settings toggle and the More button, header rates, ask dialog and icon studio icons keep their own markup
+- **THEN** the plugin settings toggle and the More button, header rates, ask dialog and icon studio icons keep their own markup
 
 #### Scenario: A primitive keeps the panel's DOM contract
 
@@ -5413,3 +5413,12 @@ A plugin manifest MAY carry a top-level `advancedSettings` list of its runtime s
 #### Scenario: A list names a panel setting
 - **WHEN** a plugin's `advancedSettings` names one of its panel settings, or a key it does not declare
 - **THEN** reading its manifest fails with an error naming that key
+
+### Requirement: The Hands page reuses the shared parts
+
+The Hands page SHALL draw its swatches, Retry and Use saved blocks, number rows with sliders, switches and tab strips with the shared `Swatch`, `Recovery`, `NumberSlider`, `Switch` and `Tabs`, and a layer picker or editor SHALL be the same component in the Hands page and the Apps Hands dialog.
+
+#### Scenario: A failed save on the Hands page
+
+- **WHEN** an adjustment fails to save
+- **THEN** the Retry block is the shared `Recovery`, with Use saved shown only after a conflict
