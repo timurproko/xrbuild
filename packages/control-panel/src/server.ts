@@ -445,10 +445,13 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
     }
 
     if (url.pathname === '/api/panel-extensions' || url.pathname.startsWith('/api/panel-extensions/') || url.pathname.startsWith('/panel-extensions/')) {
-      if (method === 'GET' || method === 'HEAD') {
+      const read = method === 'GET' || method === 'HEAD';
+      if (read) {
         if (await waitForPluginRead(res) === null) return;
       } else await panel.synchronizePluginServices(true);
-      if (await panel.extensions.handle(req, res)) return;
+      // A read during a job also skips re-reading the extension declarations: that is the disk work of discovery's catalog
+      // stage, and it waits on a slow disk just as long.
+      if (await panel.extensions.handle(req, res, { reconcile: !read || !panel.readsUseLoadedServices() })) return;
       throw new HttpError(404, 'Extension route not found');
     }
     if (isRetiredHandsPath(url.pathname) || /^\/__(?:handtracking|xrbuild)(?:\/|$)/.test(url.pathname)) throw new HttpError(404, 'not found');
@@ -715,7 +718,9 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
     let discoveryPending = false;
     if (!independentRead && !['update', 'jobs'].includes(api[0]!) && !(method !== 'GET' && ['plugins', 'restart', 'quit'].includes(api[0])) && !opensShell && !stopsRun) {
       if (method === 'GET') {
-        // Portable Run views check live capabilities and return a receipt, so they wait for the real scan.
+        // Portable Run views check live capabilities and return a receipt, so they wait for the real scan unless a job
+        // runs (Panel.readsUseLoadedServices): the scan cannot change those services then, and an action still checks the
+        // receipt it sends.
         const allowStale = is('GET', 'projects') || is('GET', 'plugins', 'manage');
         const pending = await waitForPluginRead(res, { allowStale, afterDiscovery: allowStale && url.searchParams.has('afterDiscovery') });
         if (pending === null) return;
