@@ -109,8 +109,8 @@ test('synthetic published host: Record/Pause/Max/Saving, new selection and retir
       mouseSource.lastSequence++;mouseDeliver({...mouseSource,kind:'publication',inputKind:'keyboard',sequence:2,sourceSequence:1,data:{type:'text',text:'synthetic deferred text'}});
       await pause(100);await evaluate('document.querySelector(".recorder-record").click()');await wait('document.querySelectorAll(".recorder-row").length===3&&!document.querySelector(".recorder-record").disabled');
       const mixed=(await service.request('state','GET')).entries.find(e=>e.id!==first.id&&e.id!==saved);assert.deepEqual(mixed.kinds,['hands','mouse']);
-      assert.equal(await evaluate('document.querySelector(".recorder-row[data-selected=true] .detail").textContent.includes("Hands · Mouse")'),true);
-      assert.equal(await evaluate('document.querySelectorAll(".recorder-row[data-selected=true]").length'),1);assert.equal(await evaluate('document.querySelectorAll(".recorder-row .detail").length'),3);
+      assert.equal(await evaluate('document.querySelector(".recorder-row[data-selected=true] .recorder-detail").textContent.includes("Hands · Mouse")'),true);
+      assert.equal(await evaluate('document.querySelectorAll(".recorder-row[data-selected=true]").length'),1);assert.equal(await evaluate('document.querySelectorAll(".recorder-row .recorder-detail").length'),3);
       const mixedReader=await openRecording(path.join(home,'recordings',mixed.id+'.json'));assert.deepEqual(mixedReader.tracks.map(t=>t.kind),['hands','mouse']);assert.equal(mixedReader.stats.events,4);await mixedReader.close();
       await fs.writeFile(path.join(base,'recorder-mouse-tracks.png'),Buffer.from((await send('Page.captureScreenshot',{format:'png'})).data,'base64'));
       await evaluate('window.replaceHeader();window.oldRecord.click()');update({headerId:'new-header',targetEpoch:'new-run'});await pause(600);
