@@ -26,14 +26,17 @@ the old fixed 50 ms look-ahead, which made a fast hand stop and then jump.
 
 - **Predict** (the `gaps` default): the newest pose is extrapolated at its velocity. The look-ahead keeps its speed until the next
   pose is half an interval overdue (measured delay plus 1.5 intervals, never below 50 ms), then fades out over one interval; the
-  limit is the delay plus 2.5 intervals, at most 150 ms. At tracking 60 fps the output is the same as with the old 50 ms limit.
+  limit is the delay plus 2.5 intervals, at most 150 ms. At tracking 60 fps the window is the same as the old 50 ms limit.
 - **A new pose glides in.** While a hand accelerates, each pose puts it further along than the look-ahead drawn before it. Applied
   at once, that correction landed in the one draw after the pose and the draw between two poses moved little, so at tracking
   28 fps a fast hand advanced in short and long steps and looked stuck. A pose now moves each drawn joint from where the last
-  draw showed it to the pose's own look-ahead over one tracker interval. The glide covers at most twice the joint's own movement
-  since the previous pose, so a hand that stopped still ends its look-ahead at once. It needs a draw within one interval before
-  the pose arrived: a page that draws slower than the tracker, and tracking at 60 fps, show each pose at once as before.
-  Pinch and grab events still carry the pose as captured.
+  draw showed it to the pose's own look-ahead over one tracker interval, or over three at tracking 50 fps and above. There a
+  60 fps page draws about once per pose, so over one interval the next draw carried the whole correction and a hand tracked
+  at about 60 fps moved in small, constant jumps, more so with the 69 ms display lead below. Over three, each pose's glide
+  takes over from what is left of the one before; a moving hand trails about 2.5 mm more. Slower tracking keeps one interval,
+  where three would trail by about 6 mm more. The glide covers at most twice the joint's own movement since the previous pose,
+  so a hand that stopped still ends its look-ahead at once. It needs a draw within one interval before the pose arrived, so a
+  page that draws slower than the tracker shows some poses at once. Pinch and grab events still carry the pose as captured.
 - **Interpolate**: the hand is drawn one tracker interval late, blended between the last two poses. The newest pose is held when the next is late.
 - A hand missing from the newest pose (coasting) keeps its look-ahead and fades it out over one tracker interval, instead of stopping at once.
 - Timers count time, so they behave the same at any tracking fps: velocity restarts after 100 ms without a pose, pinch and grab
@@ -54,8 +57,12 @@ display's eye poses are predicted to the same time (see [debug.md](debug.md#disp
 
 Hand mesh plugins read only the final filtered skeleton, so they follow whichever of these is active without knowing about it.
 The replay tests (`packages/sdk/test/hand-gap.test.ts`) resample `rig-2026-10-08.hands` to tracking 30 and 26 fps and check that a wrist
-moving faster than 0.4 m/s never repeats a pose between draws, that a stop overshoots under 1 cm, and that tracking 60 fps is unchanged;
-at a 69 ms display lead a hand at 1 m/s is drawn within 0.5 mm of where it is when the frame lights the panel.
+moving faster than 0.4 m/s never repeats a pose between draws, that a stop overshoots under 1 cm, and that at tracking 60 fps a
+measured delay leaves the drawn hand unchanged; at a 69 ms display lead a hand at 1 m/s is drawn within 0.5 mm of where it is
+when the frame lights the panel. `packages/sdk/test/hand-steps.test.ts` replays the recording with a PC's own camera arrivals and
+draw times (`pc-timing-2026-12-22.json`, camera view on, passes of 15.2 ms, tracking about 59 fps) at a 69 ms lead, and checks that
+under 45% of the draws step under half or over 1.5 times the hand's own step (64% over one interval), with a step error under
+6.5 mm and the wrist trailing under 12 mm.
 
 ## Post-processing
 

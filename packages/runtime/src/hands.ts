@@ -295,6 +295,14 @@ const LATE_POSE_FADE_INTERVALS = 1;
  * once, while a moving hand's correction (about one interval of travel when it accelerates) fits.
  */
 const GLIDE_REACH = 2;
+/**
+ * At tracking 50 fps and above (capture intervals up to FAST_TRACKING_INTERVAL_MS) a new pose glides over this many
+ * intervals. Over one, a 60 fps page's next draw already carries the whole correction, so each pose re-aims the look-ahead
+ * in one draw and a moving hand advances in small uneven steps, the more so the longer the display lead. Slower tracking
+ * keeps one interval: in a replay at 27 fps three intervals made the hand trail 6 mm more, against 2.5 mm at 59 fps.
+ */
+const FAST_GLIDE_INTERVALS = 3;
+const FAST_TRACKING_INTERVAL_MS = 1000 / 50;
 /** A newest draw further than this past a pose's arrival is not the draw before it (a seek, another clock), ms. */
 const MAX_DRAW_AHEAD_MS = 50;
 const zeros = (n: number) => Array.from({ length: n }, () => [0, 0, 0] as Vec3);
@@ -586,7 +594,8 @@ export class HandInput {
    * A new pose replaces the look-ahead the hand was drawn with. Applied at once, that correction lands in one draw
    * and the draws until the next pose move by less than the hand did: at tracking 28 fps a fast hand advances in
    * short and long steps and reads as sticking. So the drawn joints start from where the newest draw had them and
-   * reach the new look-ahead over one tracker interval, which is when the next pose is due.
+   * reach the new look-ahead over one tracker interval, which is when the next pose is due, or over FAST_GLIDE_INTERVALS
+   * at tracking 50 fps and above, where the next pose's own glide takes over from what is left.
    */
   private startGlide(t: Track, drawn: Vec3[] | undefined): void {
     t.glide = null;
@@ -599,7 +608,7 @@ export class HandInput {
       return [back[0] * kept, back[1] * kept, back[2] * kept] as Vec3;
     });
     t.glideStart = this.lastDraw;
-    t.glideMs = t.intervalMs;
+    t.glideMs = t.intervalMs <= FAST_TRACKING_INTERVAL_MS ? FAST_GLIDE_INTERVALS * t.intervalMs : t.intervalMs;
   }
 
   /** The look-ahead in seconds a velocity covers when the pose is shown `lateMs` after its capture. Continuous and rising up to the limit. */
