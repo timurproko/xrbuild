@@ -1,10 +1,5 @@
-# Tasks
+## 1. Measured durations and footprints
 
-## 1. Duration map
-
-- [x] 1.1 Measure each control-panel file's duration in every group, upload it, and commit the map the planner reads.
-
-## 2. Footprints
-
-- [x] 2.1 Record the modules a browser test's page was served in the nightly footprints.
-- [x] 2.2 Record the Node tests' and embedded owner tests' footprints in the nightly.
+- [x] 1.1 Measure each control-panel file's duration in every group, upload it, and have the planner step read the committed duration map.
+- [x] 1.2 Record the modules a browser test's page was served in the nightly footprints.
+- [x] 1.3 Record the Node tests' and the embedded owner tests' footprints in the nightly.
