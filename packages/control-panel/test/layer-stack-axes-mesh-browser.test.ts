@@ -60,6 +60,13 @@ test('Joint axes beside a running hand mesh redraw the preview only, not the mes
       await evaluate(`[...document.querySelectorAll('.dropdown-list [role="option"]')].find(o => o.getAttribute('aria-label') === 'Skeleton: Constraints').click()`);
       for (let i = 0; i < 100 && !(await evaluate(`!!(${axesBox})`)); i++) await sleep(50);
       assert.equal(await evaluate(`!!(${axesBox})`), true, 'the Constraints card offers Joint axes while Constraints runs');
+      // Joint axes is offered as soon as Constraints is picked, but the pick's save first re-reads the stack and only then
+      // writes it. On a loaded runner that write left after the baseline below and was counted as the click's, so the
+      // baseline waits for the card to report the pick saved.
+      const constraintsSaved = `(r => r.dataset.dirty === 'false' && r.dataset.saving === 'false')(document.querySelector('#hands-constraints-root'))`;
+      let saved = false;
+      for (const deadline = Date.now() + 30000; !(saved = await evaluate(constraintsSaved)) && Date.now() < deadline;) await sleep(25);
+      assert.ok(saved, 'the Constraints pick is saved before the baseline of panel writes is read');
       const off = await shot(), offArea = await areaShot(), sentOff = await sentFrom(0), writesBefore = await evaluate(`writes.length`);
       // The frame count is read inside the click, so only frames sent after it can satisfy the fresh-frame assertion.
       const before = await evaluate(`(() => { const mark = meshFrames.length; (${axesBox}).click(); return mark; })()`) as number;
