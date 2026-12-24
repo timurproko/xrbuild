@@ -15,11 +15,16 @@ const track: RecordedInputTrack = { ...recordedInputConformanceV1.tracks.find(t 
 const event = (sequence: number, offsetMs = sequence * 16, ids = [1]): RecordedInputEvent => ({ trackId: track.trackId, trackSequence: sequence, clipSequence: sequence, offsetMs, sourceSequence: sequence, originalCaptureMs: offsetMs, originalPublishMs: offsetMs, arrivalMs: null, uncertaintyMs: 0, origin: 'source', data: { type: 'hands', frame: decodeMessage(handsMessage(ids.map(id => ({ id })), offsetMs, sequence)) as HandsMessage } });
 const observations = () => ({ confidence: Array(21).fill(1), supported: Array(21).fill(true), ageMs: Array(21).fill(0) });
 function setup() { const input = new HandInput(), ingress = new HandFrameIngress(input, 'native', () => 6000); let wall = 5000; const source = new RecordedHandSource(ingress, { wallNow: () => wall }); return { input, ingress, source, advance(n: number) { wall += n; } }; }
+/**
+ * Live frames arrive at their capture time, as the replay adapter feeds them. On the default clock the test process's
+ * uptime decided whether a live arrival counted, and with it whether a new pose glides in from the last draw.
+ */
+function liveIngress() { const clock = { now: 0 }; return { live: new HandFrameIngress(new HandInput(), 'native', () => clock.now), clock }; }
 test('current geometry/filtering are identical to live, with raw clocks separate and no global clock patch', () => {
-  const f = setup(), live = new HandFrameIngress(new HandInput(), 'native');
+  const f = setup(), { live, clock } = liveIngress();
   f.ingress.profile.sizeFactor = live.profile.sizeFactor = .8; f.ingress.profile.offsetMm.x = live.profile.offsetMm.x = 7;
   f.source.reset(0, 'timeline-1'); f.source.reconstructionComplete();
-  for (let i = 1; i < 12; i++) { const e = event(i); const raw = structuredClone(e); live.push('native', (e.data as any).frame, 5000 + e.offsetMs); f.source.consume(e, track); assert.deepEqual(f.source.sample(e.offsetMs), live.sample(5000 + e.offsetMs)); assert.deepEqual(e, raw); }
+  for (let i = 1; i < 12; i++) { const e = event(i); const raw = structuredClone(e); clock.now = 5000 + e.offsetMs; live.push('native', (e.data as any).frame, 5000 + e.offsetMs); f.source.consume(e, track); assert.deepEqual(f.source.sample(e.offsetMs), live.sample(5000 + e.offsetMs)); assert.deepEqual(e, raw); }
   f.source.setPaused(true); const before = f.source.sample(176); f.advance(60000); assert.equal(f.source.sample(176), before); assert.throws(() => f.source.sample(177), /event-frontier/);
   f.source.release(); assert.equal(f.ingress.inputClock(), 6000); assert.equal(f.source.active, false);
 });
@@ -27,10 +32,10 @@ test('current pre-filter/owns-smoothing policy and wall overrun fallback survive
   const output = (c: CorrectionCaptureInput): CorrectionCaptureOutput => ({ version: 1, token: c.token, hands: c.hands.map(h => ({ id: h.id, handedness: h.handedness, keypoints: h.keypoints, provenance: h.keypoints.map(() => ({ kind: 'unchanged', reason: 'observed', residualM: null })) })) });
   for (const filteringPolicy of ['pre-filter','owns-smoothing'] as const) {
     const module: HandCorrectionModule = { filteringPolicy, create: () => { let last: CorrectionCaptureInput; return { process(c) { last = c; return output(c); }, sample(r) { return { ...output(last), samplePageMs: r.samplePageMs }; }, reset() {}, dispose() {} }; } };
-    const f = setup(), live = new HandFrameIngress(new HandInput(), 'native');
+    const f = setup(), { live, clock } = liveIngress();
     f.ingress.configureCorrection(module, {}, () => 0); live.configureCorrection(module, {}, () => 0);
     f.source.reset(0, 'adopt'); f.source.reconstructionComplete();
-    for (let n = 1; n <= 4; n++) { const e = event(n); live.push('native', (e.data as any).frame, 5000 + e.offsetMs); f.source.consume(e, track); assert.deepEqual(f.source.sample(e.offsetMs), live.sample(5000 + e.offsetMs)); }
+    for (let n = 1; n <= 4; n++) { const e = event(n); clock.now = 5000 + e.offsetMs; live.push('native', (e.data as any).frame, 5000 + e.offsetMs); f.source.consume(e, track); assert.deepEqual(f.source.sample(e.offsetMs), live.sample(5000 + e.offsetMs)); }
     assert.equal(f.ingress.correctionStage!.policy, filteringPolicy); assert.equal(f.ingress.correctionState.state, 'active');
   }
   let wall = 0; const f = setup();

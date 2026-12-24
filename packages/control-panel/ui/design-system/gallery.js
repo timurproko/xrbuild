@@ -60,6 +60,10 @@ const cases = {
     groups: [['Primitives', [['buttons', 'Buttons, icons and tooltips'], ['text', 'Text, badges and separators'], ['fields', 'Fields and selects'], ['choices', 'Inputs, checkboxes and radios'], ['controls', 'Switches, numbers and sliders'], ['navigation', 'Tabs and collapse heading']]],
       ['Layout', [['tabs', 'Tab strips'], ['cards', 'Cards, collapsible sections and list rows'], ['layout', 'Stack, flex, grid, panel, section, header, toolbar, sidebar and scroll area'], ['panes', 'Split pane and resizable panel']]]],
   },
+  'react-composites': {
+    title: 'Composites (React)', preview: '/design-system/react-composites.html', defaultState: 'dialogs',
+    groups: [['Composites', [['dialogs', 'Dialog shells and status headers'], ['progress', 'Progress dialog states'], ['fields', 'Setting fields'], ['drawn', 'Setting fields on a drawn page'], ['menus', 'Menus, popover and search'], ['empty', 'Empty states'], ['names', 'Name editor']]]],
+  },
   'react-settings': {
     title: 'Runtime and Application cards (React)', preview: '/design-system/react-settings.html', defaultState: 'full',
     groups: [['Cards', [['full', 'All sections'], ['compact', 'Compact tabs'], ['attention', 'Tab needing attention'], ['minimal', 'Fewest sections']]]],

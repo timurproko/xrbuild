@@ -5,13 +5,14 @@ import path from 'node:path';
 import { createServer } from '../src/server.ts';
 import { freePort } from '../src/host-runner.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
+import { BROWSER_STARTUP_MS } from './browser-launch.ts';
 import { runSettingsClient } from './run-settings.client.ts';
 import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
 
 // A saved Display whose provider is not installed stays chosen and reads "<id> (not available)" in General, is never
 // offered, and blocks Start with the reason until another display is chosen; nothing is saved in its place, even after a
 // refresh. While the displays are not known yet it is not called missing.
-test('a missing display provider reads "(not available)" in General, is not offered and blocks Start with its reason', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+test('a missing display provider reads "(not available)" in General, is not offered and blocks Start with its reason', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
   const root = await temporaryDirectory(t, { prefix: 'missing-display' }), repo = path.join(root, 'core'), workspace = path.join(root, 'workspace'), project = path.join(workspace, 'projects/unsorted/sample');
   await fs.mkdir(repo); await fs.mkdir(project, { recursive: true });
   await fs.writeFile(path.join(project, 'xrb-project.json'), JSON.stringify({ name: 'Sample', kind: 'app', entry: 'dist', display: 'missing-display' }));

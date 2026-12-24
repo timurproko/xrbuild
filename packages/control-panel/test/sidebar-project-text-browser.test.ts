@@ -6,9 +6,10 @@ import { createServer } from '../src/server.ts';
 import { freePort } from '../src/host-runner.ts';
 import { REPO } from '../src/env.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
+import { BROWSER_STARTUP_MS } from './browser-launch.ts';
 import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
 
-test('Apps sidebar keeps project names and manifest error details while searching', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+test('Apps sidebar keeps project names and manifest error details while searching', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
   const workspace = await temporaryDirectory(t, { prefix: 'sidebar-project-text' });
   for (const [name, manifest] of [['planet', JSON.stringify({ name: 'Planet Explorer', kind: 'app', entry: 'dist' })], ['broken', '{ not json']]) {
     const dir = path.join(workspace, 'projects', 'Demos', name);

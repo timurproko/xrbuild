@@ -5,9 +5,11 @@ import http from 'node:http';
 import { test } from 'node:test';
 import { createServer } from '../src/server.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
+import { BROWSER_STARTUP_MS } from './browser-launch.ts';
 import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
 
-test('every module paints its correct shell before slow APIs and remote fonts', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+// Seven Chrome starts, each with its own startup allowance: one per module page and one for the requested Settings module.
+test('every module paints its correct shell before slow APIs and remote fonts', { skip: !process.env.XRB_TEST_BROWSER, timeout: 7 * BROWSER_STARTUP_MS + 60000 }, async t => {
   const root = path.resolve(import.meta.dirname, '../../..');
   const workspace = await temporaryDirectory(t, { prefix: 'navigation-paint' });
   await fs.mkdir(path.join(workspace, 'plugins/settings-fixture'), {recursive:true});

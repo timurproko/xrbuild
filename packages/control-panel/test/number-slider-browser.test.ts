@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { sleep, withBrowser } from './browser-fixture.ts';
+import { BROWSER_STARTUP_MS } from './browser-launch.ts';
 import { componentSettingsFixture } from './component-settings.fixture.ts';
 import { runSettingsClient } from './run-settings.client.ts';
 
@@ -18,7 +19,7 @@ for (const { tab, name, initial, step, partial, typed, external, next } of contr
   const number = `document.querySelector('[name="${name}"]')`;
   const slider = `document.querySelector('[${mouse ? 'data-cursor-scale-range' : 'data-app-setting-range'}]')`;
   const up = `${number}.closest('.xrb-number-control').querySelector('[data-number-step="up"]').click()`;
-  test(`${name}: a generic refusal restores only the failed row while Balance is being edited`, { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+  test(`${name}: a generic refusal restores only the failed row while Balance is being edited`, { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
     const f = await componentSettingsFixture(t, { launcher: { appSettings: [volume, balance] } });
     const client = runSettingsClient(f.server.url);
     await withBrowser(async ({ navigate, evaluate, send }) => {
@@ -71,7 +72,7 @@ for (const { tab, name, initial, step, partial, typed, external, next } of contr
   });
 
   for (const exit of ['revert then Tab', 'invalid then Tab', 'click'] as const) {
-    test(`${name}: ${exit} applies the deferred refresh to the whole form`, { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+    test(`${name}: ${exit} applies the deferred refresh to the whole form`, { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
       const music = { id: 'music', label: 'Music', type: 'toggle', default: true };
       const f = await componentSettingsFixture(t, { launcher: { appSettings: [volume, balance, music] } });
       const client = runSettingsClient(f.server.url);
@@ -143,7 +144,7 @@ for (const { tab, name, initial, step, partial, typed, external, next } of contr
   }
 
   for (const scenario of ['idle refusal', 'stepper retry', 'live refusal after redraw', 'invalid after refresh', 'unchanged after refresh', 'Tab after reverting'] as const) {
-    test(`${name}: ${scenario} while editing the number`, { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+    test(`${name}: ${scenario} while editing the number`, { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
       const f = await componentSettingsFixture(t, { launcher: { appSettings: [volume] } });
       const client = runSettingsClient(f.server.url);
       const live = scenario === 'live refusal after redraw', refreshDuringEdit = scenario.endsWith('after refresh');

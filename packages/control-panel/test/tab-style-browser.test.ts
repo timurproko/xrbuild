@@ -5,10 +5,11 @@ import {createServer} from '../src/server.ts';
 import {freePort} from '../src/host-runner.ts';
 import {REPO} from '../src/env.ts';
 import {withBrowser,sleep} from './browser-fixture.ts';
+import { BROWSER_STARTUP_MS } from './browser-launch.ts';
 import {onTeardown,temporaryDirectory} from '@xr-build/test-runner/temp';
 
 // Control panel spec: shared thin tab and search indicators, and shared tab-block motion and bright selection.
-test('text, activity, compact, legacy and icon tabs share underline geometry and selection motion',{skip:!process.env.XRB_TEST_BROWSER,timeout:45000},async t=>{
+test('text, activity, compact, legacy and icon tabs share underline geometry and selection motion',{skip:!process.env.XRB_TEST_BROWSER,timeout:BROWSER_STARTUP_MS + 45000},async t=>{
   const workspace=await temporaryDirectory(t,{prefix:'tab-style'}),app=createServer({repo:REPO,workspace,port:await freePort()});
   app.panel.nativeProviders=async()=>({providers:[],error:null,rejected:[]});app.server.listen(app.port,'127.0.0.1');await once(app.server,'listening');
   onTeardown(t,()=>app.close());

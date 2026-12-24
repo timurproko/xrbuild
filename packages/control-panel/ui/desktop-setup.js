@@ -1,5 +1,4 @@
 // Optional desktop setup, entered only by an explicit Rebuild action. No startup installers.
-import {iconSvg} from './design-system.js';
 const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const labels = {ready:'Ready',missing:'Missing',blocked:'Blocked',installing:'Installing', 'restart-required':'Restart required'};
 const controllers = new WeakMap();
@@ -61,6 +60,7 @@ export async function desktopSetupBeforeRebuild(origin, {progress, onJob, onChec
     if (accepted) onChecklistConfirmed?.();
     return accepted;
   };
+  const { drawSetupHeader } = await import('./react/status-dialogs.tsx');
   const current = controllers.get(doc);
   if (current) return current.then(confirmed);
 
@@ -70,7 +70,12 @@ export async function desktopSetupBeforeRebuild(origin, {progress, onJob, onChec
     dialog.dataset.desktopSetup = '';
     dialog.setAttribute('aria-labelledby', 'desktop-setup-title');
     dialog.setAttribute('aria-describedby', 'desktop-setup-message');
-    dialog.innerHTML = `<div class="xrb-stack"><header class="xrb-progress-status xrb-setup-dialog-header"><span class="xrb-progress-status-icon" aria-hidden="true">${iconSvg('settings')}</span><div><h3 id="desktop-setup-title">Desktop setup</h3><p id="desktop-setup-message" class="muted">${action === 'Update' ? 'Install missing prerequisites, then update core and workspace and rebuild.' : 'Install missing prerequisites, then rebuild the desktop host.'}</p></div><span class="xrb-dialog-corner-actions"><button type="button" class="xrb-icon-button xrb-dialog-close" data-desktop-refresh aria-label="Refresh" data-tooltip="Refresh">${iconSvg('refresh')}</button><button type="button" class="xrb-dialog-close" data-dialog-x aria-label="Close" data-tooltip="Close">${iconSvg('close')}</button></span></header><div data-desktop-steps></div><p class="xrb-help field-error" data-desktop-error role="alert" hidden></p><div class="row xrb-dialog-actions"><span class="spacer"></span><button type="button" class="action-button" data-desktop-close data-away-safe>Close</button><button type="button" class="action-button primary" data-desktop-build>${action === 'Update' ? 'Update' : 'Rebuild'}</button></div></div>`;
+    dialog.innerHTML = `<div class="xrb-stack"><div data-setup-header></div><div data-desktop-steps></div><p class="xrb-help field-error" data-desktop-error role="alert" hidden></p><div class="row xrb-dialog-actions"><span class="spacer"></span><button type="button" class="action-button" data-desktop-close data-away-safe>Close</button><button type="button" class="action-button primary" data-desktop-build>${action === 'Update' ? 'Update' : 'Rebuild'}</button></div></div>`;
+    const header = dialog.querySelector('[data-setup-header]');
+    // The header is a React root of its own inside the checklist's stack; it takes no box of its own in the layout.
+    header.style.display = 'contents';
+    drawSetupHeader(header, { title: 'Desktop setup', titleId: 'desktop-setup-title', message: action === 'Update' ? 'Install missing prerequisites, then update core and workspace and rebuild.' : 'Install missing prerequisites, then rebuild the desktop host.',
+      messageId: 'desktop-setup-message', refresh: { 'data-desktop-refresh': '' }, close: { 'data-dialog-x': '' } });
     doc.body.append(dialog);
     let latest = status, working = false, checking = false, ended = false, lastJob = null;
     const steps = dialog.querySelector('[data-desktop-steps]'), error = dialog.querySelector('[data-desktop-error]');

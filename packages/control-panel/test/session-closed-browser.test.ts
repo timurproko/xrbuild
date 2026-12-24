@@ -6,9 +6,10 @@ import { createServer, type PanelServer } from '../src/server.ts';
 import { freePort } from '../src/host-runner.ts';
 import { REPO } from '../src/env.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
+import { BROWSER_STARTUP_MS } from './browser-launch.ts';
 import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
 
-const options = { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 };
+const options = { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 };
 const until = async (evaluate: (js: string) => Promise<any>, js: string) => {
   for (let i = 0; i < 200; i++) { if (await evaluate(js)) return; await sleep(50); }
   assert.fail(js);

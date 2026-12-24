@@ -4,7 +4,8 @@
 // declared settings are always `data-mesh-field` and `data-mesh-range`, in both sections.
 import type { ReactNode } from 'react';
 import { iconSvg } from '../../design-system.js';
-import { Badge, Field, Help } from '../design-system/index.ts';
+import { Badge, Field } from '../design-system/index.ts';
+import { PropertyField, type Property } from '../composites/index.ts';
 import { drawInto } from '../draw.tsx';
 
 export interface MeshSetting {
@@ -82,32 +83,17 @@ export function PostprocessingForm({ correction, swatchId = 'hands-correction-co
   );
 }
 
-function SettingField({ setting }: { setting: MeshSetting }): ReactNode {
-  const { key, label, type, hint } = setting;
-  const attrs = { 'aria-label': label, 'data-mesh-field': key };
-  if (type === 'boolean') {
-    return (
-      <>
-        <label className="xrb-switch"><input type="checkbox" {...attrs} /><span>{label}</span></label>
-        {hint ? <Help as="p">{hint}</Help> : null}
-      </>
-    );
-  }
-  const step = setting.step ?? 'any';
-  const control = type === 'select'
-    ? <select {...attrs}>{(setting.options ?? []).map(option => <option key={option.value} value={option.value}>{option.label}</option>)}</select>
-    : (
-      <span className="hands-number-row">
-        <input type="number" {...attrs} min={setting.min} max={setting.max} step={step} required />
-        <input type="range" className="xrb-range" data-mesh-range={key} aria-label={`${label} slider`} min={setting.min} max={setting.max} step={step} />
-      </span>
-    );
-  return <Field label={label} hint={hint}>{control}</Field>;
+/** A plugin's declared mesh setting as the shared property renderer draws it; hands-postprocessing.js finds each control by its data attributes. */
+function meshProperty({ key, label, type, hint, options = [], min, max, step }: MeshSetting): Property {
+  const attributes = { 'data-mesh-field': key };
+  if (type === 'boolean') return { kind: 'boolean', label, name: key, hint, checked: false, attributes };
+  if (type === 'select') return { kind: 'select', select: { label, hint, name: key, value: '', options: options.map(option => option.value), labels: Object.fromEntries(options.map(option => [option.value, option.label])), raw: true, attributes } };
+  return { kind: 'number', label, name: key, hint, value: '', min, max, step, attributes, rangeAttributes: { 'data-mesh-range': key } };
 }
 
 /** The controls for the settings the selected plugin declares. */
 export function SettingFields({ settings }: { settings: MeshSetting[] }): ReactNode {
-  return settings.map(setting => <SettingField key={setting.key} setting={setting} />);
+  return settings.map(setting => <PropertyField key={setting.key} property={meshProperty(setting)} surface="drawn" />);
 }
 
 export const drawPostprocessingForm = (root: Element, correction: boolean, swatchId?: string, jointAxes = false) => drawInto(root, <PostprocessingForm correction={correction} swatchId={swatchId} jointAxes={jointAxes} />);

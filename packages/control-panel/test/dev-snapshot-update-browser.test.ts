@@ -4,12 +4,14 @@ import { test } from 'node:test';
 import { createServer } from '../src/server.ts';
 import { freePort } from '../src/host-runner.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
+import { BROWSER_STARTUP_MS } from './browser-launch.ts';
 import { temporaryDirectory } from '@xr-build/test-runner/temp';
 
 // An isolated development snapshot can never Update (the panel refuses it), so it never offers Update: the panel's
 // background check may still push "new commits" over the live events, and the status bar stays without Update. The same
 // push on a normal panel shows Update, so the push does reach the page.
-test('an isolated development snapshot never offers Update, even when a live event says core moved', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+// Two Chrome starts, each with its own startup allowance: a normal panel, then the snapshot.
+test('an isolated development snapshot never offers Update, even when a live event says core moved', { skip: !process.env.XRB_TEST_BROWSER, timeout: 2 * BROWSER_STARTUP_MS + 60000 }, async t => {
   const root = path.resolve(import.meta.dirname, '../../..');
   const moved = { available: true, core: { available: true, branch: 'main', checkedMs: Date.now() }, workspace: null };
   for (const devSnapshot of [false, true]) {

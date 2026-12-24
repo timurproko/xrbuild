@@ -9,9 +9,10 @@ import { REPO } from '../src/env.ts';
 import { APP_RUNTIME_SOURCE, copyAppRuntime } from '../src/app-runtime.ts';
 import { RELOADING_LABEL } from '../ui/panel-away.js';
 import { withBrowser, sleep } from './browser-fixture.ts';
+import { BROWSER_STARTUP_MS } from './browser-launch.ts';
 import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
 
-const options = { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 };
+const options = { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 };
 
 async function stageBrowserCore(core: string, root: string): Promise<void> {
   const runtime = path.join(core, APP_RUNTIME_SOURCE);

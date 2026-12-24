@@ -8,6 +8,7 @@ import { freePort } from '../src/host-runner.ts';
 import { createProject, isWorkspace } from '../src/workspace.ts';
 import { copyAppRuntime } from '../src/app-runtime.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
+import { BROWSER_STARTUP_MS } from './browser-launch.ts';
 import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
 
 type Seed = 'missing' | 'empty' | 'uninitialized' | 'initialized';
@@ -162,7 +163,7 @@ const until = async (evaluate: (expression: string) => Promise<any>, expression:
   assert.fail(expression);
 };
 
-test('browser opens missing/empty/initialized roots and direct routes without setup or auto-creation', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+test('browser opens missing/empty/initialized roots and direct routes without setup or auto-creation', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
   const root = await temporaryDirectory(t, { prefix: 'onboarding-cores' });
   const cores = [path.join(root, 'plain'), path.join(root, 'embedded')];
   // Read-only launches share product inputs, never a user root or a running panel.
@@ -190,7 +191,7 @@ test('browser opens missing/empty/initialized roots and direct routes without se
   });
 });
 
-test('browser creates the first requested template only after confirmation and persists it across reload', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+test('browser creates the first requested template only after confirmation and persists it across reload', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
   const f = await fixture(t);
   await withBrowser(async ({ navigate, evaluate, send }) => {
     await navigate(f.server.url, `!!document.querySelector('#empty-projects')`);
@@ -214,7 +215,7 @@ test('browser creates the first requested template only after confirmation and p
   });
 });
 
-test('Publish defaults to the first publisher without a startup write and keeps a saved choice', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+test('Publish defaults to the first publisher without a startup write and keeps a saved choice', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
   const f = await fixture(t, 'missing', true);
   const plugin = path.join(f.core, 'embedded/plugins/fixture');
   await f.write(path.join(plugin, 'package.json'), {

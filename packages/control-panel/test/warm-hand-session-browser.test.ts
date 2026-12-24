@@ -10,9 +10,10 @@ import { freePort } from '../src/host-runner.ts';
 import { readHandsState, saveHandsState } from '../src/hands-state.ts';
 import { discoverHandProviders } from '../src/hand-providers.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
+import { BROWSER_STARTUP_MS } from './browser-launch.ts';
 
 const worker = process.env.XRB_TEST_PROVIDER_WORKER, helper = process.env.XRB_TEST_ACQUISITION_HELPER;
-test('review choice stops a live supervised hand session during restart', { skip: !worker || !helper || !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+test('review choice stops a live supervised hand session during restart', { skip: !worker || !helper || !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
   const workspace = await temporaryDirectory(t, { prefix: 'warm-hand-session' }), port = await freePort();
   await fs.writeFile(path.join(workspace, 'xrb-plugins.json'), JSON.stringify({ disabled: ['input-hands'], settings: {} }));
   const saved = await readHandsState(REPO, workspace);

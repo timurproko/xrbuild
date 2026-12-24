@@ -10,6 +10,7 @@ import { temporaryDirectory } from '@xr-build/test-runner/temp';
 import { previewNoticesDocument } from '../src/preview-notices-document.ts';
 import { relayPreviewNotice } from '@app/runtime/testing';
 import { withBrowser, sleep } from './browser-fixture.ts';
+import { BROWSER_STARTUP_MS } from './browser-launch.ts';
 
 const repo = path.resolve(import.meta.dirname, '../../..');
 const runtimeSource = await fs.readFile(path.join(repo, 'packages/runtime/src/index.ts'), 'utf8');
@@ -73,7 +74,7 @@ test('dev notice relay requires a bounded loopback preview scope and the expecte
 });
 
 test('browser previews reuse isolated shared toasts with dismissal, replacement and clearing', {
-  skip: !process.env.XRB_TEST_BROWSER, timeout: 60000,
+  skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000,
 }, async t => {
   const workspace = await temporaryDirectory(t, { prefix: 'preview-notices' });
   const project = path.join(workspace, 'projects/Apps/notice');
@@ -132,7 +133,7 @@ test('browser previews reuse isolated shared toasts with dismissal, replacement 
 });
 
 test('managed separate dev-origin iframe relays early notices, dismissal and removal without panel assets in the app', {
-  skip: !process.env.XRB_TEST_BROWSER, timeout: 60000,
+  skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000,
 }, async t => {
   const workspace = await temporaryDirectory(t, { prefix: 'dev-preview-notices' });
   const panel = createServer({ repo, workspace, port: await freePort() });

@@ -4,9 +4,10 @@ import path from 'node:path';
 import test from 'node:test';
 import { componentSettingsFixture } from './component-settings.fixture.ts';
 import { withBrowser } from './browser-fixture.ts';
+import { BROWSER_STARTUP_MS } from './browser-launch.ts';
 
 // The requested App alignment keeps the first label at the same origin when the card changes view.
-test('Application first tab and expanded heading share their text origin', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+test('Application first tab and expanded heading share their text origin', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
   const { server } = await componentSettingsFixture(t, { launcher: {
     appSettings: [{ id: 'music', label: 'Music', type: 'toggle', default: true }],
   } });

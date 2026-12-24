@@ -2,6 +2,11 @@
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 
+/**
+ * Chrome's startup allowance. node:test counts startup inside each test's own time limit, so a browser test's limit
+ * holds this allowance for each Chrome it starts plus the time its own steps need. On loaded hosted runners Chrome has
+ * taken over 30 s to load its launch page, which timed out tests whose limit also had to hold their steps.
+ */
 export const BROWSER_STARTUP_MS = 60000;
 export const BROWSER_STDERR_BYTES = 8192;
 

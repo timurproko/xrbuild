@@ -685,7 +685,7 @@ function appOwnSections(rp) {
     const name = `appSettings.${setting.id}`, label = setting.label, value = values[setting.id] ?? setting.default;
     if (setting.type === 'enum') return { kind: 'select', select: { label, ...selectModel(name, value, { raw: true, disabled, title,
       options: setting.choices.map(choice => choice.id), optionLabels: Object.fromEntries(setting.choices.map(choice => [choice.id, choice.label])) }) } };
-    if (setting.type === 'toggle') return { kind: 'switch', label, name, checked: !!value, disabled, title };
+    if (setting.type === 'toggle') return { kind: 'boolean', label, name, checked: !!value, disabled, title };
     if (setting.type === 'text') {
       return { kind: 'text', label, name, value: value ?? '', disabled, title, error: (!disabled && state.fieldErrors[name]) || null, maxLength: setting.maxLength, url: setting.format === 'url' };
     }

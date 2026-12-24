@@ -7,10 +7,11 @@ import { createServer } from '../src/server.ts';
 import { freePort } from '../src/host-runner.ts';
 import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
 import { withBrowser, sleep } from './browser-fixture.ts';
+import { BROWSER_STARTUP_MS } from './browser-launch.ts';
 
 // Intent, as requested: a presets button marks Custom values with the same blue dot on every page. The Hands and Debug
 // pages drew it grey while the Apps Settings header drew it blue.
-test('the Custom dot on a presets button is the accent blue on the Apps, Hands and Debug pages', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+test('the Custom dot on a presets button is the accent blue on the Apps, Hands and Debug pages', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
   const workspace = await temporaryDirectory(t, { prefix: 'preset-custom-dot' });
   const dir = path.join(workspace, 'projects/unsorted/sample'); await fs.mkdir(path.join(dir, 'dist'), { recursive: true });
   await fs.writeFile(path.join(dir, 'app.json'), JSON.stringify({ name: 'sample', kind: 'app', entry: 'dist', target: 'host', display: 'desktop', inputs: ['mouse', 'keyboard', 'hand'] }));

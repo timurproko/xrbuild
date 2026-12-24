@@ -5,9 +5,10 @@ import path from 'node:path';
 import {createServer} from '../src/server.ts';
 import {freePort} from '../src/host-runner.ts';
 import {withBrowser,sleep} from './browser-fixture.ts';
+import { BROWSER_STARTUP_MS } from './browser-launch.ts';
 import {onTeardown,temporaryDirectory} from '@xr-build/test-runner/temp';
 
-test('publication read-only, dropdown and editable fields share typography in empty and retained-release states', {skip:!process.env.XRB_TEST_BROWSER,timeout:60000},async t=>{
+test('publication read-only, dropdown and editable fields share typography in empty and retained-release states', {skip:!process.env.XRB_TEST_BROWSER,timeout:BROWSER_STARTUP_MS + 60000},async t=>{
   const root=await temporaryDirectory(t,{prefix:'publication-fonts'}),repo=path.join(root,'core'),workspace=path.join(root,'workspace'),project=path.join(workspace,'projects/unsorted/sample');
   await fs.mkdir(repo);await fs.mkdir(project,{recursive:true});
   const manifest={name:'Sample',kind:'app',entry:'dist',target:'webxr',publication:{enabled:true,publisher:'fixture',slug:'sample',id:'55555555-5555-4555-8555-555555555555'}};

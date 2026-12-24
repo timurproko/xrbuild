@@ -5,6 +5,7 @@ import { test, type TestContext } from 'node:test';
 import { temporaryDirectory } from '@xr-build/test-runner/temp';
 import { applyLayout, archiveProject, LAYOUT_FILE, readLayout, removeEmptyProjectSection, unarchiveProject, validateLayout } from '../src/layout.ts';
 import { discoverArchived, discoverProjects, MoveRefused } from '../src/projects.ts';
+import { releaseAtFirstRename } from './helpers/windows-reader.ts';
 
 test('layout rules: named, unique sections that can be folders; a project in at most one', () => {
   assert.equal(validateLayout({ sections: [] }), null);
@@ -142,6 +143,19 @@ test('a section holding other files renames as one folder and deletes completely
   assert.deepEqual(await sections(), [], 'deleted: no section shows up again');
   assert.deepEqual(recycled, ['checks'], 'its left-over files went to the Recycle Bin');
   assert.deepEqual((await discoverProjects(ws)).map((p) => [p.id, p.section]), [['rig', 'unsorted']], 'its project moved to Unsorted');
+});
+
+// A section rename failed with EPERM ("Something went wrong") when a panel read held xrb-panel.json during the save.
+test('a section rename saves the layout after a Windows reader releases xrb-panel.json', { skip: process.platform !== 'win32' }, async t => {
+  const { ws, project } = await workspace(t);
+  await project('demos/a');
+  const file = path.join(ws, LAYOUT_FILE);
+  await fs.writeFile(file, JSON.stringify({ sections: [{ name: 'demos', items: ['a'] }] }));
+  const live = await discoverProjects(ws), { revision } = await readLayout(ws, live);
+  await releaseAtFirstRename(t, file, () => applyLayout(ws, { sections: [{ name: 'samples', items: ['a'], from: 'demos' }], revision }, live));
+  assert.deepEqual(JSON.parse(await fs.readFile(file, 'utf8')).sections, [{ name: 'samples', items: ['a'] }]);
+  assert.deepEqual((await discoverProjects(ws)).map((p) => [p.id, p.section]), [['a', 'samples']]);
+  assert.deepEqual((await fs.readdir(ws)).sort(), ['projects', LAYOUT_FILE], 'no temporary layout file or lock is left behind');
 });
 
 test('the platform tab order is saved with the layout and kept by archive moves', async t => {

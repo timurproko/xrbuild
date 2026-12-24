@@ -4,6 +4,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { IMPORT_MAP, serveUiFile } from './helpers/ui-files.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
+import { BROWSER_STARTUP_MS } from './browser-launch.ts';
 
 type Browser = Parameters<Parameters<typeof withBrowser>[0]>[0];
 const ui = path.resolve(import.meta.dirname, '../ui');
@@ -74,7 +75,7 @@ async function until<T>(read: () => Promise<T>, check: (value: T) => boolean, wh
   assert.fail(`${what}: ${JSON.stringify(last)}`);
 }
 
-test('the Hands dialog Layers tab adds and removes both skeleton layers and a hand mesh like the Hands page', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async () => {
+test('the Hands dialog Layers tab adds and removes both skeleton layers and a hand mesh like the Hands page', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async () => {
   const page = await dialogPage();
   try {
     await withBrowser(async browser => {
@@ -118,7 +119,7 @@ test('the Hands dialog Layers tab adds and removes both skeleton layers and a ha
 
 // Intent: skeleton cards are dragged (or moved with the grip's arrow keys) into the order they run in, every card collapses
 // and stays collapsed, and the cards sit under a heading for each layer type, each status chip before its Install button.
-test('the Hands dialog Layers tab groups the cards, saves the dragged skeleton order and remembers collapsed cards', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async () => {
+test('the Hands dialog Layers tab groups the cards, saves the dragged skeleton order and remembers collapsed cards', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async () => {
   const page = await dialogPage();
   try {
     await withBrowser(async browser => {

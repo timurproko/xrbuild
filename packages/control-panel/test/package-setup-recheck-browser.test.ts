@@ -6,12 +6,13 @@ import { test } from 'node:test';
 import { createServer } from '../src/server.ts';
 import { packager } from '@xr-build/desktop-package/testing';
 import { withBrowser, sleep } from './browser-fixture.ts';
+import { BROWSER_STARTUP_MS } from './browser-launch.ts';
 import { temporaryDirectory } from '@xr-build/test-runner/temp';
 
 // A packager whose tools need setup (a headset packager's JDK, SDK and build tool) is checked on every platform or app
 // switch. The very first check shows a disabled, busy Setup with why on hover and a hint, never a plain disabled button;
 // a re-check of a packager last known to need setup keeps Setup pressable and opens the remembered checklist at once.
-test('Setup is never a plain disabled button: the first check is busy with a tooltip and a hint; a re-check opens the remembered checklist at once', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+test('Setup is never a plain disabled button: the first check is busy with a tooltip and a hint; a re-check opens the remembered checklist at once', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
   const repo = path.resolve(import.meta.dirname, '../../..');
   const workspace = await temporaryDirectory(t, { prefix: 'setup-recheck-browser' });
   for (const [folder, name] of [['setup-app', 'Setup app'], ['other-app', 'Other app']]) {

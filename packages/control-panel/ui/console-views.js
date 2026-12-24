@@ -1,4 +1,4 @@
-// The status bar, the console drawer and the rebuild dialog are drawn by React (react/console/). A browser page loads
+// The status bar, the console drawer, the rebuild dialog, the name editor and the Session closed header are drawn by React (react/console/views.tsx). A browser page loads
 // them here, and the top-level await keeps every importer behind that load, so a page needs only the React import map.
 // Node has no document and no import map: the unit tests that import these modules for their pure helpers get null and
 // never draw. A page that imports these modules only for a helper (a test fixture without the import map) must still

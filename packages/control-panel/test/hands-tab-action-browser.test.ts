@@ -5,8 +5,9 @@ import { test } from 'node:test';
 import { temporaryDirectory } from '@xr-build/test-runner/temp';
 import { createServer } from '../src/server.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
+import { BROWSER_STARTUP_MS } from './browser-launch.ts';
 
-test('a tab action added or grown after mount makes the tabs compact instead of being pushed out', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+test('a tab action added or grown after mount makes the tabs compact instead of being pushed out', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
   const repo = path.resolve(import.meta.dirname, '../../..');
   const workspace = await temporaryDirectory(t, { prefix: 'tab-action' });
   const reserve = http.createServer(); await new Promise<void>(r => reserve.listen(0, '127.0.0.1', r));

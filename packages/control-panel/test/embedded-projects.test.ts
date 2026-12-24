@@ -24,6 +24,7 @@ import { createProject, createWorkspace } from '../src/workspace.ts';
 import { assertWritablePath } from '../src/project-access.ts';
 import type { Manifest } from '../src/projects.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
+import { BROWSER_STARTUP_MS } from './browser-launch.ts';
 import { defaultIcon } from '@xr-build/app-icon';
 import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
 import { pruneWorkspaceOutputs, retentionRoots, walkGeneration, embeddedSourceLock } from '../src/workspace-output-retention.ts';
@@ -338,7 +339,7 @@ test('cache identities separate archived projects, core installations and user w
   assert.equal((await resolveProjectOutput(otherCore, f.workspace, archived)).entry, null);
 });
 
-test('browser rebuilds through the normal project menu and loads generation-pinned assets', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+test('browser rebuilds through the normal project menu and loads generation-pinned assets', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
   const f = await cacheFixture(t, 'webxr'), before = await snapshot(f.core);
   let launched = '';
   f.panel.runner.startPreview = async (_request, _mode, launch) => { await launch(null); };
@@ -720,7 +721,7 @@ test('settings updates refuse active project work and launch preparation, then r
   assert.deepEqual((await f.panel.saveRunSettings(p, {}, settings.revision)).overrides, {});
 });
 
-test('browser selects duplicate origins and copies a bundled project into editable UI without product writes', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+test('browser selects duplicate origins and copies a bundled project into editable UI without product writes', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
   const f = await fixture(t);
   await f.project(f.embedded, 'core', 'demo'); await f.project(f.projects, 'unsorted', 'demo');
   const before = await snapshot(f.core);

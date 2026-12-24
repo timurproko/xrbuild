@@ -6,8 +6,9 @@ import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
 import { createServer } from '../src/server.ts';
 import { freePort } from '../src/host-runner.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
+import { BROWSER_STARTUP_MS } from './browser-launch.ts';
 
-test('left list sidebars share Apps geometry without sharing selection or search state', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+test('left list sidebars share Apps geometry without sharing selection or search state', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
   const workspace = await temporaryDirectory(t, { prefix: 'sidebar-lists' }), repo = path.join(workspace, 'core');
   const write = async (root: string, file: string, value: object) => {
     const out = path.join(root, file);
@@ -198,7 +199,7 @@ test('left list sidebars share Apps geometry without sharing selection or search
   });
 });
 
-test('sorting an empty Plugins sidebar keeps the empty message and hides details', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+test('sorting an empty Plugins sidebar keeps the empty message and hides details', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
   const workspace = await temporaryDirectory(t, { prefix: 'empty-plugins' });
   const port = await freePort(), panel = createServer({ repo: path.join(workspace, 'core'), workspace, port });
   panel.panel.remoteUpdates.git = async () => ({ code: 1, output: '' });
@@ -214,7 +215,7 @@ test('sorting an empty Plugins sidebar keeps the empty message and hides details
   });
 });
 
-test('a wrapped project stays reachable and the Apps footer resizes without a global ResizeObserver error', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+test('a wrapped project stays reachable and the Apps footer resizes without a global ResizeObserver error', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
   const workspace = await temporaryDirectory(t, { prefix: 'wrapped-sidebar' });
   const ids = Array.from({ length: 14 }, (_, i) => `sample-${i + 1}`);
   for (const id of ids) {

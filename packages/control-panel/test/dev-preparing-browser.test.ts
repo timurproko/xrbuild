@@ -3,6 +3,7 @@ import http from 'node:http';
 import path from 'node:path';
 import { test } from 'node:test';
 import { withBrowser, sleep } from './browser-fixture.ts';
+import { BROWSER_STARTUP_MS } from './browser-launch.ts';
 // @ts-expect-error plain module of the development launcher
 import { startPreparingPage } from '@xr-build/dev-panel/preparing';
 
@@ -13,7 +14,7 @@ const until = async (read: () => Promise<unknown>, expected: unknown, what: stri
   assert.deepEqual(last, expected, what);
 };
 
-test('preparation uses the shared build-style title counter and named steps before handing off the same path', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async () => {
+test('preparation uses the shared build-style title counter and named steps before handing off the same path', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async () => {
   const page = await startPreparingPage({ port: 0, ui });
   let panel: http.Server | undefined;
   try {
@@ -46,7 +47,7 @@ test('preparation uses the shared build-style title counter and named steps befo
   } finally { await page.close(); panel?.closeAllConnections(); await new Promise(resolve => panel ? panel.close(resolve) : resolve(null)); }
 });
 
-test('the preparing page shows a real failure instead of progress and stops waiting', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async () => {
+test('the preparing page shows a real failure instead of progress and stops waiting', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async () => {
   const page = await startPreparingPage({ port: 0, ui, failureHoldMs: 10_000 });
   try {
     await withBrowser(async browser => {

@@ -7,6 +7,7 @@ import { createRoot } from 'react-dom/client';
 import { createStore, useStore } from '../store.ts';
 import { followLog } from '../../job-log.js';
 import { Badge, IconButton, Item, ResizeHandle, tip, Toolbar, type Tone } from '../design-system/index.ts';
+import { EmptyState } from '../composites/index.ts';
 
 export interface ChipView { id: string; label?: string; tone?: string; ariaLabel: string; tooltip: string; count: number; pressed: boolean }
 export interface LogRowView { level: string; source: string; badge: string; text: string; count: number; time: string }
@@ -126,7 +127,7 @@ function Drawer({ store, handlers }: { store: ReturnType<typeof createStore<Cons
     <div className="xrb-console-body">
       <div id="activity-jobs" role="tabpanel" aria-labelledby="activity-jobs-tab" hidden={tab !== 'jobs'}>
         <div id="jobs" className="list">
-          {jobs.cards.length ? jobs.cards.map(job => <JobCard key={job.id} job={job} handlers={handlers} />) : <div className="empty-note">{jobs.emptyText}</div>}
+          {jobs.cards.length ? jobs.cards.map(job => <JobCard key={job.id} job={job} handlers={handlers} />) : <EmptyState>{jobs.emptyText}</EmptyState>}
         </div>
       </div>
       <div id="activity-log" role="tabpanel" aria-labelledby="activity-log-tab" hidden={tab !== 'log'}>
@@ -139,17 +140,17 @@ function Drawer({ store, handlers }: { store: ReturnType<typeof createStore<Cons
             </div>
           ))}
         </div>
-        <div id="log-empty" className="empty-note" hidden={logs.rows.length > 0}>{logs.emptyText}</div>
+        <EmptyState id="log-empty" hidden={logs.rows.length > 0}>{logs.emptyText}</EmptyState>
       </div>
       <div id="activity-debug" role="tabpanel" aria-labelledby="activity-debug-tab" hidden={tab !== 'debug'}>
         {/* The Debug board and its notes are drawn by console-debug.js into these nodes. */}
         <div id="run-card" className="xrb-console-debug-card" hidden>
           <div id="run-warning" className="warning" data-react-island="" hidden></div>
-          <p id="run-note" className="empty-note" data-react-island="" hidden></p>
+          <EmptyState as="p" id="run-note" data-react-island="" hidden />
           <div id="run-debug" className="run-debug app-debug-grid" data-react-island=""></div>
-          <p id="run-debug-empty" className="empty-note" data-react-island="" hidden></p>
+          <EmptyState as="p" id="run-debug-empty" data-react-island="" hidden />
         </div>
-        <p id="run-debug-none" className="empty-note" data-react-island="">{model.debugIdleText}</p>
+        <EmptyState as="p" id="run-debug-none" data-react-island="">{model.debugIdleText}</EmptyState>
       </div>
       {model.extensions.map(extension => <div key={extension.id} id={`activity-${extension.id}`} className="xrb-extension-panel" role="tabpanel" aria-labelledby={extension.labelledBy} data-react-island="" hidden={tab !== extension.id}></div>)}
     </div>

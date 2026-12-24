@@ -3,10 +3,11 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { test } from 'node:test';
 import { withBrowser } from './browser-fixture.ts';
+import { BROWSER_STARTUP_MS } from './browser-launch.ts';
 import { componentSettingsFixture } from './component-settings.fixture.ts';
 
 // The settings request extends Runtime's existing fold reveal to Application without changing Runtime.
-test('Runtime and Application keep the leading label steady and share the collapse reveal', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+test('Runtime and Application keep the leading label steady and share the collapse reveal', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
   const { server } = await componentSettingsFixture(t, { launcher: {
     appSettings: [
       { id: 'layout', label: 'Layout', type: 'enum', choices: [{ id: 'left', label: 'Left hand' }, { id: 'right', label: 'Right hand' }], default: 'left' },
@@ -78,7 +79,7 @@ test('Runtime and Application keep the leading label steady and share the collap
   });
 });
 
-test('expanded settings name Hands first and label Runtime after reordering', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+test('expanded settings name Hands first and label Runtime after reordering', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
   const { server } = await componentSettingsFixture(t);
   await withBrowser(async ({ navigate, evaluate, send }) => {
     await send('Emulation.setDeviceMetricsOverride', { width: 1400, height: 900, deviceScaleFactor: 1, mobile: false });

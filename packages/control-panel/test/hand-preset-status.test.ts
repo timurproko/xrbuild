@@ -7,6 +7,7 @@ import { CPU_PACKAGE_REASON } from '../src/hand-package-support.ts';
 import { handPresetBadge, handPresetReadiness } from '../ui/hand-preset-status.js';
 import { handPresetStatusFixture } from './hand-preset-status.fixture.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
+import { BROWSER_STARTUP_MS } from './browser-launch.ts';
 
 const run = { projectId: 'example', handPresetId: 'p-example', phase: 'running', status: { handState: 'running', handsHz: 20 } };
 const badge = (snapshot: unknown, current: Omit<typeof run, 'status'> & { status: typeof run.status | null } = run) => handPresetBadge(handPresetReadiness(snapshot), current, 'example', 'p-example');
@@ -66,7 +67,7 @@ test('the run status keeps the latest tracker text across the host status lines 
   assert.equal(runner.state().status.handText, text);
 });
 
-test('Apps and managed Hands follow the native provider across live transitions', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+test('Apps and managed Hands follow the native provider across live transitions', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
   const fixture = await handPresetStatusFixture(await temporaryDirectory(t, { prefix: 'hands-status' }));
   onTeardown(t, fixture.close);
   await withBrowser(async ({ navigate, evaluate, send }) => {
@@ -135,7 +136,7 @@ test('Apps and managed Hands follow the native provider across live transitions'
   });
 });
 
-test('Apps Hands shows Running during stop only while the matching tracker reports frames', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+test('Apps Hands shows Running during stop only while the matching tracker reports frames', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
   const fixture = await handPresetStatusFixture(await temporaryDirectory(t, { prefix: 'tracker-stopping' }));
   onTeardown(t, fixture.close);
   await withBrowser(async ({ navigate, evaluate }) => {
@@ -171,7 +172,7 @@ test('Apps Hands shows Running during stop only while the matching tracker repor
   });
 });
 
-test('changing live mesh updates the owning app’s pill without changing saved package support', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+test('changing live mesh updates the owning app’s pill without changing saved package support', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
   const workspace = await temporaryDirectory(t, { prefix: 'mesh-status' });
   const plugin = path.join(workspace, 'plugins/surface');
   await fs.mkdir(plugin, { recursive: true });

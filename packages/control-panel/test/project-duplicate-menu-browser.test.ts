@@ -6,8 +6,9 @@ import { temporaryDirectory } from '@xr-build/test-runner/temp';
 import { createServer } from '../src/server.ts';
 import { freePort } from '../src/host-runner.ts';
 import { sleep, withBrowser } from './browser-fixture.ts';
+import { BROWSER_STARTUP_MS } from './browser-launch.ts';
 
-test('project context menu offers Duplicate and creates the named copy', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+test('project context menu offers Duplicate and creates the named copy', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
   const workspace = await temporaryDirectory(t, { prefix: 'project-duplicate-menu' });
   const source = path.join(workspace, 'projects/apps/original');
   await fs.mkdir(path.join(source, 'dist'), { recursive: true });

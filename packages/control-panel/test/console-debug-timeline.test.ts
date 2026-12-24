@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { withBrowser } from './browser-fixture.ts';
+import { BROWSER_STARTUP_MS } from './browser-launch.ts';
 import { componentSettingsFixture } from './component-settings.fixture.ts';
 
 // XR2-211 removes the drawer controls, not capture state or download (covered by hand-timeline.test.ts).
-test('Debug has no Hand timeline before or during a capture', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+test('Debug has no Hand timeline before or during a capture', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
   const { server, request, get } = await componentSettingsFixture(t);
   server.panel.nativeProviders = async () => ({ providers: [], error: null, rejected: [] });
   const project = await get();

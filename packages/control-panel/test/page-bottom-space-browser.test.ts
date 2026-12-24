@@ -6,8 +6,9 @@ import {createServer} from '../src/server.ts';
 import {freePort} from '../src/host-runner.ts';
 import {onTeardown,temporaryDirectory} from '@xr-build/test-runner/temp';
 import {withBrowser,sleep} from './browser-fixture.ts';
+import { BROWSER_STARTUP_MS } from './browser-launch.ts';
 
-test('pages end the same distance above the status bar as their top padding: Hands fits the window; scrolled Debug, Settings and Plugins end there', {skip:!process.env.XRB_TEST_BROWSER,timeout:60000},async t=>{
+test('pages end the same distance above the status bar as their top padding: Hands fits the window; scrolled Debug, Settings and Plugins end there', {skip:!process.env.XRB_TEST_BROWSER,timeout:BROWSER_STARTUP_MS + 60000},async t=>{
   const root=await temporaryDirectory(t,{prefix:'page-bottom'}),repo=path.join(root,'core'),workspace=path.join(root,'workspace');
   await fs.mkdir(repo);await fs.mkdir(path.join(workspace,'projects/unsorted/demo'),{recursive:true});
   await fs.writeFile(path.join(workspace,'projects/unsorted/demo/xrb-project.json'),JSON.stringify({name:'Demo',kind:'app'}));
