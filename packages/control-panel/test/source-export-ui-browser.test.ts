@@ -164,7 +164,6 @@ test('project tools export the admitted settings the page shows, once its own la
   assert.deepEqual(bodies, [{ receipt }], 'Export sends the receipt of what was just saved, and nothing else');
 });
 
-=======
 // Intent: the owner asked that a running export's dialog be titled Exporting, and that the status bar show Exporting with
 // a spinner, as it shows Rebuilding and Updating, so a person who closes the dialog still sees the export at work.
 test('a running source export is titled Exporting and shows Exporting in the status bar after its dialog closes', { skip: !process.env.XRB_TEST_BROWSER || process.platform !== 'win32', timeout: BROWSER_STARTUP_MS + 60000 }, async t => {

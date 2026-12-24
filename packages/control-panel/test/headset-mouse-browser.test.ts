@@ -41,14 +41,14 @@ test('Build on a WebXR platform (Headset) hides MOUSE; Desktop, Station and Run 
     // Build on Headset (WebXR target): no MOUSE, neither as a tab nor as a stacked section.
     await choose('webxr', 'headset');
     await open('build');
-    assert.deepEqual(await sections(), { tabs: ['runtime'], stacked: ['general'] }, 'Headset has only the Runtime tab for its inputs');
+    assert.deepEqual(await sections(), { tabs: ['display'], stacked: ['general'] }, 'Headset has only the Runtime tab for its inputs');
 
     // Build on Station (host target) and on Desktop: MOUSE is there.
     await choose(undefined, 'station');
     await open('build');
     // Station shares the Browser slot: Settings read Browser's Run sections (Browser has no Render settings).
-    const host = ['runtime', 'mouse', 'hands', 'render'];
-    assert.deepEqual(await sections(), { tabs: ['runtime', 'mouse', 'hands'], stacked: ['general', 'mouse', 'hands'] }, 'Station keeps MOUSE');
+    const host = ['display', 'mouse', 'hands', 'render'];
+    assert.deepEqual(await sections(), { tabs: ['display', 'mouse', 'hands'], stacked: ['general', 'mouse', 'hands'] }, 'Station keeps MOUSE');
     await choose(undefined, undefined);
     await open('build');
     assert.deepEqual((await sections()).tabs, host, 'Desktop keeps MOUSE');
@@ -88,9 +88,9 @@ test('RUN, PUBLISH and BUILD show the same Settings sections, in any order', { s
       assert.deepEqual(await view(), { tabs, gear: tabs.includes('hands') }, message);
       assert.ok(await evaluate(`document.querySelector('.component-settings-card + .app-settings-card')?.getClientRects().length`), message);
     };
-    const full = ['runtime', 'mouse', 'hands', 'render'], station = ['runtime', 'mouse', 'hands'];
+    const full = ['display', 'mouse', 'hands', 'render'], station = ['display', 'mouse', 'hands'];
     await tab('display'); await settled(full, 'RUN');
-    const headset = ['runtime'];
+    const headset = ['display'];
     await tab('publish'); await settled(full, 'RUN -> PUBLISH: the same sections');
     await tab('build'); await platform('webxr:headset'); await settled(headset, 'BUILD (Headset): Runtime only; no Mouse or Hands');
     await tab('publish'); await settled(headset, 'BUILD (Headset) -> PUBLISH: Headset sections');
