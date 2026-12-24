@@ -52,7 +52,9 @@ import { temporaryDirectory } from '@xr-build/test-runner/temp';
 // last service runtime on cancellation. Successful builds use the same inputs, commands and output.
 // plugin-manager.ts (fold-advanced-runtime-settings) also accepts an `advanced` flag on a runtime setting, which only
 // decides where the Settings card draws it. Setting values, build inputs and commands are unchanged.
-const RECORDED = { recipe: 1, files: '0d34fac3034d3e6384ff0115b084ae642ba9cabd2c925e1fd0488b506b87ca2b' };
+// plugin-manager.ts (advanced-settings-list) also sets that flag from a manifest's top-level advancedSettings list, with
+// the same effect. Setting values, build inputs and commands are unchanged.
+const RECORDED = { recipe: 1, files: '8dcf0e0b6cc2ed904e793b355d4875bd9439fe2eaa6458a83c57b679c278c012' };
 
 async function recipeFilesHash(repo: string): Promise<string> {
   const hash = createHash('sha256').update('component-recipe-files\0');
