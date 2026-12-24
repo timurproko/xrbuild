@@ -42,8 +42,8 @@ test('each destination is one row with its name, description, status and switch'
   const html = await card(t, plugin({ destinationStatus: { localhost: { configured: true }, production: { configured: false, problem: 'Configure production in Settings' } } }));
   assert.deepEqual([...html.matchAll(/data-destination="([^"]+)"/g)].map(m => m[1]), ['localhost', 'production']);
   assert.match(html, /<h2 class="settings-section">Localhost<\/h2><span class="xrb-help">Test on this computer\.<\/span>/);
-  assert.match(html, /<span class="state ok">ready<\/span>/);
-  assert.match(html, /<span class="state busy" data-xrb-tooltip-title="Configure production in Settings">not configured<\/span>/);
+  assert.match(html, /<span class="state ok">Ready<\/span>/);
+  assert.match(html, /<span class="state busy" data-xrb-tooltip-title="Configure production in Settings">Not configured<\/span>/);
   assert.match(html, /<label class="xrb-switch"><input type="checkbox" role="switch" aria-label="Production" name="production" checked=""/);
   assert.match(html, /<p class="xrb-help settings-destination-problem">Configure production in Settings\.<\/p>/);
   assert.doesNotMatch(html, /xrb-tabs/, 'no tabs');
