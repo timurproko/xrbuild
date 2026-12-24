@@ -610,7 +610,12 @@ test('widget resizing snaps between one and two blocks with cancellation and sav
     await storedWidth('block');
     await evaluate(`document.querySelector('${selector} .debug-size-handle').click()`);await storedWidth('fill');
     await navigate(server.url+'debug/',`document.querySelector('${selector}')?.dataset.width==='fill'`);
+    // The presets menu closes on a window resize, and Chrome sends this change's resize event at a later frame: on a
+    // loaded runner that frame came after the click that opened the menu, and closed it again. `void` keeps evaluate,
+    // which awaits a returned promise, from waiting here for a resize that only the next command causes.
+    await evaluate(`void(globalThis.__resized=new Promise(resolve=>addEventListener('resize',()=>resolve(innerWidth),{once:true})))`);
     await send('Emulation.setDeviceMetricsOverride',{width:700,height:1100,deviceScaleFactor:1,mobile:false});
+    assert.equal(await evaluate(`__resized`),700,'the page has its resize event before the presets menu opens');
     assert.ok(await evaluate(`Math.abs(document.querySelector('${selector}').getBoundingClientRect().width-document.querySelector('#debug-board').getBoundingClientRect().width)<1`));
     await saveBoardToDefault(server, evaluate);
     await evaluate(`localStorage.setItem('panel.selected','sample');`);
