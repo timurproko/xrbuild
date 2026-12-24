@@ -16,7 +16,8 @@ export function sourceAppName(title: string): string {
 /** The launchers a source export writes at its root; start.mjs is the shared helper they call. */
 export const sourceLaunchers = (name: string) => ({ cmd: `${name}.cmd`, sh: `${name}.sh`, helper: 'start.mjs' });
 
-const OMIT = new Set(['.git', '.gitmodules', '.hg', '.svn', '.xrbuild', '.xrb', 'node_modules', '.ds_store', 'thumbs.db', 'desktop.ini', '.cache', '.vite', '.parcel-cache', '.turbo', '.pytest_cache', '__pycache__', 'coverage', 'recordings', 'logs', '.ssh', '.aws', '.azure', '.kube', '.gnupg', '.npmrc', '.pnpmfile.cjs', 'pnpmfile.cjs']);
+// `.artifacts` is agent and tool scratch (browser profiles, proofs, logs) that can be rewritten while an export copies.
+const OMIT = new Set(['.git', '.gitmodules', '.hg', '.svn', '.xrbuild', '.xrb', '.artifacts', 'node_modules', '.ds_store', 'thumbs.db', 'desktop.ini', '.cache', '.vite', '.parcel-cache', '.turbo', '.pytest_cache', '__pycache__', 'coverage', 'recordings', 'logs', '.ssh', '.aws', '.azure', '.kube', '.gnupg', '.npmrc', '.pnpmfile.cjs', 'pnpmfile.cjs']);
 export function sourcePayloadPath(relative: string): boolean {
   return !privateSigningPath(relative) && !relative.split('/').some(segment => OMIT.has(segment.toLowerCase()) || isCoreCopyBackup(segment) || /^\.env(?:\.|$)/i.test(segment)
     || /^(?:secrets?|credentials?|id_rsa|id_ed25519)(?:\.|$)/i.test(segment)

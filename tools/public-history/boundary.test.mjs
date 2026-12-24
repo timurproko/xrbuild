@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
-import { temporaryDirectorySync } from '@xr-build/test-runner/temp';
+import { temporaryDirectorySync } from '../test-runner/temp.mjs';
 
 const core = fileURLToPath(new URL('../../', import.meta.url));
 test('ordinary core staging excludes an independent private clone and has no LFS-only hook requirement', (t) => {

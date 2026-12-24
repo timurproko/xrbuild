@@ -34,13 +34,22 @@ A package is the customer's app, so nothing it ships names the build tool (`xrb`
 - Use the neutral `app` names for everything that reaches a package: `app-host.exe`, plugin DLLs `app_<name>.dll`
   exporting `app_plugin_query` and `app_<role>_create`, and `app`/`APP_` for string literals compiled into the host
   or a plugin: process, mutex, event and pipe names, window classes, environment variables, log and data folder
-  names, HTTP headers, page globals and messages.
-- Source-only identifiers never reach a package and may keep the old prefix: `Xrb*` types, `XRB_*` macros and enum
-  values, CMake variables, and workspace manifest names such as `xrb-plugin.json`.
+  names, HTTP headers, page globals, messages, JSON keys and the export names of any library a package ships.
+- Source-only identifiers never reach a package and may keep the old prefix: `Xrb*` typedef names, `XRB_*` macros and
+  enum values, CMake variables, and workspace manifest names such as `xrb-plugin.json`. A struct, class or enum tag
+  is not source-only: a C++ binary carries it in the type names it records for lambdas, `std::function` and
+  exceptions, so the plugin SDK's structs are tagged `App*` behind their `Xrb*` typedefs. Name such a type `App*`.
+- The app runtime reads and writes only `app-` launch parameters. The panel, which never ships, adds the earlier
+  names when it launches an app built with the previous SDK.
 - There are no exceptions: Build and source export apply the same rule to the host and plugin DLLs. Never add one
   to pass a check.
-- Two checks enforce this. `test/native-literal-names.test.ts` checks the string literals of the shipped native
-  sources on every pull request, without a native build. The package leak gate checks the built files.
+- The package leak gate refuses the joined forms anywhere in a file, and the short name on its own where it is a
+  name: in text as a string, member, key or camel-case word; in a binary as a NUL-terminated string or a camel-case
+  word of one, so chance letters in compressed vendor bytes do not count.
+- Three checks enforce this. `test/native-literal-names.test.ts` checks the string literals of the shipped native
+  sources on every pull request, without a native build. The package leak gate checks the built files. The public
+  build job (`docs/ci-build-gates.md`) extracts each Desktop and Source ZIP it produces and scans every file again
+  with the gate's rule, so a pull request that lets the name into an archive fails.
 
 ## Vendored material
 

@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
-import { temporaryDirectorySync } from '@xr-build/test-runner/temp';
+import { temporaryDirectorySync } from '../test-runner/temp.mjs';
 import { enter, linkThirdParty, linkWorktreeDependencies, taskWorktrees, unlinkThirdParty, unlinkWorktreeDependencies, worktreeName } from './worktree.mjs';
 import { taskBranch } from './claude-create.mjs';
 

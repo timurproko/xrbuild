@@ -50,7 +50,9 @@ export function collect(root) {
       if (specifier.startsWith('.')) {
         const to = path.resolve(path.dirname(file), specifier);
         const targetOwner = owner(root, /\/$/.test(specifier) ? path.join(to, '__directory__') : to);
-        if (targetOwner !== from && !to.startsWith(from + path.sep) && /^(packages|tools|embedded|native|templates)\//.test(slash(path.relative(root, to)))) record(node, specifier, kind);
+        // The temp helper is the one published test entry tools tests load by path; they need no install to run.
+        const sharedTempHelper = /^tools\//.test(relative) && slash(path.relative(root, to)) === 'tools/test-runner/temp.mjs';
+        if (!sharedTempHelper && targetOwner !== from && !to.startsWith(from + path.sep) && /^(packages|tools|embedded|native|templates)\//.test(slash(path.relative(root, to)))) record(node, specifier, kind);
       } else {
         const name = specifier.startsWith('@') ? specifier.split('/').slice(0, 2).join('/') : specifier.split('/')[0];
         const pkg = packages.get(name);

@@ -2,7 +2,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { digest, entriesFingerprint, inPool, plainPath, runtimePortableFile, withPathPass } from './package-content.ts';
 import { peImports, systemLibrary } from './pe-imports.ts';
-import { scanDeliveryFile, containsDeliveryPath, MARKER, type PinnedVendorScan } from './delivery-scan.ts';
+import { scanDeliveryFile, containsDeliveryPath, namesBuildTool, type PinnedVendorScan } from './delivery-scan.ts';
 import { targetMachineConfigView } from './target-machine-paths.ts';
 import { checkedVendorReviewContext, summarizePathFindings } from './vendor-path-reviews.ts';
 import { checkedPrerequisiteResources } from './prerequisite-resources.ts';
@@ -93,7 +93,7 @@ async function deliveryFindingsPass(root: string, declared: Readonly<Record<stri
       if (leaks.marker && !resources.has(relative)) {
         const base = profile === 'source' ? 'build-tool marker (source exports have no branding exceptions)' : 'build-tool marker (packages have no branding exceptions)';
         // A marker in the name is often a file left behind by a rename: say how to clear it.
-        const named = MARKER.test(path.posix.basename(relative));
+        const named = namesBuildTool(path.posix.basename(relative));
         findings.push({ path: relative, reason: named ? `${base}; the marker is in the file name: rename the file, or remove it if it is a leftover of an earlier build` : base });
       }
       let reviewed = false;

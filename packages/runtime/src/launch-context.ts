@@ -1,6 +1,5 @@
-import { launchParameters, compatibleLaunchUrl } from './launch-parameters.ts';
 import { isCursorStyle } from './cursor-style.ts';
-const params = (url: URL) => launchParameters(url.searchParams);
+const params = (url: URL) => url.searchParams;
 export type CameraProjection = 'perspective' | 'orthographic';
 
 export interface AppLaunchContext {
@@ -105,12 +104,11 @@ export function appLaunchContext(href = typeof location === 'undefined' ? '' : l
   try {
     const page = new URL(href);
     if (params(page).get('app-launch') !== '1') return null;
-    const legacy = !page.searchParams.has('app-launch');
-    const rawReturn = legacy ? params(page).getLegacy('app-return') : params(page).get('app-return');
+    const rawReturn = params(page).get('app-return');
     if (!rawReturn) return null;
     const target = new URL(rawReturn, page);
     if (!trustedReturnOrigin(target, page)) return null;
-    const value = legacy ? params(page).getLegacy('app-camera') : params(page).get('app-camera');
+    const value = params(page).get('app-camera');
     const projection = value === 'perspective' || value === 'orthographic' ? value : undefined;
     return { returnUrl: target.href, ...(projection ? { projection } : {}) };
   } catch {
@@ -127,8 +125,7 @@ export function appLaunchContextFromLocation(search: string, location?: LaunchLo
 export function appResumeProjectionFromLocation(search: string, location?: LaunchLocationLike): CameraProjection | null {
   const page = pageUrl(location, search);
   if (!page || params(page).get('app-resume') !== '1') return null;
-  // A retained older destination updates only the historical return fields.
-  const value = params(page).getLegacy('app-resume') === '1' ? params(page).getLegacy('app-camera') ?? params(page).get('app-camera') : params(page).get('app-camera');
+  const value = params(page).get('app-camera');
   return value === 'perspective' || value === 'orthographic' ? value : null;
 }
 
@@ -140,10 +137,10 @@ export function appResumeUrl(returnHref: string | URL, projection: CameraProject
   params(target).delete('app-return');
   params(target).set('app-resume', '1');
   params(target).set('app-camera', projection);
-  return compatibleLaunchUrl(target).href;
+  return target.href;
 }
 
-/** Applies one provider-neutral launcher context. Legacy bounded fields remain for older managed app bundles. */
+/** Applies one provider-neutral launcher context. */
 export function appLaunchUrl(launchHref: string | URL, context: AppLaunchContext): string {
   const launch = new URL(launchHref);
   const target = new URL(context.returnUrl, launch);
@@ -175,5 +172,5 @@ export function appLaunchUrl(launchHref: string | URL, context: AppLaunchContext
   if (mouse === '0' || mouse === '1') params(launch).set('app-mouse', mouse);
   if (context.projection === 'perspective' || context.projection === 'orthographic') params(launch).set('app-camera', context.projection);
   else params(launch).delete('app-camera');
-  return compatibleLaunchUrl(launch).href;
+  return launch.href;
 }

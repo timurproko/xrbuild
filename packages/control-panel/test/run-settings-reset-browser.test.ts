@@ -51,9 +51,11 @@ test('Settings shows both kept Reset paths and reasons despite a failed settings
       document.addEventListener('run-settings-shown',()=>{++redraws;});
       window.fetch=async (url,init)=>{
         const route=new URL(url,location.href).pathname;
+        // A read that began before the Reset answered can still answer after it: only one begun later reads what the Reset left.
+        const afterReset=!!window.resetReport;
         const response=await realFetch(url,init);
         if(route==='${base}portable-run/reset'&&init?.method==='POST')window.resetReport=await response.clone().json();
-        if(route==='${base}portable-run'&&window.resetReport&&!window.releaseRead) {
+        if(route==='${base}portable-run'&&afterReset&&!window.releaseRead) {
           window.resetReadStatus=response.status;
           await new Promise(resolve=>{window.releaseRead=resolve;});
         }

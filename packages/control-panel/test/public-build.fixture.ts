@@ -20,6 +20,7 @@ import { embeddedWorkspacePlan } from '../src/embedded-workspace.ts';
 import { buildDelivery, prepareDelivery } from '../src/build-pipeline.ts';
 import { exportSource } from '../src/source-export.ts';
 import { DeliveryGateError, verifyDelivery } from '../src/delivery-gates.ts';
+import { scanDeliveryFile } from '../src/delivery-scan.ts';
 import { prepareSourceDelivery } from '../src/source-staging.ts';
 import { runProcess } from '../src/jobs.ts';
 import { readZipEntry } from '../src/packages.ts';
@@ -69,6 +70,16 @@ async function extract(zip: string, folder: string) {
   await fs.mkdir(folder);
   const result = spawnSync(path.join(process.env.SystemRoot ?? 'C:/Windows', 'System32/tar.exe'), ['-xf', zip, '-C', folder], { encoding: 'utf8', windowsHide: true, timeout: 30000 });
   assert.equal(result.status, 0, result.stdout + result.stderr);
+}
+
+/** Files of an extracted archive whose name or content names the build tool, read as the target wrote them. */
+async function buildToolNames(folder: string) {
+  const found: string[] = [];
+  for (const name of await fs.readdir(folder, { recursive: true })) {
+    const file = path.join(folder, name);
+    if ((await fs.stat(file)).isFile() && (await scanDeliveryFile(file, name.split(path.sep).join('/'))).marker) found.push(name);
+  }
+  return found;
 }
 
 async function minimalSource(root: string) {
@@ -230,6 +241,8 @@ test('public template and embedded apps pass desktop and source targets', { time
         : await exportSource({ sourceDir: source, dependencyRoot, native, log }, stage, native.out, native.workDir);
       assert.ok(result.sizeBytes > 0, 'target must produce a ZIP');
       const relocated = path.join(targetRoot, 'relocated'); await extract(result.file, relocated);
+      // The verify step reads the staged tree; this reads the archive itself, after the target has written it.
+      assert.deepEqual(await buildToolNames(relocated), [], 'the produced ZIP names the build tool');
       const prefix = target === 'desktop' ? '' : 'native/';
       for (const file of ['tracker.dll', 'helper.dll', 'data/model.bin']) {
         assert.deepEqual(await fs.readFile(path.join(relocated, prefix, 'plugins/tracker', file)), await fs.readFile(path.join(native.pluginDirs!.tracker, file)));
@@ -285,7 +298,7 @@ test('public gates reject private signing storage and standalone identity files 
 test('public build gates refuse planted leaks for desktop and source profiles', { timeout: 60000 }, async t => {
   await fs.mkdir(scratch, { recursive: true });
   const root = await temporaryDirectory(t, { prefix: 'negative-targets', env: { ...process.env, XRB_TEST_ROOT: scratch } });
-  for (const target of ['desktop', 'source'] as const) for (const kind of ['marker', 'absolute-path', 'undeclared', 'missing-payload', 'missing-import'] as const) {
+  for (const target of ['desktop', 'source'] as const) for (const kind of ['marker', 'short-name', 'absolute-path', 'undeclared', 'missing-payload', 'missing-import'] as const) {
     await t.test(`${target} refuses ${kind}`, async () => report(`negative-${target}-${kind}`, async log => {
       const folder = path.join(root, `${target}-${kind}`), app = path.join(folder, 'app');
       await fs.mkdir(path.join(app, 'assets'), { recursive: true });
@@ -299,6 +312,11 @@ test('public build gates refuse planted leaks for desktop and source profiles', 
         if (target === 'desktop') await fs.appendFile(path.join(native.pluginDirs!.tracker, 'helper.dll'), Buffer.from('unreviewed XRBuild payload', 'utf16le'));
         else await fs.writeFile(path.join(source, 'src/planted.bin'), Buffer.from('unreviewed XRBuild payload', 'utf16le'));
         expectedPath = target === 'desktop' ? 'plugins/tracker/helper.dll' : 'src/planted.bin'; reason = /build-tool marker/;
+      } else if (kind === 'short-name') {
+        // The short name alone, as a library export and as a JSON key: the forms the joined-name rule missed.
+        if (target === 'desktop') await fs.appendFile(path.join(native.pluginDirs!.tracker, 'helper.dll'), Buffer.from('\0OrtGetApiBase\0XrbOrtWrapperConfigure\0', 'latin1'));
+        else await fs.writeFile(path.join(source, 'src/settings.json'), '{"xrb":{"view":"3d"}}');
+        expectedPath = target === 'desktop' ? 'plugins/tracker/helper.dll' : 'src/settings.json'; reason = /build-tool marker/;
       } else if (kind === 'absolute-path') {
         const relative = target === 'desktop' ? 'assets/planted.js' : 'src/main.js';
         await fs.writeFile(path.join(target === 'desktop' ? app : source, relative), 'const origin="C:/Users/author/private/source.js";');

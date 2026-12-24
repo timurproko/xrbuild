@@ -32,7 +32,7 @@ test('session preparation snapshots selected owner/settings/profile without an a
   assert.equal((await readHandsState(core, workspace)).exists, false);
   const selected = await prepareHandSession(core, workspace, { provider: { owner: 'workspace:example', id: 'live' }, revision: state.revision, registryRevision: registry.revision }, probe);
   assert.equal(selected.runtimeName, 'live'); assert.equal(selected.pluginPath, dll); assert.equal(selected.config.gain, 2);
-  assert.equal(selected.config.xrb.debugImages, false); assert.equal('dataDir' in selected.config.xrb, false, 'native worker derives the same existing provider data root as an app, not a workspace override');
+  assert.equal(selected.config.host.debugImages, false); assert.equal('dataDir' in selected.config.host, false, 'native worker derives the same existing provider data root as an app, not a workspace override');
   assert.equal(selected.source.version, '1.0'); assert.equal(selected.profile.sizeFactor, 1);
   state = await readHandsState(core, workspace); assert.deepEqual(state.provider, { owner: 'workspace:example', id: 'live' });
   const bytes = await fs.readFile(path.join(workspace, 'config/hands/profile.json'));

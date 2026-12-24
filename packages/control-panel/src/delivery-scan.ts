@@ -5,6 +5,26 @@ import { radiancePixels } from './radiance-pixels.ts';
 
 /** The build tool's name as it must never appear in anything a package ships. */
 export const MARKER = /(?:xr[ -]?build|@xr-build|xrb[-_])/i;
+// The short name on its own, which MARKER's joined forms miss: a "xrb" key, a .xrb member, an XrbHost type, an
+// XrbOrtWrapperConfigure export. Text must hold it as a string, member or key, or as the first word of a camel-case
+// name, because minified code can call a local variable xrb by chance. A binary must hold it in a NUL-terminated
+// string, as that whole string or a camel-case word of one, because three letters occur by chance in the compressed
+// bytes of large vendor libraries: across 8 GB of the GPU, inference, depth camera and browser engine libraries packages
+// carry, this marks no file the joined forms do not, where the word alone matches 256 times.
+const TEXT_NAME = /(?<=["'`.])xrb(?![\w$])|(?<![\w$])xrb(?=["'`])|(?<=[{,])xrb(?=:)/i;
+const TEXT_TYPE = /(?<![\w$+/])[Xx]rb(?=[A-Z][a-z]{2})/;
+const BINARY_NAME = /(?<=\0)xrb(?=\0)|["'`]xrb["'`]|(?<=\0)[\x20-\x7e]{0,4096}?(?:(?<![A-Za-z])xrb|Xrb)(?=[A-Z][a-z])[\x20-\x7e]*(?=\0)/;
+const PATH_NAME = /(?<![A-Za-z0-9])xrb(?![A-Za-z0-9])/i;
+/** Whether a staged path names the build tool. */
+export function namesBuildTool(relative: string): boolean {
+  return MARKER.test(relative) || PATH_NAME.test(relative) || TEXT_TYPE.test(relative);
+}
+/** Whether decoded file content names the build tool; `binary` content counts only names inside strings. */
+export function holdsBuildToolName(text: string, binary: boolean): boolean {
+  if (MARKER.test(text)) return true;
+  if (!/xrb/i.test(text)) return false;
+  return binary ? BINARY_NAME.test(text) : TEXT_NAME.test(text) || TEXT_TYPE.test(text);
+}
 // The host image and plugin DLLs have no branding exception: Build and source export apply the same marker rule.
 export const HOST_IMAGE = 'runtime/app-host.exe';
 
@@ -61,7 +81,7 @@ export interface PinnedVendorScan { marker?: boolean; pathInventory?: boolean }
 export async function scanDeliveryFile(file: string, relative: string, _strict = true, signal?: AbortSignal,detailed = false, protectedRoots: readonly string[] = [], range?: { offset: number; size: number }, pinned?: PinnedVendorScan) {
   const backstop = detailed || pinned ? authorRootBackstop(protectedRoots) : undefined;
   const handle = await fs.open(file, 'r');
-  let marker = MARKER.test(relative), author = false, sensitive = false, protectedAuthor = false, protectedAuthorBytes = false;
+  let marker = namesBuildTool(relative), author = false, sensitive = false, protectedAuthor = false, protectedAuthorBytes = false;
   const carry = Math.max(16384, backstop?.overlap ?? 0);
   let tail = Buffer.alloc(0), total = 0, processed = 0;
   const paths = new Map<string, UpstreamPathFinding>();
@@ -86,7 +106,7 @@ export async function scanDeliveryFile(file: string, relative: string, _strict =
         }));
     }
     for (const { text, width, start } of texts(bytes)) {
-      if (!pinned?.marker) marker ||= MARKER.test(text);
+      if (!pinned?.marker) marker ||= holdsBuildToolName(text, binary);
       if (detailed || pinned) sensitive ||= SENSITIVE_CONTENT.test(text);
       if (detailed && !pinned?.pathInventory) protectedAuthor ||= containsProtectedAuthorPath(text, protectedRoots);
       if (!detailed && (author || pixels)) continue;
