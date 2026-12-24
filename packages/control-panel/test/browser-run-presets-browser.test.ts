@@ -4,16 +4,11 @@ import { componentSettingsFixture } from './component-settings.fixture.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
 import { BROWSER_STARTUP_MS } from './browser-launch.ts';
 import { checkedRunPreset, runSettingsClient } from './run-settings.client.ts';
-import { monitorNames } from '../src/monitors.ts';
 
 // Browser (WebXR preview, no packager platform) runs from presets like Desktop and Headset: its own list, its own values.
 test('Run > Browser has its own Run presets in the Runtime header, General first, and no value chips', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
   const f = await componentSettingsFixture(t), client = runSettingsClient(f.server.url);
   f.server.panel.nativeProviders = async () => ({ providers: [], error: null, rejected: [] });
-  // One virtual machine screen in place of the machine's own read: that read starts PowerShell, which on a busy CI runner
-  // was still running after 9 s while Display showed Refreshing.
-  f.server.panel.monitors = async () => monitorNames([{ index: 0, device: '\\\\.\\DISPLAY1', name: 'Generic PnP Monitor', primary: true, width: 1920, height: 1080,
-    devicePath: '\\\\?\\DISPLAY#MSH062E#5&1a097cd8&0&UID5527112#{e6f07b5f-ee97-4a90-b076-33f57bf4eaa7}' }]);
   const p = await f.get();
   // A native display choice saved for Desktop must not leak into Browser's chips or presets.
   assert.equal((await f.request('PUT', '/api/projects/launcher/manifest', { manifest: { ...p.manifest, target: 'webxr', display: 'sr-display', inputs: ['mouse'], scripts: { dev: 'dev' } }, mtimeMs: p.manifestMtimeMs, revision: p.manifestRevision })).status, 200);

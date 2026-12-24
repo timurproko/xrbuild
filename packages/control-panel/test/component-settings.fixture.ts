@@ -5,6 +5,7 @@ import type { TestContext } from 'node:test';
 import { createServer } from '../src/server.ts';
 import { freePort } from '../src/host-runner.ts';
 import { REPO } from '../src/env.ts';
+import { monitorNames } from '../src/monitors.ts';
 
 export async function copyPanelRuntimeModules(core: string) {
   for (const file of ['interaction/core/cursor-drawing.ts', 'controller-mapping.ts', 'controller-schemas.ts'].map(name => `packages/runtime/src/${name}`)) {
@@ -35,6 +36,10 @@ export async function componentSettingsFixture(t: TestContext, options: { librar
   // So are the controller mapping rules, which Application > Controllers reads.
   await copyPanelRuntimeModules(core);
   const port = await freePort(), server = createServer({ repo: core, workspace, port });
+  // One virtual screen in place of the machine's own read: that read starts PowerShell, which on a busy CI runner was still
+  // running after 9 s while Display showed Refreshing. A test that needs another screen list sets panel.monitors itself.
+  server.panel.monitors = async () => monitorNames([{ index: 0, device: '\\\\.\\DISPLAY1', name: 'Generic PnP Monitor', primary: true, width: 1920, height: 1080,
+    devicePath: '\\\\?\\DISPLAY#MSH062E#5&1a097cd8&0&UID5527112#{e6f07b5f-ee97-4a90-b076-33f57bf4eaa7}' }]);
   await new Promise<void>(resolve => server.server.listen(port, '127.0.0.1', resolve));
   onTeardown(t, () => server.close());
   const request = async (method: string, route: string, body?: unknown) => {
