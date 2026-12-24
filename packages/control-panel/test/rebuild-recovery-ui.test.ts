@@ -30,7 +30,7 @@ test('a divergence after fetch shows reconciliation, not remote access advice', 
 
 const recoveryFiles = async () => new Map(await Promise.all([
   'features/console/rebuild-dialog.js', 'features/console/update-notice.js', 'features/console/console-views.js', 'design-system/enhancers/error-dialog.js', 'design-system/enhancers/error-dialog.css', 'shared/job-lines.js', 'design-system/enhancers/job-log.js', 'design-system/enhancers/toast.js', 'design-system/design-system.js', 'shared/react-root.js', 'shared/progress-autoclose.js', 'design-system/enhancers/menu-keyboard.js',
-  'design-system/enhancers/dom-controls.js', 'design-system/enhancers/range-control.js', 'design-system/enhancers/tab-reorder.js', 'design-system/enhancers/horizontal-drop.js', 'design-system/enhancers/scrollbars.js', 'design-system/enhancers/workspace-layout.js', 'design-system/design-system.css',
+  'design-system/enhancers/dom-controls.js', 'design-system/enhancers/range-control.js', 'design-system/enhancers/tab-reorder.js', 'design-system/enhancers/dropdown.js', 'design-system/enhancers/icons.js', 'design-system/enhancers/floating.js', 'design-system/enhancers/tooltips.js', 'design-system/enhancers/tabs.js', 'design-system/enhancers/panel-motion.js', 'design-system/enhancers/identity-chips.js', 'design-system/enhancers/field-text.js', 'design-system/enhancers/number-steppers.js', 'design-system/enhancers/color-popover.js', 'design-system/enhancers/run-status.js', 'design-system/enhancers/sidebar-splitter.js', 'design-system/enhancers/horizontal-drop.js', 'design-system/enhancers/scrollbars.js', 'design-system/enhancers/workspace-layout.js', 'design-system/design-system.css',
 ].map(async name => [name, await fs.readFile(path.resolve(import.meta.dirname, '../ui', name), 'utf8')] as const)));
 
 // The dialog's markup is a React module that imports React through the page's import map, so the page maps it and the
@@ -41,7 +41,7 @@ const recoveryServer = (files: Map<string, string>) => {
   return createServer(async (req, res) => {
     const name = req.url!.slice(1);
     if (name.startsWith('vendor/') && await serveVendorModule(res, name.slice('vendor/'.length))) return;
-    if (name.startsWith('react/') && isUiModule(name)) return serveUiModule(res, uiDir, req.url!);
+    if (isUiModule(name)) return serveUiModule(res, uiDir, req.url!);
     res.setHeader('content-type', name.endsWith('.css') ? 'text/css' : name ? 'text/javascript' : 'text/html');
     res.end(!name ? `<html><head>${importMap}<link rel="stylesheet" href="/design-system/design-system.css"></head><body></body></html>` : files.get(name) ?? 'export async function desktopSetupBeforeRebuild(){return true;}');
   });

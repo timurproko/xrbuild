@@ -59,7 +59,7 @@ export class DebugSession {
           });
           const host = await prepare(ctx);
           if (pending.cancelled || this.closed) throw new Error('Debug Start cancelled');
-          const app = path.join(this.core, 'packages/control-panel/ui/debug-background');
+          const app = path.join(this.core, 'packages/control-panel/ui/features/debug/debug-background');
           await this.deps.runner.start({ projectId: DEBUG_SESSION_ID, projectName: 'Debug background', mode: 'built', hostExe: host.exe,
             projectDir: app, entryDir: app, builtUrl: new URL('/features/debug/debug-background/index.html', this.origin).href, flat: true,
             hostArgs: ['--background=on', '--view=2d', '--input=none', '--display=desktop', '--platform=none', '--window=256x256', '--eye-res=256x256',

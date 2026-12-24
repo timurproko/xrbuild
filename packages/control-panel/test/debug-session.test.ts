@@ -40,7 +40,7 @@ test('Debug runs only its static hidden input-free app and releases startup owne
   const request = f.requests[0];
   assert.equal(request.projectId, DEBUG_SESSION_ID);
   assert.equal(request.mode, 'built');
-  assert.equal(request.entryDir, path.join(REPO, 'packages/control-panel/ui/debug-background'));
+  assert.equal(request.entryDir, path.join(REPO, 'packages/control-panel/ui/features/debug/debug-background'));
   assert.equal(request.builtUrl, 'http://127.0.0.1:5182/features/debug/debug-background/index.html');
   for (const arg of ['--background=on', '--input=none', '--display=desktop', '--platform=none']) assert.ok(request.hostArgs.includes(arg));
   assert.equal(request.devScript, undefined); assert.equal(request.acquisitionHelper, undefined);

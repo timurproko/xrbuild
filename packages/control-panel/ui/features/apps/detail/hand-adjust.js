@@ -73,7 +73,7 @@ export async function openHandsAdjust(presetId, presetName) {
   const close = () => { editor?.dispose(); mesh?.dispose(); presetsMenu?.dispose(); dialog.remove(); };
   dialog.querySelector('.xrb-dialog-close').addEventListener('click', () => dialog.close());
   dialog.addEventListener('close', close, { once: true });
-  const [{ mountHandAdjustments }, { handsRuntimeRequests, movedPreset }, { mountHandLayers, LAYER_COLORS, layerColorKey }, { applyTabOrder }] = await Promise.all([import('../hands/hands-adjustments.js'), import('../hands/hands-runtime-target.js'), import('../hands/hands-layers.js'), import('../../design-system/enhancers/tab-reorder.js')]);
+  const [{ mountHandAdjustments }, { handsRuntimeRequests, movedPreset }, { mountHandLayers, LAYER_COLORS, layerColorKey }, { applyTabOrder }] = await Promise.all([import('../../hands/hands-adjustments.js'), import('../../hands/hands-runtime-target.js'), import('../../hands/hands-layers.js'), import('../../../design-system/enhancers/tab-reorder.js')]);
   const moved = movedPreset();
   const send = async (method, body, endpoint) => {
     if (method !== 'GET' && document.xrbPanelRestarting) throw new Error('The panel is restarting');
@@ -179,7 +179,7 @@ export async function openHandsAdjust(presetId, presetName) {
   });
   // The same presets menu as the Hands page, for this app's preset: choosing one switches the app to it; Save preset…
   // stores the values shown (Custom, or the preset in use) into a preset. Workspace presets are locked while the app runs.
-  { const { mountPresetMenu } = await import('../shell/preset-menu.js');
+  { const { mountPresetMenu } = await import('../../shell/preset-menu.js');
     const presetApi = (method = 'GET', suffix = '', body) => send(method, body, `/api/hands/presets${suffix}`);
     const listed = async () => { const data = await presetApi(); return { presets: data.presets.filter((item) => item.id !== 'default'), revision: data.revision, selected: presetId }; };
     const slot = dialog.querySelector('.hands-adjust-presets');

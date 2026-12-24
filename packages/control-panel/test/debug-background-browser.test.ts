@@ -26,7 +26,7 @@ test('the diagnostic scene publishes real nonempty renderer counters without dev
         };
         if(navigator.mediaDevices)for(const method of ['getUserMedia','getDisplayMedia'])navigator.mediaDevices[method]=()=>{__captures++;throw Error('No capture permitted');};
       ` });
-      await navigate(server.url + 'debug-background/index.html', `!!document.querySelector('#scene')`);
+      await navigate(server.url + 'features/debug/debug-background/index.html', `!!document.querySelector('#scene')`);
       for (let i = 0; i < 225 && !await evaluate(`new Set(__rendererCounts.map(v=>v.calls)).size>=7 && __samples['core.frame']?.fps>0`); i++) await sleep(40);
       assert.deepEqual(await evaluate(`__errors`), []);
       const counters = await evaluate(`__samples['core.renderer']`);
