@@ -315,12 +315,6 @@ export function createCards(charts) {
   }
 
   /**
-   * The FPS card: page fps and the host's tracking fps (core.session handsHz, handed in through `companion`),
-   * average and 1% low, frame time, render time and hand latency, then the fields the app publishes on app.in-use (such
-   * as Scene detail: High, Medium or Low), then frame-time bars. Its labels are its own so an app built with an older
-   * runtime, which declares "Frame" and "Render", still shows the current words.
-   */
-  /**
    * The Session card: the record's fields, then the rows of what the app reports it uses (`app.in-use`, such as Scene
    * detail: High, Medium or Low). Rows exist only while an app publishes that topic; the card shows -- until it reports.
    */
@@ -361,6 +355,13 @@ export function createCards(charts) {
     };
   }
 
+  /**
+   * The FPS card: Render, fps (the page's fps) and Tracking, fps (core.session handsHz, handed in through `companion`),
+   * then average, 1% low, frame time, render time, hand latency, hand to display, hand drops and the host's page rate
+   * limit (core.session pageFpsCap), then frame-time bars. What the app reports on app.in-use shows on the Session card,
+   * not here. Its labels are its own so an app built with an older runtime, which declares "Frame" and "Render", still
+   * shows the current words.
+   */
   function frameCard() {
     let root = null, parts = null, frames = null, tracking = null;
     const showTracking = () => {
