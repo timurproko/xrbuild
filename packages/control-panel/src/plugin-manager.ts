@@ -36,7 +36,7 @@ export interface PluginSetting {
   shownWhen?: string;
   /**
    * Runtime settings and config: rarely changed; Settings folds it under Advanced. A runtime setting folds at the end of
-   * its own `section`.
+   * its own `section`; the manifest's top-level `advancedSettings` list sets it too.
    */
   advanced?: boolean;
   /** Config only: kept in the plugin's config file but not shown in Settings (the plugin's own setup writes it). */
@@ -330,6 +330,19 @@ export async function pluginMeta(workspace: string, id: string): Promise<PluginM
   const settings = settingFields(id, 'settings', raw.settings);
   if (new Set([...settings, ...panelSettings].map((field) => field.key)).size !== settings.length + panelSettings.length)
     throw new Error(`${id}: runtime and panel setting keys must be distinct`);
+  // A top-level list folds runtime settings as their own `advanced: true` does. A core older than the per-setting flag
+  // ignores unknown top-level keys but refuses that flag on a runtime setting, so a plugin that must still load there
+  // folds its settings with this list.
+  const advancedSettings = (raw as PluginMeta & { advancedSettings?: unknown }).advancedSettings;
+  if (advancedSettings !== undefined) {
+    if (!Array.isArray(advancedSettings) || advancedSettings.some(key => typeof key !== 'string') || new Set(advancedSettings).size !== advancedSettings.length)
+      throw new Error(`${id}: advancedSettings must be a list of distinct setting keys`);
+    for (const key of advancedSettings as string[]) {
+      const field = settings.find(setting => setting.key === key);
+      if (!field) throw new Error(`${id}: advancedSettings names no runtime setting ${key}`);
+      field.advanced = true;
+    }
+  }
   const config = raw.config === undefined ? undefined : settingFields(id, 'config', raw.config);
   for (const field of config ?? []) if (field.shownWhen && !settings.some(setting => setting.key === field.shownWhen && setting.type === 'boolean'))
     throw new Error(`${id}: config.${field.key} shownWhen must name a boolean runtime setting`);
