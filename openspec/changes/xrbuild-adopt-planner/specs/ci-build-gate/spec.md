@@ -119,7 +119,7 @@ CI SHALL run every control-panel test file once, across the planned groups of th
 
 ### Requirement: The shared planner selects the control-panel tests of each run
 
-The control-panel tests SHALL be selected by the shared planner from `.delivery/ci.json`. A draft SHALL run none of them. A ready pull request SHALL run the test files its change reaches, the failed files of its previous completed run and the smoke list. The smoke list SHALL run only with a control-panel job the plan runs. A global input SHALL select the full set. The control-panel job SHALL run at most 4 groups on a pull request and at most 6 on the nightly.
+The control-panel tests SHALL be selected by the shared planner from `.delivery/ci.json`. A draft SHALL run none of them. A ready pull request SHALL run the test files its change reaches, the failed files of its previous completed run and the smoke list. The smoke list SHALL run only with a control-panel job the plan runs. A global input SHALL select the full set of every job a pull request plans. The control-panel job SHALL run at most 4 groups on a pull request and at most 6 on the nightly.
 
 #### Scenario: A docs-only pull request
 - **WHEN** a ready pull request changes only `docs/`
@@ -145,10 +145,18 @@ The scheduled run SHALL plan every job, including the Host build and tests, and 
 - **WHEN** the scheduled run completes
 - **THEN** a merged footprint map is uploaded for the planner to read
 
-### Requirement: The Host build runs only in a full plan
+### Requirement: The Host build runs only in the nightly and dispatched runs
 
-The Host build and tests job SHALL run only when the plan selects every job: the scheduled run, a manual dispatch or a change to a global input.
+The Host build and tests job SHALL be `nightly_only` in `.delivery/ci.json`: it runs in the scheduled run and a manual dispatch, and SHALL be skipped for a pull request, for a change to a global input and for a push to `main`.
 
 #### Scenario: A reached pull request
 - **WHEN** a pull request changes only `packages/` sources
+- **THEN** the Host build and tests job is skipped
+
+#### Scenario: A global input changes
+- **WHEN** a pull request changes `package.json`
+- **THEN** the Host build and tests job is skipped and the other planned jobs run their full set
+
+#### Scenario: A push to main
+- **WHEN** a push to `main` changes any file
 - **THEN** the Host build and tests job is skipped

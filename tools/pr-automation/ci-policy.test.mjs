@@ -116,8 +116,9 @@ test('cancelled aggregates skip, while failures and intentional skips still reac
   assert.match(required, /uses: timurproko\/MyWorkflows\/actions\/ci-required@main/);
 });
 
-// The full host build runs in a full plan (nightly, dispatch, or a global input), never a reached one.
-test('the full host build is planned only in full runs', () => {
+// The host build is nightly_only: the nightly schedule and a manual dispatch run it, a pull request or a push to main never does.
+test('the host build is nightly_only, so a pull request or a push to main never plans it', () => {
+  assert.equal(config.jobs.native.nightly_only, true);
   const native = job('native');
   assert.match(native, /needs: \[plan\]/);
   const gate = native.match(/^    if: (.+)$/m)?.[1];

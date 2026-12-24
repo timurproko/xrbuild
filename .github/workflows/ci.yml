@@ -323,7 +323,7 @@ jobs:
   native:
     name: Host build and tests
     needs: [plan]
-    # Runs on a full plan only: the nightly schedule, a manual dispatch and a change to a global input.
+    # nightly_only in .delivery/ci.json: the nightly schedule and a manual dispatch run it; a pull request and a push to main never plan it.
     if: ${{ fromJSON(needs.plan.outputs.jobs).native == 'run' }}
     runs-on: windows-latest
     env:

@@ -83,7 +83,8 @@
     },
     "native": {
       "name": "Host build and tests",
-      "inputs": []
+      "inputs": [],
+      "nightly_only": true
     }
   },
   "bisect_setup_command": "corepack enable && pnpm install --frozen-lockfile --ignore-scripts && cmake -S native/mesh-supervisor -B .artifacts/mesh-supervisor -A x64 && cmake --build .artifacts/mesh-supervisor --config Release",
