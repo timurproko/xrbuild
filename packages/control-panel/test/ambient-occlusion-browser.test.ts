@@ -4,9 +4,10 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { build } from 'vite';
 import { withBrowser } from './browser-fixture.ts';
+import { BROWSER_STARTUP_MS } from './browser-launch.ts';
 
 // The public build gate exercises the app-runtime spec's per-eye and protected-content scenarios.
-test('opaque AO uses the current mono or SBS eye, without modifying protected draws', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+test('opaque AO uses the current mono or SBS eye, without modifying protected draws', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
   const root = path.dirname(fileURLToPath(import.meta.resolve('@app/runtime'))), entry = path.join(root, 'ao-probe.js');
   const [bundle] = await build({ configFile: false, root, logLevel: 'silent',
     plugins: [{ name: 'ao-probe', resolveId: id => id === entry ? id : null, load: id => id === entry ? `

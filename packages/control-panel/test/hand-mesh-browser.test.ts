@@ -8,8 +8,9 @@ import { freePort } from '../src/host-runner.ts';
 import { readHandsState, saveHandsState } from '../src/hands-state.ts';
 import { temporaryDirectory } from '@xr-build/test-runner/temp';
 import { withBrowser, sleep } from './browser-fixture.ts';
+import { BROWSER_STARTUP_MS } from './browser-launch.ts';
 
-test('Hands post-processing autosaves independently through real profile APIs and disposes polling', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+test('Hands post-processing autosaves independently through real profile APIs and disposes polling', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
   const root = await temporaryDirectory(t, { prefix: 'mesh-ui' }), core = path.resolve(import.meta.dirname, '../../..'), workspace = path.join(root, 'user'), plugin = path.join(workspace, 'plugins/example');
   await fs.mkdir(plugin, { recursive: true });
   const manifest = path.join(plugin, 'xrb-plugin.json');

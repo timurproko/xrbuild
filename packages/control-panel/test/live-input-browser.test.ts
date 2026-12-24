@@ -2,10 +2,11 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { componentSettingsFixture } from './component-settings.fixture.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
+import { BROWSER_STARTUP_MS } from './browser-launch.ts';
 import { runSettingsClient, runSettingsRead } from './run-settings.client.ts';
 import { HEADSET_DECLARATION } from './fixtures/headset-run-declaration.ts';
 
-test('Input updates General and the separate App card immediately; a failed write restores both', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+test('Input updates General and the separate App card immediately; a failed write restores both', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
   const f = await componentSettingsFixture(t), client = runSettingsClient(f.server.url);
   f.server.panel.packagers = { found: [{ dir: f.core, run: HEADSET_DECLARATION, packager: {
     name: 'headset', label: 'Headset', target: 'webxr', needs: { built: true }, identityFields: [], validate: () => [], build: async () => { throw Error('No builds'); },

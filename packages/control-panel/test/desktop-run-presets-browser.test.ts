@@ -2,10 +2,11 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { componentSettingsFixture } from './component-settings.fixture.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
+import { BROWSER_STARTUP_MS } from './browser-launch.ts';
 import { checkedRunPreset, runSettingsClient } from './run-settings.client.ts';
 
 // One Desktop fields -> saved preset -> shared platform/surface wiring path. Combinations stay in pure models.
-test('Desktop Run fields and saved preset survive reload and a Build surface switch', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+test('Desktop Run fields and saved preset survive reload and a Build surface switch', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
   const f = await componentSettingsFixture(t), client = runSettingsClient(f.server.url);
   f.server.panel.nativeProviders = async () => ({ providers: [], error: null, rejected: [] });
   await withBrowser(async ({ navigate, evaluate, send }) => {

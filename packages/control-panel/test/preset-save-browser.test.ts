@@ -2,8 +2,9 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { componentSettingsFixture } from './component-settings.fixture.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
+import { BROWSER_STARTUP_MS } from './browser-launch.ts';
 
-test('all shared preset kinds use Save preset, an empty new name and guarded submission', { skip: !process.env.XRB_TEST_BROWSER, timeout:60000 }, async t => {
+test('all shared preset kinds use Save preset, an empty new name and guarded submission', { skip: !process.env.XRB_TEST_BROWSER, timeout:BROWSER_STARTUP_MS + 60000 }, async t => {
   const f=await componentSettingsFixture(t);
   await withBrowser(async({navigate,evaluate,send})=>{
     await navigate(f.server.url,`!!document.querySelector('#detail')`);
@@ -30,7 +31,7 @@ test('all shared preset kinds use Save preset, an empty new name and guarded sub
   });
 });
 
-test('startup inventory Refreshing predates Save preset and recovers when its reads settle', {skip:!process.env.XRB_TEST_BROWSER,timeout:60000},async t=>{
+test('startup inventory Refreshing predates Save preset and recovers when its reads settle', {skip:!process.env.XRB_TEST_BROWSER,timeout:BROWSER_STARTUP_MS + 60000},async t=>{
   const f=await componentSettingsFixture(t);f.server.panel.nativeProviders=async()=>({providers:[],error:null,rejected:[]});
   await withBrowser(async({navigate,evaluate,send})=>{
     await send('Page.addScriptToEvaluateOnNewDocument',{source:`(()=>{const read=fetch;window.__inventoryReads=0;window.__releaseInventory=[];window.__holdInventory=true;window.fetch=async(...args)=>{const u=new URL(String(args[0]),location.href);if(['/api/plugins','/api/monitors'].includes(u.pathname)){window.__inventoryReads++;if(window.__holdInventory)await new Promise(r=>window.__releaseInventory.push(r));}return read(...args);};})()`});

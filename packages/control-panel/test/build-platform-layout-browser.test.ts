@@ -5,10 +5,11 @@ import { test } from 'node:test';
 import { packager } from '@xr-build/desktop-package/testing';
 import { REPO } from '../src/env.ts';
 import { sleep, withBrowser } from './browser-fixture.ts';
+import { BROWSER_STARTUP_MS } from './browser-launch.ts';
 import { componentSettingsFixture } from './component-settings.fixture.ts';
 
 // The Build layout request puts Embedded opposite the platform buttons, like Dev server on Run.
-test('Build aligns Embedded to the same Platform row edge as Run aligns Dev server', { skip: !process.env.XRB_TEST_BROWSER, timeout: 45_000 }, async t => {
+test('Build aligns Embedded to the same Platform row edge as Run aligns Dev server', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 45_000 }, async t => {
   const { server, local } = await componentSettingsFixture(t, {
     launcher: { name: 'Gallery viewer', scripts: { dev: 'dev' }, plugins: { 'desktop-package': { title: 'Gallery viewer', id: 'GalleryViewer' } } },
   });

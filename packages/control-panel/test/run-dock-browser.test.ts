@@ -5,9 +5,10 @@ import path from 'node:path';
 import {createServer} from '../src/server.ts';
 import {freePort} from '../src/host-runner.ts';
 import {withBrowser,sleep} from './browser-fixture.ts';
+import { BROWSER_STARTUP_MS } from './browser-launch.ts';
 import {onTeardown,temporaryDirectory} from '@xr-build/test-runner/temp';
 
-test('header Start stays in the app bar on every tab without flashing, scroll or a duplicate in content', {skip:!process.env.XRB_TEST_BROWSER,timeout:60000},async t=>{
+test('header Start stays in the app bar on every tab without flashing, scroll or a duplicate in content', {skip:!process.env.XRB_TEST_BROWSER,timeout:BROWSER_STARTUP_MS + 60000},async t=>{
   const root=await temporaryDirectory(t,{prefix:'run-dock'}),repo=path.join(root,'core'),workspace=path.join(root,'workspace'),project=path.join(workspace,'projects/unsorted/sample');
   await fs.mkdir(repo);await fs.mkdir(project,{recursive:true});
   await fs.writeFile(path.join(project,'xrb-project.json'),JSON.stringify({name:'Sample',kind:'app',entry:'dist',target:'host',publication:{enabled:true,publisher:'fixture',slug:'sample',id:'55555555-5555-4555-8555-555555555555'}}));

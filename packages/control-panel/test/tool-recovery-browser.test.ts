@@ -8,9 +8,10 @@ import { freePort } from '../src/host-runner.ts';
 import { REPO } from '../src/env.ts';
 import { resolvePluginCatalog } from '../src/extension-catalog.ts';
 import { withBrowser } from './browser-fixture.ts';
+import { BROWSER_STARTUP_MS } from './browser-launch.ts';
 import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
 
-const browserOnly = { skip: !process.env.XRB_TEST_BROWSER, timeout: 45_000 };
+const browserOnly = { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 45_000 };
 
 test('browser returns from changed source/old route through one non-modal idle restart', browserOnly, async t => {
   const root = await temporaryDirectory(t, { prefix: 'recovery-browser' }), workspace = path.join(root, 'workspace');

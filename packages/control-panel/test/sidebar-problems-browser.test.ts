@@ -6,9 +6,10 @@ import { createServer } from '../src/server.ts';
 import { freePort } from '../src/host-runner.ts';
 import { copyPanelRuntimeModules } from './component-settings.fixture.ts';
 import { withBrowser } from './browser-fixture.ts';
+import { BROWSER_STARTUP_MS } from './browser-launch.ts';
 import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
 
-test('Apps sidebar reports an invalid embedded project root', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+test('Apps sidebar reports an invalid embedded project root', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
   const root = await temporaryDirectory(t, { prefix: 'sidebar-problems' });
   const core = path.join(root, 'core'), workspace = path.join(root, 'workspace');
   await fs.mkdir(workspace, { recursive: true });

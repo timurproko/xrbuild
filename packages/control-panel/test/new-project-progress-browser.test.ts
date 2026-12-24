@@ -6,8 +6,9 @@ import { temporaryDirectory } from '@xr-build/test-runner/temp';
 import { createServer } from '../src/server.ts';
 import { freePort } from '../src/host-runner.ts';
 import { sleep, withBrowser } from './browser-fixture.ts';
+import { BROWSER_STARTUP_MS } from './browser-launch.ts';
 
-test('New project shows progress on its confirmation while the request is pending', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+test('New project shows progress on its confirmation while the request is pending', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
   const workspace = await temporaryDirectory(t, { prefix: 'new-project-progress' });
   const existing = path.join(workspace, 'projects/unsorted/launcher');
   await fs.mkdir(existing, { recursive: true });

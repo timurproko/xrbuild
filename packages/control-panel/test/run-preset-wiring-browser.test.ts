@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { componentSettingsFixture } from './component-settings.fixture.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
+import { BROWSER_STARTUP_MS } from './browser-launch.ts';
 import { runSettingsClient } from './run-settings.client.ts';
 import { HEADSET_DECLARATION } from './fixtures/headset-run-declaration.ts';
 import { admitRunDeclaration } from '../src/run-declarations.ts';
@@ -13,7 +14,7 @@ const waitFor = (evaluate: (expression: string) => Promise<any>) => async (expre
 const packager = (name: string) => ({ name, label: name === 'headset' ? 'Headset' : 'Visor', target: 'webxr' as const, standalone: false, needs: { built: true }, identityFields: [], validate: () => [], build: async () => { throw Error('No build in fixture'); } });
 
 // Real page/menu/transport wiring, not another behavioral matrix: exhaustive operation traces are pure/adapter tests.
-test('Desktop preset menu selects, deletes to Custom and resets through the declared lifecycle', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+test('Desktop preset menu selects, deletes to Custom and resets through the declared lifecycle', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
   const f = await componentSettingsFixture(t), client = runSettingsClient(f.server.url);
   f.server.panel.nativeProviders = async () => ({ providers: [], error: null, rejected: [] });
   const p = await f.get();
@@ -79,7 +80,7 @@ test('Desktop preset menu selects, deletes to Custom and resets through the decl
   });
 });
 
-test('queued platform presses keep rollback ownership and the page lists only the confirmed owner presets', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+test('queued platform presses keep rollback ownership and the page lists only the confirmed owner presets', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
   const f = await componentSettingsFixture(t), client = runSettingsClient(f.server.url);
   f.server.panel.packagers = { found: [{ dir: f.core, packager: packager('headset'), run: HEADSET_DECLARATION }], problems: [] } as any;
   f.server.panel.nativeProviders = async () => ({ providers: [], error: null, rejected: [] });
@@ -115,7 +116,7 @@ test('queued platform presses keep rollback ownership and the page lists only th
   });
 });
 
-test('a plugin platform\'s own fields stay in the app\'s manifest, without Run presets, and render supplied surface facts and labels', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+test('a plugin platform\'s own fields stay in the app\'s manifest, without Run presets, and render supplied surface facts and labels', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
   const f = await componentSettingsFixture(t), client = runSettingsClient(f.server.url);
   const admitted = admitRunDeclaration({ version: 1, platform: 'visor', presets: { kind: 'visor' }, parameters: [{ id: 'flat', label: 'Projection check', control: 'switch', default: false, visibleWhen: { equals: [{ fact: 'surface' }, 'build'] } }], tabs: [] }, { pluginKey: 'workspace:packager', platform: 'visor', where: 'fixture' });
   assert.ok(admitted.declaration, admitted.problem ?? 'refused');
@@ -146,7 +147,7 @@ test('a plugin platform\'s own fields stay in the app\'s manifest, without Run p
   });
 });
 
-test('a Run preset row and Save dialog act on the list they showed, refused when another client changed it meanwhile', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+test('a Run preset row and Save dialog act on the list they showed, refused when another client changed it meanwhile', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
   const f = await componentSettingsFixture(t), client = runSettingsClient(f.server.url);
   f.server.panel.nativeProviders = async () => ({ providers: [], error: null, rejected: [] });
   const p = await f.get();

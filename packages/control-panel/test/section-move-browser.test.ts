@@ -5,9 +5,10 @@ import { test } from 'node:test';
 import { createServer } from '../src/server.ts';
 import { freePort } from '../src/host-runner.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
+import { BROWSER_STARTUP_MS } from './browser-launch.ts';
 import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
 
-for (const phase of ['PUT', 'reload']) test(`a drop during the preceding ${phase} persists; a refused move says why`, { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+for (const phase of ['PUT', 'reload']) test(`a drop during the preceding ${phase} persists; a refused move says why`, { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
   const workspace = await temporaryDirectory(t, { prefix: 'section-move' });
   const core = path.join(workspace, 'core');
   const project = async (rel: string) => {

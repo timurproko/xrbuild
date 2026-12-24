@@ -7,6 +7,7 @@ import { rebuildPresentation, updateFailureNotice } from '../ui/rebuild-dialog.j
 import { updateRebuildChip } from '../ui/design-system.js';
 import { isUiModule, serveUiModule, serveVendorModule } from '../src/ui-modules.ts';
 import { withBrowser } from './browser-fixture.ts';
+import { BROWSER_STARTUP_MS } from './browser-launch.ts';
 import { appSource } from './app-source.ts';
 
 test('component refresh uses the existing Rebuild concept and truthful header state', () => {
@@ -46,7 +47,7 @@ const recoveryServer = (files: Map<string, string>) => {
   });
 };
 
-test('shared progress offers Retry or Restart in place, preserving failed output', { skip: !process.env.XRB_TEST_BROWSER, timeout: 30000 }, async () => {
+test('shared progress offers Retry or Restart in place, preserving failed output', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 30000 }, async () => {
   const files = await recoveryFiles();
   const server = recoveryServer(files);
   await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
@@ -123,7 +124,7 @@ const keptWorkspace = { role: 'workspace', roles: ['workspace'], state: 'failed'
   error: 'Check: Workspace: Branch feature/local-settings has uncommitted changes and was left in place; preserve local work, switch safely to main tracking origin/main, then retry Update.' };
 const currentCore = { role: 'core', roles: ['core'], state: 'up-to-date', from: '6a49669309d8219d4ae1f0e29744a0fd66655060', to: '6a49669309d8219d4ae1f0e29744a0fd66655060' };
 
-test('an Update that failed only by keeping the workspace on its branch offers no Retry', { skip: !process.env.XRB_TEST_BROWSER, timeout: 30000 }, async () => {
+test('an Update that failed only by keeping the workspace on its branch offers no Retry', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 30000 }, async () => {
   const files = await recoveryFiles();
   const server = recoveryServer(files);
   await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
@@ -162,7 +163,7 @@ test('an Update that failed only by keeping the workspace on its branch offers n
 
 // A job that finished successfully has nothing to retry, also when it needs a restart (a Rebuild's 'Restart needed'):
 // Retry shows only for a failed or cancelled job, in every job dialog.
-test('job dialogs offer Retry only after a failure or cancel, never after a success', { skip: !process.env.XRB_TEST_BROWSER, timeout: 30000 }, async () => {
+test('job dialogs offer Retry only after a failure or cancel, never after a success', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 30000 }, async () => {
   const files = await recoveryFiles();
   const server = recoveryServer(files);
   await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));

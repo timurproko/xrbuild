@@ -3,13 +3,14 @@ import test from 'node:test';
 import { componentSettingsFixture } from './component-settings.fixture.ts';
 import { runSettingsClient, runSettingsRead } from './run-settings.client.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
+import { BROWSER_STARTUP_MS } from './browser-launch.ts';
 import { HEADSET_DECLARATION } from './fixtures/headset-run-declaration.ts';
 
 const packager = (name: string, label: string, webxr = false) => ({ name, label, ...(webxr ? { target: 'webxr' } : {}), standalone: false,
   needs: { built: true }, identityFields: [], validate: () => [], build: async () => { throw new Error('No builds in UI fixture'); } });
 
 // Hand ray is a normal General switch: every press flips it at once while the saves run in order in the background.
-test('Hand ray flips instantly on every quick press while saves are held, and a failed save rolls back', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+test('Hand ray flips instantly on every quick press while saves are held, and a failed save rolls back', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
   const f = await componentSettingsFixture(t);
   f.server.panel.packagers = { found: [packager('headset', 'Headset', true)].map(p => ({ dir: f.core, packager: p as any, run: HEADSET_DECLARATION })), problems: [] };
   f.server.panel.nativeProviders = async () => ({ providers: [], error: null, rejected: [] });

@@ -12,10 +12,11 @@ import { decodeMessage } from '@app/runtime';
 import { handsMessage, readHandsRecording } from '@xr-build/sdk/testing';
 import { handProfile } from '@app/runtime/core';
 import { withBrowser, sleep } from './browser-fixture.ts';
+import { BROWSER_STARTUP_MS } from './browser-launch.ts';
 import { surfaceFor, poseAt } from '@xr-build/sdk/testing';
 import { temporaryDirectory } from '@xr-build/test-runner/temp';
 
-test('opaque SDK skin has single-sided lighting from front and rear without inheriting skeleton opacity', { skip: !process.env.XRB_TEST_BROWSER, timeout: 30000 }, async t => {
+test('opaque SDK skin has single-sided lighting from front and rear without inheriting skeleton opacity', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 30000 }, async t => {
   const workspace = await temporaryDirectory(t, { prefix: 'mesh-material' }), core = path.resolve(import.meta.dirname, '../../..'), port = await freePort();
   const app = createServer({ repo: core, workspace, port }); app.panel.nativeProviders = async () => ({ providers: [], rejected: [], error: null });
   await new Promise<void>(r => app.server.listen(port, '127.0.0.1', r));
@@ -44,7 +45,7 @@ test('opaque SDK skin has single-sided lighting from front and rear without inhe
   } finally { await app.close(); }
 });
 
-test('Hands viewport loads the complete SDK mesh graph, samples final pose and clears/disposes retired geometry', { skip: !process.env.XRB_TEST_BROWSER || !process.env.XRB_TEST_MESH_SUPERVISOR, timeout: 60000 }, async t => {
+test('Hands viewport loads the complete SDK mesh graph, samples final pose and clears/disposes retired geometry', { skip: !process.env.XRB_TEST_BROWSER || !process.env.XRB_TEST_MESH_SUPERVISOR, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
   const workspace = await temporaryDirectory(t, { prefix: 'mesh-view' }), core = path.resolve(import.meta.dirname, '../../..'), port = await freePort();
   const app = createServer({ repo: core, workspace, port });
   app.panel.nativeProviders = async () => ({ providers: [], rejected: [], error: null });
@@ -86,7 +87,7 @@ test('Hands viewport loads the complete SDK mesh graph, samples final pose and c
 });
 
 // Intent: a declaring processor fits the final Hands viewport skeleton with a thumb rest reference only while the thumb is solved.
-test('Hands viewport relays a recorded thumb rest frame and keeps fitting after thumb hinges are disabled', { skip: !process.env.XRB_TEST_BROWSER || !process.env.XRB_TEST_MESH_SUPERVISOR, timeout: 60000 }, async t => {
+test('Hands viewport relays a recorded thumb rest frame and keeps fitting after thumb hinges are disabled', { skip: !process.env.XRB_TEST_BROWSER || !process.env.XRB_TEST_MESH_SUPERVISOR, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
   const workspace = await temporaryDirectory(t, { prefix: 'mesh-frames' }), core = path.resolve(import.meta.dirname, '../../..'), port = await freePort();
   const app = createServer({ repo: core, workspace, port });
   app.panel.nativeProviders = async () => ({ providers: [], rejected: [], error: null });
@@ -156,7 +157,7 @@ test('Hands viewport relays a recorded thumb rest frame and keeps fitting after 
 });
 
 // Intent: the Hands page sends joint frames to a processor that declares joint-frames-v1 while a layer supplies them there (here Constraints).
-test('Hands viewport sends joint frames to a declaring processor while a layer supplies frames', { skip: !process.env.XRB_TEST_BROWSER || !process.env.XRB_TEST_MESH_SUPERVISOR, timeout: 60000 }, async t => {
+test('Hands viewport sends joint frames to a declaring processor while a layer supplies frames', { skip: !process.env.XRB_TEST_BROWSER || !process.env.XRB_TEST_MESH_SUPERVISOR, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
   const workspace = await temporaryDirectory(t, { prefix: 'mesh-frames' }), core = path.resolve(import.meta.dirname, '../../..'), port = await freePort();
   const app = createServer({ repo: core, workspace, port });
   app.panel.nativeProviders = async () => ({ providers: [], rejected: [], error: null });

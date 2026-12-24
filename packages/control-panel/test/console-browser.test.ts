@@ -8,6 +8,7 @@ import { freePort } from '../src/host-runner.ts';
 import { REPO } from '../src/env.ts';
 import { componentSettingsFixture } from './component-settings.fixture.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
+import { BROWSER_STARTUP_MS } from './browser-launch.ts';
 
 async function fixture(t: TestContext, realRepo = false) {
   const root = await temporaryDirectory(t, { prefix: 'console' }), repo = path.join(root, 'core'), workspace = path.join(root, 'workspace'), project = path.join(workspace, 'projects/unsorted/sample');
@@ -126,7 +127,7 @@ test('the console opens from the status bar on every page, resizes, closes with 
   });
 });
 
-test('every chip group filters the inverted way: none shows all, chips show only their items, OR within and AND across groups', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+test('every chip group filters the inverted way: none shows all, chips show only their items, OR within and AND across groups', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
   const panel = await fixture(t);
   const done = panel.panel.jobs.start('web-build', null, 'Done job', async ctx => { ctx.line('ok'); });
   await panel.panel.jobs.wait(done);
@@ -186,7 +187,7 @@ test('every chip group filters the inverted way: none shows all, chips show only
   });
 });
 
-test('opening the console on Hands preselects Hands for that opening and shows hand events posted to the activity history', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+test('opening the console on Hands preselects Hands for that opening and shows hand events posted to the activity history', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
   const panel = await fixture(t, true);
   await withBrowser(async ({ navigate, evaluate, send }) => {
     const until = async (expr: string) => { for (let i = 0; i < 100; i++) { if (await evaluate(expr)) return; await sleep(40); } assert.fail(expr); };
@@ -215,7 +216,7 @@ test('opening the console on Hands preselects Hands for that opening and shows h
   });
 });
 
-test('a job link opens the console on that job, expanded and in view, on Apps and Plugins', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+test('a job link opens the console on that job, expanded and in view, on Apps and Plugins', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
   const panel = await fixture(t);
   const ids: number[] = [];
   for (let i = 0; i < 14; i++) { const job = panel.panel.jobs.start('web-build', null, `Job ${i}`, async ctx => { for (let n = 0; n < 30; n++) ctx.line(`job ${i} line ${n}`); }); await panel.panel.jobs.wait(job); ids.push(job.id); }
@@ -236,7 +237,7 @@ test('a job link opens the console on that job, expanded and in view, on Apps an
   });
 });
 
-test('Apps Settings omits the Hands group on Headset and keeps it on Desktop, Station and Browser', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+test('Apps Settings omits the Hands group on Headset and keeps it on Desktop, Station and Browser', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
   const f = await componentSettingsFixture(t);
   await withBrowser(async ({ navigate, evaluate }) => {
     for (const [label, change, hands] of [['Desktop', {}, true], ['Station', { platform: 'station' }, true], ['Browser', { target: 'webxr' }, true], ['Headset', { target: 'webxr', platform: 'headset' }, false]] as const) {
@@ -343,7 +344,7 @@ test('the open console shrinks the workspace scrollport without adding an outer 
   });
 });
 
-test('with the console open on Apps, the status bar keeps the standard page inset, the drawer follows the content gutters, and the sidebar and scrollbar stay aligned', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+test('with the console open on Apps, the status bar keeps the standard page inset, the drawer follows the content gutters, and the sidebar and scrollbar stay aligned', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
   const panel = await fixture(t, true);
   await withBrowser(async ({ navigate, evaluate, send }) => {
     await send('Page.addScriptToEvaluateOnNewDocument', { source: `localStorage.setItem('panel.selected','sample');localStorage.setItem('panel.activityOpen','1');localStorage.setItem('panel.activityTab','jobs')` });

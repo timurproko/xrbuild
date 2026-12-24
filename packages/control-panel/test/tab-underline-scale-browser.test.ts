@@ -2,12 +2,13 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { componentSettingsFixture } from './component-settings.fixture.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
+import { BROWSER_STARTUP_MS } from './browser-launch.ts';
 
 // Requested: the selected-tab underline is equally thick on every tab bar. At a 187.5% display scale (Windows 150%
 // with 125% browser zoom) the Runtime tabs drew it one device row thick and Active / Run two, because a 1px fill
 // lands on one or two device rows depending on each bar's sub-pixel position. A thickness of whole device pixels
 // draws the same rows wherever the bar lands: two here, like Active and Run.
-test('every panel tab bar draws its selected-tab underline two device pixels thick at a 187.5% display scale', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+test('every panel tab bar draws its selected-tab underline two device pixels thick at a 187.5% display scale', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
   const f = await componentSettingsFixture(t);
   await withBrowser(async ({ evaluate, navigate, send }) => {
     await send('Emulation.setDeviceMetricsOverride', { width: 1024, height: 640, deviceScaleFactor: 0, mobile: false });

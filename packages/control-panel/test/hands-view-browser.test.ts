@@ -9,9 +9,10 @@ import { REPO } from '../src/env.ts';
 import { decodeMessage } from '@app/runtime';
 import { handsMessage } from '@app/runtime/testing';
 import { withBrowser, sleep } from './browser-fixture.ts';
+import { BROWSER_STARTUP_MS } from './browser-launch.ts';
 import { IDLE_RATE } from '../ui/header-rates.js';
 
-test('core Hands opens the real SDK scene without optional tools, generated data, capture or setup', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+test('core Hands opens the real SDK scene without optional tools, generated data, capture or setup', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
   const workspace = await temporaryDirectory(t, { prefix: 'hands-view' });
   await fs.writeFile(path.join(workspace, 'xrb-plugins.json'), JSON.stringify({ disabled: ['input-hands'], settings: {} }));
   const port = await freePort(), panel = createServer({ repo: REPO, workspace, port });
@@ -51,7 +52,7 @@ test('core Hands opens the real SDK scene without optional tools, generated data
 
 // The first frame that drew a hand compiled the lit hand shader and filtered its reflection map on the spot, freezing the
 // view for 0.2 to 0.5 s. The view now compiles both in the background once a hand session starts.
-test('core Hands compiles the hand shaders ahead of the first hand on a GPU and leaves a software renderer to compile on use', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+test('core Hands compiles the hand shaders ahead of the first hand on a GPU and leaves a software renderer to compile on use', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
   const workspace = await temporaryDirectory(t, { prefix: 'hands-shaders' });
   const port = await freePort(), panel = createServer({ repo: REPO, workspace, port });
   await new Promise<void>(resolve => panel.server.listen(port, '127.0.0.1', resolve));

@@ -7,6 +7,7 @@ import { createServer } from '../src/server.ts';
 import { freePort } from '../src/host-runner.ts';
 import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
 import { withBrowser, sleep } from './browser-fixture.ts';
+import { BROWSER_STARTUP_MS } from './browser-launch.ts';
 
 // Intent (layer-stack part 3a): what the Layers tab saves, read back from the real panel's stored presets, on the real Hands
 // page and in the real Apps Hands dialog, with a Hand mesh choice offered beside the Skeleton layers.
@@ -46,7 +47,7 @@ const secondPick = async (evaluate: Evaluate, late: boolean) => {
   await pick(evaluate, 'Skeleton: Constraints');
 };
 
-test('editing a populated format 1 Smoothing card saves the base settings as format 2 and leaves the saved preset as it was', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+test('editing a populated format 1 Smoothing card saves the base settings as format 2 and leaves the saved preset as it was', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
   const { port, workspace } = await start(t, 'layers-v1-save', async w => {
     await fs.mkdir(path.join(w, 'config/hands'), { recursive: true });
     const correction = { version: 1, selected: smoothingKey, settings: { 'core/experimental-refiner': { version: 2, values: { predictionMs: 20 } } } };
@@ -65,7 +66,7 @@ test('editing a populated format 1 Smoothing card saves the base settings as for
   assert.equal((await library(workspace)).presets[0].correction.version, 1, 'the saved preset is not rewritten');
 });
 
-test('the real Hands page offers Skeleton then Hand mesh and keeps a skeleton layer and a mesh choice together', { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+test('the real Hands page offers Skeleton then Hand mesh and keeps a skeleton layer and a mesh choice together', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
   const { port, workspace } = await start(t, 'layers-mesh-picker', async w => {
     await fs.mkdir(path.join(w, 'plugins/example'), { recursive: true });
     await fs.writeFile(path.join(w, 'plugins/example/runtime.exe'), 'inert discovery file, never executed');
@@ -198,7 +199,7 @@ for (const mode of ['plain', 'held', 'retry']) test(`choosing a preset in the Ap
   assert.deepEqual((own?.correction?.layers ?? []).map((l: any) => l.key.id), mode === 'retry' ? [] : ['experimental-refiner'], "nothing made during the switch was written into the app's own values");
 });
 
-for (const late of [false, true]) test(`two quick layer picks${late ? ', the second during the reads after the first save,' : ''} from a saved preset on the real Hands page keep both layers`, { skip: !process.env.XRB_TEST_BROWSER, timeout: 60000 }, async t => {
+for (const late of [false, true]) test(`two quick layer picks${late ? ', the second during the reads after the first save,' : ''} from a saved preset on the real Hands page keep both layers`, { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
   const { port, workspace } = await start(t, 'layers-quick-picks', async w => {
     await fs.mkdir(path.join(w, 'config/hands'), { recursive: true });
     await fs.writeFile(path.join(w, 'config/hands/presets.json'), JSON.stringify({ version: 1, selected: 'p-old', presets: [{ id: 'p-old', name: 'Old', provider: null, profile: {}, postprocessing: { version: 1, selected: null, settings: {} }, correction: { version: 2, layers: [] } }] }));

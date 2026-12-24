@@ -6,8 +6,9 @@ import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
 import { freePort } from '../src/host-runner.ts';
 import { createServer } from '../src/server.ts';
 import { sleep, withBrowser } from './browser-fixture.ts';
+import { BROWSER_STARTUP_MS } from './browser-launch.ts';
 
-const options = { skip: !process.env.XRB_TEST_BROWSER, timeout: 60_000 };
+const options = { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60_000 };
 const polled = `performance.getEntriesByName(location.origin+'/api/plugins/discovery').length > 0`;
 const noProgress = `!window.__checkingPlugins && !document.querySelector('[data-plugin-discovery]')`;
 const noErrorModal = `!window.__discoveryErrorModal && !document.querySelector('#ask[open], [data-xrb-error-dialog][open]')`;

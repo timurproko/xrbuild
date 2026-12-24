@@ -7,9 +7,10 @@ import {serveStatic} from '../src/http.ts';
 import {createServer} from '../src/server.ts';
 import {freePort} from '../src/host-runner.ts';
 import {withBrowser,sleep} from './browser-fixture.ts';
+import { BROWSER_STARTUP_MS } from './browser-launch.ts';
 import {onTeardown,temporaryDirectory} from '@xr-build/test-runner/temp';
 
-test('shared maintenance keeps Restart in More and shows only Rebuild or Update inline', {skip:!process.env.XRB_TEST_BROWSER,timeout:60000},async t=>{
+test('shared maintenance keeps Restart in More and shows only Rebuild or Update inline', {skip:!process.env.XRB_TEST_BROWSER,timeout:BROWSER_STARTUP_MS + 60000},async t=>{
   const root=await temporaryDirectory(t,{prefix:'status-bar'}),repo=path.join(root,'core'),workspace=path.join(root,'workspace'),project=path.join(workspace,'projects/unsorted/sample');
   await fs.mkdir(repo);await fs.mkdir(project,{recursive:true});
   await fs.writeFile(path.join(project,'xrb-project.json'),JSON.stringify({name:'Sample',kind:'app',entry:'dist'}));
@@ -139,7 +140,7 @@ test('shared maintenance keeps Restart in More and shows only Rebuild or Update 
 
 // Reported on a display at 187.5%: a part-row of page content showed along the status bar's top line. The fade above the bar
 // ended on the line's top edge, so at fractional scales the row they shared was only partly covered.
-test('the fade above the status bar reaches over its top line and draws that line itself', {skip:!process.env.XRB_TEST_BROWSER,timeout:60000},async t=>{
+test('the fade above the status bar reaches over its top line and draws that line itself', {skip:!process.env.XRB_TEST_BROWSER,timeout:BROWSER_STARTUP_MS + 60000},async t=>{
   const ui=path.resolve(import.meta.dirname,'../ui');
   const html=`<!doctype html><html data-theme="dark"><head><link rel="stylesheet" href="/design-system.css"></head><body class="xrb-has-status-bar"><div style="height:200vh;background:#fff"></div><footer class="xrb-status-bar"></footer></body></html>`;
   const server=http.createServer((req,res)=>{if(req.url==='/'){res.setHeader('content-type','text/html');res.end(html);}else {try{serveStatic(res,ui,req.url!);}catch{res.writeHead(404);res.end();}}});
@@ -163,7 +164,7 @@ test('the fade above the status bar reaches over its top line and draws that lin
 
 // Asked for: while the panel reloads, Reloading... sits where the Update label was and its spinner where the dot was, so the
 // swap moves nothing.
-test('the Reloading label takes the Update item\'s place: spinner centered on the dot, text where the label starts', {skip:!process.env.XRB_TEST_BROWSER,timeout:60000},async t=>{
+test('the Reloading label takes the Update item\'s place: spinner centered on the dot, text where the label starts', {skip:!process.env.XRB_TEST_BROWSER,timeout:BROWSER_STARTUP_MS + 60000},async t=>{
   const root=await temporaryDirectory(t,{prefix:'status-reloading'}),repo=path.join(root,'core'),workspace=path.join(root,'workspace');
   await fs.mkdir(repo);await fs.mkdir(path.join(workspace,'projects'),{recursive:true});
   const port=await freePort(),panel=createServer({repo,workspace,port});

@@ -4,10 +4,11 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { isDeepStrictEqual } from 'node:util';
 import { withBrowser, sleep } from './browser-fixture.ts';
+import { BROWSER_STARTUP_MS } from './browser-launch.ts';
 import { componentSettingsFixture } from './component-settings.fixture.ts';
 import { runSettingsClient } from './run-settings.client.ts';
 
-test('Render shows actual inherited values, matches presets, restores sparse settings and keeps a run\'s FXAA temporary', { skip: !process.env.XRB_TEST_BROWSER, timeout: 45_000 }, async t => {
+test('Render shows actual inherited values, matches presets, restores sparse settings and keeps a run\'s FXAA temporary', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 45_000 }, async t => {
   const f = await componentSettingsFixture(t, { launcher: { renderingDefaults: { antialias: 'msaa-2', ambientOcclusion: 'half', renderScale: 1, eyeWidth: 'panel' } } }), client = runSettingsClient(f.server.url);
   const browserValues = { general: { perspective: false } };
   await client.platform('launcher', 'browser');
@@ -123,7 +124,7 @@ test('Render shows actual inherited values, matches presets, restores sparse set
   assert.deepEqual((await client.view('launcher')).values, browserValues, 'the other platform retains its own choices');
 });
 
-test('a report does not replace a text draft, and one field can follow an unknown or nonstandard app value', { skip: !process.env.XRB_TEST_BROWSER, timeout: 45_000 }, async t => {
+test('a report does not replace a text draft, and one field can follow an unknown or nonstandard app value', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 45_000 }, async t => {
   const f = await componentSettingsFixture(t, { launcher: {
     rendering: { antialias: 'fxaa' }, appSettings: [{ id: 'caption', label: 'Caption', type: 'text', default: '', maxLength: 40 }],
   } });
@@ -179,7 +180,7 @@ test('a report does not replace a text draft, and one field can follow an unknow
 // Intent: Upscale and Upscaler sit in their own Upscaler section after Eye width and before FPS, labelled Resolution
 // and Type; Type waits for Resolution. Resolution offers shares below 50% and a run that does not use Upscale carries no
 // "Not used by this app" label, all as the owner asked.
-test('Render\'s Upscaler section shows Resolution down to 25% and Type, with no label for a run that does not use Upscale',{ skip: !process.env.XRB_TEST_BROWSER, timeout: 45_000 }, async t => {
+test('Render\'s Upscaler section shows Resolution down to 25% and Type, with no label for a run that does not use Upscale',{ skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 45_000 }, async t => {
   const f = await componentSettingsFixture(t), client = runSettingsClient(f.server.url);
   const panel = f.server.panel as any, idle = panel.runner.state();
   try {
@@ -230,7 +231,7 @@ test('Render\'s Upscaler section shows Resolution down to 25% and Type, with no 
 
 // Intent: Eye width offers Full and Panel before a run, and a run on a display that does not squeeze shows the one value.
 // The owner asked that it list no Default beside Panel, so picking the value its preset or app gives stops choosing it.
-test('Eye width shows Full and Panel and no Default, idle and running, and one value when the run reports a display that does not squeeze', { skip: !process.env.XRB_TEST_BROWSER, timeout: 45_000 }, async t => {
+test('Eye width shows Full and Panel and no Default, idle and running, and one value when the run reports a display that does not squeeze', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 45_000 }, async t => {
   const f = await componentSettingsFixture(t), client = runSettingsClient(f.server.url);
   const panel = f.server.panel as any, idle = panel.runner.state();
   try {
@@ -288,7 +289,7 @@ test('Eye width shows Full and Panel and no Default, idle and running, and one v
 
 // Intent: while no app runs, picking the value a Render field's preset or app already gives keeps no choice for it, for every
 // field, as a run drops it; Default leaves that field's list once nothing is chosen.
-test('Picking the value a Render field\'s preset or app gives saves no choice for it while no app runs', { skip: !process.env.XRB_TEST_BROWSER, timeout: 45_000 }, async t => {
+test('Picking the value a Render field\'s preset or app gives saves no choice for it while no app runs', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 45_000 }, async t => {
   const f = await componentSettingsFixture(t, { launcher: { rendering: { antialias: 'fxaa' }, renderingDefaults: { ambientOcclusion: 'half', antialias: 'msaa-2', renderScale: 1 } } });
   const client = runSettingsClient(f.server.url);
   await withBrowser(async ({ navigate, evaluate }) => {
