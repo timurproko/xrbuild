@@ -60,7 +60,7 @@ const assetPath = (href, base = location.href) => {
 
 /** Links whose stylesheet is `rel`, or whose stylesheet imports it. */
 function linksFor(rel, doc) {
-  const links = [...doc.querySelectorAll('link[rel="stylesheet"]')].filter(link => !link.dataset.xrbReplacing);
+  const links = [...doc.querySelectorAll('link[rel="stylesheet"]')].filter(link => !link.dataset.dsReplacing);
   const direct = links.filter(link => assetPath(link.href) === rel);
   if (direct.length) return direct;
   const imports = sheet => {
@@ -74,8 +74,8 @@ function swap(link) {
   link.xrbReplacement?.remove();
   const copy = link.cloneNode(), url = new URL(link.href, location.href);
   url.searchParams.set('xrb-reload', String(Date.now()));
-  copy.dataset.xrbReplacing = 'true';
-  copy.addEventListener('load', () => { delete copy.dataset.xrbReplacing; link.xrbReplacement = null; link.remove(); }, { once: true });
+  copy.dataset.dsReplacing = 'true';
+  copy.addEventListener('load', () => { delete copy.dataset.dsReplacing; link.xrbReplacement = null; link.remove(); }, { once: true });
   copy.addEventListener('error', () => { copy.remove(); if (link.xrbReplacement === copy) link.xrbReplacement = null; requirePanelAssetsRestart(link.ownerDocument); }, { once: true });
   copy.href = url.href;
   link.xrbReplacement = copy;
@@ -93,7 +93,7 @@ export function assetsChanged(paths, doc = document) {
 }
 
 /**
- * Listens on the stream the page's console already uses, announced with `xrb-events`; it opens no new connection.
+ * Listens on the stream the page's console already uses, announced with `ds-events`; it opens no new connection.
  * Only a development panel sends `assets-changed`. The replacement page loads out of sight before the swap where the
  * browser can (background-swap.js), and is otherwise warmed first.
  */
@@ -111,7 +111,7 @@ function start() {
     stream.addEventListener('assets-changed', onChange);
     attached = stream;
   };
-  document.addEventListener('xrb-events', event => attach(event.detail));
+  document.addEventListener('ds-events', event => attach(event.detail));
   attach(document.xrbConsole?.events);
   globalThis.xrbPanelReload = { assetsChanged };
 }

@@ -10,7 +10,7 @@ const state = new URLSearchParams(location.search).get('state') ?? 'fields';
 
 function Fields() {
   return (
-    <div className="xrb-stack">
+    <div className="ds-stack">
       <h2>Fields and selects</h2>
       <div className="settings-grid">
         <SelectField label="Select" hint="A dropdown with its label and a hint." {...pick('sample-select', 'two', ['one', 'two', 'three'])} />
@@ -29,7 +29,7 @@ function Fields() {
 
 function Controls() {
   return (
-    <div className="xrb-stack">
+    <div className="ds-stack">
       <h2>Switches, numbers and sliders</h2>
       <div className="settings-grid">
         <Field as="div" label="Switch (On and Off)"><Switch name="sample-switch" aria-label="Switch" defaultChecked /></Field>
@@ -48,7 +48,7 @@ function Controls() {
         <Field as="div" label="Number slider with a unit"><NumberSlider label="Volume" name="sample-number-slider-unit" min={0} max={100} step={1} defaultValue={40} unit="%" /></Field>
         <Field as="div" label="Number slider, disabled"><NumberSlider label="Locked" name="sample-number-slider-disabled" min={0} max={100} step={1} defaultValue={40} disabled /></Field>
       </div>
-      <h3 className="xrb-section-label">Compact fields</h3>
+      <h3 className="ds-section-label">Compact fields</h3>
       <div className="settings-grid" data-case-row="compact-fields">
         {packFields([
           { key: 'volume', compact: false, node: <Field as="div" label="Master volume"><NumberSlider label="Master volume" name="sample-compact-volume" min={0} max={100} step={1} defaultValue={60} unit="%" /></Field> },
@@ -71,7 +71,7 @@ const TONES: Tone[] = ['neutral', 'none', 'ok', 'warn', 'err', 'rebuild', 'live'
 
 function Buttons() {
   return (
-    <div className="xrb-stack">
+    <div className="ds-stack">
       <h2>Buttons, icons and tooltips</h2>
       {(['md', 'sm'] as const).map(size => (
         <div key={size} className="row" data-case-row={`button-${size}`}>
@@ -81,7 +81,7 @@ function Buttons() {
         </div>
       ))}
       {(['md', 'sm'] as const).map(size => (
-        <div key={size} className="row xrb-inline-icons" data-case-row={`icon-${size}`}>
+        <div key={size} className="row ds-inline-icons" data-case-row={`icon-${size}`}>
           <Icon name="settings" size={size} />
           <IconButton icon="settings" label={`Settings (${size})`} size={size} tooltip="An icon button" />
           <IconButton icon="settings" label={`Pressed (${size})`} size={size} pressed />
@@ -96,9 +96,9 @@ function Buttons() {
 
 function TextAndBadges() {
   return (
-    <div className="xrb-stack">
+    <div className="ds-stack">
       <h2>Text, badges and separators</h2>
-      <div className="xrb-stack">
+      <div className="ds-stack">
         <Text>Body text</Text>
         <Text tone="muted">Muted body text</Text>
         <Text variant="label">Label text</Text>
@@ -116,7 +116,7 @@ function TextAndBadges() {
 
 function Choices() {
   return (
-    <div className="xrb-stack">
+    <div className="ds-stack">
       <h2>Inputs, checkboxes and radios</h2>
       <div className="settings-grid">
         <Field label="Input"><Input name="sample-input" defaultValue="Text" /></Field>
@@ -138,15 +138,15 @@ function Navigation() {
   const [tab, setTab] = useState('one'), [collapsed, setCollapsed] = useState(false);
   const tabs = [{ key: 'one', label: 'One', panelId: 'p-one' }, { key: 'two', label: 'Two', panelId: 'p-two', dot: 'warning' as const, dotLabel: 'Needs attention' }, { key: 'last', label: 'Last', panelId: 'p-last' }];
   return (
-    <div className="xrb-stack">
+    <div className="ds-stack">
       <h2>Tabs and collapse heading</h2>
       <Tabs label="Sample tabs" stripId="design-react-tabs" idPrefix="sample-tab-" tabs={tabs} selected={tab} onSelect={setTab} />
-      <p className="xrb-help">Selected: {tab}</p>
+      <p className="ds-help">Selected: {tab}</p>
       <div className="collapse-heading" data-collapse-heading>
         <h2 id="design-react-collapse">Collapsible</h2>
         <CollapseButton name="sample" controls="design-react-body" collapsed={collapsed} onToggle={() => setCollapsed(!collapsed)} label="sample" />
       </div>
-      <p id="design-react-body" hidden={collapsed} className="xrb-help">The chevron folds this text; only the chevron toggles.</p>
+      <p id="design-react-body" hidden={collapsed} className="ds-help">The chevron folds this text; only the chevron toggles.</p>
     </div>
   );
 }

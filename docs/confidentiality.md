@@ -74,9 +74,9 @@ reviewed snapshot is limited to the following files (SHA-256 of UTF-8 bytes with
 
 | Panel UI file | Approved SHA-256 |
 | --- | --- |
-| `packages/control-panel/ui/controller-reference-derived.svg` | `4d48f8c780d1d092488983526eda5c8c20526d97ef296cd8c34c0183c66043af` |
+| `packages/control-panel/ui/controller-reference-derived.svg` | `913456c72fa6a18fea185811bc7bdf77346921cc570b15426d5d72c14cf8b572` |
 | `packages/control-panel/ui/controller-reference-attribution.txt` | `aa2c630597457e0448311a7f6a797a978ada78bc4354fb183b476ef2baf5b43a` |
-| `packages/control-panel/ui/controller-art.js` | `40c1a925ffbf51c3631aae0dd51382d291bf06d0876bfecd144d6a9aba50f013` |
+| `packages/control-panel/ui/controller-art.js` | `5258984c14a99a1e3efad86e21ddc2b25f59fee016b1c93b59c3993ff4de2cd9` |
 
 Source: public controller reference pack v1.8, entry `Controller_Pro_01.ai`, SHA-256
 `c7abf4b97d5eb67083ee6c3f9ebf0b58afc0c3aa6172bad28df0b1623e89db36`.

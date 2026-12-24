@@ -91,7 +91,7 @@ test('both real adapters align file actions and open only declared help without 
         assert.equal(await evaluate(`document.querySelector('[data-setup-help]').hasAttribute('href')`), false, 'no href navigation or popup bypass');
         assert.equal(await evaluate(`document.querySelectorAll('dialog a:not([hidden])').length`), 1, 'nothing else becomes clickable');
         await evaluate(`document.querySelector('[data-setup-install]').click()`);
-        await evaluate(`(async()=>{await waitFor(()=>document.querySelector('.xrb-progress-status-icon').dataset.state==='running')})()`);
+        await evaluate(`(async()=>{await waitFor(()=>document.querySelector('.ds-progress-status-icon').dataset.state==='running')})()`);
         const running = await evaluate(`geometry('${adapter === 'panel' ? '[data-setup-cancel]' : '[data-setup-install]'}')`); aligned(running, 'running action');
         if (adapter === 'packaged') {
           assert.equal(await evaluate(`document.querySelector('[data-setup-cancel]').hidden&&document.querySelector('[data-setup-install]').disabled`), true);
@@ -106,11 +106,11 @@ test('both real adapters align file actions and open only declared help without 
         await evaluate(`(async()=>{await waitFor(()=>!document.querySelector('[data-setup-install]').hidden&&!document.querySelector('[data-setup-install]').disabled)})()`);
         aligned(await evaluate(`geometry('[data-setup-install]')`), 'retry Install');
         if (failed) {
-          assert.equal(await evaluate(`document.querySelector('.xrb-progress-status-icon').dataset.state`), 'failed', `${adapter} failure stays failed while retry is enabled`);
-          assert.equal(await evaluate(`getComputedStyle(document.querySelector('.xrb-progress-error')).display`), 'block');
+          assert.equal(await evaluate(`document.querySelector('.ds-progress-status-icon').dataset.state`), 'failed', `${adapter} failure stays failed while retry is enabled`);
+          assert.equal(await evaluate(`getComputedStyle(document.querySelector('.ds-progress-error')).display`), 'block');
           assert.equal(await evaluate(`document.querySelector('[data-setup-choose]').disabled`), false);
           await evaluate('choose()');
-          assert.equal(await evaluate(`document.querySelector('.xrb-progress-status-icon').dataset.state`), 'idle', 'choosing a file begins another attempt');
+          assert.equal(await evaluate(`document.querySelector('.ds-progress-status-icon').dataset.state`), 'idle', 'choosing a file begins another attempt');
         }
         await evaluate(`document.querySelector('[data-setup-x]').click()`);
       }
@@ -131,8 +131,8 @@ test('both real adapters align file actions and open only declared help without 
       await evaluate(`document.querySelector('[data-setup-cancel]').click();document.querySelector('[data-setup-x]').click()`);
       assert.equal(uploads, 6, 'packaged selections never upload');
       planFailed = true; await evaluate(`open('panel')`);
-      assert.equal(await evaluate(`document.querySelector('.xrb-progress-status-icon').dataset.state`), 'failed', 'plan read failure uses the same error icon');
-      assert.equal(await evaluate(`getComputedStyle(document.querySelector('.xrb-progress-error')).display`), 'block');
+      assert.equal(await evaluate(`document.querySelector('.ds-progress-status-icon').dataset.state`), 'failed', 'plan read failure uses the same error icon');
+      assert.equal(await evaluate(`getComputedStyle(document.querySelector('.ds-progress-error')).display`), 'block');
       await evaluate(`document.querySelector('[data-setup-x]').click()`);
     });
   } finally { await new Promise<void>(resolve => server.close(() => resolve())); }

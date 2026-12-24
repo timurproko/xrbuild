@@ -18,7 +18,7 @@ export function TabStrips() {
   return (
     <Stack>
       <h2>Tab strips</h2>
-      <p className="xrb-help">One strip draws every variant. Drag a tab or press Alt+Left or Alt+Right to move it; the order is kept in this browser.</p>
+      <p className="ds-help">One strip draws every variant. Drag a tab or press Alt+Left or Alt+Right to move it; the order is kept in this browser.</p>
       <Tabs label="Text tabs" stripId="design-tabs-text" idPrefix="design-tab-text-" tabs={base} selected={text} onSelect={setText} />
       <Tabs label="Tabs with counts" stripId="design-tabs-counts" tabs={[
         { key: 'active', label: 'Active', count: 12 }, { key: 'archive', label: 'Archive', count: 3 }, { key: 'empty', label: 'Empty', count: 0 },
@@ -30,7 +30,7 @@ export function TabStrips() {
         overflow={<IconButton icon="more-vertical" label="More tabs" tooltip="More tabs" aria-haspopup="menu" aria-expanded="false" />}>
         <span className="spacer" /><IconButton icon="settings" label="Tab actions" tooltip="Tab actions" />
       </Tabs>
-      <p className="xrb-help">Selected: {text}, {counts}, {icons}, {more}</p>
+      <p className="ds-help">Selected: {text}, {counts}, {icons}, {more}</p>
     </Stack>
   );
 }
@@ -43,11 +43,11 @@ export function Cards() {
       <h2>Cards, collapsible sections and list rows</h2>
       <Card collapsible collapsed={card} aria-labelledby="design-card-title">
         <CardHeading><h2 id="design-card-title">Card</h2></CardHeading>
-        <p className="xrb-help" hidden={card}>A card with a heading row. Fold it with the chevron on the Collapsible below, or keep it open.</p>
+        <p className="ds-help" hidden={card}>A card with a heading row. Fold it with the chevron on the Collapsible below, or keep it open.</p>
         <button type="button" className="small" onClick={() => setCard(!card)}>{card ? 'Unfold' : 'Fold'} the card</button>
       </Card>
       <Collapsible name="sample" label="sample list" headingId="design-collapsible-title" bodyId="design-collapsible-list" collapsed={collapsed}
-        onToggle={() => setCollapsed(!collapsed)} heading={<>Collapsible <span className="xrb-tab-count">3</span></>}>
+        onToggle={() => setCollapsed(!collapsed)} heading={<>Collapsible <span className="ds-tab-count">3</span></>}>
         <div id="design-collapsible-list" className="list" hidden={collapsed}>
           <Item tone="ok" title="Ready" detail="build-1.2.0.zip" value={<IconButton icon="trash" label="Delete package" tooltip="Delete package" />} />
           <Item tone="warn" title="Needs attention" detail="build-1.1.0.zip" />
@@ -72,17 +72,17 @@ export function Arrangements() {
         <Grid columns={3} data-case-row="grid-3"><Badge tone="ok">one</Badge><Badge tone="warn">two</Badge><Badge tone="run">three</Badge></Grid>
       </Section>
       <Section title="Panel">
-        <Panel data-case-row="panel"><p className="xrb-help">A bordered surface.</p></Panel>
+        <Panel data-case-row="panel"><p className="ds-help">A bordered surface.</p></Panel>
       </Section>
       <Section title="Header and Toolbar">
-        <Header wrap data-case-row="header"><h1 className="xrb-brand">XR Build</h1><span className="spacer" /><Badge tone="ok">Ready</Badge></Header>
-        <Toolbar data-case-row="toolbar" start={<span className="xrb-console-title">Title</span>} center={<Badge tone="run">center</Badge>} end={<IconButton icon="close" label="Clear" tooltip="Clear" />} />
+        <Header wrap data-case-row="header"><h1 className="ds-brand">XR Build</h1><span className="spacer" /><Badge tone="ok">Ready</Badge></Header>
+        <Toolbar data-case-row="toolbar" start={<span className="ds-console-title">Title</span>} center={<Badge tone="run">center</Badge>} end={<IconButton icon="close" label="Clear" tooltip="Clear" />} />
       </Section>
       <Section title="Sidebar and ScrollArea">
         <Flex align="stretch" data-case-row="sidebar">
           <Sidebar heading="Projects" style={{ maxHeight: 160, position: 'static' }}>
-            <ScrollArea className="xrb-workspace-sidebar-content" data-case-row="scroll">
-              {Array.from({ length: 8 }, (_, index) => <p key={index} className="xrb-help">Project {index + 1}</p>)}
+            <ScrollArea className="ds-workspace-sidebar-content" data-case-row="scroll">
+              {Array.from({ length: 8 }, (_, index) => <p key={index} className="ds-help">Project {index + 1}</p>)}
             </ScrollArea>
           </Sidebar>
         </Flex>
@@ -99,7 +99,7 @@ export function Panes() {
       <h2>Split pane and resizable panel</h2>
       <SplitPane as="div" data-case-row="split" style={{ height: 120 }} first={<Panel>Left pane</Panel>} second={<Panel>Right pane</Panel>}
         splitter={{ id: 'design-splitter', label: 'Resize the right pane' }} />
-      <ResizablePanel edge="top" className="xrb-card" handle={{ id: 'design-resizable', label: 'Resize the panel', min: 80, max: 240, now: size,
+      <ResizablePanel edge="top" className="ds-card" handle={{ id: 'design-resizable', label: 'Resize the panel', min: 80, max: 240, now: size,
         onKeyDown: event => { if (event.key === 'ArrowUp') { event.preventDefault(); resize(16); } if (event.key === 'ArrowDown') { event.preventDefault(); resize(-16); } } }}>
         <div data-case-row="resizable" style={{ height: size }}>Panel {size}px high. Tab to the handle on its top edge and press Up or Down.</div>
       </ResizablePanel>

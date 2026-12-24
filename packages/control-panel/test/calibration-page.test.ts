@@ -12,7 +12,7 @@ import { temporaryDirectory } from '@xr-build/test-runner/temp';
 // Native-port fitting, scalar import/export and marker/manual UI behavior run in the hand-input owner suite.
 
 const parent = process.env.XRB_TEST_ROOT ?? path.resolve(REPO, '.artifacts');
-const freshRoot = `const old=document.getElementById('calibration-root'),root=old.cloneNode(true);for(const select of root.querySelectorAll('select')){const wrapper=select.closest('.xrb-select');if(wrapper)wrapper.replaceWith(select);delete select.dataset.xrbSelect;select.classList.remove('xrb-native-select');select.removeAttribute('tabindex');}old.replaceWith(root);`;
+const freshRoot = `const old=document.getElementById('calibration-root'),root=old.cloneNode(true);for(const select of root.querySelectorAll('select')){const wrapper=select.closest('.ds-select');if(wrapper)wrapper.replaceWith(select);delete select.dataset.dsSelect;select.classList.remove('ds-native-select');select.removeAttribute('tabindex');}old.replaceWith(root);`;
 async function fixture(t: TestContext, disabled: boolean, run: (base: string, root: string, app: ReturnType<typeof createServer>) => Promise<void>) {
   const root = await temporaryDirectory(t, { prefix: 'calibration' }), port = await freePort();
   if (disabled) await fs.writeFile(path.join(root, 'xrb-plugins.json'), JSON.stringify({ disabled: ['input-hands'], settings: {} }));
@@ -27,7 +27,7 @@ test('Calibration is a reserved core module, not an optional or old laboratory r
   assert.throws(() => managedToolDestination('/calibration/', 'http://127.0.0.1:5180'));
   assert.throws(() => validateToolLinks({ tools: [{ id: 'calibration', label: 'Other', route: '/other/', module: 'other.mjs' }] }));
   await fixture(t, false, async (base, root, app) => {
-    const page = await fetch(base + '/calibration/'); assert.equal(page.status, 200); const html = await page.text(); assert.doesNotMatch(html, /Camera B → A transform|Checking calibration plugin/); assert.match(html, /xrb-loading-card[\s\S]*xrb-progress-spinner[\s\S]*Loading/);
+    const page = await fetch(base + '/calibration/'); assert.equal(page.status, 200); const html = await page.text(); assert.doesNotMatch(html, /Camera B → A transform|Checking calibration plugin/); assert.match(html, /ds-loading-card[\s\S]*ds-progress-spinner[\s\S]*Loading/);
     const status = await fetch(base + '/api/calibration').then(r => r.json());
     assert.equal(status.available, true, status.reason); assert.equal(status.capture.available, false); assert.match(status.capture.reason, /Native bridge|Camera device SDK/);
     assert.equal((await fetch(base + status.module)).status, 200);

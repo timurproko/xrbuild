@@ -199,7 +199,7 @@ export async function probePanel(target, root, timeout = 1500, holder = portHold
         if (!res.complete) return incomplete();
         try {
           const p = JSON.parse(bytes);
-          const panel = res.statusCode === 200 && p.app === 'xrb-control-panel'
+          const panel = res.statusCode === 200 && p.app === 'ds-control-panel'
             && [p.repo, p.workspace, p.projects].every(v => typeof v === 'string' && path.isAbsolute(v));
           if (!panel) return finish({state:'foreign'});
           let matchesPaths = false;
@@ -211,7 +211,7 @@ export async function probePanel(target, root, timeout = 1500, holder = portHold
               matchesPaths = !!workspace && [p.workspace, p.projects].every(v => canonical(v) === canonical(workspace));
             } else matchesPaths = canonical(p.workspace) === canonical(target.workspace) && canonical(p.projects) === canonical(target.projects);
           }
-          finish({state:matchesPaths ? 'matching' : 'xrb-other', repo:p.repo, workspace:p.workspace, projects:p.projects});
+          finish({state:matchesPaths ? 'matching' : 'ds-other', repo:p.repo, workspace:p.workspace, projects:p.projects});
         } catch { finish({state:'foreign'}); }
       });
     });
@@ -221,7 +221,7 @@ export async function probePanel(target, root, timeout = 1500, holder = portHold
     // Bound the complete HTTP exchange; the separate OS holder lookup has its own deadline.
     deadline = setTimeout(() => { finish({state:'foreign'}); req.destroy(); }, timeout);
   });
-  if (identity.state === 'foreign' || identity.state === 'xrb-other') identity.holder = await holder(target.port);
+  if (identity.state === 'foreign' || identity.state === 'ds-other') identity.holder = await holder(target.port);
   return identity;
 }
 export async function quitPanel(target, confirm = false) {

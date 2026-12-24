@@ -3,8 +3,8 @@ import { setPageIdentity } from './design-system.js';
 
 const { pageProduct, pageGlyph } = document.documentElement.dataset;
 if (pageProduct && pageGlyph) {
-  const identity = () => setPageIdentity(pageProduct, pageGlyph, getComputedStyle(document.documentElement).getPropertyValue('--xrb-glyph-filter').trim());
+  const identity = () => setPageIdentity(pageProduct, pageGlyph, getComputedStyle(document.documentElement).getPropertyValue('--ds-glyph-filter').trim());
   identity();
-  window.addEventListener('xrb-theme-change', identity);
+  window.addEventListener('ds-theme-change', identity);
   matchMedia('(prefers-color-scheme: dark)').addEventListener('change', identity);
 }

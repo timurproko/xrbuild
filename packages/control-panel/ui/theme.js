@@ -2,7 +2,7 @@
 (() => {
   // Remote typography is optional: never block the local shell's first paint on it.
   document.addEventListener('load', event => {
-    if (event.target instanceof HTMLLinkElement && event.target.hasAttribute('data-xrb-fonts')) event.target.media = 'all';
+    if (event.target instanceof HTMLLinkElement && event.target.hasAttribute('data-ds-fonts')) event.target.media = 'all';
   }, true);
   const root = document.documentElement, key = 'panel.theme';
   // Opt in before the first paint of the replacement, but never opt ordinary navigation into a transition.
@@ -91,7 +91,7 @@
     const theme = normalize(value);
     if (theme === 'system') delete root.dataset.theme;
     else root.dataset.theme = theme;
-    window.dispatchEvent(new Event('xrb-theme-change'));
+    window.dispatchEvent(new Event('ds-theme-change'));
   };
   let saved;
   try { saved = localStorage.getItem(key); } catch {}

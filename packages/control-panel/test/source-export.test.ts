@@ -209,7 +209,7 @@ test('hidden concrete and wildcard entries survive ZIP extraction, frozen instal
     await f.put('helper/.hidden/asset.json', '{"text":"retained"}');
     await f.put('helper/.hidden/index.d.ts', 'export declare const value: number; export declare const asset: string;');
     await f.put('helper/.hidden/cli.cjs', '#!/usr/bin/env node\nconsole.log(42);');
-    await f.put('helper/.hidden/.env', 'NOT_FOR_EXPORT=xrb-secret');
+    await f.put('helper/.hidden/.env', 'NOT_FOR_EXPORT=ds-secret');
     const pnpm = fixturePnpm;
     pnpm(['install', '--ignore-scripts'], f.source); pnpm(['run', 'build'], f.source);
     // Windows Hidden attributes, not just dot names, must not create a second ZIP-only omission.

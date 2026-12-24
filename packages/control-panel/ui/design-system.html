@@ -7,7 +7,7 @@
   <title>XR Build · Design</title>
   <script src="/theme.js"></script>
   <script type="importmap">{"imports":{"react":"/vendor/react.js","react/jsx-runtime":"/vendor/react-jsx-runtime.js","react-dom":"/vendor/react-dom.js","react-dom/client":"/vendor/react-dom-client.js"}}</script>
-  <link rel="stylesheet" media="print" data-xrb-fonts href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap">
+  <link rel="stylesheet" media="print" data-ds-fonts href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap">
   <link rel="stylesheet" href="/design-system.css">
   <link rel="stylesheet" href="/panel-reload.css">
   <link rel="stylesheet" href="/design-system/components.css">
@@ -16,14 +16,14 @@
   <script type="module" src="/panel-reload.js"></script>
 </head>
 <body class="design-gallery" data-page-shell-pending>
-  <header class="xrb-app-bar xrb-app-bar--wrap design-toolbar">
-    <h1 class="xrb-brand">XR Build <button id="panel-menu-button" class="xrb-product-menu" type="button" aria-haspopup="menu" aria-expanded="false">Design</button></h1>
+  <header class="ds-app-bar ds-app-bar--wrap design-toolbar">
+    <h1 class="ds-brand">XR Build <button id="panel-menu-button" class="ds-product-menu" type="button" aria-haspopup="menu" aria-expanded="false">Design</button></h1>
     <span class="spacer"></span>
-    <div class="design-case-picker"><select id="case" aria-label="Design case" data-xrb-compact data-xrb-fit-options data-xrb-align="end"><option value="main">Main</option></select></div>
+    <div class="design-case-picker"><select id="case" aria-label="Design case" data-ds-compact data-ds-fit-options data-ds-align="end"><option value="main">Main</option></select></div>
   </header>
   <div id="panel-menu" class="menu panel-menu" role="menu" hidden></div>
-  <div data-page-content data-page-pending class="design-layout xrb-workspace-layout xrb-workspace-grid xrb-workspace-grid--sidebar">
-    <nav id="states" class="xrb-workspace-sidebar" aria-label="Case scenarios"></nav>
+  <div data-page-content data-page-pending class="design-layout ds-workspace-layout ds-workspace-grid ds-workspace-grid--sidebar">
+    <nav id="states" class="ds-workspace-sidebar" aria-label="Case scenarios"></nav>
     <section id="design-main" hidden></section>
     <main class="design-stage" hidden><iframe id="preview" title="Install dependencies preview" sandbox="allow-scripts allow-same-origin"></iframe></main>
   </div>

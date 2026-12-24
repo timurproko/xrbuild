@@ -32,16 +32,16 @@ export function mountAppRunHeader(header, { fetch: request = globalThis.fetch, i
   if (!header || header.querySelector('[data-app-run-header]')) return () => {};
   // The same run control as each page's own: Stop and the app's status in one centred pill.
   const slot = doc.createElement('div');
-  slot.className = 'xrb-run-control'; slot.dataset.appRunHeader = 'control'; slot.dataset.panelRunControl = ''; slot.hidden = true;
+  slot.className = 'ds-run-control'; slot.dataset.appRunHeader = 'control'; slot.dataset.panelRunControl = ''; slot.hidden = true;
   const button = doc.createElement('button');
   button.type = 'button'; setRunButtonLabel(button, 'Stop');
   const pause = doc.createElement('button');
   pause.type = 'button'; setPauseButton(pause);
   const chip = doc.createElement('span');
-  chip.className = 'xrb-run-status'; chip.setAttribute('role', 'status'); setRunStatus(chip, 'Ready');
+  chip.className = 'ds-run-status'; chip.setAttribute('role', 'status'); setRunStatus(chip, 'Ready');
   slot.append(button, pause, chip);
   header.append(slot);
-  doc.dispatchEvent(new CustomEvent('xrb-run-control-mounted'));
+  doc.dispatchEvent(new CustomEvent('ds-run-control-mounted'));
 
   let run = null, stopping = false, disposed = false, polling = false;
   const render = () => {

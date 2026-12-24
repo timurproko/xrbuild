@@ -45,8 +45,8 @@ test('maintenance Cancel in Chrome', { skip: !process.env.XRB_TEST_BROWSER }, as
         for (const [theme, width] of [['light', 1200], ['dark', 1200], ['dark', 360]] as const) {
           await browser.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: theme }] });
           await browser.send('Emulation.setDeviceMetricsOverride', { width, height: 800, deviceScaleFactor: 1, mobile: false });
-          const layout = await browser.evaluate(`(()=>{const q=s=>document.querySelector(s),cancel=q('[data-xrb-rebuild-cancel]'),toggle=q('[data-xrb-rebuild-autoclose]').closest('label'),a=cancel.getBoundingClientRect(),b=toggle.getBoundingClientRect(),footer=q('[data-xrb-rebuild-actions]').getBoundingClientRect();
-            return {visible:cancel.checkVisibility(),autoClose:toggle.checkVisibility(),sameRow:Math.abs(a.y+a.height/2-b.y-b.height/2)<2,right:a.x>b.right,footerRight:Math.abs(footer.right-a.right)<2 && a.top>=footer.top && a.bottom<=footer.bottom,border:getComputedStyle(q('[data-xrb-rebuild-output]')).borderWidth,title:q('[data-xrb-rebuild-title]').textContent,message:q('[data-xrb-rebuild-message]').textContent};})()`);
+          const layout = await browser.evaluate(`(()=>{const q=s=>document.querySelector(s),cancel=q('[data-ds-rebuild-cancel]'),toggle=q('[data-ds-rebuild-autoclose]').closest('label'),a=cancel.getBoundingClientRect(),b=toggle.getBoundingClientRect(),footer=q('[data-ds-rebuild-actions]').getBoundingClientRect();
+            return {visible:cancel.checkVisibility(),autoClose:toggle.checkVisibility(),sameRow:Math.abs(a.y+a.height/2-b.y-b.height/2)<2,right:a.x>b.right,footerRight:Math.abs(footer.right-a.right)<2 && a.top>=footer.top && a.bottom<=footer.bottom,border:getComputedStyle(q('[data-ds-rebuild-output]')).borderWidth,title:q('[data-ds-rebuild-title]').textContent,message:q('[data-ds-rebuild-message]').textContent};})()`);
           assert.equal(layout.visible, true); assert.equal(layout.border, '0px');
           if (kind === 'update') {
             assert.equal(layout.autoClose, false, 'Update restarts on its own');
@@ -64,8 +64,8 @@ test('maintenance Cancel in Chrome', { skip: !process.env.XRB_TEST_BROWSER }, as
         }
         await browser.evaluate(`new Promise(resolve => {
           const dialog = document.querySelector('dialog');
-          const cancel = dialog.querySelector('[data-xrb-rebuild-cancel]');
-          const message = dialog.querySelector('[data-xrb-rebuild-message]');
+          const cancel = dialog.querySelector('[data-ds-rebuild-cancel]');
+          const message = dialog.querySelector('[data-ds-rebuild-message]');
           const observer = new MutationObserver(() => {
             if (cancel.disabled || !message.textContent.includes('Temporary refusal')) return;
             observer.disconnect();
@@ -75,13 +75,13 @@ test('maintenance Cancel in Chrome', { skip: !process.env.XRB_TEST_BROWSER }, as
           cancel.click();
         })`);
         assert.equal(await browser.evaluate(`document.querySelector('dialog').open`), true);
-        assert.match(await browser.evaluate(`document.querySelector('[data-xrb-rebuild-message]').textContent`), /Could not cancel: Temporary refusal/);
-        assert.equal(await browser.evaluate(`document.querySelector('[data-xrb-rebuild-cancel]').disabled`), false);
-        await browser.evaluate(`document.querySelector('[data-xrb-rebuild-cancel]').click()`);
+        assert.match(await browser.evaluate(`document.querySelector('[data-ds-rebuild-message]').textContent`), /Could not cancel: Temporary refusal/);
+        assert.equal(await browser.evaluate(`document.querySelector('[data-ds-rebuild-cancel]').disabled`), false);
+        await browser.evaluate(`document.querySelector('[data-ds-rebuild-cancel]').click()`);
         const ended = await browser.evaluate('window.result');
         assert.equal(ended.cancelled, true); assert.equal(ended.state, 'cancelled'); assert.match(ended.error, /cancelled/);
         assert.equal(await browser.evaluate(`document.querySelector('dialog').open`), false);
-        assert.match(await browser.evaluate(`document.querySelector('.xrb-toast').textContent`), /cancelled/);
+        assert.match(await browser.evaluate(`document.querySelector('.ds-toast').textContent`), /cancelled/);
         assert.equal(laterStep, false); assert.equal(restarts, 0);
         completed = true;
       });

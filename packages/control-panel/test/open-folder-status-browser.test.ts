@@ -47,7 +47,7 @@ test('Project tools uses More, contains the surface folder first, opens silently
         return fetchFromPanel(...args);
       };
       new MutationObserver(() => {
-        if ([...document.querySelectorAll('.xrb-action-pill')].some(p => p.textContent.includes('Opening'))) window.__openingSeen = true;
+        if ([...document.querySelectorAll('.ds-action-pill')].some(p => p.textContent.includes('Opening'))) window.__openingSeen = true;
       }).observe(document, { subtree: true, childList: true, attributes: true });
     })()` });
     const until = async (expression: string) => { for (let i = 0; i < 160; i++) { if (await evaluate(expression)) return; await sleep(50); } assert.fail(expression); };
@@ -67,8 +67,8 @@ test('Project tools uses More, contains the surface folder first, opens silently
     await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape' });
     // The Run presets menu (now in the Settings header) keeps the shared placement: end-aligned, the same gap below its button.
     await evaluate(`document.querySelector('.component-settings-card .run-presets-menu [data-presets-button]').click()`);
-    await until(`!!document.querySelector('.run-presets-menu .xrb-preset-menu:not([hidden])')`);
-    const presetPlacement = await evaluate(`(()=>{const b=document.querySelector('.run-presets-menu [data-presets-button]').getBoundingClientRect(),m=document.querySelector('.run-presets-menu .xrb-preset-menu').getBoundingClientRect(),t=document.querySelector('#project-tools').getBoundingClientRect();return {right:Math.abs(m.right-b.right),gap:m.top-b.bottom,toolsGap:${toolsTop}-t.bottom};})()`);
+    await until(`!!document.querySelector('.run-presets-menu .ds-preset-menu:not([hidden])')`);
+    const presetPlacement = await evaluate(`(()=>{const b=document.querySelector('.run-presets-menu [data-presets-button]').getBoundingClientRect(),m=document.querySelector('.run-presets-menu .ds-preset-menu').getBoundingClientRect(),t=document.querySelector('#project-tools').getBoundingClientRect();return {right:Math.abs(m.right-b.right),gap:m.top-b.bottom,toolsGap:${toolsTop}-t.bottom};})()`);
     assert.ok(presetPlacement.right < 1); assert.ok(Math.abs(presetPlacement.gap-presetPlacement.toolsGap)<1, 'both header menus share placement and vertical offset');
     await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape' });
     await openMenu();
@@ -97,7 +97,7 @@ test('Project tools uses More, contains the surface folder first, opens silently
     refuseShellOpen = true;
     await openMenu(); await evaluate(`document.querySelector('#open-dir').click()`);
     // Platform Targets requires normal error feedback without an Opening pill; generic errors use the shared dialog.
-    const errorDialog = 'dialog[data-xrb-error-dialog]:modal';
+    const errorDialog = 'dialog[data-ds-error-dialog]:modal';
     await until(`!!document.querySelector('${errorDialog}')`);
     assert.equal(await evaluate(`document.querySelector('${errorDialog} [data-error-details]').textContent`), refusal);
     assert.equal(await evaluate(`window.__openingSeen`), false, 'failure still reports normally, without an Opening pill');

@@ -16,9 +16,9 @@ test('a modal dialog stays in front of toasts, whichever opens first, and the to
     const openDialog = () => evaluate(`import('/error-dialog.js').then(m => { m.showErrorDialog(${notice}); return true; })`);
     // Answers whether the toasts are in the top layer as the dialog's close event reaches the dialog itself, after the
     // document's capture listener and before anything a later frame does (the overlay scrollbars also raise them then).
-    const closeDialog = () => evaluate(`new Promise(resolve => { const dialog = document.querySelector('dialog[data-xrb-error-dialog]');
-      dialog.addEventListener('close', () => resolve(document.querySelector('.xrb-toasts').matches(':popover-open')), { once: true }); dialog.close(); })`) as Promise<boolean>;
-    const rebuild = '[data-toast-id="modal-order"] .xrb-toast-actions button';
+    const closeDialog = () => evaluate(`new Promise(resolve => { const dialog = document.querySelector('dialog[data-ds-error-dialog]');
+      dialog.addEventListener('close', () => resolve(document.querySelector('.ds-toasts').matches(':popover-open')), { once: true }); dialog.close(); })`) as Promise<boolean>;
+    const rebuild = '[data-toast-id="modal-order"] .ds-toast-actions button';
     const center = async (selector: string) => await evaluate(`(() => { const r = document.querySelector(${JSON.stringify(selector)})?.getBoundingClientRect();
       return r && r.width > 0 && r.height > 0 ? { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) } : null; })()`) as { x: number; y: number } | null;
     // What is drawn in front at a point. A modal dialog makes the rest of the page inert, which ordinary hit-testing
@@ -31,7 +31,7 @@ test('a modal dialog stays in front of toasts, whichever opens first, and the to
       if (String(node.nodeName).startsWith('::')) return node.nodeName as string;
       const { object } = await send('DOM.resolveNode', { backendNodeId });
       const { result } = await send('Runtime.callFunctionOn', { objectId: object.objectId, returnByValue: true,
-        functionDeclaration: `function () { const el = this.nodeType === 1 ? this : this.parentElement; return el.closest('.xrb-toast') ? 'toast' : el.closest('dialog') ? 'dialog' : el.tagName.toLowerCase(); }` });
+        functionDeclaration: `function () { const el = this.nodeType === 1 ? this : this.parentElement; return el.closest('.ds-toast') ? 'toast' : el.closest('dialog') ? 'dialog' : el.tagName.toLowerCase(); }` });
       return result.value as string;
     };
 

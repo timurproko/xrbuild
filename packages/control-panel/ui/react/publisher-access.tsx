@@ -11,10 +11,10 @@ function AccountRow({ name, account, busy, lock }: { name: string; account: Stat
   // null: the sign-in could not be read at discovery (for example, the prerequisite was just installed).
   const state: string = account?.state ?? 'unavailable';
   const who: ReactNode = state === 'signedIn'
-    ? <><span className="xrb-status-dot ok" aria-hidden="true" /><span className="settings-account-text"><strong>{account!.name}</strong>{account!.detail ? <Help>{account!.detail}</Help> : null}</span></>
+    ? <><span className="ds-status-dot ok" aria-hidden="true" /><span className="settings-account-text"><strong>{account!.name}</strong>{account!.detail ? <Help>{account!.detail}</Help> : null}</span></>
     : state === 'signedOut'
-      ? <><span className="xrb-status-dot warn" aria-hidden="true" /><span className="settings-account-text"><strong>Not signed in</strong>{account?.problem ? <Help>{account.problem}</Help> : null}</span></>
-      : <><span className="xrb-status-dot warn" aria-hidden="true" /><span className="settings-account-text"><strong>Sign-in unavailable</strong><Help>{account?.problem ?? 'The sign-in could not be read. Try again later.'}</Help></span></>;
+      ? <><span className="ds-status-dot warn" aria-hidden="true" /><span className="settings-account-text"><strong>Not signed in</strong>{account?.problem ? <Help>{account.problem}</Help> : null}</span></>
+      : <><span className="ds-status-dot warn" aria-hidden="true" /><span className="settings-account-text"><strong>Sign-in unavailable</strong><Help>{account?.problem ?? 'The sign-in could not be read. Try again later.'}</Help></span></>;
   const action = state === 'signedIn' ? 'sign-out' : state === 'signedOut' ? 'sign-in' : null;
   return (
     <div className="settings-publisher-access settings-account" data-publisher-access={name} data-access-state={state}>
@@ -41,7 +41,7 @@ export function PublisherAccess({ status, disabled = false, busy = null }: { sta
         {['signedIn', 'signedOut'].includes(account?.state) ? <AccountRow name={name} account={account} busy={busy} lock={lock} /> : null}
         <div className="settings-publisher-access settings-prerequisite" data-publisher-access={name} data-access-state={installable ? 'setup-required' : 'blocked'}>
           <div className="settings-prerequisite-head">
-            {installable ? <button type="button" className="xrb-setup-install" data-publisher-action="setup" data-publisher={name} aria-busy={busy === 'setup' ? true : undefined} disabled={lock}><span>{setup.action ?? 'Install'}</span></button> : null}
+            {installable ? <button type="button" className="ds-setup-install" data-publisher-action="setup" data-publisher={name} aria-busy={busy === 'setup' ? true : undefined} disabled={lock}><span>{setup.action ?? 'Install'}</span></button> : null}
             <Badge tone="warn">Prerequisite</Badge>
           </div>
           {setup.reason ? <Help as="p">{setup.reason}</Help> : null}

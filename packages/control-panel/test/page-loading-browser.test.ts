@@ -21,9 +21,9 @@ for(const [name,route,held]of pages)test(`${name} uses delayed Loading until its
     assert.ok(await evaluate(`__heldRequests>0`),JSON.stringify(await evaluate(`__bootErrors`)));await sleep(430);
     assert.equal(await evaluate(`document.querySelector('[data-page-loading]').hidden`),false);
     assert.ok(await evaluate(`document.querySelectorAll('[data-page-pending][aria-busy=true]').length>0`));
-    assert.ok(await evaluate(`Array.from(document.querySelector('.xrb-app-bar').children).filter(node=>!node.classList.contains('xrb-brand')).every(node=>getComputedStyle(node).visibility==='hidden')`),'only title/menu remain visible during loading');
-    assert.equal(await evaluate(`getComputedStyle(document.querySelector('.xrb-brand')).visibility`),'visible');
-    assert.equal(await evaluate(`document.querySelector('.xrb-brand button').disabled`),false);
+    assert.ok(await evaluate(`Array.from(document.querySelector('.ds-app-bar').children).filter(node=>!node.classList.contains('ds-brand')).every(node=>getComputedStyle(node).visibility==='hidden')`),'only title/menu remain visible during loading');
+    assert.equal(await evaluate(`getComputedStyle(document.querySelector('.ds-brand')).visibility`),'visible');
+    assert.equal(await evaluate(`document.querySelector('.ds-brand button').disabled`),false);
     await evaluate(`releasePageData()`);
     let ready=false;for(let i=0;i<160;i++){if(await evaluate(`document.querySelector('[data-page-loading]').hidden&&!document.querySelector('[data-page-pending]')`)){ready=true;break;}await sleep(25);}
     assert.equal(ready,true,`${name} clears Loading after readiness, not a fixed display timeout`);

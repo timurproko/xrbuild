@@ -73,15 +73,15 @@ function hint(m) {
 export function controllerSettingsHtml(p, { running = false, hands = ['left', 'right'] } = {}) {
   const m = p.manifest, first = hands[0];
   // Each side inside App's Controllers part, under its own small heading; the schema choice is the part's heading menu.
-  const head = (hand) => `<div class="xrb-stack controller-settings-group" data-controller-settings="${esc(p.id)}" data-controller-hand="${hand}"><h4 class="xrb-section-label controller-side-label">${hand === 'left' ? 'Left' : 'Right'}</h4>`;
-  if (!store) return hands.map(hand => `${head(hand)}${hand === first ? `<p class="xrb-help" data-controller-loading>${problem ? `Could not read controller schemas: ${esc(problem)}` : 'Reading controller schemas…'}</p>` : ''}</div>`).join('');
+  const head = (hand) => `<div class="ds-stack controller-settings-group" data-controller-settings="${esc(p.id)}" data-controller-hand="${hand}"><h4 class="ds-section-label controller-side-label">${hand === 'left' ? 'Left' : 'Right'}</h4>`;
+  if (!store) return hands.map(hand => `${head(hand)}${hand === first ? `<p class="ds-help" data-controller-loading>${problem ? `Could not read controller schemas: ${esc(problem)}` : 'Reading controller schemas…'}</p>` : ''}</div>`).join('');
   const { id, schema } = chosen(m), readOnly = running || !store.revision;
   const note = hint(m);
-  const storeProblem = store.problem ? `<p class="xrb-help field-error" role="alert">${esc(store.problem)}</p>` : '';
+  const storeProblem = store.problem ? `<p class="ds-help field-error" role="alert">${esc(store.problem)}</p>` : '';
   const bindings = schema?.bindings ?? store.defaultBindings ?? schemasOf(store).find(s => s.id === store.defaultId)?.bindings ?? { left: {}, right: {} };
-  return hands.map(hand => `${head(hand)}${hand === first ? `<input type="hidden" name="controllerMapping" value="${esc(id)}">${note ? `<p class="xrb-help">${esc(note)}</p>` : ''}${storeProblem}` : ''}
+  return hands.map(hand => `${head(hand)}${hand === first ? `<input type="hidden" name="controllerMapping" value="${esc(id)}">${note ? `<p class="ds-help">${esc(note)}</p>` : ''}${storeProblem}` : ''}
     ${map.controllerMapHtml({ slots: store.slots, bindings, actions: appActionsOf(m), readOnly, hand, showHeading: false, fieldGrid: true, appId: p.id })}
-    <p class="xrb-help field-error" data-controller-error hidden></p></div>`).join('');
+    <p class="ds-help field-error" data-controller-error hidden></p></div>`).join('');
 }
 
 /** Appends the controller sections after the island's own heading, which the App card draws. */

@@ -34,11 +34,11 @@ async function stoppablePanel(t: TestContext, name: string) {
   };
 }
 
-const closedState = `(()=>{const d=document.querySelector('[data-xrb-session-closed]');const bar=document.querySelector('.xrb-status-bar');return {
-  open:!!d?.open, title:d?.querySelector('h3')?.textContent, message:d?.querySelector('[data-xrb-session-closed-message]')?.textContent,
-  buttons:d?[...d.querySelectorAll('button')].map(b=>b.textContent):[], spinner:!!d?.querySelector('.xrb-progress-spinner'), icon:!!d?.querySelector('.xrb-progress-status-icon svg'),
+const closedState = `(()=>{const d=document.querySelector('[data-ds-session-closed]');const bar=document.querySelector('.ds-status-bar');return {
+  open:!!d?.open, title:d?.querySelector('h3')?.textContent, message:d?.querySelector('[data-ds-session-closed-message]')?.textContent,
+  buttons:d?[...d.querySelectorAll('button')].map(b=>b.textContent):[], spinner:!!d?.querySelector('.ds-progress-spinner'), icon:!!d?.querySelector('.ds-progress-status-icon svg'),
   maintenance:[...bar.querySelectorAll('[data-status-item],[data-status-menu]')].filter(b=>!b.hidden).map(b=>b.dataset.statusItem??b.dataset.statusMenu),
-  closedItem:!!bar.querySelector('[data-status-closed]'), moreUnavailable:bar.querySelector('[data-status-menu]').hidden?null:document.querySelector('.xrb-status-more-menu [role="menuitem"]')?.getAttribute('aria-disabled')}})()`;
+  closedItem:!!bar.querySelector('[data-status-closed]'), moreUnavailable:bar.querySelector('[data-status-menu]').hidden?null:document.querySelector('.ds-status-more-menu [role="menuitem"]')?.getAttribute('aria-disabled')}})()`;
 
 test('button-less address-only Session closed preserves native Escape and automatic recovery', options, async t => {
   const panel = await stoppablePanel(t, 'session-closed');
@@ -46,7 +46,7 @@ test('button-less address-only Session closed preserves native Escape and automa
     await navigate(panel.url, `!!document.xrbStatusBar && !!document.xrbConsole`);
     await evaluate(`window.__marker=true;document.xrbStatusBar.set('restart',{needed:true,reason:'Panel code changed'})`);
     await panel.stop();
-    await until(evaluate, `!!document.querySelector('[data-xrb-session-closed][open]')`);
+    await until(evaluate, `!!document.querySelector('[data-ds-session-closed][open]')`);
     assert.deepEqual(await evaluate(closedState), {
       open: true, title: 'Session closed', message: panel.origin,
       // Item 25: the bar stays the default one, More alone (its actions unavailable), with no Session closed item.
@@ -54,16 +54,16 @@ test('button-less address-only Session closed preserves native Escape and automa
     });
     await fs.writeFile(path.join(process.env.XRB_TEST_ROOT ?? path.join(REPO, '.artifacts'), 'session-closed-after.png'), Buffer.from((await send('Page.captureScreenshot', { format: 'png' })).data, 'base64'));
     assert.equal(await evaluate(`!!document.xrbPanelRestarting`), false, 'no restart progress');
-    assert.equal(await evaluate(`document.querySelector('[data-xrb-session-closed]').matches(':modal')`), true, 'the page remains dimmed by the native modal');
-    assert.equal(await evaluate(`document.activeElement===document.querySelector('[data-xrb-session-closed]')`), true, 'native focus handles the button-less modal');
+    assert.equal(await evaluate(`document.querySelector('[data-ds-session-closed]').matches(':modal')`), true, 'the page remains dimmed by the native modal');
+    assert.equal(await evaluate(`document.activeElement===document.querySelector('[data-ds-session-closed]')`), true, 'native focus handles the button-less modal');
     assert.equal(await evaluate(`(()=>{const e=new KeyboardEvent('keydown',{key:'Tab',bubbles:true,cancelable:true});document.activeElement.dispatchEvent(e);return e.defaultPrevented})()`), false, 'no custom focus trap prevents Tab');
     await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
     await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
-    assert.equal(await evaluate(`!!document.querySelector('[data-xrb-session-closed][open]')`), false);
+    assert.equal(await evaluate(`!!document.querySelector('[data-ds-session-closed][open]')`), false);
     assert.equal(await evaluate(`!!document.querySelector('[data-status-closed]')`), false, 'no Session closed item in the bar');
     await panel.start();
     await until(evaluate, `!window.__marker && document.readyState==='complete' && !!document.xrbStatusBar`);
-    assert.equal(await evaluate(`!!document.querySelector('[data-xrb-session-closed][open]')`), false, 'the fresh page opens without the dialog');
+    assert.equal(await evaluate(`!!document.querySelector('[data-ds-session-closed][open]')`), false, 'the fresh page opens without the dialog');
   });
 });
 
@@ -74,7 +74,7 @@ test('Session closed recovers to a rendered Apps page even if the replacement ha
     await navigate(panel.url, `!!document.xrbStatusBar && !!document.xrbConsole`);
     await evaluate(`window.__marker=true`);
     await panel.stop();
-    await until(evaluate, `!!document.querySelector('[data-xrb-session-closed][open]')`);
+    await until(evaluate, `!!document.querySelector('[data-ds-session-closed][open]')`);
     try {
       await panel.start(({ panel: replacement }) => {
         replacement.discoveryTimeoutMs = 1000;
@@ -85,10 +85,10 @@ test('Session closed recovers to a rendered Apps page even if the replacement ha
       });
       const health = await fetch(new URL('/api/ping', panel.url), { signal: AbortSignal.timeout(2000) });
       assert.equal(health.status, 200);
-      assert.equal((await health.json()).app, 'xrb-control-panel');
+      assert.equal((await health.json()).app, 'ds-control-panel');
       await until(evaluate, `!window.__marker && document.body && !document.body.hasAttribute('data-page-shell-pending') && performance.getEntriesByName(location.origin+'/api/plugins/discovery').length > 0`);
       assert.equal(await evaluate(`!!document.querySelector('[data-plugin-discovery]') || /checking plugins/i.test(document.body.innerText)`), false);
-      assert.equal(await evaluate(`!document.querySelector('[data-xrb-session-closed][open]') && !document.querySelector('#ask[open]')`), true);
+      assert.equal(await evaluate(`!document.querySelector('[data-ds-session-closed][open]') && !document.querySelector('#ask[open]')`), true);
     } finally { finish.resolve(); }
     await until(evaluate, `performance.getEntriesByName(location.origin+'/api/projects?afterDiscovery=1').length > 0`);
     assert.equal(await evaluate(`!!document.querySelector('[data-plugin-discovery]') || /checking plugins/i.test(document.body.innerText)`), false);
@@ -108,7 +108,7 @@ test('failed maintenance reads do not show Session closed while the bounded ping
     await until(evaluate, `__sessionProbes.length>=2`);
     assert.deepEqual(await evaluate('__sessionProbes.slice(0,2)'), [['/api/ping', true], ['/api/preparing', true]]);
     await sleep(1800);
-    assert.equal(await evaluate(`!!document.querySelector('[data-xrb-session-closed][open]')`), false);
+    assert.equal(await evaluate(`!!document.querySelector('[data-ds-session-closed][open]')`), false);
     assert.equal(await evaluate(`document.xrbStatusBar.sessionClosed`), false);
   });
 });
@@ -138,8 +138,8 @@ test('Restart that reaches neither the panel nor a preparation shows Session clo
       __releaseMaintenance();return __lateMaintenance.then(()=>state);
     })()`);
     assert.deepEqual(action, { offered: true, enabled: true }, 'Restart is offered and enabled when activated');
-    await until(evaluate, `!!document.querySelector('[data-xrb-session-closed][open]')`);
-    assert.equal(await evaluate(`document.querySelector('[data-xrb-restart-title]')?.textContent==='Restart failed'`), false);
+    await until(evaluate, `!!document.querySelector('[data-ds-session-closed][open]')`);
+    assert.equal(await evaluate(`document.querySelector('[data-ds-restart-title]')?.textContent==='Restart failed'`), false);
     assert.equal(await evaluate(`!!document.xrbPanelRestarting || !!document.querySelector('[data-status-reloading]:not([hidden])')`), false, 'the restart label is not showing');
     assert.deepEqual((await evaluate(closedState)).maintenance, ['more']);
     // The panel answers again: the page reloads from it by itself.

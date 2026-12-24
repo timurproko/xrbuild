@@ -17,7 +17,7 @@ export function renderSidebar(container: Element, model: SidebarModel) {
   roots.set(container, root);
   flushSync(() => root.render(
     <>
-      <h2 className="xrb-workspace-sidebar-heading xrb-section-label">{model.heading}</h2>
+      <h2 className="ds-workspace-sidebar-heading ds-section-label">{model.heading}</h2>
       <SidebarList>
         {model.sections.map((section, index) => (
           <SidebarSection key={section.heading ?? index} heading={section.heading ?? undefined}>

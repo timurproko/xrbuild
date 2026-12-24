@@ -14,19 +14,19 @@ export type SidebarTabsModel = {
 /** The strip along the top of the project list: Active and Archive with their counts, or the search bar, or the lone Active label. */
 export function SidebarTabs({ empty, search, view, activeCount, archiveCount, onView, onOpenSearch, onCloseSearch, onSearch, onOpenFirst, onDragOver, onDragLeave, onDrop }: SidebarTabsModel) {
   const { model: marks } = useStore(panelStore.dragMarks);
-  if (empty) return <div className="nav-tabs xrb-tabs xrb-tabs-compact"><span className="xrb-tab">Active</span></div>;
+  if (empty) return <div className="nav-tabs ds-tabs ds-tabs-compact"><span className="ds-tab">Active</span></div>;
   if (search !== null) return (
-    <div className="nav-tabs xrb-tabs xrb-tabs-compact xrb-search-bar" data-xrb-tabs-search="">
+    <div className="nav-tabs ds-tabs ds-tabs-compact ds-search-bar" data-ds-tabs-search="">
       <SearchField label="Search projects and archive" placeholder="Search projects and archive" value={search} onSearch={onSearch} onClose={onCloseSearch} onSubmit={onOpenFirst} />
     </div>
   );
   const drag = { onDragOver, onDragLeave, onDrop };
   const tab = (key: 'projects' | 'archive', label: string, count: number): TabModel => ({
     key, label, count, props: { 'data-view': key, ...drag },
-    className: `xrb-tab${marks?.tab === key ? ' xrb-drop-target' : ''}`,
+    className: `ds-tab${marks?.tab === key ? ' ds-drop-target' : ''}`,
   });
   return (
-    <Tabs label="Projects" stripId="project-inventory" className="nav-tabs xrb-tabs-compact" tabs={[tab('projects', 'Active', activeCount), tab('archive', 'Archive', archiveCount)]} selected={view} onSelect={key => onView(key as 'projects' | 'archive')}>
+    <Tabs label="Projects" stripId="project-inventory" className="nav-tabs ds-tabs-compact" tabs={[tab('projects', 'Active', activeCount), tab('archive', 'Archive', archiveCount)]} selected={view} onSelect={key => onView(key as 'projects' | 'archive')}>
       <IconButton icon="search" label="Search" id="search-open" title="Search projects" data-react-island="" onClick={onOpenSearch} />
     </Tabs>
   );

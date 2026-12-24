@@ -28,16 +28,16 @@ export function mountComponentCatalog(root) {
   signal.addEventListener('abort',()=>presetDemo.dispose(),{once:true});
   const icons = ['folder','settings','transform','eye','hand','terminal','presets','rewind','open','play','pause','stop','search','close','code','copy','trash','camera','reset','fullscreen','exit-fullscreen','sidebar','sidebar-open','check-circle','error-circle','power'];
   for (const name of icons) {
-    const button = doc.createElement('button');button.type = 'button';button.className = 'xrb-icon-button';button.dataset.appIcon = name;button.setAttribute('aria-label', name);query('#icon-samples').append(button);
+    const button = doc.createElement('button');button.type = 'button';button.className = 'ds-icon-button';button.dataset.appIcon = name;button.setAttribute('aria-label', name);query('#icon-samples').append(button);
   }
   for (const name of ['none','blue','green','amber','red','purple','teal','grey']) {
-    const button = doc.createElement('button');button.type = 'button';button.className = 'xrb-swatch';button.dataset.swatch = name;button.setAttribute('aria-label', name);button.setAttribute('aria-pressed', String(name === 'blue'));query('#example-swatches').append(button);
+    const button = doc.createElement('button');button.type = 'button';button.className = 'ds-swatch';button.dataset.swatch = name;button.setAttribute('aria-label', name);button.setAttribute('aria-pressed', String(name === 'blue'));query('#example-swatches').append(button);
   }
-  for (const group of all('.xrb-segmented,.xrb-swatch-group,.xrb-choice-list')) on(group, 'click', event => {
+  for (const group of all('.ds-segmented,.ds-swatch-group,.ds-choice-list')) on(group, 'click', event => {
     const button = event.target.closest('button');if (!button || button.disabled) return;
     group.querySelectorAll('button').forEach(item => item.setAttribute('aria-pressed', String(item === button)));
   });
-  for (const button of all('.xrb-filter-chip')) on(button, 'click', () => button.setAttribute('aria-pressed', String(button.getAttribute('aria-pressed') !== 'true')));
+  for (const button of all('.ds-filter-chip')) on(button, 'click', () => button.setAttribute('aria-pressed', String(button.getAttribute('aria-pressed') !== 'true')));
 
   const sidebarDemo = query('#sidebar-list-demo'), addedItems = [];
   let selectedItem = 'Sketch';

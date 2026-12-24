@@ -50,7 +50,7 @@ function IconMenu({ onChoose }: { onChoose: (button: HTMLButtonElement) => void 
   const { model } = useStore(panelStore.iconMenu);
   const colors = [['blue', 'Blue (default)', 'Blue'], ['green', 'Green', 'Green'], ['amber', 'Amber', 'Amber'], ['red', 'Red', 'Red'], ['purple', 'Purple', 'Purple'], ['teal', 'Teal', 'Teal'], ['grey', 'Grey', 'Grey']];
   return <>
-    <div className="menu-colors xrb-swatch-group" role="group" aria-label="Default icon colour" hidden={model?.custom}>{colors.map(([color, title, label]) => <button key={color} type="button" className={`swatch xrb-swatch c-${color}`} data-swatch={color} data-icon-color={color} title={title} aria-label={label} aria-pressed={model ? model.color === color : undefined} onClick={event => onChoose(event.currentTarget)} />)}</div>
+    <div className="menu-colors ds-swatch-group" role="group" aria-label="Default icon colour" hidden={model?.custom}>{colors.map(([color, title, label]) => <button key={color} type="button" className={`swatch ds-swatch c-${color}`} data-swatch={color} data-icon-color={color} title={title} aria-label={label} aria-pressed={model ? model.color === color : undefined} onClick={event => onChoose(event.currentTarget)} />)}</div>
     <MenuItem data-act="upload-icon" onClick={event => onChoose(event.currentTarget)}>Upload image…</MenuItem>
     <MenuItem data-act="render-icon" hidden={!model?.hasModel} onClick={event => onChoose(event.currentTarget)}>Render 3D…</MenuItem>
     <MenuItem tone="danger" data-act="remove-icon" hidden={!model?.custom} onClick={event => onChoose(event.currentTarget)}>Remove</MenuItem>

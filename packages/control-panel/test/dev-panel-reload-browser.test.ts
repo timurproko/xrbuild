@@ -46,7 +46,7 @@ test('a saved stylesheet applies in the development panel without a page reload 
     assert.equal(await evaluate('!!document.xrbPanelAssetsChanged'), false, 'a successful stylesheet swap needs no Restart');
     assert.equal(await evaluate(`document.querySelector('#fixture-field').value`), 'half typed', 'the form keeps its input');
     assert.equal(await evaluate(`document.activeElement?.id`), 'fixture-field', 'focus stays in the field');
-    await until(evaluate, `document.querySelectorAll('link[rel="stylesheet"]').length===[...document.querySelectorAll('link[rel="stylesheet"]')].filter(link=>!link.dataset.xrbReplacing).length`);
+    await until(evaluate, `document.querySelectorAll('link[rel="stylesheet"]').length===[...document.querySelectorAll('link[rel="stylesheet"]')].filter(link=>!link.dataset.dsReplacing).length`);
     assert.equal(await evaluate(`[...document.querySelectorAll('link[rel="stylesheet"]')].filter(link=>new URL(link.href).pathname==='/design-system.css').length`), 1, 'the old stylesheet was removed');
   });
 });
@@ -60,9 +60,9 @@ test('a replacement stylesheet that cannot load leaves the page with the stylesh
     await evaluate(`(()=>{const link=document.createElement('link');link.rel='stylesheet';link.href='/fixture-reload.css';document.head.append(link);window.__original=link;window.__samePage=true;})()`);
     await until(evaluate, `getComputedStyle(document.body).outlineColor==='rgb(4, 5, 6)'`);
     // Deleting the file is a change the watcher reports; the replacement then fails to load.
-    await evaluate(`window.__swaps=0;new MutationObserver(records=>{for(const r of records)for(const n of r.addedNodes)if(n.dataset?.xrbReplacing)__swaps++;}).observe(document.head,{childList:true})`);
+    await evaluate(`window.__swaps=0;new MutationObserver(records=>{for(const r of records)for(const n of r.addedNodes)if(n.dataset?.dsReplacing)__swaps++;}).observe(document.head,{childList:true})`);
     await fs.rm(path.join(ui, 'fixture-reload.css'));
-    await until(evaluate, `__swaps>0 && ![...document.querySelectorAll('link')].some(link=>link.dataset.xrbReplacing)`);
+    await until(evaluate, `__swaps>0 && ![...document.querySelectorAll('link')].some(link=>link.dataset.dsReplacing)`);
     assert.equal(await evaluate(`document.querySelector('[data-status-item="restart"]').hidden`), false, 'a failed swap offers the existing Restart');
     assert.equal(await evaluate(`window.__original.isConnected`), true, 'the old stylesheet stays');
     assert.equal(await evaluate(`getComputedStyle(document.body).outlineColor`), 'rgb(4, 5, 6)', 'its styles still apply');
@@ -120,7 +120,7 @@ globalThis.__panelAssetVersion='new';
     assert.equal(await evaluate(`document.querySelector('#example-text').value`), 'unsaved text');
     assert.equal(await evaluate(`sessionStorage.getItem('test-reload-label')`), 'Reloading', 'the existing label was shown during the swap');
     await until(evaluate, `document.querySelector('[data-status-reloading]').hidden`);
-    assert.equal(await evaluate(`document.querySelector('.xrb-status-bar [data-status-item="restart"]')`), null, 'the reloaded page has no inline Restart badge');
+    assert.equal(await evaluate(`document.querySelector('.ds-status-bar [data-status-item="restart"]')`), null, 'the reloaded page has no inline Restart badge');
     t.diagnostic('A saved script reloaded the page behind Reloading on the same panel process; no Restart badge followed.');
     assert.equal(panel.panel.jobs.list().length, 0, 'a page swap starts no job');
   });
@@ -153,9 +153,9 @@ test('a changed server source offers manual Restart only under More', browser, a
     const later = new Date(Date.now() + 2000);
     await fs.utimes(source, later, later);
     await evaluate(`document.xrbStatusBar.refresh()`);
-    const action = `document.querySelector('.xrb-status-more-menu [data-status-item="restart"]')`;
+    const action = `document.querySelector('.ds-status-more-menu [data-status-item="restart"]')`;
     await until(evaluate, `${action} && !${action}.hidden && ${action}.dataset.tooltip === 'Panel code changed'`);
-    assert.equal(await evaluate(`document.querySelector('.xrb-status-bar [data-status-item="restart"]')`), null);
+    assert.equal(await evaluate(`document.querySelector('.ds-status-bar [data-status-item="restart"]')`), null);
     await evaluate(`document.querySelector('[data-status-menu="more"]').click()`);
     assert.equal(await evaluate(`${action}.checkVisibility()`), true);
   });
@@ -170,7 +170,7 @@ test('a stylesheet not loaded by the current page needs Restart instead of being
     panel.hub.send('assets-changed', { paths: ['hands.css'] });
     await until(evaluate, `document.xrbPanelAssetsChanged === true`);
     assert.equal(await evaluate(`document.querySelector('[data-status-item="restart"]').hidden`), false);
-    assert.equal(await evaluate(`!!document.querySelector('.xrb-toast')`), false);
+    assert.equal(await evaluate(`!!document.querySelector('.ds-toast')`), false);
   });
 });
 

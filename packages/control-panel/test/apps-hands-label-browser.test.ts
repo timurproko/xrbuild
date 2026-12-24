@@ -75,7 +75,7 @@ test('Apps Input offers Hands per platform: a Desktop-only provider reads not av
   await new Promise<void>(resolve => app.server.listen(Number(new URL(app.url).port), '127.0.0.1', resolve));
   try {
     await withBrowser(async ({ navigate, evaluate }) => {
-      const hint = `${input}.closest('.xrb-field-label')?.textContent ?? ''`;
+      const hint = `${input}.closest('.ds-field-label')?.textContent ?? ''`;
       await navigate(app.url, `${summary} === '2 selected' && ${drop}.querySelector('.dropdown-btn').getAttribute('aria-busy') !== 'true'`);
       for (let i = 0; i < 60 && !JSON.stringify(await evaluate(listed)).includes('not available'); i++) await sleep(50);
       assert.deepEqual(await evaluate(listed), [['Mouse', 'true'], ['Keyboard', 'false'], ['Hands (not available)', 'true']], 'Browser keeps the saved Hand input, not available there');

@@ -10,8 +10,8 @@ export function drawHandsAdjustFrame(dialog: HTMLElement, { icon, presetLabel }:
     <DialogHeader className="hands-adjust-header" close={{ appIcon: true }}>
       <span className="hands-adjust-icon" aria-hidden="true">{icon.icon ? <img src={icon.icon} alt="" /> : <Glyph symbol={icon.glyph || '🧩'} />}</span>
       <div className="hands-adjust-heading"><h3 id="hands-adjust-title">Hands</h3><p className="muted" data-hands-adjust-preset="">{presetLabel}</p></div>
-      <span className="xrb-dialog-presets hands-adjust-presets"></span>
+      <span className="ds-dialog-presets hands-adjust-presets"></span>
     </DialogHeader>
-    <div className="hands-adjust-body is-loading"><div id="hands-adjust-root"></div><span className="xrb-spinner xrb-spinner-accent hands-adjust-spinner" role="status" aria-label="Loading"></span></div>
+    <div className="hands-adjust-body is-loading"><div id="hands-adjust-root"></div><span className="ds-spinner ds-spinner-accent hands-adjust-spinner" role="status" aria-label="Loading"></span></div>
   </>);
 }

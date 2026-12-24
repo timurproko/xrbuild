@@ -60,7 +60,7 @@ export function openMenu(x, y, projectId) {
 // Presets menus (Run, Hands) and the status bar's More menu close themselves on an outside press, Escape and resize:
 // a page-wide close would hide one on the very click that opened it.
 export const closeMenu = () => {
-  document.querySelectorAll('.menu:not(.dropdown-list):not(.xrb-preset-menu):not(.xrb-preset-context):not(.xrb-status-more-menu)').forEach((m) => { m.hidden = true; });
+  document.querySelectorAll('.menu:not(.dropdown-list):not(.ds-preset-menu):not(.ds-preset-context):not(.ds-status-more-menu)').forEach((m) => { m.hidden = true; });
   $('#panel-menu-button')?.setAttribute('aria-expanded', 'false');
   $('#project-tools')?.setAttribute('aria-expanded', 'false');
   $('#plugin-sort')?.setAttribute('aria-expanded', 'false');

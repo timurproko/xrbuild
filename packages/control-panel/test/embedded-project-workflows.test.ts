@@ -696,7 +696,7 @@ test('real browser shows normal embedded workflows after an installed update wit
     assert.equal(await evaluate(`!!document.querySelector('#bundled-run-settings, #bundled-copy, .bundled-sec, #keep-working-sources')`), false);
     assert.equal(await evaluate(`document.querySelector('.project-hero').textContent.includes('Installed sources changed')`), false);
     assert.equal(await evaluate(`document.querySelector('.proj[data-id="bundled:sample"]').draggable`), true);
-    const geometry = await evaluate(`({height:document.querySelector('.project-hero').getBoundingClientRect().height,icon:document.querySelector('.project-hero .xrb-icon-button').getBoundingClientRect().width})`);
+    const geometry = await evaluate(`({height:document.querySelector('.project-hero').getBoundingClientRect().height,icon:document.querySelector('.project-hero .ds-icon-button').getBoundingClientRect().width})`);
     // The hero uses the shared 28 px design-system icon button since consistent page layouts (#74).
     assert.equal(geometry.icon, 28); assert.ok(geometry.height < 500, JSON.stringify(geometry));
     await evaluate(`document.querySelector('#settings [data-choice="host:"]').click()`);

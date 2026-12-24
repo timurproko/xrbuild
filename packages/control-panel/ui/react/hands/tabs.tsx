@@ -37,12 +37,12 @@ function TabMore() {
 /** The strip, with `selected` marking the tab shown at first paint (later selection belongs to the adjustment editor). */
 export function HandsTabs({ selected, tabs = HANDS_TABS }: { selected: string; tabs?: readonly HandsTabSpec[] }) {
   return (
-    <div className="xrb-tabs hands-adjustment-tabs" role="tablist" aria-label="Hand adjustments" data-xrb-tabs-id="hands-adjustments">
+    <div className="ds-tabs hands-adjustment-tabs" role="tablist" aria-label="Hand adjustments" data-ds-tabs-id="hands-adjustments">
       {tabs.map(tab => (
-        <button key={tab.key} type="button" className="xrb-tab" role="tab" data-tab={tab.key} aria-selected={selected === tab.key} tabIndex={selected === tab.key ? 0 : -1}
+        <button key={tab.key} type="button" className="ds-tab" role="tab" data-tab={tab.key} aria-selected={selected === tab.key} tabIndex={selected === tab.key ? 0 : -1}
           aria-label={tab.label} data-tab-label={tab.label}>
-          <span className="xrb-tab-icon" dangerouslySetInnerHTML={{ __html: iconSvg(tab.icon) }} />
-          <span className="xrb-tab-label">{tab.label}</span>
+          <span className="ds-tab-icon" dangerouslySetInnerHTML={{ __html: iconSvg(tab.icon) }} />
+          <span className="ds-tab-label">{tab.label}</span>
         </button>
       ))}
       <TabMore />

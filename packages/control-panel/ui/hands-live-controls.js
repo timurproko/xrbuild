@@ -12,12 +12,12 @@ export function mountHandsLiveControls({ session, view, load, provider = documen
   root.id = 'hands-session-actions'; root.className = 'hands-session-actions'; root.hidden = false;
   // Adopt the page's Start and status (shown disabled before this loads) so nothing appears or disappears.
   const button = document.getElementById('hands-start-stop') ?? document.createElement('button'), state = document.getElementById('hands-live-state') ?? document.createElement('span');
-  button.type = 'button'; button.id = 'hands-start-stop'; button.className = 'xrb-run-button'; state.id = 'hands-live-state'; state.className = 'xrb-run-status'; state.setAttribute('role', 'status');
+  button.type = 'button'; button.id = 'hands-start-stop'; button.className = 'ds-run-button'; state.id = 'hands-live-state'; state.className = 'ds-run-status'; state.setAttribute('role', 'status');
   // Start/Stop and its status form the header's run control.
   const pause = document.getElementById('hands-pause') ?? document.createElement('button'); pause.type = 'button'; pause.id = 'hands-pause'; pause.dataset.runPause = '';
   root.replaceChildren(button, pause, state); if (!root.isConnected) (provider.closest('label') ?? provider).before(root);
   root.dataset.panelRunControl = '';
-  document.dispatchEvent(new CustomEvent('xrb-run-control-mounted'));
+  document.dispatchEvent(new CustomEvent('ds-run-control-mounted'));
   // The session's start, running provider, diagnostics and stop reasons are recorded by the panel for the console's
   // Logs (source Hands). Only what this page alone learns is sent from here: another page owning acquisition, or
   // cleanup that is still pending.
@@ -45,7 +45,7 @@ export function mountHandsLiveControls({ session, view, load, provider = documen
     const cleanupPending = session.blocked || status.cleanupPending;
     const stoppingNow = stopping || session.stopping || phase === 'stopping';
     const buttonLabel = cleanupPending && !stopping ? 'Retry cleanup' : stoppingNow ? 'Stop' : active ? 'Stop' : status.takeoverAvailable ? 'Take over' : 'Start';
-    if (button.textContent !== buttonLabel || !button.classList.contains('xrb-run-button')) setRunButtonLabel(button, buttonLabel);
+    if (button.textContent !== buttonLabel || !button.classList.contains('ds-run-button')) setRunButtonLabel(button, buttonLabel);
     // Start stays clickable when only the provider is missing or unavailable; a click explains why instead.
     button.disabled = !!data?.runtime || stopping || !cleanupPending && (stoppingNow || !active && (!data || !view?.profile || phase === 'occupied' && !status.takeoverAvailable || !!view?.replaying));
     animation.disabled = !!data?.runtime;

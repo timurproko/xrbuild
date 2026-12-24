@@ -413,7 +413,7 @@ function cursorPreviewImage(style) {
  */
 const cursorPreviewShare = (scale, range) => 0.6 + 0.4 * (Math.min(range.max, Math.max(range.min, scale)) - range.min) / (range.max - range.min);
 
-const cursorPreviewCss = (share, ratio) => `height: calc(var(--xrb-select-h) * ${(share * Math.min(1, 1 / ratio)).toFixed(4)}); aspect-ratio: ${ratio.toFixed(4)}`;
+const cursorPreviewCss = (share, ratio) => `height: calc(var(--ds-select-h) * ${(share * Math.min(1, 1 / ratio)).toFixed(4)}); aspect-ratio: ${ratio.toFixed(4)}`;
 
 /** Draws the preview at a scale, in place, while the slider moves. */
 function showCursorPreviewScale(scale) {

@@ -21,7 +21,7 @@ test('a missing display provider reads "(not available)" in General, is not offe
   onTeardown(t, () => panel.close());
   await withBrowser(async ({ navigate, evaluate }) => {
     const until = async (expr: string) => { for (let i = 0; i < 200; i++) { if (await evaluate(expr)) return; await sleep(30); } assert.fail(`${expr}\n${await evaluate(`document.querySelector('#detail')?.textContent`)}`); };
-    const field = (root: string) => `(()=>{const d=document.querySelector('${root} [name="display"]')?.closest('.dropdown');return d&&d.querySelector('.dropdown-btn').getAttribute('aria-busy')!=='true'?{label:d.querySelector('.xrb-option-label').textContent,offered:d.dataset.options.split('|')}:null;})()`;
+    const field = (root: string) => `(()=>{const d=document.querySelector('${root} [name="display"]')?.closest('.dropdown');return d&&d.querySelector('.dropdown-btn').getAttribute('aria-busy')!=='true'?{label:d.querySelector('.ds-option-label').textContent,offered:d.dataset.options.split('|')}:null;})()`;
     const start = `document.querySelector('#run-dock button:not([data-run-pause])')`;
     const saved = async () => [await fs.readFile(path.join(project, 'xrb-project.json'), 'utf8'), JSON.stringify((await client.view('sample')).values)];
     const before = await saved();
@@ -57,7 +57,7 @@ test('a picked screen is sent by its handle, stays chosen while it is gone and i
   await new Promise<void>(resolve => panel.server.listen(port, '127.0.0.1', resolve)); onTeardown(t, async () => { core.runner.s.phase = 'idle'; await panel.close(); });
   await withBrowser(async ({ navigate, evaluate, send }) => {
     const until = async (expr: string) => { for (let i = 0; i < 200; i++) { if (await evaluate(expr)) return; await sleep(30); } assert.fail(`${expr}\n${await evaluate(`document.querySelector('#detail')?.textContent`)}`); };
-    const drop = `document.querySelector('#component-settings [name="display"]')?.closest('.dropdown')`, label = `${drop}?.querySelector('.xrb-option-label')?.textContent`;
+    const drop = `document.querySelector('#component-settings [name="display"]')?.closest('.dropdown')`, label = `${drop}?.querySelector('.ds-option-label')?.textContent`;
     const start = `document.querySelector('#run-dock button:not([data-run-pause])')`;
     const choose = async (name: string) => { await evaluate(`${drop}.querySelector('.dropdown-btn').click()`); const option = `[...document.querySelectorAll('[role="option"]')].find(e=>e.offsetParent&&e.textContent.trim().startsWith('${name}'))`; await until(`!!${option}`); await evaluate(`${option}.click()`); };
     await navigate(panel.url, `!!document.querySelector('#component-settings [name="display"]')`); await until(`${label}==='Screen 1'&&${drop}.querySelector('.dropdown-btn').getAttribute('aria-busy')!=='true'`);

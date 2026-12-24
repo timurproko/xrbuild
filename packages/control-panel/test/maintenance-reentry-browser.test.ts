@@ -48,7 +48,7 @@ for (const action of ['rebuild', 'update'] as const) test(`${action}: delayed pr
   await withBrowser(async browser => {
     // Rebuild and Update live in the status bar; the item shows while needed, so the test marks it needed and clicks
     // the real status bar button (the real Apps action handlers, not a component-only mock).
-    const chip = `.xrb-status-bar [data-status-item="${action}"]`;
+    const chip = `.ds-status-bar [data-status-item="${action}"]`;
     const ready = `document.querySelector('${chip}').checkVisibility()`;
     const press = `(()=>{const bar=document.xrbStatusBar;
       if('${action}'==='update')bar.set('rebuild',{needed:false});
@@ -58,28 +58,28 @@ for (const action of ['rebuild', 'update'] as const) test(`${action}: delayed pr
     })()`;
     await browser.navigate(server!.url, `!!document.xrbStatusBar&&!!document.querySelector('${chip}')`);
     assert.equal(await browser.evaluate(press), true, `${action} must be visible before pressing its chip`);
-    await until(() => browser.evaluate(`!!document.querySelector('[data-xrb-rebuild-dialog]')?.open`));
-    const pending = await browser.evaluate(`(()=>{const q=s=>document.querySelector(s),b=q('[data-xrb-rebuild-cancel]'),r=b.getBoundingClientRect();return {visible:b.checkVisibility(),disabled:b.disabled,label:b.textContent,y:r.y,x:r.x};})()`);
+    await until(() => browser.evaluate(`!!document.querySelector('[data-ds-rebuild-dialog]')?.open`));
+    const pending = await browser.evaluate(`(()=>{const q=s=>document.querySelector(s),b=q('[data-ds-rebuild-cancel]'),r=b.getBoundingClientRect();return {visible:b.checkVisibility(),disabled:b.disabled,label:b.textContent,y:r.y,x:r.x};})()`);
     assert.equal(pending.visible, true); assert.equal(pending.disabled, true); assert.equal(pending.label, 'Cancel');
     await browser.evaluate(press);
     await sleep(100);
     assert.equal(checks, 1, 'a repeated click must join the first prerequisite check');
     preflight.release();
-    await until(() => browser.evaluate(`document.querySelector('[data-xrb-rebuild-cancel]')?.disabled === false`));
-    const enabled = await browser.evaluate(`(()=>{const r=document.querySelector('[data-xrb-rebuild-cancel]').getBoundingClientRect();return {y:r.y,x:r.x};})()`);
+    await until(() => browser.evaluate(`document.querySelector('[data-ds-rebuild-cancel]')?.disabled === false`));
+    const enabled = await browser.evaluate(`(()=>{const r=document.querySelector('[data-ds-rebuild-cancel]').getBoundingClientRect();return {y:r.y,x:r.x};})()`);
     assert.equal(enabled.x, pending.x); assert.equal(enabled.y, pending.y, 'enabling Cancel must not move the footer');
     await until(() => phases === 1);
-    if (action === 'update') await until(() => browser.evaluate(`document.querySelector('[data-xrb-rebuild-title]').textContent.includes('(4/6)')`));
-    const active = await browser.evaluate(`({title:document.querySelector('[data-xrb-rebuild-title]').textContent,message:document.querySelector('[data-xrb-rebuild-message]').textContent})`);
-    await browser.evaluate(`document.querySelector('[data-xrb-rebuild-cancel]').click()`);
+    if (action === 'update') await until(() => browser.evaluate(`document.querySelector('[data-ds-rebuild-title]').textContent.includes('(4/6)')`));
+    const active = await browser.evaluate(`({title:document.querySelector('[data-ds-rebuild-title]').textContent,message:document.querySelector('[data-ds-rebuild-message]').textContent})`);
+    await browser.evaluate(`document.querySelector('[data-ds-rebuild-cancel]').click()`);
     await sleep(650); // Includes a status poll while the server is still doing owned cleanup.
-    const stopping = await browser.evaluate(`(()=>{const q=s=>document.querySelector(s),b=q('[data-xrb-rebuild-cancel]');return {open:q('[data-xrb-rebuild-dialog]').open,title:q('[data-xrb-rebuild-title]').textContent,message:q('[data-xrb-rebuild-message]').textContent,disabled:b.disabled,label:b.textContent};})()`);
+    const stopping = await browser.evaluate(`(()=>{const q=s=>document.querySelector(s),b=q('[data-ds-rebuild-cancel]');return {open:q('[data-ds-rebuild-dialog]').open,title:q('[data-ds-rebuild-title]').textContent,message:q('[data-ds-rebuild-message]').textContent,disabled:b.disabled,label:b.textContent};})()`);
     assert.equal(stopping.open, true); assert.equal(stopping.disabled, true); assert.equal(stopping.label, 'Cancel');
     assert.equal(stopping.title, active.title); assert.equal(stopping.message, active.message);
     cleanup.release();
-    await until(() => browser.evaluate(`!document.querySelector('[data-xrb-rebuild-dialog]').open && !!document.querySelector('.xrb-toast')`));
+    await until(() => browser.evaluate(`!document.querySelector('[data-ds-rebuild-dialog]').open && !!document.querySelector('.ds-toast')`));
     await sleep(1000);
-    assert.equal(await browser.evaluate(`document.querySelector('[data-xrb-rebuild-dialog]').open`), false, 'no late placeholder reopens after cancellation');
+    assert.equal(await browser.evaluate(`document.querySelector('[data-ds-rebuild-dialog]').open`), false, 'no late placeholder reopens after cancellation');
     const jobs = server!.panel.jobs.list();
     assert.equal(jobs.length, 1); assert.equal(phases, 1); assert.equal(jobs[0].state, 'cancelled');
     assert.ok(!jobs[0].lines.includes('Rebuild complete.'));

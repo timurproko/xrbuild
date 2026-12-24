@@ -39,16 +39,16 @@ export function installFullscreenScreenMenu(button, { enter, signal, keepPanel =
   const target = () => details ? pickScreen(details.screens, stored()) : null;
 
   const menu = doc.createElement('div');
-  menu.className = 'menu xrb-fullscreen-screens'; menu.setAttribute('role', 'menu'); menu.setAttribute('aria-label', 'Fullscreen display'); menu.hidden = true;
+  menu.className = 'menu ds-fullscreen-screens'; menu.setAttribute('role', 'menu'); menu.setAttribute('aria-label', 'Fullscreen display'); menu.hidden = true;
   const close = () => { if (menu.hidden) return; menu.hidden = true; menu.remove(); };
   const render = message => {
     if (message) { menu.innerHTML = `<button type="button" role="menuitem" disabled>${escapeHtml(message)}</button>`; return; }
     const current = target();
     menu.innerHTML = screenChoices(details.screens).map(choice => {
       const checked = current && choice.key === screenKey(current);
-      return `<button type="button" role="menuitemradio" aria-checked="${!!checked}" data-screen-key="${escapeHtml(choice.key)}"><span class="xrb-screen-text"><span class="xrb-screen-name">${escapeHtml(choice.name)}</span><span class="xrb-screen-size">${escapeHtml(choice.size)}</span></span></button>`;
-    }).join('') + (keepPanel ? `<hr><button type="button" role="menuitemcheckbox" aria-checked="${keeping()}" data-keep-panel><span class="xrb-screen-text"><span class="xrb-screen-name">${escapeHtml(keepPanel)}</span></span></button>` : '')
-      + (keepPanel && auto?.supported ? `<button type="button" role="menuitemcheckbox" aria-checked="${!!auto.allowed}" data-auto-fullscreen><span class="xrb-screen-text"><span class="xrb-screen-name">${escapeHtml(autoFullscreen.label)}</span></span></button>` : '');
+      return `<button type="button" role="menuitemradio" aria-checked="${!!checked}" data-screen-key="${escapeHtml(choice.key)}"><span class="ds-screen-text"><span class="ds-screen-name">${escapeHtml(choice.name)}</span><span class="ds-screen-size">${escapeHtml(choice.size)}</span></span></button>`;
+    }).join('') + (keepPanel ? `<hr><button type="button" role="menuitemcheckbox" aria-checked="${keeping()}" data-keep-panel><span class="ds-screen-text"><span class="ds-screen-name">${escapeHtml(keepPanel)}</span></span></button>` : '')
+      + (keepPanel && auto?.supported ? `<button type="button" role="menuitemcheckbox" aria-checked="${!!auto.allowed}" data-auto-fullscreen><span class="ds-screen-text"><span class="ds-screen-name">${escapeHtml(autoFullscreen.label)}</span></span></button>` : '');
   };
   const show = (x, y) => { floatingHost(button).append(menu); openFloating(menu, { x, y }); };
 

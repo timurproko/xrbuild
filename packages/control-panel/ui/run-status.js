@@ -6,7 +6,7 @@ export function syncRunStatusTooltip(element) {
   const truncated = element.clientWidth > 0 && element.scrollWidth > element.clientWidth + 1;
   const message = detail ? `${text} · ${detail}` : truncated ? text : '';
   // installTooltips caches native titles: clear both sources, not just the current title.
-  element.removeAttribute('title'); element.removeAttribute('data-xrb-tooltip-title');
+  element.removeAttribute('title'); element.removeAttribute('data-ds-tooltip-title');
   if (message) {
     if (element.getAttribute('data-tooltip') !== message) element.setAttribute('data-tooltip', message);
   } else element.removeAttribute('data-tooltip');
@@ -23,11 +23,11 @@ export function setHeaderRunStatus(element, label, detail = '') {
 // Delegation keeps no header/owner references and adds only one listener set per document module.
 const win = globalThis.window;
 const syncHovered = event => {
-  const status = event.target?.closest?.('.xrb-run-control .xrb-run-status');
+  const status = event.target?.closest?.('.ds-run-control .ds-run-status');
   if (status) syncRunStatusTooltip(status);
 };
 win?.addEventListener('pointerover', syncHovered, true);
 win?.addEventListener('focusin', syncHovered, true);
 win?.addEventListener('resize', () => {
-  for (const status of win.document.querySelectorAll('.xrb-run-control .xrb-run-status')) syncRunStatusTooltip(status);
+  for (const status of win.document.querySelectorAll('.ds-run-control .ds-run-status')) syncRunStatusTooltip(status);
 });

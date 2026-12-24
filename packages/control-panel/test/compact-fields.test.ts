@@ -19,7 +19,7 @@ const entry = `
 let loaded: Promise<Markup> | undefined;
 /** The grid's cells, each as the names of the fields it holds and whether it is a shared compact column. */
 const columns = async (t: any, fields: Field[]) => (await (loaded ??= loadReact<Markup>(t, entry))).cells(fields)
-  .map(cell => ({ shared: cell.startsWith('<div class="xrb-compact-fields">'), names: [...cell.matchAll(/ name="([^"]+)"/g)].map(match => match[1]) }));
+  .map(cell => ({ shared: cell.startsWith('<div class="ds-compact-fields">'), names: [...cell.matchAll(/ name="([^"]+)"/g)].map(match => match[1]) }));
 const sw = (name: string, label: string): Field => ({ kind: 'switch', name, label });
 
 test('consecutive switches share one column beside the fields before them', async t => {

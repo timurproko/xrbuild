@@ -107,13 +107,13 @@ export function mountStatusBar(doc = document, { actions = {}, origin = null, co
   if (doc.xrbStatusBar) { doc.xrbStatusBar.configure({ actions, origin, console: consoleOptions }); return doc.xrbStatusBar.share(); }
   doc.querySelector('[data-status-bar-handoff]')?.remove();
   const bar = doc.createElement('footer');
-  bar.className = 'xrb-status-bar';
+  bar.className = 'ds-status-bar';
   bar.setAttribute('aria-label', 'Status bar');
   bar.setAttribute('data-react-root', '');
   let current = { ...actions };
   const items = new Map();
   const moreMenu = doc.createElement('div');
-  moreMenu.className = 'menu xrb-menu xrb-status-more-menu'; moreMenu.setAttribute('role', 'menu'); moreMenu.setAttribute('aria-label', 'More actions'); moreMenu.hidden = true;
+  moreMenu.className = 'menu ds-menu ds-status-more-menu'; moreMenu.setAttribute('role', 'menu'); moreMenu.setAttribute('aria-label', 'More actions'); moreMenu.hidden = true;
   moreMenu.setAttribute('data-react-root', '');
   let moreExpanded = false;
   const closeMore = () => { moreMenu.hidden = true; moreExpanded = false; flush(); };
@@ -148,7 +148,7 @@ export function mountStatusBar(doc = document, { actions = {}, origin = null, co
   });
   doc.body.append(moreMenu);
   doc.body.append(bar);
-  doc.body.classList.add('xrb-has-status-bar');
+  doc.body.classList.add('ds-has-status-bar');
   /** What each item shows; a page may force a blocker (disabled / disabledReason), otherwise it follows the console's jobs and run. */
   const paint = (entry) => {
     const { item, needed, reason } = entry;
@@ -212,7 +212,7 @@ export function mountStatusBar(doc = document, { actions = {}, origin = null, co
   /** Whether the bar shows this item now (drawn already: the bar draws synchronously). */
   const shows = id => !!items.get(id) && !items.get(id).view.hidden;
   /**
-   * After the bar starts or stops showing an item, the document hears `xrb-status-shown`, so a notice that must not come
+   * After the bar starts or stops showing an item, the document hears `ds-status-shown`, so a notice that must not come
    * before its label (the Rebuild needed toast) can wait for it.
    */
   let shown = '';
@@ -220,7 +220,7 @@ export function mountStatusBar(doc = document, { actions = {}, origin = null, co
     const now = [...items.keys()].filter(shows).join();
     if (now === shown) return;
     shown = now;
-    doc.dispatchEvent(new Event('xrb-status-shown'));
+    doc.dispatchEvent(new Event('ds-status-shown'));
   }
   /** A page pushes what it knows first: `needed` with its `reason`, and optionally `disabled` with `disabledReason`. */
   const set = (id, { needed = false, reason = '', disabled, disabledReason = '' } = {}) => {
@@ -308,7 +308,7 @@ export function mountStatusBar(doc = document, { actions = {}, origin = null, co
         const [ping, state] = await readSession('/api/ping', 5000);
         if (busy() || closed) return;
         if (state?.preparing === true) { void follow(state); return; }
-        if (ping?.app === 'xrb-control-panel') { clearConnectionNotice(); activation?.ping(ping); return; }
+        if (ping?.app === 'ds-control-panel') { clearConnectionNotice(); activation?.ping(ping); return; }
       }
       if (!activation?.lost()) closeSession();
     } finally { checking = false; }
@@ -328,7 +328,7 @@ export function mountStatusBar(doc = document, { actions = {}, origin = null, co
   const watchStream = event => {
     event.detail?.addEventListener?.('error', onLost);
     event.detail?.addEventListener?.('restart-transfer', message => {
-      try { doc.dispatchEvent(new doc.defaultView.CustomEvent('xrb-restart-transfer', { detail: JSON.parse(message.data) })); } catch {}
+      try { doc.dispatchEvent(new doc.defaultView.CustomEvent('ds-restart-transfer', { detail: JSON.parse(message.data) })); } catch {}
     });
     event.detail?.addEventListener?.('update-activation', message => {
       try { activation?.observe(JSON.parse(message.data)); } catch {}
@@ -341,7 +341,7 @@ export function mountStatusBar(doc = document, { actions = {}, origin = null, co
       } catch {}
     });
   };
-  doc.addEventListener('xrb-events', watchStream);
+  doc.addEventListener('ds-events', watchStream);
   const refresh = async () => {
     if (!source || closed) return;
     const wasSettling = settling, readingUpdate = ++updateRead;
@@ -350,7 +350,7 @@ export function mountStatusBar(doc = document, { actions = {}, origin = null, co
     if (!panel) void checkLost();
     if (panel) {
       clearConnectionNotice();
-      activation?.ping({ app: 'xrb-control-panel', instanceId: panel.instanceId, updateActivation: panel.updateActivation });
+      activation?.ping({ app: 'ds-control-panel', instanceId: panel.instanceId, updateActivation: panel.updateActivation });
       set('restart', { needed: !!panel.outdated, reason: restartReason(panel) });
     }
     if (host) set('rebuild', { needed: rebuildNeeded(host), reason: rebuildReason(host) });
@@ -383,7 +383,7 @@ export function mountStatusBar(doc = document, { actions = {}, origin = null, co
     }
   };
   let mounts = 0;
-  const remove = () => { clearConnectionNotice(); clearInterval(timer); clearInterval(recoverTimer); activation?.dispose(); doc.removeEventListener('xrb-events', watchStream); stopExtensions?.(); drawer?.dispose(); drawer = null; doc.removeEventListener('click', outside); doc.defaultView?.removeEventListener('resize', closeMore); barView.dispose(); moreMenu.remove(); bar.remove(); doc.body.classList.remove('xrb-has-status-bar'); delete doc.xrbStatusBar; };
+  const remove = () => { clearConnectionNotice(); clearInterval(timer); clearInterval(recoverTimer); activation?.dispose(); doc.removeEventListener('ds-events', watchStream); stopExtensions?.(); drawer?.dispose(); drawer = null; doc.removeEventListener('click', outside); doc.defaultView?.removeEventListener('resize', closeMore); barView.dispose(); moreMenu.remove(); bar.remove(); doc.body.classList.remove('ds-has-status-bar'); delete doc.xrbStatusBar; };
   const api = { bar, set, shows, refresh, configure, syncBlocked, closeSession, connectionLost,
     /** Whether the panel stopped and the page shows Session closed. */
     get sessionClosed() { return closed; },

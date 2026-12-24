@@ -18,7 +18,7 @@ const actions = {
   animateHeights: (render: () => void) => render(),
   presetsSlot: () => document.createElement('span'),
   syncRunPresets: () => {},
-  mountControllers: (island: HTMLElement) => { island.innerHTML = '<h3 class="xrb-section-label">Controllers</h3><p class="xrb-help">The controller map is an imperative island, drawn by controller-mapping.js.</p>'; },
+  mountControllers: (island: HTMLElement) => { island.innerHTML = '<h3 class="ds-section-label">Controllers</h3><p class="ds-help">The controller map is an imperative island, drawn by controller-mapping.js.</p>'; },
   afterRender: () => {},
 };
 const full = state !== 'minimal';

@@ -9,7 +9,7 @@ export function openViewWindow({ screen, canvas, viewport, view, onClose = () =>
   const area = screen ?? window.screen;
   const left = area.availLeft ?? area.left ?? 0, top = area.availTop ?? area.top ?? 0;
   const features = `popup,left=${left},top=${top},width=${area.availWidth ?? area.width},height=${area.availHeight ?? area.height}${screen ? ',fullscreen' : ''}`;
-  const win = window.open('/hands-view-window.html', 'xrb-hands-view', features);
+  const win = window.open('/hands-view-window.html', 'ds-hands-view', features);
   if (!win) throw new Error('The browser blocked the view window: allow pop-ups for this page, then try again');
   let closed = false, attached = false, watch = 0;
   viewport.dataset.viewAway = '';

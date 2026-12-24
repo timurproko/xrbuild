@@ -55,15 +55,15 @@ function overlayFields(box, { value, shortcut, ids = 'debug-overlay', saveOption
   box.replaceChildren();
   const positionSlot = h(doc, 'span', { id: `${ids}-position` });
   const position = positionPicker(positionSlot, value, patch => void saveOptions(patch));
-  box.append(h(doc, 'div', { class: 'xrb-field-label' }, doc.createTextNode('Position'), positionSlot));
+  box.append(h(doc, 'div', { class: 'ds-field-label' }, doc.createTextNode('Position'), positionSlot));
   for (const [key, label, choices, fallback] of [['toolbar', 'Bar position', TOOLBAR_EDGES, TOOLBAR_EDGES[0]], ['size', 'Size', ['small', 'medium', 'large']]]) {
     const input = h(doc, 'select', { id: `${ids}-${key}`, 'aria-label': label });
     for (const choice of choices) input.append(h(doc, 'option', { value: choice, text: choice[0].toUpperCase() + choice.slice(1) }));
     input.value = value[key] ?? fallback;
     input.addEventListener('change', () => void saveOptions({ [key]: input.value }));
-    box.append(h(doc, 'label', { class: 'xrb-field-label' }, doc.createTextNode(label), input));
+    box.append(h(doc, 'label', { class: 'ds-field-label' }, doc.createTextNode(label), input));
   }
-  const opacity = h(doc, 'input', { type: 'range', class: 'xrb-range', 'data-xrb-range-fill': true, id: `${ids}-opacity`, min: 0, max: 1, step: .01, 'aria-label': 'Background opacity' });
+  const opacity = h(doc, 'input', { type: 'range', class: 'ds-range', 'data-ds-range-fill': true, id: `${ids}-opacity`, min: 0, max: 1, step: .01, 'aria-label': 'Background opacity' });
   opacity.value = value.opacity;
   const percent = h(doc, 'input', { type: 'number', id: `${ids}-opacity-percent`, min: 0, max: 100, step: 1, 'aria-label': 'Background opacity percent' });
   percent.value = Math.round(value.opacity * 100);
@@ -72,13 +72,13 @@ function overlayFields(box, { value, shortcut, ids = 'debug-overlay', saveOption
   const saveOpacity = event => { if (event.target === percent && percent.value !== '' && percent.validity.valid) opacity.value = Number(percent.value) / 100; if (percent.value !== '' && percent.validity.valid) void saveOptions({ opacity: Number(opacity.value) }); };
   opacity.addEventListener('change', saveOpacity); percent.addEventListener('change', saveOpacity);
   const recording = h(doc, 'button', { type: 'button', id: `${ids}-shortcut`, class: 'debug-shortcut-button', 'aria-label': 'Record overlay shortcut', 'data-no-tooltip': true });
-  const hint = h(doc, 'p', { class: 'xrb-help', role: 'status', text: 'Click the shortcut, then press keys. Escape cancels.' });
+  const hint = h(doc, 'p', { class: 'ds-help', role: 'status', text: 'Click the shortcut, then press keys. Escape cancels.' });
   const stopShortcut = shortcutRecorder(recording, { value: shortcut, onError: message => { hint.textContent = message; }, onCommit: async next => {
     await saveShortcut(next);
     hint.textContent = 'Shortcut saved.';
   } });
-  box.append(h(doc, 'label', { class: 'xrb-field-label' }, doc.createTextNode('Opacity'), h(doc, 'span', { class: 'debug-opacity-controls' }, percent, opacity)),
-    h(doc, 'label', { class: 'xrb-field-label' }, doc.createTextNode('Shortcut'), recording), hint);
+  box.append(h(doc, 'label', { class: 'ds-field-label' }, doc.createTextNode('Opacity'), h(doc, 'span', { class: 'debug-opacity-controls' }, percent, opacity)),
+    h(doc, 'label', { class: 'ds-field-label' }, doc.createTextNode('Shortcut'), recording), hint);
   return () => { stopShortcut(); position.dispose(); };
 }
 
@@ -199,7 +199,7 @@ export async function mountDebugBoard(root, { fetch: request = globalThis.fetch,
   const clearDrop = () => board.querySelectorAll('[data-drop-slot]').forEach(element => { delete element.dataset.dropSlot; });
   function mountWidthControl(card, presetId, instanceId) {
     const element = card.element;
-    const button = h(doc, 'button', { type: 'button', class: 'xrb-icon-button debug-size-handle', 'data-no-tooltip': true });
+    const button = h(doc, 'button', { type: 'button', class: 'ds-icon-button debug-size-handle', 'data-no-tooltip': true });
     let pointer = null, suppressClick = false;
     const paint = width => {
       card.setWidth(width);
@@ -273,7 +273,7 @@ export async function mountDebugBoard(root, { fetch: request = globalThis.fetch,
         if (added) void editCards(cards => addWidget(cards, added, cards.findIndex(item => cardKey(item) === id)));
         else if (moved && moved !== id) void editCards(cards => moveCard(cards, moved, id));
       });
-      card.element.append(h(doc, 'button', { type: 'button', class: 'xrb-icon-button debug-drag-handle', 'aria-label': `Move ${card.element.querySelector('.app-debug-card-title').textContent}; use arrow keys`, 'data-no-tooltip': true, 'data-app-icon': 'grip', onkeydown: event => {
+      card.element.append(h(doc, 'button', { type: 'button', class: 'ds-icon-button debug-drag-handle', 'aria-label': `Move ${card.element.querySelector('.app-debug-card-title').textContent}; use arrow keys`, 'data-no-tooltip': true, 'data-app-icon': 'grip', onkeydown: event => {
         const direction = { ArrowLeft: -1, ArrowUp: -1, ArrowRight: 1, ArrowDown: 1 }[event.key];
         if (!direction) return;
         event.preventDefault();
@@ -281,7 +281,7 @@ export async function mountDebugBoard(root, { fetch: request = globalThis.fetch,
         if (to < 0 || to >= cards.length) return;
         void editCards(items => moveCard(items, id, cardKey(cards[to]))).then(() => board.querySelector(`[data-instance="${id}"] .debug-drag-handle`)?.focus({ preventScroll: true }));
       } }));
-      card.tools.append(h(doc, 'button', { type: 'button', class: 'xrb-icon-button debug-remove', 'aria-label': `Remove ${topic}`, 'data-no-tooltip': true, 'data-app-icon': 'close', onclick: () => void editCards(cards => removeCard(cards, id)) }));
+      card.tools.append(h(doc, 'button', { type: 'button', class: 'ds-icon-button debug-remove', 'aria-label': `Remove ${topic}`, 'data-no-tooltip': true, 'data-app-icon': 'close', onclick: () => void editCards(cards => removeCard(cards, id)) }));
       widthCleanups.push(mountWidthControl(card, configuredPreset, id));
       mounted.push(card);
     }
@@ -293,7 +293,7 @@ export async function mountDebugBoard(root, { fetch: request = globalThis.fetch,
       for (const entry of group.entries) {
         const item = h(doc, 'button', { type: 'button', draggable: 'true', class: `debug-library-entry debug-widget-item${entry.available ? '' : ' unavailable'}`, 'data-topic': entry.topic, 'aria-label': `Add ${entry.title}`, 'data-no-tooltip': true, onclick: () => void editCards(cards => addWidget(cards, entry.topic)) },
           h(doc, 'span', { 'data-app-icon': 'grip', 'aria-hidden': 'true' }), h(doc, 'span', { text: entry.title }),
-          entry.reason && entry.reason !== 'No app is running.' ? h(doc, 'span', { class: 'xrb-help debug-library-reason', text: entry.reason }) : null);
+          entry.reason && entry.reason !== 'No app is running.' ? h(doc, 'span', { class: 'ds-help debug-library-reason', text: entry.reason }) : null);
         item.addEventListener('dragstart', event => { incoming = entry.topic; dragged = null; event.dataTransfer?.setData('text/plain', entry.topic); if (event.dataTransfer) event.dataTransfer.effectAllowed = 'copy'; });
         item.addEventListener('dragend', () => { incoming = null; clearDrop(); });
         list.append(item);

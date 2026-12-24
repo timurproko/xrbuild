@@ -10,9 +10,9 @@ const open = new Map();
 const TONES = new Set(['info', 'ok', 'warn', 'err', 'rebuild']);
 
 function host(doc, root) {
-  let layer = root.querySelector('.xrb-toasts');
+  let layer = root.querySelector('.ds-toasts');
   if (!layer) {
-    layer = doc.createElement('div'); layer.className = 'xrb-toasts'; layer.setAttribute('role', 'region'); layer.setAttribute('aria-label', 'Notifications');
+    layer = doc.createElement('div'); layer.className = 'ds-toasts'; layer.setAttribute('role', 'region'); layer.setAttribute('aria-label', 'Notifications');
     if (typeof layer.showPopover === 'function') layer.setAttribute('popover', 'manual');
     (root === doc ? doc.body : root).append(layer);
     // Stay visible over a fullscreen viewer and the overlay scrollbars: a manual popover lives in the top layer, where
@@ -23,7 +23,7 @@ function host(doc, root) {
     const show = () => { if (doc.querySelector('dialog:modal')) return; try { layer.hidePopover?.(); layer.showPopover?.(); } catch {} };
     layer.xrbRaise = show;
     show(); doc.addEventListener('fullscreenchange', show);
-    doc.addEventListener('xrb-layer-open', show);
+    doc.addEventListener('ds-layer-open', show);
     doc.addEventListener('close', show, true);
   }
   return layer;
@@ -35,17 +35,17 @@ export function toast({ title, message = '', tone = 'info', actions = [], id = n
   if (!layer.childElementCount) layer.xrbRaise?.();
   if (id && open.has(id)) open.get(id).close(true);
   const card = doc.createElement('div');
-  card.className = 'xrb-toast'; if (id) card.dataset.toastId = String(id); card.dataset.tone = TONES.has(tone) ? tone : 'info';
+  card.className = 'ds-toast'; if (id) card.dataset.toastId = String(id); card.dataset.tone = TONES.has(tone) ? tone : 'info';
   card.setAttribute('role', tone === 'err' || tone === 'warn' || tone === 'rebuild' ? 'alert' : 'status');
-  const dot = doc.createElement('span'); dot.className = 'xrb-toast-dot'; dot.setAttribute('aria-hidden', 'true');
-  const body = doc.createElement('div'); body.className = 'xrb-toast-body';
+  const dot = doc.createElement('span'); dot.className = 'ds-toast-dot'; dot.setAttribute('aria-hidden', 'true');
+  const body = doc.createElement('div'); body.className = 'ds-toast-body';
   const heading = doc.createElement('strong'); heading.textContent = String(title).slice(0, 120);
   body.append(heading);
   // The message is capped at a few lines and scrolls inside the toast; the title, the actions and the close button stay put.
-  if (message) { const text = doc.createElement('span'); text.className = 'xrb-toast-text'; text.textContent = String(message).slice(0, 400); body.append(text); }
+  if (message) { const text = doc.createElement('span'); text.className = 'ds-toast-text'; text.textContent = String(message).slice(0, 400); body.append(text); }
   const valid = (Array.isArray(actions) ? actions : []).filter(a => a && typeof a.label === 'string' && (typeof a.onClick === 'function' || typeof a.href === 'string')).slice(0, 2);
   if (valid.length) {
-    const row = doc.createElement('div'); row.className = 'xrb-toast-actions';
+    const row = doc.createElement('div'); row.className = 'ds-toast-actions';
     for (const action of valid) {
       const button = doc.createElement('button'); button.type = 'button'; button.className = 'small'; button.textContent = action.label.slice(0, 32);
       // An action that writes to the panel joins panel-away.js's pause (tooltip, no press) instead of closing the alert.
@@ -58,7 +58,7 @@ export function toast({ title, message = '', tone = 'info', actions = [], id = n
   }
   card.append(dot, body);
   if (dismissible) {
-    const closeButton = doc.createElement('button'); closeButton.type = 'button'; closeButton.className = 'xrb-icon-button xrb-toast-close';
+    const closeButton = doc.createElement('button'); closeButton.type = 'button'; closeButton.className = 'ds-icon-button ds-toast-close';
     closeButton.setAttribute('aria-label', 'Dismiss'); closeButton.dataset.noTooltip = ''; closeButton.innerHTML = iconSvg('close');
     closeButton.addEventListener('click', () => handle.close());
     card.append(closeButton);

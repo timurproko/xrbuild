@@ -41,7 +41,7 @@ test('Activity header and Settings remain accessible in narrow/wide and light/da
       // Hand-related lines (the tracker plugin and its debug output) are the one Hands source, with one Hands tag.
       assert.equal(await evaluate(`!!document.querySelector('#log-debug [data-source="tracker debug"]')`), false, 'no second Hands chip');
       assert.deepEqual(await evaluate(`[...document.querySelectorAll('#run-log .entry')].filter(e=>e.textContent.includes('debug check')).map(e=>[e.dataset.source,e.querySelector('.badge').textContent])`), [['hands', 'Hands']], 'one Hands tag');
-      assert.equal(await evaluate(`document.querySelector('#log-debug [data-source="pointer debug"] .xrb-filter-label').textContent`), 'pointer debug', 'other plugins keep their own debug chip');
+      assert.equal(await evaluate(`document.querySelector('#log-debug [data-source="pointer debug"] .ds-filter-label').textContent`), 'pointer debug', 'other plugins keep their own debug chip');
       assert.deepEqual(await evaluate(`[...new Set([...document.querySelectorAll('#run-log .badge')].map(b=>b.textContent))].filter(t=>['Hands','Host','Pointer','hands','host','pointer'].includes(t)).sort()`), ['Hands', 'Host', 'Pointer'], 'row tags start with a capital letter');
       const completed = panel.panel.jobs.start('web-build', null, 'Completed check', async () => {});
       await panel.panel.jobs.wait(completed);
@@ -51,15 +51,15 @@ test('Activity header and Settings remain accessible in narrow/wide and light/da
         for (const tab of ['jobs', 'log']) {
           await evaluate(`document.querySelector('#activity-${tab}-tab').click()`);
           const layout = await evaluate(`(() => {
-            const head=document.querySelector('#xrb-console .xrb-tab-toolbar'), title=head.querySelector('.xrb-console-title'), center=head.querySelector('.xrb-tab-toolbar-center'), end=head.querySelector('.xrb-tab-toolbar-end');
+            const head=document.querySelector('#ds-console .ds-tab-toolbar'), title=head.querySelector('.ds-console-title'), center=head.querySelector('.ds-tab-toolbar-center'), end=head.querySelector('.ds-tab-toolbar-end');
             const a=title.getBoundingClientRect(),b=center.getBoundingClientRect(),c=end.getBoundingClientRect();
             // The title and the Hide button sit on the page's outer content edges: equal insets from the toolbar's sides.
-            const hide=end.querySelector('.xrb-console-close'),hb=hide.getBoundingClientRect(),h=head.getBoundingClientRect();
+            const hide=end.querySelector('.ds-console-close'),hb=hide.getBoundingClientRect(),h=head.getBoundingClientRect();
             const svg={closest:()=>hide};
             const leftInset=a.left-h.left,rightInset=h.right-hb.right;
-            const clear=end.querySelector('span:not([hidden]) .xrb-console-clear');
+            const clear=end.querySelector('span:not([hidden]) .ds-console-clear');
             return {leftInset,rightInset,hitWidth:svg.closest('button').getBoundingClientRect().width,clear:clear?.dataset.tooltip,clearHeight:clear?.getBoundingClientRect().height,visible:!document.querySelector('#activity-${tab}-filters').hidden,otherHidden:document.querySelector('#activity-${tab === 'jobs' ? 'log' : 'jobs'}-filters').hidden,
-              title:title.innerText,plain:title.tabIndex===-1&&!head.querySelector('[role=tablist],.xrb-tab-indicator')&&getComputedStyle(title,'::after').content==='none', overlap:a.right>b.left+1||b.right>c.left+1,
+              title:title.innerText,plain:title.tabIndex===-1&&!head.querySelector('[role=tablist],.ds-tab-indicator')&&getComputedStyle(title,'::after').content==='none', overlap:a.right>b.left+1||b.right>c.left+1,
               innerTools:!!document.querySelector('#activity-${tab} .log-filters'), height:head.getBoundingClientRect().height};})()`);
           assert.equal(layout.visible, true); assert.equal(layout.otherHidden, true); assert.equal(layout.plain, true); assert.equal(layout.title, tab === 'jobs' ? 'JOBS' : 'LOGS');
           assert.equal(layout.overlap, false, `${width}/${tab}`); assert.equal(layout.innerTools, false); assert.ok(layout.height < 55);
@@ -105,7 +105,7 @@ test('Activity header and Settings remain accessible in narrow/wide and light/da
         await navigate(panel.url, `!!document.body && !document.body.classList.contains('workspace-pending') && !!document.querySelector('.proj')`);
         await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: theme }] });
         await sleep(100);
-        const appsIdentity = await evaluate(`({favicon:document.querySelector('link[rel=icon]').href,filter:getComputedStyle(document.documentElement).getPropertyValue('--xrb-glyph-detail-filter').trim()})`);
+        const appsIdentity = await evaluate(`({favicon:document.querySelector('link[rel=icon]').href,filter:getComputedStyle(document.documentElement).getPropertyValue('--ds-glyph-detail-filter').trim()})`);
         assert.ok(appsIdentity.filter);
         assert.ok(decodeURIComponent(appsIdentity.favicon).includes(`filter:${appsIdentity.filter}`), 'Apps favicon uses the sidebar detail tint');
         if (previousAppsFavicon) assert.notEqual(appsIdentity.favicon, previousAppsFavicon, 'Apps favicon updates on theme change');
@@ -116,7 +116,7 @@ test('Activity header and Settings remain accessible in narrow/wide and light/da
           const image=new Image();image.src=emojiFavicon(${JSON.stringify(appsEmoji)});await image.decode();
           const canvas=document.createElement('canvas');canvas.width=canvas.height=64;
           const ctx=canvas.getContext('2d',{willReadFrequently:true});
-          const filter=getComputedStyle(document.querySelector('.xrb-glyph-detail')).filter;
+          const filter=getComputedStyle(document.querySelector('.ds-glyph-detail')).filter;
           ctx.filter=filter;ctx.drawImage(image,0,0,64,64);
           const pixels=ctx.getImageData(0,0,64,64).data,colors=new Set();
           for(let i=0;i<pixels.length;i+=4)if(pixels[i+3]===255)colors.add([pixels[i],pixels[i+1],pixels[i+2]].join(','));

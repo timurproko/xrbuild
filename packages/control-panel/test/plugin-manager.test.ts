@@ -13,7 +13,7 @@ import { hostSelection } from './host-selection.ts';
 import { appSource, pluginPagesSourceSync } from './app-source.ts';
 
 test('workspace plugins: preferences, metadata, safe icons and settings', async t => {
-  const workspace = await temporaryDirectory(t, { prefix: 'xrb-plugin-manager' });
+  const workspace = await temporaryDirectory(t, { prefix: 'ds-plugin-manager' });
     const dir = path.join(workspace, 'plugins', 'input-tracker');
     await fs.mkdir(path.join(dir, 'bin'), { recursive: true });
     await fs.mkdir(path.join(dir, 'samples', 'demo'), { recursive: true });
@@ -109,7 +109,7 @@ test('workspace plugins: preferences, metadata, safe icons and settings', async 
 });
 
 test('hidden implementation components do not become separate manager rows', async t => {
-  const workspace = await temporaryDirectory(t, { prefix: 'xrb-hidden-plugin' });
+  const workspace = await temporaryDirectory(t, { prefix: 'ds-hidden-plugin' });
     const dir = path.join(workspace, 'plugins', 'publisher-component'); await fs.mkdir(dir, { recursive: true });
     await fs.writeFile(path.join(dir, 'xrb-plugin.json'), JSON.stringify({ title: 'Internal Publisher', type: 'publisher', version: '0.1.0', hidden: true }));
     const panel = new Panel(workspace, workspace, { send() {} } as ConstructorParameters<typeof Panel>[2]);
@@ -117,7 +117,7 @@ test('hidden implementation components do not become separate manager rows', asy
 });
 
 test('a Hand whose plugin is disabled is refused, and no screen of the author enters the host configuration', async t => {
-  const workspace = await temporaryDirectory(t, { prefix: 'xrb-disabled-fallback' });
+  const workspace = await temporaryDirectory(t, { prefix: 'ds-disabled-fallback' });
   const id = `fallback-${path.basename(workspace)}`;
   const manifest = { name: 'Fallback', kind: 'app' as const, display: 'desktop', inputs: ['mouse', 'keyboard', 'tracker'], plugins: { desktop: { monitor: 1 } } };
     await savePluginPrefs(workspace, { disabled: ['input-tracker'], settings: {}, panelSettings: {} });
@@ -130,7 +130,7 @@ test('a Hand whose plugin is disabled is refused, and no screen of the author en
 });
 
 test('packager-only plugin uses a short name and package metadata, without a native provider', async t => {
-  const workspace = await temporaryDirectory(t, { prefix: 'xrb-packager-manager' });
+  const workspace = await temporaryDirectory(t, { prefix: 'ds-packager-manager' });
     const pluginDir = path.join(workspace, 'plugins', 'platform-station'), dir = path.join(pluginDir, 'packager');
     await fs.mkdir(dir, { recursive: true });
     await fs.writeFile(path.join(pluginDir, 'xrb-plugin.json'), JSON.stringify({ title: 'Station', type: 'platform', version: '0.1.0' }));
@@ -149,7 +149,7 @@ test('packager-only plugin uses a short name and package metadata, without a nat
 });
 
 test('a hand-mesh plugin is listed as post-processing', async t => {
-  const workspace = await temporaryDirectory(t, { prefix: 'xrb-post-processing' });
+  const workspace = await temporaryDirectory(t, { prefix: 'ds-post-processing' });
     const handMesh = { version: 1, id: 'surface', label: 'Surface', program: 'runtime.exe', args: [], settingsVersion: 1, settings: [{ key: 'quality', label: 'Quality', type: 'number', min: 1, max: 3, default: 2 }] };
     for (const [id, type] of [['generic-mesh', 'plugin'], ['declared-mesh', 'post-processing']]) {
       const dir = path.join(workspace, 'plugins', id); await fs.mkdir(dir, { recursive: true });
@@ -162,7 +162,7 @@ test('a hand-mesh plugin is listed as post-processing', async t => {
 
 test('a plugin declared off by default stays off until enabled, and is listed off', async t => {
   const { pluginEnabled } = await import('../src/extension-catalog.ts');
-  const workspace = await temporaryDirectory(t, { prefix: 'xrb-default-off' });
+  const workspace = await temporaryDirectory(t, { prefix: 'ds-default-off' });
     const dir = path.join(workspace, 'plugins', 'publisher-cloud');
     await fs.mkdir(dir, { recursive: true });
     await fs.writeFile(path.join(dir, 'xrb-plugin.json'), JSON.stringify({ title: 'Cloud', type: 'publisher', version: '0.1.0', enabledByDefault: false }));
@@ -196,7 +196,7 @@ test('saved plugin settings keep only values that differ from their defaults, so
 });
 
 test('a runtime setting can show what the running app actually uses, read from its hand status line', async t => {
-  const workspace = await temporaryDirectory(t, { prefix: 'xrb-plugin-in-use' });
+  const workspace = await temporaryDirectory(t, { prefix: 'ds-plugin-in-use' });
     const dir = path.join(workspace, 'plugins', 'input-tracker');
     await fs.mkdir(dir, { recursive: true });
     const write = (inUse: unknown, source = 'settings') => fs.writeFile(path.join(dir, 'xrb-plugin.json'), JSON.stringify({ title: 'Pose Input', type: 'input', version: '0.1.0',

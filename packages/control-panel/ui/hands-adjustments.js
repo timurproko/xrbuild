@@ -28,7 +28,7 @@ export function mountHandAdjustments(root, { load, apply, serialize = operation 
   const adopted = setup?.parentElement?.querySelector(':scope > .hands-adjustment-tabs') ?? null;
   const tabs = adopted ?? root.ownerDocument.createElement('div');
   if (!adopted) {
-    tabs.className = 'xrb-tabs hands-adjustment-tabs'; tabs.setAttribute('role', 'tablist'); tabs.setAttribute('aria-label', 'Hand adjustments'); tabs.dataset.xrbTabsId = 'hands-adjustments';
+    tabs.className = 'ds-tabs hands-adjustment-tabs'; tabs.setAttribute('role', 'tablist'); tabs.setAttribute('aria-label', 'Hand adjustments'); tabs.dataset.dsTabsId = 'hands-adjustments';
     disposers.push(drawAdjustmentTabs(tabs, prefix, !!setup));
   } else for (const item of tabs.querySelectorAll('[data-tab]')) { item.id = `${prefix}-tab-${item.dataset.tab}`; item.setAttribute('aria-controls', `${prefix}-panel-${item.dataset.tab}`); }
   if (setup) { setup.id ||= `${prefix}-panel-setup`; setup.setAttribute('role', 'tabpanel'); setup.setAttribute('aria-labelledby', `${prefix}-tab-setup`); tabs.querySelector('[data-tab="setup"]').setAttribute('aria-controls', setup.id); root.hidden = true; }

@@ -16,6 +16,6 @@ export function inReactRoot(node) {
 /**
  * A tab strip a React Tabs block draws and asks the shared tab enhancement to run on (the sliding underline and the card
  * height animation), the one thing a block opts back into. The strip's children stay React's, but the enhancement also
- * makes the tabs draggable, moves them and fires `xrb-tabs-reordered`: whoever draws the strip redraws on that event.
+ * makes the tabs draggable, moves them and fires `ds-tabs-reordered`: whoever draws the strip redraws on that event.
  */
 export const enhancesInReact = (list) => list.hasAttribute('data-react-enhance');

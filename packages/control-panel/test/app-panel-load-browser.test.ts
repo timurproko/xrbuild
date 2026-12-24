@@ -41,7 +41,7 @@ test('real Apps load renders cards and icons, and Open JSON uses each selected m
       for (let i = 0; i < 100 && !await evaluate(`document.querySelector('#open-manifest')?.getAttribute('href')?.endsWith('/${file}')`); i++) await sleep(30);
       assert.ok(await evaluate(`decodeURIComponent(document.querySelector('#open-manifest').href).endsWith('/${file}')`));
     }
-    await evaluate(`{const box=document.createElement('div');box.innerHTML='<span id="nested-icon" data-app-icon="play"></span><span id="old-icon" data-xrb-icon="folder"></span>';document.body.append(box);const direct=document.createElement('span');direct.id='direct-icon';direct.dataset.appIcon='code';document.body.append(direct);}`);
+    await evaluate(`{const box=document.createElement('div');box.innerHTML='<span id="nested-icon" data-app-icon="play"></span><span id="old-icon" data-ds-icon="folder"></span>';document.body.append(box);const direct=document.createElement('span');direct.id='direct-icon';direct.dataset.appIcon='code';document.body.append(direct);}`);
     for (let i = 0; i < 100 && !await evaluate(`['nested-icon','old-icon','direct-icon'].every(id=>document.getElementById(id).querySelector('svg'))`); i++) await sleep(20);
     assert.ok(await evaluate(`['nested-icon','old-icon','direct-icon'].every(id=>document.getElementById(id).querySelector('svg'))`));
     assert.deepEqual(await evaluate('globalThis.__errors'), []);

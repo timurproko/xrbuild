@@ -34,7 +34,7 @@ test('project 2D mode replaces global camera settings and keeps the remaining co
   assert.match(app, /const devMode = \(p\) => runPreference\('dev', p\)/);
   assert.match(app, /const flatMode = \(p\) => runPreference\('flat', p\)/);
   assert.match(page, /value: index < 0 \? undefined : saved\[index\] === '1'/, 'an unsaved preference reads its declared default');
-  assert.match(style, /\.run-dot\.running \{ background: var\(--xrb-success\); box-shadow: var\(--xrb-shadow-halo-success\); \}/);
+  assert.match(style, /\.run-dot\.running \{ background: var\(--ds-success\); box-shadow: var\(--ds-shadow-halo-success\); \}/);
   assert.match(app, /return tone === 'live' \? 'running' : tone === 'paused' \? 'paused' : tone === 'stopping' \? 'stopping' : 'launching';/, 'the list bulb follows the header status tone');
   assert.doesNotMatch(html, /id="project-heading"|>Activity<\/h2>/);
   assert.match(declarations, /const DEV = Object\.freeze\(\{ id: 'dev', label: 'Dev server'[\s\S]*?preset: false, summary: false, placement: 'platform-row'/, 'only Dev server stays on the Platform row, never in the dialog');
@@ -46,9 +46,9 @@ test('project 2D mode replaces global camera settings and keeps the remaining co
   assert.doesNotMatch(selectSurface, /choosePlatform\(|runSettings\./, 'opening Publish from a Headset app replaces no saved platform');
   assert.match(selectSurface, /await platformFlow\.switchSurface\(p, surface\);[\s\S]*if \(surface === 'publish' && projectSurface\(p\) === 'publish'/);
   assert.doesNotMatch(selectSurface, /writePlatformChoice\(|rebasePlatformChoice\(|selectPlatform\(|settingsWriter\.enqueue\(/, 'surface selection cannot bypass the platform flow');
-  assert.match(style, /\.project-workflow-tabs \{ margin-bottom: var\(--xrb-space-4\); \}/);
+  assert.match(style, /\.project-workflow-tabs \{ margin-bottom: var\(--ds-space-4\); \}/);
   assert.doesNotMatch(style, /\.project-hero-top \{/, 'the app icon and name live in the header, not a title row in the card');
-  assert.match(design, /\.xrb-tabs\.xrb-tabs-compact/);
+  assert.match(design, /\.ds-tabs\.ds-tabs-compact/);
   // Item 31: a live view switch is temporary like any run-time change, so it never saves the camera choice.
   assert.match(app, /if \(effects\.live\) \{[\s\S]*?followRunningView\(p, edit\.preference, input\);\s*after\(\);\s*return;/);
   assert.doesNotMatch(app, /\$\{publicationLink\}/, 'the header shows no published address: the Publish tab\'s Live list does');
@@ -56,7 +56,7 @@ test('project 2D mode replaces global camera settings and keeps the remaining co
   const general = await fs.readFile(new URL('../ui/react/sections/general.tsx', import.meta.url), 'utf8');
   assert.doesNotMatch(app, /function runSwitch[^}]*debugSelect/, 'the Debug profile belongs to its own card header');
   assert.match(declarations, /forced: \{ when: EXTERNAL, value: true, reason: '3D displays always run fullscreen\.' \}/);
-  assert.match(html, /<div id="display-menu" class="menu xrb-menu" role="menu" aria-label="Display actions" hidden><\/div>/);
+  assert.match(html, /<div id="display-menu" class="menu ds-menu" role="menu" aria-label="Display actions" hidden><\/div>/);
   assert.match(await fs.readFile(new URL('../ui/react/page-menus.tsx', import.meta.url), 'utf8'), /data-act="refresh-displays" onClick=\{[^}]*\}>Refresh displays/);
   assert.match(app, /name="display"[\s\S]*closest\('\.dropdown'\)[\s\S]*contextmenu/);
   assert.match(app, /mountDisplayMenu\(\$\('#display-menu'\)[\s\S]*await loadMonitors\(\);[\s\S]*renderDetail\(false\);/);
@@ -71,7 +71,7 @@ test('project 2D mode replaces global camera settings and keeps the remaining co
   assert.match(page, /\{ labelId, id: `act-\$\{field\.id\}`, attributes: \{\} \}/, 'Fullscreen and Camera Projection keep their act- ids on Run');
   assert.match(app, /general: generalModel\(rp, \{ renderShown: !!render \}\)/, 'the remaining Run fields are in the Runtime section');
   assert.match(declarations, /id: 'display', label: 'Output', control: 'dropdown', optionSource: 'displays'[\s\S]*id: 'display', label: 'Output', control: 'dropdown', optionSource: 'monitors'/);
-  assert.match(general, /<div className="settings-grid xrb-field-grid inline runtime-settings">[\s\S]*registerSection\(\{ key: 'general'/);
+  assert.match(general, /<div className="settings-grid ds-field-grid inline runtime-settings">[\s\S]*registerSection\(\{ key: 'general'/);
   assert.doesNotMatch(app, /openPreviewTarget|window\.open/);
   assert.match(app, /function startManagedRun\(p, mode, flat, request\)[\s\S]*phase: 'starting'[\s\S]*await request\(\)[\s\S]*await loadRun\(\)/);
   assert.match(app, /function stopManagedRun\(\)[\s\S]*phase: 'stopping'[\s\S]*api\('POST', '\/api\/run\/stop'\)[\s\S]*await loadRun\(\)/);
@@ -94,13 +94,13 @@ test('project 2D mode replaces global camera settings and keeps the remaining co
   assert.match(app, /requestedFilter && !filters\.has\(requestedFilter\)[\s\S]*searchParams\.delete\('module'\)/);
   assert.match(await fs.readFile(path.resolve(ui, 'react/plugin-settings.tsx'), 'utf8'), /data-plugin-settings=/);
   assert.match(app, /panelSettings/);
-  assert.match(style, /settings-toolbar \.display-options \{ display: inline-flex; gap: var\(--xrb-space-8\); \}/);
+  assert.match(style, /settings-toolbar \.display-options \{ display: inline-flex; gap: var\(--ds-space-8\); \}/);
   assert.doesNotMatch(style, /\.display-field|\.refresh-displays/);
   assert.doesNotMatch(style, /settings-camera-field/);
-  assert.match(design, /\.xrb-app-bar, \.top[^}]*z-index: var\(--xrb-z-chrome\)/);
+  assert.match(design, /\.ds-app-bar, \.top[^}]*z-index: var\(--ds-z-chrome\)/);
   const runDock = await fs.readFile(new URL('../ui/react/run-dock.tsx', import.meta.url), 'utf8');
   assert.match(html, /<div id="run-dock" class="run-dock" hidden><\/div>/);
-  assert.match(runDock, /className="run-project xrb-run-control" data-panel-run-control="">[\s\S]*className="xrb-run-button"[\s\S]*className="xrb-run-button xrb-run-pause" data-run-pause=""[\s\S]*<span id="run-state" className="xrb-run-status" role="status">Ready<\/span>/,
+  assert.match(runDock, /className="run-project ds-run-control" data-panel-run-control="">[\s\S]*className="ds-run-button"[\s\S]*className="ds-run-button ds-run-pause" data-run-pause=""[\s\S]*<span id="run-state" className="ds-run-status" role="status">Ready<\/span>/,
     'the selected app header retains Start/Stop, Pause and status inside the neutral contribution mount');
   assert.match(runDock, /const label = model\.running \? 'Stop' : 'Start';/, 'the header icon flips at once with the run state');
   assert.match(app, /updateRunDock\(\{ running, hidden: !running && !runnable, title,\s*disabled: pending \|\|/,

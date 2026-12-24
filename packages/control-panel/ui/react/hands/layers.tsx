@@ -15,12 +15,12 @@ export function LayersFrame(): ReactNode {
         <button type="button" className="dropdown-btn" aria-haspopup="listbox" aria-expanded="false" aria-label="Add layer">Add layer</button>
       </div>
       <EmptyState id="hands-layers-empty" className="hands-layers-empty" hidden>No layers yet.</EmptyState>
-      <section className="xrb-stack hands-layer-group" data-layer-group="skeleton" aria-labelledby="hands-layer-group-skeleton">
+      <section className="ds-stack hands-layer-group" data-layer-group="skeleton" aria-labelledby="hands-layer-group-skeleton">
         <h3 className="label hands-layer-group-title" id="hands-layer-group-skeleton">Skeleton</h3>
         <div id="hands-correction-root" hidden />
         <div id="hands-constraints-root" hidden />
       </section>
-      <section className="xrb-stack hands-layer-group" data-layer-group="mesh" aria-labelledby="hands-layer-group-mesh">
+      <section className="ds-stack hands-layer-group" data-layer-group="mesh" aria-labelledby="hands-layer-group-mesh">
         <h3 className="label hands-layer-group-title" id="hands-layer-group-mesh">Hand mesh</h3>
         <div id="hands-postprocessing-root" hidden />
       </section>

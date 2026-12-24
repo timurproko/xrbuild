@@ -36,20 +36,20 @@ test('Overlay defaults use Center, precise linked opacity and a readable click-t
     await navigate(app.url+'debug/',`!!document.querySelector('#debug-overlay-shortcut')&&!document.querySelector('[data-page-pending]')`);
     await evaluate(`document.querySelector('#debug-overlay-tab').click()`);
     await evaluate(`document.querySelector('#debug-overlay-position button').click()`);
-    assert.deepEqual(await evaluate(`Array.from(document.querySelectorAll('.xrb-select-options [role=option]')).map(o=>o.textContent.replace('✓',''))`),['Top','Center','Bottom','Left','Center','Right']);
-    assert.equal(await evaluate(`document.querySelectorAll('.xrb-select-options [role=separator]').length`),1);
-    assert.ok(await evaluate(`(()=>{const trigger=document.querySelector('#debug-overlay-position button').getBoundingClientRect(),size=document.querySelector('#debug-overlay-size').parentElement.getBoundingClientRect(),menu=document.querySelector('.xrb-select-options').getBoundingClientRect();return Math.abs(trigger.width-size.width)<1&&Math.abs(menu.width-trigger.width)<1&&Math.abs(menu.left-trigger.left)<1&&menu.top>=trigger.bottom})()`),'Position geometry: '+JSON.stringify(await evaluate(`(()=>{const trigger=document.querySelector('#debug-overlay-position button').getBoundingClientRect(),size=document.querySelector('#debug-overlay-size').parentElement.getBoundingClientRect(),menu=document.querySelector('.xrb-select-options').getBoundingClientRect();return{trigger:trigger.toJSON(),size:size.toJSON(),menu:menu.toJSON()}})()`)));
-    assert.equal(await evaluate(`getComputedStyle(document.querySelector('.xrb-select-options [aria-selected=true]')).backgroundColor`),'rgba(0, 0, 0, 0)');
-    assert.deepEqual(await evaluate(`(()=>{const c=document.querySelector('.xrb-select-check'),s=getComputedStyle(c);return[c.textContent,s.width,s.height,s.borderBottomWidth]})()`),['','7px','4px','2px']);
-    await evaluate(`document.querySelector('.xrb-select-options [data-value="vertical:top"]').click();document.querySelector('#debug-overlay-position button').click();document.querySelector('.xrb-select-options [data-value="horizontal:right"]').click()`);
+    assert.deepEqual(await evaluate(`Array.from(document.querySelectorAll('.ds-select-options [role=option]')).map(o=>o.textContent.replace('✓',''))`),['Top','Center','Bottom','Left','Center','Right']);
+    assert.equal(await evaluate(`document.querySelectorAll('.ds-select-options [role=separator]').length`),1);
+    assert.ok(await evaluate(`(()=>{const trigger=document.querySelector('#debug-overlay-position button').getBoundingClientRect(),size=document.querySelector('#debug-overlay-size').parentElement.getBoundingClientRect(),menu=document.querySelector('.ds-select-options').getBoundingClientRect();return Math.abs(trigger.width-size.width)<1&&Math.abs(menu.width-trigger.width)<1&&Math.abs(menu.left-trigger.left)<1&&menu.top>=trigger.bottom})()`),'Position geometry: '+JSON.stringify(await evaluate(`(()=>{const trigger=document.querySelector('#debug-overlay-position button').getBoundingClientRect(),size=document.querySelector('#debug-overlay-size').parentElement.getBoundingClientRect(),menu=document.querySelector('.ds-select-options').getBoundingClientRect();return{trigger:trigger.toJSON(),size:size.toJSON(),menu:menu.toJSON()}})()`)));
+    assert.equal(await evaluate(`getComputedStyle(document.querySelector('.ds-select-options [aria-selected=true]')).backgroundColor`),'rgba(0, 0, 0, 0)');
+    assert.deepEqual(await evaluate(`(()=>{const c=document.querySelector('.ds-select-check'),s=getComputedStyle(c);return[c.textContent,s.width,s.height,s.borderBottomWidth]})()`),['','7px','4px','2px']);
+    await evaluate(`document.querySelector('.ds-select-options [data-value="vertical:top"]').click();document.querySelector('#debug-overlay-position button').click();document.querySelector('.ds-select-options [data-value="horizontal:right"]').click()`);
     assert.equal(await evaluate(`document.querySelector('#debug-overlay-position button').textContent`),'Top · Right');
     assert.equal(await evaluate(`document.querySelector('#debug-overlay-shortcut').textContent`),'Ctrl+D');
     await evaluate(`{const p=document.querySelector('#debug-overlay-opacity-percent');p.value='37';p.dispatchEvent(new Event('input',{bubbles:true}));p.dispatchEvent(new Event('change',{bubbles:true}));}`);
     assert.equal(await evaluate(`document.querySelector('#debug-overlay-opacity').value`),'0.37');
-    await evaluate(`document.querySelector('#debug-overlay-opacity-percent').closest('.xrb-number-control').querySelector('[data-number-step=up]').click()`);
+    await evaluate(`document.querySelector('#debug-overlay-opacity-percent').closest('.ds-number-control').querySelector('[data-number-step=up]').click()`);
     await wait(`document.querySelector('#debug-overlay-opacity').value==='0.38'`);
     for(let i=0;i<100;i++){const s=await fetch(app.url+'api/debug/presets').then(r=>r.json());if(s.document.overlay.opacity===.38)break;if(i===99)assert.fail('opacity not saved');await sleep(20)}
-    await evaluate(`window.observeCenterSave = true; document.querySelector('#debug-overlay-position button').click();document.querySelector('.xrb-select-options [data-value="vertical:center"]').click();document.querySelector('#debug-overlay-position button').click();document.querySelector('.xrb-select-options [data-value="horizontal:center"]').click()`);
+    await evaluate(`window.observeCenterSave = true; document.querySelector('#debug-overlay-position button').click();document.querySelector('.ds-select-options [data-value="vertical:center"]').click();document.querySelector('#debug-overlay-position button').click();document.querySelector('.ds-select-options [data-value="horizontal:center"]').click()`);
     await evaluate(`document.querySelector('#debug-overlay-shortcut').click()`);
     assert.equal(await evaluate(`document.querySelector('#debug-overlay-shortcut').textContent`),'Press shortcut…');
     await evaluate(`document.querySelector('#debug-overlay-shortcut').dispatchEvent(new KeyboardEvent('keydown',{key:'k',code:'KeyK',altKey:true,bubbles:true,cancelable:true}))`);
@@ -92,7 +92,7 @@ test('Debug and Hands reuse the icon preset menu without losing names, defaults,
     const originalFont=await evaluate(`getComputedStyle(document.querySelector('.debug-presets-menu [data-preset-name="Diagnostic board"]')).fontSize`);
     await context(id);await evaluate(`document.querySelector('.debug-presets-context [data-preset-action=rename]').click()`);
     assert.deepEqual(await evaluate(`(()=>{const s=getComputedStyle(document.querySelector('[data-preset-input]'));return[s.fontSize,s.fontWeight]})()`),[originalFont,'400']);
-    assert.deepEqual(await evaluate(`Array.from(document.querySelectorAll('.xrb-name-editor-actions button')).map(b=>b.hasAttribute('data-name-cancel')?'cancel':'apply')`),['apply','cancel']);
+    assert.deepEqual(await evaluate(`Array.from(document.querySelectorAll('.ds-name-editor-actions button')).map(b=>b.hasAttribute('data-name-cancel')?'cancel':'apply')`),['apply','cancel']);
     assert.equal(await evaluate(`getComputedStyle(document.querySelector('[data-preset-input]')).paddingLeft`),'6px','preset rename uses normal field padding rather than preserving the grip indent');
     for(const selector of ['[data-preset-apply]','[data-preset-cancel]']){
       const point=await evaluate(`(()=>{const r=document.querySelector('${selector}').getBoundingClientRect();return{x:r.x+r.width/2,y:r.y+r.height/2}})()`);
@@ -101,7 +101,7 @@ test('Debug and Hands reuse the icon preset menu without losing names, defaults,
     }
     assert.deepEqual(await evaluate(`(()=>{const r=document.querySelector('.debug-presets-menu').getBoundingClientRect();return [r.width,r.height]})()`),menuSize,'inline rename never expands the menu');
     assert.ok(await evaluate(`document.querySelector('.debug-presets-menu [data-preset-input]').getBoundingClientRect().height<=30`));
-    assert.ok(await evaluate(`(()=>{const i=document.querySelector('[data-preset-input]'),p=i.closest('.xrb-preset-edit'),r=p.getBoundingClientRect(),s=getComputedStyle(p),f=i.getBoundingClientRect();return Math.abs(f.left-r.left-parseFloat(s.paddingLeft))<.5&&Math.abs(f.right-r.right+parseFloat(s.paddingRight))<.5})()`),'Debug rename uses the entire available row width');
+    assert.ok(await evaluate(`(()=>{const i=document.querySelector('[data-preset-input]'),p=i.closest('.ds-preset-edit'),r=p.getBoundingClientRect(),s=getComputedStyle(p),f=i.getBoundingClientRect();return Math.abs(f.left-r.left-parseFloat(s.paddingLeft))<.5&&Math.abs(f.right-r.right+parseFloat(s.paddingRight))<.5})()`),'Debug rename uses the entire available row width');
     await evaluate(`document.querySelector('.debug-presets-menu [data-preset-input]').value='Discard me';document.querySelector('.debug-presets-menu [data-preset-cancel]').click()`);
     assert.ok(await evaluate(`!!document.querySelector('.debug-presets-menu [data-preset-name="Diagnostic board"]')`),'Cancel preserves the saved name');
     await context(id);await evaluate(`document.querySelector('.debug-presets-context [data-preset-action=rename]').click();document.querySelector('.debug-presets-menu [data-preset-input]').value='Renamed board';document.querySelector('.debug-presets-menu [data-preset-apply]').click()`);
@@ -125,14 +125,14 @@ test('Debug and Hands reuse the icon preset menu without losing names, defaults,
     await navigate(app.url+'hands/',`!!document.querySelector('[data-presets-button]') && !!document.querySelector('[data-field="sizeFactor"]')?.value&&!document.querySelector('[data-page-pending]')`);
     await evaluate(`document.querySelector('[data-presets-button]').click()`);await wait(`!document.querySelector('.hands-presets-menu').hidden && !!document.querySelector('.hands-presets-menu [data-preset-store]')`);
     assert.equal(await evaluate(`document.querySelectorAll('.hands-presets-menu [data-preset-id]').length`),0,'like Debug, Hands lists only added presets');
-    assert.equal(await evaluate(`document.querySelector('.hands-presets-menu').classList.contains('xrb-preset-menu')`),true);
+    assert.equal(await evaluate(`document.querySelector('.hands-presets-menu').classList.contains('ds-preset-menu')`),true);
     assert.equal(await evaluate(`import('/design-system.js').then(({iconSvg})=>{const e=document.createElement('div');e.innerHTML=iconSvg('presets');return e.innerHTML===document.querySelector('[data-presets-button]').innerHTML})`),true);
     await saveNew('hands','First hands');
     await wait(`!document.querySelector('[data-presets-button]')?.disabled&&document.querySelector('.hands-presets-menu')?.hidden`);
     await evaluate(`document.querySelector('[data-presets-button]').click()`);await wait(`!!document.querySelector('[data-preset-name="First hands"]')`);
     const handsId=await evaluate(`document.querySelector('[data-preset-name="First hands"]').dataset.presetId`);
     await evaluate(`document.querySelector('[data-preset-name="First hands"]').dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true,clientX:300,clientY:200}));document.querySelector('.hands-presets-context [data-preset-action=rename]').click()`);
-    assert.ok(await evaluate(`(()=>{const i=document.querySelector('[data-preset-input]'),p=i.closest('.xrb-preset-edit'),r=p.getBoundingClientRect(),s=getComputedStyle(p),f=i.getBoundingClientRect();return Math.abs(f.left-r.left-parseFloat(s.paddingLeft))<.5&&Math.abs(f.right-r.right+parseFloat(s.paddingRight))<.5})()`),'Hands rename uses the same full row width as Debug');
+    assert.ok(await evaluate(`(()=>{const i=document.querySelector('[data-preset-input]'),p=i.closest('.ds-preset-edit'),r=p.getBoundingClientRect(),s=getComputedStyle(p),f=i.getBoundingClientRect();return Math.abs(f.left-r.left-parseFloat(s.paddingLeft))<.5&&Math.abs(f.right-r.right+parseFloat(s.paddingRight))<.5})()`),'Hands rename uses the same full row width as Debug');
     await evaluate(`document.querySelector('[data-preset-cancel]').click()`);
     await saveNew('hands','Second hands');
     await wait(`!document.querySelector('[data-presets-button]')?.disabled&&document.querySelector('.hands-presets-menu')?.hidden`);
@@ -150,7 +150,7 @@ test('shared ranges cover plain, filled, hue, disabled and dynamic inputs with n
   const app=await fixture(t);
   await withBrowser(async({navigate,evaluate,send})=>{
     const wait=async(expression:string)=>{for(let i=0;i<100;i++){if(await evaluate(expression))return;await sleep(30)}assert.fail(expression)};
-    await navigate(app.url+'design?case=main&state=fields',`!!document.querySelector('#example-range-plain.xrb-range')&&!document.querySelector('[data-page-pending]')`);
+    await navigate(app.url+'design?case=main&state=fields',`!!document.querySelector('#example-range-plain.ds-range')&&!document.querySelector('[data-page-pending]')`);
     assert.ok(await evaluate(`['#example-range','#example-range-plain','#example-range-hue'].every(s=>document.querySelector(s).getBoundingClientRect().height===16)`));
     await wait(`document.querySelector('#example-range').style.getPropertyValue('--range-progress')==='40%'`);
     assert.equal(await evaluate(`document.querySelector('#example-range-plain').style.getPropertyValue('--range-progress')`),'0%');
@@ -160,8 +160,8 @@ test('shared ranges cover plain, filled, hue, disabled and dynamic inputs with n
     await evaluate(`document.querySelector('#example-range-plain').focus()`);
     await send('Input.dispatchKeyEvent',{type:'keyDown',key:'ArrowRight',code:'ArrowRight',windowsVirtualKeyCode:39});
     assert.equal(await evaluate(`document.querySelector('#example-range-plain').value`),'41');
-    await evaluate(`const input=document.createElement('input');input.type='range';input.id='dynamic-shared-range';input.min='-10';input.max='10';input.step='.5';input.value='0';input.dataset.xrbRangeFill='';document.querySelector('#fields').append(input)`);
-    await wait(`document.querySelector('#dynamic-shared-range').classList.contains('xrb-range') && document.querySelector('#dynamic-shared-range').style.getPropertyValue('--range-progress')==='50%'`);
+    await evaluate(`const input=document.createElement('input');input.type='range';input.id='dynamic-shared-range';input.min='-10';input.max='10';input.step='.5';input.value='0';input.dataset.dsRangeFill='';document.querySelector('#fields').append(input)`);
+    await wait(`document.querySelector('#dynamic-shared-range').classList.contains('ds-range') && document.querySelector('#dynamic-shared-range').style.getPropertyValue('--range-progress')==='50%'`);
     await evaluate(`document.querySelector('#dynamic-shared-range').value='200'`);await wait(`document.querySelector('#dynamic-shared-range').style.getPropertyValue('--range-progress')==='100%'`);
     assert.equal(await evaluate(`document.querySelector('#dynamic-shared-range').value`),'10','native clamping remains intact');
     assert.equal(await evaluate(`document.querySelector('#fields input[type=range][disabled]').disabled`),true);

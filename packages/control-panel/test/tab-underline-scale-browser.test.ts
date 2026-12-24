@@ -17,12 +17,12 @@ test('every panel tab bar draws its selected-tab underline two device pixels thi
     await evaluate(`document.querySelector('[data-id="launcher"]')?.click()`);
     // Runtime and App folded to their tab rows, as in the reported view.
     const bars = ['nav-tabs', 'project-workflow-tabs', 'settings-section-tabs', 'app-section-tabs'];
-    const shown = `${JSON.stringify(bars)}.every(name => document.querySelector('.' + name + ' > .xrb-tab-indicator:not([hidden])')?.getBoundingClientRect().width > 0)`;
+    const shown = `${JSON.stringify(bars)}.every(name => document.querySelector('.' + name + ' > .ds-tab-indicator:not([hidden])')?.getBoundingClientRect().width > 0)`;
     for (let i = 0; i < 100 && !await evaluate(shown); i++) {
       await evaluate(`for (const card of document.querySelectorAll('.component-settings-card, .app-settings-card')) if (!card.hasAttribute('data-collapsed')) card.querySelector('[data-collapse]')?.click()`);
       await sleep(50);
     }
-    const thickness = await evaluate(`${JSON.stringify(bars)}.map(name => { const rows = document.querySelector('.' + name + ' > .xrb-tab-indicator').getBoundingClientRect().height * devicePixelRatio;
+    const thickness = await evaluate(`${JSON.stringify(bars)}.map(name => { const rows = document.querySelector('.' + name + ' > .ds-tab-indicator').getBoundingClientRect().height * devicePixelRatio;
       return { bar: name, rows: Math.round(rows), wholeRows: Math.abs(rows - Math.round(rows)) < 0.05 }; })`);
     assert.deepEqual(thickness, bars.map(bar => ({ bar, rows: 2, wholeRows: true })));
   }, { deviceScaleFactor: 1.875 });

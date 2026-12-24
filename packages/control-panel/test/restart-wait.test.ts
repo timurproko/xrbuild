@@ -5,7 +5,7 @@ import { preparationMessage, preparationProgress } from '../ui/preparation-progr
 import { progressLabel } from '../ui/design-system.js';
 
 const previous = { instanceId: 'original', pid: 1 };
-const replacement = { app: 'xrb-control-panel', instanceId: 'replacement', pid: 2 };
+const replacement = { app: 'ds-control-panel', instanceId: 'replacement', pid: 2 };
 
 test('recognized preparation keeps waiting beyond thirty seconds and reports actual progress before replacement', async () => {
   let time = 0, polls = 0;
@@ -52,7 +52,7 @@ test('a real preparation failure is returned immediately with its complete reaso
 });
 
 test('the old process or a foreign response cannot certify replacement or extend the preparing allowance', async () => {
-  for (const ping of [{ app: 'xrb-control-panel', instanceId: 'original', pid: 1 }, { app: 'another-service' }]) {
+  for (const ping of [{ app: 'ds-control-panel', instanceId: 'original', pid: 1 }, { app: 'another-service' }]) {
     let time = 0;
     const result = await waitForRestart('http://127.0.0.1:5192', previous, {
       now: () => time, pause: async () => { time += 1000; }, read: async route => route === '/api/ping' ? ping : {},

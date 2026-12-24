@@ -28,7 +28,7 @@ test('an isolated development snapshot never offers Update, even when a live eve
           if (route === '/api/panel') return Promise.resolve(Response.json({ outdated: false }));
           if (route === '/api/host') return Promise.resolve(Response.json({ exists: true }));
           return realFetch(input, options); };` });
-        const update = `document.querySelector('.xrb-status-bar [data-status-item="update"]')`;
+        const update = `document.querySelector('.ds-status-bar [data-status-item="update"]')`;
         await navigate(panel.url, `!!${update}`, { loading: true });
         const offered = () => evaluate(`(() => { const b = ${update}; return !b.hidden && b.dataset.needed === 'true'; })()`) as Promise<boolean>;
         if (!devSnapshot) {

@@ -10,7 +10,7 @@
 export function pendingSwitch(input, { commit, label = null, labels = ['Off', 'On'], onPending = () => {}, onError = () => {} }) {
   let pending = null, confirmed = input.checked, lockedByOwner = input.disabled;
   const show = value => { input.checked = value; if (label) label.textContent = labels[value ? 1 : 0]; };
-  const lock = on => { input.disabled = on || lockedByOwner; input.toggleAttribute('aria-busy', on); input.closest('.xrb-switch')?.classList.toggle('is-pending', on); };
+  const lock = on => { input.disabled = on || lockedByOwner; input.toggleAttribute('aria-busy', on); input.closest('.ds-switch')?.classList.toggle('is-pending', on); };
   input.addEventListener('change', async () => {
     if (pending !== null) { show(pending); return; }
     pending = input.checked; show(pending); lock(true); onPending(pending);

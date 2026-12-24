@@ -83,7 +83,7 @@ const labelShown = `${label} && !${label}.hidden && ${label}.textContent.include
 // has been loaded from "older files".
 const olderFiles = `document.xrbUiRevision = 'older-files'; void 0`;
 const reconnecting = `document.querySelector('[data-toast-id="panel-reconnecting"]')`;
-const errorModal = `document.querySelector('[data-xrb-error-dialog][open] [data-error-title]')?.textContent === 'Something went wrong'`;
+const errorModal = `document.querySelector('[data-ds-error-dialog][open] [data-error-title]')?.textContent === 'Something went wrong'`;
 
 function interceptReads(panel: ReturnType<typeof createServer>, intercept: (route: string | undefined, response: ServerResponse, forward: () => void) => boolean) {
   const server = panel.server;
@@ -218,7 +218,7 @@ test('an unexpected Apps refresh disconnect shows reconnecting feedback until th
       mode = 'error';
       f.original.hub.send('projects-changed', {});
       await until(() => evaluate(errorModal), 'a real HTTP failure still shows the error dialog');
-      assert.match(await evaluate(`document.querySelector('[data-xrb-error-dialog][open] [data-error-details]').textContent`), /Fixture inventory error/);
+      assert.match(await evaluate(`document.querySelector('[data-ds-error-dialog][open] [data-error-details]').textContent`), /Fixture inventory error/);
       assert.equal(await evaluate(`document.querySelector('[data-error-retry]').hidden`), true, 'generic errors do not replay actions');
     });
   } finally { for (const { response } of pings) response.destroy(); }
@@ -237,7 +237,7 @@ for (const mode of ['idle', 'later', 'confirmed', 'replaced'] as const) test(`Up
     if (mode !== 'idle') {
       await until(() => evaluate(`${notice}?.textContent.includes('Update installed')`), 'non-blocking notice');
       assert.equal(await evaluate(`${notice}.dataset.tone`), 'info');
-      assert.equal(await evaluate("!!document.querySelector('[data-xrb-rebuild-dialog][open]')"), false);
+      assert.equal(await evaluate("!!document.querySelector('[data-ds-rebuild-dialog][open]')"), false);
       assert.deepEqual(f.stopped, []);
       if (mode === 'later') {
         await evaluate(click('Later'));
@@ -291,7 +291,7 @@ for (const mode of ['idle', 'app run'] as const) test(`Update that keeps the wor
     await navigate(f.url, appsReady);
     await until(() => f.original.hub.size > 0, 'Apps event stream connected');
     await evaluate(`window.__updateOldDocument = true; ${olderFiles};
-      new MutationObserver(() => { if (document.querySelector('[data-xrb-error-dialog][open]')) sessionStorage.setItem('test-error-dialog', '1'); })
+      new MutationObserver(() => { if (document.querySelector('[data-ds-error-dialog][open]')) sessionStorage.setItem('test-error-dialog', '1'); })
         .observe(document.body, { childList: true, subtree: true, attributes: true }); void 0;`);
     if (mode === 'app run') f.original.panel.jobs.once('end', job => { if (job.kind === 'update') f.setRun(77); });
     const updated = new Promise<{ state: string }>(resolve => f.original.panel.jobs.on('end', job => { if (job.kind === 'update') resolve(job); }));
@@ -312,8 +312,8 @@ for (const mode of ['idle', 'app run'] as const) test(`Update that keeps the wor
     await evaluate(`document.querySelector('[data-console-item="log"]').click()`);
     await until(() => evaluate(`document.querySelector('#activity-log').innerText.includes('Workspace stayed on its branch')`), 'Logs lists the notice');
     await evaluate(`Array.from(${kept}.querySelectorAll('button')).find(b => b.textContent === 'Details').click()`);
-    await until(() => evaluate(`!!document.querySelector('[data-xrb-error-dialog][open]')`), 'Details opens');
-    assert.match(await evaluate(`document.querySelector('[data-xrb-error-dialog][open] [data-error-details]').textContent`),
+    await until(() => evaluate(`!!document.querySelector('[data-ds-error-dialog][open]')`), 'Details opens');
+    assert.match(await evaluate(`document.querySelector('[data-ds-error-dialog][open] [data-error-details]').textContent`),
       /switch safely to main tracking origin\/main, then retry Update/);
     assert.equal(f.oldRestarts(), 1);
     assert.deepEqual(f.stopped, mode === 'app run' ? [77] : []);
@@ -329,7 +329,7 @@ test('Updating again with the workspace kept on its branch never opens the atten
   await fs.writeFile(path.join(dir, 'app-draft.json'), '{"draft":true}\n');
   const workspace = () => [git(dir, 'symbolic-ref', 'HEAD'), git(dir, 'rev-parse', 'HEAD'), git(dir, 'status', '--porcelain')];
   const before = workspace();
-  const progress = `document.querySelector('[data-xrb-rebuild-dialog][open]')`;
+  const progress = `document.querySelector('[data-ds-rebuild-dialog][open]')`;
   const updateEnd = () => new Promise<{ state: string; result: { state: string } }>(resolve => {
     const ended = (job: { kind: string; state: string; result?: unknown }) => {
       if (job.kind !== 'update') return;
@@ -341,7 +341,7 @@ test('Updating again with the workspace kept on its branch never opens the atten
   await withBrowser(async ({ navigate, evaluate }) => {
     await navigate(f.url, appsReady);
     await evaluate(`window.errorDialogs = 0;
-      new MutationObserver(() => { if (document.querySelector('[data-xrb-error-dialog][open]')) window.errorDialogs++; })
+      new MutationObserver(() => { if (document.querySelector('[data-ds-error-dialog][open]')) window.errorDialogs++; })
         .observe(document.body, { childList: true, subtree: true, attributes: true }); void 0;`);
     for (const round of [1, 2, 3]) {
       const updated = updateEnd();
@@ -349,10 +349,10 @@ test('Updating again with the workspace kept on its branch never opens the atten
       const job = await updated;
       assert.equal(job.state, 'done', `Update ${round} succeeded`);
       assert.equal(job.result.state, 'up-to-date');
-      await until(() => evaluate(`!!${progress}?.querySelector('[data-xrb-rebuild-title]').textContent.includes('Already up to date')`), `Update ${round} shows its result`);
-      assert.deepEqual(await evaluate(`[...${progress}.querySelectorAll('[data-xrb-rebuild-actions] button')].filter(b => b.checkVisibility()).map(b => b.textContent)`), ['Close']);
+      await until(() => evaluate(`!!${progress}?.querySelector('[data-ds-rebuild-title]').textContent.includes('Already up to date')`), `Update ${round} shows its result`);
+      assert.deepEqual(await evaluate(`[...${progress}.querySelectorAll('[data-ds-rebuild-actions] button')].filter(b => b.checkVisibility()).map(b => b.textContent)`), ['Close']);
       await until(() => evaluate(`!!document.querySelector('[data-toast-id="update-notice"]')`), `Update ${round} leaves the notice`);
-      await evaluate(`${progress}.querySelector('[data-xrb-rebuild-close]').click()`);
+      await evaluate(`${progress}.querySelector('[data-ds-rebuild-close]').click()`);
       await until(() => evaluate(`!${progress}`), `Update ${round} closes`);
     }
     assert.equal(await evaluate('window.errorDialogs'), 0, 'no attention dialog opened');
@@ -380,7 +380,7 @@ test('Apps reloads after Update with a selected broken manifest and missing host
     await send('Page.addScriptToEvaluateOnNewDocument', { source: `
       window.panelErrors = [];
       addEventListener('error', event => { if (event.message) window.panelErrors.push(event.message); });
-      document.addEventListener('xrb-events', event => {
+      document.addEventListener('ds-events', event => {
         window.appsEvents = event.detail;
         event.detail.addEventListener('status', status => {
           if (status.data === 'null') window.sawNullStatus = true;
@@ -426,7 +426,7 @@ test('Update activation keeps an Apps page whose files did not change: no dialog
     await until(() => f.original.hub.size > 0, 'Apps event stream connected');
     await until(() => evaluate('!!document.xrbUiRevision'), 'the page knows the files it runs');
     await evaluate(`window.__updateOldDocument = true; window.__streams = 0; window.__dialogs = 0; window.__shown = false;
-      document.addEventListener('xrb-events', () => window.__streams++);
+      document.addEventListener('ds-events', () => window.__streams++);
       new MutationObserver(() => { if (${labelShown}) window.__shown = true; if (document.querySelector('dialog[open]')) window.__dialogs++; })
         .observe(document.body, { childList: true, subtree: true, attributes: true }); void 0;`);
     await f.start();

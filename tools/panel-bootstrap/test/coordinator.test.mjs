@@ -31,7 +31,7 @@ test('repository shortcut observes first publication and reopens only its select
   const selected=group+'.g-00000000-0000-4000-8000-000000000001';
   const other=path.join(path.dirname(group),'other-00000000.g-00000000-0000-4000-8000-000000000002');
   let workspace, projects, starts=0, quits=0;
-  const listener=http.createServer((req,res)=>res.end(JSON.stringify({app:'xrb-control-panel',repo:f.root,workspace,projects})));
+  const listener=http.createServer((req,res)=>res.end(JSON.stringify({app:'ds-control-panel',repo:f.root,workspace,projects})));
   await new Promise(r=>listener.listen(0,'127.0.0.1',r));
   f.cleanup(async()=>{listener.closeAllConnections();await new Promise(r=>listener.close(r));});
   const args=['--workspace=.xrbuild','--shortcut-launch=repository'];
@@ -52,9 +52,9 @@ test('repository shortcut observes first publication and reopens only its select
   assert.equal((await requestOwner(c.pipe,target,f.root,async()=>true)).kind,'panel');
   assert.equal(starts,1);assert.equal(quits,0);
   workspace=projects=path.join(other,'workspace');fs.mkdirSync(workspace,{recursive:true});
-  assert.equal((await probe()).state,'xrb-other','another group with the same core is not a match');
+  assert.equal((await probe()).state,'ds-other','another group with the same core is not a match');
   workspace=projects=path.join(group,'workspace');fs.mkdirSync(workspace,{recursive:true});
-  assert.equal((await probe()).state,'xrb-other','a previous plain snapshot is not the selected copy');
+  assert.equal((await probe()).state,'ds-other','a previous plain snapshot is not the selected copy');
   fs.unlinkSync(receipt);
   assert.equal((await probe()).state,'matching','legacy layout remains reopenable without a receipt');
   fs.writeFileSync(receipt,JSON.stringify({version:1,current:path.basename(other)}));
@@ -66,7 +66,7 @@ test('development shortcut matches Windows extended-length and ordinary path spe
   const group=defaultDevSnapshotRoot(f.root,home);
   t.mock.method(os,'homedir',()=>path.toNamespacedPath(home));
   let workspace=path.join(group,'workspace');fs.mkdirSync(workspace,{recursive:true});
-  const listener=http.createServer((req,res)=>res.end(JSON.stringify({app:'xrb-control-panel',repo:f.root,workspace,projects:workspace})));
+  const listener=http.createServer((req,res)=>res.end(JSON.stringify({app:'ds-control-panel',repo:f.root,workspace,projects:workspace})));
   await new Promise(r=>listener.listen(0,'127.0.0.1',r));
   f.cleanup(async()=>{listener.closeAllConnections();await new Promise(r=>listener.close(r));});
   const target=selectedTarget(f.root,['--workspace=.xrbuild','--shortcut-launch=repository'],{XRB_DEV_SOURCE:path.join(f.root,'source'),XRB_PANEL_PORT:String(listener.address().port)});
@@ -80,7 +80,7 @@ test('development shortcut matches Windows extended-length and ordinary path spe
 });
 test('A to B to A revalidates ready sessions through IPC and still releases the idle coordinator',async t=>{
   const f=fixture(t);f.install();let occupant=null,starts=0,quits=0;
-  const listener=http.createServer((req,res)=>res.end(JSON.stringify({app:'xrb-control-panel',repo:f.root,workspace:occupant?.workspace,projects:occupant?.projects})));
+  const listener=http.createServer((req,res)=>res.end(JSON.stringify({app:'ds-control-panel',repo:f.root,workspace:occupant?.workspace,projects:occupant?.projects})));
   await new Promise(r=>listener.listen(0,'127.0.0.1',r));f.target.port=listener.address().port;
   f.cleanup(async()=>{listener.closeAllConnections();await new Promise(r=>listener.close(r));});
   const c=await f.coordinator({
@@ -146,7 +146,7 @@ test('running core and unsupported runtime remain explicit safe failures',async 
   }
 });
 const holder={pid:4242,name:'fixture.exe',started:'2026-01-01T00:00:00.0000000Z'};
-const otherPanel=f=>({state:'xrb-other',repo:path.join(f.root,'other-core'),workspace:f.target.workspace,projects:f.target.projects,holder});
+const otherPanel=f=>({state:'ds-other',repo:path.join(f.root,'other-core'),workspace:f.target.workspace,projects:f.target.projects,holder});
 test('idle other panel accepts clean quit, exposes closing progress and frees the port before launch',async t=>{
   const f=fixture(t);f.install();let found=otherPanel(f),quits=0,starts=0;
   const c=await f.coordinator({probe:async()=>found,quit:async(target,confirm)=>{quits++;assert.equal(confirm,false);return {needsConfirm:false};},stop:()=>{throw Error('must quit cleanly');},start:()=>{starts++;assert.equal(found.state,'free');found={state:'matching'};return {};}},{fastPathDelay:10});

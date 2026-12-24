@@ -61,19 +61,20 @@ test('real builds refuse unsupported hosts and targets; valid-looking metadata c
 test('only resolver-proven exact first-party resources pass internal-name admission', async t => {
   const f = await prerequisitePackageFixture(t), { staged, mesh, resourceContext } = await stagePrerequisiteFixture(f, path.join(f.root, 'checked'));
   const tree = staged.stagedTree!;
-  await assert.rejects(verifyDelivery(tree.root, tree.files), /build-tool marker/);
   await verifyDelivery(tree.root, tree.files, () => {}, 'package', undefined, undefined, resourceContext);
   await assert.rejects(verifyDelivery(tree.root, tree.files, () => {}, 'source', undefined, undefined, resourceContext), /not valid for source exports/);
   await assert.rejects(bindPrerequisiteResources({ ...mesh.resources! }, tree.root, tree.files), /Unproven/);
   await assert.rejects(verifyDelivery(tree.root, tree.files, () => {}, 'package', undefined, undefined, {}), /authority/);
   const file = 'runtime/prerequisites/setup.mjs', original = await fs.readFile(path.join(tree.root, file), 'utf8');
-  for (const added of ['document.title="XR Build";', 'console.log("C:\\\\Users\\\\author\\\\workspace");', '/* extra xrb-marker */']) {
+  for (const added of ['document.title="XR Build";', 'console.log("C:\\\\Users\\\\author\\\\workspace");', '/* extra ds-marker */']) {
     await fs.writeFile(path.join(tree.root, file), original + added);
     await assert.rejects(verifyDelivery(tree.root, { ...tree.files, [file]: resourceHash(original + added) }, () => {}, 'package', undefined, undefined, resourceContext), /hash or destination changed/);
   }
   await fs.writeFile(path.join(tree.root, file), original);
-  await f.write('checked/plugins/copied/setup.mjs', original);
-  const copied = { ...tree.files, 'plugins/copied/setup.mjs': resourceHash(original) };
+  // The audited resource carries no marker now, so a marked copy under another name proves the marker rule still refuses it.
+  const marked = original + 'document.title="XR Build";';
+  await f.write('checked/plugins/copied/helper.mjs', marked);
+  const copied = { ...tree.files, 'plugins/copied/helper.mjs': resourceHash(marked) };
   await assert.rejects(verifyDelivery(tree.root, copied, () => {}, 'package', undefined, undefined, resourceContext), /build-tool marker/);
   const remapped = { ...tree.files }; delete remapped[file]; remapped['runtime/elsewhere/setup.mjs'] = resourceHash(original);
   await assert.rejects(bindPrerequisiteResources(mesh.resources!, tree.root, remapped), /mapping changed/);

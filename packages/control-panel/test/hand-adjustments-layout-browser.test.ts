@@ -60,15 +60,15 @@ test('all numeric adjustments pair with sliders, retain commit timing and fit na
       assert.equal(await evaluate('adjustmentWrites'), beforeInvalid);
       assert.equal((await readHandsState(core, workspace)).profile.offsetMm.x, 150);
       await evaluate(`(()=>{const n=document.querySelector('[data-field="offsetMm.x"]');n.value='149';n.dispatchEvent(new Event('change',{bubbles:true}));})()`); await settled();
-      await evaluate(`document.querySelector('[data-field="offsetMm.x"]').closest('.xrb-number-control').querySelector('[data-number-step="down"]').click()`); await settled();
+      await evaluate(`document.querySelector('[data-field="offsetMm.x"]').closest('.ds-number-control').querySelector('[data-number-step="down"]').click()`); await settled();
       assert.equal((await readHandsState(core, workspace)).profile.offsetMm.x, 148);
       assert.equal(await evaluate(`document.querySelector('[data-range="offsetMm.x"]').value`), '148');
       assert.deepEqual((await readHandsState(core, workspace)).profile.appearance.jointColorLinear, [0, .541, 1]);
       for (const theme of ['light', 'dark']) for (const width of [340, 320]) {
         await evaluate(`document.documentElement.dataset.theme='${theme}'`);
         // Reparent into an isolated sidebar width without changing the mounted editor's identity.
-        await evaluate(`(()=>{let aside=document.querySelector('#layout-sidebar');if(!aside){aside=document.createElement('aside');aside.id='layout-sidebar';aside.className='hands-panel xrb-sidebar';document.body.append(aside);}aside.style.width='${width}px';aside.append(document.querySelector('#hands-adjustments-root'));})()`);
-        const layout = await evaluate(`(()=>{const root=document.querySelector('#hands-adjustments-root');const rows=[];for(const tab of document.querySelectorAll('[data-tab]')){tab.click();rows.push(...[...root.querySelectorAll('[role="tabpanel"]:not([hidden]) .hands-number-row')].map(row=>{const n=row.querySelector('.xrb-number-control').getBoundingClientRect(),r=row.querySelector('[data-range]').getBoundingClientRect(),s=row.querySelector('[data-color]')?.getBoundingClientRect();return r.width>0 && n.right<=r.left && Math.abs(n.y+n.height/2-r.y-r.height/2)<1 && (!s || r.right<=s.left);}));}document.querySelector('[data-tab]').click();return {overflow:root.scrollWidth>root.clientWidth,rows};})()`);
+        await evaluate(`(()=>{let aside=document.querySelector('#layout-sidebar');if(!aside){aside=document.createElement('aside');aside.id='layout-sidebar';aside.className='hands-panel ds-sidebar';document.body.append(aside);}aside.style.width='${width}px';aside.append(document.querySelector('#hands-adjustments-root'));})()`);
+        const layout = await evaluate(`(()=>{const root=document.querySelector('#hands-adjustments-root');const rows=[];for(const tab of document.querySelectorAll('[data-tab]')){tab.click();rows.push(...[...root.querySelectorAll('[role="tabpanel"]:not([hidden]) .hands-number-row')].map(row=>{const n=row.querySelector('.ds-number-control').getBoundingClientRect(),r=row.querySelector('[data-range]').getBoundingClientRect(),s=row.querySelector('[data-color]')?.getBoundingClientRect();return r.width>0 && n.right<=r.left && Math.abs(n.y+n.height/2-r.y-r.height/2)<1 && (!s || r.right<=s.left);}));}document.querySelector('[data-tab]').click();return {overflow:root.scrollWidth>root.clientWidth,rows};})()`);
         assert.equal(layout.overflow, false, `${theme}/${width}: no horizontal scrolling`);
         assert.deepEqual(layout.rows, Array(numeric.length).fill(true), `${theme}/${width}: paired alignment and swatches`);
       }

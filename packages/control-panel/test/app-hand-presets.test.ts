@@ -146,5 +146,5 @@ test('the Hands dialog adds the Layers tab, and clearing the log is instant', as
   const consoleSource = await fs.readFile(new URL('../ui/console.js', import.meta.url), 'utf8');
   assert.match(consoleSource, /runLines = \[\]; activity = \[\]; cleared = Date\.now\(\);[^\n]*\r?\n    renderLogs\(\);\r?\n    try \{ await Promise\.all\(\[post\('\/api\/run\/clear-log'\), post\('\/api\/activity\/clear'\)\]\); \}/);
   const system = await fs.readFile(new URL('../ui/design-system.css', import.meta.url), 'utf8');
-  assert.match(system, /button\.xrb-dialog-close\.xrb-dialog-close-corner \{ margin: -7px calc\(-1 \* var\(--xrb-space-6\)\) -7px auto; align-self: center; \}/);
+  assert.match(system, /button\.ds-dialog-close\.ds-dialog-close-corner \{ margin: -7px calc\(-1 \* var\(--ds-space-6\)\) -7px auto; align-self: center; \}/);
 });

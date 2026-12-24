@@ -101,8 +101,8 @@ void fetch('/api/navigation', {cache:'no-store'}).then(async response => {
   const data = await response.json();
   if (Array.isArray(data.tools)) navigation.setTools(designTools(data.tools));
 }).catch(() => { /* Keep basic app navigation available if discovery is unavailable. */ });
-const identity = () => setPageIdentity('Design', '🎨', getComputedStyle(document.documentElement).getPropertyValue('--xrb-glyph-filter').trim());
-identity();window.addEventListener('xrb-theme-change', identity);
+const identity = () => setPageIdentity('Design', '🎨', getComputedStyle(document.documentElement).getPropertyValue('--ds-glyph-filter').trim());
+identity();window.addEventListener('ds-theme-change', identity);
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change', identity);
 picker.replaceChildren(...Object.entries(cases).map(([id, entry]) => {
   const option = document.createElement('option');option.value = id;option.textContent = entry.title;return option;

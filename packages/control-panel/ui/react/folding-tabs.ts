@@ -70,8 +70,8 @@ export function useFoldingTabs(o: FoldingTabsOptions) {
   // Dragging a tab (or Alt+Arrow) has moved it already and saved the order; the sections follow it.
   useLayoutEffect(() => {
     const moved = (event: Event) => { if ((event.target as Element).matches(`.${o.stripClass}`)) redraw(); };
-    o.host.addEventListener('xrb-tabs-reordered', moved);
-    return () => o.host.removeEventListener('xrb-tabs-reordered', moved);
+    o.host.addEventListener('ds-tabs-reordered', moved);
+    return () => o.host.removeEventListener('ds-tabs-reordered', moved);
   }, [o.host, o.stripClass]);
 
   useLayoutEffect(() => () => reveal.current?.cancel(), []);

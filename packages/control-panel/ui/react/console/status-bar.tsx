@@ -53,18 +53,18 @@ interface Stores { bar: ReturnType<typeof createStore<StatusBarModel>>; tabs: Re
 
 function ConsoleTabs({ tabs, handlers }: { tabs: ConsoleTabView[]; handlers: StatusBarHandlers }) {
   const models: TabModel[] = tabs.map(tab => ({
-    key: tab.id, label: tab.label, id: `activity-${tab.id}-tab`, panelId: `activity-${tab.id}`, className: 'xrb-status-item xrb-console-item',
+    key: tab.id, label: tab.label, id: `activity-${tab.id}-tab`, panelId: `activity-${tab.id}`, className: 'ds-status-item ds-console-item',
     selected: tab.selected, current: tab.current, ariaLabel: tab.ariaLabel, tooltip: tab.tooltip,
     props: { 'data-console-item': tab.id, onKeyDown: event => handlers.tabKey(event.nativeEvent, event.currentTarget) },
     content: <>
       <span>{tab.label}</span>
-      {tab.id === 'jobs' ? <span className="xrb-console-count" hidden={!tab.busy}>{tab.busy ?? ''}</span> : null}
-      {tab.id === 'log' ? <span className="xrb-console-alert" hidden={!tab.alert} aria-hidden="true"></span> : null}
+      {tab.id === 'jobs' ? <span className="ds-console-count" hidden={!tab.busy}>{tab.busy ?? ''}</span> : null}
+      {tab.id === 'log' ? <span className="ds-console-alert" hidden={!tab.alert} aria-hidden="true"></span> : null}
     </>,
   }));
   return <>
-    <span className="xrb-status-spacer" aria-hidden="true"></span>
-    <Tabs label="Console" stripClass="xrb-console-tabs" order={{ id: 'console', shared: true }} keys={false} tabs={models} onSelect={handlers.tab} />
+    <span className="ds-status-spacer" aria-hidden="true"></span>
+    <Tabs label="Console" stripClass="ds-console-tabs" order={{ id: 'console', shared: true }} keys={false} tabs={models} onSelect={handlers.tab} />
   </>;
 }
 
@@ -73,19 +73,19 @@ function Bar({ stores, handlers }: { stores: Stores; handlers: StatusBarHandlers
   const tabs = useStore(stores.tabs).model;
   if (!model) return null;
   return <>
-    <button type="button" className="xrb-status-item xrb-status-more" data-status-menu="more" aria-label="More actions" aria-haspopup="menu" aria-expanded={model.moreExpanded} data-tooltip="More actions"
+    <button type="button" className="ds-status-item ds-status-more" data-status-menu="more" aria-label="More actions" aria-haspopup="menu" aria-expanded={model.moreExpanded} data-tooltip="More actions"
       onClick={handlers.more} dangerouslySetInnerHTML={{ __html: iconSvg('more-vertical') }} />
     {model.items.filter(item => !item.inMenu).map(item => (
-      <button key={item.id} type="button" className="xrb-status-item" data-status-item={item.id} data-needed={String(item.needed)} aria-disabled={item.disabled} aria-label={item.ariaLabel} data-tooltip={item.tooltip} hidden={item.hidden}
+      <button key={item.id} type="button" className="ds-status-item" data-status-item={item.id} data-needed={String(item.needed)} aria-disabled={item.disabled} aria-label={item.ariaLabel} data-tooltip={item.tooltip} hidden={item.hidden}
         onClick={() => handlers.item(item.id)}>
-        <span className="xrb-status-item-dot" aria-hidden="true"></span><span>{item.label}</span>
+        <span className="ds-status-item-dot" aria-hidden="true"></span><span>{item.label}</span>
       </button>
     ))}
-    <span className="xrb-status-item xrb-status-reloading" data-status-working="" role="status" hidden={model.working.hidden} data-tooltip={model.working.tooltip}>
-      <span className="xrb-status-reloading-spinner" aria-hidden="true"></span><span>{model.working.label}</span>
+    <span className="ds-status-item ds-status-reloading" data-status-working="" role="status" hidden={model.working.hidden} data-tooltip={model.working.tooltip}>
+      <span className="ds-status-reloading-spinner" aria-hidden="true"></span><span>{model.working.label}</span>
     </span>
-    <span className="xrb-status-item xrb-status-reloading" data-status-reloading="" role="status" hidden={model.reloading.hidden} data-tooltip={model.reloading.tooltip}>
-      <span className="xrb-status-reloading-spinner" aria-hidden="true"></span><span>{model.reloading.label}</span>
+    <span className="ds-status-item ds-status-reloading" data-status-reloading="" role="status" hidden={model.reloading.hidden} data-tooltip={model.reloading.tooltip}>
+      <span className="ds-status-reloading-spinner" aria-hidden="true"></span><span>{model.reloading.label}</span>
     </span>
     {tabs ? <ConsoleTabs tabs={tabs} handlers={handlers} /> : null}
   </>;

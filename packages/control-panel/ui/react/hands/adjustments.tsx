@@ -27,9 +27,9 @@ const SHOW = [['showJoints', 'Joints'], ['showBones', 'Bones'], ['showPinchGrabI
 function Swatch({ field }: { field: { key: string; label: string } }) {
   const key = `appearance.${field.key}`;
   return (
-    <span className="xrb-inline-icons">
+    <span className="ds-inline-icons">
       <input type="color" data-field={key} aria-label={field.label} hidden />
-      <button type="button" className="xrb-swatch" data-color={key} aria-label={`Choose ${field.label.toLowerCase()}`} aria-haspopup="dialog" aria-pressed="true" />
+      <button type="button" className="ds-swatch" data-color={key} aria-label={`Choose ${field.label.toLowerCase()}`} aria-haspopup="dialog" aria-pressed="true" />
     </span>
   );
 }
@@ -41,7 +41,7 @@ function NumberRow({ spec }: { spec: NumberSpec }) {
     <Field as="div" label={label}>
       <span className={`hands-number-row${swatch ? ' hands-number-row--color' : ''}`}>
         <input type="number" data-field={key} aria-label={label} min={min} max={max} step={step} required />
-        <input className="xrb-range" type="range" data-range={key} aria-label={`${label} slider`} min={min} max={max} step={step} />
+        <input className="ds-range" type="range" data-range={key} aria-label={`${label} slider`} min={min} max={max} step={step} />
         {swatch ? <Swatch field={swatch} /> : null}
       </span>
     </Field>
@@ -51,11 +51,11 @@ function NumberRow({ spec }: { spec: NumberSpec }) {
 /** The editor's form. With a page `setup` panel Transform is a tab beside it and starts hidden. */
 export function AdjustmentsForm({ prefix, setup }: { prefix: string; setup: boolean }): ReactNode {
   return (
-    <form className="xrb-stack hands-adjustment-sections" aria-label="Hand adjustments">
-      <section className="xrb-sidebar-section" role="tabpanel" id={`${prefix}-panel-geometry`} aria-labelledby={`${prefix}-tab-geometry`} hidden={setup}>
+    <form className="ds-stack hands-adjustment-sections" aria-label="Hand adjustments">
+      <section className="ds-sidebar-section" role="tabpanel" id={`${prefix}-panel-geometry`} aria-labelledby={`${prefix}-tab-geometry`} hidden={setup}>
         {TRANSFORM.map(spec => <NumberRow key={spec.key} spec={spec} />)}
       </section>
-      <section className="xrb-sidebar-section" role="tabpanel" id={`${prefix}-panel-appearance`} aria-labelledby={`${prefix}-tab-appearance`} hidden>
+      <section className="ds-sidebar-section" role="tabpanel" id={`${prefix}-panel-appearance`} aria-labelledby={`${prefix}-tab-appearance`} hidden>
         {/* The skeleton's own options; dimmed and inert while the skeleton is not displayed. */}
         <div className="hands-skeleton-group" data-skeleton-group>
           <h2 className="hands-skeleton-heading">Skeleton</h2>
@@ -72,9 +72,9 @@ export function AdjustmentsForm({ prefix, setup }: { prefix: string; setup: bool
           <input type="number" data-field="appearance.meshBrightness" aria-label="Mesh brightness" min={0} max={2} step="any" required hidden />
         </span>
       </section>
-      <div className="xrb-stack hands-adjustments-recovery" data-recovery hidden>
+      <div className="ds-stack hands-adjustments-recovery" data-recovery hidden>
         <p className="field-error" data-status role="alert" />
-        <div className="xrb-button-row"><button type="button" className="small" data-action="retry">Retry</button><button type="button" className="small" data-action="discard" hidden>Use saved</button></div>
+        <div className="ds-button-row"><button type="button" className="small" data-action="retry">Retry</button><button type="button" className="small" data-action="discard" hidden>Use saved</button></div>
       </div>
     </form>
   );
@@ -85,7 +85,7 @@ export function AdjustmentTabs({ prefix, setup }: { prefix: string; setup: boole
   const tabs = [...(setup ? [['setup', 'Setup']] : []), ['geometry', 'Transform'], ['appearance', 'Display']];
   return tabs.map(([section, label], index) => {
     const selected = index === 0;
-    return <button key={section} type="button" className="xrb-tab" role="tab" id={`${prefix}-tab-${section}`} data-tab={section} aria-controls={`${prefix}-panel-${section}`} aria-selected={selected} tabIndex={selected ? 0 : -1}>{label}</button>;
+    return <button key={section} type="button" className="ds-tab" role="tab" id={`${prefix}-tab-${section}`} data-tab={section} aria-controls={`${prefix}-panel-${section}`} aria-selected={selected} tabIndex={selected ? 0 : -1}>{label}</button>;
   });
 }
 

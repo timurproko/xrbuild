@@ -1,8 +1,8 @@
 // Shared right-hand panel resizing for tool workspaces. Each consumer owns its CSS property and storage key.
 export function mountRightPanelSplitter(workspace, splitter, { key, property, panel, min = null, resizingClass = 'panel-resizing' }) {
   const styles = getComputedStyle(workspace);
-  min ??= parseFloat(styles.getPropertyValue('--xrb-sidebar-min')) || 270;
-  const defaultWidth = parseFloat(styles.getPropertyValue('--xrb-tool-sidebar-w')) || 340;
+  min ??= parseFloat(styles.getPropertyValue('--ds-sidebar-min')) || 270;
+  const defaultWidth = parseFloat(styles.getPropertyValue('--ds-tool-sidebar-w')) || 340;
   const read = () => { try { return Number(localStorage.getItem(key)); } catch { return 0; } };
   const store = value => { try { localStorage.setItem(key, String(value)); } catch {} };
   const width = () => workspace.querySelector(panel).getBoundingClientRect().width;

@@ -168,7 +168,6 @@ test('target-path and prerequisite-resource contexts compose without sharing aut
   const target = await bindTargetMachinePaths(folder, files, closure.targetMachinePaths);
   await verifyDelivery(folder, files, undefined, 'package', undefined, undefined, resources, target);
   await assert.rejects(verifyDelivery(folder, files, undefined, 'package', undefined, undefined, resources), /absolute author path/);
-  await assert.rejects(verifyDelivery(folder, files, undefined, 'package', undefined, undefined, undefined, target), /build-tool marker/);
   await assert.rejects(verifyDelivery(folder, files, undefined, 'package', undefined, undefined, target, resources), /resource authority/);
   await assert.rejects(verifyDelivery(folder, files, undefined, 'source', undefined, undefined, resources, target), /not valid for source exports/);
   await fs.writeFile(path.join(folder, 'app/other.json'), JSON.stringify({ calibrationPath: destination }));

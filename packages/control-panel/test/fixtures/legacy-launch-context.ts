@@ -158,7 +158,7 @@ export function appLaunchUrl(launchHref: string | URL, context: AppLaunchContext
       if (runId && PREVIEW_TOKEN.test(runId)) launch.searchParams.set('xrb-hand-profile-run', runId);
     }
   } catch { /* Only same-panel previews receive the native execution marker. */ }
-  for (const key of ['xrb-preview-session', 'xrb-preview-fullscreen', 'xrb-hand-project']) {
+  for (const key of ['xrb-preview-session', 'xrb-preview-fullscreen', 'ds-hand-project']) {
     launch.searchParams.delete(key);
     if (launch.searchParams.has('xrb-preview-token') && target.searchParams.has(key)) launch.searchParams.set(key, target.searchParams.get(key)!);
   }

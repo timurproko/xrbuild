@@ -23,7 +23,7 @@ export const buildsStore = panelStore.builds;
 const COLLAPSED = { builds: 'panel.buildsCollapsed', live: 'panel.liveCollapsed' } as const;
 
 function BusyAfter({ label }: { label: string }) {
-  return <span className="xrb-busy-after" role="status"><span className="xrb-spinner xrb-spinner-small" aria-hidden="true" /><span className="xrb-visually-hidden">{label}</span></span>;
+  return <span className="ds-busy-after" role="status"><span className="ds-spinner ds-spinner-small" aria-hidden="true" /><span className="ds-visually-hidden">{label}</span></span>;
 }
 
 /**
@@ -54,7 +54,7 @@ function TextField({ label, name, value, className, id, disabled, readOnly, titl
 function Toggle({ toggle, actions }: { toggle: ToggleModel; actions: WorkflowActions }) {
   const embed = toggle.id === 'act-embed';
   return (
-    <label className={`toggle xrb-toggle-pill xrb-toggle-pill-compact${toggle.runParam ? ' dev-server-toggle' : ''}`} aria-busy={toggle.busy ? true : undefined}
+    <label className={`toggle ds-toggle-pill ds-toggle-pill-compact${toggle.runParam ? ' dev-server-toggle' : ''}`} aria-busy={toggle.busy ? true : undefined}
       data-tooltip={toggle.tooltip || undefined}>
       <input type="checkbox" id={toggle.id} data-run-param={toggle.runParam} defaultChecked={toggle.checked} disabled={toggle.disabled}
         onChange={embed ? event => actions.embed(event.currentTarget) : undefined} /> {toggle.label}
@@ -65,10 +65,10 @@ function Toggle({ toggle, actions }: { toggle: ToggleModel; actions: WorkflowAct
 function PlatformField({ platform, actions }: { platform: PlatformModel; actions: WorkflowActions }) {
   const wire = useCallback((group: HTMLDivElement | null) => (group ? actions.wirePlatform(group) : undefined), [actions]);
   return (
-    <div className="platform-switch xrb-field-label">
+    <div className="platform-switch ds-field-label">
       <span className="platform-title">Platform</span>
       <input type="hidden" name="platform-choice" value={platform.selected} readOnly />
-      <div ref={wire} className="platform-options xrb-segmented" role="group" aria-label="Platform"
+      <div ref={wire} className="platform-options ds-segmented" role="group" aria-label="Platform"
         onClick={event => {
           const button = (event.target as HTMLElement).closest<HTMLButtonElement>('button[data-choice]');
           if (button && !button.disabled && button.dataset.choice !== platform.selected) actions.choosePlatform(button.dataset.choice!);
@@ -103,7 +103,7 @@ function ActionRow({ action, actions }: { action: ActionRowModel; actions: Workf
   if (!guard) return <>{control}{after}</>;
   const guardProps = { [guard.attribute]: '', 'data-tooltip': guard.tooltip, role: 'group', tabIndex: 0, 'aria-label': guard.ariaLabel };
   return guard.busyGroup
-    ? <span className="xrb-busy-group" {...guardProps}>{control}{after}</span>
+    ? <span className="ds-busy-group" {...guardProps}>{control}{after}</span>
     : <><span {...guardProps}>{control}</span>{after}</>;
 }
 
@@ -190,7 +190,7 @@ function BuildsSection({ actions }: { actions: WorkflowActions }) {
   const rows = model?.rows ?? [];
   return (
     <WorkflowCollapsible name="builds" label="builds" headingId="packages-title" listId="packages" className="package-history" hidden={rows.length === 0} actions={actions}
-      heading={<>Builds <span className="xrb-tab-count" id="packages-count">{String(model?.count ?? 0)}</span></>}>
+      heading={<>Builds <span className="ds-tab-count" id="packages-count">{String(model?.count ?? 0)}</span></>}>
       {collapsed => (
         <div ref={list} id="packages" className="list" hidden={collapsed}>
           {rows.map((row: BuildRowModel) => (
@@ -207,7 +207,7 @@ function BuildsSection({ actions }: { actions: WorkflowActions }) {
 function LiveSection({ rows, actions }: { rows: LiveRowModel[]; actions: WorkflowActions }) {
   return (
     <WorkflowCollapsible name="live" label="live" headingId="publication-live-title" listId="publication-live-list" className="package-history publication-live-section" actions={actions}
-      heading={<>Live <span className="xrb-tab-count">{rows.length}</span></>}>
+      heading={<>Live <span className="ds-tab-count">{rows.length}</span></>}>
       {collapsed => (
         <div id="publication-live-list" className="list" hidden={collapsed}>
           {rows.map(row => (
@@ -305,7 +305,7 @@ function WorkflowCard({ hostRoot }: { hostRoot: () => HTMLElement | null }) {
           {model.live ? <LiveSection rows={model.live} actions={actions} /> : null}
         </>
       );
-      return lockedByRun ? <fieldset className="xrb-locked-group" disabled>{body}</fieldset> : body;
+      return lockedByRun ? <fieldset className="ds-locked-group" disabled>{body}</fieldset> : body;
     })();
   return (
     <section className="card hero project-hero" data-project-id={model.projectId}>

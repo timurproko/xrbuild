@@ -62,28 +62,28 @@ test('shared progress offers Retry or Restart in place, preserving failed output
         progress.setRecovery({retry:()=>document.body.dataset.retried='yes',restart:()=>{window.restartPresses++;document.body.dataset.restarted='yes';}});
         progress.show({id:1,kind:'run',state:'failed',error:'Download failed; retry Run.',lines:['Rebuild: prepare application components…','download failed']});
       })()`);
-      assert.equal(await browser.evaluate("document.querySelector('[data-xrb-rebuild-retry]').hidden"), false);
-      assert.equal(await browser.evaluate("document.querySelector('[data-xrb-rebuild-restart]').hidden"), true);
-      assert.match(await browser.evaluate("document.querySelector('[data-xrb-rebuild-output]').textContent"), /download failed/);
-      assert.equal(await browser.evaluate("document.querySelector('[data-xrb-rebuild-view]') === null"), true);
-      assert.equal(await browser.evaluate("document.querySelector('[data-xrb-rebuild-close]').classList.contains('primary')"), true);
-      assert.equal(await browser.evaluate("document.querySelector('[data-xrb-rebuild-copy]').checkVisibility()"), true);
+      assert.equal(await browser.evaluate("document.querySelector('[data-ds-rebuild-retry]').hidden"), false);
+      assert.equal(await browser.evaluate("document.querySelector('[data-ds-rebuild-restart]').hidden"), true);
+      assert.match(await browser.evaluate("document.querySelector('[data-ds-rebuild-output]').textContent"), /download failed/);
+      assert.equal(await browser.evaluate("document.querySelector('[data-ds-rebuild-view]') === null"), true);
+      assert.equal(await browser.evaluate("document.querySelector('[data-ds-rebuild-close]').classList.contains('primary')"), true);
+      assert.equal(await browser.evaluate("document.querySelector('[data-ds-rebuild-copy]').checkVisibility()"), true);
       await browser.evaluate(`(async()=>{
         Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async text=>{window.copiedLog=text;}}});
-        document.querySelector('[data-xrb-rebuild-copy]').click();
+        document.querySelector('[data-ds-rebuild-copy]').click();
         await Promise.resolve();await Promise.resolve();
       })()`);
       assert.equal(await browser.evaluate('window.copiedLog'), 'Rebuild: prepare application components…\ndownload failed');
-      await browser.evaluate("document.querySelector('[data-xrb-rebuild-retry]').click()");
+      await browser.evaluate("document.querySelector('[data-ds-rebuild-retry]').click()");
       assert.equal(await browser.evaluate('document.body.dataset.retried'), 'yes');
       await browser.evaluate("progress.render({id:1,kind:'run',state:'failed',error:'Restart the panel to load changed code.',result:{restart:true},lines:['changed loaded code']})");
-      assert.equal(await browser.evaluate("document.querySelector('[data-xrb-rebuild-retry]').hidden"), true);
-      assert.equal(await browser.evaluate("document.querySelector('[data-xrb-rebuild-restart]').hidden"), false);
-      assert.equal(await browser.evaluate("document.querySelector('[data-xrb-rebuild-close]').classList.contains('primary')"), false);
-      await browser.evaluate("document.querySelector('[data-xrb-rebuild-restart]').click()");
+      assert.equal(await browser.evaluate("document.querySelector('[data-ds-rebuild-retry]').hidden"), true);
+      assert.equal(await browser.evaluate("document.querySelector('[data-ds-rebuild-restart]').hidden"), false);
+      assert.equal(await browser.evaluate("document.querySelector('[data-ds-rebuild-close]').classList.contains('primary')"), false);
+      await browser.evaluate("document.querySelector('[data-ds-rebuild-restart]').click()");
       assert.equal(await browser.evaluate('document.body.dataset.restarted'), 'yes');
       await browser.evaluate(`(() => {
-        document.querySelector('[data-xrb-rebuild-autoclose]').checked=true;
+        document.querySelector('[data-ds-rebuild-autoclose]').checked=true;
         delete document.body.dataset.restarted;
         progress.show({id:2,kind:'update',state:'failed',result:{title:'Core updated; workspace needs attention',restartRequired:true,
           repositories:[{role:'core',state:'updated'},{role:'workspace',state:'failed',step:'pull',blockingFiles:['plugins/tracker/src/main.cpp']}],
@@ -93,25 +93,25 @@ test('shared progress offers Retry or Restart in place, preserving failed output
       })()`);
       assert.equal(await browser.evaluate("document.querySelector('[data-error-title]').textContent"), 'Update needs attention');
       assert.match(await browser.evaluate("document.querySelector('[data-error-details]').textContent"), /Core:[\s\S]*Workspace:[\s\S]*plugins\/tracker\/src\/main.cpp[\s\S]*Restart to load updated code/);
-      assert.equal(await browser.evaluate("!!document.querySelector('[data-xrb-error-dialog][open]') && !progress.element.open"), true);
+      assert.equal(await browser.evaluate("!!document.querySelector('[data-ds-error-dialog][open]') && !progress.element.open"), true);
       assert.equal(await browser.evaluate('document.body.dataset.restarted'), undefined, 'a failed Update never restarts even with autoclose on');
-      assert.deepEqual(await browser.evaluate("[...document.querySelectorAll('[data-xrb-error-dialog] .xrb-dialog-actions button:not([hidden])')].map(button=>button.textContent)"), ['Close', 'Retry', 'Restart']);
+      assert.deepEqual(await browser.evaluate("[...document.querySelectorAll('[data-ds-error-dialog] .ds-dialog-actions button:not([hidden])')].map(button=>button.textContent)"), ['Close', 'Retry', 'Restart']);
       if (process.env.XRB_UPDATE_PROOF) {
         const picture = await browser.send('Page.captureScreenshot', { format: 'png' });
         await fs.writeFile(process.env.XRB_UPDATE_PROOF, Buffer.from(picture.data, 'base64'));
       }
       await browser.evaluate("document.querySelector('[data-error-restart]').click(); document.querySelector('[data-error-restart]').click()");
       assert.equal(await browser.evaluate('window.restartPresses'), 2, 'one Restart for the Run and one explicit Restart for Update');
-      assert.equal(await browser.evaluate("!!document.querySelector('[data-xrb-error-dialog][open]')"), false);
+      assert.equal(await browser.evaluate("!!document.querySelector('[data-ds-error-dialog][open]')"), false);
       await browser.evaluate(`progress.show({id:3,kind:'update',state:'done',result:{restartRequired:true,repositories:[],repositoryLines:['Core: updated.']},lines:['full log']})`);
-      assert.deepEqual(await browser.evaluate("[...document.querySelectorAll('[data-xrb-rebuild-actions] button')].filter(button=>button.checkVisibility()).map(button=>({text:button.textContent,primary:button.classList.contains('primary')}))"), [{text:'Restart',primary:true}]);
-      assert.equal(await browser.evaluate("document.querySelector('[data-xrb-rebuild-copy]').checkVisibility()"), false);
-      await browser.evaluate("document.querySelector('[data-xrb-rebuild-close]').click();progress.show({id:4,kind:'host-rebuild',state:'running',lines:['compiling']})");
-      assert.equal(await browser.evaluate("document.querySelector('[data-xrb-rebuild-copy]').checkVisibility()"), true, 'returning to output restores Copy');
-      await browser.evaluate("document.querySelector('[data-xrb-rebuild-autoclose]').checked=false;progress.render({id:4,kind:'host-rebuild',state:'done',lines:['ready']})");
-      assert.equal(await browser.evaluate("document.querySelector('[data-xrb-rebuild-close]').classList.contains('primary')"), true);
-      assert.deepEqual(await browser.evaluate("[...document.querySelectorAll('[data-xrb-rebuild-actions] button')].filter(button=>button.checkVisibility()).map(button=>({text:button.textContent,primary:button.classList.contains('primary')}))"), [{text:'Close',primary:true}], 'success ends with one primary Close');
-      assert.equal(await browser.evaluate("document.querySelector('[data-xrb-rebuild-copy]').checkVisibility()"), true, 'successful rebuild output keeps Copy');
+      assert.deepEqual(await browser.evaluate("[...document.querySelectorAll('[data-ds-rebuild-actions] button')].filter(button=>button.checkVisibility()).map(button=>({text:button.textContent,primary:button.classList.contains('primary')}))"), [{text:'Restart',primary:true}]);
+      assert.equal(await browser.evaluate("document.querySelector('[data-ds-rebuild-copy]').checkVisibility()"), false);
+      await browser.evaluate("document.querySelector('[data-ds-rebuild-close]').click();progress.show({id:4,kind:'host-rebuild',state:'running',lines:['compiling']})");
+      assert.equal(await browser.evaluate("document.querySelector('[data-ds-rebuild-copy]').checkVisibility()"), true, 'returning to output restores Copy');
+      await browser.evaluate("document.querySelector('[data-ds-rebuild-autoclose]').checked=false;progress.render({id:4,kind:'host-rebuild',state:'done',lines:['ready']})");
+      assert.equal(await browser.evaluate("document.querySelector('[data-ds-rebuild-close]').classList.contains('primary')"), true);
+      assert.deepEqual(await browser.evaluate("[...document.querySelectorAll('[data-ds-rebuild-actions] button')].filter(button=>button.checkVisibility()).map(button=>({text:button.textContent,primary:button.classList.contains('primary')}))"), [{text:'Close',primary:true}], 'success ends with one primary Close');
+      assert.equal(await browser.evaluate("document.querySelector('[data-ds-rebuild-copy]').checkVisibility()"), true, 'successful rebuild output keeps Copy');
     });
   } finally { await new Promise<void>(resolve => server.close(() => resolve())); }
 });
@@ -139,8 +139,8 @@ test('an Update that failed only by keeping the workspace on its branch offers n
       })()`);
       const actions = async (id: number, result: object) => browser.evaluate(`(async () => {
         progress.show(${JSON.stringify({ id, kind: 'update', state: 'failed', error: 'Update needs attention', lines: [], result })});
-        const dialog = document.querySelector('[data-xrb-error-dialog][open]');
-        const shown = [dialog.querySelector('[data-error-title]').textContent, ...[...dialog.querySelectorAll('.xrb-dialog-actions button:not([hidden])')].map(button => button.textContent)];
+        const dialog = document.querySelector('[data-ds-error-dialog][open]');
+        const shown = [dialog.querySelector('[data-error-title]').textContent, ...[...dialog.querySelectorAll('.ds-dialog-actions button:not([hidden])')].map(button => button.textContent)];
         // The next failure opens only once this dialog's close event has released it.
         const closed = new Promise(resolve => dialog.addEventListener('close', resolve, { once: true }));
         dialog.querySelector('[data-error-close]').click();
@@ -176,7 +176,7 @@ test('job dialogs offer Retry only after a failure or cancel, never after a succ
         window.progress=rebuildProgressDialog();
         progress.setRecovery({retry:()=>{},restart:()=>{}});
       })()`);
-      const visible = async (job: object) => browser.evaluate(`(() => { progress.render(${JSON.stringify(job)}); return [...document.querySelectorAll('[data-xrb-rebuild-actions] button')].filter(b => !b.hidden).map(b => b.textContent.trim()); })()`) as Promise<string[]>;
+      const visible = async (job: object) => browser.evaluate(`(() => { progress.render(${JSON.stringify(job)}); return [...document.querySelectorAll('[data-ds-rebuild-actions] button')].filter(b => !b.hidden).map(b => b.textContent.trim()); })()`) as Promise<string[]>;
       const successes = [
         { id: 1, kind: 'host-rebuild', state: 'done', result: { restart: true }, lines: ['Rebuild complete.'] },
         { id: 2, kind: 'host-rebuild', state: 'done', lines: ['Rebuild complete.'] },

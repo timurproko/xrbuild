@@ -118,7 +118,7 @@ function showProjectMenu(id, event) {
 export function renderProjects(forceRename = false) {
   if (state.renaming && !forceRename) return;  // live updates must not throw away a name being typed
   const nav = $('#projects');
-  const focused = document.activeElement?.classList.contains('xrb-search-input') ? document.activeElement : null;
+  const focused = document.activeElement?.classList.contains('ds-search-input') ? document.activeElement : null;
   const caret = focused ? [focused.selectionStart, focused.selectionEnd] : null;
   const scroll = nav.querySelector('.nav-list')?.scrollTop ?? 0;
   hideSidebarShell();
@@ -197,7 +197,7 @@ export function renderProjects(forceRename = false) {
   keepProjectIcons(nav);
   const list = nav.querySelector('.nav-list');
   list.scrollTop = scroll;
-  const input = nav.querySelector('.xrb-search-input');
+  const input = nav.querySelector('.ds-search-input');
   if (input && caret) { input.focus(); input.setSelectionRange(...caret); }  // live updates re-render while typing
 }
 
@@ -207,7 +207,7 @@ export function renderProjects(forceRename = false) {
 function openSearch() {
   state.search = '';
   renderProjects();
-  $('#projects .xrb-search-input').focus();
+  $('#projects .ds-search-input').focus();
 }
 
 

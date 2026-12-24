@@ -20,9 +20,9 @@ test('toasts stay in front of the overlay scrollbars and other top-layer element
   const toastSource = await readFile(new URL('../ui/toast.js', import.meta.url), 'utf8');
   const scrollbarSource = await readFile(new URL('../ui/scrollbars.js', import.meta.url), 'utf8');
   const css = await readFile(new URL('../ui/design-system.css', import.meta.url), 'utf8');
-  assert.match(css, /\.xrb-toasts \{ position: fixed; inset: auto var\(--xrb-space-16\) calc\(var\(--xrb-bottom-reserve, 0px\) \+ 12px\) auto;/, 'toasts sit above the status bar');
-  assert.match(scrollbarSource, /showPopover\(\);[^\n]*\n[^\n]*\n\s*doc\.dispatchEvent\(new win\.Event\('xrb-layer-open'\)\)/, 'a new scrollbar layer announces itself');
-  assert.match(toastSource, /doc\.addEventListener\('xrb-layer-open', show\)/, 'the toasts move back to the front');
+  assert.match(css, /\.ds-toasts \{ position: fixed; inset: auto var\(--ds-space-16\) calc\(var\(--ds-bottom-reserve, 0px\) \+ 12px\) auto;/, 'toasts sit above the status bar');
+  assert.match(scrollbarSource, /showPopover\(\);[^\n]*\n[^\n]*\n\s*doc\.dispatchEvent\(new win\.Event\('ds-layer-open'\)\)/, 'a new scrollbar layer announces itself');
+  assert.match(toastSource, /doc\.addEventListener\('ds-layer-open', show\)/, 'the toasts move back to the front');
   assert.match(toastSource, /if \(!layer\.childElementCount\) layer\.xrbRaise\?\.\(\);/, 'a first toast is raised above every open layer');
 });
 
@@ -38,7 +38,7 @@ test('a long toast message scrolls inside a toast of normal height; title, Retry
     const dir = ['C:', 'Users', 'someone', '.xrbuild-dev', 'workspace', 'projects', 'core', 'sample-app'].join('\\');
     const path = `${dir}\\.xrb-manifest-0f9c2b51-6a1e-4f7e-9d3c-2b8a7e5d4c10.tmp`;
     const message = `EPERM: operation not permitted, rename '${path}' -> '${dir}\\app.json'`;
-    const measure = (id: string) => `(() => { const card = document.querySelector('[data-toast-id="${id}"]'); if (!card) return null; const text = card.querySelector('.xrb-toast-text'), title = card.querySelector('strong'), retry = card.querySelector('.xrb-toast-actions button'), close = card.querySelector('.xrb-toast-close');
+    const measure = (id: string) => `(() => { const card = document.querySelector('[data-toast-id="${id}"]'); if (!card) return null; const text = card.querySelector('.ds-toast-text'), title = card.querySelector('strong'), retry = card.querySelector('.ds-toast-actions button'), close = card.querySelector('.ds-toast-close');
       const inView = el => { const r = el.getBoundingClientRect(), hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return r.width > 0 && r.top >= 0 && r.bottom <= innerHeight && !!hit && (hit === el || el.contains(hit)); };
       return { height: card.getBoundingClientRect().height, scroll: text?.scrollHeight ?? 0, client: text?.clientHeight ?? 0, overflow: text ? getComputedStyle(text).overflowY : '', wide: text ? text.scrollWidth > text.clientWidth + 1 : false,
         title: inView(title), retry: retry ? inView(retry) : null, close: inView(close) }; })()`;
@@ -50,7 +50,7 @@ test('a long toast message scrolls inside a toast of normal height; title, Retry
     await sleep(300);
     const short = await evaluate(measure('short')) as any, long = await evaluate(measure('long')) as any;
     // Normal height: the title, three lines of message and the action row; the long message adds nothing beyond that.
-    const cap = await evaluate(`(() => { const t = document.querySelector('[data-toast-id="long"] .xrb-toast-text'); return parseFloat(getComputedStyle(t).lineHeight) * 3; })()`) as number;
+    const cap = await evaluate(`(() => { const t = document.querySelector('[data-toast-id="long"] .ds-toast-text'); return parseFloat(getComputedStyle(t).lineHeight) * 3; })()`) as number;
     assert.ok(Math.abs(long.client - cap) <= 1, `the message area is capped at three lines (${long.client} vs ${cap})`);
     assert.ok(long.scroll > long.client + 10 && long.overflow === 'auto', `the long text scrolls inside the toast (${long.scroll} > ${long.client})`);
     assert.equal(long.wide, false, 'long paths wrap; nothing scrolls sideways');
@@ -62,13 +62,13 @@ test('a long toast message scrolls inside a toast of normal height; title, Retry
       assert.ok(Math.abs(other.client - cap) <= 1 && other.scroll > other.client, `${tone}: the same cap and scrolling`);
     }
     // The text really scrolls, and Retry and close still work.
-    const scrolled = await evaluate(`(() => { const t = document.querySelector('[data-toast-id="long"] .xrb-toast-text'); t.scrollTop = t.scrollHeight; return t.scrollTop; })()`) as number;
+    const scrolled = await evaluate(`(() => { const t = document.querySelector('[data-toast-id="long"] .ds-toast-text'); t.scrollTop = t.scrollHeight; return t.scrollTop; })()`) as number;
     assert.ok(scrolled > 0, 'scrolled to the end of the message');
     const click = async (selector: string) => { const r = await evaluate(`(() => { const r = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`) as any;
       for (const type of ['mousePressed', 'mouseReleased']) await send('Input.dispatchMouseEvent', { type, x: r.x, y: r.y, button: 'left', clickCount: 1 }); };
-    await click('[data-toast-id="long"] .xrb-toast-actions button');
+    await click('[data-toast-id="long"] .ds-toast-actions button');
     assert.deepEqual(await evaluate('window.__retried'), ['long'], 'Retry is clickable');
-    await click('[data-toast-id="short"] .xrb-toast-close');
+    await click('[data-toast-id="short"] .ds-toast-close');
     for (let i = 0; i < 20 && await evaluate(`!!document.querySelector('[data-toast-id="short"]')`); i++) await sleep(50);
     assert.equal(await evaluate(`!!document.querySelector('[data-toast-id="short"]')`), false, 'close is clickable');
   });

@@ -9,35 +9,35 @@
   <script type="module" src="/page-identity.js"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link rel="stylesheet" media="print" data-xrb-fonts href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap">
+  <link rel="stylesheet" media="print" data-ds-fonts href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap">
   <link rel="stylesheet" href="/design-system.css">
   <link rel="stylesheet" href="/panel-reload.css">
   <link rel="stylesheet" href="/debug/tools/debug.css">
 </head>
 <body class="debug-tool-page" data-page-shell-pending>
-  <header class="xrb-app-bar xrb-app-bar--wrap">
-    <h1 class="xrb-brand">XR Build <button id="debug-menu-button" class="xrb-product-menu" type="button" aria-haspopup="menu" aria-expanded="false">Debug</button></h1>
-    <div class="debug-header-run xrb-run-control"><button type="button" id="debug-start-stop" class="xrb-run-button" aria-label="Start" disabled><span class="xrb-visually-hidden">Start</span></button><button type="button" class="xrb-run-button xrb-run-pause" data-run-pause aria-label="Pause" disabled></button><span id="debug-live-state" class="xrb-run-status" role="status" hidden></span></div>
+  <header class="ds-app-bar ds-app-bar--wrap">
+    <h1 class="ds-brand">XR Build <button id="debug-menu-button" class="ds-product-menu" type="button" aria-haspopup="menu" aria-expanded="false">Debug</button></h1>
+    <div class="debug-header-run ds-run-control"><button type="button" id="debug-start-stop" class="ds-run-button" aria-label="Start" disabled><span class="ds-visually-hidden">Start</span></button><button type="button" class="ds-run-button ds-run-pause" data-run-pause aria-label="Pause" disabled></button><span id="debug-live-state" class="ds-run-status" role="status" hidden></span></div>
   </header>
-  <main class="xrb-workspace-layout">
-    <div id="debug-loading" data-page-loading hidden class="xrb-loading-card" role="status" aria-labelledby="debug-loading-title"><div class="xrb-progress-status"><span class="xrb-progress-spinner" aria-hidden="true"></span><div><h3 id="debug-loading-title">Loading</h3><p class="muted">The page will show when it is ready.</p></div></div></div>
+  <main class="ds-workspace-layout">
+    <div id="debug-loading" data-page-loading hidden class="ds-loading-card" role="status" aria-labelledby="debug-loading-title"><div class="ds-progress-status"><span class="ds-progress-spinner" aria-hidden="true"></span><div><h3 id="debug-loading-title">Loading</h3><p class="muted">The page will show when it is ready.</p></div></div></div>
     <div id="debug-root" data-page-content data-page-pending class="debug-page" hidden>
-      <section class="xrb-card debug-board-panel" aria-label="Debug widgets">
+      <section class="ds-card debug-board-panel" aria-label="Debug widgets">
         <div id="debug-board" class="debug-board app-debug-grid"></div>
       </section>
       <div id="debug-splitter" class="debug-splitter" role="separator" aria-orientation="vertical" aria-label="Resize Debug side panel" aria-controls="debug-sidebar" tabindex="0"></div>
-      <aside id="debug-sidebar" class="xrb-card debug-panel" aria-label="Debug presets and options">
-        <div class="xrb-tabs debug-panel-tabs" role="tablist" aria-label="Debug options" data-xrb-tabs-id="debug-options">
-          <button type="button" class="xrb-tab" id="debug-library-tab" role="tab" aria-selected="true" aria-controls="debug-library" tabindex="0">Widgets</button>
-          <button type="button" class="xrb-tab" id="debug-overlay-tab" role="tab" aria-selected="false" aria-controls="debug-overlay" tabindex="-1">Overlay</button>
-          <span id="debug-presets" class="debug-tab-action xrb-tab-action"></span>
+      <aside id="debug-sidebar" class="ds-card debug-panel" aria-label="Debug presets and options">
+        <div class="ds-tabs debug-panel-tabs" role="tablist" aria-label="Debug options" data-ds-tabs-id="debug-options">
+          <button type="button" class="ds-tab" id="debug-library-tab" role="tab" aria-selected="true" aria-controls="debug-library" tabindex="0">Widgets</button>
+          <button type="button" class="ds-tab" id="debug-overlay-tab" role="tab" aria-selected="false" aria-controls="debug-overlay" tabindex="-1">Overlay</button>
+          <span id="debug-presets" class="debug-tab-action ds-tab-action"></span>
         </div>
-        <div id="debug-library" class="xrb-sidebar-content debug-library" role="tabpanel" aria-labelledby="debug-library-tab"></div>
-        <div id="debug-overlay" class="xrb-sidebar-content xrb-stack" role="tabpanel" aria-labelledby="debug-overlay-tab" hidden></div>
+        <div id="debug-library" class="ds-sidebar-content debug-library" role="tabpanel" aria-labelledby="debug-library-tab"></div>
+        <div id="debug-overlay" class="ds-sidebar-content ds-stack" role="tabpanel" aria-labelledby="debug-overlay-tab" hidden></div>
       </aside>
     </div>
   </main>
-  <div id="debug-menu" class="menu xrb-menu panel-menu" role="menu" aria-label="XR Build navigation" hidden></div>
+  <div id="debug-menu" class="menu ds-menu panel-menu" role="menu" aria-label="XR Build navigation" hidden></div>
   <script type="module" src="/debug.js"></script>
   <script type="module" src="/panel-reload.js"></script>
 </body>

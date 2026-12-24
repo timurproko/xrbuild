@@ -46,7 +46,7 @@ function PluginList() {
   if (!model) return null;
   const { plugins, selected, sort, onSelect, onSortMenu } = model;
   return <>
-    <div className="xrb-workspace-sidebar-heading">
+    <div className="ds-workspace-sidebar-heading">
       <h2>Plugins</h2>
       <IconButton icon="more-vertical" id="plugin-sort" tooltip="Sort plugins" label="Sort plugins" aria-haspopup="menu" aria-expanded="false" aria-controls="plugin-sort-menu" onClick={(event: MouseEvent<HTMLButtonElement>) => onSortMenu(event.currentTarget)} />
     </div>
@@ -116,7 +116,7 @@ function PluginDetail() {
       <button type="submit" className="action-button">Use selected source</button>
     </form> : null}
     <div className="card"><p className="plugin-description">{description}</p>
-      {(plugin.warnings ?? []).map((warning: string) => <p key={warning} className="xrb-help" role="status"><Badge tone="warn">Warning</Badge> {warning}</p>)}</div>
+      {(plugin.warnings ?? []).map((warning: string) => <p key={warning} className="ds-help" role="status"><Badge tone="warn">Warning</Badge> {warning}</p>)}</div>
     {settings}
     {samples.length ? <div className="card"><h2>Sample projects</h2><div className="plugin-sample-list">{samples.map(sample =>
       <div key={sample.id} className="plugin-sample"><div><h3>{sample.name}</h3>{sample.description ? <Help as="p">{sample.description}</Help> : null}</div>

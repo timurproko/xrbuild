@@ -37,7 +37,7 @@ test('every page offers Update for new remote commits and sends one Update reque
         return realFetch(input, options);
       };
     }` });
-    const update = `document.querySelector('.xrb-status-bar [data-status-item="update"]')`;
+    const update = `document.querySelector('.ds-status-bar [data-status-item="update"]')`;
     for (const route of ['', 'plugins/', 'settings/', 'hands/', 'calibration/', 'design']) {
       const page = route || 'Apps';
       await navigate(panel.url + route, `${update}?.dataset.needed === 'true' && ${update}.checkVisibility() && ${update}.getAttribute('aria-disabled') === 'false'`, { loading: true });
@@ -52,7 +52,7 @@ test('every page offers Update for new remote commits and sends one Update reque
       })`);
       const requests = await evaluate('window.updateCalls');
       assert.deepEqual(requests, ['POST /api/update'], `${page}: clicking Update requests one update`);
-      await evaluate(`document.querySelector('[data-xrb-rebuild-dialog]')?.close()`);
+      await evaluate(`document.querySelector('[data-ds-rebuild-dialog]')?.close()`);
       await evaluate(`import('/navigation.js').then(({ renderRemoteUpdate }) => renderRemoteUpdate(document.querySelector('#panel-menu') || document.querySelector('[role=menu]'), { available: true, workspace: { available: true, branch: 'release', checkedMs: Date.now() } }))`);
       assert.equal(await evaluate(`${update}.dataset.tooltip`), 'New commits on workspace', page);
       await evaluate(`import('/navigation.js').then(({ renderRemoteUpdate }) => renderRemoteUpdate(document.querySelector('#panel-menu') || document.querySelector('[role=menu]'), { available: false }))`);

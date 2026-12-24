@@ -22,13 +22,13 @@ export interface PluginContext {
 /** The Not saved label of a plugin's configuration; it follows the typed drafts without a redraw. */
 export function UnsavedLabel({ plugin }: { plugin: Plugin }) {
   usePluginUi();
-  return <span className="xrb-unsaved-label" data-settings-unsaved="" role="status" hidden={!configIsDirty(plugin, pluginConfigDrafts.get(plugin.id))}>Not saved</span>;
+  return <span className="ds-unsaved-label" data-settings-unsaved="" role="status" hidden={!configIsDirty(plugin, pluginConfigDrafts.get(plugin.id))}>Not saved</span>;
 }
 
 /** The spinner at the right end of a settings heading while the plugin's change is being applied. */
 export function SavingSpinner({ id }: { id: string }) {
   usePluginUi();
-  return settingsSaving.has(id) ? <span className="xrb-spinner xrb-spinner-small xrb-spinner-accent settings-saving" role="status" aria-label="Saving" /> : null;
+  return settingsSaving.has(id) ? <span className="ds-spinner ds-spinner-small ds-spinner-accent settings-saving" role="status" aria-label="Saving" /> : null;
 }
 
 /** What a plugin declares for one setting, as the shared setting renderer draws it. `form` links the control to a configuration form. */
@@ -88,7 +88,7 @@ function ConfigBody({ plugin, group, problem = '', ctx }: { plugin: Plugin; grou
     <>
       {plugin.configProblem ? <p className="errors" role="alert">{plugin.configProblem}</p> : null}
       {basic.length ? controls(basic) : null}
-      {advanced.length ? <details className="xrb-disclosure settings-config-advanced"><summary>Advanced</summary>{controls(advanced)}</details> : null}
+      {advanced.length ? <details className="ds-disclosure settings-config-advanced"><summary>Advanced</summary>{controls(advanced)}</details> : null}
       {problem ? <Help as="p" className="settings-destination-problem">{problem}</Help> : null}
       <p className="errors" id={`${formId}-error`} data-config-error="" role="alert" hidden />
     </>
@@ -102,7 +102,7 @@ function DestinationRow({ plugin, setting, on, divided, ctx }: { plugin: Plugin;
     ? <Badge tone="ok">ready</Badge>
     : <Badge tone="warn" {...tip(status.problem)}>not configured</Badge>;
   return (
-    <section className={`settings-destination${divided ? ' xrb-section-divider' : ''}`} data-destination={setting.key}>
+    <section className={`settings-destination${divided ? ' ds-section-divider' : ''}`} data-destination={setting.key}>
       <div className="settings-destination-head">
         <div className="settings-destination-title"><h2 className="settings-section">{setting.label}</h2>{setting.hint ? <Help>{setting.hint}</Help> : null}</div>
         {chip}
@@ -120,7 +120,7 @@ export function SettingsForm({ plugin, scope, fields, values, divided = false, c
   if (!fields.length) return null;
   let section: string | null = null, hasContent = false;
   const controls: ReactNode[] = fields.map(field => {
-    const heading = field.section && field.section !== section ? <h2 className={`settings-section${hasContent ? ' xrb-section-divider' : ''}`}>{field.section}</h2> : null;
+    const heading = field.section && field.section !== section ? <h2 className={`settings-section${hasContent ? ' ds-section-divider' : ''}`}>{field.section}</h2> : null;
     if (field.section) section = field.section;
     const control = scope === 'settings' && configGroupFields(plugin, field.key).length
       ? <DestinationRow plugin={plugin} setting={field} on={values[field.key] === true} divided={hasContent} ctx={ctx} />
@@ -128,7 +128,7 @@ export function SettingsForm({ plugin, scope, fields, values, divided = false, c
     hasContent = true;
     return <Fragment key={field.key}>{heading}{control}</Fragment>;
   });
-  return <form className={`settings-card-fields${divided ? ' xrb-section-divider' : ''}`} data-plugin-settings={plugin.id} data-settings-scope={scope}>{controls}</form>;
+  return <form className={`settings-card-fields${divided ? ' ds-section-divider' : ''}`} data-plugin-settings={plugin.id} data-settings-scope={scope}>{controls}</form>;
 }
 
 /** Configuration not tied to a runtime setting. */
@@ -153,7 +153,7 @@ export function PluginSettingsCard({ plugin, heading, ctx, onConfigSubmit }: { p
   return (
     <div className={`card settings-plugin-card${plugin.enabled ? '' : ' settings-card-disabled'}`} data-settings-owner={plugin.id}>
       {heading}
-      {plugin.settingsDescription ? <p className="xrb-supporting-text">{plugin.settingsDescription}</p> : null}
+      {plugin.settingsDescription ? <p className="ds-supporting-text">{plugin.settingsDescription}</p> : null}
       <SettingsForm plugin={plugin} scope="settings" fields={runtime} values={plugin.values ?? {}} ctx={ctx} />
       <SettingsForm plugin={plugin} scope="panelSettings" fields={panel} values={plugin.panelValues ?? {}} divided={runtime.length > 0} ctx={ctx} />
       <GeneralConfigBlock plugin={plugin} ctx={ctx} />
@@ -163,7 +163,7 @@ export function PluginSettingsCard({ plugin, heading, ctx, onConfigSubmit }: { p
 }
 
 export function OwnerHeading({ id, title, children }: { id: string; title: string; children?: ReactNode }) {
-  return <div className="settings-owner-heading xrb-card-heading" data-settings-heading={id}><h2>{title}</h2>{children}<SavingSpinner id={id} /></div>;
+  return <div className="settings-owner-heading ds-card-heading" data-settings-heading={id}><h2>{title}</h2>{children}<SavingSpinner id={id} /></div>;
 }
 
 /** The Settings page's section of one plugin: its name, the Not saved label, a saved or disabled chip, and the card. */

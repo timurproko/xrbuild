@@ -6,12 +6,12 @@ export function mount(host) {
   const tab = host.consoleTabs.register({ id: 'recordings', label: 'Recordings' });
   const doc = tab.body.ownerDocument;
   tab.body.classList.add('hand-recorder-library');
-  const remove = doc.createElement('button'); remove.type = 'button'; remove.className = 'xrb-icon-button'; remove.setAttribute('aria-label', 'Delete selected recording'); remove.dataset.tooltip = 'Delete'; remove.innerHTML = host.ui.iconSvg('trash'); tab.toolbar.append(remove);
+  const remove = doc.createElement('button'); remove.type = 'button'; remove.className = 'ds-icon-button'; remove.setAttribute('aria-label', 'Delete selected recording'); remove.dataset.tooltip = 'Delete'; remove.innerHTML = host.ui.iconSvg('trash'); tab.toolbar.append(remove);
   const transport = doc.createElement('template');
   transport.innerHTML = `<button type="button" class="small recorder-play" data-no-tooltip disabled>▶ Play</button>
     <button type="button" class="small recorder-stop" data-no-tooltip disabled>■ Stop</button>
     <div class="recorder-track">
-      <input class="xrb-range recorder-position" type="range" min="0" max="1" step="0.01" value="0" aria-label="Position">
+      <input class="ds-range recorder-position" type="range" min="0" max="1" step="0.01" value="0" aria-label="Position">
       <input class="recorder-handle recorder-in" type="range" min="0" max="1" step="0.01" value="0" aria-label="In point">
       <input class="recorder-handle recorder-out" type="range" min="0" max="1" step="0.01" value="0" aria-label="Out point">
       <span class="recorder-marker recorder-in-marker" aria-hidden="true"><span class="recorder-marker-label">In</span></span>
@@ -134,7 +134,7 @@ export function mount(host) {
     tab.strip.classList.toggle('hand-recorder-transport', hasItems);
     if (hasItems && !tab.strip.firstChild) tab.strip.append(...transportNodes);
     if (!hasItems && tab.strip.firstChild) tab.strip.replaceChildren();
-    position.toggleAttribute('data-xrb-range-fill', !!live);
+    position.toggleAttribute('data-ds-range-fill', !!live);
     position.style.setProperty('--range-progress', live ? `${100 * live.elapsedMs / live.maxMs}%` : '0%');
     if (live) {
       play.disabled = stop.disabled = remove.disabled = true;
@@ -251,7 +251,7 @@ export function mount(host) {
     }
   }
   const stopRun = host.runControls.register(({ element,target,signal,setStatus }) => {
-    const button = doc.createElement('button'); button.type = 'button'; button.className = 'xrb-run-button recorder-record'; button.innerHTML = dot; button.disabled = true;
+    const button = doc.createElement('button'); button.type = 'button'; button.className = 'ds-run-button recorder-record'; button.innerHTML = dot; button.disabled = true;
     button.setAttribute('aria-label', 'Record'); button.setAttribute('aria-pressed', 'false'); button.dataset.tooltip = 'Record'; element.append(button);
     const h={button,target,signal,setStatus};headers.add(h);renderHeaders();
     const click=async()=>{

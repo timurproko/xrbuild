@@ -18,7 +18,7 @@ const knownTab = (saved: string | null) => HANDS_TABS.find(tab => tab.key === sa
 
 function ObjectPosition() {
   return (
-    <div className="xrb-field-label">Object position (mm)
+    <div className="ds-field-label">Object position (mm)
       <span className="hands-xyz">
         {(['x', 'y', 'z'] as const).map(axis => (
           <label key={axis} className="hands-xyz-field"><span>{axis.toUpperCase()}</span>
@@ -36,14 +36,14 @@ export function HandsPage() {
   return (
     <>
       <Header wrap>
-        <h1 className="xrb-brand">XR Build <button id="hands-menu-button" className="xrb-product-menu" type="button" aria-haspopup="menu" aria-expanded="false">Hands</button></h1>
+        <h1 className="ds-brand">XR Build <button id="hands-menu-button" className="ds-product-menu" type="button" aria-haspopup="menu" aria-expanded="false">Hands</button></h1>
         {/* Present and disabled from the first paint; live controls adopt it once loaded. */}
-        <div className="hands-header-run xrb-run-control"><div id="hands-session-actions" className="hands-session-actions" data-panel-run-control>
-          <button type="button" id="hands-start-stop" className="xrb-run-button" aria-label="Start" data-tooltip="Start" disabled>
-            <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="m5 3 7 5-7 5Z" fill="currentColor" /></svg><span className="xrb-visually-hidden">Start</span>
+        <div className="hands-header-run ds-run-control"><div id="hands-session-actions" className="hands-session-actions" data-panel-run-control>
+          <button type="button" id="hands-start-stop" className="ds-run-button" aria-label="Start" data-tooltip="Start" disabled>
+            <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="m5 3 7 5-7 5Z" fill="currentColor" /></svg><span className="ds-visually-hidden">Start</span>
           </button>
-          <button type="button" className="xrb-run-button xrb-run-pause" id="hands-pause" data-run-pause aria-label="Pause" disabled />
-          <span id="hands-live-state" className="xrb-run-status" role="status" data-tone="idle">Ready</span>
+          <button type="button" className="ds-run-button ds-run-pause" id="hands-pause" data-run-pause aria-label="Pause" disabled />
+          <span id="hands-live-state" className="ds-run-status" role="status" data-tone="idle">Ready</span>
         </div></div>
         <span className="spacer" />
         <div id="hands-stats" className="stats-dock" data-header-rates="hands" aria-label="Hands frame rates" />
@@ -53,7 +53,7 @@ export function HandsPage() {
         first={
         <Panel flush id="hands-viewport" className="hands-viewport" aria-label="3D hand view">
           <canvas id="hands-canvas" aria-label="Shared SDK hand view" />
-          <div className="hands-view-tools xrb-controls-small">
+          <div className="hands-view-tools ds-controls-small">
             <div className="dropdown" data-multi="true" data-summary="View" data-options={Object.keys(VIEW_OPTIONS).join('|')} data-labels={JSON.stringify(VIEW_OPTIONS)}>
               <input id="hands-view-options" type="hidden" defaultValue="[]" />
               <button type="button" className="dropdown-btn" aria-haspopup="listbox" aria-expanded="false" aria-label="View options" data-no-tooltip>View</button>
@@ -62,8 +62,8 @@ export function HandsPage() {
             <span className="spacer" />
             <div className="hands-view-stats" />
             {/* Shown only in fullscreen, where the side panel starts hidden; hands-shell.js shows it and keeps its state. */}
-            <button id="hands-sidebar-toggle" type="button" className="xrb-icon-button" aria-label="Show sidebar" aria-controls="hands-panel" aria-expanded="false" data-no-tooltip hidden dangerouslySetInnerHTML={{ __html: iconSvg('sidebar') }} />
-            <button id="hands-fullscreen" type="button" className="xrb-icon-button" data-app-icon="fullscreen" aria-label="Enter fullscreen" data-no-tooltip />
+            <button id="hands-sidebar-toggle" type="button" className="ds-icon-button" aria-label="Show sidebar" aria-controls="hands-panel" aria-expanded="false" data-no-tooltip hidden dangerouslySetInnerHTML={{ __html: iconSvg('sidebar') }} />
+            <button id="hands-fullscreen" type="button" className="ds-icon-button" data-app-icon="fullscreen" aria-label="Enter fullscreen" data-no-tooltip />
           </div>
           <div className="hands-view-run" aria-label="Hand session" />
           <DisplayWidget />
@@ -74,32 +74,32 @@ export function HandsPage() {
         <Panel id="hands-panel" className="hands-panel" aria-label="Hand setup and adjustments">
           {/* Present from the first paint; the adjustment editor adopts these tabs when it loads. */}
           <HandsTabs selected={tab} />
-          <div id="hands-setup" className="xrb-sidebar-content xrb-stack hands-source" hidden={tab !== 'setup'}>
-            <form id="hands-form" className="xrb-stack">
-              <label className="xrb-field-label" htmlFor="hands-provider">Skeleton provider<select id="hands-provider" name="provider" aria-label="Skeleton provider" disabled /></label>
-              <label className="xrb-field-label" htmlFor="hands-animation" id="hands-animation-field" hidden>Animation
+          <div id="hands-setup" className="ds-sidebar-content ds-stack hands-source" hidden={tab !== 'setup'}>
+            <form id="hands-form" className="ds-stack">
+              <label className="ds-field-label" htmlFor="hands-provider">Skeleton provider<select id="hands-provider" name="provider" aria-label="Skeleton provider" disabled /></label>
+              <label className="ds-field-label" htmlFor="hands-animation" id="hands-animation-field" hidden>Animation
                 <select id="hands-animation" aria-label="Synthetic hands animation">{ANIMATIONS.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select>
               </label>
-              <label className="xrb-field-label" htmlFor="hands-object">Object
+              <label className="ds-field-label" htmlFor="hands-object">Object
                 <select id="hands-object" aria-label="Object">{OBJECTS.map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select>
               </label>
               <ObjectPosition />
-              <div className="xrb-field-label">Grid
+              <div className="ds-field-label">Grid
                 <span className="hands-number-row">
                   <input type="number" id="hands-grid-opacity" aria-label="Grid opacity" min={0} max={1} step={0.01} />
-                  <input className="xrb-range" type="range" id="hands-grid-opacity-range" aria-label="Grid opacity slider" min={0} max={1} step={0.01} />
-                  <span className="xrb-inline-icons"><button type="button" id="hands-grid-color" className="xrb-swatch" aria-label="Choose grid color" aria-haspopup="dialog" /></span>
+                  <input className="ds-range" type="range" id="hands-grid-opacity-range" aria-label="Grid opacity slider" min={0} max={1} step={0.01} />
+                  <span className="ds-inline-icons"><button type="button" id="hands-grid-color" className="ds-swatch" aria-label="Choose grid color" aria-haspopup="dialog" /></span>
                 </span>
               </div>
             </form>
             <p id="hands-message" className="field-error" role="alert" hidden />
-            <div className="xrb-button-row" id="hands-source-recovery" hidden><button id="hands-source-retry" className="small" type="button">Retry</button><button id="hands-source-discard" className="small" type="button" hidden>Use saved</button></div>
+            <div className="ds-button-row" id="hands-source-recovery" hidden><button id="hands-source-retry" className="small" type="button">Retry</button><button id="hands-source-discard" className="small" type="button" hidden>Use saved</button></div>
           </div>
-          <div id="hands-post-panel" className="xrb-sidebar-content xrb-stack hands-layers" data-tab-panel="post" hidden={tab !== 'post'} />
-          <div id="hands-adjustments-root" className="xrb-sidebar-content xrb-stack" hidden />
+          <div id="hands-post-panel" className="ds-sidebar-content ds-stack hands-layers" data-tab-panel="post" hidden={tab !== 'post'} />
+          <div id="hands-adjustments-root" className="ds-sidebar-content ds-stack" hidden />
         </Panel>
         } />
-      <div id="hands-menu" className="menu xrb-menu panel-menu" role="menu" aria-label="XR Build navigation" hidden />
+      <div id="hands-menu" className="menu ds-menu panel-menu" role="menu" aria-label="XR Build navigation" hidden />
     </>
   );
 }

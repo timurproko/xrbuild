@@ -1,9 +1,9 @@
 // The design tokens as the stylesheet declares them: name, what each maps to per theme, and the value in use now.
 const root = document.documentElement;
 const TIERS = {
-  colour: ['Colour palettes and alphas', /^--xrb-(palette-|alpha-|white$|black$|gradient-)/],
-  scales: ['Space, type, radius, opacity, motion, layers and elevation', /^--xrb-(space-\d|font-|line-height-|radius-|opacity-|duration-|ease-|z-|shadow-(thumb|popover|overlay|drawer|inset|pressed|hairline)$)/],
-  semantic: ['Semantic tokens', /^--xrb-(surface-|text-|border-|interactive|focus-|selection-|success|warning|error|info|rebuild|test|chart-|switch-|label-|disabled-|space-(field|stack|section)|shadow-(selected|ring|thumb-hover|focus-offset|chosen|halo-|drop-))/],
+  colour: ['Colour palettes and alphas', /^--ds-(palette-|alpha-|white$|black$|gradient-)/],
+  scales: ['Space, type, radius, opacity, motion, layers and elevation', /^--ds-(space-\d|font-|line-height-|radius-|opacity-|duration-|ease-|z-|shadow-(thumb|popover|overlay|drawer|inset|pressed|hairline)$)/],
+  semantic: ['Semantic tokens', /^--ds-(surface-|text-|border-|interactive|focus-|selection-|success|warning|error|info|rebuild|test|chart-|switch-|label-|disabled-|space-(field|stack|section)|shadow-(selected|ring|thumb-hover|focus-offset|chosen|halo-|drop-))/],
   aliases: ['Aliases for scripts and plugins', /^--(bg|surface|surface-2|log-bg|fg|muted|on-accent|line|field-hover-line|accent|accent-soft|scrim|switch-thumb|ok|ok-soft|warn|warn-soft|err|err-soft|update|update-soft|rebuild|rebuild-soft|test|test-soft|chart-violet|c-[a-z0-9-]+|font-sans|font-mono)$/],
 };
 const STATES = { colour: ['colour'], scales: ['scales'], semantic: ['semantic', 'aliases'], component: ['component'] };
@@ -52,8 +52,8 @@ function sample(name, value) {
   return box;
 }
 function table(title, names) {
-  const section = el('section', 'card xrb-stack');
-  section.append(el('h2', 'xrb-section-label', `${title} (${names.length})`));
+  const section = el('section', 'card ds-stack');
+  section.append(el('h2', 'ds-section-label', `${title} (${names.length})`));
   const grid = el('div', 'design-token-grid');
   for (const label of ['Token', 'Light', 'Dark', 'In use']) grid.append(el('span', 'design-token-head', label));
   for (const name of names) {

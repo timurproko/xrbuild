@@ -1,4 +1,3 @@
-// Conservative, explicit reclamation: working generations and package stores of other lock files, never published
 // runtime snapshots or the store of the current lock file. Below it, the automatic bounded retention of generated
 // output (workspace-output-retention.ts) is scheduled: after a producer commits, on the last lease release and once
 // after panel readiness, asynchronously and never as part of the producer's or the panel's own result.

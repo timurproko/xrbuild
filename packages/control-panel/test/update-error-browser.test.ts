@@ -8,7 +8,7 @@ import { freePort } from '../src/host-runner.ts';
 import { sleep, withBrowser } from './browser-fixture.ts';
 import { BROWSER_STARTUP_MS } from './browser-launch.ts';
 
-const dialog = 'dialog[data-xrb-error-dialog][open]';
+const dialog = 'dialog[data-ds-error-dialog][open]';
 const files = Array.from({ length: 28 }, (_, index) => `src/machine-dependent-setting-${index + 1}.ts`);
 const failed = { kind: 'update', state: 'failed', error: 'Workspace updated; core needs attention', lines: ['short log tail only'], result: {
   state: 'failed', restartRequired: true,
@@ -42,9 +42,9 @@ test('failed Update uses the shared error dialog with the full clipboard diagnos
     assert.equal(await evaluate(sized), true, 'the panel-only stylesheet bounds the dialog');
     const details = await evaluate(`document.querySelector('${dialog} [data-error-details]').textContent`);
     const state = await evaluate(`(()=>{const d=document.querySelector('${dialog}'),p=d.querySelector('[data-error-message]'),log=d.querySelector('pre');return {
-      title:d.querySelector('h3').textContent, message:p.textContent, tooltip:!!p.closest('[title],[data-tooltip],[data-xrb-tooltip-title]'),
-      focus:document.activeElement.textContent, buttons:[...d.querySelectorAll('.xrb-dialog-actions button:not([hidden])')].map(b=>b.textContent),
-      scrollable:log.scrollHeight>log.clientHeight, old:!!document.querySelector('[data-xrb-rebuild-dialog][open]')};})()`);
+      title:d.querySelector('h3').textContent, message:p.textContent, tooltip:!!p.closest('[title],[data-tooltip],[data-ds-tooltip-title]'),
+      focus:document.activeElement.textContent, buttons:[...d.querySelectorAll('.ds-dialog-actions button:not([hidden])')].map(b=>b.textContent),
+      scrollable:log.scrollHeight>log.clientHeight, old:!!document.querySelector('[data-ds-rebuild-dialog][open]')};})()`);
     assert.deepEqual(state, { title: 'Update needs attention', message: 'Local changes in the core would be overwritten. Reconcile them, then retry.', tooltip: false, focus: 'Close', buttons: ['Close', 'Retry', 'Restart'], scrollable: true, old: false });
     await evaluate(`import('/error-dialog.js').then(({showErrorDialog}) => { showErrorDialog({ title: 'Something went wrong',
       message: 'Apps could not refresh.', details: 'HTTP 500: project inventory' }); })`);
@@ -55,7 +55,7 @@ test('failed Update uses the shared error dialog with the full clipboard diagnos
     assert.doesNotMatch(details, /short log tail only|…/);
     const copy = await evaluate(`(()=>{const r=document.querySelector('${dialog} [data-error-copy]').getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2};})()`);
     for (const type of ['mousePressed', 'mouseReleased']) await send('Input.dispatchMouseEvent', { type, ...copy, button: 'left', clickCount: 1 });
-    for (let i = 0; i < 50 && !await evaluate(`!!document.querySelector('${dialog} .xrb-copy-pill.is-shown')`); i++) await sleep(20);
+    for (let i = 0; i < 50 && !await evaluate(`!!document.querySelector('${dialog} .ds-copy-pill.is-shown')`); i++) await sleep(20);
     const copied = await evaluate('navigator.clipboard.readText()');
     assert.equal(copied.replace(/\r\n/g, '\n'), details);
     await evaluate(`document.querySelector('${dialog} [data-error-close]').click()`);
@@ -68,8 +68,8 @@ test('failed Update uses the shared error dialog with the full clipboard diagnos
     assert.equal(await evaluate(`!!document.querySelector('${dialog}') || __updatePosts!==1`), false);
     await evaluate('__start()');
     await evaluate(`__retrySucceeds = true; const retry=document.querySelector('${dialog} [data-error-retry]'); retry.click(); retry.click();`);
-    for (let i = 0; i < 100 && !await evaluate(`document.querySelector('[data-xrb-rebuild-dialog][open] [data-xrb-rebuild-title]')?.textContent === 'Updated successfully'`); i++) await sleep(30);
-    assert.equal(await evaluate(`document.querySelector('[data-xrb-rebuild-dialog][open] [data-xrb-rebuild-title]')?.textContent`), 'Updated successfully');
+    for (let i = 0; i < 100 && !await evaluate(`document.querySelector('[data-ds-rebuild-dialog][open] [data-ds-rebuild-title]')?.textContent === 'Updated successfully'`); i++) await sleep(30);
+    assert.equal(await evaluate(`document.querySelector('[data-ds-rebuild-dialog][open] [data-ds-rebuild-title]')?.textContent`), 'Updated successfully');
     assert.equal(await evaluate('__updatePosts'), 3, 'one Retry, no duplicate start');
   });
 });
@@ -80,7 +80,7 @@ for (const holdStart of [false, true]) test(`dismissing Update Retry during a st
   app.panel.remoteUpdates.git = async () => ({ code: 1, output: '' });
   await new Promise<void>(resolve => app.server.listen(app.port, '127.0.0.1', resolve));
   onTeardown(t, () => app.close());
-  const progress = '[data-xrb-rebuild-dialog][open]';
+  const progress = '[data-ds-rebuild-dialog][open]';
   await withBrowser(async ({ navigate, evaluate }) => {
     await navigate(app.url, '!!document.xrbStatusBar');
     const until = async (condition: string, label: string) => {
@@ -110,7 +110,7 @@ for (const holdStart of [false, true]) test(`dismissing Update Retry during a st
     const stalled = holdStart ? 'window.acknowledgeRetry' : 'window.finishRetry';
     await until(`!!${stalled} && !!document.querySelector('${progress}')`, 'Retry progress opens before the held response');
     assert.equal(await evaluate(`!!document.querySelector('${dialog}')`), false, 'the queued error does not cover progress');
-    await evaluate(`document.querySelector('${progress} [data-xrb-rebuild-x]').click()`);
+    await evaluate(`document.querySelector('${progress} [data-ds-rebuild-x]').click()`);
     await until(`document.querySelector('${dialog} [data-error-title]')?.textContent==='Apps could not refresh'`, 'the Apps notice opens while the Retry read is held');
     assert.equal(await evaluate(`document.querySelector('${dialog} [data-error-details]').textContent`), 'HTTP 500: project inventory');
     if (holdStart) {
@@ -120,7 +120,7 @@ for (const holdStart of [false, true]) test(`dismissing Update Retry during a st
       assert.equal(await evaluate(`document.activeElement.matches('${dialog} [data-error-close]')`), true, 'the Apps notice retains focus');
     }
     await evaluate('window.finishRetry()');
-    await until(`document.querySelector('[data-xrb-rebuild-title]').textContent==='Updated successfully'`, 'the job can finish after progress is dismissed');
+    await until(`document.querySelector('[data-ds-rebuild-title]').textContent==='Updated successfully'`, 'the job can finish after progress is dismissed');
     assert.equal(await evaluate(`document.querySelector('${dialog} [data-error-title]').textContent`), 'Apps could not refresh', 'the late job status does not replace the current notice');
     assert.deepEqual(await evaluate('[updatePosts,cancelPosts]'), [2, 0]);
   });
@@ -142,14 +142,14 @@ for (const outcome of ['job failed', 'start refused', 'dismissed before refusal'
   app.panel.remoteUpdates.git = async () => ({ code: 1, output: '' });
   await new Promise<void>(resolve => app.server.listen(app.port, '127.0.0.1', resolve));
   onTeardown(t, () => app.close());
-  const checklist = '[data-desktop-setup][open]', progress = '[data-xrb-rebuild-dialog][open]';
+  const checklist = '[data-desktop-setup][open]', progress = '[data-ds-rebuild-dialog][open]';
   await withBrowser(async ({ navigate, evaluate }) => {
     await navigate(app.url, '!!document.xrbStatusBar');
     const until = async (condition: string, label: string) => {
       for (let i = 0; i < 100; i++) { if (await evaluate(condition)) return; await sleep(30); }
       assert.fail(label);
     };
-    const start = '#run-dock button.xrb-run-button';
+    const start = '#run-dock button.ds-run-button';
     if (withRun) {
       await evaluate(`document.querySelector('[data-id="fixture-app"]').click()`);
       await until(`document.querySelector('${start}')?.disabled===false`, 'the Apps Run button is enabled');
@@ -191,13 +191,13 @@ for (const outcome of ['job failed', 'start refused', 'dismissed before refusal'
         return realFetch(url,init);
       };
     }`);
-    const progressTitle = `document.querySelector('${progress} [data-xrb-rebuild-title]')?.textContent`;
+    const progressTitle = `document.querySelector('${progress} [data-ds-rebuild-title]')?.textContent`;
     if (runBeforeUpdate) {
       await evaluate(`document.querySelector('${start}').click()`);
       if (refuseRunStart) await until('!!window.refuseRun', 'the Run POST is held');
       else {
         await until(`!!window.answerRunStatus && ${progressTitle}==='Preparing to run'`, 'Run progress is visible and its status request is held');
-        await evaluate(`document.querySelector('${progress} [data-xrb-rebuild-x]').click()`);
+        await evaluate(`document.querySelector('${progress} [data-ds-rebuild-x]').click()`);
       }
     }
     await evaluate(`void (window.updateWork=import('/rebuild-dialog.js').then(({updateInPlace})=>updateInPlace(location.origin)))`);
@@ -212,7 +212,7 @@ for (const outcome of ['job failed', 'start refused', 'dismissed before refusal'
     assert.equal(await evaluate(`!!document.querySelector('${progress}')`), true, 'confirmation opens fresh progress');
     const dismissed = outcome === 'dismissed before refusal' || runAfterUpdate;
     if (dismissed) {
-      await evaluate(`document.querySelector('${progress} [data-xrb-rebuild-x]').click()`);
+      await evaluate(`document.querySelector('${progress} [data-ds-rebuild-x]').click()`);
       assert.equal(await evaluate(`!!document.querySelector('${progress}')`), false);
       if (runAfterUpdate) {
         await evaluate(`document.querySelector('${start}').click()`);

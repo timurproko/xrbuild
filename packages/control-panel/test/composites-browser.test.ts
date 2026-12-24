@@ -58,7 +58,7 @@ test('the progress dialog orders its buttons Cancel, Retry, Restart, Close in ev
     // Only a running job hides its finished-state buttons; the stylesheet blanks them while a dialog is building.
     const shown = await browser.evaluate(`[...document.querySelectorAll('[data-case-row]')].map(row => [row.dataset.caseRow, [...row.querySelectorAll('.ask-buttons button')].filter(b => getComputedStyle(b).visibility === 'visible' && !b.hidden).map(b => b.textContent)])`);
     assert.deepEqual(shown, [['running', ['Cancel']], ['done', ['Close']], ['failed', ['Retry', 'Close']], ['restart', ['Restart', 'Close']]]);
-    assert.deepEqual(await browser.evaluate(`[...document.querySelectorAll('[data-case-row] .xrb-progress-status-icon')].map(icon => icon.dataset.state)`), ['running', 'done', 'failed', 'done']);
+    assert.deepEqual(await browser.evaluate(`[...document.querySelectorAll('[data-case-row] .ds-progress-status-icon')].map(icon => icon.dataset.state)`), ['running', 'done', 'failed', 'done']);
   });
 });
 
@@ -66,9 +66,9 @@ test('each dialog shell draws one corner close button', { skip, timeout: 90000 }
   const base = await panelUrl(t);
   await withBrowser(async browser => {
     await open(browser, base, 'dialogs');
-    assert.deepEqual(await browser.evaluate(`[...document.querySelectorAll('dialog')].map(d => [d.getAttribute('aria-label'), d.querySelectorAll('.xrb-dialog-close').length, d.querySelectorAll('.xrb-dialog-close-corner').length])`),
+    assert.deepEqual(await browser.evaluate(`[...document.querySelectorAll('dialog')].map(d => [d.getAttribute('aria-label'), d.querySelectorAll('.ds-dialog-close').length, d.querySelectorAll('.ds-dialog-close-corner').length])`),
       [['Dialog', 1, 1], ['Form dialog', 1, 1], ['Setup header', 2, 0], ['Session closed', 0, 0]]);
-    assert.equal(await browser.evaluate(`!!document.querySelector('dialog[aria-label="Form dialog"] .xrb-dialog-close svg')`), true, 'the app icon script draws the form dialog close icon');
+    assert.equal(await browser.evaluate(`!!document.querySelector('dialog[aria-label="Form dialog"] .ds-dialog-close svg')`), true, 'the app icon script draws the form dialog close icon');
   });
 });
 

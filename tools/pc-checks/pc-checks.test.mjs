@@ -218,7 +218,7 @@ async function standInWorkspace(t, { without = [], flags = [], withoutBenchExe =
 /** A panel answering the routes the turn check reads: ping, the run state (no app running) and the host it runs. */
 async function standInPanel(t, { workspace, host }) {
   const server = http.createServer((req, res) => {
-    const body = { '/api/ping': { app: 'xrb-control-panel', workspace }, '/api/run/state': { phase: 'idle' }, '/api/host': host }[req.url];
+    const body = { '/api/ping': { app: 'ds-control-panel', workspace }, '/api/run/state': { phase: 'idle' }, '/api/host': host }[req.url];
     res.writeHead(body ? 200 : 404, { 'content-type': 'application/json' });
     res.end(JSON.stringify(body ?? { error: 'not found' }));
   });
@@ -525,7 +525,7 @@ test('the scene check ends with a clear message, and starts nothing, for an app 
   const server = http.createServer((req, res) => {
     requests.push(`${req.method} ${req.url}`);
     const body = {
-      '/api/ping': { app: 'xrb-control-panel', workspace: 'C:/xrb' },
+      '/api/ping': { app: 'ds-control-panel', workspace: 'C:/xrb' },
       '/api/projects': { projects: [{ id: 'apps/launcher', manifest: { name: 'Launcher', appSettings: [] } }] },
       '/api/run/state': { phase: 'idle' },
     }[req.url];

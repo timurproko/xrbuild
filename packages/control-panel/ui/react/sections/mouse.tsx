@@ -9,7 +9,7 @@ function Mouse({ model }: SectionProps) {
     <div className="settings-grid">
       <div className="cursor-first">
         <SelectField label="Cursor" {...cursor} />
-        <div className="xrb-field-label cursor-preview-field" aria-hidden="true">
+        <div className="ds-field-label cursor-preview-field" aria-hidden="true">
           <span className="cursor-preview-spacer">&nbsp;</span>
           <span className="cursor-preview" data-cursor-preview={preview.shown} {...tip(preview.title)}>
             <span className="cursor-preview-mark">{preview.image ? <img src={preview.image.src} data-ratio={preview.image.ratio} alt="" /> : null}</span>

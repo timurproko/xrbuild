@@ -53,7 +53,7 @@ export function requestOwner(pipe, target, root, verify = verifiedPeer) {
       void (async () => {
         try {
           const message = JSON.parse(input.split('\n')[0]);
-          if (message.app !== 'xrb-startup' || canonical(message.core) !== canonical(root) || !await verify(message.pid, root)) throw Error('Unverified startup owner; no process was stopped.');
+          if (message.app !== 'ds-startup' || canonical(message.core) !== canonical(root) || !await verify(message.pid, root)) throw Error('Unverified startup owner; no process was stopped.');
           const url = new URL(message.url);
           if (url.protocol !== 'http:' || url.hostname !== '127.0.0.1' || url.username || url.password || url.pathname !== '/' || url.search) throw Error('Invalid local startup destination');
           if (message.kind === 'panel') {
@@ -75,7 +75,7 @@ export async function createCoordinator(options = {}) {
   const system = path.join(productRoot, 'packages/control-panel/ui');
   const sessions = new Map(), tokens = new Map(); let installation = null, closeTimer, closing = false;
   const timeout = options.startTimeout ?? 120000;
-  const envelope = value => ({app:'xrb-startup',core:root,pid:process.pid,...value});
+  const envelope = value => ({app:'ds-startup',core:root,pid:process.pid,...value});
   const panelUrl = s => `http://127.0.0.1:${s.target.port}/`;
   const active = s => ['checking','installing','starting','closing'].includes(s.state);
   const update = (s, state, message, title = null) => { s.state = state; s.message = redact(message); s.title = title; log.write(message); };
@@ -90,7 +90,7 @@ export async function createCoordinator(options = {}) {
     if (a.state !== b.state) return false;
     if (a.holder || b.holder) { if (!sameHolder(a.holder, b.holder)) return false; }
     if (a.state === 'foreign') return !!a.holder;
-    return a.state === 'xrb-other' && ['repo','workspace','projects'].every(k => canonical(a[k]) === canonical(b[k]));
+    return a.state === 'ds-other' && ['repo','workspace','projects'].every(k => canonical(a[k]) === canonical(b[k]));
   }
   function ask(s, found, reason) {
     s.conflict = found;
@@ -104,7 +104,7 @@ export async function createCoordinator(options = {}) {
     if (found.state === 'foreign') {
       if (!confirmed) return ask(s, found, `Port ${s.target.port} is used by ${found.holder?.name || 'an unidentified program'} (process ${found.holder?.pid ?? 'unknown'}). Stopping it may interrupt its work.`);
       await deps.stop(s.target.port, found.holder);
-    } else if (found.state === 'xrb-other') {
+    } else if (found.state === 'ds-other') {
       // A new listener must not inherit a quit request or a prior confirmation.
       const current = await deps.probe(s.target, root);
       if (!sameOccupant(found, current)) throw Error('The port holder changed before closing. Retry to check it again; no process was stopped.');
@@ -112,15 +112,15 @@ export async function createCoordinator(options = {}) {
       if (result.needsConfirm) return ask(s, found, result.reason);
     } else throw Error('Cannot identify the panel port holder. No process was stopped.');
     s.conflict = null;
-    update(s, 'closing', `Waiting for port ${s.target.port} to free up…`, found.state === 'xrb-other' ? 'Closing the other XR Build' : 'Stopping the other program');
-    const deadline = Date.now() + (found.state === 'xrb-other' ? options.quitTimeout ?? 30000 : options.stopTimeout ?? 5000);
+    update(s, 'closing', `Waiting for port ${s.target.port} to free up…`, found.state === 'ds-other' ? 'Closing the other XR Build' : 'Stopping the other program');
+    const deadline = Date.now() + (found.state === 'ds-other' ? options.quitTimeout ?? 30000 : options.stopTimeout ?? 5000);
     while (Date.now() < deadline) {
       const current = await deps.probe(s.target, root);
       if (current.state === 'free' || current.state === 'matching') return true;
       if (current.holder && !sameHolder(found.holder, current.holder)) throw Error('Another process took the port while closing. Retry to check it again.');
       await sleep(options.pollInterval ?? 200);
     }
-    if (found.state !== 'xrb-other') throw Error('The other program still holds the port. Retry to check it again.');
+    if (found.state !== 'ds-other') throw Error('The other program still holds the port. Retry to check it again.');
     // Only the process that accepted quit may be forcibly closed after the grace period.
     await deps.stop(s.target.port, found.holder);
     const until = Date.now() + (options.stopTimeout ?? 5000);

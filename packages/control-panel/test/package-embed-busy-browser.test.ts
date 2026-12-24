@@ -46,7 +46,7 @@ test('Embedded spins while its choice saves and ignores presses until it is save
       await until(`!!window.__releaseManifest`);
       assert.equal(await evaluate(`${pill}.getAttribute('aria-busy')`), 'true', 'the pill is busy while its choice saves');
       assert.equal(await evaluate(`getComputedStyle(${pill}).pointerEvents`), 'none', 'it takes no pointer press while busy');
-      assert.equal(await evaluate(`getComputedStyle(${pill}, '::before').animationName`), 'xrb-spin', 'a spinner stands in for its box');
+      assert.equal(await evaluate(`getComputedStyle(${pill}, '::before').animationName`), 'ds-spin', 'a spinner stands in for its box');
       assert.equal(await evaluate(`document.querySelector('#act-embed').checked`), false, 'the new choice is shown at once');
       // A second press that still reaches the box (keyboard) is undone, not saved.
       await evaluate(`document.querySelector('#act-embed').click()`);

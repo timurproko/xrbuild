@@ -3,10 +3,10 @@ import {panelOrigin,managedToolDestination} from './navigation.js';
 const idPattern=/^[a-z][a-z0-9-]{0,47}$/;
 const pathIdentity=value=>typeof value==='string'?( /^[a-z]:[\\/]/i.test(value)?value.replaceAll('\\','/').toLowerCase():value):null;
 export function samePanelIdentity(before,after){
-  return before?.app==='xrb-control-panel'&&after?.app==='xrb-control-panel'
+  return before?.app==='ds-control-panel'&&after?.app==='ds-control-panel'
     &&['repo','workspace','projects'].every(key=>pathIdentity(before[key])!==null&&pathIdentity(before[key])===pathIdentity(after[key]));
 }
-const validPing=ping=>ping?.app==='xrb-control-panel'&&typeof ping.instanceId==='string'&&!!ping.instanceId
+const validPing=ping=>ping?.app==='ds-control-panel'&&typeof ping.instanceId==='string'&&!!ping.instanceId
   &&['repo','workspace','projects'].every(key=>typeof ping[key]==='string'&&!!ping[key]);
 
 /** User navigation may recover stale code, but never force work down, install tools, or follow another workspace. */
@@ -48,7 +48,7 @@ export async function recoverManagedTool({toolId,origin=location.origin,request=
         let result;try{result=await post('/api/restart',{confirm:false,ifIdle:true,expectedInstanceId:ping.instanceId});}catch{restarting=true;await pause(250);continue;}
         if(result.status===409&&result.body.details?.retryWhenIdle===true){try{store.removeItem(key);}catch{}onStatus('Waiting for current work to finish…');await pause(500);continue;}
         if(!result.ok)return finish('blocked','The panel could not refresh safely. Return to Apps.');
-        if(result.body.instanceId!==ping.instanceId||!samePanelIdentity(ping,{app:'xrb-control-panel',...result.body}))return finish('blocked','The panel identity changed. Return to Apps.');
+        if(result.body.instanceId!==ping.instanceId||!samePanelIdentity(ping,{app:'ds-control-panel',...result.body}))return finish('blocked','The panel identity changed. Return to Apps.');
         restarting=true;
       }else if((status.state==='error'||status.state==='idle')&&!retried){
         retried=true;onStatus('Preparing the tool…');await post(`/api/tools/${encodeURIComponent(toolId)}/retry`);

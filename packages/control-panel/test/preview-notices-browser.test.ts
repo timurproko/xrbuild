@@ -91,7 +91,7 @@ test('browser previews reuse isolated shared toasts with dismissal, replacement 
   try {
     await withBrowser(async ({ navigate, evaluate, send }) => {
       const root = `document.querySelector('[data-preview-notices]')?.shadowRoot`;
-      const toast = `${root}?.querySelector('.xrb-toast:not([data-leaving])')`;
+      const toast = `${root}?.querySelector('.ds-toast:not([data-leaving])')`;
       for (const wrapped of [false, true]) {
         const target = `${origin}/preview/notice/`;
         const url = wrapped ? `${origin}/fullscreen-preview.html?${new URLSearchParams({ route: '/preview/notice/', token: 'notice-test-token' })}#${target}` : target;
@@ -100,7 +100,7 @@ test('browser previews reuse isolated shared toasts with dismissal, replacement 
         const app = async (expression: string) => evaluate(wrapped ? `document.querySelector('#preview').contentWindow.eval(${JSON.stringify(expression)})` : expression);
         for (let i = 0; i < 50 && !await app(`!!${toast}`); i++) await sleep(50);
         assert.equal(await app(`${toast}.querySelector('strong').textContent`), 'Hand unavailable');
-        assert.equal(await app(`${toast}.querySelector('.xrb-toast-body > span').textContent`), 'WebXR is not supported in this browser.');
+        assert.equal(await app(`${toast}.querySelector('.ds-toast-body > span').textContent`), 'WebXR is not supported in this browser.');
         assert.equal(await app(`document.querySelector('p[role="status"]') === null`), true, 'the bar is absent');
         assert.equal(await app(`getComputedStyle(document.body).backgroundColor`), 'rgb(10, 20, 30)', 'app styles are untouched');
         assert.equal(await app(`getComputedStyle(document.querySelector('#app')).margin`), '31px');
@@ -119,7 +119,7 @@ test('browser previews reuse isolated shared toasts with dismissal, replacement 
         assert.equal(await app(`!!${toast}`), false, 'the X is actually clickable over the app');
         await app(`runtime.showHandProblem('Hand provider failed: permission denied');runtime.showHandProblem('Hands profile: invalid settings',true)`);
         await sleep(100);
-        assert.equal(await app(`${root}.querySelectorAll('.xrb-toast').length`), 1, 'rapid notices replace, not stack');
+        assert.equal(await app(`${root}.querySelectorAll('.ds-toast').length`), 1, 'rapid notices replace, not stack');
         assert.equal(await app(`${toast}.querySelector('strong').textContent`), 'Hands profile');
         await app(`runtime.handProblemNotice.remove()`);
         assert.equal(await app(`!!${toast}`), false, 'clearing a runtime notice removes its toast');
@@ -174,7 +174,7 @@ test('managed separate dev-origin iframe relays early notices, dismissal and rem
         assert.fail(expression);
       };
       const root = `document.querySelector('[data-preview-notices]')?.shadowRoot`;
-      const toast = `${root}?.querySelector('.xrb-toast:not([data-leaving])')`;
+      const toast = `${root}?.querySelector('.ds-toast:not([data-leaving])')`;
       const command = async (action: string) => {
         await evaluate(`window.fixtureState=null;document.querySelector('#preview').contentWindow.postMessage({type:'notice-fixture-command',action:${JSON.stringify(action)}},${JSON.stringify(devOrigin)})`);
         await until('!!window.fixtureState');
@@ -182,8 +182,8 @@ test('managed separate dev-origin iframe relays early notices, dismissal and rem
       await navigate(wrapper, '!!window.fixtureState');
       await until(`!!${toast}`);
       assert.equal(await evaluate(`${toast}.querySelector('strong').textContent`), 'Hand provider failed');
-      assert.equal(await evaluate(`${toast}.querySelector('.xrb-toast-body > span').textContent`), 'early replacement');
-      assert.equal(await evaluate(`${root}.querySelectorAll('.xrb-toast').length`), 1, 'early replacement does not stack while CSS loads');
+      assert.equal(await evaluate(`${toast}.querySelector('.ds-toast-body > span').textContent`), 'early replacement');
+      assert.equal(await evaluate(`${root}.querySelectorAll('.ds-toast').length`), 1, 'early replacement does not stack while CSS loads');
       assert.deepEqual(await evaluate('fixtureState'), { type: 'notice-fixture-state', bar: false, host: false, background: 'rgb(10, 20, 30)', margin: '31px' });
       assert.equal(await evaluate('document.querySelector("#preview").src'), target.href, 'the iframe really targets the separate dev server');
       const rect = await evaluate(`${toast}.querySelector('button').getBoundingClientRect().toJSON()`);
@@ -197,7 +197,7 @@ test('managed separate dev-origin iframe relays early notices, dismissal and rem
       await evaluate(`(()=>{const base={type:'app-preview-notice',route:${JSON.stringify(route)},token:${JSON.stringify(token)},session:${JSON.stringify(session)},id:'untrusted',message:'Forged notice'};for(const extra of [{token:'wrong'},{session:'old'},{route:'/preview/other/'}])dispatchEvent(new MessageEvent('message',{source:document.querySelector('#preview').contentWindow,origin:${JSON.stringify(devOrigin)},data:{...base,...extra}}));dispatchEvent(new MessageEvent('message',{source:window,origin:${JSON.stringify(devOrigin)},data:base}));dispatchEvent(new MessageEvent('message',{source:document.querySelector('#preview').contentWindow,origin:'http://localhost:1',data:base}));dispatchEvent(new MessageEvent('message',{source:document.querySelector('#preview').contentWindow,origin:${JSON.stringify(devOrigin)},data:{...base,message:null}}));})()`);
       await sleep(100);
       assert.equal(await evaluate(`${toast}.querySelector('strong').textContent`), 'Hands profile');
-      assert.equal(await evaluate(`${root}.querySelectorAll('.xrb-toast').length`), 1);
+      assert.equal(await evaluate(`${root}.querySelectorAll('.ds-toast').length`), 1);
       await command('clear'); await until(`!${toast}`);
       await command('replace-clear'); await sleep(150);
       assert.equal(await evaluate(`!!${toast}`), false, 'immediate removal cannot be resurrected by asynchronous rendering');

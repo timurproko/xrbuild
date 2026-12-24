@@ -4,7 +4,7 @@ import { join } from './types.ts';
 /** The chevron that folds a card or a list section; only it toggles, and the owner keeps the choice. */
 export function CollapseButton({ name, controls, collapsed, onToggle, label }: { name: string; controls: string; collapsed: boolean; onToggle(): void; label: string }) {
   return (
-    <button type="button" className="xrb-icon-button card-collapse" data-collapse={name} aria-controls={controls} aria-expanded={!collapsed}
+    <button type="button" className="ds-icon-button card-collapse" data-collapse={name} aria-controls={controls} aria-expanded={!collapsed}
       aria-label={`${collapsed ? 'Expand' : 'Collapse'} ${label}`} data-tooltip={collapsed ? 'Expand' : 'Collapse'}
       onClick={onToggle}><span className="card-chevron" aria-hidden="true" /></button>
   );
@@ -30,7 +30,7 @@ export function Card({ as: Tag = 'section', className, collapsible, collapsed, c
 
 /** A card's heading row: the title, then what the owner puts on it (tabs, actions, the chevron). */
 export function CardHeading({ className, children, ...rest }: HTMLAttributes<HTMLDivElement>) {
-  return <div {...rest} className={join('xrb-card-heading', className)} data-collapse-heading="">{children}</div>;
+  return <div {...rest} className={join('ds-card-heading', className)} data-collapse-heading="">{children}</div>;
 }
 
 export interface CollapsibleProps {

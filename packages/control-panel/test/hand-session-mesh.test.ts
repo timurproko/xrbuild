@@ -40,7 +40,7 @@ async function fixture(t: any) {
   };
   panel.nativeProviders = async () => ({ providers: [{ name: 'simulated', role: 'input', builtin: true, path: null, version: '1', description: 'fake' }], rejected: [], error: null });
   const call = async (action: string, body: object = {}, owner = '') => {
-    const r = await fetch(origin + '/api/hands/session' + action, { method: 'POST', headers: { origin, 'sec-fetch-site': 'same-origin', 'x-xrb-hands': '1', authorization: `Bearer ${owner}` }, body: JSON.stringify(body) });
+    const r = await fetch(origin + '/api/hands/session' + action, { method: 'POST', headers: { origin, 'sec-fetch-site': 'same-origin', 'x-ds-hands': '1', authorization: `Bearer ${owner}` }, body: JSON.stringify(body) });
     return { status: r.status, value: await r.json() };
   };
   const owner = (await call('/bootstrap', { document: crypto.randomUUID() })).value.capability;

@@ -97,7 +97,7 @@ test('all host rebuild entry points consume one full dialog component',async()=>
   const [component,navigation,app,index,system,product]=await Promise.all(['rebuild-dialog.js','navigation.js','app.js','index.html','design-system.css','style.css'].map(file=>/(?:^|[\/])app\.js$/.test(file)?appSource():fs.readFile(path.join(ui,file),'utf8')));
   const markup=await fs.readFile(path.join(ui,'react/composites/progress.tsx'),'utf8');
   assert.match(markup,/ Autoclose on finish/);
-  assert.doesNotMatch(component,/data-xrb-rebuild-view|View job|onViewJob|setViewJob/);
+  assert.doesNotMatch(component,/data-ds-rebuild-view|View job|onViewJob|setViewJob/);
   assert.match(markup,/data-away-safe="" \{\.\.\.\(parts\.dismiss as object\)\}>Close/);
   assert.match(markup,/<Icon name="check-circle"/);assert.match(markup,/<Icon name="error-circle"/);
   assert.match(component,/\(presentation\.cancelled \|\| presentation\.succeeded && !restartOnClose && autoclose\.checked && job\?\.kind !== 'update'\) && dialog\.open/);
@@ -107,10 +107,10 @@ test('all host rebuild entry points consume one full dialog component',async()=>
   for(const name of['rebuildHostInPlace','updateInPlace','followStartedJobInPlace','jobLineProgress','reserveJobProgress'])assert.match(app,new RegExp(`import \\{[^}]*\\b${name}\\b[^}]*\\} from '\\.\\./rebuild-dialog\\.js'`),`the page takes ${name} from the rebuild dialog`);
   assert.match(markup,/>Retry<\/Button>\s*<Button variant="primary"[^\n]*>Restart<\/Button>/,'the buttons keep one order: Cancel, Retry, Restart, Close');
   assert.doesNotMatch(component,/The job could not start\./);
-  assert.doesNotMatch(navigation,/data-xrb-rebuild-output|function rebuildDialog|function renderRebuild/);
-  assert.doesNotMatch(app,/data-xrb-rebuild-output|id="host-rebuilding"/);
-  assert.doesNotMatch(index,/id="host-rebuilding"|data-xrb-rebuild-dialog/);
-  assert.match(system,/\.xrb-progress-status-icon/);assert.match(system,/\.xrb-progress-dialog \.ask-buttons\.is-building button/);
+  assert.doesNotMatch(navigation,/data-ds-rebuild-output|function rebuildDialog|function renderRebuild/);
+  assert.doesNotMatch(app,/data-ds-rebuild-output|id="host-rebuilding"/);
+  assert.doesNotMatch(index,/id="host-rebuilding"|data-ds-rebuild-dialog/);
+  assert.match(system,/\.ds-progress-status-icon/);assert.match(system,/\.ds-progress-dialog \.ask-buttons\.is-building button/);
   assert.doesNotMatch(product,/panel-rebuilding|rebuild-status-icon|rebuild-check|rebuild-error/);
 });
 
@@ -152,7 +152,7 @@ for (const replaced of [false, true]) test(replaced
   t.mock.method(globalThis, 'fetch', async (url: URL, init?: RequestInit) => {
     assert.equal(url.origin, origin);
     if (url.pathname === '/api/ping') return Response.json({
-      app: 'xrb-control-panel', instanceId: replaced && requests.length ? 'replacement' : 'original',
+      app: 'ds-control-panel', instanceId: replaced && requests.length ? 'replacement' : 'original',
       ready: true, uiRevision: 'same-assets',
     });
     assert.equal(url.pathname, '/api/restart');

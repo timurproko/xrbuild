@@ -18,7 +18,7 @@ test('Apps, Hands and shared active-app headers keep Ready and identical status/
   onTeardown(t, () => server.close());
   await withBrowser(async ({ navigate, evaluate, send }) => {
     const until = async (js: string) => { for (let i=0;i<200;i++) { if (await evaluate(js)) return; await sleep(40); } assert.fail(js); };
-    for (const [page, selector] of [['/', '#run-dock .xrb-run-control'], ['/hands/', '.hands-header-run'], ['/settings/', '[data-app-run-header]']]) {
+    for (const [page, selector] of [['/', '#run-dock .ds-run-control'], ['/hands/', '.hands-header-run'], ['/settings/', '[data-app-run-header]']]) {
       active = page === '/settings/';
       await navigate(new URL(page, server.url).href, '!!document.xrbConsole');
       if (page === '/') {
@@ -27,19 +27,19 @@ test('Apps, Hands and shared active-app headers keep Ready and identical status/
       }
       await until(`(()=>{const h=document.querySelector(${JSON.stringify(selector)});return h&&!h.hidden&&h.getBoundingClientRect().width>0&&!!h.querySelector('.recorder-record')})()`);
       if (!active) {
-        assert.deepEqual(await evaluate(`(()=>{const s=document.querySelector(${JSON.stringify(selector)}).querySelector('.xrb-run-status');return [s.textContent,s.hidden,getComputedStyle(s).visibility]})()`), ['Ready', false, 'visible']);
+        assert.deepEqual(await evaluate(`(()=>{const s=document.querySelector(${JSON.stringify(selector)}).querySelector('.ds-run-status');return [s.textContent,s.hidden,getComputedStyle(s).visibility]})()`), ['Ready', false, 'visible']);
       }
-      if (active) assert.equal(await evaluate(`document.querySelector(${JSON.stringify(selector)}).querySelector('.xrb-run-status').dataset.tooltip`), 'Running · example', 'existing active-app detail is preserved');
+      if (active) assert.equal(await evaluate(`document.querySelector(${JSON.stringify(selector)}).querySelector('.ds-run-status').dataset.tooltip`), 'Running · example', 'existing active-app detail is preserved');
       const states = await evaluate(`(async()=>{
         const {setHeaderRunStatus:setRunStatus}=await import('/run-status.js');
-        const host=document.querySelector(${JSON.stringify(selector)}),chip=host.querySelector('.xrb-run-status');
+        const host=document.querySelector(${JSON.stringify(selector)}),chip=host.querySelector('.ds-run-status');
         const result=[];
         for(const label of ['Ready','Starting','Running','Paused','Recording','Saving','Stopping','Stopped','Failed','Busy','Cleanup','']){
           setRunStatus(chip,label);await Promise.resolve();await Promise.resolve();
           const slot=chip.getBoundingClientRect(),pill=host.getBoundingClientRect(),header=host.closest('header').getBoundingClientRect();
           const range=document.createRange();range.selectNodeContents(chip);const width=range.getBoundingClientRect().width;
           const css=getComputedStyle(chip),round=v=>Math.round(v*100)/100;
-          result.push({label,text:chip.textContent,hidden:chip.hidden,visibility:css.visibility,tooltip:chip.getAttribute('data-tooltip'),native:chip.getAttribute('title'),cached:chip.getAttribute('data-xrb-tooltip-title'),suppressed:chip.hasAttribute('data-no-tooltip'),slot:round(slot.width),buttons:[...host.querySelectorAll('button.xrb-run-button')].map(b=>{const r=b.getBoundingClientRect();return [round(r.x),round(r.width)]}),center:Math.abs(pill.x+pill.width/2-header.x-header.width/2),fits:width<=slot.width-parseFloat(css.paddingLeft)-parseFloat(css.paddingRight)+1});
+          result.push({label,text:chip.textContent,hidden:chip.hidden,visibility:css.visibility,tooltip:chip.getAttribute('data-tooltip'),native:chip.getAttribute('title'),cached:chip.getAttribute('data-ds-tooltip-title'),suppressed:chip.hasAttribute('data-no-tooltip'),slot:round(slot.width),buttons:[...host.querySelectorAll('button.ds-run-button')].map(b=>{const r=b.getBoundingClientRect();return [round(r.x),round(r.width)]}),center:Math.abs(pill.x+pill.width/2-header.x-header.width/2),fits:width<=slot.width-parseFloat(css.paddingLeft)-parseFloat(css.paddingRight)+1});
         }
         return result;
       })()`);
@@ -55,15 +55,15 @@ test('Apps, Hands and shared active-app headers keep Ready and identical status/
         assert.ok(state.center < 1, `${page}: pill stays centered`); assert.equal(state.fits, true, `${page}: ${state.label} fits`);
       }
       assert.deepEqual(await evaluate(`(async()=>{
-        const {setHeaderRunStatus}=await import('/run-status.js');const chip=document.querySelector(${JSON.stringify(selector)}).querySelector('.xrb-run-status');
+        const {setHeaderRunStatus}=await import('/run-status.js');const chip=document.querySelector(${JSON.stringify(selector)}).querySelector('.ds-run-status');
         setHeaderRunStatus(chip,'Running','Other active source');await Promise.resolve();await Promise.resolve();const detail=chip.dataset.tooltip;
         const long='A status caption longer than the reserved slot';setHeaderRunStatus(chip,long);await Promise.resolve();await Promise.resolve();const truncated=chip.scrollWidth>chip.clientWidth+1&&chip.dataset.tooltip===long&&!chip.hasAttribute('data-no-tooltip');
-        chip.title='Ready';chip.dataset.xrbTooltipTitle='Ready';setHeaderRunStatus(chip,'Ready');await Promise.resolve();await Promise.resolve();
-        return [detail,truncated,chip.getAttribute('title'),chip.getAttribute('data-xrb-tooltip-title'),chip.getAttribute('data-tooltip'),chip.hasAttribute('data-no-tooltip')];
+        chip.title='Ready';chip.dataset.dsTooltipTitle='Ready';setHeaderRunStatus(chip,'Ready');await Promise.resolve();await Promise.resolve();
+        return [detail,truncated,chip.getAttribute('title'),chip.getAttribute('data-ds-tooltip-title'),chip.getAttribute('data-tooltip'),chip.hasAttribute('data-no-tooltip')];
       })()`), ['Running · Other active source', true, null, null, null, true], `${page}: useful detail/truncation survives; stale duplicate cache is removed`);
-      const point = await evaluate(`(()=>{const r=document.querySelector(${JSON.stringify(selector)}).querySelector('.xrb-run-status').getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2}})()`);
+      const point = await evaluate(`(()=>{const r=document.querySelector(${JSON.stringify(selector)}).querySelector('.ds-run-status').getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2}})()`);
       await send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...point }); await sleep(350);
-      assert.equal(await evaluate('Array.from(document.querySelectorAll(".xrb-tooltip")).some(t=>t.textContent==="Ready")'), false, `${page}: hovering produces no Ready tooltip`);
+      assert.equal(await evaluate('Array.from(document.querySelectorAll(".ds-tooltip")).some(t=>t.textContent==="Ready")'), false, `${page}: hovering produces no Ready tooltip`);
     }
   });
 });

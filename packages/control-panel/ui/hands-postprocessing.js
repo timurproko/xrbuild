@@ -398,7 +398,7 @@ export function mountHandsPostprocessing(root, { load = presetId => request('GET
   on(fields, 'input', event => editField(event.target)); on(fields, 'change', event => editField(event.target, true));
   // Shared native stepUp/Down rejects step=any. Supply a local bounded continuous increment instead.
   on(fields, 'click', event => {
-    const button = event.target.closest('[data-number-step]'), input = button?.closest('.xrb-number-control')?.querySelector('input');
+    const button = event.target.closest('[data-number-step]'), input = button?.closest('.ds-number-control')?.querySelector('input');
     if (!input || input.disabled || input.step !== 'any') return;
     event.preventDefault(); event.stopImmediatePropagation();
     const min = Number(input.min), max = Number(input.max), delta = (max - min) / 100 || 1;

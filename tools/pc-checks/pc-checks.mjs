@@ -193,7 +193,7 @@ async function scanPanels(ports, app, needApp) {
   for (const port of ports) {
     try {
       const ping = await api(port, 'GET', '/api/ping', undefined, 3000);
-      if (ping?.app !== 'xrb-control-panel') continue;
+      if (ping?.app !== 'ds-control-panel') continue;
       const where = { port, core: typeof ping.repo === 'string' ? ping.repo : null, workspace: typeof ping.workspace === 'string' ? ping.workspace : null };
       if (!needApp) return { ...where, project: null, label: null, projects: [] };
       const projects = (await api(port, 'GET', '/api/projects')).projects ?? [];

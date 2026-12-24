@@ -7,21 +7,21 @@ import { Dialog, EmptyState, Menu, MenuItem, MenuLink, NameEditor, ProgressDialo
 
 const state = new URLSearchParams(location.search).get('state') ?? 'dialogs';
 const open = { open: true, style: { position: 'static', margin: '0 0 16px' } } as const;
-const parts = { status: { 'data-xrb-rebuild-status': '' }, title: { 'data-xrb-rebuild-title': '' }, message: { 'data-xrb-rebuild-message': '' }, close: { 'data-xrb-rebuild-x': '' }, output: { 'data-xrb-rebuild-output': '' }, cancel: { 'data-xrb-rebuild-cancel': '' }, retry: { 'data-xrb-rebuild-retry': '' }, restart: { 'data-xrb-rebuild-restart': '' }, dismiss: { 'data-xrb-rebuild-close': '' } };
+const parts = { status: { 'data-ds-rebuild-status': '' }, title: { 'data-ds-rebuild-title': '' }, message: { 'data-ds-rebuild-message': '' }, close: { 'data-ds-rebuild-x': '' }, output: { 'data-ds-rebuild-output': '' }, cancel: { 'data-ds-rebuild-cancel': '' }, retry: { 'data-ds-rebuild-retry': '' }, restart: { 'data-ds-rebuild-restart': '' }, dismiss: { 'data-ds-rebuild-close': '' } };
 
 function Dialogs() {
-  return <div className="xrb-stack">
+  return <div className="ds-stack">
     <h2>Dialog shell</h2>
-    <dialog {...open} className="xrb-dialog ask-dialog" aria-label="Dialog"><Dialog title="A dialog" titleId="gallery-dialog-title" close={{ attributes: { id: 'gallery-dialog-close' } }}><p className="xrb-help">The header with its corner close button, then the body.</p></Dialog></dialog>
-    <dialog {...open} className="xrb-dialog ask-dialog" aria-label="Form dialog"><Dialog title="A form dialog" titleTag="h1" headerClassName="xrb-dialog-header-compact" close={{ type: 'submit', appIcon: true, attributes: { value: 'cancel' } }} form={{ method: 'dialog' }}><p className="xrb-help">A method="dialog" form closes it from the close button.</p></Dialog></dialog>
-    <dialog {...open} className="xrb-dialog xrb-progress-dialog" aria-label="Setup header"><SetupHeader title="Set up the desktop build" titleId="gallery-setup-title" message="Install what is missing." messageId="gallery-setup-message" refresh={{ 'data-setup-refresh': '' }} close={{ 'data-setup-close': '' }} /></dialog>
-    <dialog {...open} className="xrb-dialog xrb-progress-dialog" aria-label="Session closed"><ProgressStatus icon="power" muted title="Session closed" message="http://127.0.0.1:5173" /></dialog>
+    <dialog {...open} className="ds-dialog ask-dialog" aria-label="Dialog"><Dialog title="A dialog" titleId="gallery-dialog-title" close={{ attributes: { id: 'gallery-dialog-close' } }}><p className="ds-help">The header with its corner close button, then the body.</p></Dialog></dialog>
+    <dialog {...open} className="ds-dialog ask-dialog" aria-label="Form dialog"><Dialog title="A form dialog" titleTag="h1" headerClassName="ds-dialog-header-compact" close={{ type: 'submit', appIcon: true, attributes: { value: 'cancel' } }} form={{ method: 'dialog' }}><p className="ds-help">A method="dialog" form closes it from the close button.</p></Dialog></dialog>
+    <dialog {...open} className="ds-dialog ds-progress-dialog" aria-label="Setup header"><SetupHeader title="Set up the desktop build" titleId="gallery-setup-title" message="Install what is missing." messageId="gallery-setup-message" refresh={{ 'data-setup-refresh': '' }} close={{ 'data-setup-close': '' }} /></dialog>
+    <dialog {...open} className="ds-dialog ds-progress-dialog" aria-label="Session closed"><ProgressStatus icon="power" muted title="Session closed" message="http://127.0.0.1:5173" /></dialog>
   </div>;
 }
 
 function Progress() {
-  const dialog = (key: string, label: string, props: Partial<Parameters<typeof ProgressDialog>[0]>) => <div key={key} data-case-row={key}><h3>{label}</h3><dialog {...open} className="xrb-dialog xrb-progress-dialog xrb-rebuild-dialog" aria-label={label}><ProgressDialog parts={parts} title="" message="" output="" {...props} /></dialog></div>;
-  return <div className="xrb-stack">
+  const dialog = (key: string, label: string, props: Partial<Parameters<typeof ProgressDialog>[0]>) => <div key={key} data-case-row={key}><h3>{label}</h3><dialog {...open} className="ds-dialog ds-progress-dialog ds-rebuild-dialog" aria-label={label}><ProgressDialog parts={parts} title="" message="" output="" {...props} /></dialog></div>;
+  return <div className="ds-stack">
     <h2>Progress dialog</h2>
     {dialog('running', 'Running', { state: 'running', title: 'Rebuilding', message: 'Build app-host…', output: 'Waiting for build output…' })}
     {dialog('done', 'Done', { state: 'done', title: 'Rebuilt', message: 'Build finished.', output: 'ready' })}
@@ -44,27 +44,27 @@ const settings: Property[] = [
 ];
 
 function Properties({ surface }: { surface: 'react' | 'drawn' }) {
-  return <div className="xrb-stack"><h2>{surface === 'react' ? 'Setting fields' : 'Setting fields on a drawn page'}</h2><div className="settings-grid">{settings.map(property => <PropertyField key={property.kind === 'select' ? property.select.name : property.name} property={property} surface={surface} />)}</div></div>;
+  return <div className="ds-stack"><h2>{surface === 'react' ? 'Setting fields' : 'Setting fields on a drawn page'}</h2><div className="settings-grid">{settings.map(property => <PropertyField key={property.kind === 'select' ? property.select.name : property.name} property={property} surface={surface} />)}</div></div>;
 }
 
 function Menus() {
-  return <div className="xrb-stack">
+  return <div className="ds-stack">
     <h2>Menus, popover and search</h2>
-    <Menu label="Sample menu" className="xrb-choice-menu" style={{ position: 'static' }}>
+    <Menu label="Sample menu" className="ds-choice-menu" style={{ position: 'static' }}>
       <MenuItem>Rename</MenuItem><MenuItem checked>Sorted by name</MenuItem><MenuItem checked={false}>Sorted by date</MenuItem><MenuLink href="#docs">Open docs</MenuLink><MenuItem tone="danger">Delete</MenuItem>
     </Menu>
     <div className="row"><Popover icon="more" label="More">{close => <><MenuItem onClick={close}>First</MenuItem><MenuItem onClick={close}>Second</MenuItem></>}</Popover></div>
-    <div className="row xrb-search"><SearchField label="Search apps" value="" onSearch={() => {}} onClose={() => {}} /></div>
+    <div className="row ds-search"><SearchField label="Search apps" value="" onSearch={() => {}} onClose={() => {}} /></div>
   </div>;
 }
 
 function Empty() {
-  return <div className="xrb-stack"><h2>Empty states</h2><EmptyState>Nothing here yet.</EmptyState><EmptyState as="p" error>Could not load the list.</EmptyState></div>;
+  return <div className="ds-stack"><h2>Empty states</h2><EmptyState>Nothing here yet.</EmptyState><EmptyState as="p" error>Could not load the list.</EmptyState></div>;
 }
 
 function Names() {
   const type = { fontSize: '14px', fontFamily: 'inherit', lineHeight: '20px', letterSpacing: 'normal', fontWeight: '400' };
-  return <div className="xrb-stack"><h2>Name editor</h2><NameEditor value="Studio" label="App name" type={type} anchorLeft={0} alignText={false} onFinish={() => {}} /></div>;
+  return <div className="ds-stack"><h2>Name editor</h2><NameEditor value="Studio" label="App name" type={type} anchorLeft={0} alignText={false} onFinish={() => {}} /></div>;
 }
 
 try {

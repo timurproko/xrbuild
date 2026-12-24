@@ -4,7 +4,7 @@ import { join, type Size, type XrbIconName } from './types.ts';
 
 /** An icon from the design system's one set (`iconSvg`). Decorative: name the control that holds it instead. */
 export function Icon({ name, size = 'md', className }: { name: XrbIconName; size?: Size; className?: string }) {
-  return <span className={join('xrb-icon', className)} data-size={size === 'sm' ? 'sm' : undefined} aria-hidden="true" dangerouslySetInnerHTML={{ __html: iconSvg(name) }} />;
+  return <span className={join('ds-icon', className)} data-size={size === 'sm' ? 'sm' : undefined} aria-hidden="true" dangerouslySetInnerHTML={{ __html: iconSvg(name) }} />;
 }
 
 export interface IconButtonProps extends Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'children' | 'aria-label'> {
@@ -24,6 +24,6 @@ export interface IconButtonProps extends Omit<ButtonHTMLAttributes<HTMLButtonEle
 export function IconButton({ icon, label, tooltip, size = 'md', pressed, loading, className, disabled, ...rest }: IconButtonProps) {
   // The derived attributes come before the caller's, so an aria-busy or aria-pressed passed straight through is kept.
   return <button type="button" aria-pressed={pressed} aria-busy={loading || undefined} data-tooltip={tooltip} data-size={size === 'sm' ? 'sm' : undefined} data-spin={loading ? '' : undefined}
-    {...rest} className={join('xrb-icon-button', className)} aria-label={label} disabled={disabled || loading}
+    {...rest} className={join('ds-icon-button', className)} aria-label={label} disabled={disabled || loading}
     dangerouslySetInnerHTML={{ __html: iconSvg(icon) }} />;
 }

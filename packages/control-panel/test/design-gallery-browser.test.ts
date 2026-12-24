@@ -37,7 +37,7 @@ const SHELL_READS=['GET /api/ping','GET /api/preparing','GET /api/navigation','G
 // /settings and /plugins replace themselves with /settings/ and /plugins/ while app.js is still running. Chrome drops a
 // readiness evaluate queued behind that script with "Inspected target navigated or closed" once the replacement commits,
 // so these tests open the final routes.
-const palette=`(()=>{const s=getComputedStyle(document.documentElement);return Object.fromEntries(['--bg','--surface','--surface-2','--fg','--muted','--line','--accent','--test','--ok','--warn','--rebuild','--err','--scrim','--on-accent','--log-bg','--xrb-glyph-filter','--xrb-glyph-detail-filter','--c-blue','color-scheme'].map(key=>[key,s.getPropertyValue(key).trim()]));})()`;
+const palette=`(()=>{const s=getComputedStyle(document.documentElement);return Object.fromEntries(['--bg','--surface','--surface-2','--fg','--muted','--line','--accent','--test','--ok','--warn','--rebuild','--err','--scrim','--on-accent','--log-bg','--ds-glyph-filter','--ds-glyph-detail-filter','--c-blue','color-scheme'].map(key=>[key,s.getPropertyValue(key).trim()]));})()`;
 
 test('core Theme overrides System immediately, persists across routes and frames without workspace/runtime writes', {skip:!process.env.XRB_TEST_BROWSER,timeout:BROWSER_STARTUP_MS + 60000}, async t=>{
   const f=await fixture(t);
@@ -59,7 +59,7 @@ test('core Theme overrides System immediately, persists across routes and frames
     await navigate(settings,`!!document.querySelector('#panel-appearance [name=theme]')`);
     assert.equal(await evaluate(`document.querySelector('#panel-appearance [name=theme]').value`),'system');
     assert.equal(await evaluate(`!!document.querySelector('#panel-menu [data-navigation="design-system"]')`),false,'ordinary user menu hides the gallery');
-    const iconMatchesPalette=`(()=>{const href=document.querySelector('link[rel=icon]')?.href??'',filter=getComputedStyle(document.documentElement).getPropertyValue('--xrb-glyph-filter').trim();return href.startsWith('data:image/svg+xml,')&&decodeURIComponent(href.slice(href.indexOf(',')+1)).includes('style="filter:'+filter+'"');})()`;
+    const iconMatchesPalette=`(()=>{const href=document.querySelector('link[rel=icon]')?.href??'',filter=getComputedStyle(document.documentElement).getPropertyValue('--ds-glyph-filter').trim();return href.startsWith('data:image/svg+xml,')&&decodeURIComponent(href.slice(href.indexOf(',')+1)).includes('style="filter:'+filter+'"');})()`;
     await until(evaluate,iconMatchesPalette);
     const light=await evaluate(palette);
     const systemTheme=async(dark:boolean)=>{
@@ -165,7 +165,7 @@ test('registered tool navigation discovers the full Dev menu and retains links w
     assert.equal(await evaluate(`document.querySelector('#discovery-menu').lastElementChild.dataset.navigation`),'design-system','Design ends the menu: Rebuild all is in the status bar\'s More menu, with Rebuild and Update beside it');
     assert.equal(await evaluate(`!!document.querySelector('#discovery-menu [role=separator],#discovery-menu [data-navigation="rebuild-all"]')`),false);
     assert.equal(await evaluate(`!!document.querySelector('#discovery-menu [data-navigation="restart"],#discovery-menu [data-navigation="rebuild"],#discovery-menu [data-navigation="update"]')`),false);
-    assert.deepEqual(await evaluate(`[...document.querySelectorAll('.xrb-status-bar [data-status-item]')].map(item=>item.dataset.statusItem)`),['rebuild','update'],'maintenance lives in the status bar');
+    assert.deepEqual(await evaluate(`[...document.querySelectorAll('.ds-status-bar [data-status-item]')].map(item=>item.dataset.statusItem)`),['rebuild','update'],'maintenance lives in the status bar');
     await evaluate(`window.__disposeTool()`);
     assert.equal(await evaluate(`document.querySelector('#discovery-menu').children.length`),0);
     await evaluate(`(async()=>{
@@ -176,7 +176,7 @@ test('registered tool navigation discovers the full Dev menu and retains links w
       window.fetch=original;
     })()`);
     assert.deepEqual(await evaluate(`[...document.querySelectorAll('#discovery-menu [data-navigation]')].map(item=>item.dataset.navigation)`),['projects','hands','plugins','settings','calibration']);
-    assert.deepEqual(await evaluate(`[...document.querySelectorAll('.xrb-status-bar [data-status-item]')].map(item=>item.dataset.statusItem)`),['rebuild','update'],'the status bar survives failed discovery');
+    assert.deepEqual(await evaluate(`[...document.querySelectorAll('.ds-status-bar [data-status-item]')].map(item=>item.dataset.statusItem)`),['rebuild','update'],'the status bar survives failed discovery');
     await evaluate(`window.__disposeTool()`);
   });
   assert.deepEqual(f.apiRequests.filter(request=>!SHELL_READS.includes(request)),[]);
@@ -193,11 +193,11 @@ test('separate-origin gallery maintenance follows panel links rather than sendin
     await sleep(100);
     // A separate-origin gallery never mounts the panel's status bar (it would have to poll or post across origins), and
     // the menu holds no maintenance entries: Restart is in More; Rebuild and Update are reached on the bar.
-    assert.equal(await evaluate(`!!document.querySelector('.xrb-status-bar')||document.body.classList.contains('xrb-has-status-bar')`),false);
+    assert.equal(await evaluate(`!!document.querySelector('.ds-status-bar')||document.body.classList.contains('ds-has-status-bar')`),false);
     assert.equal(await evaluate(`!!document.querySelector('#panel-menu [data-navigation="restart"],#panel-menu [data-navigation="rebuild"],#panel-menu [data-navigation="rebuild-all"],#panel-menu [role=separator],#panel-restart,#host-rebuild,#host-rebuild-all,#panel-update')`),false);
     assert.ok(await evaluate(`[...document.querySelectorAll('#panel-menu [data-navigation]')].every(item=>item.href.startsWith(${JSON.stringify(other+'/')}))`),'menu links point at the panel origin');
     assert.deepEqual(await evaluate(`window.__maintenanceRequests`),[]);
-    assert.equal(await evaluate(`!!document.querySelector('body > [data-xrb-rebuild-dialog]')`),false);
+    assert.equal(await evaluate(`!!document.querySelector('body > [data-ds-rebuild-dialog]')`),false);
   });
   assert.deepEqual(f.apiRequests.filter(request=>!SHELL_READS.includes(request)),[]);
   assert.equal(f.panel.panel.jobs.list().length,0);
@@ -217,12 +217,12 @@ test('Design keeps its status bar and Restart when navigation discovery answers 
     const restart=`document.querySelector('[data-status-item="restart"]')`;
     await navigate(`${f.url}design`,`${frameReady}&&${restart}&&!${restart}.hidden`);
     const after=await evaluate(`new Promise(resolve=>{
-      const bar=document.querySelector('.xrb-status-bar'),menu=document.querySelector('#panel-menu'),item=menu.querySelector('[data-navigation]');
+      const bar=document.querySelector('.ds-status-bar'),menu=document.querySelector('#panel-menu'),item=menu.querySelector('[data-navigation]');
       const observer=new MutationObserver(()=>{
         if(item.isConnected)return;
         observer.disconnect();
         const now=${restart};
-        resolve({sameBar:document.querySelector('.xrb-status-bar')===bar,restartHidden:!now||now.hidden});
+        resolve({sameBar:document.querySelector('.ds-status-bar')===bar,restartHidden:!now||now.hidden});
       });
       observer.observe(menu,{childList:true,subtree:true});
       window.__releaseNavigation();
@@ -242,13 +242,13 @@ test('Design Main collects shared primitives with interactive local-only example
     assert.equal(await evaluate(`(()=>{const ids=[...document.querySelectorAll('[id]')].map(e=>e.id);return ids.length===new Set(ids).size;})()`),true,'inline examples retain unique accessible IDs');
     const within=(body:string)=>evaluate(`(()=>{const doc=document;${body}})()`);
     assert.deepEqual(await within(`return [...doc.querySelectorAll('[data-component-section]')].map(section=>section.id)`),['typography','actions','fields','navigation','status','layout','media']);
-    for(const selector of ['.xrb-card','.xrb-help.field-error','.xrb-supporting-text','.xrb-inline-edit','.xrb-path','.xrb-glyph-detail','button.primary','button.danger','button.ghost','button:disabled','.xrb-tool-button','.xrb-icon-button','button.small','.xrb-number-control','.xrb-native-select','.dropdown[data-multi]','.dropdown[data-marks]','.xrb-switch','.xrb-toggle-pill','.xrb-range','.xrb-segmented','.xrb-swatch','.xrb-tab-toolbar','.xrb-tabs','.xrb-tab-count','.xrb-search-input','.xrb-choice-list','.state','.chip','.xrb-filter-chip','.xrb-spinner','.xrb-error-banner','.warning','.stats-dock','.metrics','.facts','.xrb-field-grid','.xrb-stack','.xrb-control-group','.xrb-toggle-grid','.xrb-section-divider','.xrb-key-value-list','.xrb-disclosure','.xrb-sidebar-section','.xrb-media-stage','.xrb-empty-state','.checker','.xrb-copy-block','.xrb-code-block','.console','.list','.menu'])assert.equal(await within(`return !!doc.querySelector(${JSON.stringify(selector)})`),true,selector);
-    assert.equal(await within(`const sample=getComputedStyle(doc.querySelector('#example-text'));return [...doc.querySelectorAll('#fields input:not([type=hidden]):not([type=checkbox]):not([type=range]),#fields .dropdown-btn')].filter(element=>!element.closest('.xrb-select-compact')).every(element=>{const style=getComputedStyle(element);return ['fontFamily','fontSize','fontWeight','lineHeight'].every(key=>style[key]===sample[key]);});`),true,'normal, disabled, read-only and dropdown fields share font metrics');
-    assert.deepEqual(await within(`const primary=doc.querySelector('#actions .primary'),row=primary.parentElement,tool=doc.querySelector('.xrb-tool-button'),icon=tool.querySelector('[data-app-icon]').getBoundingClientRect(),label=tool.lastElementChild.getBoundingClientRect(),warning=getComputedStyle(doc.querySelector('.warning')),error=getComputedStyle(doc.querySelector('.xrb-error-banner'));return {hierarchy:[...doc.querySelectorAll('#typography > h1,#typography > h3')].map(element=>element.tagName),intrinsic:primary.getBoundingClientRect().width<row.getBoundingClientRect().width/2,noCompact:!doc.querySelector('.xrb-controls-compact'),aligned:Math.abs((icon.top+icon.bottom-label.top-label.bottom)/2)<0.1,banners:['paddingTop','paddingRight','paddingBottom','paddingLeft','fontFamily','fontSize','fontWeight','lineHeight','borderRadius'].every(key=>warning[key]===error[key])};`),{hierarchy:['H3','H1'],intrinsic:true,noCompact:true,aligned:true,banners:true});
+    for(const selector of ['.ds-card','.ds-help.field-error','.ds-supporting-text','.ds-inline-edit','.ds-path','.ds-glyph-detail','button.primary','button.danger','button.ghost','button:disabled','.ds-tool-button','.ds-icon-button','button.small','.ds-number-control','.ds-native-select','.dropdown[data-multi]','.dropdown[data-marks]','.ds-switch','.ds-toggle-pill','.ds-range','.ds-segmented','.ds-swatch','.ds-tab-toolbar','.ds-tabs','.ds-tab-count','.ds-search-input','.ds-choice-list','.state','.chip','.ds-filter-chip','.ds-spinner','.ds-error-banner','.warning','.stats-dock','.metrics','.facts','.ds-field-grid','.ds-stack','.ds-control-group','.ds-toggle-grid','.ds-section-divider','.ds-key-value-list','.ds-disclosure','.ds-sidebar-section','.ds-media-stage','.ds-empty-state','.checker','.ds-copy-block','.ds-code-block','.console','.list','.menu'])assert.equal(await within(`return !!doc.querySelector(${JSON.stringify(selector)})`),true,selector);
+    assert.equal(await within(`const sample=getComputedStyle(doc.querySelector('#example-text'));return [...doc.querySelectorAll('#fields input:not([type=hidden]):not([type=checkbox]):not([type=range]),#fields .dropdown-btn')].filter(element=>!element.closest('.ds-select-compact')).every(element=>{const style=getComputedStyle(element);return ['fontFamily','fontSize','fontWeight','lineHeight'].every(key=>style[key]===sample[key]);});`),true,'normal, disabled, read-only and dropdown fields share font metrics');
+    assert.deepEqual(await within(`const primary=doc.querySelector('#actions .primary'),row=primary.parentElement,tool=doc.querySelector('.ds-tool-button'),icon=tool.querySelector('[data-app-icon]').getBoundingClientRect(),label=tool.lastElementChild.getBoundingClientRect(),warning=getComputedStyle(doc.querySelector('.warning')),error=getComputedStyle(doc.querySelector('.ds-error-banner'));return {hierarchy:[...doc.querySelectorAll('#typography > h1,#typography > h3')].map(element=>element.tagName),intrinsic:primary.getBoundingClientRect().width<row.getBoundingClientRect().width/2,noCompact:!doc.querySelector('.ds-controls-compact'),aligned:Math.abs((icon.top+icon.bottom-label.top-label.bottom)/2)<0.1,banners:['paddingTop','paddingRight','paddingBottom','paddingLeft','fontFamily','fontSize','fontWeight','lineHeight','borderRadius'].every(key=>warning[key]===error[key])};`),{hierarchy:['H3','H1'],intrinsic:true,noCompact:true,aligned:true,banners:true});
     // Four distinct switch states. Every thumb is white, so on and off read plainly even when disabled: on has the accent
     // track and the thumb moved right, off the grey track and the thumb left. A disabled switch fades uniformly, loses
     // the thumb shadow, mutes its label and keeps the default cursor, as a disabled slider does; a usable one is opaque with a pointer.
-    const switchLook=(id:string)=>within(`const input=doc.querySelector('#${id}'),thumb=getComputedStyle(input,'::before'),box=getComputedStyle(input),label=getComputedStyle(input.closest('.xrb-switch')),root=getComputedStyle(doc.documentElement);
+    const switchLook=(id:string)=>within(`const input=doc.querySelector('#${id}'),thumb=getComputedStyle(input,'::before'),box=getComputedStyle(input),label=getComputedStyle(input.closest('.ds-switch')),root=getComputedStyle(doc.documentElement);
       const probe=doc.createElement('span');probe.style.color=root.getPropertyValue('--accent');doc.body.append(probe);const accent=getComputedStyle(probe).color;probe.remove();
       return {thumb:thumb.backgroundColor,accentTrack:box.backgroundColor===accent,moved:thumb.transform!=='none',shadow:thumb.boxShadow!=='none',opacity:box.opacity,cursor:label.cursor,inputCursor:box.cursor};`) as Promise<any>;
     const looks={on:await switchLook('example-switch-on'),off:await switchLook('example-switch-off'),offDisabled:await switchLook('example-switch-disabled'),onDisabled:await switchLook('example-switch-on-disabled')};
@@ -259,23 +259,23 @@ test('Design Main collects shared primitives with interactive local-only example
     assert.deepEqual(looks.offDisabled,{thumb:white,accentTrack:false,moved:false,shadow:false,opacity:'0.45',cursor:'default',inputCursor:'default'},'off + disabled: still plainly off, faded, with the default cursor a disabled slider has');
     await within(`doc.querySelector('#example-range').focus()`);
     assert.equal(await within(`return getComputedStyle(doc.querySelector('#example-range')).outlineStyle`),'none');
-    assert.deepEqual(await within(`const b=doc.querySelector('#example-compact-select').closest('.dropdown').querySelector('button'),r=b.getBoundingClientRect();return [r.height,getComputedStyle(b).fontSize,doc.querySelector('select[data-xrb-compact][disabled]').closest('.dropdown').querySelector('button').disabled]`),[28,'12.48px',true],'compact dropdown is a shared 28px enabled/disabled variant');
+    assert.deepEqual(await within(`const b=doc.querySelector('#example-compact-select').closest('.dropdown').querySelector('button'),r=b.getBoundingClientRect();return [r.height,getComputedStyle(b).fontSize,doc.querySelector('select[data-ds-compact][disabled]').closest('.dropdown').querySelector('button').disabled]`),[28,'12.48px',true],'compact dropdown is a shared 28px enabled/disabled variant');
     await within(`doc.querySelector('#example-select').closest('.dropdown').querySelector('button').click();[...doc.querySelectorAll('[role=option]')].find(option=>option.textContent==='Second').click()`);
     assert.equal(await within(`return doc.querySelector('#example-select').value`),'Second');
-    await within(`doc.querySelector('#example-number').closest('.xrb-number-control').querySelector('[data-number-step=up]').click()`);
+    await within(`doc.querySelector('#example-number').closest('.ds-number-control').querySelector('[data-number-step=up]').click()`);
     assert.equal(await within(`return doc.querySelector('#example-number').value`),'3');
     await within(`doc.querySelector('#example-tab-two').click()`);
     assert.equal(await within(`return doc.querySelector('#example-panel').textContent`),'Details panel');
-    assert.deepEqual(await within(`const list=doc.querySelector('#sidebar-list-demo > .xrb-sidebar-list');return [...list.querySelectorAll('.xrb-sidebar-list-label')].map(e=>e.textContent);`),['Examples','New items']);
-    assert.equal(await within(`return doc.querySelector('#sidebar-list-demo .xrb-sidebar-list-empty').textContent`),'No new items yet.');
+    assert.deepEqual(await within(`const list=doc.querySelector('#sidebar-list-demo > .ds-sidebar-list');return [...list.querySelectorAll('.ds-sidebar-list-label')].map(e=>e.textContent);`),['Examples','New items']);
+    assert.equal(await within(`return doc.querySelector('#sidebar-list-demo .ds-sidebar-list-empty').textContent`),'No new items yet.');
     await within(`doc.querySelector('[data-example-item="Viewer"]').click()`);
     assert.deepEqual(await within(`return [...doc.querySelectorAll('#sidebar-list-demo [aria-pressed="true"]')].map(e=>e.textContent)`),['Viewer']);
-    await within(`doc.querySelector('#sidebar-list-demo .xrb-add-action').click()`);
-    assert.deepEqual(await within(`const active=doc.activeElement;return [active.textContent,active.getAttribute('aria-pressed'),!!doc.querySelector('#sidebar-list-demo .xrb-sidebar-list-empty')];`),['Example 1','true',false]);
+    await within(`doc.querySelector('#sidebar-list-demo .ds-add-action').click()`);
+    assert.deepEqual(await within(`const active=doc.activeElement;return [active.textContent,active.getAttribute('aria-pressed'),!!doc.querySelector('#sidebar-list-demo .ds-sidebar-list-empty')];`),['Example 1','true',false]);
     await within(`doc.querySelector('#example-tooltip').scrollIntoView()`);await sleep(100);
     // Focus hints follow keyboard navigation.
     await within(`doc.dispatchEvent(new KeyboardEvent('keydown',{key:'Tab',bubbles:true}));doc.querySelector('#example-tooltip').focus({preventScroll:true})`);
-    await until(evaluate,`!!document.querySelector('.xrb-tooltip')`);
+    await until(evaluate,`!!document.querySelector('.ds-tooltip')`);
     await evaluate(`document.querySelector('[data-state=fields]').click()`);
     await until(evaluate,`${frameReady}&&document.querySelector('#example-select')&&document.querySelector('#design-main').dataset.state==='fields'`);
     assert.ok(await evaluate(`scrollY`)>0);
@@ -297,8 +297,8 @@ test('the busy spinner is centred on the buttons with the row gap after the last
   const f=await fixture(t,true);
   await withBrowser(async({navigate,evaluate})=>{
     await navigate(`${f.url}design`,frameReady);
-    const measure=(selector:string)=>evaluate(`(()=>{const example=document.querySelector(${JSON.stringify(selector)}),spinner=example.querySelector('.xrb-busy-after'),buttons=[...example.querySelectorAll('button')];
-      const s=spinner.getBoundingClientRect(),b=buttons.at(-1).getBoundingClientRect(),row=spinner.parentElement.matches('.xrb-busy-group')?spinner.parentElement.parentElement:spinner.parentElement;
+    const measure=(selector:string)=>evaluate(`(()=>{const example=document.querySelector(${JSON.stringify(selector)}),spinner=example.querySelector('.ds-busy-after'),buttons=[...example.querySelectorAll('button')];
+      const s=spinner.getBoundingClientRect(),b=buttons.at(-1).getBoundingClientRect(),row=spinner.parentElement.matches('.ds-busy-group')?spinner.parentElement.parentElement:spinner.parentElement;
       return {gap:s.left-b.right,rowGap:parseFloat(getComputedStyle(row).columnGap),between:buttons.length>1?buttons[1].getBoundingClientRect().left-buttons[0].getBoundingClientRect().right:null,
         offset:Math.abs((s.top+s.height/2)-(b.top+b.height/2))};})()`) as Promise<{gap:number,rowGap:number,between:number|null,offset:number}>;
     const row=await measure('[data-busy-example]');
@@ -319,7 +319,7 @@ test('field titles stay aligned with controls during validation and checkbox/col
       await evaluate(`window.xrbTheme.set('${theme}')`);
       await send('Emulation.setDeviceMetricsOverride',{width,height:900,deviceScaleFactor:1,mobile:false});
       await until(evaluate,`document.documentElement.dataset.theme==='${theme}'`);
-      const geometry=()=>within(`const grid=doc.querySelector('#fields .xrb-field-grid'),input=doc.querySelector('#example-invalid'),marked=grid.querySelector('.dropdown[data-marks]'),label=marked.closest('label'),style=getComputedStyle(label),r=doc.createRange();r.selectNodeContents(label.firstChild);return {gap:marked.getBoundingClientRect().top-r.getBoundingClientRect().bottom,expectedGap:parseFloat(style.rowGap)+(parseFloat(style.lineHeight)-r.getBoundingClientRect().height)/2,offset:marked.getBoundingClientRect().top-label.getBoundingClientRect().top,inputOffset:input.getBoundingClientRect().top-input.closest('label').getBoundingClientRect().top,controlTop:marked.getBoundingClientRect().top-grid.getBoundingClientRect().top,inputTop:input.getBoundingClientRect().top-grid.getBoundingClientRect().top,columns:getComputedStyle(grid).gridTemplateColumns.split(' ').length};`);
+      const geometry=()=>within(`const grid=doc.querySelector('#fields .ds-field-grid'),input=doc.querySelector('#example-invalid'),marked=grid.querySelector('.dropdown[data-marks]'),label=marked.closest('label'),style=getComputedStyle(label),r=doc.createRange();r.selectNodeContents(label.firstChild);return {gap:marked.getBoundingClientRect().top-r.getBoundingClientRect().bottom,expectedGap:parseFloat(style.rowGap)+(parseFloat(style.lineHeight)-r.getBoundingClientRect().height)/2,offset:marked.getBoundingClientRect().top-label.getBoundingClientRect().top,inputOffset:input.getBoundingClientRect().top-input.closest('label').getBoundingClientRect().top,controlTop:marked.getBoundingClientRect().top-grid.getBoundingClientRect().top,inputTop:input.getBoundingClientRect().top-grid.getBoundingClientRect().top,columns:getComputedStyle(grid).gridTemplateColumns.split(' ').length};`);
       const before=await geometry();
       assert.ok(Math.abs(before.offset-(await within(`const style=getComputedStyle(doc.querySelector('#fields .dropdown[data-marks]').closest('label'));return parseFloat(style.lineHeight)+parseFloat(style.rowGap);`)))<0.2,`${theme}/${width}: one title line plus the standard field gap ${JSON.stringify(before)}`);
       assert.ok(Math.abs(before.offset-before.inputOffset)<0.2,'marked dropdown and validation input have matching title-to-control spacing');
@@ -332,7 +332,7 @@ test('field titles stay aligned with controls during validation and checkbox/col
       const longer=await geometry();
       assert.ok(Math.abs(longer.offset-before.offset)<0.2,'wrapped error does not stretch title/control gap');
       if(before.columns===2)assert.ok(Math.abs(longer.controlTop-before.controlTop)<0.2,'adjacent dropdown does not jump when help wraps');
-      const spacing=await within(`const grid=doc.querySelector('#fields .xrb-toggle-grid'),labels=[...grid.querySelectorAll('label')],a=labels[0].getBoundingClientRect(),next=labels.find(label=>label.getBoundingClientRect().top>a.top+1).getBoundingClientRect();return {rowGap:next.top-a.bottom,columnGap:parseFloat(getComputedStyle(grid).columnGap),swatchBorder:parseFloat(getComputedStyle(doc.querySelector('#example-swatches')).borderTopWidth)};`);
+      const spacing=await within(`const grid=doc.querySelector('#fields .ds-toggle-grid'),labels=[...grid.querySelectorAll('label')],a=labels[0].getBoundingClientRect(),next=labels.find(label=>label.getBoundingClientRect().top>a.top+1).getBoundingClientRect();return {rowGap:next.top-a.bottom,columnGap:parseFloat(getComputedStyle(grid).columnGap),swatchBorder:parseFloat(getComputedStyle(doc.querySelector('#example-swatches')).borderTopWidth)};`);
       assert.ok(spacing.rowGap>=8,'checkbox rows have breathing room');assert.ok(spacing.columnGap>=12);assert.equal(spacing.swatchBorder,0,'no divider before colors');
     }
   });
@@ -355,21 +355,21 @@ test('Design system offers dependency cases on the normal page background with s
     assert.equal(await evaluate(`location.pathname`),'/design');
     await evaluate(`document.querySelector('#case').value='install-dependencies';document.querySelector('#case').dispatchEvent(new Event('change',{bubbles:true}))`);
     await until(evaluate,`!!document.querySelector('#preview')?.contentDocument?.querySelector('[data-desktop-setup]')?.open && ${frameReady}`);
-    assert.equal(await evaluate(`document.querySelector('#panel-menu-button').classList.contains('xrb-product-menu')`),true);
-    assert.equal(await evaluate(`!!document.querySelector('.design-toolbar label,.design-toolbar .xrb-help')`),false,'no visible Cases label or simulation subtitle');
+    assert.equal(await evaluate(`document.querySelector('#panel-menu-button').classList.contains('ds-product-menu')`),true);
+    assert.equal(await evaluate(`!!document.querySelector('.design-toolbar label,.design-toolbar .ds-help')`),false,'no visible Cases label or simulation subtitle');
     assert.equal(await evaluate(`document.querySelector('#case').getAttribute('aria-label')`),'Design case');
-    assert.equal(await evaluate(`(()=>{const row=document.querySelector('#states [data-state="missing"]'),s=getComputedStyle(row);return row.matches('.xrb-sidebar-list .xrb-sidebar-list-item[aria-pressed="false"]')&&s.borderTopWidth==='1px'&&s.backgroundColor!=='rgba(0, 0, 0, 0)';})()`),true,'sidebar choices use the shared item cards');
+    assert.equal(await evaluate(`(()=>{const row=document.querySelector('#states [data-state="missing"]'),s=getComputedStyle(row);return row.matches('.ds-sidebar-list .ds-sidebar-list-item[aria-pressed="false"]')&&s.borderTopWidth==='1px'&&s.backgroundColor!=='rgba(0, 0, 0, 0)';})()`),true,'sidebar choices use the shared item cards');
     await evaluate(`document.querySelector('#panel-menu-button').click()`);
     await until(evaluate,`document.querySelectorAll('#panel-menu > *').length===${expectedMenu.length}`);
     assert.deepEqual(await evaluate(`[...document.querySelectorAll('#panel-menu > *')].map(item=>item.getAttribute('role')==='separator'?'separator':item.textContent)`),expectedMenu);
     assert.equal(await evaluate(`document.querySelectorAll('#panel-menu [data-navigation="restart"],#panel-menu [data-navigation="rebuild"],#panel-menu [data-navigation="update"],#panel-menu .menu-dot').length`),0,'maintenance is not in the menu');
-    assert.deepEqual(await evaluate(`[...document.querySelectorAll('.xrb-status-bar [data-status-item]')].map(item=>item.dataset.statusItem+':'+item.textContent)`),['rebuild:Rebuild','update:Update'],'the Design shell carries the shared status bar');
+    assert.deepEqual(await evaluate(`[...document.querySelectorAll('.ds-status-bar [data-status-item]')].map(item=>item.dataset.statusItem+':'+item.textContent)`),['rebuild:Rebuild','update:Update'],'the Design shell carries the shared status bar');
     await send('Input.dispatchKeyEvent',{type:'keyDown',key:'ArrowDown',code:'ArrowDown'});
     assert.equal(await evaluate(`document.activeElement.dataset.navigation`),'projects','keyboard wraps from the last entry (Design) to the first');
     await send('Input.dispatchKeyEvent',{type:'keyDown',key:'Escape',code:'Escape'});
     assert.equal(await evaluate(`document.querySelector('#panel-menu').hidden&&document.activeElement.id==='panel-menu-button'`),true);
     assert.equal(await evaluate(`document.querySelector('#case').value`),'install-dependencies');
-    assert.equal(await evaluate(`!!document.querySelector('#case[data-xrb-select]')`),true);
+    assert.equal(await evaluate(`!!document.querySelector('#case[data-ds-select]')`),true);
     assert.equal(await evaluate(`!!document.querySelector('#view,#theme,#width,#reload')`),false);
     await evaluate(`document.querySelector('#case').closest('.dropdown').querySelector('button').click()`);
     assert.deepEqual(await evaluate(`[...document.querySelectorAll('[role=option]')].map(option=>option.textContent)`),['Main','Dialogs','Prerequisite setup','Publisher account','Controller map','Design tokens','Install dependencies','React blocks','Composites (React)','Runtime and Application cards (React)','Workflow card (React)']);
@@ -381,7 +381,7 @@ test('Design system offers dependency cases on the normal page background with s
     for(const state of ['missing','libraries-ready','partial','installing','ready','complete','failed','restart','blocked','connection']){
       await select(state);
       assert.equal(await evaluate(`document.querySelector('#preview').contentDocument.querySelector('[data-desktop-setup]').open`),true,state);
-      assert.equal(await evaluate(`(()=>{const doc=document.querySelector('#preview').contentDocument,dialog=doc.querySelector('[data-desktop-setup]'),message=doc.querySelector('#desktop-setup-message'),reference=doc.querySelector('[data-xrb-rebuild-message]'),icon=dialog.querySelector('.xrb-progress-status-icon'),a=getComputedStyle(message),b=getComputedStyle(reference),size=icon.querySelector('svg').getBoundingClientRect();return ['fontFamily','fontSize','fontWeight','lineHeight','color'].every(key=>a[key]===b[key])&&!message.classList.contains('xrb-help')&&icon.getAttribute('aria-hidden')==='true'&&size.width===28&&size.height===28&&dialog.getAttribute('aria-describedby')===message.id;})()`),true,'setup shares progress description typography and a decorative full-size icon');
+      assert.equal(await evaluate(`(()=>{const doc=document.querySelector('#preview').contentDocument,dialog=doc.querySelector('[data-desktop-setup]'),message=doc.querySelector('#desktop-setup-message'),reference=doc.querySelector('[data-ds-rebuild-message]'),icon=dialog.querySelector('.ds-progress-status-icon'),a=getComputedStyle(message),b=getComputedStyle(reference),size=icon.querySelector('svg').getBoundingClientRect();return ['fontFamily','fontSize','fontWeight','lineHeight','color'].every(key=>a[key]===b[key])&&!message.classList.contains('ds-help')&&icon.getAttribute('aria-hidden')==='true'&&size.width===28&&size.height===28&&dialog.getAttribute('aria-describedby')===message.id;})()`),true,'setup shares progress description typography and a decorative full-size icon');
       assert.equal(await evaluate(`[...document.querySelector('#preview').contentDocument.body.children].every(node=>node.tagName==='DIALOG'||node.id==='case-error')`),true,'background contains no sample app or header');
       if(state==='partial')assert.equal(await evaluate(`document.querySelector('#preview').contentDocument.querySelector('[data-desktop-install=toolchain]').textContent`),'Repair');
       if(state==='blocked')assert.match(await evaluate(`document.querySelector('#preview').contentDocument.querySelector('[data-desktop-error]').textContent`),/access permissions/);
@@ -409,14 +409,14 @@ test('Design system offers dependency cases on the normal page background with s
       if(route==='/api/host/setup')return new Response(JSON.stringify({canBuild:true}),{status:200});
       return new Response(JSON.stringify({error:'Synthetic maintenance refusal'}),{status:409});
     }`);
-    const visibleMaintenance = `[...document.querySelectorAll('.xrb-status-bar [data-status-item]:not([hidden])')].map(item=>item.textContent)`;
+    const visibleMaintenance = `[...document.querySelectorAll('.ds-status-bar [data-status-item]:not([hidden])')].map(item=>item.textContent)`;
     // Keep the injected maintenance state and the click in one browser turn; the real shell also polls that state.
     const maintenance = await evaluate(`(() => {
       document.xrbStatusBar.set('update', {needed:true});
       document.xrbStatusBar.set('rebuild', {needed:true});
       document.xrbStatusBar.set('restart', {needed:true, reason:'Panel code changed'});
       document.querySelector('[data-status-menu="more"]').click();
-      const menu = document.querySelector('.xrb-status-more-menu');
+      const menu = document.querySelector('.ds-status-more-menu');
       const items = [...menu.querySelectorAll('[role=menuitem]:not([hidden])')];
       const result = { inline: ${visibleMaintenance}, more: menu.hidden ? [] : items.map(item => item.textContent) };
       items.find(item => item.textContent === 'Restart')?.click();
@@ -431,14 +431,14 @@ test('Design system offers dependency cases on the normal page background with s
       document.xrbStatusBar.set('restart', {needed:false});
       document.xrbStatusBar.set('rebuild', {needed:true});
       const visible = ${visibleMaintenance};
-      document.querySelector('.xrb-status-bar [data-status-item="rebuild"]').click();
+      document.querySelector('.ds-status-bar [data-status-item="rebuild"]').click();
       return visible;
     })()`);
     assert.deepEqual(nextMaintenance, ['Rebuild']);
-    await until(evaluate,`document.querySelector('body > [data-xrb-rebuild-dialog]')?.open&&document.querySelector('body > [data-xrb-rebuild-dialog] [data-xrb-rebuild-title]').textContent==='Rebuild failed'`);
+    await until(evaluate,`document.querySelector('body > [data-ds-rebuild-dialog]')?.open&&document.querySelector('body > [data-ds-rebuild-dialog] [data-ds-rebuild-title]').textContent==='Rebuild failed'`);
     assert.deepEqual(await evaluate(`window.__maintenanceCalls.filter(([route,method])=>!(method==='GET'&&['/api/panel','/api/host','/api/update/available','/api/navigation','/api/run/state'].includes(route)))`),[['/api/restart','POST'],['/api/host/setup','GET'],['/api/host/rebuild','POST']],'gallery status bar uses the shared explicit maintenance flow');
     assert.equal(await evaluate(`document.querySelector('#preview').contentDocument.querySelector('[data-desktop-setup]').open`),true,'preview remains isolated from shell maintenance');
-    await evaluate(`document.querySelector('body > [data-xrb-rebuild-dialog] [data-xrb-rebuild-close]').click();window.fetch=window.__originalFetch`);
+    await evaluate(`document.querySelector('body > [data-ds-rebuild-dialog] [data-ds-rebuild-close]').click();window.fetch=window.__originalFetch`);
     assert.deepEqual(f.apiRequests.filter(request=>!SHELL_READS.includes(request)),[],'maintenance validation never reached the backend');
     await evaluate(`document.querySelector('#panel-menu-button').click();document.querySelector('#panel-home').click()`);
     await until(evaluate,`location.pathname==='/'&&!!document.querySelector('#design-system-open')`);
@@ -460,14 +460,14 @@ test('standard panel actions match Update Cancel without widening compact contro
       progress.show({ id: 1, kind: 'update', state: 'running', lines: [] });
     })()`);
     const width = (selector: string) => evaluate(`document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect().width`);
-    const cancel = await width('[data-xrb-rebuild-cancel]');
+    const cancel = await width('[data-ds-rebuild-cancel]');
     assert.equal(cancel, 96);
     await evaluate('progress.close({ restart: false })');
     for (const selector of ['#actions .primary', '#actions .danger', '#actions .ghost']) {
       assert.equal(await width(selector), cancel, selector);
     }
     assert.ok(await width('#example-reveal') > cancel, 'a longer label grows beyond the minimum');
-    for (const selector of ['#actions .small', '#actions [aria-label="Open folder"]', '#example-tab-one', '.xrb-segmented > button']) {
+    for (const selector of ['#actions .small', '#actions [aria-label="Open folder"]', '#example-tab-one', '.ds-segmented > button']) {
       assert.ok(await width(selector) < cancel, `${selector} retains its component size`);
     }
 
@@ -479,7 +479,7 @@ test('standard panel actions match Update Cancel without widening compact contro
     })()`);
     await until(evaluate, `!!document.querySelector('link[href$="error-dialog.css"]')?.sheet`);
     const footer = await evaluate(`(() => {
-      const row = document.querySelector('.xrb-error-dialog .xrb-dialog-actions');
+      const row = document.querySelector('.ds-error-dialog .ds-dialog-actions');
       const outer = row.getBoundingClientRect();
       const buttons = [...row.querySelectorAll('button')].map(button => button.getBoundingClientRect());
       return { widths: buttons.map(b => b.width), contained: buttons.every(b => b.left >= outer.left && b.right <= outer.right), rows: new Set(buttons.map(b => b.top)).size };
@@ -504,12 +504,12 @@ test('Dialogs case shows each shared dialog template on its own, without any req
     await open('error');
     assert.deepEqual(await frame(`[...doc.querySelectorAll('dialog[open] h3')].map(e=>e.textContent)`), ['Update needs attention']);
     assert.match(await frame(`doc.querySelector('[data-error-details]').textContent`), /Core:[\s\S]*Workspace:[\s\S]*Pending:/);
-    assert.deepEqual(await frame(`[...doc.querySelectorAll('[data-xrb-error-dialog] button:not([hidden])')].map(e=>e.getAttribute('aria-label')||e.textContent)`), ['Copy error details', 'Close', 'Retry']);
+    assert.deepEqual(await frame(`[...doc.querySelectorAll('[data-ds-error-dialog] button:not([hidden])')].map(e=>e.getAttribute('aria-label')||e.textContent)`), ['Copy error details', 'Close', 'Retry']);
     await open('loading');
-    assert.deepEqual(await frame(`[doc.querySelector('.xrb-loading-card h3').textContent,doc.querySelector('.xrb-loading-card p').textContent]`),['Preparing workspace (3/4)','Compile the host and selected plugins.']);
+    assert.deepEqual(await frame(`[doc.querySelector('.ds-loading-card h3').textContent,doc.querySelector('.ds-loading-card p').textContent]`),['Preparing workspace (3/4)','Compile the host and selected plugins.']);
     for(const [state,title,icon] of [['progress','Installing desktop prerequisites','running'],['success','Setup complete','done'],['failure','Setup failed','failed']] as const){
       await open(state);
-      assert.deepEqual(await frame(`[doc.querySelector('[data-xrb-rebuild-dialog]').open,doc.querySelector('[data-xrb-rebuild-title]').textContent,doc.querySelector('[data-xrb-rebuild-status]').dataset.state]`),[true,title,icon],state);
+      assert.deepEqual(await frame(`[doc.querySelector('[data-ds-rebuild-dialog]').open,doc.querySelector('[data-ds-rebuild-title]').textContent,doc.querySelector('[data-ds-rebuild-status]').dataset.state]`),[true,title,icon],state);
     }
   });
   assert.deepEqual(f.apiRequests.filter(request=>!SHELL_READS.includes(request)),[],'the case sends nothing');
@@ -530,7 +530,7 @@ test('Prerequisite setup registers five actual shared-view states with isolated 
       for(const state of ['first-start','file-chosen','installing','done','failed']){
         await evaluate(`document.querySelector('#states [data-state="${state}"]').click()`);
         await until(evaluate,`document.querySelector('#preview').contentWindow.location.search.includes('state=${state}')&&${frameReady}`);
-        const result=await evaluate(`(()=>{const d=document.querySelector('#preview').contentDocument;return {label:d.querySelector('[data-setup-file-label]').textContent,fileHidden:d.querySelector('[data-setup-file]').hidden,installHidden:d.querySelector('[data-setup-install]').hidden,installDisabled:d.querySelector('[data-setup-install]').disabled,statusState:d.querySelector('.xrb-progress-status-icon').dataset.state,cancelHidden:d.querySelector('[data-setup-cancel]').hidden,name:d.querySelector('[data-setup-file-name]').textContent,theme:d.documentElement.dataset.theme,status:d.querySelector('[data-setup-message]').textContent}})()`);
+        const result=await evaluate(`(()=>{const d=document.querySelector('#preview').contentDocument;return {label:d.querySelector('[data-setup-file-label]').textContent,fileHidden:d.querySelector('[data-setup-file]').hidden,installHidden:d.querySelector('[data-setup-install]').hidden,installDisabled:d.querySelector('[data-setup-install]').disabled,statusState:d.querySelector('.ds-progress-status-icon').dataset.state,cancelHidden:d.querySelector('[data-setup-cancel]').hidden,name:d.querySelector('[data-setup-file-name]').textContent,theme:d.documentElement.dataset.theme,status:d.querySelector('[data-setup-message]').textContent}})()`);
         assert.equal(result.label,data.label);assert.equal(result.theme,theme);
         assert.equal(await evaluate(`location.hash`),fragment);
         assert.equal(result.fileHidden,state==='done');
@@ -566,8 +566,8 @@ test('dialog preview hosts fill available height without clipping, dimming or du
         const geometry=await evaluate(`(()=>{
           const frame=document.querySelector('#preview'),doc=frame.contentDocument,win=frame.contentWindow,fr=frame.getBoundingClientRect();
           const dialogs=[...doc.querySelectorAll('dialog')].filter(e=>e.checkVisibility()),dialog=dialogs[0],r=dialog.getBoundingClientRect();
-          const footer=document.querySelector('.xrb-status-bar').getBoundingClientRect(),padding=parseFloat(getComputedStyle(document.querySelector('.design-layout')).paddingBottom);
-          const rows=[...dialog.querySelectorAll('[data-setup-choose],[data-setup-install],[data-setup-cancel],.xrb-copy-block,[data-setup-file-label]')].filter(e=>e.checkVisibility());
+          const footer=document.querySelector('.ds-status-bar').getBoundingClientRect(),padding=parseFloat(getComputedStyle(document.querySelector('.design-layout')).paddingBottom);
+          const rows=[...dialog.querySelectorAll('[data-setup-choose],[data-setup-install],[data-setup-cancel],.ds-copy-block,[data-setup-file-label]')].filter(e=>e.checkVisibility());
           return {frame:{x:fr.x,y:fr.y,w:fr.width,h:fr.height},oneDialog:dialogs.length===1,full:r.top>=0&&r.left>=0&&r.bottom<=win.innerHeight&&r.right<=win.innerWidth,
             top:Math.abs(r.x+r.width/2-win.innerWidth/2)<1&&Math.abs(r.top)<1,
             noClip:rows.every(e=>{const b=e.getBoundingClientRect();return b.top>=r.top&&b.bottom<=r.bottom&&b.left>=r.left&&b.right<=r.right}),
@@ -616,7 +616,7 @@ test('approved Design caption, gaps, log font and external help match their exis
         await chooseCase('install-dependencies','ready',theme);
         await chooseState('install-dependencies','blocked',theme);
       }else await waitForPreview('install-dependencies','blocked',theme);
-      const reference=await evaluate(`(()=>{const d=document.querySelector('#preview').contentDocument,w=d.defaultView,e=d.querySelector('[data-desktop-error]'),card=d.querySelector('[data-desktop-group="toolchain"]'),buttons=d.querySelector('.xrb-dialog-actions'),s=w.getComputedStyle(e);return{above:e.getBoundingClientRect().top-card.getBoundingClientRect().bottom,below:buttons.getBoundingClientRect().top-e.getBoundingClientRect().bottom,font:[s.fontSize,s.fontWeight,s.lineHeight]}})()`);
+      const reference=await evaluate(`(()=>{const d=document.querySelector('#preview').contentDocument,w=d.defaultView,e=d.querySelector('[data-desktop-error]'),card=d.querySelector('[data-desktop-group="toolchain"]'),buttons=d.querySelector('.ds-dialog-actions'),s=w.getComputedStyle(e);return{above:e.getBoundingClientRect().top-card.getBoundingClientRect().bottom,below:buttons.getBoundingClientRect().top-e.getBoundingClientRect().bottom,font:[s.fontSize,s.fontWeight,s.lineHeight]}})()`);
       await chooseCase('dialogs','confirmation',theme);
       await chooseState('dialogs','progress',theme);
       const log=await evaluate(logStyle);
@@ -624,7 +624,7 @@ test('approved Design caption, gaps, log font and external help match their exis
       await chooseCase('prerequisite-setup','first-start',theme);
       for(const state of states){
         if(state!=='first-start')await chooseState('prerequisite-setup',state,theme);
-        const actual=await evaluate(`(()=>{const d=document.querySelector('#preview').contentDocument,w=d.defaultView,line=d.querySelector('.hands-mesh-setup-label-line'),row=d.querySelector('.hands-mesh-setup-file-row'),block=d.querySelector('.xrb-copy-block');return{above:line.getBoundingClientRect().top-block.getBoundingClientRect().bottom,below:row.getBoundingClientRect().top-line.getBoundingClientRect().bottom,fonts:[...line.children].map(e=>{const s=w.getComputedStyle(e);return[s.fontSize,s.fontWeight,s.lineHeight]}),tops:[...line.children].map(e=>e.getBoundingClientRect().top),label:d.querySelector('[data-setup-file-label]').textContent,file:d.querySelector('[data-setup-file-name]').textContent,details:d.querySelector('pre.log').textContent,state:d.querySelector('.xrb-progress-status-icon').dataset.state,cancel:d.querySelector('[data-setup-cancel]').hidden,installDisabled:d.querySelector('[data-setup-install]').disabled}})()`);
+        const actual=await evaluate(`(()=>{const d=document.querySelector('#preview').contentDocument,w=d.defaultView,line=d.querySelector('.hands-mesh-setup-label-line'),row=d.querySelector('.hands-mesh-setup-file-row'),block=d.querySelector('.ds-copy-block');return{above:line.getBoundingClientRect().top-block.getBoundingClientRect().bottom,below:row.getBoundingClientRect().top-line.getBoundingClientRect().bottom,fonts:[...line.children].map(e=>{const s=w.getComputedStyle(e);return[s.fontSize,s.fontWeight,s.lineHeight]}),tops:[...line.children].map(e=>e.getBoundingClientRect().top),label:d.querySelector('[data-setup-file-label]').textContent,file:d.querySelector('[data-setup-file-name]').textContent,details:d.querySelector('pre.log').textContent,state:d.querySelector('.ds-progress-status-icon').dataset.state,cancel:d.querySelector('[data-setup-cancel]').hidden,installDisabled:d.querySelector('[data-setup-install]').disabled}})()`);
         if(state!=='done'){
           assert.equal(actual.above,reference.above);assert.equal(actual.below,reference.below);
           actual.fonts.forEach((font:unknown)=>assert.deepEqual(font,reference.font));
@@ -709,19 +709,19 @@ test('Controller map case draws both controllers with one field per slot and no 
     f.apiRequests.length=0;
     assert.deepEqual(await evaluate(`[...document.querySelectorAll('#states [data-state]')].map(button=>button.dataset.state)`),['user','built-in','warnings']);
     // Each slot: one field with a menu; the stick axes share the stick drawing; the right system button is a disabled field.
-    const slots=await frame(`[...doc.querySelectorAll('.xrb-controller-callout')].map(c=>[c.dataset.slot,doc.querySelectorAll('.xrb-controller-art [data-input="'+c.dataset.slot.replace(/stick-(vertical|horizontal)$/,'stick-press')+'"]').length,!!c.querySelector('.dropdown'),c.querySelector('.dropdown-btn').disabled])`);
+    const slots=await frame(`[...doc.querySelectorAll('.ds-controller-callout')].map(c=>[c.dataset.slot,doc.querySelectorAll('.ds-controller-art [data-input="'+c.dataset.slot.replace(/stick-(vertical|horizontal)$/,'stick-press')+'"]').length,!!c.querySelector('.dropdown'),c.querySelector('.dropdown-btn').disabled])`);
     assert.equal(slots.length,16);
     for(const [slot,elements,menu,disabled] of slots){assert.equal(elements,1,slot);assert.equal(menu,true,slot);assert.equal(disabled,slot==='right.system',slot);}
     assert.match(await frame(`doc.querySelector('[data-slot="right.system"]').textContent`),/Reserved by the system/);
     assert.equal(await frame(`doc.querySelector('[data-slot="right.face-lower"] .dropdown-btn').getAttribute('aria-label')`),'Right A button');
     // The approved artwork has no leader lines at any width (1a96bf1f).
     const sized=async(width:number)=>{await evaluate(`Object.assign(document.querySelector('#preview').style,{width:'${width}px',flex:'none'})`);await sleep(300);};
-    for(const width of [1150,800,620,420]){await sized(width);assert.equal(await frame(`doc.querySelectorAll('.xrb-controller-line').length`),0,`no lines at ${width}`);assert.equal(await frame(`doc.querySelectorAll('.xrb-controller-art').length`),2,`both controllers at ${width}`);}
+    for(const width of [1150,800,620,420]){await sized(width);assert.equal(await frame(`doc.querySelectorAll('.ds-controller-line').length`),0,`no lines at ${width}`);assert.equal(await frame(`doc.querySelectorAll('.ds-controller-art').length`),2,`both controllers at ${width}`);}
     await evaluate(`document.querySelector('#preview').style.cssText=''`);
     await sleep(300);
     // Menus offer only choices of the slot's kind, None first (PR #182 item 14), the app's actions under their own group.
     await frame(`doc.querySelector('[data-slot="right.face-lower"] .dropdown-btn').click()`);
-    assert.deepEqual(await frame(`[...doc.querySelectorAll('.dropdown-list [role=option], .dropdown-list .xrb-option-group')].map(o=>o.classList.contains('xrb-option-group')?'#'+o.textContent:o.textContent.trim())`),
+    assert.deepEqual(await frame(`[...doc.querySelectorAll('.dropdown-list [role=option], .dropdown-list .ds-option-group')].map(o=>o.classList.contains('ds-option-group')?'#'+o.textContent:o.textContent.trim())`),
       ['None','Press / drag','Grab','Step value up','Step value down','Recenter panel','#App actions','Fire','Reload']);
     await frame(`[...doc.querySelectorAll('.dropdown-list [role=option]')].find(o=>o.textContent.trim()==='Reload').click()`);
     assert.equal(await frame(`doc.querySelector('[data-slot="right.face-lower"] input').value`),'reload');
@@ -729,14 +729,14 @@ test('Controller map case draws both controllers with one field per slot and no 
     assert.deepEqual(await frame(`[...doc.querySelectorAll('.dropdown-list [role=option]')].map(o=>o.textContent.trim())`),['None','Step value','Panel nearer / farther','Zoom']);
     // Clicking the drawn input opens its menu; hovering a callout highlights its input.
     await frame(`doc.body.click()`);
-    await frame(`doc.querySelector('.xrb-controller-art [data-input="left.trigger"]').dispatchEvent(new win.MouseEvent('click',{bubbles:true}))`);
+    await frame(`doc.querySelector('.ds-controller-art [data-input="left.trigger"]').dispatchEvent(new win.MouseEvent('click',{bubbles:true}))`);
     assert.equal(await frame(`doc.querySelector('[data-slot="left.trigger"] .dropdown-btn').getAttribute('aria-expanded')`),'true');
     await frame(`doc.querySelector('[data-slot="left.squeeze"]').dispatchEvent(new win.MouseEvent('mouseover',{bubbles:true}))`);
-    assert.equal(await frame(`doc.querySelector('.xrb-controller-art [data-input="left.squeeze"]').classList.contains('is-active')`),true);
+    assert.equal(await frame(`doc.querySelector('.ds-controller-art [data-input="left.squeeze"]').classList.contains('is-active')`),true);
     // A built-in shows its values read-only; undeclared and mixed values are marked.
     await evaluate(`document.querySelector('#states [data-state="built-in"]').click()`);
     await until(evaluate,`new URL(document.querySelector('#preview').contentWindow.location.href).searchParams.get('state')==='built-in' && ${frameReady}`);
-    assert.equal(await frame(`[...doc.querySelectorAll('.xrb-controller-menu .dropdown-btn')].every(b=>b.disabled)`),true);
+    assert.equal(await frame(`[...doc.querySelectorAll('.ds-controller-menu .dropdown-btn')].every(b=>b.disabled)`),true);
     assert.equal(await frame(`doc.querySelector('[data-slot="right.stick-vertical"] .dropdown-btn').textContent.trim()`),'Panel nearer / farther');
     await evaluate(`document.querySelector('#states [data-state="warnings"]').click()`);
     await until(evaluate,`new URL(document.querySelector('#preview').contentWindow.location.href).searchParams.get('state')==='warnings' && ${frameReady}`);

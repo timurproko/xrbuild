@@ -87,14 +87,14 @@ test('App > Controllers: headset apps only, shipped presets are editable, choosi
       const openPresets = async () => {
         await until(`!!${presets}?.querySelector('[data-presets-button]:not(:disabled)')`);
         await evaluate(`${presets}.querySelector('[data-presets-button]').click()`);
-        await until(`!!${presets}.querySelector('.xrb-preset-menu:not([hidden]) [data-preset-id]')`);
+        await until(`!!${presets}.querySelector('.ds-preset-menu:not([hidden]) [data-preset-id]')`);
       };
       const open = async (id: string) => {
         await until(`!!document.querySelector('button.proj[data-id="${id}"]')`);
         await evaluate(`document.querySelector('button.proj[data-id="${id}"]').click()`);
         await until(`document.querySelector('button.proj[data-id="${id}"]')?.getAttribute('aria-current')==='true' && !!${card} && window.__runSettingsShown.has('${id}') && document.body.dataset.panelLoaded !== undefined`);
       };
-      const showControllers = `!!${app}?.querySelector('.xrb-controller-map')?.getClientRects().length`;
+      const showControllers = `!!${app}?.querySelector('.ds-controller-map')?.getClientRects().length`;
       const schemaChoice = `${section}?.querySelector('[name="controllerMapping"]')?.value`;
       const loadPage = () => Promise.all([
         navigate(server.url, `!!document.querySelector('button.proj')`),
@@ -140,9 +140,9 @@ test('App > Controllers: headset apps only, shipped presets are editable, choosi
       assert.equal(await evaluate(`${app}.querySelector('[data-controller-group] .settings-subgroup-heading h3').textContent.trim()`), 'Controllers');
       for (const hand of ['left', 'right']) {
         const order = ['stick-vertical', 'stick-horizontal', 'stick-press', 'face-upper', 'face-lower', hand === 'left' ? 'menu' : 'system', 'trigger', 'squeeze'].map(slot => `${hand}.${slot}`);
-        assert.deepEqual(await evaluate(`[...${app}.querySelectorAll('[data-controller-hand="${hand}"] .xrb-controller-callout')].map(e=>e.dataset.slot)`), order, 'same-colour inputs stay together in the requested order');
+        assert.deepEqual(await evaluate(`[...${app}.querySelectorAll('[data-controller-hand="${hand}"] .ds-controller-callout')].map(e=>e.dataset.slot)`), order, 'same-colour inputs stay together in the requested order');
       }
-      assert.equal(await evaluate(`${section}.querySelector('.xrb-controller-half .xrb-section-label')`), null, 'no dark controller header bands inside the settings sections');
+      assert.equal(await evaluate(`${section}.querySelector('.ds-controller-half .ds-section-label')`), null, 'no dark controller header bands inside the settings sections');
       assert.deepEqual(await evaluate(`[...${card}.querySelectorAll('.settings-section-tabs [role=tab]')].map(e=>e.dataset.tab)`), ['general'], 'no LEFT, RIGHT or APP tab');
       assert.equal(await evaluate(`!!${presets}.closest('[data-controller-group] .settings-subgroup-heading') && !${presets}.closest('.settings-owner-heading')`), true, 'the schema menu sits on the Controllers heading, not the Settings header');
       assert.deepEqual(await evaluate(`[...${card}.querySelectorAll('.settings-owner-heading [data-presets-button]')].map(b=>b.getAttribute('aria-label').replace(': custom values', ''))`), ['Headset Run presets'], 'the Settings header has only the Run presets icon');
@@ -160,24 +160,24 @@ test('App > Controllers: headset apps only, shipped presets are editable, choosi
         window.fetch=async(...args)=>{const response=await real(...args);if(String(args[0]).endsWith('/api/controllers/mappings')&&window.__holdPresetRefresh)await new Promise(r=>window.__presetResponses.push(r));return response;};
         window.__restorePresetFetch=()=>{window.__holdPresetRefresh=false;window.__presetResponses.splice(0).forEach(r=>r());window.fetch=real;};
         ${presets}.querySelector('[data-presets-button]').click();
-        return !!${presets}.querySelector('.xrb-preset-menu:not([hidden]) [data-preset-id="default"]')&&!${presets}.textContent.includes('Loading presets');
+        return !!${presets}.querySelector('.ds-preset-menu:not([hidden]) [data-preset-id="default"]')&&!${presets}.textContent.includes('Loading presets');
       })()`), true, 'the first click synchronously shows cached schemas while a refresh is pending');
       await evaluate(`window.__restorePresetFetch()`);
       assert.equal(await evaluate(`${card}.hasAttribute('data-collapsed')`), true);
       assert.equal(await evaluate(`${presets}.querySelector('[data-preset-id="default"]').getAttribute('aria-checked')`), 'true');
       await evaluate(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
       assert.deepEqual(await evaluate(`[...${app}.querySelectorAll('[data-controller-settings][data-controller-hand]')].filter(e=>e.getClientRects().length).map(e=>e.dataset.controllerHand)`), ['left', 'right'], 'both controller sides remain visible beside compact Settings');
-      assert.equal(await evaluate(`${app}.querySelector('[data-controller-hand="right"] .xrb-controller-half').dataset.hand`), 'right');
+      assert.equal(await evaluate(`${app}.querySelector('[data-controller-hand="right"] .ds-controller-half').dataset.hand`), 'right');
       await evaluate(`${card}.querySelector('[data-collapse]').click()`);
       await until(`!${card}.hasAttribute('data-collapsed')`);
-      assert.equal(await evaluate(`[...${section}.querySelectorAll('.xrb-controller-menu .dropdown-btn')].filter(b=>!b.closest('[data-slot$=".system"]')).every(b=>!b.disabled)`), true, 'a built-in is editable: an edit becomes the app Custom (PR #182 item 21, task 21.1)');
+      assert.equal(await evaluate(`[...${section}.querySelectorAll('.ds-controller-menu .dropdown-btn')].filter(b=>!b.closest('[data-slot$=".system"]')).every(b=>!b.disabled)`), true, 'a built-in is editable: an edit becomes the app Custom (PR #182 item 21, task 21.1)');
       assert.equal(await evaluate(`${section}.querySelector('[data-slot="right.system"]').textContent.includes('Reserved by the system')`), true);
       assert.equal(await evaluate(`${section}.querySelector('[data-slot="right.system"] .dropdown-btn').disabled`), true, 'the system button is a disabled field (76f8bcee)');
 
       // Duplicate is available only in the preset context menu, including for the shipped Default.
       await openPresets();
       await evaluate(`${presets}.querySelector('[data-preset-id="default"]').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 100, clientY: 100 }))`);
-      assert.deepEqual(await evaluate(`[...${presets}.querySelectorAll('.xrb-preset-context button:not([hidden])')].map(b=>b.textContent.trim())`), ['Rename', 'Duplicate', 'Delete'], 'shipped defaults are editable presets (12a991e0)');
+      assert.deepEqual(await evaluate(`[...${presets}.querySelectorAll('.ds-preset-context button:not([hidden])')].map(b=>b.textContent.trim())`), ['Rename', 'Duplicate', 'Delete'], 'shipped defaults are editable presets (12a991e0)');
       await evaluate(`${presets}.querySelector('[data-preset-action="duplicate"]').click()`);
       const { id } = await mappingWrite();
       await until(`!!${presets}.querySelector('[data-preset-name="Default copy"]') && !${presets}.querySelector('[data-presets-button]').disabled`);
@@ -185,7 +185,7 @@ test('App > Controllers: headset apps only, shipped presets are editable, choosi
       await evaluate(`${presets}.querySelector('[data-preset-name="Default copy"]').click()`);
       await waitForSchemaRedraw(id);
       assert.equal((await manifest()).controllerMapping, id);
-      await until(`[...${section}.querySelectorAll('.xrb-controller-menu .dropdown-btn')].filter(b=>!b.closest('[data-slot$=".system"]')).every(b=>!b.disabled)`);
+      await until(`[...${section}.querySelectorAll('.ds-controller-menu .dropdown-btn')].filter(b=>!b.closest('[data-slot$=".system"]')).every(b=>!b.disabled)`);
 
       // Menus list only the choices that fit, with this app's own actions.
       await evaluate(`${section}.querySelector('[data-slot="right.face-lower"] .dropdown-btn').click()`);
@@ -296,7 +296,7 @@ test('App > Controllers: headset apps only, shipped presets are editable, choosi
         });
       })()`);
       await until(`document.querySelector('[data-locked-proof] [data-presets-button]')?.disabled`);
-      assert.equal(await evaluate(`[...document.querySelectorAll('[data-locked-proof] .xrb-controller-menu .dropdown-btn')].every(b=>b.disabled)`), true, 'running sessions lock editable bindings too');
+      assert.equal(await evaluate(`[...document.querySelectorAll('[data-locked-proof] .ds-controller-menu .dropdown-btn')].every(b=>b.disabled)`), true, 'running sessions lock editable bindings too');
       assert.equal(await evaluate(`document.querySelector('[data-locked-proof] [data-presets-button]').dataset.tooltip`), 'Locked while the app runs');
     });
   } finally { await server.close(); }
@@ -314,8 +314,8 @@ test('controller illustration toggles menus and tints linked controls while hove
     export const controllerAnchors=()=>({});
     export function controllerArtSvg(hand){
       const slots=['stick-press','face-upper','face-lower',hand==='left'?'menu':'system','trigger','squeeze'];
-      return '<svg class="xrb-controller-art" viewBox="0 0 240 352" width="240" height="352">'+slots.map((slot,i)=>
-        '<g class="xrb-controller-input" data-input="'+hand+'.'+slot+'" data-group="'+SLOT_GROUP[slot]+'"'+(slot==='stick-press'?' data-input-aliases="'+hand+'.stick-vertical '+hand+'.stick-horizontal"':'')+'><rect class="xrb-controller-mark" data-input-fill="" x="'+(20+i%2*100)+'" y="'+(20+Math.floor(i/2)*80)+'" width="50" height="30" fill="none" pointer-events="all"/></g>'
+      return '<svg class="ds-controller-art" viewBox="0 0 240 352" width="240" height="352">'+slots.map((slot,i)=>
+        '<g class="ds-controller-input" data-input="'+hand+'.'+slot+'" data-group="'+SLOT_GROUP[slot]+'"'+(slot==='stick-press'?' data-input-aliases="'+hand+'.stick-vertical '+hand+'.stick-horizontal"':'')+'><rect class="ds-controller-mark" data-input-fill="" x="'+(20+i%2*100)+'" y="'+(20+Math.floor(i/2)*80)+'" width="50" height="30" fill="none" pointer-events="all"/></g>'
       ).join('')+'</svg>';
     }
   ` });
@@ -337,8 +337,8 @@ test('controller illustration toggles menus and tints linked controls while hove
     await withBrowser(async ({ navigate, evaluate, send }) => {
       await send('Emulation.setDeviceMetricsOverride', { width: 1600, height: 1100, deviceScaleFactor: 1, mobile: false });
       await navigate(`http://127.0.0.1:${(server.address() as { port: number }).port}/`, 'window.__ready');
-      assert.deepEqual(await evaluate(`(()=>{const menus=[...document.querySelectorAll('.xrb-controller-callout:not([data-reserved]) .dropdown')];return {count:menus.length,noneFirst:menus.every(e=>e.dataset.options.split('|')[0]==='none')};})()`), { count: 15, noneFirst: true }, 'None leads every assignable mapping menu on both hands');
-      const selector = (key: string) => `.xrb-controller-art [data-input="${key}"] [data-input-fill]`;
+      assert.deepEqual(await evaluate(`(()=>{const menus=[...document.querySelectorAll('.ds-controller-callout:not([data-reserved]) .dropdown')];return {count:menus.length,noneFirst:menus.every(e=>e.dataset.options.split('|')[0]==='none')};})()`), { count: 15, noneFirst: true }, 'None leads every assignable mapping menu on both hands');
+      const selector = (key: string) => `.ds-controller-art [data-input="${key}"] [data-input-fill]`;
       const click = async (key: string) => {
         const point = await evaluate(`(()=>{const r=document.querySelector(${JSON.stringify(selector(key))}).getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2};})()`);
         await send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...point });
@@ -347,7 +347,7 @@ test('controller illustration toggles menus and tints linked controls while hove
       };
       const opened = (key: string) => evaluate(`document.querySelector('[data-slot="${key}"] .dropdown-btn').getAttribute('aria-expanded')==='true'`);
       // Simulate the usual outside-pointerdown trap, even if the shared single-select currently closes on click.
-      await evaluate(`document.addEventListener('pointerdown',e=>{if(e.target.closest('.xrb-controller-art'))window.__closeDropdown();},true)`);
+      await evaluate(`document.addEventListener('pointerdown',e=>{if(e.target.closest('.ds-controller-art'))window.__closeDropdown();},true)`);
       for (const hand of ['left', 'right']) {
         const first = `${hand}.face-upper`, next = `${hand}.face-lower`;
         await click(first); assert.equal(await opened(first), true);
@@ -361,7 +361,7 @@ test('controller illustration toggles menus and tints linked controls while hove
         await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape' });
         assert.equal(await opened(next), false, 'Escape still closes');
         await click(first);
-        await evaluate(`document.querySelector('#outside').click();document.querySelector('#outside').focus();document.querySelector('.xrb-controller-map').dispatchEvent(new MouseEvent('mouseout',{bubbles:true,relatedTarget:document.body}))`);
+        await evaluate(`document.querySelector('#outside').click();document.querySelector('#outside').focus();document.querySelector('.ds-controller-map').dispatchEvent(new MouseEvent('mouseout',{bubbles:true,relatedTarget:document.body}))`);
         assert.equal(await opened(first), false, 'outside click still closes');
         for (const slot of ['stick-vertical', 'stick-horizontal', 'stick-press', 'face-upper', 'face-lower', hand === 'left' ? 'menu' : 'system', 'trigger', 'squeeze']) {
           const key = `${hand}.${slot}`;

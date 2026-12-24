@@ -107,7 +107,7 @@ async function finishRestart(safe,previous,{preparing=null, release=watchRestart
   if (!release) return 'restarting';
   const away = () => beginAway(document);
   const transfer = event => { if (event.detail?.instanceId === previous?.instanceId) away(); };
-  document.addEventListener('xrb-restart-transfer', transfer);
+  document.addEventListener('ds-restart-transfer', transfer);
   try {
     if (preparing) beginAway(document, preparationMessage(preparing));
     else if (previous?.restarting && !previous.restartPreparing) away();
@@ -115,7 +115,7 @@ async function finishRestart(safe,previous,{preparing=null, release=watchRestart
     if(outcome.state!=='ready'){restartFailed(outcome.message,safe);return;}
     return await swapPage(safe,outcome.ping);
   } catch(error){restartFailed(error instanceof Error?error.message:String(error),safe);}
-  finally { document.removeEventListener('xrb-restart-transfer', transfer); release(); }
+  finally { document.removeEventListener('ds-restart-transfer', transfer); release(); }
 }
 /** force:false never stops a running app or active panel work: a busy panel resolves 'busy' and nothing changes.
  * A panel that is being prepared (a launcher refresh or relaunch from outside the browser) is not a failure: the
@@ -130,7 +130,7 @@ export async function restartPanelInPlace(origin=location.origin,{force=true}={}
   if (!release) {
     if (!force) return 'restarting';
     const current = await readRestartPing(safe);
-    if (current?.app !== 'xrb-control-panel' || !current.restartPreparing || !current.instanceId || !watchingRestart(document)) return 'restarting';
+    if (current?.app !== 'ds-control-panel' || !current.restartPreparing || !current.instanceId || !watchingRestart(document)) return 'restarting';
     // Bind the new confirmation to the still-preparing worker: a queued POST must not restart its replacement.
     const response = await request({ confirm: true, expectedInstanceId: current.instanceId }, AbortSignal.timeout(5000)).catch(() => null);
     if (response && !response.ok && response.status !== 503) {
@@ -217,7 +217,7 @@ export function mountToolNavigation(button,menu,{origin,tools,current,maintenanc
     ? mountStatusBar(document,{origin:safe,actions:{restart:()=>restartPanelInPlace(origin),rebuild:()=>rebuildHostInPlace(origin),rebuildAll:()=>rebuildHostInPlace(origin,{all:true}),update:()=>updateInPlace(origin)}})
     : null;
   // Every tool page shows a running app's status and Stop in its header.
-  const disposeAppRun = maintenance && safe === location.origin ? mountAppRunHeader(button.closest('.xrb-app-bar, .top')) : () => {};
+  const disposeAppRun = maintenance && safe === location.origin ? mountAppRunHeader(button.closest('.ds-app-bar, .top')) : () => {};
   const setTools=next=>{
     if(signal.aborted)return;
     const focused=menu.contains(document.activeElement)?document.activeElement?.dataset.navigation:null;

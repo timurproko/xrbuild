@@ -9,9 +9,9 @@ type SetupHeaderProps = { title: string; titleId: string; message: string; messa
 
 /** A prerequisite checklist's header (title, message, Refresh and Close); `refresh` and `close` are the attributes its controller finds the buttons by. */
 export function SetupHeader({ title, titleId, message, messageId, refresh, close }: SetupHeaderProps) {
-  return <ProgressStatus as="header" className="xrb-setup-dialog-header" icon="settings" title={title} titleAttributes={{ id: titleId }} message={message} messageAttributes={{ id: messageId }}>
+  return <ProgressStatus as="header" className="ds-setup-dialog-header" icon="settings" title={title} titleAttributes={{ id: titleId }} message={message} messageAttributes={{ id: messageId }}>
     <DialogCornerActions>
-      <IconButton icon="refresh" className="xrb-dialog-close" label="Refresh" tooltip="Refresh" {...refresh} />
+      <IconButton icon="refresh" className="ds-dialog-close" label="Refresh" tooltip="Refresh" {...refresh} />
       <DialogClose corner={false} attributes={{ ...close, 'data-tooltip': 'Close' }} />
     </DialogCornerActions>
   </ProgressStatus>;
@@ -23,5 +23,5 @@ export function drawSetupHeader(slot: HTMLElement, props: SetupHeaderProps) {
 
 /** Session closed's header: a muted power icon, the title and the panel's address. */
 export function drawSessionClosedHeader(dialog: HTMLElement, title: string) {
-  return drawInto(dialog, <ProgressStatus icon="power" muted title={title} titleAttributes={{ id: 'xrb-session-closed-title' }} message="" messageAttributes={{ id: 'xrb-session-closed-message', 'data-xrb-session-closed-message': '' }} />);
+  return drawInto(dialog, <ProgressStatus icon="power" muted title={title} titleAttributes={{ id: 'ds-session-closed-title' }} message="" messageAttributes={{ id: 'ds-session-closed-message', 'data-ds-session-closed-message': '' }} />);
 }

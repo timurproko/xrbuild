@@ -13,7 +13,7 @@ test('real startup modal paints before repair; logs, retry, themes, reconnect an
   let attempts=0,browserRef,visibleBeforeInstall=false,hold;
   const held=new Promise(r=>hold=r);
   const app=http.createServer((req,res)=>{
-    if(req.url==='/api/ping')res.end(JSON.stringify({app:'xrb-control-panel',repo:f.root,workspace:f.target.workspace,projects:f.target.projects}));
+    if(req.url==='/api/ping')res.end(JSON.stringify({app:'ds-control-panel',repo:f.root,workspace:f.target.workspace,projects:f.target.projects}));
     else{res.setHeader('content-type','text/html');res.end('<h1 id="fixture-app">XR Build fixture</h1>');}
   });
   const c=await f.coordinator({install:async(root,log)=>{
@@ -71,7 +71,7 @@ test('port conflict modal keeps or switches a busy panel and foreign process, wi
     const holder={pid:4242,name:'fixture-service.exe',started:'2026-01-01T00:00:00Z'};
     let releaseSwitch; const switchHeld=new Promise(resolve=>releaseSwitch=resolve);
     t.after(()=>releaseSwitch());
-    let found=panel?{state:'xrb-other',repo:path.join(f.root,'other'),workspace:f.target.workspace,projects:f.target.projects,holder}:{state:'foreign',holder},starts=0,stops=0,quits=[];
+    let found=panel?{state:'ds-other',repo:path.join(f.root,'other'),workspace:f.target.workspace,projects:f.target.projects,holder}:{state:'foreign',holder},starts=0,stops=0,quits=[];
     const c=await f.coordinator({probe:async()=>found,quit:async(target,confirm)=>{quits.push(confirm);if(confirm){await switchHeld;found={state:'free'};}return {needsConfirm:!confirm,reason:'Demo is running; build is queued.'};},stop:async()=>{stops++;await switchHeld;found={state:'free'};},start:()=>{starts++;found={state:'matching'};return {};}});
     const message=await c.register(f.target);
     await withBrowser(async browser=>{
@@ -83,7 +83,7 @@ test('port conflict modal keeps or switches a busy panel and foreign process, wi
       await browser.evaluate('window.beforeReload=true');await browser.send('Page.reload',{ignoreCache:true});await until(()=>browser.evaluate('!window.beforeReload && document.querySelector("#startup-switch")?.hidden === false'),v=>v);assert.equal(quits.length,panel?1:0);
       await browser.send('Emulation.setDeviceMetricsOverride',{width:360,height:800,deviceScaleFactor:1,mobile:false});
       assert.equal(await browser.evaluate('document.querySelector("dialog").getBoundingClientRect().width < innerWidth'),true);
-      const layout=await browser.evaluate(`(()=>{const q=s=>document.querySelector(s),log=q('#startup-output'),keep=q('#startup-keep').getBoundingClientRect(),swap=q('#startup-switch').getBoundingClientRect();return {border:getComputedStyle(log).borderWidth,outline:getComputedStyle(log).outlineStyle,background:getComputedStyle(log).backgroundColor,expected:getComputedStyle(document.documentElement).getPropertyValue('--log-bg').trim(),sameRow:keep.y===swap.y,order:keep.right<=swap.left,copyInside:q('.xrb-copy-block').contains(q('#startup-copy')),paths:!!q('#startup-core,#startup-log'),spinner:!q('.xrb-progress-status-icon').hidden};})()`);
+      const layout=await browser.evaluate(`(()=>{const q=s=>document.querySelector(s),log=q('#startup-output'),keep=q('#startup-keep').getBoundingClientRect(),swap=q('#startup-switch').getBoundingClientRect();return {border:getComputedStyle(log).borderWidth,outline:getComputedStyle(log).outlineStyle,background:getComputedStyle(log).backgroundColor,expected:getComputedStyle(document.documentElement).getPropertyValue('--log-bg').trim(),sameRow:keep.y===swap.y,order:keep.right<=swap.left,copyInside:q('.ds-copy-block').contains(q('#startup-copy')),paths:!!q('#startup-core,#startup-log'),spinner:!q('.ds-progress-status-icon').hidden};})()`);
       assert.equal(layout.border,'0px');assert.equal(layout.outline,'none');assert.equal(layout.sameRow,true);assert.equal(layout.order,true);assert.equal(layout.copyInside,true);assert.equal(layout.paths,false);assert.equal(layout.spinner,true);
       const image=await browser.send('Page.captureScreenshot',{format:'png'});fs.writeFileSync(path.join(pictures,`port-conflict-${panel?'busy':'foreign'}-${keep?'keep':'switch'}.png`),Buffer.from(image.data,'base64'));
       if(keep) {

@@ -310,7 +310,7 @@ test('clean command lists sizes then refuses or skips locked groups', async t =>
 
 test('launcher cleanup starts only after its own child is ready', async t => {
   const f = await fixture(t), workspace = path.join(f.base, 'ws');
-  const answers = [{ app: 'other', pid: 7, workspace }, { app: 'xrb-control-panel', pid: 8, workspace }, { app: 'xrb-control-panel', pid: 7, workspace: f.base }, { app: 'xrb-control-panel', pid: 7, workspace }];
+  const answers = [{ app: 'other', pid: 7, workspace }, { app: 'ds-control-panel', pid: 8, workspace }, { app: 'ds-control-panel', pid: 7, workspace: f.base }, { app: 'ds-control-panel', pid: 7, workspace }];
   let calls = 0;
   const fetchImpl = (async () => ({ ok: true, json: async () => answers[Math.min(calls++, answers.length - 1)] })) as unknown as typeof fetch;
   assert.equal(await waitForDevelopmentReady({ port: 1, pid: 7, workspace, fetchImpl, intervalMs: 1 }), true);

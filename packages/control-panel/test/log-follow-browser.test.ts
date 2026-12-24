@@ -23,7 +23,7 @@ test('a job log shows every line, follows only at its end, and scrolled up offer
         window.render = () => progress.show({ id: 7, kind: 'host-rebuild', state: 'running', lines: [...lines] });
         render();
       })()`);
-      const log = `document.querySelector('[data-xrb-rebuild-output]')`, jump = `${log}.parentElement.querySelector('.xrb-log-jump')`;
+      const log = `document.querySelector('[data-ds-rebuild-output]')`, jump = `${log}.parentElement.querySelector('.ds-log-jump')`;
       const view = () => evaluate(`(() => { const p = ${log}, j = ${jump}; return { lines: p.textContent.split('\\n').length, atEnd: p.scrollHeight - p.clientHeight - p.scrollTop <= 8, top: p.scrollTop, jump: !!j && !j.hidden && getComputedStyle(j).display !== 'none' }; })()`);
       await sleep(100);
       let v: any = await view();
@@ -61,7 +61,7 @@ test('a job log filled while its card or the console is closed opens at its late
         const { followLog } = await import('/job-log.js');
         const console = document.createElement('section');
         console.id = 'hidden-console'; console.hidden = true;
-        console.innerHTML = '<details id="closed-job" open><summary>output</summary><div class="xrb-copy-block"><pre class="log" style="height:120px;overflow:auto"></pre></div></details>';
+        console.innerHTML = '<details id="closed-job" open><summary>output</summary><div class="ds-copy-block"><pre class="log" style="height:120px;overflow:auto"></pre></div></details>';
         document.body.append(console);
         window.closedLog = followLog(console.querySelector('pre'));
         closedLog.toEnd();
@@ -70,7 +70,7 @@ test('a job log filled while its card or the console is closed opens at its late
       })()`);
       await sleep(100);
       await evaluate(`document.querySelector('#hidden-console').hidden = false`); await sleep(200);
-      const v: any = await evaluate(`(() => { const p = document.querySelector('#closed-job pre'), j = p.parentElement.querySelector('.xrb-log-jump'); return { atEnd: p.scrollTop > 0 && p.scrollHeight - p.clientHeight - p.scrollTop <= 8, jump: !j.hidden }; })()`);
+      const v: any = await evaluate(`(() => { const p = document.querySelector('#closed-job pre'), j = p.parentElement.querySelector('.ds-log-jump'); return { atEnd: p.scrollTop > 0 && p.scrollHeight - p.clientHeight - p.scrollTop <= 8, jump: !j.hidden }; })()`);
       assert.equal(v.atEnd, true, 'opening the console shows the latest output');
       assert.equal(v.jump, false, 'with no arrow, since it follows');
     });

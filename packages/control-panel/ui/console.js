@@ -151,17 +151,17 @@ export function jobLogEntries(jobs, since = 0) {
 export function mountConsole(doc = document, { barView = null, origin = location.origin, jobs = new Map(), events = true } = {}) {
   if (doc.xrbConsole) return doc.xrbConsole;
   // Only panel pages that mount the drawer need this layout; keep it out of packaged setup's audited cascade.
-  if (!doc.head.querySelector('link[data-xrb-console-layout]')) {
+  if (!doc.head.querySelector('link[data-ds-console-layout]')) {
     const layout = doc.createElement('link');
     layout.rel = 'stylesheet'; layout.href = new URL('./console-layout.css', import.meta.url).href;
-    layout.setAttribute('data-xrb-console-layout', ''); doc.head.append(layout);
+    layout.setAttribute('data-ds-console-layout', ''); doc.head.append(layout);
   }
   const win = doc.defaultView;
   const tabs = [...CONSOLE_TABS], labels = { ...TAB_LABELS }, contributions = new Set();
   const drawer = doc.createElement('section');
   const $ = (sel) => drawer.querySelector(sel);
   const tabButton = (id) => doc.getElementById(`activity-${id}-tab`);
-  drawer.id = 'xrb-console'; drawer.className = 'xrb-console'; drawer.hidden = true;
+  drawer.id = 'ds-console'; drawer.className = 'ds-console'; drawer.hidden = true;
   drawer.setAttribute('aria-label', 'Console');
   drawer.setAttribute('data-react-root', '');
   doc.body.append(drawer);
@@ -217,9 +217,9 @@ export function mountConsole(doc = document, { barView = null, origin = location
       const handle = e.currentTarget;
       try { handle.setPointerCapture(e.pointerId); } catch { /* synthetic pointers */ }
       const startY = e.clientY, startHeight = height;
-      doc.body.classList.add('xrb-console-resizing');
+      doc.body.classList.add('ds-console-resizing');
       const move = (ev) => applyHeight(startHeight + (startY - ev.clientY));
-      const up = () => { handle.removeEventListener('pointermove', move); handle.removeEventListener('pointerup', up); handle.removeEventListener('pointercancel', up); doc.body.classList.remove('xrb-console-resizing'); applyHeight(height, true); };
+      const up = () => { handle.removeEventListener('pointermove', move); handle.removeEventListener('pointerup', up); handle.removeEventListener('pointercancel', up); doc.body.classList.remove('ds-console-resizing'); applyHeight(height, true); };
       handle.addEventListener('pointermove', move); handle.addEventListener('pointerup', up); handle.addEventListener('pointercancel', up);
     },
     resizeKey(e) {
@@ -258,7 +258,7 @@ export function mountConsole(doc = document, { barView = null, origin = location
   // ---- drawer: open, close, tabs, height --------------------------------------------------------------------------
   function applyHeight(value, save = false) {
     height = Math.round(Math.min(maxHeight(), Math.max(CONSOLE_MIN_HEIGHT, value)));
-    doc.documentElement.style.setProperty('--xrb-console-h', `${height}px`);
+    doc.documentElement.style.setProperty('--ds-console-h', `${height}px`);
     publish();
     if (save) write(CONSOLE_KEYS.height, String(height));
   }
@@ -279,11 +279,11 @@ export function mountConsole(doc = document, { barView = null, origin = location
     if (focus) tabButton(name)?.focus();
   }
   function setWorkspaceScroll(opening) {
-    if (doc.body.classList.contains('xrb-console-open') === opening) return;
-    const workspace = doc.body.querySelector(':scope > .xrb-workspace-layout:not([hidden]), :scope > #hands-app > .xrb-workspace-layout:not([hidden])');
+    if (doc.body.classList.contains('ds-console-open') === opening) return;
+    const workspace = doc.body.querySelector(':scope > .ds-workspace-layout:not([hidden]), :scope > #hands-app > .ds-workspace-layout:not([hidden])');
     const page = doc.scrollingElement;
     const top = (opening ? page : workspace)?.scrollTop ?? 0;
-    doc.body.classList.toggle('xrb-console-open', opening);
+    doc.body.classList.toggle('ds-console-open', opening);
     // The drawer switches the scrollport, not the reader's place in the workspace.
     if (workspace && page) (opening ? workspace : page).scrollTop = top;
   }
@@ -519,7 +519,7 @@ export function mountConsole(doc = document, { barView = null, origin = location
     if (own && own !== es) { own.close(); own = null; }
     // Other page modules (the development reload) listen on this same stream instead of opening one more connection.
     current = es;
-    doc.dispatchEvent(new win.CustomEvent('xrb-events', { detail: es }));
+    doc.dispatchEvent(new win.CustomEvent('ds-events', { detail: es }));
     const ctl = new AbortController();
     const on = (type, fn) => es.addEventListener(type, (e) => { try { fn(JSON.parse(e.data)); } catch (error) { console.warn(error); } }, { signal: ctl.signal });
     on('job', (j) => {

@@ -55,7 +55,7 @@ export function DisplayWidget() {
     <div id="hands-display" className="hands-display-widget" role="group" aria-labelledby="hands-display-title" data-collapsed={collapsed ? '' : undefined}>
       <div className="hands-display-head">
         <span id="hands-display-title" className="label">Display</span><span id="hands-display-count" className="hands-display-count"><DisplayCount model={model} /></span>
-        <button id="hands-display-toggle" type="button" className="xrb-icon-button card-collapse hands-display-toggle" aria-expanded={!collapsed} aria-controls="hands-display-choices"
+        <button id="hands-display-toggle" type="button" className="ds-icon-button card-collapse hands-display-toggle" aria-expanded={!collapsed} aria-controls="hands-display-choices"
           aria-label={`${collapsed ? 'Show' : 'Hide'} display options`} data-tooltip={collapsed ? 'Show' : 'Hide'} onClick={() => model?.setCollapsed(!collapsed)}>
           <span className="card-chevron" aria-hidden="true" />
         </button>
@@ -111,7 +111,7 @@ function DisplayToggles() {
 /** Puts the Display tab's checkboxes first in `panel` (the adjustment editor draws the rest of the tab). */
 export function mountDisplayToggles(panel: Element): () => void {
   const field = document.createElement('div');
-  field.className = 'xrb-field-label';
+  field.className = 'ds-field-label';
   const dispose = drawInto(field, <div id="hands-display-show" className="hands-display-toggles" role="group" aria-label="Display"><DisplayToggles /></div>);
   panel.prepend(field);
   return dispose;

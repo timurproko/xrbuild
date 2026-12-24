@@ -90,7 +90,7 @@ async function deliveryFindingsPass(root: string, declared: Readonly<Record<stri
       if (targetConfig && leaks.sensitive) findings.push({ path: relative, reason: 'credential or private-key content in configuration' });
       if (targetConfig) await targetMachineConfigView(root, declared, await fs.readFile(file), targetConfig);
       if (resources.has(relative) && (leaks.author || leaks.sensitive || leaks.protectedAuthor)) findings.push({ path: relative, reason: 'unsafe core prerequisite resource content' });
-      if (leaks.marker && !resources.has(relative)) {
+      if (leaks.marker) {
         const base = profile === 'source' ? 'build-tool marker (source exports have no branding exceptions)' : 'build-tool marker (packages have no branding exceptions)';
         // A marker in the name is often a file left behind by a rename: say how to clear it.
         const named = MARKER.test(path.posix.basename(relative));

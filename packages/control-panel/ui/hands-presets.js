@@ -37,7 +37,7 @@ export const BASE_PRESET = 'default';
 export const listedPresets = data => ({ ...data, presets: data.presets.filter(p => p.id !== BASE_PRESET) });
 /** Workspace persistence adapter; the shared menu owns presentation, never editor write queues. */
 export function mountHandsPresets(tabs, { storage = globalThis.localStorage, api = request, onSelected = () => location.reload(), beforeChange = async () => {}, onSwitch = () => () => {}, canImport = async () => true, reset } = {}) {
-  const slot = tabs.ownerDocument.createElement('span'); slot.className = 'hands-tab-action xrb-tab-action hands-presets'; tabs.append(slot);
+  const slot = tabs.ownerDocument.createElement('span'); slot.className = 'hands-tab-action ds-tab-action hands-presets'; tabs.append(slot);
   const fail = error => toast({ title: 'Hand presets', message: error.message, tone: 'err', id: 'hands-presets' });
   let importing=null,imported=false,runContext=null;
   const runState = () => ({ presets: [{ id: runContext.presetId, name: runContext.presetName }], selected: runContext.presetId });

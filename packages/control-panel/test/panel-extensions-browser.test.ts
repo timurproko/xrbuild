@@ -33,7 +33,7 @@ test('Hands keeps the open Recordings selection across navigation and late regis
     await evaluate('window.releaseExtensions()');
     for (let i = 0; i < 150 && !await evaluate(`!!document.querySelector('[data-console-item=${id}]')`); i++) await sleep(40);
     assert.equal(await evaluate('document.xrbConsole.open && document.xrbConsole.tab'), id);
-    assert.equal(await evaluate(`document.querySelector('.xrb-console-title').textContent`), 'Recordings');
+    assert.equal(await evaluate(`document.querySelector('.ds-console-title').textContent`), 'Recordings');
   });
 });
 
@@ -55,11 +55,11 @@ test('owned contributions mount after Pause, share console lifecycle and fence r
       assert.equal(await evaluate('!!document.querySelector("[data-console-item=plugin-workspace-example-example]")'), true);
       await evaluate('document.querySelector("[data-console-item=plugin-workspace-example-example]").click()');
       assert.equal(await evaluate('document.xrbConsole.tab'), 'plugin-workspace-example-example');
-      assert.equal(await evaluate(`document.querySelector('.xrb-console-title').textContent`), 'Example');
-      assert.equal(await evaluate(`document.querySelector('.xrb-status-bar [role=tab][aria-selected=true]').getAttribute('aria-controls')`), 'activity-plugin-workspace-example-example');
+      assert.equal(await evaluate(`document.querySelector('.ds-console-title').textContent`), 'Example');
+      assert.equal(await evaluate(`document.querySelector('.ds-status-bar [role=tab][aria-selected=true]').getAttribute('aria-controls')`), 'activity-plugin-workspace-example-example');
       assert.equal(await evaluate('document.querySelector("#activity-plugin-workspace-example-example .empty-note").textContent'), 'No examples yet.');
       assert.equal(await evaluate('Math.round(document.xrbConsole.element.getBoundingClientRect().height)'), 320);
-      assert.equal(await evaluate('document.querySelector("[data-panel-run-control] [data-run-pause], [data-panel-run-control] .xrb-run-pause").nextElementSibling.className'), 'xrb-run-extension');
+      assert.equal(await evaluate('document.querySelector("[data-panel-run-control] [data-run-pause], [data-panel-run-control] .ds-run-pause").nextElementSibling.className'), 'ds-run-extension');
       await evaluate('document.querySelector("[data-console-item=plugin-workspace-example-example]").click()');
       assert.equal(await evaluate('document.xrbConsole.open'), false);
     }
@@ -68,7 +68,7 @@ test('owned contributions mount after Pause, share console lifecycle and fence r
       const {setRunStatus}=await import('/design-system.js');
       window.__setTarget=setRunControlTarget;window.__setStatus=setRunStatus;
       const host=document.createElement('div');host.dataset.panelRunControl='';
-      host.innerHTML='<button data-run-pause></button><span class="xrb-run-status">Running</span>';
+      host.innerHTML='<button data-run-pause></button><span class="ds-run-status">Running</span>';
       document.body.append(host);window.__targetHost=host;window.__targetChip=host.querySelector('span');
       setRunControlTarget(host,'target-a',true);
     })()`);
@@ -92,7 +92,7 @@ test('owned contributions mount after Pause, share console lifecycle and fence r
     await evaluate('window.__currentC.setStatus({text:"Recording",tone:"recording"});window.__setStatus(window.__targetChip,"Failed");window.__currentC.setStatus({text:"Recording"})');
     assert.equal(await evaluate('window.__targetChip.textContent'), 'Failed');
     assert.equal(await evaluate('window.__currentC.signal.aborted'), true);
-    assert.equal(await evaluate('window.__targetChip.classList.contains("xrb-extension-recording")'), false);
+    assert.equal(await evaluate('window.__targetChip.classList.contains("ds-extension-recording")'), false);
     // A generic mounted contribution uses only the supplied session/request/notice APIs.
     await evaluate(`window.__fetch=window.fetch;window.__hostFetches=0;window.__hostFetchTimes=[];window.__hostErrors=0;window.__hostSuccesses=0;window.__hostMode='offline';
       window.fetch=async(input,init)=>{
@@ -111,7 +111,7 @@ test('owned contributions mount after Pause, share console lifecycle and fence r
       await evaluate(`document.xrbPanelRestarting=false;document.xrbSessionClosed=false;document[${JSON.stringify(flag)}]=true;window.__extensionHost.ui.notify({id:'example-poll',title:'Example',message:'Failed to fetch',tone:'err'});window.__extensionHost.request('state').catch(error=>window.__extensionHost.ui.notify({id:'example-poll',title:'Example',message:error.message,tone:'err'}))`);
       await sleep(450);
       assert.equal(await evaluate('window.__hostFetches'), 0, `${flag}: shared host makes no requests over several intervals`);
-      assert.equal(await evaluate('!!document.querySelector(".xrb-toast[data-toast-id=example-poll]")'), false, `${flag}: even direct plugin notifications are quiet`);
+      assert.equal(await evaluate('!!document.querySelector(".ds-toast[data-toast-id=example-poll]")'), false, `${flag}: even direct plugin notifications are quiet`);
     }
     await evaluate('document.xrbSessionClosed=false;document.xrbPanelRestarting=false');
     for (let i=0;i<150&&!await evaluate('window.__hostFetchTimes.length>=3');i++) await sleep(40);
@@ -125,7 +125,7 @@ test('owned contributions mount after Pause, share console lifecycle and fence r
     await evaluate(`(async()=>{await window.__extensionHost.request('state').catch(error=>window.__extensionHost.ui.notify({id:'example-poll',title:'Example',message:error.message,tone:'err'}));window.__hostMode='preparing'})()`);
     await sleep(900);
     assert.equal(await evaluate('window.__hostErrors'), 0);
-    assert.equal(await evaluate('!!document.querySelector(".xrb-toast[data-toast-id=example-poll]")'), false, 'unreachable/preparing responses never toast');
+    assert.equal(await evaluate('!!document.querySelector(".ds-toast[data-toast-id=example-poll]")'), false, 'unreachable/preparing responses never toast');
     await evaluate('window.__hostMode="ok"');
     for (let i=0;i<100&&!await evaluate('window.__hostSuccesses>0');i++) await sleep(20);
     assert.ok(await evaluate('window.__hostSuccesses>0'), 'polling resumes by itself after reconnect');

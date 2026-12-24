@@ -79,7 +79,7 @@ test('autosave retains network failures, queues finished edits with source write
       await evaluate(`Object.defineProperty(ownedView,'active',activeDescriptor);ownedView.setProfile=originalSetProfile;`);
       // A committed number-step click increments once and saves without an extra Apply or blur.
       await evaluate(`document.querySelector('.hands-adjustment-tabs [data-tab="geometry"]').click()`);
-      const step = `document.querySelector('[data-field="offsetMm.y"]').closest('.xrb-number-control').querySelector('[data-number-step="up"]')`;
+      const step = `document.querySelector('[data-field="offsetMm.y"]').closest('.ds-number-control').querySelector('[data-number-step="up"]')`;
       await until(evaluate, `${step}.checkVisibility()`);
       await evaluate(`${step}.click()`); await until(evaluate, settled);
       assert.equal((await readHandsState(core, workspace)).profile.offsetMm.y, 9, 'one visible step saves a 1 mm change after overlapping refreshes');

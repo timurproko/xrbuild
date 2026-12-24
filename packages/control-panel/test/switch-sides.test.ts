@@ -20,25 +20,25 @@ function switchWithSides(input: string, options: { off?: string; on?: string; re
 
 test('the shared switch names both positions on its sides, mirrored when its on value reads first', () => {
   assert.equal(switchWithSides('<input>', { off: 'Off', on: 'On' }),
-    '<span class="xrb-switch xrb-switch-sides"><span class="xrb-switch-side" data-side="off" aria-hidden="true">Off</span><input><span class="xrb-switch-side" data-side="on" aria-hidden="true">On</span></span>');
+    '<span class="ds-switch ds-switch-sides"><span class="ds-switch-side" data-side="off" aria-hidden="true">Off</span><input><span class="ds-switch-side" data-side="on" aria-hidden="true">On</span></span>');
   assert.equal(switchWithSides('<input>', { off: '3D', on: '2D', reversed: true }),
-    '<span class="xrb-switch xrb-switch-sides xrb-switch-reversed"><span class="xrb-switch-side" data-side="on" aria-hidden="true">2D</span><input><span class="xrb-switch-side" data-side="off" aria-hidden="true">3D</span></span>');
+    '<span class="ds-switch ds-switch-sides ds-switch-reversed"><span class="ds-switch-side" data-side="on" aria-hidden="true">2D</span><input><span class="ds-switch-side" data-side="off" aria-hidden="true">3D</span></span>');
   assert.match(switchWithSides('<input>', { off: '<b>', on: 'x' }), /&lt;b&gt;/);
   assert.equal(switchWithSides('<input>', { on: 'Orthographic' }),
-    '<span class="xrb-switch xrb-switch-sides"><input><span class="xrb-switch-side" data-side="on" aria-hidden="true">Orthographic</span></span>', 'a single trailing label needs no empty leading side');
+    '<span class="ds-switch ds-switch-sides"><input><span class="ds-switch-side" data-side="on" aria-hidden="true">Orthographic</span></span>', 'a single trailing label needs no empty leading side');
   // Side labels keep one fixed muted style: no rule styles them by the switch state; a reversed switch is mirrored.
-  assert.doesNotMatch(css, /[^\n]*:(checked|disabled)[^{\n]*\.xrb-switch-side/);
-  assert.equal(css.match(/\.xrb-switch-side[\s{,\[]/g)?.length, 1, 'one side-label rule');
-  assert.match(css, /\.xrb-switch\.xrb-switch-reversed input\[type="checkbox"\] \{ transform: scaleX\(-1\); \}/);
+  assert.doesNotMatch(css, /[^\n]*:(checked|disabled)[^{\n]*\.ds-switch-side/);
+  assert.equal(css.match(/\.ds-switch-side[\s{,\[]/g)?.length, 1, 'one side-label rule');
+  assert.match(css, /\.ds-switch\.ds-switch-reversed input\[type="checkbox"\] \{ transform: scaleX\(-1\); \}/);
   // Mirroring keeps the standard look: the thumb on the right shows the accent track, on the left the grey one.
-  assert.match(css, /\.xrb-switch\.xrb-switch-reversed input\[type="checkbox"\]:not\(:checked\) \{ background: var\(--xrb-interactive\); border-color: var\(--xrb-interactive\); \}/);
-  assert.match(css, /\.xrb-switch\.xrb-switch-reversed input\[type="checkbox"\]:checked \{ background: var\(--xrb-surface-subtle\); border-color: var\(--xrb-border-default\); \}/);
-  assert.match(css, /\.xrb-switch\.xrb-switch-reversed:hover input\[type="checkbox"\]:not\(:disabled\)/);
+  assert.match(css, /\.ds-switch\.ds-switch-reversed input\[type="checkbox"\]:not\(:checked\) \{ background: var\(--ds-interactive\); border-color: var\(--ds-interactive\); \}/);
+  assert.match(css, /\.ds-switch\.ds-switch-reversed input\[type="checkbox"\]:checked \{ background: var\(--ds-surface-subtle\); border-color: var\(--ds-border-default\); \}/);
+  assert.match(css, /\.ds-switch\.ds-switch-reversed:hover input\[type="checkbox"\]:not\(:disabled\)/);
   // The sided switch adds no track, thumb or size rules of its own beyond the mirror: sizes stay the standard switch's.
-  assert.doesNotMatch(css, /\.xrb-switch-sides[^{]*input[^{]*\{[^}]*(width|height|::before)/);
+  assert.doesNotMatch(css, /\.ds-switch-sides[^{]*input[^{]*\{[^}]*(width|height|::before)/);
   // Side labels are subordinate to the field title: smaller, regular weight, muted; the active side only changes colour.
-  assert.match(css, /\.xrb-switch-side \{ font-size: var\(--xrb-font-size-xs\); font-weight: var\(--xrb-font-weight-regular\); line-height: var\(--xrb-line-height-none\); color: var\(--xrb-text-secondary\);/);
-  assert.doesNotMatch(css, /\.xrb-switch-side[^{]*\{[^}]*font-weight: [5-9]00/);
+  assert.match(css, /\.ds-switch-side \{ font-size: var\(--ds-font-size-xs\); font-weight: var\(--ds-font-weight-regular\); line-height: var\(--ds-line-height-none\); color: var\(--ds-text-secondary\);/);
+  assert.doesNotMatch(css, /\.ds-switch-side[^{]*\{[^}]*font-weight: [5-9]00/);
   assert.match(read('../ui/DESIGN-SYSTEM.md'), /switchWithSides\(inputHtml, \{ off, on, reversed \}\)/);
   assert.match(read('../ui/DESIGN-SYSTEM.md'), /regular\s+weight and muted, in one fixed style/);
   assert.match(read('../ui/design-system/components.html'), /id="example-switch-sides-reversed"/);

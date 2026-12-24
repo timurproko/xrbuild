@@ -39,7 +39,7 @@ async function fixture(native?: { supervisor: string; pid: number; birth: string
   const server = http.createServer((req, res) => { void service.handle(req, res).catch(e => { res.writeHead(e.status ?? 500, { 'content-type': 'application/json' }); res.end(JSON.stringify({ error: e.message, details: e.details })); }); });
   await new Promise<void>(r => server.listen(0, '127.0.0.1', r)); origin = `http://127.0.0.1:${(server.address() as any).port}`;
   const call = async (action: string, body: object = {}, capability = '') => {
-    const response = await fetch(origin + '/api/hands/session' + action, { method: 'POST', headers: { origin, 'sec-fetch-site': 'same-origin', 'x-xrb-hands': '1', authorization: `Bearer ${capability}` }, body: JSON.stringify(body) });
+    const response = await fetch(origin + '/api/hands/session' + action, { method: 'POST', headers: { origin, 'sec-fetch-site': 'same-origin', 'x-ds-hands': '1', authorization: `Bearer ${capability}` }, body: JSON.stringify(body) });
     return { status: response.status, body: await response.json() };
   };
   const page = (await call('/bootstrap', { document })).body;

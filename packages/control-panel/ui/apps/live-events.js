@@ -246,7 +246,7 @@ void legacyDiscovery.then(() => {
   $('#dashboard').removeAttribute('data-loading');
 });
 
-document.body.removeAttribute('data-xrb-scrollbar');
+document.body.removeAttribute('data-ds-scrollbar');
 
 connect();
 

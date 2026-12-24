@@ -39,5 +39,5 @@ export function controllerArtSvg(hand) {
   if (!hands[hand]) throw new Error('Unknown controller hand');
   const viewX = hand === 'left' ? 42 : 419;
   const body = hands[hand].replaceAll(`ref-${hand}-`, `ref-${hand}-${++instance}-`);
-  return `<svg class="xrb-controller-art" data-hand="${hand}" data-reference-asset="controller-reference-derived.svg" viewBox="${viewX} 40 ${ART_WIDTH} ${ART_HEIGHT}" width="${ART_WIDTH}" height="${ART_HEIGHT}" aria-hidden="true" focusable="false">${body}</svg>`;
+  return `<svg class="ds-controller-art" data-hand="${hand}" data-reference-asset="controller-reference-derived.svg" viewBox="${viewX} 40 ${ART_WIDTH} ${ART_HEIGHT}" width="${ART_WIDTH}" height="${ART_HEIGHT}" aria-hidden="true" focusable="false">${body}</svg>`;
 }

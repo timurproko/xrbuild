@@ -10,7 +10,7 @@ import { embeddedWorkspacePlan } from '../src/embedded-workspace.ts';
 import { createProject, createProjectWorkspace, createWorkspace, importPluginSample, isWorkspace, PLUGIN_PROJECTS_SECTION, ProjectRefused, STARTER_APP, writeEditorConfig } from '../src/workspace.ts';
 import { temporaryDirectory } from '@xr-build/test-runner/temp';
 
-const tmp = (t: TestContext) => temporaryDirectory(t, { prefix: 'xrb-ws' });
+const tmp = (t: TestContext) => temporaryDirectory(t, { prefix: 'ds-ws' });
 
 test('a new workspace gets the standard layout and a starter app the panel lists', async t => {
   const ws = await tmp(t);

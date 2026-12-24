@@ -1,4 +1,4 @@
-// xrb-controller-map: both controllers drawn with a colour-coded callout per input slot, each holding a menu of the
+// ds-controller-map: both controllers drawn with a colour-coded callout per input slot, each holding a menu of the
 // choices that fit that slot. The slots and the slot logic are the runtime's CONTROLLER_SLOTS, slotValue and setSlotValue,
 // served from the runtime (/sdk/controller-schemas.js), so nothing here repeats the list of inputs or actions.
 import { controllerAnchors, controllerArtSvg, SLOT_GROUP } from '/controller-art.js';
@@ -10,7 +10,7 @@ const HANDS = ['left', 'right'];
 export { setSlotValue, slotValue };
 
 function calloutMenu(slot, value, actions, readOnly, appId) {
-  if (slot.kind === 'reserved') return `<div class="dropdown xrb-controller-menu" data-options="reserved" data-raw="1" data-labels="${esc(JSON.stringify({ reserved: 'Reserved by the system' }))}"><input type="hidden" value="reserved"><button type="button" class="dropdown-btn" aria-haspopup="listbox" aria-expanded="false" aria-label="Right system button" disabled></button></div>`;
+  if (slot.kind === 'reserved') return `<div class="dropdown ds-controller-menu" data-options="reserved" data-raw="1" data-labels="${esc(JSON.stringify({ reserved: 'Reserved by the system' }))}"><input type="hidden" value="reserved"><button type="button" class="dropdown-btn" aria-haspopup="listbox" aria-expanded="false" aria-label="Right system button" disabled></button></div>`;
   const own = actions.filter((a) => a.kind === slot.kind);
   const core = slot.choices.filter((c) => c.id !== 'none');
   const values = [...core.map((c) => c.id), ...own.map((a) => a.id)];
@@ -27,15 +27,15 @@ function calloutMenu(slot, value, actions, readOnly, appId) {
   const name = `${slot.hand}.${slot.id}`, aria = `${slot.hand === 'left' ? 'Left' : 'Right'} ${slot.label.replace(/^(.)/, (c) => c.toLowerCase()).replace(/^([a-z]) button$/, (_m, l) => `${l.toUpperCase()} button`)}`;
   // Reattach the dropdown after a form redraw without giving the binding a name that submits with the manifest.
   const identity = appId == null ? '' : ` id="${esc(`controller-binding:${encodeURIComponent(appId)}:${name}`)}"`;
-  return `<div class="dropdown xrb-controller-menu" data-options="${esc(values.join('|'))}" data-raw="1" data-labels="${esc(JSON.stringify(labels))}"${own.length || groups[value] ? ` data-groups="${esc(JSON.stringify(groups))}"` : ''}${Object.keys(marks).length ? ` data-marks="${esc(JSON.stringify(marks))}" data-details="${esc(JSON.stringify(details))}"` : ''}>
+  return `<div class="dropdown ds-controller-menu" data-options="${esc(values.join('|'))}" data-raw="1" data-labels="${esc(JSON.stringify(labels))}"${own.length || groups[value] ? ` data-groups="${esc(JSON.stringify(groups))}"` : ''}${Object.keys(marks).length ? ` data-marks="${esc(JSON.stringify(marks))}" data-details="${esc(JSON.stringify(details))}"` : ''}>
     <input type="hidden"${identity} data-slot-input="${esc(name)}" value="${esc(value)}"><button type="button" class="dropdown-btn" aria-haspopup="listbox" aria-expanded="false" aria-label="${esc(aria)}"${readOnly ? ' disabled' : ''}></button></div>`;
 }
 
 function callout(slot, bindings, actions, readOnly, appId) {
   const group = SLOT_GROUP[slot.id];
   const body = calloutMenu(slot, slot.kind === 'reserved' ? 'reserved' : slotValue(bindings, slot), actions, readOnly, appId);
-  return `<div class="xrb-controller-callout" data-slot="${slot.hand}.${slot.id}" data-group="${group}"${slot.kind === 'reserved' ? ' data-reserved' : ''}>
-    ${renderField(`<span class="xrb-controller-label"><span class="xrb-controller-dot" aria-hidden="true"></span>${esc(slot.label)}</span>`, body, { tag: 'div' })}</div>`;
+  return `<div class="ds-controller-callout" data-slot="${slot.hand}.${slot.id}" data-group="${group}"${slot.kind === 'reserved' ? ' data-reserved' : ''}>
+    ${renderField(`<span class="ds-controller-label"><span class="ds-controller-dot" aria-hidden="true"></span>${esc(slot.label)}</span>`, body, { tag: 'div' })}</div>`;
 }
 
 /** Keep each input colour together, then follow drawing height within the group. */
@@ -50,11 +50,11 @@ function orderedSlots(hand, slots) {
  * values with disabled menus (a built-in schema).
  */
 export function controllerMapHtml({ slots = CONTROLLER_SLOTS, bindings, actions = [], readOnly = false, hand = null, showHeading = true, fieldGrid = false, appId = null }) {
-  const half = (hand) => `<section class="xrb-controller-half${fieldGrid ? ' settings-grid' : ''}" data-hand="${hand}" aria-label="${hand === 'left' ? 'Left' : 'Right'} controller">
-    ${showHeading ? `<h3 class="xrb-section-label">${hand === 'left' ? 'Left' : 'Right'} controller</h3>` : ''}
-    <div class="xrb-controller-callouts">${orderedSlots(hand, slots).map((s) => callout(s, bindings, actions, readOnly, appId)).join('')}</div>
-    <div class="xrb-controller-figure">${controllerArtSvg(hand)}</div></section>`;
-  return `<div class="xrb-controller-map${readOnly ? ' is-read-only' : ''}">${(hand ? [hand] : HANDS).map(half).join('')}</div>`;
+  const half = (hand) => `<section class="ds-controller-half${fieldGrid ? ' settings-grid' : ''}" data-hand="${hand}" aria-label="${hand === 'left' ? 'Left' : 'Right'} controller">
+    ${showHeading ? `<h3 class="ds-section-label">${hand === 'left' ? 'Left' : 'Right'} controller</h3>` : ''}
+    <div class="ds-controller-callouts">${orderedSlots(hand, slots).map((s) => callout(s, bindings, actions, readOnly, appId)).join('')}</div>
+    <div class="ds-controller-figure">${controllerArtSvg(hand)}</div></section>`;
+  return `<div class="ds-controller-map${readOnly ? ' is-read-only' : ''}">${(hand ? [hand] : HANDS).map(half).join('')}</div>`;
 }
 
 /** Widths below which the halves stack, and below which the leader lines give way to the colour dots alone. */
@@ -65,11 +65,11 @@ export const STACK_BELOW = 720, LINES_BELOW = 480;
  * leader lines follow the layout. `onChange(slot, value)` hears a menu choice. Returns a disposer.
  */
 export function mountControllerMap(root, { slots = CONTROLLER_SLOTS, onChange } = {}) {
-  const map = root.matches?.('.xrb-controller-map') ? root : root.querySelector('.xrb-controller-map');
+  const map = root.matches?.('.ds-controller-map') ? root : root.querySelector('.ds-controller-map');
   if (!map) return () => {};
   const slotOf = (key) => slots?.find((s) => `${s.hand}.${s.id}` === key);
   let hoverKey = null, focusKey = null, pressed = null;
-  const ownerOf = key => map.querySelector(`.xrb-controller-callout[data-slot="${key}"] .dropdown`);
+  const ownerOf = key => map.querySelector(`.ds-controller-callout[data-slot="${key}"] .dropdown`);
   const highlight = () => {
     const opened = map.querySelector('.dropdown-btn[aria-expanded="true"]')?.closest('[data-slot]')?.dataset.slot;
     for (const el of map.querySelectorAll('.is-active')) el.classList.remove('is-active');
@@ -86,7 +86,7 @@ export function mountControllerMap(root, { slots = CONTROLLER_SLOTS, onChange } 
   };
   // Capture before the shared document-level outside handler can close the current menu.
   const pointer = event => {
-    const input = event.target.closest?.('.xrb-controller-art [data-input]');
+    const input = event.target.closest?.('.ds-controller-art [data-input]');
     pressed = input && map.contains(input) ? { key: input.dataset.input, open: ownerOf(input.dataset.input)?.querySelector('.dropdown-btn').getAttribute('aria-expanded') === 'true' } : null;
   };
   const draw = () => {
@@ -106,7 +106,7 @@ export function mountControllerMap(root, { slots = CONTROLLER_SLOTS, onChange } 
     }
   };
   const click = (e) => {
-    const input = e.target.closest?.('.xrb-controller-art [data-input]');
+    const input = e.target.closest?.('.ds-controller-art [data-input]');
     if (!input) return;
     const owner = ownerOf(input.dataset.input), button = owner?.querySelector('.dropdown-btn');
     const wasOpen = pressed?.key === input.dataset.input ? pressed.open : button?.getAttribute('aria-expanded') === 'true';
@@ -118,7 +118,7 @@ export function mountControllerMap(root, { slots = CONTROLLER_SLOTS, onChange } 
     }
   };
   const change = (e) => {
-    const field = e.target.closest?.('.xrb-controller-menu input[data-slot-input]');
+    const field = e.target.closest?.('.ds-controller-menu input[data-slot-input]');
     const slot = field && slotOf(field.dataset.slotInput);
     if (slot) onChange?.(slot, field.value);
   };

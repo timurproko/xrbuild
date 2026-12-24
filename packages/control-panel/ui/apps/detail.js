@@ -86,12 +86,12 @@ export function field(label, name, value, opts = {}) {
   const input = opts.options
     ? `<div class="dropdown"${fieldBusy(name)} data-options="${esc(opts.options.join('|'))}" ${opts.disabledOptions?.length ? `data-disabled="${esc(opts.disabledOptions.join('|'))}"` : ''} data-default="${esc(opts.defaultLabel ?? '')}" ${opts.placeholder ? `data-placeholder="${esc(opts.placeholder)}"` : ''} data-labels="${esc(JSON.stringify(labels))}" ${opts.marks ? `data-marks="${esc(JSON.stringify(opts.marks))}"` : ''} ${opts.optionDetails ? `data-details="${esc(JSON.stringify(opts.optionDetails))}"` : ''} ${opts.raw ? 'data-raw="1"' : ''} ${opts.multiple ? 'data-multi="1" data-live="1"' : ''} ${opts.title ? `title="${esc(opts.title)}"` : ''}>
         <input type="hidden" name="${name}" value="${esc(opts.multiple ? JSON.stringify(value) : value ?? '')}"${opts.inputAttributes ? ` ${opts.inputAttributes}` : ''} ${err ? 'aria-invalid="true"' : ''}>
-        <button type="button" class="dropdown-btn" aria-haspopup="listbox" aria-expanded="false" ${err ? 'aria-invalid="true"' : ''} ${opts.disabled ? 'disabled' : ''}>${!opts.multiple && opts.marks?.[value] ? `<span class="xrb-status-dot ${esc(opts.marks[value])}" aria-hidden="true"></span>` : ''}<span class="xrb-option-label">${esc(opts.multiple ? ((chosen) => { const off = chosen.filter((l) => /\(unavailable\)$/.test(l)); return chosen.length > 1 ? `${chosen.length} selected${off.length ? ` · ${off.join(', ')}` : ''}` : chosen[0] ?? 'None'; })(value.filter((v) => opts.options.includes(v)).map((v) => optionLabel(v, owner))) : optionLabel(value ?? '', owner))}</span>${!opts.multiple && opts.optionDetails?.[value] ? `<span class="xrb-option-detail">${esc(opts.optionDetails[value])}</span>` : ''}</button>
+        <button type="button" class="dropdown-btn" aria-haspopup="listbox" aria-expanded="false" ${err ? 'aria-invalid="true"' : ''} ${opts.disabled ? 'disabled' : ''}>${!opts.multiple && opts.marks?.[value] ? `<span class="ds-status-dot ${esc(opts.marks[value])}" aria-hidden="true"></span>` : ''}<span class="ds-option-label">${esc(opts.multiple ? ((chosen) => { const off = chosen.filter((l) => /\(unavailable\)$/.test(l)); return chosen.length > 1 ? `${chosen.length} selected${off.length ? ` · ${off.join(', ')}` : ''}` : chosen[0] ?? 'None'; })(value.filter((v) => opts.options.includes(v)).map((v) => optionLabel(v, owner))) : optionLabel(value ?? '', owner))}</span>${!opts.multiple && opts.optionDetails?.[value] ? `<span class="ds-option-detail">${esc(opts.optionDetails[value])}</span>` : ''}</button>
       </div>`
     : `<input name="${name}" ${opts.className ? `class="${esc(opts.className)}"` : ''} value="${esc(value ?? '')}" ${err ? 'aria-invalid="true"' : ''} ${opts.disabled ? 'disabled' : ''} ${opts.readonly ? 'readonly aria-disabled="true"' : ''} ${opts.autocomplete ? `autocomplete="${esc(opts.autocomplete)}"` : ''} title="${esc(opts.title ?? '')}" placeholder="${esc(opts.placeholder ?? '')}">`;
   // A list still loading keeps its real value in the hidden input but shows one neutral label and cannot open.
   const shown = opts.busyLabel && opts.options
-    ? input.replace(/<button type="button" class="dropdown-btn"[\s\S]*?<\/button>/, `<button type="button" class="dropdown-btn" aria-haspopup="listbox" aria-expanded="false" aria-busy="true" disabled><span class="xrb-option-label">${esc(opts.busyLabel)}</span></button>`)
+    ? input.replace(/<button type="button" class="dropdown-btn"[\s\S]*?<\/button>/, `<button type="button" class="dropdown-btn" aria-haspopup="listbox" aria-expanded="false" aria-busy="true" disabled><span class="ds-option-label">${esc(opts.busyLabel)}</span></button>`)
     : input;
   // `after` places a status beside the control (Hands' preset readiness, RUN's chips) without changing the field's width.
   // Such a field is a group, not a <label>: a label passes its hover and clicks on to its control, so hovering or clicking a
@@ -365,7 +365,7 @@ export async function saveAppHandPreset(projectId, presetId, name = '') {
  */
 async function openDebugOverlaySettings() {
   const dialog = document.createElement('dialog');
-  dialog.className = 'xrb-dialog debug-overlay-dialog';
+  dialog.className = 'ds-dialog debug-overlay-dialog';
   dialog.setAttribute('aria-labelledby', 'debug-overlay-dialog-title');
   drawDebugOverlayFrame(dialog, { icon: state.managedPlugins?.find((p) => p.id === 'bundled:debug') ?? { glyph: '〽️' } });
   document.body.append(dialog);
@@ -374,7 +374,7 @@ async function openDebugOverlaySettings() {
   let settings = null;
   const stopSelects = enhanceSelects(dialog);
   const close = () => { settings?.dispose(); stopSelects(); dialog.remove(); };
-  dialog.querySelector('.xrb-dialog-close').addEventListener('click', () => dialog.close());
+  dialog.querySelector('.ds-dialog-close').addEventListener('click', () => dialog.close());
   dialog.addEventListener('close', close, { once: true });
   const notify = (message, tone = 'warn') => toast({ id: 'debug-overlay-dialog', title: 'Debug', message, tone, timeoutMs: tone === 'warn' ? 8000 : 4000 });
   try {
@@ -402,7 +402,7 @@ async function openHandsAdjust(presetId, presetName) {
     const link = document.createElement('link'); link.rel = 'stylesheet'; link.href = '/hands.css'; link.dataset.handsCss = ''; document.head.append(link);
   }
   const dialog = document.createElement('dialog');
-  dialog.className = 'xrb-dialog hands-adjust-dialog';
+  dialog.className = 'ds-dialog hands-adjust-dialog';
   dialog.setAttribute('aria-labelledby', 'hands-adjust-title');
   drawHandsAdjustFrame(dialog, { icon: state.managedPlugins?.find((p) => p.id === 'bundled:input-hands') ?? { glyph: '👋' }, presetLabel: presetId === 'default' ? 'Custom' : presetName });
   document.body.append(dialog);
@@ -414,16 +414,16 @@ async function openHandsAdjust(presetId, presetName) {
   dialog.tabIndex = -1; dialog.showModal(); dialog.focus();
   let editor = null, mesh = null, presetsMenu = null, following = false;
   const close = () => { editor?.dispose(); mesh?.dispose(); presetsMenu?.dispose(); dialog.remove(); };
-  dialog.querySelector('.xrb-dialog-close').addEventListener('click', () => dialog.close());
+  dialog.querySelector('.ds-dialog-close').addEventListener('click', () => dialog.close());
   dialog.addEventListener('close', close, { once: true });
   const [{ mountHandAdjustments }, { handsRuntimeRequests, movedPreset }, { mountHandLayers, LAYER_COLORS, layerColorKey }, { applyTabOrder }] = await Promise.all([import('../hands-adjustments.js'), import('../hands-runtime-target.js'), import('../hands-layers.js'), import('../tab-reorder.js')]);
   const moved = movedPreset();
   const send = async (method, body, endpoint) => {
     if (method !== 'GET' && document.xrbPanelRestarting) throw new Error('The panel is restarting');
-    // `x-xrb-preset-app`: an edit here lands in this app's own Custom values, never in a saved preset, another app's
+    // `x-ds-preset-app`: an edit here lands in this app's own Custom values, never in a saved preset, another app's
     // values or the workspace's Custom values.
     const sent = moved.request(endpoint, body), started = moved.epoch();
-    const response = await fetch(sent.endpoint, { method, cache: 'no-store', ...(body ? { headers: { 'content-type': 'application/json', 'x-xrb-preset-edit': 'custom', 'x-xrb-preset-app': encodeURIComponent(projectId) }, body: JSON.stringify(sent.body) } : {}) });
+    const response = await fetch(sent.endpoint, { method, cache: 'no-store', ...(body ? { headers: { 'content-type': 'application/json', 'x-ds-preset-edit': 'custom', 'x-ds-preset-app': encodeURIComponent(projectId) }, body: JSON.stringify(sent.body) } : {}) });
     const data = await response.json(); if (!response.ok) { const error = new Error(data.error ?? 'Hands request failed'); error.status = response.status; throw error; }
     // The server moved this edit to the app's own Custom values: every tab of this dialog reloads them.
     if (method !== 'GET' && !sent.redirected && typeof data?.presetId === 'string' && data.presetId !== presetId && !projectRunning(selected())) { const custom = data.presetId, token = moved.epoch(); if (moved.note(body?.presetId ?? presetId, custom, started)) queueMicrotask(() => void followCustom(custom, token)); }
@@ -475,13 +475,13 @@ async function openHandsAdjust(presetId, presetName) {
   if (!geometryTab) { body.style.visibility = ''; done(); return; }  // the editor always renders its tab strip
   const prefix = geometryTab.id.replace(/-tab-geometry$/, '');
   const tab = document.createElement('button');
-  Object.assign(tab, { type: 'button', className: 'xrb-tab', id: `${prefix}-tab-mesh`, textContent: 'Layers', tabIndex: -1 });
+  Object.assign(tab, { type: 'button', className: 'ds-tab', id: `${prefix}-tab-mesh`, textContent: 'Layers', tabIndex: -1 });
   tab.setAttribute('role', 'tab'); tab.dataset.tab = 'mesh'; tab.setAttribute('aria-controls', `${prefix}-panel-mesh`); tab.setAttribute('aria-selected', 'false');
   tabs.querySelector('[data-tab="appearance"]').after(tab);
   const panel = document.createElement('section');
-  Object.assign(panel, { id: `${prefix}-panel-mesh`, className: 'xrb-sidebar-section', hidden: true });
+  Object.assign(panel, { id: `${prefix}-panel-mesh`, className: 'ds-sidebar-section', hidden: true });
   panel.setAttribute('role', 'tabpanel'); panel.setAttribute('aria-labelledby', tab.id);
-  panel.append(Object.assign(document.createElement('div'), { className: 'hands-adjust-mesh xrb-stack' }));
+  panel.append(Object.assign(document.createElement('div'), { className: 'hands-adjust-mesh ds-stack' }));
   root.append(panel);
   // Opens on the first tab as the strip is ordered (tabs can be reordered by drag), not on the one first in markup.
   applyTabOrder(tabs);
@@ -588,7 +588,7 @@ async function openHandsAdjust(presetId, presetName) {
   // runs it switches what the app draws; otherwise it is the Hands view preference shared with the Hands page.
   const appearancePanel = root.querySelector('[id$="-panel-appearance"]');
   if (appearancePanel) {
-    const field = document.createElement('div'); field.className = 'xrb-field-label';
+    const field = document.createElement('div'); field.className = 'ds-field-label';
     // The tab is named Display.
     const toggles = Object.assign(document.createElement('div'), { className: 'hands-display-toggles' });
     toggles.setAttribute('role', 'group'); toggles.setAttribute('aria-label', 'Display'); toggles.dataset.handsAdjustDisplay = '';
@@ -1423,7 +1423,7 @@ function restoreActionPills() {
   for (const [id, pill] of actionPills) {
     if (pill.until && now >= pill.until) { actionPills.delete(id); continue; }
     const button = document.getElementById(id);
-    if (button?.parentElement && !button.parentElement.querySelector(':scope > .xrb-action-pill.is-shown')) showActionStatus(button, pill.text, pill.ok, pill.until ? Math.max(1, pill.until - now) : 0);
+    if (button?.parentElement && !button.parentElement.querySelector(':scope > .ds-action-pill.is-shown')) showActionStatus(button, pill.text, pill.ok, pill.until ? Math.max(1, pill.until - now) : 0);
   }
   if (!actionPills.size) { actionPillObserver?.disconnect(); actionPillObserver = null; }
 }
@@ -1431,11 +1431,11 @@ function restoreActionPills() {
 function showActionStatus(button, text, ok = true, hideAfterMs = 0) {
   const host = button.parentElement;
   if (!host) return;
-  host.classList.add('xrb-action-pill-host');
-  let pill = host.querySelector(':scope > .xrb-action-pill');
+  host.classList.add('ds-action-pill-host');
+  let pill = host.querySelector(':scope > .ds-action-pill');
   if (!pill) {
     pill = document.createElement('span');
-    pill.className = 'state neutral xrb-action-pill';
+    pill.className = 'state neutral ds-action-pill';
     pill.setAttribute('role', 'status'); pill.setAttribute('aria-live', 'polite');
     host.append(pill);
   }
@@ -1744,7 +1744,7 @@ document.addEventListener('click', (event) => {
   if (!swatch) return;
   const input = swatch.closest('form')?.querySelector(`input[name="${CSS.escape(swatch.dataset.componentColor)}"]`);
   if (!input) return;
-  const show = (color) => { swatch.style.backgroundColor = color; if (inReactRoot(swatch)) swatch.dataset.xrbTooltipTitle = color; else swatch.title = color; };
+  const show = (color) => { swatch.style.backgroundColor = color; if (inReactRoot(swatch)) swatch.dataset.dsTooltipTitle = color; else swatch.title = color; };
   // While the app runs, dragging recolours it live (play-mode style: temporary run settings, never saved, so Stop
   // restores the saved colour). Updates are throttled to one in flight; the last colour always lands.
   let pending = null, sending = false;
