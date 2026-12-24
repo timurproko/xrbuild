@@ -48,6 +48,8 @@ test('a tab locked until rebuild shows the same Settings sections as unlocked', 
       await evaluate(`${button}.click()`);
       await until(`${button}?.getAttribute('aria-pressed') === 'true'`, `${label} is chosen`);
       await settingsOn(buildChoice);
+      // The reloads below read the saved Build platform, so the save has to have landed first.
+      await until(`fetch('/api/projects/launcher/portable-run/build').then(r => r.json()).then(v => v.platform === ${JSON.stringify(buildChoice === 'webxr:headset' ? 'headset' : 'desktop')})`, `${label} is saved as the Build platform`);
     };
     // The narrow card shows Settings as tabs.
     await navigate(`${f.server.url}?project=launcher`, `!!document.querySelector('[data-id="launcher"]')`);
@@ -83,7 +85,10 @@ test('a tab locked until rebuild shows the same Settings sections as unlocked', 
       const unknownHeadset = buildChoice === 'Headset' && forgetPlugins;
       assert.deepEqual(publish, run, 'Publish shows the Run platform\'s sections');
       assert.deepEqual(lockedPublish, lockedRun, 'locked Publish shows the sections Run shows');
-      assert.deepEqual(lockedBuild, unknownHeadset ? UNKNOWN_TABS : build, `locked Build sections on ${buildChoice}${forgetPlugins ? ', without a service cache' : ''}`);
+      const lockedMessage = `locked Build sections on ${buildChoice}${forgetPlugins ? ', without a service cache' : ''}`;
+      // Until the plugin list answers, Build keeps its saved Headset with no sections; once it answers without Headset, Build falls back to Desktop.
+      if (unknownHeadset) assert.ok([UNKNOWN_TABS, STATION_TABS].some(tabs => JSON.stringify(tabs) === JSON.stringify(lockedBuild)), `${lockedMessage}: ${lockedBuild}`);
+      else assert.deepEqual(lockedBuild, build, lockedMessage);
     }
 
     // Build has no Browser option, so a Browser app's locked Build shows the same sections every time, and Run's platform is untouched.

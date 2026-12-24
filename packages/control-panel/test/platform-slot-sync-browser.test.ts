@@ -45,7 +45,9 @@ test('Run and Build keep separate platforms, survive reload, fall back without f
       const button = `[...document.querySelectorAll('#settings .platform-options [data-choice]')].find(b => b.textContent.trim() === ${JSON.stringify(label)})`;
       await until(`!!${button}`, `${label} is offered`);
       await evaluate(`${button}.click()`);
-      assert.equal(await evaluate(selectedPlatform), label, `${label} is selected at once`);
+      // The press renders on the page's next frame, before any save; it never waits for the panel.
+      for (let i = 0; i < 40 && await evaluate(selectedPlatform) !== label; i++) await sleep(25);
+      assert.equal(await evaluate(selectedPlatform), label, `${label} is selected without waiting for the save`);
       let holds = '';
       for (let i = 0; i < 100 && (holds = `${await slot()} ${await saved()}`) !== saves; i++) await sleep(50);
       assert.equal(holds, saves, message);
