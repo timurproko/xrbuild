@@ -7,6 +7,7 @@
 import { OneEuro, type OneEuroParams } from './one-euro.ts';
 import { RigidHandFilter } from './hand-rigid-filter.ts';
 import { DEFAULT_DISPLAY_LEAD_MS, displayLeadShiftMs } from './display-lead.ts';
+import { drawnBeforeArrival, glideDurationMs, glideLeft, glideOffsets } from './hand-glide.ts';
 import { ALL_CAPABILITIES, NUM_KEYPOINTS, type HandCapabilities, type HandsMessage, type Vec3, type WireHand } from './protocol.ts';
 
 export const KP = {
@@ -289,22 +290,6 @@ const TIMING_SMOOTHING = 0.25;
  */
 const LATE_POSE_HOLD_INTERVALS = 0.5;
 const LATE_POSE_FADE_INTERVALS = 1;
-/**
- * A new pose may glide the drawn joint from where it was drawn by at most this many times the joint's own movement
- * since the previous pose; the rest moves at once. A hand that stopped has not moved, so its look-ahead still ends at
- * once, while a moving hand's correction (about one interval of travel when it accelerates) fits.
- */
-const GLIDE_REACH = 2;
-/**
- * At tracking 50 fps and above (capture intervals up to FAST_TRACKING_INTERVAL_MS) a new pose glides over this many
- * intervals. Over one, a 60 fps page's next draw already carries the whole correction, so each pose re-aims the look-ahead
- * in one draw and a moving hand advances in small uneven steps, the more so the longer the display lead. Slower tracking
- * keeps one interval: in a replay at 27 fps three intervals made the hand trail 6 mm more, against 2.5 mm at 59 fps.
- */
-const FAST_GLIDE_INTERVALS = 3;
-const FAST_TRACKING_INTERVAL_MS = 1000 / 50;
-/** A newest draw further than this past a pose's arrival is not the draw before it (a seek, another clock), ms. */
-const MAX_DRAW_AHEAD_MS = 50;
 const zeros = (n: number) => Array.from({ length: n }, () => [0, 0, 0] as Vec3);
 
 /**
@@ -582,31 +567,24 @@ export class HandInput {
       const t = this.tracks.get(wire.id);
       if (!t || capturePageMs <= t.captureTime || capturePageMs - t.captureTime > MAX_INTERVAL_MS) continue;
       const drawnAt = this.lastDraw - this.lastDrawShift;
-      if (drawnAt < arrival - t.intervalMs || drawnAt > arrival + MAX_DRAW_AHEAD_MS) continue;
+      if (!drawnBeforeArrival(drawnAt, arrival, t.intervalMs)) continue;
       drawn.set(wire.id, this.shown(t, this.lastDraw, true, this.lastDrawShift));
     }
     return drawn;
   }
 
   /**
-   * A new pose replaces the look-ahead the hand was drawn with. Applied at once, that correction lands in one draw
-   * and the draws until the next pose move by less than the hand did: at tracking 28 fps a fast hand advances in
-   * short and long steps and reads as sticking. So the drawn joints start from where the newest draw had them and
-   * reach the new look-ahead over one tracker interval, which is when the next pose is due, or over FAST_GLIDE_INTERVALS
-   * at tracking 50 fps and above, where the next pose's own glide takes over from what is left.
+   * A new pose replaces the look-ahead the hand was drawn with; see hand-glide.ts. At tracking 28 fps a correction applied
+   * at once made a fast hand advance in short and long steps and read as sticking. A layer that owns smoothing predicts,
+   * and glides, in place of this filter.
    */
   private startGlide(t: Track, drawn: Vec3[] | undefined): void {
     t.glide = null;
     const previous = t.previousSmoothed;
     if (!drawn || !previous || t.correction?.policy === 'owns-smoothing' || drawn.length !== t.smoothed.length || previous.length !== t.smoothed.length) return;
-    t.glide = this.shown(t, this.lastDraw, true, this.lastDrawShift).map((now, i) => {
-      const back: Vec3 = [drawn[i][0] - now[0], drawn[i][1] - now[1], drawn[i][2] - now[2]];
-      const length = Math.hypot(back[0], back[1], back[2]), reach = GLIDE_REACH * dist(t.smoothed[i], previous[i]);
-      const kept = length > reach ? reach / length : 1;
-      return [back[0] * kept, back[1] * kept, back[2] * kept] as Vec3;
-    });
+    t.glide = glideOffsets(drawn, this.shown(t, this.lastDraw, true, this.lastDrawShift), t.smoothed, previous);
     t.glideStart = this.lastDraw;
-    t.glideMs = t.intervalMs <= FAST_TRACKING_INTERVAL_MS ? FAST_GLIDE_INTERVALS * t.intervalMs : t.intervalMs;
+    t.glideMs = glideDurationMs(t.intervalMs);
   }
 
   /** The look-ahead in seconds a velocity covers when the pose is shown `lateMs` after its capture. Continuous and rising up to the limit. */
@@ -679,7 +657,7 @@ export class HandInput {
     const k = predicting && !interpolating && this.opts.maxPredictionMs > 0 ? this.effectiveLead(t, displayPageMs - t.captureTime, leadShift) * coastFade : 0;
     const shift = t.rigid && k > 0 ? t.rigid.offsets(k) : null;
     const base = interpolating && !coasting && t.previousSmoothed?.length === t.smoothed.length ? this.interpolated(t, displayPageMs - leadShift) : t.smoothed;
-    const left = gliding && t.glide && t.glideMs > 0 ? Math.min(1, Math.max(0, 1 - (displayPageMs - t.glideStart) / t.glideMs)) : 0;
+    const left = gliding && t.glide ? glideLeft(displayPageMs, t.glideStart, t.glideMs) : 0;
     return base.map((p, i) => {
       const q: Vec3 = shift ? [p[0] + shift[i][0], p[1] + shift[i][1], p[2] + shift[i][2]] : [p[0] + t.velocity[i][0] * k, p[1] + t.velocity[i][1] * k, p[2] + t.velocity[i][2] * k];
       if (left > 0) { const g = t.glide![i]; q[0] += g[0] * left; q[1] += g[1] * left; q[2] += g[2] * left; }
