@@ -216,6 +216,9 @@ test('CLI rejects ambiguous options, skips only absent roots explicitly, and cor
   assert.doesNotMatch(coreWorkspace, /embedded|\.xrbuild/);
   const scripts = JSON.parse(await fs.readFile(path.join(REPO, 'package.json'), 'utf8')).scripts;
   assert.match(scripts.test, /test-runner\/run\.mjs --exec -- pnpm run test:suite/); assert.match(scripts['test:suite'], /test:embedded/);
+  // The planner (.delivery/ci.json) selects the embedded suite for templates/ and embedded/ changes; ci.yml runs it.
+  const ciPlan = JSON.parse(await fs.readFile(path.join(REPO, '.delivery/ci.json'), 'utf8'));
+  assert.ok(ciPlan.jobs.embedded.inputs.includes('templates/**') && ciPlan.jobs.embedded.inputs.includes('embedded/**'));
   const ci = await fs.readFile(path.join(REPO, '.github/workflows/ci.yml'), 'utf8');
-  assert.match(ci, /templates\/\|embedded\/\|/); assert.match(ci, /pnpm test:embedded --workspace=\.artifacts\/embedded-boundary-ci/);
+  assert.match(ci, /pnpm test:embedded --workspace=\.artifacts\/embedded-boundary-ci/);
 });
