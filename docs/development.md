@@ -257,6 +257,12 @@ For adding parameters, see the [declaration-only recipe](embedded-extensions.md#
   connection to the page: a panel page sends about 1 MB of Network events, and on the test's own connection a
   readiness check's reply waited behind them past its 10 s limit.
   The fixture does not retry the test or extend its deadlines.
+  A test that needs Chrome's out-of-sight page load (`withBrowser(..., { tab: true })`) reaches the page through its tab,
+  because Chrome does not prerender a page DevTools attaches to directly, and its commands follow the page the tab shows.
+  When the prerendered page replaces the shown one, Chrome detaches the leaving page first: it refuses a command that
+  reaches that page afterwards and never answers one the page had not answered yet. The fixture sends such a command
+  to the page that replaced it within the command's own time limit, so a command sent during the switch may also have
+  run in the leaving page.
   Chrome's startup counts inside the test's own time limit, so a browser test's limit is the fixture's startup
   allowance, `BROWSER_STARTUP_MS` (60 s), for each Chrome it starts, plus the time its own steps need, as in
   `timeout: BROWSER_STARTUP_MS + 30000`. On loaded hosted runners Chrome has taken over 30 s to load its launch page.
