@@ -23,8 +23,8 @@ mountTabOverflow(document.querySelector('.hands-adjustment-tabs'));
 let snapshot = null, view = null, adjustments = null, disposed = false, profileKey = '', profileGeneration = 0, writes = 0, readGeneration = 0;
 let sourceEdit = null, sourceConflict = null, sourceBusy = false, sourceReadError = false, presetsMenu = null;
 const enqueue = handsWriteQueue();
-// The page shows once a state read has drawn it, or failed. A read that a newer one overtook draws nothing: the editors, and
-// the tab switching they own, mount from the newer read, so a page shown after the overtaken read has tabs that do not switch.
+// The page shows once a state read has drawn it, or failed. A read that a newer one overtook draws nothing: the provider
+// choices and the Transform and Display editors come only from the newer read, so a page shown earlier would lack them.
 let drawn; const firstDrawn = new Promise(resolve => { drawn = resolve; });
 const beginWrite = () => { writes++; profileGeneration++; readGeneration++; };
 const endWrite = () => { writes--; profileGeneration++; };
