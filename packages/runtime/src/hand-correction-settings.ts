@@ -10,7 +10,7 @@ export const POSE_CORRECTOR_SETTING_DECLARATIONS: readonly CorrectionSettingDecl
   number('palmSteadiness', 'Palm steadiness (Hz)', 1.5, .2, 5, .1, 'Cutoff of the wrist and palm filters at rest. Lower is steadier but lags more.'),
   number('fingerSteadiness', 'Finger steadiness (Hz)', 1.5, .2, 5, .1, 'Cutoff of the finger bone filters at rest. Lower is steadier but lags more.'),
   number('responsiveness', 'Responsiveness', 1, 0, 3, .05, 'How fast the filters open up when the hand moves. 0 keeps every motion smoothed.'),
-  number('predictionMs', 'Prediction (ms)', 50, 0, 50, 1, 'How far ahead of capture the shown hand is predicted, at most. A desktop app adds the measured delay to the panel beyond 8 ms.'),
+  number('predictionMs', 'Prediction (ms)', 50, 0, 50, 1, 'How far ahead of capture the shown hand is predicted, at least. Poses that arrive later, as with slower tracking, are predicted further by their measured delay. 0 turns prediction off. A desktop app adds the measured delay to the panel beyond 8 ms.'),
   number('boneLengthLock', 'Bone length lock', .75, 0, 1, .05, '1 uses only the learned bone lengths; 0 follows each frame\'s measured lengths.'),
   number('palmRigidity', 'Palm rigidity', .3, 0, 1, .05, '1 uses only the learned palm shape; 0 follows each frame\'s measured palm.'),
   { key: 'outlierRejection', label: 'Outlier rejection', type: 'boolean', default: true,
