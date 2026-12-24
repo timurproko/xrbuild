@@ -1,6 +1,12 @@
 /* Panel-only hosting, not part of the packaged prerequisite view's audited cascade. */
 .xrb-extension-strip { flex: none; }
 .xrb-extension-strip[hidden] { display: none; }
+/* A contributed tab's header controls take all the width between its title and its toolbar actions, rather than the
+   centred content-sized column the Logs and Jobs filters use. Visible overflow keeps focus rings and labels unclipped. */
+.xrb-console > .xrb-tab-toolbar:has(> .xrb-tab-toolbar-center > .xrb-extension-center:not([hidden]):not(:empty)) { grid-template-columns: max-content minmax(0, 1fr) max-content; }
+.xrb-console .xrb-tab-toolbar-center:has(> .xrb-extension-center:not([hidden]):not(:empty)) { overflow: visible; }
+.xrb-extension-center { display: flex; align-items: center; min-width: 0; }
+.xrb-extension-center[hidden] { display: none; }
 .xrb-run-extension { display: contents; }
 .xrb-run-status.xrb-extension-recording { color: var(--xrb-error); }
 .xrb-run-control:has(.xrb-extension-recording) .xrb-run-button:last-of-type { border-right: 0; }

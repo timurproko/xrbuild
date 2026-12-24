@@ -587,9 +587,9 @@ export function mountConsole(doc = document, { barView = null, origin = location
       if (!/^[a-z][a-z0-9-]{0,80}$/.test(id) || tabs.includes(id) || typeof label !== 'string' || !label.trim() || label.length > 60) throw new Error('Invalid or duplicate console tab');
       tabs.push(id); labels[id] = label; contributions.add(id);
       publish();
-      const panel = $(`#activity-${id}`), actions = $(`#activity-${id}-actions`), strip = $(`[data-console-strip="${id}"]`);
+      const panel = $(`#activity-${id}`), actions = $(`#activity-${id}-actions`), center = $(`#activity-${id}-center`), strip = $(`[data-console-strip="${id}"]`);
       if (preferredTab === id) displayTab(id); else syncItems();
-      return { body: panel, toolbar: actions, strip, show: () => show(id), dispose() {
+      return { body: panel, toolbar: actions, center, strip, show: () => show(id), dispose() {
         if (!contributions.has(id)) return;
         if (tab === id) displayTab('log', doc.activeElement === tabButton(id) || drawer.contains(doc.activeElement));
         tabs.splice(tabs.indexOf(id), 1); delete labels[id]; contributions.delete(id);

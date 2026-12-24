@@ -172,14 +172,15 @@ unwired from product pages, as source for a future provider. No such provider is
 ## Recordings console (library/settings delivery)
 
 The embedded recorder contributes **Recordings** beside Jobs, Logs and Debug, including a status-bar opener.
-With no recordings, the body shows only centered **No recordings yet.**, without transport controls; trash stays disabled
-with tooltip **Delete**. Saved rows have only their name and range, with one selection.
-Right-click a name to **Rename** using the shared Apps editor; Enter/apply or leaving focus commits, Escape/cancel
-cancels and a blank keeps the previous name. The toolbar Delete action asks **Delete recording?**, identifies the
-selected name and offers **Cancel / Delete**. Revisions protect edits against other clients.
+With no recordings, the body shows only centered **No recordings yet.**, without transport controls.
+Each saved take is one line in the Builds list's style, its name, range and kinds joined by dots, with one selection.
+Hovering a take shows its **Rename** and **Delete** buttons on the right, as on a Builds row, without changing the row.
+Rename, also in a take's context menu, opens the shared Apps editor on the same line; Enter/apply or leaving focus
+commits, Escape/cancel cancels and a blank keeps the previous name. Delete asks **Delete recording?**, identifies
+that take by name and offers **Cancel / Delete**. Revisions protect edits against other clients.
 
-For a nonempty library, one fixed transport below the toolbar holds position and non-destructive In/Out. Play/Stop
-have visible labels and no tooltip. **Play and Stop use acknowledged backend state** for a selected recording and the supported current standalone
+For a nonempty library, the drawer header holds the playback controls after the title: Play and Stop
+icon buttons in the run-control style, position with non-destructive In/Out, and the time. **Play and Stop use acknowledged backend state** for a selected recording and the supported current standalone
 Hands target; Play remains unavailable without that target. Selection releases old replay without auto-Play,
 Stop retains position/acquisition, and Play at Out restarts In while retaining target Pause. There is no separate
 player or recorded-profile application. A held position/range draft survives polling and cannot retarget another clip.

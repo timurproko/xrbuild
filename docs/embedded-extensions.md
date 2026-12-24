@@ -229,7 +229,9 @@ accumulating a new uncooperative factory on every poll.
 The browser entry exports `version: 1` and `mount(host)` (or the object from `definePanelExtension`). Its host has
 `request(action, { method, body })`, `signal`, `consoleTabs.register({ id, label })` and
 `runControls.register(mount)`. IDs are owner-qualified by core. Console registration returns only owned `toolbar`,
-`strip`, `body`, `show()` and `dispose()` mounts: the strip stays below the toolbar, the body scrolls, and core keeps
+`center`, `strip`, `body`, `show()` and `dispose()` mounts: `center` sits in the drawer header between the tab's title
+and its toolbar actions and takes the width between them while it has content, the strip stays below the toolbar, the
+body scrolls, and core keeps
 status-bar opening, focus, resize and persisted order. Run mounting receives `element`, immutable
 `target: { id, generation, active }`, a target-generation `signal`, and `setStatus(null or { text, tone })`;
 core inserts it immediately after Pause on Apps/Hands/shared app headers. These identities describe the header's
