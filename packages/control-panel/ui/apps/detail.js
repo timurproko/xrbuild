@@ -1628,6 +1628,17 @@ export function representProject(id) {
   for (const list of [state.projects, state.archived]) for (const project of list) if (project.id === id && project.served) Object.assign(project, presentProject(project.served));
 }
 
+/**
+ * The app as the panel answered a write: what the page holds of it from now on. Until the next projects read lands, a
+ * redraw from the copy read before the write would show the old values again.
+ */
+export function adoptServedProject(id, served) {
+  for (const list of [state.projects, state.archived]) {
+    const index = list.findIndex((project) => project.id === id);
+    if (index >= 0) list[index] = presentProject(served);
+  }
+}
+
 /** The app as lower Settings shows it: on Build, on Build's own platform; on every other tab, on the active Run platform. */
 export const runProject = (p) => !p?.served || ['display', 'build'].includes(projectSurface(p)) ? p : presentProject(p.served, 'display');
 

@@ -13,7 +13,7 @@ import { GOVERNOR_TUNING, governorTuningPosition } from '../frame-governor-tunin
 import { versionFieldProblem } from '../package-version.js';
 import { $, projectUrl, state } from './core.js';
 import { allProjects, componentsPending, loadProjects } from './loading.js';
-import { RENDER_FIELD, applyAppRunSetting, applyRunOverride, applyRuntimeSettings, choicesForSurface, choosePlatform, effectivePublicationStatus, effectiveReleases, freshProject, identityModels, isPackagedHeadset, liveRows, lockSavedSettingsWhileRunning, openProjectTools, openReleaseMenu, packageModel, packageSetupSettledStatus, packageSetupStatus, platformFlow, platformModel, projectRunning, projectSurface, publicationKey, publicationModel, publishFromPage, publishTabShown, reanchorProjectTools, refreshPackageSetup, releaseLabel, releasesOf, runOverrides, runPin, runProject, saveAppHandPreset, savedManifest, selectProjectSurface, selected, setupKey, startPublicationJob, surfaceKey, syncPackageId, syncPlatformSlotWidths, wirePlatformDrag } from './detail.js';
+import { RENDER_FIELD, adoptServedProject, applyAppRunSetting, applyRunOverride, applyRuntimeSettings, choicesForSurface, choosePlatform, effectivePublicationStatus, effectiveReleases, freshProject, identityModels, isPackagedHeadset, liveRows, lockSavedSettingsWhileRunning, openProjectTools, openReleaseMenu, packageModel, packageSetupSettledStatus, packageSetupStatus, platformFlow, platformModel, projectRunning, projectSurface, publicationKey, publicationModel, publishFromPage, publishTabShown, reanchorProjectTools, refreshPackageSetup, releaseLabel, releasesOf, runOverrides, runPin, runProject, saveAppHandPreset, savedManifest, selectProjectSurface, selected, setupKey, startPublicationJob, surfaceKey, syncPackageId, syncPlatformSlotWidths, wirePlatformDrag } from './detail.js';
 import { FOLLOW_RENDERING, appSettingRun, clearAppSettingError, currentNumberValue, cursorScaleRange, discardNumberEdit, dropSettings, editRunParameter, hasAppSettingSlider, redrawSettingsCard, rememberCursorDot, rememberedCursorDot, runRowToggles, saveRunChoice, setGovernorTuningLive, settingsFocus, settingsHost, settingsManifestFor, showSettings, syncNumberSlider, wireNumberSlider } from './run-params.js';
 import { action, activity, api, ask, busyFields, confirmable, ensureRunSettings, renderSettingsStatus, report, buildSettings, settingsWriter, shownSettings, statusBar, withRunReceipt } from './api.js';
 import { closeMenu, placeMenu, publishedVersions, versionInputProblem, wireVersionField } from './menus.js';
@@ -633,9 +633,13 @@ export async function saveSettings(p, form, changedName, field = null) {
     publication: structuredClone(m.publication),
     status: switchingPublisher ? destination?.status ?? null : previousPublication?.status ?? null,
   } : null;
-  const clearPublicationSave = () => {
+  // `saved` is the app as the panel answered the write. The page's copies are taken from it: the copy read before the save
+  // still names the old publisher, and a redraw from it before the next projects read lands (a plugins or Run settings
+  // answer) would show that publisher again, and give it to an unpublish started meanwhile.
+  const clearPublicationSave = (saved = null) => {
     if (publicationSave && state.savingPublication.get(p.id) === publicationSave) {
       state.savingPublication.delete(p.id);
+      if (saved) adoptServedProject(p.id, saved);
       // The fields were locked while this saved. A projects load already under way can finish after this and draw nothing new,
       // so the card is drawn unlocked here.
       if (selected()?.id === p.id) renderDetail();
@@ -655,18 +659,18 @@ export async function saveSettings(p, form, changedName, field = null) {
   const versionOwner = () => document.querySelector(`#detail .version-field:has(input[name="${CSS.escape(changedName ?? '')}"])`);
   const versionBusy = setTimeout(() => { busyFields.add(changedName); versionOwner()?.setAttribute('aria-busy', 'true'); }, 150);
   try {
-    await api('PUT', `${projectUrl(p.id)}/manifest`, { manifest: written, mtimeMs: p.manifestMtimeMs, revision: p.manifestRevision });
+    const saved = await api('PUT', `${projectUrl(p.id)}/manifest`, { manifest: written, mtimeMs: p.manifestMtimeMs, revision: p.manifestRevision });
     state.fieldErrors = {};
-    clearPublicationSave();
+    clearPublicationSave(saved);
     await loadProjects();
   } catch (e) {
     let error = e;
     if (publicationSave && state.savingPublication.get(p.id) !== publicationSave) return;
     if (editingPublication && error instanceof ApiError && error.status === 409 && !error.data?.details?.needsConfirm) {
       try {
-        await rebasePublicationSettings(p, m.publication);
+        const saved = await rebasePublicationSettings(p, m.publication);
         state.fieldErrors = {};
-        clearPublicationSave();
+        clearPublicationSave(saved);
         await loadProjects();
         return;
       } catch (retryError) {
@@ -683,11 +687,12 @@ export async function saveSettings(p, form, changedName, field = null) {
     if (error instanceof ApiError && error.status === 409 && error.data?.details?.needsConfirm === 'publication-route') {
       const yes = await ask({ title: 'Move published route?', message: `${error.message} The old route is not kept automatically.`, ok: 'Move', danger: true });
       if (yes) {
+        let saved = null;
         try {
-          if (editingPublication) await rebasePublicationSettings(p, m.publication, ['publication-route']);
+          if (editingPublication) saved = await rebasePublicationSettings(p, m.publication, ['publication-route']);
           else await api('PUT', `${projectUrl(p.id)}/manifest`, { manifest: written, mtimeMs: p.manifestMtimeMs, revision: p.manifestRevision, confirm: ['publication-route'] });
         } finally {
-          clearPublicationSave();
+          clearPublicationSave(saved);
         }
         await loadProjects();
       } else {
