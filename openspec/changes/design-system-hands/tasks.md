@@ -7,7 +7,8 @@
 
 - [x] 2.1 Mount the Hands page as one React root with a store and callbacks; remove the document queries from `hands/tabs.tsx`.
 - [x] 2.2 Draw the Setup, Display, adjustment, post-processing and layer forms from the primitives.
-- [x] 2.3 Move the page's controllers from reading and writing nodes to publishing models.
+- [x] 2.3 Publish the page's own models (provider, recovery, tabs and overflow, dots, fullscreen, view options, layer picker) and receive changes through callbacks.
+- [ ] 2.4 Move the adjustment, post-processing and layer-section editors onto the page store. Deferred to the structure part, which separates logic from views; until then they adopt their controls by data attribute.
 
 ## 3. Tests and documentation
 
