@@ -312,7 +312,12 @@ import { buildPrerequisiteResources } from './prerequisite-resources.ts';
 // is as before. The prerequisite dialog, its capability, consumers, audited setup resources, dependency pins, build recipe and admission
 // checks are unchanged. Restoring these inputs and the test file reproduces the producer fingerprint
 // f3bb0083cf9ba4dabacbda810c27c13779d2516e7e80d7e8e447a09168df812d of the review above. No recipe change.
-export const REVIEWED_PREREQUISITE_PRODUCER = 'b481921a4660203c9e2f878b513a2da93141b10cda03547bd8009c9efe2a813f';
+// Reviewed after the in-use Session field check: host_tests.cpp alone changes. Its in-use check reads the count of the host's own
+// core.session fields from the list its core topics check types, so it expects inUse1 right after them. No host source changes.
+// The prerequisite dialog, its capability, consumers, audited setup resources, dependency pins, build recipe and admission checks
+// are unchanged. Restoring the test file reproduces the producer fingerprint
+// b481921a4660203c9e2f878b513a2da93141b10cda03547bd8009c9efe2a813f of the review above. No recipe change.
+export const REVIEWED_PREREQUISITE_PRODUCER = 'f782e70bdb81f9b80b844f7a4df5e83c07f9dc950e6067d85c3daf243a91094c';
 const recipe = ['packages/control-panel/src/host-build.ts', 'packages/control-panel/src/host-artifacts.ts', 'packages/control-panel/src/portable-native.ts'];
 export async function prerequisiteProducerFingerprint(repo: string): Promise<string> {
   const files: string[] = [];
