@@ -194,12 +194,11 @@ export function AgentsSection({ owner, enabled }: { owner: string; enabled: bool
   if (!state) return <p className="xrb-help" role="status">{problem || 'Loading…'}</p>;
   const added = state.providers.map(provider => provider.id), dialogProvider = state.providers.find(provider => provider.id === dialog?.id);
   const storageOption = state.storage.options.find(option => option.id === state.storage.selected);
-  // A store with an account returns no key once saved, so leaving it removes the keys: ask first.
-  const leavesAccountStore = !!(state.storage.signInLabel || state.storage.account) && state.providers.some(provider => provider.key.state === 'saved');
+  const leaving = state.storage.leaving;
   const chooseStorage = async (id: string) => {
-    if (leavesAccountStore) {
+    if (leaving?.removesKeys) {
       const ok = await confirmPanelAction(document, { title: `Switch to ${state.storage.options.find(option => option.id === id)?.label ?? id}?`,
-        message: `${storageOption?.label ?? 'This key store'} cannot hand keys back, so the saved keys are removed and you enter them again.`, ok: 'Switch and remove keys', cancel: 'Keep', danger: true });
+        message: leaving.message, ok: 'Switch and remove keys', cancel: 'Keep', danger: true });
       if (!ok) return;
     }
     await run('storage/select', { id }, 'storage/select');

@@ -8,14 +8,14 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { createAgents } from '../src/service.mjs';
-import { fakeCredentials, GOOD_KEY, json, openAiServer, serve } from './standin.mjs';
+import { anthropicServer, fakeCredentials, GOOD_KEY, json, openAiServer, serve } from './standin.mjs';
 
 const BAD_KEY = 'sk-test-WRONG-0123456789abcdef';
 const REFRESH = 'refresh-token-DISTINCT-9d41';
 
 /** Records the authorize URL's challenge so the token step can verify the verifier against it. */
 async function cloudflareServer(gatewayHits) {
-  const seen = { challenge: null, grants: [], order: [], failConfig: false };
+  const seen = { challenge: null, grants: [], order: [], failConfig: false, failSecretsFor: '', failDelete: false };
   const server = await serve((request, _req, res) => {
     const url = new URL(request.path, 'http://x'), form = request.headers['content-type']?.includes('x-www-form') ? new URLSearchParams(request.raw) : null;
     if (url.pathname === '/.well-known/openid-configuration') return json(res, 200, { authorization_endpoint: `${server.origin}/oauth2/auth`, token_endpoint: `${server.origin}/oauth2/token` });
@@ -36,6 +36,8 @@ async function cloudflareServer(gatewayHits) {
       if (api === '/accounts/acc1/secrets_store/stores' && request.method === 'GET') return json(res, 200, { success: true, result: [] });
       if (api === '/accounts/acc1/secrets_store/stores') return json(res, 200, { success: true, result: { id: 'store1', name: 'default_secrets_store' } });
       if (api === '/accounts/acc1/ai-gateway/gateways') return json(res, 200, { success: true, result: { id: request.body.id } });
+      if (request.method === 'DELETE' && seen.failDelete) return json(res, 500, { success: false, errors: [{ message: 'delete unavailable' }] });
+      if (api === '/accounts/acc1/secrets_store/stores/store1/secrets' && request.method === 'POST' && seen.failSecretsFor && request.body[0].name.includes(`_${seen.failSecretsFor}_`)) return json(res, 500, { success: false, errors: [{ message: 'secrets store unavailable' }] });
       if (api === '/accounts/acc1/secrets_store/stores/store1/secrets' && request.method === 'POST') return json(res, 200, { success: true, result: [{ id: 'secret1', name: request.body[0].name }] });
       if (/\/provider_configs$/.test(api) && seen.failConfig) return json(res, 500, { success: false, errors: [{ message: 'gateway unavailable' }] });
       if (/\/provider_configs$/.test(api)) return json(res, 200, { success: true, result: { id: 'config1' } });
@@ -50,7 +52,7 @@ async function cloudflareServer(gatewayHits) {
 
 async function setup(t) {
   const workspace = await fs.mkdtemp(path.join(os.tmpdir(), 'agents-cf-'));
-  const provider = await openAiServer(), credentials = fakeCredentials();
+  const provider = await openAiServer(), anthropic = await anthropicServer(), credentials = fakeCredentials();
   const gatewayCalls = [];
   const cloudflare = await cloudflareServer((request, res) => {
     gatewayCalls.push(request);
@@ -58,23 +60,25 @@ async function setup(t) {
     return json(res, 200, { object: 'list', data: [{ id: 'gpt-4o-mini' }] });
   });
   // The typed key is tested against the provider directly, so the provider's real address is steered to its stand-in.
-  const fetchImpl = (url, init) => String(url).startsWith('https://api.openai.com') ? fetch(`${provider.origin}${new URL(url).pathname}`, init) : fetch(url, init);
+  const fetchImpl = (url, init) => String(url).startsWith('https://api.openai.com') ? fetch(`${provider.origin}${new URL(url).pathname}`, init)
+    : String(url).startsWith('https://api.anthropic.com') ? fetch(`${anthropic.origin}${new URL(url).pathname}`, init) : fetch(url, init);
   const endpoints = { issuer: cloudflare.origin, apiBase: `${cloudflare.origin}/client/v4`, gatewayBase: `${cloudflare.origin}/v1`, callbackPort: '0' };
   const service = await createAgents({ workspace, credentials, fetch: fetchImpl, timeoutMs: 5000, endpoints });
-  t.after(async () => { await service.close(); await provider.close(); await cloudflare.close(); await fs.rm(workspace, { recursive: true, force: true }); });
+  t.after(async () => { await service.close(); await provider.close(); await anthropic.close(); await cloudflare.close(); await fs.rm(workspace, { recursive: true, force: true }); });
   const call = (action, body, method = 'POST') => service.request(action, method, body);
   await call('storage/update', { values: { clientId: 'client-xrb' } });
   await call('provider/add', { id: 'openai' });
   return { service, call, cloudflare, provider, credentials, gatewayCalls, workspace };
 }
 
+// The sign-in is over before the key move that follows it, so a finished sign-in also waits for the move's notice to change.
 async function signIn({ call }, code = 'code-1') {
   const started = await call('storage/sign-in', {});
   assert.equal(started.storage.state, 'signing-in');
   const url = new URL(started.storage.signInUrl);
   const redirect = new URL(url.searchParams.get('redirect_uri'));
   redirect.searchParams.set('code', code); redirect.searchParams.set('state', url.searchParams.get('state'));
-  return { url, finish: async () => { await fetch(redirect); for (let i = 0; i < 100; i++) { const now = await call('state', undefined, 'GET'); if (now.storage.state !== 'signing-in') return now; await new Promise(r => setTimeout(r, 20)); } throw new Error('sign-in never finished'); } };
+  return { url, finish: async () => { await fetch(redirect); for (let i = 0; i < 100; i++) { const now = await call('state', undefined, 'GET'); if (now.storage.state !== 'signing-in' && !/move to Cloudflare once you sign in/.test(now.storage.notice ?? '')) return now; await new Promise(r => setTimeout(r, 20)); } throw new Error('sign-in never finished'); } };
 }
 
 test('Sign in builds a PKCE S256 authorization request and exchanges the code with the verifier', async t => {
@@ -221,4 +225,125 @@ test('a gateway failure after the secret is made still records the secret, and a
   const created = context.cloudflare.requests.filter(request => request.path.endsWith('/secrets') && request.method === 'POST');
   assert.equal(created.length, 1, 'the second attempt updates the recorded secret instead of making another');
   assert.ok(context.cloudflare.requests.some(request => request.method === 'PATCH' && request.path.endsWith('/secrets/secret1')));
+});
+
+const stateFileOf = context => path.join(context.workspace, 'config', 'plugins', 'agents', 'state.json');
+const recorded = async context => JSON.parse(await fs.readFile(stateFileOf(context), 'utf8')).storage.cloudflare.secrets ?? {};
+const gatewayIdOf = async context => JSON.parse(await fs.readFile(stateFileOf(context), 'utf8')).storage.cloudflare.gatewayId;
+const deletes = context => context.cloudflare.requests.filter(request => request.method === 'DELETE').map(request => request.path.replace('/client/v4/accounts/acc1/', ''));
+const secretPosts = (context, provider) => context.cloudflare.requests.filter(request => request.method === 'POST' && request.path.endsWith('/secrets') && request.body[0].name.includes(`_${provider}_`));
+const signInAgain = async context => { const again = await signIn(context); context.cloudflare.seen.challenge = again.url.searchParams.get('code_challenge'); return again.finish(); };
+const savedOnThisPc = async context => {
+  await context.call('provider/add', { id: 'anthropic' });
+  await context.call('storage/select', { id: 'this-pc' });
+  await context.call('key/save', { id: 'openai', key: GOOD_KEY });
+  await context.call('key/save', { id: 'anthropic', key: GOOD_KEY });
+  await context.call('storage/select', { id: 'cloudflare' });
+};
+
+test('a move that stops partway keeps the unmoved key, and the retry does not send the moved one again', async t => {
+  // Intent: the captain's brief - keys move from This PC to Cloudflare at sign-in; a failure must not lose or duplicate a key.
+  const context = await setup(t);
+  await savedOnThisPc(context);
+  context.cloudflare.seen.failSecretsFor = 'anthropic';
+  const { url, finish } = await signIn(context);
+  context.cloudflare.seen.challenge = url.searchParams.get('code_challenge');
+  const stopped = await finish();
+  assert.match(stopped.storage.notice, /could not be moved/);
+  assert.deepEqual(stopped.providers.map(entry => entry.key.state), ['saved', 'saved'], 'a key that did not move is never marked missing');
+  assert.equal(context.credentials.map.has('xr-build/agents/key/openai'), false, 'the moved key left this PC');
+  assert.equal(context.credentials.map.get('xr-build/agents/key/anthropic'), GOOD_KEY, 'the unmoved key is still on this PC');
+
+  context.cloudflare.seen.failSecretsFor = '';
+  await context.call('storage/sign-out', {});
+  const done = await signInAgain(context);
+  assert.equal(done.storage.notice, 'Keys moved to Cloudflare and removed from this PC.');
+  assert.equal(secretPosts(context, 'openai').length, 1, 'the key Cloudflare already held is not sent again');
+  assert.equal(secretPosts(context, 'anthropic').length, 2, 'the failed one was tried again');
+  assert.equal(context.credentials.map.has('xr-build/agents/key/anthropic'), false);
+  assert.deepEqual(done.providers.map(entry => entry.ready), [true, true]);
+});
+
+test('a failed read of a key on This PC counts as a failed move, not as a missing key', async t => {
+  const context = await setup(t);
+  await savedOnThisPc(context);
+  const read = context.credentials.get; let broken = true;
+  context.credentials.get = async target => { if (broken && target === 'xr-build/agents/key/openai') throw new Error('Credential Manager is busy'); return read(target); };
+  const { url, finish } = await signIn(context);
+  context.cloudflare.seen.challenge = url.searchParams.get('code_challenge');
+  const stopped = await finish();
+  assert.match(stopped.storage.notice, /could not be moved/);
+  assert.equal(stopped.providers[0].key.state, 'saved');
+  assert.equal(context.credentials.map.get('xr-build/agents/key/openai'), GOOD_KEY);
+  assert.equal(secretPosts(context, 'openai').length, 0);
+  broken = false;
+  await context.call('storage/sign-out', {});
+  const done = await signInAgain(context);
+  assert.equal(done.providers[0].key.state, 'saved');
+  assert.equal(secretPosts(context, 'openai').length, 1);
+  assert.equal(context.credentials.map.has('xr-build/agents/key/openai'), false);
+});
+
+test('removing a key or a provider while signed out is refused and the account keeps its record', async t => {
+  // Intent: the captain's brief - keys stay in Secrets Store until the account confirms the delete.
+  const context = await signedInContext(t);
+  await context.call('key/save', { id: 'openai', key: GOOD_KEY });
+  await context.call('storage/sign-out', {});
+  await assert.rejects(context.call('key/remove', { id: 'openai' }), /Sign in to Cloudflare first/);
+  await assert.rejects(context.call('provider/remove', { id: 'openai' }), /Sign in to Cloudflare first/);
+  const shown = await context.call('state', undefined, 'GET');
+  assert.equal(shown.providers[0].key.state, 'saved');
+  assert.equal((await recorded(context)).openai.secretId, 'secret1');
+  assert.deepEqual(deletes(context), []);
+});
+
+test('a delete the account refuses keeps the record and the key, and a retry removes both', async t => {
+  const context = await signedInContext(t);
+  await context.call('key/save', { id: 'openai', key: GOOD_KEY });
+  context.cloudflare.seen.failDelete = true;
+  await assert.rejects(context.call('key/remove', { id: 'openai' }), /Cloudflare refused/);
+  assert.equal((await context.call('state', undefined, 'GET')).providers[0].key.state, 'saved');
+  assert.ok((await recorded(context)).openai, 'the record is kept so the secret can still be found');
+  context.cloudflare.seen.failDelete = false;
+  const removed = await context.call('key/remove', { id: 'openai' });
+  assert.equal(removed.providers[0].key.state, 'none');
+  assert.deepEqual(await recorded(context), {});
+});
+
+test('leaving a signed-in Cloudflare deletes the secret and the gateway config, and the key reads as none', async t => {
+  // Intent: the captain's brief - a key kept in Cloudflare cannot be read back, so leaving removes it from the account.
+  const context = await signedInContext(t);
+  await context.call('key/save', { id: 'openai', key: GOOD_KEY });
+  const before = await context.call('state', undefined, 'GET');
+  assert.equal(before.storage.leaving.removesKeys, true);
+  assert.match(before.storage.leaving.message, /removes your saved keys from your Cloudflare account/);
+  const left = await context.call('storage/select', { id: 'this-pc' });
+  assert.deepEqual(deletes(context).sort(), [`ai-gateway/gateways/${await gatewayIdOf(context)}/provider_configs/config1`, 'secrets_store/stores/store1/secrets/secret1'].sort());
+  assert.equal(left.providers[0].key.state, 'none');
+  assert.match(left.storage.notice, /were removed/);
+  assert.deepEqual(await recorded(context), {});
+});
+
+test('leaving a signed-out Cloudflare removes nothing: the keys stay in the account and come back at the next sign-in', async t => {
+  const context = await signedInContext(t);
+  await context.call('key/save', { id: 'openai', key: GOOD_KEY });
+  const out = await context.call('storage/sign-out', {});
+  assert.equal(out.storage.leaving.removesKeys, false);
+  assert.match(out.storage.leaving.message, /stay in your Cloudflare account/);
+  const left = await context.call('storage/select', { id: 'this-pc' });
+  assert.deepEqual(deletes(context), []);
+  assert.equal(left.providers[0].key.state, 'none');
+  assert.match(left.storage.notice, /stay in your Cloudflare account/);
+  assert.ok((await recorded(context)).openai, 'the record of the secret in the account is kept');
+  const back = await context.call('storage/select', { id: 'cloudflare' });
+  assert.equal(back.providers[0].key.state, 'saved');
+  const done = await signInAgain(context);
+  assert.equal(done.providers[0].ready, true);
+});
+
+test('with no keys in Cloudflare, leaving says nothing is removed', async t => {
+  const context = await signedInContext(t);
+  const shown = await context.call('state', undefined, 'GET');
+  assert.equal(shown.storage.leaving.removesKeys, false);
+  assert.match(shown.storage.leaving.message, /nothing is removed/);
 });

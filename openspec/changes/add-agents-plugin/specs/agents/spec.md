@@ -40,11 +40,27 @@ The Key storage list SHALL offer a cloud key store first and This PC second. The
 
 ### Requirement: Changing the key store never loses keys by surprise
 
-Signing out SHALL keep the saved keys. Switching from This PC SHALL move its keys to the cloud store. Leaving the cloud store SHALL need confirmation, because it removes the keys.
+Signing out SHALL keep the saved keys. Switching from This PC SHALL move its keys to the cloud store. The plugin SHALL tell the page what leaving the cloud store does, and the page SHALL ask for confirmation only when leaving removes keys. Leaving while signed in SHALL delete the keys from the account. Leaving while signed out SHALL delete nothing, keep the account's records and say the keys stay in the account.
 
 #### Scenario: Sign out
 - **WHEN** the person signs out of the cloud key store
 - **THEN** the keys stay saved and are unused until the next sign-in
+
+#### Scenario: Leave while signed out
+- **WHEN** the person switches to This PC while signed out of the cloud key store
+- **THEN** nothing is deleted, no confirmation is asked, and the notice says the keys stay in the account
+
+#### Scenario: Remove a key while signed out
+- **WHEN** the person removes a key while signed out of the cloud key store
+- **THEN** the removal is refused with a message to sign in first and the key stays
+
+### Requirement: Moves and removals never orphan or lose a key
+
+A key or provider removal SHALL keep its record until the account confirms the delete, and SHALL be refused while signed out. A move from This PC that stops partway SHALL keep every unmoved key and SHALL NOT send an already moved key again on retry.
+
+#### Scenario: A move stops partway
+- **WHEN** one key cannot be saved to the cloud store during the move
+- **THEN** every key stays saved, the notice says some could not be moved, and the retry sends only the unmoved keys
 
 ### Requirement: Usage is counted, content is not
 

@@ -68,7 +68,8 @@ export async function createAgents({ workspace, pluginId = 'agents', credentials
 
   function storageState() {
     const store = selectedStore(), view = store.describe(), keys = (store.fields ?? []).map(field => field.key);
-    return { selected: store.id, options: stores.map(({ id, label, note }) => ({ id, label, note })), ...view, ...(data.storage.notice ? { notice: data.storage.notice } : {}),
+    const leaving = leavingView();
+    return { selected: store.id, options: stores.map(({ id, label, note }) => ({ id, label, note })), ...view, ...(data.storage.notice ? { notice: data.storage.notice } : {}), ...(leaving ? { leaving } : {}),
       ...(store.fields?.length ? { fields: store.fields, values: Object.fromEntries(keys.map(key => [key, data.storage.values[key] ?? ''])) } : {}) };
   }
   function providerState(entry) {
@@ -109,28 +110,52 @@ export async function createAgents({ workspace, pluginId = 'agents', credentials
     if (entry.imageModel && models.length && !models.includes(entry.imageModel)) entry.imageModel = '';
   }
 
-  /** Takes a saved key out of whichever stores hold it; a key still waiting on this PC to move sits in Credential Manager. */
+  /** Takes a key out of whichever stores hold it. A failed delete in the account throws, so the record stays and nothing looks removed. */
   async function forget(entry) {
-    if (entry.key.state !== 'saved') return;
-    if (data.storage.moveFromThisPc) await thisPc.removeKey(entry.id).catch(() => {});
-    await storeFor().removeKey?.(entry.id, entry, adapterOf(entry.id)).catch(() => {});
+    if (data.storage.moveFromThisPc && entry.key.state === 'saved') await thisPc.removeKey(entry.id).catch(() => {});
+    try { await storeFor().removeKey?.(entry.id, entry, adapterOf(entry.id)); }
+    catch (error) { if (error instanceof CallError) throw new Refusal(error.message, error.status === 409 ? 409 : 503); throw error; }
   }
-  /** Leaving Cloudflare: its keys cannot be read back, so they are removed there and entered again. */
-  async function clearKeys() {
-    for (const entry of data.providers) { await forget(entry); entry.key = { state: 'none' }; entry.models = []; }
+  const holdsKeys = () => !!cloudflare?.holdsKeys();
+  const cloudflareReady = () => !!cloudflare && cloudflare.describe().state === 'ready';
+  /** What leaving the selected store would do, worked out from the same facts the leave itself uses. */
+  function leavingView() {
+    if (selectedStore().id !== 'cloudflare') return undefined;
+    if (data.storage.moveFromThisPc || !holdsKeys()) return { removesKeys: false, message: data.storage.moveFromThisPc ? 'Your keys are still on this PC, waiting to move to Cloudflare. Nothing is removed.' : 'No keys are saved in Cloudflare, so nothing is removed.' };
+    if (cloudflareReady()) return { removesKeys: true, message: 'Leaving Cloudflare removes your saved keys from your Cloudflare account. You will add them again on This PC.' };
+    return { removesKeys: false, message: 'Your saved keys stay in your Cloudflare account. They work again when you switch back and sign in. Add keys on This PC to use them there.' };
   }
-  /** Moves keys saved on this PC into Cloudflare once it is ready, then removes them from this PC. */
+  /** Leaving Cloudflare: signed in, its keys cannot be read back, so they are deleted there; signed out, nothing can be deleted, so they stay in the account. */
+  async function leaveCloudflare() {
+    const remove = cloudflareReady();
+    try {
+      for (const entry of data.providers) {
+        if (remove) await forget(entry);
+        entry.key = { state: 'none' }; entry.models = [];
+      }
+    } finally { await save(); }
+    data.storage.notice = remove ? 'Keys saved in Cloudflare were removed. Add them again on This PC.' : 'Keys stay in your Cloudflare account. Switch back and sign in to use them.';
+  }
+  /** Moves keys saved on this PC into Cloudflare once it is ready, then removes them from this PC. Safe to run again after a stop: ids already saved to Cloudflare are not sent twice. */
   async function moveKeys() {
     if (!data.storage.moveFromThisPc || selectedStore() !== cloudflare || cloudflare.describe().state !== 'ready') return;
+    const moved = data.storage.moved ??= {};
+    const stop = async reason => { data.storage.notice = `Some keys could not be moved to Cloudflare yet: ${reason}`.slice(0, 240); await save(); };
     for (const entry of data.providers) {
       if (entry.key.state !== 'saved') continue;
-      const adapter = adapterOf(entry.id), route = await thisPc.route(adapter, entry.id).catch(() => null);
-      if (!route) { entry.key = { state: 'none' }; entry.models = []; continue; }
-      try { await cloudflare.saveKey(entry.id, route.key, entry, adapter); }
-      catch (error) { data.storage.notice = `Some keys could not be moved to Cloudflare yet: ${error instanceof CallError ? error.message : 'try signing in again'}`.slice(0, 240); await save(); return; }
+      const adapter = adapterOf(entry.id);
+      if (!moved[entry.id]) {
+        let route;
+        try { route = await thisPc.route(adapter, entry.id); }
+        catch { return stop('Credential Manager did not answer. Sign in again to retry.'); }
+        if (!route) { entry.key = { state: 'none' }; entry.models = []; continue; }
+        try { await cloudflare.saveKey(entry.id, route.key, entry, adapter); }
+        catch (error) { return stop(error instanceof CallError ? error.message : 'try signing in again'); }
+        moved[entry.id] = true; await save();
+      }
       await thisPc.removeKey(entry.id).catch(() => {});
     }
-    data.storage.moveFromThisPc = false;
+    data.storage.moveFromThisPc = false; delete data.storage.moved;
     data.storage.notice = 'Keys moved to Cloudflare and removed from this PC.';
     await save();
   }
@@ -142,12 +167,14 @@ export async function createAgents({ workspace, pluginId = 'agents', credentials
       if (id === data.storage.selected) return;
       const leaving = data.storage.selected;
       delete data.storage.notice;
-      if (leaving === 'cloudflare' && !data.storage.moveFromThisPc && data.providers.some(entry => entry.key.state === 'saved')) {
-        await clearKeys(); data.storage.notice = 'Keys saved in Cloudflare were removed. Add them again on this PC.';
-      }
+      if (leaving === 'cloudflare' && !data.storage.moveFromThisPc && holdsKeys()) await leaveCloudflare();
       thisPc.forget();
       data.storage.selected = id;
       data.storage.moveFromThisPc = id === 'cloudflare' && data.providers.some(entry => entry.key.state === 'saved');
+      if (id === 'cloudflare' && !data.storage.moveFromThisPc) {
+        // Keys left in the account while signed out are usable again once the person signs in.
+        for (const entry of data.providers) if (cloudflare?.holds(entry.id)) entry.key = { state: 'saved' };
+      }
       if (data.storage.moveFromThisPc) data.storage.notice = 'Keys on this PC move to Cloudflare once you sign in.';
       await save();
       await moveKeys();

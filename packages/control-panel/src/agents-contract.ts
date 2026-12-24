@@ -32,6 +32,8 @@ export interface KeyStorageState {
   signInLabel?: string;
   /** A one-line fact the page shows under the store, for example that keys were moved. */
   notice?: string;
+  /** What switching away from this store does to saved keys; the plugin works it out, the page only shows it. Absent when the store keeps nothing to leave. */
+  leaving?: { removesKeys: boolean; message: string };
   fields?: AgentsFieldDecl[];
   values?: Record<string, string>;
 }

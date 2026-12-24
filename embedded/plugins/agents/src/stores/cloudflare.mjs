@@ -69,7 +69,7 @@ export function cloudflareStore({ credentials, fetch: fetchImpl, persist, values
     const json = await response.json().catch(() => null);
     if (!response.ok || json?.success === false) {
       const reason = json?.errors?.[0]?.message ?? `${response.status}`;
-      throw new CallError(`Cloudflare refused the request: ${redact(reason, [token]).slice(0, 200)}`, response.status === 401 || response.status === 403 ? response.status : 502);
+      throw new CallError(`Cloudflare refused the request: ${redact(reason, [token]).slice(0, 200)}`, [401, 403, 404].includes(response.status) ? response.status : 502);
     }
     return json?.result;
   }
@@ -148,6 +148,9 @@ export function cloudflareStore({ credentials, fetch: fetchImpl, persist, values
       access = null; refreshToken = null; signedIn = false; problem = '';
       // Keys, secrets, provider configs and the gateway stay recorded and in the account: signing in again uses them.
     },
+    /** Whether the account holds a key (or a half-saved one) for this provider. */
+    holds: providerId => !!persist.read().secrets?.[providerId],
+    holdsKeys: () => Object.keys(persist.read().secrets ?? {}).length > 0,
 
     async saveKey(providerId, key, _entry, adapter) {
       const facts = ready(), name = `${facts.gatewayId}_${adapter.gatewaySlug}_${ALIAS}`, known = facts.secrets?.[providerId];
@@ -167,15 +170,21 @@ export function cloudflareStore({ credentials, fetch: fetchImpl, persist, values
         await remember({ secretId, configId, name });
       }
     },
-    async removeKey(providerId, _entry, adapter) {
+    /** The record is kept until the account confirms each delete, so a failure never orphans a secret nobody can find; a 404 means it is already gone. */
+    async removeKey(providerId) {
       const facts = persist.read(), known = facts.secrets?.[providerId];
       if (!known) return;
-      const rest = { ...facts.secrets }; delete rest[providerId];
-      await persist.write({ ...facts, secrets: rest });
-      if (!signedIn) return;
+      if (!signedIn) throw new CallError('Sign in to Cloudflare first.', 409);
       const base = `/accounts/${facts.accountId}`;
-      if (known.configId) await api('DELETE', `${base}/ai-gateway/gateways/${facts.gatewayId}/provider_configs/${known.configId}`).catch(() => {});
-      await api('DELETE', `${base}/secrets_store/stores/${facts.secretsStoreId}/secrets/${known.secretId}`).catch(() => {});
+      const gone = request => request.catch(error => { if (error.status !== 404) throw error; });
+      const record = secrets => persist.write({ ...persist.read(), secrets });
+      if (known.configId) {
+        await gone(api('DELETE', `${base}/ai-gateway/gateways/${facts.gatewayId}/provider_configs/${known.configId}`));
+        await record({ ...persist.read().secrets, [providerId]: { ...known, configId: null } });
+      }
+      await gone(api('DELETE', `${base}/secrets_store/stores/${facts.secretsStoreId}/secrets/${known.secretId}`));
+      const rest = { ...persist.read().secrets }; delete rest[providerId];
+      await record(rest);
     },
     async route(adapter, providerId) {
       const facts = ready();

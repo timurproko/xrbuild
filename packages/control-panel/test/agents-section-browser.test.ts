@@ -67,10 +67,28 @@ test('Settings > Agents adds a provider and saves a key only once the provider a
     await evaluate(`[...document.querySelectorAll('[role=option]')].find(o => o.textContent.includes('This PC')).click()`);
     await wait(`!!document.querySelector('dialog.ask[open]')`);
     assert.equal(await evaluate(`window.__calls.some(c => c.action === 'storage/select')`), false, 'nothing is sent before the person confirms');
+    assert.equal(await evaluate(`document.querySelector('dialog.ask[open]').textContent.includes('Leaving Cloud store removes your saved keys from its account.')`), true, 'the confirm shows the plugin\'s own words');
     await evaluate(`[...document.querySelectorAll('dialog.ask button')].find(b => b.textContent === 'Keep').click()`);
     const calls = await evaluate(`window.__calls.filter(c => c.action === 'key/save')`);
     assert.equal(calls.length, 2);
     assert.ok(calls.every((call: { url: string }) => !call.url.includes('sk-')), 'a key travels in a body, never a URL');
+  });
+});
+
+test('Leaving a signed-out store that holds keys removes nothing, so it switches without asking', options, async t => {
+  // Intent: the confirm comes from the plugin's `leaving` answer, not from guessing at the sign-in button.
+  const server = await fixture(t);
+  await withBrowser(async ({ navigate, evaluate, send }) => {
+    const wait = async (expression: string) => { for (let i = 0; i < 150; i++) { if (await evaluate(expression)) return; await sleep(30); } assert.fail(expression); };
+    await send('Page.addScriptToEvaluateOnNewDocument', { source: 'window.__seedSavedKey = true;' });
+    await send('Page.addScriptToEvaluateOnNewDocument', { source: STUB });
+    await send('Emulation.setDeviceMetricsOverride', { width: 1000, height: 900, deviceScaleFactor: 1, mobile: false });
+    await navigate(`${server.url}settings/`, `!!document.querySelector('[data-agents-key="example-ai"]')`);
+    await evaluate(`document.querySelector('[name="agents-storage"], [data-agents-storage-select] button, .agents-section .xrb-select button')?.click()`);
+    await wait(`[...document.querySelectorAll('[role=option]')].some(o => o.textContent.includes('This PC'))`);
+    await evaluate(`[...document.querySelectorAll('[role=option]')].find(o => o.textContent.includes('This PC')).click()`);
+    await wait(`window.__calls.some(c => c.action === 'storage/select')`);
+    assert.equal(await evaluate(`!!document.querySelector('dialog.ask[open]')`), false, 'no confirm when nothing is removed');
   });
 });
 

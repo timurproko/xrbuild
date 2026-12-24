@@ -12,7 +12,7 @@ export async function serve(handler) {
     const chunks = [];
     for await (const chunk of req) chunks.push(chunk);
     const raw = Buffer.concat(chunks).toString('utf8');
-    const record = { method: req.method, path: req.url, headers: req.headers, raw, body: raw && /json/.test(req.headers['content-type'] ?? '') ? JSON.parse(raw) : null };
+    const record = { method: req.method, path: req.url, headers: req.headers, bearer: req.headers.authorization?.replace(/^Bearer /, '') ?? null, raw, body: raw && /json/.test(req.headers['content-type'] ?? '') ? JSON.parse(raw) : null };
     requests.push(record);
     try { await handler(record, req, res); } catch (error) { res.writeHead(500).end(String(error)); }
   });

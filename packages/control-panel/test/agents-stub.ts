@@ -10,7 +10,13 @@ export const STUB = `(() => {
     state: 'signed-out', problem: 'Sign in to Cloud store to keep keys there.', signInLabel: 'Sign in to Cloud store' }, providers: [] };
   const ai = { settings: { enabled: false, provider: '', model: '', maxTokens: 2048, callsPerMinute: 10 }, revision: 1 };
   window.__calls = [];
-  const state = () => ({ version: 1, storage: model.storage, catalog, providers: model.providers });
+  // A test may seed a saved key before the page loads, to start from a signed-out store that already holds one.
+  if (window.__seedSavedKey) model.providers.push({ id: 'example-ai', label: 'Example AI', enabled: true, key: { state: 'saved', hint: 'sk-…' }, tokensMonth: 0, models: [], imageModels: [], defaultModel: '', imageModel: '', canImage: true, ready: false });
+  // The plugin decides what leaving does; the stub mirrors its rule: only a signed-in store holding keys removes them.
+  const leaving = () => model.storage.state === 'ready' && model.providers.some(p => p.key.state === 'saved')
+    ? { removesKeys: true, message: 'Leaving Cloud store removes your saved keys from its account.' }
+    : { removesKeys: false, message: 'Your saved keys stay in the Cloud store account.' };
+  const state = () => ({ version: 1, storage: { ...model.storage, leaving: leaving() }, catalog, providers: model.providers });
   const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
   const real = window.fetch.bind(window);
   window.fetch = async (...args) => {

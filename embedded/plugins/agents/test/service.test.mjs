@@ -45,7 +45,7 @@ test('Add key: a rejected key is not saved, an accepted one is, with its models 
 });
 
 test('Replace key keeps the old key when the new one fails and swaps it when it passes', async t => {
-  const { call, credentials } = await setup(t);
+  const { call, credentials, server, agents } = await setup(t);
   await call('key/save', { id: 'openai', key: GOOD_KEY });
   const failed = await call('key/save', { id: 'openai', key: BAD_KEY });
   assert.equal(failed.result.ok, false);
@@ -53,6 +53,10 @@ test('Replace key keeps the old key when the new one fails and swaps it when it 
   assert.equal(credentials.map.get(keyTarget), GOOD_KEY);
   await call('key/save', { id: 'openai', key: OTHER_KEY });
   assert.equal(credentials.map.get(keyTarget), OTHER_KEY);
+  await call('provider/update', { id: 'openai', defaultModel: 'gpt-4o-mini' });
+  await agents.agents.chat({ provider: 'openai', maxTokens: 10, usageApp: 'a', messages: [{ role: 'user', content: 'Hi' }] }, { signal: new AbortController().signal });
+  const chat = server.requests.findLast(request => request.path.endsWith('/chat/completions'));
+  assert.equal(chat.bearer, OTHER_KEY, 'the next call uses the replacement key, not the old one');
 });
 
 test('Test re-checks the saved key and records the time; a typed key is tested without saving', async t => {
@@ -102,6 +106,8 @@ test('availability lists only providers that are on and have a key; a call witho
   const { call, agents } = await setup(t);
   assert.equal((await agents.agents.availability()).available, false);
   await assert.rejects(agents.agents.chat({ provider: 'openai', maxTokens: 10, usageApp: 'a', messages: [{ role: 'user', content: 'x' }] }, { signal: new AbortController().signal }), /no usable key/);
+  // The control panel recognises the plugin's refusals by this name and an integer status (see its app AI route).
+  await assert.rejects(agents.agents.chat({ provider: 'openai', maxTokens: 10, usageApp: 'a', messages: [{ role: 'user', content: 'x' }] }, { signal: new AbortController().signal }), error => error.name === 'CallError' && Number.isInteger(error.status));
   await call('key/save', { id: 'openai', key: GOOD_KEY });
   const open = await agents.agents.availability();
   assert.deepEqual(open.providers.map(entry => [entry.id, entry.canImage]), [['openai', true]]);
@@ -132,6 +138,7 @@ test('Cloudflare shows why it is unavailable until an OAuth client id is entered
   const shown = await call('storage/select', { id: 'cloudflare' });
   assert.equal(shown.storage.state, 'unavailable');
   assert.match(shown.storage.problem, /OAuth client is not set up/);
+  assert.equal(shown.storage.leaving.removesKeys, false, 'the leave answer also works when Cloudflare cannot be used');
   await assert.rejects(call('key/save', { id: 'openai', key: GOOD_KEY }), /OAuth client is not set up|Sign in to Cloudflare first/);
   await assert.rejects(call('storage/sign-in', {}), /not set up/);
 });

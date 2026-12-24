@@ -129,7 +129,7 @@ export class AppAi {
 
 function failure(error: unknown, controller: AbortController): { message: string; status: number } {
   if (controller.signal.aborted) return { message: 'The AI call was cancelled', status: 409 };
-  // The plugin cannot import core's class, so its refusals are recognised by name and shape.
+  // The plugin cannot import core's class, so its refusals are recognised by name and shape; the plugin's service test pins that its refusals are named 'CallError' with an integer status.
   const refusal = error as { name?: unknown; status?: unknown; message?: unknown };
   if (['AgentsCallError', 'CallError'].includes(String(refusal?.name)) && typeof refusal.message === 'string' && Number.isInteger(refusal.status))
     return { message: refusal.message, status: refusal.status as number };
