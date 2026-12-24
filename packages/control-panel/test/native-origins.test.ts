@@ -343,21 +343,30 @@ test('host cache refuses linked roots, hard-linked outputs and foreign locks wit
 });
 
 test('independent host builders serialize before invoking their toolchains', async t => {
-  const f = await fixture(t), ready = path.join(f.root, 'ready'); await fs.mkdir(ready);
+  const f = await fixture(t), ready = path.join(f.root, 'ready'), outcomes = path.join(f.root, 'outcomes');
+  await fs.mkdir(ready); await fs.mkdir(outcomes);
+  // The toolchain stand-in holds the lock until every builder has either been refused or reached a toolchain itself,
+  // so the result does not depend on when each process reaches the lock. A builder that got past a broken lock also
+  // counts, so a broken lock ends the wait with more than one build instead of hanging.
   const script = `import fs from 'node:fs/promises'; import path from 'node:path';
     import { rebuildHost } from ${JSON.stringify(import.meta.resolve('../src/host-build.ts'))};
-    const [core, user, ready, id] = process.argv.slice(1);
+    const [core, user, ready, outcomes, id] = process.argv.slice(1);
+    const outcome = value => fs.writeFile(path.join(outcomes, id), value);
     await fs.writeFile(path.join(ready, id), 'ready');
     while ((await fs.readdir(ready)).length < 3) await new Promise(r => setTimeout(r, 10));
     try {
       await rebuildHost(core, user, { line() {}, async run(_cmd, args) {
+        await outcome('toolchain');
+        while ((await fs.readdir(outcomes)).length < 3) await new Promise(r => setTimeout(r, 10));
         const build = args[0] === '-S' ? args[args.indexOf('-B') + 1] : args[1];
         await fs.mkdir(path.join(build, 'Release'), {recursive:true});
-        await new Promise(r => setTimeout(r, 300));
         if (args[0] === '--build') await fs.writeFile(path.join(build, 'Release/app-host.exe'), 'complete');
       } }, {coreOnly:true, cmake:'fixture', generator:'fixture'}); console.log('built');
-    } catch(error) { if (!/Host rebuild is already running [(]builder [0-9]+[)]/.test(error.message)) throw error; console.log('locked'); }`;
-  const results = await Promise.all([1, 2, 3].map(id => promisify(execFile)(process.execPath, ['--input-type=module', '-e', script, f.core, f.workspace, ready, String(id)], { timeout: 15000 })));
+    } catch(error) {
+      await outcome('refused');
+      if (!/Host rebuild is already running [(]builder [0-9]+[)]/.test(error.message)) throw error; console.log('locked');
+    }`;
+  const results = await Promise.all([1, 2, 3].map(id => promisify(execFile)(process.execPath, ['--input-type=module', '-e', script, f.core, f.workspace, ready, outcomes, String(id)], { timeout: 15000 })));
   assert.equal(results.filter(result => result.stdout.trim() === 'built').length, 1);
   assert.equal(results.filter(result => result.stdout.trim() === 'locked').length, 2, 'the others are told a live builder is running');
   assert.equal((await resolvedHostPaths(f.core, f.workspace)).rebuilt, true);
