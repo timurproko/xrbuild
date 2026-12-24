@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { discoverTests, hashedShard, planProblems, readMap, shardFiles, unlistedFiles } from './control-panel-shards.mjs';
 
 const ci = readFileSync(new URL('../../.github/workflows/ci.yml', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
 const triage = readFileSync(new URL('../../.github/workflows/nightly-triage.yml', import.meta.url), 'utf8');
@@ -66,12 +65,15 @@ test('no job sets a runner context in its job-level env, which would stop the wo
   }
 });
 
-test('the Run wiring launcher is not a CI step; its four files run in a shard', () => {
+test('the Run wiring launcher is not a CI step; its four files are selected control-panel tests', () => {
   assert.equal(ci.includes('test:run-wiring'), false);
-  const sharded = Object.values(readMap()).flat();
+  const { tests, ignore } = config.jobs['control-panel'];
+  const glob = new RegExp('^' + tests[0].replace(/[.+^${}()|[\]\\]/g, '\\$&').replace('**/', '(?:.*/)?').replace(/\*/g, '[^/]*') + '$');
   for (const file of ['desktop-run-presets-browser.test.ts', 'browser-run-presets-browser.test.ts', 'headset-run-presets-browser.test.ts', 'run-declaration-extension-browser.test.ts']) {
-    assert.ok(existsSync(new URL('../../packages/control-panel/test/' + file, import.meta.url)), file);
-    assert.ok(sharded.includes('test/' + file), `${file} is in a shard`);
+    const path = 'packages/control-panel/test/' + file;
+    assert.ok(existsSync(new URL('../../' + path, import.meta.url)), file);
+    assert.match(path, glob, `${file} matches the control-panel tests glob`);
+    assert.ok(!ignore.includes(path), `${file} is not ignored`);
   }
 });
 
@@ -182,7 +184,7 @@ test('control-panel runs the planner groups through the shared record step with 
   assert.ok(job('node').includes("run: pnpm -r --no-bail --if-present --filter '!@xr-build/control-panel' --filter '!@xr-build/panel-bootstrap' test"));
 });
 
-// A group runs about 146 files until the footprint map exists (equal weights), so it gets more than the old six-shard budget.
+// Each group holds many files; the timeout bounds one hung file rather than a normal run.
 test('control-panel groups are time-bounded so a hung test file cannot hold a runner for the 6-hour default', () => {
   const jobSettings = job('control-panel').split(/^    steps:/m)[0];
   assert.match(jobSettings, /^    timeout-minutes: 30$/m);
@@ -266,7 +268,7 @@ test('only a scheduled default-branch failure automatically enters nightly triag
   assert.doesNotMatch(triage, /nightly-triage\.mjs|nightly-bisect/);
 });
 
-test('every test file named in ci.yml exists, and only the native lane and two guards name a control-panel test outside the shards', () => {
+test('every test file named in ci.yml exists, and only the native lane and two guards name a control-panel test outside the control-panel job', () => {
   const guards = ['packages/control-panel/test/prerequisite-producer.test.ts', 'packages/control-panel/test/user-prerequisite.test.ts'];
   const jobs = [...new Set(ci.split(/\r?\n/).filter(line => /^  [a-z][\w-]*:$/.test(line)).map(line => line.trim().slice(0, -1)))];
   let named = 0;
@@ -275,22 +277,10 @@ test('every test file named in ci.yml exists, and only the native lane and two g
       named += 1;
       assert.ok(existsSync(new URL(`../../${file}`, import.meta.url)), `${name} names ${file}, which does not exist`);
       if (name === 'native' || !/^packages\/control-panel\/test\/.*\.test\.ts$/.test(file)) continue;
-      assert.ok(name === 'public-build' && guards.includes(file), `${file} runs in ${name}; control-panel tests run only in the shards`);
+      assert.ok(name === 'public-build' && guards.includes(file), `${file} runs in ${name}; control-panel tests run only in the control-panel job`);
     }
   }
   assert.ok(named > 0, 'the scan found the named test files');
-});
-
-test('a control-panel test file the map does not list runs in a hashed shard and only warns for a refresh', t => {
-  const map = readMap();
-  const count = Object.keys(map).length;
-  const testFiles = discoverTests();
-  for (const file of unlistedFiles(map, testFiles)) {
-    // The warning is for a human to refresh the map; the file still runs, so this never fails the job.
-    t.diagnostic(`${file} is not in control-panel-shards.json; it runs in shard ${hashedShard(file, count)} until the map is refreshed`);
-  }
-  const hashed = testFiles.map(file => hashedShard(file, count));
-  assert.ok(hashed.every(shard => shard >= 1 && shard <= count), 'a hashed shard is one of the matrix shards');
 });
 
 // A ready pull request that adds an unarchived OpenSpec change is held by the shared plan; CI required fails on the hold.
@@ -359,7 +349,7 @@ test('the files lane refuses a missing file and runs the named files for every r
   assert.match(lanes, /node tools\/test-runner\/run\.mjs -- --test-concurrency=2 \$FILES/);
 });
 
-// Main ran the control-panel shards under the node selection, so a change that selects node tests selects control-panel tests too.
+// A change that selects node tests also selects control-panel tests: the two jobs run the same packages.
 test('control-panel selects every path the node job selects', () => {
   for (const glob of config.jobs.node.inputs) assert.ok(config.jobs['control-panel'].inputs.includes(glob), `control-panel selects ${glob}`);
 });
