@@ -16,7 +16,7 @@ test('each cause has its own reason and message', () => {
     [{ restartPending: true }, 'restarting'],
     [{ servicesPending: true, servicesNeedRestart: true, servicesProblem: 'x' }, 'restart-required'],
     [{ changingPlugins: true }, 'plugins-changing'],
-    [{ servicesPending: true, servicesProblem: 'Plugin discovery changed; wait for running work to finish' }, 'plugins-pending'],
+    [{ servicesPending: true, servicesProblem: null }, 'plugins-pending'],
     [{ maintainingCache: true }, 'cache-maintenance'],
     [{ preparingNativeRun: true }, 'launch-preparing'],
     [{ preparingPreview: true }, 'preview-preparing'],
@@ -37,6 +37,12 @@ test('restart-required wins over transient causes and never tells the user to wa
   assert.equal(blocked?.reason, 'restart-required');
   assert.match(blocked!.message, /Restart the panel/);
   assert.doesNotMatch(blocked!.message, /wait|try again/i);
+});
+
+// Source: a review of the deferred plugin reload found that Run and preview said only "try again in a moment" during it, not what
+// the plugin actions refused meanwhile say.
+test('a plugin change waiting for running work tells Run and preview when the plugins load', () => {
+  assert.equal(launchBlocker({ servicesPending: true, servicesProblem: null })?.message, 'Plugin discovery changed. The plugins load when running work finishes; retry then.');
 });
 
 test('a pending refresh reports its recorded problem', () => {

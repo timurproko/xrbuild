@@ -12,7 +12,8 @@ import { BROWSER_STARTUP_MS } from './browser-launch.ts';
 
 const options = { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 120_000 };
 
-// The host reads as built and current, as on a working install (the temporary core has no host).
+// The host binary reads as built and current, as on a working install (the temporary core has none). Whether components
+// need a rebuild stays the panel's own answer. The log keeps every toast and each time the status bar starts showing Rebuild.
 const pageScript = `
 window.__log = [];
 const realFetch = window.fetch.bind(window);
@@ -20,11 +21,16 @@ window.fetch = async (input, init) => {
   const route = new URL(String(input instanceof Request ? input.url : input), location.href).pathname;
   if (route !== '/api/host') return realFetch(input, init);
   const host = await (await realFetch(input, init)).json();
-  return Response.json({ ...host, exists: true, outdated: false, appsNeedRebuild: [], componentsNeedRebuild: false, rebuildReasons: [] });
+  window.__hostReads = (window.__hostReads ?? 0) + 1;
+  return Response.json({ ...host, exists: true, outdated: false, appsNeedRebuild: [] });
 };
+let rebuildShown = false;
 new MutationObserver(records => {
   for (const record of records) for (const node of record.addedNodes) if (node.classList?.contains('xrb-toast')) window.__log.push({ id: node.dataset.toastId, text: node.textContent });
-}).observe(document, { subtree: true, childList: true });
+  const rebuild = document.querySelector('[data-status-item="rebuild"]'), shown = !!rebuild && !rebuild.hidden && rebuild.dataset.needed === 'true';
+  if (shown && !rebuildShown) window.__log.push({ id: 'status-bar-rebuild', text: rebuild.dataset.tooltip });
+  rebuildShown = shown;
+}).observe(document, { subtree: true, childList: true, attributes: true, attributeFilter: ['hidden', 'data-needed'] });
 `;
 
 test('an Update that changes plugin files raises no plugin-services toast before or after the restart', options, async t => {
@@ -92,5 +98,68 @@ test('an Update that changes plugin files raises no plugin-services toast before
     assert.deepEqual(toasts(before), [], 'no toast on the page before the restart');
     assert.deepEqual(toasts(after), [], 'no toast on the page after the restart');
     assert.equal(app.panel.pluginServiceStatus().pending, false, 'the services loaded once the work ended');
+  });
+});
+
+// The same Update seen from an app's Build tab: the wait locks neither Publish nor Build until a rebuild, so the status bar
+// shows no Rebuild and no "Rebuild needed" toast appears, while the Update runs or after it.
+test('an Update that changes plugin files shows no Rebuild in the status bar or on an app\'s Build tab', options, async t => {
+  const root = await temporaryDirectory(t, { prefix: 'update-build-tab' });
+  const repo = path.join(root, 'core'), workspace = path.join(root, 'workspace');
+  await fs.mkdir(repo, { recursive: true });
+  const dir = path.join(workspace, 'plugins/sample-input');
+  await fs.mkdir(dir, { recursive: true });
+  const declare = (version: string) => fs.writeFile(path.join(dir, 'xrb-plugin.json'), JSON.stringify({ type: 'input', title: 'Sample Input', version }));
+  await declare('0.1.0');
+  const project = path.join(workspace, 'projects/unsorted/demo');
+  await fs.mkdir(path.join(project, 'dist'), { recursive: true });
+  await fs.writeFile(path.join(project, 'app.json'), JSON.stringify({ name: 'Demo', kind: 'app', entry: 'dist', display: 'desktop', platform: 'station', inputs: ['mouse'] }));
+  await fs.writeFile(path.join(project, 'dist/index.html'), '<title>Demo</title>');
+  const app = createServer({ repo, workspace, port: await freePort() });
+  app.panel.remoteUpdates.git = async () => ({ code: 1, output: '' });
+  await new Promise<void>(resolve => app.server.listen(app.port, '127.0.0.1', resolve));
+  onTeardown(t, () => app.close());
+  await app.panel.synchronizePluginServices(true);
+  // A Station packager, as a platform plugin loads one, gives the app a Build tab. A deferred reload keeps it loaded.
+  app.panel.packagers = { found: [{ dir: repo, packager: { name: 'station', label: 'Station', needs: { built: true }, validate: () => [], build: async () => { throw new Error('fixture: no build'); },
+    identityFields: [{ key: 'title', label: 'Title', kind: 'text', required: true }, { key: 'version', label: 'Version', kind: 'version', required: true }] } as never }], problems: [] };
+
+  await withBrowser(async ({ navigate, evaluate, send }) => {
+    const until = async (expression: string, message: string) => { for (let i = 0; i < 100; i++) { if (await evaluate(expression)) return; await sleep(100); } assert.fail(message); };
+    const buildShown = `document.querySelector('[data-surface="build"]')?.getAttribute('aria-selected') === 'true' && document.body.dataset.panelLoaded !== undefined`;
+    const locked = `!!document.querySelector('[data-locked-by-rebuild]')`;
+    const barTooltip = `document.querySelector('[data-status-item="rebuild"]')?.dataset.tooltip`;
+    await send('Page.addScriptToEvaluateOnNewDocument', { source: pageScript });
+    await navigate(app.url + '?project=demo', `!!document.querySelector('[data-surface="build"]') && document.body.dataset.panelLoaded !== undefined`);
+    await evaluate(`document.querySelector('[data-surface="build"]').click()`);
+    await until(buildShown, 'the app shows its Build tab');
+    assert.equal(await evaluate(locked), false, 'Build is usable before the Update');
+
+    // The panel after the restart: "Finish workspace plugins after Update" changes plugin files, and the page arrives meanwhile.
+    const finish = Promise.withResolvers<void>();
+    const finishJob = app.panel.jobs.start('update', null, 'Finish workspace plugins after Update', () => finish.promise);
+    onTeardown(t, () => { finish.resolve(); });
+    await declare('0.2.0');
+    await app.panel.synchronizePluginServices(true);
+    assert.equal(app.panel.pluginServiceStatus().waiting, true, 'the panel defers loading the changed plugin files');
+    await navigate(app.url + '?project=demo', buildShown);
+    await until(`${barTooltip} === 'Update in progress'`, 'the status bar shows the Update');
+    assert.equal(await evaluate(locked), false, 'Build is not locked until a rebuild while the Update runs');
+
+    // The Update ends and the embedded project refresh runs: the page reads the host again while the change still waits.
+    const hostReads = await evaluate('window.__hostReads') as number;
+    finish.resolve(); await app.panel.jobs.wait(finishJob);
+    const refresh = Promise.withResolvers<void>();
+    const refreshJob = app.panel.jobs.start('project-refresh', null, 'update embedded projects (after Update)', () => refresh.promise);
+    onTeardown(t, () => { refresh.resolve(); });
+    await until(`window.__hostReads > ${hostReads} && ${barTooltip} !== 'Update in progress'`, 'the status bar reads the host after the Update');
+    assert.equal(app.panel.pluginServiceStatus().waiting, true, 'the change still waits for the refresh');
+    assert.equal(await evaluate(locked), false, 'Build is not locked until a rebuild after the Update');
+    refresh.resolve(); await app.panel.jobs.wait(refreshJob);
+    for (let i = 0; i < 50 && app.panel.pluginServiceStatus().pending; i++) { await app.panel.synchronizePluginServices(true); await sleep(100); }
+    assert.equal(app.panel.pluginServiceStatus().pending, false, 'the services loaded once the work ended');
+
+    const shown = (await evaluate('window.__log') as { id: string }[]).filter(entry => entry.id === 'status-bar-rebuild' || entry.id === 'components-rebuild');
+    assert.deepEqual(shown, [], 'no Rebuild in the status bar and no Rebuild needed toast');
   });
 });

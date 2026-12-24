@@ -23,7 +23,10 @@ test('a tab locked until rebuild shows the same Settings sections as unlocked', 
   const publishers = { found: [{ dir: f.workspace, publisher: { name: 'fixture', origin: 'https://example.test', routePrefix: 'apps', validate: () => [],
     status: async () => ({ state: 'unpublished', selectedUrl: '', deployedSlug: 'launcher' }), publish: async () => ({}) } as any }], problems: [] } as any;
   f.server.panel.publishers = publishers;
-  const panel = f.server.panel as unknown as { servicesPending: boolean };
+  // Locked until rebuild: plugin services pending with a problem only a rebuild clears (pending alone is a reload the panel
+  // finishes by itself, which locks nothing).
+  const lockUntilRebuild = (locked: boolean) => Object.assign(f.server.panel as unknown as { servicesPending: boolean; servicesProblem: string | null },
+    { servicesPending: locked, servicesProblem: locked ? 'Plugin discovery unavailable: plugins/station/xrb-plugin.json is not valid JSON' : null });
   const p = await f.get();
   const saved = await f.request('PUT', `/api/projects/${encodeURIComponent(p.id)}/manifest`, { manifest: { ...p.manifest, inputs: ['mouse', 'keyboard', 'hand'] }, mtimeMs: p.manifestMtimeMs, revision: p.manifestRevision });
   assert.equal(saved.status, 200, JSON.stringify(saved.json));
@@ -71,7 +74,7 @@ test('a tab locked until rebuild shows the same Settings sections as unlocked', 
     for (const [buildChoice, forgetPlugins] of [['Station', false], ['Station', true], ['Headset', true], ['Headset', false]] as const) {
       const choice = buildChoice === 'Station' ? 'host:station' : 'webxr:headset';
       // Unlocked: Run on its default, Build on the chosen platform, Publish.
-      panel.servicesPending = false; f.server.panel.packagers = packagers; f.server.panel.publishers = publishers;
+      lockUntilRebuild(false); f.server.panel.packagers = packagers; f.server.panel.publishers = publishers;
       await navigate(`${f.server.url}?project=launcher`, `!!document.querySelector('[data-id="launcher"]')`);
       await evaluate(`document.querySelector('[data-id="launcher"]')?.click()`);
       await show('build');
@@ -83,7 +86,7 @@ test('a tab locked until rebuild shows the same Settings sections as unlocked', 
 
       await until(headsetCached, 'the checked Headset declaration is cached before services are locked');
       // Locked until rebuild: no packagers or publishers loaded yet.
-      panel.servicesPending = true; f.server.panel.packagers = { found: [], problems: [] }; f.server.panel.publishers = { found: [], problems: [] } as any;
+      lockUntilRebuild(true); f.server.panel.packagers = { found: [], problems: [] }; f.server.panel.publishers = { found: [], problems: [] } as any;
       if (forgetPlugins) await evaluate(`localStorage.removeItem('panel.lastServices')`);
       await navigate(`${f.server.url}?project=launcher`, `!!document.querySelector('[data-id="launcher"]')`);
       await evaluate(`document.querySelector('[data-id="launcher"]')?.click()`);
@@ -112,7 +115,7 @@ test('a tab locked until rebuild shows the same Settings sections as unlocked', 
     assert.notEqual((await f.request('GET', '/api/projects/launcher/portable-run')).json.platform, 'headset', 'Build never wrote the Run platform');
 
     // The open section stays when switching tabs where the other tab has it too.
-    panel.servicesPending = false; f.server.panel.packagers = packagers; f.server.panel.publishers = publishers;
+    lockUntilRebuild(false); f.server.panel.packagers = packagers; f.server.panel.publishers = publishers;
     await navigate(`${f.server.url}?project=launcher`, `!!document.querySelector('[data-id="launcher"]')`);
     await evaluate(`document.querySelector('[data-id="launcher"]')?.click()`);
     await show('display', false);
