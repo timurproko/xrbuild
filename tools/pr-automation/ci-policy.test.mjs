@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
+import { matchesAny } from '../vendored/manifest.mjs';
 
 const ci = readFileSync(new URL('../../.github/workflows/ci.yml', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
 const triage = readFileSync(new URL('../../.github/workflows/nightly-triage.yml', import.meta.url), 'utf8');
@@ -68,12 +69,11 @@ test('no job sets a runner context in its job-level env, which would stop the wo
 test('the Run wiring launcher is not a CI step; its four files are selected control-panel tests', () => {
   assert.equal(ci.includes('test:run-wiring'), false);
   const { tests, ignore } = config.jobs['control-panel'];
-  const glob = new RegExp('^' + tests[0].replace(/[.+^${}()|[\]\\]/g, '\\$&').replace('**/', '(?:.*/)?').replace(/\*/g, '[^/]*') + '$');
   for (const file of ['desktop-run-presets-browser.test.ts', 'browser-run-presets-browser.test.ts', 'headset-run-presets-browser.test.ts', 'run-declaration-extension-browser.test.ts']) {
     const path = 'packages/control-panel/test/' + file;
     assert.ok(existsSync(new URL('../../' + path, import.meta.url)), file);
-    assert.match(path, glob, `${file} matches the control-panel tests glob`);
-    assert.ok(!ignore.includes(path), `${file} is not ignored`);
+    assert.ok(matchesAny(path, tests), `${file} matches the control-panel tests glob`);
+    assert.ok(!matchesAny(path, ignore), `${file} is not ignored`);
   }
 });
 
@@ -349,7 +349,7 @@ test('the files lane refuses a missing file and runs the named files for every r
   assert.match(lanes, /node tools\/test-runner\/run\.mjs -- --test-concurrency=2 \$FILES/);
 });
 
-// A change that selects node tests also selects control-panel tests: the two jobs run the same packages.
+// The control-panel job loads the packages the node job tests, so a change that reaches node tests reaches control-panel tests too.
 test('control-panel selects every path the node job selects', () => {
   for (const glob of config.jobs.node.inputs) assert.ok(config.jobs['control-panel'].inputs.includes(glob), `control-panel selects ${glob}`);
 });
