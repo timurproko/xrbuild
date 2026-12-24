@@ -57,8 +57,8 @@ test('the Runtime card draws its tabs and panels from the registry, in order, wi
   await withBrowser(async browser => {
     const { evaluate } = browser;
     await open(browser, `${base}/design-system/react-settings.html?state=attention`);
-    assert.deepEqual(await evaluate(`[...document.querySelectorAll('.settings-section-tabs [role=tab]')].map(tab => tab.dataset.tab)`), ['general', 'mouse', 'hands', 'debug', 'render']);
-    assert.deepEqual(await evaluate(`import('/react/registry.ts').then(registry => registry.sectionKeys())`), ['general', 'mouse', 'hands', 'debug', 'render'], 'the registry is the one list of sections');
+    assert.deepEqual(await evaluate(`[...document.querySelectorAll('.settings-section-tabs [role=tab]')].map(tab => tab.dataset.tab)`), ['general', 'mouse', 'hands', 'debug', 'render', 'controllers']);
+    assert.deepEqual(await evaluate(`import('/react/registry.ts').then(registry => registry.sectionKeys())`), ['general', 'mouse', 'hands', 'debug', 'render', 'controllers'], 'the registry is the one list of sections');
     assert.equal(await evaluate(`document.querySelector('.component-settings-card + .app-settings-card [data-settings-library], .component-settings-card + .app-settings-card h2') !== null`), true, 'App is a card of its own after Settings, not a tab');
     for (let i = 0; i < 50 && !(await evaluate(`!!document.querySelector('#settings-tab-hands').dataset.dot`)); i++) await sleep(50);
     assert.equal(await evaluate(`document.querySelector('#settings-tab-hands').dataset.dot`), 'warning');
@@ -67,7 +67,7 @@ test('the Runtime card draws its tabs and panels from the registry, in order, wi
     // A section registered later adds its tab and its panel.
     await evaluate(`import('/react/registry.ts').then(registry => registry.registerSection({ key: 'extra', title: 'Extra', when: () => true, Component: () => null }))`);
     await sleep(200);
-    assert.deepEqual(await evaluate(`[...document.querySelectorAll('.settings-section-tabs [role=tab]')].map(tab => tab.textContent.trim())`), ['Display', 'Mouse', 'Hands', 'Debug', 'Render', 'Extra']);
+    assert.deepEqual(await evaluate(`[...document.querySelectorAll('.settings-section-tabs [role=tab]')].map(tab => tab.textContent.trim())`), ['Display', 'Mouse', 'Hands', 'Debug', 'Render', 'Controllers', 'Extra']);
     assert.equal(await evaluate(`document.querySelector('#settings-tab-extra').getAttribute('aria-controls')`), 'settings-section-extra');
     assert.equal(await evaluate(`!!document.querySelector('#settings-section-extra h2')`), true);
   });
@@ -92,10 +92,10 @@ test('the Runtime card remembers its tab and its collapse, and keeps a dragged o
     };
     const tabOrder = `[...document.querySelectorAll('.settings-section-tabs [role=tab]')].map(tab => tab.dataset.tab)`;
     await altArrow('ArrowRight', 39);
-    assert.deepEqual(await evaluate(tabOrder), ['general', 'mouse', 'hands', 'render', 'debug']);
+    assert.deepEqual(await evaluate(tabOrder), ['general', 'mouse', 'hands', 'render', 'debug', 'controllers']);
     assert.equal(await evaluate(`document.activeElement.id`), 'settings-tab-debug', 'focus stays on the tab moved into the last place');
     await altArrow('ArrowLeft', 37);
-    assert.deepEqual(await evaluate(tabOrder), ['general', 'mouse', 'hands', 'debug', 'render']);
+    assert.deepEqual(await evaluate(tabOrder), ['general', 'mouse', 'hands', 'debug', 'render', 'controllers']);
     assert.equal(await evaluate(`document.activeElement.id`), 'settings-tab-debug', 'focus stays on the tab moved back');
     for (const type of ['keyDown', 'keyUp']) await send('Input.dispatchKeyEvent', { type, key: 'ArrowRight', code: 'ArrowRight', windowsVirtualKeyCode: 39 });
     assert.deepEqual(await visible(), ['render']);
@@ -103,12 +103,12 @@ test('the Runtime card remembers its tab and its collapse, and keeps a dragged o
     for (const type of ['keyDown', 'keyUp']) await send('Input.dispatchKeyEvent', { type, key: 'ArrowLeft', code: 'ArrowLeft', windowsVirtualKeyCode: 37, modifiers: 1 });
     await sleep(200);
     const order = `[...document.querySelectorAll('.settings-section-tabs [role=tab]')].map(tab => tab.dataset.tab)`;
-    assert.deepEqual(await evaluate(order), ['general', 'mouse', 'hands', 'render', 'debug']);
-    assert.deepEqual(await evaluate(`JSON.parse(localStorage.getItem('xrb.tabOrder.' + location.pathname + '|Settings sections'))`), ['general', 'mouse', 'hands', 'render', 'debug']);
+    assert.deepEqual(await evaluate(order), ['general', 'mouse', 'hands', 'render', 'debug', 'controllers']);
+    assert.deepEqual(await evaluate(`JSON.parse(localStorage.getItem('xrb.tabOrder.' + location.pathname + '|Settings sections'))`), ['general', 'mouse', 'hands', 'render', 'debug', 'controllers']);
     // The chevron expands every section, in the same order, and the choice is kept.
     await evaluate(`document.querySelector('[data-collapse="settings"]').click()`);
     assert.equal(await evaluate(`document.querySelector('.component-settings-card').hasAttribute('data-collapsed')`), false);
-    assert.deepEqual(await visible(), ['general', 'mouse', 'hands', 'render', 'debug']);
+    assert.deepEqual(await visible(), ['general', 'mouse', 'hands', 'render', 'debug', 'controllers']);
     assert.equal(await evaluate(`localStorage.getItem('panel.appSettingsCollapsed')`), '0');
     await evaluate(`document.querySelector('[data-collapse="settings"]').click()`);
     assert.equal(await evaluate(`document.querySelector('.component-settings-card').hasAttribute('data-collapsed')`), true);
@@ -145,11 +145,11 @@ test('the App card folds to its own section tabs and keeps its tab, fold and ord
       return { title: card.querySelector('#app-settings-title').textContent, folded: card.hasAttribute('data-collapsed'), tabs: card.querySelector('.app-section-tabs').hidden ? null : [...card.querySelectorAll('.app-section-tabs [role=tab]')].map(tab => tab.textContent),
         sections: sections.map(s => s.dataset.appSection), shown: sections.filter(s => s.getClientRects().length).map(s => s.dataset.appSection),
         headings: sections.filter(s => s.getClientRects().length).map(s => s.querySelector('h3')).filter(h => h?.getClientRects().length).map(h => h.textContent) }; })()`);
-    const all = ['general', 'own-sound', 'library-theme', 'controllers'];
-    assert.deepEqual(await view(), { title: 'App', folded: false, tabs: null, sections: all, shown: all, headings: ['Sound', 'Theme', 'Controllers'] });
-    assert.equal(await evaluate(`document.querySelector('#component-settings-title').textContent`), 'Runtime');
+    const all = ['general', 'own-sound', 'library-theme'];
+    assert.deepEqual(await view(), { title: 'App', folded: false, tabs: null, sections: all, shown: all, headings: ['Sound', 'Theme'] });
+    assert.equal(await evaluate(`document.querySelector('#component-settings-title').textContent`), 'Display');
     await evaluate(`document.querySelector('[data-collapse="app"]').click()`);
-    assert.deepEqual(await view(), { title: 'App', folded: true, tabs: ['App', 'Sound', 'Theme', 'Controllers'], sections: all, shown: ['general'], headings: [] });
+    assert.deepEqual(await view(), { title: 'App', folded: true, tabs: ['App', 'Sound', 'Theme'], sections: all, shown: ['general'], headings: [] });
     assert.deepEqual(await evaluate(`[localStorage.getItem('panel.applicationCollapsed'), localStorage.getItem('panel.appSettingsCollapsed'), document.querySelector('.component-settings-card').hasAttribute('data-collapsed')]`), ['1', '0', false], 'Runtime stays expanded');
     await evaluate(`document.querySelector('#app-tab-own-sound').click()`);
     assert.deepEqual((await view()).shown, ['own-sound']);
@@ -158,9 +158,9 @@ test('the App card folds to its own section tabs and keeps its tab, fold and ord
     await evaluate(`document.querySelector('#app-tab-own-sound').focus()`);
     for (const type of ['keyDown', 'keyUp']) await send('Input.dispatchKeyEvent', { type, key: 'ArrowLeft', code: 'ArrowLeft', windowsVirtualKeyCode: 37, modifiers: 1 });
     await sleep(200);
-    const moved = ['own-sound', 'general', 'library-theme', 'controllers'];
-    assert.deepEqual(await view(), { title: 'Sound', folded: true, tabs: ['Sound', 'App', 'Theme', 'Controllers'], sections: moved, shown: ['own-sound'], headings: [] });
+    const moved = ['own-sound', 'general', 'library-theme'];
+    assert.deepEqual(await view(), { title: 'Sound', folded: true, tabs: ['Sound', 'App', 'Theme'], sections: moved, shown: ['own-sound'], headings: [] });
     assert.deepEqual(await evaluate(`JSON.parse(localStorage.getItem('xrb.tabOrder.' + location.pathname + '|Application sections'))`), moved);
-    assert.deepEqual(await evaluate(`[...document.querySelectorAll('.settings-section-tabs [role=tab]')].map(tab => tab.dataset.tab)`), ['general', 'mouse', 'hands', 'debug', 'render'], 'Runtime keeps its order');
+    assert.deepEqual(await evaluate(`[...document.querySelectorAll('.settings-section-tabs [role=tab]')].map(tab => tab.dataset.tab)`), ['general', 'mouse', 'hands', 'debug', 'render', 'controllers'], 'Runtime keeps its order');
   });
 });
