@@ -36,8 +36,8 @@ reviewable pull request.
 
 - `packages/control-panel/src/workspace-update.ts` (renamed `update.ts`), `workspace-update-cli.ts` (renamed
   `update-cli.ts`), `jobs.ts`, `panel.ts`.
-- `packages/control-panel/ui/app.js`, `ui/rebuild-dialog.js` (and its `.d.ts`), `ui/navigation.js` (and its `.d.ts`),
-  `ui/index.html`.
+- `packages/control-panel/ui/pages/app.js`, `ui/features/console/rebuild-dialog.js` (and its `.d.ts`), `ui/features/shell/navigation.js` (and its `.d.ts`),
+  `ui/pages/index.html`.
 - Root `package.json` (`update:repo`), `docs/private-workspace.md`.
 - Tests: the existing workspace-update, rebuild-dialog, navigation, header-order and jobs tests ported to the new
   names, plus tests for both findings and for the core status.

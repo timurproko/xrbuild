@@ -736,7 +736,7 @@ test('lists projects and unregistered apps', async () => {
 });
 
 test('serves the icon preview page with three.js and the SDK icon modules as browser JS', async () => {
-  const page = await request('GET', '/icon-preview.html');
+  const page = await request('GET', '/pages/icon-preview.html');
   assert.equal(page.status, 200);
   assert.match(page.body, /"three": "\/vendor\/three\.module\.js"/);
   const three = await request('GET', '/vendor/three.module.js');
@@ -1256,7 +1256,7 @@ test('native Run reaches the host runner, while a WebXR Run must open the browse
       assert.equal(previewed.projectId, 'browser-run');
       assert.equal(previewed.devScript, 'dev');
       assert.equal(previewed.mode, 'dev');
-      assert.equal(new URL(launched.url).pathname, '/fullscreen-preview.html');
+      assert.equal(new URL(launched.url).pathname, '/pages/fullscreen-preview.html');
       assert.equal(new URL(launched.url).searchParams.has('target'), false);
       assert.equal(new URL(launched.url).hash.slice(1), dev.json.url);
     } finally {

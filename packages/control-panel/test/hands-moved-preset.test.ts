@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 // @ts-expect-error the page module is plain JavaScript
-import { movedPreset } from '../ui/hands-runtime-target.js';
+import { movedPreset } from '../ui/features/hands/hands-runtime-target.js';
 
 // Review of the layer stack: a choice of preset made while an earlier write is still in flight must win over that write's late answer.
 const edit = (moved: any) => ({ started: moved.epoch(), url: '/api/hands/correction?presetId=p-old' });

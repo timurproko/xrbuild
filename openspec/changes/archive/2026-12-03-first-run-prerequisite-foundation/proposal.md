@@ -24,7 +24,7 @@ None. This foundation adds a separately gated optional consumer contract; it doe
 
 ## Impact
 
-Primary surfaces are `packages/control-panel/src/hand-mesh-contract.ts`, `mesh-package-launch.ts`, `hand-mesh-package.ts`, host configuration/staging/artifact contracts, delivery gates, `packages/control-panel/ui/hands-mesh-setup.js` and shared UI helpers. Desktop target tests must demonstrate lossless checked resources/configuration. No plugin code is imported to resolve declarations and no new ambient runtime is introduced.
+Primary surfaces are `packages/control-panel/src/hand-mesh-contract.ts`, `mesh-package-launch.ts`, `hand-mesh-package.ts`, host configuration/staging/artifact contracts, delivery gates, `packages/control-panel/ui/features/hands/hands-mesh-setup.js` and shared UI helpers. Desktop target tests must demonstrate lossless checked resources/configuration. No plugin code is imported to resolve declarations and no new ambient runtime is introduced.
 
 ## Delivery series and boundary
 

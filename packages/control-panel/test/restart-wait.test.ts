@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { waitForRestart } from '../ui/restart-wait.js';
-import { preparationMessage, preparationProgress } from '../ui/preparation-progress.js';
-import { progressLabel } from '../ui/design-system.js';
+import { waitForRestart } from '../ui/features/shell/restart-wait.js';
+import { preparationMessage, preparationProgress } from '../ui/design-system/enhancers/preparation-progress.js';
+import { progressLabel } from '../ui/design-system/design-system.js';
 
 const previous = { instanceId: 'original', pid: 1 };
 const replacement = { app: 'xrb-control-panel', instanceId: 'replacement', pid: 2 };

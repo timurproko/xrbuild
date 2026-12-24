@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createProviderFormat } from '../ui/hands-provider-format.js';
-import { createProviderRecording } from '../ui/hands-recorder.js';
-import { createHandStream } from '../ui/hands-stream.js';
+import { createProviderFormat } from '../ui/features/hands/hands-provider-format.js';
+import { createProviderRecording } from '../ui/features/hands/hands-recorder.js';
+import { createHandStream } from '../ui/services/hands-stream.js';
 import { handProfile } from '@app/runtime/core';
 import { HandInput } from '@app/runtime/core';
 import { HandFrameIngress } from '@app/runtime/core';

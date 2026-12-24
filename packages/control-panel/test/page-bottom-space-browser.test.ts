@@ -48,6 +48,6 @@ test('pages end the same distance above the status bar as their top padding: Han
       assert.ok(Math.abs(Math.min(tops.cardEnd-1-16, tops.listEnd)-tops.inset-tops.sideEnd)<=1,`${route}: and ends inside the scrollable area above its footer`);
     }
   });
-  const css=await fs.readFile(path.resolve(import.meta.dirname,'../ui/design-system.css'),'utf8');
+  const css=await fs.readFile(path.resolve(import.meta.dirname,'../ui/design-system/design-system.css'),'utf8');
   assert.match(css,/:is\(\.xrb-card, \.card\):last-child \{ margin-bottom: 0; \}/,'the last card of Settings, Plugins and every page adds no space of its own under it');
 });

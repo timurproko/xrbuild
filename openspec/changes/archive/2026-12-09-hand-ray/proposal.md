@@ -35,7 +35,7 @@ None.
 ## Impact
 
 - `packages/control-panel`: `projects.ts` (manifest type and validation), `hand-policy-document.ts` (stamped
-  inputs), `ui/headset-inputs.js` and `ui/app.js` (Build tab checkbox), headset input tests.
+  inputs), `ui/shared/models/headset-inputs.js` and `ui/pages/app.js` (Build tab checkbox), headset input tests.
 - `packages/runtime`: `hand-source.ts` (declared inputs), `webxr.ts` (hand target ray pose), the XR wiring that the
   controller-input change adds, `interaction/core/interactor.ts` and `targets.ts` (near-distance query and the
   `hand-ray` source), UI controls that test for ray sources, fake-session and interaction tests.

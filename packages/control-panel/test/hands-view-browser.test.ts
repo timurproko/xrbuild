@@ -10,7 +10,7 @@ import { decodeMessage } from '@app/runtime';
 import { handsMessage } from '@app/runtime/testing';
 import { withBrowser, sleep } from './browser-fixture.ts';
 import { BROWSER_STARTUP_MS } from './browser-launch.ts';
-import { IDLE_RATE } from '../ui/header-rates.js';
+import { IDLE_RATE } from '../ui/features/apps/header-rates.js';
 
 test('core Hands opens the real SDK scene without optional tools, generated data, capture or setup', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
   const workspace = await temporaryDirectory(t, { prefix: 'hands-view' });
@@ -62,7 +62,7 @@ test('core Hands compiles the hand shaders ahead of the first hand on a GPU and 
     await send('Page.addScriptToEvaluateOnNewDocument', { source: `window.linkedPrograms=0;for(const C of [WebGLRenderingContext,WebGL2RenderingContext]){const link=C.prototype.linkProgram;C.prototype.linkProgram=function(program){linkedPrograms++;return link.call(this,program)};}` });
     await navigate(`${panel.url}hands/`, `document.body?.dataset.handsView==='ready'`);
     const { first, compileMs, renderer } = await evaluate(`(async () => {
-      const view = (await import('/hands.js')).handsPage.view, frame = ${JSON.stringify(frame)}, nextFrame = () => new Promise(requestAnimationFrame);
+      const view = (await import('/pages/hands.js')).handsPage.view, frame = ${JSON.stringify(frame)}, nextFrame = () => new Promise(requestAnimationFrame);
       await nextFrame(); await nextFrame();
       const idle = view.handsCompiled;
       if (!await view.setProfile({ sizeFactor: 1, offsetMm: { x: 0, y: 0, z: 0 } })) throw Error('Hands did not apply the profile');

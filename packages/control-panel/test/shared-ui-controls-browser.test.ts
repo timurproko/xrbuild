@@ -126,7 +126,7 @@ test('Debug and Hands reuse the icon preset menu without losing names, defaults,
     await evaluate(`document.querySelector('[data-presets-button]').click()`);await wait(`!document.querySelector('.hands-presets-menu').hidden && !!document.querySelector('.hands-presets-menu [data-preset-store]')`);
     assert.equal(await evaluate(`document.querySelectorAll('.hands-presets-menu [data-preset-id]').length`),0,'like Debug, Hands lists only added presets');
     assert.equal(await evaluate(`document.querySelector('.hands-presets-menu').classList.contains('xrb-preset-menu')`),true);
-    assert.equal(await evaluate(`import('/design-system.js').then(({iconSvg})=>{const e=document.createElement('div');e.innerHTML=iconSvg('presets');return e.innerHTML===document.querySelector('[data-presets-button]').innerHTML})`),true);
+    assert.equal(await evaluate(`import('/design-system/design-system.js').then(({iconSvg})=>{const e=document.createElement('div');e.innerHTML=iconSvg('presets');return e.innerHTML===document.querySelector('[data-presets-button]').innerHTML})`),true);
     await saveNew('hands','First hands');
     await wait(`!document.querySelector('[data-presets-button]')?.disabled&&document.querySelector('.hands-presets-menu')?.hidden`);
     await evaluate(`document.querySelector('[data-presets-button]').click()`);await wait(`!!document.querySelector('[data-preset-name="First hands"]')`);

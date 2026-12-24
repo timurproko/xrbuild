@@ -42,9 +42,9 @@ None.
 - `native/plugin-sdk/include/xrb_plugin.h` (ABI minor 1.2), `native/host/src` (`main.cpp`, `cef_client.h`,
   `host_info.cpp`).
 - `packages/runtime/src`: `cursor-style.ts`, `host.ts`, `interaction/core/cursor.ts`, `index.ts`.
-- `packages/control-panel`: `app-settings.ts`, `launch-context.ts`, `launch-parameters.ts`, `ui/app.js`, fixtures.
+- `packages/control-panel`: `app-settings.ts`, `launch-context.ts`, `launch-parameters.ts`, `ui/pages/app.js`, fixtures.
 - Tests in `packages/runtime`, `packages/sdk`, `packages/react`, `packages/control-panel`; docs
   `docs/embedded-extensions.md` and the display plugin ABI notes.
 - Private workspace: the stereo display plugin's `open()` 3D path and its notes (separate repository and PR).
 - The unpushed live-updates work also edits `native/host` (`host_config.cpp`, `main.cpp`) and the control panel's
-  `ui/app.js` and `app-settings.ts`; a rebase will meet it there.
+  `ui/pages/app.js` and `app-settings.ts`; a rebase will meet it there.

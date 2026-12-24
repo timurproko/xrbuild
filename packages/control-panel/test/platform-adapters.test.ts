@@ -3,9 +3,9 @@
 // timer. Expected traces are literals.
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createPlatformAdapters } from '../ui/platform-adapters.js';
-import { PLATFORM_SLOT_MAPPING } from '../ui/platform-declarations.js';
-import { platformSlotFor } from '../ui/platform-order.js';
+import { createPlatformAdapters } from '../ui/shared/models/platform-adapters.js';
+import { PLATFORM_SLOT_MAPPING } from '../ui/shared/models/platform-declarations.js';
+import { platformSlotFor } from '../ui/shared/models/platform-order.js';
 
 /** Where this fake page keeps what the panel has saved as an app's slot. */
 const SLOT = (id: string) => `slot.${id}`;

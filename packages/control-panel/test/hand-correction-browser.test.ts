@@ -136,7 +136,7 @@ test('checked correction drives the same app/Hands pose and the existing raw che
     })`);
     const raw = decodeMessage(handsMessage([{ id: 1, at: [0, -.05, .1] }]));
     const result = await evaluate(`(async () => {
-      const { handsPage } = await import('/hands.js');
+      const { handsPage } = await import('/pages/hands.js');
       const { HandCorrectionLoader } = await import('/sdk/hand-correction-loader.js');
       const { HandInput } = await import('/sdk/hands.js');
       const { HandFrameIngress } = await import('/sdk/hand-source.js');

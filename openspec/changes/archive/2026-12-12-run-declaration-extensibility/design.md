@@ -8,7 +8,7 @@ Paths below are under `packages/control-panel/` unless stated.
 
 | Files / functions | Planned work |
 | --- | --- |
-| `ui/run-model.js` / `displayChipLabel`; `ui/run-page-model.js` / `runSummary`; `ui/app.js` / `runSummaryChips` | First reproduce uncached `constructor` fallback; use an own-property cache lookup, including the default empty cache. Keep page cache IO and all existing wording. |
+| `ui/shared/models/run-model.js` / `displayChipLabel`; `ui/shared/models/run-page-model.js` / `runSummary`; `ui/pages/app.js` / `runSummaryChips` | First reproduce uncached `constructor` fallback; use an own-property cache lookup, including the default empty cache. Keep page cache IO and all existing wording. |
 | `test/run-parameter-summary.test.ts`, `test/run-page-adapters.test.ts` | Pure and actual-page regressions: missing/inherited cache returns raw ID, own cached name and discovered provider still win. |
 | New `test/fixtures/run-declaration-extension.ts`, `test/run-declaration-extension.test.ts` | Public, passive fixture and IO-free fields/preset/Custom/reset/chip/tab/removal-sensitivity cases. Reuse checked registry, `runFields`, `runSnapshot`, `applyPresetValues`, `resetValues`, `selectedRunPreset` and `runChipObservations`. |
 | New `test/run-declaration-extension-browser.test.ts` | Real public packager discovery and server-backed preset save/reload/restore; use `componentSettingsFixture`, `withBrowser`, `discoverPackagers` and actual routes, not injected discovery responses. |

@@ -32,7 +32,7 @@ test('real supervised Synthetic session feeds SDK scene, observed fps, profile A
   try {
     await withBrowser(async ({ navigate, evaluate }) => {
       await navigate(app.url + 'hands/', `${PROVIDER_CHOICES}.length > 1 && document.body?.dataset.handsView === 'ready'`);
-      await evaluate(`(async()=>{window.livePage = (await import('/hands.js')).handsPage;})()`);
+      await evaluate(`(async()=>{window.livePage = (await import('/pages/hands.js')).handsPage;})()`);
       assert.equal(await evaluate('livePage.view.active'), false); assert.equal(app.panel.handSessions.busy, false);
       await evaluate(`livePage.session.start({provider:{owner:'core',id:'simulated'},revision:livePage.snapshot.revision,registryRevision:livePage.snapshot.registryRevision})`);
       for (let i = 0; i < 60 && !await evaluate('livePage.view.currentHands.length === 2'); i++) await sleep(50);

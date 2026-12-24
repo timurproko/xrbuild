@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { bumpPackageVersion, versionFieldProblem } from '../ui/package-version.js';
+import { bumpPackageVersion, versionFieldProblem } from '../ui/shared/models/package-version.js';
 
 test('package version actions increment only valid three-part versions', () => {
   assert.equal(bumpPackageVersion('2.4.7', 'patch'), '2.4.8');

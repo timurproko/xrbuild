@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
-import { IDLE_RATE, headerRateText } from '../ui/header-rates.js';
+import { IDLE_RATE, headerRateText } from '../ui/features/apps/header-rates.js';
 import { createServer } from '../src/server.ts';
 import { freePort } from '../src/host-runner.ts';
 import { REPO } from '../src/env.ts';
@@ -51,7 +51,7 @@ test('Apps and Hands idle header widgets have exactly equal computed size, spaci
       // Intent, as requested: an idle -- is drawn in the same color as the fps text beside it.
       assert.deepEqual(hands.map((v: any) => v.valueColor === v.unitColor), [true, true], `${theme}: idle -- in the unit's color`);
       assert.deepEqual(await evaluate(`[...document.querySelectorAll('header .stats-dock .stat')].map(c=>[c.querySelector('.stat-icon svg')?.getAttribute('viewBox'),getComputedStyle(c.querySelector('.stat-icon')).color===getComputedStyle(c.querySelector('small')).color])`), [['0 0 16 16', true], ['0 0 16 16', true]], 'both badges carry an icon in the unit grey');
-      assert.deepEqual(await evaluate(`import('/header-rates.js').then(({mountHeaderRates})=>{const dock=document.querySelector('#hands-stats'),before=[...dock.children];mountHeaderRates(dock);return before.map((c,i)=>c===dock.children[i]);})`), [true, true], 'ordinary updates preserve chip nodes and hover state');
+      assert.deepEqual(await evaluate(`import('/features/apps/header-rates.js').then(({mountHeaderRates})=>{const dock=document.querySelector('#hands-stats'),before=[...dock.children];mountHeaderRates(dock);return before.map((c,i)=>c===dock.children[i]);})`), [true, true], 'ordinary updates preserve chip nodes and hover state');
     }
     for (const page of ['/plugins/', '/settings/', '/debug/', '/calibration/', '/design']) {
       await navigate(new URL(page, panel.url).href, `document.readyState==='complete'`, { loading: true });

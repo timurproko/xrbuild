@@ -59,14 +59,14 @@ import { publicationCard } from './publication.ts';
 import { ManagedTools } from './managed-tools.ts';
 import { PLUGINS_WAITING_MESSAGE } from './launch-blockers.ts';
 import { within } from './plugin-reload.ts';
-import { isRetiredHandsPath } from '../ui/hands-routes.js';
+import { isRetiredHandsPath } from '../ui/services/hands-routes.js';
 import { HandsTools } from './hands-tools.ts';
 import { DebugSession } from './debug-session.ts';
 import { CalibrationTools } from './calibration-tools.ts';
 import { readHandPresetsState, appHandPresetsList } from './hands-presets-state.ts';
 import { handPolicyDocument } from './hand-policy-document.ts';
 import { appSettingsDocument, renderingDocument, resolveAppSettings } from '@app/runtime';
-import { renderForRuntime } from '../ui/render-settings.js';
+import { renderForRuntime } from '../ui/shared/models/render-settings.js';
 import { previewNoticesDocument } from './preview-notices-document.ts';
 import { allowAutoFullscreen, autoFullscreenStatus, disallowAutoFullscreen, openChromePolicyPage } from './browser-fullscreen-policy.ts';
 import { applyLayout, readLayout, readPlatformSlots, savePlatformSlots, validateLayout, type Layout } from './layout.ts';
@@ -84,7 +84,7 @@ export async function sdkModuleSource(core: string, sdkModule: string): Promise<
   return stripTypeScriptTypes(source).replace(/((?:from\s*|import\(\s*)['"]\.[^'"]*)\.ts(['"])/g, '$1.js$2');
 }
 /** Exact SDK closure for core viewers and the empty diagnostic renderer; the only external import is three. */
-const SDK_MODULES = new Set(['host.js', 'channel.js', 'native-channel.js', 'hand-profile-control.js', 'debug-frame.js', 'debug-renderer.js', 'icon.js', 'icon-object.js', 'hands.js', 'hand-source.js', 'recorded-input.js', 'recorded-hand-source.js', 'hand-correction.js', 'hand-correction-stage.js', 'hand-correction-loader.js', 'hand-correction-modules.js', 'hand-correction-refiner.js', 'hand-refiner.js', 'hand-correction-pose.js', 'hand-correction-kernel.js', 'hand-correction-settings.js', 'hand-correction-pose-settings.js', 'hand-constraints.js', 'hand-constraints-solver.js', 'hand-constraints-settings.js', 'hand-joint-gate.js', 'hand-bone-lengths.js', 'hand-bone-gating.js', 'hand-calibration.js', 'hand-refiner-math.js', 'hand-rigid-filter.js', 'hand-profile.js', 'hand-visual.js', 'hand-mesh-visual.js', 'hand-mesh-client.js', 'hand-mesh-protocol.js', 'hand-mesh-motion.js', 'hand-mesh-skin.js', 'hand-mesh-retention.js', 'hand-mesh-diagnostics.js', 'one-euro.js', 'display-lead.js', 'hand-glide.js', 'hand-prediction-window.js', 'protocol.js', 'stereo.js', 'scene-hands.js', 'interaction/grab.js', 'interaction/core/interactor.js', 'pointer-provenance.js', 'interaction/core/targets.js', 'interaction/core/tuning.js', 'interaction/core/cursor-drawing.js', 'controller-mapping.js', 'controller-schemas.js']);
+const SDK_MODULES = new Set(['host.js', 'channel.js', 'native-channel.js', 'hand-profile-control.js', 'debug-frame.js', 'debug-renderer.js', 'icon.js', 'icon-object.js', 'hands.js', 'hand-source.js', 'recorded-input.js', 'recorded-hand-source.js', 'hand-correction.js', 'hand-correction-stage.js', 'hand-correction-loader.js', 'hand-correction-modules.js', 'hand-correction-refiner.js', 'hand-refiner.js', 'hand-correction-pose.js', 'hand-correction-kernel.js', 'hand-correction-settings.js', 'hand-correction-pose-settings.js', 'hand-constraints.js', 'hand-constraints-solver.js', 'hand-constraints-settings.js', 'hand-joint-gate.js', 'hand-bone-lengths.js', 'hand-bone-gating.js', 'hand-calibration.js', 'hand-refiner-math.js', 'hand-rigid-filter.js', 'hand-profile.js', 'hand-visual.js', 'hand-mesh-visual.js', 'hand-mesh-client.js', 'hand-mesh-protocol.js', 'hand-mesh-motion.js', 'hand-mesh-skin.js', 'hand-mesh-retention.js', 'hand-mesh-diagnostics.js', 'one-euro.js', 'display-lead.js', 'hand-glide.js', 'hand-prediction-window.js', 'protocol.js', 'stereo.js', 'scene-hands.js', 'interaction/grab.js', 'interaction/core/interactor.js', 'pointer-provenance.js', 'interaction/core/targets.js', 'interaction/core/tuning.js', 'interaction/core/cursor-drawing.js', 'features/hands/controller-mapping.js', 'controller-schemas.js']);
 
 /** The browser files the panel serves from outside its ui folder, which an Update can change without touching ui/. */
 export function servedOutsideUi(core: string): string[] {
@@ -363,7 +363,7 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
   const panel = opts.panel ?? new Panel(core, workspace, hub, projects, workspaceKind === 'user' || workspaceKind === 'repository');
   panel.panelUrl = url;
   panel.designSetupHelp = opts.developerMode === true ? async () => {
-    const { prerequisiteSetupFixture } = await import('../ui/design-system/prerequisite-setup-fixture.js');
+    const { prerequisiteSetupFixture } = await import('../ui/gallery/prerequisite-setup-fixture.js');
     return { ...prerequisiteSetupFixture.helpLink };
   } : undefined;
   const uiDir = opts.uiDir ?? path.join(PANEL_DIR, 'ui');
@@ -643,29 +643,29 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
       if (url.pathname === '/calibration/') {
         if (!['GET', 'HEAD'].includes(method)) throw new HttpError(405, 'method not allowed');
         if (method === 'HEAD') { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }); res.end(); return; }
-        return serveStatic(res, uiDir, 'calibration.html');
+        return serveStatic(res, uiDir, 'pages/calibration.html');
       }
       if (url.pathname === '/debug/') {
         if (!['GET', 'HEAD'].includes(method)) throw new HttpError(405, 'method not allowed');
         if (method === 'HEAD') { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }); res.end(); return; }
-        return serveStatic(res, uiDir, 'debug.html');
+        return serveStatic(res, uiDir, 'pages/debug.html');
       }
       if (url.pathname === '/hands/') {
         if (!['GET', 'HEAD'].includes(method)) throw new HttpError(405, 'method not allowed');
         if (method === 'HEAD') { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }); res.end(); return; }
-        return serveStatic(res, uiDir, 'hands.html');
+        return serveStatic(res, uiDir, 'pages/hands.html');
       }
       if (['/design', '/design/', '/design-system.html'].includes(url.pathname)) {
         if (!['GET','HEAD'].includes(method)) throw new HttpError(405, 'method not allowed');
         if (url.pathname !== '/design') { res.writeHead(302, {location:`/design${url.search}`, 'cache-control':'no-store'}); res.end(); return; }
         if (method === 'HEAD') { res.writeHead(200, {'content-type':'text/html; charset=utf-8'}); res.end(); return; }
-        return serveStatic(res, uiDir, 'design-system.html');
+        return serveStatic(res, uiDir, 'gallery/design-system.html');
       }
       if (['/', '/plugins', '/plugins/', '/settings', '/settings/'].includes(url.pathname)) {
         if (method !== 'GET') throw new HttpError(405, 'method not allowed');
         // The panel shell doesn't need plugin discovery, including on a reload during a build.
         const page = parts[0] === 'plugins' ? 'plugins' : parts[0] === 'settings' ? 'settings' : 'projects';
-        let html = await fs.readFile(path.join(uiDir, 'index.html'), 'utf8');
+        let html = await fs.readFile(path.join(uiDir, 'pages/index.html'), 'utf8');
         if (page !== 'projects') {
           html = html.replace('class="workspace-pending"', `class="workspace-pending ${page}-page"`)
             .replace('>Apps</button>', `>${page === 'plugins' ? 'Plugins' : 'Settings'}</button>`)

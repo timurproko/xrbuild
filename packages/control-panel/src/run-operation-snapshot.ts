@@ -2,10 +2,10 @@
 // its own stores, shown with a receipt, and frozen for the operation that presents that receipt. Reading starts nothing and
 // saves nothing; a device, provider or library that is gone refuses the operation instead of being replaced.
 import { createHash } from 'node:crypto';
-import { handAvailability } from '../ui/hand-availability.js';
-import { applicableValues, buildChoice, buildPlatform, effectivePortableValues, logicalDisplay, manifestOn, matchingPortablePreset, projectPortableValues, runPlatformChoiceOn, runSettingsChoice } from '../ui/portable-run-adapter.js';
-import { platformChoiceOf, selectPlatform } from '../ui/platform-choice.js';
-import type { RunRegistry } from '../ui/run-model.js';
+import { handAvailability } from '../ui/shared/models/hand-availability.js';
+import { applicableValues, buildChoice, buildPlatform, effectivePortableValues, logicalDisplay, manifestOn, matchingPortablePreset, projectPortableValues, runPlatformChoiceOn, runSettingsChoice } from '../ui/shared/models/portable-run-adapter.js';
+import { platformChoiceOf, selectPlatform } from '../ui/shared/models/platform-choice.js';
+import type { RunRegistry } from '../ui/shared/models/run-model.js';
 import { composeDebugLayouts, type DebugOperationState } from './debug-layouts.ts';
 import { handProviderKey, type HandProvider, type HandProviderKey, type HandRegistry } from './hand-providers.ts';
 import { resolveOperationHands, type OperationHands } from './hands-presets-state.ts';

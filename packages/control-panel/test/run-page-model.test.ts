@@ -5,8 +5,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { BASELINE_DISABLED_PROVIDER, BASELINE_FIELDS } from './fixtures/run-model-baseline.ts';
 import { HEADSET_DECLARATION } from './fixtures/headset-run-declaration.ts';
-import { pageRunRegistry, runEditEffects, runFieldViews, runOptionSources, runParameterEdit, runPreferenceKeys, runPreferenceNames, runPreferenceRead, runSettingsFeatures, runView } from '../ui/run-page-model.js';
-import { BUILTIN_RUN_DECLARATIONS, RESERVED_RUN_MARKERS } from '../ui/platform-declarations.js';
+import { pageRunRegistry, runEditEffects, runFieldViews, runOptionSources, runParameterEdit, runPreferenceKeys, runPreferenceNames, runPreferenceRead, runSettingsFeatures, runView } from '../ui/shared/models/run-page-model.js';
+import { BUILTIN_RUN_DECLARATIONS, RESERVED_RUN_MARKERS } from '../ui/shared/models/platform-declarations.js';
 import { RESERVED_RUN_MARKERS as SERVER_MARKERS, runRegistryOf } from '../src/run-declarations.ts';
 
 const plugins = { platformRuns: { headset: HEADSET_DECLARATION }, platformRunOwners: { headset: { runPlatform: 'bundled:platform-headset/headset', builds: { target: 'webxr', platform: 'headset' } } } };

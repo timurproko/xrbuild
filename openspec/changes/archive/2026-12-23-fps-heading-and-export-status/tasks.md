@@ -10,7 +10,7 @@
 
 ## 3. FPS heading
 
-- [x] 3.1 Render's Adaptive FPS section is headed FPS; the tests, README, `docs/debug.md`, `docs/embedded-extensions.md` and `ui/DESIGN-SYSTEM.md` name it so.
+- [x] 3.1 Render's Adaptive FPS section is headed FPS; the tests, README, `docs/debug.md`, `docs/embedded-extensions.md` and `ui/design-system/DESIGN-SYSTEM.md` name it so.
 
 ## 4. Exporting title
 

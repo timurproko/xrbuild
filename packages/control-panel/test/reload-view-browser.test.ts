@@ -20,7 +20,7 @@ test('requested reload retains Apps until startup data is ready, or shows loadin
   process.env.LOCALAPPDATA = root;
   onTeardown(t, () => { if (local === undefined) delete process.env.LOCALAPPDATA; else process.env.LOCALAPPDATA = local; });
   const repo = path.join(root, 'core'), workspace = path.join(root, 'workspace'), uiDir = path.join(root, 'ui');
-  const index = path.join(uiDir, 'index.html');
+  const index = path.join(uiDir, 'pages/index.html');
   await fs.cp(path.join(PANEL_DIR, 'ui'), uiDir, { recursive: true });
   const runtime = path.join(repo, APP_RUNTIME_SOURCE);
   await fs.mkdir(path.dirname(runtime), { recursive: true });

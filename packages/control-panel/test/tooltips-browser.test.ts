@@ -6,7 +6,7 @@ import { HttpError, serveStatic } from '../src/http.ts';
 import { withBrowser } from './browser-fixture.ts';
 
 // Tooltip contract: ../ui/design-system.md, “Tooltip hints”.
-const html = `<!doctype html><title>Semantic page title</title><link rel="stylesheet" href="/design-system.css">
+const html = `<!doctype html><title>Semantic page title</title><link rel="stylesheet" href="/design-system/design-system.css">
   <style>main{padding:30px;display:grid;gap:14px;justify-items:start}button,input{width:200px}iframe{width:200px;height:20px}dialog{overflow:hidden;width:300px}</style>
   <main>
     <button id="detail" title="Detailed action help" aria-label="Short name" aria-describedby="existing-help">Detail</button>
@@ -47,7 +47,7 @@ test('shared tooltips replace native hints across dynamic controls and modal dia
     await send('Emulation.setDeviceMetricsOverride', { width: 800, height: 900, deviceScaleFactor: 1, mobile: false });
     await navigate(`http://127.0.0.1:${port}/`, `document.readyState === 'complete'`);
     // Await the import itself so a missing module fails here rather than at an unrelated readiness timeout.
-    await evaluate(`import('/design-system.js').then(({installTooltips}) => { window.disposeTooltips = installTooltips(document); })`);
+    await evaluate(`import('/design-system/design-system.js').then(({installTooltips}) => { window.disposeTooltips = installTooltips(document); })`);
     assert.equal(await evaluate('document.querySelectorAll("[title]:not(iframe)").length'), 0);
     assert.equal(await evaluate('document.title'), 'Semantic page title');
     assert.equal(await evaluate('document.querySelector("iframe").title'), 'Embedded preview');

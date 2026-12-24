@@ -41,7 +41,7 @@ and 3D-display apps, must not fetch anything from a CDN at run time and must wor
 
 - New: `third_party/controller-profiles/` (written by `pnpm vendored add`).
 - `packages/control-panel/src/controller-models.ts` (new stager), `projects.ts` (manifest field and
-  `headsetInputsOf`), `hand-policy-document.ts` (stamp field), `package-staging.ts` (staging hook), `ui/app.js`
+  `headsetInputsOf`), `hand-policy-document.ts` (stamp field), `package-staging.ts` (staging hook), `ui/pages/app.js`
   headset Build tab, tests.
 - `packages/runtime/src/xr-controller-models.ts` (new), `webxr.ts` (gamepad values in the controller state),
   `xr-controller-rays.ts`, `hand-source.ts`, `index.ts`, tests; a workspace that vendors the runtime refreshes

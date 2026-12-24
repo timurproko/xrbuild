@@ -22,6 +22,6 @@ None.
 
 ## Impact
 
-Production scope: `packages/control-panel/ui/run-presets.js`, `ui/run-preset-model.js` and adjacent model types; `ui/app.js` only supplies checked registry/run-default observations and adapts compatibility calls. Tests cover literal baselines, pure effects, real adapters/storage and existing platform/Save preset wiring. `docs/development.md` describes actual consumers. No public API, dependencies, storage format, revision policy, launch guards or packaging changes.
+Production scope: `packages/control-panel/ui/features/apps/run-presets.js`, `ui/shared/models/run-preset-model.js` and adjacent model types; `ui/pages/app.js` only supplies checked registry/run-default observations and adapts compatibility calls. Tests cover literal baselines, pure effects, real adapters/storage and existing platform/Save preset wiring. `docs/development.md` describes actual consumers. No public API, dependencies, storage format, revision policy, launch guards or packaging changes.
 
 **Person-approved delivery split:** this PR delivers outcome 1 only. Page snapshots, application, preference keys and default branches move to one follow-up PR; declaration-driven chips and obsolete-branch removal move to another. Synthetic extensibility/four-smoke CI work, Headset packaging and recorder remain excluded.

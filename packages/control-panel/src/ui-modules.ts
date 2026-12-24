@@ -77,7 +77,7 @@ function bundleVendor(): Promise<Map<string, string>> {
   return vendor;
 }
 
-/** Serves a bundled React module from /vendor/ (a name the import map in ui/index.html lists, or the bundle's shared chunk); false for any other name. */
+/** Serves a bundled React module from /vendor/ (a name the import map in ui/pages/index.html lists, or the bundle's shared chunk); false for any other name. */
 export async function serveVendorModule(res: ServerResponse, name: string): Promise<boolean> {
   if (!/^[\w.-]+\.js$/.test(name)) return false;
   const text = (await bundleVendor()).get(name);

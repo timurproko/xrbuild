@@ -299,13 +299,14 @@ export async function buildPrerequisiteResources(signal?: AbortSignal) {
     if (!file.startsWith(`${ui}${path.sep}`) || (await fs.stat(file)).size > 4 * 2 ** 20 || inputs.size > 512) throw new Error('Invalid core view resource input');
     const bytes = await fs.readFile(file); inputs.set(file, resourceHash(bytes)); return bytes.toString('utf8');
   };
-  const bundled = await build({ entryPoints: [path.join(ui, 'packaged-setup.js')], bundle: true, write: false, format: 'esm', platform: 'browser', target: 'chrome120',
+  const bundled = await build({ entryPoints: [path.join(ui, 'features/console/packaged-setup.js')], bundle: true, write: false, format: 'esm', platform: 'browser', target: 'chrome120',
     minify: true, legalComments: 'none', sourcemap: false, plugins: [{ name: 'checked-core-view', setup(builder) {
       builder.onLoad({ filter: /\.js$/ }, async args => ({ contents: await read(args.path), loader: 'js' }));
     } }] });
   const files: Record<string, string> = { 'setup.mjs': bundled.outputFiles![0].text };
   // These are the existing panel cascade, in its existing order. Only non-rendering comments are removed.
-  for (const name of ['design-system.css', 'style.css', 'hands.css']) files[name] = (await read(path.join(ui, name))).replace(/\r\n/g, '\n').replace(/\/\*[\s\S]*?\*\//g, '');
+  const sources = { 'design-system.css': 'design-system/design-system.css', 'style.css': 'pages/style.css', 'hands.css': 'features/hands/hands.css' };
+  for (const [name, source] of Object.entries(sources)) files[name] = (await read(path.join(ui, source))).replace(/\r\n/g, '\n').replace(/\/\*[\s\S]*?\*\//g, '');
   // Owner-approved package-host backdrop only. The shared card/cascade stays unchanged;
   // a separate inventoried stylesheet also preserves the native no-inline-style CSP.
   files['host.css'] = 'dialog::backdrop{background:var(--bg)}';

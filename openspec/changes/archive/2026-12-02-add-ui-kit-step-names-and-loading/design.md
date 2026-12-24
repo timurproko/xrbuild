@@ -2,10 +2,10 @@
 
 ## Status bar and console drawer
 
-- `ui/status-bar.js` mounts one shared bar per page (reference-counted). Restart, Rebuild and Update are items that show
+- `ui/features/console/status-bar.js` mounts one shared bar per page (reference-counted). Restart, Rebuild and Update are items that show
   only while needed; a blocked item is disabled with its reason. Restart hides while Rebuild is needed, and a successful
   Rebuild restarts the panel itself when a restart is needed.
-- `ui/console.js` is a fixed drawer above the bar with Jobs, Logs and Debug tabs. It floats over the page; an open
+- `ui/features/console/console.js` is a fixed drawer above the bar with Jobs, Logs and Debug tabs. It floats over the page; an open
   drawer adds bottom padding equal to its height so content under it can be scrolled into view, and a page that fits
   gains no scroll. Hands lines come from `src/activity-log.ts`, kept by the panel.
 - Filter chips select rather than hide: none selected shows everything. Chips read by meaning: job life (Queued,
@@ -16,7 +16,7 @@
 
 - Every page body reserves the status bar; the workspace's bottom padding is the only space under the last card, so
   cards drop their trailing margin.
-- `ui/scrollbars.js` places every overlay bar: the page bar runs from below the sticky header plus the top padding to
+- `ui/design-system/enhancers/scrollbars.js` places every overlay bar: the page bar runs from below the sticky header plus the top padding to
   the bottom padding above the status bar or drawer. A sidebar or side panel bar stays 16px inside its content area,
   measured from its tab header (or the card's top) to the card's bottom. Bars never draw over the header or drawer.
 - Scrollers fade 16px at an edge through a mask whose size comes from scroll-driven animations of two registered

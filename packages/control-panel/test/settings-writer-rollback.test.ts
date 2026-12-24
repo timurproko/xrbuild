@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { SettingsWriter } from '../ui/settings-writer.js';
+import { SettingsWriter } from '../ui/services/settings-writer.js';
 
 test('opt-in live changes roll back to the last authoritative snapshot after failure',async()=>{
   const original={name:'Server',inputs:['mouse'],headset:{controllers:true}};let reverted:any;

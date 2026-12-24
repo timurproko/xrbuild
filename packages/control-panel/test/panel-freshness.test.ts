@@ -25,7 +25,7 @@ test('panel code changed after the start makes the panel outdated, naming the ne
   assert.deepEqual(panelFreshness(roots, started, 7), { pid: 7, startedMs: started, outdated: false, newestSource: null });
 
   // UI files, installed packages, build output and tests do not need a restart.
-  await write(repo, 'packages/control-panel/ui/app.js', started + 1_000);
+  await write(repo, 'packages/control-panel/ui/pages/app.js', started + 1_000);
   await write(publisher, 'node_modules/dep/index.js', started + 1_000);
   await write(publisher, 'bin/plugin.dll', started + 1_000);
   await write(publisher, 'test/publisher.test.mjs', started + 1_000);

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { LiveComponentEdits } from '../ui/live-component-edits.js';
+import { LiveComponentEdits } from '../ui/shared/models/live-component-edits.js';
 
 // Review 12: live UI Kit edits overlap and finish in any order. A refused older edit must not erase a newer accepted one.
 

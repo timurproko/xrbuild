@@ -9,7 +9,7 @@ import { freePort } from '../src/host-runner.ts';
 import { mutateHandPresets, readHandPresetsState } from '../src/hands-presets-state.ts';
 import { retireOldRunPresets } from '../src/portable-run-store.ts';
 import { createServer } from '../src/server.ts';
-import { discardRetiredRunChoices } from '../ui/run-settings-state.js';
+import { discardRetiredRunChoices } from '../ui/shared/models/run-settings-state.js';
 import { runSettingsClient, storeDebugLayouts } from './run-settings.client.ts';
 
 const OLD = '{"version":1,"presets":[{"id":"desk","name":"Old desk","platform":"desktop","inputs":["hand"]'; // cut short: not JSON

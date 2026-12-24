@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createPageLoading, PAGE_LOADING_DELAY_MS } from '../ui/page-loading.js';
+import { createPageLoading, PAGE_LOADING_DELAY_MS } from '../ui/features/shell/page-loading.js';
 
 const tick = () => new Promise(resolve=>setImmediate(resolve));
 function fixture(resourcesReady: Promise<void> = Promise.resolve()) {

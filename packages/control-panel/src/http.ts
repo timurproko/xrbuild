@@ -159,7 +159,7 @@ export class EventHub {
 export interface AssetWatcher { close(): void }
 
 /** Data files a panel page fetches; every other `.json` under ui/ (a fixture, a debug app's configuration) is not loaded. */
-const LOADED_DATA = new Set(['hands-suzanne.json']);
+const LOADED_DATA = new Set(['features/hands/hands-suzanne.json']);
 /** Editor temporary and backup names: JetBrains safe write, vim swap files and backups, emacs autosaves. */
 const EDITOR_TEMPORARY = /___jb_(?:tmp|old|bak)___$|~$|\.sw[a-p]x?$|^#.*#$/i;
 

@@ -9,7 +9,7 @@ const tick = () => new Promise(resolve => setTimeout(resolve, 0));
 
 test('actual app and Hands construction snippets share tracked lifetime and retirement fences', async t => {
   const appSource = await readFile(new URL('../../runtime/src/index.ts', import.meta.url), 'utf8');
-  const handsSource = await readFile(new URL('../ui/hands-view.js', import.meta.url), 'utf8');
+  const handsSource = await readFile(new URL('../ui/features/hands/hands-view.js', import.meta.url), 'utf8');
   // Execute the production construction blocks, not two imports of the same policy constant.
   const appBlock = appSource.match(/    const mesh = !this.icon[\s\S]*?(?=    this.channel\?\.onHands)/)?.[0];
   const handsBlock = handsSource.match(/    setMeshRuntime\(value\) \{[\s\S]*?(?=    get meshState)/)?.[0];

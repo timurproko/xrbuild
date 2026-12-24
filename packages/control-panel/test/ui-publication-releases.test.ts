@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { test } from 'node:test';
-import { compareVersions, nextPublicationVersion } from '../ui/package-version.js';
+import { compareVersions, nextPublicationVersion } from '../ui/shared/models/package-version.js';
 import { appSource } from './app-source.ts';
 const ui = path.resolve(import.meta.dirname, '..', 'ui');
 
@@ -20,15 +20,15 @@ test('the next publication version follows the highest retained version, includi
 
 test('release-capable publishers get Update, a confirmed secondary Unpublish, Next version actions and release history', async () => {
   const app = await appSource();
-  const css = await fs.readFile(path.join(ui, 'style.css'), 'utf8');
-  const index = await fs.readFile(path.join(ui, 'index.html'), 'utf8');
-  const shared = await fs.readFile(path.join(ui, 'design-system.js'), 'utf8');
-  const sharedCss = await fs.readFile(path.join(ui, 'design-system.css'), 'utf8');
+  const css = await fs.readFile(path.join(ui, 'pages/style.css'), 'utf8');
+  const index = await fs.readFile(path.join(ui, 'pages/index.html'), 'utf8');
+  const shared = await fs.readFile(path.join(ui, 'design-system/design-system.js'), 'utf8');
+  const sharedCss = await fs.readFile(path.join(ui, 'design-system/design-system.css'), 'utf8');
   assert.match(app, /const releases = releasesOf\(p\);[\s\S]*const versioned = !!releases && !!selectedPublisher && info\.available;/, 'version controls exist only for a release-capable, available publisher');
   assert.doesNotMatch(app, /publication-version-action/, 'the version row holds fields only');
   assert.match(app, /nextPublicationVersion\(pub\.versions\?\.\[selectedPublisher\], retainedVersions\)/, 'drafts are scoped to the selected publisher and compared against retained history');
   assert.doesNotMatch(app, /act-version-bump/, 'no separate Bump button');
-  assert.match(await fs.readFile(path.join(ui, 'version-menu.js'), 'utf8'), /if \(commit === 'change'\) input\.dispatchEvent\(new Event\('change', \{ bubbles: true \}\)\)/, 'bumping saves the draft without publishing');
+  assert.match(await fs.readFile(path.join(ui, 'features/shell/version-menu.js'), 'utf8'), /if \(commit === 'change'\) input\.dispatchEvent\(new Event\('change', \{ bubbles: true \}\)\)/, 'bumping saves the draft without publishing');
   assert.doesNotMatch(app, /openVersionMenu[^\n]*startPublicationJob/, 'bumping never starts a publication');
   assert.match(app, /if \(changedName === 'publication\.version'\) \{[\s\S]*versions: \{ \.\.\.previous\.versions, \[publisher\]: version \}/, 'the draft is remembered per publisher in the manifest');
   assert.match(app, /const problem = versionFieldProblem\(version, \{ kind: 'publication', published: publishedVersions\(p\) \}\);\r?\n\s*if \(problem\) return showFieldErrors\(\{ 'publication\.version': problem \}\);/, 'a malformed or already published draft is refused inline');
@@ -38,7 +38,7 @@ test('release-capable publishers get Update, a confirmed secondary Unpublish, Ne
   assert.doesNotMatch(app, /Unpublish does not erase these public archives/, 'no retention help text under the fields');
   assert.match(app, /const inspected = selection && selection !== \(catalog\?\.liveReleaseId \?\? null\) \? retained\.find\(\(release\) => release\.releaseId === selection\) \?\? null : null;/, 'a chosen non-live release is inspected, not deployed');
   assert.match(app, /remove\.disabled = live \|\| requested \|\| !!activePublicationJob\(p\.id\);/, 'Delete in a version\'s menu is disabled for the live and the requested version, and while a publication job runs');
-  const menus = await fs.readFile(path.join(ui, 'react', 'page-menus.tsx'), 'utf8');
+  const menus = await fs.readFile(path.join(ui, 'features/apps/page-menus.tsx'), 'utf8');
   assert.match(index, /<div id="release-menu" class="menu xrb-menu" role="menu" aria-label="Version actions" hidden><\/div>/);
   assert.match(menus, /<MenuLink data-act="open-release" href="#" target="_blank" rel="noopener" onClick=\{[^}]*\}>Open…<\/MenuLink>\s*<MenuItem tone="danger" data-act="delete-release" onClick=\{[^}]*\}>Delete<\/MenuItem>/, 'a version\'s own shared menu holds Open… and Delete (danger)');
   assert.doesNotMatch(app, /act-preview-release|publication-preview/, 'Preview left the action row: the identity-row link opens the inspected archive');

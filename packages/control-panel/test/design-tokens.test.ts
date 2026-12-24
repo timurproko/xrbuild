@@ -8,8 +8,8 @@ import { resolveToken, themeBlocks } from './helpers/design-tokens.ts';
 const ui = new URL('../ui/', import.meta.url);
 // The panel's own stylesheets. The Debug board plugin ships its own and is out of scope.
 const PANEL_STYLESHEETS = [
-  'design-system.css', 'design-system/components.css', 'design-system/gallery.css', 'style.css', 'hands.css', 'calibration.css',
-  'console-layout.css', 'error-dialog.css', 'panel-extensions.css', 'panel-reload.css',
+  'design-system/design-system.css', 'gallery/components.css', 'gallery/gallery.css', 'pages/style.css', 'features/hands/hands.css', 'features/calibration/calibration.css',
+  'features/console/console-layout.css', 'design-system/enhancers/error-dialog.css', 'features/console/panel-extensions.css', 'features/shell/panel-reload.css',
 ];
 
 const LENGTH = /(?<![\w.-])-?\d*\.?\d+(?:px|rem|em|%|vh|vw|ch)(?![\w-])/;
@@ -81,7 +81,7 @@ test('the guard names each kind of literal a new rule could add', () => {
 });
 
 test('the three tiers exist and a theme maps only semantic tokens', () => {
-  const system = readFileSync(new URL('design-system.css', ui), 'utf8');
+  const system = readFileSync(new URL('design-system/design-system.css', ui), 'utf8');
   for (const tier of ['Tier 1: primitive tokens', 'Tier 2: semantic tokens', 'Tier 3: component and layout tokens']) assert.ok(system.includes(tier), tier);
   const dark = /:root\[data-theme="dark"\], :host\(\[data-theme="dark"\]\) \{([^}]*)\}/.exec(system)?.[1] ?? '';
   const names = [...dark.matchAll(/(--[\w-]+)\s*:\s*([^;]+);/g)];

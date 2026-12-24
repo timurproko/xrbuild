@@ -208,7 +208,7 @@ compatibility readers and API routes remain intact; stored recordings are not de
 placement is deferred. The recorder integration object uses detached nodes, preserving its API for the parallel live
 component without exposing recording actions or loading the legacy recording tool module.
 
-The page exports `handsPage` from `ui/hands.js`: `view`, `snapshot`, `request`, and `recorder`.
+The page exports `handsPage` from `ui/pages/hands.js`: `view`, `snapshot`, `request`, and `recorder`.
 `snapshot` is the latest incorporated revision-bound editor snapshot, not the running session's profile authority. While `view.active`
 the session component owns ordered SDK profile updates; saved-file polling changes only idle preview.
 `view.profile` returns a cloned validated applied profile. Start must reject `recorder.replaying` (including async

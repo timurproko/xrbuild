@@ -108,7 +108,7 @@ test('a redraw from the state keeps the focused field and the value typed in it;
     const title = `document.querySelector('#build-settings input[name="plugins.desktop.title"]')`;
     // Typing is real input in the focused field; the redraw then arrives as a background refresh of the same model.
     await evaluate(`${title}.focus(); ${title}.value = 'Typed title'; ${title}.dispatchEvent(new Event('input', { bubbles: true }))`);
-    const redraw = (options: string) => evaluate(`import('/react/workflow-card.tsx').then(card => { const model = card.workflowStore.getSnapshot().model; card.showWorkflowCard(document.querySelector('.workflow-host'), { ...model, build: { ...model.build, package: { ...model.build.package, title: [{ ...model.build.package.title[0], value: 'Saved title' }] } } }, ${options}); })`);
+    const redraw = (options: string) => evaluate(`import('/features/apps/workflow-card.tsx').then(card => { const model = card.workflowStore.getSnapshot().model; card.showWorkflowCard(document.querySelector('.workflow-host'), { ...model, build: { ...model.build, package: { ...model.build.package, title: [{ ...model.build.package.title[0], value: 'Saved title' }] } } }, ${options}); })`);
     await redraw('{ remount: false }');
     await sleep(100);
     assert.equal(await evaluate(`${title}.value`), 'Typed title', 'the typed value stays through a redraw in place');

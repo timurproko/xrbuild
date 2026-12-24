@@ -3,14 +3,14 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
-import { createRunSettings, runFieldValues } from '../ui/run-settings-state.js';
-import { matchingPortablePreset } from '../ui/portable-run-adapter.js';
+import { createRunSettings, runFieldValues } from '../ui/shared/models/run-settings-state.js';
+import { matchingPortablePreset } from '../ui/shared/models/portable-run-adapter.js';
 
-const file = new URL('../ui/run-presets.js', import.meta.url);
+const file = new URL('../ui/features/apps/run-presets.js', import.meta.url);
 const menu = 'data:text/javascript,' + encodeURIComponent(`export function mountPresetMenu(slot, options) {
   slot.options = options; return { refresh() { slot.refreshed = (slot.refreshed ?? 0) + 1; }, close() { slot.closed = true; }, dispose() { slot.disposed = true; } };
 }`);
-const source = (await readFile(file, 'utf8')).replace(/from '(\.\/[^']+)'/g, (_, specifier) => `from '${specifier === './preset-menu.js' ? menu : new URL(specifier, file).href}'`);
+const source = (await readFile(file, 'utf8')).replace(/from '(\.{1,2}\/[^']+)'/g, (_, specifier) => `from '${specifier === '../shell/preset-menu.js' ? menu : new URL(specifier, file).href}'`);
 const { mountRunPresets, runPresetNameProblem } = await import('data:text/javascript,' + encodeURIComponent(source));
 const clone = (value: any) => structuredClone(value);
 const stale = () => Object.assign(new Error('changed elsewhere'), { status: 409 });

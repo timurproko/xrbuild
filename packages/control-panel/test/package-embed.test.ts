@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { temporaryDirectory } from '@xr-build/test-runner/temp';
-import { packageEmbedded, withPackageEmbed, packagePublicationReady } from '../ui/package-embed.js';
+import { packageEmbedded, withPackageEmbed, packagePublicationReady } from '../ui/shared/models/package-embed.js';
 import { checkPublishedAddress, packagePublication, withoutObsoleteEmbed } from '../src/package-embed.ts';
 
 test('online packages require the selected published route on every platform', async () => {

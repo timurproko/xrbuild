@@ -2,7 +2,7 @@
 // merged-base fields literally; the slot table and undeclared targets are unchanged. Pure: no DOM, server or IO.
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { BUILTIN_RUN_DECLARATIONS, PLATFORM_SLOT_MAPPING, platformCapabilities } from '../ui/platform-declarations.js';
+import { BUILTIN_RUN_DECLARATIONS, PLATFORM_SLOT_MAPPING, platformCapabilities } from '../ui/shared/models/platform-declarations.js';
 import { HEADSET_DECLARATION, HEADSET_RUN, headsetRegistry } from './fixtures/headset-run-declaration.ts';
 import { BASELINE_FIELDS } from './fixtures/run-model-baseline.ts';
 import { admitRunDeclaration, runRegistryOf } from '../src/run-declarations.ts';

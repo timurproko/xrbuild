@@ -226,7 +226,7 @@ test('session HTTP requires exact Host/Origin/capability and allowlisted actions
   assert.equal((await fetch(url.origin+'/package.json',{headers:auth})).status,403);
   assert.equal((await fetch(url.origin+'/api/state?token=secret',{headers:auth})).status,400);
   assert.equal((await fetch(url.origin+'/startup.js')).status,200);
-  const scrollbars=await fetch(url.origin+'/scrollbars.js');assert.equal(scrollbars.status,200);assert.match(scrollbars.headers.get('content-type'),/javascript/);assert.match(await scrollbars.text(),/installOverlayScrollbars/);assert.equal(calls,0);
+  const scrollbars=await fetch(url.origin+'/design-system/enhancers/scrollbars.js');assert.equal(scrollbars.status,200);assert.match(scrollbars.headers.get('content-type'),/javascript/);assert.match(await scrollbars.text(),/installOverlayScrollbars/);assert.equal(calls,0);
   // Every script the page loads, and every module they import, must be served, or the modal never opens.
   const page=await (await fetch(url.origin+'/')).text(),pending=[...page.matchAll(/<script[^>]*src="([^"]+)"/g)].map(m=>new URL(m[1],url.origin).href),loaded=new Set();
   while(pending.length){const href=pending.pop();if(loaded.has(href))continue;loaded.add(href);

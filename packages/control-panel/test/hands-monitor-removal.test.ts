@@ -10,9 +10,9 @@ import { temporaryDirectory } from '@xr-build/test-runner/temp';
 
 const repo = path.resolve(import.meta.dirname, '../../..');
 test('Hands no longer mounts resolution preferences or monitor overlay code', async () => {
-  const page = await fs.readFile(path.join(repo, 'packages/control-panel/ui/hands.js'), 'utf8');
-  const view = await fs.readFile(path.join(repo, 'packages/control-panel/ui/hands-view.js'), 'utf8');
-  const css = await fs.readFile(path.join(repo, 'packages/control-panel/ui/hands.css'), 'utf8');
+  const page = await fs.readFile(path.join(repo, 'packages/control-panel/ui/pages/hands.js'), 'utf8');
+  const view = await fs.readFile(path.join(repo, 'packages/control-panel/ui/features/hands/hands-view.js'), 'utf8');
+  const css = await fs.readFile(path.join(repo, 'packages/control-panel/ui/features/hands/hands.css'), 'utf8');
   assert.doesNotMatch(page, /mountResolution|PIXEL_MM|RESOLUTIONS|setMonitor|xrb\.hands\.(?:resolution|customResolution)/);
   assert.doesNotMatch(view, /setMonitor|monitorSize|monitorShown/);
   assert.doesNotMatch(css, /hands-custom-resolution|hands-xyz--two/);
@@ -43,7 +43,7 @@ test('Hands ignores old resolution preferences, preserves saved files and keeps 
       const ready = `document.body?.dataset.handsView==='ready' && !!document.querySelector('[data-field="sizeFactor"]')`;
       for (const custom of ['[1920,1080]', '{old-invalid-json']) {
         await navigate(`${panel.url}hands/`, ready);
-        await evaluate(`import('/hands.js').then(module=>{window.page=module})`);
+        await evaluate(`import('/pages/hands.js').then(module=>{window.page=module})`);
         for (let i = 0; i < 30 && !await evaluate(`!!page.handsPage.view.profile`); i++) await sleep(50);
         assert.equal(await evaluate(`page.handsPage.view.profile.sizeFactor`), 1.2, 'saved adjustments still load');
         assert.equal(await evaluate(`typeof page.handsPage.view.setMonitor`), 'undefined');

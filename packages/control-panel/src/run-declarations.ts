@@ -1,12 +1,12 @@
 // Server admission of platform Run declarations: which owner may bind what, owner-qualified problems, and the one
 // normalized capability source. The declaration check itself is the shared browser-safe module.
-import { validateRunDeclaration, type CheckedRunDeclarationV1, type RunDeclarationAdmission } from '../ui/run-declaration.js';
+import { validateRunDeclaration, type CheckedRunDeclarationV1, type RunDeclarationAdmission } from '../ui/shared/models/run-declaration.js';
 
-export type { PlatformRunDeclarationV1, CheckedRunDeclarationV1, RunDeclarationAdmission } from '../ui/run-declaration.js';
-export { RUN_DECLARATION_VERSION, RUN_DECLARATION_LIMITS, validateRunDeclaration } from '../ui/run-declaration.js';
-import { BUILTIN_RUN_DECLARATIONS, BUILTIN_RUN_ENTRIES, RESERVED_RUN_MARKERS as PANEL_RESERVED_MARKERS, TARGET_CAPABILITIES } from '../ui/platform-declarations.js';
-import { runRegistry, type RunRegistry } from '../ui/run-model.js';
-export type { RunRegistry } from '../ui/run-model.js';
+export type { PlatformRunDeclarationV1, CheckedRunDeclarationV1, RunDeclarationAdmission } from '../ui/shared/models/run-declaration.js';
+export { RUN_DECLARATION_VERSION, RUN_DECLARATION_LIMITS, validateRunDeclaration } from '../ui/shared/models/run-declaration.js';
+import { BUILTIN_RUN_DECLARATIONS, BUILTIN_RUN_ENTRIES, RESERVED_RUN_MARKERS as PANEL_RESERVED_MARKERS, TARGET_CAPABILITIES } from '../ui/shared/models/platform-declarations.js';
+import { runRegistry, type RunRegistry } from '../ui/shared/models/run-model.js';
+export type { RunRegistry } from '../ui/shared/models/run-model.js';
 
 /**
  * Reviewed compatibility owners keep their existing stored formats. Keyed by catalog key and platform name together, so

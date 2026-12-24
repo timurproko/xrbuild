@@ -54,7 +54,7 @@ None.
 
 ## Impact
 
-- `packages/control-panel/src/publishers.ts`, plugin settings/config handling and `server.ts` routes; `ui/app.js`,
+- `packages/control-panel/src/publishers.ts`, plugin settings/config handling and `server.ts` routes; `ui/pages/app.js`,
   the settings UI and `design-system.css` (warning variant of the publication result block), with a Design gallery
   case.
 - New `embedded/plugins/publisher-azure/` with its tests in the embedded test lane. No npm dependency is added.

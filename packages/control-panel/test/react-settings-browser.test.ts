@@ -34,7 +34,7 @@ test('design-system enhancers rewrite plain markup but leave a React root alone,
     await open(browser, `${base}/design-system/react-blocks.html?state=fields`);
     const sample = `<select name="pick"><option value="a">A</option></select><input type="number" name="count" value="1"><span class="probe" title="Hint"></span><p class="xrb-help probe-help">no full stop</p><span class="probe-icon" data-xrb-icon="folder"></span><div class="probe-tabs" role="tablist"><button type="button" role="tab" class="xrb-tab" aria-selected="true">One</button></div>`;
     // The panel installs these two enhancers on its own pages; the preview page installs the rest.
-    await evaluate(`import('/design-system.js').then(system => { system.enhanceSelects(document); system.enhanceHelpText(document); })`);
+    await evaluate(`import('/design-system/design-system.js').then(system => { system.enhanceSelects(document); system.enhanceHelpText(document); })`);
     await evaluate(`(() => {
       const root = document.querySelector('[data-react-root]');
       for (const [id, parent] of [['outside', document.body], ['inside', root], ['island', root]]) {
@@ -58,14 +58,14 @@ test('the Runtime card draws its tabs and panels from the registry, in order, wi
     const { evaluate } = browser;
     await open(browser, `${base}/design-system/react-settings.html?state=attention`);
     assert.deepEqual(await evaluate(`[...document.querySelectorAll('.settings-section-tabs [role=tab]')].map(tab => tab.dataset.tab)`), ['general', 'mouse', 'hands', 'debug', 'render', 'controllers']);
-    assert.deepEqual(await evaluate(`import('/react/registry.ts').then(registry => registry.sectionKeys())`), ['general', 'mouse', 'hands', 'debug', 'render', 'controllers'], 'the registry is the one list of sections');
+    assert.deepEqual(await evaluate(`import('/features/settings/registry.ts').then(registry => registry.sectionKeys())`), ['general', 'mouse', 'hands', 'debug', 'render', 'controllers'], 'the registry is the one list of sections');
     assert.equal(await evaluate(`document.querySelector('.component-settings-card + .app-settings-card [data-settings-library], .component-settings-card + .app-settings-card h2') !== null`), true, 'App is a card of its own after Settings, not a tab');
     for (let i = 0; i < 50 && !(await evaluate(`!!document.querySelector('#settings-tab-hands').dataset.dot`)); i++) await sleep(50);
     assert.equal(await evaluate(`document.querySelector('#settings-tab-hands').dataset.dot`), 'warning');
     assert.equal(await evaluate(`document.querySelector('#settings-tab-debug').dataset.dot ?? null`), null);
     assert.equal(await evaluate(`[...document.querySelectorAll('#settings-sections > [data-settings-section]')].map(section => section.id === 'settings-section-' + section.dataset.settingsSection).every(Boolean)`), true);
     // A section registered later adds its tab and its panel.
-    await evaluate(`import('/react/registry.ts').then(registry => registry.registerSection({ key: 'extra', title: 'Extra', when: () => true, Component: () => null }))`);
+    await evaluate(`import('/features/settings/registry.ts').then(registry => registry.registerSection({ key: 'extra', title: 'Extra', when: () => true, Component: () => null }))`);
     await sleep(200);
     assert.deepEqual(await evaluate(`[...document.querySelectorAll('.settings-section-tabs [role=tab]')].map(tab => tab.textContent.trim())`), ['Display', 'Mouse', 'Hands', 'Debug', 'Render', 'Controllers', 'Extra']);
     assert.equal(await evaluate(`document.querySelector('#settings-tab-extra').getAttribute('aria-controls')`), 'settings-section-extra');

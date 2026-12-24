@@ -39,7 +39,7 @@ async function setup(t: any, noModes = false, crossSite = false, mouse = false, 
   const snapshots = new Map<string, any>(), commands = new Map<string, object[]>(); let commandId = 0;
   const server = http.createServer((req, res) => {
     const url = new URL(req.url!, 'http://127.0.0.1'); res.setHeader('cache-control', 'no-store');
-    if (url.pathname === '/app.js') { res.setHeader('content-type', 'text/javascript'); res.end(bundle.outputFiles[0].text); return; }
+    if (url.pathname === '/pages/app.js') { res.setHeader('content-type', 'text/javascript'); res.end(bundle.outputFiles[0].text); return; }
     if (url.pathname === '/fixture-command') { const page = url.searchParams.get('page')!; res.setHeader('content-type', 'application/json'); res.end(JSON.stringify(commands.get(page) ?? [])); commands.delete(page); return; }
     if (url.pathname === '/fixture-input' && hands) {
       const chunks: Buffer[] = []; let size = 0;
@@ -55,7 +55,7 @@ async function setup(t: any, noModes = false, crossSite = false, mouse = false, 
       let body = ''; req.on('data', data => { body += data; if (body.length > 1024 * 1024) req.destroy(); });
       req.on('end', () => { const trace = JSON.parse(body); if (!snapshots.has(trace.page) || trace.revision > snapshots.get(trace.page).revision) snapshots.set(trace.page, trace); res.end('ok'); }); return;
     }
-    res.setHeader('content-type', 'text/html'); res.end('<!doctype html><body><script src="/app.js"></script>');
+    res.setHeader('content-type', 'text/html'); res.end('<!doctype html><body><script src="/pages/app.js"></script>');
   });
   server.listen(0, '127.0.0.1'); await once(server, 'listening');
   const origin = `http://127.0.0.1:${(server.address() as any).port}`;

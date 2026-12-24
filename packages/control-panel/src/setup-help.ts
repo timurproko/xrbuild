@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process';
-import { setupHelpLink } from '../ui/setup-help.js';
+import { setupHelpLink } from '../ui/shared/models/setup-help.js';
 
 /** Fixed Windows URL handler; callers supply only a freshly resolved declaration URL, never request data. */
 export async function openSetupHelp(url: string, start: typeof spawn = spawn): Promise<void> {

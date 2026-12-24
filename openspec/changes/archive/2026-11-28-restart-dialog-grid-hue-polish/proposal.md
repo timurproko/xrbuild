@@ -20,5 +20,5 @@ Three small panel UI defects: the finished Update dialog shows a copy button wit
 
 ## Impact
 
-- `packages/control-panel/ui/rebuild-dialog.js`, `design-system.css`, `hands.js`, `app.js`, focused tests under `packages/control-panel/test/`.
+- `packages/control-panel/ui/features/console/rebuild-dialog.js`, `design-system.css`, `hands.js`, `app.js`, focused tests under `packages/control-panel/test/`.
 - The failed-Update hint "View job for recovery details." is reworded to point at the log in the dialog.

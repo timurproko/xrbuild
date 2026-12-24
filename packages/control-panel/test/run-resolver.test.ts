@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { pageRunRegistry, runFieldViews, runView } from '../ui/run-page-model.js';
-import { resolveRun } from '../ui/run-resolver.js';
+import { pageRunRegistry, runFieldViews, runView } from '../ui/shared/models/run-page-model.js';
+import { resolveRun } from '../ui/shared/models/run-resolver.js';
 import { checkedExtension, EXTENSION_RUN, extensionPlatform } from './fixtures/run-declaration-extension.ts';
 
 const registry = pageRunRegistry(null);

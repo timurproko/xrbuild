@@ -15,7 +15,7 @@ import { admitRunDeclaration, runRegistryOf } from '../src/run-declarations.ts';
 import { bindMonitor } from '../src/run-local-bindings.ts';
 import { readActiveRunSlot, readRunLocalSettings, runSlotSeed, saveActiveRunSlot, saveRunLocalSettings } from '../src/run-local-settings.ts';
 import { captureRunOperation, parseRunReceipt, projectRunOperation, readRunIntentView, recheckRunCapabilities, type RunDisplay, type RunOperationSources } from '../src/run-operation-snapshot.ts';
-import { matchingPortablePreset, projectPortableValues } from '../ui/portable-run-adapter.js';
+import { matchingPortablePreset, projectPortableValues } from '../ui/shared/models/portable-run-adapter.js';
 import { HEADSET_RUN } from './fixtures/headset-run-declaration.ts';
 
 const status = (code: number, message?: RegExp) => (error: any) => { assert.equal(error.status, code, error.stack); if (message) assert.match(error.message, message); return true; };

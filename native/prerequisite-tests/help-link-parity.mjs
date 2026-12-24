@@ -10,7 +10,7 @@ assert.ok(exe && output, 'supply native executable and task-owned scratch direct
 const corpus = JSON.parse(await fs.readFile(new URL('./help-link-corpus.json', import.meta.url), 'utf8'));
 assert.equal(corpus.version, 1);
 assert.equal(corpus.cases.length, 594, 'reviewed original and uncommon-host cases');
-const candidate = modulePath ?? path.resolve(import.meta.dirname, '../../packages/control-panel/ui/setup-help.js');
+const candidate = modulePath ?? path.resolve(import.meta.dirname, '../../packages/control-panel/ui/shared/models/setup-help.js');
 const sharedExists = await fs.access(candidate).then(() => true, () => false);
 if (modulePath) assert.ok(sharedExists, 'explicit shared validator must exist');
 if (sharedExists) {

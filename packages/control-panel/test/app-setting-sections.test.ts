@@ -3,7 +3,7 @@
 // field. Pure: no DOM, server or IO.
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { appSettingSectionErrors, appSettingTabs } from '../ui/app-setting-sections.js';
+import { appSettingSectionErrors, appSettingTabs } from '../ui/shared/models/app-setting-sections.js';
 import { validateManifest } from '../src/projects.ts';
 
 // A sample app's declaration: two choices, a link, then its sound settings.

@@ -14,7 +14,7 @@ export async function withPostprocessing(run: (browser: Browser) => Promise<void
       if (pathname === '/') {
         res.setHeader('content-type', 'text/html');
         // Let Chrome fetch the module graph with the styles, before the CDP call that mounts the editor.
-        res.end('<!doctype html><meta charset="utf-8">' + IMPORT_MAP + '<link rel="modulepreload" href="/hands-postprocessing.js"><link rel="modulepreload" href="/vendor/react-dom-client.js"><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/design-system.css"><link rel="stylesheet" href="/hands.css"><main style="padding:24px;width:368px;box-sizing:border-box" id="hands-postprocessing-root"></main><button id="outside">Outside</button>'); return;
+        res.end('<!doctype html><meta charset="utf-8">' + IMPORT_MAP + '<link rel="modulepreload" href="/features/hands/hands-postprocessing.js"><link rel="modulepreload" href="/vendor/react-dom-client.js"><link rel="stylesheet" href="/pages/style.css"><link rel="stylesheet" href="/design-system/design-system.css"><link rel="stylesheet" href="/features/hands/hands.css"><main style="padding:24px;width:368px;box-sizing:border-box" id="hands-postprocessing-root"></main><button id="outside">Outside</button>'); return;
       }
       await serveUiFile(res, ui, pathname);
     } catch { res.writeHead(404).end(); }
@@ -24,7 +24,7 @@ export async function withPostprocessing(run: (browser: Browser) => Promise<void
     await withBrowser(async browser => {
       await browser.navigate(`http://127.0.0.1:${(server.address() as import('node:net').AddressInfo).port}/`, "!!document.querySelector('main')");
       await browser.evaluate(`(async () => {
-        const {mountHandsPostprocessing} = await import('/hands-postprocessing.js');
+        const {mountHandsPostprocessing} = await import('/features/hands/hands-postprocessing.js');
         window.mountMesh = mountHandsPostprocessing;
         window.root = document.querySelector('main');
         window.plugin = {owner:'workspace:example',id:'surface',label:'Example surface',available:true,reason:'Available',declaration:{version:2,settingsVersion:1,capabilities:['live-configure-v1','preparation-progress-v1'],settings:[

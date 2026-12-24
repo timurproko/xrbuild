@@ -10,7 +10,7 @@ test('mounted controls follow healthy and terminal states without a page-level l
     // Serve the controls and the UI modules they import.
     if (/^\/[\w-]+\.js$/.test(req.url ?? '')) { res.setHeader('content-type', 'text/javascript'); res.end(await fs.readFile(new URL(`../ui${req.url}`, import.meta.url))); return; }
     res.setHeader('content-type', 'text/html'); res.end(`<label><select id="hands-provider"><option value="core/fixture">Fixture</option></select></label><b id="hands-tracking-fps"></b><div id="hands-view-empty"><span></span></div><script type="module">
-      import {mountHandsLiveControls} from '/hands-live-controls.js';
+      import {mountHandsLiveControls} from '/features/hands/hands-live-controls.js';
       window.session={active:false,stopping:false,subscribeLifecycle(fn){window.update=fn;return()=>{}},async status(){return {supported:true,owns:false,busy:false}}};
       window.controls=mountHandsLiveControls({session,view:{profile:{}},load:async()=>({selected:{owner:'core',id:'fixture'},revision:'r',registryRevision:'g',providers:[{owner:'core',id:'fixture',available:true,transport:'native'}]})});window.ready=true;
     </script>`);

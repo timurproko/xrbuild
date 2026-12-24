@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { componentSettingsFixture } from './component-settings.fixture.ts';
-import { rebuildPresentation } from '../ui/rebuild-dialog.js';
-import { queuedJobText } from '../ui/job-lines.js';
+import { rebuildPresentation } from '../ui/features/console/rebuild-dialog.js';
+import { queuedJobText } from '../ui/shared/job-lines.js';
 import { runSettingsClient } from './run-settings.client.ts';
 
 // The person's case: the app's Rebuild (a web build) is running and they press Run again. The Run waits in the queue

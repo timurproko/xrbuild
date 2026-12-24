@@ -2,14 +2,14 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { runInNewContext } from 'node:vm';
-import { BUILTIN_RUN_DECLARATIONS } from '../ui/platform-declarations.js';
-import { validateRunDeclaration } from '../ui/run-declaration.js';
-import { runFields } from '../ui/run-model.js';
-import { runFieldValues } from '../ui/run-settings-state.js';
+import { BUILTIN_RUN_DECLARATIONS } from '../ui/shared/models/platform-declarations.js';
+import { validateRunDeclaration } from '../ui/shared/models/run-declaration.js';
+import { runFields } from '../ui/shared/models/run-model.js';
+import { runFieldValues } from '../ui/shared/models/run-settings-state.js';
 import { appSourceSync } from './app-source.ts';
 
 const read = (file: string) => readFileSync(new URL(file, import.meta.url), 'utf8');
-const system = read('../ui/design-system.js'), app = appSourceSync(), css = read('../ui/design-system.css');
+const system = read('../ui/design-system/design-system.js'), app = appSourceSync(), css = read('../ui/design-system/design-system.css');
 
 function switchWithSides(input: string, options: { off?: string; on?: string; reversed?: boolean }): string {
   const line = system.split(/\r?\n/).find(text => text.startsWith('export function switchWithSides('))!;
@@ -39,9 +39,9 @@ test('the shared switch names both positions on its sides, mirrored when its on 
   // Side labels are subordinate to the field title: smaller, regular weight, muted; the active side only changes colour.
   assert.match(css, /\.xrb-switch-side \{ font-size: var\(--xrb-font-size-xs\); font-weight: var\(--xrb-font-weight-regular\); line-height: var\(--xrb-line-height-none\); color: var\(--xrb-text-secondary\);/);
   assert.doesNotMatch(css, /\.xrb-switch-side[^{]*\{[^}]*font-weight: [5-9]00/);
-  assert.match(read('../ui/DESIGN-SYSTEM.md'), /switchWithSides\(inputHtml, \{ off, on, reversed \}\)/);
-  assert.match(read('../ui/DESIGN-SYSTEM.md'), /regular\s+weight and muted, in one fixed style/);
-  assert.match(read('../ui/design-system/components.html'), /id="example-switch-sides-reversed"/);
+  assert.match(read('../ui/design-system/DESIGN-SYSTEM.md'), /switchWithSides\(inputHtml, \{ off, on, reversed \}\)/);
+  assert.match(read('../ui/design-system/DESIGN-SYSTEM.md'), /regular\s+weight and muted, in one fixed style/);
+  assert.match(read('../ui/gallery/components.html'), /id="example-switch-sides-reversed"/);
 });
 
 test('Desktop and Browser label Camera and store a positive Perspective', () => {

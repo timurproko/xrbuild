@@ -8,7 +8,7 @@ import { runSettingsClient } from './run-settings.client.ts';
 import { componentSettingsFixture } from './component-settings.fixture.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
 import { BROWSER_STARTUP_MS } from './browser-launch.ts';
-import { listedPresets } from '../ui/hands-presets.js';
+import { listedPresets } from '../ui/features/hands/hands-presets.js';
 import { appSource } from './app-source.ts';
 
 test('preset references are shape-validated and save without editing embedded sources', async t => {
@@ -111,10 +111,10 @@ test('Settings shows Hands only for hand input, with the preset readiness beside
   // Settings reads the manifest and platform the tab shows (sm, sp: the saved Build choice while Build is locked).
   // The Hands section is the declaration's `hands` feature (Desktop/Browser: hand input that runs here; the Headset
   // declaration has none, as a Headset tracks hands itself); run-declaration-parity.test.ts pins those answers.
-  const declarations = await fs.readFile(new URL('../ui/platform-declarations.js', import.meta.url), 'utf8');
+  const declarations = await fs.readFile(new URL('../ui/shared/models/platform-declarations.js', import.meta.url), 'utf8');
   assert.match(app, /const features = runSettingsFeatures\(projectRunView\(rp\)[\s\S]*?const usesHands = features\.includes\('hands'\);/, 'a Headset (packaged WebXR) tracks hands itself: no Hands group; nor where the platform cannot run the hands');
   assert.match(declarations, /\{ feature: 'hands', visibleWhen: \{ all: \[\{ includes: \[\{ param: 'inputs' \}, 'hand'\] \}, \{ equals: \[\{ fact: 'handsRun' \}, true\] \}\] \} \}/);
-  const section = await fs.readFile(new URL('../ui/react/sections/hands.tsx', import.meta.url), 'utf8');
+  const section = await fs.readFile(new URL('../ui/features/settings/sections/hands.tsx', import.meta.url), 'utf8');
   assert.match(app, /hands: handsPart,/);
   assert.match(section, /when: \(features, model\) => features\.includes\('hands'\) && !!model\.hands/);
   assert.match(section, /<SelectField label="Preset" \{\.\.\.select\} after=\{presetId \? <StatusChips \{\.\.\.props\} \/> : undefined\} \/>/);
@@ -122,7 +122,7 @@ test('Settings shows Hands only for hand input, with the preset readiness beside
 });
 
 test('the log names the tracker Hands', async () => {
-  const consoleSource = await fs.readFile(new URL('../ui/console.js', import.meta.url), 'utf8');
+  const consoleSource = await fs.readFile(new URL('../ui/features/console/console.js', import.meta.url), 'utf8');
   assert.match(consoleSource, /const LOG_SOURCE_LABELS = \{ tracker: 'Hands', hands: 'Hands', dev: 'App' \};/);
   assert.match(consoleSource, /e\.source = isHandsSource\(e\.src\) \? 'hands'/, 'hand plugin lines and their debug output are the one Hands source');
   assert.match(consoleSource, /const debugSourceLabel = \(source\) => `\$\{logSourceLabel\(source\.replace\(\/ debug\$\/, ''\)\)\} debug`;/);
@@ -134,7 +134,7 @@ test('the Hands dialog uses the shared editor with the app preset or its running
   assert.match(app, /mountHandAdjustments\(dialog\.querySelector\('#hands-adjust-root'\)/);
   // While the app runs, the running copy is edited (so changes show at once); otherwise the app's preset.
   assert.match(app, /projectRunning\(selected\(\)\) \? request\('GET', null, '\/api\/hands'\)/);
-  const hands = await fs.readFile(new URL('../ui/react/hands/display.tsx', import.meta.url), 'utf8');
+  const hands = await fs.readFile(new URL('../ui/features/hands/display.tsx', import.meta.url), 'utf8');
   assert.match(hands, /id="hands-display-show"/, 'the Hands Display tab mirrors the viewport Display switches');
 });
 
@@ -143,8 +143,8 @@ test('the Hands dialog adds the Layers tab, and clearing the log is instant', as
   assert.match(app, /mesh = mountHandLayers\(panel\.firstElementChild, \{/, 'the same Layers tab as the Hands page');
   assert.match(app, /textContent: 'Layers'/);
   // Log clear: the list empties before the server answers, and comes back only if the request fails.
-  const consoleSource = await fs.readFile(new URL('../ui/console.js', import.meta.url), 'utf8');
+  const consoleSource = await fs.readFile(new URL('../ui/features/console/console.js', import.meta.url), 'utf8');
   assert.match(consoleSource, /runLines = \[\]; activity = \[\]; cleared = Date\.now\(\);[^\n]*\r?\n    renderLogs\(\);\r?\n    try \{ await Promise\.all\(\[post\('\/api\/run\/clear-log'\), post\('\/api\/activity\/clear'\)\]\); \}/);
-  const system = await fs.readFile(new URL('../ui/design-system.css', import.meta.url), 'utf8');
+  const system = await fs.readFile(new URL('../ui/design-system/design-system.css', import.meta.url), 'utf8');
   assert.match(system, /button\.xrb-dialog-close\.xrb-dialog-close-corner \{ margin: -7px calc\(-1 \* var\(--xrb-space-6\)\) -7px auto; align-self: center; \}/);
 });

@@ -337,7 +337,7 @@ test('an app without core copies has none; other file: dependencies are the app\
 });
 
 test('Rebuild of a workspace app refreshes its copies first; there is no separate replace command', () => {
-  const panel = read('../src/panel.ts'), app = appSourceSync(), html = read('../ui/index.html');
+  const panel = read('../src/panel.ts'), app = appSourceSync(), html = read('../ui/pages/index.html');
   assert.match(panel, /const copies = await this\.refreshAppCoreCopies\(p, ctx\);\r?\n\s*await this\.rebuildBrowserOutput\(p, m, ctx, copies\.dependenciesChanged\);\r?\n.*\r?\n\s*if \(!p\.workingRoot && p\.origin !== 'bundled'\) await completeCoreCopiesInstall\(/);
   assert.match(panel, /if \(p\.workingRoot \|\| p\.origin === 'bundled'\) return \{ refreshed: \[\], dependenciesChanged: false, backups: \[\] \};/);
   for (const text of [panel, app, html]) assert.doesNotMatch(text, /replace-core-copies|Replace with core runtime|replaceCoreCopies/);

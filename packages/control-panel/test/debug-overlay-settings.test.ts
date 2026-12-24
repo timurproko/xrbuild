@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { temporaryDirectory } from '@xr-build/test-runner/temp';
-import { validShortcut, shortcutFromEvent, installShortcutCapture, formatShortcut, mountShortcutRecorder } from '../ui/shortcut.js';
+import { validShortcut, shortcutFromEvent, installShortcutCapture, formatShortcut, mountShortcutRecorder } from '../ui/shared/shortcut.js';
 import { validateSettings, effectiveSettings, type PluginSetting } from '../src/plugin-manager.ts';
 import { DebugTools } from '../src/debug-tools.ts';
 import { REPO } from '../src/env.ts';

@@ -114,7 +114,7 @@ async function jetbrainsSave(file: string, text: string) {
 }
 
 test('only files a panel page loads count as changed assets', () => {
-  for (const rel of ['style.css', 'app.js', 'index.html', 'design-system/gallery.css', 'design-system/components.js', 'hands-suzanne.json', 'module.mjs', 'react/settings-card.tsx', 'react/store.ts'])
+  for (const rel of ['style.css', 'app.js', 'index.html', 'design-system/gallery.css', 'design-system/components.js', 'features/hands/hands-suzanne.json', 'module.mjs', 'react/settings-card.tsx', 'react/store.ts'])
     assert.equal(pageAsset(rel), true, rel);
   for (const rel of ['style.css___jb_tmp___', 'style.css___jb_old___', '.style.css.swp', 'style.css.swp', 'style.css.swo', 'style.css~', '4913', '#style.css#',
     '.hidden.js', '.idea/workspace.css', 'design-system', 'DESIGN-SYSTEM.md', 'design-system.d.ts', 'design-system/prerequisite-setup-fixture.d.ts', 'react/types.d.ts', 'react/blocks.tsx___jb_tmp___',

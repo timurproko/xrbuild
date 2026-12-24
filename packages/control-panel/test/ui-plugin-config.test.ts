@@ -3,10 +3,10 @@ import fs from 'node:fs/promises';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { test } from 'node:test';
-import { publicationResultHtml, publisherAccessExplains } from '../ui/publisher-account.js';
+import { publicationResultHtml, publisherAccessExplains } from '../ui/shared/models/publisher-account.js';
 import { appSource } from './app-source.ts';
 
-import { configControlValue, configDisabled, configIsDirty, hasPluginSettings, settingsFilters, shownConfigFields } from '../ui/plugin-model.js';
+import { configControlValue, configDisabled, configIsDirty, hasPluginSettings, settingsFilters, shownConfigFields } from '../ui/shared/models/plugin-model.js';
 import { loadReact } from './helpers/react-markup.ts';
 
 const source = (await appSource()).replace(/\r\n/g, '\n');
@@ -17,8 +17,8 @@ type Markup = { render(plugin: unknown, ctx: Context): string; drafts: Map<strin
 let loaded: Promise<Markup> | undefined;
 const entry = `
   import { renderToStaticMarkup } from 'react-dom/server';
-  import { PluginSettingsCard } from './plugin-settings.tsx';
-  export { pluginConfigDrafts as drafts } from './plugin-ui.ts';
+  import { PluginSettingsCard } from './features/plugins/plugin-settings.tsx';
+  export { pluginConfigDrafts as drafts } from './features/plugins/plugin-ui.ts';
   export const render = (plugin, ctx) => renderToStaticMarkup(<PluginSettingsCard plugin={plugin} heading={null} ctx={ctx} onConfigSubmit={() => {}} />);
 `;
 const busy = new Map<string, string>();
@@ -289,7 +289,7 @@ test('the result block has a warning and an error variant, both in the normal te
   assert.match(error, /^<div class="publication-result error"/);
   assert.match(error, /The site &lt;did&gt; not answer/);
   assert.doesNotMatch(warn + error, /field-error|xrb-help/, 'no red or muted text');
-  const css = readFileSync(path.resolve(import.meta.dirname, '..', 'ui', 'style.css'), 'utf8');
+  const css = readFileSync(path.resolve(import.meta.dirname, '..', 'ui', 'pages/style.css'), 'utf8');
   assert.match(css, /\.publication-result\.warn \{ border-color: var\(--xrb-warning\); \}/);
   assert.match(css, /\.publication-result\.error \{ border-color: var\(--xrb-error\); \}/);
   assert.match(css, /\.publication-result-text \{[^}]*color: var\(--text\)/);

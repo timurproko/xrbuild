@@ -1,12 +1,12 @@
 // Per-platform parity of the declared Run model with the merged base (PR #182): fields, chips, effective inputs and
 // feature tabs for Desktop, Browser and Headset, plus an undeclared platform. Expected answers are literal base behavior
-// (test/fixtures/run-model-baseline.ts and the literals below, read from the base's ui/app.js), never computed by the
+// (test/fixtures/run-model-baseline.ts and the literals below, read from the base's ui/pages/app.js), never computed by the
 // model under test. Replaces the state combinations of apps-hands-label-, hands-section-platform-, headset-mouse-,
 // run-effective-inputs- and settings-sections-locked-browser tests (design inventory U rows).
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { displayChipLabel, effectiveValues, runChipObservations, runEntryFor, runFeatureTabs, runFields, runSnapshot, writeParameter } from '../ui/run-model.js';
-import { runParameterTags } from '../ui/run-parameter-summary.js';
+import { displayChipLabel, effectiveValues, runChipObservations, runEntryFor, runFeatureTabs, runFields, runSnapshot, writeParameter } from '../ui/shared/models/run-model.js';
+import { runParameterTags } from '../ui/shared/models/run-parameter-summary.js';
 import { headsetRegistry } from './fixtures/headset-run-declaration.ts';
 
 const registry = headsetRegistry();
@@ -83,8 +83,8 @@ test('an undeclared host platform keeps the target capability: the host Debug ov
 // Review CP3-F1: main's per-consumer answer for a disabled display provider is kept as it is (a known inconsistency):
 // `displayUnavailable` is a fact of the fields only; the snapshot behind chips, presets and Custom never receives it.
 import { BASELINE_DISABLED_PROVIDER as DP } from './fixtures/run-model-baseline.ts';
-import { settingsTabSelection } from '../ui/run-model.js';
-import { enqueueEdits, failure, overlayManifest } from '../ui/settings-save-state.js';
+import { settingsTabSelection } from '../ui/shared/models/run-model.js';
+import { enqueueEdits, failure, overlayManifest } from '../ui/shared/models/settings-save-state.js';
 test('a disabled display provider: the switch shows the saved Fullscreen, chips and Custom count it fullscreen, as main', () => {
   const d = entryOf('desktop').declaration;
   const snap = runSnapshot(d, { manifest: DP.manifest, preferences: DP.preferences });

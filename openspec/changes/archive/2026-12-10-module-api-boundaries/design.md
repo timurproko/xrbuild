@@ -9,7 +9,7 @@ build, build pipeline, delivery scan/gates/prerequisites/runtime, package conten
 plugin manager, vendor path reviews, host package config, hosted artifact, target access, projects, publishers,
 plugin config), `packages/app-icon/src/icon.ts`, deprecated `packages/sdk/src/*` shims of runtime files, runtime
 `hands.ts`, and test/UI files (`control-panel/test/pe.fixture.ts`, `vendor-build.fixture.ts`,
-`sdk/test/recording.ts` with its data, `control-panel/ui/job-lines.js`). One packager reads `XRB_CORE` at module
+`sdk/test/recording.ts` with its data, `control-panel/ui/shared/job-lines.js`). One packager reads `XRB_CORE` at module
 load and gets no context, because core passes context only to `createPackager` exports. Two plugins keep separate
 copies of the same core-loading helper. Nine CMake defaults use `$ENV{XRB_CORE}/...`; `XRB_HOST_DIR` is unused.
 Core already passes `XRB_PLUGIN_SDK`, `XRB_THIRD_PARTY`, `XRB_CORE_THIRD_PARTY` and `XRB_PLUGIN_BIN_DIR` to the
@@ -22,7 +22,7 @@ in-process; the panel sets `process.env.XRB_CORE ??= repo` (a stale shell value 
 
 **Embedded plugins → core** (`embedded/` is a separate pnpm workspace whose plugins ship to user workspaces): hand
 input build scripts load `host-build`, `plugin-artifacts`, `embedded-inputs`, `native-dependencies`; the headset
-packager loads `app-icon`; the debug plugin reads `control-panel/ui/dom-controls.js`; one CMake default uses
+packager loads `app-icon`; the debug plugin reads `control-panel/ui/design-system/enhancers/dom-controls.js`; one CMake default uses
 `XRB_CORE`.
 
 **Inside core.** Every cross-package source import is relative; declared workspace dependencies are unused.

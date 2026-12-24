@@ -5,7 +5,7 @@ import { discoverProjectCatalog } from './extension-catalog.ts';
 import type { HandRegistry } from './hand-providers.ts';
 import { HttpError, type EventHub } from './http.ts';
 import type { Monitor } from './monitors.ts';
-import { buildChoice, manifestOn } from '../ui/portable-run-adapter.js';
+import { buildChoice, manifestOn } from '../ui/shared/models/portable-run-adapter.js';
 import { isRunPlatform } from './portable-run-plugins.ts';
 import { checkPortableRunAppScope, copyPortableRunPresetToWorkingCopy, mutatePortableRunLibrary, readPortableRunWorkingCopy, resetReplacedPortableRunApp, writePortableRunWorkingCopy, type LibraryEdit, type PortableRunAppScope, type PortableRunLibrary, type PortableRunReset } from './portable-run-store.ts';
 import type { MonitorChoice, PortableRunValues, RunPlatform } from './portable-run-values.ts';

@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { componentSettingsFixture } from './component-settings.fixture.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
 import { HEADSET_DECLARATION } from './fixtures/headset-run-declaration.ts';
-import { runPlatformChoiceOn } from '../ui/portable-run-adapter.js';
+import { runPlatformChoiceOn } from '../ui/shared/models/portable-run-adapter.js';
 
 const packager = (name: string, label: string, target?: 'webxr') => ({ name, label, ...(target ? { target } : {}), needs: { built: true as const },
   identityFields: [{ key: 'title', label: 'Title', kind: 'text', required: true }, { key: 'version', label: 'Version', kind: 'version', required: true }],

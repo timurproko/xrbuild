@@ -303,7 +303,7 @@ test('embedded managed tools receive user config and cannot reuse a runtime from
     await savePluginPrefs(f.workspace, { ...prefs, origins: { tool: 'workspace' } });
     await fetch(base + '/api/navigation');
     const stale = await fetch(base + '/fixture/', { redirect: 'manual' });
-    assert.equal(stale.status, 303); assert.equal(stale.headers.get('location'), '/tool-recovery.html?tool=fixture');
+    assert.equal(stale.status, 303); assert.equal(stale.headers.get('location'), '/pages/tool-recovery.html?tool=fixture');
     assert.equal(await stale.text(), '', 'neither old nor newly selected tool code executes before restart');
     const status = await fetch(base + '/api/tools/fixture/status').then(r => r.json());
     assert.equal(status.restartRequired, true); assert.match(status.error, /restart the panel/);

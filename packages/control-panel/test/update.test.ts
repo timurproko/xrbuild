@@ -9,7 +9,7 @@ import { freePort } from '../src/host-runner.ts';
 import { createServer } from '../src/server.ts';
 import { rebuiltPluginNames, lfsProgressFilter, redactRemote, runUpdate, runUpdateCommand, updateStatus, UpdateFailure,
   type GitRunner, type UpdateResult } from '../src/update.ts';
-import { rebuildPresentation, updateTooltip } from '../ui/rebuild-dialog.js';
+import { rebuildPresentation, updateTooltip } from '../ui/features/console/rebuild-dialog.js';
 import { fixture, git, snapshot } from './helpers/update-fixture.ts';
 
 async function setup(t: TestContext) {

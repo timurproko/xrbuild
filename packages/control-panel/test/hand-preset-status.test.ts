@@ -4,7 +4,7 @@ import path from 'node:path';
 import test from 'node:test';
 import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
 import { CPU_PACKAGE_REASON } from '../src/hand-package-support.ts';
-import { handPresetBadge, handPresetReadiness } from '../ui/hand-preset-status.js';
+import { handPresetBadge, handPresetReadiness } from '../ui/shared/models/hand-preset-status.js';
 import { handPresetStatusFixture } from './hand-preset-status.fixture.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
 import { BROWSER_STARTUP_MS } from './browser-launch.ts';

@@ -7,7 +7,7 @@ import { loadReactIn } from './helpers/react-markup.ts';
 
 const settingsEntry = `
   import { renderToStaticMarkup } from 'react-dom/server';
-  import { SettingControl, SettingsForm } from './plugin-settings.tsx';
+  import { SettingControl, SettingsForm } from './features/plugins/plugin-settings.tsx';
   export const form = (plugin, scope, fields, values, divided) => renderToStaticMarkup(<SettingsForm plugin={plugin} scope={scope} fields={fields} values={values} divided={divided} ctx={{ choice: () => undefined, busy: () => null }} />);
   export const control = (setting, value, disabled) => renderToStaticMarkup(<SettingControl setting={setting} value={value} disabled={disabled} />);
 `;
@@ -21,7 +21,7 @@ export interface PluginSettingsHarnessOptions {
 /** Isolated settings HTML + autosave. Call dispose() to release status timers. Config forms are not settings. */
 export async function createPluginSettingsHarness(options: PluginSettingsHarnessOptions) {
   const text = await appSource();
-  const source = ts.createSourceFile('app.js', text, ts.ScriptTarget.Latest, true, ts.ScriptKind.JS);
+  const source = ts.createSourceFile('pages/app.js', text, ts.ScriptTarget.Latest, true, ts.ScriptKind.JS);
   const declaration = (name: string): string => {
     for (const statement of source.statements) {
       if (ts.isFunctionDeclaration(statement) && statement.name?.text === name) return statement.getText(source);

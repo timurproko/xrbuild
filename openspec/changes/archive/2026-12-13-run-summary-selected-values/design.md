@@ -2,7 +2,7 @@
 
 ## Context
 
-Summary chips come from the checked Run declaration: `runChipObservations` (`packages/control-panel/ui/run-model.js`) turns effective values into observations and `runParameterTags` (`ui/run-parameter-summary.js`) turns them into labels by control type. A multi-select with nothing selected showed its `emptyLabel` ("No input"); a false switch showed nothing; a display provider's chip was its screen name plus its declared mode, e.g. "Wall (3D)".
+Summary chips come from the checked Run declaration: `runChipObservations` (`packages/control-panel/ui/shared/models/run-model.js`) turns effective values into observations and `runParameterTags` (`ui/shared/models/run-parameter-summary.js`) turns them into labels by control type. A multi-select with nothing selected showed its `emptyLabel` ("No input"); a false switch showed nothing; a display provider's chip was its screen name plus its declared mode, e.g. "Wall (3D)".
 
 ## Decisions
 

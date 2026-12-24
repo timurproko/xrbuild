@@ -30,12 +30,12 @@ What exists in the panel to build on:
   into `<head>`; called from `package-staging.ts` (packages), `source-staging.ts` (source export),
   `panel.ts` `publicationApp` (web publication) and `server.ts` (preview document). The runtime reads it in
   `packages/runtime/src/index.ts`.
-- The app Settings card in `ui/app.js` (Cursor, Hands, Debug, one group per library; Hands and Debug are hidden for a
-  Headset app, `isHeadset(sm) && !!sm.platform`), saved silently through `ui/settings-writer.js` and
+- The app Settings card in `ui/pages/app.js` (Cursor, Hands, Debug, one group per library; Hands and Debug are hidden for a
+  Headset app, `isHeadset(sm) && !!sm.platform`), saved silently through `ui/services/settings-writer.js` and
   `PUT …/manifest`.
-- The shared presets menu `ui/preset-menu.js` (choose, Duplicate, Rename, Delete with confirm, reorder by drag, Save
+- The shared presets menu `ui/features/shell/preset-menu.js` (choose, Duplicate, Rename, Delete with confirm, reorder by drag, Save
   preset…, Reset to defaults; one `protectedId`).
-- `ui/DESIGN-SYSTEM.md`: shared dropdown (`installDropdowns`, `data-marks`, `data-details`), `renderField`,
+- `ui/design-system/DESIGN-SYSTEM.md`: shared dropdown (`installDropdowns`, `data-marks`, `data-details`), `renderField`,
   `xrb-help` / `field-error`, tokens in `design-system.css`, gallery cases in `design-system/gallery.js`. There is no
   illustration component yet.
 
@@ -230,7 +230,7 @@ changes. That is why the baked document carries id and revision.
 The mock above is the first version of the drawing (own line art, made with a small generator script, not traced
 from any reference). It shows a user schema in use and the open menu of the right A button with this app's actions.
 
-**Where.** A Controllers group in the app Settings card (`ui/app.js`), shown only when `isHeadset(sm) && !!sm.platform`
+**Where.** A Controllers group in the app Settings card (`ui/pages/app.js`), shown only when `isHeadset(sm) && !!sm.platform`
 (the same test that hides Hands), placed after Cursor and before library groups. In the tabbed card it is a tab like
 the others. Locked while the app runs, like the Hands preset (spec "Saved settings lock with the run").
 
@@ -247,8 +247,8 @@ their behaviour.
 button." with a small Duplicate button that copies it and selects the copy for this app; user schema "Used by N apps.
 Each gets a change at its next build."
 
-**Stage.** New `ui/controller-mapping.js` renders two halves, Left controller and Right controller, each a callout
-column on its outer side and the art on its inner side. New `ui/controller-art.js` exports the SVG of the front view
+**Stage.** New `ui/features/hands/controller-mapping.js` renders two halves, Left controller and Right controller, each a callout
+column on its outer side and the art on its inner side. New `ui/shared/controller-art.js` exports the SVG of the front view
 and the side view per hand as strings, plus the anchor point of each input in SVG units. Every input element has
 `data-input="<hand>.<slot>"`. Strokes use `currentColor`; fills use theme tokens, so both themes work.
 

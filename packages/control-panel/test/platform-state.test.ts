@@ -5,8 +5,8 @@ import test from 'node:test';
 import {
   createPlatformOrder, createPlatformSaves, createPlatformSelection, platformOrderReducer, platformSaveReducer,
   platformSelectionReducer, projectSurface, runPlatformChoice, slotChoice, surfacePlatformChoice,
-} from '../ui/platform-state.js';
-import { platformOrderFor, platformSlotsAfterDrop } from '../ui/platform-order.js';
+} from '../ui/shared/models/platform-state.js';
+import { platformOrderFor, platformSlotsAfterDrop } from '../ui/shared/models/platform-order.js';
 
 const freeze = <T>(v: T): T => { if (v && typeof v === 'object') { for (const k of Object.keys(v)) freeze((v as any)[k]); Object.freeze(v); } return v; };
 /** Where this test's fake page keeps the app's slot. */

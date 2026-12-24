@@ -9,11 +9,11 @@ import { fileURLToPath } from 'node:url';
 import { loadReact } from './helpers/react-markup.ts';
 
 const ui = path.join(path.dirname(fileURLToPath(import.meta.url)), '../ui');
-const handsFolder = path.join(ui, 'react/hands');
+const handsFolder = path.join(ui, 'features/hands');
 
 test('the Hands page files read no node out of the document and draw nothing once into a container', async () => {
   const files = (await readdir(handsFolder)).filter(name => /\.tsx?$/.test(name));
-  assert.ok(files.includes('page.tsx') && files.includes('tabs.tsx') && files.includes('page-state.ts'), 'the folder holds the page');
+  assert.ok(files.includes('page.tsx') && files.includes('tabs.tsx') && (await readdir(path.join(ui, 'state'))).includes('hands-page-store.ts'), 'the folder holds the page');
   const found: string[] = [];
   for (const name of files) {
     const text = await readFile(path.join(handsFolder, name), 'utf8');
@@ -29,8 +29,8 @@ test('the Hands page files read no node out of the document and draw nothing onc
 type Markup = { recovery(props: object): string; swatch(): string; picker(): string };
 const entry = `
   import { renderToStaticMarkup } from 'react-dom/server';
-  import { Recovery } from './composites/index.ts';
-  import { Swatch, Select } from './design-system/index.ts';
+  import { Recovery } from './design-system/composites/index.ts';
+  import { Swatch, Select } from './design-system/components/index.ts';
   export const recovery = props => renderToStaticMarkup(<Recovery {...props} />);
   export const swatch = () => renderToStaticMarkup(<Swatch label="Choose grid color" color="#336699" data-color="grid" />);
   export const picker = () => renderToStaticMarkup(<Select name="hands-layer-value" value="" options={['a', 'b']} labels={{ a: 'Smoothing', b: 'Constraints' }} raw momentary defaultLabel="Add layer" />);

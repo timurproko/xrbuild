@@ -9,9 +9,9 @@ The recorder belongs to core-owned `embedded/plugins/hand-recorder`, with `type:
 Public foundations already inspected:
 
 - `docs/embedded-extensions.md`, `packages/control-panel/src/plugin-manager.ts`, `extension-catalog.ts` and `component-resolver.ts`: embedded discovery, origin-qualified selection/enablement, contained `exports` and cross-plugin `references`. Declaring an arbitrary export does not activate a service.
-- `plugin-config.ts` and `plugin-service.ts`: normal numeric config/default/min/max/step, revision-checked atomic Save, selected owner and writable integration home. Defaults can be read without writes. The normal Settings renderer in `ui/app.js` already handles these fields; there is no need for a bespoke recorder settings page.
+- `plugin-config.ts` and `plugin-service.ts`: normal numeric config/default/min/max/step, revision-checked atomic Save, selected owner and writable integration home. Defaults can be read without writes. The normal Settings renderer in `ui/pages/app.js` already handles these fields; there is no need for a bespoke recorder settings page.
 - `managed-tools.ts`, `debug-tools.ts`, `hands-tools.ts` and their embedded manifests: specific service factories, owned browser assets/routes, cancellation and close. These do not register arbitrary global header controls or console tabs.
-- `ui/app-run-header.js`, `ui/index.html` and `ui/hands.html`: Run/Pause/status are constructed directly. `ui/console.js` enumerates fixed Jobs/Logs/Debug tabs and corresponding status-bar items.
+- `ui/features/apps/app-run-header.js`, `ui/pages/index.html` and `ui/pages/hands.html`: Run/Pause/status are constructed directly. `ui/features/console/console.js` enumerates fixed Jobs/Logs/Debug tabs and corresponding status-bar items.
 - PR 175's inspected v1 `@xr-build/plugin-api` publishes catalog/config/containment/hand/mesh helpers. At investigation time it did not provide generic panel-extension activation, a browser-safe host entry, header/tab slots or recorded-input admission. This is historical inspection, not a claim about a later merged version; re-check the merged API before implementation.
 
 The API root has Node dependencies and is not a browser-safe import. All plugin access to core must use the published plugin API or its reviewed browser context/entry, not filesystem-derived core paths or private runtime ingress. Core cross-package imports also use published entries. Containment checks are consistency rules for trusted code, not sandboxing.
@@ -51,7 +51,7 @@ Max duration is standard config `maxClipDurationSeconds`: approved default 120 s
 - Navigation, reconnect and Launcher child transitions require document/consumer-bound admission and retirement. A child without capability cannot inherit replay accidentally.
 - Keep the target's current preset, correction, user transform, SDK filters and mesh. Geometry applies once. Named presets stay locked during managed app runs; use supported live overrides or stop/relaunch with another preset. Preset unlocking is not recorder scope.
 
-Relevant public source: `packages/runtime/src/hand-source.ts`, `channel.ts`, `hand-profile-control.ts`, `packages/control-panel/src/hands-live.ts`, `host-runner.ts`, `ui/hands-session.js`, `hands-session-wire.js`, `hands-view.js` and native host/session publication code. Existing correction/mesh policies remain authoritative.
+Relevant public source: `packages/runtime/src/hand-source.ts`, `channel.ts`, `hand-profile-control.ts`, `packages/control-panel/src/hands-live.ts`, `host-runner.ts`, `ui/features/hands/hands-session.js`, `hands-session-wire.js`, `hands-view.js` and native host/session publication code. Existing correction/mesh policies remain authoritative.
 
 ## Storage, format and safety bounds
 

@@ -7,8 +7,8 @@ import {createServer} from '../src/server.ts';
 import {withBrowser, sleep} from './browser-fixture.ts';
 import { BROWSER_STARTUP_MS } from './browser-launch.ts';
 import {onTeardown, temporaryDirectory} from '@xr-build/test-runner/temp';
-import {navigationItems} from '../ui/navigation.js';
-import {prerequisiteSetupFixture} from '../ui/design-system/prerequisite-setup-fixture.js';
+import {navigationItems} from '../ui/features/shell/navigation.js';
+import {prerequisiteSetupFixture} from '../ui/gallery/prerequisite-setup-fixture.js';
 
 async function fixture(t: {after: (fn: () => Promise<void>) => void}, developerMode=false) {
   const repo=path.resolve(import.meta.dirname,'../../..'),artifacts=process.env.XRB_TEST_ROOT??path.join(repo,'.artifacts');
@@ -155,7 +155,7 @@ test('registered tool navigation discovers the full Dev menu and retains links w
   await withBrowser(async({navigate,evaluate})=>{
     await navigate(`${f.url}design`,frameReady);
     await evaluate(`(async()=>{
-      const {mountToolNavigation}=await import('/navigation.js');
+      const {mountToolNavigation}=await import('/features/shell/navigation.js');
       const button=document.createElement('button'),menu=document.createElement('div');menu.id='discovery-menu';
       document.body.append(button,menu);
       window.__disposeTool=mountToolNavigation(button,menu,{origin:location.origin,tools:[],current:'projects'});
@@ -169,7 +169,7 @@ test('registered tool navigation discovers the full Dev menu and retains links w
     await evaluate(`window.__disposeTool()`);
     assert.equal(await evaluate(`document.querySelector('#discovery-menu').children.length`),0);
     await evaluate(`(async()=>{
-      const {mountToolNavigation}=await import('/navigation.js');
+      const {mountToolNavigation}=await import('/features/shell/navigation.js');
       const original=window.fetch;window.fetch=async()=>{throw new TypeError('Synthetic network error')};
       const button=document.createElement('button');document.body.append(button);
       window.__disposeTool=mountToolNavigation(button,document.querySelector('#discovery-menu'),{origin:location.origin,tools:[],current:'projects'});
@@ -455,7 +455,7 @@ test('standard panel actions match Update Cancel without widening compact contro
     await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
     await navigate(`${f.url}design`, frameReady);
     await evaluate(`(async () => {
-      const { rebuildProgressDialog } = await import('/rebuild-dialog.js');
+      const { rebuildProgressDialog } = await import('/features/console/rebuild-dialog.js');
       window.progress = rebuildProgressDialog();
       progress.show({ id: 1, kind: 'update', state: 'running', lines: [] });
     })()`);
@@ -473,11 +473,11 @@ test('standard panel actions match Update Cancel without widening compact contro
 
     await send('Emulation.setDeviceMetricsOverride', { width: 360, height: 800, deviceScaleFactor: 1, mobile: false });
     await evaluate(`(async () => {
-      const { showErrorDialog } = await import('/error-dialog.js');
-      const { updateFailureNotice } = await import('/rebuild-dialog.js');
+      const { showErrorDialog } = await import('/design-system/enhancers/error-dialog.js');
+      const { updateFailureNotice } = await import('/features/console/rebuild-dialog.js');
       showErrorDialog({ ...updateFailureNotice(null, 'Wait for the panel restart before changing runtime files'), retry() {}, restart() {} });
     })()`);
-    await until(evaluate, `!!document.querySelector('link[href$="error-dialog.css"]')?.sheet`);
+    await until(evaluate, `!!document.querySelector('link[href$="design-system/enhancers/error-dialog.css"]')?.sheet`);
     const footer = await evaluate(`(() => {
       const row = document.querySelector('.xrb-error-dialog .xrb-dialog-actions');
       const outer = row.getBoundingClientRect();
@@ -580,7 +580,7 @@ test('dialog preview hosts fill available height without clipping, dimming or du
       }
     }
     // The host override is not a product-dialog restyle, even on the gallery's serving document.
-    await evaluate(`(async()=>{const {openSetupView}=await import('/mesh-setup-view.js');void openSetupView({adapter:{plan:async()=>({message:'Product view',output:'Details'}),error:()=>({})}})})()`);
+    await evaluate(`(async()=>{const {openSetupView}=await import('/features/hands/mesh-setup-view.js');void openSetupView({adapter:{plan:async()=>({message:'Product view',output:'Details'}),error:()=>({})}})})()`);
     assert.notEqual(await evaluate(`getComputedStyle(document.querySelector('body > dialog'),'::backdrop').backgroundColor`),'rgba(0, 0, 0, 0)','ordinary product modal retains its scrim');
     await evaluate(`document.querySelector('body > dialog [data-setup-x]').click()`);
   });

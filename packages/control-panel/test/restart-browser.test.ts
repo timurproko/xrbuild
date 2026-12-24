@@ -36,7 +36,7 @@ test('explicit Restart shows the label and the preparation step past the old tim
       if(route==='/api/ping')return Promise.resolve(Response.json(__mode==='ready'?{app:'xrb-control-panel',instanceId:'after',pid:2}:{},{status:__mode==='ready'?200:404}));
       if(route==='/api/preparing')return Promise.resolve(Response.json({preparing:true,at:1,total:4,files:87872,step:'Copying workspace.',failed:null}));
       return actualFetch(url,init);
-    };void import('/navigation.js').then(m=>m.restartPanelInPlace(location.origin));`);
+    };void import('/features/shell/navigation.js').then(m=>m.restartPanelInPlace(location.origin));`);
     await until(evaluate, `${labelShown} && ${label}.dataset.tooltip==='Copying workspace.'`);
     assert.equal(await evaluate(noDialog), true, 'no dialog opens');
     await evaluate(`__advance=45000`); await sleep(700);
@@ -61,7 +61,7 @@ test('a restart whose panel does not return in 30 s turns the label into the rea
       if(route==='/api/restart')return Promise.resolve(Response.json(${restartingAcknowledgment(panel.panel.instanceId)}));
       if(route==='/api/ping'||route==='/api/preparing')return Promise.resolve(Response.json({},{status:404}));
       return actualFetch(url,init);
-    };void import('/navigation.js').then(m=>m.restartPanelInPlace(location.origin));`);
+    };void import('/features/shell/navigation.js').then(m=>m.restartPanelInPlace(location.origin));`);
     await until(evaluate, labelShown);
     assert.equal(await evaluate(noDialog), true, 'no dialog opens');
     await evaluate(`__advance=31000`);
@@ -147,7 +147,7 @@ test('a restart that reloads a page shows no dialog or Loading screen and restor
       const actualFetch=fetch;window.fetch=(url,init)=>{const route=new URL(url,location.href).pathname;
         if(route==='/api/restart')return Promise.resolve(Response.json({instanceId:'before',pid:1}));
         if(route==='/api/ping')return Promise.resolve(Response.json({app:'xrb-control-panel',instanceId:'after',pid:2}));
-        return actualFetch(url,init);};void import('/navigation.js').then(m=>m.restartPanelInPlace(location.origin));`);
+        return actualFetch(url,init);};void import('/features/shell/navigation.js').then(m=>m.restartPanelInPlace(location.origin));`);
     await until(evaluate, `window.__afterRestart===true && !!document.body`);
     assert.equal(await evaluate(`sessionStorage.getItem('dialogAtUnload')`), 'false', 'the old page opened no dialog');
     assert.equal(await evaluate(`sessionStorage.getItem('labelAtUnload')`), 'true', 'the old page showed the label until it was replaced');
@@ -180,7 +180,7 @@ test('the reloaded Apps page keeps the label past the Loading delay while its pr
       const actualFetch=fetch;window.fetch=(url,init)=>{const route=new URL(url,location.href).pathname;
         if(route==='/api/restart')return Promise.resolve(Response.json({instanceId:'before',pid:1}));
         if(route==='/api/ping')return Promise.resolve(Response.json({app:'xrb-control-panel',instanceId:'after',pid:2,uiRevision:'new-files'}));
-        return actualFetch(url,init);};void import('/navigation.js').then(m=>m.restartPanelInPlace(location.origin));`);
+        return actualFetch(url,init);};void import('/features/shell/navigation.js').then(m=>m.restartPanelInPlace(location.origin));`);
     await until(evaluate, `window.__afterRestart===true && ${labelShown}`);
     await sleep(900);
     assert.equal(await evaluate(labelShown), true, 'the label is still up past the Loading delay');
@@ -203,7 +203,7 @@ test('while the label shows, controls that send to the panel wait with a tooltip
       const actualFetch=fetch;window.fetch=(url,init)=>{const route=new URL(url,location.href).pathname;
         if(route==='/api/restart')return Promise.resolve(Response.json(${restartingAcknowledgment(panel.panel.instanceId)}));
         if(route==='/api/ping'||route==='/api/preparing')return Promise.resolve(Response.json({},{status:404}));
-        window.__sent.push(route);return actualFetch(url,init);};void import('/navigation.js').then(m=>m.restartPanelInPlace(location.origin));`);
+        window.__sent.push(route);return actualFetch(url,init);};void import('/features/shell/navigation.js').then(m=>m.restartPanelInPlace(location.origin));`);
     await until(evaluate, labelShown);
     const paused = await evaluate(`(()=>{const b=document.querySelector('.action-button');b.click();return {aria:b.getAttribute('aria-disabled'),tip:b.dataset.tooltip,clicks:window.__clicks}})()`);
     assert.deepEqual(paused, { aria: 'true', tip: 'Waiting for the panel to reload', clicks: 0 });
@@ -214,7 +214,7 @@ test('while the label shows, controls that send to the panel wait with a tooltip
     assert.deepEqual(await evaluate(`__sent`), [], 'nothing was sent while the panel was away');
     assert.deepEqual(await evaluate(`(()=>{const b=document.querySelector('#run');return [b.getAttribute('aria-disabled'),b.dataset.tooltip]})()`), ['true', 'Waiting for the panel to reload'], 'the Run button waits too');
     // The run state redraws its button with a new label while the panel is away; the wait tooltip must stay.
-    await evaluate(`import('/design-system.js').then(m=>m.setRunButtonLabel(document.querySelector('#run'),'Stop'))`);
+    await evaluate(`import('/design-system/design-system.js').then(m=>m.setRunButtonLabel(document.querySelector('#run'),'Stop'))`);
     assert.equal(await evaluate(`document.querySelector('#run').dataset.tooltip`), 'Waiting for the panel to reload', 'a redraw keeps the wait tooltip');
     // A button that never reaches the panel (Close, Cancel, Show log) keeps working.
     await evaluate(`document.body.insertAdjacentHTML('beforeend','<button id="safe" class="action-button" data-away-safe>Close</button><button id="choose" class="action-button" data-setup-choose>Choose file</button>')`);
@@ -242,7 +242,7 @@ test('saved text goes back only into the same field: a position that now holds a
   onTeardown(t, () => panel.close());
   await withBrowser(async ({ navigate, evaluate }) => {
     await navigate(new URL('/design', panel.url).href, `!!document.querySelector('#example-text')`);
-    const result = await evaluate(`import('/view-state.js').then(({ viewPath, applyView }) => {
+    const result = await evaluate(`import('/shared/view-state.js').then(({ viewPath, applyView }) => {
       document.body.insertAdjacentHTML('beforeend', '<div id="vs"><input name="a" value="kept-a"><input type="checkbox" name="b"><input name="c" value="kept-c"></div>');
       const [a, box, c] = document.querySelectorAll('#vs input');
       // Before the reload the page had a text field named "old" where the checkbox now stands.

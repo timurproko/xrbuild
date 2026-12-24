@@ -43,12 +43,12 @@ export async function startPreparingPage({ port, ui, host = '127.0.0.1', failure
   let lastPoll = 0, failureRead = () => {};
   const routes = new Map([
     ['/preparing.js', [path.join(here, 'ui/preparing.js'), 'text/javascript; charset=utf-8']],
-    ['/preparation-progress.js', [path.join(ui, 'preparation-progress.js'), 'text/javascript; charset=utf-8']],
-    ['/job-log.js', [path.join(ui, 'job-log.js'), 'text/javascript; charset=utf-8']],
-    ...['design-system.js', 'scrollbars.js', 'workspace-layout.js', 'range-control.js', 'tab-reorder.js', 'horizontal-drop.js', 'dom-controls.js', 'react-root.js']
+    ['/design-system/enhancers/preparation-progress.js', [path.join(ui, 'design-system/enhancers/preparation-progress.js'), 'text/javascript; charset=utf-8']],
+    ['/design-system/enhancers/job-log.js', [path.join(ui, 'design-system/enhancers/job-log.js'), 'text/javascript; charset=utf-8']],
+    ...['design-system/design-system.js', 'design-system/enhancers/scrollbars.js', 'design-system/enhancers/workspace-layout.js', 'design-system/enhancers/range-control.js', 'design-system/enhancers/tab-reorder.js', 'design-system/enhancers/horizontal-drop.js', 'design-system/enhancers/dom-controls.js', 'shared/react-root.js']
       .map(name => [`/${name}`, [path.join(ui, name), 'text/javascript; charset=utf-8']]),
-    ['/design-system.css', [path.join(ui, 'design-system.css'), 'text/css; charset=utf-8']],
-    ['/theme.js', [path.join(ui, 'theme.js'), 'text/javascript; charset=utf-8']],
+    ['/design-system/design-system.css', [path.join(ui, 'design-system/design-system.css'), 'text/css; charset=utf-8']],
+    ['/design-system/theme.js', [path.join(ui, 'design-system/theme.js'), 'text/javascript; charset=utf-8']],
   ]);
   const page = path.join(here, 'ui/preparing.html');
   const server = http.createServer((req, res) => {

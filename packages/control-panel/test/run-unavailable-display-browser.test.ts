@@ -117,7 +117,7 @@ test('a picked screen is sent by its handle, stays chosen while it is gone and i
     // The waiting page of a Browser run: empty until it is given the address, then it goes there.
     core.runner.s.phase = 'starting'; core.previewProjection = { route: '/preview/sample/', token: 'token-fixture', session: 'session-fixture', fullscreen: false, projection: 'perspective', projectId: 'sample', handPolicy: 'off' };
     await navigate(`${panel.url}preview-hold.html?token=token-fixture&session=session-fixture`, `performance.getEntriesByType('resource').some(entry => entry.name.includes('/api/preview/hold?') && entry.responseEnd > 0)`);
-    assert.equal(await evaluate('location.pathname'), '/preview-hold.html'); assert.equal(await evaluate('document.body.innerText.trim()'), '');
+    assert.equal(await evaluate('location.pathname'), '/pages/preview-hold.html'); assert.equal(await evaluate('document.body.innerText.trim()'), '');
     core.previewProjection.release = `${panel.url}preview/sample/?opened=1`; await until(`location.pathname==='/preview/sample/'`); core.previewProjection = null;
   });
 });

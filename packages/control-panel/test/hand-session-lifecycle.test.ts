@@ -11,7 +11,7 @@ import { PassThrough, Writable } from 'node:stream';
 import { HandSessions } from '../src/hand-session.ts';
 import { RecordedInputBroker } from '../src/recorded-input.ts';
 import { RawHandPublicationBroker, type RawProducer } from '../src/raw-hand-publications.ts';
-import { createHandsSession } from '../ui/hands-session.js';
+import { createHandsSession } from '../ui/features/hands/hands-session.js';
 import { handProfile } from '@app/runtime/core';
 import { temporaryDirectory } from '@xr-build/test-runner/temp';
 const delay = (ms = 5) => new Promise<void>(r => setTimeout(r, ms));

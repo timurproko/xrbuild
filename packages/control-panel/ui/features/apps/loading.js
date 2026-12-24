@@ -1,0 +1,347 @@
+// Apps page script: loading.
+import { ApiError } from '../../shared/panel-api-error.js';
+import { isPanelUnavailable } from '../shell/navigation.js';
+import { loadControllerMappings } from '../hands/controller-mapping.js';
+import { $, projectUrl, state } from './core.js';
+import { syncRunDock } from './run-dock.js';
+import { activity, api, ask, buildSettings, provisionalViews, report, runSettings } from './api.js';
+import { renderProjects } from './projects-list.js';
+import { renderDetail } from './workflow.js';
+import { renderHost, renderPanelFreshness, renderRun } from './host-run.js';
+import { hydrateRunOverrides, platformFlow, presentProject, publicationJobTarget, representProject, selected, setPublicationJobView } from './detail.js';
+import { STATS_SETTLE_MS, refreshBuilds } from './debug.js';
+import { redrawSettingsCard } from './run-params.js';
+
+
+
+// ---- loading ------------------------------------------------------------------------------
+
+/** The projects the list shows now: live ones, or the archive (archived ones work the same). */
+const listed = () => (state.view === 'archive' ? state.archived : state.projects);
+
+export const allProjects = () => [...state.projects, ...state.archived];
+
+const emptyProjectInventory = () => !state.projects.length && !state.archived.length && !state.unregistered.length;
+
+export const emptyUserProjectWorkspace = () => state.workspace?.kind === 'user' && emptyProjectInventory();
+
+
+export function syncEmptyProjectUi() {
+  const empty = emptyUserProjectWorkspace();
+  $('#projects').hidden = false;
+  $('#project-content').hidden = empty;
+  document.body.classList.toggle('projects-empty', empty);
+  if (empty) syncRunDock(null);
+}
+
+
+export async function loadWorkspace() {
+  state.workspace = await api('GET', '/api/workspace');
+}
+
+
+/** The New project name rule: the folder is the lower-case name with dashes for spaces. */
+const projectFolderOf = (name) => name.toLowerCase().replace(/\s+/g, '-');
+
+const projectNameProblem = (error) => {
+  if (!(error instanceof ApiError) || error.status !== 409) throw error;
+  return /already exists/i.test(error.message) ? 'A project with this name already exists.' : error.message;
+};
+
+
+/** A copy of the app as a new workspace project in the same section, with its own name and package identity. */
+export async function duplicateProject(id) {
+  const source = allProjects().find((x) => x.id === id);
+  if (!source?.manifest) return false;
+  let project = null;
+  const name = await ask({
+    title: 'Duplicate project',
+    message: `Create a copy of ${source.manifest.name} in the same section.`,
+    input: { label: 'Project name', hint: 'Letters, digits, spaces, and dashes.', value: `${source.manifest.name} copy` },
+    ok: 'Duplicate',
+    busyLabel: 'Duplicating…',
+    cancel: 'Cancel',
+    validate: async (value) => {
+      if (!value) return 'Enter a project name.';
+      try {
+        project = await api('POST', `${projectUrl(id)}/duplicate`, { folder: projectFolderOf(value), name: value });
+        return '';
+      } catch (error) {
+        return projectNameProblem(error);
+      }
+    },
+  });
+  if (!name || !project) return false;
+  showCreatedProject(project);
+  return true;
+}
+
+
+/**
+ * Shows a project the server just created at once: its answer already describes it, so the list, detail pane and run
+ * header render from it instead of waiting for the full project reload, which refreshes everything in the background.
+ * Selecting an id the list does not hold yet left the detail and run header blank until that reload finished.
+ */
+function showCreatedProject(project) {
+  state.projects = [...state.projects.filter((p) => p.id !== project.id), project];
+  const section = project.section && project.section.toLowerCase() !== 'unsorted' ? project.section : null;
+  if (section) {
+    const listedIn = state.layout.sections.find((s) => s.name.toLowerCase() === section.toLowerCase());
+    if (listedIn && !listedIn.items.includes(project.id)) listedIn.items.push(project.id);
+    else if (!listedIn) state.layout.sections.push({ name: section, items: [project.id] });
+  }
+  state.view = 'projects';
+  state.search = null;
+  state.selected = project.id;
+  localStorage.setItem('panel.view', state.view);
+  localStorage.setItem('panel.selected', project.id);
+  renderProjects();
+  renderDetail(true);
+  renderRun();
+  syncEmptyProjectUi();
+  document.querySelector(`.proj[data-id="${CSS.escape(project.id)}"]`)?.scrollIntoView({ block: 'nearest' });
+  loadWorkspace().then(() => loadProjects()).catch(report);
+}
+
+
+/** A new app from the core's template, in the workspace's projects/unsorted/. */
+export async function newProject() {
+  let project = null;
+  const name = await ask({
+    title: 'New project',
+    message: 'Create a new app project in your workspace.',
+    input: { label: 'Project name', hint: 'Letters, digits, spaces, and dashes.', value: '' },
+    ok: 'Create',
+    busyLabel: 'Creating…',
+    cancel: 'Cancel',
+    validate: async (value) => {
+      if (!value) return 'Enter a project name.';
+      try {
+        project = await api('POST', '/api/projects/new', { folder: projectFolderOf(value), name: value });
+        return '';
+      } catch (error) {
+        return projectNameProblem(error);
+      }
+    },
+  });
+  if (!name || !project) return false;
+  showCreatedProject(project);
+  return true;
+}
+
+
+let projectsLoadSequence = 0;
+
+/**
+ * Loads the projects; a load that a newer one overtakes waits for that newer one, so whoever awaits loadProjects() sees
+ * what the server holds now, not the overtaken answer (Publish reads the release list right after refreshing it).
+ */
+let latestProjectsLoad = null;
+
+export async function loadProjects(afterDiscovery = false) {
+  let load = loadProjectsOnce(afterDiscovery);
+  latestProjectsLoad = load;
+  await load;
+  while (latestProjectsLoad !== load) { load = latestProjectsLoad; await load; }
+}
+
+/** How long the first load waits for a panel that is still starting or restarting before it shows the failure. */
+const PROJECTS_UNAVAILABLE_WAIT_MS = 30000;
+
+/**
+ * The projects, read once. Before the first answer a panel that does not answer yet (starting, restarting) is waited
+ * for quietly, keeping the page in its loading state; any other failure, or a panel still silent after the wait, throws.
+ */
+async function firstProjectsAnswer(afterDiscovery) {
+  const started = Date.now();
+  for (;;) {
+    try { return await api('GET', afterDiscovery ? '/api/projects?afterDiscovery=1' : '/api/projects'); }
+    catch (error) {
+      if (state.projectsLoaded || !isPanelUnavailable(error) || Date.now() - started > PROJECTS_UNAVAILABLE_WAIT_MS) throw error;
+      await new Promise((resolve) => setTimeout(resolve, 1000));
+    }
+  }
+}
+
+async function loadProjectsOnce(afterDiscovery) {
+  const sequence = ++projectsLoadSequence, slotEpoch = platformFlow.orderEpoch();
+  const previousSelection = selected()?.id ?? null;
+  // A failed first load must still reveal the dashboard and its recovery messages.
+  let r;
+  // Read schemas and their renderer alongside projects, before the first settings render. Later loads use the cache.
+  // A schema failure stays local to the controller section, never preventing the project list from opening.
+  try { [r] = await Promise.all([firstProjectsAnswer(afterDiscovery), loadControllerMappings(api).catch(() => {})]); }
+  catch (error) {
+    // A failed first load reveals the dashboard with a Retry state in the sidebar, never an empty project list.
+    if (!state.projectsLoaded && sequence === projectsLoadSequence) { state.projectsLoadError = String(error?.message ?? error); renderProjects(); }
+    $('#dashboard').removeAttribute('data-loading');
+    throw error;
+  }
+  if (sequence !== projectsLoadSequence) return;
+  state.projectsLoaded = true; state.projectsLoadError = null;
+  const incomingProjects = [...r.projects, ...(r.archived ?? [])];
+  const restoredProjects = new Set();
+  const activePublicationJobs = [...state.jobs.values()].filter((job) => job.kind === 'publication' && (job.state === 'queued' || job.state === 'running'))
+    .sort((a, b) => Number(b.state === 'running') - Number(a.state === 'running') || a.id - b.id);
+  for (const job of activePublicationJobs) {
+    if (!job.projectId || restoredProjects.has(job.projectId)) continue;
+    const project = incomingProjects.find((candidate) => candidate.id === job.projectId);
+    const { publication, target } = publicationJobTarget(job, project?.manifest?.publication);
+    if (!project || !publication) continue;
+    const publisher = publication.publisher;
+    const status = project.publicationDestinations?.[publisher]?.status ?? project.publication?.status ?? null;
+    setPublicationJobView(project.id, job.id, publication, status, target);
+    restoredProjects.add(project.id);
+  }
+  state.projects = r.projects.map((project) => presentProject(project));
+  state.archived = (r.archived ?? []).map((project) => presentProject(project));
+  state.projectProblems = r.problems ?? [];
+  state.publicationStatusRevision = r.publicationStatusRevision ?? null;
+  // An order saved or dropped since this load began keeps its slots and revision (platform-state.js).
+  platformFlow.reorder({ type: 'projects-loaded', layout: r.layout ?? { sections: [] }, epoch: slotEpoch });
+  state.unregistered = r.unregistered;
+  if (emptyUserProjectWorkspace()) {
+    state.view = 'projects';
+    state.search = null;
+    state.selected = null;
+    localStorage.removeItem('panel.selected');
+  } else if (!allProjects().some((p) => p.id === state.selected)) {
+    const next = listed()[0] ?? state.projects[0] ?? state.archived[0] ?? null;
+    state.selected = next?.id ?? null;
+    if (next) {
+      state.view = next.archived ? 'archive' : 'projects';
+      localStorage.setItem('panel.view', state.view);
+      localStorage.setItem('panel.selected', next.id);
+    } else localStorage.removeItem('panel.selected');
+  }
+  // Normally the first render already has Run settings. A provisional inventory must not hide the workspace
+  // while the portable Run view waits for fresh capabilities. Its existing change callback redraws on arrival.
+  const shown = selected();
+  if (shown?.manifest?.kind === 'app') {
+    const runView = Promise.all([runSettings, buildSettings].map((store) => store.reload(shown.id).catch(() => {})));
+    if (!provisionalViews.has('/api/projects')) await runView;
+  }
+  if (sequence !== projectsLoadSequence) return;
+  renderProjects();
+  renderDetail(previousSelection !== (selected()?.id ?? null));
+  renderRun();
+  // Projects carry whether components are pending: the status bar's Rebuild follows them.
+  renderHost();
+  syncEmptyProjectUi();
+  $('#dashboard').removeAttribute('data-loading');
+}
+
+
+/** Switches the list between the projects and the archive. */
+export function setView(view) {
+  state.view = view;
+  localStorage.setItem('panel.view', view);
+  renderProjects();
+  renderDetail(true);
+}
+
+export const loadPackages = async () => { state.packages = (await api('GET', '/api/packages')).packages; refreshBuilds(); };
+
+export const loadPanelFreshness = async () => { state.panel = await api('GET', '/api/panel'); renderPanelFreshness(); };
+
+export let monitorsRequest = null;
+// Whether the read in flight is one the panel started by itself: Display keeps its list instead of showing Refreshing.
+export let monitorsQuiet = false;
+
+/**
+ * The connected screens. `option` is what choosing one sends: `primary`, or the handle this panel gave the screen for now.
+ * `quiet` is for the panel's own timers; a read someone asked for (or a first one) is never quiet.
+ */
+export const loadMonitors = ({ quiet = false } = {}) => {
+  if (monitorsRequest) { if (!quiet) monitorsQuiet = false; return monitorsRequest; }
+  monitorsQuiet = quiet && state.monitorsLoaded;
+  monitorsRequest = api('GET', '/api/monitors').then(({ monitors }) => {
+    state.monitors = (monitors ?? []).map((screen) => ({ ...screen, option: screen.primary ? 'primary' : screen.handle ?? `unidentified-${screen.index}` }));
+  }).finally(() => {
+    monitorsRequest = null;
+    state.monitorsLoaded = true;
+    state.monitorsAt = Date.now();
+    // Startup can leave the detail card alone to preserve focus, but Start still needs the fresh inventory.
+    syncRunDock(selected());
+    redrawSettingsCard();
+  });
+  if (state.monitorsLoaded && !monitorsQuiet) redrawSettingsCard();
+  return monitorsRequest;
+};
+
+// A screen's handle is valid for a few minutes only: a page left open keeps its list current while it is looked at.
+const refreshMonitors = () => { if (!document.hidden && state.monitorsLoaded && Date.now() - state.monitorsAt > 5 * 60_000) loadMonitors({ quiet: true }).then(() => renderDetail()).catch(() => {}); };
+
+/*
+ * Last known plugin services. Platforms, packaging and publishers load with plugin services, which are absent until a
+ * pending component rebuild finishes and while the panel starts: the last good answer shows every platform tab at once
+ * instead of one by one.
+ */
+const SERVICES_CACHE = 'panel.lastServices';
+
+function readServicesCache() { try { return JSON.parse(localStorage.getItem(SERVICES_CACHE) ?? 'null') ?? { plugins: null }; } catch { return { plugins: null }; } }
+
+function writeServicesCache(cache) { try { localStorage.setItem(SERVICES_CACHE, JSON.stringify(cache)); } catch {} }
+
+/** A pending component rebuild, as the header's Rebuild chip reports it (host status) or as a project's data reports it. */
+export const componentsPending = p => !!(state.host?.componentsNeedRebuild || p?.componentsNeedRebuild);
+
+export const servicesPending = () => state.projects.some(p => componentsPending(p));
+
+/**
+ * Plugins for platform choices: the live answer once loaded and complete, otherwise the last known one. A read the
+ * restarting panel refused leaves no live answer, so the last known one stands in until the next read: the lower
+ * Settings card then shows the Run platform's sections from its first frame instead of the app's own target's.
+ */
+export function pluginsView() {
+  if (state.pluginsLoaded && state.plugins && !servicesPending()) return state.plugins;
+  return readServicesCache().plugins ?? state.plugins;
+}
+
+export let pluginRequests = 0;
+
+/** `quiet` is for the panel's own timers: the screens list stays shown while the read runs. */
+export const loadPlugins = async ({ quiet = false } = {}) => {
+  if (!quiet) pluginRequests++;
+  if (state.pluginsLoaded && !quiet) redrawSettingsCard();
+  try {
+    // A refused read (the panel restarting) keeps the last known plugins instead of erasing them mid-render.
+    state.plugins = await api('GET', '/api/plugins').catch(() => state.plugins ?? null);
+    state.pluginsLoaded = true;
+    if (state.plugins && !servicesPending()) writeServicesCache({ plugins: state.plugins });
+    for (const { id } of allProjects()) representProject(id);
+    renderDetail();
+    renderHost();
+  } finally {
+    if (!quiet) pluginRequests--;
+    redrawSettingsCard();
+  }
+};
+
+export const loadHost = async ({ quiet = false } = {}) => {
+  const wasPending = !!state.host?.componentsNeedRebuild;
+  state.host = await api('GET', '/api/host');
+  // After a rebuild, package tools are checked again (answers from while it was pending are stale).
+  if (wasPending && !state.host.componentsNeedRebuild) state.packageSetup.clear();
+  // The host's providers change only with a rebuild: refreshed here, after one.
+  // A poll that finds a rebuild just finished is not quiet: Display shows Refreshing while the new providers load.
+  await loadPlugins({ quiet: quiet && wasPending === !!state.host.componentsNeedRebuild });
+  activity.logsChanged();
+};
+
+export async function loadRun() {
+  const r = await api('GET', '/api/run');
+  state.run = r?.state ?? null;
+  state.status = state.run?.status ?? null;
+  // Opened on an app that is already drawing: its rates are settled, show them at once.
+  state.statsSince = state.status?.pageFps > 0 ? performance.now() - STATS_SETTLE_MS : null;
+  renderRun();
+  void hydrateRunOverrides();
+}
+
+export function init() {
+
+setInterval(refreshMonitors, 60_000);
+
+document.addEventListener('visibilitychange', refreshMonitors);
+}

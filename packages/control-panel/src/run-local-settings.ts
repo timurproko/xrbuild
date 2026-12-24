@@ -1,7 +1,7 @@
 // What the server decides per app beside its portable Run values: the active Run platform and the Debug overlay switch.
 // Local to this workspace, revisioned, and never part of a preset, a manifest or a package.
 import { createHash } from 'node:crypto';
-import { runPlatformSeed } from '../ui/portable-run-adapter.js';
+import { runPlatformSeed } from '../ui/shared/models/portable-run-adapter.js';
 import { HttpError } from './http.ts';
 import { isRunPlatform } from './portable-run-plugins.ts';
 import { portableRunCompanion, type PortableRunAppScope, type PortableRunCompanionFile } from './portable-run-store.ts';

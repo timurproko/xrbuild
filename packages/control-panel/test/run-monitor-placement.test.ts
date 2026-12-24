@@ -84,11 +84,11 @@ test('the app\'s address is handed to the window only after its screen is proven
     return launchPreviewBrowser(url, port, placement, fullscreen, { ...launch, start: () => browser as any, execute: ((_f: string, _a: string[], _o: unknown, done: any) => done(null, JSON.stringify({ executable: 'b.exe', left: 0, top: 0, width: 800, height: 600 }))) as any,
       window: async () => { during = { hold: await held(), phase: runner.state().phase }; return f.world.place(); } }); };
   const good = await f.client.act('page', 'preview', { mode: 'built' }); assert.equal(good.status, 200, JSON.stringify(good.json));
-  const hold = new URL(opened[0]); assert.equal(hold.pathname, '/preview-hold.html'); assert.deepEqual([...hold.searchParams.keys()], ['token', 'session'], 'the waiting page knows nothing about the app or the screen');
+  const hold = new URL(opened[0]); assert.equal(hold.pathname, '/pages/preview-hold.html'); assert.deepEqual([...hold.searchParams.keys()], ['token', 'session'], 'the waiting page knows nothing about the app or the screen');
   assert.deepEqual(during, { hold: { status: 200, json: { href: null } }, phase: 'starting' }, 'while the screen is checked the page has no address and the run is not started');
   assert.equal((await held()).json.href, good.json.url); assert.equal(runner.state().phase, 'running'); assert.equal(new URL(good.json.url).pathname, '/preview/page/');
   for (const search of ['', '?token=x&session=y', hold.search.replace(/session=[^&]+/, 'session=other')]) assert.equal((await f.client.request('GET', `/api/preview/hold${search}`)).status, 404);
-  assert.match(await (await fetch(new URL('/preview-hold.html', f.server.url))).text(), /preview-hold\.js/);
+  assert.match(await (await fetch(new URL('/pages/preview-hold.html', f.server.url))).text(), /preview-hold\.js/);
   await runner.stop(); assert.equal((await held()).status, 404); killed.length = 0;
 
   for (const change of [() => { f.world.place = () => ({ device: '\\\\.\\DISPLAY1' }); }, () => { f.world.place = () => { f.world.monitors = [screen(0, 'a')]; return { device: '\\\\.\\DISPLAY2' }; }; }, () => { f.world.place = () => ({ device: null, reason: 'ambiguous' }); }]) {

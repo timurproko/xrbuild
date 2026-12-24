@@ -23,4 +23,4 @@ None.
 
 ## Impact
 
-Implementation is confined to `packages/control-panel/ui/hands-adjustments.js`, adjustment layout rules in `packages/control-panel/ui/hands.css`, and adjustment-focused tests. Reuse shared field, number-stepper, range, icon and floating-menu primitives without new dependencies or endpoint/profile changes. Light/dark and narrow-width before/after pictures will use an isolated disposable preview after plan approval; no person's app, panel, profile or other checkout is involved.
+Implementation is confined to `packages/control-panel/ui/features/hands/hands-adjustments.js`, adjustment layout rules in `packages/control-panel/ui/features/hands/hands.css`, and adjustment-focused tests. Reuse shared field, number-stepper, range, icon and floating-menu primitives without new dependencies or endpoint/profile changes. Light/dark and narrow-width before/after pictures will use an isolated disposable preview after plan approval; no person's app, panel, profile or other checkout is involved.

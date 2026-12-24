@@ -51,7 +51,7 @@
 
 ## Hands page
 
-- `ui/hands-presets.js` drops localStorage and the "matches" logic. Menu: Default and saved presets with a check
+- `ui/features/hands/hands-presets.js` drops localStorage and the "matches" logic. Menu: Default and saved presets with a check
   on the selected one; **Add preset** (always available; copies the selected preset, asks for a name, selects the
   copy); **Reset to defaults** (resets the selected preset's values, Mesh layer choice stays). Right-click:
   Rename, Duplicate, Delete; Default offers only Duplicate.

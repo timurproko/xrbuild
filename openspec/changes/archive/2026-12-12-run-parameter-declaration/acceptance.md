@@ -7,7 +7,7 @@ The maintainer integration decision accepts these scenarios:
 - Server preset validation, classification, Build and Export take parameters and keys from the owning declaration, and every record main accepted still loads with main's refusal messages.
 - Headless models give fields, effective values, chips, tabs and preset decisions that match independent baselines taken from main for Desktop, Browser and Headset.
 - Platform slot, order and settings save queues are pure reducers with explicit effects, including a platform press made during a conflict rebase being written after it.
-- The page in ui/app.js is unchanged, so the Run and preset workflow verified in PR 182 behaves exactly as before.
+- The page in ui/pages/app.js is unchanged, so the Run and preset workflow verified in PR 182 behaves exactly as before.
 
 ```openspec-delivery
 {
@@ -24,7 +24,7 @@ The maintainer integration decision accepts these scenarios:
     "Server preset validation, classification, Build and Export take parameters and keys from the owning declaration, and every record main accepted still loads with main's refusal messages.",
     "Headless models give fields, effective values, chips, tabs and preset decisions that match independent baselines taken from main for Desktop, Browser and Headset.",
     "Platform slot, order and settings save queues are pure reducers with explicit effects, including a platform press made during a conflict rebase being written after it.",
-    "The page in ui/app.js is unchanged, so the Run and preset workflow verified in PR 182 behaves exactly as before."
+    "The page in ui/pages/app.js is unchanged, so the Run and preset workflow verified in PR 182 behaves exactly as before."
   ],
   "archiveDigest": "41902cb9ebc208db399697266ecc1c322b92922a82770cc091b4784b21c88e7e",
   "specDigest": "20a84a444660022b1caf0ab0c282c797b619333b72cf40f3982ba80e5f441a88",

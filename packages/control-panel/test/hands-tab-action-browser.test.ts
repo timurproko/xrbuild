@@ -20,7 +20,7 @@ test('a tab action added or grown after mount makes the tabs compact instead of 
       const until = async (expression: string) => { for (let i = 0; i < 50; i++) { if (await evaluate(expression)) return; await sleep(100); } assert.fail(expression); };
       // Four labelled tabs exactly fill the bar; the action arrives after mount, as the preset menu does.
       // The bar is the one the page draws: the Hands tab strip component, not a hand-built stand-in.
-      await evaluate(`Promise.all([import('/hands-layout.js'), import('/react/hands/tabs.tsx'), import('/react/draw.tsx'), import('react')]).then(([{ mountTabOverflow }, { HandsTabs }, { drawInto }, { createElement }]) => {
+      await evaluate(`Promise.all([import('/features/hands/hands-layout.js'), import('/features/hands/tabs.tsx'), import('/shared/draw.tsx'), import('react')]).then(([{ mountTabOverflow }, { HandsTabs }, { drawInto }, { createElement }]) => {
         const host = document.createElement('div');
         host.style.cssText = 'position:fixed;left:20px;top:200px;margin:0;z-index:1000;box-sizing:border-box';
         document.body.append(host);
