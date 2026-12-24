@@ -19,7 +19,7 @@ test('the plugin starts off, the publisher follows its switch, ships no destinat
   assert.deepEqual(pkg.xrBuild.publishers, [{ module: './src/service.mjs' }]);
   assert.equal(manifest.settings, undefined);
   assert.equal(manifest.enabledByDefault, false, 'the plugin, and with it the publisher, starts off');
-  // Asked for (captain): the description is one short sentence, without the publish-is-public notice.
+  // The description is one short sentence; the publish-is-public notice stays out of it.
   assert.doesNotMatch(manifest.description, /Everything published is public/);
   const field = (key) => manifest.config.find((f) => f.key === key);
   assert.equal(field('subscription').type, 'choice');
