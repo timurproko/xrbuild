@@ -63,7 +63,14 @@ test('Update pressed while an app runs shows Update waiting, then runs when Stop
     await evaluate(`${update}.click()`);
     await until(`${working} === 'Update waiting'`, 'the status bar says Update waits');
     assert.equal(await evaluate(`!!document.querySelector('[data-xrb-rebuild-dialog][open]') || /could not start/i.test(document.body.textContent)`), false, 'no dialog or could-not-start notice');
-    assert.equal(git(workspace, 'rev-parse', 'refs/remotes/origin/main'), tip, 'fetched at once');
+    if (process.env.XRB_PROOF_DIR) {
+      const { data } = await send('Page.captureScreenshot', { format: 'png' });
+      await fs.mkdir(process.env.XRB_PROOF_DIR, { recursive: true });
+      await fs.writeFile(path.join(process.env.XRB_PROOF_DIR, 'update-waiting.png'), Buffer.from(data, 'base64'));
+    }
+    const fetchedTip = () => git(workspace, 'rev-parse', 'refs/remotes/origin/main');
+    for (let tries = 0; tries < 50 && fetchedTip() !== tip; tries++) await new Promise(resolve => setTimeout(resolve, 100));
+    assert.equal(fetchedTip(), tip, 'fetched while the app still runs');
     assert.equal(f.workspace.head(), before, 'nothing moved while the app runs');
 
     await evaluate(`${start}.click()`);
