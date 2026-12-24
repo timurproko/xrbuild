@@ -90,6 +90,9 @@ test('BUILD shows the sections of its own platform; RUN and PUBLISH keep the Run
     };
     const full = ['display', 'mouse', 'hands', 'render'];
     await tab('display'); await settled(full, 'RUN');
+    // A Run platform nobody has chosen follows the app's saved platform, which Build changes; choosing it pins Run.
+    const pinned = await evaluate(`fetch('/api/projects/launcher/active-run-slot').then(r => r.json()).then(slot => fetch('/api/projects/launcher/active-run-slot', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ platform: 'desktop', revision: slot.revision }) })).then(r => r.status)`);
+    assert.equal(pinned, 200, 'Run is pinned to Desktop');
     const headset = ['display'];
     await tab('publish'); await settled(full, 'RUN -> PUBLISH: the same sections');
     await tab('build'); await platform('webxr:headset'); await settled(headset, 'BUILD (Headset): Runtime only; no Mouse or Hands');
