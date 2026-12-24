@@ -149,12 +149,12 @@ test('Object, Object position and Grid opacity picks are remembered and shown ag
       const ready = `document.body?.dataset.handsView==='ready' && !!document.querySelector('#hands-object')`;
       const read = `({object: document.querySelector('#hands-object').value, label: document.querySelector('#hands-object').closest('.dropdown').querySelector('.dropdown-btn').textContent.trim(), x: document.querySelector('#hands-object-x').value, opacity: document.querySelector('#hands-grid-opacity').value, range: document.querySelector('#hands-grid-opacity-range').value})`;
       await navigate(`${panel.url}hands/`, ready);
-      await evaluate(`(()=>{const o=document.querySelector('#hands-object');o.value='sphere';o.dispatchEvent(new Event('change',{bubbles:true}));
+      await evaluate(`(()=>{const v=document.querySelector('#hands-view-options');v.value='["grid"]';v.dispatchEvent(new Event('change',{bubbles:true}));const o=document.querySelector('#hands-object');o.value='sphere';o.dispatchEvent(new Event('change',{bubbles:true}));
         const put=(e,v)=>Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(e,v);const x=document.querySelector('#hands-object-x');put(x,'42');x.dispatchEvent(new Event('input',{bubbles:true}));
         const g=document.querySelector('#hands-grid-opacity');put(g,'0.4');g.dispatchEvent(new Event('input',{bubbles:true}));
-        const v=document.querySelector('#hands-view-options');v.value='[]';v.dispatchEvent(new Event('change',{bubbles:true}));})()`);
+        })()`);
       assert.deepEqual(await evaluate(read), { object: 'sphere', label: 'Sphere', x: '42', opacity: '0.4', range: '0.4' }, 'the page shows the choices at once');
-      assert.equal(await evaluate(`document.querySelector('#hands-view-options').value`), '[]', 'a View pick stays after the page redraws');
+      assert.equal(await evaluate(`document.querySelector('#hands-view-options').value`), '["grid"]', 'a View pick stays after the later picks redraw the page');
       await navigate(`${panel.url}hands/`, ready);
       assert.deepEqual(await evaluate(read), { object: 'sphere', label: 'Sphere', x: '42', opacity: '0.4', range: '0.4' }, 'and again after a reload');
     });
