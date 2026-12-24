@@ -51,11 +51,18 @@ test('the public build job checks the reviewed prerequisite producer pin in an u
   assert.ok(build.indexOf('- run: pnpm install --frozen-lockfile --ignore-scripts') < build.indexOf('- name: Reviewed prerequisite producer pin'), 'dependencies are installed first');
 });
 
-test('control-panel groups keep each browser proof capture and drop the never-true browser steps', () => {
+test('control-panel groups keep each browser proof capture, its directory set on the record step', () => {
   const panel = job('control-panel');
-  assert.match(panel, /^      XRB_PROOF_DIR: \$\{\{ runner\.temp \}\}\/panel-ui-proof$/m);
+  assert.match(panel, /^          XRB_PROOF_DIR: \$\{\{ runner\.temp \}\}\/panel-ui-proof$/m);
   assert.match(panel, /^          name: panel-ui-proof-\$\{\{ matrix\.group \}\}$/m);
-  assert.doesNotMatch(panel, /env\.XRB_TEST_BROWSER == ''/);
+});
+
+// Job-level env accepts only github, needs, strategy, matrix, vars, secrets and inputs; a runner reference there fails validation.
+test('no job sets a runner context in its job-level env, which would stop the workflow from starting', () => {
+  for (const id of Object.keys(config.jobs).concat(['plan', 'footprints', 'required'])) {
+    const block = job(id).match(/^    env:\n([\s\S]*?)(?=^    \S|$(?![\s\S]))/m)?.[1] ?? '';
+    assert.doesNotMatch(block, /\$\{\{ *runner\./, id);
+  }
 });
 
 test('the Run wiring launcher is not a CI step; its four files run in a shard', () => {
@@ -170,7 +177,7 @@ test('control-panel runs the planner groups through the shared record step with 
   for (const step of ['pnpm install --frozen-lockfile', 'cmake --build .artifacts/mesh-supervisor --config Release', 'corepack install']) assert.ok(panel.includes(step), step);
   assert.match(panel, /XRB_TEST_MESH_SUPERVISOR:/);
   // Scratch on the OS drive stalled Chrome's profile writes for seconds and failed a different browser test each run.
-  assert.match(panel, /^      XRB_TEST_ROOT: \$\{\{ runner\.temp \}\}\/control-panel$/m);
+  assert.match(panel, /^          XRB_TEST_ROOT: \$\{\{ runner\.temp \}\}\/control-panel$/m);
   assert.ok(job('node').includes("run: pnpm -r --no-bail --if-present --filter '!@xr-build/control-panel' --filter '!@xr-build/panel-bootstrap' test"));
 });
 
@@ -345,4 +352,25 @@ test('the files lane refuses a missing file and runs the named files for every r
   assert.match(lanes, /for file in \$FILES; do test -f "\$file" \|\| \{ echo "missing test file: \$file" >&2; exit 1; \}; done/);
   assert.match(lanes, /for round in \$\(seq 1 "\$ROUNDS"\); do/);
   assert.match(lanes, /node tools\/test-runner\/run\.mjs -- --test-concurrency=2 \$FILES/);
+});
+
+// Main ran the control-panel shards under the node selection, so a change that selects node tests selects control-panel tests too.
+test('control-panel selects every path the node job selects', () => {
+  for (const glob of config.jobs.node.inputs) assert.ok(config.jobs['control-panel'].inputs.includes(glob), `control-panel selects ${glob}`);
+});
+
+test('the planner config is a global input, so a change to it runs every job', () => {
+  assert.ok(config.global_inputs.includes('.delivery/ci.json'));
+});
+
+test('the smoke list names real test files of the main panel pages and the run, build and package flows', () => {
+  for (const file of config.jobs['control-panel'].smoke) {
+    assert.ok(existsSync(new URL('../../' + file, import.meta.url)), file);
+  }
+});
+
+test('the failed-test upload is named per group, not by a shard number the planner no longer gives', () => {
+  const panel = job('control-panel');
+  assert.doesNotMatch(panel, /matrix\.shard/);
+  assert.match(panel, /^          name: failed-test-names-control-panel-\$\{\{ matrix\.group \}\}$/m);
 });

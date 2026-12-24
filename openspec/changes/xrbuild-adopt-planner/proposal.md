@@ -6,7 +6,7 @@ Every ready pull request runs every control-panel test in six shards, and a merg
 
 - `.github/workflows/ci.yml` calls the shared planner (`actions/ci-plan`) and the shared required check (`actions/ci-required`), and runs control-panel tests through the shared record step (`actions/ci-record`) with the repository's own test runner.
 - `.delivery/ci.json` names the jobs (node, control-panel, embedded, public build, name guard, host build), their inputs, the control-panel test globs and smoke list, the global inputs and the job caps (4 control-panel groups on a pull request, 6 at night).
-- A pull request runs the tests its change reaches, plus the failed files of its previous run and the smoke list. A global input selects the full set. The nightly schedule and a manual dispatch run every job and record footprints.
+- A pull request runs the tests its change reaches, plus the failed files of its previous run and the smoke list. A global input selects the full set. The nightly schedule runs every job and records footprints; a manual dispatch runs every job and records none.
 - The Changes job, `tools/pr-automation/required.mjs` and the tree-skip step are removed. The OpenSpec hold, the tree skip and the reruns are the planner's.
 
 ## Impact

@@ -22,7 +22,7 @@ The control-panel tests SHALL be selected by the shared planner from `.delivery/
 
 ### Requirement: A failed run reruns only its failed test files
 
-A pull request whose previous completed run failed SHALL run that run's failed test files (from its `failed-tests.json` artifacts), the files its fix reaches and the smoke list.
+A pull request whose previous completed run failed SHALL run that run's failed test files (from its `failed-tests-<job>-<group>` artifacts), the files its fix reaches and the smoke list.
 
 #### Scenario: A forced failure is fixed
 - **WHEN** a pull request's run fails in one control-panel file and a fix is pushed
@@ -30,7 +30,7 @@ A pull request whose previous completed run failed SHALL run that run's failed t
 
 ### Requirement: The nightly run records footprints and runs every job
 
-The scheduled run and a manual dispatch SHALL plan every job, including the Host build and tests, and each control-panel group SHALL record its test files' footprints; the merged map is the planner's input for the next run.
+The scheduled run SHALL plan every job, including the Host build and tests, and each control-panel group SHALL record its test files' footprints; the merged map is the planner's input for the next run. A manual dispatch SHALL plan every job and record no footprints.
 
 #### Scenario: Nightly footprints
 - **WHEN** the scheduled run completes

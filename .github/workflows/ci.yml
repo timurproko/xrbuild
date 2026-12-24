@@ -136,12 +136,6 @@ jobs:
       XRB_FAILED_TESTS_FILE: ${{ github.workspace }}/.artifacts/failed-tests.ndjson
       XRB_TEST_BROWSER: 'C:/Program Files/Google/Chrome/Application/chrome.exe'
       XRB_TEST_MESH_SUPERVISOR: ${{ github.workspace }}/.artifacts/mesh-supervisor/Release/xrb-mesh-supervisor.exe
-      XRB_TEST_BROWSER_FAILURE_DIR: ${{ runner.temp }}/control-panel-browser-failures
-      # Chrome profiles and test workspaces on the runner's temp drive. Writes on the OS drive took tens of ms and
-      # stalled for seconds while the runner image installed Windows and Defender updates a few minutes into each
-      # job, so Chrome's first page or module requests waited past the tests' limits.
-      XRB_TEST_ROOT: ${{ runner.temp }}/control-panel
-      XRB_PROOF_DIR: ${{ runner.temp }}/panel-ui-proof
     # The planner's matrix: one entry per group of test files, balanced by the duration map (equal weights until it exists).
     strategy:
       fail-fast: false
@@ -183,6 +177,13 @@ jobs:
       # failed group, and on the nightly records each file's footprint. The files are repository paths from the plan.
       - name: Run the group's control-panel test files
         uses: timurproko/MyWorkflows/actions/ci-record@main
+        env:
+          XRB_TEST_BROWSER_FAILURE_DIR: ${{ runner.temp }}/control-panel-browser-failures
+          # Chrome profiles and test workspaces on the runner's temp drive. Writes on the OS drive took tens of ms and
+          # stalled for seconds while the runner image installed Windows and Defender updates a few minutes into each
+          # job, so Chrome's first page or module requests waited past the tests' limits.
+          XRB_TEST_ROOT: ${{ runner.temp }}/control-panel
+          XRB_PROOF_DIR: ${{ runner.temp }}/panel-ui-proof
         with:
           job: control-panel
           group: ${{ matrix.group }}
@@ -207,12 +208,12 @@ jobs:
           retention-days: 7
       - name: Write the job's failed tests
         if: failure()
-        run: node tools/pr-automation/failing-tests.mjs --job "Node tests (control-panel ${{ matrix.shard }}/6)" --out "${{ runner.temp }}/failed-tests/failed-tests.json"
+        run: node tools/pr-automation/failing-tests.mjs --job "${{ matrix.name }}" --out "${{ runner.temp }}/failed-tests/failed-tests.json"
       - name: Upload the job's failed tests
         if: failure()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: failed-tests-control-panel-${{ matrix.shard }}
+          name: failed-test-names-control-panel-${{ matrix.group }}
           path: ${{ runner.temp }}/failed-tests/failed-tests.json
           retention-days: 7
 

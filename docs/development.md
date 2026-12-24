@@ -135,7 +135,7 @@ pnpm --filter @xr-build/control-panel test:run-model
 ```
 
 `test/run-model-boundary.test.ts` (outside that set) checks that their import graph reads no page, storage, network,
-timer, clock or filesystem. CI runs all of them in the ordinary control-panel shards.
+timer, clock or filesystem. CI runs all of them in the ordinary control-panel groups.
 
 The bounded browser command runs exactly one Desktop, Browser, Headset and public-declaration wiring test serially:
 
@@ -145,7 +145,7 @@ XRB_TEST_BROWSER='<installed browser executable>' pnpm --filter @xr-build/contro
 
 It requires an existing installed browser; the script runs in one managed test run (below `DELIVERY_SCRATCH`, else the
 documented fallback) that is removed afterwards. Missing configuration, failed tests or any skipped test refuse acceptance
-when it runs. CI does not run this launcher: its four files run as ordinary tests in the control-panel shards, so the
+when it runs. CI does not run this launcher: its four files run as ordinary tests in the control-panel groups, so the
 exact four-pass check is a developer command only.
 The broader Browser/Headset assertions remain intact. This is page/server wiring, not a native/device launch test.
 For adding parameters, see the [declaration-only recipe](embedded-extensions.md#adding-a-run-parameter-declaration-only).
@@ -246,7 +246,7 @@ For adding parameters, see the [declaration-only recipe](embedded-extensions.md#
   local ports Chrome asks Windows for fails its connect with `net::ERR_NO_BUFFER_SPACE` (System log: Tcpip 4231),
   which left a panel page without one of its modules. Windows' own port choice does not fail this way.
   A control-panel group fails before running tests if Chrome is missing. Every planned group stays required by `CI required`. Group durations come from the duration map in `.delivery/ci.json`; until a measured map is committed, the planner balances groups by file count.
-  On a browser-fixture failure, the shard's `control-panel-<shard>-browser-failures` artifact contains a state report
+  On a browser-fixture failure, the group's `control-panel-<group>-browser-failures` artifact contains a state report
   and, when Chrome responds, a viewport screenshot. The public-build job puts the same reports in its gate artifact.
   For an isolated fixture run, set `XRB_TEST_BROWSER_FAILURE_DIR` to an output directory outside test scratch.
   The fixture captures navigation readiness, selected controls and current transitions before teardown. Its trace
@@ -853,7 +853,7 @@ Node-compatible erasable syntax). Root `pnpm test` runs it before suites; privat
 Public embedded/contracts/dependency changes select the Windows frozen/types/compiler boundary lane; full managed host
 and selected bundled native rebuilds keep the nightly/manual lane. Never describe disabled remote Actions as acceptance.
 
-The hosted control-panel shards run the Hands mesh viewport checks (`test/hand-session-mesh-browser.test.ts`) in their ordinary glob, with the Chrome and the Release mesh supervisor they configure.
+The hosted control-panel groups run the Hands mesh viewport checks (`test/hand-session-mesh-browser.test.ts`) in their ordinary glob, with the Chrome and the Release mesh supervisor they configure.
 
 ### Test and native-check scratch
 
