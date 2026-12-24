@@ -40,7 +40,6 @@ function useControl(on: AdjustmentsCallbacks, key: string, source: 'field' | 'sl
   return control;
 }
 
-const ignore = () => {};
 
 /** A number with its slider (and swatch). */
 function NumberRow({ spec, model }: { spec: AdjustFieldSpec; model: AdjustmentsModel }) {
@@ -66,7 +65,7 @@ function NumberRow({ spec, model }: { spec: AdjustFieldSpec; model: AdjustmentsM
 
 function ShowToggle({ model, spec }: { model: AdjustmentsModel; spec: AdjustFieldSpec }) {
   const { key, label } = spec, control = useControl(model.on, key, 'field');
-  return <Checkbox label={label} data-field={key} ref={control} checked={model.fields[key]!.checked} disabled={!model.ready} onChange={ignore} />;
+  return <Checkbox label={label} data-field={key} ref={control} checked={model.fields[key]!.checked} disabled={!model.ready} onChange={event => model.on.input(key, reading(event.currentTarget), 'field')} />;
 }
 
 /** The dialog's Display switches: the skeleton, and the mesh layer when there is one. */
