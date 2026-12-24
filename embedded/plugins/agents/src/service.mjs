@@ -18,7 +18,7 @@ const cloudflareNote = 'Keys go into your Cloudflare account\'s Secrets Store, w
 export async function createAgents({ workspace, pluginId = 'agents', credentials = null, credentialsProblem = '', fetch: fetchImpl = globalThis.fetch, listen, now = Date.now, timeoutMs, endpoints }) {
   const file = path.join(workspace, 'config', 'plugins', pluginId, 'state.json');
   let data = await load();
-  let saving = Promise.resolve(), lock = Promise.resolve(), closed = false, moveStalled = false;
+  let saving = Promise.resolve(), lock = Promise.resolve(), closed = false, moves = 0;
   const inflight = new Set();
 
   async function load() {
@@ -50,10 +50,10 @@ export async function createAgents({ workspace, pluginId = 'agents', credentials
 
   const persist = { read: () => data.storage.cloudflare ?? {}, write: facts => { data.storage.cloudflare = facts; return save(); } };
   const thisPc = thisPcStore({ credentials, problem: credentials ? '' : credentialsProblem });
-  const cloudflare = credentials ? cloudflareStore({ credentials, fetch: fetchImpl, persist, values: () => data.storage.values, endpoints, listen, now, timeoutMs, onSignedIn: () => { moveStalled = false; return exclusive(moveKeys).catch(() => {}); } }) : null;
+  const cloudflare = credentials ? cloudflareStore({ credentials, fetch: fetchImpl, persist, values: () => data.storage.values, endpoints, listen, now, timeoutMs, onSignedIn: () => scheduleMove() }) : null;
   const stores = [cloudflare ?? unavailableCloudflare(credentialsProblem), thisPc];
   // Reading the saved sign-in starts PowerShell; the plugin must not wait for it to load, so each operation waits instead.
-  const booted = cloudflare?.init() ?? Promise.resolve();
+  const booted = (cloudflare?.init() ?? Promise.resolve()).then(() => { if (data.storage.moveFromThisPc) scheduleMove(); });
   const selectedStore = () => stores.find(store => store.id === data.storage.selected) ?? stores[0];
   const storeFor = () => selectedStore();
 
@@ -69,7 +69,7 @@ export async function createAgents({ workspace, pluginId = 'agents', credentials
   function storageState() {
     const store = selectedStore(), view = store.describe(), keys = (store.fields ?? []).map(field => field.key);
     const leaving = leavingView();
-    return { selected: store.id, options: stores.map(({ id, label, note }) => ({ id, label, note })), ...view, ...(data.storage.notice ? { notice: data.storage.notice } : {}), ...(leaving ? { leaving } : {}), ...(data.storage.moveFromThisPc && view.state === 'ready' && !moveStalled ? { moving: true } : {}),
+    return { selected: store.id, options: stores.map(({ id, label, note }) => ({ id, label, note })), ...view, ...(data.storage.notice ? { notice: data.storage.notice } : {}), ...(leaving ? { leaving } : {}), ...(data.storage.moveFromThisPc && view.state === 'ready' && moves > 0 ? { moving: true } : {}),
       ...(store.fields?.length ? { fields: store.fields, values: Object.fromEntries(keys.map(key => [key, data.storage.values[key] ?? ''])) } : {}) };
   }
   function providerState(entry) {
@@ -143,8 +143,7 @@ export async function createAgents({ workspace, pluginId = 'agents', credentials
   /** Moves every key still on this PC into Cloudflare once it is ready, then removes it from this PC. A provider with no key on this PC but a Cloudflare record already moved (or only ever lived there) and is left alone, so a stopped move can simply run again. */
   async function moveKeys() {
     if (!data.storage.moveFromThisPc || selectedStore() !== cloudflare || cloudflare.describe().state !== 'ready') return;
-    moveStalled = false;
-    const stop = async reason => { moveStalled = true; data.storage.notice = `Some keys could not be moved to Cloudflare yet: ${reason}`.slice(0, 240); await save(); };
+    const stop = async reason => { data.storage.notice = `Some keys could not be moved to Cloudflare yet: ${reason}`.slice(0, 240); await save(); };
     for (const entry of data.providers) {
       if (entry.key.state !== 'saved') continue;
       const adapter = adapterOf(entry.id);
@@ -152,7 +151,7 @@ export async function createAgents({ workspace, pluginId = 'agents', credentials
       try { route = await thisPc.route(adapter, entry.id); }
       catch { return stop('Credential Manager did not answer. Sign in again to retry.'); }
       if (!route) {
-        if (!cloudflare.holds(entry.id)) { entry.key = { state: 'none' }; entry.models = []; }
+        if (!cloudflare.holdsConfig(entry.id)) { entry.key = { state: 'none' }; entry.models = []; }
         continue;
       }
       try { await cloudflare.saveKey(entry.id, route.key, entry, adapter); }
@@ -165,6 +164,9 @@ export async function createAgents({ workspace, pluginId = 'agents', credentials
     await save();
   }
 
+  /** Counts a move from the moment it is queued until it ends, so the page sees "moving" only while one is queued or running. */
+  function scheduleMove() { moves++; return exclusive(moveKeys).catch(() => {}).finally(() => { moves--; }); }
+
   const operations = {
     state: async () => state(),
     'storage/select': async ({ id }) => {
@@ -174,13 +176,13 @@ export async function createAgents({ workspace, pluginId = 'agents', credentials
       delete data.storage.notice;
       if (leaving === 'cloudflare' && holdsKeys()) await leaveCloudflare();
       thisPc.forget();
-      data.storage.selected = id; moveStalled = false;
+      data.storage.selected = id;
       data.storage.moveFromThisPc = id === 'cloudflare' && data.providers.some(entry => entry.key.state === 'saved');
       // Keys left in the account while signed out are usable again once the person signs in.
-      if (id === 'cloudflare') for (const entry of data.providers) if (entry.key.state === 'none' && cloudflare?.holds(entry.id)) entry.key = { state: 'saved' };
+      if (id === 'cloudflare') for (const entry of data.providers) if (entry.key.state === 'none' && cloudflare?.holdsConfig(entry.id)) entry.key = { state: 'saved' };
       if (data.storage.moveFromThisPc) data.storage.notice = 'Keys on this PC move to Cloudflare once you sign in.';
       await save();
-      await moveKeys();
+      moves++; try { await moveKeys(); } finally { moves--; }
     },
     'storage/sign-in': async () => {
       if (!cloudflare || selectedStore() !== cloudflare) throw new Refusal('This key storage has no sign-in.', 409);

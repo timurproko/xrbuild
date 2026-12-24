@@ -68,7 +68,7 @@ async function setup(t) {
   const call = (action, body, method = 'POST') => service.request(action, method, body);
   await call('storage/update', { values: { clientId: 'client-xrb' } });
   await call('provider/add', { id: 'openai' });
-  return { service, call, cloudflare, provider, credentials, gatewayCalls, workspace };
+  return { service, call, cloudflare, provider, credentials, gatewayCalls, workspace, fetchImpl, endpoints };
 }
 
 // The sign-in is over before the key move that follows it, so a finished sign-in also waits for the move's notice to change.
@@ -414,4 +414,41 @@ test('the storage state says keys are moving only while the move runs', async t 
   const done = await finish();
   assert.ok(during.length > 0 && during.every(value => value === true), 'moving while keys were being read');
   assert.equal(done.storage.moving, undefined);
+});
+
+test('a half-saved record with no gateway config is not restored as a working key on switch-back', async t => {
+  const context = await signedInContext(t);
+  context.cloudflare.seen.failConfig = true;
+  await assert.rejects(context.call('key/save', { id: 'openai', key: GOOD_KEY }), /gateway unavailable/);
+  await context.call('storage/sign-out', {});
+  await context.call('storage/select', { id: 'this-pc' });
+  const back = await context.call('storage/select', { id: 'cloudflare' });
+  assert.equal(back.providers[0].key.state, 'none');
+});
+
+test('a move interrupted by a restart resumes at load, and a stopped move does not read as moving', async t => {
+  const context = await setup(t);
+  await savedOnThisPc(context);
+  context.cloudflare.seen.failSecretsFor = 'anthropic';
+  const { url, finish } = await signIn(context);
+  context.cloudflare.seen.challenge = url.searchParams.get('code_challenge');
+  await finish();
+  let stopped;
+  for (let i = 0; i < 100; i++) { stopped = await context.call('state', undefined, 'GET'); if (!stopped.storage.moving) break; await new Promise(resolve => setTimeout(resolve, 20)); }
+  assert.equal(stopped.storage.moving, undefined, 'nothing runs once the move has stopped');
+  await context.service.close();
+
+  context.cloudflare.seen.failSecretsFor = '';
+  const again = await createAgents({ workspace: context.workspace, credentials: context.credentials, fetch: context.fetchImpl, timeoutMs: 5000, endpoints: context.endpoints });
+  t.after(() => again.close());
+  let shown;
+  for (let i = 0; i < 100; i++) {
+    shown = await again.request('state', 'GET');
+    if (shown.storage.notice === 'Keys moved to Cloudflare and removed from this PC.') break;
+    await new Promise(resolve => setTimeout(resolve, 20));
+  }
+  assert.equal(shown.storage.notice, 'Keys moved to Cloudflare and removed from this PC.');
+  assert.equal(shown.storage.moving, undefined);
+  assert.equal(context.credentials.map.has('xr-build/agents/key/anthropic'), false);
+  assert.equal(secretPosts(context, 'openai').length, 1);
 });

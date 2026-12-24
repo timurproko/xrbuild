@@ -150,6 +150,8 @@ export function cloudflareStore({ credentials, fetch: fetchImpl, persist, values
     },
     /** Whether the account holds a key (or a half-saved one) for this provider. */
     holds: providerId => !!persist.read().secrets?.[providerId],
+    /** A usable key: the secret and its gateway config both exist; a half-saved record has no config and every call would fail. */
+    holdsConfig: providerId => !!persist.read().secrets?.[providerId]?.configId,
     holdsKeys: () => Object.keys(persist.read().secrets ?? {}).length > 0,
 
     async saveKey(providerId, key, _entry, adapter) {
