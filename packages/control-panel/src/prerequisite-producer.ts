@@ -295,13 +295,20 @@ import { buildPrerequisiteResources } from './prerequisite-resources.ts';
 // the page painted log line; host_tests.cpp checks it. The prerequisite dialog, its capability, consumers, audited setup
 // resources, dependency pins, build recipe and admission checks are unchanged. Restoring these inputs reproduces the
 // producer fingerprint 40ed58558d84029899d198e8f2814513bf26c7b41b6fabe1e8cb638d088af490 of the review above. No recipe change.
+// Reviewed after show-machine-drives: machine_topics.h and machine_topics.cpp add Drive, CounterSource::drives and the
+// core.machine values driveCUsed, driveCTotal, ...; machine_drives_win.cpp reads the fixed drives with a letter through
+// the system's own volume calls, each volume once under its own letter (skipping subst and other alias letters and unreadable
+// drives), machine_counters_win.h declares it and its letter choice, machine_counters_win.cpp and CMakeLists.txt add it to
+// the host and host-tests, and host_tests.cpp checks it. The prerequisite dialog, its
+// capability, consumers, audited setup resources, dependency pins, build recipe and admission checks are unchanged.
+// Restoring these inputs reproduces the producer fingerprint f2b35a21eaae4a4b6ce8804131373a84965b6a269c61a657a0c55c6f9fa6d9fc
 // Reviewed after present-next-refresh: the launch option --present-next-refresh (args.cpp/.h) makes main.cpp create a waitable swap chain with
 // Sync render with tracking off, sleep on the frame-latency handle and CEF's own work request (cef_client.h) and present through the new
 // device-free present_gate.h; presenter.cpp/.h read the monitor's refresh period; frame_governor_tests.h tests the gate. Without the option every path
 // is as before. The prerequisite dialog, its capability, consumers, audited setup resources, dependency pins, build recipe and admission
 // checks are unchanged. Restoring these inputs and the test file reproduces the producer fingerprint
-// f2b35a21eaae4a4b6ce8804131373a84965b6a269c61a657a0c55c6f9fa6d9fc of the review above. No recipe change.
-export const REVIEWED_PREREQUISITE_PRODUCER = '46c96d0f58d826cfc76bf235a597ed151ea5c9725b2b98d062e223eb193928bc';
+// 3fd327e9d7ce1b0b637f4a0dfacaa41760cbcf8367c75bad202c8d8f55c0af13 of the review above. No recipe change.
+export const REVIEWED_PREREQUISITE_PRODUCER = '6424e9970addf401ac8fea8b3376706ffba719db0642f087f01e427ab87ab385';
 const recipe = ['packages/control-panel/src/host-build.ts', 'packages/control-panel/src/host-artifacts.ts', 'packages/control-panel/src/portable-native.ts'];
 export async function prerequisiteProducerFingerprint(repo: string): Promise<string> {
   const files: string[] = [];
