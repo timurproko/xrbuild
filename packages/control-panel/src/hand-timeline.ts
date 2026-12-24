@@ -3,24 +3,31 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 
 const MAX_BYTES = 12 * 1024 * 1024;
-const MAX_EVENTS = 65536;
-const MAX_CAMERA_AGE_PAIRS = MAX_EVENTS;
-const stages = ['paint', 'copy', 'copyComplete', 'present', 'sync', 'camera', 'member', 'inference', 'raw', 'wire', 'admit', 'draw', 'sample', 'anchor', 'direct', 'pageIpc'] as const;
-const [PAINT, COPY, COMPLETE, PRESENT, SYNC, CAMERA, MEMBER, INFERENCE, RAW, WIRE, ADMIT, DRAW, SAMPLE, ANCHOR] = stages.map((_, i) => i + 1);
-type Event = [kind: number, a: number, b: number, c: number, d: number, at: number, end: number];
+/** The native host's record capacity per capture. */
+export const MAX_EVENTS = 131072;
+const MAX_CAMERA_AGE_PAIRS = 65536;
+const stages = ['paint', 'copy', 'copyComplete', 'present', 'sync', 'camera', 'member', 'inference', 'raw', 'wire', 'admit', 'draw', 'sample', 'anchor', 'direct', 'pageIpc', 'drawnWrist', 'poseWrist'] as const;
+const [PAINT, COPY, COMPLETE, PRESENT, SYNC, CAMERA, MEMBER, INFERENCE, RAW, WIRE, ADMIT, DRAW, SAMPLE, ANCHOR, , PAGE_IPC, DRAWN_WRIST, POSE_WRIST] = stages.map((_, i) => i + 1);
+/** A host built before wrist records counts drops for the kinds up to `pageIpc`. */
+const DROPS_BEFORE_WRISTS = PAGE_IPC;
+// A wrist kind adds its x, y, z in micrometres, panel frame.
+type Event = [kind: number, a: number, b: number, c: number, d: number, at: number, end: number, ...um: number[]];
 const uint = (x: unknown): x is number => typeof x === 'number' && Number.isInteger(x) && x >= 0 && x <= 0xffffffff;
+const int = (x: unknown): x is number => typeof x === 'number' && Number.isInteger(x) && Math.abs(x) <= 0x7fffffff;
 const time = (x: unknown): x is number => typeof x === 'number' && Number.isFinite(x) && x >= 0;
+const wrist = (kind: number) => kind === DRAWN_WRIST || kind === POSE_WRIST;
 
 /** Never serve the native file verbatim. Keep only the versioned numeric schema. */
 export function parseHandTimeline(bytes: Uint8Array) {
   if (bytes.byteLength > MAX_BYTES) throw new Error('Timeline exceeds its export bound');
   const row = JSON.parse(new TextDecoder().decode(bytes));
   if (!row || row.version !== 1 || row.drawToPaint !== false || !time(row.startQpcMs) || !time(row.endQpcMs) || row.endQpcMs < row.startQpcMs ||
-    typeof row.pageTailUnknown !== 'boolean' || !Array.isArray(row.drops) || row.drops.length !== stages.length || !row.drops.every(uint) ||
+    typeof row.pageTailUnknown !== 'boolean' || !Array.isArray(row.drops) || ![DROPS_BEFORE_WRISTS, stages.length].includes(row.drops.length) || !row.drops.every(uint) ||
     !Array.isArray(row.events) || row.events.length > MAX_EVENTS) throw new Error('Invalid timeline');
   const events: Event[] = [];
   for (const e of row.events) {
-    if (!Array.isArray(e) || e.length !== 7 || !e.slice(0, 5).every(uint) || e[0] < PAINT || e[0] >= stages.length || !time(e[5]) || !time(e[6])) throw new Error('Invalid timeline event');
+    if (!Array.isArray(e) || !e.slice(0, 5).every(uint) || e[0] < PAINT || e[0] > stages.length || e[0] === PAGE_IPC || !time(e[5]) || !time(e[6]) ||
+      e.length !== (wrist(e[0]) ? 10 : 7) || !e.slice(7).every(int)) throw new Error('Invalid timeline event');
     events.push(e as Event);
   }
   return { version: 1, drawToPaint: false, startQpcMs: row.startQpcMs as number, endQpcMs: row.endQpcMs as number,

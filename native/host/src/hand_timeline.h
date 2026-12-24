@@ -21,11 +21,13 @@
 #include "xrb_plugin.h"
 
 namespace handtimeline {
-// On disk: [kind, a, b, c, d, qpcMs, endOrTargetMs]. See docs/debug.md.
-enum Kind : uint32_t { paint = 1, copy, complete, present, sync, camera, member, inference, raw, wire, admit, draw, sample, anchor, direct, pageIpc, limit };
-struct Event { Kind kind; uint32_t a, b, c, d; double at, end = 0; };
-constexpr size_t capacity = 65536;
+// On disk: [kind, a, b, c, d, qpcMs, endOrTargetMs], and a wrist kind adds its x, y, z in micrometres. See docs/debug.md.
+enum Kind : uint32_t { paint = 1, copy, complete, present, sync, camera, member, inference, raw, wire, admit, draw, sample, anchor, direct, pageIpc, drawnWrist, poseWrist, limit };
+struct Event { Kind kind; uint32_t a, b, c, d; double at, end = 0; int32_t um[3] = {}; };
+// A 60 s capture with tracking at 60 fps holds about 60,000 timing records before any wrist record.
+constexpr size_t capacity = 131072;
 constexpr auto duration = std::chrono::seconds(60);
+constexpr bool positioned(Kind kind) { return kind == drawnWrist || kind == poseWrist; }
 
 class Buffer {
  public:
@@ -65,10 +67,36 @@ class PageQuota {
   enum Result { data, unknownTail, discard };
   bool exhausted() const { return sent_ > maxRecords; }
   Result next() { return exhausted() ? discard : sent_++ < maxRecords ? data : unknownTail; }
-  static constexpr uint32_t maxRecords = 32768;
+  static constexpr uint32_t maxRecords = 65536;
  private:
   uint32_t sent_ = 0;
 };
+
+// A page sends kind, id, related, detail, at and end, and a wrist kind also its x, y, z in panel metres. The wrist is
+// the only joint a page may send.
+constexpr double maxWristMetres = 100;
+inline bool validPageRecord(const double* n, size_t fields) {
+  if (fields != 6 && fields != 9) return false;
+  for (size_t i = 0; i < fields; ++i) {
+    if (!std::isfinite(n[i])) return false;
+    if (i < 6 && n[i] < 0) return false;
+    if (i < 4 && (n[i] > UINT32_MAX || std::floor(n[i]) != n[i])) return false;
+    if (i >= 6 && std::abs(n[i]) > maxWristMetres) return false;
+  }
+  const bool wrist = n[0] == drawnWrist || n[0] == poseWrist;
+  return n[1] != 0 && (fields == 9 ? wrist : n[0] >= admit && n[0] <= direct);
+}
+inline Event pageEvent(uint32_t document, const double* n, size_t fields) {
+  Event e{static_cast<Kind>(n[0]), document, static_cast<uint32_t>(n[1]), static_cast<uint32_t>(n[2]), static_cast<uint32_t>(n[3]), n[4], n[5]};
+  if (fields == 9) for (size_t i = 0; i < 3; ++i) e.um[i] = static_cast<int32_t>(std::lround(n[6 + i] * 1e6));
+  return e;
+}
+
+inline void writeEvent(std::ostream& out, const Event& e) {
+  out << '[' << e.kind << ',' << e.a << ',' << e.b << ',' << e.c << ',' << e.d << ',' << e.at << ',' << e.end;
+  if (positioned(e.kind)) out << ',' << e.um[0] << ',' << e.um[1] << ',' << e.um[2];
+  out << ']';
+}
 
 inline void providerTiming(Buffer& buffer, uint32_t source, const XrbHandTimingV1& e) noexcept {
   switch (e.kind) {
@@ -229,7 +257,8 @@ class Trace {
       bool first = true;
       for (const Event& e : records) {
         if (control.cancel) return;
-        out << (first ? "" : ",\n") << '[' << e.kind << ',' << e.a << ',' << e.b << ',' << e.c << ',' << e.d << ',' << e.at << ',' << e.end << ']';
+        out << (first ? "" : ",\n");
+        writeEvent(out, e);
         first = false;
       }
       out << "\n]}\n";

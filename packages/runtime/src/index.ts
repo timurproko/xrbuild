@@ -477,7 +477,7 @@ export class Runtime {
       if (this.timeline && !this.timeline.active()) this.timeline = null;
       const trace = this.timeline;
       if (!this.handIngress.push('native', m, capture, this.handIngress.generation, { provider: 'native', epoch: this.host?.handProfileRunId ?? this.host?.channel.url ?? 'native', sequence: m.seq }, trace ? m.seq : undefined)) return;
-      trace?.admit(m.seq);
+      trace?.admit(m.seq, { captureTimeMs: m.captureTimeMs, hands: m.hands.filter(h => h.id >= 0 && isValidHand(h)) });
       this.liveHandCapture = m.seq;
       if (this.meshClient) {
         const ids = m.hands.filter(isValidHand).map(h => h.id);
@@ -1261,7 +1261,7 @@ export class Runtime {
     const drawEnd = performance.now();
     this.renderMs = drawEnd - t0;
     if (!xr && this.channel) this.displayLead.drawn(now, drawEnd);
-    if (drawQpc !== undefined) trace?.drawn(drawQpc);
+    if (drawQpc !== undefined) trace?.drawn(drawQpc, hands);
     if (!xr && !replayHands) this.handToDisplay.sampled(now);
     this.frameTopic?.frame(now, this.renderMs);
     this.rendererTopic?.frame(now);

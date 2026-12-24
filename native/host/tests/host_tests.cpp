@@ -1523,6 +1523,33 @@ static void testHandTimeline() {
   pageTrace.finish();             // Cutoff can precede an in-flight quota notification.
   EXPECT(pageTrace.pageTailUnknown() && pageTrace.drops(pageIpc) == 0);
   EXPECT(!buffer.pageTailUnknown()); // No page bridge, so no renderer tail.
+  // The PC checks measure how evenly the drawn wrist steps (docs/pc-checks.md): a page sends each drawn and each tracker
+  // wrist with its position, and no other joint. This one is left of, below and in front of the panel centre.
+  const double drawnLeft[9] = {drawnWrist, 7, 3, 1, 120.5, 189.5, -0.0425, -0.0071, 0.31};
+  EXPECT(validPageRecord(drawnLeft, 9));
+  const Event wrist = pageEvent(2, drawnLeft, 9);
+  EXPECT(wrist.kind == drawnWrist && wrist.a == 2 && wrist.b == 7 && wrist.c == 3 && wrist.d == 1);
+  EXPECT(wrist.um[0] == -42500 && wrist.um[1] == -7100 && wrist.um[2] == 310000);
+  std::ostringstream wristLine;
+  wristLine.imbue(std::locale::classic());
+  wristLine << std::setprecision(17);
+  writeEvent(wristLine, wrist);
+  EXPECT(wristLine.str() == "[17,2,7,3,1,120.5,189.5,-42500,-7100,310000]");
+  const double drawTiming[6] = {draw, 7, 1, 0, 120.5, 126.25};
+  EXPECT(validPageRecord(drawTiming, 6));
+  std::ostringstream drawLine;
+  drawLine << std::setprecision(17);
+  writeEvent(drawLine, pageEvent(2, drawTiming, 6));
+  EXPECT(drawLine.str() == "[12,2,7,1,0,120.5,126.25]");
+  const double wristWithoutPosition[6] = {poseWrist, 7, 3, 0, 120.5, 0};
+  const double drawWithPosition[9] = {draw, 7, 1, 0, 120.5, 126.25, 0, 0, 0};
+  const double pastBound[9] = {poseWrist, 7, 3, 0, 120.5, 0, 0, 100.5, 0};
+  const double noId[9] = {poseWrist, 0, 3, 0, 120.5, 0, 0, 0, 0};
+  const double notANumber[9] = {poseWrist, 7, 3, 0, 120.5, 0, std::nan(""), 0, 0};
+  const double beforeClock[9] = {poseWrist, 7, 3, 0, -1, 0, 0, 0, 0};
+  const double dropOnlyKind[6] = {pageIpc, 7, 0, 0, 120.5, 0};
+  EXPECT(!validPageRecord(wristWithoutPosition, 6) && !validPageRecord(drawWithPosition, 9) && !validPageRecord(pastBound, 9));
+  EXPECT(!validPageRecord(noId, 9) && !validPageRecord(notANumber, 9) && !validPageRecord(beforeClock, 9) && !validPageRecord(dropOnlyKind, 6));
   PresentMatches matches;
   matches.present(12, 1); matches.present(13, 3);  // attempt 2 failed
   EXPECT(matches.take(11) == 0 && matches.take(12) == 1 && matches.take(12) == 0);

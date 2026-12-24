@@ -542,8 +542,63 @@ export function eyeWidthResults({ full, panel, report, verdict }) {
 const row = (label, values) => `${label.padEnd(26)} p50 ${fmt(pct(values, .5)).padStart(6)}  p95 ${fmt(pct(values, .95)).padStart(6)}  p5 ${fmt(pct(values, .05)).padStart(6)}  n ${values.filter(Number.isFinite).length}`;
 const firstAtOrAfter = (sorted, t, key) => { let lo = 0, hi = sorted.length; while (lo < hi) { const m = (lo + hi) >> 1; if (key(sorted[m]) < t) lo = m + 1; else hi = m; } return lo; };
 
+/** Hand timeline record kinds; a wrist kind adds x, y, z in micrometres, panel frame. */
+const K = { paint: 1, copy: 2, complete: 3, present: 4, sync: 5, camera: 6, member: 7, inference: 8, raw: 9, wire: 10, admit: 11, draw: 12, sample: 13, anchor: 14, drawnWrist: 17, poseWrist: 18 };
+/** A host that records no wrist counts drops per kind up to `pageIpc` (16). */
+const DROPS_BEFORE_WRISTS = 16;
+const metres = e => [e[7] / 1e6, e[8] / 1e6, e[9] / 1e6];
+const dist3 = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+
+/**
+ * How evenly the drawn wrist steps, as `packages/sdk/test/hand-steps.test.ts` measures a replay. The hand's true path is
+ * the tracker's own wrist at each pose's capture time, each pose the mean of the 7 poses centred on it within 70 ms, read
+ * at each draw's display target. A step counts between consecutive draws of a hand that is not coasting, while the true
+ * wrist moves faster than 0.3 m/s. `uneven`: the share of steps along the direction of travel under half or over 1.5 times
+ * the true one; `errorMm`: their root mean square difference; `lagMm`: how far the drawn wrist trails the true one on
+ * average. Capture times are frame arrivals, a few ms after exposure, so the lag reads a little short.
+ */
+export function wristSteps(drawn, poses) {
+  const byHand = rows => {
+    const m = new Map();
+    for (const r of rows) { const k = `${r[1]}:${r[3]}`; if (!m.has(k)) m.set(k, []); m.get(k).push(r); }
+    return m;
+  };
+  const posesOf = byHand(poses);
+  let draws = 0, uneven = 0, error2 = 0, lag = 0;
+  for (const [hand, rows] of byHand(drawn)) {
+    const track = [...new Map((posesOf.get(hand) ?? []).map(p => [p[2], p])).values()].sort((a, b) => a[5] - b[5]);
+    const path = track.map((p, i) => {
+      const near = track.slice(Math.max(0, i - 3), i + 4).filter(q => Math.abs(q[5] - p[5]) < 70).map(metres);
+      return { t: p[5], at: [0, 1, 2].map(k => near.reduce((sum, q) => sum + q[k], 0) / near.length) };
+    });
+    const truthAt = t => {
+      const i = firstAtOrAfter(path, t, p => p.t);
+      if (path[i]?.t === t) return path[i].at;
+      const a = path[i - 1], b = path[i];
+      if (!a || !b || b.t - a.t > 50) return null;
+      const k = (t - a.t) / (b.t - a.t);
+      return [0, 1, 2].map(j => a.at[j] + (b.at[j] - a.at[j]) * k);
+    };
+    let before = null;
+    for (const d of [...rows].sort((a, b) => a[2] - b[2])) {
+      const truth = d[4] === 0 && d[6] > 0 ? truthAt(d[6]) : null;
+      const now = truth ? { id: d[2], t: d[6], drawn: metres(d), truth } : null, from = before;
+      before = now;
+      if (!now || !from || now.id !== from.id + 1 || now.t <= from.t) continue;
+      const real = dist3(now.truth, from.truth);
+      if (real / ((now.t - from.t) / 1000) < 0.3) continue;
+      const along = (a, b) => [0, 1, 2].reduce((sum, k) => sum + (b[k] - a[k]) * (now.truth[k] - from.truth[k]) / real, 0);
+      const step = along(from.drawn, now.drawn);
+      draws++;
+      if (step < 0.5 * real || step > 1.5 * real) uneven++;
+      error2 += (step - real) ** 2;
+      lag += along(now.drawn, now.truth);
+    }
+  }
+  return { draws, uneven: draws ? uneven / draws : null, errorMm: draws ? Math.sqrt(error2 / draws) * 1000 : null, lagMm: draws ? lag / draws * 1000 : null };
+}
+
 export function analyseTimeline(trace) {
-  const K = { paint: 1, copy: 2, complete: 3, present: 4, sync: 5, camera: 6, member: 7, inference: 8, raw: 9, wire: 10, admit: 11, draw: 12, sample: 13, anchor: 14 };
   const by = Object.fromEntries(Object.keys(K).map(k => [k, []]));
   const names = Object.fromEntries(Object.entries(K).map(([k, v]) => [v, k]));
   for (const e of trace.events) if (names[e[0]]) by[names[e[0]]].push(e);
@@ -627,12 +682,20 @@ export function analyseTimeline(trace) {
   out.presentGap = gaps(presentStarts);
   const rate = n => seconds > 0 ? n / seconds : 0;
   out.rates = { draw: rate(draws.length), paint: rate(paints.length), present: rate(presents.length), sync: rate(by.sync.length), raw: rate(by.raw.length), admit: rate(by.admit.length) };
-  out.counts = { draws: draws.length, samples: by.sample.length, paints: paints.length, copies: by.copy.length, wholeCopies: by.copy.filter(e => e[3] === 1).length, presents: presents.length, syncs: by.sync.length, cameras: by.camera.length, raws: by.raw.length, admits: by.admit.length, anchors: by.anchor.length };
+  out.counts = { draws: draws.length, samples: by.sample.length, paints: paints.length, copies: by.copy.length, wholeCopies: by.copy.filter(e => e[3] === 1).length, presents: presents.length, syncs: by.sync.length, cameras: by.camera.length, raws: by.raw.length, admits: by.admit.length, anchors: by.anchor.length, drawnWrists: by.drawnWrist.length, poseWrists: by.poseWrist.length };
+  out.wristsRecorded = (trace.drops ?? []).length > DROPS_BEFORE_WRISTS;
+  out.wristSteps = wristSteps(by.drawnWrist, by.poseWrist);
   out.seconds = seconds;
   out.drops = trace.drops ?? [];
   out.pageTailUnknown = trace.pageTailUnknown;
   return out;
 }
+
+const wristRow = a => `${'wrist steps'.padEnd(26)} ${
+  !a.wristsRecorded ? 'not recorded: this host records no wrist. Use Update, then Rebuild in the panel, and run the check again.'
+  : !a.counts.drawnWrists ? 'no drawn wrist: no hand was drawn, or the app was built before wrist records.'
+  : !a.wristSteps.draws ? `none with the hand moving faster than 0.3 m/s, of ${a.counts.drawnWrists} drawn wrists`
+  : `uneven ${(a.wristSteps.uneven * 100).toFixed(0)}%  step error ${a.wristSteps.errorMm.toFixed(2)} mm  lag ${a.wristSteps.lagMm.toFixed(1)} mm  n ${a.wristSteps.draws}`}`;
 
 export function timelineReport(a, label) {
   return [
@@ -661,6 +724,7 @@ export function timelineReport(a, label) {
     row('eye poll->sync slow', a.eyeToSyncSlow),
     row('capture->sync fast', a.captureToSyncFast),
     row('capture->sync slow', a.captureToSyncSlow),
+    wristRow(a),
   ].join('\n');
 }
 
