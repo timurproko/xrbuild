@@ -386,3 +386,19 @@ test('with the console open on Apps, the status bar keeps the standard page inse
     }
   });
 });
+test('the Logs dot clears when a new run empties the log list while Logs is not open', { skip: !process.env.XRB_TEST_BROWSER, timeout: 90000 }, async t => {
+  const panel = await fixture(t);
+  await withBrowser(async ({ navigate, evaluate }) => {
+    const until = async (expr: string) => { for (let i = 0; i < 100; i++) { if (await evaluate(expr)) return; await sleep(40); } assert.fail(expr); };
+    await navigate(panel.url, ready, { loading: true });
+    await evaluate(`document.querySelector('[data-console-item="jobs"]').click()`);
+    // An error line lights the Logs dot while Logs is unseen; a new run then starts over with no other lines.
+    panel.panel.runner.emit('log', 'Error: fixture failure');
+    await until(`!document.querySelector('[data-console-item="log"] .xrb-console-alert').hidden`);
+    panel.panel.runner.emit('state', { ...panel.panel.runner.state(), phase: 'starting', startedMs: 1 });
+    await until(`document.querySelector('[data-console-item="log"] .xrb-console-alert').hidden`);
+    assert.equal(await evaluate(`document.querySelector('[data-console-item="log"]').getAttribute('aria-label')`), 'Logs', 'an empty log list leaves no unread error to mark');
+    await evaluate(`document.querySelector('[data-console-item="log"]').click()`);
+    assert.equal(await evaluate(`document.querySelector('#log-empty')?.textContent`), 'No logs yet.', 'Logs opens on the empty list');
+  });
+});
