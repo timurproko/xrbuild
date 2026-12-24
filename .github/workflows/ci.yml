@@ -48,6 +48,9 @@ jobs:
           fetch-depth: 0
       - id: plan
         uses: timurproko/MyWorkflows/actions/ci-plan@main
+        with:
+          # Measured seconds per control-panel test file; the planner balances each group by it.
+          durations: .delivery/control-panel-durations.json
 
   names:
     name: Name guard
@@ -109,14 +112,28 @@ jobs:
       # panel-bootstrap runs alone first: its Windows owner probes keep the product's fixed 10 s limit.
       # The query emits a fixed native signature in memory, without a cold C# compiler or CIM discovery.
       # Its package runner also serializes test files so independent owner probes do not compete.
+      # Both test steps go through the shared record step with the package-script runner, which on the nightly records
+      # each test file's footprint; the packages start their own test runs, so the runner takes no reporter flags.
       - id: panel-bootstrap
-        run: pnpm --filter @xr-build/panel-bootstrap test
+        uses: timurproko/MyWorkflows/actions/ci-record@main
+        with:
+          job: node
+          group: panel-bootstrap
+          args: pnpm --filter @xr-build/panel-bootstrap test
+          runner: node tools/pr-automation/footprint-command.mjs
+          footprints: ${{ github.event_name == 'schedule' && 'true' || 'false' }}
       # --no-bail: every suite reports, not only the first that fails; this step also runs when panel-bootstrap failed.
       # control-panel runs in the matrix jobs below, and the embedded suite in Embedded public boundaries.
       - if: success() || steps.panel-bootstrap.outcome == 'failure'
-        run: pnpm -r --no-bail --if-present --filter '!@xr-build/control-panel' --filter '!@xr-build/panel-bootstrap' test
+        uses: timurproko/MyWorkflows/actions/ci-record@main
         env:
           XRB_WORKFLOW_HOME: ${{ github.workspace }}/.artifacts/workflow
+        with:
+          job: node
+          group: packages
+          args: pnpm -r --no-bail --if-present --filter !@xr-build/control-panel --filter !@xr-build/panel-bootstrap test
+          runner: node tools/pr-automation/footprint-command.mjs
+          footprints: ${{ github.event_name == 'schedule' && 'true' || 'false' }}
       - name: Write the job's failed tests
         if: failure()
         run: node tools/pr-automation/failing-tests.mjs --job "Node tests" --out "${{ runner.temp }}/failed-tests/failed-tests.json"
@@ -136,13 +153,12 @@ jobs:
       XRB_FAILED_TESTS_FILE: ${{ github.workspace }}/.artifacts/failed-tests.ndjson
       XRB_TEST_BROWSER: 'C:/Program Files/Google/Chrome/Application/chrome.exe'
       XRB_TEST_MESH_SUPERVISOR: ${{ github.workspace }}/.artifacts/mesh-supervisor/Release/xrb-mesh-supervisor.exe
-    # The planner's matrix: one entry per group of test files, balanced by the duration map (equal weights until it exists).
+    # The planner's matrix: one entry per group of test files, balanced by the measured duration map.
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.plan.outputs.matrix)['control-panel'] }}
     runs-on: windows-latest
-    # A group runs about 146 files until the footprint map exists; a hung test file must not hold a runner for the 6-hour
-    # default.
+    # A hung test file must not hold a runner for the 6-hour default.
     timeout-minutes: 30
     steps:
       - name: Require Chrome for control-panel browser tests
@@ -173,8 +189,12 @@ jobs:
       - if: steps.mesh-cache.outputs.cache-hit != 'true'
         run: cmake --build .artifacts/mesh-supervisor --config Release
       - run: corepack install
+      - run: mkdir -p .artifacts
+        shell: bash
       # The shared record step runs the group's files through the repository's test runner, writes failed-tests.json for a
       # failed group, and on the nightly records each file's footprint. The files are repository paths from the plan.
+      # Every run also measures each file's duration (file-durations-reporter.mjs) for the duration map. On the nightly the
+      # runner is wrapped to record the modules each browser test's page was served: its own process never loads them.
       - name: Run the group's control-panel test files
         uses: timurproko/MyWorkflows/actions/ci-record@main
         env:
@@ -187,9 +207,18 @@ jobs:
         with:
           job: control-panel
           group: ${{ matrix.group }}
-          args: --test-concurrency=2 ${{ join(matrix.files, ' ') }}
-          runner: node tools/test-runner/run.mjs --
+          args: --test-concurrency=2 --test-reporter=./tools/pr-automation/file-durations-reporter.mjs --test-reporter-destination=.artifacts/file-durations.json ${{ join(matrix.files, ' ') }}
+          runner: ${{ github.event_name == 'schedule' && format('node tools/pr-automation/served-modules.mjs {0}/served-modules.json -- node tools/test-runner/run.mjs --', runner.temp) || 'node tools/test-runner/run.mjs --' }}
           footprints: ${{ github.event_name == 'schedule' && 'true' || 'false' }}
+          browser-modules: ${{ github.event_name == 'schedule' && format('{0}/served-modules.json', runner.temp) || '' }}
+      - name: Keep the group's file durations
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: control-panel-durations-${{ matrix.group }}
+          path: .artifacts/file-durations.json
+          if-no-files-found: ignore
+          retention-days: 14
       - name: Keep the group's UI captures
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -219,8 +248,9 @@ jobs:
 
   footprints:
     name: Merge the nightly footprints
-    needs: [control-panel]
-    # The nightly's control-panel groups each uploaded a part; the merged map is what the planner reads from the next night.
+    needs: [control-panel, node, embedded]
+    # The nightly's control-panel, node and embedded runs each uploaded parts; the merged map is what the planner reads from the next night.
+    # Only the control-panel groups gate it: a failing node or embedded test still leaves their parts, and the map stays whole.
     if: ${{ always() && github.event_name == 'schedule' && needs.control-panel.result == 'success' }}
     runs-on: ubuntu-latest
     steps:
@@ -242,13 +272,21 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile --ignore-scripts
       - run: pnpm check:types
-      - name: Embedded owner tests including software-only calibration browser checks
+      - name: Find the browser for the embedded calibration browser checks
         shell: pwsh
         run: |
           $browser = @('C:/Program Files/Google/Chrome/Application/chrome.exe', 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe') | Where-Object { Test-Path $_ } | Select-Object -First 1
           if (-not $browser) { throw 'An existing browser is required for embedded calibration UI checks' }
-          $env:XRB_TEST_BROWSER = $browser
-          node tools/test-runner/run.mjs --exec -- pnpm test:embedded --workspace=.artifacts/embedded-boundary-ci
+          "XRB_TEST_BROWSER=$browser" >> $env:GITHUB_ENV
+      # The nightly records the owner tests' footprints; the tests run in a copy below .artifacts, which the runner maps back
+      # to the repository files.
+      - name: Embedded owner tests
+        uses: timurproko/MyWorkflows/actions/ci-record@main
+        with:
+          job: embedded
+          args: node tools/test-runner/run.mjs --exec -- pnpm test:embedded --workspace=.artifacts/embedded-boundary-ci
+          runner: node tools/pr-automation/footprint-command.mjs
+          footprints: ${{ github.event_name == 'schedule' && 'true' || 'false' }}
       # Compiles both synthetic origins against the public ABI header without CEF, devices or private assets.
       - run: node tools/test-runner/run.mjs -- --test-concurrency=1 packages/control-panel/test/native-build.fixture.ts packages/control-panel/test/embedded-workflows.fixture.ts
       - name: Write the job's failed tests

@@ -176,13 +176,38 @@ test('control-panel runs the planner groups through the shared record step with 
   assert.match(panel, /^    needs: \[plan\]$/m);
   assert.match(panel, /^      matrix: \$\{\{ fromJSON\(needs\.plan\.outputs\.matrix\)\['control-panel'\] \}\}$/m);
   assert.match(panel, /uses: timurproko\/MyWorkflows\/actions\/ci-record@main/);
-  assert.match(panel, /^          args: --test-concurrency=2 \$\{\{ join\(matrix\.files, ' '\) \}\}$/m);
-  assert.match(panel, /^          runner: node tools\/test-runner\/run\.mjs --$/m);
+  assert.match(panel, /^          args: --test-concurrency=2 --test-reporter=\.\/tools\/pr-automation\/file-durations-reporter\.mjs --test-reporter-destination=\.artifacts\/file-durations\.json \$\{\{ join\(matrix\.files, ' '\) \}\}$/m);
   for (const step of ['pnpm install --frozen-lockfile', 'cmake --build .artifacts/mesh-supervisor --config Release', 'corepack install']) assert.ok(panel.includes(step), step);
   assert.match(panel, /XRB_TEST_MESH_SUPERVISOR:/);
   // Scratch on the OS drive stalled Chrome's profile writes for seconds and failed a different browser test each run.
   assert.match(panel, /^          XRB_TEST_ROOT: \$\{\{ runner\.temp \}\}\/control-panel$/m);
-  assert.ok(job('node').includes("run: pnpm -r --no-bail --if-present --filter '!@xr-build/control-panel' --filter '!@xr-build/panel-bootstrap' test"));
+  assert.ok(job('node').includes('args: pnpm -r --no-bail --if-present --filter !@xr-build/control-panel --filter !@xr-build/panel-bootstrap test'));
+});
+
+// Intent: the planner balances groups by a measured duration map, and the nightly footprints name the modules a browser
+// test's page was served and cover the node and embedded test files.
+test('the planner reads the committed duration map, and every control-panel group uploads the durations it measured', () => {
+  assert.match(job('plan'), /^        with:\n(?:          #.*\n)*          durations: \.delivery\/control-panel-durations\.json$/m);
+  const map = JSON.parse(readFileSync(new URL('../../.delivery/control-panel-durations.json', import.meta.url), 'utf8'));
+  for (const [file, seconds] of Object.entries(map)) {
+    assert.ok(existsSync(new URL(`../../${file}`, import.meta.url)), `${file} is in the duration map but is not a file`);
+    assert.ok(seconds > 0, `${file} has no duration`);
+  }
+  assert.equal(config.durations, undefined, 'the inline durations would be replaced by the map');
+  assert.match(job('control-panel'), /^          name: control-panel-durations-\$\{\{ matrix\.group \}\}\n          path: \.artifacts\/file-durations\.json$/m);
+});
+
+test('the nightly records the modules each browser test was served, and footprints the node and embedded test files', () => {
+  const panel = job('control-panel');
+  assert.match(panel, /^          runner: \$\{\{ github\.event_name == 'schedule' && format\('node tools\/pr-automation\/served-modules\.mjs \{0\}\/served-modules\.json -- node tools\/test-runner\/run\.mjs --', runner\.temp\) \|\| 'node tools\/test-runner\/run\.mjs --' \}\}$/m);
+  assert.match(panel, /^          browser-modules: \$\{\{ github\.event_name == 'schedule' && format\('\{0\}\/served-modules\.json', runner\.temp\) \|\| '' \}\}$/m);
+  for (const name of ['node', 'embedded']) {
+    assert.match(job(name), /^          runner: node tools\/pr-automation\/footprint-command\.mjs$/m, name);
+    assert.match(job(name), /^          footprints: \$\{\{ github\.event_name == 'schedule' && 'true' \|\| 'false' \}\}$/m, name);
+  }
+  // A failing node or embedded run still uploads its footprint parts; only the control-panel groups gate the merged map.
+  assert.match(job('footprints'), /^    needs: \[control-panel, node, embedded\]$/m);
+  assert.match(job('footprints'), /needs\.control-panel\.result == 'success'/);
 });
 
 // Each group holds many files; the timeout bounds one hung file rather than a normal run.
@@ -193,8 +218,8 @@ test('control-panel groups are time-bounded so a hung test file cannot hold a ru
 
 test('panel-bootstrap runs alone before the recursive run, which still reports when it fails', () => {
   const node = job('node');
-  const alone = node.indexOf("      - id: panel-bootstrap\n        run: pnpm --filter @xr-build/panel-bootstrap test\n");
-  const recursive = node.indexOf("      - if: success() || steps.panel-bootstrap.outcome == 'failure'\n        run: pnpm -r --no-bail");
+  const alone = node.indexOf("      - id: panel-bootstrap\n        uses: timurproko/MyWorkflows/actions/ci-record@main\n        with:\n          job: node\n          group: panel-bootstrap\n          args: pnpm --filter @xr-build/panel-bootstrap test\n");
+  const recursive = node.indexOf("      - if: success() || steps.panel-bootstrap.outcome == 'failure'\n        uses: timurproko/MyWorkflows/actions/ci-record@main");
   assert.ok(alone >= 0, 'panel-bootstrap has its own step');
   assert.ok(recursive > alone, 'the recursive run follows it and also runs after a panel-bootstrap failure');
   assert.ok(node.indexOf('- run: corepack install') < alone, 'Corepack is ready before the timed suite');
@@ -225,7 +250,7 @@ test('public build runs on drafts and docs-only PRs with only its dev-entry fixt
 });
 
 test('Node CI prepares the pinned Corepack manager before timed fixtures', () => {
-  for (const [name, command] of [['node', 'run: pnpm --filter @xr-build/panel-bootstrap test'], ['node', 'run: pnpm -r --no-bail'], ['control-panel', 'uses: timurproko/MyWorkflows/actions/ci-record@main']]) {
+  for (const [name, command] of [['node', 'args: pnpm --filter @xr-build/panel-bootstrap test'], ['node', 'args: pnpm -r --no-bail'], ['control-panel', 'uses: timurproko/MyWorkflows/actions/ci-record@main']]) {
     const steps = job(name);
     const bootstrap = steps.indexOf('- run: corepack install');
     const suites = steps.indexOf(command);
@@ -247,7 +272,7 @@ test('the embedded suite is selected by every path that selects the Node suite, 
   for (const command of ['pnpm install --frozen-lockfile --ignore-scripts', 'pnpm check:types', 'pnpm test:embedded --workspace=.artifacts/embedded-boundary-ci', 'test/native-build.fixture.ts']) assert.ok(job('embedded').includes(command), command);
   for (const file of ['service-artifacts', 'package-staging', 'project-provider-settings', 'cache-maintenance']) assert.doesNotMatch(job('embedded'), new RegExp(`${file}\\.test\\.ts`));
   assert.doesNotMatch(job('embedded'), /fetch-deps\.mjs|--open|--core-only|lfs: true|secrets\./);
-  assert.match(job('embedded'), /\$env:XRB_TEST_BROWSER = \$browser[\s\S]*pnpm test:embedded/);
+  assert.match(job('embedded'), /XRB_TEST_BROWSER=\$browser" >> \$env:GITHUB_ENV[\s\S]*pnpm test:embedded/);
   const debugOwner = JSON.parse(readFileSync(new URL('../../embedded/plugins/debug/package.json', import.meta.url), 'utf8'));
   const handOwner = JSON.parse(readFileSync(new URL('../../embedded/plugins/input-hands/package.json', import.meta.url), 'utf8'));
   for (const owner of [debugOwner, handOwner]) assert.match(owner.scripts.test, /test\/\*\.test\.ts/, 'moved suites remain in the explicit embedded lane');

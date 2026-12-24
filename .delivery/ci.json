@@ -15,7 +15,6 @@
     "packages/control-panel/test/helpers/**",
     ".delivery/ci.json"
   ],
-  "durations": {},
   "jobs": {
     "names": {
       "name": "Name guard",
