@@ -8,10 +8,13 @@ const packager = (name: string, label: string, target?: 'webxr') => ({ name, lab
   identityFields: [{ key: 'title', label: 'Title', kind: 'text', required: true }, { key: 'version', label: 'Version', kind: 'version', required: true }],
   validate: () => [], build: async () => { throw new Error('fixture: no build'); } });
 
+/** The tabs Desktop shows in this fixture with a native Hands preset. */
+const DESKTOP = 'general,mouse,hands,render';
+
 // Reported bug: with Station on Build, a reload or a panel restart showed the Runtime card with Hands and Render (and
-// Debug) until the plugin list arrived, then dropped them to Runtime and Mouse. Station pairs with Browser on Run, and a
-// preset whose hands run only natively has no Hands there, so Runtime and Mouse are the card's tabs from the first frame:
-// while the plugin list is still on its way, and when the restarting panel refuses to read it.
+// Debug) until the plugin list arrived, then dropped some of them. Build has its own platform and Station runs as Desktop, so
+// Desktop's tabs are the card's tabs from the first frame: while the plugin list is still on its way, and when the restarting
+// panel refuses to read it.
 test('the Runtime card keeps its tabs while the plugin list is still loading or refused', { skip: !process.env.XRB_TEST_BROWSER, timeout: 120000 }, async t => {
   const f = await componentSettingsFixture(t), client = runSettingsClient(f.server.url);
   f.server.panel.packagers = { found: [{ dir: f.core, packager: packager('headset', 'Headset', 'webxr') as any }, { dir: f.core, packager: packager('station', 'Station') as any }], problems: [] };
@@ -49,14 +52,13 @@ test('the Runtime card keeps its tabs while the plugin list is still loading or 
     await until(`document.body.dataset.panelLoaded !== undefined && !!document.querySelector('.platform-options [data-choice="host:station"]')`, 'Build offers Station');
     await evaluate(`document.querySelector('.platform-options [data-choice="host:station"]').click()`);
     await until(`${station} && document.body.dataset.panelLoaded !== undefined`, 'Station is chosen');
-    // The press saves the Run slot (Browser) and then the build target; a reload before both land would undo it.
+    // The press saves the build target only; a reload before it lands would undo it.
     const id = await evaluate(`document.querySelector('.proj.selected')?.dataset.id`) as string;
     let saved = '';
     for (let i = 0; i < 100 && (saved = `${(await client.view(id)).platform} ${(await f.get(id)).manifest.platform}`) !== 'browser station'; i++) await sleep(50);
-    assert.equal(saved, 'browser station', 'Station on Build is saved with Browser as the Run slot');
-    // The press redraws the card once its slot is saved.
-    for (let i = 0; i < 100 && await tabs() !== 'general,mouse'; i++) await sleep(50);
-    assert.equal(await tabs(), 'general,mouse', 'Station on Build: the Browser Run tabs with a native-only Hands preset');
+    assert.equal(saved, 'browser station', 'Station on Build is saved as the build target and leaves the Run platform alone');
+    for (let i = 0; i < 100 && await tabs() !== DESKTOP; i++) await sleep(50);
+    assert.equal(await tabs(), DESKTOP, 'Station on Build: Desktop\'s tabs');
 
     // Reload while the plugin list is on its way: the card draws the same tabs before and after it arrives.
     await evaluate(`localStorage.setItem('plugins', 'hold')`);
@@ -68,16 +70,16 @@ test('the Runtime card keeps its tabs while the plugin list is still loading or 
       await sleep(50);
     }
     assert.equal(await evaluate(`document.body.dataset.panelLoaded`), undefined, 'the plugin list was still held while the card was read');
-    assert.deepEqual([...whileLoading], ['general,mouse'], 'tabs drawn before the plugin list arrived');
+    assert.deepEqual([...whileLoading], [DESKTOP], 'tabs drawn before the plugin list arrived');
     await evaluate(`localStorage.removeItem('plugins'); window.__releasePlugins()`);
     await until(`document.body.dataset.panelLoaded !== undefined`, 'the plugin list arrived');
-    assert.equal(await tabs(), 'general,mouse', 'tabs after the plugin list arrived');
+    assert.equal(await tabs(), DESKTOP, 'tabs after the plugin list arrived');
 
     // Reload while the restarting panel refuses the plugin list: the last known list keeps the same tabs.
     await evaluate(`localStorage.setItem('plugins', 'refuse')`);
     await open();
     await until(`document.body.dataset.panelLoaded !== undefined && ${station}`, 'the page loaded without a plugin list');
-    assert.equal(await tabs(), 'general,mouse', 'tabs with the plugin list refused');
+    assert.equal(await tabs(), DESKTOP, 'tabs with the plugin list refused');
     await evaluate(`localStorage.removeItem('plugins')`);
   });
 });

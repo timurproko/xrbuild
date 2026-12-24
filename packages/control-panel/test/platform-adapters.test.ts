@@ -23,7 +23,7 @@ function world(storage: Record<string, string> = {}, ids = ['a']) {
     slot: (id: string) => store.get(SLOT(id)) ?? null,
     mapping: () => PLATFORM_SLOT_MAPPING,
     project: (id: string) => projects.get(id) ?? null,
-    facts: (p: any) => ({ id: p.id, kind: 'app', current: p.current, publishShown: true, headsetChoices: ['webxr:headset'],
+    facts: (p: any) => ({ id: p.id, kind: 'app', current: p.current, saved: p.built ?? 'host:', publishShown: true, headsetChoices: ['webxr:headset'],
       options: { display: ['host:', 'webxr:'], build: ['host:', 'host:station', 'webxr:headset'] } }),
     run: () => run, jobs: () => [],
     render: (id: string) => trace.push(['render', id]),
@@ -51,7 +51,7 @@ function world(storage: Record<string, string> = {}, ids = ['a']) {
     const request = requests.shift();
     assert.ok(request, 'a request is open');
     if (outcome === 'ok') {
-      if (request.kind === 'write' || request.kind === 'rebase') { const p = projects.get(request.id)!; p.saved = request.choice; p.current = request.choice; store.set(SLOT(request.id), platformSlotFor(request.choice, request.surface, PLATFORM_SLOT_MAPPING)!); }
+      if (request.kind === 'write' || request.kind === 'rebase') { const p = projects.get(request.id)!; p.saved = request.choice; p.current = request.choice; if (request.surface === 'build') p.built = request.choice; else store.set(SLOT(request.id), platformSlotFor(request.choice, request.surface, PLATFORM_SLOT_MAPPING)!); }
       request.resolve(value);
     } else request.reject(outcome);
     await flush();
@@ -63,24 +63,26 @@ function world(storage: Record<string, string> = {}, ids = ['a']) {
     setRun: (r: any) => { run = r; }, layout: () => layout };
 }
 
-test('rapid presses: one write at a time, the newest queued choice is written next and settles every queued press', async () => {
-  const w = world({ [SLOT('a')]: 'desktop', 'panel.surface': 'display' });
+test('rapid presses: one write at a time per surface, the newest queued choice is written next and settles every queued press', async () => {
+  const w = world({ [SLOT('a')]: 'desktop', 'panel.surface': 'build' });
   const settled: unknown[] = [];
   const press = (surface: string, choice: string) => w.platform.press(w.project(), surface, choice).then(() => settled.push(choice));
-  void press('display', 'webxr:'); void press('build', 'host:station'); void press('build', 'webxr:headset');
+  void press('build', 'host:station'); void press('build', 'webxr:headset'); void press('display', 'webxr:');
   await flush();
-  assert.deepEqual(w.trace.filter(t => (t as any)[0] !== 'render'), [['preview', 'a', 'webxr:'], ['preview', 'a', 'host:station'], ['preview', 'a', 'webxr:headset'], ['write', 'a', 'webxr:', 'display']],
-    'every press previews at once; only the first starts a write');
-  assert.equal(w.slot('a'), 'headset', 'the slot follows the newest press at once');
+  assert.deepEqual(w.trace.filter(t => (t as any)[0] !== 'render'), [['preview', 'a', 'host:station'], ['preview', 'a', 'webxr:headset'], ['write', 'a', 'host:station', 'build']],
+    'both Build presses preview at once; only the first starts a write; the Run press waits, as the queue holds one surface');
+  assert.equal(w.slot('a'), 'desktop', 'a Build press leaves Run\'s slot');
   assert.equal(w.platform.saving('a'), true); assert.equal(w.platform.pendingChoice('a'), 'webxr:headset');
   let idle = false; void w.platform.settled('a').then(() => { idle = true; });
   await w.settle('ok');
-  assert.deepEqual(w.requests.map(r => [r.kind, r.choice]), [['write', 'webxr:headset']], 'the queued newest choice is written next');
+  assert.deepEqual(w.requests.map(r => [r.kind, r.choice, r.surface]), [['write', 'webxr:headset', 'build']], 'the queued newest choice is written next');
   assert.equal(idle, false, 'busy until the queued write lands');
   await w.settle('ok');
-  assert.equal(idle, true); assert.equal(w.platform.saving('a'), false); assert.equal(w.platform.pendingChoice('a'), null);
-  assert.deepEqual(settled, ['webxr:', 'host:station', 'webxr:headset']);
-  assert.equal(w.slot('a'), 'headset', 'the saved newest press keeps its slot');
+  assert.deepEqual(w.requests.map(r => [r.kind, r.choice, r.surface]), [['write', 'webxr:', 'display']], 'the Run press writes once the Build writes landed');
+  assert.equal(w.slot('a'), 'alt', 'the Run press is the slot');
+  await w.settle('ok');
+  assert.equal(w.platform.saving('a'), false); assert.equal(w.platform.pendingChoice('a'), null);
+  assert.deepEqual(settled, ['host:station', 'webxr:headset', 'webxr:']);
   assert.deepEqual(w.platform.states().saves, { writes: {} });
 });
 
@@ -137,7 +139,7 @@ test('independent projects write in parallel and each completion settles only it
 test('a surface switch shows that surface\'s platform and saves nothing', async () => {
   const w = world({ [SLOT('a')]: 'alt', 'panel.surface': 'display' });
   await w.platform.switchSurface(w.project(), 'build');
-  assert.equal(w.store.get('panel.surface'), 'build'); assert.equal(w.project().current, 'host:station'); assert.equal(w.project().saved, 'host:');
+  assert.equal(w.store.get('panel.surface'), 'build'); assert.equal(w.project().current, 'host:', 'Build shows its own platform, not the Station Run\'s Browser pairs with'); assert.equal(w.project().saved, 'host:');
   assert.deepEqual(w.requests, []); assert.equal(w.slot(), 'alt');
 });
 

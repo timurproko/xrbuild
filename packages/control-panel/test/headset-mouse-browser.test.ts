@@ -46,9 +46,9 @@ test('Build on a WebXR platform (Headset) hides MOUSE; Desktop, Station and Run 
     // Build on Station (host target) and on Desktop: MOUSE is there.
     await choose(undefined, 'station');
     await open('build');
-    // Station shares the Browser slot: Settings read Browser's Run sections (Browser has no Render settings).
+    // Station packages Desktop's values, so Build shows Desktop's sections.
     const host = ['display', 'mouse', 'hands', 'render'];
-    assert.deepEqual(await sections(), { tabs: ['display', 'mouse', 'hands'], stacked: ['general', 'mouse', 'hands'] }, 'Station keeps MOUSE');
+    assert.deepEqual(await sections(), { tabs: host, stacked: ['general', 'mouse', 'hands', 'render'] }, 'Station keeps MOUSE');
     await choose(undefined, undefined);
     await open('build');
     assert.deepEqual((await sections()).tabs, host, 'Desktop keeps MOUSE');
@@ -59,9 +59,9 @@ test('Build on a WebXR platform (Headset) hides MOUSE; Desktop, Station and Run 
   });
 });
 
-// Run, Publish and Build share the selected platform slot, so picking Headset on Build also limits Run and Publish
-// to the Runtime tab for Headset inputs.
-test('RUN, PUBLISH and BUILD show the same Settings sections, in any order', { skip: !process.env.XRB_TEST_BROWSER, timeout: 90000 }, async t => {
+// Build has its own platform: Headset on Build limits Build to the Runtime tab, Station on Build shows Desktop's sections,
+// and Run and Publish keep the sections of the Run platform.
+test('BUILD shows the sections of its own platform; RUN and PUBLISH keep the Run platform\'s, in any order', { skip: !process.env.XRB_TEST_BROWSER, timeout: 90000 }, async t => {
   const f = await componentSettingsFixture(t);
   f.server.panel.packagers = { found: [{ dir: f.core, packager: packager('headset', 'Headset', 'webxr') as any, run: HEADSET_DECLARATION }, { dir: f.core, packager: packager('station', 'Station') as any }], problems: [] };
   f.server.panel.publishers = { found: [{ dir: f.workspace, publisher: { name: 'fixture', origin: 'https://example.test', routePrefix: 'apps', validate: () => [],
@@ -88,18 +88,20 @@ test('RUN, PUBLISH and BUILD show the same Settings sections, in any order', { s
       assert.deepEqual(await view(), { tabs, gear: tabs.includes('hands') }, message);
       assert.ok(await evaluate(`document.querySelector('.component-settings-card + .app-settings-card')?.getClientRects().length`), message);
     };
-    const full = ['display', 'mouse', 'hands', 'render'], station = ['display', 'mouse', 'hands'];
+    const full = ['display', 'mouse', 'hands', 'render'];
     await tab('display'); await settled(full, 'RUN');
+    // A Run platform nobody has chosen follows the app's saved platform, which Build changes; choosing it pins Run.
+    const pinned = await evaluate(`fetch('/api/projects/launcher/active-run-slot').then(r => r.json()).then(slot => fetch('/api/projects/launcher/active-run-slot', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ platform: 'desktop', revision: slot.revision }) })).then(r => r.status)`);
+    assert.equal(pinned, 200, 'Run is pinned to Desktop');
     const headset = ['display'];
     await tab('publish'); await settled(full, 'RUN -> PUBLISH: the same sections');
     await tab('build'); await platform('webxr:headset'); await settled(headset, 'BUILD (Headset): Runtime only; no Mouse or Hands');
-    await tab('publish'); await settled(headset, 'BUILD (Headset) -> PUBLISH: Headset sections');
-    await tab('build'); await until(`!!document.querySelector('[data-choice="webxr:headset"][aria-pressed="true"]')`, 'Build gets Headset back');
+    await tab('publish'); await settled(full, 'BUILD (Headset) -> PUBLISH: Publish follows Run, not Build');
+    await tab('build'); await until(`!!document.querySelector('[data-choice="webxr:headset"][aria-pressed="true"]')`, 'Build keeps Headset');
     await settled(headset, 'PUBLISH -> BUILD: Headset again');
-    await tab('display'); await until(`!!document.querySelector('[data-choice="webxr:headset"][aria-pressed="true"]')`, 'Run follows the Headset slot');
-    await settled(headset, 'BUILD (Headset) -> RUN: Headset sections');
-    await tab('build'); await platform('host:station'); await settled(station, 'BUILD (Station): the Browser sections');
-    await tab('display'); await settled(station, 'BUILD (Station) -> RUN: the Browser sections');
-    await tab('publish'); await settled(station, 'BUILD (Station) -> PUBLISH: the Browser sections');
+    await tab('display'); await settled(full, 'BUILD (Headset) -> RUN: Run keeps its own sections');
+    await tab('build'); await platform('host:station'); await settled(full, 'BUILD (Station): Desktop\'s sections');
+    await tab('display'); await settled(full, 'BUILD (Station) -> RUN: Run keeps its own sections');
+    await tab('publish'); await settled(full, 'BUILD (Station) -> PUBLISH: the same sections');
   });
 });

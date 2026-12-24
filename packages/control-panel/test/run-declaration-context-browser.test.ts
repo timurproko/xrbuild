@@ -41,7 +41,10 @@ test('a field declared for the Build tab shows in General on Build and not on Ru
     const shown = () => evaluate(`!!document.querySelector('#component-settings [data-settings-key="general"] #act-headset-buildCheck')`);
     assert.equal(await shown(), false, 'Run: the Build-only field is not shown');
     await evaluate(`document.querySelector('[data-surface="build"]').click()`);
-    await until(`document.querySelector('[data-surface="build"]').getAttribute('aria-selected')==='true' && !!document.querySelector('#component-settings [name="headsetInputs"]')`);
+    // Build has its own platform: Headset on Run does not make it Headset on Build.
+    await until(`document.querySelector('[data-surface="build"]').getAttribute('aria-selected')==='true' && !!document.querySelector('[data-choice="webxr:headset"]')`);
+    await evaluate(`document.querySelector('[data-choice="webxr:headset"]').click()`);
+    await until(`!!document.querySelector('#component-settings [name="headsetInputs"]')`);
     await until(`!!document.querySelector('#component-settings [data-settings-key="general"] #act-headset-buildCheck')`);
     assert.equal(await shown(), true, 'Build: the Build-only field is shown');
   });

@@ -283,25 +283,31 @@ Settings SHALL hide feature sections and rows that are inapplicable to the curre
 - **WHEN** Mouse or Hands is not applicable to the effective input or platform
 - **THEN** its settings tab is absent with no not-applicable state, and a formerly selected hidden tab is not restored on reload without being selected again
 
-### Requirement: Run and Build share the selected platform slot
+### Requirement: Run and Build choose their platform separately
 
-The panel SHALL retain the existing selection slot behavior between Run and Build, including Desktop, Headset and the Browser/Station slot. Lower Settings SHALL read the active Run platform, not the package target or a Build-only fallback. Preset operations SHALL NOT select a slot.
+Run SHALL keep the selected slot (Desktop, Headset, or Browser). Build SHALL keep the app's own build target (Desktop, Station, Headset). Neither choice SHALL change the other. Lower Settings SHALL read the Run platform on Run and Publish, and on Build the platform the build target runs as. Preset operations SHALL NOT select a platform.
 
 #### Scenario: Switch surface after choosing a platform
-- **WHEN** the person selects Headset on Run or Station on Build, then switches surface
-- **THEN** the workflow card shows its corresponding target while lower Settings uses the current Run platform from its first frame and after reload
+- **WHEN** the person selects Browser on Run and Station on Build, then switches surface and reloads
+- **THEN** Run still shows Browser and Build still shows Station
+- **AND** the Run platform is not saved by the Build choice, and the build target is not saved by the Run choice
+
+#### Scenario: Build shows the Desktop tabs for Station
+- **WHEN** Station or Desktop is the build target while Run is on Browser
+- **THEN** the Runtime card on Build shows Desktop's tabs, including Debug, Render and Hands, from its first frame and after reload
+- **AND** an edit there is saved to Desktop's values, and Build and Export package them with the Debug overlay
 
 #### Scenario: A surface does not offer the slot's platform
-- **WHEN** the selected slot is not offered on a surface
-- **THEN** that card's fallback does not change the stored slot or the Run preset list
+- **WHEN** the saved build target is not offered on Build
+- **THEN** Build shows its first platform without changing the saved Run platform or the Run preset list
 
 #### Scenario: Saving the platform fails
 - **WHEN** a platform save is refused
 - **THEN** cards and Settings return to the accepted platform and do not leave a menu bound to the refused choice
 
 #### Scenario: Browser settings with a Station target
-- **WHEN** the active Run slot is Browser and the paired Build target is Station, including after reload
-- **THEN** Build and Export admit Browser intent and validate their delivery projection independently, and lower Settings still shows Browser's values and presets
+- **WHEN** the active Run slot is Browser and the build target is Station, including after reload
+- **THEN** Run shows and starts Browser's values and presets, and Build and Export admit Desktop's values as their own Build view shows them
 
 #### Scenario: Headset slot on Publish
 - **WHEN** Headset is the saved active Run platform and the person switches to Publish or publishes from a second client
@@ -372,8 +378,9 @@ Checked declarations and explicit observations SHALL produce deterministic field
 Run save and platform-slot state SHALL expose deterministic data/event transitions with explicit effects. Selected-slot and order queues SHALL preserve confirmed state, pending intent, press/surface-switch identity and rollback ownership. Stale completions SHALL NOT replace newer choices or another project's state. No-op order changes SHALL emit no write.
 
 #### Scenario: Failed press followed by a surface switch
-- **WHEN** a platform press is followed by a surface switch and its save fails without a newer platform press
-- **THEN** the shared slot rolls back to the last confirmed choice on both surfaces and the failed choice cannot be saved again merely by returning to Run
+- **WHEN** a Run platform press is followed by a surface switch and its save fails without a newer platform press
+- **THEN** the Run slot rolls back to the last confirmed choice and the failed choice cannot be saved again merely by returning to Run
+- **AND** a failed Build press puts back no Run slot
 
 #### Scenario: Newer press and stale failure
 - **WHEN** a newer platform press occurs before an older save failure completes
@@ -390,6 +397,10 @@ Run save and platform-slot state SHALL expose deterministic data/event transitio
 #### Scenario: Cross-surface order saves
 - **WHEN** quick order changes occur across Run and Build with interleaved success, failure and refreshed layout events
 - **THEN** their data-only transition trace retains one consistent shared order and ignores stale receipts without affecting selected-slot state
+
+#### Scenario: Presses on both surfaces
+- **WHEN** a Run press is followed by a Build press while the first save is pending
+- **THEN** the Build press is saved after the first lands, and neither choice replaces the other
 
 ### Requirement: Existing Run state loads without migration writes
 

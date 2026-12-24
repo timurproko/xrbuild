@@ -9,7 +9,9 @@ export function runPlatformChoiceOn(platform: RunPlatform, surface?: Surface, ma
 export function runPlatformOn(choice: string, surface?: Surface, mapping?: PlatformSlotMapping): RunPlatform | null;
 export function runPlatformSeed(choice: string): RunPlatform;
 export function runSettingsChoice(manifest: Pick<Manifest, 'target' | 'platform'>, platform: RunPlatform): string;
-export function deliveryChoice(manifest: Pick<Manifest, 'target' | 'platform'>, platform: RunPlatform): string;
+export function buildChoice(manifest: Pick<Manifest, 'target' | 'platform'>): string;
+export function buildPlatformOf(choice: string): RunPlatform;
+export function buildPlatform(manifest: Pick<Manifest, 'target' | 'platform'>): RunPlatform;
 export function applicableValues(platform: RunPlatform, target: string, values: PortableRunValues, takesHand: boolean): PortableRunValues;
 export function manifestOn(manifest: Manifest, choice: string): Manifest;
 export function effectivePortableValues<T extends PortableRunValues>(values: T, known?: readonly string[] | null): T;

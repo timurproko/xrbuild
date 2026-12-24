@@ -17,7 +17,8 @@ export async function storeDebugLayouts(workspace: string, more: object[] = []):
 export async function withReceipt(origin: string, method: string, route: string, body?: object): Promise<object | undefined> {
   const app = method === 'POST' ? /^\/api\/projects\/[^/]+(?=\/(?:publish|package|export-source)$)/.exec(route)?.[0] : undefined;
   if (!app) return body;
-  const response = await fetch(new URL(`${app}/portable-run`, origin));
+  // Build and Export package the Build platform's values, so their receipt comes from the Build view, not Run's.
+  const response = await fetch(new URL(`${app}/portable-run${/\/(?:package|export-source)$/.test(route) ? '/build' : ''}`, origin));
   return { receipt: response.ok ? (await response.json() as any).receipt : { platform: 'desktop', revision: '0'.repeat(64) }, ...body };
 }
 /** Stored Debug layouts as a package takes them: admitted once, with the files they need offline. */
@@ -37,11 +38,13 @@ export function runSettingsClient(url: string) {
   const at = (id: string, rest: string) => `/api/projects/${encodeURIComponent(id)}/${rest}`;
   const ok = async (method: string, route: string, body?: unknown) => { const reply = await request(method, route, body); if (reply.status !== 200) throw new Error(`${method} ${route}: ${reply.status} ${JSON.stringify(reply.json)}`); return reply.json; };
   const view = (id: string) => ok('GET', at(id, 'portable-run'));
+  /** The Build side's view: Build and Export package this platform's values, and its receipt admits them. */
+  const buildView = (id: string) => ok('GET', at(id, 'portable-run/build'));
   return {
-    request, view,
+    request, view, buildView,
     /** Run, preview, publish, package or export with the current receipt. */
     act: async (id: string, action: string, body: object = {}): Promise<RunReply> => {
-      const current = await request('GET', at(id, 'portable-run'));
+      const current = await request('GET', at(id, /^(?:package|export-source)$/.test(action) ? 'portable-run/build' : 'portable-run'));
       return current.status === 200 ? request('POST', at(id, action), { receipt: current.json.receipt, ...body }) : current;
     },
     /** Replace the app's whole saved choice on its current platform. */

@@ -3,7 +3,7 @@
 // saves nothing; a device, provider or library that is gone refuses the operation instead of being replaced.
 import { createHash } from 'node:crypto';
 import { handAvailability } from '../ui/hand-availability.js';
-import { applicableValues, deliveryChoice, effectivePortableValues, logicalDisplay, manifestOn, matchingPortablePreset, projectPortableValues, runPlatformChoiceOn, runSettingsChoice } from '../ui/portable-run-adapter.js';
+import { applicableValues, buildChoice, buildPlatform, effectivePortableValues, logicalDisplay, manifestOn, matchingPortablePreset, projectPortableValues, runPlatformChoiceOn, runSettingsChoice } from '../ui/portable-run-adapter.js';
 import { platformChoiceOf, selectPlatform } from '../ui/platform-choice.js';
 import type { RunRegistry } from '../ui/run-model.js';
 import { composeDebugLayouts, type DebugOperationState } from './debug-layouts.ts';
@@ -57,16 +57,19 @@ const authoredDefaults = ({ project, manifest: m }: { project: Project; manifest
 
 const takesHand = (m: Manifest) => !!selectionOf(m).inputs?.includes('hand');
 
-async function readOnce(sources: RunOperationSources): Promise<RunIntent> {
+/** Which saved platform an admission reads: the app's Run platform, or the one Build and Export package. */
+export type RunSurface = 'run' | 'build';
+
+async function readOnce(sources: RunOperationSources, surface: RunSurface): Promise<RunIntent> {
   const { core, workspace } = sources, { scope, key, project } = await sources.app(), manifest = project.manifest;
   if (!manifest) throw new HttpError(409, 'The app needs a valid manifest');
-  const slot = await readActiveRunSlot(workspace, scope, runSlotSeed(manifest)), { platform } = slot;
+  const slot = await readActiveRunSlot(workspace, scope, runSlotSeed(manifest)), platform = surface === 'build' ? buildPlatform(manifest) : slot.platform;
   const working = await readPortableRunWorkingCopy(workspace, scope), library = await readPortableRunLibrary(core, workspace), local = await readRunLocalSettings(workspace, scope);
   const entry = working.entries[platform], values: PortableRunValues = entry?.values ?? {}, references: ReferenceRevisions = {};
   const host = values as PortableRunValuesByPlatform['desktop'];
   let hands: OperationHands | null | undefined, debug: DebugOperationState | null = null, binding: MonitorBinding | undefined;
   if (platform !== 'headset') {
-    const delivered = [runSettingsChoice(manifest, platform), deliveryChoice(manifest, platform)].map(choice => manifestOn(manifest, choice));
+    const delivered = (surface === 'build' ? [buildChoice(manifest)] : [runSettingsChoice(manifest, platform)]).map(choice => manifestOn(manifest, choice));
     if (host.general?.inputs?.includes('hand') || delivered.some(takesHand)) {
       hands = await resolveOperationHands(core, workspace, host.hands?.presetId);
       // A missing preset stays missing whatever else its library holds.
@@ -81,17 +84,17 @@ async function readOnce(sources: RunOperationSources): Promise<RunIntent> {
   }
   const known = debug ? debug.layouts.map(layout => layout.id) : null, presets = library.lists[platform] as PortableRunPreset[];
   const match = matchingPortablePreset(presets, values, entry?.previousPresetId, known);
-  const revision = digest(['run-settings-receipt/v1', key, platform, slot.revision, working.revision, library.revision, local.revision, authoredDefaults({ project, manifest }), references, binding?.targetKey ?? null]);
+  const revision = digest(['run-settings-receipt/v1', key, surface, platform, surface === 'build' ? buildChoice(manifest) : slot.revision, working.revision, library.revision, local.revision, authoredDefaults({ project, manifest }), references, binding?.targetKey ?? null]);
   return { key, project, manifest, platform, revision, slotRevision: slot.revision, workingRevision: working.revision, libraryRevision: library.revision, localRevision: local.revision, references,
     values, effective: effectivePortableValues(values, known), ...(entry?.previousPresetId ? { previousPresetId: entry.previousPresetId } : {}),
     presets, choice: match ? { kind: 'preset', id: match.id, name: match.name } : { kind: 'custom' }, overlayEnabled: local.debugOverlayEnabled, hands, debug, ...(binding ? { binding } : {}) };
 }
 const stale = () => new HttpError(409, 'The app\'s Run settings changed since they were shown; reload them and try again', { stale: 'run-settings' });
 /** The stores have no common lock: only two equal reads in a row are one state. */
-async function readRunIntent(sources: RunOperationSources): Promise<RunIntent> {
-  let last = await readOnce(sources);
+async function readRunIntent(sources: RunOperationSources, surface: RunSurface): Promise<RunIntent> {
+  let last = await readOnce(sources, surface);
   for (let attempt = 0; attempt < 3; attempt++) {
-    const next = await readOnce(sources);
+    const next = await readOnce(sources, surface);
     if (next.revision === last.revision) return next;
     last = next;
   }
@@ -131,7 +134,7 @@ const unavailable = (label: string, reason: string, field: string) => new HttpEr
 /** Where an operation executes: a native host, or a browser page. */
 const runsNative = (operation: RunOperation, target: string) => operation === 'native-run' || (operation === 'build' || operation === 'export') && target.startsWith('host:');
 function targetOf(intent: Pick<RunIntent, 'manifest' | 'platform'>, operation: RunOperation): string {
-  if (operation === 'build' || operation === 'export') return deliveryChoice(intent.manifest, intent.platform);
+  if (operation === 'build' || operation === 'export') return buildChoice(intent.manifest);
   if (operation === 'publish') return intent.platform === 'headset' ? runPlatformChoiceOn('headset', 'publish')! : 'webxr:';
   return runSettingsChoice(intent.manifest, intent.platform);
 }
@@ -217,10 +220,10 @@ export interface RunSettingsView {
   /** Why the selected values cannot run now, per field. They stay selected. */
   problems: Array<{ field: string; message: string }>;
 }
-export async function readRunIntentView(sources: RunOperationSources): Promise<RunSettingsView> {
-  const intent = await readRunIntent(sources), { platform, values } = intent, problems: RunSettingsView['problems'] = [];
+export async function readRunIntentView(sources: RunOperationSources, surface: RunSurface = 'run'): Promise<RunSettingsView> {
+  const intent = await readRunIntent(sources, surface), { platform, values } = intent, problems: RunSettingsView['problems'] = [];
   const host = values as PortableRunValuesByPlatform['desktop'], own = manifestOn(intent.manifest, runSettingsChoice(intent.manifest, platform)), selection = selectionOf(own);
-  await resolveOperation(sources, intent, platform === 'desktop' ? 'native-run' : platform === 'browser' ? 'browser-preview' : 'publish', async (field, work) => {
+  await resolveOperation(sources, intent, surface === 'build' ? 'build' : platform === 'desktop' ? 'native-run' : platform === 'browser' ? 'browser-preview' : 'publish', async (field, work) => {
     try { return await work(); } catch (error) { if (!(error instanceof HttpError)) throw error; problems.push({ field, message: error.message }); return undefined; }
   });
   const slot = host.general?.monitor, layouts = host.debug?.layoutIds ?? [], { debug } = intent;
@@ -253,7 +256,7 @@ const throwing: Check = async (_field, work) => work();
  * current settings once. The result is detached and frozen, so no later edit or deletion reaches it.
  */
 export async function captureRunOperation(sources: RunOperationSources, operation: RunOperation, receipt?: RunSettingsReceipt): Promise<AdmittedRunSettings> {
-  const intent = await readRunIntent(sources), { platform } = intent;
+  const intent = await readRunIntent(sources, operation === 'build' || operation === 'export' ? 'build' : 'run'), { platform } = intent;
   if (receipt && (receipt.platform !== platform || receipt.revision !== intent.revision)) throw stale();
   if (operation === 'native-run' || operation === 'browser-preview') {
     if (platform === 'headset') throw new HttpError(409, 'Running on a headset is not supported yet. Build a package instead.');

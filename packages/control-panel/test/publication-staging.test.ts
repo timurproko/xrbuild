@@ -48,9 +48,11 @@ function publisher(f: Awaited<ReturnType<typeof fixture>>, publish: Publish, rel
     ...(releases ? { releases: { catalog: async () => ({ revision: 'r1', releases: [], requestedReleaseId: null, liveReleaseId: null, legacyLive: false }),
       publish: releases as never, activate: async () => ({}) as never, delete: async () => ({}) as never } } : {}) } as never }], problems: [] };
 }
-/** Build packages a page only for a headset. */
+/** Build packages a page only when the saved build target is a headset. */
 async function useHeadset(f: Awaited<ReturnType<typeof fixture>>, platform = 'headset') {
-  const p = await f.project(); await f.panel.runSettings.saveSlot(p, { platform, revision: (await f.panel.runSettings.slot(p)).revision });
+  const { platform: _drop, ...rest } = (await f.project()).manifest as Manifest & { platform?: string };
+  await f.write(path.join(f.dir, 'xrb-project.json'), platform === 'headset' ? { ...rest, target: 'webxr', platform } : rest);
+  await f.receipt();
 }
 /** A target that reads every staged file after a delay, so disposal must wait for it. */
 async function readAll(app: string) {
