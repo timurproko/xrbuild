@@ -8,7 +8,7 @@ Describes control-panel actions that maintain the selected workspace and its nat
 
 ### Requirement: Update a Git workspace
 
-Update SHALL freshly fetch origin's advertised default and bring it into the current branch, preserving local work and downloading required LFS content first. Unsuitable tracking MAY be recovered only in a clean independent workspace with no commits outside that history. Dirty state alone SHALL NOT block Update. Detached and diverged checkouts SHALL remain refused. Update SHALL NOT stash, reset, force or rebase. Rebuild SHALL remain independent of Git advancement.
+Update SHALL freshly fetch origin's advertised default and fast-forward only to that commit, preserving local work and downloading required LFS content first. Unsuitable tracking MAY be recovered only in a clean independent workspace with no commits outside that history. Dirty state alone SHALL NOT block ordinary Update. Detached and diverged checkouts SHALL remain refused. Update SHALL NOT stash, reset, force, rebase or create merge commits. Rebuild SHALL remain independent of Git advancement.
 
 #### Scenario: Workspace behind its upstream
 
@@ -37,12 +37,12 @@ Update SHALL freshly fetch origin's advertised default and bring it into the cur
 
 #### Scenario: Conflicting local changes
 
-- **WHEN** in the core, or in a workspace on its tracked default branch, incoming source changes outside `projects/` conflict with a locally modified or staged tracked source file, or would overwrite an untracked source file outside protected user data
+- **WHEN** incoming source changes conflict with a locally modified or staged tracked source file, or would overwrite an untracked source file outside protected user data
 - **THEN** Update refuses that repository, preserves its HEAD, index and files, and names the first few blocking files in one actionable sentence
 
 #### Scenario: Diverged branch
 
-- **WHEN** the core, or a workspace on its default branch, has local-only commits and the remote default branch has new commits
+- **WHEN** the workspace has local-only commits and the remote default branch has new commits
 - **THEN** Update refuses before checkout and asks the person to reconcile the branch by hand before retrying
 
 #### Scenario: Local-ahead branch
@@ -61,14 +61,14 @@ Update SHALL freshly fetch origin's advertised default and bring it into the cur
 
 - **WHEN** the workspace tracks a deleted upstream, another branch or another remote instead of origin's current default branch
 - **THEN** if the workspace is clean and current history belongs to the freshly fetched default, Update safely selects or repairs tracking for the default and completes the ordinary update without rewriting the prior branch
-- **AND** if the local default contains commits absent from the fetched history, Update keeps the workspace on its branch, unchanged, and reports it as a notice rather than a failure
-- **AND** if the active branch has uncommitted work or commits absent from the fetched history, Update brings the fetched default into that branch instead of switching
+- **AND** if the active branch or local default contains commits absent from the fetched history, Update keeps the workspace on its branch, unchanged, and reports it as a notice rather than a failure
 - **AND** if switching would overwrite local files, a Git operation is in progress, or the target branch is in use elsewhere, Update refuses without discarding local work
 
 #### Scenario: Unsuitable upstream with uncommitted work
 
-- **WHEN** the workspace branch has staged, unstaged, or untracked work and tracking is missing or unsuitable
-- **THEN** Update keeps the branch, its tracking configuration and its local work, moves it to or merges it with the fetched default as the following requirement says, and shows no notice
+- **WHEN** recovering the workspace branch would require switching branches or changing tracking while staged, unstaged, or untracked work exists
+- **THEN** Update leaves the workspace branch, tracking configuration, index and files unchanged and does not fail for it
+- **AND** the panel explains the uncommitted work in a dismissible notice with Details and in Logs, not in the attention dialog
 
 #### Scenario: Remote unreachable
 
@@ -123,7 +123,7 @@ The control panel SHALL refuse to start Update while a host is running or starti
 
 ### Requirement: Update reports the core checkout
 
-The control panel SHALL independently update the running core checkout and selected workspace to freshly fetched origin default-branch commits, report each outcome and update an identical repository only once. A refusal SHALL NOT prevent the other repository's attempt or independent follow-up. The overall job SHALL fail when either repository needs attention without hiding partial success. A workspace kept in place or held on a conflict SHALL be reported, not counted as a failure.
+The control panel SHALL independently update the running core checkout and selected workspace to freshly fetched origin default-branch commits, report each outcome and update an identical repository only once. A refusal SHALL NOT prevent the other repository's attempt or independent follow-up. The overall job SHALL fail when either repository needs attention without hiding partial success. A workspace kept on its branch to protect local work SHALL be reported, not counted as a failure.
 
 #### Scenario: One Update action for both repositories
 
@@ -162,7 +162,7 @@ The control panel SHALL independently update the running core checkout and selec
 
 #### Scenario: Workspace kept on its branch and core success
 
-- **WHEN** the core can update and the workspace is kept on its branch because the local default branch holds commits missing from the remote default branch
+- **WHEN** the core can update and the workspace is kept on its branch because it holds uncommitted changes or commits missing from the remote default branch
 - **THEN** the core updates, the job succeeds, the workspace line still names the branch and recovery steps, and its source-dependent plugin build is deferred without failing the job
 - **AND** a core that cannot update still fails the job beside a kept workspace
 
@@ -374,7 +374,7 @@ Every shared log-bearing maintenance progress dialog SHALL offer the existing Jo
 
 ### Requirement: Update preserves workspace user data
 
-Update SHALL leave workspace plugin settings, panel layout/settings, untracked projects and deliberate deletions exactly local, even when upstream changes those paths; tracked project files follow incoming changes. Such data SHALL NOT block advancement. A locally present generated workspace lock SHALL be preserved, not regenerated. Skipped incoming defaults SHALL be identified with a way to inspect and adopt them; source dependency locks remain source inputs.
+Update SHALL leave workspace plugin settings, panel layout/settings and user projects exactly local, whether tracked or untracked and even when upstream changes those paths. Such data SHALL NOT block advancement. A locally present panel-generated workspace lock SHALL also be preserved, not silently regenerated. Skipped incoming defaults SHALL be identified with a way to inspect and explicitly adopt them; source-repository dependency locks remain source inputs.
 
 #### Scenario: Upstream plugin or panel settings changed
 
@@ -384,7 +384,7 @@ Update SHALL leave workspace plugin settings, panel layout/settings, untracked p
 #### Scenario: Incoming project path collision
 
 - **WHEN** an incoming commit adds, edits or removes paths under the selected workspace's user-project tree, including paths occupied by untracked projects
-- **THEN** Update preserves untracked project contents, staged project edits and deliberate deletions, advances safe source paths and never asks the person to commit or move their projects to unblock Update
+- **THEN** Update preserves existing local project contents and deliberate deletions, advances safe source paths and never asks the person to commit or move their projects to unblock Update
 
 #### Scenario: Incoming workspace lock changed
 
@@ -5188,83 +5188,3 @@ Only the cleanup ledger SHALL create its folder, always private to the current u
 #### Scenario: Files added to a new folder before it was restricted
 - **WHEN** a new ledger folder holds entries once its access list is restricted
 - **THEN** it does not become the ledger folder and the write is refused
-
-### Requirement: Update merges the fetched default into the workspace branch
-
-Update SHALL bring the freshly fetched default into the workspace's current branch when it has uncommitted work or commits missing from the default. A branch with no commits of its own SHALL fast-forward, keeping its name and tracking. A branch with its own commits SHALL receive a merge commit (first parent HEAD, second the fetched commit, message `Merge origin/<default> into <branch>`) built by `git merge-tree --write-tree` and advanced through the recoverable checkout.
-
-#### Scenario: Branch behind only
-- **WHEN** the workspace branch has uncommitted work and no commits outside the fetched default
-- **THEN** the branch moves to the fetched commit, keeps its name and tracking, and the work stays
-
-#### Scenario: Checkpoint commits and uncommitted work
-- **WHEN** the branch has its own commits plus staged, unstaged and untracked work and the default gained commits
-- **THEN** the branch gets a merge commit whose first parent is HEAD and second the fetched commit, and every piece of local work is unchanged
-
-#### Scenario: Committed merge conflicts
-- **WHEN** merging the fetched default into the branch conflicts
-- **THEN** HEAD, the index and the working files are unchanged, core updates as usual, Logs and the Update item's tooltip name the conflicting files, and no modal or toast opens
-
-### Requirement: Update never discards work on a workspace branch
-
-Update SHALL NOT stash, reset, rebase, switch or retrack a workspace branch it merges into, and uncommitted, staged and untracked work SHALL survive. A clean branch fully inside the fetched default SHALL still return to the default branch.
-
-#### Scenario: Clean branch inside the default
-- **WHEN** the workspace branch is clean and every commit on it is already in the fetched default
-- **THEN** Update returns the workspace to the default branch as before
-
-### Requirement: Project files follow incoming changes
-
-During Update, on the default branch and on a live branch, tracked files under `projects/` that the person has not changed SHALL take incoming changes. A file both sides changed SHALL be merged into the working copy with `git merge-file` and kept only when the merge is clean; a same-line clash SHALL hold the workspace like a commit conflict. Untracked projects, deliberate deletions, staged project edits and workspace settings SHALL stay protected.
-
-#### Scenario: Project edited on other lines
-- **WHEN** the person edited a tracked project file uncommitted and incoming changes other lines of it
-- **THEN** the working copy contains both changes and the edit still shows as uncommitted
-
-#### Scenario: Workspace settings stay protected
-- **WHEN** incoming changes touch `xrb-plugins.json`, `xrb-panel.json`, `config/` or the generated `pnpm-lock.yaml`
-- **THEN** the local versions stay and Update names them as kept
-
-#### Scenario: Untracked project collides with an incoming one
-- **WHEN** an untracked project path matches an incoming project file
-- **THEN** the person's file stays and Update names it as kept
-
-### Requirement: Edits outside projects merge with incoming changes
-
-On a workspace branch other than the default, a tracked file outside protected user data that the person edited and incoming also changed SHALL be merged into the working copy with `git merge-file`, kept only when clean. A staged edit SHALL also be merged in the index, so committing it keeps the incoming lines. On the default branch only `projects/` files are planned, and only when Update fast-forwards; other overlaps keep the checkout's refusal.
-
-#### Scenario: Staged edit on other lines
-- **WHEN** the person staged an edit to a tracked plugin file and incoming changes other lines of it
-- **THEN** the index and the working copy hold both changes, and committing the staged change keeps the incoming lines
-
-#### Scenario: Edit on other lines
-- **WHEN** the person edited a tracked plugin file uncommitted and incoming changes other lines of it
-- **THEN** the working copy contains both changes, the edit still shows as uncommitted and the Update succeeds
-
-### Requirement: Unmergeable edits hold the workspace
-
-On a workspace branch other than the default, outside `projects/`, a same-line clash, an untracked or ignored file at an incoming path, a deleted file that incoming changes or an edited file whose type incoming changes SHALL hold the workspace like a commit conflict, naming the files, instead of failing the Update.
-
-#### Scenario: Same-line clash, untracked collision or deletion
-- **WHEN** the edit clashes on the same lines, or an untracked file sits at an incoming path, or the person deleted a file incoming changes
-- **THEN** HEAD, the index and every working file stay as they were, core updates as usual and Logs and the Update tooltip name the files
-
-### Requirement: Owed merges are redone
-
-Merges owed to the working copy SHALL be written before the checkout's recovery journal is retired, so a failed or interrupted write is redone by the next Update, even after the person committed.
-
-#### Scenario: Merge write fails
-- **WHEN** writing a merged file fails after the branch moved and the person then commits another file
-- **THEN** the next Update finishes the merge, keeps both edits and leaves no recovery journal
-
-#### Scenario: Default branch with unpushed commits
-- **WHEN** the default branch has unpushed commits and an uncommitted project edit next to them
-- **THEN** Update does not hold the workspace
-
-### Requirement: Update names the merge
-
-A workspace moved by a merge SHALL be named in the Update result, and no "Workspace stayed on its branch" notice SHALL appear for it. A moved workspace SHALL run the usual LFS, dependency and native rebuild steps and the panel SHALL restart by itself.
-
-#### Scenario: Quiet success
-- **WHEN** an Update merges the default into a workspace branch with uncommitted work
-- **THEN** the result names the merge, the panel restarts by itself and no branch notice, toast or attention dialog appears
