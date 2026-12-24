@@ -30,7 +30,7 @@ function SettingsCard({ status }: { status: Status }) {
     <div className="card settings-plugin-card"><div className="settings-owner-heading xrb-card-heading"><h2>Azure</h2></div>
       <div className="settings-card-fields"><section className="settings-destination" data-destination="azure">
         <div className="settings-destination-head"><div className="settings-destination-title"><h2 className="settings-section">Azure</h2><Help>Publish WebXR apps to the static website of your own Microsoft Azure Storage account.</Help></div>
-          {status.configured ? <Badge tone="ok">ready</Badge> : <Badge tone="warn">not configured</Badge>}
+          {status.configured ? <Badge tone="ok">Ready</Badge> : <Badge tone="warn">Not configured</Badge>}
           <Switch bare aria-label="Azure" defaultChecked />
         </div>
         <div className="settings-destination-body"><PublisherAccess status={status} busy={status.busy ?? null} /></div>

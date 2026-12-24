@@ -667,8 +667,8 @@ test('React cases draw the Settings card sections and the building blocks with w
       await until(evaluate,`document.querySelector('#preview').contentDocument?.documentElement.dataset.fixtureReady==='true'`);
     };
     await open('react-settings','full');
-    assert.deepEqual(await frame(`[...doc.querySelectorAll('.settings-section-tabs [role=tab]')].map(tab=>tab.textContent.trim())`),['Display','Mouse','Hands','Debug','Render']);
-    assert.equal(await frame(`doc.querySelectorAll('#settings-sections > [data-settings-section]:not([hidden])').length`),5,'expanded: every section shows');
+    assert.deepEqual(await frame(`[...doc.querySelectorAll('.settings-section-tabs [role=tab]')].map(tab=>tab.textContent.trim())`),['Display','Mouse','Hands','Debug','Render','Controllers']);
+    assert.equal(await frame(`doc.querySelectorAll('#settings-sections > [data-settings-section]:not([hidden])').length`),6,'expanded: every section shows');
     assert.equal(await frame(`!!doc.querySelector('.component-settings-card + .app-settings-card')`),true,'App is the card after Settings');
     assert.equal(await frame(`doc.querySelector('[data-settings-section="hands"] .dropdown-btn').textContent.trim()`),'Studio');
     await open('react-settings','compact');

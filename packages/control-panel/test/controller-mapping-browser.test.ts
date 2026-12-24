@@ -82,7 +82,7 @@ test('App > Controllers: headset apps only, shipped presets are editable, choosi
       };
       const section = `document.querySelector('#component-settings')`;
       const card = `document.querySelector('.component-settings-card')`;
-      const app = `document.querySelector('.app-settings-card')`;
+      const app = `document.querySelector('.component-settings-card')`;
       const presets = `${app}.querySelector('[data-controller-presets]')`;
       const openPresets = async () => {
         await until(`!!${presets}?.querySelector('[data-presets-button]:not(:disabled)')`);
@@ -136,14 +136,15 @@ test('App > Controllers: headset apps only, shipped presets are editable, choosi
       await until(showControllers);
       assert.equal(await evaluate(`window.__controllerLoadingSeen`), false, 'even a delayed cold read never renders an interim controller loading section');
       await until(`!!${presets}?.querySelector('[data-presets-button]')`);
-      assert.deepEqual(await evaluate(`[...${app}.querySelectorAll('[data-controller-group] [data-controller-settings] > h4')].map(e=>e.textContent)`), ['Left', 'Right'], 'Left and Right are groups of Controllers inside APP');
-      assert.equal(await evaluate(`${app}.querySelector('[data-controller-group] .settings-subgroup-heading h3').textContent.trim()`), 'Controllers');
+      assert.deepEqual(await evaluate(`[...${app}.querySelectorAll('[data-controller-group] [data-controller-settings] > h4')].map(e=>e.textContent)`), ['Left', 'Right'], 'Left and Right are groups of Controllers in the Display tabs');
+      assert.equal(await evaluate(`${app}.querySelector('[data-settings-section="controllers"] > h2').textContent.trim()`), 'Controllers');
       for (const hand of ['left', 'right']) {
         const order = ['stick-vertical', 'stick-horizontal', 'stick-press', 'face-upper', 'face-lower', hand === 'left' ? 'menu' : 'system', 'trigger', 'squeeze'].map(slot => `${hand}.${slot}`);
         assert.deepEqual(await evaluate(`[...${app}.querySelectorAll('[data-controller-hand="${hand}"] .xrb-controller-callout')].map(e=>e.dataset.slot)`), order, 'same-colour inputs stay together in the requested order');
       }
       assert.equal(await evaluate(`${section}.querySelector('.xrb-controller-half .xrb-section-label')`), null, 'no dark controller header bands inside the settings sections');
-      assert.deepEqual(await evaluate(`[...${card}.querySelectorAll('.settings-section-tabs [role=tab]')].map(e=>e.dataset.tab)`), ['general'], 'no LEFT, RIGHT or APP tab');
+      assert.equal(await evaluate(`[...${card}.querySelectorAll('.settings-section-tabs [role=tab]')].map(e=>e.dataset.tab).includes('controllers')`), true, 'Controllers is a Display tab');
+      assert.equal(await evaluate(`[...${card}.querySelectorAll('.settings-section-tabs [role=tab]')].map(e=>e.dataset.tab).includes('app')`), false, 'no APP tab');
       assert.equal(await evaluate(`!!${presets}.closest('[data-controller-group] .settings-subgroup-heading') && !${presets}.closest('.settings-owner-heading')`), true, 'the schema menu sits on the Controllers heading, not the Settings header');
       assert.deepEqual(await evaluate(`[...${card}.querySelectorAll('.settings-owner-heading [data-presets-button]')].map(b=>b.getAttribute('aria-label').replace(': custom values', ''))`), ['Headset Run presets'], 'the Settings header has only the Run presets icon');
       assert.equal(await evaluate(`${presets}.querySelector('[data-presets-button]').getAttribute('aria-label').startsWith('Controller schemas')`), true);
@@ -166,6 +167,7 @@ test('App > Controllers: headset apps only, shipped presets are editable, choosi
       assert.equal(await evaluate(`${card}.hasAttribute('data-collapsed')`), true);
       assert.equal(await evaluate(`${presets}.querySelector('[data-preset-id="default"]').getAttribute('aria-checked')`), 'true');
       await evaluate(`document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))`);
+      await evaluate(`document.querySelector('.component-settings-card [data-tab="controllers"]').click()`);
       assert.deepEqual(await evaluate(`[...${app}.querySelectorAll('[data-controller-settings][data-controller-hand]')].filter(e=>e.getClientRects().length).map(e=>e.dataset.controllerHand)`), ['left', 'right'], 'both controller sides remain visible beside compact Settings');
       assert.equal(await evaluate(`${app}.querySelector('[data-controller-hand="right"] .xrb-controller-half').dataset.hand`), 'right');
       await evaluate(`${card}.querySelector('[data-collapse]').click()`);

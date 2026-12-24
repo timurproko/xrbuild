@@ -93,6 +93,8 @@
   --xrb-surface-scrim: var(--xrb-alpha-ink-35);
   --xrb-text-primary: var(--xrb-palette-neutral-800); --xrb-text-secondary: var(--xrb-palette-neutral-600); --xrb-text-on-interactive: var(--xrb-white);
   --xrb-border-default: var(--xrb-palette-neutral-200); --xrb-border-hover: var(--xrb-text-secondary);
+  --xrb-hover-line: color-mix(in srgb, var(--xrb-text-secondary) 40%, var(--xrb-border-default));
+  --xrb-shadow-hover-ring: inset 0 0 0 1px var(--xrb-hover-line);
   --xrb-interactive: var(--xrb-palette-blue-600); --xrb-interactive-subtle: var(--xrb-palette-blue-50);
   --xrb-focus-ring: var(--xrb-interactive); --xrb-selection-border: var(--xrb-interactive); --xrb-selection-bg: var(--xrb-interactive-subtle);
   --xrb-success: var(--xrb-palette-green-700); --xrb-success-subtle: var(--xrb-palette-green-50);
@@ -255,7 +257,7 @@ small { font-weight: var(--xrb-font-weight-regular); }
 .xrb-sidebar-resizing, .xrb-sidebar-resizing * { cursor: col-resize !important; user-select: none; }
 /* Start / Stop: persistent button chrome, with the accessible label announced and shown as a tooltip. */
 button.xrb-run-button { display: inline-grid; place-items: center; width: var(--xrb-header-control-h); height: var(--xrb-header-control-h); min-width: 0 !important; min-height: 0; padding: 0; margin: 0; border: 1px solid var(--xrb-border-default); border-radius: var(--xrb-radius-md); background: var(--xrb-surface-subtle); box-shadow: none; color: var(--xrb-interactive); }
-button.xrb-run-button:hover:not(:disabled) { background: var(--xrb-interactive-subtle); border-color: var(--xrb-border-hover); color: var(--xrb-text-primary); }
+button.xrb-run-button:hover:not(:disabled) { background: var(--xrb-interactive-subtle); border-color: var(--xrb-hover-line); color: var(--xrb-text-primary); }
 button.xrb-run-button:focus-visible { outline: 2px solid var(--xrb-interactive); outline-offset: 1px; box-shadow: none; }
 button.xrb-run-button:disabled { color: var(--xrb-text-secondary); opacity: var(--xrb-opacity-muted); }
 button.xrb-run-button svg { width: 24px; height: 24px; }
@@ -348,7 +350,7 @@ button.xrb-sidebar-list-item--details {
 .xrb-sidebar-list-item--details > .text { min-width: 0; }
 .xrb-sidebar-list-item--details .name { font-weight: var(--xrb-font-weight-semibold); font-size: var(--xrb-font-size-base); display: flex; gap: var(--xrb-space-6); align-items: center; }
 .xrb-sidebar-list-item--details .meta { font-size: var(--xrb-font-size-sm); color: var(--xrb-text-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-button.xrb-sidebar-list-item:hover:not(:disabled) { border-color: var(--xrb-border-hover); }
+button.xrb-sidebar-list-item:hover:not(:disabled) { border-color: var(--xrb-hover-line); }
 button.xrb-sidebar-list-item:is([aria-current="true"], [aria-pressed="true"]) {
   border-color: color-mix(in srgb, var(--xrb-interactive) 70%, var(--xrb-border-default)); background: var(--xrb-interactive-subtle); box-shadow: none;
 }
@@ -417,7 +419,7 @@ button.xrb-icon-button:hover:not(:disabled), a.xrb-icon-button:hover, button.app
 button.action-button { min-width: var(--action-button-w); height: 34px; padding: var(--xrb-space-6) var(--xrb-space-12); }
 input, select { font: inherit; font-size: var(--xrb-font-size-base); color: var(--xrb-text-primary); background: var(--xrb-surface-subtle); border: 1px solid transparent; border-radius: var(--xrb-radius-md); padding: var(--xrb-space-8) var(--xrb-space-10); width: 100%; }
 /* Every field shares the dropdown's hover border; a number field highlights while its stepper is hovered too. */
-input:hover, select:hover, .xrb-number-control:hover input:not(:disabled) { border-color: var(--xrb-border-hover); }
+input:hover, select:hover, .xrb-number-control:hover input:not(:disabled) { border-color: var(--xrb-hover-line); }
 /* A focused text field shows one selection ring, as an open dropdown does; hovering it adds no second outline. */
 input:not([type="checkbox"], [type="radio"], .xrb-range, .xrb-search-input, .sec-input, .xrb-number-control input, [aria-invalid="true"]):focus { outline: none; border-color: var(--xrb-interactive); box-shadow: var(--xrb-shadow-selected); }
 /* One disabled look for every field: text inputs, selects and the panel dropdown fade the same way. */
@@ -441,7 +443,7 @@ label, .xrb-field-label { display: grid; align-content: start; gap: var(--xrb-sp
 /* Unchecked boxes take a muted-text outline rather than the faint card line, so an empty box still reads as a box. */
 :root { --xrb-check-idle-line: color-mix(in srgb, var(--xrb-text-secondary) 45%, transparent); }
 input[type="checkbox"] { appearance: none; width: 16px; height: 16px; margin: 0; padding: 0; flex: none; border-radius: var(--xrb-radius-sm); border: 1.5px solid var(--xrb-check-idle-line); background: var(--xrb-surface-subtle); display: grid; place-content: center; cursor: inherit; }
-:not(.xrb-switch, .xrb-toggle-pill) > input[type="checkbox"]:hover:not(:disabled):not(:checked), label:not(.xrb-switch, .xrb-toggle-pill):hover > input[type="checkbox"]:not(:disabled):not(:checked) { border-color: var(--xrb-border-hover); }
+:not(.xrb-switch, .xrb-toggle-pill) > input[type="checkbox"]:hover:not(:disabled):not(:checked), label:not(.xrb-switch, .xrb-toggle-pill):hover > input[type="checkbox"]:not(:disabled):not(:checked) { border-color: var(--xrb-hover-line); }
 input[type="checkbox"]::before { content: ""; width: var(--xrb-check-width); height: var(--xrb-check-height); border: solid var(--xrb-text-on-interactive); border-width: 0 0 var(--xrb-check-stroke) var(--xrb-check-stroke); transform: translateY(var(--xrb-check-shift-y)) rotate(-45deg); opacity: 0; }
 input[type="checkbox"]:checked { background: var(--xrb-interactive); border-color: var(--xrb-interactive); }
 input[type="checkbox"]:checked::before { opacity: 1; }
@@ -450,7 +452,7 @@ input[type="checkbox"]:disabled { opacity: var(--xrb-opacity-disabled); }
 /* Radio: the checkbox's face and states, round, with the checked dot in place of the tick. */
 input[type="radio"] { appearance: none; width: 16px; height: 16px; margin: 0; padding: 0; flex: none; border-radius: var(--xrb-radius-round); border: 1.5px solid var(--xrb-check-idle-line); background: var(--xrb-surface-subtle); display: grid; place-content: center; cursor: inherit; }
 input[type="radio"]::before { content: ""; width: 6px; height: 6px; border-radius: var(--xrb-radius-round); background: var(--xrb-text-on-interactive); opacity: 0; }
-input[type="radio"]:hover:not(:disabled):not(:checked), label:hover > input[type="radio"]:not(:disabled):not(:checked) { border-color: var(--xrb-border-hover); }
+input[type="radio"]:hover:not(:disabled):not(:checked), label:hover > input[type="radio"]:not(:disabled):not(:checked) { border-color: var(--xrb-hover-line); }
 input[type="radio"]:checked { background: var(--xrb-interactive); border-color: var(--xrb-interactive); }
 input[type="radio"]:checked::before { opacity: 1; }
 input[type="radio"]:disabled { opacity: var(--xrb-opacity-disabled); }
@@ -494,9 +496,9 @@ button[data-loading]::before { content: ""; box-sizing: border-box; width: 12px;
 .xrb-segmented > button:only-child { border-radius: var(--xrb-radius-md); }
 .xrb-segmented > button[aria-pressed="true"] { position: relative; z-index: var(--xrb-z-raised); background: var(--xrb-interactive-subtle); border-color: var(--xrb-interactive); color: var(--xrb-interactive); }
 /* The chosen segment answers hover as the selected app in the list does: a lighter fill, its accent edge kept. */
-.xrb-segmented > button[aria-pressed="true"]:hover:not(:disabled) { background: color-mix(in srgb, var(--xrb-interactive) 12%, var(--xrb-surface-subtle)); border-color: var(--xrb-interactive); }
+.xrb-segmented > button[aria-pressed="true"]:hover:not(:disabled) { background: color-mix(in srgb, var(--xrb-interactive) 12%, var(--xrb-surface-subtle)); border-color: var(--xrb-hover-line); }
 .xrb-segmented > button:hover:not(:disabled), .xrb-segmented > button:focus-visible { position: relative; z-index: var(--xrb-z-overlap); }
-.xrb-segmented > button:not([aria-pressed="true"]):hover:not(:disabled) { background: var(--xrb-surface-subtle); border-color: var(--xrb-border-hover); }
+.xrb-segmented > button:not([aria-pressed="true"]):hover:not(:disabled) { background: var(--xrb-surface-subtle); border-color: var(--xrb-hover-line); }
 .xrb-segmented > button:focus-visible { outline-offset: -2px; }
 .xrb-segmented.xrb-segmented-fill { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); width: 100%; overflow: visible; }
 .xrb-segmented.xrb-segmented-fill > button { min-width: 0; }
@@ -507,7 +509,7 @@ button[data-loading]::before { content: ""; box-sizing: border-box; width: 12px;
 .xrb-switch input[type="checkbox"]:focus:not(:focus-visible) { outline: none; }
 .xrb-switch input[type="checkbox"]:checked { background: var(--xrb-interactive); border-color: var(--xrb-interactive); }
 /* A switch takes the same hover border as fields, dropdowns and the colour picker, on or off. */
-.xrb-switch:hover input[type="checkbox"]:not(:disabled), .xrb-switch input[type="checkbox"]:hover:not(:disabled) { border-color: var(--xrb-border-hover); }
+.xrb-switch:hover input[type="checkbox"]:not(:disabled), .xrb-switch input[type="checkbox"]:hover:not(:disabled) { border-color: var(--xrb-hover-line); }
 .xrb-switch input[type="checkbox"]:checked::before { transform: translateX(16px); background: var(--xrb-switch-thumb); }
 /* Four distinct states. Off: grey track, white thumb left. On: accent track, white thumb right. A disabled switch keeps
    its white thumb where it is, so on and off still read plainly; the whole control fades uniformly (track and thumb),
@@ -528,7 +530,7 @@ button[data-loading]::before { content: ""; box-sizing: border-box; width: 12px;
 .xrb-switch.xrb-switch-reversed input[type="checkbox"] { transform: scaleX(-1); }
 .xrb-switch.xrb-switch-reversed input[type="checkbox"]:not(:checked) { background: var(--xrb-interactive); border-color: var(--xrb-interactive); }
 .xrb-switch.xrb-switch-reversed input[type="checkbox"]:checked { background: var(--xrb-surface-subtle); border-color: var(--xrb-border-default); }
-.xrb-switch.xrb-switch-reversed:hover input[type="checkbox"]:not(:disabled), .xrb-switch.xrb-switch-reversed input[type="checkbox"]:hover:not(:disabled) { border-color: var(--xrb-border-hover); }
+.xrb-switch.xrb-switch-reversed:hover input[type="checkbox"]:not(:disabled), .xrb-switch.xrb-switch-reversed input[type="checkbox"]:hover:not(:disabled) { border-color: var(--xrb-hover-line); }
 .xrb-toggle-pill { min-height: 26px; margin: 0; padding: 0 var(--xrb-space-10) 0 var(--xrb-space-8); border: 1px solid var(--xrb-border-default); border-radius: var(--xrb-radius-pill); background: var(--xrb-surface-subtle); color: var(--xrb-text-primary); }
 .xrb-toggle-pill.xrb-toggle-pill-compact { gap: var(--xrb-space-6); align-self: center; font-size: var(--xrb-font-size-xs); font-weight: var(--xrb-font-weight-semibold); color: var(--xrb-text-secondary); }
 /* Inside a pill the box has no outline of its own, at rest or on hover: the pill outlines as a whole. Its darker fill
@@ -536,13 +538,13 @@ button[data-loading]::before { content: ""; box-sizing: border-box; width: 12px;
 .xrb-toggle-pill input { width: 13px; height: 13px; border-radius: var(--xrb-radius-sm); }
 .xrb-toggle-pill input[type="checkbox"]:not(:checked) { border-color: transparent; background: var(--xrb-surface-raised); }
 .xrb-toggle-pill:has(input:checked) { background: var(--xrb-interactive-subtle); border-color: transparent; color: var(--xrb-interactive); }
-.xrb-toggle-pill:hover:not(:has(input:disabled)) { border-color: var(--xrb-border-hover); }
+.xrb-toggle-pill:hover:not(:has(input:disabled)) { border-color: var(--xrb-hover-line); }
 /* A pill whose choice is saving spins in place of its box and takes no press until it is saved. */
 .xrb-toggle-pill[aria-busy="true"] { position: relative; pointer-events: none; }
 .xrb-toggle-pill[aria-busy="true"] input { visibility: hidden; }
 .xrb-toggle-pill[aria-busy="true"]::before { content: ""; position: absolute; left: 7px; top: 0; bottom: 0; margin: auto 0; box-sizing: border-box; width: 13px; height: 13px; border: 2px solid color-mix(in srgb, var(--xrb-text-secondary) 45%, transparent); border-top-color: var(--xrb-interactive); border-radius: var(--xrb-radius-round); animation: xrb-spin var(--xrb-duration-spin) linear infinite; }
 /* A checked pill answers hover as a chosen platform segment and the selected app do. */
-.xrb-toggle-pill:has(input:checked):hover:not(:has(input:disabled)) { background: color-mix(in srgb, var(--xrb-interactive) 12%, var(--xrb-surface-subtle)); border-color: var(--xrb-interactive); }
+.xrb-toggle-pill:has(input:checked):hover:not(:has(input:disabled)) { background: color-mix(in srgb, var(--xrb-interactive) 12%, var(--xrb-surface-subtle)); border-color: var(--xrb-hover-line); }
 .xrb-toggle-pill:has(input:disabled) { color: var(--xrb-text-secondary); background: var(--xrb-surface-subtle); border-color: var(--xrb-border-default); opacity: var(--xrb-opacity-disabled); cursor: default; }
 input.xrb-range { --range-fill-color: color-mix(in srgb, var(--xrb-interactive) 35%, var(--xrb-surface-subtle)); min-width: 0; width: 100%; height: 16px; margin: 0; padding: 0; appearance: none; border: 0; background: transparent; }
 input.xrb-range:hover { border-color: transparent; }
@@ -571,7 +573,7 @@ input.xrb-range::-moz-range-thumb { width: 16px; height: 16px; border: 0; border
 button.action-button[aria-busy="true"]:disabled { cursor: progress; }
 .xrb-filter-group { display: inline-flex; gap: var(--xrb-space-4); }
 button.xrb-filter-chip { height: 24px; padding: 0 var(--xrb-space-8); display: inline-flex; align-items: center; gap: var(--xrb-space-6); border-radius: var(--xrb-radius-pill); --fill: transparent; --edge: var(--xrb-border-default); color: var(--xrb-text-primary); font: var(--xrb-font-weight-semibold) var(--xrb-font-size-xs)/var(--xrb-line-height-none) var(--font-sans); font-variant-numeric: tabular-nums; }
-button.xrb-filter-chip:hover:not(:disabled) { background: transparent; border-color: var(--xrb-border-hover); }
+button.xrb-filter-chip:hover:not(:disabled) { background: transparent; border-color: var(--xrb-hover-line); }
 /* Filter chips select, not hide: with none selected everything shows; a selected chip (pressed, coloured) narrows the
    list to its items. Unselected chips stay fully readable; their counts always show. */
 button.xrb-filter-chip:is([aria-pressed="true"], [aria-checked="true"]), button.xrb-filter-chip:is([aria-pressed="true"], [aria-checked="true"]):hover:not(:disabled) { background: var(--xrb-interactive-subtle); border-color: var(--xrb-interactive); color: var(--xrb-text-primary); box-shadow: var(--xrb-shadow-inset); }
@@ -677,7 +679,8 @@ input.xrb-color-hex { flex: 1; min-width: 0; font-family: var(--font-mono); text
 /* A group title inside a dropdown list (data-groups): the same small caps as the Display box headings. */
 .dropdown-list .xrb-option-group { padding: var(--xrb-space-6) var(--xrb-space-12) var(--xrb-space-2); font-size: var(--xrb-font-size-2xs); font-weight: var(--xrb-font-weight-semibold); letter-spacing: .06em; text-transform: uppercase; color: var(--xrb-text-secondary); cursor: default; }
 .menu [aria-current="page"] { color: var(--xrb-interactive); background: var(--xrb-interactive-subtle); }
-.menu button:not(.xrb-swatch):hover:not(:disabled), .menu button:not(.xrb-swatch):focus-visible, .menu a[role="menuitem"]:hover, .menu a[role="menuitem"]:focus-visible { background: var(--xrb-interactive-subtle); color: var(--xrb-interactive); outline: none; }
+.menu button:not(.xrb-swatch):focus-visible, .menu a[role="menuitem"]:focus-visible { background: var(--xrb-interactive-subtle); color: var(--xrb-interactive); outline: none; }
+.menu button:not(.xrb-swatch):hover:not(:disabled), .menu a[role="menuitem"]:hover { background: var(--xrb-surface-subtle); box-shadow: var(--xrb-shadow-hover-ring); outline: none; }
 .menu button.danger-item { color: var(--xrb-error); }
 .menu button.danger-item:hover:not(:disabled), .menu button.danger-item:focus-visible { background: var(--xrb-error-subtle); color: var(--xrb-error); }
 .menu.panel-menu :is(#panel-restart, #host-rebuild, #panel-update), .menu.panel-menu :is(#panel-restart, #host-rebuild, #panel-update):hover, .menu.panel-menu :is(#panel-restart, #host-rebuild, #panel-update):focus-visible { color: var(--xrb-text-primary); }
@@ -686,7 +689,7 @@ input.xrb-color-hex { flex: 1; min-width: 0; font-family: var(--font-mono); text
 .dropdown { position: relative; display: block; min-width: 0; }
 .dropdown-btn { position: relative; width: 100%; box-sizing: border-box; text-align: left; font-size: var(--xrb-font-size-base); font-weight: var(--xrb-font-weight-medium); padding: var(--xrb-space-8) 34px var(--xrb-space-8) var(--xrb-space-10); border-radius: var(--xrb-radius-md); background-color: var(--xrb-surface-subtle); border: 1px solid transparent; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .dropdown-btn::after { content: ""; position: absolute; right: 14px; top: 50%; width: 5px; height: 5px; border: solid var(--xrb-text-secondary); border-width: 0 2px 2px 0; transform: translateY(-70%) rotate(45deg); transform-origin: center; transition: transform var(--xrb-duration-fast), border-color var(--xrb-duration-fast); }
-.dropdown-btn:hover:not(:disabled) { background-color: var(--xrb-surface-subtle); border-color: var(--xrb-border-hover); }
+.dropdown-btn:hover:not(:disabled) { background-color: var(--xrb-surface-subtle); border-color: var(--xrb-hover-line); }
 .dropdown-btn:hover:not(:disabled)::after { border-color: var(--xrb-text-primary); }
 .dropdown-btn[aria-invalid="true"] { border-color: var(--xrb-error); }
 .dropdown-btn[aria-expanded="true"], .dropdown-btn:focus-visible, .dropdown-btn:hover:not(:disabled):is([aria-expanded="true"], :focus-visible) { outline: none; border-color: var(--xrb-interactive); box-shadow: var(--xrb-shadow-selected); }
@@ -921,7 +924,7 @@ button.xrb-setup-install::before, button.xrb-setup-install > span { grid-area: 1
 button.xrb-empty-action { width: 100%; min-height: 48px; font-weight: var(--xrb-font-weight-regular); --fill: color-mix(in srgb, var(--xrb-text-primary) 2%, transparent); --edge: var(--xrb-border-default); --ink: color-mix(in srgb, var(--xrb-text-secondary) 62%, transparent); --tint: var(--xrb-interactive); }
 button.xrb-empty-action:hover:not(:disabled), button.xrb-empty-action:focus-visible { color: var(--xrb-interactive); border-color: var(--xrb-interactive); }
 button.xrb-add-action { flex: none; width: 100%; margin: var(--xrb-space-8) 0 var(--xrb-space-16); background: transparent; border: 1px solid var(--xrb-border-default); color: var(--xrb-text-secondary); font-size: var(--xrb-font-size-md); text-align: center; }
-button.xrb-add-action:hover:not(:disabled), button.xrb-add-action:focus-visible { color: var(--xrb-text-primary); border-color: var(--xrb-border-hover); }
+button.xrb-add-action:hover:not(:disabled), button.xrb-add-action:focus-visible { color: var(--xrb-text-primary); border-color: var(--xrb-hover-line); }
 button.xrb-add-action:focus-visible { background: var(--xrb-surface-subtle); }
 .xrb-stack > button.xrb-add-action { margin: 0; }
 .xrb-workspace-sidebar-content > button.xrb-add-action:last-child { margin-bottom: 0; }

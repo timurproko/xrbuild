@@ -91,7 +91,7 @@ function SettingsCard({ host }: { host: HTMLElement }) {
         <Card className="component-settings-card" aria-labelledby="component-settings-title" collapsible collapseMode="tabs"
           data-settings-owner={model.ownerId} collapsed={!!ordered.length && collapsed}>
           <CardHeading className="settings-owner-heading">
-            <h2 id="component-settings-title" className={first && collapsed ? 'xrb-visually-hidden' : undefined}>{!collapsed ? first?.title ?? 'Runtime' : 'Runtime'}</h2>
+            <h2 id="component-settings-title" className={first && collapsed ? 'xrb-visually-hidden' : undefined}>{!collapsed ? (first ? first.tabLabel ?? first.title : 'Runtime') : 'Runtime'}</h2>
             <FoldingTabControls label="Settings sections" stripId="settings-sections" className="settings-section-tabs" idPrefix="settings-tab-"
               tabs={tabs} selected={active} onSelect={select} collapseName="settings" collapseLabel="runtime" collapsed={collapsed} onToggle={toggle}>
               {first && HeaderAction ? <span className="xrb-inline-icons" data-section-heading-action=""><HeaderAction model={model} entry={first} /></span> : null}
@@ -108,10 +108,10 @@ function SettingsCard({ host }: { host: HTMLElement }) {
                   role={collapsed ? 'tabpanel' : undefined} aria-labelledby={collapsed ? `settings-tab-${entry.key}` : undefined}>
                   {collapsed || index > 0 ? (Action ? (
                     <div className="component-settings-heading">
-                      {!collapsed ? <h2>{entry.title}</h2> : null}
+                      {!collapsed ? <h2>{entry.tabLabel ?? entry.title}</h2> : null}
                       <Action {...props} />
                     </div>
-                  ) : !collapsed ? <h2>{entry.title}</h2> : null) : null}
+                  ) : !collapsed ? <h2>{entry.tabLabel ?? entry.title}</h2> : null) : null}
                   <Body {...props} />
                 </Stack>
               );

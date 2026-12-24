@@ -57,7 +57,7 @@ for (const [side, other] of [['right', 'left'], ['left', 'right']] as const) {
       await until(`!!document.querySelector('[data-controller-hand="${side}"]')`);
       assert.equal(await evaluate(`!!document.querySelector('[data-controller-hand="${other}"]')`), false, `no ${other} section`);
       assert.equal(await evaluate(`!!document.querySelector('[data-controller-hand="${side}"] [name="controllerMapping"]')`), true, 'the shown side carries the schema choice');
-      assert.deepEqual(await evaluate(`[...document.querySelectorAll('[data-settings-key="app"] [data-controller-settings][data-controller-hand]')].map(e=>e.dataset.controllerHand)`), [side], 'App holds only that side');
+      assert.deepEqual(await evaluate(`[...document.querySelectorAll('[data-settings-key="controllers"] [data-controller-settings][data-controller-hand]')].map(e=>e.dataset.controllerHand)`), [side], 'Controllers holds only that side');
       assert.deepEqual(await evaluate(`[...document.querySelectorAll('.settings-section-tabs [role="tab"]')].map(t=>t.dataset.tab).filter(t=>t==='left'||t==='right')`), [], 'no controller tab');
     });
   });

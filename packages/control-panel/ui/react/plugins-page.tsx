@@ -91,8 +91,8 @@ function Hero({ plugin, actions }: { plugin: Plugin; actions: PluginDetailModel[
         <div className="plugin-hero-actions">
           <EnableSwitch plugin={plugin} actions={actions} />
           <div className="plugin-roles">
-            {plugin.built ? null : <Badge tone="rebuild" data-tooltip={buildProblem ? sentenceCase(buildProblem) : undefined}>not compiled</Badge>}
-            {plugin.problem && !buildProblem ? <Badge tone="err" data-tooltip={sentenceCase(plugin.problem)}>{plugin.selected === false ? 'source not selected' : 'invalid'}</Badge> : null}
+            {plugin.built ? null : <Badge tone="rebuild" data-tooltip={buildProblem ? sentenceCase(buildProblem) : undefined}>Not compiled</Badge>}
+            {plugin.problem && !buildProblem ? <Badge tone="err" data-tooltip={sentenceCase(plugin.problem)}>{plugin.selected === false ? 'Source not selected' : 'Invalid'}</Badge> : null}
             {version ? <Badge tone="ok">{version}</Badge> : null}</div>
         </div>
       </div>

@@ -1,5 +1,5 @@
 // Apps page script: debug.
-import { gb, num } from '../panel-format.js';
+import { gb } from '../panel-format.js';
 import { showHeaderRates } from '../react/header-rates.tsx';
 import { headerRateText } from '../header-rates.js';
 import { showBuilds } from '../react/workflow-card.tsx';
@@ -44,7 +44,7 @@ export function renderStatsDock(running) {
   const handsOff = s.handState === 'off';
   const handsBad = ['failed', 'device-missing', 'needs-setup'].includes(s.handState);
   const handsCls = handsOff ? '' : handsBad ? 'bad' : s.handState === 'running' && s.handsHz != null ? (s.handsHz >= 45 ? 'good' : 'warn') : '';
-  const pageTip = `App render rate\n${s.frameMs != null ? `${num(s.frameMs, 1)} ms per frame` : 'No frames yet'}`;
+  const pageTip = 'App render rate';
   const handState = String(s.handState ?? '').replace(/-/g, ' ');
   showHeaderRates(dock, {
     page: { tone: fpsCls, value: headerRateText(s.pageFps), tooltip: pageTip },

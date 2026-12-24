@@ -44,7 +44,7 @@ test('Runtime and App label their first tabs, omit first-section headings, and k
 
     // Each switch's visible word beside it: the stylesheet shows the one for its position.
     const word = (input: string) => `[...document.querySelector(${JSON.stringify(input)}).closest('.xrb-switch').children].filter(e => e !== document.querySelector(${JSON.stringify(input)}) && e.getClientRects().length).map(e => e.textContent).join('|')`;
-    assert.deepEqual(await evaluate(`[document.querySelector('#component-settings-title').textContent, document.querySelector('#app-settings-title').textContent]`), ['Runtime', 'App']);
+    assert.deepEqual(await evaluate(`[document.querySelector('#component-settings-title').textContent, document.querySelector('#app-settings-title').textContent]`), ['Display', 'App']);
     await capture('expanded');
 
     // Sync render with tracking sits in Render under the rendering dropdowns, not in General, and saves the same Run value.

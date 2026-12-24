@@ -50,7 +50,7 @@ test('reordering the Settings tabs reorders the stacked sections; App stays sepa
     await open();
     await toggle(false);
     assert.deepEqual((await view()).tabs, ['render', 'general', 'mouse', 'hands'], 'an old order migrates: RUN is GENERAL, library and controller tabs are gone');
-    assert.deepEqual(await saved(), ['render', 'general', 'mouse', 'hands', 'debug']);
+    assert.deepEqual(await saved(), ['render', 'general', 'mouse', 'hands', 'debug', 'controllers']);
     await evaluate(`Object.keys(localStorage).filter(k => k.startsWith('xrb.tabOrder.')).forEach(k => localStorage.removeItem(k))`);
     await open();
     assert.deepEqual(await view(), { collapsed: false, tabs: ['general', 'mouse', 'hands', 'render'], sections: ['general', 'mouse', 'hands', 'render'], borders: divided(4) }, 'the default order');
@@ -76,7 +76,7 @@ test('reordering the Settings tabs reorders the stacked sections; App stays sepa
     assert.deepEqual((await view()).tabs, ['hands', 'general', 'mouse', 'render'], 'Alt+Left moves Mouse before Render');
     assert.equal(await evaluate(`document.activeElement?.dataset.tab`), 'mouse', 'focus stays on the moved tab');
     // Debug, which this platform does not show, keeps its saved place among the others.
-    assert.deepEqual(await saved(), ['hands', 'general', 'mouse', 'debug', 'render']);
+    assert.deepEqual(await saved(), ['hands', 'general', 'mouse', 'debug', 'render', 'controllers']);
 
     // A reload keeps the order in both views.
     await open();
@@ -91,7 +91,7 @@ test('reordering the Settings tabs reorders the stacked sections; App stays sepa
     await open();
     assert.deepEqual((await view()).tabs, ['general', 'mouse', 'render'], 'Hands goes with Hand input');
     await drag('render', 'general');
-    assert.deepEqual(await saved(), ['hands', 'render', 'general', 'debug', 'mouse']);
+    assert.deepEqual(await saved(), ['hands', 'render', 'general', 'debug', 'mouse', 'controllers']);
     await inputs(f, ['mouse', 'keyboard', 'hand']);
     await open();
     assert.deepEqual((await view()).tabs, ['hands', 'render', 'general', 'mouse'], 'Hands is back in its saved place');

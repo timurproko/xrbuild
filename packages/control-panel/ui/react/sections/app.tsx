@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, type ReactNode } from 'react';
+import { type ReactNode } from 'react';
 import { Card, CardHeading, FoldingTabControls, Grid, Help, packFields } from '../design-system/index.ts';
 import { PropertyField, type Property } from '../composites/index.ts';
 import { useFoldingTabs } from '../folding-tabs.ts';
@@ -10,19 +10,6 @@ const appProperty = (control: AppControl): Property => control.kind === 'text' ?
 
 type SectionFrame = { id: string; className: string; hidden: boolean; role?: 'tabpanel'; 'aria-labelledby'?: string; 'data-app-section': string };
 
-/**
- * Draws the Controllers heading and the island's attributes; controller-mapping.js appends the controller sections after
- * the heading and draws their menus.
- */
-function Controllers({ model, frame }: { model: SettingsModel; frame: SectionFrame }) {
-  const island = useRef<HTMLElement>(null);
-  const { mountControllers } = model.actions;
-  useLayoutEffect(() => (island.current ? mountControllers(island.current) : undefined), [mountControllers]);
-  return <section ref={island} {...frame} className={`${frame.className} controller-settings`} data-controller-group="" data-react-island="">
-    <div className="settings-subgroup-heading"><h3 className="xrb-section-label" id="controller-settings-title">Controllers</h3><span className="controller-presets" data-controller-presets=""></span></div>
-  </section>;
-}
-
 interface AppSection { key: string; title: string; draw(frame: SectionFrame, first: boolean): ReactNode }
 
 const APP_TITLE = 'App';
@@ -32,13 +19,12 @@ const libraryKey = (id: string) => `library-${id.replace(/[^\w-]/g, '-')}`;
 
 /**
  * The App card, always present, under Runtime: the app's own settings, then each section its app.json
- * declares (such as Sound), the settings of each library it exposes (UI Kit's Theme), and its controller mapping
- * where the platform has controllers. Expanded, every section shows under its heading; folded, one shows and their tabs sit
+ * declares (such as Sound) and the settings of each library it exposes (UI Kit's Theme). Expanded, every section shows under its heading; folded, one shows and their tabs sit
  * on the header row, like Runtime's. Each setting keeps its own storage and live behaviour; none is a Run value. An app
  * with none of them says so.
  */
 export function AppCard({ model, host }: { model: SettingsModel; host: HTMLElement }) {
-  const { own, libraries, controllers } = model.app;
+  const { own, libraries } = model.app;
   const sections: AppSection[] = [];
   for (const [index, section] of own.entries()) sections.push({ key: section.key, title: index === 0 ? APP_TITLE : section.title, draw: (frame, first) => (
     <section key={section.key} {...frame} className={`${frame.className} app-own-settings`}>
@@ -54,7 +40,6 @@ export function AppCard({ model, host }: { model: SettingsModel; host: HTMLEleme
       <Grid className="settings-grid">{library.fields.map(field => <PropertyField key={field.kind === 'select' ? field.select.name : field.name} property={field} />)}</Grid>
     </section>
   ) });
-  if (controllers) sections.push({ key: 'controllers', title: 'Controllers', draw: frame => <Controllers key="controllers" model={model} frame={frame} /> });
 
   const { collapsed: folded, ordered, active, select, toggle } = useFoldingTabs({
     tabKey: 'panel.applicationTab', collapsedKey: 'panel.applicationCollapsed', stripLabel: 'Application sections', stripClass: 'app-section-tabs',

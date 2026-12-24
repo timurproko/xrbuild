@@ -133,15 +133,17 @@ test('Headset Run configures shared presets, Build starts with Runtime and heads
     assert.equal((await platformGeometry()).height, 36, 'Build retains the ordinary segmented height too');
     await until(`document.querySelector('.settings-section-tabs [role="tab"]')?.dataset.tab==='general'`);
     assert.deepEqual(await evaluate(`[...document.querySelectorAll('.settings-section-tabs [role="tab"]')].map(e=>[e.dataset.tab, e.textContent.trim()])`),
-      [['general', 'Display']]);
+      [['general', 'Display'], ['controllers', 'Controllers']]);
     assert.equal(await evaluate(`!!document.querySelector('#act-embed')`), true);
     assert.equal(await evaluate(`!!document.querySelector('#settings [data-headset-input],#settings [name="headsetControllerModels"],#settings [name="headsetInputs"]')`), false, 'Build\'s own card has no loose headset controls');
     assert.equal(await evaluate(`!!document.querySelector('#component-settings [name="headsetInputs"]')`), true, 'Runtime shows them on Build too');
     await evaluate(`(()=>{const c=document.querySelector('.component-settings-card');if(!c.hasAttribute('data-collapsed'))c.querySelector('[data-collapse]').click();c.querySelector('[data-tab="general"]').click();})()`);
     const headerActions = () => evaluate(`(()=>{const c=document.querySelector('.component-settings-card'),h=c.querySelector('.settings-owner-heading').getBoundingClientRect();return [...c.querySelectorAll('button.xrb-icon-button:not([data-collapse])')].filter(e=>{const r=e.getBoundingClientRect();return r.width>0&&r.top>=h.top&&r.bottom<=h.bottom;}).map(e=>e.closest('.run-presets')?'run':e.closest('[data-controller-presets]')?'controllers':'other');})()`);
     assert.deepEqual(await headerActions(), ['run'], 'the header holds only the one Run presets icon');
-    await until(`document.querySelector('.app-settings-card [data-controller-group] [data-controller-presets] [data-presets-button]')?.getBoundingClientRect().width>0`);
-    assert.deepEqual(await headerActions(), ['run'], 'App\'s controller schema menu stays on its Controllers heading');
+    await evaluate(`document.querySelector('.component-settings-card [data-tab="controllers"]').click()`);
+    await until(`document.querySelector('.component-settings-card [data-controller-group] [data-controller-presets] [data-presets-button]')?.getBoundingClientRect().width>0`);
+    await evaluate(`document.querySelector('.component-settings-card [data-tab="general"]').click()`);
+    assert.deepEqual(await headerActions(), ['run'], 'the Controllers schema menu stays on its Controllers heading');
     assert.ok(await evaluate(`document.querySelector('[name="headsetInputs"]').closest('.dropdown').getClientRects().length`), 'Runtime remains visible');
     assert.equal(await evaluate(checkedRunPreset()), 'custom');
     assert.equal(await evaluate(`!!document.querySelector('[name="runPreset"], .run-chips')`), false, 'no preset dropdown or value chips');
@@ -182,7 +184,7 @@ test('Headset Run configures shared presets, Build starts with Runtime and heads
       assert.equal(await evaluate(`!!document.querySelector('#component-settings [data-headset-input="handRay"]')`), inputs.includes('hand'));
       if (inputs.includes('hand')) { const ray = await rayPosition(); assert.equal(ray.slot, inputs.includes('controller') ? 2 : 1); assert.ok(ray.y > 0, 'switches remain below dropdowns'); assert.equal(ray.x, 0, 'switches stay left-aligned'); }
       assert.equal(await evaluate(`document.querySelector('#component-settings .runtime-settings').children.length`), 1 + Number(inputs.includes('hand')) + Number(inputs.includes('controller')));
-      assert.equal(await evaluate(`!!document.querySelector('[data-settings-key="app"] [data-controller-group]')`), inputs.includes('controller'), 'App\'s Controllers part follows Controllers');
+      assert.equal(await evaluate(`!!document.querySelector('[data-settings-key="controllers"] [data-controller-group]')`), inputs.includes('controller'), 'The Controllers section follows Controllers');
       assert.equal(await evaluate(`!!document.querySelector('.settings-section-tabs [data-tab="left"], .settings-section-tabs [data-tab="right"]')`), false, 'no controller tabs');
       assert.deepEqual((await saved()).general, { inputs, handRay: true, controllerModels: 'off' }, 'hidden preferences remain saved');
       if (inputs.length === 1 && inputs[0] === 'hand') {

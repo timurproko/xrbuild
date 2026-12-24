@@ -4,3 +4,4 @@ import './mouse.tsx';
 import './hands.tsx';
 import './debug.tsx';
 import './render.tsx';
+import './controllers.tsx';
