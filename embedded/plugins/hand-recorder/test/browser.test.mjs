@@ -30,7 +30,6 @@ test('real library UI: empty/list, singular selection, actual name editor, persi
     assert.deepEqual(await evaluate('(()=>{const b=document.querySelector(".recorder-record");return [b.dataset.tooltip,b.getAttribute("title"),b.getAttribute("aria-label")]})()'), ['Record', null, 'Record'], 'disabled Record has the one-word shared tooltip');
     assert.equal(await evaluate('document.body.innerText.includes("Raw capture is delivered separately")'), false);
     assert.equal(await evaluate('document.querySelector(".recorder-play,.recorder-stop,.recorder-track,.recorder-time")'), null, 'empty library renders no transport');
-    assert.deepEqual(await evaluate('(()=>{const b=document.querySelector(".xrb-console button[aria-label^=Delete]");return [b.disabled,b.dataset.tooltip,b.getAttribute("aria-label")]})()'), [true, 'Delete', 'Delete selected recording']);
     const emptyCenter = await evaluate('(()=>{const r=document.querySelector(".hand-recorder-library .empty-note").getBoundingClientRect();return r.y+r.height/2})()');
     await evaluate('document.querySelector("[data-console-item=log]").click();document.querySelector("#log-clear").click()');
     await wait('!document.querySelector("#log-empty").hidden');
@@ -48,6 +47,16 @@ test('real library UI: empty/list, singular selection, actual name editor, persi
     }
     const raw = await fs.readFile(library.paths(ids[0]).raw);
     await wait('document.querySelectorAll(".recorder-row").length===2');
+    // Asked for: a take is one line like a Builds item, its name followed by the range and kinds joined by dots.
+    const line = await evaluate(`(() => {
+      const row=document.querySelector('[data-id="${ids[0]}"]'), name=row.querySelector('.recorder-name-text').getBoundingClientRect(), detail=row.querySelector('.recorder-detail');
+      const d=detail.getBoundingClientRect(), center=r=>r.y+r.height/2;
+      return { name:row.querySelector('.recorder-name').textContent, detail:detail.textContent, after:d.left>=name.right, centred:Math.abs(center(d)-center(name))<1, height:row.getBoundingClientRect().height };
+    })()`);
+    assert.deepEqual([line.name, line.after, line.centred], ['Synthetic example 1', true, true], 'name and detail share one line');
+    assert.match(line.detail, /^ · 00:00 – 00:24 of 00:24/);
+    // Asked for: rename and delete sit on each take's right, as on a Builds item, named by their tooltips.
+    assert.deepEqual(await evaluate(`Array.from(document.querySelectorAll('[data-id="${ids[0]}"] .recorder-actions button')).map(b=>[b.dataset.tooltip,b.getAttribute('aria-label')])`), [['Rename', 'Rename Synthetic example 1'], ['Delete', 'Delete Synthetic example 1']]);
     await evaluate(`window.__beforeWriteFetch=window.fetch;window.__delayRename=true;window.__heldWrites=0;window.__racedReads=0;
       window.fetch=async(input,init)=>{
         const route=new URL(input,location.href).pathname;
@@ -65,6 +74,13 @@ test('real library UI: empty/list, singular selection, actual name editor, persi
     assert.equal(await evaluate('document.querySelector(".recorder-row[data-selected=true]").dataset.id'), ids[1]);
     await evaluate('document.querySelector(".xrb-console-resize").dispatchEvent(new KeyboardEvent("keydown",{key:"End",bubbles:true}))');
     assert.deepEqual(await evaluate('(()=>{const body=document.querySelector(".hand-recorder-library"),strip=document.querySelector(".hand-recorder-transport"),top=strip.getBoundingClientRect().top;body.scrollTop=body.scrollHeight;return [body.scrollHeight>body.clientHeight,strip.getBoundingClientRect().top===top]})()'), [true, true]);
+    // Asked for: playback sits in the drawer header to save space, and the header keeps the height every tab's has.
+    const header = () => evaluate('Math.round(document.querySelector(".xrb-console > .xrb-tab-toolbar").getBoundingClientRect().height)');
+    assert.equal(await evaluate('!!document.querySelector(".hand-recorder-transport").closest(".xrb-console > .xrb-tab-toolbar")'), true);
+    const recordingsHeader = await header();
+    await evaluate('document.querySelector("[data-console-item=log]").click()');
+    assert.equal(recordingsHeader, await header(), 'the Recordings header with playback is as tall as the Logs header');
+    await evaluate('document.querySelector("[data-console-item=plugin-bundled-hand-recorder-recordings]").click()');
     await evaluate('document.querySelector(".xrb-console-resize").dispatchEvent(new MouseEvent("dblclick",{bubbles:true}))');
     await evaluate(`document.querySelector('[data-id="${ids[0]}"] .recorder-name').dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,clientX:150,clientY:180}))`);
     await evaluate('document.querySelector(".recorder-menu button").click()');
@@ -76,10 +92,15 @@ test('real library UI: empty/list, singular selection, actual name editor, persi
     await evaluate('window.fetch=window.__beforeWriteFetch');
     const openEditor = async () => {
       await wait('!document.querySelector(".recorder-in").disabled');
-      await evaluate(`document.querySelector('[data-id="${ids[0]}"] .recorder-name').dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,clientX:150,clientY:180}));document.querySelector('.recorder-menu button').click()`);
+      await evaluate(`document.querySelector('[data-id="${ids[0]}"] .recorder-rename').click()`);
     };
     await openEditor();
     assert.deepEqual(await evaluate('(()=>{const i=document.querySelector("[data-name-input]");return [i.selectionStart,i.selectionEnd]})()'), [0, 'Renamed synthetic example'.length]);
+    // Asked for: no giant rename input; the field takes the name's place on the take's line.
+    assert.deepEqual(await evaluate(`(() => {
+      const row=document.querySelector('[data-id="${ids[0]}"]'), input=row.querySelector('[data-name-input]').getBoundingClientRect(), d=row.querySelector('.recorder-detail').getBoundingClientRect(), center=r=>r.y+r.height/2;
+      return [row.getBoundingClientRect().height, d.left>=input.right, Math.abs(center(d)-center(input))<1];
+    })()`), [line.height, true, true], 'the rename field keeps the row one line tall');
     await evaluate('document.querySelector("[data-name-input]").value="Cancel this";document.querySelector("[data-name-input]").dispatchEvent(new KeyboardEvent("keydown",{key:"Escape",bubbles:true}))');
     assert.equal((await library.entry(ids[0])).name, 'Renamed synthetic example');
     await openEditor();
@@ -174,38 +195,38 @@ test('real library UI: empty/list, singular selection, actual name editor, persi
     assert.equal((await library.entry(ids[0])).out, 23.99);
     await evaluate('window.fetch=window.__beforeRangeFetch');
     assert.deepEqual(await fs.readFile(library.paths(ids[0]).raw), raw);
-    await wait('!document.querySelector(".xrb-console button[aria-label^=Delete]").disabled');
-    await evaluate('document.querySelector(".xrb-console button[aria-label^=Delete]").click()');
+    const deleteButton = id => `document.querySelector('[data-id="${id}"] .recorder-delete')`;
+    await wait(`!${deleteButton(ids[0])}.disabled`);
+    await evaluate(`${deleteButton(ids[0])}.click()`);
     assert.deepEqual(await evaluate('Array.from(document.querySelectorAll("dialog.ask h3,dialog.ask p,dialog.ask button")).map(e=>e.textContent)'), ['Delete recording?', 'Renamed synthetic example', 'Cancel', 'Delete']);
     await evaluate('document.querySelector("dialog.ask button").click()');
     assert.equal((await library.list()).length, 2);
-    await evaluate('document.querySelector(".xrb-console button[aria-label^=Delete]").click();document.querySelector("dialog.ask button.danger-solid").click()');
+    await evaluate(`${deleteButton(ids[0])}.click();document.querySelector("dialog.ask button.danger-solid").click()`);
     await wait('document.querySelectorAll(".recorder-row").length===1');
     assert.equal((await library.list())[0].id, ids[1]);
     assert.equal(await evaluate('document.querySelectorAll(".hand-recorder-transport").length'), 1);
     assert.equal(await evaluate('document.querySelector(".recorder-play").disabled'), true);
-    for (const disabled of [true, false]) {
-      await evaluate(`for(const b of document.querySelectorAll('.recorder-play,.recorder-stop'))b.disabled=${disabled}`);
-      assert.deepEqual(await evaluate('Array.from(document.querySelectorAll(".recorder-play,.recorder-stop")).map(b=>[b.getAttribute("title"),b.getAttribute("data-tooltip"),b.hasAttribute("data-no-tooltip")])'), [[null, null, true], [null, null, true]], 'Play/Stop have no tooltips in either enabled state');
-    }
-    await evaluate('for(const b of document.querySelectorAll(".recorder-play,.recorder-stop"))b.disabled=true');
+    // Asked for: Play and Stop are icon buttons in the run-control style, so their names come from tooltips.
+    assert.deepEqual(await evaluate('Array.from(document.querySelectorAll(".recorder-play,.recorder-stop")).map(b=>[b.dataset.tooltip,b.getAttribute("aria-label"),b.textContent.trim(),!!b.closest(".xrb-run-control")])'), [['Play', 'Play', '', true], ['Stop', 'Stop', '', true]]);
     const rowState = () => evaluate(`(() => {
       const row=document.querySelector('.recorder-row'), name=row.querySelector('.recorder-name'), r=name.getBoundingClientRect();
       return { x:r.x+6, y:r.y+r.height/2, row:getComputedStyle(row).backgroundColor, title:getComputedStyle(name).backgroundColor,
-        tooltip:name.title||name.dataset.tooltip||null, editing:!!row.querySelector('input') };
+        buttons:Array.from(row.querySelectorAll('.recorder-actions button')).map(b=>getComputedStyle(b).opacity), editing:!!row.querySelector('input') };
     })()`);
     await send('Input.dispatchMouseEvent', { type:'mouseMoved', x:1, y:1 });
+    await wait(`Array.from(document.querySelectorAll('.recorder-row .recorder-actions button')).every(b=>getComputedStyle(b).opacity==='0')`);
     const rest = await rowState();
     await send('Input.dispatchMouseEvent', { type:'mouseMoved', x:rest.x, y:rest.y });
+    await wait(`Array.from(document.querySelectorAll('.recorder-row .recorder-actions button')).every(b=>getComputedStyle(b).opacity==='1')`);
     const hovered = await rowState();
-    assert.notEqual(hovered.row, rest.row, 'hovering an unselected take highlights the row');
-    assert.deepEqual([hovered.title, hovered.tooltip, hovered.editing], ['rgba(0, 0, 0, 0)', null, false]);
+    // Asked for: as on a Builds item, hovering a take only shows its buttons and leaves the row's look alone.
+    assert.deepEqual([hovered.row, hovered.title, hovered.buttons, hovered.editing], [rest.row, rest.title, ['1', '1'], false]);
     await fs.writeFile(path.join(base, 'recorder-row-hover.png'), Buffer.from((await send('Page.captureScreenshot', { format: 'png' })).data, 'base64'));
     await send('Emulation.setDeviceMetricsOverride', { width: 480, height: 800, deviceScaleFactor: 1, mobile: false });
     for (const theme of ['light', 'dark']) {
       await evaluate(`document.documentElement.dataset.theme='${theme}';document.querySelector('.recorder-name').dispatchEvent(new MouseEvent('click',{bubbles:true,ctrlKey:true,shiftKey:true}))`);
       assert.equal(await evaluate('document.querySelectorAll(".recorder-row[data-selected=true]").length'), 1);
-      assert.equal(await evaluate('document.querySelector(".hand-recorder-transport").getBoundingClientRect().right<=innerWidth'), true);
+      assert.equal(await evaluate('document.querySelector(".hand-recorder-transport").getBoundingClientRect().right<=document.querySelector(".xrb-console .xrb-tab-toolbar-end").getBoundingClientRect().left'), true, 'the header playback stops short of the toolbar actions');
       await fs.writeFile(path.join(base, `recorder-library-${theme}.png`), Buffer.from((await send('Page.captureScreenshot', { format: 'png' })).data, 'base64'));
     }
     assert.equal(await evaluate('document.querySelector(".xrb-toast[data-toast-id=hand-recorder-error]")?.textContent??null'), null, 'preceding library operations must not leave a recorder error');
@@ -248,11 +269,10 @@ test('real library UI: empty/list, singular selection, actual name editor, persi
     assert.equal(await evaluate('window.__actionCalls'), 1);
     assert.equal((await library.entry(ids[1])).in, 0, 'a failed range save changes no metadata');
     await evaluate('window.__actionCard.querySelector(".xrb-toast-close").click();window.fetch=window.__actualFetch');
-    await wait('!document.querySelector(".xrb-console button[aria-label^=Delete]").disabled');
-    await evaluate('document.querySelector(".xrb-console button[aria-label^=Delete]").click();document.querySelector("dialog.ask button.danger-solid").click()');
+    await wait(`!${deleteButton(ids[1])}.disabled`);
+    await evaluate(`${deleteButton(ids[1])}.click();document.querySelector("dialog.ask button.danger-solid").click()`);
     await wait('!!document.querySelector(".hand-recorder-library .empty-note")');
     assert.equal(await evaluate('document.querySelector(".recorder-play,.recorder-track,.recorder-time")'), null, 'deleting the last clip removes the whole transport');
-    assert.equal(await evaluate('document.querySelector(".xrb-console button[aria-label^=Delete]").disabled'), true);
     await navigate(server.base + '/settings/?module=bundled%3Ahand-recorder', '!!document.querySelector("input[name=maxClipDurationSeconds]")');
     assert.deepEqual(await evaluate('(()=>{const n=document.querySelector("input[name=maxClipDurationSeconds]");return [n.value,n.min,n.max,n.step]})()'), ['120', '5', '600', '1']);
   });

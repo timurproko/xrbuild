@@ -6,10 +6,12 @@ export function mount(host) {
   const tab = host.consoleTabs.register({ id: 'recordings', label: 'Recordings' });
   const doc = tab.body.ownerDocument;
   tab.body.classList.add('hand-recorder-library');
-  const remove = doc.createElement('button'); remove.type = 'button'; remove.className = 'xrb-icon-button'; remove.setAttribute('aria-label', 'Delete selected recording'); remove.dataset.tooltip = 'Delete'; remove.innerHTML = host.ui.iconSvg('trash'); tab.toolbar.append(remove);
+  const header = tab.center;
   const transport = doc.createElement('template');
-  transport.innerHTML = `<button type="button" class="small recorder-play" data-no-tooltip disabled>▶ Play</button>
-    <button type="button" class="small recorder-stop" data-no-tooltip disabled>■ Stop</button>
+  transport.innerHTML = `<div class="xrb-run-control recorder-buttons" role="group" aria-label="Playback">
+      <button type="button" class="xrb-run-button recorder-play" aria-label="Play" data-tooltip="Play" disabled>${host.ui.iconSvg('play')}</button>
+      <button type="button" class="xrb-run-button recorder-stop" aria-label="Stop" data-tooltip="Stop" disabled>${host.ui.iconSvg('stop')}</button>
+    </div>
     <div class="recorder-track">
       <input class="xrb-range recorder-position" type="range" min="0" max="1" step="0.01" value="0" aria-label="Position">
       <input class="recorder-handle recorder-in" type="range" min="0" max="1" step="0.01" value="0" aria-label="In point">
@@ -108,9 +110,22 @@ export function mount(host) {
       const stripe = doc.createElement('span'); stripe.className = 'stripe';
       const main = doc.createElement('span'); main.className = 'main';
       const title = doc.createElement('span'); title.className = 'title';
-      const button = doc.createElement('button'); button.type = 'button'; button.className = 'recorder-name'; button.textContent = entry.name; button.setAttribute('aria-pressed', String(entry.id === selected));
-      const detail = doc.createElement('span'); detail.className = 'detail'; detail.textContent = `${time(entry.in)} – ${time(entry.out)} of ${time(entry.duration)}${entry.kinds?.length ? ' · ' + entry.kinds.map(k => ({ mouse: 'Mouse', hands: 'Hands', keyboard: 'Keyboard' })[k]).join(' · ') : ''}`;
-      title.append(button); main.append(title, detail); row.append(stripe, main); list.append(row);
+      const slot = doc.createElement('span'); slot.className = 'recorder-name-slot';
+      const button = doc.createElement('button'); button.type = 'button'; button.className = 'recorder-name';
+      // Chrome draws no ellipsis on a button's own text, so a long name is cut inside a span of its own.
+      const label = doc.createElement('span'); label.className = 'recorder-name-text'; label.textContent = entry.name; button.append(label); button.setAttribute('aria-pressed', String(entry.id === selected));
+      const detail = doc.createElement('span'); detail.className = 'recorder-detail'; detail.textContent = ` · ${time(entry.in)} – ${time(entry.out)} of ${time(entry.duration)}${entry.kinds?.length ? ' · ' + entry.kinds.map(k => ({ mouse: 'Mouse', hands: 'Hands', keyboard: 'Keyboard' })[k]).join(' · ') : ''}`;
+      const aside = doc.createElement('span'); aside.className = 'aside';
+      const actions = doc.createElement('span'); actions.className = 'value recorder-actions';
+      const rowButton = (name, icon, label, run) => {
+        const element = doc.createElement('button'); element.type = 'button'; element.className = `xrb-icon-button recorder-${name}`; element.innerHTML = host.ui.iconSvg(icon);
+        element.setAttribute('aria-label', `${label} ${entry.name}`); element.dataset.tooltip = label;
+        // The row selects on click; its buttons act on their own row without selecting it first.
+        element.onclick = event => { event.stopPropagation(); run(); };
+        return element;
+      };
+      actions.append(rowButton('rename', 'pencil', 'Rename', () => rename(entry, slot)), rowButton('delete', 'trash', 'Delete', () => void removeEntry(entry)));
+      slot.append(button); title.append(slot, detail); main.append(title); aside.append(actions); row.append(stripe, main, aside); list.append(row);
       row.onclick = () => select(entry.id);
       const openRename = event => {
         event.preventDefault(); event.stopPropagation(); select(entry.id);
@@ -121,23 +136,28 @@ export function mount(host) {
         const outside = e => { if (!menu.contains(e.target)) close(); };
         const key = e => { if (e.key === 'Escape') { close(); button.focus(); } };
         doc.addEventListener('pointerdown', outside); doc.addEventListener('keydown', key); host.signal.addEventListener('abort', close, { once: true });
-        action.onclick = () => { close(); rename(entry, title); }; action.focus();
+        action.onclick = () => { close(); rename(entry, slot); }; action.focus();
       };
       button.oncontextmenu = openRename;
       button.onkeydown = event => { if (event.key === 'ContextMenu' || event.shiftKey && event.key === 'F10') openRename(event); };
     }
   }
+  const liveTake = () => state?.capture?.busy && ['recording','saving'].includes(state.capture.phase) ? state.capture.take : null;
+  const synchronizing = () => !!pendingSelection || !!playback && playback.selected?.id !== selected;
+  // A held position or trim draft commits through change(), which a delete in flight would refuse, so drafts block every delete.
+  const deleteBlocked = id => !!liveTake() || mutation || !!rangeDraft || !!positionDraft || id === selected && synchronizing() || !!playback?.busy && playback.selected?.id === id;
   function renderControls() {
-    const live=state?.capture?.busy&&['recording','saving'].includes(state.capture.phase)?state.capture.take:null;
+    const live = liveTake();
     const hasItems = !!state?.entries.length||!!live;
-    tab.strip.dataset.recording=String(!!live);
-    tab.strip.classList.toggle('hand-recorder-transport', hasItems);
-    if (hasItems && !tab.strip.firstChild) tab.strip.append(...transportNodes);
-    if (!hasItems && tab.strip.firstChild) tab.strip.replaceChildren();
+    header.dataset.recording=String(!!live);
+    header.classList.toggle('hand-recorder-transport', hasItems);
+    if (hasItems && !header.firstChild) header.append(...transportNodes);
+    if (!hasItems && header.firstChild) header.replaceChildren();
+    for (const button of list.querySelectorAll('.recorder-delete')) button.disabled = deleteBlocked(button.closest('.recorder-row').dataset.id);
     position.toggleAttribute('data-xrb-range-fill', !!live);
     position.style.setProperty('--range-progress', live ? `${100 * live.elapsedMs / live.maxMs}%` : '0%');
     if (live) {
-      play.disabled = stop.disabled = remove.disabled = true;
+      play.disabled = stop.disabled = true;
       rangeIn.hidden = rangeOut.hidden = inMarker.hidden = outMarker.hidden = true;
       for (const input of [position, rangeIn, rangeOut]) input.disabled = true;
       position.max = String(live.maxMs / 1000); position.value = String(live.elapsedMs / 1000);
@@ -145,11 +165,10 @@ export function mount(host) {
     }
     rangeIn.hidden = rangeOut.hidden = false;
     const entry = rangeDraft?.id === selected && !rangeDraft.cancelled ? rangeDraft : chosen();
-    const synchronizing = !!pendingSelection || !!playback && playback.selected?.id !== selected;
+    const pending = synchronizing();
     const cleanup = playback?.busy && ['releasing','awaiting-live-resync','failed'].includes(playback.phase);
-    remove.disabled = !entry || mutation || !!rangeDraft || !!positionDraft || synchronizing || playback?.busy && playback.selected?.id === selected;
-    for (const input of [position, rangeIn, rangeOut]) { input.max = String(entry?.duration ?? 1); input.disabled = !entry || mutation || synchronizing || cleanup; }
-    play.disabled = !entry || !state?.playbackAvailable || synchronizing || mutation || !!operating || !!playback?.busy;
+    for (const input of [position, rangeIn, rangeOut]) { input.max = String(entry?.duration ?? 1); input.disabled = !entry || mutation || pending || cleanup; }
+    play.disabled = !entry || !state?.playbackAvailable || pending || mutation || !!operating || !!playback?.busy;
     stop.disabled = !(playback?.busy || operating);
     inMarker.hidden = outMarker.hidden = !entry;
     at = entry ? Math.min(entry.out, Math.max(entry.in, at)) : 0; position.value = String(at); rangeIn.value = String(entry?.in ?? 0); rangeOut.value = String(entry?.out ?? 0);
@@ -165,13 +184,14 @@ export function mount(host) {
   }
   const trackSize = new doc.defaultView.ResizeObserver(stackLabels);
   trackSize.observe(track);
-  remove.onclick = async () => {
-    const entry = chosen(); if (!entry || mutation) return;
+  async function removeEntry(entry) {
+    if (disposed || deleteBlocked(entry.id)) return;
     if (await host.ui.confirm({ title: 'Delete recording?', message: entry.name, ok: 'Delete', cancel: 'Cancel', danger: true })) {
-      if (disposed || selected !== entry.id) return;
+      // The confirmation is open long enough for playback, capture or another client to reach this take.
+      if (disposed || deleteBlocked(entry.id) || !state?.entries.some(e => e.id === entry.id)) return;
       await change('delete', { id: entry.id, revision: entry.revision });
     }
-  };
+  }
   play.onclick = () => void operate('play'); stop.onclick = () => void operate('stop');
   const beginPosition = pointerId => {
     const entry = chosen(); if (!entry || position.disabled || rangeDraft || positionDraft?.cancelled) return null;

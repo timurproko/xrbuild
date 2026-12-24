@@ -181,7 +181,7 @@ refused. Normalized track provenance can retain a distinct track epoch, session/
 fidelity, initial state and bounded original clock mappings. Segmented/unknown mappings retain a null single
 offset instead of invented timing. The sole-reader backend bridge preserves these fields; a descriptor/event
 outside normalized bounds refuses before adoption, including a supported kind without a lossless normalizer.
-The existing recorder strip uses that backend rather than a renderer-owned clock; the runtime seam
+The recorder's header playback controls use that backend rather than a renderer-owned clock; the runtime seam
 alone registers no production target. Only the authenticated, currently running standalone Hands consumer does.
 
 Core consumers can report bounded per-kind applied progress while a shared control is pending. `kindResults`

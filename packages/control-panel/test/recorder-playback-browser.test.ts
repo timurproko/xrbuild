@@ -159,7 +159,6 @@ for (const order of [null, ['experimental-refiner', 'constraints'], ['constraint
       await evaluate(`document.documentElement.dataset.theme='${theme}'`);
       assert.equal(await evaluate(`document.querySelectorAll('.hand-recorder-transport').length`), 1);
       assert.equal(await evaluate(`document.querySelector('.hand-recorder-transport').getBoundingClientRect().right<=innerWidth`), true);
-      assert.deepEqual(await evaluate(`Array.from(document.querySelectorAll('.recorder-play,.recorder-stop')).map(b=>[b.getAttribute('title'),b.getAttribute('data-tooltip')])`), [[null,null],[null,null]]);
       await fs.writeFile(path.join(root, `recorded-input-${theme}.png`), Buffer.from((await send('Page.captureScreenshot',{format:'png'})).data,'base64'));
     }
     await evaluate(`page.session.stop()`); assert.equal(acquired, 1); assert.equal(released, 1); assert.equal(children[0].closed, true);
