@@ -1,4 +1,4 @@
-// Intent: review finding R27 - the panel's tests must never read the real Credential Manager; only a consented live check may.
+// Intent: the panel's tests must never read the real Credential Manager; only a consented live check may.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { defaultCredentialBackend } from '../src/stores/credential-manager.mjs';
