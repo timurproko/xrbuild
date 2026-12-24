@@ -533,7 +533,13 @@ async function handsCleanupTrace(t: any, { cleanup, interleave, receipt }: Clean
   const held = interleave !== 'navigation';
   await liveHandStep(f, { handId: 3, pinch: held, grab: held }, () => handSnapshot(f, page).hands[0]?.id === 3 && handSnapshot(f, page).hands[0]?.grabbing === held, page);
   assert.equal(handSnapshot(f, page).pointerDown, false, 'live input returned without an inherited press');
-  await liveHandStep(f, { handId: 3 }, () => handSnapshot(f, page).hands[0]?.id === 3 && handSnapshot(f, page).hands[0]?.pinching === false, page);
+  // The next pinch presses only once the pointer barrier accepted this open pose as fresh live evidence. Its first
+  // open frame can coast or go stale, and a pinch sent before acceptance never presses: the barrier holds until the
+  // hand opens again, so step 3 would wait out its whole budget.
+  await liveHandStep(f, { handId: 3 }, () => {
+    const s = handSnapshot(f, page);
+    return s.hands[0]?.id === 3 && s.hands[0]?.pinching === false && (s.pointerRearmed === null || s.pointerRearmed.includes(3));
+  }, page);
   await f.command('hands-clear-events', {}, page);
   await liveHandStep(f, { handId: 3, pinch: true, grab: true }, () => handSnapshot(f, page).pointerDown, page);
   if (receipt === 'late') {
