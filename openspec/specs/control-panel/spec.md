@@ -109,14 +109,14 @@ Update SHALL freshly fetch origin's advertised default and bring it into the cur
 
 ### Requirement: Update does not overlap a run or a rebuild
 
-The control panel SHALL refuse to start Update while desktop setup is busy, Hands capture, a recording or other runtime-file maintenance is active, or a rebuild or another update is active, and SHALL refuse a run or a rebuild while an update is active. Update pressed while a host or browser preview is running or starting SHALL be accepted and queued instead: the panel fetches origin at once, shows Update waiting in the status bar, moves nothing the running app uses, and runs the rest of Update (checkout, dependency setup, native rebuild, panel restart) by itself as soon as the app stops. The next Run SHALL use the updated core. Accepting a queued Update SHALL NOT open a dialog or show an Update could not start notice.
+The control panel SHALL refuse to start Update while desktop setup is busy, Hands capture or other runtime-file maintenance is active, or a rebuild or another update is active, and SHALL refuse a run or a rebuild while an update is active. Update pressed while a host or preview is running or starting SHALL be queued, not refused, and SHALL NOT open a dialog or an Update could not start notice.
 
 #### Scenario: Host running
 
 - **WHEN** a host is running and the person starts Update
 - **THEN** the panel accepts the press, fetches origin at once and shows Update waiting in the status bar
 - **AND** HEAD, index and files of the core and workspace stay as they were until the app stops
-- **AND** when the app stops, Update runs by itself and the next Run uses the new core
+- **AND** when the app stops, checkout, dependency setup, native rebuild and the panel restart run by themselves and the next Run uses the new core
 
 #### Scenario: Hands capture is active
 
