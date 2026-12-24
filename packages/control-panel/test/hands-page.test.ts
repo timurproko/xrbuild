@@ -137,6 +137,32 @@ test('the up arrows on Object position, Grid opacity and Mesh brightness step th
   }
 });
 
+// Intent: the Hands page's controllers receive a choice through the page's callbacks, remember it in this browser and the page
+// shows it again after a reload (the Object dropdown, Object position and Grid opacity).
+test('Object, Object position and Grid opacity picks are remembered and shown again after a reload', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 30000 }, async t => {
+  const workspace = await temporaryDirectory(t, { prefix: 'hands-remember' });
+  const panel = createServer({ repo: path.resolve(ui, '../../..'), workspace, port: await freePort() });
+  panel.panel.remoteUpdates.git = async () => ({ code: 1, output: '' });
+  await new Promise<void>(resolve => panel.server.listen(panel.port, '127.0.0.1', resolve));
+  try {
+    await withBrowser(async ({ navigate, evaluate }) => {
+      const ready = `document.body?.dataset.handsView==='ready' && !!document.querySelector('#hands-object')`;
+      const read = `({object: document.querySelector('#hands-object').value, label: document.querySelector('#hands-object').closest('.dropdown').querySelector('.dropdown-btn').textContent.trim(), x: document.querySelector('#hands-object-x').value, opacity: document.querySelector('#hands-grid-opacity').value, range: document.querySelector('#hands-grid-opacity-range').value})`;
+      await navigate(`${panel.url}hands/`, ready);
+      await evaluate(`(()=>{const o=document.querySelector('#hands-object');o.value='sphere';o.dispatchEvent(new Event('change',{bubbles:true}));
+        const put=(e,v)=>Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(e,v);const x=document.querySelector('#hands-object-x');put(x,'42');x.dispatchEvent(new Event('input',{bubbles:true}));
+        const g=document.querySelector('#hands-grid-opacity');put(g,'0.4');g.dispatchEvent(new Event('input',{bubbles:true}));
+        const v=document.querySelector('#hands-view-options');v.value='[]';v.dispatchEvent(new Event('change',{bubbles:true}));})()`);
+      assert.deepEqual(await evaluate(read), { object: 'sphere', label: 'Sphere', x: '42', opacity: '0.4', range: '0.4' }, 'the page shows the choices at once');
+      assert.equal(await evaluate(`document.querySelector('#hands-view-options').value`), '[]', 'a View pick stays after the page redraws');
+      await navigate(`${panel.url}hands/`, ready);
+      assert.deepEqual(await evaluate(read), { object: 'sphere', label: 'Sphere', x: '42', opacity: '0.4', range: '0.4' }, 'and again after a reload');
+    });
+  } finally {
+    await panel.close();
+  }
+});
+
 // Intent: a bug fix. A redraw of the Display box (here folding and unfolding it) must keep the person's choices; putting
 // back the defaults showed an unchecked Skeleton as checked while the skeleton stayed hidden.
 test('a Display choice stays as set when the Display box redraws', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 30000 }, async t => {
