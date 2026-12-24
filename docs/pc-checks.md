@@ -28,10 +28,11 @@ The window stays open until you press a key.
 | 6 | `turn` | Records the cameras for 20 s like `record`, then replays the recording with the workspace's `pnpm bench:hands turn`: on TensorRT, then CUDA, each with the hand tracker's turn wait off, then on, and **Sync render with tracking** on at Render 45, Tracking 60 and Rate step 10. The log holds the comparison table, each run's rates and turn wait totals, and whether the wait helps on each engine | 12 min | the log and a `…-recording` folder |
 | 7 | `tune` | Records the cameras for 20 s like `record`, then replays the recording unattended with the workspace's `pnpm bench:hands`: `turn` (turn wait off and on), `fresh` (fresher frames off and on) and `sweep --latency-variants` (second-hand search every 10th pass, a wider depth sample and lighter smoothing against the shipped settings), each on TensorRT and CUDA. The log ends with one line per setting (turnWait, freshFrames, second-hand search interval, depth sample, smoothing) saying keep or change with the numbers behind it, hand drops included, and whether the hand models ran on TensorRT | 90 min | the log and a `…-recording` folder |
 | 8 | `scene` | Runs Ascendis (or the app you name) at its **Scene detail** App setting High, then Medium, then Low for 40 s each while you move a hand, restarting the app for each level. For each level the log gives page fps, hand tracking fps, hand delay from camera to display (as `delay` measures it), GPU load and the page's frame time, then how much Medium and Low sped hands up against High | 6 min | `pc-check-scene-<time>.txt` |
+| 9 | `cameraview` | Runs the app with the camera view off for 60 s, then restarts it with the camera view on for 60 s, while you move a hand. For each it gives page fps, hand tracking fps and each camera's frames a second, then whether tracking fps with the view on stays within 5% of off and each camera gives about 60 frames a second in both | 4 min | `pc-check-cameraview-<time>.txt` |
 
 The script changes no saved settings. It closes any app XR Build is running, starts the app with its saved Run
-settings (the app's Run platform must be Desktop), and switches **Sync render with tracking**, **Eye width** and
-**Scene detail** for that run only. `eyewidth` needs an app of your own: an app XR Build ships cannot change its Render settings. `scene` needs an app with
+settings (the app's Run platform must be Desktop), and switches **Sync render with tracking**, **Eye width**,
+**Scene detail** and the camera view for that run only. `eyewidth` needs an app of your own: an app XR Build ships cannot change its Render settings. `scene` needs an app with
 a Scene detail App setting, such as Ascendis (the default for `scene`), and an app of your own too; an app without that
 setting ends the check with a message saying so. Its GPU load is the busiest GPU engine as Windows counts it (the figure
 of Debug's Machine card), read once a second; it shows as not available where Windows does not give it. The page reports
@@ -44,13 +45,19 @@ recording and say to use **Update**, then **Rebuild**.
 and current (**Rebuild** in the panel), Ascendis built once (run it in XR Build) and a workspace whose `bench:hands` has
 the commands they use (**Update**): `turn` needs `turn`; `tune` needs at least one of `turn`, `fresh` and `sweep`, and compares the rest without a command the workspace lacks, saying so in the log. The script checks these before it records and stops with the step to take. Each
 replay starts once the graphics card has cooled and shows Ascendis on the display for about a minute.
+`cameraview` needs an app whose hands come from the hand tracker; an app with no camera input ends the check with a
+message saying so. The camera view decides whether the host streams the cameras' images, as a Cameras card in Debug
+turns them on while it shows them. Close every Cameras card before the check: the log says when the host streamed
+images during the view off run. Each camera's
+frames a second come from the last 30 s of each run's hand timeline. Before it starts the app, the check stops and
+says to press **Rebuild** when the host or the hand tracker is not built from the current source.
 When no panel answers, the script opens XR Build with its Start menu shortcut.
 
 Once the app runs, a check waits for its hand tracking to run before it records, and the window shows what the hand
 tracker reports meanwhile. The first start on TensorRT after an update builds the hand models for 1.5 to 4 minutes:
 the check waits up to 6 minutes and keeps the app open, since closing it would throw that build away. When hand
-tracking needs setup or fails, the check stops and gives the tracker's reason. The hand timeline of `delay`, `sync`
-and `scene` counts its 60 seconds from the app's start, so when hand tracking ran 15 s or more after the start, the
+tracking needs setup or fails, the check stops and gives the tracker's reason. The hand timeline of `delay`, `sync`,
+`scene` and `cameraview` counts its 60 seconds from the app's start, so when hand tracking ran 15 s or more after the start, the
 check restarts the app once and records from the new start.
 
 Options, typed after the number or after `pc-checks.cmd`:
@@ -78,7 +85,8 @@ Logs, exports and recordings in the script's folder are ignored by Git, so they 
   the steps with a time each, the hand tracker's status while the check waited for it, the results (rates, pacing and
   the hand timeline summary), the per-second samples (with the tracker's status in any second hand tracking did not
   run), the panel's lines of the run and the run's `host.log`. `turn` and `tune` add the `bench:hands` report of each replay after the
-  results.
+  results. `cameraview` gives the pacing of each of its two runs and adds the camera view off run's `host.log`; the
+  last `host.log` is the camera view on run's.
 - A check that is missing belongs in `pc-checks.mjs`: add it to `CHECKS` (the menu, in order), `RUNNERS` and
   `STEP_COUNTS`, keep its results in the same log, add its row to the table above and ship it in its own pull request.
   The person updates XR Build before running it.

@@ -37,6 +37,7 @@ the old fixed 50 ms look-ahead, which made a fast hand stop and then jump.
   where three would trail by about 6 mm more. The glide covers at most twice the joint's own movement since the previous pose,
   so a hand that stopped still ends its look-ahead at once. It needs a draw within one interval before the pose arrived, so a
   page that draws slower than the tracker shows some poses at once. Pinch and grab events still carry the pose as captured.
+  The Smoothing layer, which predicts in place of this filter, glides its own new poses by the same rule.
 - **Interpolate**: the hand is drawn one tracker interval late, blended between the last two poses. The newest pose is held when the next is late.
 - A hand missing from the newest pose (coasting) keeps its look-ahead and fades it out over one tracker interval, instead of stopping at once.
 - Timers count time, so they behave the same at any tracking fps: velocity restarts after 100 ms without a pose, pinch and grab
@@ -51,7 +52,12 @@ own share, from the frame's hand sample to the host's copy of that frame, and 8 
 150 ms). On a PC with a 3D display and the browser's 60 Hz timer that is about 69 ms: 5 ms of drawing, about 22 ms until the
 browser painted the frame and about 33 ms until the vblank. The late-pose window above (where the look-ahead starts to
 fade, where it stops and its 150 ms ceiling), the fade of a coasting hand and the glide all move later by the lead beyond
-8 ms, so they still act at the same page times. Until the host has measured 8 frames, and in a browser or with an older
+8 ms, so they still act at the same page times. With the Smoothing layer on, which predicts in place of the SDK, its
+**Prediction** limit moves later by the same amount: at a 69 ms lead it predicts up to 50 + 61 ms after capture, and a
+hand at 1 m/s tracked at 60 fps is drawn within 3 mm of where it is when the frame lights the panel, instead of about 5 cm
+behind. Prediction itself is at most 50 ms, so at tracking 30 fps, where a pose is up to 73 ms old when drawn, the hand
+still trails by up to about 3 cm at 1 m/s just before the next pose arrives, about 1.8 cm on average with the glide;
+Smoothing off follows the measured delay instead. Until the host has measured 8 frames, and in a browser or with an older
 host, the app's `displayLatencyMs` (8 ms by default) is used. A WebXR headset predicts its own hands and eyes. A 3D
 display's eye poses are predicted to the same time (see [debug.md](debug.md#display-lead)).
 
@@ -62,7 +68,8 @@ measured delay leaves the drawn hand unchanged; at a 69 ms display lead a hand a
 when the frame lights the panel. `packages/sdk/test/hand-steps.test.ts` replays the recording with a PC's own camera arrivals and
 draw times (`pc-timing-2026-12-22.json`, camera view on, passes of 15.2 ms, tracking about 59 fps) at a 69 ms lead, and checks that
 under 45% of the draws step under half or over 1.5 times the hand's own step (64% over one interval), with a step error under
-6.5 mm and the wrist trailing under 12 mm.
+6.5 mm and the wrist trailing under 12 mm. It checks the same with the Smoothing layer on, told the 69 ms lead: about 42% of
+its draws step unevenly, where applying each new pose at once left 47%.
 
 ## Post-processing
 

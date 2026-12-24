@@ -19,6 +19,11 @@ export function meshRuntime(value: string | undefined): MeshRuntime | null {
     return { version: 1, url: u.origin, token: v.token };
   } catch { return null; }
 }
+/**
+ * Pauses before each further connection attempt. The first follows at once: a gateway that handled the late request counts
+ * a consumer silent for 2 s as gone (the packaged one for good), so a prompt attempt keeps that window.
+ */
+const CONNECT_RETRY_PAUSES_MS = [0, 1000, 2000, 4000, 5000];
 type JointFramesSource = (id: number) => readonly (readonly number[])[] | {
   rotations: readonly (readonly number[])[];
   thumbRestFrame?: readonly number[];
@@ -46,8 +51,10 @@ export class HandMeshClient {
     if (Number.isFinite(maxResidualM)) this.maxResidualM = Math.min(.1, Math.max(.001, maxResidualM!));
     this.invalidate();
   }
-  /** Why the first connection failed, for diagnostics (null while connecting or once connected). */
+  /** Why the latest connection attempt failed, for diagnostics (null before any attempt fails and once connected). */
   connectError: string | null = null;
+  private failedConnects = 0;
+  private connectRetry: ReturnType<typeof setTimeout> | null = null;
   private runtime: MeshTransport;
   private fetcher: typeof fetch;
   private now: () => number;
@@ -91,13 +98,23 @@ export class HandMeshClient {
   // The browser's fetch must be called on the window: stored as a method it throws "Illegal invocation".
   constructor(runtime: MeshTransport, fetcher: typeof fetch = (input, init) => fetch(input, init), now = () => performance.now()) {
     this.runtime = runtime; this.fetcher = fetcher; this.now = now;
+    this.connect();
+  }
+  /**
+   * An attempt that gets no reply (none within 2 s, or a transport failure) is tried again with the same epoch until one
+   * connects or the client closes, so a late reply on a loaded machine does not leave the session without mesh. A reply
+   * ends the attempts even when refused or not negotiable: the gateway would answer the same way again.
+   */
+  private connect(): void {
+    if (this.closed) return;
     const controller = new AbortController(); this.controller = controller;
     const timer = setTimeout(() => controller.abort(), 2000);
+    let replied = false;
     void this.send('/connect', { ...this.frame([], 0), protocolVersion: 2, capabilities: [...MESH_CAPABILITIES, ...MESH_OPTIONAL_CAPABILITIES], stateCapabilities: [...MESH_STATE_CAPABILITIES], thumbRestFrames: true }, controller.signal).then(async r => {
       if (this.closed) return;
-      if (!r.ok) throw new Error('mesh connection refused');
+      if (!r.ok) { replied = true; throw new Error('mesh connection refused'); }
       if (r.status === 200) {
-        const hello = await r.json();
+        const hello = await r.json(); replied = true;
         if (hello.protocolVersion !== 2 || !validMeshCapabilities(hello.capabilities) || typeof hello.runId !== 'string'
           || !/^[a-zA-Z0-9-]{1,80}$/.test(hello.runId) || !Number.isSafeInteger(hello.settingsGeneration) || hello.settingsGeneration < 0) throw new Error('mesh negotiation failed');
         if (hello.stateCapabilities !== undefined && !validMeshStateCapabilities(hello.stateCapabilities)) throw new Error('mesh state negotiation failed');
@@ -108,11 +125,14 @@ export class HandMeshClient {
         if (hello.state !== undefined) this.applyState(hello.state);
       }
       if (this.closed) return;
-      this.connected = true; this.pump();
+      this.connected = true; this.connectError = null; this.pump();
     }).catch(error => {
       if (this.closed) return;
       this.status = 'Skeleton fallback: mesh connection unavailable';
       this.connectError = controller.signal.aborted ? 'no reply within 2 s' : error instanceof Error ? error.message : String(error);
+      if (replied) return;
+      const pause = CONNECT_RETRY_PAUSES_MS[Math.min(this.failedConnects++, CONNECT_RETRY_PAUSES_MS.length - 1)];
+      this.connectRetry = setTimeout(() => { this.connectRetry = null; this.connect(); }, pause);
     }).finally(() => clearTimeout(timer));
   }
   private applyState(value: unknown): void {
@@ -327,5 +347,5 @@ export class HandMeshClient {
       clearTimeout(timer); if (this.inFlight === frame) this.inFlight = null; if (!this.closed) this.pump();
     });
   }
-  close(): void { this.closed = true; this.controller?.abort(); this.invalidate('close'); }
+  close(): void { this.closed = true; if (this.connectRetry) clearTimeout(this.connectRetry); this.controller?.abort(); this.invalidate('close'); }
 }

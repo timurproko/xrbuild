@@ -237,6 +237,8 @@ For adding parameters, see the [declaration-only recipe](embedded-extensions.md#
 - `.github/` - CI (`ci.yml`: ready PRs keep fast selected checks; full Windows host build/tests run nightly on
   `main` or by explicit CI dispatch, not on PRs or `main` pushes), nightly triage, and
   `delivery.yml`, which only forwards pull-request events and the bot credentials to the shared delivery workflow.
+  To run the native checks by hand, or to repeat an edited or flaky test back to back in one job, dispatch `ci-lanes.yml` (inputs `lane`: `native` or `files`, `files`: space-separated test paths, `rounds`: 1 to 10). It publishes no `CI required` check; the pull request's own CI stays the merge gate.
+  A ready pull request that adds an unarchived OpenSpec change runs only the light jobs until the delivery bot archives it. A push to `main` whose tree already passed on its merged pull request skips the heavy jobs (see [CI build gates](ci-build-gates.md)).
   The six hosted control-panel shards set `XRB_TEST_BROWSER` to the Windows runner's preinstalled Chrome. On ready pull requests whose changes select Node tests, they run every `packages/control-panel/test/*.test.ts` file once. Two guard files also run in the public build job, and the nightly native lane names some control-panel files of its own.
   Their test scratch, Chrome profiles included, is below `runner.temp` on the runner's temp drive: the OS drive's
   slow writes, worst while the runner image installs updates early in each job, stalled Chrome past test limits.
@@ -941,8 +943,11 @@ After closure, recovery waits for `/api/panel` rather than only a live ping. The
 not wait for plugin discovery. Apps and plugin inventory can render with the loaded metadata and refresh in place. Background
 checks show no **Checking plugins…** progress notice in the status bar or a toast. Discovery errors and refused
 actions still use the existing notifications.
-Run settings receipts and other fresh-service reads wait for the in-flight check. Only freshness-dependent actions
-have the 10-second deadline; they refuse with retry guidance without starting a second scan or replaying the action.
+With no job running, Run settings receipts, panel extension reads and other fresh-service reads wait for the in-flight
+check. While a job runs they answer at once from the loaded plugin services and extensions: a check cannot replace those
+until the job ends, and a page polling extensions would otherwise hold all six of the browser's connections to the panel,
+so its ping could not get through and it showed **Session closed**. Only freshness-dependent actions have the 10-second
+deadline; they refuse with retry guidance without starting a second scan or replaying the action.
 A page read starts a new discovery only when the last one is over 30 seconds old, or over one second while plugin
 services wait to load a found change or report a problem; every action rescans first. Open pages poll gated reads
 several times a second, so a shorter age keeps discovery running most of the time.

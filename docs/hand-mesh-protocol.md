@@ -104,7 +104,7 @@ First-run prerequisites remain host-owned. A document-specific gate withdraws on
 
 ## Renderer loopback endpoint
 
-The SDK connects once with authenticated `POST /connect`, then sends frames with `POST /frame`; both carry the frame JSON and `Authorization: Bearer <token>`. Exact app/dev origins are checked; preflight permits only POST and the two required headers. `/connect` assigns a consumer epoch and retires the prior one; old frames cannot re-activate it. Credentials never enter URLs, logs or portable output.
+The SDK connects with authenticated `POST /connect`, then sends frames with `POST /frame`; both carry the frame JSON and `Authorization: Bearer <token>`. A connect that gets no reply within two seconds, or fails before any reply, is sent again with the same epoch, at once and then after pauses of 1, 2, 4 and then 5 seconds, until one connects or the client closes; any reply, a refusal or an unusable negotiation included, ends the attempts. Both loopback gateways keep a consumer that connects again with its epoch; the native page bridge refuses a document's second connect, so there a retry helps only when the first request never arrived. Exact app/dev origins are checked; preflight permits only POST and the two required headers. `/connect` assigns a consumer epoch and retires the prior one; old frames cannot re-activate it. Credentials never enter URLs, logs or portable output.
 
 A frame may include a bounded `drawingStatus` string so the selector can show actual SDK fallback independently of sidecar readiness. Two seconds without consumer requests stops the optional child, allowing brief page replacement without overlapping consumers. A later disconnected client gets skeleton fallback/relaunch guidance rather than stalled input.
 

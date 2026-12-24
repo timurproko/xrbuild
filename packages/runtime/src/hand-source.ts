@@ -287,7 +287,7 @@ export class HandFrameIngress {
   private sampleCorrected(samplePageMs: number, observe?: HandObservationSink): Hand[] {
     const stage = this.correction, hands = this.input.sample(samplePageMs, stage ? undefined : observe);
     if (!stage?.output || stage.policy !== 'owns-smoothing' || !hands.length) return hands;
-    const sampled = stage.sample(samplePageMs);
+    const sampled = stage.sample(samplePageMs, this.leadMs);
     if (!sampled) {
       if (stage.raw && stage.captureInput) this.input.push(prepareHandFrame(stage.raw, this.profile), stage.captureInput.capturePageMs);
       return this.input.sample(samplePageMs);
