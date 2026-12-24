@@ -57,7 +57,7 @@ test('shared maintenance keeps Restart in More and shows only Rebuild or Update 
     assert.deepEqual(await evaluate(`[ran,document.querySelector('[data-status-more="rebuildAll"]').getAttribute('aria-disabled'),document.querySelector('[data-status-more="rebuildAll"]').dataset.tooltip]`), [[], 'true', 'Stop the running app first'], 'blocked like Rebuild, with its reason');
     await evaluate(`document.xrbStatusBar.set('rebuild',{needed:false,disabled:null});document.body.click()`);
     assert.equal(await evaluate(`document.querySelector('.xrb-status-more-menu').hidden`), true, 'a click outside closes the menu');
-    assert.ok(await evaluate(`(()=>{const bar=document.querySelector('.xrb-status-bar').getBoundingClientRect(),d=document.querySelector('[data-console-item="debug"]').getBoundingClientRect();return bar.height===30&&bar.right-d.right<60})()`), 'the bar keeps its height and the console items on the right');
+    assert.ok(await evaluate(`(()=>{const bar=document.querySelector('.xrb-status-bar').getBoundingClientRect(),more=document.querySelector('[data-status-menu="more"]').getBoundingClientRect(),jobs=document.querySelector('[data-console-item="jobs"]').getBoundingClientRect();return bar.height===30&&jobs.left-more.right<12})()`), 'the bar keeps its height and the console items on the left, right after More');
     // The bar keeps its top line. Where the page fade covers it, the fade draws the same line (its own test below).
     assert.deepEqual(await evaluate(`(()=>{const style=getComputedStyle(document.querySelector('.xrb-status-bar'));return [style.borderTopWidth,style.borderTopStyle]})()`), ['1px', 'solid']);
     // Local Restart takes priority over both Rebuild and Update.
@@ -162,9 +162,9 @@ test('the fade above the status bar reaches over its top line and draws that lin
   });
 });
 
-// Asked for: while the panel reloads, Reloading sits where the Update label was and its spinner where the dot was, so the
-// swap moves nothing.
-test('the Reloading label takes the Update item\'s place: spinner centered on the dot, text where the label starts', {skip:!process.env.XRB_TEST_BROWSER,timeout:BROWSER_STARTUP_MS + 60000},async t=>{
+// Asked for: while the panel reloads, Reloading takes the Update label's place. With the maintenance items at the bar's right
+// end (asked for later), the swap keeps that end: Reloading ends where Update did, its spinner on the dot's line.
+test('the Reloading label takes the Update item\'s place at the right end: spinner on the dot\'s line, text ending where the label ends', {skip:!process.env.XRB_TEST_BROWSER,timeout:BROWSER_STARTUP_MS + 60000},async t=>{
   const root=await temporaryDirectory(t,{prefix:'status-reloading'}),repo=path.join(root,'core'),workspace=path.join(root,'workspace');
   await fs.mkdir(repo);await fs.mkdir(path.join(workspace,'projects'),{recursive:true});
   const port=await freePort(),panel=createServer({repo,workspace,port});
@@ -180,12 +180,13 @@ test('the Reloading label takes the Update item\'s place: spinner centered on th
     await navigate(new URL('/calibration/',panel.url).href,`!!document.xrbStatusBar && !!document.xrbConsole`,{loading:true});
     await until(`(()=>{const u=document.querySelector('[data-status-item="update"]');return !!u&&!u.hidden&&u.dataset.needed==='true';})()`);
     const place=(mark:string,text:string)=>evaluate(`(()=>{const m=document.querySelector(${JSON.stringify(mark)}).getBoundingClientRect(),l=document.querySelector(${JSON.stringify(text)}).getBoundingClientRect();
-      return {markX:(m.left+m.right)/2,markY:(m.top+m.bottom)/2,textLeft:l.left};})()`);
+      return {markY:(m.top+m.bottom)/2,textRight:l.right,inset:document.documentElement.clientWidth-l.right};})()`);
     const update=await place('[data-status-item="update"] .xrb-status-item-dot','[data-status-item="update"] .xrb-status-item-dot + span');
     await evaluate(`import('/panel-away.js').then(m=>m.beginAway(document))`);
     await until(`(()=>{const r=document.querySelector('[data-status-reloading]');return !r.hidden&&r.textContent==='Reloading'&&document.querySelector('[data-status-item="update"]').hidden;})()`);
     const reloading=await place('[data-status-reloading] .xrb-status-reloading-spinner','[data-status-reloading] .xrb-status-reloading-spinner + span');
-    // Within a quarter pixel: layout rounds to its own sub-pixel units; the reported shift was 2.7 px for the spinner and 5.5 px for the text.
-    for(const key of ['markX','markY','textLeft'] as const)assert.ok(Math.abs(reloading[key]-update[key])<=.25,`${key}: the spinner is centered where the dot was and Reloading starts where Update did ${JSON.stringify({update,reloading})}`);
+    // Within a quarter pixel: layout rounds to its own sub-pixel units.
+    for(const key of ['markY','textRight'] as const)assert.ok(Math.abs(reloading[key]-update[key])<=.25,`${key}: the spinner is on the dot's line and Reloading ends where Update did ${JSON.stringify({update,reloading})}`);
+    assert.ok(update.inset<60,`Update and Reloading sit at the bar's right end ${JSON.stringify(update)}`);
   });
 });

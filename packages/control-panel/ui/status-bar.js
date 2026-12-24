@@ -1,7 +1,7 @@
 // Maintenance priority is Restart, Rebuild, then Update. Restart is a fallback under More, not a status chip.
 // A failed Update does not change this order. A queued or running Update still blocks Restart and Rebuild.
-// On the right, Jobs, Logs and Debug
-// open the console drawer on that tab.
+// The maintenance chips and labels sit at the right end. On the left, after More, Jobs, Logs and Debug open the console
+// drawer on that tab; More's checkboxes choose which of those tabs the bar shows.
 // When the panel stops answering and nothing is restarting or preparing it, the session is closed: the page shows the
 // Session closed dialog (session-closed.js) and the bar stays the default one, More alone, offering no maintenance.
 import { mountConsole, whenPageReady } from './console.js';
@@ -150,7 +150,7 @@ export function mountStatusBar(doc = document, { actions = {}, origin = null, co
       closeMore();
       runAction(id);
     },
-    tab() {}, tabKey() {},
+    tab() {}, tabKey() {}, showTab() {},
   });
   doc.body.append(moreMenu);
   doc.body.append(bar);

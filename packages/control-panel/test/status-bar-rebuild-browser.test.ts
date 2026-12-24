@@ -167,7 +167,8 @@ for (const clearBeforeReply of [false, true]) test(`Jobs Clear keeps Update reco
 
 /*
  * While a rebuild or an Update runs, the owner asked for its text and spinner in the bar, as a restart shows Reloading,
- * never a greyed Rebuild or a lit Update: Rebuilding or Updating stands where that item was.
+ * never a greyed Rebuild or a lit Update: Rebuilding or Updating stands where that item was. With the maintenance items at
+ * the bar's right end (asked for later), the label keeps that end: it ends where the item did.
  */
 test('item 25: Rebuilding or Updating stands in the needed item\'s place while its job runs, and the item returns only if the need remains', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
   const repo = path.resolve(import.meta.dirname, '../../..');
@@ -197,12 +198,12 @@ test('item 25: Rebuilding or Updating stands in the needed item\'s place while i
     const shown = `(() => { const b = document.querySelector('[data-status-item="rebuild"]'); return !!b && !b.hidden; })()`;
     // Record every moment Rebuild is visible, so a flash between two reads is caught too.
     const watch = `(() => { window.__seen = []; const b = document.querySelector('[data-status-item="rebuild"]'); new MutationObserver(() => { if (!b.hidden) window.__seen.push(Date.now()); }).observe(b, { attributes: true }); })()`;
-    // The label's text, with its spinner, and its left edge; empty while it is hidden.
-    const working = `(() => { const l = document.querySelector('[data-status-working]'); return l && !l.hidden ? [l.textContent.trim(), !!l.querySelector('.xrb-status-reloading-spinner'), Math.round(l.getBoundingClientRect().left)] : []; })()`;
+    // The label's text, with its spinner, and its right edge; empty while it is hidden.
+    const working = `(() => { const l = document.querySelector('[data-status-working]'); return l && !l.hidden ? [l.textContent.trim(), !!l.querySelector('.xrb-status-reloading-spinner'), Math.round(l.getBoundingClientRect().right)] : []; })()`;
     await navigate(server.url, `!!document.querySelector('[data-status-item="rebuild"]')`);
     await until(shown, 'Rebuild shows while needed');
     assert.deepEqual(await evaluate(working), [], 'no label while nothing runs');
-    const place = await evaluate(`Math.round(document.querySelector('[data-status-item="rebuild"]').getBoundingClientRect().left)`);
+    const place = await evaluate(`Math.round(document.querySelector('[data-status-item="rebuild"]').getBoundingClientRect().right)`);
 
     let finish = held('host-rebuild', 'Rebuild');
     await until(`!${shown}`, 'Rebuild hides as soon as the rebuild starts');
@@ -236,7 +237,7 @@ test('item 25: Rebuilding or Updating stands in the needed item\'s place while i
     server.panel.remoteUpdates.status = { available: true, core: { available: true, branch: 'main', tip: 'a'.repeat(40), checkedMs: Date.now() }, workspace: null };
     await evaluate(`document.xrbStatusBar.refresh()`);
     await until(update, 'Update shows for new core commits');
-    const updatePlace = await evaluate(`Math.round(document.querySelector('[data-status-item="update"]').getBoundingClientRect().left)`);
+    const updatePlace = await evaluate(`Math.round(document.querySelector('[data-status-item="update"]').getBoundingClientRect().right)`);
     finish = held('update', 'Update');
     await until(`!${update}`, 'Update hides as soon as its job starts');
     assert.deepEqual(await evaluate(working), ['Updating', true, updatePlace], 'Updating and its spinner stand where Update was');

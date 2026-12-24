@@ -3,7 +3,8 @@
 //   Logs   one time-ordered list from the app's run log (App, Panel and plugin debug sources), the Hands history
 //          (/api/activity) and job start/finish lines (Jobs).
 //   Debug  the running app's live Debug widgets (console-debug.js).
-// The status bar's Jobs, Logs and Debug items open it on that tab. Every chip group filters the same way: nothing
+// The status bar's Jobs, Logs and Debug items open it on that tab; the checkboxes in the bar's More menu choose which of
+// those items the bar shows, saved in this browser. Every chip group filters the same way: nothing
 // selected shows everything; selected chips show only their items (OR within a group, AND across groups).
 // The console owns the jobs store; a page (Apps) passes its own Map so both read and write one set of jobs.
 import { requireConsoleViews } from './console-views.js';
@@ -42,9 +43,13 @@ export function whenPageReady(doc = document, fallbackMs = 3000) {
 
 export const CONSOLE_TABS = Object.freeze(['jobs', 'log', 'debug']);
 const TAB_LABELS = { jobs: 'Jobs', log: 'Logs', debug: 'Debug' };
-/** Browser storage keys. The tab key predates the drawer (it chose the Apps page's Activity tab). */
+/**
+ * Browser storage keys. The tab key predates the drawer (it chose the Apps page's Activity tab). `hidden` lists the tabs
+ * the person took out of the status bar rather than those kept, so every tab, a newly contributed one too, starts shown.
+ */
 export const CONSOLE_KEYS = Object.freeze({ tab: 'panel.activityTab', open: 'panel.activityOpen', height: 'panel.activityHeight',
-  levels: 'panel.logLevels', sources: 'panel.logSources', jobStates: 'panel.jobStates', cleared: 'panel.logsClearedAt' });
+  levels: 'panel.logLevels', sources: 'panel.logSources', jobStates: 'panel.jobStates', cleared: 'panel.logsClearedAt',
+  hidden: 'panel.statusHiddenTabs' });
 export const CONSOLE_MIN_HEIGHT = 160;
 export const CONSOLE_MAX_SHARE = 0.7;
 const DEFAULT_HEIGHT = 320;
@@ -177,6 +182,7 @@ export function mountConsole(doc = document, { barView = null, origin = location
   let sourcePreset = null, sourcesTemporary = false;
   let runLines = [], activity = [], run = null, cleared = Number(read(CONSOLE_KEYS.cleared)) || 0;
   let openJob = null, jobsScroll = 0, jobsAtEnd = true, logAlert = false, hooks = {};
+  const hiddenTabs = readSet(CONSOLE_KEYS.hidden);
   const cancelPending = new Set();
   const jobListeners = new Set(), runLogListeners = new Set();
   let jobsPart = null, logsPart = null;
@@ -240,12 +246,20 @@ export function mountConsole(doc = document, { barView = null, origin = location
       if (open) selectTab(next.dataset.tab); else show(next.dataset.tab);
       next.focus();
     },
+    showTab: (id, inBar) => showInBar(id, inBar),
   };
+  /** More's checkbox for a tab. Hiding the tab the drawer shows closes the drawer, which would otherwise stay open with no bar item for its view. */
+  function showInBar(id, inBar) {
+    if (!tabs.includes(id) || inBar === !hiddenTabs.has(id)) return;
+    if (inBar) hiddenTabs.delete(id); else hiddenTabs.add(id);
+    write(CONSOLE_KEYS.hidden, JSON.stringify([...hiddenTabs]));
+    if (!inBar && open && tab === id) hide(); else syncItems();
+  }
   function syncItems() {
     const busy = [...jobs.values()].filter(j => ['queued', 'running'].includes(j.state)).length;
     barView?.publishTabs(tabs.map((id) => {
       const shown = open && tab === id;
-      return { id, label: labels[id], selected: shown, current: tab === id, tooltip: `${shown ? 'Hide' : 'Show'} ${labels[id].toLowerCase()}`,
+      return { id, label: labels[id], shown: !hiddenTabs.has(id), selected: shown, current: tab === id, tooltip: `${shown ? 'Hide' : 'Show'} ${labels[id].toLowerCase()}`,
         ariaLabel: id === 'jobs' ? (busy ? `Jobs (${busy} active)` : 'Jobs') : id === 'log' ? (logAlert ? 'Logs (new errors)' : 'Logs') : undefined,
         busy: id === 'jobs' ? busy : undefined, alert: id === 'log' ? logAlert : undefined };
     }));

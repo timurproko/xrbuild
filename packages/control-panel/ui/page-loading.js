@@ -42,7 +42,7 @@ export function createPageLoading({ doc = document, delayMs = PAGE_LOADING_DELAY
   if (handoff && doc.body && !doc.xrbStatusBar) {
     const bar = doc.createElement('footer');
     bar.className = 'xrb-status-bar'; bar.dataset.statusBarHandoff = '';
-    bar.innerHTML = `<span class="xrb-status-item xrb-status-reloading" data-status-reloading role="status"><span class="xrb-status-reloading-spinner" aria-hidden="true"></span><span>${RELOADING_LABEL}</span></span>`;
+    bar.innerHTML = `<span class="xrb-status-spacer" aria-hidden="true"></span><span class="xrb-status-item xrb-status-reloading" data-status-reloading role="status"><span class="xrb-status-reloading-spinner" aria-hidden="true"></span><span>${RELOADING_LABEL}</span></span>`;
     doc.body.append(bar);
   }
   const dropHandoff = () => {

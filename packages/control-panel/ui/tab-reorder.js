@@ -22,10 +22,13 @@ const movableOf = (list) => tabsOf(list).filter((tab) => !pinned(tab));
 /** The selection underline follows its tab to the new place: re-announcing the selection makes the strip re-measure. */
 const resyncSelection = (list) => { const selected = list.querySelector(':scope > [role="tab"][aria-selected="true"]'); selected?.setAttribute('aria-selected', 'true'); };
 
-function readOrder(list) {
-  try { const value = JSON.parse(localStorage.getItem(STORAGE_PREFIX + stripKey(list)) ?? 'null'); return Array.isArray(value) ? value : null; }
+function readSaved(key) {
+  try { const value = JSON.parse(localStorage.getItem(STORAGE_PREFIX + key) ?? 'null'); return Array.isArray(value) ? value : null; }
   catch { return null; }
 }
+const readOrder = (list) => readSaved(stripKey(list));
+/** The order saved for the strip shared across pages under `id` (the console's tabs), hidden tabs included, or null. */
+export const sharedTabOrder = (id) => readSaved(`*|${id}`);
 /**
  * The saved order after the visible movable tabs took `visible`'s order: a tab not shown now (a section the platform hides)
  * keeps its saved place, and a tab saved for the first time joins at the end.

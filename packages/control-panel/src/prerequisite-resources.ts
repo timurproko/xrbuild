@@ -247,7 +247,13 @@ export const AUDITED_SETUP_RESOURCES = Object.freeze({
   // dropdowns (still 373: one --xrb-space-stack out, one in). No visible text, imports or URLs; setup draws no settings grid.
   // The Jobs count number's weight is bold instead of semibold: one declaration, the same 2704 markers in the same order,
   // shifted by the shorter token name; no visible text, imports or URLs. Setup has no status bar.
-  'design-system.css': ['4703d8525b501b65b4764c1fb2a2fd3804fc949c16ac8ec29cd4e9cd8c4114b8', 2704, '3c6ae63e8c0ac769657062bd9dd8fbf6ab266bfb82e2bf344bc254214e2881eb'],
+  // Re-pinned (status bar tab checkboxes): design-system.css adds the status bar More menu's per-tab checkbox rows
+  // (2704 -> 2727 markers): the new .xrb-status-show (4) and .xrb-status-show-box (5) classes, the existing
+  // .xrb-status-more-menu class, and the existing --xrb-space-10, --xrb-radius-sm, --xrb-interactive (2),
+  // --xrb-border-hover, --xrb-surface-subtle, --xrb-text-on-interactive, --xrb-check-width, --xrb-check-height,
+  // --xrb-check-stroke (2), --xrb-check-shift-y and --xrb-check-idle-line tokens. The tick's content is empty; no visible
+  // text, imports or URLs. Setup has no status bar.
+  'design-system.css': ['aa14a1f5419f15eb3b7e2d25469ad6e73886b2ef91c4d732ab858434f82f76e9', 2727, '71eb592bf11180b06da11e1bcabd3a22d23ca21d078295dd291483e836b6f63d'],
   // Settings tab alignment, drag cursors and the first Application heading change only panel rules. Setup has neither card;
   // the two added markers are the existing .xrb-tab-dragging class (89 -> 91), with no visible text, imports or URLs added.
   // The App slider row uses three columns only when a unit readout follows the slider, which drops its number-width minimum.
