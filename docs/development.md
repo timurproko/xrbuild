@@ -940,6 +940,9 @@ checks show no **Checking plugins…** progress notice in the status bar or a to
 actions still use the existing notifications.
 Run settings receipts and other fresh-service reads wait for the in-flight check. Only freshness-dependent actions
 have the 10-second deadline; they refuse with retry guidance without starting a second scan or replaying the action.
+A page read starts a new discovery only when the last one is over 30 seconds old, or over one second while plugin
+services wait to load a found change or report a problem; every action rescans first. Open pages poll gated reads
+several times a second, so a shorter age keeps discovery running most of the time.
 When diagnosing, try `/api/ping` and `/api/run/state` first. Discovery lasting over two seconds writes stage
 timings to `%LOCALAPPDATA%\XRBuild\logs\control-panel.log`. If ping itself stalls, investigate the process or main thread instead.
 Discovery is thousands of awaited file reads, and each waits for a turn of the panel's thread: CPU work on that thread
