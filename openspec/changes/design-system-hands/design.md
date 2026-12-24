@@ -6,7 +6,7 @@
 
 ## Editors that stay state machines
 
-The adjustment, post-processing and layer editors keep their own state machines (drafts, autosave, conflicts). They draw from the primitives under persistent roots and the controllers still adopt their controls by data attribute. Moving them onto the store is deferred to the structure part (task 2.4); the layer picker and its empty states are already published through `publishLayerPicker`.
+The adjustment, post-processing and layer editors keep their own state machines (drafts, autosave, conflicts). They draw from the primitives under persistent roots and the controllers still adopt their controls by data attribute. Moving them onto the store is a known gap, left to the later part that separates logic from views; the layer picker and its empty states are already published through `publishLayerPicker`.
 
 ## Dropdowns
 
