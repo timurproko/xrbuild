@@ -445,6 +445,9 @@ export function mountConsole(doc = document, { barView = null, origin = location
     // Logs stays pinned to its newest line while it was already at the end.
     const atEnd = scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - 20;
     logsPart = buildLogs();
+    // The dot points at the log list, so it goes out once the list is empty: a clear, a new run or a restart can empty it
+    // while Logs is not the open tab.
+    if (logAlert && logsPart.clearDisabled) { logAlert = false; syncItems(); }
     if (!jobsPart) jobsPart = buildJobs();
     publish();
     if (atEnd) scroller.scrollTop = scroller.scrollHeight;

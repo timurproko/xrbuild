@@ -2877,8 +2877,7 @@ ${target.identity.slug}`;
     if (taken(version) && (!confirm.has('replace-version') || !replaced.length)) {
       let suggested = nextVersion(version);
       while (taken(suggested)) suggested = nextVersion(suggested);
-      const named = replaced.length === 1 ? ` (${replaced[0].file}, ${packageSize(replaced[0].sizeBytes)})` : replaced.length > 1 ? ` (${replaced.length} files)` : '';
-      throw new HttpError(409, `Version ${version} is already packaged${named}. Delete it and build again?`,
+      throw new HttpError(409, `Version ${version} is already packaged. Delete it and build again?`,
         { needsConfirm: 'replace-version', version, suggested, packages: replaced.map((pkg) => ({ file: pkg.file, sizeBytes: pkg.sizeBytes })) });
     }
     // A headset package carries only the web app: no host, no native plugins.
