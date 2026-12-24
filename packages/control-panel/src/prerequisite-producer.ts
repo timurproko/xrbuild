@@ -303,7 +303,10 @@ import { buildPrerequisiteResources } from './prerequisite-resources.ts';
 // capability, consumers, audited setup resources, dependency pins, build recipe and admission checks are unchanged.
 // Restoring these inputs reproduces the producer fingerprint f2b35a21eaae4a4b6ce8804131373a84965b6a269c61a657a0c55c6f9fa6d9fc
 // of the review above. No recipe change.
-export const REVIEWED_PREREQUISITE_PRODUCER = '3fd327e9d7ce1b0b637f4a0dfacaa41760cbcf8367c75bad202c8d8f55c0af13';
+// Reviewed after the page rate limit moved to the FPS card: debug_topics.cpp stops declaring pageFpsCap on the core.session
+// topic (the values still carry it), and host_tests.cpp expects the shorter field list. Restoring these inputs reproduces
+// the producer fingerprint f3bb0083cf9ba4dabacbda810c27c13779d2516e7e80d7e8e447a09168df812d. No recipe change.
+export const REVIEWED_PREREQUISITE_PRODUCER = 'f3bb0083cf9ba4dabacbda810c27c13779d2516e7e80d7e8e447a09168df812d';
 const recipe = ['packages/control-panel/src/host-build.ts', 'packages/control-panel/src/host-artifacts.ts', 'packages/control-panel/src/portable-native.ts'];
 export async function prerequisiteProducerFingerprint(repo: string): Promise<string> {
   const files: string[] = [];

@@ -55,7 +55,7 @@ function SettingsCard({ host }: { host: HTMLElement }) {
     animateHeights: render => model ? model.actions.animateHeights(render) : render(),
   });
   const ordered = keys.map(key => shown.find(entry => entry.key === key)!);
-  const tabs: TabModel[] = ordered.map(entry => ({ key: entry.key, label: entry.title, panelId: `settings-section-${entry.key}`, dot: attention[entry.key] ? 'warning' : null, dotLabel: 'Needs attention' }));
+  const tabs: TabModel[] = ordered.map(entry => ({ key: entry.key, label: entry.tabLabel ?? entry.title, panelId: `settings-section-${entry.key}`, dot: attention[entry.key] ? 'warning' : null, dotLabel: 'Needs attention' }));
 
   // A section needs attention while it shows an error badge or a Prerequisite one, whoever draws the badge: the tab's dot follows it.
   useLayoutEffect(() => {
