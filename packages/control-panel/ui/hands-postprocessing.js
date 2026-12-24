@@ -1,4 +1,4 @@
-import { setFieldError, installNumberSteppers } from './design-system.js';
+import { setFieldError, installNumberSteppers, refreshDropdown } from './design-system.js';
 import { drawPostprocessingForm, drawSettingFields } from './react/hands/postprocessing.tsx';
 import { isPanelUnavailable } from './panel-availability.js';
 import { openMeshSetup } from './hands-mesh-setup.js';
@@ -130,6 +130,9 @@ export function mountHandsPostprocessing(root, { load = presetId => request('GET
       // Chrome keeps partial numbers (for example '-') outside .value. Reassigning even '' destroys that text.
       else if (field.type !== 'number' || !edit || rebuilt) field.value = edit?.raw ?? value;
       field.disabled = !(p.available || p.needsSetup) || !!snapshot.problem || prerequisite && f.key !== p.setupNeeded?.setting;
+      // A dropdown's value and lock live on a hidden input; its button shows them only after a redraw.
+      const dropdown = field.closest('.dropdown');
+      if (dropdown) { dropdown.querySelector('.dropdown-btn').disabled = field.disabled; refreshDropdown(dropdown); }
       const range = fields.querySelector(`[data-mesh-range="${f.key}"]`);
       if (range) { if (Number.isFinite(value)) range.value = value; range.disabled = field.disabled; }
       setFieldError(field, edit?.invalid ? field.validationMessage : '');

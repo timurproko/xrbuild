@@ -1,8 +1,10 @@
 // The Hands page: header, the 3D view with its tools, the splitter and the side panel. It is one React root
 // (`data-react-root`, made by boot.tsx) built from the design system. What the page's controllers own is a model
-// (page-state.ts) they publish and a set of callbacks a choice comes back through. Three parts are islands that scripts
-// own: the run control and the frame-rate dock (hands-live-controls.js fills them and hands-shell.js moves them into the
-// fullscreen view) and the 3D canvas (hands-view.js draws into it). They render once and never again.
+// (page-state.ts) they publish and a set of callbacks a choice comes back through. Seven parts are islands that scripts own
+// and mark `data-react-island`: the header run control and frame-rate dock, the view's run and frame-rate slots
+// (hands-live-controls.js fills them and hands-shell.js moves them into the fullscreen view), the 3D canvas (hands-view.js),
+// the fullscreen button (hands-shell.js rewrites its icon) and the presets slot (hands-presets.js). The marker lets the
+// design-system enhancers work inside them; React renders them once and never again.
 import { memo } from 'react';
 import { Button, Field, Header, IconButton, NumberInput, NumberSlider, Panel, Select, SelectField, SplitPane, Stack, Swatch } from '../design-system/index.ts';
 import { Recovery } from '../composites/index.ts';
@@ -39,7 +41,7 @@ const HeaderParts = memo(function HeaderParts() {
 
 /** Fullscreen rewrites this button's icon and name itself, so it draws once. */
 const FullscreenButton = memo(function FullscreenButton() {
-  return <IconButton id="hands-fullscreen" icon="fullscreen" label="Enter fullscreen" data-app-icon="fullscreen" data-no-tooltip="" />;
+  return <IconButton id="hands-fullscreen" icon="fullscreen" label="Enter fullscreen" data-app-icon="fullscreen" data-no-tooltip="" data-react-island="" />;
 });
 
 function ViewTools() {

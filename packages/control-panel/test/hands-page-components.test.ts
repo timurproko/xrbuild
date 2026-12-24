@@ -60,11 +60,11 @@ test('Swatch is a colour button the page opens the shared colour popover from, n
   assert.match(html, /data-color="grid"/);
 });
 
-test('the one-shot Add layer dropdown lists its choices with their labels and starts on its placeholder', async t => {
+test('a momentary dropdown lists its choices with their labels and carries its default label on the owner', async t => {
   const { picker } = await markup(t);
   const html = picker();
   assert.match(html, /data-options="a\|b"/);
-  assert.match(html, /Add layer/);
+  assert.match(html, /data-default="Add layer"/);
   assert.match(html, /name="hands-layer-value"/);
   assert.match(html, /Smoothing/);
 });

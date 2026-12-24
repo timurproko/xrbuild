@@ -17,8 +17,8 @@ export interface RecoveryProps extends Omit<HTMLAttributes<HTMLDivElement>, 'chi
 }
 
 /**
- * What a failed save offers: Retry, and Use saved after a conflict. The Hands page's source form, its adjustment editor and
- * its two layer editors each drew this block by hand; the same attributes keep their controllers' queries working.
+ * What a failed save offers: Retry, and Use saved after a conflict. The owner's attributes carry the data attributes its
+ * controller queries by.
  */
 export function Recovery({ message, messageAttributes, retryAttributes, discardAttributes, discard, busy, onRetry, onDiscard, withMessage, className, ...rest }: RecoveryProps) {
   return (

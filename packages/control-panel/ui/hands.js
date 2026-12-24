@@ -3,7 +3,7 @@ import { IDLE_RATE, headerRateText, headerRateTone } from './header-rates.js';
 import { handsActivity } from './hands-activity.js';
 import { toast, closeToast, listenForToasts } from './toast.js';
 import { mountToolNavigation, isPanelUnavailable } from './navigation.js';
-import { openColorPopover, closeColorPopover } from './design-system.js';
+import { openColorPopover, closeColorPopover, installNumberSteppers } from './design-system.js';
 import { mountHandsShell } from './hands-shell.js';
 import { mountProviderRecorder } from './hands-recorder.js';
 import { mountHandLayers, shortLayerName } from './hands-layers.js';
@@ -233,6 +233,7 @@ function mountViewPreferences() {
   void view?.setObject(objectValue);
   applyGrid();
   applyPosition();
+  installNumberSteppers($('hands-setup'));
   // Mesh color (Post-process layer card): the preset's mesh colour and brightness (1 = as chosen, up to 2). Edits go
   // through the adjustments form, so they are saved with the preset and reach a running app like any other appearance.
   const meshSwatch = $('hands-mesh-color'), meshBrightness = $('hands-mesh-brightness'), meshRange = $('hands-mesh-brightness-range');
@@ -262,6 +263,7 @@ function mountViewPreferences() {
         onInput: color => { discarded = !!document.xrbPanelRestarting; if (discarded || snapshot?.presetId !== owner) return; meshColor = color; applyMesh(true); commitMesh(false); },
         onClose: color => { if (discarded || snapshot?.presetId !== owner || document.xrbPanelRestarting) return; meshColor = color; applyMesh(true); commitMesh(true); } });
     });
+    installNumberSteppers(meshSwatch.closest('.xrb-field-label'));
     applyMesh(false);
   }
   // Each skeleton layer's swatch, in its card's header, sets that layer's colour.

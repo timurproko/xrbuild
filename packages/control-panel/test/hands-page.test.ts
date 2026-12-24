@@ -116,6 +116,27 @@ test('Hands grid opacity defaults to 0.1 and preserves stored values', { skip: !
   }
 });
 
+// Intent: a bug fix. The up arrow beside Object position, Grid opacity and Mesh brightness steps its number: the page's
+// own delegated stepper handler must cover them, since the shared number field draws the arrows and does not step itself.
+test('the up arrows on Object position, Grid opacity and Mesh brightness step their numbers', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 30000 }, async t => {
+  const workspace = await temporaryDirectory(t, { prefix: 'hands-steppers' });
+  const panel = createServer({ repo: path.resolve(ui, '../../..'), workspace, port: await freePort() });
+  panel.panel.remoteUpdates.git = async () => ({ code: 1, output: '' });
+  await new Promise<void>(resolve => panel.server.listen(panel.port, '127.0.0.1', resolve));
+  try {
+    await withBrowser(async ({ navigate, evaluate }) => {
+      await navigate(`${panel.url}hands/`, `document.body?.dataset.handsView==='ready' && !!document.querySelector('#hands-mesh-brightness')`);
+      const press = (id: string) => evaluate(`(()=>{const input=document.querySelector('#${id}');input.closest('.xrb-number-control').querySelector('[data-number-step="up"]').click();return input.value;})()`);
+      assert.equal(await press('hands-object-x'), '1');
+      assert.equal(await press('hands-grid-opacity'), '0.11');
+      assert.equal(await press('hands-mesh-brightness'), '1.01');
+      assert.equal(await evaluate(`JSON.parse(localStorage.getItem('xrb.hands.objectPosition')).x`), 1, 'the stepped position is the saved one');
+    });
+  } finally {
+    await panel.close();
+  }
+});
+
 // Intent: a bug fix. A redraw of the Display box (here folding and unfolding it) must keep the person's choices; putting
 // back the defaults showed an unchecked Skeleton as checked while the skeleton stayed hidden.
 test('a Display choice stays as set when the Display box redraws', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 30000 }, async t => {

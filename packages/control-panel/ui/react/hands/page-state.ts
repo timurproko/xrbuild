@@ -78,7 +78,7 @@ export const currentHandsPage = (): HandsPageState => handsPageStore.getSnapshot
 
 /**
  * Merges `patch` into the model and draws before returning: the page's controllers read the result (a field's value, the
- * selected tab) on their next line, as they did when they set the controls themselves.
+ * selected tab) on their next line.
  */
 export function updateHandsPage(patch: Partial<HandsPageState>) {
   flushSync(() => handsPageStore.publish({ ...currentHandsPage(), ...patch }));

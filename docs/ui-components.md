@@ -117,9 +117,12 @@ before `hands.js` runs. `#hands-app` is `display: contents`, so the header and w
   state machines that still adopt their controls by data attribute under persistent roots built from the same primitives
   (`AdjustmentsForm`, `PostprocessingForm`, `LayersFrame`, shared with the Apps Hands dialog). The Add layer dropdown and its empty
   states are published through `publishLayerPicker`.
-- Islands a controller owns stay plain DOM inside the root and carry `data-react-island`: the three.js viewport, the run control
-  and stats dock, the fullscreen button and the presets slot. `hands-layout.js` still measures the header and writes `hidden` and
+- Islands a controller owns stay plain DOM inside the root and carry `data-react-island`: the three.js canvas, the header run control
+  and frame-rate dock, the view's run and frame-rate slots, the fullscreen button and the presets slot. The marker lets the
+  enhancers work inside them; React renders them once. `hands-layout.js` still measures the header and writes `hidden` and
   `data-icon-tabs` itself.
+- A script draws a React tree into a host element it owns with `mountInto(host, node)` (`react/mount.tsx`), which draws once as a root and returns what
+  removes it. `drawInto` (`react/draw.tsx`) stays for the dialogs and menus that enhancers still finish; the Hands page uses neither's old contract.
 - A `.js` module that a Node test imports cannot import a `.tsx` file; pass it the page's callbacks instead (`hands-live-controls.js`
   takes `page`), or import it dynamically.
 - Test the markup with `renderHands` (`test/helpers/hands-markup.ts`), which renders a component to static HTML. A browser test

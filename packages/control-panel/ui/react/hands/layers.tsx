@@ -30,7 +30,7 @@ export interface LayerPickerModel {
 
 export const layerPickerStore = createStore<LayerPickerModel>();
 
-/** Publishes and draws at once: the layers controller reads the picker's state on its next line, as it did when it wrote the picker itself. */
+/** Publishes and draws at once: the layers controller reads the picker's state on its next line. */
 export const publishLayerPicker = (model: LayerPickerModel) => flushSync(() => layerPickerStore.publish(model));
 
 const noop = () => {};

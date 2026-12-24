@@ -19,15 +19,13 @@ export interface HandsTabsProps {
   overflow?: ReadonlyArray<{ key: string; label: string }>;
   dots?: Record<string, { dot: 'warning' | 'neutral'; label: string } | undefined>;
   tabs?: readonly HandsTabSpec[];
-  /** The strip's trailing slot: the presets menu a script mounts there. */
-  children?: React.ReactNode;
 }
 
 /**
  * The strip. hands-layout.js measures it: it shows every tab, switches the strip to icons and hides tabs by writing `hidden`
  * and `data-icon-tabs` itself, since a measurement cannot wait for a redraw. The menu lists the tabs it hid.
  */
-export function HandsTabs({ selected, onSelect, overflow = [], dots = {}, tabs = HANDS_TABS, children }: HandsTabsProps) {
+export function HandsTabs({ selected, onSelect, overflow = [], dots = {}, tabs = HANDS_TABS }: HandsTabsProps) {
   const buttons = useRef(new Map<string, HTMLButtonElement | null>());
   const models: TabModel[] = tabs.map(tab => ({
     key: tab.key, label: tab.label, icon: tab.icon, dot: dots[tab.key]?.dot, dotLabel: dots[tab.key]?.label,
@@ -40,7 +38,7 @@ export function HandsTabs({ selected, onSelect, overflow = [], dots = {}, tabs =
   };
   return (
     <Tabs label="Hand adjustments" stripId="hands-adjustments" className="hands-adjustment-tabs" tabs={models} selected={selected} onSelect={key => onSelect(key)}
-      overflow={<TabMore items={overflow} onChoose={choose} />}>{children}</Tabs>
+      overflow={<TabMore items={overflow} onChoose={choose} />} />
   );
 }
 
