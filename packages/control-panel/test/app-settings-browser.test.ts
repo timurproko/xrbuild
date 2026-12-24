@@ -1,3 +1,4 @@
+import { listMonitors } from '../src/monitors.ts';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { createServer } from 'node:http';
@@ -412,6 +413,9 @@ test('a Runtime heading button focused while the panel is still loading keeps it
   // startup answer redraws the card, so the next Tab continues from it. The redraw used to drop focus from controls
   // with no id or name, and Tab then started again inside the new card.
   const f = await componentSettingsFixture(t, { launcher: { name: 'Editable' } });
+  // Tab must land on the Display dropdown below the heading; with the fixture's one-screen list Display is not drawn as one,
+  // so this test keeps the machine's own screen read.
+  f.server.panel.monitors = listMonitors;
   await withBrowser(async ({ navigate, evaluate, send }) => {
     const until = async (js: string, message: string) => {
       for (let i = 0; i < 140; i++) { if (await evaluate(js)) return; await sleep(50); }
