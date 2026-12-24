@@ -1,7 +1,7 @@
 // The Windows counter source for core.machine and the machine half of core.system. System-wide figures, as Task
 // Manager shows them: CPU from the system idle and busy times, memory from the memory status, GPU load and video
-// memory from the operating system's GPU performance counters of the adapter the host renders on. No vendor
-// library. Counters are opened by their English (language-neutral) paths.
+// memory from the operating system's GPU performance counters of the adapter the host renders on, drives from
+// localDrives(). No vendor library. Counters are opened by their English (language-neutral) paths.
 #include "machine_counters_win.h"
 
 #include <windows.h>
@@ -107,6 +107,8 @@ class WindowsCounters : public CounterSource {
     *total = videoTotal_;
     return Read::kOk;
   }
+
+  Read drives(std::vector<Drive>* out) override { return localDrives(out); }
 
   void close() override {
     if (query_) PdhCloseQuery(query_);

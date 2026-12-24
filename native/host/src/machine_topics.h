@@ -1,7 +1,9 @@
 #pragma once
 // The host's machine debug topics (the channel side is channel::DebugTopics in host_channel.h):
 //   core.machine  kind metrics, sampled once a second on its own thread while a client watches it: system CPU
-//                 load, GPU load of the adapter the host renders on, memory and video memory in use with totals.
+//                 load, GPU load of the adapter the host renders on, memory and video memory in use with totals,
+//                 and the used and total space of each local drive (driveCUsed, driveCTotal, driveDUsed, ...;
+//                 these keys are not declared fields, since the drives are known only when sampled).
 //                 A counter that cannot be read is omitted from the values (logged once); the others go on.
 //   core.system   kind record, published once after start and again when the view changes; the channel replays
 //                 it to clients that start watching later: screen, window, GPU, CPU, cores, memory, operating
@@ -28,6 +30,12 @@ enum class Read {
   kFailed,    // the counter cannot be opened or read on this machine
 };
 
+// A local drive with a letter: its space in bytes, used being total minus free as File Explorer counts it.
+struct Drive {
+  char letter = 0;  // 'A'..'Z'
+  uint64_t used = 0, total = 0;
+};
+
 class CounterSource {
  public:
   virtual ~CounterSource() = default;
@@ -36,6 +44,8 @@ class CounterSource {
   virtual Read memory(uint64_t* used, uint64_t* total) = 0;  // bytes
   virtual Read gpuLoad(double* percent) = 0;                  // 0..100, the busiest engine of the adapter
   virtual Read videoMemory(uint64_t* used, uint64_t* total) = 0;  // bytes, dedicated memory of the adapter
+  // The local drives in letter order, each letter once with a total above zero; none is still kOk.
+  virtual Read drives(std::vector<Drive>* out) = 0;
   // Watching stopped: release whatever the source holds open (the next read opens it again).
   virtual void close() {}
 };

@@ -4516,7 +4516,8 @@ When the front's loaded files are unchanged, the panel SHALL keep its public loo
 
 #### Scenario: Exclusive service cannot close
 - **WHEN** an old service reports that it could not close
-- **THEN** the replacement does not activate or create a competing service
+- **THEN** the prepared replacement does not activate or create a competing service
+- **AND** the front keeps its public port and holds requests, and once the old worker has exited it starts a fresh worker that discovers and opens every service itself
 
 #### Scenario: Replacement preparation fails
 - **WHEN** replacement discovery fails before ownership transfers
@@ -5228,3 +5229,33 @@ The Design gallery SHALL include a Composites case with dialog shells, status he
 #### Scenario: Open the composites
 - **WHEN** the person opens the Composites case in `/design`
 - **THEN** each state is drawn by the composites
+
+### Requirement: A stray error does not end the panel
+
+When panel or plugin code throws an error that nothing catches, or rejects a promise that nothing handles, the panel worker or front SHALL write the error with its stack to the panel log and keep serving. Open pages SHALL keep their session and running jobs SHALL continue. When the worker still exits, the panel log SHALL hold its error output and exit code or signal, and the front SHALL keep its port and start a fresh worker. Quit SHALL end the panel even when a service fails to close.
+
+#### Scenario: Plugin code throws during a package build
+
+- **WHEN** a packager's build throws from a timer callback and leaves a rejected promise unhandled, then finishes
+- **THEN** the build ends done, the panel answers from the same instance that started it, and the panel log holds both errors with their stacks
+
+#### Scenario: A stray error inside a package target
+
+- **WHEN** the stray error is raised from a callback the package target started
+- **THEN** the log line is written outside the target's file boundary and does not fail the build
+
+#### Scenario: The worker exits
+
+- **WHEN** the panel worker prints to its error output and exits with code 3 during a build while a page is open
+- **THEN** the panel log holds the printed line and the front reports `The panel worker exited unexpectedly (3)`
+- **AND** requests sent while a fresh worker starts on the same port wait for it and are answered, while the build that worker ran is lost
+
+#### Scenario: A fresh worker fails again
+
+- **WHEN** a worker the front started this way exits within a minute of taking over
+- **THEN** the front reports the exit and closes the panel instead of starting another worker
+
+#### Scenario: Quit while a service cannot close
+
+- **WHEN** Quit is confirmed and a plugin service throws while closing
+- **THEN** the worker exits and the panel closes
