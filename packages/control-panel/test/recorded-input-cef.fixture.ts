@@ -538,6 +538,7 @@ async function handsCleanupTrace(t: any, { cleanup, interleave, receipt }: Clean
   // hand opens again, so step 3 would wait out its whole budget.
   await liveHandStep(f, { handId: 3 }, () => {
     const s = handSnapshot(f, page);
+    assert.notEqual(s.pointerRearmed, 'unreadable', 'the hands page reads the pointer re-arm state');
     return s.hands[0]?.id === 3 && s.hands[0]?.pinching === false && (s.pointerRearmed === null || s.pointerRearmed.includes(3));
   }, page);
   await f.command('hands-clear-events', {}, page);
