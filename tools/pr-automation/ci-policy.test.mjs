@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { requiredProblems } from './required.mjs';
-import { discoverTests, hashedShard, planProblems, readMap, shardFiles, unlistedFiles } from './control-panel-shards.mjs';
+import { matchesAny } from '@xr-build/vendored/manifest';
 
 const ci = readFileSync(new URL('../../.github/workflows/ci.yml', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
 const triage = readFileSync(new URL('../../.github/workflows/nightly-triage.yml', import.meta.url), 'utf8');
 const delivery = readFileSync(new URL('../../.github/workflows/delivery.yml', import.meta.url), 'utf8');
+const config = JSON.parse(readFileSync(new URL('../../.delivery/ci.json', import.meta.url), 'utf8'));
 
 function job(name) {
   const lines = ci.split(/\r?\n/);
@@ -18,7 +18,8 @@ function job(name) {
 
 test('name guard prepares its published workspace dependency before either guard runs', () => {
   const names = job('names');
-  assert.doesNotMatch(names, /^    (?:if|needs):/m, 'names still runs on every head');
+  // Gated by the shared plan only; the guards run on every head the plan says to check.
+  assert.match(names, /^    if: \$\{\{ fromJSON\(needs\.plan\.outputs\.jobs\)\.names == 'run' \}\}$/m);
   assert.match(names, /uses: pnpm\/action-setup@[a-f0-9]{40}/);
   const install = names.indexOf('run: pnpm install --frozen-lockfile --ignore-scripts --filter @xr-build/name-guard...');
   assert.ok(install >= 0, 'install only the guard and its dependency closure, pinned and without hooks');
@@ -28,7 +29,8 @@ test('name guard prepares its published workspace dependency before either guard
 
 test('public build keeps only the producer pin, user-prerequisite and public-build fixture, each ungated', () => {
   const build = job('public-build');
-  assert.doesNotMatch(build, /^    (?:if|needs):/m);
+  // The only gate is the shared plan's: public build is planned for every head, drafts included.
+  assert.match(build, /^    if: \$\{\{ fromJSON\(needs\.plan\.outputs\.jobs\)\['public-build'\] == 'run' \}\}$/m);
   assert.match(build, /^        run: node tools\/test-runner\/run\.mjs -- --test-concurrency=1 packages\/control-panel\/test\/user-prerequisite\.test\.ts$/m);
   const named = new Set([...build.matchAll(/packages\/control-panel\/test\/[\w.-]+\.(?:test|fixture)\.ts/g)].map(match => match[0]));
   assert.deepEqual([...named].sort(), [
@@ -49,19 +51,29 @@ test('the public build job checks the reviewed prerequisite producer pin in an u
   assert.ok(build.indexOf('- run: pnpm install --frozen-lockfile --ignore-scripts') < build.indexOf('- name: Reviewed prerequisite producer pin'), 'dependencies are installed first');
 });
 
-test('control-panel shards keep each browser proof capture and drop the never-true browser steps', () => {
-  const shards = job('control-panel');
-  assert.match(shards, /^          XRB_PROOF_DIR: \$\{\{ runner\.temp \}\}\/panel-ui-proof$/m);
-  assert.match(shards, /^          name: panel-ui-proof-\$\{\{ matrix\.shard \}\}$/m);
-  assert.doesNotMatch(shards, /env\.XRB_TEST_BROWSER == ''/);
+test('control-panel groups keep each browser proof capture and drop the never-true browser steps', () => {
+  const panel = job('control-panel');
+  assert.match(panel, /^          XRB_PROOF_DIR: \$\{\{ runner\.temp \}\}\/panel-ui-proof$/m);
+  assert.match(panel, /^          name: panel-ui-proof-\$\{\{ matrix\.group \}\}$/m);
+  assert.doesNotMatch(panel, /env\.XRB_TEST_BROWSER == ''/);
 });
 
-test('the Run wiring launcher is not a CI step; its four files run in a shard', () => {
+// Job-level env accepts only github, needs, strategy, matrix, vars, secrets and inputs; a runner reference there fails validation.
+test('no job sets a runner context in its job-level env, which would stop the workflow from starting', () => {
+  for (const id of Object.keys(config.jobs).concat(['plan', 'footprints', 'required'])) {
+    const block = job(id).match(/^    env:\n([\s\S]*?)(?=^    \S|$(?![\s\S]))/m)?.[1] ?? '';
+    assert.doesNotMatch(block, /\$\{\{ *runner\./, id);
+  }
+});
+
+test('the Run wiring launcher is not a CI step; its four files are selected control-panel tests', () => {
   assert.equal(ci.includes('test:run-wiring'), false);
-  const sharded = Object.values(readMap()).flat();
+  const { tests, ignore } = config.jobs['control-panel'];
   for (const file of ['desktop-run-presets-browser.test.ts', 'browser-run-presets-browser.test.ts', 'headset-run-presets-browser.test.ts', 'run-declaration-extension-browser.test.ts']) {
-    assert.ok(existsSync(new URL('../../packages/control-panel/test/' + file, import.meta.url)), file);
-    assert.ok(sharded.includes('test/' + file), `${file} is in a shard`);
+    const path = 'packages/control-panel/test/' + file;
+    assert.ok(existsSync(new URL('../../' + path, import.meta.url)), file);
+    assert.ok(matchesAny(path, tests), `${file} matches the control-panel tests glob`);
+    assert.ok(!matchesAny(path, ignore), `${file} is not ignored`);
   }
 });
 
@@ -83,7 +95,7 @@ test('only code and readiness events start PR CI; Delivery retains description e
   for (const event_name of ['push', 'schedule', 'workflow_dispatch']) assert.equal(groupOf({ event_name, ref_name: 'main' }), 'ci-run-7', event_name);
 });
 
-test('cancelled aggregates skip, while failures and intentional skips still reach the existing validator', () => {
+test('cancelled aggregates skip, while failures and intentional skips still reach the shared required check', () => {
   const required = job('required');
   assert.match(required, /^    name: CI required$/m); // Keep the protected check context unchanged.
   const gate = required.match(/^    if: \$\{\{ (.+) \}\}$/m)?.[1];
@@ -100,26 +112,20 @@ test('cancelled aggregates skip, while failures and intentional skips still reac
   }
   // A status function avoids Actions' implicit success() gate: failed needs must still be aggregated.
   assert.doesNotMatch(gate, /always\(\)|success\(\)|needs\./);
-  assert.match(required, /node tools\/pr-automation\/required\.mjs/);
+  // The verdict itself (passes only when planned jobs succeeded, skips the rest, fails on a hold) is owned by MyWorkflows.
+  assert.match(required, /uses: timurproko\/MyWorkflows\/actions\/ci-required@main/);
 });
 
-test('the full host build is scheduled only at night or by explicit dispatch', () => {
+// The host build is nightly_only: the nightly schedule and a manual dispatch run it, a pull request or a push to main never does.
+test('the host build is nightly_only, so a pull request or a push to main never plans it', () => {
+  assert.equal(config.jobs.native.nightly_only, true);
   const native = job('native');
-  assert.match(native, /needs: \[changes\]/);
+  assert.match(native, /needs: \[plan\]/);
   const gate = native.match(/^    if: (.+)$/m)?.[1];
-  assert.equal(gate, "needs.changes.outputs.ready == 'true' && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.native))");
-  // The gate is independent of changed paths: native-only and CI-only PRs both skip the host.
-  const runsNative = (event, draft = false, native = false) => (event !== 'pull_request' || !draft) && (event === 'schedule' || (event === 'workflow_dispatch' && native));
-  for (const [event, draft, changed, selected] of [
-    ['pull_request', true, ['native/host/CMakeLists.txt'], false],
-    ['pull_request', false, ['native/host/CMakeLists.txt'], false],
-    ['pull_request', false, ['.github/workflows/ci.yml'], false],
-    ['push', false, ['native/host/CMakeLists.txt'], false],
-    ['schedule', false, [], true],
-    ['workflow_dispatch', false, [], true],
-  ]) assert.equal(runsNative(event, draft, true), selected, `${event} (${changed.join(', ') || 'no changes'}, draft=${draft})`);
+  assert.equal(gate, "${{ fromJSON(needs.plan.outputs.jobs).native == 'run' }}");
+  assert.doesNotMatch(ci, /inputs\.native/, 'the host build no longer has its own dispatch input');
   assert.match(ci, /cron: '17 1 \* \* \*'/);
-  assert.match(ci, /^  workflow_dispatch:\n    inputs:\n      native:\n[\s\S]*?default: false/m);
+  assert.match(ci, /^  workflow_dispatch:$/m);
   assert.match(native, /uses: actions\/cache@/);
   assert.match(native, /^          path: \.cache\/native-deps$/m, 'the fetched core native dependencies are cached from .cache/native-deps');
   assert.ok(native.includes('key: native-deps-${{ hashFiles('));
@@ -149,85 +155,40 @@ test('native GUI isolation preserves the canonical host CLI and runs actual pack
   assert.match(native.slice(packages, live), /prerequisite-desktop-runner\.exe -- node tools\/test-runner\/run\.mjs -- [^\n]*prerequisite-built-package\.fixture\.ts/);
 });
 
-test('fast PR checks remain path-selected and the required check accepts only intentional skips', () => {
-  const changes = job('changes');
-  assert.doesNotMatch(changes, /outputs\.native|native=true|native=\$\(/);
-  assert.match(changes, /echo "node=\$\(match/);
-  assert.doesNotMatch(ci, /workspace_assets|hand_tracking_runtime|\.xrbuild\/|lfs: true|CORE_READ_TOKEN/);
-  assert.match(changes, /\\\.github\//);
-  for (const name of ['node', 'control-panel']) assert.match(job(name), /^    if: needs\.changes\.outputs\.ready == 'true' && needs\.changes\.outputs\.hold != 'true' && needs\.changes\.outputs\.node == 'true'$/m);
+// The planner's selection is owned by .delivery/ci.json and MyWorkflows; this checks the wiring that reads it.
+test('every job is gated by the shared plan, and CI required reads that plan and every job it aggregates', () => {
+  for (const name of ['names', 'node', 'control-panel', 'embedded', 'public-build', 'native']) {
+    assert.match(job(name), /^    needs: \[plan\]$/m, name);
+    assert.match(job(name), /^    if: \$\{\{ fromJSON\(needs\.plan\.outputs\.jobs\)(?:\.[\w-]+|\['[\w-]+'\]) == 'run' \}\}$/m, name);
+  }
   const required = job('required');
-  assert.match(required, /needs: \[changes, names, node, control-panel, embedded, public-build, native\]/);
-  assert.match(required, /!cancelled\(\) && \(github\.event_name != 'pull_request' \|\| !github\.event\.pull_request\.draft\)/);
-  assert.match(required, /node tools\/pr-automation\/required\.mjs/);
-  const ready = { changes: { result: 'success', outputs: { ready: 'true', hold: 'false', node: 'true', embedded: 'true' } },
-    names: { result: 'success' }, 'public-build': { result: 'success' }, node: { result: 'success' }, 'control-panel': { result: 'success' }, embedded: { result: 'success' }, native: { result: 'skipped' } };
-  assert.deepEqual(requiredProblems(ready, 'pull_request'), []);
-  for (const result of ['skipped', 'failure', 'cancelled', undefined]) {
-    for (const name of ['node', 'control-panel', 'embedded']) assert.ok(requiredProblems({ ...ready, [name]: { result } }, 'pull_request').length, `${name}: ${result}`);
-  }
-  assert.ok(requiredProblems({ ...ready, changes: { result: 'success', outputs: { ...ready.changes.outputs, ready: 'false' } } }, 'pull_request').length);
-  for (const name of ['changes', 'names', 'node', 'control-panel', 'embedded', 'public-build']) {
-    assert.ok(requiredProblems({ ...ready, [name]: { ...ready[name], result: 'failure' } }, 'pull_request').length, `${name}: real failure`);
-  }
-  for (const event of ['schedule', 'workflow_dispatch']) {
-    assert.deepEqual(requiredProblems({ ...ready, native: { result: 'success' } }, event, true), []);
-    assert.ok(requiredProblems({ ...ready, native: { result: 'failure' } }, event, true).length, `${event}: real host failure`);
-  }
-  assert.deepEqual(requiredProblems(ready, 'workflow_dispatch'), []);
-  assert.ok(requiredProblems({ ...ready, native: { result: 'success' } }, 'workflow_dispatch').length);
-  for (const node of ['true', 'false']) for (const embedded of ['true', 'false']) {
-    const selected = { ...ready, changes: { result: 'success', outputs: { ready: 'true', hold: 'false', node, embedded } },
-      node: { result: node === 'true' ? 'success' : 'skipped' }, 'control-panel': { result: node === 'true' ? 'success' : 'skipped' },
-      embedded: { result: embedded === 'true' ? 'success' : 'skipped' } };
-    assert.deepEqual(requiredProblems(selected, 'pull_request'), []);
-    for (const [name, output] of [['node', 'node'], ['control-panel', 'node'], ['embedded', 'embedded']]) {
-      assert.ok(requiredProblems({ ...selected, changes: { result: 'success', outputs: { ...selected.changes.outputs, [output]: undefined } } }, 'pull_request').length, `${name}: missing selection`);
-      assert.ok(requiredProblems({ ...selected, [name]: { result: selected[name].result === 'success' ? 'skipped' : 'success' } }, 'pull_request').length, `${name}: unexpected result`);
-      const missing = { ...selected }; delete missing[name];
-      assert.ok(requiredProblems(missing, 'pull_request').length, `${name}: missing job`);
-    }
-  }
+  assert.match(required, /needs: \[plan, names, node, control-panel, embedded, public-build, native\]/);
+  assert.match(required, /plan: \$\{\{ needs\.plan\.outputs\.plan \}\}/);
+  assert.match(required, /needs: \$\{\{ toJSON\(needs\) \}\}/);
+  assert.match(job('plan'), /uses: timurproko\/MyWorkflows\/actions\/ci-plan@main/);
+  assert.match(job('plan'), /fetch-depth: 0/, 'the planner reads the pushed range and history');
+  // Every planned job name in .delivery/ci.json has a workflow job of that id.
+  for (const id of Object.keys(config.jobs)) assert.match(ci, new RegExp(`^  ${id}:$`, 'm'), id);
 });
 
-test('control-panel runs one shard per matrix entry, each from its own balanced file list, outside the recursive run', () => {
-  const shards = job('control-panel');
-  assert.match(shards, /^    strategy:\n      fail-fast: false\n      matrix:\n/m);
-  const matrix = shards.match(/^ {8}shard: \[([\d, ]+)\]$/m);
-  assert.ok(matrix, 'the shard matrix lists numbers');
-  const list = matrix[1].split(', ').map(Number);
-  // The count comes from the matrix, so the job name and command cannot name a different count and skip a shard.
-  const count = list.length;
-  assert.deepEqual(list, Array.from({ length: count }, (_, index) => index + 1), 'shards 1 to N, each once: a missing shard skips its files');
-  assert.ok(shards.split('\n').includes(`    name: Node tests (control-panel \${{ matrix.shard }}/${count})`), `job name shows ${count} shards`);
-  // The map names the same shards as the matrix, and every control-panel test file is in exactly one of them.
-  const map = readMap();
-  assert.deepEqual(Object.keys(map), list.map(String), 'the shard map has one entry per matrix shard');
-  const testFiles = discoverTests();
-  assert.deepEqual(planProblems(map, testFiles), [], 'no listed file is listed twice or missing');
-  // Every test file, listed or not, runs in exactly one shard: the shards' own lists cover the package's files once.
-  const runs = Object.keys(map).flatMap(shard => shardFiles(map, shard, testFiles));
-  assert.deepEqual(runs.sort(), testFiles, 'every control-panel test file runs in exactly one shard');
-  const step = [
-    "      - name: Run the shard's control-panel test files",
-    '        shell: pwsh',
-    '        working-directory: packages/control-panel',
-    '        run: |',
-    '          $files = node ../../tools/pr-automation/control-panel-shards.mjs ${{ matrix.shard }}',
-    '          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }',
-    '          node ../../tools/test-runner/run.mjs -- --test-concurrency=2 $files',
-  ].join('\n');
-  assert.ok(shards.includes(step), 'each shard runs its own file list through the managed runner');
-  for (const step of ['pnpm install --frozen-lockfile', 'cmake --build .artifacts/mesh-supervisor --config Release', 'corepack install']) assert.ok(shards.includes(step), step);
-  assert.match(shards, /XRB_TEST_MESH_SUPERVISOR:/);
+test('control-panel runs the planner groups through the shared record step with the repository runner', () => {
+  const panel = job('control-panel');
+  assert.match(panel, /^    needs: \[plan\]$/m);
+  assert.match(panel, /^      matrix: \$\{\{ fromJSON\(needs\.plan\.outputs\.matrix\)\['control-panel'\] \}\}$/m);
+  assert.match(panel, /uses: timurproko\/MyWorkflows\/actions\/ci-record@main/);
+  assert.match(panel, /^          args: --test-concurrency=2 \$\{\{ join\(matrix\.files, ' '\) \}\}$/m);
+  assert.match(panel, /^          runner: node tools\/test-runner\/run\.mjs --$/m);
+  for (const step of ['pnpm install --frozen-lockfile', 'cmake --build .artifacts/mesh-supervisor --config Release', 'corepack install']) assert.ok(panel.includes(step), step);
+  assert.match(panel, /XRB_TEST_MESH_SUPERVISOR:/);
   // Scratch on the OS drive stalled Chrome's profile writes for seconds and failed a different browser test each run.
-  assert.match(shards, /^          XRB_TEST_ROOT: \$\{\{ runner\.temp \}\}\/control-panel$/m);
+  assert.match(panel, /^          XRB_TEST_ROOT: \$\{\{ runner\.temp \}\}\/control-panel$/m);
   assert.ok(job('node').includes("run: pnpm -r --no-bail --if-present --filter '!@xr-build/control-panel' --filter '!@xr-build/panel-bootstrap' test"));
 });
 
-test('control-panel shards are time-bounded so a hung test file cannot hold a runner for the 6-hour default', () => {
+// Each group holds many files; the timeout bounds one hung file rather than a normal run.
+test('control-panel groups are time-bounded so a hung test file cannot hold a runner for the 6-hour default', () => {
   const jobSettings = job('control-panel').split(/^    steps:/m)[0];
-  assert.match(jobSettings, /^    timeout-minutes: 20$/m);
+  assert.match(jobSettings, /^    timeout-minutes: 30$/m);
 });
 
 test('panel-bootstrap runs alone before the recursive run, which still reports when it fails', () => {
@@ -244,7 +205,7 @@ test('panel-bootstrap runs alone before the recursive run, which still reports w
 
 test('public build runs on drafts and docs-only PRs with only its dev-entry fixture', () => {
   const build = job('public-build');
-  assert.doesNotMatch(build, /^    (?:if|needs):/m, 'no readiness or path filter');
+  assert.match(build, /^    if: \$\{\{ fromJSON\(needs\.plan\.outputs\.jobs\)\['public-build'\] == 'run' \}\}$/m, 'the plan gates public build, with no readiness or path filter of its own');
   assert.match(build, /runs-on: windows-latest/);
   const jobSettings = build.split(/^    steps:/m)[0];
   assert.match(jobSettings, /^    timeout-minutes: 20$/m);
@@ -261,13 +222,10 @@ test('public build runs on drafts and docs-only PRs with only its dev-entry fixt
   assert.match(build, /uses: actions\/upload-artifact@[a-f0-9]{40}/);
   assert.match(build, /path: \.artifacts\/public-build-reports/);
   assert.doesNotMatch(build, /fetch-deps|pnpm host|--open|lfs: true|secrets\./);
-  for (const result of ['skipped', 'failure', 'cancelled', undefined]) {
-    assert.ok(requiredProblems({ 'public-build': { result } }, 'pull_request').includes('public-build: expected success, got ' + (result ?? 'missing')));
-  }
 });
 
 test('Node CI prepares the pinned Corepack manager before timed fixtures', () => {
-  for (const [name, command] of [['node', 'run: pnpm --filter @xr-build/panel-bootstrap test'], ['node', 'run: pnpm -r --no-bail'], ['control-panel', '$files = node ../../tools/pr-automation/control-panel-shards.mjs']]) {
+  for (const [name, command] of [['node', 'run: pnpm --filter @xr-build/panel-bootstrap test'], ['node', 'run: pnpm -r --no-bail'], ['control-panel', 'uses: timurproko/MyWorkflows/actions/ci-record@main']]) {
     const steps = job(name);
     const bootstrap = steps.indexOf('- run: corepack install');
     const suites = steps.indexOf(command);
@@ -278,26 +236,14 @@ test('Node CI prepares the pinned Corepack manager before timed fixtures', () =>
   assert.equal(root.packageManager, embedded.packageManager, 'one bootstrap covers the pinned embedded manager');
 });
 
-test('public embedded contracts select frozen typechecked/compiler checks without private credentials or devices', () => {
-  const changes = job('changes');
-  const pattern = output => {
-    const line = changes.split('\n').find(line => line.includes(`"${output}=$(match '`));
-    assert.ok(line, `missing ${output} selector`); return new RegExp(line.split("match '")[1].split("'")[0]);
-  };
-  const node = pattern('node'), embedded = pattern('embedded');
-  for (const file of ['embedded/plugins/example/src/plugin.cpp', 'embedded/projects/core/example/test/check.test.ts', 'embedded/pnpm-lock.yaml', 'native/plugin-sdk/include/xrb_plugin.h', 'packages/sdk/src/index.ts', 'tools/embedded/embedded.ts', 'tools/fetch-deps/deps.lock.json', 'tsconfig.json', 'package.json', '.github/workflows/ci.yml', '.github/actions/app-token/action.yml', '.github/workflows/openspec-finalization.yml']) {
-    assert.equal(node.test(file), true, `Node selection: ${file}`); assert.equal(embedded.test(file), true, `embedded selection: ${file}`);
-  }
-  for (const file of ['docs/example.md', 'openspec/changes/example/tasks.md']) assert.equal(embedded.test(file), false);
-  assert.equal(embedded.test('native/host/src/main.cpp'), true);
-  // The embedded suite runs only in Embedded, so every path that selects Node tests must select it too.
-  assert.equal(embedded.source, node.source.replace('(plugin-sdk|mesh-supervisor)', '(host|plugin-sdk|mesh-supervisor)'));
-  for (const file of ['packages/runtime/src/index.ts', 'packages/react/src/index.ts', 'packages/charts/src/index.ts', 'tools/worktree/worktree.mjs', 'tools/pr-automation/required.mjs', 'templates/app/package.json', 'native/mesh-supervisor/main.cpp']) {
-    assert.equal(node.test(file), true, `Node selection: ${file}`); assert.equal(embedded.test(file), true, `embedded selection: ${file}`);
-  }
+test('the embedded suite is selected by every path that selects the Node suite, and runs its owner suite and two fixtures', () => {
+  // Every path that selects Node tests must select the embedded suite too, since the embedded suite runs only there.
+  for (const glob of config.jobs.node.inputs) assert.ok(config.jobs.embedded.inputs.includes(glob), `embedded selects ${glob}`);
+  assert.ok(config.jobs.embedded.inputs.includes('native/host/**'));
+  for (const glob of ['package.json', 'tsconfig.json', '.github/**']) assert.ok(config.global_inputs.includes(glob), `global input ${glob}`);
   assert.doesNotMatch(job('node'), /test:embedded/);
   assert.doesNotMatch(job('control-panel'), /test:embedded/);
-  assert.match(job('embedded'), /needs\.changes\.outputs\.embedded == 'true'/);
+  assert.match(job('embedded'), /^    if: \$\{\{ fromJSON\(needs\.plan\.outputs\.jobs\)\.embedded == 'run' \}\}$/m);
   for (const command of ['pnpm install --frozen-lockfile --ignore-scripts', 'pnpm check:types', 'pnpm test:embedded --workspace=.artifacts/embedded-boundary-ci', 'test/native-build.fixture.ts']) assert.ok(job('embedded').includes(command), command);
   for (const file of ['service-artifacts', 'package-staging', 'project-provider-settings', 'cache-maintenance']) assert.doesNotMatch(job('embedded'), new RegExp(`${file}\\.test\\.ts`));
   assert.doesNotMatch(job('embedded'), /fetch-deps\.mjs|--open|--core-only|lfs: true|secrets\./);
@@ -310,16 +256,20 @@ test('public embedded contracts select frozen typechecked/compiler checks withou
   assert.match(job('node'), /pnpm check:types/);
 });
 
-test('only a scheduled default-branch failure automatically enters nightly triage with separate read and write credentials', () => {
+test('only a scheduled default-branch failure automatically enters nightly triage, through the shared reusable workflow', () => {
   assert.match(triage, /github\.event\.workflow_run\.event == 'schedule' && github\.event\.workflow_run\.head_branch == github\.event\.repository\.default_branch/);
   assert.match(triage, /workflows: \[CI\]/);
-  assert.match(triage, /actions: read/);
-  assert.match(triage, /issues: write/);
-  assert.match(triage, /GH_TOKEN: \$\{\{ steps\.bot\.outputs\.token \}\}/);
-  assert.match(triage, /GH_WORKFLOW_TOKEN: \$\{\{ github\.token \}\}/);
+  assert.match(triage, /uses: timurproko\/MyWorkflows\/\.github\/workflows\/nightly-triage\.yml@main/);
+  // The shared input is a string; workflow_run.id is a number, which GitHub's type check rejects without format().
+  assert.match(triage, /run_id: \$\{\{ format\('\{0\}', github\.event\.workflow_run\.id \|\| inputs\.run_id\) \}\}/);
+  assert.match(triage, /^      actions: read$/m);
+  assert.match(triage, /^      issues: write$/m);
+  assert.match(triage, /app_id: \$\{\{ vars\.DELIVERY_BOT_APP_ID \}\}/);
+  assert.match(triage, /app_private_key: \$\{\{ secrets\.DELIVERY_BOT_PRIVATE_KEY \}\}/);
+  assert.doesNotMatch(triage, /nightly-triage\.mjs|nightly-bisect/);
 });
 
-test('every test file named in ci.yml exists, and only the native lane and two guards name a control-panel test outside the shards', () => {
+test('every test file named in ci.yml exists, and only the native lane and two guards name a control-panel test outside the control-panel job', () => {
   const guards = ['packages/control-panel/test/prerequisite-producer.test.ts', 'packages/control-panel/test/user-prerequisite.test.ts'];
   const jobs = [...new Set(ci.split(/\r?\n/).filter(line => /^  [a-z][\w-]*:$/.test(line)).map(line => line.trim().slice(0, -1)))];
   let named = 0;
@@ -328,60 +278,35 @@ test('every test file named in ci.yml exists, and only the native lane and two g
       named += 1;
       assert.ok(existsSync(new URL(`../../${file}`, import.meta.url)), `${name} names ${file}, which does not exist`);
       if (name === 'native' || !/^packages\/control-panel\/test\/.*\.test\.ts$/.test(file)) continue;
-      assert.ok(name === 'public-build' && guards.includes(file), `${file} runs in ${name}; control-panel tests run only in the shards`);
+      assert.ok(name === 'public-build' && guards.includes(file), `${file} runs in ${name}; control-panel tests run only in the control-panel job`);
     }
   }
   assert.ok(named > 0, 'the scan found the named test files');
 });
 
-test('a control-panel test file the map does not list runs in a hashed shard and only warns for a refresh', t => {
-  const map = readMap();
-  const count = Object.keys(map).length;
-  const testFiles = discoverTests();
-  for (const file of unlistedFiles(map, testFiles)) {
-    // The warning is for a human to refresh the map; the file still runs, so this never fails the job.
-    t.diagnostic(`${file} is not in control-panel-shards.json; it runs in shard ${hashedShard(file, count)} until the map is refreshed`);
-  }
-  const hashed = testFiles.map(file => hashedShard(file, count));
-  assert.ok(hashed.every(shard => shard >= 1 && shard <= count), 'a hashed shard is one of the matrix shards');
+// A ready pull request that adds an unarchived OpenSpec change is held by the shared plan; CI required fails on the hold.
+test('a ready pull request that adds an unarchived OpenSpec change is held by the plan, and CI required reads the plan', () => {
+  assert.match(job('required'), /plan: \$\{\{ needs\.plan\.outputs\.plan \}\}/);
+  for (const name of ['node', 'control-panel', 'embedded', 'native']) assert.match(job(name), /fromJSON\(needs\.plan\.outputs\.jobs\)\.[\w-]+ == 'run'|fromJSON\(needs\.plan\.outputs\.jobs\)\['[\w-]+'\] == 'run'/, name);
 });
 
-// A ready pull request that adds an unarchived OpenSpec change runs only the light jobs.
-test('a ready pull request that adds an unarchived OpenSpec change is held until the delivery bot archives it', () => {
-  const changes = job('changes');
-  assert.match(changes, /base_point=\$\(git merge-base "\$BASE" "\$HEAD"\)/);
-  assert.match(changes, /added=\$\(comm -13 <\(git ls-tree --name-only "\$base_point" openspec\/changes\/ \| sort\) <\(git ls-tree --name-only "\$HEAD" openspec\/changes\/ \| sort\) \| grep -v '\^openspec\/changes\/archive\$' \|\| true\)/);
-  assert.match(changes, /if \[ "\$ready" = "true" \] && \[ -n "\$added" \]; then hold=true; else hold=false; fi/);
-  assert.match(changes, /echo "hold=\$hold" >> "\$GITHUB_OUTPUT"/);
-  assert.deepEqual(requiredProblems({ changes: { result: 'success', outputs: { ready: 'true', hold: 'true', node: 'true', embedded: 'true' } }, node: { result: 'skipped' } }, 'pull_request'), ['waiting for OpenSpec finalization']);
-  // The held pull request's heavy jobs skip on purpose; no other problem is reported beside the hold.
-  for (const name of ['node', 'control-panel', 'embedded']) assert.match(job(name), /needs\.changes\.outputs\.hold != 'true'/, name);
-});
-
-// OpenSpec runs as a step of Name guard, and the readiness job is gone.
-test('OpenSpec runs as a step of Name guard and Readiness is folded into Changes', () => {
+// OpenSpec runs as a step of Name guard, and the readiness and change jobs are gone.
+test('OpenSpec runs as a step of Name guard and the separate Changes and Readiness jobs are gone', () => {
   assert.match(job('names'), /uses: timurproko\/MyWorkflows\/actions\/openspec@main/);
   assert.throws(() => job('openspec'), /missing openspec job/);
   assert.doesNotMatch(ci, /^  readiness:$/m);
-  assert.match(job('changes'), /^      ready: \$\{\{ steps\.select\.outputs\.ready \}\}$/m);
+  assert.doesNotMatch(ci, /^  changes:$/m);
 });
 
-// A push to main skips the heavy jobs only when its tree already passed on a merged pull request.
-test('a pull request uploads its tested tree and a push to main reads the skip from tested-tree.mjs', () => {
-  const changes = job('changes');
-  assert.match(changes, /continue-on-error: true\n\s+run: git rev-parse 'HEAD\^\{tree\}' > tested-tree\.txt/);
-  assert.match(changes, /continue-on-error: true\n\s+uses: actions\/upload-artifact@/);
-  assert.match(changes, /name: tested-tree\n\s+path: tested-tree\.txt/);
-  assert.match(changes, /id: tree\n\s+if: github\.event_name == 'push'\n\s+# Any lookup failure[^\n]*\n\s+continue-on-error: true/);
-  assert.match(changes, /run: node tools\/pr-automation\/tested-tree\.mjs decide/);
-  assert.match(changes, /node: \$\{\{ steps\.tree\.outputs\.node \|\| steps\.select\.outputs\.node \}\}/);
-  assert.match(changes, /embedded: \$\{\{ steps\.tree\.outputs\.embedded \|\| steps\.select\.outputs\.embedded \}\}/);
-  assert.equal(existsSync(new URL('../../tools/pr-automation/tested-tree.mjs', import.meta.url)), true);
-  assert.match(job('required'), /node tools\/pr-automation\/required\.mjs/);
+// A push to main skips the heavy jobs only when its tree already passed on a merged pull request: the shared planner
+// reads that tree and its green run, so the workflow carries no tree step of its own.
+test('a push to main is planned by the shared planner, which reads the tested tree and skips it', () => {
+  assert.match(job('plan'), /uses: timurproko\/MyWorkflows\/actions\/ci-plan@main/);
+  assert.doesNotMatch(ci, /tested-tree/);
 });
 
 // The mesh supervisor build is cached on exactly the inputs it is built from.
-test('each control-panel shard restores the mesh supervisor build by a key over its sources and CMake modules', () => {
+test('each control-panel group restores the mesh supervisor build by a key over its sources and CMake modules', () => {
   const shards = job('control-panel');
   assert.match(shards, /uses: actions\/cache@[a-f0-9]{40}/);
   assert.match(shards, /key: mesh-supervisor-\$\{\{ runner\.os \}\}-\$\{\{ hashFiles\('native\/mesh-supervisor\/\*\*', 'native\/cmake\/\*\*'\) \}\}/);
@@ -423,4 +348,28 @@ test('the files lane refuses a missing file and runs the named files for every r
   assert.match(lanes, /for file in \$FILES; do test -f "\$file" \|\| \{ echo "missing test file: \$file" >&2; exit 1; \}; done/);
   assert.match(lanes, /for round in \$\(seq 1 "\$ROUNDS"\); do/);
   assert.match(lanes, /node tools\/test-runner\/run\.mjs -- --test-concurrency=2 \$FILES/);
+});
+
+// The control-panel job loads the packages the node job tests, so a change that reaches node tests reaches control-panel tests too.
+test('control-panel selects every path the node job selects', () => {
+  for (const glob of config.jobs.node.inputs) assert.ok(config.jobs['control-panel'].inputs.includes(glob), `control-panel selects ${glob}`);
+});
+
+test('the planner config is a global input, so a change to it plans every job a pull request runs', () => {
+  assert.ok(config.global_inputs.includes('.delivery/ci.json'));
+});
+
+test('the smoke list names real test files of the main panel pages and the run, build and package flows', () => {
+  const control = config.jobs['control-panel'];
+  for (const file of control.smoke) {
+    assert.ok(existsSync(new URL('../../' + file, import.meta.url)), file);
+    assert.match(file, /^packages\/control-panel\/test\/[^/]+\.test\.ts$/, `${file} is a control-panel test file`);
+    assert.ok(!control.ignore.includes(file), `${file} is not ignored by the control-panel job`);
+  }
+});
+
+test('the failed-test upload is named per group, not by a shard number the planner no longer gives', () => {
+  const panel = job('control-panel');
+  assert.doesNotMatch(panel, /matrix\.shard/);
+  assert.match(panel, /^          name: failed-test-names-control-panel-\$\{\{ matrix\.group \}\}$/m);
 });

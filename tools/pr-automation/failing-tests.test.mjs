@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import fs from 'node:fs';
 import path from 'node:path';
 import { temporaryDirectorySync } from '../test-runner/temp.mjs';
-import { failedTestRecords, parseFailingTests, readRunnerTests } from './failing-tests.mjs';
+import { failedTestRecords, failedTestsFile, parseFailingTests, readRunnerTests } from './failing-tests.mjs';
 
 const HOST_BUILD_LOG = [
   '2026-12-23T07:31:22.1778119Z ✖ real built Desktop and station packages provision once, activate and recover in both Embed modes (2212.1196ms)',
@@ -50,4 +50,19 @@ test('the runner records each failing-tests block, and the job reads back each n
     line: 92,
     name: 'real built Desktop and station packages provision once, activate and recover in both Embed modes',
   }]);
+});
+
+// The shared nightly triage bisects only the files a failed-tests.json lists, so the file must list every failing file.
+test('the failed-tests file lists each failing file once for the nightly bisect, with its records beside the list', () => {
+  const tests = [
+    { file: 'a.test.ts', line: 3, name: 'first' },
+    { file: 'a.test.ts', line: 9, name: 'second' },
+    { file: 'b.test.ts', line: 1, name: 'third' },
+  ];
+  assert.deepEqual(failedTestsFile({ job: 'Node tests', tests }), {
+    job: 'Node tests',
+    files: ['a.test.ts', 'b.test.ts'],
+    records: tests.map(test => ({ job: 'Node tests', ...test })),
+  });
+  assert.deepEqual(failedTestsFile({ job: 'Embedded public boundaries', tests: [] }).files, []);
 });

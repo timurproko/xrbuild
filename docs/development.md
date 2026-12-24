@@ -135,7 +135,7 @@ pnpm --filter @xr-build/control-panel test:run-model
 ```
 
 `test/run-model-boundary.test.ts` (outside that set) checks that their import graph reads no page, storage, network,
-timer, clock or filesystem. CI runs all of them in the ordinary control-panel shards.
+timer, clock or filesystem. CI runs all of them in the ordinary control-panel groups.
 
 The bounded browser command runs exactly one Desktop, Browser, Headset and public-declaration wiring test serially:
 
@@ -145,7 +145,7 @@ XRB_TEST_BROWSER='<installed browser executable>' pnpm --filter @xr-build/contro
 
 It requires an existing installed browser; the script runs in one managed test run (below `DELIVERY_SCRATCH`, else the
 documented fallback) that is removed afterwards. Missing configuration, failed tests or any skipped test refuse acceptance
-when it runs. CI does not run this launcher: its four files run as ordinary tests in the control-panel shards, so the
+when it runs. CI does not run this launcher: its four files run as ordinary tests in the control-panel groups, so the
 exact four-pass check is a developer command only.
 The broader Browser/Headset assertions remain intact. This is page/server wiring, not a native/device launch test.
 For adding parameters, see the [declaration-only recipe](embedded-extensions.md#adding-a-run-parameter-declaration-only).
@@ -233,20 +233,20 @@ For adding parameters, see the [declaration-only recipe](embedded-extensions.md#
 - `tools/worktree` - `pnpm worktree add|enter`: a task checkout in `.worktrees/` shares only the fetched core
   dependencies; its builds stay local to it. A private workspace is cloned into it independently, never linked.
   `pnpm task:repos` provisions such an independent private clone when a task needs one.
-- `tools/pr-automation` - the `CI required` aggregate (`required.mjs`) and nightly triage.
+- `tools/pr-automation` - CI policy tests; the nightly triage is MyWorkflows' reusable workflow, called from `.github/workflows/nightly-triage.yml`. The CI plan, the `CI required` aggregate and the failed-tests and footprint recording come from MyWorkflows (`actions/ci-plan`, `actions/ci-required`, `actions/ci-record`, `actions/ci-footprints`), configured by `.delivery/ci.json`.
 - `.github/` - CI (`ci.yml`: ready PRs keep fast selected checks; full Windows host build/tests run nightly on
   `main` or by explicit CI dispatch, not on PRs or `main` pushes), nightly triage, and
   `delivery.yml`, which only forwards pull-request events and the bot credentials to the shared delivery workflow.
   To run the native checks by hand, or to repeat an edited or flaky test back to back in one job, dispatch `ci-lanes.yml` (inputs `lane`: `native` or `files`, `files`: space-separated test paths, `rounds`: 1 to 10). It publishes no `CI required` check; the pull request's own CI stays the merge gate.
-  A ready pull request that adds an unarchived OpenSpec change runs only the light jobs until the delivery bot archives it. A push to `main` whose tree already passed on its merged pull request skips the heavy jobs (see [CI build gates](ci-build-gates.md)).
-  The six hosted control-panel shards set `XRB_TEST_BROWSER` to the Windows runner's preinstalled Chrome. On ready pull requests whose changes select Node tests, they run every `packages/control-panel/test/*.test.ts` file once. Two guard files also run in the public build job, and the nightly native lane names some control-panel files of its own.
+  A ready pull request that adds an unarchived OpenSpec change plans no test job until the delivery bot archives it. A push to `main` whose tree already passed on its merged pull request skips the heavy jobs (see [CI build gates](ci-build-gates.md)).
+  The hosted control-panel groups set `XRB_TEST_BROWSER` to the Windows runner's preinstalled Chrome. The planner (see [CI build gates](ci-build-gates.md)) gives each group the control-panel test files its change reaches, its previous run's failed files and the smoke list. Two guard files also run in the public build job, and the Host build and tests job names some control-panel files of its own.
   Their test scratch, Chrome profiles included, is below `runner.temp` on the runner's temp drive: the OS drive's
   slow writes, worst while the runner image installs updates early in each job, stalled Chrome past test limits.
   Test Chrome starts with `TcpPortRandomizationWin` turned off: on these runners about one in 16,384 of the random
   local ports Chrome asks Windows for fails its connect with `net::ERR_NO_BUFFER_SPACE` (System log: Tcpip 4231),
   which left a panel page without one of its modules. Windows' own port choice does not fail this way.
-  A shard fails before running tests if Chrome is missing. All six shard jobs remain required. To rebalance them, save the shard logs of a CI run and run `node tools/pr-automation/refresh-control-panel-shards.mjs <logDir> --write`. A new test file that the map does not list still runs once, in the shard its path hashes to, until the next refresh.
-  On a browser-fixture failure, the shard's `control-panel-<shard>-browser-failures` artifact contains a state report
+  A control-panel group fails before running tests if Chrome is missing. Every planned group stays required by `CI required`. Group durations come from the duration map in `.delivery/ci.json`; until a measured map is committed, the planner balances groups by file count.
+  On a browser-fixture failure, the group's `control-panel-<group>-browser-failures` artifact contains a state report
   and, when Chrome responds, a viewport screenshot. The public-build job puts the same reports in its gate artifact.
   For an isolated fixture run, set `XRB_TEST_BROWSER_FAILURE_DIR` to an output directory outside test scratch.
   The fixture captures navigation readiness, selected controls and current transitions before teardown. Its trace
@@ -856,7 +856,7 @@ Node-compatible erasable syntax). Root `pnpm test` runs it before suites; privat
 Public embedded/contracts/dependency changes select the Windows frozen/types/compiler boundary lane; full managed host
 and selected bundled native rebuilds keep the nightly/manual lane. Never describe disabled remote Actions as acceptance.
 
-The hosted control-panel shards run the Hands mesh viewport checks (`test/hand-session-mesh-browser.test.ts`) in their ordinary glob, with the Chrome and the Release mesh supervisor they configure.
+The hosted control-panel groups run the Hands mesh viewport checks (`test/hand-session-mesh-browser.test.ts`) in their ordinary glob, with the Chrome and the Release mesh supervisor they configure.
 
 ### Test and native-check scratch
 

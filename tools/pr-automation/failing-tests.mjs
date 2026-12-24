@@ -2,7 +2,8 @@
 // Failing tests from node test runner output: the `✖ failing tests:` block, where each failure is printed as
 //   test at packages\control-panel\test\x.fixture.ts:92:1
 //   ✖ the test's name (2212.1196ms)
-// Nightly triage reads job logs with it; a failing job writes its records to failed-tests.json (artifact `failed-tests-<job>`).
+// A failing job writes failed-tests.json (artifact `failed-tests-<job>`): `files`, the failing test files the shared nightly
+// triage bisects, and `records`, kept for a person reading the artifact.
 //
 //   node tools/pr-automation/failing-tests.mjs --job "<job name>" --out <file.json>
 //        (XRB_FAILED_TESTS_FILE: the NDJSON that tools/test-runner/run.mjs appended to during this job)
@@ -47,6 +48,12 @@ export function failedTestRecords({ job, tests }) {
   return tests.map(test => ({ job, file: test.file, line: test.line, name: test.name }));
 }
 
+/** The failed-tests.json a job writes: the unique failing files (for the bisect) and the records (for the evidence). */
+export function failedTestsFile({ job, tests }) {
+  const files = [...new Set(tests.map(test => test.file))];
+  return { job, files, records: failedTestRecords({ job, tests }) };
+}
+
 /** Read the NDJSON that the test runner appended (one { block } per failing-tests block), tolerating an absent file. */
 export function readRunnerRecords(file) {
   if (!file || !fs.existsSync(file)) return [];
@@ -74,8 +81,8 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   for (let i = 0; i < argv.length; i += 2) a[argv[i].replace(/^--/, '')] = argv[i + 1];
   if (!a.job || !a.out) throw new Error('usage: failing-tests.mjs --job <name> --out <file.json>');
   const runnerTests = readRunnerTests(process.env.XRB_FAILED_TESTS_FILE);
-  const records = failedTestRecords({ job: a.job, tests: runnerTests });
+  const report = failedTestsFile({ job: a.job, tests: runnerTests });
   fs.mkdirSync(path.dirname(a.out), { recursive: true });
-  fs.writeFileSync(a.out, `${JSON.stringify(records, null, 2)}\n`);
-  console.log(`${records.length} failed-test record(s) for ${a.job}: ${a.out}`);
+  fs.writeFileSync(a.out, `${JSON.stringify(report, null, 2)}\n`);
+  console.log(`${report.records.length} failed-test record(s) and ${report.files.length} file(s) for ${a.job}: ${a.out}`);
 }

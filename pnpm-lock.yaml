@@ -318,6 +318,9 @@ importers:
       '@xr-build/test-runner':
         specifier: workspace:*
         version: link:../test-runner
+      '@xr-build/vendored':
+        specifier: workspace:*
+        version: link:../vendored
 
   tools/public-history:
     dependencies:

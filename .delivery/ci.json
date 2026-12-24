@@ -1,0 +1,92 @@
+{
+  "main_push": "reached",
+  "fix_scope": "failed-plus-reach",
+  "max_test_jobs": {
+    "pull_request": 4,
+    "night": 6
+  },
+  "global_inputs": [
+    ".github/**",
+    "package.json",
+    "pnpm-lock.yaml",
+    "pnpm-workspace.yaml",
+    "tsconfig.json",
+    "tools/test-runner/**",
+    "packages/control-panel/test/helpers/**",
+    ".delivery/ci.json"
+  ],
+  "durations": {},
+  "jobs": {
+    "names": {
+      "name": "Name guard",
+      "inputs": [
+        "**"
+      ],
+      "light": true
+    },
+    "node": {
+      "name": "Node tests",
+      "inputs": [
+        "packages/**",
+        "tools/**",
+        "templates/**",
+        "embedded/**",
+        "native/plugin-sdk/**",
+        "native/mesh-supervisor/**"
+      ]
+    },
+    "control-panel": {
+      "name": "Control-panel tests",
+      "inputs": [
+        "packages/**",
+        "tools/**",
+        "templates/**",
+        "embedded/**",
+        "native/plugin-sdk/**",
+        "native/mesh-supervisor/**"
+      ],
+      "tests": [
+        "packages/control-panel/test/**/*.test.ts"
+      ],
+      "ignore": [
+        "packages/control-panel/test/prerequisite-producer.test.ts",
+        "packages/control-panel/test/user-prerequisite.test.ts"
+      ],
+      "smoke": [
+        "packages/control-panel/test/app-panel-load-browser.test.ts",
+        "packages/control-panel/test/hands-page.test.ts",
+        "packages/control-panel/test/calibration-page.test.ts",
+        "packages/control-panel/test/console-browser.test.ts",
+        "packages/control-panel/test/dev-launch.test.ts",
+        "packages/control-panel/test/build-pipeline.test.ts",
+        "packages/control-panel/test/package-build-click-browser.test.ts"
+      ]
+    },
+    "embedded": {
+      "name": "Embedded public boundaries",
+      "inputs": [
+        "packages/**",
+        "tools/**",
+        "templates/**",
+        "embedded/**",
+        "native/host/**",
+        "native/plugin-sdk/**",
+        "native/mesh-supervisor/**"
+      ]
+    },
+    "public-build": {
+      "name": "Public build targets and leak gates",
+      "inputs": [
+        "**"
+      ],
+      "light": true
+    },
+    "native": {
+      "name": "Host build and tests",
+      "inputs": [],
+      "nightly_only": true
+    }
+  },
+  "bisect_setup_command": "corepack enable && pnpm install --frozen-lockfile --ignore-scripts && cmake -S native/mesh-supervisor -B .artifacts/mesh-supervisor -A x64 && cmake --build .artifacts/mesh-supervisor --config Release",
+  "bisect_command": "XRB_TEST_BROWSER=\"C:/Program Files/Google/Chrome/Application/chrome.exe\" XRB_TEST_MESH_SUPERVISOR=\"$PWD/.artifacts/mesh-supervisor/Release/xrb-mesh-supervisor.exe\" node tools/test-runner/run.mjs -- --test {file}"
+}
