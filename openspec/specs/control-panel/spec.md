@@ -1363,7 +1363,7 @@ Maintenance SHALL prioritise Restart, then Rebuild, then Update. Restart SHALL a
 
 ### Requirement: Activity console on every page
 
-Each page with the status bar SHALL use its right-hand Jobs, Logs, Debug and available contributed tabs as the only drawer switcher. Each tab SHALL open its view in the full-width drawer above the bar, or collapse it if active. The drawer SHALL resize from its top edge between 160 pixels and 70% of the window, close with Esc or its Hide chevron, and remember its height, tab, open state and tab order. Apps SHALL have no activity column.
+Each page with the status bar SHALL use its left-hand Jobs, Logs, Debug and available contributed tabs as the only drawer switcher. Each tab SHALL open its view in the full-width drawer above the bar, or collapse it if active. The drawer SHALL resize from its top edge between 160 pixels and 70% of the window, close with Esc or its Hide chevron, and remember its height, tab, open state and tab order. Apps SHALL have no activity column.
 
 #### Scenario: Opening from the status bar
 - **WHEN** the person clicks Logs on Apps, Hands or Cameras
@@ -2784,7 +2784,7 @@ A run SHALL report the same app version the Build tab shows for the selected pla
 
 ### Requirement: Advanced actions in the status bar More menu
 
-The status bar SHALL always show a More button with vertical dots at its far left before the maintenance action. It SHALL open a menu containing Rebuild all and, only when needed, Restart. An unavailable action SHALL be disabled with its reason. The header menu SHALL NOT offer Rebuild all.
+The status bar SHALL always show a More button with vertical dots at its far left, followed by the console tabs, with the maintenance chips and labels at its right end. More SHALL open a menu containing Rebuild all and, only when needed, Restart, then a separator and a checkbox per console tab. An unavailable action SHALL be disabled with its reason. The header menu SHALL NOT offer Rebuild all.
 
 #### Scenario: Rebuilding everything
 - **WHEN** the person opens More and chooses Rebuild all
@@ -2792,7 +2792,11 @@ The status bar SHALL always show a More button with vertical dots at its far lef
 
 #### Scenario: Restart needed
 - **WHEN** a restart, update or rebuild is needed
-- **THEN** More stays in place; Restart is offered inside it or the highest-priority needed Rebuild or Update label appears after it
+- **THEN** More stays in place; Restart is offered inside it or the highest-priority needed Rebuild or Update label appears at the bar's right end
+
+#### Scenario: Sides of the bar
+- **WHEN** a page shows the status bar with Rebuild needed
+- **THEN** it reads More, Jobs, Logs, Debug and any contributed tab from the left, and Rebuild ends at the standard right page inset
 
 ### Requirement: Publish answers its click at once
 
@@ -4351,7 +4355,7 @@ The Application card SHALL fold with its own chevron: collapsed, its sections ar
 
 ### Requirement: Restarts are quiet
 
-No panel restart path (manual Restart from More, the Restart needed prompt, Rebuild's restart when idle, Update activation, a followed preparation, or the reloaded page's handoff) SHALL open a modal. While the panel is away, one status-bar label reading `Reloading` SHALL appear beside More, and the page SHALL stay visible, scrollable and readable. A restart that would stop a running app SHALL still ask first.
+No panel restart path (manual Restart from More, the Restart needed prompt, Rebuild's restart when idle, Update activation, a followed preparation, or the reloaded page's handoff) SHALL open a modal. While the panel is away, one status-bar label reading `Reloading` SHALL appear at the bar's right end, and the page SHALL stay visible, scrollable and readable. A restart that would stop a running app SHALL still ask first.
 
 #### Scenario: Restart shows a label, not a dialog
 - **WHEN** the user restarts the panel
@@ -4361,7 +4365,7 @@ No panel restart path (manual Restart from More, the Restart needed prompt, Rebu
 #### Scenario: Reloading takes the maintenance item's place
 - **GIVEN** the status bar shows Update with its dot and label
 - **WHEN** the panel restarts and the bar shows Reloading instead
-- **THEN** the spinner is centered where the dot was and the Reloading text starts where the Update label did
+- **THEN** the spinner is on the dot's centre line and the Reloading text ends where the Update label did
 
 ### Requirement: Controls wait while the panel is away
 
@@ -5422,3 +5426,29 @@ The Hands page SHALL draw its swatches, Retry and Use saved blocks, number rows 
 
 - **WHEN** an adjustment fails to save
 - **THEN** the Retry block is the shared `Recovery`, with Use saved shown only after a conflict
+
+### Requirement: Status bar tab checkboxes
+
+Each console tab's checkbox in More SHALL show or hide that tab in the status bar on every page, in the bar's tab order. Every tab, a newly contributed one too, SHALL start shown, and the choice SHALL be kept in this browser across reloads. A hidden tab SHALL keep its place in the saved tab order. Hiding the tab the open drawer shows SHALL close the drawer.
+
+#### Scenario: Hiding a tab
+- **WHEN** the person opens More and unticks Debug
+- **THEN** Debug leaves the status bar while More stays open with Debug unticked
+- **AND** after a reload, or on another page, Debug is still hidden and unticked
+
+#### Scenario: Showing it again
+- **GIVEN** the person dragged Jobs after Debug and then hid Debug
+- **WHEN** they tick Debug again
+- **THEN** the bar reads Logs, Debug, Jobs
+
+#### Scenario: A newly contributed tab
+- **WHEN** Recordings is contributed for the first time
+- **THEN** it shows in the bar and its checkbox in More is ticked
+
+#### Scenario: Hiding the open tab
+- **WHEN** the drawer shows Logs and the person unticks Logs
+- **THEN** the drawer closes; hiding a tab the drawer does not show leaves it open on its view
+
+#### Scenario: Keyboard with the current tab hidden
+- **WHEN** the console's current tab is hidden
+- **THEN** the first shown tab is the status-bar tablist's one tab stop
