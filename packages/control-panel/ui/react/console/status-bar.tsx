@@ -8,6 +8,7 @@ import { createRoot } from 'react-dom/client';
 import { createStore, useStore } from '../store.ts';
 import { iconSvg } from '../../design-system.js';
 import { Tabs, type TabModel } from '../design-system/index.ts';
+import { MenuItem } from '../composites/index.ts';
 
 export interface StatusItemView { id: string; label: string; inMenu: boolean; hidden: boolean; needed: boolean; disabled: boolean; tooltip: string; ariaLabel: string }
 export interface MoreItemView { id: string; label: string; disabled: boolean; tooltip: string }
@@ -75,11 +76,11 @@ function MoreMenu({ stores, handlers }: { stores: Stores; handlers: StatusBarHan
   if (!model) return null;
   return <>
     {model.moreItems.map(entry => (
-      <button key={entry.id} type="button" role="menuitem" data-status-more={entry.id} aria-disabled={entry.disabled} data-tooltip={entry.tooltip} onClick={() => handlers.moreItem(entry.id)}>{entry.label}</button>
+      <MenuItem key={entry.id} data-status-more={entry.id} aria-disabled={entry.disabled} data-tooltip={entry.tooltip} onClick={() => handlers.moreItem(entry.id)}>{entry.label}</MenuItem>
     ))}
     {model.items.filter(item => item.inMenu).map(item => (
-      <button key={item.id} type="button" role="menuitem" data-status-item={item.id} data-needed={String(item.needed)} aria-disabled={item.disabled} aria-label={item.ariaLabel} data-tooltip={item.tooltip} hidden={item.hidden}
-        onClick={() => handlers.item(item.id)}>{item.label}</button>
+      <MenuItem key={item.id} data-status-item={item.id} data-needed={String(item.needed)} aria-disabled={item.disabled} aria-label={item.ariaLabel} data-tooltip={item.tooltip} hidden={item.hidden}
+        onClick={() => handlers.item(item.id)}>{item.label}</MenuItem>
     ))}
   </>;
 }

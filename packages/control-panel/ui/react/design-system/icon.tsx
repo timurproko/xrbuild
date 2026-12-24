@@ -1,4 +1,4 @@
-import type { ButtonHTMLAttributes } from 'react';
+import type { ButtonHTMLAttributes, Ref } from 'react';
 import { iconSvg } from '../../design-system.js';
 import { join, type Size, type XrbIconName } from './types.ts';
 
@@ -17,6 +17,7 @@ export interface IconButtonProps extends Omit<ButtonHTMLAttributes<HTMLButtonEle
   pressed?: boolean;
   /** Spins the icon while work is under way and keeps the button from being pressed twice. */
   loading?: boolean;
+  ref?: Ref<HTMLButtonElement>;
 }
 
 /** A square icon button; the icon is the button's only child, as the stylesheet expects. */

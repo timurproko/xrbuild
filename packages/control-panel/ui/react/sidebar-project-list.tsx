@@ -2,8 +2,28 @@ import type { DragEvent, MouseEvent } from 'react';
 import { useStore } from './store.ts';
 import { Badge, type Tone } from './design-system/index.ts';
 import { panelStore } from './panel-store.ts';
-import { SidebarNameEditor, type SidebarNameEdit } from './sidebar-name-editor.tsx';
+import { EmptyState, NameEditor } from './composites/index.ts';
 import { SidebarEmpty, SidebarItem } from './sidebar-list.tsx';
+
+/** What the Apps sidebar hands the shared name editor: the text it replaces (its type and left edge) and what to do with the answer. */
+export type SidebarNameEdit = {
+  value: string;
+  label: 'Project name' | 'Section name';
+  anchorLeft: number;
+  height?: number;
+  fontSize: string;
+  fontFamily: string;
+  lineHeight: string;
+  letterSpacing: string;
+  onFinish: (save: boolean, value: string) => void;
+};
+
+function SidebarNameEditor({ edit }: { edit: SidebarNameEdit }) {
+  const project = edit.label === 'Project name';
+  return <NameEditor value={edit.value} label={edit.label} maxLength={project ? 100 : 60} placeholder={project ? undefined : edit.label} inputClassName={project ? 'rename' : undefined}
+    type={{ fontSize: edit.fontSize, fontFamily: edit.fontFamily, lineHeight: edit.lineHeight, letterSpacing: edit.letterSpacing, fontWeight: project ? '400' : 'inherit' }}
+    anchorLeft={edit.anchorLeft} rowStyle={edit.height === undefined ? undefined : { marginBlock: `${(edit.height - 28) / 2}px` }} onFinish={edit.onFinish} />;
+}
 
 type Publication = { tone: Tone; label: string; activity?: string; tooltip?: string };
 type Pill = { kind: 'error' } | { kind: 'archived' } | { kind: 'running'; phase: string };
@@ -37,7 +57,7 @@ function ProjectSection({ section, actions }: { section: Section; actions: Proje
 
 export function SidebarProjectList({ body, problems, actions }: { body: Body; problems: string[]; actions: ProjectActions }) {
   return <>
-    {problems.map((problem, index) => <div key={index} className="empty-note xrb-sidebar-list-empty errors" role="alert">{problem}</div>)}
+    {problems.map((problem, index) => <EmptyState key={index} error className="xrb-sidebar-list-empty" role="alert">{problem}</EmptyState>)}
     {body.kind === 'empty' ? <Empty text={body.text} /> : body.kind === 'rows' ? body.rows.map(row => <Project key={row.id} row={row} actions={actions} />) : <>
       {body.sections.map(section => <ProjectSection key={section.index} section={section} actions={actions} />)}
       {body.unregistered.length ? <section className="xrb-sidebar-list-section "><h2 className="xrb-sidebar-list-label "><span className="xrb-sidebar-list-label-text ">Without manifest</span></h2><div className="xrb-sidebar-list-items">{body.unregistered.map(id => <div className="unregistered row" key={id}>{id}<span className="spacer" /><button className="small" data-create={id} onClick={() => actions.onCreateManifest(id)}>Create manifest</button></div>)}</div></section> : null}
