@@ -22,7 +22,8 @@ async function fixture(t: {after: (fn: () => Promise<void>) => void}, developerM
   const panel=createServer({repo,workspace,port,developerMode});
   await new Promise<void>(resolve=>panel.server.listen(port,'127.0.0.1',resolve));
   const apiRequests: string[]=[];
-  panel.server.on('request',req=>{if(req.url?.startsWith('/api/'))apiRequests.push(`${req.method} ${req.url}`);});
+  // The console's event stream names the revision of its jobs read (`?jobs=`), so it is recorded by its path.
+  panel.server.on('request',req=>{if(req.url?.startsWith('/api/'))apiRequests.push(`${req.method} ${req.url.startsWith('/api/events?')?'/api/events':req.url}`);});
   onTeardown(t,()=>panel.close());
   return {panel,workspace,url:`http://127.0.0.1:${port}/`,apiRequests,artifacts};
 }
