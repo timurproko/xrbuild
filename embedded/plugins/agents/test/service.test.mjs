@@ -206,7 +206,7 @@ test('a saved key is read from Credential Manager once, not for every call', asy
 test('the extension hosts the contract: browser entry, request, agents service and a refusal as a panel error', async t => {
   const workspace = await tempFolder(t, 'agents-ext');
   t.after(() => fs.rm(workspace, { recursive: true, force: true }));
-  const pluginApi = path.resolve(import.meta.dirname, '../../../../packages/plugin-api/index.ts');
+  const pluginApi = process.env.XRB_PLUGIN_API;
   const { createPanelExtension } = await import(pathToFileURL(path.resolve(import.meta.dirname, '../server.mjs')).href);
   const extension = await createPanelExtension({ version: 1, pluginApi, workspace, plugin: { id: 'agents' }, signal: new AbortController().signal, agentsTesting: { credentials: fakeCredentials() } });
   t.after(() => extension.close());
