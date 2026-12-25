@@ -3,7 +3,7 @@ name: CI
 # The shared MyWorkflows planner decides, from .delivery/ci.json, which jobs run and which control-panel test files each
 # group runs: a pull request runs what its change reaches (and the failed tests of its previous run); a push to main runs
 # what the merge reaches unless its merged pull request's green run tested the same tree; the nightly schedule and a
-# manual dispatch run every job; only the nightly records footprints. "CI required" is the one check the main ruleset requires;
+# manual dispatch run every job and record footprints. "CI required" is the one check the main ruleset requires;
 # it passes only when every planned job succeeded. A draft runs the light jobs; a ready pull request that adds an
 # unarchived OpenSpec change is held until the delivery bot archives it, and CI required fails meanwhile. Body/title edits
 # and label changes do not restart CI. Delivery rules are not checked here: the shared Delivery workflow publishes its own
@@ -112,8 +112,8 @@ jobs:
       # panel-bootstrap runs alone first: its Windows owner probes keep the product's fixed 10 s limit.
       # The query emits a fixed native signature in memory, without a cold C# compiler or CIM discovery.
       # Its package runner also serializes test files so independent owner probes do not compete.
-      # Both test steps go through the shared record step with the package-script runner, which on the nightly records
-      # each test file's footprint; the packages start their own test runs, so the runner takes no reporter flags.
+      # Both test steps go through the shared record step with the package-script runner, which on a scheduled or dispatched
+      # run records each test file's footprint; the packages start their own test runs, so the runner takes no reporter flags.
       - id: panel-bootstrap
         uses: timurproko/MyWorkflows/actions/ci-record@main
         with:
@@ -121,7 +121,7 @@ jobs:
           group: panel-bootstrap
           args: pnpm --filter @xr-build/panel-bootstrap test
           runner: node tools/pr-automation/footprint-command.mjs
-          footprints: ${{ github.event_name == 'schedule' && 'true' || 'false' }}
+          footprints: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && 'true' || 'false' }}
       # --no-bail: every suite reports, not only the first that fails; this step also runs when panel-bootstrap failed.
       # control-panel runs in the matrix jobs below, and the embedded suite in Embedded public boundaries.
       - if: success() || steps.panel-bootstrap.outcome == 'failure'
@@ -133,7 +133,7 @@ jobs:
           group: packages
           args: pnpm -r --no-bail --if-present --filter !@xr-build/control-panel --filter !@xr-build/panel-bootstrap test
           runner: node tools/pr-automation/footprint-command.mjs
-          footprints: ${{ github.event_name == 'schedule' && 'true' || 'false' }}
+          footprints: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && 'true' || 'false' }}
       - name: Write the job's failed tests
         if: failure()
         run: node tools/pr-automation/failing-tests.mjs --job "Node tests" --out "${{ runner.temp }}/failed-tests/failed-tests.json"
@@ -192,9 +192,10 @@ jobs:
       - run: mkdir -p .artifacts
         shell: bash
       # The shared record step runs the group's files through the repository's test runner, writes failed-tests.json for a
-      # failed group, and on the nightly records each file's footprint. The files are repository paths from the plan.
-      # Every run also measures each file's duration (file-durations-reporter.mjs) for the duration map. On the nightly the
-      # runner is wrapped to record the modules each browser test's page was served: its own process never loads them.
+      # failed group, and on a scheduled or dispatched run records each file's footprint. The files are repository paths
+      # from the plan. Every run also measures each file's duration (file-durations-reporter.mjs) for the duration map.
+      # When footprints are recorded the runner is wrapped to record the modules each browser test's page was served: its
+      # own process never loads them.
       - name: Run the group's control-panel test files
         uses: timurproko/MyWorkflows/actions/ci-record@main
         env:
@@ -208,9 +209,9 @@ jobs:
           job: control-panel
           group: ${{ matrix.group }}
           args: --test-concurrency=2 --test-reporter=./tools/pr-automation/file-durations-reporter.mjs --test-reporter-destination=.artifacts/file-durations.json ${{ join(matrix.files, ' ') }}
-          runner: ${{ github.event_name == 'schedule' && format('node tools/pr-automation/served-modules.mjs {0}/served-modules.json -- node tools/test-runner/run.mjs --', runner.temp) || 'node tools/test-runner/run.mjs --' }}
-          footprints: ${{ github.event_name == 'schedule' && 'true' || 'false' }}
-          browser-modules: ${{ github.event_name == 'schedule' && format('{0}/served-modules.json', runner.temp) || '' }}
+          runner: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && format('node tools/pr-automation/served-modules.mjs {0}/served-modules.json -- node tools/test-runner/run.mjs --', runner.temp) || 'node tools/test-runner/run.mjs --' }}
+          footprints: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && 'true' || 'false' }}
+          browser-modules: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && format('{0}/served-modules.json', runner.temp) || '' }}
       - name: Keep the group's file durations
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -247,11 +248,13 @@ jobs:
           retention-days: 7
 
   footprints:
-    name: Merge the nightly footprints
-    needs: [control-panel, node, embedded]
-    # The nightly's control-panel, node and embedded runs each uploaded parts; the merged map is what the planner reads from the next night.
-    # Only the control-panel groups gate it: a failing node or embedded test still leaves their parts, and the map stays whole.
-    if: ${{ always() && github.event_name == 'schedule' && needs.control-panel.result == 'success' }}
+    name: Merge the full run's footprints
+    needs: [plan, control-panel, node, embedded]
+    # A scheduled or dispatched run plans every job, and each control-panel, node and embedded group uploads its footprint
+    # part even when its tests fail, so the merge needs only a successful plan. A group that uploaded no part (it timed out
+    # or failed before its tests) leaves its test files out of the map, and the planner runs every test file the map does
+    # not name. The planner passes over a cancelled run's map, so a cancelled run merges none.
+    if: ${{ !cancelled() && needs.plan.result == 'success' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}
     runs-on: ubuntu-latest
     steps:
       - uses: timurproko/MyWorkflows/actions/ci-footprints@main
@@ -278,15 +281,15 @@ jobs:
           $browser = @('C:/Program Files/Google/Chrome/Application/chrome.exe', 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe') | Where-Object { Test-Path $_ } | Select-Object -First 1
           if (-not $browser) { throw 'An existing browser is required for embedded calibration UI checks' }
           "XRB_TEST_BROWSER=$browser" >> $env:GITHUB_ENV
-      # The nightly records the owner tests' footprints; the tests run in a copy below .artifacts, which the runner maps back
-      # to the repository files.
+      # A scheduled or dispatched run records the owner tests' footprints; the tests run in a copy below .artifacts, which
+      # the runner maps back to the repository files.
       - name: Embedded owner tests
         uses: timurproko/MyWorkflows/actions/ci-record@main
         with:
           job: embedded
           args: node tools/test-runner/run.mjs --exec -- pnpm test:embedded --workspace=.artifacts/embedded-boundary-ci
           runner: node tools/pr-automation/footprint-command.mjs
-          footprints: ${{ github.event_name == 'schedule' && 'true' || 'false' }}
+          footprints: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && 'true' || 'false' }}
       # Compiles both synthetic origins against the public ABI header without CEF, devices or private assets.
       - run: node tools/test-runner/run.mjs -- --test-concurrency=1 packages/control-panel/test/native-build.fixture.ts packages/control-panel/test/embedded-workflows.fixture.ts
       - name: Write the job's failed tests
