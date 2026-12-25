@@ -181,6 +181,40 @@ test('Before its first answer the AI tab shows its controls disabled, with Refre
   });
 });
 
+// Intent: the panel never replaces its controls while something is wrong, and the AI tab's messages line up with its fields
+// (they sat in one column of the field grid, the error indented by the card's padding).
+test('A refused read keeps the AI controls and shows the reason under them, as wide as the fields, until a read succeeds', options, async t => {
+  const server = await fixture(t);
+  await withBrowser(async ({ navigate, evaluate, send }) => {
+    const wait = async (expression: string) => { for (let i = 0; i < 150; i++) { if (await evaluate(expression)) return; await sleep(30); } assert.fail(expression); };
+    await send('Page.addScriptToEvaluateOnNewDocument', { source: `window.__aiReadRefused = true;` });
+    await send('Page.addScriptToEvaluateOnNewDocument', { source: STUB });
+    await send('Page.addScriptToEvaluateOnNewDocument', { source: `localStorage.setItem('panel.selected','sample');localStorage.setItem('panel.applicationTab','ai');` });
+    await send('Emulation.setDeviceMetricsOverride', { width: 1000, height: 900, deviceScaleFactor: 1, mobile: false });
+    await navigate(server.url, `!!document.querySelector('#app-section-ai [role="alert"]')`);
+    // Each message's left edge and width against the field grid's, in whole pixels.
+    const placed = (selector: string) => `(() => { const grid = document.querySelector('#app-section-ai .settings-grid').getBoundingClientRect(), box = document.querySelector('#app-section-ai ${selector}')?.getBoundingClientRect();
+      return box ? [Math.round(box.left - grid.left), Math.round(box.width - grid.width)] : null; })()`;
+    const shown = `({ alert: document.querySelector('#app-section-ai [role="alert"]')?.textContent ?? null, alertPlace: ${placed('[role="alert"]')},
+      note: document.querySelector('.settings-ai-note')?.textContent ?? null, notePlace: ${placed('.settings-ai-note')},
+      controls: ['ai-enabled', 'ai-provider', 'ai-model', 'ai-max-tokens', 'ai-calls-per-minute'].map(name => document.querySelector('#app-section-ai [name="' + name + '"]') ? name : null),
+      allowDisabled: document.querySelector('[name="ai-enabled"]').disabled })`;
+    assert.deepEqual(await evaluate(shown), {
+      alert: 'The app\'s AI settings cannot be read; review config/projects/sample/run-ai.json.', alertPlace: [0, 0], note: null, notePlace: null,
+      controls: ['ai-enabled', 'ai-provider', 'ai-model', 'ai-max-tokens', 'ai-calls-per-minute'], allowDisabled: true,
+    });
+    // The next redraw reads again; this time the read succeeds. A redraw sent before the page's event stream opens never reaches it.
+    await evaluate(`window.__aiReadRefused = false`);
+    for (let i = 0; i < 100 && !server.hub.size; i++) await sleep(20);
+    server.hub.send('hands-in-use', { handsInUse: [] });
+    await wait(`!!document.querySelector('.settings-ai-note')`);
+    assert.deepEqual(await evaluate(shown), {
+      alert: null, alertPlace: null, note: 'Calls use your own key through the provider you chose.', notePlace: [0, 0],
+      controls: ['ai-enabled', 'ai-provider', 'ai-model', 'ai-max-tokens', 'ai-calls-per-minute'], allowDisabled: false,
+    });
+  });
+});
+
 test('The AI tab limits match the contract', () => {
   assert.deepEqual(PAGE_LIMITS, APP_AI_LIMITS);
   assert.equal(PAGE_DEFAULTS.maxTokens, APP_AI_DEFAULTS.maxTokens);

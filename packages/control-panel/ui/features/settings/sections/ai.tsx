@@ -1,6 +1,6 @@
 import { useEffect, useSyncExternalStore } from 'react';
 import type { AiAvailability, AppAiSettings } from '../../../../src/agents-contract.ts';
-import { Field, NumberInput, SelectField, Switch, packFields } from '../../../design-system/components/index.ts';
+import { Field, Grid, Help, NumberInput, SelectField, Stack, Switch, packFields } from '../../../design-system/components/index.ts';
 import { APP_AI_DEFAULTS, APP_AI_LIMITS } from './ai-limits.ts';
 
 interface AiAnswer { settings: AppAiSettings; revision: number; providers: AiAvailability['providers']; available: boolean; reason?: string }
@@ -86,8 +86,8 @@ export function AiSettings({ projectId }: { projectId: string }) {
   );
   const note = !answer ? null : answer.available ? 'Calls use your own key through the provider you chose.' : answer.reason ?? 'No AI provider is ready; add a key in Settings > Agents.';
   return (
-    <div className="settings-grid" data-ai-section="" aria-busy={!!refreshing || saves > 0 || undefined}>
-      {packFields([
+    <Stack data-ai-section="" aria-busy={!!refreshing || saves > 0 || undefined}>
+      <Grid className="settings-grid">{packFields([
         { key: 'enabled', compact: true, node: (
           <Field as="div" label={<span id="settings-ai-allow-label">Allow AI</span>}>
             <Switch name="ai-enabled" aria-labelledby="settings-ai-allow-label" data-no-tooltip="" checked={settings.enabled} disabled={!answer || (!answer.available && !settings.enabled)}
@@ -106,9 +106,9 @@ export function AiSettings({ projectId }: { projectId: string }) {
         ) },
         { key: 'maxTokens', compact: true, node: number('maxTokens', 'Tokens per call', 'ai-max-tokens') },
         { key: 'callsPerMinute', compact: true, node: number('callsPerMinute', 'Calls per minute', 'ai-calls-per-minute') },
-      ])}
-      {note ? <p className="xrb-help settings-ai-note">{note}</p> : null}
-      {problem ? <p className="errors" role="alert">{problem}</p> : null}
-    </div>
+      ])}</Grid>
+      {note ? <Help as="p" className="settings-ai-note">{note}</Help> : null}
+      {problem ? <Help as="p" error role="alert">{problem}</Help> : null}
+    </Stack>
   );
 }
