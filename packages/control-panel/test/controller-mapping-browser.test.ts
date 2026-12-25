@@ -185,7 +185,10 @@ test('App > Controllers: headset apps only; bindings are Headset Run values that
       await openRunMenu();
       await evaluate(`${runMenu}.querySelector('[data-preset-reset]').click()`);
       await until(`${shown('right.face-lower')} === 'None' && ${shown('right.stick-vertical')} !== 'Zoom'`);
-      assert.equal((await client.view('headset-proof')).values.controllers, undefined);
+      // The page shows the reset before the panel has stored it, so read the stored values until they clear.
+      let stored: unknown = 'pending';
+      for (let i = 0; i < 100 && stored !== undefined; i++) { stored = (await client.view('headset-proof')).values.controllers; if (stored !== undefined) await sleep(50); }
+      assert.equal(stored, undefined);
 
       // Choosing the preset in the same menu brings the bindings back.
       await openRunMenu();
