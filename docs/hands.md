@@ -27,9 +27,9 @@ the old fixed 50 ms look-ahead, which made a fast hand stop and then jump.
 - **Predict** (the `gaps` default): the newest pose is extrapolated at its velocity. The look-ahead keeps its speed until the next
   pose is half an interval overdue (measured delay plus 1.5 intervals, never below 50 ms), then fades out over one interval; the
   limit is the delay plus 2.5 intervals, at most 150 ms. At tracking 60 fps the window is the same as the old 50 ms limit.
-  The Smoothing layer, which predicts in place of this filter, carries each pose on from its capture time to the sample
-  time at the estimated velocity, as far as its **Prediction** share allows and the estimate's uncertainty permits; it has
-  no window of its own. Prediction 0 turns its look-ahead off.
+  The Smoothing layer, which predicts in place of this filter, carries each pose from its capture to the draw at the estimated
+  velocity, and on from the draw by its **Prediction** share of the display lead (so 0 draws where the hand is when the frame
+  is drawn). It carries a moving hand at least as far as this window allows and no further than its estimate is certain of.
 - **A new pose glides in.** While a hand accelerates, each pose puts it further along than the look-ahead drawn before it. Applied
   at once, that correction landed in the one draw after the pose and the draw between two poses moved little, so at tracking
   28 fps a fast hand advanced in short and long steps and looked stuck. A pose now moves each drawn joint from where the last

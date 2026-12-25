@@ -51,7 +51,7 @@ function migrateToVersion3(values: Readonly<Record<string, unknown>>): Record<st
   const cutoffs = [palmSteadiness, fingerSteadiness].filter(finite).filter(hz => hz > 0);
   return { ...kept,
     ...(cutoffs.length ? { steadiness: Math.min(4, Math.max(.25, 1.5 / (cutoffs.reduce((a, b) => a + b, 0) / cutoffs.length))) } : {}),
-    ...(finite(predictionMs) ? { prediction: Math.min(100, Math.max(0, predictionMs * 2)) } : {}) };
+    ...(finite(predictionMs) ? { prediction: predictionMs > 0 ? 100 : 0 } : {}) };
 }
 registerHandCorrection({ owner: 'core', id: 'experimental-refiner', label: 'Smoothing', filteringPolicy: 'owns-smoothing',
   settingsVersion: POSE_CORRECTOR_SETTINGS_VERSION, settings: POSE_CORRECTOR_SETTING_DECLARATIONS,

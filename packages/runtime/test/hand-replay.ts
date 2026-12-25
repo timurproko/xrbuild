@@ -89,7 +89,7 @@ export function measure(run: Timeline, rows: Row[]): Measured {
 /**
  * The PC check's lag (wristSteps in tools/pc-checks): between consecutive draws of a hand moving over 0.3 m/s, how far the drawn
  * wrist trails the tracker's own wrist at the display time. That path is each pose averaged with up to three poses either side
- * within 70 ms, interpolated across gaps of at most 50 ms. A test cannot import the tool, so this repeats its definition.
+ * within 70 ms, interpolated across gaps of at most 50 ms. The copy is kept on purpose, so the test needs no import of the tool; it must follow wristSteps.
  */
 function lag(run: Timeline, rows: Row[]): { lagMm: number; draws: number } {
   const track = [...run.poses].sort((a, b) => a[1] - b[1]);

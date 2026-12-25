@@ -50,13 +50,13 @@ const secondPick = async (evaluate: Evaluate, late: boolean) => {
 test('editing a populated format 1 Smoothing card saves the base settings as format 2 and leaves the saved preset as it was', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
   const { port, workspace } = await start(t, 'layers-v1-save', async w => {
     await fs.mkdir(path.join(w, 'config/hands'), { recursive: true });
-    const correction = { version: 1, selected: smoothingKey, settings: { 'core/experimental-refiner': { version: 2, values: { predictionMs: 20 } } } };
+    const correction = { version: 1, selected: smoothingKey, settings: { 'core/experimental-refiner': { version: 2, values: { predictionMs: 0 } } } };
     await fs.writeFile(path.join(w, 'config/hands/presets.json'), JSON.stringify({ version: 1, selected: 'p-old', presets: [{ id: 'p-old', name: 'Old', provider: null, profile: {}, postprocessing: { version: 1, selected: null, settings: {} }, correction }] }));
   });
     await withBrowser(async ({ navigate, evaluate }) => {
     await navigate(`http://127.0.0.1:${port}/hands/`, `document.body?.dataset.handsView==='ready' && !!document.querySelector('#hands-correction-root [data-correction-layer]')`);
     await evaluate(`document.querySelector('[data-tab="post"]').click()`);
-    assert.equal(await evaluate(`document.querySelector('#hands-correction-root [data-mesh-field="prediction"]').value`), '40');
+    assert.equal(await evaluate(`document.querySelector('#hands-correction-root [data-mesh-field="prediction"]').value`), '0');
     await evaluate(`(()=>{const f=document.querySelector('#hands-correction-root [data-mesh-field="prediction"]');f.value='35';f.dispatchEvent(new Event('input',{bubbles:true}));f.dispatchEvent(new Event('change',{bubbles:true}))})()`);
     await waitFor('saved as format 2', async () => (await base(workspace)).correction?.version === 2);
     await evaluate(`dispatchEvent(new Event('pagehide'))`);

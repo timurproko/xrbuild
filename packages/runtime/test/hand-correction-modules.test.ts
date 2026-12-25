@@ -42,9 +42,9 @@ test('Smoothing is a registered engine that owns smoothing and declares its six 
 
 // Intent: "Migrate settings version 2 presets" - a saved Smoothing choice at version 2 opens at version 3 with its meaning kept.
 test('a Smoothing choice saved at version 2 opens at version 3 with steadiness, prediction share and the other values kept', () => {
-  const steadier = migrateCorrectionSettings('core/experimental-refiner', { version: 2, values: { palmSteadiness: .75, fingerSteadiness: .75, responsiveness: 2, predictionMs: 25, boneLengthLock: .5, palmRigidity: .1, outlierRejection: false } });
-  assert.deepEqual(steadier, { version: 3, values: { responsiveness: 2, boneLengthLock: .5, palmRigidity: .1, outlierRejection: false, steadiness: 2, prediction: 50 } });
-  const defaults = migrateCorrectionSettings('core/experimental-refiner', { version: 2, values: { palmSteadiness: 1.5, fingerSteadiness: 1.5, predictionMs: 50 } });
+  const steadier = migrateCorrectionSettings('core/experimental-refiner', { version: 2, values: { palmSteadiness: .75, fingerSteadiness: .75, responsiveness: 2, predictionMs: 0, boneLengthLock: .5, palmRigidity: .1, outlierRejection: false } });
+  assert.deepEqual(steadier, { version: 3, values: { responsiveness: 2, boneLengthLock: .5, palmRigidity: .1, outlierRejection: false, steadiness: 2, prediction: 0 } });
+  const defaults = migrateCorrectionSettings('core/experimental-refiner', { version: 2, values: { palmSteadiness: 1.5, fingerSteadiness: 1.5, predictionMs: 20 } });
   assert.deepEqual(defaults, { version: 3, values: { steadiness: 1, prediction: 100 } });
   const untouched = migrateCorrectionSettings('core/experimental-refiner', { version: 2, values: { boneLengthLock: 1 } });
   assert.deepEqual(untouched, { version: 3, values: { boneLengthLock: 1 } });

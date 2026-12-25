@@ -33,7 +33,7 @@ The shared registration path SHALL expose Smoothing as an engine that owns smoot
 
 #### Scenario: Smoothing's look-ahead follows the measured delay
 - **WHEN** Smoothing at a 69 ms display lead draws a pose 300 ms after its capture
-- **THEN** the pose is carried no further than the late-pose window plus the lead past 8 ms, not to where the hand is 300 ms on
+- **THEN** the pose is carried to the window's limit: the delay plus 1.5 intervals, never under 50 ms, plus the lead past 8 ms and an interval of fade, not to where the hand is 300 ms on
 
 #### Scenario: Smoothing at the default display lead
 - **WHEN** the display lead is 8 ms or shorter

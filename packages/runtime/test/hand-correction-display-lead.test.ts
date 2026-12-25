@@ -61,18 +61,18 @@ test('Smoothing at a 69 ms display lead keeps a 1 m/s hand within 3 mm of where 
 // Intent: prediction never reaches further than the estimate is certain (the corrective skeleton filter's bar).
 test('Smoothing carries a hand on only as far as the estimate is certain, however old the newest pose is', () => {
   // The newest pose is 300 ms old at the panel, far past what a 1 m/s hand's estimate knows: the drawn wrist rests where the
-  // limit puts it, between 50 and 160 ms of motion past the pose's capture (the late-pose window: delay plus 1.5 intervals plus the lead past 8 ms), not at the hand's real place 300 ms on.
+  // limit puts it, between 50 and 190 ms of motion past the pose's capture (the late-pose window: delay plus 2.5 intervals plus the lead past 8 ms, the last interval faded), not at the hand's real place 300 ms on.
   for (const [fps, delayMs] of [[60, 25], [30, 40]]) {
     const [late] = sweep(fps, delayMs, LEAD_MS, [300 - delayMs - LEAD_MS]);
     const aheadMs = 300 + late * 1000;
-    assert.ok(aheadMs >= 50 && aheadMs <= 160, `${fps} fps: carried ${aheadMs.toFixed(0)} ms past the pose`);
+    assert.ok(aheadMs >= 50 && aheadMs <= 190, `${fps} fps: carried ${aheadMs.toFixed(0)} ms past the pose`);
   }
 });
 
 test('Smoothing draws the same joints at the default 8 ms display lead, a shorter one or none given', async () => {
   // A recorded rig hand, so the filters and the prediction see real motion and noise.
   const frames = readHandsRecording(fileURLToPath(new URL('../../sdk/test/data/rig-2026-10-08.hands', import.meta.url))).filter(f => f.hands.length).slice(400, 460);
-  const instance = pose.create({ version: 1, settingsVersion: 3, settings: {} });
+  const instance = pose.create({ version: 1, settingsVersion: 3, settings: { prediction: 50 } });
   let compared = 0;
   frames.forEach((f, i) => {
     const input = correctionCaptureInput({ version: 1, token: { provider: 'core/test', epoch: 'one', sequence: i + 1, ingressGeneration: 0, geometryGeneration: 0, configurationGeneration: 1 },
@@ -83,6 +83,7 @@ test('Smoothing draws the same joints at the default 8 ms display lead, a shorte
     const none = joints();
     assert.deepEqual(joints(DEFAULT_LEAD_MS), none);
     assert.deepEqual(joints(0), none);
+    assert.deepEqual(joints(5), none);
     compared++;
   });
   assert.ok(compared > 40, `${compared} captures compared`);

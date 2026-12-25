@@ -30,11 +30,11 @@ A saved Smoothing choice at settings version 1 SHALL open without its Finger hin
 
 ### Requirement: Smoothing settings version 3
 
-A saved Smoothing choice at settings version 2 SHALL open at version 3 with Steadiness of 1.5 over the mean of its palm and finger cutoffs, Prediction as twice its milliseconds in percent (0 to 100), and every other value intact.
+A saved Smoothing choice at settings version 2 SHALL open at version 3 with Steadiness of 1.5 over the mean of its palm and finger cutoffs, Prediction as 100% for any positive milliseconds (as it predicted to the display time before) and 0% for 0, and every other value intact.
 
 #### Scenario: Preset saved with Prediction in milliseconds
 - **WHEN** a preset selects Smoothing at settings version 2 with a prediction of 20 ms
-- **THEN** the page shows Smoothing at version 3 with Prediction 40%
+- **THEN** the page shows Smoothing at version 3 with Prediction 100%
 
 ### Requirement: Smoothing predicts from an estimated velocity
 

@@ -4,7 +4,7 @@ export interface PoseCorrectorSettings {
   steadiness: number;
   /** Multiplies the hand movement the filter expects between poses: higher follows a change of speed sooner and passes more noise. */
   responsiveness: number;
-  /** Share of the delay from capture to the display time that the hand is predicted ahead, percent. 0 predicts nothing. */
+  /** Share of the display lead (draw to the frame lighting the panel) that the hand is predicted ahead of the draw, percent. 0 draws the hand where it is when the frame is drawn. */
   prediction: number;
   /** 0 follows each frame's measured bone lengths, 1 uses only the learned lengths. */
   boneLengthLock: number;

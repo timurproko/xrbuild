@@ -41,8 +41,8 @@ the 7 poses around it), **Drawn jitter** (the same residual of the drawn wrist o
 (how far the drawn wrist trails the tracker's own wrist path, counted while the hand moves over 0.3 m/s); the PC checks
 measure lag the same way (the jitter is measured by the replay below). Smoothing settings version 2 dropped **Finger hinge**. Version 3 replaced **Palm
 steadiness** and **Finger steadiness** (Hz) with **Steadiness**, and **Prediction** (ms) with a share. A saved version 2
-choice becomes a steadiness of 1.5 Hz over the mean of its two cutoffs and a prediction of twice its milliseconds, in
-percent; a saved version 1 choice is migrated by removing Finger hinge first.
+choice becomes a steadiness of 1.5 Hz over the mean of its two cutoffs and a prediction of 100% for any positive
+milliseconds (it predicted to the display time before) and 0% for 0; a saved version 1 choice is migrated by removing Finger hinge first.
 
 ## Replay of the PC's check 10 timelines
 
@@ -81,10 +81,10 @@ Seed 12345, display lead 30 ms, drops 1/3/10, Node 24, Windows x64. The variants
 | Rig display lag with 30 ms lead (RMS) | 6.18 | 4.58 | 5.81 | 5.86 |
 | Touch still jitter | 1.332 | 0.773 | 1.275 | 1.983 |
 | Touch angle jumps | 0 | 0 | 0 | 0 |
-| Touch display lag with 30 ms lead (RMS) | 1.73 | 2.08 | not measured | 2.59 |
+| Touch display lag with 30 ms lead (RMS) | 1.73 | 2.08 | 2.40 | 2.59 |
 
-The columns of the old engine are from the previous version of this page (the bench's display metric was then called display
-error). The new engine's palm and finger estimators are tuned only on this bench: with Prediction 0 the rig's still jitter is
+The old engine's column is the same bench run on the branch before this change (the bench's display metric was then called
+display error), so the two Smoothing columns and the provider and Off columns come from the same recordings and seed. The new engine's palm and finger estimators are tuned only on this bench: with Prediction 0 the rig's still jitter is
 0.639 mm, so most of the 0.43 mm increase over the old engine's 0.301 mm is the estimators passing the provider's noise
 through where One Euro smoothed a still hand hard, and 0.09 mm is the look-ahead. Steadiness 2 trades that for lag.
 
@@ -96,7 +96,7 @@ to 0.4 %; that work now belongs to Constraints, which also acts after Off.
 
 The plan set numeric targets before the engine existed. Four are not met, and the numbers above are the honest result:
 
-- **Still jitter** on the rig is 0.727 mm (0.639 without prediction) against the plan's 0.29 mm and the old engine's 0.301 mm: the new engine is steadier while the hand moves (the replay above) and noisier while it is still.
+- **Still jitter** on the rig is 0.727 mm (0.639 at Prediction 0) against the plan's 0.29 mm and the old engine's 0.301 mm: the new engine is steadier while the hand moves (the replay above) and noisier while it is still.
 - **Display lag at 30 ms lead** is 5.86 mm on the rig, level with the old engine's 5.81 mm.
 - **Bone length lock 1 and palm rigidity 0.7** were planned as defaults. On the rig they put joints 5.6 to 11 mm from the
   provider and tripled jitter, because the provider's own bone lengths vary by 3 to 5 mm and the shared learner is biased
@@ -146,14 +146,14 @@ stage's display call and measures each finger in its own frame (`fingerFrameMetr
 
 | Metric (rig) | Target | Off, input | Off + Constraints | Smoothing, input | Smoothing + Constraints |
 | --- | --- | --- | --- | --- | --- |
-| Side angle over 15° | at most 0.5 % | 5.29 % | 0.02 % | 5.51 % | 0.02 % |
-| DIP backward over 20° | 0 | 0.43 % | 0 | 1.35 % | 0 |
-| MCP spread over 30° | 0 | 3.38 % | 0 | 3.06 % | 0 |
-| DIP more than 30° from 2/3 PIP | at most 10 % | 14.06 % | 0.01 % | 20.89 % | 0.04 % |
-| Fingertips moved p50 / p95 (mm) | 2 / 6 | | 0.06 / 4.75 | | 0.07 / 4.55 |
-| All finger joints moved p50 / p95 (mm) | | | 2.30 / 9.38 | | 2.29 / 10.70 |
-| Still-tip jitter, mean second difference (mm) | no worse than input | 0.230 | 0.239 | 0.287 | 0.298 |
-| Thumb hinge-axis step p95 while straight (°) | 5 | 60.6 | 6.3 | 39.5 | 5.8 |
+| Side angle over 15° | at most 0.5 % | 4.93 % | 0.02 % | 6.17 % | 0.03 % |
+| DIP backward over 20° | 0 | 0.35 % | 0 | 1.53 % | 0 |
+| MCP spread over 30° | 0 | 3.29 % | 0 | 3.06 % | 0 |
+| DIP more than 30° from 2/3 PIP | at most 10 % | 13.72 % | 0.02 % | 21.18 % | 0.01 % |
+| Fingertips moved p50 / p95 (mm) | 2 / 6 |  | 0.06 / 4.68 |  | 0.07 / 4.71 |
+| All finger joints moved p50 / p95 (mm) |  |  | 2.25 / 9.29 |  | 2.33 / 10.77 |
+| Still-tip jitter, mean second difference (mm) | no worse than input | 0.221 | 0.227 | 0.496 | 0.517 |
+| Thumb hinge-axis step p95 while straight (°) | 5 | 51.3 | 6.0 | 31.8 | 6.1 |
 
 Bone lengths are preserved to rounding. A left hand gives the mirror image of the right hand's answer. A hand whose tracker reports no side is left as measured, because the palm frame needs one chirality and a wrong guess would pull a left hand's curl open.
 
