@@ -355,7 +355,8 @@ button.xrb-sidebar-list-item:is([aria-current="true"], [aria-pressed="true"]) {
   border-color: color-mix(in srgb, var(--xrb-interactive) 70%, var(--xrb-border-default)); background: var(--xrb-interactive-subtle); box-shadow: none;
 }
 /* Compact rows: a long list of names as plain one-line rows, the selected one filled, instead of a card per row. */
-.xrb-sidebar-list--compact { --xrb-sidebar-list-gap: var(--xrb-space-4); }
+.xrb-sidebar-list--compact { --xrb-sidebar-list-gap: var(--xrb-space-4); scroll-padding-block: calc(var(--xrb-space-16) * 2); }
+.xrb-sidebar-list--compact .xrb-sidebar-list-section > .xrb-sidebar-list-label { background: var(--xrb-surface-raised); }
 .xrb-sidebar-list--compact .xrb-sidebar-list-items { gap: var(--xrb-space-2); }
 .xrb-sidebar-list--compact button.xrb-sidebar-list-item { padding: var(--xrb-space-6) var(--xrb-space-10); background: transparent; border-color: transparent; border-radius: var(--xrb-radius-md); font-size: var(--xrb-font-size-base); }
 .xrb-sidebar-list--compact button.xrb-sidebar-list-item:hover:not(:disabled) { background: var(--xrb-surface-subtle); border-color: transparent; }
