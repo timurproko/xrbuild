@@ -156,6 +156,11 @@
 .hands-layers .hands-layers-empty { border: 0; background: transparent; padding: var(--card-inline) var(--xrb-space-16) var(--xrb-space-8); }
 .hands-mesh-layer { padding: var(--xrb-space-12); border: 1px solid var(--xrb-border-default); border-radius: var(--xrb-radius-lg); }
 .hands-mesh-layer { container-type: inline-size; }
+.hands-layer-readouts { display: flex; flex-wrap: wrap; gap: var(--xrb-space-8) var(--xrb-space-24); margin: 0; font-size: var(--xrb-font-size-sm); }
+.hands-layer-readouts[hidden] { display: none; }
+.hands-layer-readouts > div { display: flex; gap: var(--xrb-space-8); }
+.hands-layer-readouts dt { color: var(--xrb-text-secondary); }
+.hands-layer-readouts dd { margin: 0; font-variant-numeric: tabular-nums; }
 .hands-mesh-layer:has(> .hands-mesh-layer-header > .hands-layer-grip:not([hidden])) { position: relative; }
 .hands-mesh-layer-header { align-items: center; gap: var(--xrb-space-8) var(--xrb-space-12); flex-wrap: nowrap; }
 /* A layer's name reads like a Debug widget's title. */

@@ -139,7 +139,7 @@ test('a restart that reloads a page shows no dialog or Loading screen and restor
       const original=fetch,pending=[];window.releaseProjects=()=>pending.splice(0).forEach(go=>go());
       window.fetch=(url,init)=>new URL(url,location.href).pathname==='/api/projects'&&!window.__released?new Promise(go=>pending.push(go)).then(()=>original(url,init)):original(url,init);
       const watch=()=>{const card=document.querySelector('[data-page-loading]');if(card&&!card.hidden)window.__loadingShown=true;if(document.querySelector('dialog[open]'))window.__dialogShown=true;requestAnimationFrame(watch);};requestAnimationFrame(watch);})();` });
-    await navigate(new URL('/design', panel.url).href, `!!document.xrbStatusBar && !document.body.hasAttribute('data-page-shell-pending')`);
+    await navigate(new URL('/design?page=input', panel.url).href, `!!document.xrbStatusBar && !document.body.hasAttribute('data-page-shell-pending')`);
     // Typed text, a scrolled sidebar and the focused field are what a reload would lose.
     await evaluate(`(()=>{const field=document.querySelector('#example-text');field.focus();field.value='typed but not saved';field.dispatchEvent(new Event('input',{bubbles:true}));field.setSelectionRange(3,8);
       document.querySelector('[class~=xrb-sidebar-list]').scrollTop=60;})()`);
@@ -197,7 +197,7 @@ test('while the label shows, controls that send to the panel wait with a tooltip
   await new Promise<void>(resolve => panel.server.listen(panel.port, '127.0.0.1', resolve));
   onTeardown(t, () => panel.close());
   await withBrowser(async ({ navigate, evaluate }) => {
-    await navigate(new URL('/design', panel.url).href, `!!document.xrbStatusBar && !!document.querySelector('.action-button')`);
+    await navigate(new URL('/design?page=button', panel.url).href, `!!document.xrbStatusBar && !!document.querySelector('.action-button')`);
     await evaluate(`window.__advance=0;const actualNow=Date.now;Date.now=()=>actualNow()+__advance;window.__sent=[];window.__clicks=0;
       document.querySelector('.action-button').addEventListener('click',()=>window.__clicks++);
       const actualFetch=fetch;window.fetch=(url,init)=>{const route=new URL(url,location.href).pathname;
@@ -241,7 +241,7 @@ test('saved text goes back only into the same field: a position that now holds a
   await new Promise<void>(resolve => panel.server.listen(panel.port, '127.0.0.1', resolve));
   onTeardown(t, () => panel.close());
   await withBrowser(async ({ navigate, evaluate }) => {
-    await navigate(new URL('/design', panel.url).href, `!!document.querySelector('#example-text')`);
+    await navigate(new URL('/design?page=input', panel.url).href, `!!document.querySelector('#example-text')`);
     const result = await evaluate(`import('/shared/view-state.js').then(({ viewPath, applyView }) => {
       document.body.insertAdjacentHTML('beforeend', '<div id="vs"><input name="a" value="kept-a"><input type="checkbox" name="b"><input name="c" value="kept-c"></div>');
       const [a, box, c] = document.querySelectorAll('#vs input');

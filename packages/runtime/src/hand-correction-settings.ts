@@ -1,16 +1,15 @@
 /** The declarations Smoothing's Layers card renders. Light on purpose: registering the module imports this, not the corrector. Defaults and limits repeat hand-correction-pose-settings.ts, which the lazy corrector owns; a test keeps them equal. */
 import type { CorrectionSettingDeclaration } from './hand-correction-modules.ts';
 
-/** Version 2 moved Finger hinge to the Constraints layer; hand-correction-modules.ts migrates a version 1 saved choice. */
-export const POSE_CORRECTOR_SETTINGS_VERSION = 2;
+/** Version 2 moved Finger hinge to the Constraints layer; version 3 replaced the two steadiness cutoffs and the prediction milliseconds with the estimator's Steadiness and Prediction share. hand-correction-modules.ts migrates older saved choices. */
+export const POSE_CORRECTOR_SETTINGS_VERSION = 3;
 const number = (key: string, label: string, def: number, min: number, max: number, step: number, hint: string): CorrectionSettingDeclaration =>
   ({ key, label, type: 'number', default: def, min, max, step, hint });
 /** The card's controls, in the order they should be tuned: how steady, how fast, how far ahead, how strict. */
 export const POSE_CORRECTOR_SETTING_DECLARATIONS: readonly CorrectionSettingDeclaration[] = Object.freeze([
-  number('palmSteadiness', 'Palm steadiness (Hz)', 1.5, .2, 5, .1, 'Cutoff of the wrist and palm filters at rest. Lower is steadier but lags more.'),
-  number('fingerSteadiness', 'Finger steadiness (Hz)', 1.5, .2, 5, .1, 'Cutoff of the finger bone filters at rest. Lower is steadier but lags more.'),
-  number('responsiveness', 'Responsiveness', 1, 0, 3, .05, 'How fast the filters open up when the hand moves. 0 keeps every motion smoothed.'),
-  number('predictionMs', 'Prediction (ms)', 50, 0, 50, 1, 'How far ahead of capture the shown hand is predicted, at least. Poses that arrive later, as with slower tracking, are predicted further by their measured delay. 0 turns prediction off. A desktop app adds the measured delay to the panel beyond 8 ms.'),
+  number('steadiness', 'Steadiness', 1, .25, 4, .05, 'How much of the tracker\'s noise is assumed, as a multiple of what was measured. Higher holds the hand steadier and lags more.'),
+  number('responsiveness', 'Responsiveness', 1, .25, 4, .05, 'How quickly the filter follows a change in the hand\'s speed. Higher follows sooner and lets more noise through.'),
+  number('prediction', 'Prediction (%)', 100, 0, 100, 5, 'Share of the display delay (from drawing a frame to it lighting the panel) that the hand is predicted ahead. 0 draws the hand where it was when the frame was drawn; 100 where it will be when the frame lights the panel. Prediction never reaches further than the estimate is certain.'),
   number('boneLengthLock', 'Bone length lock', .75, 0, 1, .05, '1 uses only the learned bone lengths; 0 follows each frame\'s measured lengths.'),
   number('palmRigidity', 'Palm rigidity', .3, 0, 1, .05, '1 uses only the learned palm shape; 0 follows each frame\'s measured palm.'),
   { key: 'outlierRejection', label: 'Outlier rejection', type: 'boolean', default: true,

@@ -32,9 +32,9 @@ async function serve(t: import('node:test').TestContext, presets?: object) {
 const v1 = (extra: object) => ({ version: 1, selected: 'p-old', presets: [{ id: 'p-old', name: 'Old', provider: null, profile: {}, postprocessing: { version: 1, selected: null, settings: {} }, ...extra }] });
 
 test('a format 1 preset reads as one layer, keeping its on/off and its values', async t => {
-  const on = await serve(t, v1({ correction: { version: 1, selected: smoothing, settings: { 'core/experimental-refiner': { version: 2, values: { predictionMs: 20 } } } } }));
+  const on = await serve(t, v1({ correction: { version: 1, selected: smoothing, settings: { 'core/experimental-refiner': { version: 3, values: { prediction: 40 } } } } }));
   const one = (await on.request('GET', undefined, '?presetId=p-old')).data.choice;
-  assert.deepEqual(one, { version: 2, layers: [{ key: smoothing, enabled: true, settings: { version: 2, values: { predictionMs: 20 } } }] });
+  assert.deepEqual(one, { version: 2, layers: [{ key: smoothing, enabled: true, settings: { version: 3, values: { prediction: 40 } } }] });
   const off = await serve(t, v1({ correction: { version: 1, selected: smoothing, enabled: false, settings: {} } }));
   assert.deepEqual((await off.request('GET', undefined, '?presetId=p-old')).data.choice, { version: 2, layers: [{ key: smoothing, enabled: false, settings: null }] });
   const none = await serve(t, v1({ correction: { version: 1, selected: null, settings: {} } }));
@@ -95,7 +95,7 @@ test('a reorder request saves the layers in the order named and keeps each layer
   const s = await serve(t, v1({ correction: { version: 1, selected: null, settings: {} } }));
   const read = async () => (await s.request('GET', undefined, '?presetId=p-old')).data;
   const edit = async (body: object) => { const data = await read(); return s.request('PUT', { presetId: 'p-old', revision: data.revision, registryRevision: data.registryRevision, ...body }); };
-  await edit({ layer: smoothing, selected: smoothing, values: { predictionMs: 20 } });
+  await edit({ layer: smoothing, selected: smoothing, values: { prediction: 40 } });
   await edit({ layer: constraints, selected: constraints, enabled: false, values: { jointLimits: false } });
   const before = await read();
   assert.deepEqual(before.choice.layers.map((l: any) => l.key.id), ['experimental-refiner', 'constraints']);
@@ -104,7 +104,7 @@ test('a reorder request saves the layers in the order named and keeps each layer
   assert.deepEqual(moved.data.choice.layers, [before.choice.layers[1], before.choice.layers[0]], 'only the order changes: each layer keeps its on/off and values');
   const file = JSON.parse(await fs.readFile(path.join(s.workspace, 'config/hands/presets.json'), 'utf8')).presets[0].correction;
   assert.deepEqual(file.layers.map((l: any) => l.key.id), ['constraints', 'experimental-refiner'], 'the preset file keeps the new order');
-  const edited = await edit({ layer: smoothing, selected: smoothing, values: { predictionMs: 30 } });
+  const edited = await edit({ layer: smoothing, selected: smoothing, values: { prediction: 60 } });
   assert.deepEqual(edited.data.choice.layers.map((l: any) => l.key.id), ['constraints', 'experimental-refiner'], 'editing a layer after a reorder keeps the order');
   for (const order of [['core/constraints'], ['core/constraints', 'core/constraints'], ['core/constraints', 'core/other'], ['core/constraints', 'core/experimental-refiner', 'core/other']]) {
     const stale = await edit({ order });
@@ -127,19 +127,19 @@ test('Build and Publish leave every running layer out and say which', () => {
 
 // Intent: no module's saved values are lost by removing or replacing a layer (format 1 kept a settings map for every module).
 test('values of a layer taken out stay saved, and a format 1 preset keeps the values of its other modules', async t => {
-  const s = await serve(t, v1({ correction: { version: 1, selected: smoothing, settings: { 'core/experimental-refiner': { version: 2, values: { predictionMs: 20 } }, 'core/constraints': { version: 1, values: { spreadLimitDeg: 11 } } } } }));
+  const s = await serve(t, v1({ correction: { version: 1, selected: smoothing, settings: { 'core/experimental-refiner': { version: 3, values: { prediction: 40 } }, 'core/constraints': { version: 1, values: { spreadLimitDeg: 11 } } } } }));
   const read = async () => (await s.request('GET', undefined, '?presetId=p-old')).data;
   const first = await read();
   assert.deepEqual(first.choice.stored, { 'core/constraints': { version: 1, values: { spreadLimitDeg: 11 } } });
   const removed = await s.request('PUT', { presetId: 'p-old', revision: first.revision, registryRevision: first.registryRevision, layer: smoothing, selected: null });
   assert.deepEqual(removed.data.choice.layers, []);
   assert.deepEqual(Object.keys(removed.data.choice.stored).sort(), ['core/constraints', 'core/experimental-refiner'], 'the removed layer keeps its values');
-  assert.deepEqual(removed.data.choice.stored['core/experimental-refiner'].values, { predictionMs: 20 });
+  assert.deepEqual(removed.data.choice.stored['core/experimental-refiner'].values, { prediction: 40 });
 });
 
 // Intent: only editing correction rewrites it as format 2; a write elsewhere in the presets library leaves every preset's stored correction as it was.
 test('renaming a preset leaves a format 1 correction in the file untouched', async t => {
-  const correction = { version: 1, selected: smoothing, settings: { 'core/experimental-refiner': { version: 2, values: { predictionMs: 20 } }, 'core/constraints': { version: 1, values: { spreadLimitDeg: 11 } } } };
+  const correction = { version: 1, selected: smoothing, settings: { 'core/experimental-refiner': { version: 3, values: { prediction: 40 } }, 'core/constraints': { version: 1, values: { spreadLimitDeg: 11 } } } };
   const s = await serve(t, v1({ correction }));
   const file = path.join(s.workspace, 'config/hands/presets.json');
   const { revision } = await readHandPresetsState(s.core, s.workspace);
@@ -151,7 +151,7 @@ test('renaming a preset leaves a format 1 correction in the file untouched', asy
 
 // Intent: editing a named preset's source, adjustments or mesh leaves its stored correction as it was.
 test('editing a preset\'s adjustments leaves a format 1 correction in the file untouched', async t => {
-  const correction = { version: 1, selected: smoothing, settings: { 'core/experimental-refiner': { version: 2, values: { predictionMs: 20 } } } };
+  const correction = { version: 1, selected: smoothing, settings: { 'core/experimental-refiner': { version: 3, values: { prediction: 40 } } } };
   const s = await serve(t, v1({ correction }));
   const { revision } = await readHandPresetsState(s.core, s.workspace);
   await writeHandPresetState(s.core, s.workspace, 'p-old', revision, state => ({ ...state.raw, sizeFactor: 0.9 }));
@@ -163,7 +163,7 @@ test('editing a preset\'s adjustments leaves a format 1 correction in the file u
 // Intent: a layer taken out and added again shows its old values, because the card reads the stored ones.
 test('the card of a re-added layer is offered the values that layer had saved', async () => {
   const { projectSlot } = await import('../ui/features/hands/hands-layer-slots.js');
-  const stored = { 'core/experimental-refiner': { version: 2, values: { predictionMs: 20 } } };
+  const stored = { 'core/experimental-refiner': { version: 3, values: { prediction: 40 } } };
   const data = { plugins: [{ owner: 'core', id: 'experimental-refiner' }, { owner: 'core', id: 'constraints' }], choice: { version: 2, layers: [{ key: constraints, enabled: true, settings: { version: 1, values: { spreadLimitDeg: 11 } } }], stored }, delivery: null };
   const smoothingView = projectSlot(data, 'smoothing');
   assert.equal(smoothingView.choice.selected, null);

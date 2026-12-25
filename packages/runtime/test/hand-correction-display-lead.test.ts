@@ -1,6 +1,5 @@
-// Intent: with the Smoothing layer on, a desktop app's hands are predicted to the measured display lead (the time until the
-// frame lights the panel, about 69 ms on the PC with the 3D display), not capped at the layer's Prediction setting from
-// capture, which left them trailing by about that lead (follow-up of the measured display lead change).
+// Intent: with the Smoothing layer on, a desktop app's hands are predicted to the moment the frame lights the panel (the measured
+// display lead, about 69 ms on the PC with the 3D display), not capped short of it, which left them trailing by about that lead.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
@@ -12,7 +11,7 @@ import { decodeMessage, type HandsMessage, type Vec3 } from '../src/protocol.ts'
 import { handsMessage, openHand } from './fixtures.ts';
 import { readHandsRecording } from './recording.ts';
 
-const LEAD_MS = 69, DEFAULT_LEAD_MS = 8, PREDICTION_MS = 50;
+const LEAD_MS = 69, DEFAULT_LEAD_MS = 8;
 const HAND = openHand([0, 0, 0.15]);
 
 /**
@@ -44,36 +43,36 @@ const mm = (errors: number[]) => errors.map(e => (e * 1000).toFixed(1)).join(' '
 
 test('Smoothing at a 69 ms display lead draws a hand moving at 1 m/s where it is when the frame lights the panel', () => {
   // Tracking 60 fps, poses 25 ms late: until the next pose a draw shows each pose 25 to 42 ms after capture, plus the lead.
-  const after = [0, 8, 16];
-  const led = sweep(60, 25, LEAD_MS, after);
-  // The page's own lead without the layer knowing it: what Smoothing drew before it was given the lead.
-  const capped = sweep(60, 25, DEFAULT_LEAD_MS, after);
-  console.log(`Smoothing at a ${LEAD_MS} ms lead, wrist error at the panel: given the lead ${mm(led)} mm, not given ${mm(capped)} mm`);
-  for (const e of led) assert.ok(Math.abs(e) < 0.003, `${(e * 1000).toFixed(2)} mm from where the hand is`);
-  // Not told the lead, the look-ahead stops 58.3 ms after capture (Prediction's 50 ms, then the fade's half interval), while
-  // the wrist is shown 94 to 110 ms after capture: at least 35 mm behind.
-  for (const e of capped) assert.ok(e < -0.035, `${(e * 1000).toFixed(1)} mm behind`);
+  const errors = sweep(60, 25, LEAD_MS, [0, 8, 16]);
+  console.log(`Smoothing at a ${LEAD_MS} ms lead, wrist error at the panel: ${mm(errors)} mm`);
+  for (const e of errors) assert.ok(Math.abs(e) < 0.003, `${(e * 1000).toFixed(2)} mm from where the hand is`);
 });
 
-// Intent: with the Smoothing layer on, the look-ahead follows the measured tracker delay and interval as the SDK's does, with
-// Prediction as its least value, instead of stopping at Prediction while slower poses are older when drawn.
-test('Smoothing at a 69 ms display lead stops predicting at a limit that follows the measured delay and interval', () => {
-  const shift = LEAD_MS - DEFAULT_LEAD_MS;
-  // The look-ahead keeps its speed until the next pose is half an interval overdue (the delay plus 1.5 intervals, never
-  // before Prediction) plus the lead past 8 ms, then fades over one interval, which carries it half an interval further.
-  for (const [fps, delayMs, aheadMs] of [[60, 25, Math.max(PREDICTION_MS, 25 + 25) + shift + 1000 / 120], [30, 40, Math.max(PREDICTION_MS, 40 + 50) + shift + 1000 / 60]]) {
-    // The newest pose 300 ms old at the panel: far past the limit, so the drawn wrist rests where the limit puts it.
+// Intent: the uncertainty limit must not stop a hand between poses at slower tracking (the hand filter's late-pose window keeps it up).
+test('Smoothing at a 69 ms display lead keeps a 1 m/s hand within 3 mm of where it is across a pose interval at 30 and 26 fps', () => {
+  for (const [fps, delayMs] of [[30, 40], [26, 61]]) {
+    const interval = 1000 / fps;
+    const errors = sweep(fps, delayMs, LEAD_MS, [0, interval / 2, interval - 1]);
+    console.log(`Smoothing at ${fps} fps, ${delayMs} ms late, ${LEAD_MS} ms lead, wrist error at the panel: ${mm(errors)} mm`);
+    for (const e of errors) assert.ok(Math.abs(e) < 0.003, `${fps} fps: ${(e * 1000).toFixed(2)} mm from where the hand is`);
+  }
+});
+
+// Intent: prediction never reaches further than the estimate is certain (the corrective skeleton filter's bar).
+test('Smoothing carries a hand on only as far as the estimate is certain, however old the newest pose is', () => {
+  // The newest pose is 300 ms old at the panel, far past what a 1 m/s hand's estimate knows: the drawn wrist rests where the
+  // limit puts it, between 50 and 190 ms of motion past the pose's capture (the late-pose window: delay plus 2.5 intervals plus the lead past 8 ms, the last interval faded), not at the hand's real place 300 ms on.
+  for (const [fps, delayMs] of [[60, 25], [30, 40]]) {
     const [late] = sweep(fps, delayMs, LEAD_MS, [300 - delayMs - LEAD_MS]);
-    // The pose's own wrist is 300 mm behind the hand; the look-ahead carries it `aheadMs` of motion on.
-    const expected = -(300 - aheadMs) / 1000;
-    assert.ok(Math.abs(late - expected) < 0.003, `${fps} fps: ${(late * 1000).toFixed(1)} mm against ${(expected * 1000).toFixed(1)} mm`);
+    const aheadMs = 300 + late * 1000;
+    assert.ok(aheadMs >= 50 && aheadMs <= 190, `${fps} fps: carried ${aheadMs.toFixed(0)} ms past the pose`);
   }
 });
 
 test('Smoothing draws the same joints at the default 8 ms display lead, a shorter one or none given', async () => {
   // A recorded rig hand, so the filters and the prediction see real motion and noise.
   const frames = readHandsRecording(fileURLToPath(new URL('../../sdk/test/data/rig-2026-10-08.hands', import.meta.url))).filter(f => f.hands.length).slice(400, 460);
-  const instance = pose.create({ version: 1, settingsVersion: 2, settings: {} });
+  const instance = pose.create({ version: 1, settingsVersion: 3, settings: { prediction: 50 } });
   let compared = 0;
   frames.forEach((f, i) => {
     const input = correctionCaptureInput({ version: 1, token: { provider: 'core/test', epoch: 'one', sequence: i + 1, ingressGeneration: 0, geometryGeneration: 0, configurationGeneration: 1 },
@@ -84,6 +83,7 @@ test('Smoothing draws the same joints at the default 8 ms display lead, a shorte
     const none = joints();
     assert.deepEqual(joints(DEFAULT_LEAD_MS), none);
     assert.deepEqual(joints(0), none);
+    assert.deepEqual(joints(5), none);
     compared++;
   });
   assert.ok(compared > 40, `${compared} captures compared`);

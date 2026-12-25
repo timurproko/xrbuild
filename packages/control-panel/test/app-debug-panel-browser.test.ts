@@ -739,14 +739,15 @@ test('sidebar cards fit active content across Apps, Plugins, Settings, Design, H
   await withBrowser(async({navigate,evaluate,send})=>{
     await send('Emulation.setDeviceMetricsOverride',{width:1600,height:1400,deviceScaleFactor:1,mobile:false});
     await send('Page.addScriptToEvaluateOnNewDocument',{source:`localStorage.setItem('panel.selected','sample')`});
-    for(const [route,selector] of [['','#projects'],['plugins/','#plugin-nav'],['settings/','#settings-nav'],['design?case=main&state=all','#states'],['hands/','.hands-panel'],['debug/','#debug-sidebar']]){
+    for(const [route,selector] of [['','#projects'],['plugins/','#plugin-nav'],['settings/','#settings-nav'],['design','#design-nav'],['hands/','.hands-panel'],['debug/','#debug-sidebar']]){
       const panel = `document.querySelector('${selector}')`;
       const ready = route === '' ? `document.body?.hasAttribute('data-panel-loaded') && !!document.querySelector('#new-project')`
         : route === 'hands/' ? `!!document.querySelector('[data-field="sizeFactor"]')?.value`
         : route.startsWith('design') ? `document.querySelector('.xrb-status-bar [data-status-item="update"]')?.dataset.needed === 'true'` : 'true';
       await navigate(server.url + route, `!!${panel} && ${panel}.getBoundingClientRect().height > 0 && !!${panel}.textContent.trim() && (${ready})`);
       const box=await evaluate(`(()=>{const e=document.querySelector('${selector}'),r=e.getBoundingClientRect(),s=getComputedStyle(e);return {height:r.height,top:r.top,max:parseFloat(s.maxHeight),scroll:e.scrollHeight,client:e.clientHeight}})()`);
-      assert.ok(box.height<1000,`${route||'Apps'} fits its short content: ${JSON.stringify(box)}`);
+      // The library lists 73 components, so its sidebar fills the page and scrolls inside; only its bounds are checked below.
+      if(route!=='design')assert.ok(box.height<1000,`${route||'Apps'} fits its short content: ${JSON.stringify(box)}`);
       assert.ok(box.top+box.height<=1400,`${route} stays within the viewport`);
       const barTop=await evaluate(`document.querySelector('.xrb-status-bar')?.getBoundingClientRect().top ?? innerHeight`);
       assert.ok(box.top+box.height<=barTop,`${route||'Apps'} sidebar stays clear of the status bar: ${JSON.stringify({box,barTop})}`);
@@ -806,7 +807,7 @@ test('sidebar cards fit active content across Apps, Plugins, Settings, Design, H
       if(route.startsWith('design')){
         assert.equal(await evaluate(`document.querySelector('.xrb-status-bar [data-status-item="update"]').dataset.tooltip`), 'New commits on core', 'Design shows the server’s Update reason in the status bar');
         assert.equal(await evaluate(`!!document.querySelector('.xrb-app-bar [data-maintenance], .xrb-app-bar [data-status-item]')`),false,'the Design header carries no maintenance label');
-        assert.ok(await evaluate(`(()=>{const b=document.querySelector('.xrb-status-bar').getBoundingClientRect(),p=document.querySelector('.design-case-picker').getBoundingClientRect();return Math.abs(b.bottom-innerHeight)<1&&b.left===0&&Math.abs(b.right-document.documentElement.clientWidth)<1&&p.bottom<=b.top})()`),'the status bar spans the bottom of the viewport, clear of the header picker');
+        assert.ok(await evaluate(`(()=>{const b=document.querySelector('.xrb-status-bar').getBoundingClientRect(),p=document.querySelector('#design-nav').getBoundingClientRect();return Math.abs(b.bottom-innerHeight)<1&&b.left===0&&Math.abs(b.right-document.documentElement.clientWidth)<1&&p.bottom<=b.top})()`),'the status bar spans the bottom of the viewport, clear of the library sidebar');
       }
     }
     assert.equal(server.panel.jobs.list().length,0);

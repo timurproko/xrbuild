@@ -8,7 +8,7 @@ import { resolveToken, themeBlocks } from './helpers/design-tokens.ts';
 const ui = new URL('../ui/', import.meta.url);
 // The panel's own stylesheets. The Debug board plugin ships its own and is out of scope.
 const PANEL_STYLESHEETS = [
-  'design-system/design-system.css', 'gallery/components.css', 'gallery/gallery.css', 'pages/style.css', 'features/hands/hands.css', 'features/calibration/calibration.css',
+  'design-system/design-system.css', 'gallery/gallery.css', 'pages/style.css', 'features/hands/hands.css', 'features/calibration/calibration.css',
   'features/console/console-layout.css', 'design-system/enhancers/error-dialog.css', 'features/console/panel-extensions.css', 'features/shell/panel-reload.css',
 ];
 

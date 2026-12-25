@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { correctionCaptureInput, correctionProcessOutput, correctionFilteringPolicy, correctionSampleOutput } from '../src/hand-correction.ts';
-import { handCorrectionModules, registerHandCorrection } from '../src/hand-correction-modules.ts';
+import { handCorrectionModules, migrateCorrectionSettings, registerHandCorrection } from '../src/hand-correction-modules.ts';
 import { fixtureTrace } from './hand-refiner-fixtures.ts';
 
 export function capture(sequence = 1) {
@@ -33,9 +33,21 @@ test('registry is lazy and extensible; duplicate identities do not win by order'
   assert.ok(handCorrectionModules().some(m => m.id === 'test-module')); assert.equal(loaded, 0);
   assert.throws(() => registerHandCorrection(handCorrectionModules().find(m => m.id === 'test-module')!)); remove();
 });
-test('Smoothing is a registered engine that owns smoothing and declares its seven settings', async () => {
+test('Smoothing is a registered engine that owns smoothing and declares its six settings', async () => {
   const entry = handCorrectionModules().find(m => m.id === 'experimental-refiner')!;
   assert.equal(entry.label, 'Smoothing'); assert.equal(entry.filteringPolicy, 'owns-smoothing');
-  assert.deepEqual(entry.settings!.map(d => d.key), ['palmSteadiness', 'fingerSteadiness', 'responsiveness', 'predictionMs', 'boneLengthLock', 'palmRigidity', 'outlierRejection']);
+  assert.deepEqual(entry.settings!.map(d => d.key), ['steadiness', 'responsiveness', 'prediction', 'boneLengthLock', 'palmRigidity', 'outlierRejection']);
   assert.equal((await entry.load()).filteringPolicy, 'owns-smoothing');
+});
+
+// Intent: "Migrate settings version 2 presets" - a saved Smoothing choice at version 2 opens at version 3 with its meaning kept.
+test('a Smoothing choice saved at version 2 opens at version 3 with steadiness, prediction share and the other values kept', () => {
+  const steadier = migrateCorrectionSettings('core/experimental-refiner', { version: 2, values: { palmSteadiness: .75, fingerSteadiness: .75, responsiveness: 2, predictionMs: 0, boneLengthLock: .5, palmRigidity: .1, outlierRejection: false } });
+  assert.deepEqual(steadier, { version: 3, values: { responsiveness: 2, boneLengthLock: .5, palmRigidity: .1, outlierRejection: false, steadiness: 2, prediction: 0 } });
+  const defaults = migrateCorrectionSettings('core/experimental-refiner', { version: 2, values: { palmSteadiness: 1.5, fingerSteadiness: 1.5, predictionMs: 20 } });
+  assert.deepEqual(defaults, { version: 3, values: { steadiness: 1, prediction: 100 } });
+  const untouched = migrateCorrectionSettings('core/experimental-refiner', { version: 2, values: { boneLengthLock: 1 } });
+  assert.deepEqual(untouched, { version: 3, values: { boneLengthLock: 1 } });
+  const first = migrateCorrectionSettings('core/experimental-refiner', { version: 1, values: { fingerHinge: 1, palmSteadiness: 3, fingerSteadiness: 3 } });
+  assert.deepEqual(first, { version: 3, values: { steadiness: .5 } });
 });
