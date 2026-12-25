@@ -6,7 +6,7 @@ import { flushSync } from 'react-dom';
 import { createRoot } from 'react-dom/client';
 import { createStore, useStore } from '../../state/store.ts';
 import { followLog } from '../../design-system/enhancers/job-log.js';
-import { Badge, IconButton, Item, ResizeHandle, tip, Toolbar, type Tone } from '../../design-system/components/index.ts';
+import { Alert, Badge, CodeBlock, type CodeBlockProps, FilterChip, IconButton, Item, Log, LogEntry, ResizeHandle, tip, Toolbar, type Tone } from '../../design-system/components/index.ts';
 import { EmptyState } from '../../design-system/composites/index.ts';
 
 export interface ChipView { id: string; label?: string; tone?: string; ariaLabel: string; tooltip: string; count: number; pressed: boolean }
@@ -39,25 +39,12 @@ export interface ConsoleHandlers {
   resizeReset(): void;
 }
 
-function Count({ value }: { value: number }) {
-  // The chip keeps room for the most digits it has shown, so the chip row never shifts.
-  const digits = useRef(1);
-  const text = String(value);
-  digits.current = Math.max(digits.current, text.length);
-  return <span className="n xrb-filter-count" data-digits={digits.current} style={{ minWidth: `${digits.current}ch` }}>{text}</span>;
-}
-
 function Chip({ chip, group, attr, kind = '', onChip }: { chip: ChipView; group: 'jobStates' | 'levels' | 'sources'; attr: string; kind?: string; onChip(group: 'jobStates' | 'levels' | 'sources', id: string): void }) {
-  const data = { [attr]: chip.id, ...(chip.tone ? { 'data-tone': chip.tone } : {}) };
-  return (
-    <button type="button" className={`log-filter ${kind}xrb-filter-chip`} aria-pressed={chip.pressed} {...data} aria-label={chip.ariaLabel} data-tooltip={chip.tooltip} onClick={() => onChip(group, chip.id)}>
-      {chip.label ? <span className="xrb-filter-label">{chip.label}</span> : <span className="ico xrb-filter-indicator" aria-hidden="true"></span>}
-      <Count value={chip.count} />
-    </button>
-  );
+  const data = { [attr]: chip.id };
+  return <FilterChip className={`log-filter ${kind}`.trim()} label={chip.label} tone={chip.tone} count={chip.count} pressed={chip.pressed} {...data} aria-label={chip.ariaLabel} data-tooltip={chip.tooltip} onClick={() => onChip(group, chip.id)} />;
 }
 
-function JobLog({ text }: { text: string }) {
+function JobLog({ text, copy }: { text: string; copy: CodeBlockProps['copy'] }) {
   const pre = useRef<HTMLPreElement>(null);
   // followLog writes the text itself and follows new output only while the log is at its end.
   useLayoutEffect(() => { followLog(pre.current!).show(text); }, [text]);
@@ -65,7 +52,7 @@ function JobLog({ text }: { text: string }) {
     const frame = requestAnimationFrame(() => followLog(pre.current!).toEnd());
     return () => cancelAnimationFrame(frame);
   }, []);
-  return <pre ref={pre} className="log"></pre>;
+  return <CodeBlock ref={pre} variant="log" copy={copy} />;
 }
 
 function JobCard({ job, handlers }: { job: JobCardView; handlers: ConsoleHandlers }) {
@@ -80,9 +67,7 @@ function JobCard({ job, handlers }: { job: JobCardView; handlers: ConsoleHandler
       </>}
       body={
         <details open={job.open} data-job={job.id} onToggle={event => handlers.jobToggled(job.id, event.currentTarget.open)}><summary>output{job.note ? <span className="job-time">{job.note}</span> : null}</summary>
-          <div className="xrb-copy-block"><IconButton icon="copy" className="xrb-copy-action job-copy" label="Copy job log" onClick={event => handlers.copyJob(event.currentTarget, event.nativeEvent, job.id)} />
-            <JobLog text={job.lines} />
-          </div>
+          <JobLog text={job.lines} copy={{ label: 'Copy job log', className: 'job-copy', onClick: event => handlers.copyJob(event.currentTarget, event.nativeEvent, job.id) }} />
         </details>
       } />
   );
@@ -131,21 +116,15 @@ function Drawer({ store, handlers }: { store: ReturnType<typeof createStore<Cons
         </div>
       </div>
       <div id="activity-log" role="tabpanel" aria-labelledby="activity-log-tab" hidden={tab !== 'log'}>
-        <div id="run-log" className="console" role="log" aria-live="off" hidden={logs.rows.length === 0}>
-          {logs.rows.map((row, index) => (
-            <div key={index} className={`entry ${row.level}`} data-source={row.source}>
-              <span className="src">{row.badge ? <span className="badge">{row.badge}</span> : null}</span>
-              <span className="msg">{row.text}{row.count > 1 ? <>{' '}<span className="count">×{row.count}</span></> : null}</span>
-              <span className="time">{row.time}</span>
-            </div>
-          ))}
-        </div>
+        <Log id="run-log" role="log" aria-live="off" hidden={logs.rows.length === 0}>
+          {logs.rows.map((row, index) => <LogEntry key={index} level={row.level} data-source={row.source} badge={row.badge} text={row.text} count={row.count} time={row.time} />)}
+        </Log>
         <EmptyState id="log-empty" hidden={logs.rows.length > 0}>{logs.emptyText}</EmptyState>
       </div>
       <div id="activity-debug" role="tabpanel" aria-labelledby="activity-debug-tab" hidden={tab !== 'debug'}>
         {/* The Debug board and its notes are drawn by console-debug.js into these nodes. */}
         <div id="run-card" className="xrb-console-debug-card" hidden>
-          <div id="run-warning" className="warning" data-react-island="" hidden></div>
+          <Alert id="run-warning" data-react-island="" hidden />
           <EmptyState as="p" id="run-note" data-react-island="" hidden />
           <div id="run-debug" className="run-debug app-debug-grid" data-react-island=""></div>
           <EmptyState as="p" id="run-debug-empty" data-react-island="" hidden />

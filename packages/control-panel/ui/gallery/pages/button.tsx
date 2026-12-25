@@ -1,4 +1,4 @@
-import { Button, Icon, Tooltip } from '/design-system/components/index.ts';
+import { BusyMark, Button, Icon, Tooltip } from '/design-system/components/index.ts';
 import { definePage } from '../library.ts';
 
 export default definePage({
@@ -12,7 +12,7 @@ export default definePage({
     { label: 'Small', node: <Button size="sm">Small</Button> },
     { label: 'Disabled', node: <Button disabled>Disabled</Button> },
     { label: 'Loading', node: <Button loading>Loading</Button> },
-    { label: 'Busy', plain: true, node: <span className="row"><button type="button" className="action-button" aria-busy="true" disabled>Publish</button><span className="xrb-busy-after" role="status"><span className="xrb-spinner xrb-spinner-small" aria-hidden="true" /><span className="xrb-visually-hidden">Publishing…</span></span></span> },
+    { label: 'Busy', node: <span className="row"><Button className="action-button" aria-busy disabled>Publish</Button><BusyMark label="Publishing…" /></span> },
     { label: 'Tool', plain: true, node: <button type="button" className="xrb-tool-button"><Icon name="play" /><span>Tool action</span></button> },
   ],
   usage: {

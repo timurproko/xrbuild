@@ -1,21 +1,19 @@
+import { Toggle } from '/design-system/components/index.ts';
 import { definePage } from '../library.ts';
-
-const toggle = (label: string, props: { defaultChecked?: boolean; disabled?: boolean }, compact = false) => (
-  <label className={`toggle xrb-toggle-pill${compact ? ' xrb-toggle-pill-compact' : ''}`}><input type="checkbox" {...props} />{label}</label>
-);
 
 export default definePage({
   description: 'A pill with a checkbox for a yes or no that sits in a row of actions.',
   usedIn: 'Workflow card (Dev server)',
   variants: [
-    { label: 'On', plain: true, node: toggle('Dev server', { defaultChecked: true }) },
-    { label: 'Off', plain: true, node: toggle('Dev server', {}) },
-    { label: 'Compact', plain: true, node: toggle('Embedded', { defaultChecked: true }, true) },
-    { label: 'Disabled', plain: true, node: toggle('Dev server', { defaultChecked: true, disabled: true }) },
+    { label: 'On', node: <Toggle defaultChecked>Dev server</Toggle> },
+    { label: 'Off', node: <Toggle>Dev server</Toggle> },
+    { label: 'Compact', node: <Toggle compact defaultChecked>Embedded</Toggle> },
+    { label: 'Busy', node: <Toggle compact busy defaultChecked>Dev server</Toggle> },
+    { label: 'Disabled', node: <Toggle defaultChecked disabled>Dev server</Toggle> },
   ],
   usage: {
-    import: "import '/design-system/design-system.js';",
-    code: '<label class="toggle xrb-toggle-pill"><input type="checkbox">Dev server</label>',
-    live: toggle('Dev server', {}),
+    import: "import { Toggle } from '/design-system/components/index.ts';",
+    code: '<Toggle compact defaultChecked>Dev server</Toggle>',
+    live: <Toggle compact defaultChecked>Dev server</Toggle>,
   },
 });
