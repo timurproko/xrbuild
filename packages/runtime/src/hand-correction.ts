@@ -1,3 +1,5 @@
+import type { CorrectionReadouts } from './hand-correction-readouts.ts';
+export type { CorrectionReadouts };
 /** Immutable correction contract, independent of provider ABI and transport. */
 export const HAND_CORRECTION_VERSION = 1;
 /** Soft wall allowance for a returned callback plus validation; cannot preempt trusted code. */
@@ -108,6 +110,8 @@ export interface HandCorrectionInstance {
    * without a reset: hands, learned data and filters stay. Without it, a settings change rebuilds the instance.
    */
   configure?(settings: Readonly<Record<string, boolean | number | string>>): void;
+  /** Optional, core layers only: what the layer reports about itself while it runs, for its card (hand-correction-readouts.ts). */
+  readouts?(): CorrectionReadouts | null;
 }
 export interface HandCorrectionModule {
   readonly filteringPolicy?: CorrectionFilteringPolicy;

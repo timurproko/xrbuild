@@ -1,9 +1,10 @@
 import { gateHandStep, jointGateCaptureFrame, type JointGateState } from './hand-joint-gate.ts';
 import { captureJoints, poseJoints, poseStep, hasPalmSupport, type PoseState, type V3 } from './hand-correction-kernel.ts';
 import { poseCorrectorSettings, type PoseCorrectorSettings } from './hand-correction-pose-settings.ts';
-import { displayLeadShiftMs } from './display-lead.ts';
 import { drawnBeforeArrival, glideDurationMs, glideLeft, glideOffsets } from './hand-glide.ts';
-import { MAX_PLAUSIBLE_DELAY_MS, NOMINAL_INTERVAL_MS, PREDICTION_CEILING_MS, TIMING_SMOOTHING, predictionLeadMs, predictionWindow } from './hand-prediction-window.ts';
+import { displayLeadShiftMs } from './display-lead.ts';
+import { Gauge, type CorrectionReadouts } from './hand-correction-readouts.ts';
+import { TIMING_SMOOTHING } from './hand-prediction-window.ts';
 import type { HandCorrectionModule, CorrectionJointProvenance, CorrectionPoseHand, CorrectionCaptureInput, CorrectionSampleOutput } from './hand-correction.ts';
 
 /** A hand that loses its palm is held for this long before it is shown as tracked. */
@@ -22,21 +23,18 @@ interface HandRecord {
   provenance: readonly CorrectionJointProvenance[];
   /** Measured time between captures, ms; null until two consecutive poses. */
   intervalMs: number | null;
-  /** Measured time from capture to the layer receiving it, ms; null until a plausible one. */
-  delayMs: number | null;
-  /** The predicted joints the newest sample drew, its sample time, the display lead past the default it used and the page time of its draw. */
-  drawn: { joints: V3[]; atMs: number; shiftMs: number; drawPageMs: number } | null;
+  /** The predicted joints the newest sample drew, its sample time and the page time of its draw. */
+  drawn: { joints: V3[]; atMs: number; drawPageMs: number } | null;
   /** What the newest pose glides from: per joint offsets added to its prediction, fading out from `startMs` over `durationMs`. */
   glide: { offsets: V3[]; startMs: number; durationMs: number } | null;
+  gauge: Gauge;
 }
 const point = (p: readonly number[]): [number, number, number] => [p[0], p[1], p[2]];
 /**
- * How far ahead of capture a hand's pose is drawn when shown `lateMs` after it, with `shiftMs` of display lead past the
- * default: the hand filter's late-pose window with **Prediction** as its floor, so with poses arriving later than at 60 fps
- * the look-ahead grows with the measured delay and interval as it does with the layer off. Prediction 0 predicts nothing.
+ * How far ahead of capture a pose is drawn when shown `lateMs` after it: Prediction's share of that delay. The estimate
+ * limits it further to what it is certain of (the kernel's reach).
  */
-const lookAheadMs = (rec: HandRecord, lateMs: number, shiftMs: number, s: PoseCorrectorSettings): number => s.predictionMs > 0
-  ? predictionLeadMs(lateMs, predictionWindow(s.predictionMs, PREDICTION_CEILING_MS, rec.delayMs ?? 0, rec.intervalMs ?? NOMINAL_INTERVAL_MS, shiftMs)) : 0;
+const lookAheadMs = (lateMs: number, s: PoseCorrectorSettings): number => Math.max(lateMs, 0) * s.prediction / 100;
 
 /** Pose-space corrector that owns smoothing and prediction. Settings can change at any time through configure(). */
 const module: HandCorrectionModule = {
@@ -47,7 +45,7 @@ const module: HandCorrectionModule = {
     let last: CorrectionCaptureInput | null = null;
     const record = (id: number): HandRecord => {
       let h = hands.get(id);
-      if (!h) { h = { pose: null, gate: null, posed: null, heldWrist: null, keypoints: [], provenance: [], intervalMs: null, delayMs: null, drawn: null, glide: null }; hands.set(id, h); }
+      if (!h) { h = { pose: null, gate: null, posed: null, heldWrist: null, keypoints: [], provenance: [], intervalMs: null, drawn: null, glide: null, gauge: new Gauge() }; hands.set(id, h); }
       return h;
     };
     const unavailable = (input: CorrectionCaptureInput) => ({ version: 1 as const, token: input.token, available: false as const, status: 'insufficient-measurements' as const });
@@ -58,8 +56,6 @@ const module: HandCorrectionModule = {
         const out: CorrectionPoseHand[] = []; let usable = 0;
         input.hands.forEach((hand, index) => {
           const rec = record(hand.id), s = settings;
-          const delay = input.arrivalPageMs - input.capturePageMs;
-          if (delay >= 0 && delay <= MAX_PLAUSIBLE_DELAY_MS) rec.delayMs = rec.delayMs === null ? delay : rec.delayMs + TIMING_SMOOTHING * (delay - rec.delayMs);
           const mask = hand.observations.map(o => o.supported === true);
           let joints: readonly (readonly [number, number, number])[] = hand.keypoints, supported = mask;
           let heldFrom: readonly ({ sequence: number; capturePageMs: number } | null)[] | null = null, accepted: readonly boolean[] | null = null;
@@ -82,10 +78,11 @@ const module: HandCorrectionModule = {
             else rec.intervalMs = null;
             const drawn = rec.drawn;
             if (captured && drawn && rec.intervalMs !== null && drawnBeforeArrival(drawn.drawPageMs, input.arrivalPageMs, rec.intervalMs)) {
-              const now = poseJoints(next, lookAheadMs(rec, drawn.atMs - next.timeMs, drawn.shiftMs, s), s);
+              const now = poseJoints(next, lookAheadMs(drawn.atMs - next.timeMs, s), s);
               rec.glide = { offsets: glideOffsets(drawn.joints, now, poseJoints(next, 0, s), captured), startMs: drawn.atMs, durationMs: glideDurationMs(rec.intervalMs) };
             }
             rec.pose = next; rec.heldWrist = null;
+            rec.gauge.pose(input.capturePageMs, wrist);
             rec.posed = { sequence: input.token.sequence, capturePageMs: input.capturePageMs, supported: mask };
             keypoints = captureJoints(next, wrist, s);
             provenance = keypoints.map((p, j): CorrectionJointProvenance => {
@@ -120,19 +117,26 @@ const module: HandCorrectionModule = {
       sample({ token, samplePageMs, displayLeadMs }): CorrectionSampleOutput {
         if (!last) throw new Error('No capture to sample');
         const s = settings;
-        // A frame that lights the panel later than the default lead needs that much more look-ahead.
+        // The draw's own time, which the glide compares with the next pose's arrival, lies this far before the display time.
         const shift = displayLeadShiftMs(displayLeadMs);
         return { version: 1, token, samplePageMs, status: 'converged', hands: last.hands.map(hand => {
           const rec = hands.get(hand.id);
           if (!rec) throw new Error('Unknown hand');
           rec.drawn = null;
           if (!rec.pose || rec.heldWrist) return { id: hand.id, handedness: hand.handedness, keypoints: rec.keypoints.map(point), provenance: rec.provenance };
-          const joints = poseJoints(rec.pose, lookAheadMs(rec, samplePageMs - rec.pose.timeMs, shift, s), s), glide = rec.glide;
+          const joints = poseJoints(rec.pose, lookAheadMs(samplePageMs - rec.pose.timeMs, s), s), glide = rec.glide;
           const left = glide ? glideLeft(samplePageMs, glide.startMs, glide.durationMs) : 0;
           if (left > 0) joints.forEach((p, j) => { const g = glide!.offsets[j]; p[0] += g[0] * left; p[1] += g[1] * left; p[2] += g[2] * left; });
-          rec.drawn = { joints, atMs: samplePageMs, shiftMs: shift, drawPageMs: samplePageMs - shift };
+          rec.gauge.draw(samplePageMs, joints[0] as V3);
+          rec.drawn = { joints, atMs: samplePageMs, drawPageMs: samplePageMs - shift };
           return { id: hand.id, handedness: hand.handedness, keypoints: joints.map(point), provenance: rec.provenance };
         }) };
+      },
+      readouts(): CorrectionReadouts | null {
+        // The hand with the newest readouts: with two hands tracked, the one that was posed last.
+        let newest: Gauge | null = null;
+        for (const rec of hands.values()) newest = rec.gauge;
+        return newest?.read() ?? null;
       },
       reset({ handId }) { if (handId === undefined) { hands.clear(); last = null; } else hands.delete(handId); },
       dispose() { hands.clear(); last = null; },

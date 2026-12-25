@@ -44,9 +44,9 @@ test('correction defaults, preset copies and revision-safe API edits preserve in
   // Intent: Smoothing's seven settings are declared and an edited value reaches the live Hands consumers.
   assert.equal(snapshot.plugins[0].declaration.settings.length, 7);
   const fresh = (await request()).data;
-  const edited = await request('PUT', '', { selected, values: { predictionMs: 20, outlierRejection: false }, revision: fresh.revision, registryRevision: fresh.registryRevision });
+  const edited = await request('PUT', '', { selected, values: { prediction: 40, outlierRejection: false }, revision: fresh.revision, registryRevision: fresh.registryRevision });
   assert.equal(edited.status, 200);
-  assert.equal(appLive.envelope.correction.layers[0].settings.predictionMs, 20); assert.equal(appLive.envelope.correction.layers[0].settings.outlierRejection, false);
+  assert.equal(appLive.envelope.correction.layers[0].settings.prediction, 40); assert.equal(appLive.envelope.correction.layers[0].settings.outlierRejection, false);
   assert.equal((await request('PUT', '', { selected: null, revision: snapshot.revision, registryRevision: snapshot.registryRevision })).status, 409);
   const store = await readHandPresetsState(f.core, f.workspace), copied = await mutateHandPresets(f.core, f.workspace, 'add', undefined, { name: 'Copy', revision: store.revision });
   const copy = await readHandPreset(f.core, f.workspace, copied.selected); assert.deepEqual(copy.correction?.layers.map(l => l.key), [selected]);

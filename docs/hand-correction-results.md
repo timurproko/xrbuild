@@ -9,24 +9,52 @@ Correction stays off by default. Definitions of the shared metrics are in [the s
 ## What the engine does
 
 1. An outlier gate (the shared joint gate) holds joints that jump and releases them after a few consistent samples.
-2. The pose is the wrist, the palm's rotation, the knuckles in the palm frame and 15 world-space bone directions. The
-   palm is one rigid body: its pose is the best fit of a learned palm shape to six measured points, and a point more than
-   3 cm from that fit is dropped and the palm is fit again.
+2. The pose is the wrist, the palm's rotation, the knuckles in the palm frame and 15 bone directions in the palm frame
+   (the finger angles). The palm is one rigid body: its pose is the best fit of a learned palm shape to six measured points,
+   and a point more than 3 cm from that fit is dropped and the palm is fit again.
 3. Constraints on the skeleton's size and shape: bone lengths (learned by the shared bone-length learner, blended with
    this frame's measured length by **Bone length lock**) and palm shape (**Palm rigidity**). Finger hinges and joint
    limits are not here: they moved to the separate [Constraints layer](#constraints-measured-results).
-4. One Euro filters on the wrist vector, the palm rotation and each unit bone direction (**Palm steadiness**,
-   **Finger steadiness**, **Responsiveness**).
-5. Sampling predicts the pose to the display time with window-style velocity gating, and never re-derives lengths from
-   the predicted points. The look-ahead follows the SDK's [late-pose window](hands.md#between-tracker-poses): the measured
-   capture-to-arrival delay plus 1.5 tracker intervals, never under **Prediction** (0 to 50 ms after capture; 0 turns
-   prediction off), then a fade over one interval, at most 150 ms, all plus the measured
-   [display lead](hands.md#to-the-time-the-frame-lights-the-panel) beyond 8 ms. **Outlier rejection** turns the gate off.
+4. A constant-velocity estimator (a Kalman filter) on the wrist vector, the palm rotation and each bone direction, updated
+   at each pose's capture time, not at its arrival. Its measurement noise is the tracker's own, which grows with the hand's
+   speed: the wrist's residual from a local quadratic fit measured on the PC on Dec 25 (check 10) is 0.5 to 0.7 mm below
+   0.05 m/s, 0.9 to 1.5 mm to 0.15, 1.6 to 1.9 to 0.3, 2.4 to 3.0 to 0.5, 3.3 to 3.4 to 0.8 and 3.7 to 3.9 mm above
+   (`hand-correction-estimator.ts`). Process noise is the hand's own dynamics, white acceleration. An innovation beyond 6
+   standard deviations has its measurement doubted, so one glitch moves the estimate a fraction of a clean pose; three in a
+   row restart that estimator at the measurement. **Steadiness** multiplies the assumed noise and **Responsiveness** the
+   assumed acceleration.
+5. Sampling predicts to the display time from the estimated velocity. **Prediction** is the share of the delay from capture
+   to the sample time (which already includes the measured
+   [display lead](hands.md#to-the-time-the-frame-lights-the-panel)) that the hand is carried ahead, and each quantity is
+   carried no further than its uncertainty allows: at most 8 mm of standard deviation per axis for the wrist, so a pose
+   that stopped arriving is not carried on without limit. Lengths are never re-derived from the predicted points.
+   **Outlier rejection** turns both gates off.
 
-All seven settings appear on the Smoothing layer card in Hands and apply to the running filter without a reset.
-Defaults: steadiness 1.5 Hz for palm and fingers, responsiveness 1, prediction 50 ms, bone length lock 0.75, palm
-rigidity 0.3, outlier rejection on. Smoothing settings version 2 dropped **Finger hinge**; a saved version 1 choice is
-migrated by removing that one value.
+All six settings appear on the Smoothing layer card in Hands and apply to the running filter without a reset. Defaults:
+steadiness 1, responsiveness 1, prediction 100%, bone length lock 0.75, palm rigidity 0.3, outlier rejection on. The card
+also shows three live readouts of the running layer: **Tracker noise** (the wrist's residual from a quadratic through
+the 7 poses around it), **Drawn jitter** (the same residual of the drawn wrist over the 7 draws around it) and **Lag**
+(how far the drawn wrist trails the tracker's own wrist path, counted while the hand moves over 0.3 m/s); the PC checks
+measure jitter and lag the same way. Smoothing settings version 2 dropped **Finger hinge**. Version 3 replaced **Palm
+steadiness** and **Finger steadiness** (Hz) with **Steadiness**, and **Prediction** (ms) with a share. A saved version 2
+choice becomes a steadiness of 1.5 Hz over the mean of its two cutoffs and a prediction of twice its milliseconds, in
+percent; a saved version 1 choice is migrated by removing Finger hinge first.
+
+## Replay of the PC's check 10 timelines
+
+`packages/runtime/test/hand-correction-replay.test.ts` replays the wrists of the Dec 25 check 10 timelines
+(`packages/sdk/test/data/hand-timelines-2026-12-25.json`, trimmed by `trim-timelines.mjs` to each pose's capture and
+admit times and each draw's sample and display time) through the real Smoothing module at the PC's own admit, sample and
+display times, with the recorded rig hand carried by each tracker wrist, and measures the moving (over 0.3 m/s) drawn
+wrist the way the PC check does. At Prediction 100%:
+
+| Present | Moving jitter | Bar | Lag | Bar (shipped page filter plus 1 mm) |
+| --- | --- | --- | --- | --- |
+| Default | 4.11 mm | at most 5.4 mm | 20.8 mm | 23.0 mm (shipped 22.0 mm) |
+| Next refresh | 2.74 mm | at most 3.8 mm | 19.5 mm | 20.7 mm (shipped 19.7 mm) |
+
+The shipped page filter drew 7.49 and 5.85 mm on the same timelines. The wrist is the only input the PC recorded, so the
+fingers and the palm rotation are checked by the rig-recording benchmark below and by synthetic motion, not by this replay.
 
 ## Reproduction
 

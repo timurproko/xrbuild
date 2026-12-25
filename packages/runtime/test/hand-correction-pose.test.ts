@@ -17,11 +17,11 @@ function capture(i: number, unsupportedPalm = false) {
       return { score: supported ? score : 0, supported, supportedCapturePageMs: supported ? t : null };
     }) }] });
 }
-const create = async (settings = {}) => (await handCorrectionModules().find(m => m.id === 'experimental-refiner')!.load()).create({ version: 1, settingsVersion: 1, settings });
+const create = async (settings = {}) => (await handCorrectionModules().find(m => m.id === 'experimental-refiner')!.load()).create({ version: 1, settingsVersion: 3, settings });
 
 test('settings are clamped to their declared range and fall back to the defaults', () => {
-  const s = poseCorrectorSettings({ palmSteadiness: 99, predictionMs: -4, boneLengthLock: 'x', outlierRejection: false });
-  assert.equal(s.palmSteadiness, 5); assert.equal(s.predictionMs, 0); assert.equal(s.boneLengthLock, POSE_CORRECTOR_DEFAULTS.boneLengthLock); assert.equal(s.outlierRejection, false);
+  const s = poseCorrectorSettings({ steadiness: 99, prediction: -4, boneLengthLock: 'x', outlierRejection: false });
+  assert.equal(s.steadiness, 4); assert.equal(s.prediction, 0); assert.equal(s.boneLengthLock, POSE_CORRECTOR_DEFAULTS.boneLengthLock); assert.equal(s.outlierRejection, false);
   assert.deepEqual(poseCorrectorSettings({}), POSE_CORRECTOR_DEFAULTS);
   assert.equal(POSE_CORRECTOR_SETTING_DECLARATIONS.length, Object.keys(POSE_CORRECTOR_DEFAULTS).length);
   for (const d of POSE_CORRECTOR_SETTING_DECLARATIONS) {
@@ -32,12 +32,12 @@ test('settings are clamped to their declared range and fall back to the defaults
 });
 
 test('configure changes the prediction of the next sample without losing the tracked hand', async () => {
-  const instance = await create({ predictionMs: 0 });
+  const instance = await create({ prediction: 0 });
   let input = capture(0);
   for (let i = 0; i < 20; i++) { input = capture(i); correctionProcessOutput(input, instance.process(input)); }
   const at = input.capturePageMs + 30;
   const still = correctionSampleOutput(input, instance.sample({ token: input.token, samplePageMs: at }), at).hands[0].keypoints[8];
-  instance.configure!({ ...POSE_CORRECTOR_DEFAULTS, predictionMs: 50 });
+  instance.configure!({ ...POSE_CORRECTOR_DEFAULTS, prediction: 100 });
   const ahead = correctionSampleOutput(input, instance.sample({ token: input.token, samplePageMs: at }), at).hands[0].keypoints[8];
   assert.ok(Math.hypot(ahead[0] - still[0], ahead[1] - still[1], ahead[2] - still[2]) > 1e-4, 'prediction moves the fingertip');
   const next = capture(20), out = correctionProcessOutput(next, instance.process(next));

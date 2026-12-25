@@ -60,7 +60,7 @@ test('a format 1 preset opens as one Smoothing card with its saved values', { sk
     await navigate(`http://127.0.0.1:${port}/hands/`, `document.body?.dataset.handsView==='ready' && !!document.querySelector('#hands-correction-root [data-correction-layer]')`);
     await evaluate(`document.querySelector('[data-tab="post"]').click()`);
     assert.equal(await evaluate(`document.querySelector('#hands-correction-root [data-correction-layer-title]').textContent.trim()`), 'Smoothing');
-    assert.equal(await evaluate(`document.querySelector('#hands-correction-root [data-mesh-field="predictionMs"]').value`), '20');
+    assert.equal(await evaluate(`document.querySelector('#hands-correction-root [data-mesh-field="prediction"]').value`), '40');
     assert.equal(await evaluate(`[...document.querySelectorAll('[data-correction-layer-title]')].filter(e => e.getClientRects().length > 0).length`), 1, 'one layer, no Constraints card');
     await evaluate(`dispatchEvent(new Event('pagehide'))`);
   });
