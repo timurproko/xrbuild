@@ -6,7 +6,33 @@ Opened by nightly triage from the completed run. The workflow reran nothing and 
 
 ## Decisions
 
-- To be written once the cause is known: what failed, why, and the smallest safe fix.
+Both failures are races that the bisect could not reproduce at the failing commit. Neither is fixed on the default branch:
+it has since moved only the panel's UI files and this test's import paths.
+
+- **Host build and tests: the provider worker now writes each event line whole.** The worker wrote an `@provider` event
+  as several `std::cout` pieces, and the MSVC stream releases its lock between pieces. The transport thread's log line
+  (`LOGI`, which prints to the same stdout) could land between them. The failing line was
+  `@provider     0.000 [channel] page connected (1 client)`: the JSON error at position 10 is the `[` after the log's
+  nine-character time field and a space. A real panel stops the session on such a line, so this is a product fix, not a
+  test change. `native/provider-session/provider_events.h` now builds the line first and writes it with one `fwrite`,
+  which holds the stream lock for the whole line.
+- **The provider frame tests race the log against events.** `provider-frame-tests` starts a logging thread and the event
+  writer together, then checks that 20000 events and 20000 log lines all arrive whole and in order. Against the old
+  piecewise write it fails on the same broken line as the nightly.
+- **Control-panel tests 5/6: the Controllers test waits for Reset's save.** Reset to defaults shows the defaults on the
+  page at once and saves them when the page's `clear` write answers, as choosing a preset already does. The test read the
+  saved values as soon as the page showed the defaults, so it sometimes read them before the save. It now waits for the
+  page's `clear` write to answer, then reads them. No assertion, budget or timeout changed.
+
+## Validation
+
+- `provider-frame-tests` passed three rounds in a row on the fix. With the event written in `std::cout` pieces again it
+  failed three rounds out of three, on `@provider     0.000 [channel] page connected (1 client)`.
+- `hand-worker-transport.test.ts` passed 10 rounds in a row against the rebuilt worker and supervisor. Each round included
+  `supervisor forces and joins a worker that never reads Stop`.
+- The Controllers test before this change failed on the nightly's assertion when the page's `clear` write was delayed by
+  1.5 seconds. The edited test passed under the same delay. With the panel answering `clear` without clearing, the edited
+  test failed.
 
 ## Evidence
 
