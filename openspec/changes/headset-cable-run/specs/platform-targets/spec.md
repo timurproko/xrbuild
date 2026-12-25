@@ -13,13 +13,19 @@ Headset Run SHALL start the app on a connected Quest, as the requirement on Head
 
 ### Requirement: Headset Run starts the app on a connected Quest
 
-With Headset as the Run platform, Run SHALL start the app on one authorized Meta Quest found by the pinned adb of Headset setup, over a USB cable or ADB over Wi-Fi, with no Publish or Build. The app SHALL open in Quest Browser in XR through the PC's ports made reachable with `adb reverse`, with the Headset Run values and controller bindings. With Dev server on it SHALL run from source, and a full reload SHALL open it in XR again. Stop SHALL close the page, remove the routes and stop the dev server.
-
-The Run tab SHALL show the Quest's name or "No Quest connected" after the Headset tab, then a Cable / Wi-Fi switch saved on this PC, and Dev server as on Desktop. Run SHALL stay off, with the reason in its tooltip, while no Quest is ready. In Wi-Fi mode the panel SHALL switch the Quest to ADB over Wi-Fi through the cable once, save its address, and reconnect without the cable later.
+With Headset as the Run platform, Run SHALL open the app in XR on one authorized Meta Quest, over a USB cable or ADB over Wi-Fi, with no Publish or Build. The page SHALL reach the PC through `adb reverse` and carry the Headset Run values and controller bindings. Stop SHALL close the page and remove the routes.
 
 #### Scenario: Run by cable
 - **WHEN** a Quest is on the cable and the person presses Run on a Headset app
 - **THEN** the app opens in XR on the Quest from its last build, with no package built or published
+
+#### Scenario: Stop
+- **WHEN** the person presses Stop
+- **THEN** the page closes on the Quest, the reversed ports are removed and a dev server stops
+
+### Requirement: Headset Run offers Dev server and a connection choice
+
+The Run tab SHALL show the Quest's name or "No Quest connected" after the Headset tab, then a Cable / Wi-Fi switch saved on this PC, and Dev server as on Desktop. Run SHALL stay off, with the reason in its tooltip, while no Quest is ready. With Dev server on, the app SHALL run from source and a full reload SHALL open it in XR again.
 
 #### Scenario: No Quest
 - **WHEN** no authorized Quest is connected over the chosen connection
@@ -32,10 +38,6 @@ The Run tab SHALL show the Quest's name or "No Quest connected" after the Headse
 #### Scenario: Wi-Fi
 - **WHEN** the person chooses Wi-Fi with a Quest on the cable and presses Run
 - **THEN** the panel switches the Quest to Wi-Fi, saves its address, and later runs reconnect without the cable
-
-#### Scenario: Stop
-- **WHEN** the person presses Stop
-- **THEN** the page closes on the Quest, the reversed ports are removed and a dev server stops
 
 ### Requirement: Headset setup pins Android platform-tools
 
