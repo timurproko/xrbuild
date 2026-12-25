@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
-import os from 'node:os';
 import path from 'node:path';
-import { test } from 'node:test';
+import { test, type TestContext } from 'node:test';
+import { temporaryDirectory } from '@xr-build/test-runner/temp';
 import { adoptCorePublications, adoptedPublication, type AdoptionHost } from '../src/core-publication-adoption.ts';
 import type { PublicationConfig } from '../src/publication.ts';
 import type { Publisher } from '../src/publishers.ts';
@@ -33,8 +33,8 @@ test('nothing is adopted when the site does not serve the route or the app alrea
   assert.equal(adoptedPublication(held, 'production-web', 'ui-kit', site), null);
 });
 
-async function host(inventory: typeof site | Error, apps: Record<string, PublicationConfig | undefined>) {
-  const workspace = await fs.mkdtemp(path.join(process.env.XRB_TEST_ROOT ?? os.tmpdir(), 'adopt-'));
+async function host(t: TestContext, inventory: typeof site | Error, apps: Record<string, PublicationConfig | undefined>) {
+  const workspace = await temporaryDirectory(t, { prefix: 'core-adoption' });
   const saved: Array<[string, PublicationConfig]> = [];
   const publisher = { name: 'production-web', identities: async () => { if (inventory instanceof Error) throw inventory; return inventory; } } as unknown as Publisher;
   const value: AdoptionHost = {
@@ -45,8 +45,8 @@ async function host(inventory: typeof site | Error, apps: Record<string, Publica
   return { value, saved, workspace };
 }
 
-test('adoption saves both core apps once, then leaves a later choice alone', async () => {
-  const h = await host(site, { 'bundled:launcher': minted('launcher'), 'bundled:ui-kit': undefined });
+test('adoption saves both core apps once, then leaves a later choice alone', async (t) => {
+  const h = await host(t, site, { 'bundled:launcher': minted('launcher'), 'bundled:ui-kit': undefined });
   assert.deepEqual(await adoptCorePublications(h.value), ['bundled:launcher', 'bundled:ui-kit']);
   assert.deepEqual(h.saved.map(([id, p]) => [id, p.id, p.slug]), [['bundled:launcher', LAUNCHER, ''], ['bundled:ui-kit', UI_KIT, 'ui-kit']]);
   h.saved.length = 0;
@@ -54,8 +54,8 @@ test('adoption saves both core apps once, then leaves a later choice alone', asy
   assert.equal(h.saved.length, 0);
 });
 
-test('an unreachable inventory changes nothing and is tried again at the next start', async () => {
-  const h = await host(new Error('offline'), { 'bundled:launcher': undefined, 'bundled:ui-kit': undefined });
+test('an unreachable inventory changes nothing and is tried again at the next start', async (t) => {
+  const h = await host(t, new Error('offline'), { 'bundled:launcher': undefined, 'bundled:ui-kit': undefined });
   assert.deepEqual(await adoptCorePublications(h.value), []);
   await assert.rejects(fs.stat(path.join(h.workspace, '.xrb', 'state', 'core-publication-adoption.json')));
 });
