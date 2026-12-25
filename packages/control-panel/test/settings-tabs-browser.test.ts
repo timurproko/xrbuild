@@ -24,7 +24,7 @@ test('Settings folds to tabs of its sections, one section at a time; only the ch
       return { expanded: chevron.getAttribute('aria-expanded'), tabsShown: shown(list) && !list.hidden, titleShown: !card.querySelector('#component-settings-title').classList.contains('xrb-visually-hidden'),
         tabs: [...card.querySelectorAll('.settings-section-tabs [role="tab"]')].map(t => t.textContent.trim()), selected: card.querySelector('.settings-section-tabs [aria-selected="true"]')?.textContent.trim() ?? null,
         sections: [...card.querySelectorAll('#settings-sections > .component-settings-group')].filter(shown).map(g => g.dataset.settingsSection) }; })()`) as Promise<any>;
-    const stacked = { expanded: 'true', tabsShown: false, titleShown: true, tabs: ['Display', 'Mouse', 'Hands', 'Render', 'AI'], selected: 'Display', sections: ['general', 'mouse', 'hands', 'render', 'ai'] };
+    const stacked = { expanded: 'true', tabsShown: false, titleShown: true, tabs: ['Display', 'Mouse', 'Hands', 'Render'], selected: 'Display', sections: ['general', 'mouse', 'hands', 'render'] };
     assert.deepEqual(await view(), stacked, 'expanded: the Runtime title, every section stacked, no tabs');
     // The chips beside a dropdown (the Hands readiness): one line, centred on the dropdown box (not its label) within
     // 0.5px; what follows still clears it. A narrow window shows the chips that fit and '…'.
@@ -95,7 +95,7 @@ test('Settings folds to tabs of its sections, one section at a time; only the ch
     })()`), { independent: true, title: 'UI Kit', themeVisible: true, duplicateHeading: false });
     // Home, End and wrapping stay within the platform tabs.
     await evaluate(`document.querySelector('.settings-section-tabs [aria-selected="true"]').focus()`);
-    for (const [key, code, keyCode, expected] of [['Home', 'Home', 36, 'Display'], ['End', 'End', 35, 'AI'], ['ArrowRight', 'ArrowRight', 39, 'Display'], ['ArrowLeft', 'ArrowLeft', 37, 'AI']] as const) {
+    for (const [key, code, keyCode, expected] of [['Home', 'Home', 36, 'Display'], ['End', 'End', 35, 'Render'], ['ArrowRight', 'ArrowRight', 39, 'Display'], ['ArrowLeft', 'ArrowLeft', 37, 'Render']] as const) {
       await send('Input.dispatchKeyEvent', { type: 'keyDown', key, code, windowsVirtualKeyCode: keyCode });
       await send('Input.dispatchKeyEvent', { type: 'keyUp', key, code, windowsVirtualKeyCode: keyCode });
       await until(`document.activeElement?.textContent.trim() === '${expected}' && document.activeElement.getAttribute('aria-selected') === 'true'`, `${key} selects and focuses ${expected}`);
@@ -156,12 +156,12 @@ test('App and a library named App share one card and obsolete tab selections fal
       const tabs = [...document.querySelectorAll('.settings-section-tabs [role="tab"]')].map(tab => tab.dataset.tab), app = document.querySelector('.app-settings-card');
       return { tabs, shown: !!app.getClientRects().length, headings: [...app.querySelectorAll('h2, h3')].map(h => h.textContent.trim()), music: !!app.querySelector('[name="appSettings.music"]'), theme: !!app.querySelector('[data-settings-library="bundled:ui-kit"] [name="componentSettings.bundled:ui-kit.theme"]') };
     })()`);
-    const expected = { tabs: ['general', 'mouse', 'hands', 'render', 'ai'], shown: true, headings: ['App', 'App (library)'], music: true, theme: true };
+    const expected = { tabs: ['general', 'mouse', 'hands', 'render'], shown: true, headings: ['App', 'App (library)', 'AI'], music: true, theme: true };
     assert.deepEqual(await state(), expected);
     for (const obsolete of ['app', 'library:bundled:ui-kit', 'left']) {
       await evaluate(`localStorage.setItem('panel.appSettingsTab', '${obsolete}'); localStorage.setItem('xrb.tabOrder./|Settings sections', JSON.stringify(['render', 'general']))`);
       await open();
-      assert.deepEqual(await state(), { ...expected, tabs: ['render', 'general', 'mouse', 'hands', 'ai'] });
+      assert.deepEqual(await state(), { ...expected, tabs: ['render', 'general', 'mouse', 'hands'] });
       assert.deepEqual(await evaluate(`[document.querySelector('.settings-section-tabs [aria-selected="true"]').dataset.tab, localStorage.getItem('panel.appSettingsTab')]`), ['render', 'render'], obsolete);
     }
   });

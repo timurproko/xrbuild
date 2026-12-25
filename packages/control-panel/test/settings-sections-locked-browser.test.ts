@@ -11,7 +11,7 @@ const packager = (name: string, label: string, target?: 'webxr') => ({ name, lab
 
 // While Publish or Build is locked until a rebuild, the Settings card below shows exactly the sections it shows unlocked:
 // the Run platform's on Run and Publish and the Build platform's on Build, never every section; the open section stays when switching tabs.
-const HEADSET_TABS = ['display', 'controllers', 'ai'], STATION_TABS = ['display', 'mouse', 'hands', 'render', 'ai'], UNKNOWN_TABS: string[] = [];
+const HEADSET_TABS = ['display', 'controllers'], STATION_TABS = ['display', 'mouse', 'hands', 'render'], UNKNOWN_TABS: string[] = [];
 
 test('a tab locked until rebuild shows the same Settings sections as unlocked', { skip: !process.env.XRB_TEST_BROWSER, timeout: 180000 }, async t => {
   const f = await componentSettingsFixture(t);
