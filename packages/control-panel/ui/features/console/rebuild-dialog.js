@@ -256,29 +256,29 @@ export function rebuildProgressDialog({document: documentRef = globalThis.docume
   if (existing) return existing;
 
   const dialog = documentRef.createElement('dialog');
-  dialog.className = 'xrb-dialog xrb-progress-dialog xrb-rebuild-dialog';
-  dialog.dataset.xrbRebuildDialog = '';
+  dialog.className = 'ds-dialog ds-progress-dialog ds-rebuild-dialog';
+  dialog.dataset.dsRebuildDialog = '';
   dialog.setAttribute('aria-labelledby', `${idPrefix}-rebuilding-title`);
   dialog.setAttribute('aria-describedby', `${idPrefix}-rebuilding-message`);
   const disposeMarkup = requireConsoleViews().drawRebuildDialog(dialog, idPrefix, storage);
-  const status = dialog.querySelector('[data-xrb-rebuild-status]');
-  const title = dialog.querySelector('[data-xrb-rebuild-title]');
-  const message = dialog.querySelector('[data-xrb-rebuild-message]');
-  const output = dialog.querySelector('[data-xrb-rebuild-output]');
-  const actions = dialog.querySelector('[data-xrb-rebuild-actions]');
-  const autoclose = dialog.querySelector('[data-xrb-rebuild-autoclose]');
-  const copyBlock = dialog.querySelector('.xrb-copy-block');
-  const close = dialog.querySelector('[data-xrb-rebuild-close]');
+  const status = dialog.querySelector('[data-ds-rebuild-status]');
+  const title = dialog.querySelector('[data-ds-rebuild-title]');
+  const message = dialog.querySelector('[data-ds-rebuild-message]');
+  const output = dialog.querySelector('[data-ds-rebuild-output]');
+  const actions = dialog.querySelector('[data-ds-rebuild-actions]');
+  const autoclose = dialog.querySelector('[data-ds-rebuild-autoclose]');
+  const copyBlock = dialog.querySelector('.ds-copy-block');
+  const close = dialog.querySelector('[data-ds-rebuild-close]');
   let currentJob = null, cancelPending = false, cancelError = '', restartOnClose = false, skipCloseRestart = false;
   // Keep the last owner even after dismissal: an older response must not reclaim a dialog a newer action used.
   let issued = 0, owner = 0;
   const defaultLogReader = (job, fallback) => job?.lines?.length ? job.lines.join('\n') : fallback;
   let logReader = defaultLogReader;
-  const disposeCopy = installJobLogCopy(dialog.querySelector('[data-xrb-rebuild-copy]'), () => logReader(currentJob, output.textContent));
+  const disposeCopy = installJobLogCopy(dialog.querySelector('[data-ds-rebuild-copy]'), () => logReader(currentJob, output.textContent));
   let recovery = {};
-  const retry = dialog.querySelector('[data-xrb-rebuild-retry]');
-  const restart = dialog.querySelector('[data-xrb-rebuild-restart]');
-  const cancel = dialog.querySelector('[data-xrb-rebuild-cancel]');
+  const retry = dialog.querySelector('[data-ds-rebuild-retry]');
+  const restart = dialog.querySelector('[data-ds-rebuild-restart]');
+  const cancel = dialog.querySelector('[data-ds-rebuild-cancel]');
   cancel.addEventListener('click', async () => {
     if (!currentJob?.id || cancel.disabled) return;
     const id = currentJob.id, requestedBy = owner;
@@ -298,7 +298,7 @@ export function rebuildProgressDialog({document: documentRef = globalThis.docume
 
   close.addEventListener('click', () => dialog.close());
   // The corner X (and Escape) only hides the dialog: the job keeps running and stays in Jobs.
-  dialog.querySelector('[data-xrb-rebuild-x]').addEventListener('click', () => dialog.close());
+  dialog.querySelector('[data-ds-rebuild-x]').addEventListener('click', () => dialog.close());
   container.append(dialog);
 
   const controller = {

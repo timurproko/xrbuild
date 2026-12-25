@@ -168,7 +168,11 @@ test('target-path and prerequisite-resource contexts compose without sharing aut
   const target = await bindTargetMachinePaths(folder, files, closure.targetMachinePaths);
   await verifyDelivery(folder, files, undefined, 'package', undefined, undefined, resources, target);
   await assert.rejects(verifyDelivery(folder, files, undefined, 'package', undefined, undefined, resources), /absolute author path/);
-  await assert.rejects(verifyDelivery(folder, files, undefined, 'package', undefined, undefined, undefined, target), /build-tool marker/);
+  // The prerequisite resources carry no markers now, so the marker comes from a leftover file in the tree.
+  await fs.writeFile(path.join(folder, 'app/xrb-leftover.js'), '/* xrb-leftover */');
+  const leaked = Object.freeze({ ...files, 'app/xrb-leftover.js': await digest(path.join(folder, 'app/xrb-leftover.js')) });
+  await assert.rejects(verifyDelivery(folder, leaked, undefined, 'package', undefined, undefined, undefined, target), /build-tool marker/);
+  await fs.rm(path.join(folder, 'app/xrb-leftover.js'));
   await assert.rejects(verifyDelivery(folder, files, undefined, 'package', undefined, undefined, target, resources), /resource authority/);
   await assert.rejects(verifyDelivery(folder, files, undefined, 'source', undefined, undefined, resources, target), /not valid for source exports/);
   await fs.writeFile(path.join(folder, 'app/other.json'), JSON.stringify({ calibrationPath: destination }));

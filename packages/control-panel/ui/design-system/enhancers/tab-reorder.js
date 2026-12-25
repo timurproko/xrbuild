@@ -7,17 +7,17 @@ import { horizontalDropSlot, unchangedHorizontalDrop } from './horizontal-drop.j
 const STORAGE_PREFIX = 'xrb.tabOrder.';
 /**
  * A strip's identity: the same strip on every project (Run/Publish/Build) shares one order. A strip marked
- * `data-xrb-tabs-order-shared` (the console on every page) keeps one order for all pages.
+ * `data-ds-tabs-order-shared` (the console on every page) keeps one order for all pages.
  */
-const stripKey = (list) => `${list.hasAttribute('data-xrb-tabs-order-shared') ? '*' : location.pathname}|${list.dataset.xrbTabsOrder ?? list.getAttribute('aria-label') ?? list.id ?? ''}`;
+const stripKey = (list) => `${list.hasAttribute('data-ds-tabs-order-shared') ? '*' : location.pathname}|${list.dataset.dsTabsOrder ?? list.getAttribute('aria-label') ?? list.id ?? ''}`;
 /** A tab's stable identity within its strip. */
 const tabKey = (tab) => tab.dataset.surface ?? tab.dataset.view ?? tab.dataset.tab ?? (tab.id || tab.getAttribute('aria-controls') || tab.textContent.trim());
 const tabsOf = (list) => Array.from(list.children).filter((child) => child.getAttribute?.('role') === 'tab');
 /**
- * A tab marked `data-xrb-tab-pinned` keeps its place after the others: it is never dragged, moved or a
+ * A tab marked `data-ds-tab-pinned` keeps its place after the others: it is never dragged, moved or a
  * drop target, and the order saved for its strip names only the movable tabs.
  */
-const pinned = (tab) => tab.hasAttribute('data-xrb-tab-pinned');
+const pinned = (tab) => tab.hasAttribute('data-ds-tab-pinned');
 const movableOf = (list) => tabsOf(list).filter((tab) => !pinned(tab));
 /** The selection underline follows its tab to the new place: re-announcing the selection makes the strip re-measure. */
 const resyncSelection = (list) => { const selected = list.querySelector(':scope > [role="tab"][aria-selected="true"]'); selected?.setAttribute('aria-selected', 'true'); };
@@ -41,7 +41,7 @@ export function mergedTabOrder(saved, visible) {
 function saveOrder(list) {
   const keys = movableOf(list).map(tabKey);
   // Settings has conditional tabs even when none of its tabs are pinned.
-  const keepHidden = list.hasAttribute('data-xrb-keep-hidden-order') || tabsOf(list).some(pinned);
+  const keepHidden = list.hasAttribute('data-ds-keep-hidden-order') || tabsOf(list).some(pinned);
   const order = keepHidden ? mergedTabOrder(readOrder(list), keys) : keys;
   try { localStorage.setItem(STORAGE_PREFIX + stripKey(list), JSON.stringify(order)); } catch { /* storage unavailable: this view only */ }
 }
@@ -81,7 +81,7 @@ export function moveTab(tab, index) {
   list.insertBefore(tab, index > from ? tabs[index].nextSibling : tabs[index]);
   if (list.contains(focused) && document.activeElement !== focused) focused.focus({ preventScroll: true });
   saveOrder(list);
-  list.dispatchEvent(new CustomEvent('xrb-tabs-reordered', { bubbles: true, detail: { order: tabsOf(list).map(tabKey) } }));
+  list.dispatchEvent(new CustomEvent('ds-tabs-reordered', { bubbles: true, detail: { order: tabsOf(list).map(tabKey) } }));
   resyncSelection(list);
   return true;
 }
@@ -104,7 +104,7 @@ export function installTabReorder(root = document) {
   let dragged = null;
   // One drop line, centred in the gap where the tab will land and half the tab text's height.
   const line = document.createElement('span');
-  line.className = 'xrb-tab-drop-line';
+  line.className = 'ds-tab-drop-line';
   line.setAttribute('aria-hidden', 'true');
   const clear = () => line.remove();
   const showLine = (tab, where) => {
@@ -146,7 +146,7 @@ export function installTabReorder(root = document) {
     event.dataTransfer.setData('text/plain', tabKey(tab));
     // The pointer carries a small floating chip of the tab (its label or icon), not a snapshot of the strip.
     const ghost = document.createElement('div');
-    ghost.className = 'xrb-tab-drag-ghost';
+    ghost.className = 'ds-tab-drag-ghost';
     for (const child of tab.childNodes) ghost.append(child.cloneNode(true));
     ghost.querySelectorAll('[id]').forEach((node) => node.removeAttribute('id'));
     // Rendered on screen at the pointer for the snapshot (an off-screen element is not always captured); removed at once.
@@ -156,9 +156,9 @@ export function installTabReorder(root = document) {
     const box = ghost.getBoundingClientRect();
     event.dataTransfer.setDragImage?.(ghost, box.width / 2, box.height / 2);
     setTimeout(() => ghost.remove(), 0);
-    requestAnimationFrame(() => { if (dragged === tab) tab.classList.add('xrb-tab-dragging'); });
+    requestAnimationFrame(() => { if (dragged === tab) tab.classList.add('ds-tab-dragging'); });
   };
-  const end = () => { dragged?.classList.remove('xrb-tab-dragging'); dragged = null; clear(); };
+  const end = () => { dragged?.classList.remove('ds-tab-dragging'); dragged = null; clear(); };
   // A retired tab cannot bubble dragend to the root. A drop can also precede the mutation observer.
   const activeDrag = () => {
     if (dragged && (!dragged.isConnected || !dragged.parentElement?.matches('[role="tablist"]') || pinned(dragged))) end();
@@ -188,7 +188,7 @@ export function installTabReorder(root = document) {
       list.insertBefore(dragged, slot.where === 'before' ? tab : tab.nextSibling);
       if (list.contains(focused) && document.activeElement !== focused) focused.focus({ preventScroll: true });
       saveOrder(list);
-      list.dispatchEvent(new CustomEvent('xrb-tabs-reordered', { bubbles: true, detail: { order: tabsOf(list).map(tabKey) } }));
+      list.dispatchEvent(new CustomEvent('ds-tabs-reordered', { bubbles: true, detail: { order: tabsOf(list).map(tabKey) } }));
       resyncSelection(list);
     }
     end();

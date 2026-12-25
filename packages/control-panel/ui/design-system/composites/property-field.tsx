@@ -85,7 +85,7 @@ export function PropertyField({ property, surface = 'react' }: { property: Prope
     return <FormField label={label} hint={hint} error={error}>
       <span className="hands-number-row">
         <input type="number" aria-label={label} {...link} {...bounds} step={step} required />
-        <input type="range" className="xrb-range" aria-label={`${label} slider`} {...bounds} step={step} {...(property.rangeAttributes as object)} />
+        <input type="range" className="ds-range" aria-label={`${label} slider`} {...bounds} step={step} {...(property.rangeAttributes as object)} />
       </span>
     </FormField>;
   }

@@ -8,7 +8,7 @@ import { verifyBuildReceipt, writeBuildReceipt } from '../src/publication.ts';
 import { temporaryDirectory } from '@xr-build/test-runner/temp';
 
 async function root(t: TestContext) {
-  return temporaryDirectory(t, { prefix: 'xrb-browser-build' });
+  return temporaryDirectory(t, { prefix: 'ds-browser-build' });
 }
 
 const faviconLinks = (html: string) => [...html.matchAll(/<link\b[^>]*>/gi)]

@@ -16,10 +16,10 @@ export function openColorPopover(anchor,{value='#000000',onInput=()=>{},onClose=
  if(activeColor?.anchor===anchor){activeColor.close();return null;}
  closeColorPopover();
  const doc=anchor.ownerDocument,pop=doc.createElement('div');
- pop.className='menu xrb-color-popover';pop.setAttribute('role','dialog');pop.setAttribute('aria-label','Choose color');
- pop.innerHTML='<div class="xrb-color-area" tabindex="0" role="slider" aria-label="Saturation and brightness"><span class="xrb-color-thumb"></span></div><input type="range" class="xrb-range xrb-hue" min="0" max="359" step="1" aria-label="Hue"><div class="xrb-color-row"><span class="xrb-color-preview"></span><input type="text" class="xrb-color-hex" maxlength="7" spellcheck="false" aria-label="Hex color"></div>';
+ pop.className='menu ds-color-popover';pop.setAttribute('role','dialog');pop.setAttribute('aria-label','Choose color');
+ pop.innerHTML='<div class="ds-color-area" tabindex="0" role="slider" aria-label="Saturation and brightness"><span class="ds-color-thumb"></span></div><input type="range" class="ds-range ds-hue" min="0" max="359" step="1" aria-label="Hue"><div class="ds-color-row"><span class="ds-color-preview"></span><input type="text" class="ds-color-hex" maxlength="7" spellcheck="false" aria-label="Hex color"></div>';
  floatingHost(anchor).append(pop);
- const area=pop.querySelector('.xrb-color-area'),thumb=pop.querySelector('.xrb-color-thumb'),hue=pop.querySelector('.xrb-hue'),hex=pop.querySelector('.xrb-color-hex'),preview=pop.querySelector('.xrb-color-preview');
+ const area=pop.querySelector('.ds-color-area'),thumb=pop.querySelector('.ds-color-thumb'),hue=pop.querySelector('.ds-hue'),hex=pop.querySelector('.ds-color-hex'),preview=pop.querySelector('.ds-color-preview');
  enhanceRange(hue);
  let[h,s,v]=hexToHsv(value),current=String(value).toLowerCase();
  const paint=emit=>{current=hsvToHex(h,s,v);area.style.background=`linear-gradient(to top,#000,transparent),linear-gradient(to right,#fff,hsl(${h} 100% 50%))`;thumb.style.left=`${s*100}%`;thumb.style.top=`${(1-v)*100}%`;thumb.style.background=current;hue.value=String(Math.round(h));preview.style.background=current;if(doc.activeElement!==hex)hex.value=current;if(emit)onInput(current);};
@@ -32,7 +32,7 @@ export function openColorPopover(anchor,{value='#000000',onInput=()=>{},onClose=
  hex.addEventListener('input',()=>{const text=hex.value.trim();if(/^#?[0-9a-f]{6}$/i.test(text)){[h,s,v]=hexToHsv(text.startsWith('#')?text:'#'+text);paint(true);}});
  hex.addEventListener('blur',()=>{hex.value=current;});
  // Right-click the hex field: Copy puts the colour on the clipboard, Paste takes a #rrggbb (or rrggbb) from it.
- const menu=doc.createElement('div');menu.className='menu xrb-color-menu';menu.setAttribute('role','menu');menu.setAttribute('aria-label','Color value');menu.hidden=true;
+ const menu=doc.createElement('div');menu.className='menu ds-color-menu';menu.setAttribute('role','menu');menu.setAttribute('aria-label','Color value');menu.hidden=true;
  menu.innerHTML='<button type="button" role="menuitem" data-color-menu="copy">Copy</button><button type="button" role="menuitem" data-color-menu="paste">Paste</button>';
  pop.append(menu);
  const hideMenu=()=>{menu.hidden=true;};

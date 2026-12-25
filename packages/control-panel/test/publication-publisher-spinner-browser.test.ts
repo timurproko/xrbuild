@@ -63,12 +63,12 @@ test('the Publisher dropdown stops spinning once its save ends, with no later re
       const dropdown = `document.querySelector('[name="publication.publisher"]')?.closest('.dropdown')`;
       // What a person sees: the publisher the field names, and whether the spinner is drawn on it.
       const shown = `(() => { const button = ${dropdown}?.querySelector('.dropdown-btn');
-        return { field: button?.querySelector('.xrb-option-label')?.textContent.trim() ?? null, spinning: !!button && getComputedStyle(button, '::before').content !== 'none' }; })()`;
+        return { field: button?.querySelector('.ds-option-label')?.textContent.trim() ?? null, spinning: !!button && getComputedStyle(button, '::before').content !== 'none' }; })()`;
 
       await evaluate(`document.querySelector('[data-id="sample"]').click()`);
       await until(`document.querySelector('[data-id="sample"]')?.getAttribute('aria-current') === 'true'`, 'the sample app is selected');
       await evaluate(`document.querySelector('[data-surface="publish"]').click()`);
-      await until(`${dropdown}?.querySelector('.xrb-option-label')?.textContent.trim() === 'alpha.example.test' && !${dropdown}.querySelector('.dropdown-btn').disabled`, 'the Publish form shows alpha, ready to change');
+      await until(`${dropdown}?.querySelector('.ds-option-label')?.textContent.trim() === 'alpha.example.test' && !${dropdown}.querySelector('.dropdown-btn').disabled`, 'the Publish form shows alpha, ready to change');
       for (let quiet = 0; quiet < 6;) { quiet = await evaluate(`window.__inflight === 0`) ? quiet + 1 : 0; await sleep(50); }
       assert.deepEqual(await evaluate(shown), { field: 'alpha.example.test', spinning: false }, 'the form starts on alpha, not spinning');
 

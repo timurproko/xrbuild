@@ -21,16 +21,16 @@ test('Start stays clickable and a click explains why Hands cannot start, in a co
     await withBrowser(async ({ navigate, evaluate }) => {
       await navigate(`http://127.0.0.1:${(server.address() as any).port}`, 'window.ready');
       await sleep(300);
-      const notice = () => evaluate(`(()=>{const t=document.querySelector('.xrb-toast');return t?{text:t.textContent,tone:t.dataset.tone,actions:[...t.querySelectorAll('.xrb-toast-actions button')].map(b=>b.textContent)}:null})()`);
+      const notice = () => evaluate(`(()=>{const t=document.querySelector('.ds-toast');return t?{text:t.textContent,tone:t.dataset.tone,actions:[...t.querySelectorAll('.ds-toast-actions button')].map(b=>b.textContent)}:null})()`);
       assert.equal(await evaluate(`document.querySelector('#hands-start-stop').disabled`), false, 'Start stays clickable without a provider');
       assert.equal(await notice(), null, 'nothing is shown until the person tries to start');
       await evaluate(`document.querySelector('#hands-start-stop').click()`); await sleep(100);
       const shown = await notice() as { text: string; tone: string; actions: string[] };
       assert.match(shown.text, /Hands can't start.*Choose an available skeleton provider/);
       assert.deepEqual([shown.tone, shown.actions], ['warn', ['Open Setup']]);
-      const aligned = await evaluate(`(()=>{const t=document.querySelector('.xrb-toast-body strong').getBoundingClientRect(),c=document.querySelector('.xrb-toast-close').getBoundingClientRect(),card=document.querySelector('.xrb-toast').getBoundingClientRect();return Math.abs((c.top+c.bottom)/2-(t.top+t.bottom)/2)<=4 && card.right-c.right<=12})()`);
+      const aligned = await evaluate(`(()=>{const t=document.querySelector('.ds-toast-body strong').getBoundingClientRect(),c=document.querySelector('.ds-toast-close').getBoundingClientRect(),card=document.querySelector('.ds-toast').getBoundingClientRect();return Math.abs((c.top+c.bottom)/2-(t.top+t.bottom)/2)<=4 && card.right-c.right<=12})()`);
       assert.equal(aligned, true, 'the close button sits in the top-right corner, level with the title');
-      await evaluate(`document.querySelector('.xrb-toast-actions button').click()`);
+      await evaluate(`document.querySelector('.ds-toast-actions button').click()`);
       assert.equal(await evaluate('window.setupOpened'), true, 'Open Setup goes to the provider choice');
       // With a usable provider, Start starts instead of explaining, and an open notice closes by itself.
       await evaluate(`document.querySelector('#hands-start-stop').click()`); await sleep(100);

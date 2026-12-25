@@ -58,7 +58,7 @@ test('a focused field and an open dropdown keep one selection ring while hovered
       await hover('#ring-dropdown .dropdown-btn');
       assert.equal(await ring('#ring-dropdown .dropdown-btn'), `none ${accent} true`, 'an open, hovered dropdown shows only its selection ring');
       // The chosen platform answers hover with a lighter fill, as the selected app in the list does.
-      const chosen = '#detail .xrb-segmented > button[aria-pressed="true"]';
+      const chosen = '#detail .ds-segmented > button[aria-pressed="true"]';
       // Buttons ease background-color over .12s, and Chrome reports a fill read mid-transition as an oklab blend of its
       // two ends, so a fill counts only once the element has no background-color transition left.
       const fill = async (selector: string) => {

@@ -32,7 +32,7 @@ test('design-system enhancers rewrite plain markup but leave a React root alone,
   await withBrowser(async browser => {
     const { evaluate } = browser;
     await open(browser, `${base}/design?page=button`);
-    const sample = `<select name="pick"><option value="a">A</option></select><input type="number" name="count" value="1"><span class="probe" title="Hint"></span><p class="xrb-help probe-help">no full stop</p><span class="probe-icon" data-xrb-icon="folder"></span><div class="probe-tabs" role="tablist"><button type="button" role="tab" class="xrb-tab" aria-selected="true">One</button></div>`;
+    const sample = `<select name="pick"><option value="a">A</option></select><input type="number" name="count" value="1"><span class="probe" title="Hint"></span><p class="ds-help probe-help">no full stop</p><span class="probe-icon" data-ds-icon="folder"></span><div class="probe-tabs" role="tablist"><button type="button" role="tab" class="ds-tab" aria-selected="true">One</button></div>`;
     // The panel installs these two enhancers on its own pages; the preview page installs the rest.
     await evaluate(`import('/design-system/design-system.js').then(system => { system.enhanceSelects(document); system.enhanceHelpText(document); })`);
     await evaluate(`(() => {
@@ -45,7 +45,7 @@ test('design-system enhancers rewrite plain markup but leave a React root alone,
     })()`);
     await sleep(400);
     const read = (id: string) => evaluate(`(() => { const box = document.getElementById(${JSON.stringify(id)});
-      return { select: !!box.querySelector(':scope > select:not([hidden])'), stepper: !!box.querySelector('.xrb-number-control'), tipMoved: box.querySelector('.probe').hasAttribute('data-xrb-tooltip-title'), help: box.querySelector('.probe-help').textContent, icon: !!box.querySelector('.probe-icon svg'), tabs: box.querySelector('.probe-tabs').hasAttribute('data-xrb-tabs-enhanced') }; })()`);
+      return { select: !!box.querySelector(':scope > select:not([hidden])'), stepper: !!box.querySelector('.ds-number-control'), tipMoved: box.querySelector('.probe').hasAttribute('data-ds-tooltip-title'), help: box.querySelector('.probe-help').textContent, icon: !!box.querySelector('.probe-icon svg'), tabs: box.querySelector('.probe-tabs').hasAttribute('data-ds-tabs-enhanced') }; })()`);
     assert.deepEqual(await read('outside'), { select: false, stepper: true, tipMoved: true, help: 'No full stop.', icon: true, tabs: true }, 'plain markup is enhanced');
     assert.deepEqual(await read('inside'), { select: true, stepper: false, tipMoved: false, help: 'no full stop', icon: false, tabs: false }, 'a React root is left as it is');
     assert.deepEqual(await read('island'), { select: false, stepper: true, tipMoved: true, help: 'No full stop.', icon: true, tabs: true }, 'an island inside a root is enhanced');
@@ -124,7 +124,7 @@ test('a switch says On or Off on its right unless it has side labels of its own'
     const { evaluate } = browser;
     await open(browser, `${base}/design?page=switch`);
     const words = (name: string) => evaluate(`(() => { const input = document.querySelector('[name="${name}"]'), box = input.getBoundingClientRect();
-      return [...input.closest('.xrb-switch').children].filter(e => e !== input && e.getClientRects().length).map(e => [e.textContent, e.getBoundingClientRect().left >= box.right]); })()`);
+      return [...input.closest('.ds-switch').children].filter(e => e !== input && e.getClientRects().length).map(e => [e.textContent, e.getBoundingClientRect().left >= box.right]); })()`);
     assert.deepEqual(await words('sample-switch'), [['On', true]]);
     await evaluate(`document.querySelector('[name="sample-switch"]').click()`);
     assert.deepEqual(await words('sample-switch'), [['Off', true]]);

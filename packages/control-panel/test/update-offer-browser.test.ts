@@ -56,7 +56,7 @@ test('Start does not bring back the applied Update offer when discovery is offli
       };
     }` });
     const update = `document.querySelector('[data-status-item="update"]')`;
-    const start = `document.querySelector('#run-dock button.xrb-run-button')`;
+    const start = `document.querySelector('#run-dock button.ds-run-button')`;
     const until = async (condition: string, label: string) => {
       assert.equal(await evaluate(`new Promise(resolve => {
         const end = performance.now() + 5000;
@@ -78,7 +78,7 @@ test('Start does not bring back the applied Update offer when discovery is offli
     assert.equal(job.kind, 'update');
     assert.equal(job.state, 'done', job.lines.join('\n'));
     assert.equal(f.workspace.head(), applied);
-    await until(`document.xrbConsole.jobs.get(${job.id})?.state === 'done' && !document.querySelector('[data-xrb-rebuild-dialog][open]') && ${start}?.disabled === false`, 'Update finishes in the page and Start is available');
+    await until(`document.xrbConsole.jobs.get(${job.id})?.state === 'done' && !document.querySelector('[data-ds-rebuild-dialog][open]') && ${start}?.disabled === false`, 'Update finishes in the page and Start is available');
     await evaluate(`{
       const button = ${update};
       const recordOffer = () => { window.sawAppliedOffer ||= button.checkVisibility(); };

@@ -67,7 +67,7 @@ test('review choice returns exit 75 when loaded front files change in a snapshot
       const current = children.at(-1);
       if (current?.exitCode !== null && current?.exitCode !== undefined) throw new Error(`The isolated launcher exited ${current.exitCode} before answering`);
       const ping = await fetch(`${origin}/api/ping`).then(response => response.ok ? response.json() : null, () => null);
-      if (ping?.app === 'xrb-control-panel') return ping;
+      if (ping?.app === 'ds-control-panel') return ping;
       await new Promise(resolve => setTimeout(resolve, 50));
     }
     throw new Error('The isolated panel did not answer');
@@ -113,7 +113,7 @@ test('review choice silently relaunches a shortcut when loaded front files chang
   const readPing = async () => fetch(`${origin}/api/ping`).then(response => response.ok ? response.json() : null, () => null);
   onTeardown(t, async () => {
     const ping = await readPing();
-    if (ping?.app === 'xrb-control-panel') await fetch(`${origin}/api/quit`, { method: 'POST', headers: { origin, 'content-type': 'application/json' }, body: '{"confirm":true}' }).catch(() => {});
+    if (ping?.app === 'ds-control-panel') await fetch(`${origin}/api/quit`, { method: 'POST', headers: { origin, 'content-type': 'application/json' }, body: '{"confirm":true}' }).catch(() => {});
     if (child.exitCode === null && child.signalCode === null) child.kill();
     await exited;
   });
@@ -121,7 +121,7 @@ test('review choice silently relaunches a shortcut when loaded front files chang
     const until = Date.now() + 15000;
     while (Date.now() < until) {
       const ping = await readPing();
-      if (ping?.app === 'xrb-control-panel' && (!previous || ping.instanceId !== previous)) return ping;
+      if (ping?.app === 'ds-control-panel' && (!previous || ping.instanceId !== previous)) return ping;
       await new Promise(resolve => setTimeout(resolve, 50));
     }
     throw new Error('The shortcut panel did not answer');

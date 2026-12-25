@@ -15,7 +15,7 @@ export interface ToggleProps extends Omit<InputHTMLAttributes<HTMLInputElement>,
 /** A yes or no in a rounded pill beside its words; a plain checkbox with its words is `Checkbox`. Controlled or uncontrolled like any checkbox. */
 export function Toggle({ children, compact, busy, tooltip, className, ...input }: ToggleProps) {
   return (
-    <label className={join('toggle', 'xrb-toggle-pill', compact && 'xrb-toggle-pill-compact', className)}
+    <label className={join('toggle', 'ds-toggle-pill', compact && 'ds-toggle-pill-compact', className)}
       aria-busy={busy ? true : undefined} data-tooltip={tooltip || undefined}>
       <input {...input} type="checkbox" /> {children}
     </label>

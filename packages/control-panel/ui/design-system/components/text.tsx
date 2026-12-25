@@ -5,7 +5,7 @@ import { join } from './types.ts';
 export type TextVariant = 'body' | 'label' | 'help' | 'mono';
 export type TextTone = 'default' | 'muted' | 'error';
 
-const VARIANT: Record<TextVariant, string | false> = { body: false, label: 'label', help: 'xrb-help', mono: 'mono' };
+const VARIANT: Record<TextVariant, string | false> = { body: false, label: 'label', help: 'ds-help', mono: 'mono' };
 
 /** Text in one of the design system's roles; the stylesheet owns its size, weight and colour. */
 export function Text({ variant = 'body', tone = 'default', as: Tag = 'span', className, children, ...rest }:
@@ -15,5 +15,5 @@ export function Text({ variant = 'body', tone = 'default', as: Tag = 'span', cla
 
 /** Help or error text under a control, worded as a sentence as enhanceHelpText words it elsewhere. */
 export function Help({ children, error, as: Tag = 'span', className, ...rest }: { children?: string | null; error?: boolean; as?: 'span' | 'p'; className?: string } & HTMLAttributes<HTMLElement>) {
-  return <Tag {...rest} className={join('xrb-help', error && 'field-error', className)}>{sentenceText(children ?? '')}</Tag>;
+  return <Tag {...rest} className={join('ds-help', error && 'field-error', className)}>{sentenceText(children ?? '')}</Tag>;
 }

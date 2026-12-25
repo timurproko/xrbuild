@@ -17,7 +17,7 @@ import type { PluginContext } from '../../state/models/plugin-view-models.ts';
 /** The Not saved label of a plugin's configuration; it follows the typed drafts without a redraw. */
 export function UnsavedLabel({ plugin }: { plugin: Plugin }) {
   usePluginUi();
-  return <span className="xrb-unsaved-label" data-settings-unsaved="" role="status" hidden={!configUnsaved(plugin)}>Not saved</span>;
+  return <span className="ds-unsaved-label" data-settings-unsaved="" role="status" hidden={!configUnsaved(plugin)}>Not saved</span>;
 }
 
 /** The spinner at the right end of a settings heading while the plugin's change is being applied. */
@@ -64,7 +64,7 @@ function DestinationRow({ plugin, setting, on, divided, ctx }: { plugin: Plugin;
     ? <Badge tone="ok">Ready</Badge>
     : <Badge tone="warn" {...tip(status.problem)}>Not configured</Badge>;
   return (
-    <section className={`settings-destination${divided ? ' xrb-section-divider' : ''}`} data-destination={setting.key}>
+    <section className={`settings-destination${divided ? ' ds-section-divider' : ''}`} data-destination={setting.key}>
       <div className="settings-destination-head">
         <div className="settings-destination-title"><h2 className="settings-section">{setting.label}</h2>{setting.hint ? <Help>{setting.hint}</Help> : null}</div>
         {chip}
@@ -86,7 +86,7 @@ export function SettingsForm({ plugin, scope, fields, values, divided = false, c
     ? <DestinationRow plugin={plugin} setting={field} on={values[field.key] === true} divided={divider} ctx={ctx} />
     : <SettingControl setting={field} value={values[field.key]} disabled={!plugin.enabled} />;
   const controls: ReactNode[] = runs.map((run, index) => {
-    const heading = run.section ? <h2 className={`settings-section${hasContent ? ' xrb-section-divider' : ''}`}>{run.section}</h2> : null;
+    const heading = run.section ? <h2 className={`settings-section${hasContent ? ' ds-section-divider' : ''}`}>{run.section}</h2> : null;
     const basic = run.fields.filter(field => !field.advanced).map(field => {
       const drawn = control(field, hasContent);
       hasContent = true;
@@ -101,7 +101,7 @@ export function SettingsForm({ plugin, scope, fields, values, divided = false, c
       : null;
     return <Fragment key={`${index}:${run.section ?? ''}`}>{heading}{basic}{folded}</Fragment>;
   });
-  return <form className={`settings-card-fields${divided ? ' xrb-section-divider' : ''}`} data-plugin-settings={plugin.id} data-settings-scope={scope}>{controls}</form>;
+  return <form className={`settings-card-fields${divided ? ' ds-section-divider' : ''}`} data-plugin-settings={plugin.id} data-settings-scope={scope}>{controls}</form>;
 }
 
 /** Configuration not tied to a runtime setting. */
@@ -125,7 +125,7 @@ export function PluginSettingsCard({ plugin, heading, ctx, onConfigSubmit }: { p
   return (
     <div className={`card settings-plugin-card${plugin.enabled ? '' : ' settings-card-disabled'}`} data-settings-owner={plugin.id}>
       {heading}
-      {plugin.settingsDescription ? <p className="xrb-supporting-text">{plugin.settingsDescription}</p> : null}
+      {plugin.settingsDescription ? <p className="ds-supporting-text">{plugin.settingsDescription}</p> : null}
       {isAgentsPlugin(plugin) ? <AgentsSection owner={plugin.key} enabled={plugin.enabled} /> : null}
       <SettingsForm plugin={plugin} scope="settings" fields={runtime} values={plugin.values ?? {}} ctx={ctx} />
       <SettingsForm plugin={plugin} scope="panelSettings" fields={panel} values={plugin.panelValues ?? {}} divided={runtime.length > 0} ctx={ctx} />
@@ -136,7 +136,7 @@ export function PluginSettingsCard({ plugin, heading, ctx, onConfigSubmit }: { p
 }
 
 export function OwnerHeading({ id, title, children }: { id: string; title: string; children?: ReactNode }) {
-  return <div className="settings-owner-heading xrb-card-heading" data-settings-heading={id}><h2>{title}</h2>{children}<SavingSpinner id={id} /></div>;
+  return <div className="settings-owner-heading ds-card-heading" data-settings-heading={id}><h2>{title}</h2>{children}<SavingSpinner id={id} /></div>;
 }
 
 /** The Settings page's section of one plugin: its name, the Not saved label, a saved or disabled chip, and the card. */

@@ -644,9 +644,9 @@ Readers take leases before anything is pruned:
 - Preview, run, package and export resolve output under a 30-minute lease, renewed on each request.
 - Service runtimes, host paths and native dependencies are leased for the life of the panel.
 
-Leases are files under `<root>/.xrb-leases/`.
+Leases are files under `<root>/.ds-leases/`.
 - A lease whose process is uncertain keeps its generation.
-- Older panels without lease support: the first lease-aware panel writes `.xrb-leases/protocol.json`, and older output
+- Older panels without lease support: the first lease-aware panel writes `.ds-leases/protocol.json`, and older output
   and service runtimes are kept as `old-client-fence` until the machine has rebooted after that time.
 
 Removal moves the exact generation into a quarantine under its producer lock. It is rechecked there and deleted, and

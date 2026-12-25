@@ -72,19 +72,19 @@ test('real library UI: empty/list, singular selection, actual name editor, persi
     await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
     assert.equal(await evaluate('document.querySelectorAll(".recorder-row[data-selected=true]").length'), 1);
     assert.equal(await evaluate('document.querySelector(".recorder-row[data-selected=true]").dataset.id'), ids[1]);
-    await evaluate('document.querySelector(".xrb-console-resize").dispatchEvent(new KeyboardEvent("keydown",{key:"End",bubbles:true}))');
+    await evaluate('document.querySelector(".ds-console-resize").dispatchEvent(new KeyboardEvent("keydown",{key:"End",bubbles:true}))');
     assert.deepEqual(await evaluate('(()=>{const body=document.querySelector(".hand-recorder-library"),strip=document.querySelector(".hand-recorder-transport"),top=strip.getBoundingClientRect().top;body.scrollTop=body.scrollHeight;return [body.scrollHeight>body.clientHeight,strip.getBoundingClientRect().top===top]})()'), [true, true]);
     // Asked for: playback sits in the drawer header to save space, and the header keeps the height every tab's has.
-    const header = () => evaluate('Math.round(document.querySelector(".xrb-console > .xrb-tab-toolbar").getBoundingClientRect().height)');
-    assert.equal(await evaluate('!!document.querySelector(".hand-recorder-transport").closest(".xrb-console > .xrb-tab-toolbar")'), true);
+    const header = () => evaluate('Math.round(document.querySelector(".ds-console > .ds-tab-toolbar").getBoundingClientRect().height)');
+    assert.equal(await evaluate('!!document.querySelector(".hand-recorder-transport").closest(".ds-console > .ds-tab-toolbar")'), true);
     const recordingsHeader = await header();
     await evaluate('document.querySelector("[data-console-item=log]").click()');
     assert.equal(recordingsHeader, await header(), 'the Recordings header with playback is as tall as the Logs header');
     await evaluate('document.querySelector("[data-console-item=plugin-bundled-hand-recorder-recordings]").click()');
-    await evaluate('document.querySelector(".xrb-console-resize").dispatchEvent(new MouseEvent("dblclick",{bubbles:true}))');
+    await evaluate('document.querySelector(".ds-console-resize").dispatchEvent(new MouseEvent("dblclick",{bubbles:true}))');
     await evaluate(`document.querySelector('[data-id="${ids[0]}"] .recorder-name').dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,clientX:150,clientY:180}))`);
     await evaluate('document.querySelector(".recorder-menu button").click()');
-    assert.equal(await evaluate('!!document.querySelector(".xrb-name-editor input[data-name-input]")'), true);
+    assert.equal(await evaluate('!!document.querySelector(".ds-name-editor input[data-name-input]")'), true);
     await evaluate('document.querySelector("[data-name-input]").value="Renamed synthetic example";document.querySelector("[data-name-apply]").click()');
     await wait('Array.from(document.querySelectorAll(".recorder-name")).some(e=>e.textContent==="Renamed synthetic example")');
     assert.equal(await evaluate('window.__delayRename'), false);
@@ -207,7 +207,7 @@ test('real library UI: empty/list, singular selection, actual name editor, persi
     assert.equal(await evaluate('document.querySelectorAll(".hand-recorder-transport").length'), 1);
     assert.equal(await evaluate('document.querySelector(".recorder-play").disabled'), true);
     // Asked for: Play and Stop are icon buttons in the run-control style, so their names come from tooltips.
-    assert.deepEqual(await evaluate('Array.from(document.querySelectorAll(".recorder-play,.recorder-stop")).map(b=>[b.dataset.tooltip,b.getAttribute("aria-label"),b.textContent.trim(),!!b.closest(".xrb-run-control")])'), [['Play', 'Play', '', true], ['Stop', 'Stop', '', true]]);
+    assert.deepEqual(await evaluate('Array.from(document.querySelectorAll(".recorder-play,.recorder-stop")).map(b=>[b.dataset.tooltip,b.getAttribute("aria-label"),b.textContent.trim(),!!b.closest(".ds-run-control")])'), [['Play', 'Play', '', true], ['Stop', 'Stop', '', true]]);
     const rowState = () => evaluate(`(() => {
       const row=document.querySelector('.recorder-row'), name=row.querySelector('.recorder-name'), r=name.getBoundingClientRect();
       return { x:r.x+6, y:r.y+r.height/2, row:getComputedStyle(row).backgroundColor, title:getComputedStyle(name).backgroundColor,
@@ -226,10 +226,10 @@ test('real library UI: empty/list, singular selection, actual name editor, persi
     for (const theme of ['light', 'dark']) {
       await evaluate(`document.documentElement.dataset.theme='${theme}';document.querySelector('.recorder-name').dispatchEvent(new MouseEvent('click',{bubbles:true,ctrlKey:true,shiftKey:true}))`);
       assert.equal(await evaluate('document.querySelectorAll(".recorder-row[data-selected=true]").length'), 1);
-      assert.equal(await evaluate('document.querySelector(".hand-recorder-transport").getBoundingClientRect().right<=document.querySelector(".xrb-console .xrb-tab-toolbar-end").getBoundingClientRect().left'), true, 'the header playback stops short of the toolbar actions');
+      assert.equal(await evaluate('document.querySelector(".hand-recorder-transport").getBoundingClientRect().right<=document.querySelector(".ds-console .ds-tab-toolbar-end").getBoundingClientRect().left'), true, 'the header playback stops short of the toolbar actions');
       await fs.writeFile(path.join(base, `recorder-library-${theme}.png`), Buffer.from((await send('Page.captureScreenshot', { format: 'png' })).data, 'base64'));
     }
-    assert.equal(await evaluate('document.querySelector(".xrb-toast[data-toast-id=hand-recorder-error]")?.textContent??null'), null, 'preceding library operations must not leave a recorder error');
+    assert.equal(await evaluate('document.querySelector(".ds-toast[data-toast-id=hand-recorder-error]")?.textContent??null'), null, 'preceding library operations must not leave a recorder error');
     await evaluate(`window.__actualFetch=window.fetch;window.__recorderPolls=0;window.__offline=true;window.__storageError=false;window.__actionError=false;window.__actionCalls=0;
       window.fetch=async(input,init)=>{
         const route=new URL(input,location.href).pathname;
@@ -243,32 +243,32 @@ test('real library UI: empty/list, singular selection, actual name editor, persi
       };`);
     await pause(3300);
     assert.ok(await evaluate('window.__recorderPolls>0&&window.__recorderPolls<=2'), 'unreachable polling backs off instead of fetching every interval');
-    assert.equal(await evaluate('document.querySelector(".xrb-toast[data-toast-id=hand-recorder-error]")?.textContent??null'), null, 'unavailable transport is not a recorder error');
+    assert.equal(await evaluate('document.querySelector(".ds-toast[data-toast-id=hand-recorder-error]")?.textContent??null'), null, 'unavailable transport is not a recorder error');
     const stoppedAt = await evaluate('window.__recorderPolls');
     for (const flag of ['xrbPanelRestarting', 'xrbSessionClosed']) {
       await evaluate(`document.xrbPanelRestarting=false;document.xrbSessionClosed=false;document[${JSON.stringify(flag)}]=true`);
       await pause(3100);
       assert.equal(await evaluate('window.__recorderPolls'), stoppedAt, `${flag} pauses a mounted recorder across four normal intervals`);
-      assert.equal(await evaluate('!!document.querySelector(".xrb-toast[data-toast-id=hand-recorder-error]")'), false, `${flag} produces zero toasts`);
+      assert.equal(await evaluate('!!document.querySelector(".ds-toast[data-toast-id=hand-recorder-error]")'), false, `${flag} produces zero toasts`);
     }
     await evaluate('window.__offline=false;document.xrbPanelRestarting=false;document.xrbSessionClosed=false');
     await wait(`window.__recorderPolls>${stoppedAt}`);
     await evaluate('window.__storageError=true');
-    await wait('!!document.querySelector(".xrb-toast[data-toast-id=hand-recorder-error]")');
-    assert.match(await evaluate('document.querySelector(".xrb-toast[data-toast-id=hand-recorder-error]").textContent'), /Example library error/, 'real library failures are still reported');
-    await evaluate('window.__errorCard=document.querySelector(".xrb-toast[data-toast-id=hand-recorder-error]")');
+    await wait('!!document.querySelector(".ds-toast[data-toast-id=hand-recorder-error]")');
+    assert.match(await evaluate('document.querySelector(".ds-toast[data-toast-id=hand-recorder-error]").textContent'), /Example library error/, 'real library failures are still reported');
+    await evaluate('window.__errorCard=document.querySelector(".ds-toast[data-toast-id=hand-recorder-error]")');
     await pause(2400);
-    assert.equal(await evaluate('document.querySelector(".xrb-toast[data-toast-id=hand-recorder-error]")===window.__errorCard'), true, 'a persistent poll error is reported once, not once per poll');
+    assert.equal(await evaluate('document.querySelector(".ds-toast[data-toast-id=hand-recorder-error]")===window.__errorCard'), true, 'a persistent poll error is reported once, not once per poll');
     const recoveredAt = await evaluate('window.__storageError=false;window.__recorderPolls');
     await wait(`window.__recorderPolls>${recoveredAt}`);
-    await evaluate('window.__errorCard.querySelector(".xrb-toast-close").click();window.__actionError=true;const i=document.querySelector(".recorder-in");i.value="3";i.dispatchEvent(new Event("change"))');
-    await wait('document.querySelector(".xrb-toast[data-toast-id=hand-recorder-error]")?.textContent.includes("Example range conflict")');
-    await evaluate('window.__actionCard=document.querySelector(".xrb-toast[data-toast-id=hand-recorder-error]")');
+    await evaluate('window.__errorCard.querySelector(".ds-toast-close").click();window.__actionError=true;const i=document.querySelector(".recorder-in");i.value="3";i.dispatchEvent(new Event("change"))');
+    await wait('document.querySelector(".ds-toast[data-toast-id=hand-recorder-error]")?.textContent.includes("Example range conflict")');
+    await evaluate('window.__actionCard=document.querySelector(".ds-toast[data-toast-id=hand-recorder-error]")');
     await pause(2400);
-    assert.equal(await evaluate('document.querySelector(".xrb-toast[data-toast-id=hand-recorder-error]")===window.__actionCard'), true, 'a failed reachable user action still reports once');
+    assert.equal(await evaluate('document.querySelector(".ds-toast[data-toast-id=hand-recorder-error]")===window.__actionCard'), true, 'a failed reachable user action still reports once');
     assert.equal(await evaluate('window.__actionCalls'), 1);
     assert.equal((await library.entry(ids[1])).in, 0, 'a failed range save changes no metadata');
-    await evaluate('window.__actionCard.querySelector(".xrb-toast-close").click();window.fetch=window.__actualFetch');
+    await evaluate('window.__actionCard.querySelector(".ds-toast-close").click();window.fetch=window.__actualFetch');
     await wait(`!${deleteButton(ids[1])}.disabled`);
     await evaluate(`${deleteButton(ids[1])}.click();document.querySelector("dialog.ask button.danger-solid").click()`);
     await wait('!!document.querySelector(".hand-recorder-library .empty-note")');

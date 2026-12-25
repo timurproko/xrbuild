@@ -21,8 +21,8 @@ export function renderPreparationTitle(title, state) {
 
 // This page runs without React (the development command serves it alone), so the status header is plain markup here;
 // the panel's own dialogs draw the same header with ProgressStatus.
-const failedIcon = () => `<span class="xrb-progress-status-icon" data-state="failed" aria-hidden="true"><span class="xrb-progress-error">${iconSvg('error-circle')}</span></span>`;
-const statusHeader = ({ icon, title, message, close = '' }) => `<div class="xrb-progress-status">${icon}<div>${title}${message}</div>${close}</div>`;
+const failedIcon = () => `<span class="ds-progress-status-icon" data-state="failed" aria-hidden="true"><span class="ds-progress-error">${iconSvg('error-circle')}</span></span>`;
+const statusHeader = ({ icon, title, message, close = '' }) => `<div class="ds-progress-status">${icon}<div>${title}${message}</div>${close}</div>`;
 
 const FAILURE_HINT = 'Fix it and run the command again.';
 /**
@@ -33,10 +33,10 @@ const FAILURE_HINT = 'Fix it and run the command again.';
  */
 export function preparationCard(doc = globalThis.document) {
   const card = doc.createElement('div');
-  card.id = 'preparing'; card.className = 'xrb-loading-card';
+  card.id = 'preparing'; card.className = 'ds-loading-card';
   card.setAttribute('role', 'status'); card.setAttribute('aria-live', 'polite'); card.setAttribute('aria-labelledby', 'preparing-title');
-  card.innerHTML = statusHeader({ icon: '<span class="xrb-progress-spinner" id="preparing-spinner" aria-hidden="true"></span>',
-    title: `<h3 id="preparing-title">${PREPARING_TITLE} <span class="xrb-title-progress">(1/${PREPARATION_STEPS.length})</span></h3>`, message: `<p class="muted" id="preparing-step">${CHECKING_STEP}</p>` });
+  card.innerHTML = statusHeader({ icon: '<span class="ds-progress-spinner" id="preparing-spinner" aria-hidden="true"></span>',
+    title: `<h3 id="preparing-title">${PREPARING_TITLE} <span class="ds-title-progress">(1/${PREPARATION_STEPS.length})</span></h3>`, message: `<p class="muted" id="preparing-step">${CHECKING_STEP}</p>` });
   const title = card.querySelector('#preparing-title'), step = card.querySelector('#preparing-step');
   let failure = null;
   /** Shows the state and returns the document title for it. */
@@ -71,11 +71,11 @@ const failureMessage = reason => `${reason}${/[.!?]$/.test(reason) ? '' : '.'} $
 function preparationFailure(doc, onClose) {
   const dialog = doc.createElement('dialog');
   dialog.id = 'preparing-failed';
-  dialog.className = 'xrb-dialog xrb-progress-dialog xrb-rebuild-dialog';
+  dialog.className = 'ds-dialog ds-progress-dialog ds-rebuild-dialog';
   dialog.setAttribute('aria-labelledby', 'preparing-failed-title'); dialog.setAttribute('aria-describedby', 'preparing-failed-message');
   dialog.innerHTML = statusHeader({ icon: failedIcon(), title: '<h3 id="preparing-failed-title">Preparation failed</h3>', message: '<p id="preparing-failed-message" class="muted" role="alert"></p>',
-    close: `<button type="button" id="preparing-failed-close" class="xrb-dialog-close xrb-dialog-close-corner" aria-label="Close" data-tooltip="Close">${iconSvg('close')}</button>` })
-    + `<div class="xrb-copy-block" id="preparing-output"><button type="button" class="xrb-icon-button xrb-copy-action" id="preparing-copy" aria-label="Copy log">${iconSvg('copy')}</button>`
+    close: `<button type="button" id="preparing-failed-close" class="ds-dialog-close ds-dialog-close-corner" aria-label="Close" data-tooltip="Close">${iconSvg('close')}</button>` })
+    + `<div class="ds-copy-block" id="preparing-output"><button type="button" class="ds-icon-button ds-copy-action" id="preparing-copy" aria-label="Copy log">${iconSvg('copy')}</button>`
     + '<pre class="log" id="preparing-log" tabindex="0" aria-label="Preparation output"></pre></div>';
   const message = dialog.querySelector('#preparing-failed-message'), output = dialog.querySelector('#preparing-output');
   const log = dialog.querySelector('#preparing-log');

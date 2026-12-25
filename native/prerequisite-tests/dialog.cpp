@@ -171,7 +171,7 @@ int wmain(int argc, wchar_t** argv) {
         // not just the test-only direct bridge function used by the owner probes.
         dialog.testExecute(
             "(()=>{const link=document.querySelector('[data-setup-help]');"
-            "const state=()=>JSON.stringify({url:location.href,file:document.querySelector('[data-setup-file-name]').textContent,disabled:document.querySelector('[data-setup-install]').disabled,status:document.querySelector('.xrb-progress-status-icon').dataset.state});"
+            "const state=()=>JSON.stringify({url:location.href,file:document.querySelector('[data-setup-file-name]').textContent,disabled:document.querySelector('[data-setup-install]').disabled,status:document.querySelector('.ds-progress-status-icon').dataset.state});"
             "const before=state(),reply=__prerequisiteReply;"
             "globalThis.__prerequisiteReply=message=>{reply(message);if(message.value?.opened===true)__localPrerequisiteSend(JSON.stringify({id:90,action:'test',value:{helpReply:true,opened:true,url:location.href,sameState:state()===before,caption:link.textContent,href:link.getAttribute('href')}}))};"
             "link.click()})()");

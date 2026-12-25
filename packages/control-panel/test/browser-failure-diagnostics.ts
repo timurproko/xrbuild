@@ -194,7 +194,7 @@ const snapshotExpression = `(() => {
   const layout = node => {
     const rect = node.getBoundingClientRect(), style = getComputedStyle(node);
     return { ...state(node), left: rect.left, width: rect.width, height: rect.height, scrollHeight: node.scrollHeight,
-      heightAnimating: node.hasAttribute('data-xrb-height-animating'),
+      heightAnimating: node.hasAttribute('data-ds-height-animating'),
       transition: style.transitionProperty, duration: style.transitionDuration };
   };
   return {
@@ -215,7 +215,7 @@ const snapshotExpression = `(() => {
     },
     transitions: {
       reducedMotion: matchMedia('(prefers-reduced-motion: reduce)').matches,
-      layout: [...document.querySelectorAll('.project-workflow-tabs, .xrb-tab-indicator, .hands-panel, #debug-sidebar, [data-xrb-height-animating]')].slice(0, 24).map(layout),
+      layout: [...document.querySelectorAll('.project-workflow-tabs, .ds-tab-indicator, .hands-panel, #debug-sidebar, [data-ds-height-animating]')].slice(0, 24).map(layout),
       animations: document.getAnimations().slice(0, 24).map(animation => ({
         target: animation.effect?.target instanceof Element ? state(animation.effect.target) : null,
         property: animation.transitionProperty ?? animation.animationName ?? null,

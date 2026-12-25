@@ -14,15 +14,15 @@ export interface NumberInputProps extends Omit<InputHTMLAttributes<HTMLInputElem
 /** A number field with its steppers; the design system's delegated click handler steps it. Controlled or uncontrolled like any input. */
 export function NumberInput({ label, invalid, error, size = 'md', ...input }: NumberInputProps) {
   const button = (direction: 'up' | 'down') => (
-    <button type="button" data-number-step={direction} aria-label={`${direction === 'up' ? 'Increase' : 'Decrease'} ${label}`} disabled={input.disabled || input.readOnly}><span className={`xrb-step-arrow xrb-step-${direction}`} /></button>
+    <button type="button" data-number-step={direction} aria-label={`${direction === 'up' ? 'Increase' : 'Decrease'} ${label}`} disabled={input.disabled || input.readOnly}><span className={`ds-step-arrow ds-step-${direction}`} /></button>
   );
   return (
     <>
-      <span className="xrb-number-control" data-xrb-number-generated="" data-size={size === 'sm' ? 'sm' : undefined}>
+      <span className="ds-number-control" data-ds-number-generated="" data-size={size === 'sm' ? 'sm' : undefined}>
         <input {...input} type="number" aria-invalid={invalid || !!error || input['aria-invalid']} />
-        <span className="xrb-number-steps">{button('up')}{button('down')}</span>
+        <span className="ds-number-steps">{button('up')}{button('down')}</span>
       </span>
-      {error ? <span className="xrb-help field-error">{error}</span> : null}
+      {error ? <span className="ds-help field-error">{error}</span> : null}
     </>
   );
 }
@@ -37,7 +37,7 @@ export interface SliderProps extends Omit<InputHTMLAttributes<HTMLInputElement>,
 
 /** A range input. Arrow keys, Home, End and Page keys move it natively; give it `aria-label` when no label wraps it. */
 export function Slider({ className, fill = true, hue, ...input }: SliderProps) {
-  return <input {...input} type="range" className={join('xrb-range', hue && 'xrb-hue', className)} {...(fill && !hue ? { 'data-xrb-range-fill': '' } : {})} />;
+  return <input {...input} type="range" className={join('ds-range', hue && 'ds-hue', className)} {...(fill && !hue ? { 'data-ds-range-fill': '' } : {})} />;
 }
 
 type DataAttributes = { [name: `data-${string}`]: string | undefined };
@@ -74,7 +74,7 @@ export interface NumberSliderProps {
   after?: ReactNode;
 }
 
-/** A number with its slider in one grid row (`xrb-number-slider`): the number is the form field, the slider mirrors it. */
+/** A number with its slider in one grid row (`ds-number-slider`): the number is the form field, the slider mirrors it. */
 export function NumberSlider({ label, name, min, max, step, value, text, error, defaultValue, onChange, disabled, required, invalid, unit, className, fill, numberProps, sliderProps, unitProps, after }: NumberSliderProps) {
   const bounds = { min, max, step };
   const controlled = value !== undefined;
@@ -82,10 +82,10 @@ export function NumberSlider({ label, name, min, max, step, value, text, error, 
   const numberState = text === undefined ? state : { value: text, onChange: () => {} };
   const sliderState = text === undefined ? state : { value: value ?? '', onChange: () => {} };
   return (
-    <span className={join('xrb-number-slider', className)}>
+    <span className={join('ds-number-slider', className)}>
       <NumberInput label={label} name={name} aria-label={`${label} value`} {...bounds} {...numberState} disabled={disabled} required={required} invalid={invalid} error={error} {...numberProps} />
       <Slider aria-label={label} {...bounds} {...sliderState} disabled={disabled} fill={fill} {...sliderProps} />
-      {unit ? <span data-xrb-slider-unit="" aria-hidden="true" {...unitProps}>{unit}</span> : null}
+      {unit ? <span data-ds-slider-unit="" aria-hidden="true" {...unitProps}>{unit}</span> : null}
       {after}
     </span>
   );

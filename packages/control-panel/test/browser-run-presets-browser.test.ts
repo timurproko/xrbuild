@@ -35,7 +35,7 @@ test('Run > Browser has its own Run presets in the Runtime header, General first
       const grid=document.querySelector('.runtime-settings'), switches=[...grid.querySelectorAll('[role="switch"]')];
       const [display,input]=['display','inputs'].map(name=>grid.querySelector('[name="'+name+'"]').closest('.dropdown').getBoundingClientRect());
       const camera=switches[1].getBoundingClientRect(), mode=switches[1].nextElementSibling;
-      const [full,cameraField]=switches.map(s=>s.closest('.xrb-field-label').getBoundingClientRect());
+      const [full,cameraField]=switches.map(s=>s.closest('.ds-field-label').getBoundingClientRect());
       return {switches:switches.map(s=>document.getElementById(s.getAttribute('aria-labelledby')).textContent),
         shareDisplayColumn:full.top>=display.bottom && Math.abs(full.top-cameraField.top)<1 && Math.abs(full.left-display.left)<1 && Math.abs(cameraField.right-display.right)<1
           && Math.abs(full.width-cameraField.width)<1 && cameraField.right<input.left,
@@ -44,7 +44,7 @@ test('Run > Browser has its own Run presets in the Runtime header, General first
     // Asked for: switches share a settings column two or three to it, as FPS's steppers do; Fullscreen and Camera halve Display's.
     const expected = { switches: ['Fullscreen', 'Camera'], shareDisplayColumn: true, trailing: 'Perspective', chips: ['Dev server'] };
     assert.deepEqual(await layout(), expected, 'Browser: Fullscreen and Camera share the column under Display, only Dev server on the Platform row');
-    assert.equal(await evaluate(`!!document.querySelector('[data-run-adjust], .run-adjust-dialog, #component-settings .xrb-toggle-pill')`), false, 'no Run dialog and no pills');
+    assert.equal(await evaluate(`!!document.querySelector('[data-run-adjust], .run-adjust-dialog, #component-settings .ds-toggle-pill')`), false, 'no Run dialog and no pills');
 
     assert.equal(await evaluate(`document.querySelector('#act-dev').closest('label').getBoundingClientRect().right === document.querySelector('.settings-toolbar').getBoundingClientRect().right`), true, 'Dev server sits at the end of the Platform row');
 
@@ -61,30 +61,30 @@ test('Run > Browser has its own Run presets in the Runtime header, General first
 
     // Editing a field makes the app Custom; choosing the preset puts its values back.
     await evaluate(`document.querySelector('#act-fullscreen').click(); document.querySelector('#act-flat').click()`);
-    await until(`!document.querySelector('#act-flat').checked && document.querySelector('#act-flat + .xrb-switch-side')?.textContent==='Orthographic'`);
+    await until(`!document.querySelector('#act-flat').checked && document.querySelector('#act-flat + .ds-switch-side')?.textContent==='Orthographic'`);
     assert.deepEqual(await evaluate(`(()=>{const grid=document.querySelector('.runtime-settings');
       const at=width=>{grid.style.width=width;
-        const full=grid.querySelector('#act-fullscreen').getBoundingClientRect(), camera=grid.querySelector('#act-flat').getBoundingClientRect(), mode=grid.querySelector('.xrb-switch-side').getBoundingClientRect();
+        const full=grid.querySelector('#act-fullscreen').getBoundingClientRect(), camera=grid.querySelector('#act-flat').getBoundingClientRect(), mode=grid.querySelector('.ds-switch-side').getBoundingClientRect();
         return [camera.top>full.bottom,Math.abs(camera.left-full.left)<1,mode.left>camera.right && mode.right<=grid.getBoundingClientRect().right];};
       const result=[at('320px'),at('200px')];grid.style.width='';return result;})()`),
       [[false, false, true], [true, true, true]], 'narrow General keeps Fullscreen and Camera on one line while Orthographic fits, then stacks them, the mode inside the grid');
-    await until(`document.querySelector('.run-presets [data-presets-button]').classList.contains('xrb-presets-custom')`);
+    await until(`document.querySelector('.run-presets [data-presets-button]').classList.contains('ds-presets-custom')`);
     await evaluate(`document.querySelector('.run-presets [data-presets-button]').click()`);
     await until(`!!document.querySelector('.run-presets [data-preset-id="${stored.id}"]')`);
     await evaluate(`document.querySelector('.run-presets [data-preset-id="${stored.id}"]').click()`);
-    await until(`!document.querySelector('.run-presets [data-presets-button]').classList.contains('xrb-presets-custom') && !document.querySelector('#act-fullscreen').checked`);
+    await until(`!document.querySelector('.run-presets [data-presets-button]').classList.contains('ds-presets-custom') && !document.querySelector('#act-fullscreen').checked`);
     assert.deepEqual(await layout(), expected, 'applying the Browser preset restores the projection and mode together');
     assert.equal((await f.get()).manifest.display, 'sr-display', 'a Browser preset never replaces the Desktop display');
 
     // Browser presets are Browser's own list: Desktop does not offer them and Browser does not offer Desktop's.
-    const options = () => evaluate(`(async()=>{const slot=document.querySelector('.component-settings-card .run-presets'),button=slot.querySelector('[data-presets-button]');button.click();for(let i=0;i<40&&slot.querySelector('.xrb-preset-menu').hidden;i++)await new Promise(r=>setTimeout(r,25));await new Promise(r=>setTimeout(r,100));const labels=[...slot.querySelectorAll('[data-preset-id]')].map(e=>e.textContent.trim());button.click();return labels;})()`);
+    const options = () => evaluate(`(async()=>{const slot=document.querySelector('.component-settings-card .run-presets'),button=slot.querySelector('[data-presets-button]');button.click();for(let i=0;i<40&&slot.querySelector('.ds-preset-menu').hidden;i++)await new Promise(r=>setTimeout(r,25));await new Promise(r=>setTimeout(r,100));const labels=[...slot.querySelectorAll('[data-preset-id]')].map(e=>e.textContent.trim());button.click();return labels;})()`);
     assert.deepEqual(await options(), ['Browser wall']);
     await evaluate(`document.querySelector('[data-choice="host:"]').click()`);
     await until(`document.querySelector('[data-choice="host:"][aria-pressed="true"]') && document.querySelector('.component-settings-card .run-presets [data-presets-button]')?.getAttribute('aria-label').startsWith('Desktop Run presets')`);
     assert.deepEqual(await options(), [], 'Desktop lists no Browser preset');
     // Desktop uses the same switches; a 3D display keeps Fullscreen forced on with its reason.
     assert.deepEqual(await layout(), expected, 'Desktop: the same rule (its Sync render with tracking switch sits in Render)');
-    assert.deepEqual(await evaluate(`(()=>{const s=document.querySelector('#settings-run-fullscreen-label').closest('.xrb-field-label, div').parentElement.querySelector('[role="switch"]');return {checked:s.checked,disabled:s.disabled,id:s.id,tip:s.closest('[data-tooltip]').dataset.tooltip};})()`),
+    assert.deepEqual(await evaluate(`(()=>{const s=document.querySelector('#settings-run-fullscreen-label').closest('.ds-field-label, div').parentElement.querySelector('[role="switch"]');return {checked:s.checked,disabled:s.disabled,id:s.id,tip:s.closest('[data-tooltip]').dataset.tooltip};})()`),
       { checked: true, disabled: true, id: '', tip: '3D displays always run fullscreen.' }, 'the saved 3D display forces Fullscreen');
   });
 });

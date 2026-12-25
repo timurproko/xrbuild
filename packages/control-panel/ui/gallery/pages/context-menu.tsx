@@ -16,7 +16,7 @@ const preset = <Menu label="Preset actions" style={still}>
   <MenuItem>Rename</MenuItem><MenuItem>Duplicate</MenuItem><MenuItem tone="danger">Delete</MenuItem>
 </Menu>;
 
-const view = <Menu label="Choose a display" className="xrb-choice-menu" style={still}>
+const view = <Menu label="Choose a display" className="ds-choice-menu" style={still}>
   <MenuItem checked>Built-in display</MenuItem><MenuItem checked={false}>Second display</MenuItem>
   <hr />
   <MenuItem checked={false}>Keep the panel on top</MenuItem>

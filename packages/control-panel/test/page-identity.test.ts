@@ -34,7 +34,7 @@ test('Hands and Debug browser favicons match their plugin glyphs and track light
       let previous = '';
       for (const theme of ['light', 'dark']) {
         await evaluate(`window.xrbTheme.set(${JSON.stringify(theme)})`);
-        const state = await evaluate(`({title:document.title,href:document.querySelector('link[rel="icon"]').href,filter:getComputedStyle(document.documentElement).getPropertyValue('--xrb-glyph-filter').trim(),count:document.querySelectorAll('link[rel="icon"]').length})`);
+        const state = await evaluate(`({title:document.title,href:document.querySelector('link[rel="icon"]').href,filter:getComputedStyle(document.documentElement).getPropertyValue('--ds-glyph-filter').trim(),count:document.querySelectorAll('link[rel="icon"]').length})`);
         assert.equal(state.title, `XR Build · ${title}`);
         assert.ok(decodeURIComponent(state.href).includes(manifest.glyph));
         assert.ok(decodeURIComponent(state.href).includes(`filter:${state.filter}`));
@@ -45,7 +45,7 @@ test('Hands and Debug browser favicons match their plugin glyphs and track light
       await evaluate(`window.xrbTheme.set('system')`);
       await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'light' }] });
       await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: 'dark' }] });
-      const systemIcon = `matchMedia('(prefers-color-scheme: dark)').matches && decodeURIComponent(document.querySelector('link[rel="icon"]').href).includes('filter:'+getComputedStyle(document.documentElement).getPropertyValue('--xrb-glyph-filter').trim())`;
+      const systemIcon = `matchMedia('(prefers-color-scheme: dark)').matches && decodeURIComponent(document.querySelector('link[rel="icon"]').href).includes('filter:'+getComputedStyle(document.documentElement).getPropertyValue('--ds-glyph-filter').trim())`;
       for (let i = 0; i < 120 && !await evaluate(systemIcon); i++) await evaluate('new Promise(requestAnimationFrame)');
       assert.equal(await evaluate(systemIcon), true, `${page}: the favicon follows the system theme`);
     }

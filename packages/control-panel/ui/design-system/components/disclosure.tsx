@@ -7,5 +7,5 @@ export interface DisclosureProps extends DetailsHTMLAttributes<HTMLDetailsElemen
 
 /** A summary line that opens extra details under it. */
 export function Disclosure({ summary, className, children, ...details }: DisclosureProps) {
-  return <details {...details} className={join('xrb-disclosure', className)}><summary>{summary}</summary>{children}</details>;
+  return <details {...details} className={join('ds-disclosure', className)}><summary>{summary}</summary>{children}</details>;
 }

@@ -14,12 +14,12 @@ export interface DialogCloseProps {
 
 /** The corner close button every dialog repeats. */
 export function DialogClose({ type = 'button', appIcon, label = 'Close', corner = true, attributes }: DialogCloseProps) {
-  return <button type={type} {...(attributes as object)} className={join('xrb-dialog-close', corner && 'xrb-dialog-close-corner')} aria-label={label} data-app-icon={appIcon ? 'close' : undefined}>{appIcon ? null : <Icon name="close" />}</button>;
+  return <button type={type} {...(attributes as object)} className={join('ds-dialog-close', corner && 'ds-dialog-close-corner')} aria-label={label} data-app-icon={appIcon ? 'close' : undefined}>{appIcon ? null : <Icon name="close" />}</button>;
 }
 
 /** A dialog's header row: the heading content, then the corner close button. */
 export function DialogHeader({ className, children, close }: { className?: string; children: ReactNode; close?: DialogCloseProps | null }) {
-  return <div className={join('xrb-dialog-header', className)}>{children}{close === null ? null : <DialogClose {...close} />}</div>;
+  return <div className={join('ds-dialog-header', className)}>{children}{close === null ? null : <DialogClose {...close} />}</div>;
 }
 
 export interface DialogProps {
@@ -41,5 +41,5 @@ export function Dialog({ title, titleId, titleTag: Title = 'h3', headerClassName
 
 /** The corner's row of actions when a dialog has more than its close button (a setup checklist's Refresh). */
 export function DialogCornerActions({ children }: { children: ReactNode }) {
-  return <span className="xrb-dialog-corner-actions">{children}</span>;
+  return <span className="ds-dialog-corner-actions">{children}</span>;
 }

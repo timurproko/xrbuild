@@ -13,7 +13,7 @@ export default definePage({
     { label: 'Disabled', node: <Button disabled>Disabled</Button> },
     { label: 'Loading', node: <Button loading>Loading</Button> },
     { label: 'Busy', node: <span className="row"><Button className="action-button" aria-busy disabled>Publish</Button><BusyMark label="Publishing…" /></span> },
-    { label: 'Tool', plain: true, node: <button type="button" className="xrb-tool-button"><Icon name="play" /><span>Tool action</span></button> },
+    { label: 'Tool', plain: true, node: <button type="button" className="ds-tool-button"><Icon name="play" /><span>Tool action</span></button> },
   ],
   usage: {
     import: "import { Button } from '/design-system/components/index.ts';",

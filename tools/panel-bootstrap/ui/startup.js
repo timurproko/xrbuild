@@ -5,8 +5,8 @@ const dialog = $('dialog'), token = location.hash.slice(1);
 let snapshot, working = true, stopped = false, switching = false;
 $('#startup-copy').innerHTML = iconSvg('copy');
 installJobLogCopy($('#startup-copy'), () => `${snapshot?.message || ''}\n${snapshot?.logFile || ''}\n${snapshot?.output || ''}`);
-$('.xrb-progress-check').innerHTML = iconSvg('check-circle');
-$('.xrb-progress-error').innerHTML = iconSvg('error-circle');
+$('.ds-progress-check').innerHTML = iconSvg('check-circle');
+$('.ds-progress-error').innerHTML = iconSvg('error-circle');
 dialog.showModal();
 async function api(route, method = 'GET') {
   const response = await fetch(route, {method, headers:{authorization:`Bearer ${token}`}, cache:'no-store'});
@@ -18,7 +18,7 @@ const STEPS = ['checking', 'installing', 'starting', 'ready'];
 function render(state) {
   snapshot = state; working = !['failed','ready','confirm','cancelled'].includes(state.state);
   const failed = state.state === 'failed', confirm = state.state === 'confirm';
-  $('.xrb-progress-status-icon').dataset.state = failed ? 'failed' : state.state === 'ready' ? 'done' : 'running';
+  $('.ds-progress-status-icon').dataset.state = failed ? 'failed' : state.state === 'ready' ? 'done' : 'running';
   const at = STEPS.indexOf(state.state === 'waiting' ? 'checking' : state.state) + 1;
   // A port question and closing another program keep the coordinator's titles: they name what may be stopped.
   if (state.title || failed) $('#startup-title').textContent = state.title || 'XR Build could not start';
@@ -42,7 +42,7 @@ dialog.addEventListener('cancel', event => {
   if (snapshot?.state === 'confirm') $('#startup-keep').click();
 });
 function finish(message) {
-  stopped = true; dialog.close(); $('main .xrb-spinner').hidden = true; $('main p').textContent = message;
+  stopped = true; dialog.close(); $('main .ds-spinner').hidden = true; $('main p').textContent = message;
 }
 $('#startup-keep').addEventListener('click', async () => {
   try { await api('/api/keep','POST'); finish('Nothing was stopped. You can close this tab.'); }

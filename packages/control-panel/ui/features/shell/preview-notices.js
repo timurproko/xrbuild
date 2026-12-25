@@ -10,7 +10,7 @@ function noticeRoot() {
     try { const theme = localStorage.getItem('panel.theme'); if (['light', 'dark'].includes(theme)) host.dataset.theme = theme; } catch {}
     const root = host.attachShadow({ mode: 'open' });
     const css = document.createElement('link'); css.rel = 'stylesheet'; css.href = '/design-system/design-system.css';
-    const base = document.createElement('style'); base.textContent = '.xrb-toasts { font: 15px/1.5 var(--font-sans); }';
+    const base = document.createElement('style'); base.textContent = '.ds-toasts { font: 15px/1.5 var(--font-sans); }';
     css.onload = () => resolve(root);
     css.onerror = () => { host.remove(); ready = null; reject(new Error('Preview notification styles unavailable')); };
     root.append(css, base); document.body.append(host);

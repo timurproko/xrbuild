@@ -218,7 +218,7 @@ test('checklist escapes diagnostics and setup progress preserves restart/failure
 
 test('checklist keeps fixed workflow positions regardless of readiness without mutating status', async t => {
   const f = await fixture(t), status = await f.setup.check();
-  const rowLabels = () => [...desktopChecklistHtml(status).matchAll(/<(?:strong|span) class="xrb-setup-label">(.*?)<\/(?:strong|span)>/g)].map(match => match[1]);
+  const rowLabels = () => [...desktopChecklistHtml(status).matchAll(/<(?:strong|span) class="ds-setup-label">(.*?)<\/(?:strong|span)>/g)].map(match => match[1]);
   const order = ['Core native libraries', 'CMake 3.21+', 'C++ build tools', 'Desktop SDK'];
   assert.doesNotMatch(desktopChecklistHtml(status), /Host runtime|data-desktop-step="runtime"/);
   assert.deepEqual(rowLabels(), order);
@@ -248,7 +248,7 @@ test('checklist uses one Install/Repair flow without library descriptions, outpu
 const until = async (evaluate: (expression: string) => Promise<any>, expression: string) => {
   for (let i = 0; i < 100; i++) { if (await evaluate(expression)) return; await sleep(50); } assert.fail(expression);
 };
-const neededRebuild = `document.querySelector('.xrb-status-bar [data-status-item="rebuild"][data-needed="true"]:not([hidden],[aria-disabled="true"])')`;
+const neededRebuild = `document.querySelector('.ds-status-bar [data-status-item="rebuild"][data-needed="true"]:not([hidden],[aria-disabled="true"])')`;
 const injectSetupNetworkFaults = async (evaluate: (expression: string) => Promise<any>) => evaluate(`
   window.__setupNetwork = {dropJobs:0,drops:0,posts:0,losePostResponse:false};
   const originalFetch = window.fetch.bind(window);
@@ -278,7 +278,7 @@ for (const droppedReads of [2, 3]) test(`browser recovers ${droppedReads} interr
     assert.equal(await evaluate(`window.__setupNetwork.posts`), 1);
     assert.equal(f.state.downloads, 1);
     assert.equal(f.server.panel.jobs.list()[0].state, 'done');
-    assert.equal(await evaluate(`document.querySelector('.xrb-setup-step strong').textContent`), 'Core native libraries');
+    assert.equal(await evaluate(`document.querySelector('.ds-setup-step strong').textContent`), 'Core native libraries');
     assert.equal(await evaluate(`!!document.querySelector('[data-desktop-output]')`), false);
     assert.match(f.server.panel.jobs.list()[0].lines.join('\n'), /synthetic pinned download/);
     assert.equal(rebuildPresentation(f.server.panel.jobs.list()[0]).title, 'Setup complete');
@@ -349,7 +349,7 @@ test('browser checklist uses install-click consent without a checkbox, shows pro
     assert.equal(f.state.calls, 0, 'opening the checklist does not consent or install');
     try {
       await evaluate(`document.querySelector('[data-desktop-install="toolchain"]').click()`);
-      await until(evaluate, `document.querySelector('[data-xrb-rebuild-title]')?.textContent === 'Installing desktop prerequisites'`);
+      await until(evaluate, `document.querySelector('[data-ds-rebuild-title]')?.textContent === 'Installing desktop prerequisites'`);
       await f.waitForInstaller(t.signal);
       assert.equal(f.state.calls, 1);
     } finally { release(); }
@@ -364,7 +364,7 @@ test('browser checklist uses install-click consent without a checkbox, shows pro
     assert.match(recorded.find((job:any)=>job.setupAction==='native-deps').lines.join('\n'), /synthetic pinned download/);
     assert.equal(f.server.panel.jobs.list().filter(job => job.kind === 'host-rebuild').length, 0);
     await evaluate(`document.querySelector('[data-desktop-build]').click()`);
-    await until(evaluate, `document.querySelector('[data-xrb-rebuild-title]').textContent === 'Rebuilt'`);
+    await until(evaluate, `document.querySelector('[data-ds-rebuild-title]').textContent === 'Rebuilt'`);
     assert.equal(f.state.runtime, true); assert.equal(f.state.calls, 1);
   });
 });
@@ -379,14 +379,14 @@ test('browser grouped build tools provide one direct-install button without a pa
     await evaluate(`${neededRebuild}.click()`);
     await until(evaluate, `!!document.querySelector('[data-desktop-setup]')?.open`);
     assert.equal(await evaluate(`document.querySelectorAll('[data-desktop-group="toolchain"] [data-desktop-install]').length`), 1);
-    assert.equal(await evaluate(`document.querySelectorAll('.xrb-setup-checks [data-desktop-install]').length`), 0);
+    assert.equal(await evaluate(`document.querySelectorAll('.ds-setup-checks [data-desktop-install]').length`), 0);
     assert.equal(await evaluate(`!!document.querySelector('[data-desktop-manual]')`), false);
     assert.equal(calls, 0);
     await evaluate(`document.querySelector('[data-desktop-install="toolchain"]').click()`);
     await until(evaluate, `document.querySelector('[data-desktop-setup]').open && !document.querySelector('[data-desktop-build]').disabled`);
     assert.equal(calls, 1); assert.equal(f.state.calls, 0);
     assert.equal(await evaluate(`document.querySelectorAll('[data-desktop-output]').length`), 0);
-    assert.equal(await evaluate(`document.querySelectorAll('.xrb-setup-checks .state.ok').length`), 3);
+    assert.equal(await evaluate(`document.querySelectorAll('.ds-setup-checks .state.ok').length`), 3);
   });
 });
 
@@ -410,19 +410,19 @@ test('browser compact cards align titles and Install actions without output link
       await send('Emulation.setDeviceMetricsOverride',{width,height:900,deviceScaleFactor:1,mobile:false});
       await send('Emulation.setEmulatedMedia',{features:[{name:'prefers-color-scheme',value:theme}]});
       const layout=await evaluate(`(()=>{
-        const group=document.querySelector('[data-desktop-group="toolchain"]'),title=group.querySelector('h4'),label=group.querySelector('.xrb-setup-label'),dialog=document.querySelector('[data-desktop-setup]');
-        const a=title.getBoundingClientRect(),card=dialog.querySelector('[data-desktop-step="native-deps"]'),cardTitle=card.querySelector('.xrb-setup-label'),coreButton=card.querySelector('[data-desktop-install]'),toolsButton=group.querySelector('[data-desktop-install]');
+        const group=document.querySelector('[data-desktop-group="toolchain"]'),title=group.querySelector('h4'),label=group.querySelector('.ds-setup-label'),dialog=document.querySelector('[data-desktop-setup]');
+        const a=title.getBoundingClientRect(),card=dialog.querySelector('[data-desktop-step="native-deps"]'),cardTitle=card.querySelector('.ds-setup-label'),coreButton=card.querySelector('[data-desktop-install]'),toolsButton=group.querySelector('[data-desktop-install]');
         return {noOutput:!dialog.querySelector('[data-desktop-output]'),
           matchingCards:parseFloat(getComputedStyle(card).borderTopWidth)>0&&getComputedStyle(card).borderTopWidth===getComputedStyle(group).borderTopWidth&&getComputedStyle(card).paddingLeft===getComputedStyle(group).paddingLeft,
           headingsAligned:Math.abs(cardTitle.getBoundingClientRect().left-a.left)<1,
           actionsAligned:!toolsButton||Math.abs(coreButton.getBoundingClientRect().right-toolsButton.getBoundingClientRect().right)<1,
-          centered:[...dialog.querySelectorAll('.xrb-setup-heading')].every(heading=>{const label=heading.querySelector('h4,.xrb-setup-label'),control=heading.querySelector('button,.state');if(!control)return true;const a=label.getBoundingClientRect(),b=control.getBoundingClientRect();return Math.abs((a.top+a.bottom)/2-(b.top+b.bottom)/2)<0.1;}),
-          noDescriptions:!card.querySelector('.xrb-help')&&!group.querySelector('.xrb-setup-group-header > .xrb-help'),
-          summaryOnly:card.querySelectorAll('.xrb-setup-label').length===1&&!card.querySelector('ul'),
+          centered:[...dialog.querySelectorAll('.ds-setup-heading')].every(heading=>{const label=heading.querySelector('h4,.ds-setup-label'),control=heading.querySelector('button,.state');if(!control)return true;const a=label.getBoundingClientRect(),b=control.getBoundingClientRect();return Math.abs((a.top+a.bottom)/2-(b.top+b.bottom)/2)<0.1;}),
+          noDescriptions:!card.querySelector('.ds-help')&&!group.querySelector('.ds-setup-group-header > .ds-help'),
+          summaryOnly:card.querySelectorAll('.ds-setup-label').length===1&&!card.querySelector('ul'),
           compactButtons:[...dialog.querySelectorAll('[data-desktop-install]')].every(button=>{const badge=group.querySelector('.state.neutral')??group.querySelector('.state'),a=getComputedStyle(button),b=getComputedStyle(badge);return Math.abs(button.getBoundingClientRect().height-badge.getBoundingClientRect().height)<0.1&&Math.abs(button.getBoundingClientRect().width-badge.getBoundingClientRect().width)<0.1&&a.fontFamily===b.fontFamily&&a.fontSize===b.fontSize&&a.fontWeight===b.fontWeight&&a.lineHeight===b.lineHeight&&parseFloat(a.paddingLeft)+parseFloat(a.borderLeftWidth)===parseFloat(b.paddingLeft)&&parseFloat(a.paddingTop)+parseFloat(a.borderTopWidth)===parseFloat(b.paddingTop);}),
           lighter:Number(getComputedStyle(label).fontWeight)<Number(getComputedStyle(title).fontWeight),smaller:parseFloat(getComputedStyle(label).fontSize)<parseFloat(getComputedStyle(title).fontSize),
-          aligned:[...dialog.querySelectorAll('.xrb-setup-step')].every(row=>{const badge=row.querySelector('.state');return !badge||Math.abs(row.getBoundingClientRect().right-parseFloat(getComputedStyle(row).paddingRight)-parseFloat(getComputedStyle(row).borderRightWidth)-badge.getBoundingClientRect().right)<1;}),
-          compactBottom:parseFloat(getComputedStyle(group.querySelector('.xrb-setup-checks > :last-child')).paddingBottom)===0&&dialog.querySelector('.xrb-dialog-actions').getBoundingClientRect().top-group.getBoundingClientRect().bottom>=18&&dialog.querySelector('.xrb-dialog-actions').getBoundingClientRect().top-group.getBoundingClientRect().bottom<=24,
+          aligned:[...dialog.querySelectorAll('.ds-setup-step')].every(row=>{const badge=row.querySelector('.state');return !badge||Math.abs(row.getBoundingClientRect().right-parseFloat(getComputedStyle(row).paddingRight)-parseFloat(getComputedStyle(row).borderRightWidth)-badge.getBoundingClientRect().right)<1;}),
+          compactBottom:parseFloat(getComputedStyle(group.querySelector('.ds-setup-checks > :last-child')).paddingBottom)===0&&dialog.querySelector('.ds-dialog-actions').getBoundingClientRect().top-group.getBoundingClientRect().bottom>=18&&dialog.querySelector('.ds-dialog-actions').getBoundingClientRect().top-group.getBoundingClientRect().bottom<=24,
           noRuntime:!dialog.querySelector('[data-desktop-step="runtime"]'),noOverflow:dialog.scrollWidth<=dialog.clientWidth+1};
       })()`);
       assert.deepEqual(layout,{noOutput:true,matchingCards:true,headingsAligned:true,actionsAligned:true,centered:true,noDescriptions:true,summaryOnly:true,compactButtons:true,lighter:true,smaller:true,aligned:true,compactBottom:true,noRuntime:true,noOverflow:true},`${ready}/${width}/${theme}`);
@@ -445,7 +445,7 @@ test('browser restart keeps required badges without a redundant red restart noti
     await until(evaluate, `!document.querySelector('[data-desktop-refresh]').disabled`);
     assert.equal(await evaluate(`document.querySelector('[data-desktop-error]').hidden`),true);
     assert.equal(await evaluate(`document.querySelector('[data-desktop-error]').textContent`),'');
-    assert.equal(await evaluate(`[...document.querySelectorAll('.xrb-setup-checks .state')].every(badge=>badge.textContent==='Restart required')`),true);
+    assert.equal(await evaluate(`[...document.querySelectorAll('.ds-setup-checks .state')].every(badge=>badge.textContent==='Restart required')`),true);
     assert.equal(await evaluate(`document.querySelector('[data-desktop-build]').disabled`),true);
     assert.equal(f.server.panel.jobs.list()[0].result.restartRequired,true);
   });
@@ -501,13 +501,13 @@ test('browser unavailable setup explains blocked reasons, consistent spacing and
     };
     await navigate(f.server.url, `!!${neededRebuild}`);
     await openChecklist();
-    assert.equal(await evaluate(`document.querySelector('.xrb-setup-step strong').textContent`), 'Core native libraries');
+    assert.equal(await evaluate(`document.querySelector('.ds-setup-step strong').textContent`), 'Core native libraries');
     assert.equal(await evaluate(`!!document.querySelector('[data-desktop-step="runtime"]')`), false);
     assert.equal(await evaluate(`!!document.querySelector('[data-desktop-manual]')`), false);
     assert.equal(await evaluate(`document.querySelector('[data-desktop-error]').textContent`), 'Automatic setup is unavailable on this PC.');
-    assert.equal(await evaluate(`document.querySelectorAll('.xrb-setup-checks .state.err').length`), 3);
+    assert.equal(await evaluate(`document.querySelectorAll('.ds-setup-checks .state.err').length`), 3);
     assert.equal(await evaluate(`document.querySelector('[data-desktop-group="toolchain"] h4').textContent`), 'Build tools');
-    assert.equal(await evaluate(`document.querySelectorAll('.xrb-setup-checks .xrb-help').length`), 0, 'included checks have no repeated installation instructions');
+    assert.equal(await evaluate(`document.querySelectorAll('.ds-setup-checks .ds-help').length`), 0, 'included checks have no repeated installation instructions');
     assert.doesNotMatch(await evaluate(`document.querySelector('[data-desktop-setup]').textContent`), /Automatic build-tools installation is unavailable|not an extra dependency|Install the desktop C\+\+ workload/);
     assert.equal(await evaluate(`!!document.querySelector('[data-desktop-setup] a')`), false);
     assert.equal(await evaluate(`!!document.querySelector('[data-desktop-consent]')`), false);
@@ -519,15 +519,15 @@ test('browser unavailable setup explains blocked reasons, consistent spacing and
     await evaluate(`document.querySelector('[data-desktop-install="native-deps"]').click()`);
     await until(evaluate, `document.querySelector('[data-desktop-setup]').open && !document.querySelector('[data-desktop-install="native-deps"]')`);
     assert.equal(f.state.downloads, 1); assert.equal(f.state.calls, 0);
-    assert.equal(await evaluate(`document.querySelector('.xrb-setup-step strong').textContent`), 'Core native libraries', 'completed installation remains at the top');
-    const order = await evaluate(`[...document.querySelectorAll('.xrb-setup-label')].map(row => row.textContent)`);
+    assert.equal(await evaluate(`document.querySelector('.ds-setup-step strong').textContent`), 'Core native libraries', 'completed installation remains at the top');
+    const order = await evaluate(`[...document.querySelectorAll('.ds-setup-label')].map(row => row.textContent)`);
     await evaluate(`document.querySelector('[data-desktop-close]').click()`);
     await until(evaluate, `!document.querySelector('[data-desktop-setup]') && !!${neededRebuild}`);
     await openChecklist();
-    assert.deepEqual(await evaluate(`[...document.querySelectorAll('.xrb-setup-label')].map(row => row.textContent)`), order);
+    assert.deepEqual(await evaluate(`[...document.querySelectorAll('.ds-setup-label')].map(row => row.textContent)`), order);
     await navigate(f.server.url, `!!${neededRebuild}`);
     await openChecklist();
-    assert.deepEqual(await evaluate(`[...document.querySelectorAll('.xrb-setup-label')].map(row => row.textContent)`), order);
+    assert.deepEqual(await evaluate(`[...document.querySelectorAll('.ds-setup-label')].map(row => row.textContent)`), order);
     assert.equal(await evaluate(`!!document.querySelector('[data-desktop-output]')`), false);
     assert.match((await f.request('GET','/api/jobs')).data.jobs[0].lines.join('\n'), /synthetic pinned download/);
     assert.equal(await evaluate(`document.querySelector('[data-desktop-build]').disabled`), true, 'unavailable toolchain setup cannot be bypassed');
@@ -536,9 +536,9 @@ test('browser unavailable setup explains blocked reasons, consistent spacing and
     await evaluate(`document.querySelector('[data-desktop-refresh]').click()`);
     await until(evaluate, `!document.querySelector('[data-desktop-refresh]').disabled`);
     assert.equal(await evaluate(`(()=>{
-      const dialog=document.querySelector('[data-desktop-setup]'),header=dialog.querySelector('.xrb-setup-dialog-header');
+      const dialog=document.querySelector('[data-desktop-setup]'),header=dialog.querySelector('.ds-setup-dialog-header');
       const titleGap=header.querySelector('p').getBoundingClientRect().top-header.querySelector('h3').getBoundingClientRect().bottom;
-      return Math.abs(titleGap-4)<0.1&&[...dialog.querySelectorAll('.xrb-setup-group-header')].every(section=>Math.abs(section.querySelector('.xrb-help').getBoundingClientRect().top-section.querySelector('.xrb-setup-heading').getBoundingClientRect().bottom-8)<0.1)&&parseFloat(getComputedStyle(dialog.querySelector('.xrb-setup-checks > :first-child')).paddingTop)===0;
+      return Math.abs(titleGap-4)<0.1&&[...dialog.querySelectorAll('.ds-setup-group-header')].every(section=>Math.abs(section.querySelector('.ds-help').getBoundingClientRect().top-section.querySelector('.ds-setup-heading').getBoundingClientRect().bottom-8)<0.1)&&parseFloat(getComputedStyle(dialog.querySelector('.ds-setup-checks > :first-child')).paddingTop)===0;
     })()`), true, 'headings, helper text and first checks share one spacing rhythm');
     f.setTools({ cmake: 'checked-cmake', compiler: 'checked-compiler', sdk: 'checked-sdk', manager: null });
     await evaluate(`document.querySelector('[data-desktop-refresh]').click()`);
@@ -586,13 +586,13 @@ test('reload leaves installation running and explicit Rebuild resumes its existi
     const open = () => evaluate(`${neededRebuild}.click()`);
     await open(); await until(evaluate, `!!document.querySelector('[data-desktop-setup]')?.open`);
     await evaluate(`document.querySelector('[data-desktop-install="toolchain"]').click()`);
-    await until(evaluate, `document.querySelector('[data-xrb-rebuild-title]')?.textContent === 'Installing desktop prerequisites'`);
+    await until(evaluate, `document.querySelector('[data-ds-rebuild-title]')?.textContent === 'Installing desktop prerequisites'`);
     // The progress dialog can open before the server enters the installer stub.
     await f.waitForInstaller(t.signal);
     assert.equal(f.state.calls, 1);
     await navigate(f.server.url, `!!${neededRebuild}`);
     assert.equal(await evaluate(`!!document.querySelector('dialog[open]')`), false);
-    await open(); await until(evaluate, `document.querySelector('[data-xrb-rebuild-title]')?.textContent === 'Installing desktop prerequisites'`);
+    await open(); await until(evaluate, `document.querySelector('[data-ds-rebuild-title]')?.textContent === 'Installing desktop prerequisites'`);
     assert.equal(f.state.calls, 1); release();
     await until(evaluate, `document.querySelector('[data-desktop-setup]').open && !document.querySelector('[data-desktop-build]').disabled`);
     assert.equal(f.state.calls, 1);

@@ -30,18 +30,18 @@ function Project({ row, actions }: { row: ProjectRow; actions: ProjectActions })
 
 function ProjectSection({ section, actions }: { section: Section; actions: ProjectActions }) {
   const dropInto = useSectionDropInto(section.index);
-  return <section className={`xrb-sidebar-list-section sec${dropInto ? ' drop-into' : ''}`} data-sec={section.index} onDragOver={actions.onSectionDragOver} onDragLeave={actions.onSectionDragLeave} onDrop={actions.onSectionDrop}>
-    <h2 className="xrb-sidebar-list-label sec-head" data-tooltip={section.nameEdit ? undefined : 'Double-click to rename'} onDoubleClick={event => actions.onSectionRename(section.index, event)} onContextMenu={event => actions.onSectionMenu(section.index, event)}>{section.nameEdit ? <SidebarNameEditor edit={section.nameEdit} /> : <span className="xrb-sidebar-list-label-text sec-name" data-tooltip-anchor="">{section.name}</span>}</h2>
-    <div className="xrb-sidebar-list-items">{section.rows.length ? section.rows.map(row => <Project key={row.id} row={row} actions={actions} />) : <Empty text="Drag projects here." />}</div>
+  return <section className={`ds-sidebar-list-section sec${dropInto ? ' drop-into' : ''}`} data-sec={section.index} onDragOver={actions.onSectionDragOver} onDragLeave={actions.onSectionDragLeave} onDrop={actions.onSectionDrop}>
+    <h2 className="ds-sidebar-list-label sec-head" data-tooltip={section.nameEdit ? undefined : 'Double-click to rename'} onDoubleClick={event => actions.onSectionRename(section.index, event)} onContextMenu={event => actions.onSectionMenu(section.index, event)}>{section.nameEdit ? <SidebarNameEditor edit={section.nameEdit} /> : <span className="ds-sidebar-list-label-text sec-name" data-tooltip-anchor="">{section.name}</span>}</h2>
+    <div className="ds-sidebar-list-items">{section.rows.length ? section.rows.map(row => <Project key={row.id} row={row} actions={actions} />) : <Empty text="Drag projects here." />}</div>
   </section>;
 }
 
 export function SidebarProjectList({ body, problems, actions }: { body: Body; problems: string[]; actions: ProjectActions }) {
   return <>
-    {problems.map((problem, index) => <EmptyState key={index} error className="xrb-sidebar-list-empty" role="alert">{problem}</EmptyState>)}
+    {problems.map((problem, index) => <EmptyState key={index} error className="ds-sidebar-list-empty" role="alert">{problem}</EmptyState>)}
     {body.kind === 'empty' ? <Empty text={body.text} /> : body.kind === 'rows' ? body.rows.map(row => <Project key={row.id} row={row} actions={actions} />) : <>
       {body.sections.map(section => <ProjectSection key={section.index} section={section} actions={actions} />)}
-      {body.unregistered.length ? <section className="xrb-sidebar-list-section "><h2 className="xrb-sidebar-list-label "><span className="xrb-sidebar-list-label-text ">Without manifest</span></h2><div className="xrb-sidebar-list-items">{body.unregistered.map(id => <div className="unregistered row" key={id}>{id}<span className="spacer" /><button className="small" data-create={id} onClick={() => actions.onCreateManifest(id)}>Create manifest</button></div>)}</div></section> : null}
+      {body.unregistered.length ? <section className="ds-sidebar-list-section "><h2 className="ds-sidebar-list-label "><span className="ds-sidebar-list-label-text ">Without manifest</span></h2><div className="ds-sidebar-list-items">{body.unregistered.map(id => <div className="unregistered row" key={id}>{id}<span className="spacer" /><button className="small" data-create={id} onClick={() => actions.onCreateManifest(id)}>Create manifest</button></div>)}</div></section> : null}
     </>}
   </>;
 }

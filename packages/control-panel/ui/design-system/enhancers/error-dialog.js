@@ -19,19 +19,19 @@ export function showErrorDialog(notice, { doc = document, container = doc.body }
   let view = mounted.get(container);
   if (!view) {
     loadStyles(doc);
-    const id = `xrb-error-${++nextId}`, dialog = doc.createElement('dialog');
-    dialog.className = 'xrb-dialog xrb-error-dialog';
-    dialog.dataset.xrbErrorDialog = '';
+    const id = `ds-error-${++nextId}`, dialog = doc.createElement('dialog');
+    dialog.className = 'ds-dialog ds-error-dialog';
+    dialog.dataset.dsErrorDialog = '';
     dialog.setAttribute('aria-labelledby', `${id}-title`);
     dialog.setAttribute('aria-describedby', `${id}-message`);
-    dialog.innerHTML = `<div class="xrb-stack">
-      <header class="xrb-dialog-header"><h3 id="${id}-title" data-error-title></h3></header>
+    dialog.innerHTML = `<div class="ds-stack">
+      <header class="ds-dialog-header"><h3 id="${id}-title" data-error-title></h3></header>
       <p class="muted" id="${id}-message" data-error-message></p>
-      <div class="xrb-copy-block xrb-copy-block-area" data-error-block>
-        <button type="button" class="xrb-icon-button xrb-copy-action" aria-label="Copy error details" data-error-copy>${iconSvg('copy')}</button>
+      <div class="ds-copy-block ds-copy-block-area" data-error-block>
+        <button type="button" class="ds-icon-button ds-copy-action" aria-label="Copy error details" data-error-copy>${iconSvg('copy')}</button>
         <pre class="log" aria-label="Error details" tabindex="0" data-error-details></pre>
       </div>
-      <div class="xrb-dialog-actions">
+      <div class="ds-dialog-actions">
         <button type="button" data-error-close>Close</button>
         <button type="button" class="primary" data-error-retry>Retry</button>
         <button type="button" class="primary" data-error-restart>Restart</button>
@@ -49,7 +49,7 @@ export function showErrorDialog(notice, { doc = document, container = doc.body }
       view.message.textContent = message;
       view.details.textContent = details;
       view.block.hidden = !details;
-      view.block.querySelector('.xrb-copy-pill')?.classList.remove('is-shown');
+      view.block.querySelector('.ds-copy-pill')?.classList.remove('is-shown');
       view.retry.hidden = !retry;
       view.retry.classList.toggle('primary', !restart);
       view.restart.hidden = !restart;

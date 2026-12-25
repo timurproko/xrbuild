@@ -14,12 +14,12 @@ export interface CodeBlockProps extends HTMLAttributes<HTMLPreElement> {
 
 /** Monospace text in an inset block, with an optional button that copies it. */
 export function CodeBlock({ variant = 'code', copy, area, className, ...pre }: CodeBlockProps) {
-  const block = <pre {...pre} className={join(variant === 'code' ? 'xrb-code-block' : 'log', className)} />;
+  const block = <pre {...pre} className={join(variant === 'code' ? 'ds-code-block' : 'log', className)} />;
   if (!copy) return block;
   const { label, className: copyClass, ...button } = copy;
   return (
-    <div className={join('xrb-copy-block', area && 'xrb-copy-block-area')}>
-      <IconButton {...button} icon="copy" className={join('xrb-copy-action', copyClass)} label={label} />
+    <div className={join('ds-copy-block', area && 'ds-copy-block-area')}>
+      <IconButton {...button} icon="copy" className={join('ds-copy-action', copyClass)} label={label} />
       {block}
     </div>
   );

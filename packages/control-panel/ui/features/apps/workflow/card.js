@@ -248,7 +248,7 @@ export function syncRebuildToast(p, lockedByRebuild) {
   } else if (p?.manifest && !componentsPending(p) && state.rebuildToastShown) { state.rebuildToastShown = false; closeToast('components-rebuild'); }
 }
 
-document.addEventListener('xrb-status-shown', () => {
+document.addEventListener('ds-status-shown', () => {
   const p = selected();
   syncRebuildToast(p, !!p?.manifest && workflowLock(p, projectSurface(p)) === 'rebuild');
 });
