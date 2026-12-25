@@ -8,6 +8,8 @@ The default is **unconfigured**. Discovery reads no global mobile-tool configura
 
 ## Explicit user toolchain
 
+Headset setup also installs a pinned Android platform-tools (adb) release into this plugin's tools folder once its license is accepted. The panel's Headset Run uses only that adb, never one found on the PC's path, to run the app on a Quest by cable or ADB over Wi-Fi.
+
 Provision optional tools yourself after reviewing their source/versions/licenses. No tool library, SDK, JDK, build system, device binary or signing material is redistributed or fetched by this package. Headset setup (Build tab → Setup) installs the tools, writes `toolchain.json` and sets `toolchainConfigured` for you; both keys are kept in this plugin's `config.json` and are not shown in Settings. To use your own toolchain instead, create the relative `toolchainFile` (default `toolchain.json`) in this plugin's user config directory, then set `toolchainConfigured` to `true` in `config.json`.
 
 The bounded descriptor has `version: 1`, `reviewed: true`, `source` (`url`: clean public HTTPS URL, immutable `version`, source archive `sha256`, `license`, and relative `notice`), `module` (relative compatible library entry), and `files` (complete `{path,sha256}` inventory). All runtime paths are relative to the user config's `toolchain/` directory. Retain the upstream notice in that inventory. All files are checked; missing, changed, additional, linked/shared or incomplete state is refused, never installed/repaired. The descriptor's provenance is an explicit owner attestation, not independent license clearance or a sandbox. Executing a changed already-loaded library requires a panel restart.

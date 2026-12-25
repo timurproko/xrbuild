@@ -19,7 +19,7 @@ import { headsetInputsOf, selectionOf, type Manifest, type Project } from './pro
 import { identifiedMonitors, monitorUnavailable, readMonitorBindings, type MonitorBinding, type MonitorPlacement } from './run-local-bindings.ts';
 import { readActiveRunSlot, readRunLocalSettings, runSlotSeed } from './run-local-settings.ts';
 
-export type RunOperation = 'native-run' | 'browser-preview' | 'publish' | 'build' | 'export';
+export type RunOperation = 'native-run' | 'browser-preview' | 'headset-run' | 'publish' | 'build' | 'export';
 export type RunChoice = { kind: 'preset'; id: string; name: string } | { kind: 'custom' };
 /** What a page sends with an action: the platform and the opaque revision of the settings it showed. */
 export interface RunSettingsReceipt { platform: RunPlatform; revision: string }
@@ -137,7 +137,8 @@ const unavailable = (label: string, reason: string, field: string) => new HttpEr
 const runsNative = (operation: RunOperation, target: string) => operation === 'native-run' || (operation === 'build' || operation === 'export') && target.startsWith('host:');
 function targetOf(intent: Pick<RunIntent, 'manifest' | 'platform'>, operation: RunOperation): string {
   if (operation === 'build' || operation === 'export') return buildChoice(intent.manifest);
-  if (operation === 'publish') return intent.platform === 'headset' ? runPlatformChoiceOn('headset', 'publish')! : 'webxr:';
+  // A headset run opens the page a publication would make, so it takes the target Publish takes.
+  if (operation === 'publish' || operation === 'headset-run') return intent.platform === 'headset' ? runPlatformChoiceOn('headset', 'publish')! : 'webxr:';
   return runSettingsChoice(intent.manifest, intent.platform);
 }
 function projected(m: Manifest, platform: RunPlatform, operation: RunOperation, target: string, values: PortableRunValues, displayNames: readonly string[]) {
@@ -260,10 +261,8 @@ const throwing: Check = async (_field, work) => work();
 export async function captureRunOperation(sources: RunOperationSources, operation: RunOperation, receipt?: RunSettingsReceipt): Promise<AdmittedRunSettings> {
   const intent = await readRunIntent(sources, operation === 'build' || operation === 'export' ? 'build' : 'run'), { platform } = intent;
   if (receipt && (receipt.platform !== platform || receipt.revision !== intent.revision)) throw stale();
-  if (operation === 'native-run' || operation === 'browser-preview') {
-    if (platform === 'headset') throw new HttpError(409, 'Running on a headset is not supported yet. Build a package instead.');
-    if (platform !== (operation === 'native-run' ? 'desktop' : 'browser')) throw new HttpError(409, `The app's Run platform is ${platform === 'desktop' ? 'Desktop' : 'Browser'}; start it there or change the platform`);
-  }
+  const runs = { 'native-run': 'desktop', 'browser-preview': 'browser', 'headset-run': 'headset' } as const;
+  if (operation in runs && platform !== runs[operation as keyof typeof runs]) throw new HttpError(409, `The app's Run platform is ${platform[0].toUpperCase() + platform.slice(1)}; start it there or change the platform`);
   const { owner, ...resolved } = await resolveOperation(sources, intent, operation, throwing);
   return freeze(structuredClone({ operation, projectKey: intent.key, platform, revision: intent.revision, slotRevision: intent.slotRevision, workingRevision: intent.workingRevision, libraryRevision: intent.libraryRevision,
     references: intent.references, choice: intent.choice, intent: intent.effective, owner: owner!, ...resolved }));

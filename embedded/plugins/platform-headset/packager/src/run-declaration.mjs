@@ -21,6 +21,11 @@ export const RUN_DECLARATION = Object.freeze({
       tooltip: 'How controllers look in the headset: realistic models with their buttons moving, a simple ray, or no ray (only the cursor where it points).',
       options: [{ value: 'off', label: 'Off' }, { value: 'realistic', label: 'Realistic' }, { value: 'simple', label: 'Simple ray' }],
       binding: { path: 'headset.controllerModels', elideDefault: true }, record: { path: 'headset.controllerModels' } },
+    // The same switch Desktop has: edits show live on the headset instead of the last build. Core keeps the choice on this PC.
+    { id: 'dev', label: 'Dev server', control: 'switch', defaultSource: 'runDefaults', tooltip: 'Run from source with live reload instead of the last build.',
+      preset: false, summary: false, placement: 'platform-row', live: true, visibleWhen: { equals: [{ fact: 'devAvailable' }, true] },
+      disabledWhen: [{ when: { any: [{ equals: [{ fact: 'running' }, true] }, { equals: [{ fact: 'busy' }, true] }] }, reason: 'Stop the app to change its Run values.' }],
+      binding: { preference: 'dev' } },
   ],
   tabs: [
     { feature: 'controller-left', visibleWhen: CONTROLLERS },

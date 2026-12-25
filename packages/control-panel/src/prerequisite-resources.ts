@@ -293,7 +293,8 @@ export const AUDITED_SETUP_RESOURCES = Object.freeze({
   // Re-pinned (one Headset preset menu): the Controllers heading row that held its own presets menu goes, with its rules.
   // Its three markers go with it (376 -> 373): the .xrb-section-label class in the heading selector and the --xrb-space-8
   // and --xrb-font-size-md tokens. No visible text, imports or URLs; setup draws no controller settings.
-  'style.css': ['ceac6ad3e98b03b481bf5155d68995c1eec8d55c0eb4877c79af75c72e4613a0', 373, 'c3f318bb0daf47c43ba7bc79efc83f7cfa4d0f0d415b97315d21e3af695d7b78'],
+  // Re-pinned (Headset Run): the Quest status and connection rules add two markers (373 -> 375): the --xrb-space-field token twice. No visible text, imports or URLs; setup draws no Run tab.
+  'style.css': ['d77594c495690f4067cbd6d216d5a348171e067a7e0daf05142f4d407cd7eed9', 375, '23434bb856a16b52bc779402b2f2325042b1bb6d7cc0abc5d6a4f1702d5cb88a'],
   // A layer card keeps its grip on the header row: only Layers tab rules change (grip position, title style and width,
   // header wrapping order), with one empty-content row break. The same 53 markers in the same order, shifted; no visible
   // text, imports or URLs. The setup view draws no layer cards.
