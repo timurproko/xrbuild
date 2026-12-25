@@ -18,7 +18,7 @@ import { clearStudioUpload, showStudioUpload, studio, studioMessage } from './ic
 
 /** A host rebuild or update is queued or running. */
 export function maintenanceRunning() {
-  return [...state.jobs.values()].some(job => (job.kind === 'host-rebuild' || job.kind === 'update') && (job.state === 'queued' || job.state === 'running'));
+  return [...state.jobs.values()].some(job => !job.background && (job.kind === 'host-rebuild' || job.kind === 'update') && (job.state === 'queued' || job.state === 'running'));
 }
 
 
@@ -151,7 +151,7 @@ activity.onJob((j, prev) => {
   // A Run that waits in the queue shows Queued on the Run button until it starts or is cancelled.
   if (['run', 'preview-run'].includes(j.kind) && j.projectId === selected()?.id && (j.state === 'queued' || prev?.state === 'queued') && prev?.state !== j.state) renderDetail();
   // Starting a rebuild or update hides its Rebuild needed notices; the end reloads and re-renders below.
-  if ((j.kind === 'host-rebuild' || j.kind === 'update') && (j.state === 'queued' || j.state === 'running') && prev?.state !== j.state) { renderDetail(); syncPluginServicesToast(state.pluginServices); }
+  if (!j.background && (j.kind === 'host-rebuild' || j.kind === 'update') && (j.state === 'queued' || j.state === 'running') && prev?.state !== j.state) { renderDetail(); syncPluginServicesToast(state.pluginServices); }
   if (j.kind === 'publication' && (j.state === 'queued' || j.state === 'running')) {
     const p = allProjects().find((project) => project.id === j.projectId);
     const active = p ? activePublicationJob(p.id) : null;

@@ -35,7 +35,7 @@ export function openProjectTools(button, p) {
   const menu = $('#project-tools-menu');
   if (!menu.hidden) return closeMenu();
   closeMenu();
-  const busy = !!state.run && state.run.phase !== 'idle' || [...state.jobs.values()].some(job => ['running', 'queued'].includes(job.state));
+  const busy = !!state.run && state.run.phase !== 'idle' || [...state.jobs.values()].some(job => !job.background && ['running', 'queued'].includes(job.state));
   menu.dataset.project = p.id;
   const folder = projectFolderAction(p);
   showProjectTools(menu, { folder: folder ? { id: folder.id, label: folder.label } : null, hasManifest: !!p.manifest,

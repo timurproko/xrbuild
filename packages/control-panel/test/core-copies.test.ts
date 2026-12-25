@@ -7,7 +7,7 @@ import { temporaryDirectory } from '@xr-build/test-runner/temp';
 import path from 'node:path';
 import { mock, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { appCoreCopies, completeCoreCopiesInstall, CORE_COPIES_RECORD, coreCopiesOutOfDate, coreCopyStatus, refreshCoreCopies } from '../src/core-copies.ts';
+import { appCoreCopies, completeCoreCopiesInstall, CORE_COPIES_RECORD, coreCopiesOutOfDate, coreCopyStatus, editedCoreCopies, refreshCoreCopies } from '../src/core-copies.ts';
 import { APP_RUNTIME_SOURCE, appRuntimeBytes, isRuntimeFile } from '../src/app-runtime.ts';
 import { isCoreCopyBackup } from '../src/core-copy-backup.ts';
 import { duplicateSkip } from '../src/embedded-projects.ts';
@@ -176,6 +176,26 @@ test('Rebuild replaces a copy with the app\'s own changes, keeping the old copy 
     assert.equal(again.backups.length, 1);
     assert.notEqual(again.backups[0], backup);
     assert.ok(isCoreCopyBackup(again.backups[0]));
+  } finally { await f.dispose(); }
+});
+
+test('an automatic refresh (XR2-693 part 2) leaves a copy with the app\'s own changes alone with one log line and still refreshes an unedited one', async () => {
+  const f = await app({ '@app/runtime': 'file:./runtime' });
+  try {
+    const index = path.join(f.dir, 'runtime', 'src', 'index.ts');
+    await fs.appendFile(index, '\n// my local fix\n');
+    const edited = await fs.readFile(index);
+    assert.deepEqual(await editedCoreCopies(core, f.p), ['runtime']);
+    const lines: string[] = [];
+    const result = await refreshCoreCopies(core, f.root, f.p, line => lines.push(line), { keepEdited: true });
+    assert.deepEqual([result.refreshed, result.backups], [[], []]);
+    assert.deepEqual(lines.filter(line => line.startsWith('runtime/ has changes of its own')).length, 1, lines.join('\n'));
+    assert.deepEqual(await fs.readFile(index), edited, 'the edited copy is not replaced');
+    assert.deepEqual((await fs.readdir(f.dir)).filter(name => name.startsWith('runtime.')), [], 'and no backup is made');
+
+    await olderRuntime(f.dir);
+    assert.deepEqual(await editedCoreCopies(core, f.p), [], 'an unedited older copy is not edited');
+    assert.deepEqual((await refreshCoreCopies(core, f.root, f.p, () => {}, { keepEdited: true })).refreshed, ['runtime']);
   } finally { await f.dispose(); }
 });
 

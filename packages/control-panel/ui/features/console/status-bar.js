@@ -247,7 +247,8 @@ export function mountStatusBar(doc = document, { actions = {}, origin = null, co
   const syncBlocked = () => {
     if (doc.xrbPanelRestarting) clearConnectionNotice();
     const shared = doc.xrbConsole;
-    const active = shared ? [...shared.jobs.values()].filter(j => ['queued', 'running'].includes(j?.state)) : [];
+    // Background rebuilds are the panel's own work: they give way to every action, so they block and label nothing.
+    const active = shared ? [...shared.jobs.values()].filter(j => ['queued', 'running'].includes(j?.state) && !j.background) : [];
     const kinds = active.map(j => j.kind);
     const blockers = maintenanceBlockers(kinds, { appRunning: !!shared?.appRunning, restarting: !!doc.xrbPanelRestarting });
     const now = kinds.some(kind => kind === 'host-rebuild' || kind === 'web-build');

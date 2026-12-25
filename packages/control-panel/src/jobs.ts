@@ -59,6 +59,8 @@ export interface Job {
   progress?: JobProgress | null;
   /** While queued: the title of the job it waits for (it starts by itself when that one ends). */
   waitingFor?: string | null;
+  /** Started by the panel's own background keeper, not by a person: it gives way to every person's job. */
+  background?: boolean;
   lines: string[];
 }
 
@@ -373,7 +375,8 @@ export class JobRunner extends EventEmitter {
       this.recordMaintenance(job);
       this.emit('change', job);
       this.emit('end', job);
-      if (job.state !== 'done') this.failDependents(job);
+      // A background job cancelled for a person's action is no failed output: the person's job prepares what it needs.
+      if (job.state !== 'done' && !job.background) this.failDependents(job);
       this.pump();
     })();
   }
@@ -389,7 +392,7 @@ export class JobRunner extends EventEmitter {
     this.recordMaintenance(job);
     this.emit('change', job);
     this.emit('end', job);
-    if (state === 'failed') this.failDependents(job);
+    if (state === 'failed' && !job.background) this.failDependents(job);
   }
 
   private failDependents(ended: Job): void {
@@ -405,7 +408,8 @@ export class JobRunner extends EventEmitter {
     const ahead: Job[] = [...this.running()];
     for (const job of this.jobs.filter(j => j.state === 'queued')) {
       const work = this.work.get(job.id);
-      const blocker = ahead.find(other => conflictWith(job.kind, job.projectId, other));
+      // A person's job never starts beside background work: it waits for the background job to end (it was cancelled).
+      const blocker = ahead.find(other => conflictWith(job.kind, job.projectId, other) || (other.background && !job.background));
       if (!blocker && work?.ready) { this.launch(job); ahead.push(job); continue; }
       const waitingFor = blocker ? blocker.title : null;
       if (job.waitingFor !== waitingFor) {
@@ -431,14 +435,21 @@ export class JobRunner extends EventEmitter {
     operation: JobOperation | null = null,
     publication: JobPublication | null = null,
     release: JobRelease | null = null,
-    options: { key?: string } = {},
+    options: { key?: string; background?: boolean } = {},
   ): Job {
     const key = options.key ?? `${kind}\0${projectId ?? ''}\0${title}`;
     // A kind that refuses to queue refuses a repeat too: a second Update is refused, never merged into the first.
     const same = isQueueableJob(kind) ? this.duplicateOf(key) : undefined;
     if (same) return same;
-    const blockers = this.active().filter(j => conflictWith(kind, projectId, j));
-    const refusing = blockers.find(j => !isQueueableJob(kind) || !isQueueableJob(j.kind));
+    const background = options.background === true;
+    // Background work never refuses or delays a person's job: it is told to stop and the job queues behind its end.
+    // A background job is the opposite: it starts only beside nothing a person started.
+    if (background) {
+      const person = this.active().find(j => !j.background);
+      if (person) throw new JobRefused(`${person.title} is ${person.state}: background work waits for it`);
+    } else this.cancelBackground();
+    const blockers = this.active().filter(j => j.background && !background || conflictWith(kind, projectId, j));
+    const refusing = blockers.find(j => !j.background && (!isQueueableJob(kind) || !isQueueableJob(j.kind)));
     if (refusing) throw new JobRefused(conflictWith(kind, projectId, refusing)!);
     const admission = this.beforeStart();
     const queued = !!admission || blockers.length > 0;
@@ -446,6 +457,7 @@ export class JobRunner extends EventEmitter {
     const job: Job = {
       id: this.nextId++, kind, projectId, title, state: queued ? 'queued' : 'running', queuedMs: queued ? now : null, waitingFor: blockers[0]?.title ?? null,
       startedMs: now, endedMs: null, exitCode: null, error: null, operation, publication, release: release ? { ...release } : null, result: null, lines: [],
+      ...(background ? { background: true } : {}),
     };
     let progressChangedMs = 0, progressTimer: NodeJS.Timeout | undefined;
     // The latest progress always reaches pages: a throttled one is sent when its interval ends, unless the job has.
@@ -497,6 +509,17 @@ export class JobRunner extends EventEmitter {
       if (job.state === 'queued') this.pump();
     });
     return job;
+  }
+
+  /**
+   * Asks every active background job to stop; resolves once each has ended (or after `timeoutMs`, so a stuck process
+   * never holds a person's action). A queued background job ends at once.
+   */
+  cancelBackground(timeoutMs = 0): Promise<void> {
+    const jobs = this.active().filter(j => j.background);
+    for (const job of jobs) { try { this.cancel(job.id); } catch { /* ended meanwhile */ } }
+    if (!timeoutMs) return Promise.resolve();
+    return Promise.race([Promise.all(jobs.map(job => this.wait(job))).then(() => {}), new Promise<void>(resolve => setTimeout(resolve, timeoutMs).unref())]);
   }
 
   /** Stops a running cancellable job: its current process tree ends and the job becomes cancelled. */
