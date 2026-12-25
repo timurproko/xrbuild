@@ -715,6 +715,16 @@ startup reads settle (`page-loading.js`); when the browser supports a same-origi
 frame and **Reloading** status visible until then, without a fade. If the browser skips the transition or the view
 still is not ready after 20 seconds, the replacement shows a loading message without a dialog. This only applies to
 reloads the panel initiates; it does not intercept the browser’s Refresh command.
+While the product menu is open (or an item is hovered or focused), the panel also loads the sections a click would open (Apps,
+Hands, Cameras and Debug, other than the page in view, at most four) out of sight with a speculation rule
+(`ui/features/shell/section-prerender.js`), so the click shows a page that is already drawn. The rule is dropped 15 seconds after
+the menu closes, and the pages are loaded again after a write in the page in view (not the Hands session's status posts or log
+lines) and when more than 30 seconds old at the next open. A page loaded this way holds its side effects until it is shown:
+`ui/design-system/theme.js` makes it hold writes and start `setInterval` timers only at `prerenderingchange`, and code that opens
+an event stream, calls the Hands session routes or repeats reads waits on `whenShown` (`ui/shared/prerender.js`). New page code
+that starts such work must do the same; plain reads may run. Where Chrome does not prerender (the setting off, DevTools
+attached to the page, memory pressure) a click loads the section as before. `test/section-prerender-browser.test.ts` records what hidden pages
+request through a proxy, with Chrome reaching the page through its tab so prerendering stays on.
 A restart that would stop a running app still asks first. A long-lived front keeps the public loopback port and forwards
 HTTP, event streams and WebSocket upgrades to a private worker, preserving the public Host and Origin checks. A
 replacement scans plugin declarations without constructing services while the old worker serves. The front holds new

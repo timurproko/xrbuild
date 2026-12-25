@@ -384,11 +384,14 @@ export async function mountDebugBoard(root, { fetch: request = globalThis.fetch,
     client.setPaused(!!live?.paused);
     if (changed && store) renderLibrary();
   };
-  const source = events ?? new EventSource('/api/events');
   const onRun = (e) => follow(JSON.parse(e.data));
-  source.addEventListener('run', onRun);
   const onPlugins = () => { void loadSources().catch(error => { if (!disposed) notify(`Could not refresh the widget library: ${error.message}`, 'warn'); }); };
-  source.addEventListener('plugins-changed', onPlugins);
+  // A page the browser loaded out of sight opens its own stream only once shown, so it holds no connection and follows no run before.
+  let source = events;
+  const listen = () => { source.addEventListener('run', onRun); source.addEventListener('plugins-changed', onPlugins); };
+  if (source) listen();
+  else if (doc.prerendering) doc.addEventListener('prerenderingchange', () => { if (disposed) return; source = new EventSource('/api/events'); listen(); }, { once: true });
+  else { source = new EventSource('/api/events'); listen(); }
   doc.defaultView?.addEventListener('focus', onPlugins);
   const status = await api('GET', '/api/debug');
   shortcut = status.shortcut ?? shortcut;
@@ -398,10 +401,10 @@ export async function mountDebugBoard(root, { fetch: request = globalThis.fetch,
   return () => {
     disposed = true;
     board.removeEventListener('dragover', paletteOver); board.removeEventListener('drop', paletteDrop);
-    source.removeEventListener('run', onRun);
-    source.removeEventListener('plugins-changed', onPlugins);
+    source?.removeEventListener('run', onRun);
+    source?.removeEventListener('plugins-changed', onPlugins);
     doc.defaultView?.removeEventListener('focus', onPlugins);
-    if (!events) source.close();
+    if (!events) source?.close();
     stopDeclarations(); presetUI.dispose(); stopOverlay();
     for (const cleanup of widthCleanups) cleanup();
     for (const card of mounted) card.dispose();

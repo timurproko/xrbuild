@@ -1,4 +1,5 @@
 import { pageLoading } from '../features/shell/page-loading.js';
+import { whenShown } from '../shared/prerender.js';
 import { IDLE_RATE, headerRateText, headerRateTone } from '../features/apps/header-rates.js';
 import { handsActivity } from '../features/hands/hands-activity.js';
 import { toast, closeToast, listenForToasts } from '../design-system/enhancers/toast.js';
@@ -468,19 +469,28 @@ const liveControls = mountHandsLiveControls({ session, view, load: () => request
     patchAnimation(patch) { const shown = currentHandsPage().animation; if (Object.entries(patch).some(([name, value]) => shown[name] !== value)) updateHandsPage({ animation: { ...shown, ...patch } }); } },
   onTracking: tracking => { if (tracking?.text === displayTracking?.text && tracking?.tone === displayTracking?.tone) return; displayTracking = tracking; renderDisplayChoices(); } });
 export const handsPage = { get view() { return view; }, get snapshot() { return snapshot; }, recorder, session, recordingFormat, request };
-const events = new EventSource('/api/events');
-listenForToasts(events);
-// The console (status bar) shares this page's event stream, and opens on Hands lines here (see console.js sourcePreset).
-document.xrbConsole?.useEvents(events);
-document.xrbConsole?.configure({ sourcePreset: ['hands'] });
-events.addEventListener('hands-changed', () => { profileGeneration++; void session.refreshProfile().catch(() => {}); void load(); presetsMenu?.refresh(); });
-events.addEventListener('plugins-changed', () => { void load(); });
-events.addEventListener('run', () => { void load(); });
 // A newer read retires an older one, so a poll must never start while a read is still in flight: when the read takes
 // longer than the interval, every answer would be discarded and the page would never receive its data.
 let reading = 0;
 const pollLoad = () => { reading++; return load().finally(() => { reading--; }); };
 const deliveryTimer = setInterval(() => { if (!writes && !reading) void pollLoad(); }, 1000);
+// A page the browser loaded out of sight (shared/prerender.js) opens its event stream only once shown: until then it
+// reads, but listens to nothing and holds no connection.
+let events = null;
+const loadedHidden = document.prerendering;
+document.xrbConsole?.configure({ sourcePreset: ['hands'] });
+void whenShown().then(() => {
+  if (disposed) return;
+  events = new EventSource('/api/events');
+  listenForToasts(events);
+  // The console (status bar) shares this page's event stream, and opens on Hands lines here (see console.js sourcePreset).
+  document.xrbConsole?.useEvents(events);
+  events.addEventListener('hands-changed', () => { profileGeneration++; void session.refreshProfile().catch(() => {}); void load(); presetsMenu?.refresh(); });
+  events.addEventListener('plugins-changed', () => { void load(); });
+  events.addEventListener('run', () => { void load(); });
+  // What the page read while hidden may be older than the change that sent the person here.
+  if (loadedHidden && !reading) void pollLoad();
+});
 addEventListener('beforeunload', event => { if (sourceEdit || sourceBusy) { event.preventDefault(); event.returnValue = ''; } });
 // Opened from an app's Settings (gear beside Hands): edit that app's preset. The choice becomes the Hands selection
 // once, then the address loses the parameter so a reload does not switch again.
@@ -495,7 +505,7 @@ addEventListener('beforeunload', event => { if (sourceEdit || sourceBusy) { even
     const url = new URL(location.href); url.searchParams.delete('preset'); history.replaceState(null, '', url);
   }
 }
-addEventListener('pagehide', () => { disposed = true; readGeneration++; clearInterval(deliveryTimer); events.close(); liveControls.dispose(); session.dispose(); recorder.dispose(); adjustments?.dispose(); correction.dispose(); constraints.dispose(); postprocessing.dispose(); presetsMenu?.dispose(); navigation?.(); disposeShell(); view?.dispose(); }, { once: true });
+addEventListener('pagehide', () => { disposed = true; readGeneration++; clearInterval(deliveryTimer); events?.close(); liveControls.dispose(); session.dispose(); recorder.dispose(); adjustments?.dispose(); correction.dispose(); constraints.dispose(); postprocessing.dispose(); presetsMenu?.dispose(); navigation?.(); disposeShell(); view?.dispose(); }, { once: true });
 void pollLoad();
 await firstDrawn;
 void pageLoading.finish();

@@ -1,4 +1,5 @@
 import { setRunButtonLabel, setPauseButton, setRunStatus, lifecycleStatusLabel } from '../../design-system/design-system.js';
+import { whenShown } from '../../shared/prerender.js';
 import { followStartedJobInPlace, reserveJobProgress } from '../console/rebuild-dialog.js';
 
 /** Explicit background diagnostics only. Never reads or launches the Apps selection. */
@@ -6,7 +7,8 @@ export function mountDebugRun(root, { notify = () => {}, fetch: request = global
   const button = document.getElementById('debug-start-stop'), badge = document.getElementById('debug-live-state'), pause = button.parentElement.querySelector('[data-run-pause]');
   let state = null, pending = null, disposed = false, revision = 0, stopRequested = false;
   const stopOnLeave = () => {
-    if (stopRequested || !(state?.owned || pending === 'starting')) return;
+    // A page loaded out of sight that the browser discards never showed the session it read; it must not stop it.
+    if (document.prerendering || stopRequested || !(state?.owned || pending === 'starting')) return;
     stopRequested = true;
     // This endpoint owns only debug:background and refuses ordinary runs; keepalive survives navigation.
     void request('/api/debug/session/stop',{method:'POST',headers:{'content-type':'application/json'},body:'{}',keepalive:true}).catch(()=>{});
@@ -50,10 +52,18 @@ export function mountDebugRun(root, { notify = () => {}, fetch: request = global
     catch (error) { if (!disposed) notify(error.message, 'warn'); }
     finally { await refresh().catch(error => { if (!disposed) notify(error.message, 'warn'); }); pending = null; render(); }
   };
-  const events = new EventSource('/api/events');
   const onSession = event => { revision++; state = JSON.parse(event.data); render(); };
   const onRun = () => { void refresh().catch(error => { if (!disposed) notify(error.message, 'warn'); }); };
-  events.addEventListener('debug-session', onSession); events.addEventListener('run', onRun);
+  // The stream opens once the page is shown (see shared/prerender.js); the first read below does not wait.
+  let events = null;
+  const loadedHidden = document.prerendering;
+  void whenShown().then(() => {
+    if (disposed) return;
+    events = new EventSource('/api/events');
+    events.addEventListener('debug-session', onSession); events.addEventListener('run', onRun);
+    // The session may have changed since the hidden page read it.
+    if (loadedHidden) onFocus();
+  });
   const onFocus = () => { void refresh().catch(error => { if (!disposed) notify(error.message, 'warn'); }); };
   const togglePause = async () => {
     if (!pause || pause.disabled || !state) return;
@@ -66,5 +76,5 @@ export function mountDebugRun(root, { notify = () => {}, fetch: request = global
   pause?.addEventListener('click', togglePause);
   addEventListener('focus', onFocus); button.addEventListener('click', action);
   render(); onFocus();
-  return () => { stopOnLeave(); disposed = true; document.removeEventListener('visibilitychange',onVisibility); events.close(); removeEventListener('focus', onFocus); button.removeEventListener('click', action); pause?.removeEventListener('click', togglePause); };
+  return () => { stopOnLeave(); disposed = true; document.removeEventListener('visibilitychange',onVisibility); events?.close(); removeEventListener('focus', onFocus); button.removeEventListener('click', action); pause?.removeEventListener('click', togglePause); };
 }

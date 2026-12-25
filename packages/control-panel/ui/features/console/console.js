@@ -7,6 +7,7 @@
 // those items the bar shows, saved in this browser. Every chip group filters the same way: nothing
 // selected shows everything; selected chips show only their items (OR within a group, AND across groups).
 // The console owns the jobs store; a page (Apps) passes its own Map so both read and write one set of jobs.
+import { whenShown } from '../../shared/prerender.js';
 import { requireConsoleViews } from './console-views.js';
 import { jobLogCopyHandler, readJobLog } from '../../design-system/enhancers/job-log.js';
 import { createConsoleDebug, DEBUG_IDLE_TEXT } from './console-debug.js';
@@ -589,7 +590,8 @@ export function mountConsole(doc = document, { barView = null, origin = location
   }
   win.addEventListener('pagehide', () => { if (own) { own.close(); } });
   win.addEventListener('pageshow', (event) => { if (event.persisted && own) connect(); });
-  void pageReady.then(() => { if (!disposed) connect(); });
+  // The stream also waits for a page loaded out of sight to be shown, so a prerendered page holds no connection.
+  void pageReady.then(() => whenShown(doc)).then(() => { if (!disposed) connect(); });
 
   // ---- start ------------------------------------------------------------------------------------------------------
   if (read(CONSOLE_KEYS.open) === '1') openDrawer(); else applyHeight(height);
