@@ -1,16 +1,16 @@
-// The alert is plain markup the panel's views repeat; the stylesheet draws it.
+import { Alert } from '/design-system/components/index.ts';
 import { definePage } from '../library.ts';
 
 export default definePage({
   description: 'A boxed line that warns about or reports a problem.',
   usedIn: 'Run warning, Calibration',
   variants: [
-    { label: 'Warning', plain: true, node: <div className="warning">Warning message.</div> },
-    { label: 'Error', plain: true, node: <div className="xrb-error-banner">Error banner.</div> },
+    { label: 'Warning', node: <Alert>Warning message.</Alert> },
+    { label: 'Error', node: <Alert tone="error">Error banner.</Alert> },
   ],
   usage: {
-    import: "import '/design-system/design-system.js';",
-    code: '<div class="xrb-error-banner">Error banner.</div>',
-    live: <div className="xrb-error-banner">Could not save.</div>,
+    import: "import { Alert } from '/design-system/components/index.ts';",
+    code: '<Alert tone="error">Could not save.</Alert>',
+    live: <Alert tone="error">Could not save.</Alert>,
   },
 });

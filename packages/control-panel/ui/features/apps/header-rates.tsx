@@ -1,7 +1,7 @@
 import { createRootMount } from '../../shared/mount.tsx';
 import { panelStore } from '../../state/panel-store.ts';
 import { useStore } from '../../state/store.ts';
-import { iconSvg } from '../../design-system/design-system.js';
+import { Stat } from '../../design-system/components/index.ts';
 import type { HeaderRatesModel } from '../../state/models/page-view-models.ts';
 
 // The dock is not a data-react-root: its page's enhancers still reach the rate chips' tooltips.
@@ -12,8 +12,8 @@ function HeaderRates() {
   if (!model) return null;
   const { page, hands } = model;
   return <>
-    <span className={`stat ${page.tone}`} data-stat="page" data-tooltip={page.tooltip}><span className="stat-icon" aria-hidden="true" dangerouslySetInnerHTML={{ __html: iconSvg('screen') }} /><b>{page.value}</b><small>fps</small></span>
-    {hands ? <span className={`stat ${hands.tone}`} data-stat="hands" data-tooltip={hands.tooltip}><span className="stat-icon" aria-hidden="true" dangerouslySetInnerHTML={{ __html: iconSvg('hand') }} /><b>{hands.value}</b><small>fps</small></span> : null}
+    <Stat tone={page.tone} icon="screen" value={page.value} unit="fps" data-stat="page" data-tooltip={page.tooltip} />
+    {hands ? <Stat tone={hands.tone} icon="hand" value={hands.value} unit="fps" data-stat="hands" data-tooltip={hands.tooltip} /> : null}
   </>;
 }
 

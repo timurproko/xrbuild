@@ -7,7 +7,7 @@ export default definePage({
   variants: [
     { label: 'Filled', node: <Field label="Filled range"><Slider id="example-range" name="sample-range" min={0} max={100} step={1} defaultValue={40} /></Field> },
     { label: 'Plain', plain: true, node: <label className="xrb-field-label">Plain range<input id="example-range-plain" type="range" min="0" max="100" defaultValue="40" /></label> },
-    { label: 'Hue', plain: true, node: <label className="xrb-field-label">Color range<input id="example-range-hue" className="xrb-range xrb-hue" type="range" min="0" max="359" defaultValue="180" /></label> },
+    { label: 'Hue', node: <Field label="Color range"><Slider hue id="example-range-hue" name="sample-range-hue" min={0} max={359} step={1} defaultValue={180} /></Field> },
     { label: 'Disabled', node: <Field label="Disabled range"><Slider name="sample-range-disabled" min={0} max={100} step={1} defaultValue={40} disabled /></Field> },
   ],
   usage: {

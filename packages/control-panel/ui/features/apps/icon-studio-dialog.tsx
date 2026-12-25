@@ -1,4 +1,5 @@
 import { drawInto } from '../../shared/draw.tsx';
+import { Spinner } from '../../design-system/components/index.ts';
 import { Dialog } from '../../design-system/composites/index.ts';
 
 export function mountIconStudioDialog(dialog: HTMLElement) {
@@ -9,7 +10,7 @@ export function mountIconStudioDialog(dialog: HTMLElement) {
       <span className="label studio-thumb-label">Thumbnail preview</span>
       <div className="studio-live" id="studio-live"><iframe id="studio-frame" title="Render preview"></iframe>
         <canvas id="studio-image" className="studio-image" width="512" height="512" aria-label="The chosen image, framed for the icon" hidden></canvas>
-        <div id="studio-msg" className="studio-msg" hidden><span className="xrb-spinner xrb-spinner-accent" aria-hidden="true"></span><span className="text"></span>
+        <div id="studio-msg" className="studio-msg" hidden><Spinner accent /><span className="text"></span>
           <button type="button" id="studio-play" className="primary" hidden>Play here</button>
           <button type="button" id="studio-pick" hidden>Choose PNG…</button><input type="file" id="studio-file" accept="image/png" hidden />
         </div>
