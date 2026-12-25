@@ -38,7 +38,7 @@ A saved Smoothing choice at settings version 2 SHALL open at version 3 with Stea
 
 ### Requirement: Smoothing predicts from an estimated velocity
 
-Smoothing SHALL estimate each hand's palm pose and velocity and its finger directions at each pose's capture time, with measurement noise that grows with the hand's speed and outlier rejection by innovation. A draw SHALL carry the estimate to its sample time by the Prediction share of the time since capture, limited by the estimate's uncertainty. Meshes SHALL read only the chain's final skeleton.
+Smoothing SHALL estimate each hand's palm pose and velocity and its finger directions at each pose's capture time, with measurement noise that grows with the hand's speed and outlier rejection by innovation. A draw SHALL carry the estimate to its sample time from its capture to the draw and on by Prediction's share of the display lead, limited by the estimate's uncertainty and never shorter than the late-pose window for a moving hand. Meshes SHALL read only the chain's final skeleton.
 
 #### Scenario: Replay of a recorded wrist
 - **WHEN** the recorded wrist timelines of the PC's check run through Smoothing at Prediction 100%

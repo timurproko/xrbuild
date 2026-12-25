@@ -2,7 +2,7 @@
 // far outside what it expects ("measurement noise that grows with speed", "outlier rejection by innovation").
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { newCov, reach, update, wristNoiseM } from '../src/hand-correction-estimator.ts';
+import { certainty, newCov, reach, update, wristNoiseM } from '../src/hand-correction-estimator.ts';
 
 test('wrist noise follows the residuals measured per speed bin on the PC', () => {
   // [speed m/s at the bin, measured residual range mm]
@@ -26,4 +26,12 @@ test('the look-ahead stops where the predicted position is no longer certain to 
   const limited = reach(cov, q, 1, .008);
   assert.ok(limited > .03 && limited < .3, `${(limited * 1000).toFixed(0)} ms`);
   assert.equal(reach(cov, q, 0, .008), 0);
+});
+
+// Intent: "the estimate's uncertainty limits" the guess ahead, so a still hand's noisy velocity must not be carried on (the stability bench's still jitter).
+test('a rate within its own uncertainty is mostly dropped and one several times it passes whole', () => {
+  const cov = { p00: 1e-6, p01: 0, p11: .02 ** 2 };
+  assert.ok(certainty([.01, 0, 0], cov, 2.5) < .02, 'a 1 cm/s rate with 2 cm/s of uncertainty');
+  assert.ok(certainty([.5, 0, 0], cov, 2.5) > .98, 'a 0.5 m/s rate');
+  assert.equal(certainty([0, 0, 0], { p00: 0, p01: 0, p11: 0 }, 2.5), 0);
 });

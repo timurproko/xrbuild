@@ -6,11 +6,9 @@ import { fileURLToPath } from 'node:url';
 import pose from '../src/hand-correction-pose.ts';
 import type { CorrectionReadouts } from '../src/hand-correction-readouts.ts';
 import { correctionCaptureInput, correctionProcessOutput, correctionSampleOutput } from '../src/hand-correction.ts';
-import { wristSteps } from '../../../tools/pc-checks/pc-checks.mjs';
 import { readHandsRecording } from './recording.ts';
 
 type V3 = [number, number, number];
-const here = (path: string) => fileURLToPath(new URL(path, import.meta.url));
 
 export interface Timeline {
   hand: number;
@@ -19,9 +17,9 @@ export interface Timeline {
   /** draw id, sample ms, display ms */
   draws: number[][];
 }
-export const timelines = JSON.parse(readFileSync(here('../../sdk/test/data/hand-timelines-2026-12-25.json'), 'utf8')) as { off: Timeline; on: Timeline };
+export const timelines = JSON.parse(readFileSync(fileURLToPath(new URL('../../sdk/test/data/hand-timelines-2026-12-25.json', import.meta.url)), 'utf8')) as { off: Timeline; on: Timeline };
 
-const rig = readHandsRecording(here('../../sdk/test/data/rig-2026-10-08.hands')).find(f => f.hands.length)!.hands[0];
+const rig = readHandsRecording(fileURLToPath(new URL('../../sdk/test/data/rig-2026-10-08.hands', import.meta.url))).find(f => f.hands.length)!.hands[0];
 const SHAPE: V3[] = rig.keypoints.map(p => [p[0] - rig.keypoints[0][0], p[1] - rig.keypoints[0][1], p[2] - rig.keypoints[0][2]]);
 
 /** A drawn wrist in the rows the PC check reads: [17, run, draw id, hand, 0, sample ms, display ms, x, y, z in micrometres]. */
@@ -84,7 +82,41 @@ export interface Measured {
 }
 export function measure(run: Timeline, rows: Row[]): Measured {
   const drawn = residuals(rows.map(r => ({ t: r[6], p: wristM(r) })));
-  const poseRows = run.poses.map(p => [18, 0, p[0], run.hand, 0, p[1], 0, p[3], p[4], p[5]]);
-  const steps = wristSteps(rows, poseRows) as { lagMm: number; draws: number };
+  const steps = lag(run, rows);
   return { allMm: rms(drawn.map(x => x.r * 1000)), movingMm: rms(drawn.filter(x => x.speed > .3).map(x => x.r * 1000)), stillMm: rms(drawn.filter(x => x.speed < .05).map(x => x.r * 1000)), lagMm: steps.lagMm, draws: steps.draws };
+}
+
+/**
+ * The PC check's lag (wristSteps in tools/pc-checks): between consecutive draws of a hand moving over 0.3 m/s, how far the drawn
+ * wrist trails the tracker's own wrist at the display time. That path is each pose averaged with up to three poses either side
+ * within 70 ms, interpolated across gaps of at most 50 ms. A test cannot import the tool, so this repeats its definition.
+ */
+function lag(run: Timeline, rows: Row[]): { lagMm: number; draws: number } {
+  const track = [...run.poses].sort((a, b) => a[1] - b[1]);
+  const path = track.map((p, i) => {
+    const near = track.slice(Math.max(0, i - 3), i + 4).filter(q => Math.abs(q[1] - p[1]) < 70);
+    return { t: p[1], at: [0, 1, 2].map(k => near.reduce((sum, q) => sum + q[3 + k] / 1e6, 0) / near.length) };
+  });
+  const truthAt = (t: number): number[] | null => {
+    let lo = 0, hi = path.length;
+    while (lo < hi) { const m = (lo + hi) >> 1; if (path[m].t < t) lo = m + 1; else hi = m; }
+    if (path[lo]?.t === t) return path[lo].at;
+    const a = path[lo - 1], b = path[lo];
+    if (!a || !b || b.t - a.t > 50) return null;
+    const k = (t - a.t) / (b.t - a.t);
+    return [0, 1, 2].map(j => a.at[j] + (b.at[j] - a.at[j]) * k);
+  };
+  let before: { id: number; t: number; drawn: V3; truth: number[] } | null = null;
+  let draws = 0, total = 0;
+  for (const d of [...rows].sort((a, b) => a[2] - b[2])) {
+    const truth = d[6] > 0 ? truthAt(d[6]) : null;
+    const now = truth ? { id: d[2], t: d[6], drawn: wristM(d), truth } : null, from = before;
+    before = now;
+    if (!now || !from || now.id !== from.id + 1 || now.t <= from.t) continue;
+    const real = Math.hypot(now.truth[0] - from.truth[0], now.truth[1] - from.truth[1], now.truth[2] - from.truth[2]);
+    if (real / ((now.t - from.t) / 1000) < 0.3) continue;
+    draws++;
+    total += [0, 1, 2].reduce((sum, k) => sum + (now.truth[k] - now.drawn[k]) * (now.truth[k] - from.truth[k]) / real, 0);
+  }
+  return { lagMm: draws ? total / draws * 1000 : 0, draws };
 }

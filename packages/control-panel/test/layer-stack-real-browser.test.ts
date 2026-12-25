@@ -57,12 +57,12 @@ test('editing a populated format 1 Smoothing card saves the base settings as for
     await navigate(`http://127.0.0.1:${port}/hands/`, `document.body?.dataset.handsView==='ready' && !!document.querySelector('#hands-correction-root [data-correction-layer]')`);
     await evaluate(`document.querySelector('[data-tab="post"]').click()`);
     assert.equal(await evaluate(`document.querySelector('#hands-correction-root [data-mesh-field="prediction"]').value`), '40');
-    await evaluate(`(()=>{const f=document.querySelector('#hands-correction-root [data-mesh-field="prediction"]');f.value='33';f.dispatchEvent(new Event('input',{bubbles:true}));f.dispatchEvent(new Event('change',{bubbles:true}))})()`);
+    await evaluate(`(()=>{const f=document.querySelector('#hands-correction-root [data-mesh-field="prediction"]');f.value='35';f.dispatchEvent(new Event('input',{bubbles:true}));f.dispatchEvent(new Event('change',{bubbles:true}))})()`);
     await waitFor('saved as format 2', async () => (await base(workspace)).correction?.version === 2);
     await evaluate(`dispatchEvent(new Event('pagehide'))`);
   });
   // A Hands page edit never overwrites the selected preset: it lands in the base settings, and the saved format 1 preset stays as it was.
-  assert.deepEqual((await base(workspace)).correction.layers.map((l: any) => [l.key.id, l.enabled, l.settings.values.prediction]), [['experimental-refiner', true, 33]]);
+  assert.deepEqual((await base(workspace)).correction.layers.map((l: any) => [l.key.id, l.enabled, l.settings.values.prediction]), [['experimental-refiner', true, 35]]);
   assert.equal((await library(workspace)).presets[0].correction.version, 1, 'the saved preset is not rewritten');
 });
 

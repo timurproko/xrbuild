@@ -9,7 +9,7 @@ const number = (key: string, label: string, def: number, min: number, max: numbe
 export const POSE_CORRECTOR_SETTING_DECLARATIONS: readonly CorrectionSettingDeclaration[] = Object.freeze([
   number('steadiness', 'Steadiness', 1, .25, 4, .05, 'How much of the tracker\'s noise is assumed, as a multiple of what was measured. Higher holds the hand steadier and lags more.'),
   number('responsiveness', 'Responsiveness', 1, .25, 4, .05, 'How quickly the filter follows a change in the hand\'s speed. Higher follows sooner and lets more noise through.'),
-  number('prediction', 'Prediction (%)', 100, 0, 100, 5, 'Share of the delay from capture to the moment the frame lights the panel that the hand is predicted ahead. 0 draws the hand as it was captured. Prediction never reaches further than the estimate is certain.'),
+  number('prediction', 'Prediction (%)', 100, 0, 100, 5, 'Share of the display delay (from drawing a frame to it lighting the panel) that the hand is predicted ahead. 0 draws the hand where it was when the frame was drawn; 100 where it will be when the frame lights the panel. Prediction never reaches further than the estimate is certain.'),
   number('boneLengthLock', 'Bone length lock', .75, 0, 1, .05, '1 uses only the learned bone lengths; 0 follows each frame\'s measured lengths.'),
   number('palmRigidity', 'Palm rigidity', .3, 0, 1, .05, '1 uses only the learned palm shape; 0 follows each frame\'s measured palm.'),
   { key: 'outlierRejection', label: 'Outlier rejection', type: 'boolean', default: true,

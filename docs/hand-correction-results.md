@@ -23,11 +23,15 @@ Correction stays off by default. Definitions of the shared metrics are in [the s
    standard deviations has its measurement doubted, so one glitch moves the estimate a fraction of a clean pose; three in a
    row restart that estimator at the measurement. **Steadiness** multiplies the assumed noise and **Responsiveness** the
    assumed acceleration.
-5. Sampling predicts to the display time from the estimated velocity. **Prediction** is the share of the delay from capture
-   to the sample time (which already includes the measured
-   [display lead](hands.md#to-the-time-the-frame-lights-the-panel)) that the hand is carried ahead, and each quantity is
-   carried no further than its uncertainty allows: at most 8 mm of standard deviation per axis for the wrist, so a pose
-   that stopped arriving is not carried on without limit. Lengths are never re-derived from the predicted points.
+5. Sampling carries each pose on from its capture time at the estimated velocity to the draw, and on from the draw by
+   **Prediction**'s share of the [display lead](hands.md#to-the-time-the-frame-lights-the-panel), so 0% draws the hand
+   where it is when the frame is drawn and 100% where it will be when the frame lights the panel. Each quantity is carried
+   no further than its uncertainty allows (at most 8 mm of standard deviation per axis for the wrist), except that a moving
+   hand is always kept up until the next pose is half an interval overdue, the hand filter's late-pose window, so tracking
+   at 30 or 26 fps does not stop the hand between poses. A pose that stopped arriving is not carried on without limit.
+   A rate no larger than about 2.5 times its own uncertainty is mostly noise and is carried on only in part (its share
+   is v⁴ / (v⁴ + u⁴)), so a still hand is not moved by the noise of its velocity. Lengths are never re-derived from the
+   predicted points.
    **Outlier rejection** turns both gates off.
 
 All six settings appear on the Smoothing layer card in Hands and apply to the running filter without a reset. Defaults:
@@ -35,7 +39,7 @@ steadiness 1, responsiveness 1, prediction 100%, bone length lock 0.75, palm rig
 also shows three live readouts of the running layer: **Tracker noise** (the wrist's residual from a quadratic through
 the 7 poses around it), **Drawn jitter** (the same residual of the drawn wrist over the 7 draws around it) and **Lag**
 (how far the drawn wrist trails the tracker's own wrist path, counted while the hand moves over 0.3 m/s); the PC checks
-measure jitter and lag the same way. Smoothing settings version 2 dropped **Finger hinge**. Version 3 replaced **Palm
+measure lag the same way (the jitter is measured by the replay below). Smoothing settings version 2 dropped **Finger hinge**. Version 3 replaced **Palm
 steadiness** and **Finger steadiness** (Hz) with **Steadiness**, and **Prediction** (ms) with a share. A saved version 2
 choice becomes a steadiness of 1.5 Hz over the mean of its two cutoffs and a prediction of twice its milliseconds, in
 percent; a saved version 1 choice is migrated by removing Finger hinge first.
@@ -50,8 +54,8 @@ wrist the way the PC check does. At Prediction 100%:
 
 | Present | Moving jitter | Bar | Lag | Bar (shipped page filter plus 1 mm) |
 | --- | --- | --- | --- | --- |
-| Default | 4.11 mm | at most 5.4 mm | 20.8 mm | 23.0 mm (shipped 22.0 mm) |
-| Next refresh | 2.74 mm | at most 3.8 mm | 19.5 mm | 20.7 mm (shipped 19.7 mm) |
+| Default | 4.13 mm | at most 5.4 mm | 21.7 mm | 23.0 mm (shipped 22.0 mm) |
+| Next refresh | 2.84 mm | at most 3.8 mm | 20.2 mm | 20.7 mm (shipped 19.7 mm) |
 
 The shipped page filter drew 7.49 and 5.85 mm on the same timelines. The wrist is the only input the PC recorded, so the
 fingers and the palm rotation are checked by the rig-recording benchmark below and by synthetic motion, not by this replay.
@@ -69,18 +73,20 @@ Seed 12345, display lead 30 ms, drops 1/3/10, Node 24, Windows x64. The variants
 
 ## Quality (distances in mm, bone variation in percent)
 
-| Recording / metric | SDK, correction Off | Smoothing |
-| --- | --- | --- |
-| Rig still jitter | 0.291 | 0.301 |
-| Rig angle jumps | 18 | 11 |
-| Rig median bone variation | 7.7 | 3.6 |
-| Rig sideways bend over 15° (knuckle line) | 6.3 % | 6.7 % |
-| Rig still distance, worst joint group | 1.1 | 4.5 |
-| Rig display error with 30 ms lead | 4.50 | 5.81 |
-| Touch still jitter | 0.561 | 1.275 |
-| Touch angle jumps | 0 | 0 |
-| Touch sideways bend over 15° (knuckle line) | 7.1 % | 6.9 % |
-| Touch still distance, worst joint group | 2.3 | 3.5 |
+| Recording / metric | Provider | SDK, correction Off | Smoothing before (One Euro) | Smoothing now |
+| --- | --- | --- | --- | --- |
+| Rig still jitter | 0.478 | 0.313 | 0.301 | 0.727 |
+| Rig angle jumps | 4 | 3 | 11 | 9 |
+| Rig median bone variation | 7.4 | 7.5 | 3.6 | 3.6 |
+| Rig display lag with 30 ms lead (RMS) | 6.18 | 4.58 | 5.81 | 5.86 |
+| Touch still jitter | 1.332 | 0.773 | 1.275 | 1.983 |
+| Touch angle jumps | 0 | 0 | 0 | 0 |
+| Touch display lag with 30 ms lead (RMS) | 1.73 | 2.08 | not measured | 2.59 |
+
+The columns of the old engine are from the previous version of this page (the bench's display metric was then called display
+error). The new engine's palm and finger estimators are tuned only on this bench: with Prediction 0 the rig's still jitter is
+0.639 mm, so most of the 0.43 mm increase over the old engine's 0.301 mm is the estimators passing the provider's noise
+through where One Euro smoothed a still hand hard, and 0.09 mm is the look-ahead. Steadiness 2 trades that for lag.
 
 Smoothing no longer straightens the fingers, so its sideways fraction is the provider's. Before version 2 the engine's
 default hinge cost about 1.3 mm of display error at a 30 ms lead (7.13 mm against 5.81 mm) and brought sideways bend
@@ -90,8 +96,8 @@ to 0.4 %; that work now belongs to Constraints, which also acts after Off.
 
 The plan set numeric targets before the engine existed. Four are not met, and the numbers above are the honest result:
 
-- **Still jitter** is 0.301 mm on the rig against 0.29 mm. Without prediction it is 0.282 mm.
-- **Display error at 30 ms lead** is 5.81 mm against 5.5 mm.
+- **Still jitter** on the rig is 0.727 mm (0.639 without prediction) against the plan's 0.29 mm and the old engine's 0.301 mm: the new engine is steadier while the hand moves (the replay above) and noisier while it is still.
+- **Display lag at 30 ms lead** is 5.86 mm on the rig, level with the old engine's 5.81 mm.
 - **Bone length lock 1 and palm rigidity 0.7** were planned as defaults. On the rig they put joints 5.6 to 11 mm from the
   provider and tripled jitter, because the provider's own bone lengths vary by 3 to 5 mm and the shared learner is biased
   toward its high-water mark. The defaults are 0.75 and 0.3 instead.

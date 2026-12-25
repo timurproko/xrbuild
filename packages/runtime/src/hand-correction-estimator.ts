@@ -35,7 +35,7 @@ export function predictCov(c: Cov, dt: number, q: number): Cov {
   return { p00: c.p00 + 2 * dt * c.p01 + dt * dt * c.p11 + q * dt ** 3 / 3, p01: c.p01 + dt * c.p11 + q * dt * dt / 2, p11: c.p11 + q * dt };
 }
 
-/** How many standard deviations an innovation may be before its measurement is doubted (3 axes: 99.97% of clean ones are inside). */
+/** How many standard deviations an innovation may be before its measurement is doubted (the RMS over 3 axes, so a clean innovation passes up to a chi-square of 108). */
 const GATE_SIGMA = 6;
 
 export interface Update {
@@ -60,6 +60,16 @@ export function update(c: Cov, dt: number, q: number, r: number, nu: readonly nu
   if (gate && sigmas > GATE_SIGMA) used = r * (sigmas / GATE_SIGMA) ** 2;
   const S = p.p00 + used, k0 = p.p00 / S, k1 = p.p01 / S;
   return { doubted: gate && sigmas > GATE_SIGMA, k0, k1, cov: { p00: (1 - k0) * p.p00, p01: (1 - k0) * p.p01, p11: p.p11 - k1 * p.p01 }, sigmas };
+}
+
+/**
+ * The share of an estimated rate that is signal: a rate no larger than its own uncertainty (`k` standard deviations over the
+ * three axes) is mostly noise, and extrapolating it only moves a still hand. A rate several times its uncertainty passes whole; the fourth power makes the change from one to the other quick enough that
+ * a hand moving at 0.3 m/s is not held back.
+ */
+export function certainty(rate: readonly [number, number, number], c: Cov, k: number): number {
+  const v2 = rate[0] ** 2 + rate[1] ** 2 + rate[2] ** 2, u2 = 3 * k * k * Math.max(c.p11, 0);
+  return v2 + u2 > 0 ? v2 * v2 / (v2 * v2 + u2 * u2) : 0;
 }
 
 /**

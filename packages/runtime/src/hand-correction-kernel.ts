@@ -9,7 +9,7 @@
 import { learnBoneLengths, type LengthLearning } from './hand-bone-lengths.ts';
 import { HAND_PARENTS, HAND_SEGMENTS } from './hand-calibration.ts';
 import { rigidFit } from './hand-refiner-math.ts';
-import { newCov, noiseGrowth, perAxis, reach, update, wristNoiseM, type Cov } from './hand-correction-estimator.ts';
+import { certainty, newCov, noiseGrowth, perAxis, reach, update, wristNoiseM, type Cov } from './hand-correction-estimator.ts';
 import type { PoseCorrectorSettings } from './hand-correction-pose-settings.ts';
 
 export type V3 = [number, number, number];
@@ -56,9 +56,9 @@ const IS_FINGER_BONE = Array.from({ length: 21 }, (_, c) => FINGER_BONES.include
  * rad^2/s^3 for rotations). Q_POS is the value that, with the measured tracker noise, makes the replay of the Dec 25
  * timelines steadiest at no more lag than the old page filter (hand-correction-replay.test.ts).
  */
-const T = Object.freeze({ Q_POS: .05, Q_ROT: 20, Q_DIR: 40, ROT_ARM_M: .05, FINGER_NOISE_RAD: .012, SHAPE_REST_HZ: 1.5, SHAPE_LEARN_S: 1.315,
+const T = Object.freeze({ Q_POS: .05, Q_ROT: 20, Q_DIR: 10, ROT_ARM_M: .05, FINGER_NOISE_RAD: .012, SHAPE_REST_HZ: 1.5, SHAPE_LEARN_S: 1.315,
   START_SPEED: .5, START_TURN: 3, START_DIR_TURN: 10, RESEED_AFTER: 3,
-  CAP_POS_M: .008, CAP_ROT_RAD: .1, CAP_DIR_RAD: .25,
+  KEEP_UP_SPEED: .1, RATE_SIGMAS: 2.5, CAP_POS_M: .008, CAP_ROT_RAD: .1, CAP_DIR_RAD: .25,
   MIN_BONE_M: .003, LENGTH_HZ: 3.36, PBD_PASSES: 4, PALM_OUTLIER_M: .03, LENGTH_JUMP_M: .02, ROOT_MOBILITY: .35 });
 
 /** Rigid palm body: the wrist and the five finger roots. */
@@ -196,16 +196,18 @@ export function poseStep(m: PoseMeasurement, previous: PoseState | null, s: Pose
 }
 
 /**
- * The displayed pose predicted `leadMs` past capture; the caller limits the look-ahead. Bone lengths come from the learned
+ * The displayed pose predicted `leadMs` past capture, carried at least `keepUpMs` and otherwise no further than the estimate is certain of. Bone lengths come from the learned
  * lengths only (blended with this frame's measured length by the lock), never from the predicted points, so prediction
  * cannot stretch a finger.
  */
-export function poseJoints(st: PoseState, leadMs: number, s: PoseCorrectorSettings): V3[] {
+export function poseJoints(st: PoseState, leadMs: number, s: PoseCorrectorSettings, keepUpMs = 0): V3[] {
   // Each quantity is predicted at its own estimated rate, no further than its uncertainty allows (estimator.reach).
   const want = Math.max(leadMs, 0) / 1000;
-  const kp = reach(st.originCov, T.Q_POS * s.responsiveness, want, T.CAP_POS_M), kr = reach(st.rotationCov, T.Q_ROT * s.responsiveness, want, T.CAP_ROT_RAD);
-  const origin = kp > 0 ? add(st.origin, mul(st.originRate, kp)) : st.origin;
-  const rot = kr > 0 ? qnorm(qmul(qexp(mul(st.rotationRate, kr)), st.rotation)) : st.rotation;
+  // A still hand's velocity is noise, which the full keep-up would carry 100 ms or more into a visible wobble.
+  const keep = Math.hypot(...st.originRate) >= T.KEEP_UP_SPEED ? Math.min(want, Math.max(keepUpMs, 0) / 1000) : 0;
+  const kp = Math.max(keep, reach(st.originCov, T.Q_POS * s.responsiveness, want, T.CAP_POS_M)), kr = Math.max(keep, reach(st.rotationCov, T.Q_ROT * s.responsiveness, want, T.CAP_ROT_RAD));
+  const origin = kp > 0 ? add(st.origin, mul(st.originRate, kp * certainty(st.originRate, st.originCov, T.RATE_SIGMAS))) : st.origin;
+  const rot = kr > 0 ? qnorm(qmul(qexp(mul(st.rotationRate, kr * certainty(st.rotationRate, st.rotationCov, T.RATE_SIGMAS))), st.rotation)) : st.rotation;
   const out: V3[] = Array.from({ length: 21 }, () => [0, 0, 0] as V3);
   PALM.forEach((j, i) => {
     const local = add(mul(st.learnedShape[i], s.palmRigidity), mul(st.shape[i], 1 - s.palmRigidity));
@@ -213,8 +215,8 @@ export function poseJoints(st: PoseState, leadMs: number, s: PoseCorrectorSettin
   });
   // Unconstrained chain: filtered directions at the lengths measured now, so it still follows the tracked joints.
   FINGER_BONES.forEach((c, i) => {
-    const kd = reach(st.dirCov[c], T.Q_DIR * s.responsiveness, want, T.CAP_DIR_RAD);
-    const local = kd > 0 ? unit(rotateBy(mul(st.dirRates[c], kd), st.dirs[c])) : st.dirs[c];
+    const kd = Math.max(keep, reach(st.dirCov[c], T.Q_DIR * s.responsiveness, want, T.CAP_DIR_RAD));
+    const local = kd > 0 ? unit(rotateBy(mul(st.dirRates[c], kd * certainty(st.dirRates[c], st.dirCov[c], T.RATE_SIGMAS)), st.dirs[c])) : st.dirs[c];
     out[c] = add(out[HAND_PARENTS[c]], mul(qrot(rot, local), st.followedLength[i]));
   });
   // Lengths: move joints the least that makes each bone its target length. The root joint is pinned to the palm,

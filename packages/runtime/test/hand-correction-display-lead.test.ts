@@ -48,14 +48,24 @@ test('Smoothing at a 69 ms display lead draws a hand moving at 1 m/s where it is
   for (const e of errors) assert.ok(Math.abs(e) < 0.003, `${(e * 1000).toFixed(2)} mm from where the hand is`);
 });
 
+// Intent: the uncertainty limit must not stop a hand between poses at slower tracking (the hand filter's late-pose window keeps it up).
+test('Smoothing at a 69 ms display lead keeps a 1 m/s hand within 3 mm of where it is across a pose interval at 30 and 26 fps', () => {
+  for (const [fps, delayMs] of [[30, 40], [26, 61]]) {
+    const interval = 1000 / fps;
+    const errors = sweep(fps, delayMs, LEAD_MS, [0, interval / 2, interval - 1]);
+    console.log(`Smoothing at ${fps} fps, ${delayMs} ms late, ${LEAD_MS} ms lead, wrist error at the panel: ${mm(errors)} mm`);
+    for (const e of errors) assert.ok(Math.abs(e) < 0.003, `${fps} fps: ${(e * 1000).toFixed(2)} mm from where the hand is`);
+  }
+});
+
 // Intent: prediction never reaches further than the estimate is certain (the corrective skeleton filter's bar).
 test('Smoothing carries a hand on only as far as the estimate is certain, however old the newest pose is', () => {
   // The newest pose is 300 ms old at the panel, far past what a 1 m/s hand's estimate knows: the drawn wrist rests where the
-  // limit puts it, between 50 and 150 ms of motion past the pose's capture, not at the hand's real place 300 ms on.
+  // limit puts it, between 50 and 160 ms of motion past the pose's capture (the late-pose window: delay plus 1.5 intervals plus the lead past 8 ms), not at the hand's real place 300 ms on.
   for (const [fps, delayMs] of [[60, 25], [30, 40]]) {
     const [late] = sweep(fps, delayMs, LEAD_MS, [300 - delayMs - LEAD_MS]);
     const aheadMs = 300 + late * 1000;
-    assert.ok(aheadMs >= 50 && aheadMs <= 150, `${fps} fps: carried ${aheadMs.toFixed(0)} ms past the pose`);
+    assert.ok(aheadMs >= 50 && aheadMs <= 160, `${fps} fps: carried ${aheadMs.toFixed(0)} ms past the pose`);
   }
 });
 
