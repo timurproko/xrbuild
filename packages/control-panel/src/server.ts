@@ -3,6 +3,7 @@
 // projects in the user's workspace (projects/<section>/<project>): settings, web and package builds, runs on the
 // display, live status and debug views. Start: start.vbs (no console) or `pnpm panel`.
 import { uiRevision } from './ui-revision.ts';
+import { IMMUTABLE_CACHE, revisionRoute, revisionedDocument } from './ui-revision-path.ts';
 import { frontSupervisor, handleFrontLifetime, hiddenNodeInvocation } from './panel-front-lifecycle.ts';
 export { silentRestartInvocation } from './panel-front-lifecycle.ts';
 import { pluginEnvironment } from './plugin-api-location.ts';
@@ -19,7 +20,7 @@ import { defaultIcon } from '@xr-build/app-icon';
 import { DEFAULT_PORT, log, openLog, panelPort, PANEL_DIR, projectsDir, projectsFromArgs, REPO, shortcutWorkspace, WORKSPACE, workspaceDir, workspaceSelection } from './env.ts';
 import { retireOldRunPresets } from './portable-run-store.ts';
 import { isUiModule, serveUiModule, serveVendorModule } from './ui-modules.ts';
-import { type AssetWatcher, checkRequest, EventHub, HttpError, readBody, readJson, sendJson, serveStatic, watchAssets } from './http.ts';
+import { type AssetWatcher, checkRequest, EventHub, HttpError, readBody, readJson, resolveServedFile, sendJson, serveStatic, watchAssets } from './http.ts';
 import {
   ARCHIVE,
   defaultEntry,
@@ -467,9 +468,40 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
     finally { if (autoRouteWork === work) autoRouteWork = null; }
   }
 
+  const currentUiRevision = () => uiRevision(uiDir, [...servedOutsideUi(core), ...panel.extensions.browserFiles()]);
+  // The files /rev/ serves. Panel extensions load after a page may have started, and their files are not served from /rev/, so
+  // counting them here would turn the revision a page was given into a missing one mid-load.
+  const servedRevision = () => uiRevision(uiDir, servedOutsideUi(core));
+  // A page loads about 200 files within a moment; walking every file's stamp for each would cost more than the cache saves.
+  // A page's document always reads the revision fresh, so only a file edited within this window of its page loading is judged against the older value.
+  let recentRevision: { value: string; at: number } | null = null;
+  const revisionForAssets = () => {
+    const now = Date.now();
+    if (!recentRevision || now - recentRevision.at > 300) recentRevision = { value: servedRevision(), at: now };
+    return recentRevision.value;
+  };
+  /** Sends a document from the ui folder with its links to panel files under the current revision path; documents are never cached. */
+  function sendUiDocument(res: ServerResponse, html: string): void {
+    recentRevision = { value: servedRevision(), at: Date.now() };
+    res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' });
+    res.end(revisionedDocument(html, recentRevision.value));
+  }
+  async function serveUiHtml(res: ServerResponse, urlPath: string): Promise<void> {
+    sendUiDocument(res, await fs.readFile(resolveServedFile(uiDir, urlPath).file, 'utf8'));
+  }
+
   async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
     const method = req.method ?? 'GET';
     const url = new URL(req.url ?? '/', `http://127.0.0.1:${port}`);
+    // Files under /rev/<revision>/ are the ordinary routes below with immutable caching. A path of another revision is gone:
+    // answering it with the current files would let the browser keep them under the old name.
+    const revised = revisionRoute(url.pathname);
+    if (url.pathname.startsWith('/rev/') && !revised) throw new HttpError(404, 'not found');
+    if (revised) {
+      if (method !== 'GET' || revised.revision !== revisionForAssets()) throw new HttpError(404, 'This page was loaded from files that have changed; reload it');
+      url.pathname = revised.path;
+    }
+    const fileCache = revised ? IMMUTABLE_CACHE : 'no-store';
     const report = method === 'POST' && url.pathname === '/api/app-rendering';
     const reject = checkRequest(report ? 'GET' : method, req.headers, port);
     if (reject) throw new HttpError(403, reject);
@@ -567,7 +599,7 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
     if (method === 'GET' && url.pathname === '/charts/index.js') {
       // The shared chart library: dependency-free browser modules, served as they are.
       const source = await fs.readFile(path.join(core, 'packages', 'charts', 'src', 'index.js'));
-      res.writeHead(200, { 'content-type': 'text/javascript; charset=utf-8', 'cache-control': 'no-store', 'Access-Control-Allow-Origin': '*' });
+      res.writeHead(200, { 'content-type': 'text/javascript; charset=utf-8', 'cache-control': fileCache, 'Access-Control-Allow-Origin': '*' });
       res.end(source);
       return;
     }
@@ -666,14 +698,14 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
       // Fixed core viewer dependencies, including the WebGL module's relative dependency on three.core.js.
       const require = createRequire(path.join(core, 'packages', 'runtime', 'package.json'));
       return url.pathname === '/vendor/OrbitControls.js'
-        ? serveStatic(res, path.dirname(require.resolve('three/addons/controls/OrbitControls.js')), 'OrbitControls.js')
-        : serveStatic(res, path.dirname(require.resolve('three')), path.posix.basename(url.pathname));
+        ? serveStatic(res, path.dirname(require.resolve('three/addons/controls/OrbitControls.js')), 'OrbitControls.js', fileCache)
+        : serveStatic(res, path.dirname(require.resolve('three')), path.posix.basename(url.pathname), fileCache);
     }
-    if (method === 'GET' && parts[0] === 'vendor' && parts.length === 2 && await serveVendorModule(res, parts[1]!)) return;
+    if (method === 'GET' && parts[0] === 'vendor' && parts.length === 2 && await serveVendorModule(res, parts[1]!, fileCache)) return;
     const sdkModule = parts.slice(1).join('/');
     if (method === 'GET' && parts[0] === 'sdk' && SDK_MODULES.has(sdkModule)) {
       const body = await sdkModuleSource(core, sdkModule);
-      res.writeHead(200, { 'content-type': 'text/javascript; charset=utf-8', 'cache-control': 'no-store' });
+      res.writeHead(200, { 'content-type': 'text/javascript; charset=utf-8', 'cache-control': fileCache });
       res.end(body);
       return;
     }
@@ -681,23 +713,23 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
       if (url.pathname === '/calibration/') {
         if (!['GET', 'HEAD'].includes(method)) throw new HttpError(405, 'method not allowed');
         if (method === 'HEAD') { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }); res.end(); return; }
-        return serveStatic(res, uiDir, 'pages/calibration.html');
+        return serveUiHtml(res, 'pages/calibration.html');
       }
       if (url.pathname === '/debug/') {
         if (!['GET', 'HEAD'].includes(method)) throw new HttpError(405, 'method not allowed');
         if (method === 'HEAD') { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }); res.end(); return; }
-        return serveStatic(res, uiDir, 'pages/debug.html');
+        return serveUiHtml(res, 'pages/debug.html');
       }
       if (url.pathname === '/hands/') {
         if (!['GET', 'HEAD'].includes(method)) throw new HttpError(405, 'method not allowed');
         if (method === 'HEAD') { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }); res.end(); return; }
-        return serveStatic(res, uiDir, 'pages/hands.html');
+        return serveUiHtml(res, 'pages/hands.html');
       }
       if (['/design', '/design/', '/design-system.html'].includes(url.pathname)) {
         if (!['GET','HEAD'].includes(method)) throw new HttpError(405, 'method not allowed');
         if (url.pathname !== '/design') { res.writeHead(302, {location:`/design${url.search}`, 'cache-control':'no-store'}); res.end(); return; }
         if (method === 'HEAD') { res.writeHead(200, {'content-type':'text/html; charset=utf-8'}); res.end(); return; }
-        return serveStatic(res, uiDir, 'gallery/design-system.html');
+        return serveUiHtml(res, 'gallery/design-system.html');
       }
       if (['/', '/plugins', '/plugins/', '/settings', '/settings/'].includes(url.pathname)) {
         if (method !== 'GET') throw new HttpError(405, 'method not allowed');
@@ -711,9 +743,7 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
           const frame = page === 'plugins' ? 'plugins-manager' : 'global-settings';
           html = html.replace(new RegExp(`(<main id="${frame}"[^>]*?) hidden>`), '$1>');
         }
-        res.setHeader('content-type', 'text/html; charset=utf-8');
-        res.setHeader('cache-control', 'no-cache');
-        res.end(html);
+        sendUiDocument(res, html);
         return;
       }
       if (url.pathname.endsWith('/') || parts[0]?.startsWith('__')) {
@@ -726,8 +756,9 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
       // The documented page and plugin UI import `/toast.js`; the file now lives with the design-system enhancers. A redirect
       // (not a copy) makes the module's own relative imports resolve from its real folder.
       if (url.pathname === '/toast.js') { res.writeHead(302, { location: '/design-system/enhancers/toast.js' }); res.end(); return; }
-      if (isUiModule(url.pathname)) return serveUiModule(res, uiDir, url.pathname);
-      return serveStatic(res, uiDir, url.pathname);
+      if (isUiModule(url.pathname)) return serveUiModule(res, uiDir, url.pathname, fileCache);
+      if (/\.html?$/i.test(url.pathname)) return serveUiHtml(res, url.pathname);
+      return serveStatic(res, uiDir, url.pathname, fileCache);
     }
 
     const api = parts.slice(1).map(decodeURIComponent);
@@ -740,7 +771,7 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
       throw new HttpError(409, 'Update is disabled for an isolated development snapshot. Stop this panel and rerun the development command with --refresh.');
     if (is('GET', 'ping')) return sendJson(res, 200, { app: APP_NAME, repo: core, workspace, projects, pid: opts.frontPid ?? process.pid, instanceId: panel.instanceId, restartPreparing: panel.restartPreparing, restarting: panel.restartPending, restartFailure: panel.warmRestartFailure, updateActivation: panel.updateActivation(),
       // ready: the first plugin discovery settled, so a page loaded now is not slowed by it. uiRevision: what the page's files are.
-      ready: panel.pluginDiscoveryReady(), uiRevision: uiRevision(uiDir, [...servedOutsideUi(core), ...panel.extensions.browserFiles()]) });
+      ready: panel.pluginDiscoveryReady(), uiRevision: currentUiRevision() });
     // Only the separate preparation server serves this probe. A running panel has no preparation to report.
     if (is('GET', 'preparing')) throw new HttpError(404, 'no route GET /api/preparing');
     // The shared header polls this in-memory snapshot, without log or plugin access.

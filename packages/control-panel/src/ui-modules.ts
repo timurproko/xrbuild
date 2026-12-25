@@ -20,7 +20,7 @@ const transformed = new Map<string, Transformed>();
  * Serves `urlPath` (percent-encoded, as serveStatic takes it) from `root` as JavaScript. The result is kept per path
  * and reused while the file's modification time and size stay the same, so an edit shows on the next request.
  */
-export async function serveUiModule(res: ServerResponse, root: string, urlPath: string): Promise<void> {
+export async function serveUiModule(res: ServerResponse, root: string, urlPath: string, cacheControl = 'no-store'): Promise<void> {
   const { file, rel, stat } = resolveServedFile(root, urlPath);
   let entry = transformed.get(file);
   if (!entry || entry.mtimeMs !== stat.mtimeMs || entry.size !== stat.size) {
@@ -36,7 +36,7 @@ export async function serveUiModule(res: ServerResponse, root: string, urlPath: 
     }
     transformed.set(file, entry);
   }
-  res.writeHead(200, { 'content-type': JAVASCRIPT, 'cache-control': 'no-store' });
+  res.writeHead(200, { 'content-type': JAVASCRIPT, 'cache-control': cacheControl });
   res.end(entry.code);
 }
 
@@ -78,11 +78,11 @@ function bundleVendor(): Promise<Map<string, string>> {
 }
 
 /** Serves a bundled React module from /vendor/ (a name the import map in ui/pages/index.html lists, or the bundle's shared chunk); false for any other name. */
-export async function serveVendorModule(res: ServerResponse, name: string): Promise<boolean> {
+export async function serveVendorModule(res: ServerResponse, name: string, cacheControl = 'no-store'): Promise<boolean> {
   if (!/^[\w.-]+\.js$/.test(name)) return false;
   const text = (await bundleVendor()).get(name);
   if (text === undefined) return false;
-  res.writeHead(200, { 'content-type': JAVASCRIPT, 'cache-control': 'no-store' });
+  res.writeHead(200, { 'content-type': JAVASCRIPT, 'cache-control': cacheControl });
   res.end(text);
   return true;
 }
