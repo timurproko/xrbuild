@@ -8,7 +8,7 @@ const reactScopes = ({ scopes: Object.fromEntries(['/design-system/', '/features
 export function previewNoticesDocument(html: string): string {
   const existing = /<script type="importmap">([\s\S]*?)<\/script>/.exec(html);
   const mapped = existing
-    ? html.replace(existing[0], () => { const map = JSON.parse(existing[1]!) as { scopes?: object }; return `<script type="importmap">${JSON.stringify({ ...map, scopes: { ...map.scopes, ...reactScopes.scopes } })}</script>`; })
+    ? html.replace(existing[0], () => { let map: { scopes?: object }; try { map = JSON.parse(existing[1]!); } catch { return existing[0]; } return `<script type="importmap">${JSON.stringify({ ...map, scopes: { ...map.scopes, ...reactScopes.scopes } })}</script>`; })
     : html;
   const bootstrap = `${existing ? '' : `<script type="importmap">${JSON.stringify(reactScopes)}</script>`}<script>document.addEventListener('app-runtime-notice',event=>{
     const detail=event.detail;if(!detail||typeof detail.message!=='string')return;

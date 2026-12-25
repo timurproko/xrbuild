@@ -1231,3 +1231,7 @@ button.ds-secondary-tab[aria-selected="true"]:is(:hover, :focus-visible):not(:di
 .ds-controller-map.is-lineless .ds-controller-half, .ds-controller-map.is-lineless .ds-controller-half[data-hand="right"] { grid-template-columns: minmax(0, 1fr); grid-template-areas: "label" "figure" "callouts"; }
 .ds-controller-map.is-lineless .ds-controller-half[data-hand="right"] > .ds-section-label { text-align: left; }
 .ds-controller-map.is-lineless .ds-controller-art { max-width: 160px; }
+
+/* The version rows of the app's version menu; the Design page draws the same rows. */
+[data-version-bump] { display: flex; align-items: center; justify-content: space-between; gap: var(--ds-space-24); }
+[data-version-bump] .version-next { color: var(--ds-text-secondary); font-variant-numeric: tabular-nums; }

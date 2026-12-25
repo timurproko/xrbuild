@@ -8,7 +8,6 @@ import { ScreenRows } from '/features/hands/fullscreen-screens-view.tsx';
 import { definePage } from '../library.ts';
 
 const still = { position: 'static' } as const;
-const bump = { display: 'flex', justifyContent: 'space-between', gap: 16 } as const;
 
 function Pointer() {
   const [at, setAt] = useState<{ x: number; y: number } | null>(null);

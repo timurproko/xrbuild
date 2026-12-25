@@ -33,6 +33,9 @@ test('preview bootstrap precedes app modules and standalone runtime retains its 
   const merged = JSON.parse(/<script type="importmap">([\s\S]*?)<\/script>/.exec(withMap)![1]!);
   assert.equal(merged.imports.three, '/three.js');
   assert.equal(merged.scopes['/design-system/'].react, '/vendor/react.js');
+  const broken = '<html><head><script type="importmap">{not json</script></head></html>';
+  assert.doesNotThrow(() => previewNoticesDocument(broken), 'an app whose import map is invalid keeps its document, as the browser only ignores the map');
+  assert.ok(previewNoticesDocument(broken).includes('{not json'));
   const nodes: any[] = [];
   const document = Object.assign(new EventTarget(), {
     createElement: () => ({ style: {}, setAttribute() {}, remove() { nodes.splice(nodes.indexOf(this), 1); } }),
