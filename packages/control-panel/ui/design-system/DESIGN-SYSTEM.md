@@ -125,13 +125,23 @@ Pages may draw parts of the panel with React (see `docs/ui-components.md`, "Reac
 | `Checkbox`, `Radio` | | checked, unchecked, disabled; the whole row is the target |
 | `Switch` | On and Off words (default), `sides` (with `reversed`), `bare` | checked, unchecked, disabled; controlled or uncontrolled |
 | `NumberInput` | `size` md, sm | `invalid`, disabled; steppers named "Increase <label>" |
-| `Slider` | | disabled; arrow, Home, End and Page keys natively |
+| `Slider` | `hue` draws the rainbow track and is never filled | disabled; arrow, Home, End and Page keys natively |
 | `NumberSlider` | optional `unit`; controlled with `value` and `onChange(number)` or uncontrolled | disabled, `invalid`; one grid class, `xrb-number-slider` |
 | `ColorField` | | disabled, `error` |
 | `CompactFields`, `packFields` | two or three fields to a column; `packFields` groups each run of switches and steppers | wraps the last field when the column is too narrow |
 | `Badge` | `tone` neutral, none, ok, warn (also `busy`), err, rebuild, live, run | |
 | `Separator` | `orientation` horizontal, vertical | decorative or announced |
 | `Tooltip`, `tip` | | |
+| `Toggle` | `variant` pill (default) or plain; `compact` | checked, disabled, `busy` (spinner in place of the checkbox); `tooltip`; the label takes `className`, the checkbox the rest |
+| `Segmented`, `SegmentedButton` | `fill` stretches the buttons | `selected` (`aria-pressed`), disabled; `label` names the group |
+| `FilterChip` | `label` or a coloured indicator; `tone` warn, error or a source's own word | `pressed`; the count keeps room for its widest digits |
+| `Spinner`, `BusyMark` | `size` md, sm; `accent` | `label` announces it as a status, otherwise it is decorative; `BusyMark` follows a busy button |
+| `Alert` | `tone` warning (default) or error | the error banner hides itself while empty |
+| `Disclosure` | | closed, `open`; `summary` is the line that opens it |
+| `Stat` | `tone` good, warn, bad; optional `icon` | draw it inside `.stats-dock` |
+| `CodeBlock` | `variant` code or log; `area` fixes a short height | `copy` adds the copy action in the corner |
+| `Log`, `LogEntry` | `level` warn or err tints the line | `count` from 2 shows `×n`; `badge` names the source |
+| `Media` | | `empty` shows the no-feed words over the stage |
 | `Text`, `Help` | `variant` body, label, help, mono; `tone` default, muted, error | |
 
 `Field` and `Glyph` sit beside them. Each has its own library page (Button, Icon button, Field, Input, Select, Checkbox, Switch, Slider, Tabs, Badge, Stack and the rest) showing every variant, size and state above.
@@ -156,10 +166,10 @@ Two helpers sit beside the folder because they touch browser storage and the DOM
 
 A primitive reads only semantic tokens (`--xrb-*`) through the stylesheet and never imports a store, feature, controller or page; `test/design-system-boundary.test.ts` fails on such an import. A number with its slider is one grid class, `xrb-number-slider`; the older `cursor-scale-row` and `app-setting-range-row` classes stay on the markup because scripts and tests find a row by them.
 
-A subtree marked `data-react-root` is skipped by `installIcons`, `installTooltips`, `installTabs`, `enhanceSelects`, `installNumberSteppers` and `enhanceHelpText`; `data-react-island` inside it opts back in, and `data-react-enhance` on a tab strip asks `installTabs` for the sliding underline and card-height animation, and for tab reordering: it sets `draggable` on the tabs, moves them and fires `xrb-tabs-reordered`, which the component that draws the strip redraws on. The design gallery cases **Runtime and Application cards (React)** and **Workflow card (React)** show each Runtime, Application and workflow state. Runtime and Application share `FoldingTabControls` and `useFoldingTabs`; they keep their own saved order, selection and fold state. On collapse the first label stays in place while the rest reveal left to right, unless reduced motion is enabled.
+A subtree marked `data-react-root` is skipped by `installIcons`, `installTooltips`, `installTabs`, `enhanceSelects`, `installNumberSteppers` and `enhanceHelpText`; `data-react-island` inside it opts back in, and `data-react-enhance` on a tab strip asks `installTabs` for the sliding underline and card-height animation, and for tab reordering: it sets `draggable` on the tabs, moves them and fires `xrb-tabs-reordered`, which the component that draws the strip redraws on. The Design library pages **Settings card** and **Workflow card** show each Runtime, Application and workflow state. Runtime and Application share `FoldingTabControls` and `useFoldingTabs`; they keep their own saved order, selection and fold state. On collapse the first label stays in place while the rest reveal left to right, unless reduced motion is enabled.
 
 ## React composites
 
-The composites in `ui/design-system/composites/` build on the primitives above: `Dialog`, `ProgressDialog`/`ProgressStatus`, `FormField`/`PropertyField`, `Menu`/`MenuItem`/`MenuLink`/`Popover`, `SearchField`, `EmptyState` and `NameEditor`. They draw the same markup, classes and data attributes, with no CSS of their own. A declared boolean setting is a switch that names On and Off; the progress dialogs order their buttons Cancel, Retry, Restart, Close and share one Autoclose setting. The Design gallery case **Composites (React)** has a state for each group. See `docs/ui-components.md`, "Composites".
+The composites in `ui/design-system/composites/` build on the primitives above: `Dialog`, `ProgressDialog`/`ProgressStatus`, `FormField`/`PropertyField`, `Menu`/`MenuItem`/`MenuLink`/`Popover`, `SearchField`, `EmptyState` and `NameEditor`. They draw the same markup, classes and data attributes, with no CSS of their own. A declared boolean setting is a switch that names On and Off; the progress dialogs order their buttons Cancel, Retry, Restart, Close and share one Autoclose setting. The Design library has a page for each composite, such as **Dialog**, **Progress dialog**, **Menu**, **Search** and **Name editor**. See `docs/ui-components.md`, "Composites".
 
 The Hands page is built from these parts as one React root (`ui/features/hands/page.tsx`, state in `ui/state/hands-page-store.ts`); its dropdowns are hidden inputs beside a button, its colour pickers are `Swatch`, and its Retry and Use saved blocks are `Recovery`. See `docs/ui-components.md`.

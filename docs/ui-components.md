@@ -125,7 +125,8 @@ How React and the existing scripts share a page:
   keyboard focus, so `showSettings` gives it back to the same control, with a text field's caret, when the card still shows the same
   app and platform: a redraw can land between a person's click into a field and their first key.
 - Keep DOM ids, classes and data attributes. Delegated listeners in `app.js` and the design system read them.
-- Tab strips, cards, folding sections, list rows and page layouts come from `ui/design-system/components/` (`Tabs`, `Card`, `Collapsible`, `Item`, `Stack`, `Flex`, `Grid`, `Panel`, `Section`, `Header`, `Sidebar`, `Toolbar`, `ScrollArea`, `SplitPane`, `ResizablePanel`); a view keeps no copy of them. A remembered fold or tab uses `useStoredFlag` or `useStoredValue` (`ui/shared/storage.ts`), and a view that draws into a host element uses `createRootMount` (`ui/shared/mount.tsx`). The Design gallery's React blocks case shows each in its Layout group.
+- Tab strips, cards, folding sections, list rows and page layouts come from `ui/design-system/components/` (`Tabs`, `Card`, `Collapsible`, `Item`, `Stack`, `Flex`, `Grid`, `Panel`, `Section`, `Header`, `Sidebar`, `Toolbar`, `ScrollArea`, `SplitPane`, `ResizablePanel`); a view keeps no copy of them. A remembered fold or tab uses `useStoredFlag` or `useStoredValue` (`ui/shared/storage.ts`), and a view that draws into a host element uses `createRootMount` (`ui/shared/mount.tsx`). The Design library shows each on its page in the Layout group.
+- Small controls come from the same folder too: `Toggle`, `Segmented`, `FilterChip`, `Spinner` and `BusyMark`, `Alert`, `Disclosure`, `Stat`, `CodeBlock`, `Log` and `Media`, and `Slider hue`. A view keeps no raw markup copy of them; each has its own Design library page with every variant and state.
 
 ### The Hands page
 

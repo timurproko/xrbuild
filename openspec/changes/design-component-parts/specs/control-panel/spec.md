@@ -1,0 +1,13 @@
+## ADDED Requirements
+
+### Requirement: The design system draws every repeated pattern with a React component
+
+The panel SHALL draw a toggle pill, a segmented choice, a filter chip, a spinner and its busy mark, an alert, a disclosure, a rate stat, a code block with its copy action, a log and its entries, and a media stage with the design system's React components, and the Slider SHALL offer a hue variant. A view SHALL NOT keep its own markup copy of one. A component SHALL draw the ids, classes and data attributes of the markup it replaces, so the panel looks and behaves as before.
+
+#### Scenario: Dev server toggle
+- **WHEN** the Apps workflow card shows a Dev server toggle
+- **THEN** it is the `Toggle` component's compact pill, with its checkbox id, `data-run-param` and busy state unchanged
+
+#### Scenario: Library page for each component
+- **WHEN** the person opens the Toggle, Segmented, Filter chip, Spinner, Alert, Disclosure, Stat, Code block, Log, Media or Slider page
+- **THEN** every variant tile is drawn by the component, and the Slider page includes a Hue tile

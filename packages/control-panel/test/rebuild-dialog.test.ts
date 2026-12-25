@@ -96,7 +96,7 @@ test('all host rebuild entry points consume one full dialog component',async()=>
   const ui=path.resolve(import.meta.dirname,'../ui');
   const [component,navigation,app,index,system,product]=await Promise.all(['features/console/rebuild-dialog.js','features/shell/navigation.js','pages/app.js','pages/index.html','design-system/design-system.css','pages/style.css'].map(file=>/(?:^|[\/])app\.js$/.test(file)?appSource():fs.readFile(path.join(ui,file),'utf8')));
   const markup=await fs.readFile(path.join(ui,'design-system/composites/progress.tsx'),'utf8');
-  assert.match(markup,/ Autoclose on finish/);
+  assert.match(markup,/<Toggle variant="plain"[^>]*>Autoclose on finish<\/Toggle>/);
   assert.doesNotMatch(component,/data-xrb-rebuild-view|View job|onViewJob|setViewJob/);
   assert.match(markup,/data-away-safe="" \{\.\.\.\(parts\.dismiss as object\)\}>Close/);
   assert.match(markup,/<Icon name="check-circle"/);assert.match(markup,/<Icon name="error-circle"/);
