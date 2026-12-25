@@ -35,10 +35,12 @@ async function cloudflareServer(gatewayHits) {
       if (api === '/accounts') return json(res, 200, { success: true, result: [{ id: 'acc1', name: 'Studio account' }] });
       if (api === '/accounts/acc1/secrets_store/stores' && request.method === 'GET') return json(res, 200, { success: true, result: [] });
       if (api === '/accounts/acc1/secrets_store/stores') return json(res, 200, { success: true, result: { id: 'store1', name: 'default_secrets_store' } });
-      if (api === '/accounts/acc1/ai-gateway/gateways') return json(res, 200, { success: true, result: { id: request.body.id } });
+      if (api === '/accounts/acc1/ai-gateway/gateways') { seen.gatewayStore = request.body.store_id; return json(res, 200, { success: true, result: { id: request.body.id } }); }
       if (request.method === 'DELETE' && seen.failDelete) return json(res, 500, { success: false, errors: [{ message: 'delete unavailable' }] });
       if (api === '/accounts/acc1/secrets_store/stores/store1/secrets' && request.method === 'POST' && seen.failSecretsFor && request.body[0].name.includes(`_${seen.failSecretsFor}_`)) return json(res, 500, { success: false, errors: [{ message: 'secrets store unavailable' }] });
       if (api === '/accounts/acc1/secrets_store/stores/store1/secrets' && request.method === 'POST') return json(res, 200, { success: true, result: [{ id: 'secret1', name: request.body[0].name }] });
+      // The live gateway answers 400 for a provider config until it is created with the Secrets Store's id.
+      if (/\/provider_configs$/.test(api) && seen.gatewayStore !== 'store1') return json(res, 400, { success: false, errors: [{ code: 7001, message: 'Gateway does not have a Secrets Store configured.' }] });
       // The live API answers 400 "Required" for default_config when the body leaves it out.
       if (/\/provider_configs$/.test(api) && typeof request.body?.default_config !== 'boolean') return json(res, 400, { success: false, errors: [{ code: 7001, message: 'Required', path: ['body', 'default_config'] }] });
       if (/\/provider_configs$/.test(api) && seen.failConfig) return json(res, 500, { success: false, errors: [{ message: 'gateway unavailable' }] });

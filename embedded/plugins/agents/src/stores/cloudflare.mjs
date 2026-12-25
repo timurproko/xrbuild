@@ -88,7 +88,7 @@ export function cloudflareStore({ credentials, fetch: fetchImpl, persist, values
     }
     if (!gatewayId) {
       gatewayId = `agents-${crypto.randomBytes(3).toString('hex')}`;
-      await api('POST', `/accounts/${accountId}/ai-gateway/gateways`, { id: gatewayId, authentication: true, collect_logs: false, cache_ttl: 0, cache_invalidate_on_update: false, rate_limiting_interval: 0, rate_limiting_limit: 0, rate_limiting_technique: 'fixed' });
+      await api('POST', `/accounts/${accountId}/ai-gateway/gateways`, { id: gatewayId, store_id: secretsStoreId, authentication: true, collect_logs: false, cache_ttl: 0, cache_invalidate_on_update: false, rate_limiting_interval: 0, rate_limiting_limit: 0, rate_limiting_technique: 'fixed' });
     }
     await persist.write({ ...facts, accountId, accountName, gatewayId, secretsStoreId });
   }
