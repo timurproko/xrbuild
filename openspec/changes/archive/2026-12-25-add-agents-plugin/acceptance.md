@@ -16,14 +16,14 @@ The maintainer integration decision accepts these scenarios:
   "archive": "openspec/changes/archive/2026-12-25-add-agents-plugin/",
   "acceptanceManifest": "openspec/changes/archive/2026-12-25-add-agents-plugin/acceptance.md",
   "finalizedDate": "2026-12-25",
-  "specBaseSha": "313ac1df36f8dbbf5d4189aa49f3e9b956348b80",
+  "specBaseSha": "130fade0f3bdc49e32d4e1b6336f002f7fd0777b",
   "acceptanceScenarios": [
     "Provider keys never reach plugin settings, pages, logs, jobs or packages.",
     "An app with AI allowed gets answers only within its token and call limits.",
     "Switching key storage keeps or moves keys without showing them again."
   ],
   "archiveDigest": "93739c5164a1d3dfd66d3010aa779a88a01a9507d9de99f316c9b9899280d47a",
-  "specDigest": "cd328d748372e2ba12e676ff9a65d54f06b18e053c5776b138960b3b7979b5ee",
+  "specDigest": "e745ec389fcb7ce784bef7ab753a9075c6e128fb5caf0a4d476c4e24b4aa5a6f",
   "tasksDigest": "483e095a64febd3ecf2e83bfe6d67f088ac596776a4b7018ec364792d71a6c0e",
   "evidenceDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
   "knownGaps": []
