@@ -31,7 +31,7 @@ test('Build on a WebXR platform (Headset) hides MOUSE; Desktop, Station and Run 
       await evaluate(`localStorage.setItem('panel.surface', '${surface}'); Object.keys(localStorage).filter(k => (k.startsWith('panel.surfaceChoice.') || k.startsWith('panel.platformSlot.'))).forEach(k => localStorage.removeItem(k))`);
       await navigate(`${f.server.url}?project=launcher`, `!!document.querySelector('#component-settings')`);
       await evaluate(`document.querySelector('[data-id="launcher"]')?.click()`);
-      await until(`!!document.querySelector('.settings-section-tabs [role="tab"]') && !!document.querySelector('.component-settings-card + .app-settings-card')`);
+      await until(`!!document.querySelector('.settings-section-tabs [role="tab"]:not([data-tab="ai"])') && !!document.querySelector('.component-settings-card + .app-settings-card')`);
       await until(`document.querySelector('[data-surface="${surface}"]')?.getAttribute('aria-selected') === 'true'`, `the ${surface} tab is shown`);
     };
     const sections = () => evaluate(`(() => { const card = document.querySelector('.component-settings-card');

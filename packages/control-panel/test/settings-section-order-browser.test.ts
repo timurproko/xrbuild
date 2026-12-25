@@ -23,7 +23,7 @@ test('reordering the Settings tabs reorders the stacked sections; App stays sepa
     const open = async () => {
       await navigate(`${f.server.url}?project=launcher`, `!!document.querySelector('#component-settings')`);
       await evaluate(`document.querySelector('[data-id="launcher"]')?.click()`);
-      await until(`!!document.querySelector('.settings-section-tabs [role="tab"]') && !!document.querySelector('.component-settings-card + .app-settings-card') && ${runSettingsRead('launcher')}`);
+      await until(`!!document.querySelector('.settings-section-tabs [role="tab"]:not([data-tab="ai"])') && !!document.querySelector('.component-settings-card + .app-settings-card') && ${runSettingsRead('launcher')}`);
     };
     const view = () => evaluate(`(() => { const card = document.querySelector('.component-settings-card');
       const sections = [...card.querySelectorAll('#settings-sections > .component-settings-group')].filter(g => g.getClientRects().length);
