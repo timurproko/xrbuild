@@ -571,7 +571,8 @@ export class HostRunner extends EventEmitter {
       for (const link of links) this.addLog(`[panel] live core: using ${link.source} instead of ${link.folder}/ for this run`);
     }
     if (req.devHead) {
-      this.devHeadFile = path.join(await fs.mkdtemp(path.join(dataDir(), 'dev-head-')), 'head.html');
+      // One run owns the runner at a time, so one fixed file in the panel's data folder is enough.
+      this.devHeadFile = path.join(dataDir(), 'dev-head.html');
       await fs.writeFile(this.devHeadFile, req.devHead);
       env.XRB_DEV_HEAD = this.devHeadFile;
     }
@@ -863,7 +864,7 @@ export class HostRunner extends EventEmitter {
 
   private stopDev(): void {
     this.runtimeMirror?.stop(); this.runtimeMirror = null;
-    if (this.devHeadFile) { void fs.rm(path.dirname(this.devHeadFile), { recursive: true, force: true }); this.devHeadFile = null; }
+    if (this.devHeadFile) { void fs.rm(this.devHeadFile, { force: true }); this.devHeadFile = null; }
     if (this.dev?.pid && this.dev.exitCode === null) void this.kill(this.dev.pid, true);
     this.dev = null;
   }
