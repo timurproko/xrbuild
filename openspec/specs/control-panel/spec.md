@@ -776,7 +776,7 @@ Headers SHALL hold no maintenance items; Design's title is followed by its right
 
 ### Requirement: Shared thin tab and search indicators
 
-All text, activity, compact, icon and legacy tabs SHALL use one design-system rounded accent underline on the divider, 1px in whole device pixels. Search underlines SHALL use the same thickness. Selection changes SHALL animate consistently even without DOM IDs, entry and resize SHALL snap to the selected tab, and reduced motion SHALL disable transitions. Icon tab strips SHALL align their first visible icon and trailing action icon with equal optical insets, including after overflow changes.
+Text, activity, compact, icon and legacy tabs, not secondary tabs, SHALL use one rounded accent underline on the divider, 1px in whole device pixels. Search underlines SHALL use the same thickness. Selection changes SHALL animate consistently even without DOM IDs, entry and resize SHALL snap to the selected tab, and reduced motion SHALL disable transitions. Icon tab strips SHALL align their first visible icon and trailing action icon with equal optical insets, including after overflow changes.
 
 #### Scenario: Consistent underline geometry
 - **WHEN** tabs or search render on any core page
@@ -5452,3 +5452,15 @@ When Headset Controllers apply, the first Settings block SHALL contain their map
 #### Scenario: Other preset menus unchanged
 - **WHEN** standalone Hands presets are opened
 - **THEN** their Custom, Save preset and Reset to defaults behavior remains independent of controller bindings
+
+### Requirement: Secondary tabs switch the views of one section
+
+The design system SHALL offer secondary tabs for a few views of one section, such as Left and Right: ARIA tabs drawn like the status bar's console tabs, with muted labels, the chosen one on a subtle filled pill, a soft fill on hover and keyboard focus, and no underline. Their order SHALL be the owner's and never dragged. Arrow keys SHALL choose the next or previous tab, and Home and End the first or last. The design gallery SHALL show them.
+
+#### Scenario: Choose a secondary tab
+- **WHEN** the person clicks a secondary tab or moves to it with an arrow key
+- **THEN** that tab is selected on the filled pill with the primary text colour, the others are muted, and no underline shows
+
+#### Scenario: Secondary tabs keep their order
+- **WHEN** the person drags a secondary tab
+- **THEN** the tabs keep the order their owner gave
