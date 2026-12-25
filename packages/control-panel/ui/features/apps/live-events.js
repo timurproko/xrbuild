@@ -1,4 +1,5 @@
 // Apps page script: live-events.
+import { whenShown } from '../../shared/prerender.js';
 import { listenForToasts, toast, closeToast } from '../../design-system/enhancers/toast.js';
 import { pageLoading } from '../shell/page-loading.js';
 import { activity, api, buildSettings, iconSrc, legacyDiscovery, report, runSettings, statusBar } from './api.js';
@@ -251,7 +252,9 @@ void legacyDiscovery.then(() => {
 
 document.body.removeAttribute('data-xrb-scrollbar');
 
-connect();
+// A page loaded out of sight (shared/prerender.js) opens its stream once shown, then reads again what the stream would have told it.
+if (document.prerendering) void whenShown().then(() => { connect(); void Promise.all([loadProjects(), loadRun(), loadHost({ quiet: true })]).catch(report); });
+else connect();
 
 // A View job link needs the retained job map, not merely the page frame. Keep
 // the shell visible/connected while waiting, then consume the requested job once.
