@@ -141,7 +141,7 @@ test('a check that cannot reach the panel still writes its log, saying why it st
   const text = fs.readFileSync(path.join(out, logs[0]), 'utf8');
   assert.match(text, /Step 1 of 5: finding the XR Build control panel/);
   assert.match(text, new RegExp(`Stopped: No XR Build panel answers on port ${port}\\. Open that panel, then run this again\\.`));
-  assert.match(text, /The check stopped\. Send this file to the agent; it says why:/);
+  assert.match(text, new RegExp(`The check stopped: No XR Build panel answers on port ${port}\\. Open that panel, then run this again\\.\\nSend this file to the agent; it keeps everything up to the stop:\\n`));
   assert.match(stdout, /Stopped: No XR Build panel answers/);
 });
 
@@ -527,6 +527,99 @@ test('the present check starts the app with the option off, then on, and prints 
   assert.match(text, /option off, present lines: .*\[host\] present as before/);
   assert.match(text, /option on, present lines: .*\[host\] present at the next display refresh/);
   assert.doesNotMatch(text, /\bHz\b/);
+});
+
+/**
+ * A panel whose Ascendis has the Run platform `platform`. Like the real panel, it saves a platform only over the slot
+ * revision it last gave and runs only a Desktop receipt. `onRunning(poll)` may change the slot at each state read
+ * while the app runs, as the person choosing a platform in the panel would; `savesSlot` false answers 404 to a platform
+ * save, as a panel without that route does. Returns the requests it took and its slot.
+ */
+async function standInPlatformPanel(t, { platform, handState = 'running', onRunning = () => {}, savesSlot = true }) {
+  const requests = [], panel = { slot: { platform, revision: 'slot-1' } };
+  let saves = 1, phase = 'idle', polls = 0;
+  const server = http.createServer((req, res) => {
+    let body = '';
+    req.on('data', chunk => { body += chunk; });
+    req.on('end', () => {
+      const send = (value, status = 200) => { res.writeHead(status, { 'content-type': 'application/json' }); res.end(JSON.stringify(value)); };
+      if (req.method !== 'GET') requests.push({ route: `${req.method} ${req.url}`, body: body ? JSON.parse(body) : null });
+      const status = { stereo: true, eyeW: 2880, eyeH: 1620, pageFpsCap: 60, frameGovernor: false, pageFps: 60, handsHz: 23, hands: 1, handState, handText: handState === 'failed' ? 'hand models could not be loaded' : TRACKING };
+      if (req.url === '/api/ping') return send({ app: 'xrb-control-panel', repo: null, workspace: 'stand-in' });
+      if (req.url === '/api/projects') return send({ projects: [{ id: 'apps/ascendis', manifest: { name: 'Ascendis' } }] });
+      if (req.url === '/api/run/state') {
+        if (phase === 'running') onRunning(polls++);
+        return send(phase === 'idle' ? { phase, last: { projectId: 'apps/ascendis' } } : { phase, projectId: 'apps/ascendis', startedMs: Date.now(), capture: { epoch: 'e' }, status });
+      }
+      if (req.url === '/api/projects/apps/ascendis/portable-run') return send({ platform: panel.slot.platform, slotRevision: panel.slot.revision, receipt: { platform: panel.slot.platform, revision: 'r'.repeat(64) } });
+      if (req.url === '/api/projects/apps/ascendis/active-run-slot' && savesSlot) {
+        if (req.method === 'GET') return send(panel.slot);
+        const asked = JSON.parse(body);
+        if (asked.revision !== panel.slot.revision) return send({ error: 'The app\'s Run platform changed; reload before saving' }, 409);
+        panel.slot = { platform: asked.platform, revision: `slot-${++saves}` };
+        return send(panel.slot);
+      }
+      if (req.url === '/api/projects/apps/ascendis/run' && req.method === 'POST') {
+        if (JSON.parse(body).receipt?.platform !== 'desktop') return send({ error: 'Running on a headset is not supported yet. Build a package instead.' }, 409);
+        phase = 'running';
+        return send({});
+      }
+      if (req.url === '/api/run/stop') { phase = 'idle'; return send({}); }
+      if (req.url === '/api/run') return send({ log: [] });
+      send({ error: `no ${req.url}` }, 404);
+    });
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  const local = await temporaryDirectory(t, { prefix: 'pc-checks-local' }), saved = process.env.LOCALAPPDATA;
+  process.env.LOCALAPPDATA = local;
+  t.after(() => { if (saved === undefined) delete process.env.LOCALAPPDATA; else process.env.LOCALAPPDATA = saved; });
+  const out = await temporaryDirectory(t, { prefix: 'pc-checks-platform' });
+  const check = () => runCheck({ ...parseCommand(['hands', '--app', 'Ascendis', '--port', String(server.address().port), '--out', out]), seconds: 2 });
+  const log = () => fs.readFileSync(path.join(out, fs.readdirSync(out)[0]), 'utf8');
+  return { panel, requests, check, log };
+}
+const writes = requests => requests.map(({ route, body }) => body?.platform ? `${route} ${body.platform} over ${body.revision}` : body?.receipt ? `${route} on ${body.receipt.platform}` : route);
+
+// The ask: a check runs every setting it needs by itself and never asks the person to switch one. Check 10 stopped at once
+// on an Ascendis whose Run platform was Headset, telling the person to set Desktop in the panel; it now runs it on Desktop
+// and puts Headset back when it ends, whether it finished or stopped.
+test('an app whose Run platform is Headset runs on Desktop, and the check puts Headset back when it finishes or stops', async t => {
+  const finished = await standInPlatformPanel(t, { platform: 'headset' });
+  await finished.check();
+  assert.deepEqual(writes(finished.requests), [
+    'PUT /api/projects/apps/ascendis/active-run-slot desktop over slot-1',
+    'POST /api/projects/apps/ascendis/run on desktop',
+    'POST /api/run/stop',
+    'PUT /api/projects/apps/ascendis/active-run-slot headset over slot-2',
+  ]);
+  assert.equal(finished.panel.slot.platform, 'headset');
+  assert.match(finished.log(), /Ascendis's Run platform is Headset\. The check runs it on Desktop and puts Headset back when it ends\./);
+  assert.match(finished.log(), /Put Ascendis's Run platform back to Headset\./);
+
+  const stopped = await standInPlatformPanel(t, { platform: 'headset', handState: 'failed' });
+  await assert.rejects(stopped.check(), /^Error: Hand tracking failed: hand models could not be loaded\./);
+  assert.equal(stopped.panel.slot.platform, 'headset');
+  assert.match(stopped.log(), /Put Ascendis's Run platform back to Headset\./);
+});
+
+test('a Run platform chosen in the panel during the check stays as it was chosen', async t => {
+  const { panel, requests, check, log } = await standInPlatformPanel(t, { platform: 'headset', onRunning: poll => { if (poll === 0) panel.slot = { platform: 'browser', revision: 'slot-person' }; } });
+  await check();
+  assert.equal(panel.slot.platform, 'browser');
+  assert.deepEqual(writes(requests).filter(line => line.includes('active-run-slot')), [
+    'PUT /api/projects/apps/ascendis/active-run-slot desktop over slot-1',
+    'PUT /api/projects/apps/ascendis/active-run-slot headset over slot-2',
+  ]);
+  assert.match(log(), /Ascendis's Run platform was changed in the panel during the check, so the check left it at Browser\./);
+});
+
+test('a panel that does not switch the Run platform stops the check with its answer before anything runs', async t => {
+  const { requests, check, log } = await standInPlatformPanel(t, { platform: 'headset', savesSlot: false });
+  await assert.rejects(check(), /^Error: Ascendis's Run platform is Headset, and XR Build did not let the check switch it to Desktop \(PUT \/api\/projects\/apps\/ascendis\/active-run-slot answered 404: no \/api\/projects\/apps\/ascendis\/active-run-slot\)\. Set it to Desktop in the panel, then run this again\.$/);
+  assert.equal(requests.some(({ route }) => route.endsWith('/run')), false);
+  // The window ends with the reason, so it is the last thing the person reads before Enter opens Explorer.
+  assert.match(log(), /The check stopped: Ascendis's Run platform is Headset, and XR Build did not let the check switch it to Desktop .*\nSend this file to the agent; it keeps everything up to the stop:\n {2}.+pc-check-hands-\d{4}-\d{2}-\d{2}-\d{6}\.txt\n$/);
 });
 
 // The ask: bench:hands record needs the tracker's input-tracker-bench.exe, so a check that records stops before asking

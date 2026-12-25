@@ -15,8 +15,8 @@ script for a PC check.
 5. When it says **Finished**, Explorer opens with the log selected. Send that file, and any file beside it with the
    same name and a `-hand-timeline.json` ending.
 
-If something stops the check, the window says why and the log keeps everything up to that point: send the log anyway.
-The window stays open until you press a key.
+If something stops the check, the window ends with why it stopped and where the log is, and waits for Enter before it
+opens Explorer with the log selected. Send the log anyway: it keeps everything up to the stop.
 
 | No. | Check | What it does | Takes | Writes beside the script |
 |---|---|---|---|---|
@@ -31,9 +31,12 @@ The window stays open until you press a key.
 | 9 | `cameraview` | Runs the app with the camera view off for 60 s, then restarts it with the camera view on for 60 s, while you move a hand. For each it gives page fps, hand tracking fps and each camera's frames a second, then whether tracking fps with the view on stays within 5% of off and each camera gives about 60 frames a second in both | 4 min | `pc-check-cameraview-<time>.txt` |
 | 10 | `present` | Runs the app twice with **Sync render with tracking** off, each time for 60 s with the hand timeline while you move a hand: first with the host's present option off, then on. Prints the present call, present to sync, draw to paint, sample to sync, page fps, tracking fps and the share of presents made while an earlier picture was still unshown (queued ahead) and the count of display refreshes that repeated a picture for both, then a verdict | 4 min | the log and two `…-hand-timeline.json` files (`-off-`, `-on-`) |
 
-The script changes no saved settings. It closes any app XR Build is running, starts the app with its saved Run
-settings (the app's Run platform must be Desktop), and switches **Sync render with tracking**, **Eye width**,
-**Scene detail**, the camera view and, for `present`, the host's present option for that run only. `eyewidth` needs an app of your own: an app XR Build ships cannot change its Render settings. `scene` needs an app with
+The script leaves saved settings as it found them. It closes any app XR Build is running, starts the app with its saved
+Run settings for Desktop, and switches **Sync render with tracking**, **Eye width**, **Scene detail**, the camera view
+and, for `present`, the host's present option for that run only. An app whose Run platform is Headset or Browser runs on
+Desktop: the script sets its Run platform to Desktop, as choosing Desktop under **Run** does, and sets the platform back
+when the check ends, also when it stops or you press Ctrl+C or close the window. A platform you choose in the panel
+during the check stays as you chose it. `eyewidth` needs an app of your own: an app XR Build ships cannot change its Render settings. `scene` needs an app with
 a Scene detail App setting, such as Ascendis (the default for `scene`), and an app of your own too; an app without that
 setting ends the check with a message saying so. Its GPU load is the busiest GPU engine as Windows counts it (the figure
 of Debug's Machine card), read once a second; it shows as not available where Windows does not give it. The page reports
