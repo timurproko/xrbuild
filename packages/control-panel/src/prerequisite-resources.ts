@@ -259,7 +259,9 @@ export const AUDITED_SETUP_RESOURCES = Object.freeze({
   // Re-pinned (shared hover): design-system.css adds one --xrb-hover-line token to each theme block and uses it for every
   // control and menu hover border, in place of the stronger --xrb-border-hover (2727 -> 2734 markers: one --xrb-shadow-hover-ring token and the base --xrb-hover-line, which every theme reads;
   // the hover rules that now read it). No visible text, imports or URLs; setup draws no hover states from these rules.
-  'design-system.css': ['16b719accf1d26ae83798673c437f22f829dd48e21595d5102a34933db106e68', 2734, '854ae3626c6829d7d1f2cbaa978b8e445ddab4d933b2d50baba1030218265de0'],
+  // Re-pinned (design component library): design-system.css adds the compact sidebar list rules and drops the rules of five unused
+  // patterns (2734 -> 2709 markers: --xrb-* custom properties and .xrb-* classes only); no visible text, imports or URLs.
+  'design-system.css': ['46575b57a6d5888d69a059244f3b1837a3e0e72e424409f0176c2fc4ebf830ff', 2709, '0c42940aa07f1153871585e1999142c58e1fc4f3e405359b177b2e5ed35c6e3f'],
   // Settings tab alignment, drag cursors and the first Application heading change only panel rules. Setup has neither card;
   // the two added markers are the existing .xrb-tab-dragging class (89 -> 91), with no visible text, imports or URLs added.
   // The App slider row uses three columns only when a unit readout follows the slider, which drops its number-width minimum.
