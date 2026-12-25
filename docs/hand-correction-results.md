@@ -65,6 +65,7 @@ fingers and the palm rotation are checked by the rig-recording benchmark below a
 ```sh
 node packages/sdk/test/stability-bench.ts --variants packages/sdk/test/hand-correction-variants.ts --json ../pose-evidence/quality.json
 node --test packages/runtime/test/hand-correction-pose.test.ts
+node packages/sdk/test/hand-correction-cost.ts
 ```
 
 Seed 12345, display lead 30 ms, drops 1/3/10, Node 24, Windows x64. The variants run the real correction stage
@@ -98,22 +99,38 @@ to 0.4 %; that work now belongs to Constraints, which also acts after Off.
 
 ## Targets that were not met
 
-The plan set numeric targets before the engine existed. Four are not met, and the numbers above are the honest result:
+The plan set numeric targets before the engine existed. Five are not met (the cost target is in the Cost section), and the numbers above are the honest result:
 
 - **Still jitter** on the rig is 0.351 mm (0.317 at Prediction 0) against the plan's 0.29 mm and the old engine's 0.301 mm: within 0.04 mm of the SDK path's 0.313 mm, and the touch recording is steadier than it.
 - **Display lag at 30 ms lead** is 6.55 mm on the rig against the old engine's 5.81 mm and the provider's 6.18 mm: the rest damping slows the estimate by 0.7 mm there.
 - **Bone length lock 1 and palm rigidity 0.7** were planned as defaults. On the rig they put joints 5.6 to 11 mm from the
   provider and tripled jitter, because the provider's own bone lengths vary by 3 to 5 mm and the shared learner is biased
   toward its high-water mark. The defaults are 0.75 and 0.3 instead.
-- **Joint-drop recovery** for a 10-frame drop is one frame (about 17 to 21 ms) slower than Off. The other twelve
-  schedules, on both recordings, recover no slower than Off, with the three-frame fingertip schedule level at 50 ms.
+- **Joint-drop and garbage recovery** is slower than the SDK path on three of the twenty-six schedules: a 10-frame joint
+  drop recovers in 50 ms on the rig and 33.5 ms on touch (SDK path 0), and a 10-frame zero-score schedule on touch in
+  58.1 ms (SDK path 33.2). The other twenty-three recover no slower, the fingertip schedules faster (a three-frame
+  schedule in 71.0 ms on the rig and 83.5 ms on touch, against the SDK path's 217 and 117 ms).
 
 ## Cost
 
-Run through the cost harness (`packages/sdk/test/hand-refiner-cost.ts`, which restarts the stage whenever the set of hands
-changes) on the rig recording, Smoothing costs 0.52 ms mean and 1.07 ms P95 per hand per call (0.47 and 0.96 ms at
-Prediction 0). That is under the 2 ms allowance and its failure latch, which are unchanged, but over the plan's 0.1 ms
-mean target, which the One Euro engine met by a direct measurement and the estimator was not measured against directly.
+`packages/sdk/test/hand-correction-cost.ts` times the stage's whole capture call (Smoothing, then Constraints for each hand) and
+whole draw call, because the 2 ms allowance is charged per call across every hand and shared with Constraints. An
+overrun drops that frame to the raw skeleton and resets the filter, and three in a row latch Smoothing off. On the rig
+recording (5,615 frames, the one hand repeated under a second id for two hands, this PC, Node 24):
+
+| Call | Hands | Mean | P95 | P99 | Max |
+| --- | --- | --- | --- | --- | --- |
+| Capture | 1 | 0.30 ms | 0.82 ms | 1.17 ms | 1.88 ms |
+| Capture | 2 | 0.62 ms | 1.82 ms | 2.17 ms | 2.82 ms |
+| Draw | 1 | 0.06 ms | 0.16 ms | 0.24 ms | 0.84 ms |
+| Draw | 2 | 0.11 ms | 0.34 ms | 0.39 ms | 0.93 ms |
+
+A two-hand capture call exceeds the 2 ms allowance in about one frame in a hundred on this PC, and its mean is above the
+plan's 0.1 ms per hand target. The same script on the branch before this change gives 0.58 ms mean, 1.78 P95 and 2.09
+ms P99 for two hands, so the estimator adds about 5 %: the time goes to the shared bone-length learner
+(`hand-bone-lengths.ts`, a median over a 64-sample window for each of twenty bones on every frame) and to the vector
+helpers, not to the new estimators. Cutting it means changing that shared learner, which this change does not do; it is
+filed as a follow-up. The allowance and its failure latch are unchanged.
 
 ## Constraints: measured results
 
