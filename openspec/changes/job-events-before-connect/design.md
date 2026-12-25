@@ -1,0 +1,17 @@
+## Context
+
+`JobRunner` emits `change` and `line` for every job; `Panel` forwards them to every connected page as `job` (the job without its lines) and `job-line` events through `EventHub`. The console (`ui/features/console/console.js`) keeps the jobs store every page shares: it reads `/api/jobs` (each job with its last 200 lines) and then applies those events. The Apps page opens its own stream (`ui/features/apps/live-events.js`) only after its first reads, deliberately, and hands it to the console; other pages let the console open its own. An event sent between a page's jobs read and its connection, or while a dropped stream reconnects, is lost to that page. The publication status catch-up (`publicationStatus` on `/api/events`) closed the same gap for publication statuses.
+
+## Decisions
+
+1. Count job changes. `JobRunner` counts every `change` and `line` emission and records, per job, the count at its latest one. Its listener is registered in the constructor, before any other, so the count has moved before any page is told.
+2. Name the read. `/api/jobs` serves `revision`, the panel instance id and that count, read in the same tick as the list, so a change made after the list was composed is always newer than the revision the page holds.
+3. Send what changed on connect. The page passes the revision to `/api/events` as `jobs`. The panel writes one `job` event per job changed since then to that connection alone, before adding it to the hub. Such an event carries every line the job holds, as `/api/jobs/<id>` does, not only the last 200; the page takes those lines in place of its own. A revision from another panel instance (a restart) names none of the current jobs, so every job is sent.
+4. Reuse the `job` event. Every consumer already reacts to a job's state through it (the console's job listeners, Apps' dialogs and workflow card), so a job that ended in the gap is handled as if its end had been heard live. A live `job` event carries no lines, which tells the two apart.
+5. Wait for the read. The console's own stream opens once its jobs read has answered, so it can always name the read's revision. The Apps page already opens its stream after that read.
+6. A reconnection reuses the address. `EventSource` reconnects with the address it was opened with, so after a dropped stream the panel sends every job changed since the page's last jobs read: more than the page missed, never less. Setting an SSE `id` on job events, so the browser would send `Last-Event-ID`, was rejected: it adds the revision to every job line sent to every page for a case that is rare.
+7. Other alternatives were rejected. Sending only active jobs misses a job that ended in the gap. Reading the jobs again on every connection adds a read and a redraw to every page load. Connecting before the first reads takes a connection from them.
+
+## Verification
+
+An API test reads the jobs, has a running package job write a line and enter a new stage, and connects with the read's revision: the stream must carry that job whole before anything else, and a connection naming a fresh revision must carry no job event. A Chrome test holds the Apps page's event stream in the browser while a package job writes a line and changes stage, then drops the stream and holds its reconnection while the job fails: the package dialog must show the new stage and line once the stream opens, and the failure once it reconnects.

@@ -2440,6 +2440,23 @@ ${slug}`)?.catalog ?? null;
   }
 
   /**
+   * Names the job list served now; it moves with every job change and line, and with the panel instance. A page opens
+   * its event stream after its jobs read, and a dropped stream reconnects later still, so a job can change or write a
+   * line that reaches no page: the page hands back the revision its jobs were read at (see the `events` route).
+   */
+  get jobsRevision(): string {
+    return `${this.instanceId}:${this.jobs.revision}`;
+  }
+
+  /** The jobs, whole, that changed after the job list a page read at `seen` (a jobsRevision). */
+  missedJobs(seen: string): Job[] {
+    const prefix = `${this.instanceId}:`;
+    const revision = seen.startsWith(prefix) ? Number(seen.slice(prefix.length)) : NaN;
+    // A revision from another panel instance (a restart) names none of these jobs: every one is news to that page.
+    return this.jobs.changedSince(Number.isSafeInteger(revision) ? revision : -1);
+  }
+
+  /**
    * A publication's status without waiting for its publisher: a status may read remote state (seconds per
    * project), which held the whole project list. Returns the last known status, or `checking` before the first
    * one; a missing or stale entry is read in the background and announced with `publication-status`.
@@ -4371,7 +4388,7 @@ ${target.identity.slug}`;
         return true;
       }
       case 'GET jobs':
-        sendJson(res, 200, { jobs: this.jobs.list(), latestMaintenance: this.jobs.latestMaintenance() });
+        sendJson(res, 200, { jobs: this.jobs.list(), latestMaintenance: this.jobs.latestMaintenance(), revision: this.jobsRevision });
         return true;
       case 'POST jobs/clear':
         sendJson(res, 200, { removed: this.jobs.clearFinished(), jobs: this.jobs.list(), latestMaintenance: this.jobs.latestMaintenance() });

@@ -392,6 +392,8 @@ export function mountConsole(doc = document, { barView = null, origin = location
   /** Repaints Jobs (and the job lines in Logs) on the next frame; job output arrives many times a second. */
   function jobsChanged() { if (!jobsFrame) jobsFrame = win.requestAnimationFrame(() => { jobsFrame = 0; renderJobs(); renderLogs(); }); }
   let maintenance = null, clearGeneration = 0;
+  /** The jobs revision of the last jobs read: the panel sends a connecting stream each job that changed since. */
+  let jobsRevision = null;
   const rememberMaintenance = summary => { maintenance = newerMaintenance(maintenance, summary); };
   async function clearJobs() {
     try {
@@ -495,9 +497,10 @@ export function mountConsole(doc = document, { barView = null, origin = location
   const pageReady = whenPageReady(doc);
   const readJobs = async () => {
     const generation = clearGeneration;
-    const { jobs: list, latestMaintenance } = await get('/api/jobs');
+    const { jobs: list, latestMaintenance, revision } = await get('/api/jobs');
     // Clear removed the terminal rows against which a stale running snapshot would otherwise be compared.
     if (clearGeneration !== generation) return;
+    jobsRevision = revision ?? null;
     rememberMaintenance(latestMaintenance);
     for (const j of list) jobs.set(j.id, snapshotJob(j, jobs.get(j.id)));
     renderJobs(); renderLogs();
@@ -546,7 +549,8 @@ export function mountConsole(doc = document, { barView = null, origin = location
     on('job', (j) => {
       if (isMaintenanceAttempt(j)) rememberMaintenance({ id: j.id, kind: j.kind, state: j.state });
       const prev = jobs.get(j.id);
-      jobs.set(j.id, { ...j, lines: prev?.lines ?? [] });
+      // A job the panel sends whole as the stream connects (it changed since the jobs read) brings every line it holds.
+      jobs.set(j.id, { ...j, lines: Array.isArray(j.lines) ? j.lines : prev?.lines ?? [] });
       if (j.state === 'failed' && prev?.state !== 'failed') alertError();
       for (const fn of jobListeners) fn(j, prev);
       jobsChanged();
@@ -584,16 +588,19 @@ export function mountConsole(doc = document, { barView = null, origin = location
   function connect() {
     if (!events) return;
     own?.close();
-    own = new win.EventSource(new URL('/api/events', origin));
+    const url = new URL('/api/events', origin);
+    if (jobsRevision) url.searchParams.set('jobs', jobsRevision);
+    own = new win.EventSource(url);
     useEvents(own);
     own.onerror = () => { /* EventSource reconnects by itself */ };
   }
   win.addEventListener('pagehide', () => { if (own) { own.close(); } });
   win.addEventListener('pageshow', (event) => { if (event.persisted && own) connect(); });
   // The stream also waits for a page loaded out of sight to be shown, so a prerendered page holds no connection.
-  // What was sent while it waited is read again, as after a restart.
+  // What was sent while it waited is read again, as after a restart. It waits for the jobs read as well: connected
+  // before that read answers, it could not name the read's revision, and a job change between the two would be lost.
   const loadedHidden = !!doc.prerendering;
-  void pageReady.then(() => whenShown(doc)).then(() => {
+  void Promise.all([pageReady.then(() => whenShown(doc)), jobsReady.catch(() => {})]).then(() => {
     if (disposed) return;
     connect();
     // After the first reads settle: a read-again beside them would add the server's run log to the page twice.
@@ -628,6 +635,8 @@ export function mountConsole(doc = document, { barView = null, origin = location
       return latest;
     },
     jobsReady, runReady, activityReady, refreshData,
+    /** The jobs revision of the last jobs read; a page that opens its own stream names it as `jobs` (see connect). */
+    get jobsRevision() { return jobsRevision; },
     /** Starts the jobs read now; the page asks when its own content needs it before the page is shown. */
     startJobsNow: () => startJobsNow(),
     /** Lists a line this page just added to /api/activity: it can land between the first read and the stream's connection. */

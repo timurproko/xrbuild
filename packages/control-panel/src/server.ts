@@ -905,9 +905,14 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
     }
     if (is('GET', 'events')) {
       if (closing || panel.restartPending) { res.setHeader('connection', 'close'); return sendJson(res, 503, { error: 'The panel is restarting' }); }
-      // The page names the publication status revision its project list was read at (Panel.publicationStatusRevision).
-      const seen = url.searchParams.get('publicationStatus');
-      hub.attach(res, seen !== null && seen !== panel.publicationStatusRevision ? [{ type: 'publication-status', data: {} }] : []);
+      // The page names the publication status revision its project list was read at (Panel.publicationStatusRevision),
+      // and the jobs revision its job list was read at (Panel.jobsRevision).
+      const seen = url.searchParams.get('publicationStatus'), seenJobs = url.searchParams.get('jobs');
+      hub.attach(res, [
+        ...seen !== null && seen !== panel.publicationStatusRevision ? [{ type: 'publication-status', data: {} }] : [],
+        // A missed job comes whole, with its lines, which take the place of the ones the page holds.
+        ...seenJobs !== null ? panel.missedJobs(seenJobs).map(job => ({ type: 'job', data: job })) : [],
+      ]);
       hub.send('run', panel.runner.state());
       // A reloaded or reconnected page can observe an Update already waiting for idle without another request.
       const activation = panel.updateActivation();
