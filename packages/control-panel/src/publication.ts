@@ -2,6 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import type { PublicationCard } from './publishers.ts';
+import { describeInputChange, type BuildInputs } from './build-inputs.ts';
 
 export interface PublicationConfig {
   enabled: boolean;
@@ -57,7 +58,7 @@ export function highestVersion(versions: Array<string | null | undefined>): stri
 }
 /** `0.1.0` without semantic history, otherwise the next patch after the highest retained version (also after a rollback). */
 export const suggestedVersion = (versions: Array<string | null | undefined>) => { const top = highestVersion(versions); return top ? nextPatchVersion(top) : '0.1.0'; };
-export interface BuildReceipt { projectId: string; manifestMtimeMs: number; entry: string; completedMs: number; digest: string; files: number; sizeBytes: number; context?: Record<string, string> }
+export interface BuildReceipt { projectId: string; manifestMtimeMs: number; entry: string; completedMs: number; digest: string; files: number; sizeBytes: number; context?: Record<string, string>; inputs?: BuildInputs }
 const ID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const SLUG = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
 export const newPublicationId = () => randomUUID();
@@ -118,9 +119,9 @@ export async function digestTree(root: string) {
   for (const item of files) { hash.update(item.rel); hash.update('\0'); hash.update(await fs.readFile(item.file)); hash.update('\0'); sizeBytes += item.size; }
   return { digest: hash.digest('hex'), files: files.length, sizeBytes };
 }
-export async function writeBuildReceipt(workspace: string, projectId: string, manifestMtimeMs: number, entry: string, context?: Record<string, string>): Promise<BuildReceipt> {
+export async function writeBuildReceipt(workspace: string, projectId: string, manifestMtimeMs: number, entry: string, context?: Record<string, string>, inputs?: BuildInputs): Promise<BuildReceipt> {
   if (!(await fs.access(path.join(entry, 'index.html')).then(() => true, () => false))) throw new Error('successful build produced no index.html');
-  const receipt = { projectId, manifestMtimeMs, entry: path.resolve(entry), completedMs: Date.now(), ...(context ? { context } : {}), ...(await digestTree(entry)) };
+  const receipt = { projectId, manifestMtimeMs, entry: path.resolve(entry), completedMs: Date.now(), ...(context ? { context } : {}), ...(inputs ? { inputs } : {}), ...(await digestTree(entry)) };
   const file = receiptFile(workspace, projectId); await fs.mkdir(path.dirname(file), { recursive: true }); await fs.writeFile(file, JSON.stringify(receipt, null, 2) + '\n'); return receipt;
 }
 /** Whether the entry tree is still byte-for-byte the output a successful receipt recorded, whatever the manifest did since. */
@@ -131,12 +132,26 @@ export async function receiptMatchesOutput(workspace: string, projectId: string,
   const current = await digestTree(entry).catch(() => null);
   return !!current && current.digest === receipt.digest && current.files === receipt.files && current.sizeBytes === receipt.sizeBytes;
 }
-export async function verifyBuildReceipt(workspace: string, projectId: string, manifestMtimeMs: number, entry: string, context?: Record<string, string>): Promise<BuildReceipt> {
+/**
+ * Whether the build still matches what went into it. With `inputs` (the fingerprint of the app's build inputs) the receipt's
+ * own fingerprint decides, so a saved launch-only setting does not matter and an edited source does. A receipt from before
+ * fingerprints is adopted once when its entry and output still match: it is rewritten with `inputs`, and nobody rebuilds
+ * only because of the upgrade. Without `inputs` the saved time of the manifest decides, as it did.
+ */
+export async function verifyBuildReceipt(workspace: string, projectId: string, manifestMtimeMs: number, entry: string, context?: Record<string, string>, inputs?: BuildInputs): Promise<BuildReceipt> {
   let receipt: BuildReceipt;
   try { receipt = JSON.parse(await fs.readFile(receiptFile(workspace, projectId), 'utf8')); } catch { throw new Error('run Build successfully before publishing'); }
-  if (receipt.manifestMtimeMs !== manifestMtimeMs || path.resolve(receipt.entry) !== path.resolve(entry)) throw new Error('project settings changed after Build: run Build again');
+  const adopting = !!inputs && !receipt.inputs;
+  if (path.resolve(receipt.entry) !== path.resolve(entry)) throw new Error('project settings changed after Build: run Build again');
+  if (inputs && receipt.inputs) { if (receipt.inputs.digest !== inputs.digest) throw new Error(`build inputs changed (${describeInputChange(receipt.inputs, inputs)}): run Build again`); }
+  else if (!adopting && receipt.manifestMtimeMs !== manifestMtimeMs) throw new Error('project settings changed after Build: run Build again');
   if (JSON.stringify(receipt.context ?? {}) !== JSON.stringify(context ?? {})) throw new Error('build context changed after Build: run Build again');
   const current = await digestTree(entry);
   if (current.digest !== receipt.digest || current.files !== receipt.files || current.sizeBytes !== receipt.sizeBytes) throw new Error('build output changed after Build: run Build again');
+  if (adopting) {
+    receipt = { ...receipt, manifestMtimeMs, inputs };
+    const file = receiptFile(workspace, projectId), temporary = `${file}.${randomUUID()}.tmp`;
+    await fs.writeFile(temporary, JSON.stringify(receipt, null, 2) + '\n'); await fs.rename(temporary, file);
+  }
   return receipt;
 }

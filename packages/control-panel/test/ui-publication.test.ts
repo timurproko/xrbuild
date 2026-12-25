@@ -201,7 +201,7 @@ test('project fields share responsive columns and stack only at the narrow break
   assert.match(shared, /\.xrb-help\.field-error, \.xrb-dialog-caption \{ font-size: var\(--xrb-font-size-xs\); font-weight: var\(--xrb-font-weight-regular\); line-height: var\(--xrb-line-height-snug\); \}/, 'field errors retain the exact standard description typography shared with dialog captions');
   assert.doesNotMatch(shared, /\[aria-invalid="true"\][^{]*\{[^}]*var\(--xrb-error-subtle\)/, 'invalid fields do not use a red-filled background');
   assert.match(shared, /input:disabled, select:disabled, textarea:disabled, input:read-only\[aria-disabled="true"\], \.dropdown-btn:disabled \{[^}]*opacity: var\(--xrb-opacity-disabled\);/, 'disabled inputs, published read-only inputs and dropdowns share one muted look');
-  assert.match(css, /#ask-cancel, #ask-ok \{ width: 96px;/, 'confirmation actions are compact and equal-width');
+  assert.match(css, /#ask-cancel, #ask-ok \{ min-width: 96px; width: auto;[^}]*white-space: nowrap; \}/, 'confirmation actions keep a 96 px minimum and never wrap their label');
   assert.match(shared, /\.item \.xrb-icon-button:hover:not\(:disabled\)/, 'item delete icons have a visible shared hover');
   assert.match(css, /\.publication-live-link \{ flex: 0 1 auto; min-width: 0; overflow: hidden; color: inherit; text-decoration: underline;[^}]*text-overflow: ellipsis; \}/, 'a long live address shortens instead of growing the row, underlined in the title colour');
   assert.match(css, /\.publication-live-tail \{ flex: none; white-space: pre; \}/, 'the version and age are never cut');
