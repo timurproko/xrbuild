@@ -68,7 +68,7 @@ for (const action of ['rebuild', 'update'] as const) test(`${action}: delayed pr
     await until(() => browser.evaluate(`document.querySelector('[data-xrb-rebuild-cancel]')?.disabled === false`));
     const enabled = await browser.evaluate(`(()=>{const r=document.querySelector('[data-xrb-rebuild-cancel]').getBoundingClientRect();return {y:r.y,x:r.x};})()`);
     assert.equal(enabled.x, pending.x); assert.equal(enabled.y, pending.y, 'enabling Cancel must not move the footer');
-    // Before its held phase, Update runs about 90 Git processes in the two fixture checkouts, one at a time. On a busy
+    // Before its held phase, Update runs about 80 Git processes in the two fixture checkouts, one at a time. On a busy
     // Windows computer that took over 10 s, past until's bound, so only the test's own time limit bounds this wait.
     await held.wait;
     if (action === 'update') await until(() => browser.evaluate(`document.querySelector('[data-xrb-rebuild-title]').textContent.includes('(4/6)')`));
