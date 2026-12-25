@@ -248,15 +248,6 @@ export function watchStatusFields(root) {
   }
 }
 
-export async function selectControllerSchema(p, id) {
-  const input = document.querySelector(`[data-controller-settings="${CSS.escape(p.id)}"] [name="controllerMapping"]`);
-  if (!input || input.value === id) return;
-  input.value = id;
-  const form = new FormData();
-  form.set('controllerMapping', id);
-  await saveSettings(p, form, 'controllerMapping');
-}
-
 /** The app's Hands preset. Only a preset of the Hands list can be chosen: Custom values are saved as a preset first. */
 export async function saveAppHandPreset(projectId, presetId, name = '') {
   return saveRunChoice(projectId, () => shownSettings(projectId).edit(projectId, (view) => runGroupValues(view.values, 'hands', { presetId })), { name });

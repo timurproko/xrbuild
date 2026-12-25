@@ -1,6 +1,6 @@
 // The portable Run payload shared by the new preset library and app working copies: what a person chose, per Run platform.
 // Pure storage shape: nothing here reads a manifest, preference, device or library, fills a default or drops a hidden choice.
-import { isCursorScale, isCursorStyle, isQualityPreset, renderingChoiceErrors, type CursorStyle, type QualityPreset, type RenderingChoice } from '@app/runtime';
+import { isCursorScale, isCursorStyle, isQualityPreset, renderingChoiceErrors, schemaBindingsErrors, type CursorStyle, type QualityPreset, type RenderingChoice, type SchemaBindings } from '@app/runtime';
 import { GOVERNOR_TUNING, isGovernorTuning } from '../ui/shared/models/frame-governor-tuning.js';
 import { validHandPresetId } from './hand-preset-id.ts';
 import { isRunPlatform, parsePluginBlocks, plainList, plainRecord, PortableRunValueError, type PluginBlock } from './portable-run-plugins.ts';
@@ -19,6 +19,8 @@ export interface GeneralHost { monitor?: MonitorChoice; inputs?: PointerInput[];
 export interface GeneralDesktop extends GeneralHost { frameGovernor?: boolean; frameGovernorMinFps?: number; frameGovernorTargetHz?: number; frameGovernorStepFps?: number }
 /** Hand ray and Controller models stay saved whatever the inputs are. */
 export interface GeneralHeadset { inputs?: HeadsetInput[]; handRay?: boolean; controllerModels?: 'off' | 'realistic' | 'simple' }
+/** Both controllers' bindings, whole: an input a hand does not name does nothing. Absent, the app's own mapping applies. */
+export type PortableControllers = SchemaBindings;
 export interface PortableMouse { cursor?: CursorStyle; cursorScale?: number }
 export interface PortableHands { presetId: string }
 export interface PortableDebug { layoutIds: string[] }
@@ -27,7 +29,7 @@ export interface PortableRender extends RenderingChoice { preset?: QualityPreset
 export interface PortableRunValuesByPlatform {
   browser: { general?: GeneralHost; mouse?: PortableMouse; hands?: PortableHands; render?: PortableRender; plugins?: PluginBlock[] };
   desktop: { general?: GeneralDesktop & { display?: DisplayChoice }; mouse?: PortableMouse; hands?: PortableHands; debug?: PortableDebug; render?: PortableRender; plugins?: PluginBlock[] };
-  headset: { general?: GeneralHeadset; plugins?: PluginBlock[] };
+  headset: { general?: GeneralHeadset; controllers?: PortableControllers; plugins?: PluginBlock[] };
 }
 export type PortableRunValues<P extends RunPlatform = RunPlatform> = PortableRunValuesByPlatform[P];
 
@@ -71,11 +73,18 @@ const debug = required('layoutIds', (value, field) => {
 const render = group({ antialias: rendering('antialias'), ambientOcclusion: rendering('ambientOcclusion'), renderScale: rendering('renderScale'), upscale: rendering('upscale'), upscaler: rendering('upscaler'), eyeWidth: rendering('eyeWidth'), quality: rendering('quality'), preset: when(isQualityPreset) });
 const governorTuning = Object.fromEntries(GOVERNOR_TUNING.map(setting => [setting.key, when(value => isGovernorTuning(setting, value))]));
 const plugins: Field = value => { const blocks = parsePluginBlocks(value); return blocks.length ? blocks : undefined; };
+/** Both hands are stored together, so a preset carries a whole mapping and never mixes one hand with the app's other. */
+const controllers: Field = (value, field) => {
+  const source = plainRecord(value, field, ['left', 'right']);
+  if (!('left' in source) || !('right' in source) || schemaBindingsErrors(source).length) return refuse(field);
+  const hand = (side: unknown) => ({ ...plainRecord(side, field) }) as SchemaBindings['left'];
+  return { left: hand(source.left), right: hand(source.right) };
+};
 const PAYLOADS: Record<RunPlatform, Record<string, Field>> = {
   browser: { general: group(host), mouse, hands, render, plugins },
   desktop: { general: group({ display: matches(DISPLAY), ...host, frameGovernor: bool, ...governorTuning }), mouse, hands, debug, render, plugins },
   // Each field is checked on its own: an input edit never rejects or erases the saved ray or model choice.
-  headset: { general: group({ inputs: inputs('hand', 'controller'), handRay: bool, controllerModels: oneOf('off', 'realistic', 'simple') }), plugins },
+  headset: { general: group({ inputs: inputs('hand', 'controller'), handRay: bool, controllerModels: oneOf('off', 'realistic', 'simple') }), controllers, plugins },
 };
 
 /**

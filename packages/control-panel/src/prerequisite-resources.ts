@@ -282,7 +282,10 @@ export const AUDITED_SETUP_RESOURCES = Object.freeze({
   // Re-pinned (Controllers tab): style.css draws the LEFT and RIGHT headers of a controller as plain section titles, with one
   // rule that resets the band (375 -> 376 markers: the existing .xrb-section-label class in that selector). No visible text,
   // imports or URLs; setup draws no controller settings.
-  'style.css': ['2b07e7bf3045bea8cb650877556186cc358b57243631742cca0bef63b09e6839', 376, '0bed503616698a2327259a5e96b2c8f8c814f9319257f3de53d96157ff5c4bed'],
+  // Re-pinned (one Headset preset menu): the Controllers heading row that held its own presets menu goes, with its rules.
+  // Its three markers go with it (376 -> 373): the .xrb-section-label class in the heading selector and the --xrb-space-8
+  // and --xrb-font-size-md tokens. No visible text, imports or URLs; setup draws no controller settings.
+  'style.css': ['ceac6ad3e98b03b481bf5155d68995c1eec8d55c0eb4877c79af75c72e4613a0', 373, 'c3f318bb0daf47c43ba7bc79efc83f7cfa4d0f0d415b97315d21e3af695d7b78'],
   // A layer card keeps its grip on the header row: only Layers tab rules change (grip position, title style and width,
   // header wrapping order), with one empty-content row break. The same 53 markers in the same order, shifted; no visible
   // text, imports or URLs. The setup view draws no layer cards.

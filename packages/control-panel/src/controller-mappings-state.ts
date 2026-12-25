@@ -1,9 +1,9 @@
 // Controller mapping schemas: what each controller input does in a headset app, shared by every app of the workspace
-// in config/controllers/mappings.json. Shipped defaults seed editable presets; app-owned Custom mappings are hidden
-// from the shared list, like app-owned Hands values. Revisioned, locked, atomic writes preserve existing schema ids.
+// in config/controllers/mappings.json. The panel only reads this store; Headset Run presets are where it saves choices.
+// Shipped defaults are always listed, and app-owned Custom mappings are read for the apps that name them.
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { createHash, randomUUID } from 'node:crypto';
+import { createHash } from 'node:crypto';
 import { assertWritablePath } from './project-access.ts';
 import { HttpError } from './http.ts';
 import { controllerInputInfo, isCoreControllerAction, type ControllerInput, type ControllerMapping } from '@app/runtime';
@@ -67,119 +67,13 @@ export async function readControllerMappings(core: string, workspace: string): P
   catch { throw new HttpError(409, `Controller mapping store is invalid; review ${CONTROLLER_MAPPINGS_FILE}`); }
 }
 
-async function writeControllerMappings(core: string, workspace: string, revision: unknown, update: (state: ControllerMappingsState) => void): Promise<ControllerMappingsState> {
-  if (typeof revision !== 'string') throw new HttpError(400, 'Controller mapping revision required');
-  const file = path.join(workspace, CONTROLLER_MAPPINGS_FILE), lock = `${file}.lock`, temp = `${file}.${randomUUID()}.tmp`;
-  assertWritablePath(core, workspace, file); await fs.mkdir(path.dirname(file), { recursive: true });
-  const lease = await fs.open(lock, 'wx', 0o600).catch((e: NodeJS.ErrnoException) => { if (e.code === 'EEXIST') throw new HttpError(409, 'Controller mapping lock exists; verify its writer stopped before recovery'); throw e; });
-  try {
-    const state = await readControllerMappings(core, workspace);
-    if (state.revision !== revision) throw new HttpError(409, 'Controller mappings changed; reload before saving');
-    update(state);
-    let validated; try { validated = validate(state); } catch (e) { throw new HttpError(400, (e as Error).message); }
-    const content = JSON.stringify(validated, null, 2) + '\n';
-    if (Buffer.byteLength(content) > MAX_BYTES) throw new HttpError(400, 'Controller mapping store is oversized');
-    assertWritablePath(core, workspace, temp); await fs.writeFile(temp, content, { flag: 'wx', mode: 0o600 });
-    assertWritablePath(core, workspace, file); await fs.rename(temp, file);
-    return await readControllerMappings(core, workspace);
-  } finally { await fs.rm(temp, { force: true }); await lease.close(); await fs.unlink(lock); }
-}
-
-/** "Default copy", "Default copy 2", … not used by any schema. */
-function uniqueName(wanted: string, taken: Set<string>): string {
-  const base = [...wanted].slice(0, 40).join('').trim();
-  if (!taken.has(base.toLowerCase())) return base;
-  for (let n = 2; ; n++) {
-    const suffix = ` ${n}`, name = [...base].slice(0, 40 - suffix.length).join('').trimEnd() + suffix;
-    if (!taken.has(name.toLowerCase())) return name;
-  }
-}
-
-export type ControllerMappingAction = 'duplicate' | 'rename' | 'bindings' | 'reorder' | 'delete' | 'custom' | 'save' | 'reset';
-/**
- * duplicate {from, name?}; rename {name}; bindings {bindings}; reorder {order}; delete. Each needs the current
- * revision. Custom values are app-owned and never overwrite a named preset; Save is the only overwrite operation.
- */
-export async function mutateControllerMappings(core: string, workspace: string, action: ControllerMappingAction, id: string | undefined, body: Record<string, unknown>): Promise<ControllerMappingsState & { id?: string }> {
-  if (id !== undefined && !validSchemaId(id)) throw new HttpError(400, 'Invalid controller mapping schema id');
-  if (body.owner !== undefined && !validOwner(body.owner)) throw new HttpError(400, 'Invalid controller Custom owner');
-  let created: string | undefined;
-  const saved = await writeControllerMappings(core, workspace, body.revision, state => {
-    const listed = state.schemas.filter(s => s.owner === undefined);
-    const taken = new Set(listed.map(s => s.name.toLowerCase()));
-    const ownCustom = (bindings: SchemaBindings) => {
-      if (!validOwner(body.owner)) throw new HttpError(400, 'Controller Custom owner required');
-      let custom = state.schemas.find(s => s.owner === body.owner);
-      if (!custom) {
-        if (state.schemas.filter(s => s.owner !== undefined).length >= MAX_CUSTOM) throw new HttpError(400, 'Too many app Custom mappings');
-        custom = { id: `c-${randomUUID()}`, name: 'Custom', owner: body.owner, bindings: structuredClone(bindings) };
-        state.schemas.push(custom);
-      } else custom.bindings = structuredClone(bindings);
-      created = custom.id;
-    };
-    if (action === 'custom') { ownCustom(bindingsOf(body.bindings)); return; }
-    if (action === 'reset') {
-      const shipped = defaults(), kept = listed.filter(s => !isBuiltInSchemaId(s.id));
-      if (kept.some(s => shipped.some(d => d.name.toLowerCase() === s.name.toLowerCase()))) throw new HttpError(409, 'Rename the preset using a shipped default name before restoring defaults');
-      state.schemas = [...shipped, ...kept, ...state.schemas.filter(s => s.owner !== undefined)];
-      return;
-    }
-    if (action === 'save') {
-      const bindings = bindingsOf(body.bindings);
-      if (body.id !== undefined) {
-        const target = listed.find(s => s.id === body.id);
-        if (!target) throw new HttpError(404, 'Preset to save is missing');
-        target.bindings = bindings; created = target.id;
-      } else {
-        if (listed.length >= MAX_SCHEMAS) throw new HttpError(400, 'Too many controller presets');
-        const name = nameOf(body.name);
-        if (taken.has(name.toLowerCase())) throw new HttpError(400, 'Schema name is already used');
-        created = `c-${randomUUID()}`; state.schemas.push({ id: created, name, bindings });
-      }
-      return;
-    }
-    if (action === 'duplicate') {
-      if (listed.length >= MAX_SCHEMAS) throw new HttpError(400, `At most ${MAX_SCHEMAS} controller mapping schemas`);
-      const from = typeof body.from === 'string' ? state.schemas.find(s => s.id === body.from && s.owner === undefined) : undefined;
-      if (!from) throw new HttpError(404, 'The schema to duplicate is missing');
-      let name: string;
-      if (body.name !== undefined) {
-        name = nameOf(body.name);
-        if (taken.has(name.toLowerCase())) throw new HttpError(400, 'Schema name is already used');
-      } else name = uniqueName(`${from.name} copy`, taken);
-      created = `c-${randomUUID()}`;
-      state.schemas.push({ id: created, name, basedOn: from.id, bindings: { left: { ...from.bindings.left }, right: { ...from.bindings.right } } });
-      return;
-    }
-    if (action === 'reorder') {
-      const ids = listed.map(s => s.id);
-      if (!Array.isArray(body.order) || body.order.length !== ids.length || new Set(body.order).size !== ids.length || !body.order.every(entry => typeof entry === 'string' && ids.includes(entry))) throw new HttpError(400, 'Order must contain every schema exactly once');
-      state.schemas = [...(body.order as string[]).map(entry => listed.find(s => s.id === entry)!), ...state.schemas.filter(s => s.owner !== undefined)];
-      return;
-    }
-    const schema = listed.find(s => s.id === id);
-    if (!schema) throw new HttpError(404, 'Controller mapping schema is missing');
-    if (action === 'rename') {
-      const name = nameOf(body.name);
-      taken.delete(schema.name.toLowerCase());
-      if (taken.has(name.toLowerCase())) throw new HttpError(400, 'Schema name is already used');
-      schema.name = name;
-    } else if (action === 'bindings') schema.bindings = bindingsOf(body.bindings);
-    else {
-      if (body.keepValues === true) ownCustom(schema.bindings);
-      state.schemas = state.schemas.filter(s => s.id !== id);
-    }
-  });
-  return { ...saved, ...(created ? { id: created } : {}) };
-}
-
 /** What the panel's GET answers: the store (or its problem), the built-ins and the editor slots. */
-export async function controllerMappingsPayload(core: string, workspace: string, usedBy: Record<string, number>) {
+export async function controllerMappingsPayload(core: string, workspace: string) {
   let state: ControllerMappingsState | null = null, problem: string | null = null;
   try { state = await readControllerMappings(core, workspace); } catch (e) { problem = (e as Error).message; }
   return {
     revision: state?.revision ?? null, problem, schemas: state?.schemas ?? defaults(),
-    builtIns: [], slots: CONTROLLER_SLOTS, defaultId: DEFAULT_SCHEMA_ID, defaultBindings: builtInSchema(DEFAULT_SCHEMA_ID)!.bindings, usedBy,
+    builtIns: [], slots: CONTROLLER_SLOTS, defaultId: DEFAULT_SCHEMA_ID, defaultBindings: builtInSchema(DEFAULT_SCHEMA_ID)!.bindings,
   };
 }
 
@@ -212,13 +106,24 @@ export function undeclaredActionNotices(bindings: SchemaBindings, actions: reado
   return notices;
 }
 
+function resolved({ id, name, bindings }: Pick<ControllerSchema, 'id' | 'name' | 'bindings'>, manifest: { controllerActions?: AppControllerAction[] }, notices: string[]): ResolvedControllerMapping {
+  const actions = Array.isArray(manifest.controllerActions) ? manifest.controllerActions : [];
+  return { id, name, revision: schemaRevision(bindings), mapping: toControllerMapping({ name, bindings }), notices: [...notices, ...undeclaredActionNotices(bindings, actions)], appActions: actions.length };
+}
+
 /** The schema an app's `controllerMapping` names, resolved for a build: a missing one falls back to Default. */
 export async function resolveAppControllerMapping(core: string, workspace: string, manifest: { controllerMapping?: string; controllerActions?: AppControllerAction[] }): Promise<ResolvedControllerMapping> {
   const wanted = manifest.controllerMapping ?? DEFAULT_SCHEMA_ID, notices: string[] = [];
   const store = await readControllerMappings(core, workspace).catch((e: Error) => { notices.push(e.message); return null; });
   let schema: ControllerSchema | undefined = store?.schemas.find(s => s.id === wanted);
   if (!schema) { notices.push(`Controller mapping ${wanted} is missing; using Default`); schema = builtInSchema(DEFAULT_SCHEMA_ID)!; }
-  const actions = Array.isArray(manifest.controllerActions) ? manifest.controllerActions : [];
-  notices.push(...undeclaredActionNotices(schema.bindings, actions));
-  return { id: schema.id, name: schema.name, revision: schemaRevision(schema.bindings), mapping: toControllerMapping(schema), notices, appActions: actions.length };
+  return resolved(schema, manifest, notices);
+}
+
+/**
+ * The bindings a Headset's Run settings carry, resolved for a build like a schema. They are named after the Run preset they
+ * equal, or Custom (`custom`), so the build log and the page's stamp say which choice they came from.
+ */
+export function resolveRunControllerMapping(bindings: SchemaBindings, source: { id: string; name: string }, manifest: { controllerActions?: AppControllerAction[] }): ResolvedControllerMapping {
+  return resolved({ ...source, bindings }, manifest, []);
 }

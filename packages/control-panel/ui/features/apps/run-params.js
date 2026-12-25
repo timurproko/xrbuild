@@ -3,7 +3,8 @@ import { pageRunRegistry, runEditEffects, runFieldViews, runOptionSources, runPa
 import { platformChoiceOf, selectPlatform, switchRunSettings } from '../../shared/models/platform-choice.js';
 import { runEntryFor } from '../../shared/models/run-model.js';
 import { toast } from '../../design-system/enhancers/toast.js';
-import { runFieldValues } from '../../shared/models/run-settings-state.js';
+import { runFieldValues, runGroupValues } from '../../shared/models/run-settings-state.js';
+import { saveRunChoice } from './run-params/run-edit.js';
 import { runPlatformOn } from '../../shared/models/portable-run-adapter.js';
 import { mountRunPresets } from './run-presets.js';
 import { matchingQuality, renderIntent, renderValues } from '../../shared/models/render-settings.js';
@@ -16,7 +17,7 @@ import { hideSettingsCard, showSettingsCard } from '../settings/settings-card.ts
 import { followStartedJobInPlace, reserveJobProgress } from '../console/rebuild-dialog.js';
 import { isRestartingResponse } from '../shell/navigation.js';
 import { isPanelNetworkError } from '../../shared/panel-availability.js';
-import { currentHandPresetBadge, handsOffered, handsRunOnPlatform, isHeadset, platformFlow, preferenceId, projectById, projectRunning, projectSurface, refreshHandPresetStatus, representProject, runOverrides, runProject, savedManifest, selectControllerSchema, selected, watchStatusFields } from './detail.js';
+import { currentHandPresetBadge, handsOffered, handsRunOnPlatform, isHeadset, platformFlow, preferenceId, projectById, projectRunning, projectSurface, refreshHandPresetStatus, representProject, runOverrides, runProject, savedManifest, selected, watchStatusFields } from './detail.js';
 import { loadMonitors, loadProjects, loadRun, monitorsQuiet, monitorsRequest, pluginRequests, pluginsView } from './loading.js';
 import { $, state } from './core.js';
 import { activity, api, busyFields, renderSettingsStatus, report, runSettingsRecovery, settingsOfShownTab, settingsWriter, shownSettings } from './api.js';
@@ -71,10 +72,13 @@ settingsActions = {
   presetsSlot,
   syncRunPresets: (slot) => syncRunPresets(slot),
   // The controller map stays imperative (controller-mapping.js): the island is filled and wired here, and undone on removal.
+  // Its bindings are the Headset Run value `controllers`, so a binding edit is a Run edit the block's preset menu shows.
   mountControllers(island) {
-    const { p, rp, hands } = settingsView;
-    fillControllerSettings(island, rp, { running: projectRunning(p), hands });
-    void mountControllerSettings(island.querySelector('[data-controller-settings]'), rp, { api, report, running: projectRunning(p), selectSchema: (id) => selectControllerSchema(rp, id) });
+    const { p, rp, hands } = settingsView, running = projectRunning(p);
+    const saved = () => shownSettings(rp.id).view(rp.id)?.values?.controllers ?? null;
+    const edit = (change) => saveRunChoice(rp.id, () => shownSettings(rp.id).edit(rp.id, (view) => runGroupValues(view.values, 'controllers', change(view.values.controllers ?? null))), { name: 'controllers' });
+    fillControllerSettings(island, rp, { running, hands, saved });
+    void mountControllerSettings(island.querySelector('[data-controller-settings]'), rp, { api, report, running, saved, edit });
     return () => { void mountControllerSettings(null, null, { api, report }); };
   },
   afterRender: (card) => watchStatusFields(card),

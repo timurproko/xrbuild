@@ -6,7 +6,7 @@ import test from 'node:test';
 import vm from 'node:vm';
 import { once } from 'node:events';
 import { controllerMappingDocument, controllerMappingLog, stampedControllerMapping } from '../src/controller-mapping-document.ts';
-import { readControllerMappings, mutateControllerMappings, resolveAppControllerMapping } from '../src/controller-mappings-state.ts';
+import { CONTROLLER_MAPPINGS_FILE, resolveAppControllerMapping } from '../src/controller-mappings-state.ts';
 import { stagePackagerInputs } from '../src/package-staging.ts';
 import { createServer } from '../src/server.ts';
 import { freePort } from '../src/host-runner.ts';
@@ -24,8 +24,16 @@ const baked = (page: string) => {
 
 async function roots(t: test.TestContext, name: string) {
   const root = await temporaryDirectory(t, { prefix: name });
-  return { root, core: path.join(root, 'core'), workspace: path.join(root, 'workspace') };
+  const workspace = path.join(root, 'workspace');
+  return { root, core: path.join(root, 'core'), workspace, file: path.join(workspace, CONTROLLER_MAPPINGS_FILE) };
 }
+async function seed(file: string, value: unknown) {
+  await fs.mkdir(path.dirname(file), { recursive: true });
+  await fs.writeFile(file, JSON.stringify(value));
+}
+
+const SEATED = { id: 'c-5f0c7c64-1c1e-4f5e-9d0b-2a7c4b8e9f10', name: 'Seated', bindings: { left: {}, right: { trigger: 'fire' } } };
+const OTHER = { id: 'c-0e6d2a1b-7f3c-4b8a-9e5d-1c2f3a4b5c6d', name: 'Other', bindings: { left: { squeeze: 'grab' }, right: {} } };
 
 test('controller mapping stamping is idempotent, before the app module, and safe for any schema name', () => {
   const name = 'Odd </script><script>alert(1)</script> \u2028 name';
@@ -39,16 +47,15 @@ test('controller mapping stamping is idempotent, before the app module, and safe
   assert.equal(controllerMappingDocument('<p>no head</p>', stamp).startsWith('<!--app-controller-mapping-->'), true);
 });
 
-test('a deleted schema resolves to Default and the job log says so; a host app has none', async t => {
-  const { core, workspace } = await roots(t, 'controller-resolve');
-  const store = await readControllerMappings(core, workspace);
-  const made = await mutateControllerMappings(core, workspace, 'duplicate', undefined, { from: 'trigger-only', revision: store.revision });
-  const resolved = await resolveAppControllerMapping(core, workspace, { controllerMapping: made.id, controllerActions: [{ id: 'fire', label: 'Fire', kind: 'button' }] });
-  assert.deepEqual(controllerMappingLog(resolved), [`controller mapping: Trigger only copy (${made.id}), revision ${resolved.revision}, 1 app action`]);
-  await mutateControllerMappings(core, workspace, 'delete', made.id, { revision: made.revision });
-  const fallback = await resolveAppControllerMapping(core, workspace, { controllerMapping: made.id });
+test('a schema missing from the store resolves to Default and the job log says so; a host app has none', async t => {
+  const { core, workspace, file } = await roots(t, 'controller-resolve');
+  await seed(file, { version: 2, schemas: [SEATED] });
+  const resolved = await resolveAppControllerMapping(core, workspace, { controllerMapping: SEATED.id, controllerActions: [{ id: 'fire', label: 'Fire', kind: 'button' }] });
+  assert.deepEqual(controllerMappingLog(resolved), [`controller mapping: Seated (${SEATED.id}), revision ${resolved.revision}, 1 app action`]);
+  await seed(file, { version: 2, schemas: [OTHER] });
+  const fallback = await resolveAppControllerMapping(core, workspace, { controllerMapping: SEATED.id });
   assert.equal(fallback.id, 'default');
-  assert.deepEqual(controllerMappingLog(fallback).slice(1), [`Warning: Controller mapping ${made.id} is missing; using Default`]);
+  assert.deepEqual(controllerMappingLog(fallback).slice(1), [`Warning: Controller mapping ${SEATED.id} is missing; using Default`]);
 });
 
 test('a staged headset package carries the mapping; a host package does not', async t => {
@@ -64,38 +71,25 @@ test('a staged headset package carries the mapping; a host package does not', as
   assert.equal(baked(await fs.readFile(path.join(host.app, 'index.html'), 'utf8')), null);
 });
 
-test('the preview page of a WebXR app carries its chosen mapping, read at each load; REST edits change it', async t => {
-  const { core, workspace } = await roots(t, 'controller-preview');
-  const write = async (file: string, value: unknown) => { await fs.mkdir(path.dirname(file), { recursive: true }); await fs.writeFile(file, typeof value === 'string' ? value : JSON.stringify(value)); };
+test('the preview page of a WebXR app carries its chosen mapping, read at each load; store edits change it', async t => {
+  const { core, workspace, file } = await roots(t, 'controller-preview');
+  await seed(file, { version: 2, schemas: [SEATED] });
+  const write = async (target: string, value: unknown) => { await fs.mkdir(path.dirname(target), { recursive: true }); await fs.writeFile(target, typeof value === 'string' ? value : JSON.stringify(value)); };
   const port = await freePort(), app = createServer({ repo: core, workspace, port });
   app.server.listen(port, '127.0.0.1'); await once(app.server, 'listening');
   onTeardown(t, () => app.close());
   const base = `http://127.0.0.1:${port}`;
-  const api = async (method: string, route: string, body?: unknown) => {
-    const r = await fetch(`${base}/api/controllers/mappings${route}`, { method, headers: { origin: base, 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body) });
-    return { status: r.status, body: await r.json() as any };
-  };
-  const listed = await api('GET', '');
-  assert.equal(listed.status, 200);
-  assert.deepEqual(listed.body.schemas.map((s: { id: string }) => s.id), ['default', 'left-handed', 'trigger-only'], 'the shipped presets are listed as ordinary presets');
-  const made = await api('POST', '', { from: 'default', name: 'Seated', revision: listed.body.revision });
-  assert.equal(made.status, 200); assert.match(made.body.id, /^c-/);
-  const id = made.body.id;
   const project = async (name: string, manifest: object) => {
     const dir = path.join(workspace, 'projects/unsorted', name);
     await write(path.join(dir, 'app.json'), { name, kind: 'app', entry: 'dist', ...manifest });
     await write(path.join(dir, 'dist/index.html'), html);
     return (await readProject(dir, name, 'unsorted'))!;
   };
-  await project('web', { target: 'webxr', controllerMapping: id });
-  await project('host', { target: 'host', controllerMapping: id });
+  await project('web', { target: 'webxr', controllerMapping: SEATED.id });
+  await project('host', { target: 'host', controllerMapping: SEATED.id });
   const page = async (name: string) => baked(await fetch(`${base}/preview/${name}/`).then(r => r.text()));
   assert.equal((await page('web'))?.schema.name, 'Seated');
   assert.equal(await page('host'), null, 'host apps are not stamped');
-  const edited = await api('PUT', `/${id}/bindings`, { revision: made.body.revision, bindings: { left: {}, right: { trigger: 'fire' } } });
-  assert.equal(edited.status, 200);
-  assert.deepEqual((await page('web') as any).mapping.bindings, { left: {}, right: { trigger: 'fire' } });
-  assert.equal((await api('PUT', `/${id}/bindings`, { revision: made.body.revision, bindings: { left: {}, right: {} } })).status, 409, 'a stale revision is refused');
-  assert.equal((await api('DELETE', '/default', { revision: made.body.revision })).status, 409, 'a stale revision cannot delete a shipped preset');
-  assert.equal(edited.body.usedBy[id], 1, 'only the WebXR app counts as using it');
+  await seed(file, { version: 2, schemas: [{ ...SEATED, bindings: { left: {}, right: { trigger: 'press' } } }] });
+  assert.deepEqual((await page('web') as any).mapping.bindings, { left: {}, right: { trigger: 'press' } });
 });

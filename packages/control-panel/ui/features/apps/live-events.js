@@ -1,6 +1,5 @@
 // Apps page script: live-events.
 import { listenForToasts, toast, closeToast } from '../../design-system/enhancers/toast.js';
-import { controllerMappingsChanged } from '../hands/controller-mapping.js';
 import { pageLoading } from '../shell/page-loading.js';
 import { activity, api, buildSettings, iconSrc, legacyDiscovery, report, runSettings, statusBar } from './api.js';
 import { $, initialNavigationRequest, state } from './core.js';
@@ -94,7 +93,6 @@ function connect() {
       else void store.refresh(projectId, options).catch(() => {});
     }
   });
-  on('controller-mappings-changed', () => { void controllerMappingsChanged(api); });
   on('hands-changed', () => { handPresetStatus.clear(); void runSettings.reloadAll(); void buildSettings.reloadAll(); loadPlugins().catch(report); });
   on('plugins-changed', () => {
     void loadDebug().catch(() => {});

@@ -7,7 +7,7 @@ import { LiveComponentEdits } from '../../shared/models/live-component-edits.js'
 import { toast, closeToast } from '../../design-system/enhancers/toast.js';
 import { patchRenderIntent, renderIntent } from '../../shared/models/render-settings.js';
 import { GOVERNOR_TUNING } from '../../shared/models/frame-governor-tuning.js';
-import { onControllerMappingsLoaded, setControllerMappingUsage } from '../hands/controller-mapping.js';
+import { onControllerMappingsLoaded } from '../hands/controller-mapping.js';
 import { runGroupValues } from '../../shared/models/run-settings-state.js';
 import { logicalInputNames } from '../../shared/models/provider-choice.js';
 import { handPresetReadiness, handPresetBadge } from '../../shared/models/hand-preset-status.js';
@@ -155,11 +155,7 @@ chipChanges = new MutationObserver((records) => {
  * app runs, on the running copy, so changes show at once). Edits autosave exactly as on the Hands page.
  */
 /** Switch the app to a saved Hands preset, or with id 'default' (the base settings) to the Custom values: `custom`. */
-/** Chooses a Headset app's controller schema through its hidden Settings input, using the normal save path. */
 onControllerMappingsLoaded(() => { if (selected()?.manifest) renderDetail(true); });
-
-// The apps using a schema: Headset and Browser apps (WebXR) whose effective choice names it; unset means Default.
-setControllerMappingUsage((id) => allProjects().filter((p) => p.manifest?.kind === 'app' && isHeadset(p.manifest) && (p.manifest.controllerMapping ?? 'default') === id).length);
 
 document.addEventListener('click', (event) => {
   const button = event.target.closest?.('[data-debug-overlay-settings]');
@@ -252,7 +248,7 @@ platformFlow = createPlatformAdapters({
 }
 
 export { syncPackageId, selected, field } from './detail/project-basics.js';
-export { projectRunning, runOverrides, applyRuntimeSettings, applyAppRunSetting, applyRunOverride, hydrateRunOverrides, RENDER_FIELD, lockSavedSettingsWhileRunning, startProjectRun, isHeadset, isPackagedHeadset, headsetChoice, watchStatusFields, selectControllerSchema, saveAppHandPreset } from './detail/run-overrides.js';
+export { projectRunning, runOverrides, applyRuntimeSettings, applyAppRunSetting, applyRunOverride, hydrateRunOverrides, RENDER_FIELD, lockSavedSettingsWhileRunning, startProjectRun, isHeadset, isPackagedHeadset, headsetChoice, watchStatusFields, saveAppHandPreset } from './detail/run-overrides.js';
 export { currentHandPresetBadge, syncHandPresetBadges, refreshHandPresetStatus, handsRunOnPlatform, handsOffered } from './detail/hand-adjust.js';
 export { syncPlatformSlotWidths, wirePlatformDrag, platformModel, identityModels } from './detail/platform-slots.js';
 export { publicationKey, activePublicationJob, effectivePublicationStatus, freshProject, publishFromPage, releaseLabel, releasesOf, effectiveReleases, setPublicationJobView, publicationJobTarget, reportPublicationFailure, startPublicationJob, finishPublicationJob, liveRows, openReleaseMenu } from './detail/publication.js';

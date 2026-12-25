@@ -1,5 +1,6 @@
 // The app's Run settings as the panel serves them: one view per app with its receipt, and one scoped, revision-checked action
 // per edit. The service finds the app again in the current catalog for every call, so a moved or replaced folder is noticed.
+import { copyControllerSchemasToRunPresets } from './controller-presets-copy.ts';
 import type { DebugOperationState } from './debug-layouts.ts';
 import { discoverProjectCatalog } from './extension-catalog.ts';
 import type { HandRegistry } from './hand-providers.ts';
@@ -174,6 +175,12 @@ export class RunSettings {
   }
   /** The Debug layout library changed: every Desktop receipt binds its revision, so every open page reads its Run settings again. */
   debugLibraryChanged(): void { this.hub.send('run-settings-changed', {}); }
+  /** Copies the workspace's controller schemas into its Headset Run presets once; open pages then read their Run settings again. */
+  async copyControllerSchemas(): Promise<string[]> {
+    const added = await copyControllerSchemasToRunPresets(this.core, this.workspace);
+    if (added.length) this.hub.send('run-settings-changed', {});
+    return added;
+  }
   async editLibrary(body: unknown): Promise<PortableRunLibrary & { createdId?: string }> {
     const { platform, revision, edit } = fields(body, ['platform', 'revision', 'edit']);
     const saved = await mutatePortableRunLibrary(this.core, this.workspace, platformOf(platform), text(revision, 'Run preset library revision'), object(edit) as unknown as LibraryEdit);

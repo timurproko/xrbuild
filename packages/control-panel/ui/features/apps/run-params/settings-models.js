@@ -82,7 +82,7 @@ export function appOwnSections(rp) {
 /**
  * APPLICATION, the card under Runtime, always present: the app's own settings (General and its declared sections), then the
  * settings of each library it exposes (UI Kit's Theme), then its controller mapping where the platform has controllers, each
- * a tab. Each keeps its own storage and live behaviour; none is a Run value.
+ * a tab. Each keeps its own storage and live behaviour; only the controller bindings are a Run value (Headset's `controllers`).
  */
 export function appModel(p, rp, hands) {
   const m = rp.manifest, live = runOverrides(rp)?.componentSettings;
