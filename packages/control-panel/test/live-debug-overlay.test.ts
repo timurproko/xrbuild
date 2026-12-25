@@ -132,6 +132,63 @@ test('a running app reads Debug writes at once, and only a host that reports its
   assert.deepEqual(writes, ['kAlt+Shift+F2\n']);
 });
 
+// Intent, as requested: a preset changed and saved on the Debug page shows at once in the app running from XR Build, without a
+// restart. Each run's live revision rises by one per change it is given, so a following change proves the saves between gave none.
+test('a saved preset the running app shows reaches it at once, and other saves leave its cards alone', async t => {
+  const root = await temporaryDirectory(t, { prefix: 'live-saves' }), port = await freePort();
+  const server = await createServer({ repo: REPO, workspace: root, projects: root, port, nativeProviders: async () => ({ displays: [{ name: 'desktop', kind: 'display', title: 'Desktop', builtin: true }], inputs: [], platforms: [] }) });
+  server.server.listen(port, '127.0.0.1'); await once(server.server, 'listening');
+  onTeardown(t, () => server.close());
+  const base = `http://127.0.0.1:${port}`, runner = server.panel.runner as any, original = runner.state.bind(runner);
+  let run = { ...original(), phase: 'running' as const, projectId: 'sample', channelUrl: channel, startedMs: 123, pid: null, debugLayoutIds: ['performance'] };
+  runner.state = () => run; t.after(() => { runner.state = original; });
+  server.panel.componentSettingsScope = params => params.get('project') === run.projectId && params.get('run') === 'secret';
+  await storeDebugLayouts(root, [{ id: 'half', name: 'Half', cards: Array.from({ length: 32 }, (_, index) => ({ id: `w${index}`, topic: 'core.frame' })) }]);
+  const applied: Array<DebugOverlayConfig | null> = [], page = `http://127.0.0.1:5173/?app-panel=${encodeURIComponent(base + '/')}&app-project=sample&app-hand-profile-run=secret`;
+  const unwatch = watchLiveOverlay({ href: page, channelUrl: channel, intervalMs: 5, apply: next => { applied.push(next); } }); t.after(unwatch);
+  const until = async (count: number) => { for (let i = 0; i < 200 && applied.length < count; i++) await pause(); assert.equal(applied.length, count); };
+  const topics = (config: DebugOverlayConfig | null) => config?.preset.cards.map(card => typeof card === 'string' ? card : card.topic);
+  const url = base + '/api/debug/overlay?project=sample&run=secret&channel=' + encodeURIComponent(channel), live = async () => (await fetch(url)).json();
+  let store = await (await fetch(base + '/api/debug/presets')).json();
+  const save = async (edit: (document: any) => void) => {
+    const document = structuredClone(store.document); edit(document);
+    const response = await fetch(base + '/api/debug/presets', { method: 'PUT', headers: { Origin: base, 'content-type': 'application/json' }, body: JSON.stringify({ revision: store.revision, document }) });
+    assert.equal(response.status, 200); store = await response.json();
+  };
+  const cards = (id: string, next: unknown[]) => (document: any) => { document.presets.find((preset: { id: string }) => preset.id === id).cards = next; };
+
+  // Renderer removed from Performance, which the run started with, and saved.
+  await save(cards('performance', ['core.frame', 'core.session', 'core.machine']));
+  await until(1);
+  assert.deepEqual(topics(applied[0]), ['core.frame', 'core.session', 'core.machine']);
+  const { revision } = await live();
+  // Another preset, the board's unsaved Custom values, and the overlay options alone, which redraw the shown cards in place.
+  await save(cards('cameras', ['core.cameras']));
+  await save(document => { document.custom = { cards: ['core.system'] }; });
+  await save(document => { document.overlay = { ...document.overlay, opacity: .5 }; });
+  await save(cards('performance', ['core.machine', 'core.frame']));
+  await until(2);
+  assert.deepEqual(topics(applied[1]), ['core.machine', 'core.frame']);
+  assert.equal((await live()).revision, revision + 1, 'only the last save changed the cards the run shows');
+
+  // A run started with the overlay off: a save gives it no overlay; the panel's choice for it later is its next revision.
+  run = { ...run, startedMs: 124, debugLayoutIds: [] };
+  await save(cards('performance', ['core.session']));
+  const chosen = await fetch(base + '/api/debug/overlay', { method: 'POST', headers: { Origin: base, 'content-type': 'application/json' }, body: JSON.stringify({ projectId: 'sample', channelUrl: channel, startedMs: 124, layoutIds: ['performance'] }) });
+  assert.equal(chosen.status, 200);
+  assert.equal((await chosen.json()).revision, revision + 2, 'the save gave the run that showed no overlay nothing');
+  await until(3);
+  assert.deepEqual(topics(applied[2]), ['core.session']);
+
+  // Past the 64-card limit a run keeps what it shows; a save back under it is its next revision.
+  run = { ...run, startedMs: 125, debugLayoutIds: ['half', 'performance'] };
+  await save(cards('performance', Array.from({ length: 33 }, (_, index) => ({ id: `m${index}`, topic: 'core.machine' }))));
+  await save(cards('performance', ['core.renderer']));
+  await until(4);
+  assert.deepEqual(topics(applied[3]), ['core.renderer', ...Array(32).fill('core.frame')], 'library order: Performance, then Half');
+  assert.equal((await live()).revision, revision + 3, 'the save past the limit gave the run nothing');
+});
+
 test('runtime preset controls use bounded authenticated reads and never change shared selection',async()=>{
   const calls:URL[]=[],applied:string[]=[];
   const controls=liveOverlayPresets({href,channelUrl:channel,apply:next=>{applied.push(next.preset.name!)},fetch:async url=>{const u=new URL(String(url));calls.push(u);return new Response(JSON.stringify(u.searchParams.has('presets')?{presets:[{id:'cameras',name:'Cameras'}]}:{config:config('Cameras')}));}})!;
