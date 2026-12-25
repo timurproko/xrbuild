@@ -36,4 +36,4 @@ After an Update that changes loaded code, the panel shows "Updated, restart need
 
 ## Impact
 
-`packages/control-panel/ui/rebuild-dialog.js` (Update follow-up), `ui/navigation.js` (a non-forcing in-place restart and the shared header), a new `ui/app-run-header.js`, `GET /api/run/state`, native build receipts in `src/plugin-artifacts.ts` and the plugin catalog, their tests.
+`packages/control-panel/ui/features/console/rebuild-dialog.js` (Update follow-up), `ui/features/shell/navigation.js` (a non-forcing in-place restart and the shared header), a new `ui/features/apps/app-run-header.js`, `GET /api/run/state`, native build receipts in `src/plugin-artifacts.ts` and the plugin catalog, their tests.

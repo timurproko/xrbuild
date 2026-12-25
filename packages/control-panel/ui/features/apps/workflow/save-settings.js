@@ -1,0 +1,294 @@
+import { projectRunning, applyRunOverride, saveAppHandPreset, RENDER_FIELD, runOverrides, applyAppRunSetting, applyRuntimeSettings, syncPackageId, savedManifest, adoptServedProject, representProject, selected } from '../detail.js';
+import { saveRunChoice, cursorScaleRange, rememberedCursorDot, rememberCursorDot, setGovernorTuningLive, FOLLOW_RENDERING, hasAppSettingSlider, redrawSettingsCard } from '../run-params.js';
+import { shownSettings, api, settingsWriter, busyFields, renderSettingsStatus, ask, action } from '../api.js';
+import { patchSavedRender } from '../../../shared/models/render-settings.js';
+import { runGroupValues, runFieldValues } from '../../../shared/models/run-settings-state.js';
+import { projectUrl, state, $ } from '../core.js';
+import { loadProjects, allProjects } from '../loading.js';
+import { GOVERNOR_TUNING, governorTuningPosition } from '../../../shared/models/frame-governor-tuning.js';
+import { selectPlatform } from '../../../shared/models/platform-choice.js';
+import { versionFieldProblem } from '../../../shared/models/package-version.js';
+import { publishedVersions } from '../menus.js';
+import { ApiError } from '../../../shared/panel-api-error.js';
+import { toast } from '../../../design-system/enhancers/toast.js';
+import { renderDetail, invalidDraft, setInvalidDraft, setWorkflowGeneralError, refreshWorkflow } from './card.js';
+import { rebasePublicationSettings } from './platform-package.js';
+
+
+export async function saveRenderEdit(p, patch) {
+  if (p.readOnly) { renderDetail(true); return; }
+  if (projectRunning(p)) return applyRunOverride(p, 'rendering', patch);
+  // A Quality preset replaces every Render choice; an individual edit changes only that field.
+  await saveRunChoice(p.id, () => shownSettings(p.id).edit(p.id, ({ values }) => {
+    if (Object.hasOwn(patch, 'preset')) return { ...values, render: { preset: patch.preset } };
+    // Picking the value a field's preset or app gives stops choosing it, as a run does; Eye width relies on it, having no
+    // Default (renderModel). `p.manifest` already carries the saved values, so the app's own choices come from `served`.
+    const render = patchSavedRender(p.served?.manifest ?? p.manifest, values.render ?? {}, patch);
+    return runGroupValues(values, 'render', Object.fromEntries(Object.keys(patch).map(key => [key, render[key] ?? null])));
+  }));
+}
+
+/** `field` is the control that was edited: a number the page refuses stays on screen while it is the draft. */
+export async function saveSettings(p, form, changedName, field = null) {
+  const get = (k) => String(form.get(k) ?? '').trim();
+  const previousManifest = p.manifest;
+  const previousPublication = p.publication;
+  // Each form saves only its own fields. The other card, project name, scripts and versions stay intact.
+  let m = structuredClone(p.manifest);
+  if (changedName === 'handPreset') {
+    if (projectRunning(p) || !get('handPreset')) return;
+    await saveAppHandPreset(p.id, get('handPreset'), 'handPreset'); return;
+  }
+  if (changedName === 'closeButton') {
+    // Debug > Close button: unset until first switched; then true or an explicit false, so turning it off also overrides an
+    // app whose own code defaults it on. A bundled app keeps it as a personal choice.
+    const on = form.get('closeButton') === 'on';
+    if (p.readOnly) {
+      const current = await api('GET', `${projectUrl(p.id)}/run-settings`);
+      await api('PUT', `${projectUrl(p.id)}/run-settings`, { revision: current.revision, overrides: { ...current.overrides, closeButton: on } });
+      await loadProjects(); return;
+    }
+    m.closeButton = on;
+  }
+  if (changedName === 'cursor' || changedName === 'cursorDot' || changedName === 'cursorScale') {
+    // A deferred refresh can leave sibling fields stale. Patch only the edited choice, idle or live.
+    let patch;
+    if (changedName === 'cursorScale') {
+      const range = cursorScaleRange(), typed = Number.parseFloat(get('cursorScale'));
+      if (!Number.isFinite(typed)) return;
+      const bounded = Math.min(range.max, Math.max(range.min, typed));
+      patch = { cursorScale: Number((Math.round(bounded / range.step) * range.step).toFixed(1)) };
+    } else {
+      // Ring with Dot on is the runtime's ring-dot; Dot's choice is remembered for when Ring comes back.
+      const style = get('cursor'), dot = changedName === 'cursorDot' ? form.get('cursorDot') === 'on' : style === 'ring' && (form.has('cursorDot') ? form.get('cursorDot') === 'on' : rememberedCursorDot(p));
+      if (changedName === 'cursorDot' || style === 'ring') rememberCursorDot(p, dot);
+      patch = { cursor: style === 'ring' && dot ? 'ring-dot' : style };
+    }
+    if (projectRunning(p)) return applyRunOverride(p, 'cursor', patch);
+    await saveRunChoice(p.id, () => shownSettings(p.id).edit(p.id, ({ values }) => runGroupValues(values, 'mouse', patch)), { name: changedName }); return;
+  }
+  const tuning = GOVERNOR_TUNING.find(setting => setting.key === changedName);
+  if (tuning) {
+    // A desktop Run value, saved like the switch above the steppers; during a run it reaches that run only.
+    const value = governorTuningPosition(tuning, Number.parseFloat(get(changedName)));
+    if (value === undefined) return;
+    if (projectRunning(p)) return setGovernorTuningLive(p, field, tuning.key, value);
+    await saveRunChoice(p.id, () => shownSettings(p.id).edit(p.id, (saved) => runFieldValues(saved, tuning.key, value)), { name: changedName }); return;
+  }
+  if (RENDER_FIELD.test(changedName ?? '')) {
+    const key = changedName.split('.')[1], raw = get(changedName);
+    if (!raw) return;
+    return saveRenderEdit(p, key === 'quality' ? { preset: raw } : { [key]: raw === FOLLOW_RENDERING ? null : key === 'renderScale' ? Number(raw) : raw });
+  }
+  if (changedName?.startsWith('appSettings.')) {
+    const setting = m.appSettings?.find(setting => changedName === `appSettings.${setting.id}`);
+    if (p.readOnly || !setting) { renderDetail(true); return; }
+    const text = setting.type === 'text' ? String(form.get(changedName) ?? '') : get(changedName);
+    const value = setting.type === 'toggle' ? form.has(changedName) : setting.type === 'number' ? (text ? Number(text) : NaN) : text;
+    const prior = runOverrides(p)?.appSettings?.[setting.id] ?? m.appSettingValues?.[setting.id] ?? setting.default;
+    const slider = hasAppSettingSlider(setting);
+    // The old value typed back is no longer a refused draft, even though it saves nothing.
+    if (invalidDraft && invalidDraft === field && !(typeof value === 'number' && !Number.isFinite(value))) setInvalidDraft(null);
+    if ((setting.type === 'text' || slider) && value === prior) return;
+    if (typeof value === 'number' && !Number.isFinite(value)) { setInvalidDraft(field); return showFieldErrors({ [changedName]: 'Enter a finite number' }); }
+    // The card draws this error from state.fieldErrors, so a value that now passes must drop it before the card is drawn again.
+    delete state.fieldErrors[changedName];
+    if (projectRunning(p)) return applyAppRunSetting(p, setting.id, value, slider);
+    const saved = { ...m.appSettingValues };
+    if (value === setting.default) delete saved[setting.id]; else saved[setting.id] = value;
+    const saving = settingsWriter.enqueue(p.id, previousManifest, { ...m, appSettingValues: saved }, { rollbackOnError: true });
+    for (const candidate of allProjects()) if (candidate.id === p.id) candidate.manifest = settingsWriter.overlay(p.id, candidate.manifest);
+    if (!slider) renderDetail(true);
+    await saving;
+    return;
+  }
+  if (changedName?.startsWith('componentSettings.')) {
+    const group = p.componentGroups?.find(group => Object.keys(group.parameters).some(name => changedName === `componentSettings.${group.id}.${name}`));
+    if (!group) return;
+    const name = Object.keys(group.parameters).find(name => changedName === `componentSettings.${group.id}.${name}`);
+    if (projectRunning(p)) {
+      // Play-mode style: while the app runs, a change reaches that run only and is never saved.
+      const current = runOverrides(p)?.componentSettings ?? {};
+      return applyRuntimeSettings(p, { componentSettings: { ...current, [group.id]: { ...current[group.id], [name]: get(changedName) } } });
+    }
+    m.componentSettings = { ...m.componentSettings, [group.id]: { ...m.componentSettings?.[group.id], [name]: get(changedName) } };
+  }
+  if (changedName === 'platform-choice') m = selectPlatform(m, get('platform-choice'));
+  // Live version is a deployment decision handled by its own confirmed flow, never a manifest save.
+  if (changedName === 'publication.live') return;
+  if (changedName === 'publication.version') {
+    // The draft next version is remembered per publisher; it deploys nothing and never touches package versions.
+    const previous = m.publication;
+    const publisher = previous?.publisher || get('publication.publisher');
+    const version = get('publication.version');
+    if (!previous || !publisher) return;
+    const problem = versionFieldProblem(version, { kind: 'publication', published: publishedVersions(p) });
+    if (problem) return showFieldErrors({ 'publication.version': problem });
+    m.publication = { ...previous, versions: { ...previous.versions, [publisher]: version } };
+  } else if (changedName?.startsWith('publication.')) {
+    const previous = m.publication;
+    const publisher = get('publication.publisher');
+    const routes = { ...previous?.routes };
+    if (previous?.publisher && typeof previous.slug === 'string') routes[previous.publisher] = previous.slug;
+    const enteredSlug = get('publication.slug').toLowerCase();
+    const slug = changedName === 'publication.publisher' && Object.hasOwn(routes, publisher)
+      ? routes[publisher]
+      : enteredSlug;
+    routes[publisher] = slug;
+    m.publication = {
+      enabled: true,
+      publisher,
+      id: previous?.id ?? crypto.randomUUID(),
+      slug,
+      routes,
+      ...(previous?.versions ? { versions: { ...previous.versions } } : {}),
+    };
+  }
+  for (const [k, v] of form.entries()) {
+    const at = /^plugins\.([^.]+)\.(.+)$/.exec(k);
+    if (!at || k !== changedName) continue;
+    const value = k === 'plugins.desktop.monitor' ? Math.max(0, Number(v) || 0) : String(v).trim();
+    m.plugins = { ...m.plugins, [at[1]]: { ...m.plugins?.[at[1]], [at[2]]: value } };
+  }
+  if (changedName?.startsWith('publication.') || changedName === 'platform-choice') syncPackageId(m, p.manifest, p.packaging);
+  for (const k of Object.keys(m)) if (m[k] === undefined) delete m[k];
+  // The field a save spins on. The card draws the spinner from busyFields when it draws, so a save also sets and clears the
+  // attribute on the field itself: a save that ends with no later redraw would otherwise leave the field spinning.
+  const busyOwner = () => document.querySelector(`#detail :is(.dropdown, .version-field):has(input[name="${CSS.escape(changedName ?? '')}"])`);
+  if (!changedName?.startsWith('publication.') && changedName !== 'platform-choice') {
+    const liveInput = !!document.querySelector(`.dropdown[data-live="1"] [name="${CSS.escape(changedName ?? '')}"]`);
+    const saving = settingsWriter.enqueue(p.id, previousManifest, m, { rollbackOnError: liveInput });
+    p.manifest = settingsWriter.overlay(p.id, previousManifest);
+    // The page may hold a newer copy of this project than the one this form was drawn from: it shows the value just
+    // set too, or the next redraw would put the earlier one back until the save lands.
+    for (const list of [state.projects, state.archived]) for (const project of list) if (project.id === p.id && project !== p) project.manifest = settingsWriter.overlay(p.id, project.manifest);
+    // Show the choice at once (Hands settings appear with Hands); the saved manifest refreshes it after the write.
+    renderDetail(true);
+    // The spinner represents this write only, not subsequent project-catalogue refreshes.
+    const busy = setTimeout(() => { busyFields.add(changedName); busyOwner()?.setAttribute('aria-busy', 'true'); }, 150);
+    try { await saving; } finally { clearTimeout(busy); busyFields.delete(changedName); busyOwner()?.removeAttribute('aria-busy'); }
+    await loadProjects();
+    renderSettingsStatus();
+    return;
+  }
+  const editingPublication = changedName?.startsWith('publication.');
+  // Taken before the page shows the edit: what is written is what changed since then.
+  const written = savedManifest({ ...p, manifest: previousManifest }, m);
+  const switchingPublisher = changedName === 'publication.publisher' && m.publication?.publisher !== previousManifest.publication?.publisher;
+  const destination = switchingPublisher ? p.publicationDestinations?.[m.publication.publisher] : null;
+  const publicationSave = editingPublication ? {
+    publication: structuredClone(m.publication),
+    status: switchingPublisher ? destination?.status ?? null : previousPublication?.status ?? null,
+  } : null;
+  // `saved` is the app as the panel answered the write. The page's copies are taken from it: the copy read before the save
+  // still names the old publisher, and a redraw from it before the next projects read lands (a plugins or Run settings
+  // answer) would show that publisher again, and give it to an unpublish started meanwhile.
+  const clearPublicationSave = (saved = null) => {
+    if (publicationSave && state.savingPublication.get(p.id) === publicationSave) {
+      state.savingPublication.delete(p.id);
+      if (saved) adoptServedProject(p.id, saved);
+      // Other copies of the app show its publication again as the panel holds it; the form's own copy keeps what was typed
+      // or is rolled back by the caller.
+      else representProject(p.id, p);
+      // The fields were locked while this saved. A projects load already under way can finish after this and draw nothing new,
+      // so the card is drawn unlocked here.
+      if (selected()?.id === p.id) renderDetail();
+    }
+  };
+  if (publicationSave) {
+    state.publicationJobViews.delete(p.id);
+    state.savingPublication.set(p.id, publicationSave);
+    // The page may hold a newer copy of this app than the one this form was drawn from (a projects read that landed and
+    // waits to be drawn). Presented before this save began, it would draw the old publisher until the save answers.
+    representProject(p.id, p);
+    p.manifest = m;
+    p.publication = { ...previousPublication, status: publicationSave.status };
+  }
+  if (switchingPublisher) {
+    for (const name of Object.keys(state.fieldErrors)) if (name.startsWith('publication.')) delete state.fieldErrors[name];
+  }
+  if (publicationSave) renderDetail(true);
+  // A save that takes noticeable time spins on its field, which keeps the value: the Publisher dropdown, or Next version as
+  // Package version does.
+  const busy = setTimeout(() => { busyFields.add(changedName); busyOwner()?.setAttribute('aria-busy', 'true'); }, 150);
+  try {
+    const saved = await api('PUT', `${projectUrl(p.id)}/manifest`, { manifest: written, mtimeMs: p.manifestMtimeMs, revision: p.manifestRevision });
+    state.fieldErrors = {};
+    clearPublicationSave(saved);
+    await loadProjects();
+  } catch (e) {
+    let error = e;
+    if (publicationSave && state.savingPublication.get(p.id) !== publicationSave) return;
+    if (editingPublication && error instanceof ApiError && error.status === 409 && !error.data?.details?.needsConfirm) {
+      try {
+        const saved = await rebasePublicationSettings(p, m.publication);
+        state.fieldErrors = {};
+        clearPublicationSave(saved);
+        await loadProjects();
+        return;
+      } catch (retryError) {
+        error = retryError;
+      }
+    }
+    if (error instanceof ApiError && error.status === 400 && error.data?.fields) {
+      clearPublicationSave();
+      // Keep what was typed: patch the error messages into the form instead of re-rendering.
+      state.fieldErrors = Object.fromEntries(error.data.fields.map((f) => [f.field, f.message]));
+      showFieldErrors();
+      return;
+    }
+    if (error instanceof ApiError && error.status === 409 && error.data?.details?.needsConfirm === 'publication-route') {
+      const yes = await ask({ title: 'Move published route?', message: `${error.message} The old route is not kept automatically.`, ok: 'Move', danger: true });
+      if (yes) {
+        let saved = null;
+        try {
+          if (editingPublication) saved = await rebasePublicationSettings(p, m.publication, ['publication-route']);
+          else await api('PUT', `${projectUrl(p.id)}/manifest`, { manifest: written, mtimeMs: p.manifestMtimeMs, revision: p.manifestRevision, confirm: ['publication-route'] });
+        } finally {
+          clearPublicationSave(saved);
+        }
+        await loadProjects();
+      } else {
+        clearPublicationSave();
+        if (editingPublication && selected() === p) {
+          p.manifest = previousManifest;
+          p.publication = previousPublication;
+          renderDetail(true);
+        }
+      }
+      return;
+    }
+    if (error instanceof ApiError && error.status === 409) {
+      if (editingPublication) {
+        clearPublicationSave();
+        await loadProjects();
+        return;
+      }
+      // A conflicting edit elsewhere: a toast whose one action loads the saved state, never an inline row.
+      toast({ id: `settings-save-${p.id}`, title: 'Not saved', message: error.message, tone: 'err', actions: [{ label: 'Reload', onClick: action(async () => {
+        await loadProjects(); renderDetail(true);
+      }) }] });
+      return;
+    }
+    clearPublicationSave();
+    if (editingPublication && selected() === p) {
+      p.manifest = previousManifest;
+      p.publication = previousPublication;
+      renderDetail(true);
+    }
+    throw error;
+  } finally {
+    clearTimeout(busy);
+    busyFields.delete(changedName);
+    busyOwner()?.removeAttribute('aria-busy');
+  }
+}
+
+export function showFieldErrors(errors) {
+  if (errors) state.fieldErrors = errors;
+  // The cards show these errors from their models. An error on no field of the forms drawn is the Run form's general line.
+  const forms = [$('#settings'), $('#component-settings'), $('#build-settings')].filter(Boolean);
+  setWorkflowGeneralError(Object.entries(state.fieldErrors).filter(([n]) => !forms.some((form) => form.querySelector(`[name="${CSS.escape(n)}"]`))).map(([, m]) => m).join('; '));
+  redrawSettingsCard();
+  refreshWorkflow();
+}

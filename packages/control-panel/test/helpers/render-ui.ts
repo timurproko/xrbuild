@@ -13,10 +13,10 @@ export async function bundleUi<T>(entry: string): Promise<T> {
   return module.default as T;
 }
 
-/** A component of `file` (a path under `ui/react`) as its first paint draws it: rendered to static HTML. */
+/** A component of `file` (a path under `ui`) as its first paint draws it: rendered to static HTML. */
 export async function renderUi(file: string, name: string, props: object = {}): Promise<string> {
   const render = await bundleUi<(props: object) => string>(`import { renderToStaticMarkup } from 'react-dom/server'; import { createElement } from 'react';
-    import { ${name} } from ${JSON.stringify(path.join(ui, 'react', file).replaceAll('\\', '/'))};
+    import { ${name} } from ${JSON.stringify(path.join(ui, file).replaceAll('\\', '/'))};
     export default (props) => renderToStaticMarkup(createElement(${name}, props));`);
   return render(props);
 }

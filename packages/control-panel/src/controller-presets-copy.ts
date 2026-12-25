@@ -6,8 +6,8 @@ import path from 'node:path';
 import { CONTROLLER_MAPPINGS_FILE, readControllerMappings } from './controller-mappings-state.ts';
 import { readPortableFile, replacePortableFile, type PortableFile } from './portable-run-files.ts';
 import { mutatePortableRunLibrary, readPortableRunLibrary } from './portable-run-store.ts';
-import { samePortableValues } from '../ui/portable-run-adapter.js';
-import { uniquePresetName } from '../ui/run-preset-model.js';
+import { samePortableValues } from '../ui/shared/models/portable-run-adapter.js';
+import { uniquePresetName } from '../ui/shared/models/run-preset-model.js';
 
 /** The copy's record: present once it ran, so a copied preset the user deletes is not copied again. */
 const record = (core: string, workspace: string): PortableFile =>

@@ -8,10 +8,10 @@
 
 | Files (under `packages/control-panel/` unless stated) | Seams to change / reuse |
 | --- | --- |
-| `ui/app.js` | Replace decisions in `currentRunValues`, `applyRunValues`, `runPresetOptions`, `runPlatformKind`, `runPresetKey`, `appRunPreset`, `appRunOption`, `setAppRunOption` and copied defaults/reset branches; keep wrappers only as IO or caller compatibility. Update `chooseRunPreset`, `runSettingsField`, `openRunAdjust`, Build/Export and other value callers. |
-| `ui/run-page-model.js`, adjacent `.d.ts` | Reuse `pageRunRegistry`, `runView`, field-only fact filtering and owner identity; add pure preference/key resolution or page composition helpers where existing functions lack the page decision. |
-| `ui/run-preset-model.js`, adjacent `.d.ts` | Reuse `selectedPresetKey`, `selectedRunPreset`, `presetMenuView`, `presetRecord`, `presetValues`, `applyPresetValues`, `resetValues`; no second platform codec. |
-| `ui/run-presets.js`, `ui/settings-writer.js`, `ui/platform-adapters.js` | Keep lifecycle/transport and generation-bound save/platform effects. Supply direct owner-bound `context()` to the menu, not shape-based classification of a page snapshot. |
+| `ui/pages/app.js` | Replace decisions in `currentRunValues`, `applyRunValues`, `runPresetOptions`, `runPlatformKind`, `runPresetKey`, `appRunPreset`, `appRunOption`, `setAppRunOption` and copied defaults/reset branches; keep wrappers only as IO or caller compatibility. Update `chooseRunPreset`, `runSettingsField`, `openRunAdjust`, Build/Export and other value callers. |
+| `ui/shared/models/run-page-model.js`, adjacent `.d.ts` | Reuse `pageRunRegistry`, `runView`, field-only fact filtering and owner identity; add pure preference/key resolution or page composition helpers where existing functions lack the page decision. |
+| `ui/shared/models/run-preset-model.js`, adjacent `.d.ts` | Reuse `selectedPresetKey`, `selectedRunPreset`, `presetMenuView`, `presetRecord`, `presetValues`, `applyPresetValues`, `resetValues`; no second platform codec. |
+| `ui/features/apps/run-presets.js`, `ui/services/settings-writer.js`, `ui/shared/models/platform-adapters.js` | Keep lifecycle/transport and generation-bound save/platform effects. Supply direct owner-bound `context()` to the menu, not shape-based classification of a page snapshot. |
 | `test/fixtures/run-model-baseline.ts`, `test/run-model-baseline.test.ts`, proposed `test/run-page-adapters.test.ts` | Literal answers plus execution of actual old/new page seams with supplied IO. File-reading adapter tests stay outside the pure timed set. |
 | `test/run-page-model.test.ts`, `test/run-preset-model.test.ts`, `test/run-preset-wiring-browser.test.ts` | Pure decision coverage plus actual page wiring; extend the existing wiring file, do not duplicate or retire it. |
 | `docs/development.md` | Describe the completed page-value migration and explicitly retained chip/launch boundaries. |
@@ -24,7 +24,7 @@ See proposal.md for motivation. Main's fields already use `projectRunView`; pres
 
 No summary-chip migration or removal of `runValueChips`/obsolete chip arrays; keep their inputs compatible. No declaration-only extensibility suite, four-smoke CI lane, new public API or field, dependency, recorder, Headset packaging/publishing or private integration edits. Backend launch guards (unsupported Headset Run, runtime preset locking, pending-save refusal) remain explicit. Existing storage routes, revisions, atomicity and formats remain unchanged.
 
-PR 202 separately edits `ui/app.js` and Publish. Keep hunks local; when it lands, merge main to reconcile that overlap, inspect the merge and rerun affected focused tests. Do not copy its publication work or broaden this PR.
+PR 202 separately edits `ui/pages/app.js` and Publish. Keep hunks local; when it lands, merge main to reconcile that overlap, inspect the merge and rerun affected focused tests. Do not copy its publication work or broaden this PR.
 
 ## Decisions
 

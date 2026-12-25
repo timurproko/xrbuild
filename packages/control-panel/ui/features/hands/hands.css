@@ -1,0 +1,242 @@
+/* Hands owns only the viewer topology. Surfaces, fields, tabs and colors are shared. */
+/* .hands-page is the body: its border box already holds the status bar's bottom padding, so it is the window's height. */
+.hands-page { min-height: 100dvh; box-sizing: border-box; display: flex; flex-direction: column; }
+/* Hands stacks on narrow viewports; do not inherit the desktop Apps header minimum. */
+.hands-page .xrb-app-bar { min-width: 0; }
+/* React draws the page inside this wrapper; it adds no box, so the header and workspace lay out as the body's own children. */
+#hands-app { display: contents; }
+/* The shared loading rule hides the header's controls with a child selector from the body; the wrapper sits in between. */
+[data-page-shell-pending] #hands-app > .xrb-app-bar > :not(.xrb-brand) { visibility: hidden !important; pointer-events: none; }
+#hands-workspace { display: grid; grid-template-columns: minmax(0, 1fr) minmax(var(--sidebar-w), var(--xrb-tool-sidebar-w, 340px)); flex: 1; min-height: 0; }
+/* The frame-rate dock shows only while a hand session runs, like the Apps dock while an app runs. */
+/* The view and tracking rates stay in the header; without a live session tracking reads —. */
+.hands-panel { align-self: start; height: auto; max-height: 100%; min-width: 0; min-height: 0; margin: 0; display: flex; flex-direction: column; }
+.hands-source { overflow: auto; }
+.hands-adjustment-sections { gap: var(--xrb-space-section); }
+.hands-number-row { display: grid; grid-template-columns: 92px minmax(0, 1fr) 24px; align-items: center; gap: var(--xrb-space-stack); min-width: 0; }
+/* Rows reserve the swatch column only in a tab that has swatches; elsewhere sliders use the full width. */
+.xrb-sidebar-section:not(:has(.xrb-swatch)) .hands-number-row { grid-template-columns: 92px minmax(0, 1fr); }
+.hands-number-row > .xrb-number-control { min-width: 0; grid-column: 1; grid-row: 1; }
+.hands-number-row > .xrb-range { grid-column: 2; grid-row: 1; }
+.hands-number-row > .xrb-inline-icons { grid-column: 3; grid-row: 1; }
+.hands-number-row > .field-error { grid-column: 1 / -1; grid-row: 2; }
+/* Every tab's content starts the same distance below the tab bar. */
+#hands-adjustments-root, #hands-setup, #hands-post-panel { padding-top: 0; }
+.hands-adjustment-tabs { flex: none; margin-bottom: var(--xrb-space-4); } /* + the sidebar's 12px gap: 16px to the content, as in every tabbed card */
+/* Four tabs and the reset gear fit the narrow panel: compact tab gap, gear pushed to the end without a spacer gap. */
+.hands-adjustment-tabs { gap: var(--xrb-space-20); }
+/* Preset menu presentation is shared with Debug in the design system. */
+.hands-presets-empty { margin: 0; padding: var(--xrb-space-6) var(--xrb-space-10); color: var(--xrb-text-secondary); font-size: var(--xrb-font-size-md); }
+.hands-postprocessing .hands-mesh-delivery { display: flex; align-items: center; flex-wrap: wrap; gap: var(--xrb-space-field); }
+.hands-postprocessing .hands-mesh-delivery > p { min-width: 0; overflow-wrap: anywhere; }
+.hands-postprocessing [data-mesh-message] { overflow-wrap: anywhere; }
+.hands-source p { margin: 0; }
+.hands-panel > .xrb-sidebar-content { flex: 1; min-height: 0; align-content: start; overflow-y: auto; overflow-x: hidden; overflow-wrap: anywhere; }
+.hands-viewport { position: relative; min-height: 360px; overflow: hidden; }
+.hands-viewport canvas { display: block; width: 100%; height: 100%; position: absolute; inset: 0; }
+.hands-view-tools { position: absolute; top: var(--xrb-space-stack); left: var(--xrb-space-stack); right: var(--xrb-space-stack); z-index: var(--xrb-z-raised); display: flex; gap: var(--xrb-space-stack); align-items: center; pointer-events: none; }
+.hands-view-tools > button, .hands-view-tools > .dropdown, .hands-view-tools > .hands-session-actions { pointer-events: auto; }
+.hands-session-actions { display: flex; }
+.hands-session-actions > button { justify-content: center; }
+/* Start/Stop and Reset share one width from the first paint, so nothing shifts as the page loads. */
+#hands-start-stop, #hands-view-reset { min-width: 4.5em; }
+/* Start/Stop is its own group, set apart from the view controls. */
+.hands-tool-separator { align-self: stretch; width: 1px; margin-block: var(--xrb-space-4); background: var(--xrb-border-default); }
+.hands-session-actions[hidden] + .hands-tool-separator { display: none; }
+/* The session status sits in the middle of the header. */
+/* The session status follows the maintenance chips; Start/Stop is centred in the header, as on Apps. */
+/* Fullscreen idle: toolbar, Display card, the open side panel and cursor fade away; any mouse or key input brings them back. */
+/* Start/Stop sits at the viewer's top centre while fullscreen (it lives in the header otherwise). */
+.hands-view-run { position: absolute; z-index: var(--xrb-z-overlap); top: calc(var(--xrb-space-stack) - 3px); left: 50%; transform: translateX(-50%); display: flex; }
+.hands-view-run:empty { display: none; }
+/* In fullscreen the header's run control sits here as the same pill, laid out in the slot instead of centred in the bar. */
+.hands-view-run > .xrb-run-control { position: static; transform: none; pointer-events: auto; }
+.hands-view-stats { display: flex; pointer-events: auto; }
+.hands-view-stats:empty { display: none; }
+.hands-view-tools, .hands-display-widget, .hands-view-run { transition: opacity var(--xrb-duration-slow); }
+.hands-viewport[data-idle] .hands-view-tools, .hands-viewport[data-idle] .hands-display-widget, .hands-viewport[data-idle] .hands-view-run { opacity: 0; pointer-events: none; }
+.hands-viewport[data-idle] .hands-view-tools * { pointer-events: none !important; }
+.hands-viewport[data-idle], .hands-viewport[data-idle] canvas { cursor: none; }
+/* Display: a small always-open card in the viewer's bottom-right corner, its checkboxes showing what is drawn.
+   In fullscreen hands-shell.js moves it left of an open side panel that reaches down to it. */
+.hands-display-widget { position: absolute; right: var(--xrb-space-stack); bottom: var(--xrb-space-stack); z-index: var(--xrb-z-raised); display: flex; flex-direction: column; gap: var(--xrb-space-8); padding: var(--xrb-space-10) var(--xrb-space-12); background: color-mix(in srgb, var(--xrb-surface-raised) 92%, transparent); border: 1px solid var(--xrb-border-default); border-radius: var(--xrb-radius-lg); }
+/* The widget never outgrows the viewer: past its height the choices scroll inside it. */
+.hands-display-widget { max-height: calc(100% - 2 * var(--xrb-space-stack)); box-sizing: border-box; min-height: 0; }
+.hands-display-choices { display: flex; flex-direction: column; align-items: stretch; gap: var(--xrb-space-2); min-height: 0; overflow-y: auto; overflow-x: hidden; margin-inline: calc(-1 * var(--xrb-space-12)); padding-inline: var(--xrb-space-12); }
+/* Small group headings, like the card's own title. */
+.hands-display-group { margin: var(--xrb-space-6) 0 var(--xrb-space-2); font-size: var(--xrb-font-size-2xs); font-weight: var(--xrb-font-weight-semibold); letter-spacing: .06em; text-transform: uppercase; color: var(--xrb-text-secondary); }
+.hands-display-group:first-child { margin-top: 0; }
+/* Plain checkboxes, left-aligned under the title. */
+.hands-display-toggles { display: flex; flex-wrap: wrap; gap: var(--xrb-space-8) var(--xrb-space-16); padding-block: var(--xrb-space-4); }
+/* The same text and spacing as the sidebar's checkboxes (.toggle). */
+.hands-display-check { display: flex; align-items: center; gap: var(--xrb-space-6); font-size: var(--xrb-font-size-sm); font-weight: var(--xrb-font-weight-medium); cursor: pointer; white-space: nowrap; }
+/* Every row is a band across the card: name on the left, its state badge on the right edge. */
+.hands-display-choices > .hands-display-check { margin-inline: calc(-1 * var(--xrb-space-12)); padding: var(--xrb-space-4) var(--xrb-space-12); background: color-mix(in srgb, var(--xrb-text-primary) 5%, transparent); }
+.hands-display-name { flex: none; }
+/* Unavailable (missing prerequisites): only the checkbox shows disabled; the name and its state badge stay readable. */
+.hands-display-check:has(input:disabled) { cursor: default; }
+.hands-display-check input[type="checkbox"]:disabled { opacity: 1; border-color: color-mix(in srgb, var(--xrb-text-secondary) 55%, transparent); background: transparent; }
+/* The title row collapses the card; collapsed it shows how many layers are on, the chevron points the way it opens. */
+/* Only the chevron collapses the card; it is the same icon button (hover, tooltip) as the other collapse chevrons. */
+.hands-display-head { display: flex; align-items: center; gap: var(--xrb-space-8); width: 100%; }
+.hands-display-toggle { margin-block: calc(-1 * var(--xrb-space-6)); margin-inline-end: var(--xrb-edge-icon-pull); }
+.hands-display-count { font-size: var(--xrb-font-size-sm); font-weight: var(--xrb-font-weight-semibold); color: var(--xrb-text-primary); }
+.hands-display-count { display: none; }
+.hands-display-widget[data-collapsed] .hands-display-toggle .card-chevron::after { transform: translateY(1px) rotate(-135deg); }
+/* Collapsed: only the checkboxes and their names; no group headings, state badges or row bands. */
+.hands-display-widget[data-collapsed] :is(.hands-display-group, .hands-display-slot) { display: none; }
+.hands-display-widget[data-collapsed] .hands-display-choices > .hands-display-check { margin-inline: 0; padding: 0; background: none; }
+.hands-view-tools > .dropdown { width: auto; }
+.hands-viewport .xrb-media-empty { pointer-events: none; }
+.hands-view-error { position: absolute; bottom: var(--xrb-space-stack); left: var(--xrb-space-stack); right: var(--xrb-space-stack); }
+/* Fullscreen holds the whole workspace: the view fills the screen edge to edge, and the side panel, hidden on entry,
+   opens beside it from the sidebar button. The rules name the id so they win over the stacked layout's below. */
+#hands-workspace:fullscreen { padding: 0; background: var(--xrb-surface-page); grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); column-gap: 0; }
+#hands-workspace:fullscreen > .hands-viewport { grid-column: 1; grid-row: 1; height: auto; min-height: 0; max-width: none; border: 0; border-radius: 0; }
+#hands-workspace:fullscreen:not([data-sidebar-open]) > :is(.hands-splitter, .hands-panel) { display: none; }
+/* The open panel floats over the view's right edge below the top-right buttons, at its saved width and as tall as its content,
+   so it is a panel and not a sidebar column that takes the whole side; the view keeps the full screen. */
+#hands-workspace:fullscreen { position: relative; }
+#hands-workspace:fullscreen[data-sidebar-open] > .hands-splitter { display: none; }
+#hands-workspace:fullscreen[data-sidebar-open] > .hands-panel { position: absolute; z-index: var(--xrb-z-sticky); top: 56px; right: var(--xrb-space-stack); height: auto; max-height: calc(100% - 56px - var(--xrb-space-stack)); width: var(--hands-panel-w, var(--xrb-tool-sidebar-w, 340px)); max-width: calc(100% - 2 * var(--xrb-space-stack)); margin: 0; box-shadow: var(--xrb-shadow-overlay); }
+/* The open panel fades with the view's controls: the idle mark sits on the view, and the panel is its later sibling. */
+#hands-workspace:fullscreen > .hands-panel { transition: opacity var(--xrb-duration-slow); }
+#hands-workspace:fullscreen > .hands-viewport[data-idle] ~ .hands-panel { opacity: 0; }
+#hands-workspace:fullscreen > .hands-viewport[data-idle] ~ .hands-panel, #hands-workspace:fullscreen > .hands-viewport[data-idle] ~ .hands-panel * { pointer-events: none !important; }
+@media (min-width: 1001px) {
+  .hands-page { height: 100dvh; overflow: hidden; }
+  /* The viewer takes whatever height the window leaves, however short, so nothing slides under the status bar. */
+  .hands-viewport { min-height: 0; }
+  /* The viewer fills the window; the side panel fits its active tab's content. */
+  #hands-workspace { padding-bottom: var(--xrb-workspace-block-end); }
+  /* The splitter fills the gap between the viewer and the side panel; drag it to resize. */
+  #hands-workspace { grid-template-columns: minmax(0, 1fr) var(--xrb-workspace-gap) var(--hands-panel-w, var(--xrb-tool-sidebar-w, 340px)); column-gap: 0; }
+}
+@media (max-width: 1000px) {
+  #hands-workspace { grid-template-columns: minmax(0, 1fr); }
+  .hands-splitter { display: none; }
+  .hands-viewport { grid-column: 1 / -1; grid-row: 1; height: 50dvh; }
+  .hands-panel { max-height: 70dvh; }
+}
+@media (max-width: 540px) {
+  #hands-workspace { grid-template-columns: minmax(0, 1fr); }
+  .hands-view-tools { gap: var(--xrb-space-field); }
+}
+/* Swatches end exactly at the content edge. Like a dropdown, the field fill always rings the colour; hover adds the
+   shared 1px field hover line at the edge, drawn inside the swatch box so alignment never shifts. */
+.hands-number-row button.xrb-swatch { width: 24px; height: 24px; border: 3px solid var(--xrb-surface-subtle); background-clip: padding-box; box-shadow: none; transform: none; }
+.hands-number-row button.xrb-swatch[aria-pressed="true"] { box-shadow: none; }
+.hands-number-row button.xrb-swatch:hover:not(:disabled) { transform: none; outline: 1px solid var(--xrb-border-hover); outline-offset: -1px; }
+.hands-number-row button.xrb-swatch:focus-visible { transform: none; outline: 2px solid var(--xrb-interactive); outline-offset: -2px; }
+/* The Setup grid row reuses the adjustment row layout; its swatch matches the Visual swatches. */
+#hands-setup .hands-number-row button.xrb-swatch, .hands-mesh-layer .hands-number-row button.xrb-swatch { width: 24px; height: 24px; border: 3px solid var(--xrb-surface-subtle); background-clip: padding-box; box-shadow: none; transform: none; }
+#hands-setup .hands-number-row button.xrb-swatch:hover:not(:disabled), .hands-mesh-layer .hands-number-row button.xrb-swatch:hover:not(:disabled) { outline: 1px solid var(--xrb-border-hover); outline-offset: -1px; }
+#hands-setup .hands-number-row button.xrb-swatch:focus-visible, .hands-mesh-layer .hands-number-row button.xrb-swatch:focus-visible { outline: 2px solid var(--xrb-interactive); outline-offset: -2px; }
+/* Object position: X, Y and Z side by side, each with its axis letter. */
+.hands-xyz { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--xrb-space-stack); }
+.hands-xyz-field { display: flex; align-items: center; gap: var(--xrb-space-6); min-width: 0; }
+.hands-xyz-field > span { flex: none; color: var(--xrb-text-secondary); font-weight: var(--xrb-font-weight-semibold); }
+.hands-xyz-field > .xrb-number-control, .hands-xyz-field > input { min-width: 0; flex: 1; }
+/* Preset row: the dropdown fills the row, save and delete icons follow it; naming appears inline. */
+.hands-preset-row, .hands-preset-name { display: flex; align-items: center; gap: var(--xrb-space-field); }
+.hands-preset-row > select, .hands-preset-row > .dropdown { flex: 1; min-width: 0; }
+.hands-preset-name > input { flex: 1; min-width: 0; }
+.hands-preset-name[hidden], .hands-preset-row[hidden] { display: none; }
+/* The name field takes the dropdown's place and size while saving. */
+.hands-preset-name > input { height: 36px; }
+/* Post-process tab: one card per post-processing layer. */
+/* No fill, so the fields inside keep their normal outline and contrast. */
+/* A section with nothing to show (no layer, no status) takes no room, so the panel ends right under the picker. */
+.hands-layers :is(#hands-correction-root, #hands-constraints-root, #hands-postprocessing-root):not(:has(> form > :not([hidden]))) { display: none; }
+/* A layer type's heading (Skeleton, Hand mesh) shows only while one of its sections has something to show. */
+.hands-layer-group:not(:has(> div:not([hidden]) > form > :not([hidden]))) { display: none; }
+/* A heading sits nearer its own cards than the cards of the group before it. */
+.hands-layer-group > .hands-layer-group-title { margin: var(--xrb-space-6) 0 calc(-1 * var(--xrb-space-2)); }
+/* Empty state, as the console shows it: plain muted text, no box. */
+.hands-layers .hands-layers-empty { border: 0; background: transparent; padding: var(--card-inline) var(--xrb-space-16) var(--xrb-space-8); }
+.hands-mesh-layer { padding: var(--xrb-space-12); border: 1px solid var(--xrb-border-default); border-radius: var(--xrb-radius-lg); }
+.hands-mesh-layer { container-type: inline-size; }
+.hands-mesh-layer:has(> .hands-mesh-layer-header > .hands-layer-grip:not([hidden])) { position: relative; }
+.hands-mesh-layer-header { align-items: center; gap: var(--xrb-space-8) var(--xrb-space-12); flex-wrap: nowrap; }
+/* A layer's name reads like a Debug widget's title. */
+.hands-mesh-layer-header strong { flex: 1 1 0; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: var(--xrb-font-size-sm); font-weight: var(--xrb-font-weight-semibold); text-transform: uppercase; letter-spacing: .06em; color: var(--xrb-text-secondary); }
+/* Offset the chevron's button padding so the icon lines up with the content edge. */
+.hands-mesh-layer-header > button.hands-layer-collapse { margin: calc(-1 * var(--xrb-space-4)) calc(-1 * var(--xrb-space-8)) calc(-1 * var(--xrb-space-4)) calc(-1 * var(--xrb-space-6)); }
+/* The grip sits on the header row at the card's center, as a Debug widget's handle does: 10px down centers its 28px button on
+   the first row, which the 24px switch sets, below the card's 12px padding. */
+.hands-mesh-layer-header > .hands-layer-grip { position: absolute; inset-block-start: var(--xrb-space-10); inset-inline: 0; margin-inline: auto; cursor: grab; touch-action: none; }
+/* The name stops a gap short of the grip: half the card's content, less the chevron and gap before the name (26px), half the grip
+   (14px) and a gap (4px). Its auto margin keeps the controls at the right edge once the name is capped. */
+.hands-mesh-layer:has(> .hands-mesh-layer-header > .hands-layer-grip:not([hidden])) > .hands-mesh-layer-header strong { max-width: calc(50cqi - 44px); margin-inline-end: auto; }
+/* With the grip shown, the state badge and Install take the second row at any width, as they do in a narrow card below, so the
+   first row holds only the name, grip, color, switch and remove, and nothing on it reaches the centered grip. */
+.hands-mesh-layer:has(> .hands-mesh-layer-header > .hands-layer-grip:not([hidden])) > .hands-mesh-layer-header { flex-wrap: wrap; row-gap: 0; }
+.hands-mesh-layer:has(> .hands-mesh-layer-header > .hands-layer-grip:not([hidden])) > .hands-mesh-layer-header > .hands-mesh-layer-switch { order: 1; }
+.hands-mesh-layer:has(> .hands-mesh-layer-header > .hands-layer-grip:not([hidden])) > .hands-mesh-layer-header > [data-correction-layer-remove] { order: 2; }
+.hands-mesh-layer:has(> .hands-mesh-layer-header > .hands-layer-grip:not([hidden])) > .hands-mesh-layer-header::after { content: ""; order: 3; flex: 0 0 100%; height: 0; }
+.hands-mesh-layer:has(> .hands-mesh-layer-header > .hands-layer-grip:not([hidden])) > .hands-mesh-layer-header > :is([data-correction-install], [data-correction-ready], [data-correction-delivery-retry]) { order: 4; margin-top: var(--xrb-space-8); }
+.hands-layers[data-layer-dragging], .hands-layers[data-layer-dragging] * { cursor: grabbing !important; user-select: none; }
+.hands-mesh-layer[data-collapsed] .hands-layer-collapse .card-chevron::after { transform: translateY(1px) rotate(-135deg); }
+/* While a skeleton card is dragged it fades, and an accent line marks where it lands. */
+.hands-mesh-layer[data-dragging] { opacity: var(--xrb-opacity-disabled); }
+.hands-mesh-layer[data-drop=before] { box-shadow: var(--xrb-shadow-drop-top); }
+.hands-mesh-layer[data-drop=after] { box-shadow: var(--xrb-shadow-drop-bottom); }
+/* A narrow sidebar keeps the title, switch and remove on the first row and moves the state badge and Install below it. */
+@container (max-width: 360px) {
+  .hands-mesh-layer-header { flex-wrap: wrap; row-gap: 0; }
+  .hands-mesh-layer-header > .hands-mesh-layer-switch { order: 1; }
+  .hands-mesh-layer-header > :is([data-mesh-layer-remove], [data-correction-layer-remove]) { order: 2; }
+  /* A zero-height full-width item forces the line break, so the badges never sit between title and switch. */
+  .hands-mesh-layer-header::after { content: ""; order: 3; flex: 0 0 100%; height: 0; }
+  /* The corrective (filter) layers share this card; their markup uses data-correction-* in place of data-mesh-*. */
+  .hands-mesh-layer-header > :is([data-mesh-install], [data-mesh-ready], [data-mesh-delivery-retry], [data-correction-install], [data-correction-ready], [data-correction-delivery-retry]) { order: 4; margin-top: var(--xrb-space-8); }
+}
+.hands-mesh-layer-header > .spacer { display: none; }
+.hands-mesh-layer-header > :not(strong):not(.spacer) { flex: none; }
+/* Viewer / side panel splitter. */
+/* Only the cursor shows the split; no line. */
+.hands-splitter { cursor: col-resize; touch-action: none; outline: none; }
+.hands-resizing, .hands-resizing * { cursor: col-resize !important; user-select: none; }
+.hands-resizing canvas { pointer-events: none; }
+/* Tabs that do not fit collapse into the more menu. */
+.hands-adjustment-tabs { min-width: 0; }
+.hands-adjustment-tabs > .xrb-tab { flex: none; white-space: nowrap; }
+.hands-adjustment-tabs > .hands-tab-more { display: flex; align-items: center; flex: none; }
+.hands-adjustment-tabs > .hands-tab-more[hidden], .hands-adjustment-tabs > .xrb-tab[hidden] { display: none; }
+/* Install dialog: the description stays one line so nothing moves between states. */
+.hands-mesh-setup [data-setup-message] { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hands-mesh-setup .hands-mesh-setup-file-row { align-items: center; gap: var(--xrb-space-12); flex-wrap: nowrap; min-width: 0; }
+.hands-mesh-setup .hands-mesh-setup-file-row > button { flex: none; display: inline-flex; align-items: center; gap: var(--xrb-space-8); }
+.hands-mesh-setup .hands-mesh-setup-file-row > button svg { width: 16px; height: 16px; }
+.hands-mesh-setup .hands-mesh-setup-file-row > [data-setup-install], .hands-mesh-setup .hands-mesh-setup-file-row > [data-setup-cancel] { justify-content: center; }
+.hands-mesh-setup .hands-mesh-setup-label-line { align-items: baseline; }
+.hands-mesh-setup [data-setup-help] { color: var(--xrb-interactive); text-underline-offset: 2px; cursor: pointer; text-decoration: underline; }
+.hands-mesh-setup .hands-mesh-setup-file-name { flex: 1 1 auto; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+/* Layer on/off sits in the card's top-right corner; an off layer dims its settings. */
+.hands-mesh-layer-switch { margin: 0; gap: 0; }
+/* Standard icon button (same hover square as the preset buttons); its padding is offset so the visible gaps stay even. */
+.hands-mesh-layer .hands-mesh-layer-header > button.xrb-icon-button:is([data-mesh-layer-remove], [data-correction-layer-remove]) { margin: calc(-1 * var(--xrb-space-4)) 0 calc(-1 * var(--xrb-space-4)) calc(-1 * var(--xrb-space-6)); }
+/* The header reaches 6px into the card padding so the x icon lines up with the content edge without overflowing. */
+.hands-mesh-layer > .hands-mesh-layer-header { margin-right: calc(-1 * var(--xrb-space-6)); }
+.hands-mesh-layer.is-off :is([data-mesh-fields], [data-correction-fields]) { opacity: var(--xrb-opacity-disabled); }
+.hands-layers [data-correction-fields] .xrb-switch { color: var(--xrb-text-secondary); font-weight: var(--xrb-font-weight-regular); }
+/* Adjustment save failures show as a toast (hands-adjustments.js); this block only carries their state and actions. */
+.hands-adjustments-recovery { display: none !important; }
+/* A post-processing layer preparing, starting or failing: a small badge after its name in the Display box, on every tab. */
+/* The slot keeps room for the longest state, "Preparing 100%"; the badge itself is only as wide as its text. */
+.hands-display-slot { display: inline-flex; justify-content: flex-end; min-width: 6.6rem; margin-left: auto; padding-left: var(--xrb-space-12); }
+.hands-display-state { margin-left: 0; padding: var(--xrb-space-1) var(--xrb-space-8); border-radius: var(--xrb-radius-pill); font-size: var(--xrb-font-size-xs); font-weight: var(--xrb-font-weight-semibold); background: var(--xrb-warning-subtle); color: var(--xrb-warning); }
+.hands-display-state[data-tone="err"] { background: var(--xrb-error-subtle); color: var(--xrb-error); }
+.hands-display-state[data-tone="ok"] { background: var(--xrb-success-subtle); color: var(--xrb-success); }
+.hands-display-state[data-tone="neutral"] { background: var(--xrb-surface-subtle); color: var(--xrb-text-secondary); }
+.hands-display-state[data-empty] { visibility: hidden; }
+
+/* Skeleton options: a section of the Display tab under its own heading, laid out like the tab's other fields. */
+.hands-skeleton-group { display: contents; }
+.hands-skeleton-heading { margin: var(--xrb-space-stack) 0 0; color: var(--xrb-text-secondary); font-size: var(--xrb-font-size-xs); font-weight: var(--xrb-font-weight-semibold); letter-spacing: .08em; text-transform: uppercase; }
+.hands-skeleton-group.is-disabled > :not(.hands-skeleton-heading) { opacity: var(--xrb-opacity-disabled); }
+/* While the view shows in its own window on another display, the viewer says where it went (styled like "No jobs yet."). */
+.hands-viewport[data-view-away]::before { content: "View disabled."; position: absolute; inset: 0; display: grid; place-items: center; padding: var(--xrb-space-12) var(--xrb-space-16); text-align: center; color: color-mix(in srgb, var(--xrb-text-secondary) 62%, transparent); font-size: var(--xrb-font-size-md); line-height: var(--xrb-line-height-snug); }
+
+/* The run control on the Hands header wraps the page's session actions without adding a box. */
+.xrb-run-control > .hands-session-actions { display: contents; }

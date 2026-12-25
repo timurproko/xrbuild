@@ -10,7 +10,7 @@ import { REPO } from '../src/env.ts';
 import { readHandsState, saveHandsState } from '../src/hands-state.ts';
 import { discoverHandProviders } from '../src/hand-providers.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
-import { IDLE_RATE } from '../ui/header-rates.js';
+import { IDLE_RATE } from '../ui/features/apps/header-rates.js';
 import { temporaryDirectory } from '@xr-build/test-runner/temp';
 const worker = process.env.XRB_TEST_PROVIDER_WORKER, helper = process.env.XRB_TEST_ACQUISITION_HELPER, dll = process.env.XRB_TEST_PROVIDER_DLL;
 test('top-level Start/Stop and SDK pinch/drag use actual native frames, preserve appearance holds, clear geometry/Stop, and report empty frames honestly', { skip: !worker || !helper || !dll || !process.env.XRB_TEST_BROWSER, timeout: 90000 }, async t => {
@@ -45,7 +45,7 @@ test('top-level Start/Stop and SDK pinch/drag use actual native frames, preserve
       await send('Page.addScriptToEvaluateOnNewDocument', { source: `window.scriptErrors=[];addEventListener('error',e=>scriptErrors.push(e.message));addEventListener('unhandledrejection',e=>scriptErrors.push(String(e.reason)));` });
       await navigate(app.url + 'hands/', `document.querySelector('#hands-start-stop')`);
       await wait(`!document.querySelector('#hands-start-stop').disabled`).catch(async error => { throw new Error(error.message + ' ' + JSON.stringify(await evaluate(`({errors:window.scriptErrors, button:document.querySelector('#hands-start-stop').outerHTML, state:document.querySelector('#hands-live-state').outerHTML, title:document.querySelector('#hands-start-stop').title, message:document.querySelector('#hands-message').textContent, error:document.querySelector('#hands-view-error').textContent, provider:document.querySelector('#hands-provider').value})`))); });
-      await evaluate(`(async()=>{window.livePage=(await import('/hands.js')).handsPage;window.captureCalls=0;if(navigator.mediaDevices)navigator.mediaDevices.getUserMedia=()=>{captureCalls++;throw Error('forbidden camera')};})()`);
+      await evaluate(`(async()=>{window.livePage=(await import('/pages/hands.js')).handsPage;window.captureCalls=0;if(navigator.mediaDevices)navigator.mediaDevices.getUserMedia=()=>{captureCalls++;throw Error('forbidden camera')};})()`);
       assert.equal(app.panel.handSessions.busy, false);
       // Object is deliberately off in a fresh viewer. Enable it through the normal View control
       // before asserting SDK target holds; hidden targets must not accept interaction.
@@ -167,7 +167,7 @@ test('top-level Start/Stop and SDK pinch/drag use actual native frames, preserve
       const beforeReload = (app.panel.handSessions as any).current;
       await evaluate('window.reloadWitness=true'); await send('Page.reload');
       await wait(`!window.reloadWitness && document.querySelector('#hands-start-stop') && document.body?.dataset.handsView==='ready'`);
-      await evaluate(`(async()=>{window.livePage=(await import('/hands.js')).handsPage})()`);
+      await evaluate(`(async()=>{window.livePage=(await import('/pages/hands.js')).handsPage})()`);
       await wait(`document.querySelector('#hands-start-stop').textContent==='Start' && !document.querySelector('#hands-start-stop').disabled`);
       assert.equal(app.panel.handSessions.busy, false, 'reload cleans stale ownership without starting capture');
       assert.ok(beforeReload.child.exitCode !== null || beforeReload.child.signalCode !== null);

@@ -26,4 +26,4 @@ None.
 
 ## Impact
 
-UI changes centre on `packages/control-panel/ui/hands.html`, `hands.js`, `hands-adjustments.js`, `hands-postprocessing.js`, `hands.css` and the Input label in `app.js`, plus focused tests and Hands documentation. Existing profile storage and `/api/hands/apply` remain authoritative; no new dependency, data migration or acquisition implementation is proposed. Preserve the `handsPage.view`, `snapshot` and `request` interfaces and active-session profile ownership for the parallel live-provider change.
+UI changes centre on `packages/control-panel/ui/pages/hands.html`, `hands.js`, `hands-adjustments.js`, `hands-postprocessing.js`, `hands.css` and the Input label in `app.js`, plus focused tests and Hands documentation. Existing profile storage and `/api/hands/apply` remain authoritative; no new dependency, data migration or acquisition implementation is proposed. Preserve the `handsPage.view`, `snapshot` and `request` interfaces and active-session profile ownership for the parallel live-provider change.

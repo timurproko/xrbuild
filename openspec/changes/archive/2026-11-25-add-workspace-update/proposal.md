@@ -21,6 +21,6 @@ pointer files instead of the real content.
 
 - New `packages/control-panel/src/workspace-update.ts` and `workspace-update-cli.ts`.
 - `packages/control-panel/src/panel.ts` (routes and job guards), `src/navigation.ts` (reserved id),
-  `ui/app.js`, `ui/rebuild-dialog.js` (menu item, step-aware dialog, behind hint).
+  `ui/pages/app.js`, `ui/features/console/rebuild-dialog.js` (menu item, step-aware dialog, behind hint).
 - Root `package.json` (`update:repo`), `docs/private-workspace.md` (one line).
 - New capability spec `control-panel`.

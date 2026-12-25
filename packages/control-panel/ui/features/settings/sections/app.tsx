@@ -1,0 +1,70 @@
+import { type ReactNode } from 'react';
+import { Card, CardHeading, FoldingTabControls, Grid, Help, packFields } from '../../../design-system/components/index.ts';
+import { PropertyField, type Property } from '../../../design-system/composites/index.ts';
+import { useFoldingTabs } from '../folding-tabs.ts';
+import type { SettingsModel } from '../../../state/types.ts';
+import type { AppControl, LibraryField } from '../../../state/types.ts';
+
+/** An App setting as a property: the script that saves a text input finds it by data-app-setting-text, and a number is always required. */
+const appProperty = (control: AppControl): Property => control.kind === 'text' ? { ...control, attributes: { 'data-app-setting-text': '' } } : control.kind === 'number' ? { ...control, required: true } : control;
+
+type SectionFrame = { id: string; className: string; hidden: boolean; role?: 'tabpanel'; 'aria-labelledby'?: string; 'data-app-section': string };
+
+interface AppSection { key: string; title: string; draw(frame: SectionFrame, first: boolean): ReactNode }
+
+const APP_TITLE = 'App';
+
+/** A library's ID in an element ID and a tab's key: anything but letters, digits, `_` and `-` becomes `-`. */
+const libraryKey = (id: string) => `library-${id.replace(/[^\w-]/g, '-')}`;
+
+/**
+ * The App card, always present, under Runtime: the app's own settings, then each section its app.json
+ * declares (such as Sound) and the settings of each library it exposes (UI Kit's Theme). Expanded, every section shows under its heading; folded, one shows and their tabs sit
+ * on the header row, like Runtime's. Each setting keeps its own storage and live behaviour; none is a Run value. An app
+ * with none of them says so.
+ */
+export function AppCard({ model, host }: { model: SettingsModel; host: HTMLElement }) {
+  const { own, libraries } = model.app;
+  const sections: AppSection[] = [];
+  for (const [index, section] of own.entries()) sections.push({ key: section.key, title: index === 0 ? APP_TITLE : section.title, draw: (frame, first) => (
+    <section key={section.key} {...frame} className={`${frame.className} app-own-settings`}>
+      {!first ? <h3 className="xrb-section-label">{index === 0 ? APP_TITLE : section.title}</h3> : null}
+      <Grid className="settings-grid">{packFields(section.controls.map(control => ({
+        key: control.kind === 'select' ? control.select.name : control.name, compact: control.kind === 'boolean' || control.kind === 'number', node: <PropertyField property={appProperty(control)} />,
+      })))}</Grid>
+    </section>
+  ) });
+  for (const library of libraries) sections.push({ key: libraryKey(library.id), title: library.title, draw: (frame, first) => (
+    <section key={library.id} {...frame} data-settings-library={library.id}>
+      {!first ? <h3 className="xrb-section-label">{library.title}</h3> : null}
+      <Grid className="settings-grid">{library.fields.map(field => <PropertyField key={field.kind === 'select' ? field.select.name : field.name} property={field} />)}</Grid>
+    </section>
+  ) });
+
+  const { collapsed: folded, ordered, active, select, toggle } = useFoldingTabs({
+    tabKey: 'panel.applicationTab', collapsedKey: 'panel.applicationCollapsed', stripLabel: 'Application sections', stripClass: 'app-section-tabs',
+    shown: sections.map(section => section.key), order: saved => Array.isArray(saved) ? saved.filter((key): key is string => typeof key === 'string') : [], host,
+    animateHeights: model.actions.animateHeights,
+  });
+  const collapsed = folded && sections.length > 0;
+  const shown = ordered.map(key => sections.find(section => section.key === key)!);
+  return (
+    <Card className="app-settings-card" data-settings-key="app" aria-labelledby="app-settings-title" collapsible collapsed={collapsed}>
+      <CardHeading className="settings-owner-heading">
+        <h2 id="app-settings-title" className={collapsed ? 'xrb-visually-hidden' : undefined}>{shown[0]?.title ?? APP_TITLE}</h2>
+        <FoldingTabControls label="Application sections" stripId="app-sections" className="app-section-tabs" idPrefix="app-tab-"
+          tabs={shown.map(section => ({ key: section.key, label: section.title, panelId: `app-section-${section.key}` }))} selected={active} onSelect={select}
+          collapseName="app" collapseLabel="application" collapsed={collapsed} onToggle={toggle} />
+      </CardHeading>
+      {shown.length ? (
+        <div id="app-sections">
+          {shown.map((section, index) => section.draw({
+            id: `app-section-${section.key}`, 'data-app-section': section.key, hidden: collapsed && active !== section.key,
+            className: `xrb-stack settings-subgroup app-settings-group${index > 0 ? ' xrb-section-divider' : ''}`,
+            ...(collapsed ? { role: 'tabpanel' as const, 'aria-labelledby': `app-tab-${section.key}` } : {}),
+          }, index === 0))}
+        </div>
+      ) : <Help as="p" className="settings-empty">No app settings.</Help>}
+    </Card>
+  );
+}

@@ -12,7 +12,7 @@ test('the setup dialog asks for a required file, waits for it, then copies it be
     const pathname = new URL(req.url!, 'http://localhost').pathname;
     const json = (value: unknown) => { res.setHeader('content-type', 'application/json'); res.end(JSON.stringify(value)); };
     let body = ''; for await (const chunk of req) body += chunk;
-    if (pathname === '/') { res.setHeader('content-type', 'text/html'); res.end('<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="/design-system.css"><link rel="stylesheet" href="/hands.css"><main></main>'); return; }
+    if (pathname === '/') { res.setHeader('content-type', 'text/html'); res.end('<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="/design-system/design-system.css"><link rel="stylesheet" href="/features/hands/hands.css"><main></main>'); return; }
     if (pathname === '/api/hands/postprocessing/setup-plan') return json({ owner: 'workspace:surface', kind: 'cpu', label: 'CPU runtime', consent: 'c0ffee', installed: false, refresh: false,
       destination: 'home', downloadBytes: 0, installedBytes: 0, licences: [], items: [], input: { label: 'Licensed model archive (models.zip)', accept: '.zip' } });
     if (pathname === '/api/hands/postprocessing/setup-input') { received.push({ headers: req.headers, body }); return json({ input: 'input-1' }); }
@@ -26,7 +26,7 @@ test('the setup dialog asks for a required file, waits for it, then copies it be
   try {
     await withBrowser(async ({ navigate, evaluate }) => {
       await navigate(`http://127.0.0.1:${(server.address() as import('node:net').AddressInfo).port}/`, "!!document.querySelector('main')");
-      await evaluate(`(async()=>{const {openMeshSetup}=await import('/hands-mesh-setup.js');window.result=openMeshSetup({owner:'workspace:surface',label:'Surface mesh'});await new Promise(r=>setTimeout(r,300))})()`);
+      await evaluate(`(async()=>{const {openMeshSetup}=await import('/features/hands/hands-mesh-setup.js');window.result=openMeshSetup({owner:'workspace:surface',label:'Surface mesh'});await new Promise(r=>setTimeout(r,300))})()`);
       const before = await evaluate(`(()=>{const d=document.querySelector('dialog.hands-mesh-setup'),i=d.querySelector('[data-setup-file-input]');
         return {row:!d.querySelector('[data-setup-file]').hidden,label:d.querySelector('[data-setup-file-label]').textContent,accept:i.accept,install:d.querySelector('[data-setup-install]').disabled,scroll:d.scrollWidth>d.clientWidth}})()`);
       assert.deepEqual(before, { row: true, label: 'Licensed model archive (models.zip)', accept: '.zip', install: true, scroll: false }, 'Install waits for the file');
@@ -51,7 +51,7 @@ test('Install starts at once when no file is needed, keeps the plan lines and sh
     const pathname = new URL(req.url!, 'http://localhost').pathname;
     const json = (value: unknown) => { res.setHeader('content-type', 'application/json'); res.end(JSON.stringify(value)); };
     let body = ''; for await (const chunk of req) body += chunk;
-    if (pathname === '/') { res.setHeader('content-type', 'text/html'); res.end('<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="/design-system.css"><link rel="stylesheet" href="/hands.css"><main></main>'); return; }
+    if (pathname === '/') { res.setHeader('content-type', 'text/html'); res.end('<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="/design-system/design-system.css"><link rel="stylesheet" href="/features/hands/hands.css"><main></main>'); return; }
     if (pathname === '/api/hands/postprocessing/setup-plan') return json({ owner: 'workspace:surface', kind: 'cpu', label: 'CPU runtime', consent: 'c0ffee', installed: false, refresh: false,
       destination: 'home', downloadBytes: 1048576, installedBytes: 2097152, licences: [], items: [{ publisher: 'Example', name: 'runtime', version: '1.0', bytes: 1048576, licence: 'MIT' }] });
     if (pathname === '/api/hands/postprocessing/setup') { installs.push(JSON.parse(body)); return json({ id: 7, state: 'running', lines: [] }); }
@@ -66,7 +66,7 @@ test('Install starts at once when no file is needed, keeps the plan lines and sh
   try {
     await withBrowser(async ({ navigate, evaluate }) => {
       await navigate(`http://127.0.0.1:${(server.address() as import('node:net').AddressInfo).port}/`, "!!document.querySelector('main')");
-      await evaluate(`(async()=>{const {openMeshSetup}=await import('/hands-mesh-setup.js');window.result=openMeshSetup({owner:'workspace:surface',label:'Surface mesh',start:true})})()`);
+      await evaluate(`(async()=>{const {openMeshSetup}=await import('/features/hands/hands-mesh-setup.js');window.result=openMeshSetup({owner:'workspace:surface',label:'Surface mesh',start:true})})()`);
       // Install was already pressed: while the plan is read the dialog shows progress and Cancel, never a second Install.
       const first = await evaluate(`new Promise(r=>{const t=setInterval(()=>{const d=document.querySelector('.hands-mesh-setup');if(d){clearInterval(t);r({install:d.querySelector('[data-setup-install]').hidden,cancel:!d.querySelector('[data-setup-cancel]').hidden,spinning:d.querySelector('.xrb-progress-status-icon').dataset.state==='running',reading:/Reading the setup plan/.test(d.textContent)})}},1)})`);
       assert.deepEqual(first, { install: true, cancel: true, spinning: true, reading: false }, 'the first frame is the install in progress');
@@ -84,7 +84,7 @@ test('every log in a copy block follows its output, including one added later', 
   const ui = path.resolve(import.meta.dirname, '../ui');
   const server = http.createServer(async (req, res) => {
     const pathname = new URL(req.url!, 'http://localhost').pathname;
-    if (pathname === '/') { res.setHeader('content-type', 'text/html'); res.end('<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="/design-system.css"><main><div class="xrb-copy-block"><pre class="log" id="a" style="height:80px"></pre></div></main>'); return; }
+    if (pathname === '/') { res.setHeader('content-type', 'text/html'); res.end('<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="/design-system/design-system.css"><main><div class="xrb-copy-block"><pre class="log" id="a" style="height:80px"></pre></div></main>'); return; }
     const file = path.resolve(ui, '.' + pathname);
     if (!file.startsWith(ui + path.sep)) { res.writeHead(404).end(); return; }
     try { res.setHeader('content-type', file.endsWith('.js') ? 'text/javascript' : 'text/css'); res.end(await fs.readFile(file)); } catch { res.writeHead(404).end(); }
@@ -93,7 +93,7 @@ test('every log in a copy block follows its output, including one added later', 
   try {
     await withBrowser(async ({ navigate, evaluate }) => {
       await navigate(`http://127.0.0.1:${(server.address() as import('node:net').AddressInfo).port}/`, "!!document.querySelector('main')");
-      const result = await evaluate(`(async()=>{const {installLogFollowing}=await import('/job-log.js');installLogFollowing(document);
+      const result = await evaluate(`(async()=>{const {installLogFollowing}=await import('/design-system/enhancers/job-log.js');installLogFollowing(document);
         const frame=()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));
         const later=document.createElement('div');later.className='xrb-copy-block';later.innerHTML='<pre class="log" id="b" style="height:80px"></pre>';document.querySelector('main').append(later);await frame();
         const text=Array.from({length:300},(_,i)=>'line '+(i+1)).join('\\n');

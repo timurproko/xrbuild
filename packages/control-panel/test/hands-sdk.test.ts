@@ -12,7 +12,7 @@ test('Hands and diagnostic SDK browser graphs use bounded installed imports and 
   await new Promise<void>(resolve => app.server.listen(port, '127.0.0.1', resolve));
   try {
     const base = `http://127.0.0.1:${port}`, queue = ['hands', 'hand-source', 'hand-visual', 'hand-mesh-client', 'stereo', 'scene-hands', 'interaction/core/interactor'].map(name => `/sdk/${name}.js`), seen = new Set<string>();
-    const diagnostic = await fs.readFile(path.join(REPO, 'packages/control-panel/ui/debug-background/scene.js'), 'utf8');
+    const diagnostic = await fs.readFile(path.join(REPO, 'packages/control-panel/ui/features/debug/debug-background/scene.js'), 'utf8');
     const diagnosticRoots = [...diagnostic.matchAll(/from\s*['"](\/sdk\/[^'"]+)['"]/g)].map(match => match[1]);
     assert.deepEqual(diagnosticRoots.sort(), ['/sdk/channel.js','/sdk/debug-frame.js','/sdk/debug-renderer.js','/sdk/host.js']);
     queue.push(...diagnosticRoots);

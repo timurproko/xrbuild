@@ -40,8 +40,8 @@ test('Debug runs only its static hidden input-free app and releases startup owne
   const request = f.requests[0];
   assert.equal(request.projectId, DEBUG_SESSION_ID);
   assert.equal(request.mode, 'built');
-  assert.equal(request.entryDir, path.join(REPO, 'packages/control-panel/ui/debug-background'));
-  assert.equal(request.builtUrl, 'http://127.0.0.1:5182/debug-background/index.html');
+  assert.equal(request.entryDir, path.join(REPO, 'packages/control-panel/ui/features/debug/debug-background'));
+  assert.equal(request.builtUrl, 'http://127.0.0.1:5182/features/debug/debug-background/index.html');
   for (const arg of ['--background=on', '--input=none', '--display=desktop', '--platform=none']) assert.ok(request.hostArgs.includes(arg));
   assert.equal(request.devScript, undefined); assert.equal(request.acquisitionHelper, undefined);
   assert.equal(f.session.status().owned, true);
@@ -83,7 +83,7 @@ test('Debug session HTTP is passive, rejects app options and preserves ordinary 
       method: 'POST', headers: { Origin: origin, 'content-type': 'application/json' }, body: JSON.stringify(body),
     });
     assert.equal((await fetch(server.url + 'api/debug/session').then(r => r.json())).owned, false);
-    for (const route of ['debug-background/index.html', 'debug-background/scene.js', 'sdk/host.js', 'sdk/channel.js', 'sdk/debug-frame.js', 'sdk/debug-renderer.js', 'sdk/hand-profile-control.js'])
+    for (const route of ['features/debug/debug-background/index.html', 'features/debug/debug-background/scene.js', 'sdk/host.js', 'sdk/channel.js', 'sdk/debug-frame.js', 'sdk/debug-renderer.js', 'sdk/hand-profile-control.js'])
       assert.equal((await fetch(server.url + route)).status, 200, route);
     assert.equal((await request('/api/debug/session/start', { projectId: 'ordinary-app' })).status, 400);
     assert.equal((await request('/api/debug/session/start', {}, 'https://other.test')).status, 403);

@@ -39,7 +39,7 @@ Introduce one internal active-mesh-owner lookup for panel post-processing save/r
 
 Expose the Hands descriptor only to its authenticated owning page through the existing session response boundary; never expose it in a public status read, profile, recording, URL or portable output. Preserve exact panel Origin checks on the mesh gateway. Retired page/socket responses cannot create a client for a replacement session. Keep separate profile applied acknowledgements and processor/drawing evidence.
 
-The parallel settings-controls task owns `ui/hands-postprocessing.js`, including context copy. Do not edit that module here. Backend changes stay compatible with its load/save/retry contract; notify the coordinator of the newly supported Hands context.
+The parallel settings-controls task owns `ui/features/hands/hands-postprocessing.js`, including context copy. Do not edit that module here. Backend changes stay compatible with its load/save/retry contract; notify the coordinator of the newly supported Hands context.
 
 Alternative rejected: add a second settings delivery protocol or treat a skeleton-profile ACK as mesh application.
 

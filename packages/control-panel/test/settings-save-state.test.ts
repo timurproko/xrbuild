@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
   MAX_WRITE_ATTEMPTS, acknowledge, emptySaveState, enqueueEdits, failure, fieldChanges, overlayManifest, prepareWrite, retryBase, shouldRetry, withBase, writeBatch,
-} from '../ui/settings-save-state.js';
+} from '../ui/shared/models/settings-save-state.js';
 
 const freeze = <T>(value: T): T => {
   if (value instanceof Map) { for (const item of value.values()) freeze(item); return Object.freeze(value); }

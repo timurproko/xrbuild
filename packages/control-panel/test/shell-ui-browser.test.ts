@@ -112,7 +112,7 @@ test('Activity header and Settings remain accessible in narrow/wide and light/da
         previousAppsFavicon = appsIdentity.favicon;
         await navigate(`${panel.url}settings/`, `!!document.querySelector('#panel-appearance') && !!document.querySelector('[data-settings-filter="all"]')`);
         const detail = await evaluate(`(async () => {
-          const {emojiFavicon}=await import('/design-system.js');
+          const {emojiFavicon}=await import('/design-system/design-system.js');
           const image=new Image();image.src=emojiFavicon(${JSON.stringify(appsEmoji)});await image.decode();
           const canvas=document.createElement('canvas');canvas.width=canvas.height=64;
           const ctx=canvas.getContext('2d',{willReadFrequently:true});

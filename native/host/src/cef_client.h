@@ -82,7 +82,7 @@ class HostApp : public CefApp, public CefBrowserProcessHandler {
     if (publishedContent) command->AppendSwitch("app-published-content");
   }
   CefRefPtr<CefBrowserProcessHandler> GetBrowserProcessHandler() override { return this; }
-  // Only called when CefSettings::external_message_pump is on (--present-next-refresh): CEF says when it has work, so the
+  // Only called when CefSettings::external_message_pump is on (the next-refresh present): CEF says when it has work, so the
   // main loop sleeps on the swap chain's slot and on this, and a paint is copied the moment CEF has it. Any thread.
   std::function<void(int64_t delayMs)> onScheduleWork;
   void OnScheduleMessagePumpWork(int64_t delay_ms) override { if (onScheduleWork) onScheduleWork(delay_ms); }

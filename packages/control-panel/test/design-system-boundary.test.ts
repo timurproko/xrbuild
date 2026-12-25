@@ -1,4 +1,4 @@
-// Intent: the design system's primitives (ui/react/design-system) are the layer every feature builds on, so they import
+// Intent: the design system's primitives (ui/design-system/components) are the layer every feature builds on, so they import
 // no store, feature section, controller or page module. Same idea as openspec/specs/module-boundaries: an allowlist of
 // entries, and a failure that names the file, line and target.
 import assert from 'node:assert/strict';
@@ -7,9 +7,9 @@ import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 
-const folder = path.join(path.dirname(fileURLToPath(import.meta.url)), '../ui/react/design-system');
+const folder = path.join(path.dirname(fileURLToPath(import.meta.url)), '../ui/design-system/components');
 // The two shared script modules a primitive may read: the icon set and text helpers, and the tab-order keyboard rules.
-const SHARED_SCRIPTS = new Set(['../../design-system.js', '../../tab-reorder.js']);
+const SHARED_SCRIPTS = new Set(['../design-system.js', '../enhancers/tab-reorder.js']);
 const SIBLING = /^\.\/[a-z0-9-]+\.(?:tsx?)$/;
 const PACKAGE = /^(?:react|react\/jsx-runtime|react-dom|react-dom\/client)$/;
 

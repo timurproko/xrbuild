@@ -8,7 +8,7 @@ type Field = { kind: 'select' | 'slider' | 'switch' | 'number'; name: string; la
 type Markup = { cells(fields: Field[]): string[] };
 const entry = `
   import { renderToStaticMarkup } from 'react-dom/server';
-  import { Field, NumberInput, NumberSlider, SelectField, Switch, packFields } from './design-system/index.ts';
+  import { Field, NumberInput, NumberSlider, SelectField, Switch, packFields } from './design-system/components/index.ts';
   const node = f => f.kind === 'select' ? <SelectField label={f.label} name={f.name} value="a" options={['a', 'b']} raw />
     : f.kind === 'slider' ? <Field as="div" label={f.label}><NumberSlider label={f.label} name={f.name} min={0} max={100} step={1} defaultValue={60} unit="%" /></Field>
     : f.kind === 'switch' ? <Field label={f.label}><Switch name={f.name} aria-label={f.label} defaultChecked /></Field>

@@ -61,7 +61,7 @@ test('real browser Escape only returns; explicit close relay rejects foreign sou
       const launcher = new URL(await launch(true)), scope = {
         type: 'app-preview-close', route: launcher.searchParams.get('app-preview-route'), token: launcher.searchParams.get('app-preview-token'), session: launcher.searchParams.get('app-preview-session'),
       };
-      const wrapper = new URL('fullscreen-preview.html', panel.url);
+      const wrapper = new URL('pages/fullscreen-preview.html', panel.url);
       for (const [key, value] of Object.entries({ route: scope.route, token: scope.token, session: scope.session })) wrapper.searchParams.set(key, value!);
       wrapper.hash = launcher.href;
       await navigate(wrapper.href, '!!document.querySelector("#preview")?.contentWindow?.ready');

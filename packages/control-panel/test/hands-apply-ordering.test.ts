@@ -207,7 +207,7 @@ test('an old delivery poll cannot overwrite a newer retry at the same saved revi
     await withBrowser(async ({ navigate, evaluate }) => {
       await navigate(f.base + '/hands/', `document.querySelector('[data-field="sizeFactor"]')?.value==='1'`);
       await evaluate(`(async()=>{
-        const {mountHandAdjustments}=await import('/hands-adjustments.js');
+        const {mountHandAdjustments}=await import('/features/hands/hands-adjustments.js');
         const data=await fetch('/api/hands').then(r=>r.json());data.deliveryState='failed';
         const root=document.createElement('div');root.id='poll-audit';document.body.append(root);
         const controls=mountHandAdjustments(root,{load:async()=>data,apply:async()=>({...data,deliveryState:'pending'})});

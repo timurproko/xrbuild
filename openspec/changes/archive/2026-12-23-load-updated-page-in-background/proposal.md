@@ -22,4 +22,4 @@ None.
 
 ## Impact
 
-Browser code of the control panel only (`ui/background-swap.js`, `ui/theme.js`, `ui/page-loading.js`, `ui/panel-swap.js`, `ui/panel-reload.js`, `ui/update-notice.js`, `ui/index.html`). Hands, Debug and Calibration do not opt in and keep the held reload; Hands keeps a single-owner session that a hidden second copy must not claim. The server is unchanged.
+Browser code of the control panel only (`ui/features/shell/background-swap.js`, `ui/design-system/theme.js`, `ui/features/shell/page-loading.js`, `ui/features/shell/panel-swap.js`, `ui/features/shell/panel-reload.js`, `ui/features/console/update-notice.js`, `ui/pages/index.html`). Hands, Debug and Calibration do not opt in and keep the held reload; Hands keeps a single-owner session that a hidden second copy must not claim. The server is unchanged.

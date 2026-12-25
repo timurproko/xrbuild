@@ -184,8 +184,7 @@ test('control-panel runs the planner groups through the shared record step with 
   assert.ok(job('node').includes('args: pnpm -r --no-bail --if-present --filter !@xr-build/control-panel --filter !@xr-build/panel-bootstrap test'));
 });
 
-// Intent: the planner balances groups by a measured duration map, and the nightly footprints name the modules a browser
-// test's page was served and cover the node and embedded test files.
+// Intent: the planner balances groups by a measured duration map.
 test('the planner reads the committed duration map, and every control-panel group uploads the durations it measured', () => {
   assert.match(job('plan'), /^        with:\n(?:          #.*\n)*          durations: \.delivery\/control-panel-durations\.json$/m);
   const map = JSON.parse(readFileSync(new URL('../../.delivery/control-panel-durations.json', import.meta.url), 'utf8'));
@@ -197,17 +196,58 @@ test('the planner reads the committed duration map, and every control-panel grou
   assert.match(job('control-panel'), /^          name: control-panel-durations-\$\{\{ matrix\.group \}\}\n          path: \.artifacts\/file-durations\.json$/m);
 });
 
-test('the nightly records the modules each browser test was served, and footprints the node and embedded test files', () => {
+// Evaluates a workflow ${{ }} expression with the contexts it reads; the expressions tested here use only the subset of
+// Actions syntax that is also JavaScript, except a job id with a hyphen after needs., which JavaScript would subtract.
+function evaluate(expression, contexts) {
+  const format = (text, ...values) => text.replace(/\{(\d)\}/g, (_, i) => values[i]);
+  const script = expression.replace(/\bneeds\.([\w-]+)/g, "needs['$1']");
+  return new Function('format', ...Object.keys(contexts), `return ${script};`)(format, ...Object.values(contexts));
+}
+
+// Intent: a pull request's first run tests only what its change reaches, which needs a footprint map. The map names the
+// modules a browser test's page was served and covers the node and embedded test files. A manual dispatch records it as
+// the nightly does, and one failing test group no longer withholds the merged map.
+test('scheduled and dispatched runs record footprints and served modules; pull requests and pushes record none', () => {
   const panel = job('control-panel');
-  assert.match(panel, /^          runner: \$\{\{ github\.event_name == 'schedule' && format\('node tools\/pr-automation\/served-modules\.mjs \{0\}\/served-modules\.json -- node tools\/test-runner\/run\.mjs --', runner\.temp\) \|\| 'node tools\/test-runner\/run\.mjs --' \}\}$/m);
-  assert.match(panel, /^          browser-modules: \$\{\{ github\.event_name == 'schedule' && format\('\{0\}\/served-modules\.json', runner\.temp\) \|\| '' \}\}$/m);
-  for (const name of ['node', 'embedded']) {
-    assert.match(job(name), /^          runner: node tools\/pr-automation\/footprint-command\.mjs$/m, name);
-    assert.match(job(name), /^          footprints: \$\{\{ github\.event_name == 'schedule' && 'true' \|\| 'false' \}\}$/m, name);
+  const input = name => panel.match(new RegExp(`^          ${name}: \\$\\{\\{ (.+) \\}\\}$`, 'm'))?.[1];
+  for (const [event_name, recorded] of [['schedule', true], ['workflow_dispatch', true], ['pull_request', false], ['push', false]]) {
+    const contexts = { github: { event_name }, runner: { temp: 'D:/a/_temp' } };
+    for (const [name, steps] of [['node', 2], ['control-panel', 1], ['embedded', 1]]) {
+      const footprints = [...job(name).matchAll(/^          footprints: \$\{\{ (.+) \}\}$/gm)].map(match => match[1]);
+      assert.equal(footprints.length, steps, `${name} has ${steps} recording steps`);
+      for (const expression of footprints) assert.equal(evaluate(expression, contexts), recorded ? 'true' : 'false', `${name} on ${event_name}`);
+    }
+    assert.equal(evaluate(input('runner'), contexts), recorded
+      ? 'node tools/pr-automation/served-modules.mjs D:/a/_temp/served-modules.json -- node tools/test-runner/run.mjs --'
+      : 'node tools/test-runner/run.mjs --', event_name);
+    assert.equal(evaluate(input('browser-modules'), contexts), recorded ? 'D:/a/_temp/served-modules.json' : '', event_name);
   }
-  // A failing node or embedded run still uploads its footprint parts; only the control-panel groups gate the merged map.
-  assert.match(job('footprints'), /^    needs: \[control-panel, node, embedded\]$/m);
-  assert.match(job('footprints'), /needs\.control-panel\.result == 'success'/);
+  for (const name of ['node', 'embedded']) assert.match(job(name), /^          runner: node tools\/pr-automation\/footprint-command\.mjs$/m, name);
+});
+
+test('the footprint merge runs after the test jobs whenever the plan succeeded, even when a test group failed', () => {
+  const merge = job('footprints');
+  assert.match(merge, /^    needs: \[plan, control-panel, node, embedded\]$/m);
+  const gate = merge.match(/^    if: \$\{\{ (.+) \}\}$/m)?.[1];
+  assert.ok(gate, 'the merge job has its own gate');
+  // Without a status function GitHub adds success(): the job then runs only when every job it needs succeeded.
+  const runs = (event_name, results, cancelled = false) => {
+    const needs = Object.fromEntries(Object.entries(results).map(([id, result]) => [id, { result }]));
+    const success = () => !cancelled && Object.values(results).every(result => result === 'success');
+    const status = { always: () => true, cancelled: () => cancelled, success, failure: () => !cancelled && Object.values(results).includes('failure') };
+    return (/\b(?:always|cancelled|success|failure)\(\)/.test(gate) || success()) && evaluate(gate, { ...status, github: { event_name }, needs });
+  };
+  const passed = { plan: 'success', 'control-panel': 'success', node: 'success', embedded: 'success' };
+  // A scheduled run where one control-panel group failed and every group still uploaded its part.
+  const groupFailed = { ...passed, 'control-panel': 'failure' };
+  assert.equal(runs('schedule', passed), true);
+  assert.equal(runs('workflow_dispatch', passed), true);
+  assert.equal(runs('schedule', groupFailed), true);
+  assert.equal(runs('workflow_dispatch', { ...groupFailed, node: 'failure', embedded: 'failure' }), true);
+  assert.equal(runs('schedule', { plan: 'failure', 'control-panel': 'skipped', node: 'skipped', embedded: 'skipped' }), false);
+  assert.equal(runs('schedule', groupFailed, true), false, 'the planner passes over a cancelled run');
+  assert.equal(runs('pull_request', passed), false);
+  assert.equal(runs('push', passed), false);
 });
 
 // Each group holds many files; the timeout bounds one hung file rather than a normal run.
@@ -287,11 +327,17 @@ test('only a scheduled default-branch failure automatically enters nightly triag
   assert.match(triage, /uses: timurproko\/MyWorkflows\/\.github\/workflows\/nightly-triage\.yml@main/);
   // The shared input is a string; workflow_run.id is a number, which GitHub's type check rejects without format().
   assert.match(triage, /run_id: \$\{\{ format\('\{0\}', github\.event\.workflow_run\.id \|\| inputs\.run_id\) \}\}/);
-  assert.match(triage, /^      actions: read$/m);
-  assert.match(triage, /^      issues: write$/m);
   assert.match(triage, /app_id: \$\{\{ vars\.DELIVERY_BOT_APP_ID \}\}/);
   assert.match(triage, /app_private_key: \$\{\{ secrets\.DELIVERY_BOT_PRIVATE_KEY \}\}/);
   assert.doesNotMatch(triage, /nightly-triage\.mjs|nightly-bisect/);
+});
+
+test('the triage caller grants every permission the shared job uses, pull-requests write included for labelling its draft pull request', () => {
+  // A triage run opened its draft pull request and then failed with HTTP 403 labelling it, because this grant held
+  // issues: write without pull-requests: write.
+  const grant = triage.replace(/\r\n/g, '\n').match(/^    permissions:\n((?: {6}[a-z-]+: [a-z]+\n)+)/m);
+  assert.ok(grant, 'the triage job grants its token explicit permissions');
+  assert.deepEqual(grant[1].trim().split(/\n\s*/).sort(), ['actions: read', 'contents: read', 'issues: write', 'pull-requests: write']);
 });
 
 test('every test file named in ci.yml exists, and only the native lane and two guards name a control-panel test outside the control-panel job', () => {

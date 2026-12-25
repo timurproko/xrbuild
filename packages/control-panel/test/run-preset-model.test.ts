@@ -1,7 +1,7 @@
 // The preset menu's pure decisions: order, names, Save and which background read shows.
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { CUSTOM_RUN, presetOrigin, readOutcome, reorderedPresetIds, saveDecision, saveStart, uniquePresetName } from '../ui/run-preset-model.js';
+import { CUSTOM_RUN, presetOrigin, readOutcome, reorderedPresetIds, saveDecision, saveStart, uniquePresetName } from '../ui/shared/models/run-preset-model.js';
 
 test('reorder moves within the platform\'s list and keeps other platforms\' presets in place', () => {
   assert.deepEqual(reorderedPresetIds([{ id: 'a' }, { id: 'x' }, { id: 'b' }, { id: 'c' }], ['a', 'b', 'c'], 'c', 0), ['c', 'x', 'a', 'b']);

@@ -4244,7 +4244,7 @@ Every design-system enhancer that rewrites existing markup SHALL skip a subtree 
 
 ### Requirement: React building blocks draw the design system's markup
 
-The panel's React building blocks SHALL draw the design system's finished markup, classes and data attributes, so a page looks and behaves the same whichever side draws it. The shared blocks live in `ui/react/design-system/` and take their variant, size and tone from typed unions.
+The panel's React building blocks SHALL draw the design system's finished markup, classes and data attributes, so a page looks and behaves the same whichever side draws it. The shared blocks live in `ui/design-system/components/` and take their variant, size and tone from typed unions.
 
 #### Scenario: A block replaces enhanced markup
 
@@ -5021,10 +5021,10 @@ The design gallery SHALL offer a Design tokens case that lists each tier with it
 
 ### Requirement: Primitives stay below features
 
-The `ui/react/design-system/` folder SHALL NOT import a store, a feature, a controller or a page module.
+The `ui/design-system/components/` folder SHALL NOT import a store, a feature, a controller or a page module.
 
 #### Scenario: A primitive imports a store
-- **WHEN** a file in `ui/react/design-system/` imports a store, feature, controller or page module
+- **WHEN** a file in `ui/design-system/components/` imports a store, feature, controller or page module
 - **THEN** the design-system boundary test fails naming the file, line and target
 
 ### Requirement: The design gallery shows every primitive state
@@ -5069,7 +5069,7 @@ The design-system folder SHALL offer `Stack`, `Flex`, `Grid`, `Panel`, `Section`
 
 ### Requirement: One mount helper draws a React root
 
-`createRootMount` in `ui/react/mount.tsx` SHALL make one React root for a host element, keep it while the same host is shown again, draw before it returns and remove it, with its `data-react-root` mark when asked.
+`createRootMount` in `ui/shared/mount.tsx` SHALL make one React root for a host element, keep it while the same host is shown again, draw before it returns and remove it, with its `data-react-root` mark when asked.
 
 #### Scenario: A view is shown again
 - **WHEN** the workflow card, settings card, sidebar recovery, header rates or a page menu is shown again in the same host
@@ -5191,10 +5191,10 @@ Only the cleanup ledger SHALL create its folder, always private to the current u
 
 ### Requirement: Composites build on the primitives
 
-The panel's dialogs, progress dialogs, setting fields, menus, search field, empty states and name editor SHALL be drawn by the composites in `ui/react/composites/`, which import only their own files, the design-system primitives, React and the shared menu, icon and Autoclose scripts. Composites keep the panel's existing DOM ids, classes and data attributes.
+The panel's dialogs, progress dialogs, setting fields, menus, search field, empty states and name editor SHALL be drawn by the composites in `ui/design-system/composites/`, which import only their own files, the design-system primitives, React and the shared menu, icon and Autoclose scripts. Composites keep the panel's existing DOM ids, classes and data attributes.
 
 #### Scenario: A composite imports a store
-- **WHEN** a file in `ui/react/composites/` imports a store, feature, controller or page module
+- **WHEN** a file in `ui/design-system/composites/` imports a store, feature, controller or page module
 - **THEN** the composites boundary test fails naming the file, line and target
 
 ### Requirement: Progress dialogs share one button order and one Autoclose setting
@@ -5279,11 +5279,19 @@ While a job runs, a page read gated on plugin discovery, including the panel ext
 
 ### Requirement: A run can carry host launch options for that run only
 
-The panel's run call SHALL accept `presentNextRefresh` and `syncRender` booleans and pass them to the host as `--present-next-refresh` and `--frame-governor` for that run. A value that is not a boolean SHALL be refused, and no saved setting SHALL change.
+The panel's run call SHALL accept `presentNextRefresh` and `syncRender` booleans and pass them to the host as `--present-next-refresh=on|off` and `--frame-governor=on|off` for that run. A run that names neither SHALL pass neither, so the host keeps its default present path and the saved setting. A value that is not a boolean SHALL be refused, and no saved setting SHALL change.
 
 #### Scenario: Sync off and the option on for one run
 - **WHEN** a run is requested with `syncRender` false and `presentNextRefresh` true
 - **THEN** the host starts with `--frame-governor=off` and `--present-next-refresh=on`, and the app's saved Sync render with tracking setting is unchanged
+
+#### Scenario: Sync off and the option off for one run
+- **WHEN** a run is requested with `syncRender` false and `presentNextRefresh` false
+- **THEN** the host starts with `--frame-governor=off` and `--present-next-refresh=off`, so it keeps the blocking Present for that run
+
+#### Scenario: A run that names neither
+- **WHEN** a run is requested without `presentNextRefresh` or `syncRender`
+- **THEN** the host starts with neither option
 
 #### Scenario: A value that is not a boolean
 - **WHEN** a run is requested with `presentNextRefresh` set to a string
@@ -5452,3 +5460,33 @@ When Headset Controllers apply, the first Settings block SHALL contain their map
 #### Scenario: Other preset menus unchanged
 - **WHEN** standalone Hands presets are opened
 - **THEN** their Custom, Save preset and Reset to defaults behavior remains independent of controller bindings
+
+### Requirement: Product-menu sections switch in place
+
+Apps, Plugins and Settings SHALL be one document. A plain click on one of their product-menu links from another of the three SHALL show that section without a page load or the full-page Loading card, set the address to the link's address with `history.pushState`, and keep the menu label, page title and tab icon those of the section. Back and Forward SHALL show the section the address names. A click with a modifier key, or a non-primary button, SHALL remain a normal link.
+
+#### Scenario: Plain click between sections
+- **WHEN** the person opens Settings from the product menu while Apps is shown
+- **THEN** Settings shows with the address `/settings/`, the menu label and title read Settings, and the browser makes no document request
+
+#### Scenario: Back and Forward
+- **WHEN** the person goes Back after switching from Plugins to Settings
+- **THEN** Plugins shows again with the address `/plugins/`
+
+#### Scenario: Modified click
+- **WHEN** the person Ctrl-clicks, Shift-clicks or middle-clicks a section link
+- **THEN** the panel does not intercept it and the browser opens it as it does any link
+
+### Requirement: Panel browser files are cached by revision
+
+The panel SHALL serve its browser files under `/rev/<revision>/` with immutable caching, where the revision fingerprints the served files, and its documents SHALL name that path. HTML documents and `/api` routes SHALL stay `no-store`. A path of any other revision SHALL answer not found, never the current files.
+
+#### Scenario: Section switch reuses files
+
+- **WHEN** a person switches between panel sections and no served file changed
+- **THEN** each page names the same revision path and the browser reuses its files without requests
+
+#### Scenario: An edit is served at once
+
+- **WHEN** a served file is edited, rebuilt or updated
+- **THEN** the next document names a new revision path, the new bytes are served under it, and the previous revision path answers not found

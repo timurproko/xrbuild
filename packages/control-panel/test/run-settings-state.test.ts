@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createRunSettings, runFieldValues, runGroupValues } from '../ui/run-settings-state.js';
+import { createRunSettings, runFieldValues, runGroupValues } from '../ui/shared/models/run-settings-state.js';
 
 const flush = async () => { for (let i = 0; i < 20; i++) await new Promise(resolve => setImmediate(resolve)); };
 /** The panel as the page sees it: one app, every answer given by the test. */

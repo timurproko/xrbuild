@@ -19,6 +19,6 @@ When the shortcut's port already holds an XR Build panel from another core or wo
 
 ## Impact
 
-- `tools/panel-bootstrap/`: runtime.mjs (port holder probe), bootstrap.mjs (closing and confirm states, quit and stop actions), ui/startup.js, ui/index.html.
+- `tools/panel-bootstrap/`: runtime.mjs (port holder probe), bootstrap.mjs (closing and confirm states, quit and stop actions), ui/startup.js, ui/pages/index.html.
 - `packages/control-panel/src/server.ts`: `launch()` compares the running core.
 - Tests: `tools/panel-bootstrap/test/coordinator.test.mjs`, `tools/panel-bootstrap/test/runtime.test.mjs`, `tools/panel-bootstrap/test/browser.test.mjs`, `packages/control-panel/test/server.test.ts`.

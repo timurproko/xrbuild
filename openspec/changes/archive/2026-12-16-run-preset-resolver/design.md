@@ -2,7 +2,7 @@
 
 ## Context
 
-`ui/run-model.js` already owns declaration-backed parameter codecs; `runSnapshot` distinguishes stored, offered and effective values. `ui/run-page-model.js` supplies manifest, preference and capability facts, including the field-only disabled-display fact. Today `startProjectRun` still projects launch values from current switches or their compatibility fallbacks. On the server, `Panel.packageRun` looks up a saved record or accepts checked Custom values; `packageRunInputs` applies them for Build and Export, and `preparePublish` projects an admitted Headset Build-slot record on a copy of the manifest. Bundled projects have personal run overrides and prepared working-manifest defaults. Hands, Debug, Mouse and Render still have independent adapters.
+`ui/shared/models/run-model.js` already owns declaration-backed parameter codecs; `runSnapshot` distinguishes stored, offered and effective values. `ui/shared/models/run-page-model.js` supplies manifest, preference and capability facts, including the field-only disabled-display fact. Today `startProjectRun` still projects launch values from current switches or their compatibility fallbacks. On the server, `Panel.packageRun` looks up a saved record or accepts checked Custom values; `packageRunInputs` applies them for Build and Export, and `preparePublish` projects an admitted Headset Build-slot record on a copy of the manifest. Bundled projects have personal run overrides and prepared working-manifest defaults. Hands, Debug, Mouse and Render still have independent adapters.
 
 ## Goals / Non-Goals
 

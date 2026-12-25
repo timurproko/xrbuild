@@ -154,6 +154,12 @@ keeps its earlier key names (`debugLayouts`, `layoutIds`).
   change is answered. Checking a preset again, also after its presets were deleted, leaves Overlay Off until it is switched on.
 - **While the app runs**, Presets and the switch change that run only. Nothing is saved, and the next Run starts with the
   saved choice again. To change what later runs show, stop the app first. Widgets in the console stay when the overlay is off.
+- **Saving a preset while the app runs** changes its overlay at once, with no restart, when the run shows that preset:
+  **Save preset**, a rename, a deletion, **Reset to defaults** and a new order of presets shown together redraw its cards
+  as the next Run would show them, and deleting the only preset it shows takes its overlay away. Board edits not yet saved
+  as a preset, other presets and the Overlay tab's options leave its cards as they are. A save that would take the run past
+  64 cards leaves its overlay as it was. A run started with the overlay off stays off, and a preset picked in the app's
+  toolbar gives way to the saved presets when one of them changes.
 - **Without the Debug plugin**, an app whose overlay is on does not start or build until the plugin is enabled or the overlay is turned off.
 
 Before anything is saved in Debug, the built-in presets are only shown. The first choice for an app, or the first edit, stores them.
@@ -168,7 +174,7 @@ The Debug page's **Overlay** tab edits shared defaults for every preset: **Posit
 A running managed app takes every Overlay change at once, with no restart: a shown overlay redraws in place, and a new
 **Shortcut** shows and hides it from then on. The gear on the Runtime card's **Debug** tab opens the same Overlay
 settings in a dialog, without the Widgets, and its changes reach a running app the same way. Packages keep the options
-they were built with.
+they were built with. A saved preset the run shows reaches it at once too (see [Per-app presets](#per-app-presets)).
 
 The running overlay toolbar offers **Preset**, **Position**, **Size** and **Opacity**. These controls change only the current run, not workspace defaults or packaged snapshots. A later change in the panel
 replaces the toolbar's choice for the options it changed; the others keep it. Presets are available only through the managed run's authenticated bridge, and the Preset list offers only the presets the run shows: those checked under **Debug → Presets** when it started, or those chosen for it in the panel while it runs, never the rest of the library. A packaged app offers the preset it was built with. Dropdowns are rendered in the DOM rather than host OS popups, keep focus moves inside the control from closing options before real mouse clicks, and reserve the longest option's width (including combined Position labels) so selections do not shift the toolbar. Preset names are fetched before initial toolbar sizing. Sliders/steppers reuse portable design-system primitives. Size scales the toolbar as well as the widgets. Opacity sets the toolbar's background and outline as it sets the widgets', the Camera widget's image area with no stream included; the toolbar's dropdowns and number field keep their solid background. Below 50 percent the overlay's text and labels move toward white as Opacity falls and are all white and shown in full at 0, so they stay readable over the scene: a widget still waiting for readings is dimmed less as its text whitens; values colored by their state, such as a slow frame rate in red, keep their color. Machine's meters take the new color with their next sample. The overlay also grows with the app's output height, so it covers the same share of every display: Medium draws at its normal size on an output 1080 pixels high and at twice that on a 2160-pixel (4K) output, in 2D and in each 3D eye, with the same cards per row. Small and Large multiply that size; outputs lower than 1080 pixels keep the normal size. An isolated shadow root prevents an app's scene-canvas styles from moving charts out of their cards. In 3D, identical sheets appear in both eye halves at screen depth;
@@ -351,16 +357,25 @@ them. A host that does not report all three values keeps the steppers locked unt
 
 ### Presenting at the next refresh
 
-`--present-next-refresh=on` (off unless given) is for a run with Sync render with tracking off and a hand input shown on a display. Without it the
-host blocks in `Present(1, 0)` for the refresh the swap chain is behind (15.9 ms in the Dec 22 PC capture) and the picture then shows one refresh
-after the call returns. With it the swap chain is waitable, the main loop sleeps on the frame-latency handle and on CEF's own request for work (the
-browser's external message pump), and `present_gate.h` sends the picture as soon as a new page paint has been copied and the swap chain has a free
-slot, with `Present(0, 0)` on the flip chain (no tearing flag) so a newer picture replaces one still queued and none waits behind another. Every Present
-takes a slot signal, the first pass included. When no paint comes, the last picture goes out once the slot has been free for one refresh. A window that
-never frees a slot still runs its frame pass every 100 ms but presents nothing. Every 5 s the host logs `[host] presentation mode composed|overlay|none`
-from DXGI's media statistics (`none` is a direct flip), so whether the window is composed is read, not inferred. Page frames stay on the browser's own timer. With Sync render with tracking on at launch the option changes nothing: the
-host already waits on the swap chain and presents on its own clock. Either way the host logs one `[host] present ...` line at start that says which
-path it took.
+A run with a hand input shown on a display and Sync render with tracking off presents each page picture at the next display refresh.
+`--present-next-refresh=off` keeps the blocking Present for one run, as every run had it before; only the panel's run call with `presentNextRefresh`
+false passes it, so a Run from the panel and a packaged app, whose host starts without it, both get the default. With it off, the host blocks in
+`Present(1, 0)` for the refresh the swap chain is behind (15.9 ms in the Dec 22 PC capture) and the picture then shows one refresh after the call
+returns. Otherwise the swap chain is waitable, the main loop sleeps on the frame-latency handle and on CEF's own request for work (the browser's
+external message pump), and `present_gate.h` sends the picture as soon as a new page paint has been copied and the swap chain has a free slot, with
+`Present(0, 0)` on the flip chain (no tearing flag) so a newer picture replaces one still queued and none waits behind another. Every Present takes a
+slot signal, the first pass included. When no paint comes, the last picture goes out once the slot has been free for one refresh. A window that never
+frees a slot still runs its frame pass every 100 ms but presents nothing. Every 5 s the host logs `[host] presentation mode composed|overlay|none`
+from DXGI's media statistics (`none` is a direct flip), so whether the window is composed is read, not inferred. Page frames stay on the browser's own
+timer.
+
+With Sync render with tracking on at launch the next-refresh present changes nothing: the host already waits on the swap chain and presents on its
+own clock. A run with no hand input, the hidden diagnostic renderer (`--background=on`) and an icon render keep the browser's timer and the blocking
+Present. `presentgate::Path` makes this choice, and the host logs one `[host] present ...` line at start that says which path it took and why.
+
+It became the default after PC check `present` on Dec 25, on one PC whose window the display took on an overlay plane: present to sync fell from 32.6
+to 16.5 ms and sample to sync by 11.6 ms, page fps stayed at 60, and the refreshes that repeated a picture fell from 224 to 5 of about 3000. Copy to
+present rose from 0.2 to 4.1 ms, because a copied picture now waits for the slot that opens at a refresh instead of inside Present.
 
 The hand timeline reads both paths the same way: its Present events keep the page copy they show, so the present call, present to sync and the
 count of refreshes that repeated a picture (PC check `present`, [PC checks](pc-checks.md)) compare them directly. The panel's run call takes

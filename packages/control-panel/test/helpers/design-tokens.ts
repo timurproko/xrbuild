@@ -7,7 +7,7 @@ function declarations(block: string) {
 
 /** The custom properties design-system.css declares for the light theme (every `:root, :host` block), Dark and System. */
 export function themeBlocks() {
-  const system = readFileSync(new URL('../../ui/design-system.css', import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+  const system = readFileSync(new URL('../../ui/design-system/design-system.css', import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
   const roots = [...system.matchAll(/(?:^|\n):root, :host \{([^}]*)\}/g)].map(m => m[1]);
   const dark = /:root\[data-theme="dark"\], :host\(\[data-theme="dark"\]\) \{([^}]*)\}/.exec(system)?.[1] ?? '';
   const auto = /@media \(prefers-color-scheme: dark\) \{\s*:root:not\(\[data-theme="light"\]\), :host\(:not\(\[data-theme="light"\]\)\) \{([^}]*)\}/.exec(system)?.[1] ?? '';

@@ -21,6 +21,6 @@ None.
 
 ## Impact
 
-Primary code: `packages/control-panel/ui/app.js`, `platform-declarations.js`, new `run-page-model.js` and `platform-adapters.js` with their declarations, `platform-state.d.ts`, `run-model.js`, and the served registry owners in `src/panel.ts`/`src/run-declarations.ts`. The public Headset declaration supplies its feature conditions; its packaging implementation is out of scope. Additive public declaration API 1.5 / API major 1 and existing stored formats stay intact.
+Primary code: `packages/control-panel/ui/pages/app.js`, `platform-declarations.js`, new `run-page-model.js` and `platform-adapters.js` with their declarations, `platform-state.d.ts`, `run-model.js`, and the served registry owners in `src/panel.ts`/`src/run-declarations.ts`. The public Headset declaration supplies its feature conditions; its packaging implementation is out of scope. Additive public declaration API 1.5 / API major 1 and existing stored formats stay intact.
 
 Coverage: new page-model, adapter and type tests; minimal repointing of existing source-text pins and Headset browser fixtures; current development documentation. No new dependency, production parameter, visual/wording change, hardware requirement or private source change.

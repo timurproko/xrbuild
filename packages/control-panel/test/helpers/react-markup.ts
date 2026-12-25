@@ -7,7 +7,7 @@ import { temporaryDirectory } from '@xr-build/test-runner/temp';
 import type { TestContext } from 'node:test';
 
 const require = createRequire(import.meta.url);
-const ui = path.resolve(import.meta.dirname, '../../ui/react');
+const ui = path.resolve(import.meta.dirname, '../../ui');
 
 /**
  * Bundles a TSX entry the way the panel serves its components (React's automatic JSX runtime, the real design-system

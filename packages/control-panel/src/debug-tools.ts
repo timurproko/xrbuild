@@ -4,7 +4,7 @@ import type { DebugOverlayConfig, DebugOverlaySharedOptions } from '@app/runtime
 import { composeDebugLayouts } from './debug-layouts.ts';
 import type { DebugLayout, DebugOperationState, DebugOverlayOptions } from './debug-layouts.ts';
 import { readUserPluginConfigState, writeUserPluginConfigAtCommit } from './plugin-config.ts';
-import { validShortcut } from '../ui/shortcut.js';
+import { validShortcut } from '../ui/shared/shortcut.js';
 import { PANEL_DIR } from './env.ts';
 import { pathToFileURL } from 'node:url';
 import type { IncomingMessage, ServerResponse } from 'node:http';
@@ -45,7 +45,7 @@ export class DebugTools {
       const context = await pluginServiceContext(owner, this.workspace, this.core, resolved.runtimeRoot);
       const module = await import(`${pathToFileURL(resolved.file).href}?debug=${stat.mtimeMs}-${stat.size}`);
       if (typeof module.createDebugTools !== 'function') throw new Error('The Debug plugin has no compatible mount.');
-      const instance = await module.createDebugTools({ ...context, core: this.core, workspace: this.workspace, controlsFile: path.join(PANEL_DIR,'ui/dom-controls.js') }) as Instance;
+      const instance = await module.createDebugTools({ ...context, core: this.core, workspace: this.workspace, controlsFile: path.join(PANEL_DIR,'ui/design-system/enhancers/dom-controls.js') }) as Instance;
       if (!instance || typeof instance.handle !== 'function') throw new Error('The Debug plugin is incompatible.');
       if (this.closed) { await instance.close?.(); throw new Error('Debug is closed.'); }
       this.identity = identity; this.instance = instance; return instance;
@@ -130,7 +130,7 @@ export class DebugTools {
     if(pathname==='/debug/tools/dom-controls.mjs'){
       await this.get();
       if(req.method!=='GET'&&req.method!=='HEAD')throw new HttpError(405,'method not allowed');
-      const source=await fs.readFile(path.join(PANEL_DIR,'ui/dom-controls.js'));
+      const source=await fs.readFile(path.join(PANEL_DIR,'ui/design-system/enhancers/dom-controls.js'));
       res.writeHead(200,{'content-type':'text/javascript; charset=utf-8','cache-control':'no-store'});res.end(req.method==='HEAD'?undefined:source);return true;
     }
     if (pathname === '/api/debug/shortcut') {

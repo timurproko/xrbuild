@@ -3,7 +3,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { runInNewContext } from 'node:vm';
 import { connectAppSettings, renderingDocument, type AppSetting } from '@app/runtime';
-import { renderDeliveryOptions } from '../ui/render-settings.js';
+import { renderDeliveryOptions } from '../ui/shared/models/render-settings.js';
 import { test, type TestContext } from 'node:test';
 import { temporaryDirectory } from '@xr-build/test-runner/temp';
 import { peFixture } from './pe.fixture.ts';

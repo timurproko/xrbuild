@@ -5,7 +5,7 @@ import test from 'node:test';
 import { bundleUi } from './helpers/render-ui.ts';
 
 const render = (jsx: string, imports: string) => bundleUi<() => string>(`import { renderToStaticMarkup } from 'react-dom/server';
-  import { ${imports} } from './react/design-system/index.ts';
+  import { ${imports} } from './design-system/components/index.ts';
   export default () => renderToStaticMarkup(${jsx});`).then(draw => draw());
 
 test('a tab strip draws counts, status dots and icons with the attributes the tab enhancement and the page read', async () => {

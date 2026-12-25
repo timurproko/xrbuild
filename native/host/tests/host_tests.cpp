@@ -84,6 +84,15 @@ static void testArgs() {
   EXPECT(parseArgs(1, governorOffArgs).frameGovernor && !parseArgs(1, governorOffArgs).frameGovernorGiven);
   EXPECT(!parseArgs(2, governorOffArgs).frameGovernor && parseArgs(2, governorOffArgs).frameGovernorGiven);
   EXPECT(parseArgs(2, governorOnArgs).frameGovernor && parseArgs(2, governorOnArgs).frameGovernorGiven);
+  // The next-refresh present is on unless a run asks for the blocking Present with --present-next-refresh=off.
+  wchar_t presentOff[] = L"--present-next-refresh=off", presentOn[] = L"--present-next-refresh=on", presentZero[] = L"--present-next-refresh=0";
+  wchar_t* presentOffArgs[] = {exe, presentOff};
+  wchar_t* presentOnArgs[] = {exe, presentOn};
+  wchar_t* presentZeroArgs[] = {exe, presentZero};
+  EXPECT(parseArgs(1, presentOffArgs).presentNextRefresh);
+  EXPECT(!parseArgs(2, presentOffArgs).presentNextRefresh);
+  EXPECT(!parseArgs(2, presentZeroArgs).presentNextRefresh);
+  EXPECT(parseArgs(2, presentOnArgs).presentNextRefresh);
 }
 
 static void testFrameGovernorSwitch() {

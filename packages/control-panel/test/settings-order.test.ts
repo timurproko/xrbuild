@@ -2,10 +2,10 @@
 // drag among the visible tabs keeps every hidden tab's saved place.
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { settingsOrder } from '../ui/run-model.js';
-import { mergedTabOrder } from '../ui/tab-reorder.js';
+import { settingsOrder } from '../ui/shared/models/run-model.js';
+import { mergedTabOrder } from '../ui/design-system/enhancers/tab-reorder.js';
 
-// The card registers these in this order (ui/react/registry.ts); App is a card of its own, not a section.
+// The card registers these in this order (ui/features/settings/registry.ts); App is a card of its own, not a section.
 const SECTIONS = ['general', 'mouse', 'hands', 'debug', 'render'];
 
 test('an unsaved or unreadable order is the registered order', () => {

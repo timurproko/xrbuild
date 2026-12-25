@@ -3,8 +3,8 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { test } from 'node:test';
 import { launchBlocker, restartBlocker, type LaunchState } from '../src/launch-blockers.ts';
-import { isRestartingResponse } from '../ui/navigation.js';
-import { isPanelNetworkError, isPluginDiscoveryPending } from '../ui/panel-availability.js';
+import { isRestartingResponse } from '../ui/features/shell/navigation.js';
+import { isPanelNetworkError, isPluginDiscoveryPending } from '../ui/shared/panel-availability.js';
 import { appSource } from './app-source.ts';
 
 test('no blocker when the panel is idle', () => {

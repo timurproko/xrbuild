@@ -31,7 +31,7 @@ test('Apps, Hands and shared active-app headers keep Ready and identical status/
       }
       if (active) assert.equal(await evaluate(`document.querySelector(${JSON.stringify(selector)}).querySelector('.xrb-run-status').dataset.tooltip`), 'Running · example', 'existing active-app detail is preserved');
       const states = await evaluate(`(async()=>{
-        const {setHeaderRunStatus:setRunStatus}=await import('/run-status.js');
+        const {setHeaderRunStatus:setRunStatus}=await import('/features/shell/run-status.js');
         const host=document.querySelector(${JSON.stringify(selector)}),chip=host.querySelector('.xrb-run-status');
         const result=[];
         for(const label of ['Ready','Starting','Running','Paused','Recording','Saving','Stopping','Stopped','Failed','Busy','Cleanup','']){
@@ -55,7 +55,7 @@ test('Apps, Hands and shared active-app headers keep Ready and identical status/
         assert.ok(state.center < 1, `${page}: pill stays centered`); assert.equal(state.fits, true, `${page}: ${state.label} fits`);
       }
       assert.deepEqual(await evaluate(`(async()=>{
-        const {setHeaderRunStatus}=await import('/run-status.js');const chip=document.querySelector(${JSON.stringify(selector)}).querySelector('.xrb-run-status');
+        const {setHeaderRunStatus}=await import('/features/shell/run-status.js');const chip=document.querySelector(${JSON.stringify(selector)}).querySelector('.xrb-run-status');
         setHeaderRunStatus(chip,'Running','Other active source');await Promise.resolve();await Promise.resolve();const detail=chip.dataset.tooltip;
         const long='A status caption longer than the reserved slot';setHeaderRunStatus(chip,long);await Promise.resolve();await Promise.resolve();const truncated=chip.scrollWidth>chip.clientWidth+1&&chip.dataset.tooltip===long&&!chip.hasAttribute('data-no-tooltip');
         chip.title='Ready';chip.dataset.xrbTooltipTitle='Ready';setHeaderRunStatus(chip,'Ready');await Promise.resolve();await Promise.resolve();

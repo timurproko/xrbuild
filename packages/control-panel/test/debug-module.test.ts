@@ -9,7 +9,7 @@ import { REPO } from '../src/env.ts';
 import { freePort } from '../src/host-runner.ts';
 import { DebugTools } from '../src/debug-tools.ts';
 import { validateRunOverrides } from '../src/project-run-settings.ts';
-import { navigationItems } from '../ui/navigation.js';
+import { navigationItems } from '../ui/features/shell/navigation.js';
 async function scratch(t: TestContext, name: string) { return temporaryDirectory(t, { prefix: name }); }
 async function panel(t: TestContext, disabled: boolean, run: (base: string, root: string) => Promise<void>) {
   const root = await scratch(t, 'debug-panel'), port = await freePort();

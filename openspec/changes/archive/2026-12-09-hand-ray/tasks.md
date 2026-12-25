@@ -1,7 +1,7 @@
 ## 1. Headset apps carry a Hand ray setting
 
 - [x] 1.1 Add `handRay` to `HeadsetSettings` and manifest validation in `projects.ts`, off unless `true`, and stamp it in the declared XR inputs in `hand-policy-document.ts`.
-- [x] 1.2 Add the Hand ray checkbox to the headset Build tab (`ui/headset-inputs.js`, `ui/app.js`): unchecked by default, stores `true` only, disabled while Hands is off.
+- [x] 1.2 Add the Hand ray checkbox to the headset Build tab (`ui/shared/models/headset-inputs.js`, `ui/pages/app.js`): unchecked by default, stores `true` only, disabled while Hands is off.
 - [x] 1.3 Read `handRay` in the runtime's `headsetInputs` (on only with hands on and a declared `true`) and expose it as `runtime.xrInputs.handRay`.
 - [x] 1.4 Tests in `packages/control-panel/test/headset-input*.test.ts` and `packages/runtime/test/runtime-webxr.test.ts`: default off, stored and stamped when on, validation refuses a non-boolean, disabled with hands off, host pages carry none.
 

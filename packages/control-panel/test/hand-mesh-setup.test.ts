@@ -10,7 +10,7 @@ import { resolvePluginCatalog } from '../src/extension-catalog.ts';
 import { restartBlocker } from '../src/launch-blockers.ts';
 import { handMeshDeclaration } from '../src/hand-mesh-contract.ts';
 import { meshRuntimeReceipt, resolveMeshRuntime, MeshRuntimeStale, MESH_RUNTIME_RECEIPT } from '../src/hand-mesh-runtime.ts';
-import { appendJobLine } from '../ui/job-lines.js';
+import { appendJobLine } from '../ui/shared/job-lines.js';
 
 const core = path.resolve(import.meta.dirname, '../../..');
 const handMesh = { version: 2, id: 'surface', label: 'Fixture mesh', program: 'python/python.exe', args: [], runtime: { id: 'fixture-mesh', generation: 'g1' },

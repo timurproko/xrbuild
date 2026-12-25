@@ -32,5 +32,5 @@ item, which #234 already resolved by removing that chooser.
 ## Impact
 
 `packages/control-panel`: `src/portable-run-store.ts`, `src/run-settings-api.ts`, `src/run-local-settings.ts`, `src/panel.ts`,
-`src/server.ts`, `ui/run-presets.js`, `ui/preset-menu.js`, `ui/run-settings-state.js`, `ui/console-debug.js`, `ui/app.js`,
-`ui/run-page-model.js` (+ `.d.ts`) and their targeted tests. No stored format, route removal or plugin contract change.
+`src/server.ts`, `ui/features/apps/run-presets.js`, `ui/features/shell/preset-menu.js`, `ui/shared/models/run-settings-state.js`, `ui/features/console/console-debug.js`, `ui/pages/app.js`,
+`ui/shared/models/run-page-model.js` (+ `.d.ts`) and their targeted tests. No stored format, route removal or plugin contract change.

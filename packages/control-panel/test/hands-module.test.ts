@@ -5,8 +5,8 @@ import { once } from 'node:events';
 import test from 'node:test';
 import { createServer } from '../src/server.ts';
 import { freePort } from '../src/host-runner.ts';
-import { logicalInputNames } from '../ui/provider-choice.js';
-import { navigationItems } from '../ui/navigation.js';
+import { logicalInputNames } from '../ui/shared/models/provider-choice.js';
+import { navigationItems } from '../ui/features/shell/navigation.js';
 import { validateToolLinks } from '../src/navigation.ts';
 import { temporaryDirectory } from '@xr-build/test-runner/temp';
 import { handsMarkup } from './helpers/hands-markup.ts';
@@ -26,11 +26,11 @@ test('core Hands opens without optional plugins or state creation; retired route
     const address = app.server.address() as { port: number }, base = `http://127.0.0.1:${address.port}`;
     const html = await fetch(base + '/hands/').then(r => r.text());
     assert.match(html, /<div id="hands-app"><\/div>/, 'the page is drawn by its React boot module');
-    assert.match(await fetch(base + '/react/hands/boot.tsx').then(r => r.text()), /HandsPage/);
+    assert.match(await fetch(base + '/features/hands/boot.tsx').then(r => r.text()), /HandsPage/);
     assert.match(await handsMarkup(), /Skeleton provider/);
     // The rate widget is the shared one (header rates), mounted by its own module in the core shell.
-    assert.match(await handsMarkup(), /data-header-rates="hands"/); assert.match(html, /<script type="module" src="\/header-rates\.js"><\/script>/);
-    assert.match(await fetch(base + '/header-rates.js').then(r => r.text()), /hands: 'Hand tracking\\nNo live session'/);
+    assert.match(await handsMarkup(), /data-header-rates="hands"/); assert.match(html, /<script type="module" src="\/rev\/[0-9a-f]{16}\/features\/apps\/header-rates\.js"><\/script>/);
+    assert.match(await fetch(base + '/features/apps/header-rates.js').then(r => r.text()), /hands: 'Hand tracking\\nNo live session'/);
     for (const route of ['/hand-tracking', '/hand-tracking/', '/hands-diagnostics', '/hands-diagnostics/', '/hands-diagnostics/assets/view.js']) {
       for (const method of ['GET', 'HEAD']) {
         const old = await fetch(base + route + '?x=1', { method, redirect: 'manual' });

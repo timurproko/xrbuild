@@ -58,8 +58,8 @@ nothing in the panel ever made one, even though every input was on the machine.
 ## Impact
 
 - `tools/dev-panel/preparing.mjs`, `tools/dev-panel/ui/preparing.html` and the Preparing tests.
-- `packages/control-panel/ui/design-system.js`, `design-system.css` and their tests.
-- `packages/control-panel/ui/app.js` and a new Build press browser test.
+- `packages/control-panel/ui/design-system/design-system.js`, `design-system.css` and their tests.
+- `packages/control-panel/ui/pages/app.js` and a new Build press browser test.
 - `packages/control-panel/src/plugin-discovery.ts` and a new discovery dependency test.
 - `packages/control-panel/src/dev-workspace.ts`, its test and `docs/development.md`.
 - `packages/control-panel/src/delivery-runtime-setup.ts` (new), `package-staging.ts`, `delivery-prerequisites.ts`,

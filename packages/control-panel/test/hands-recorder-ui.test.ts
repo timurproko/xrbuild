@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { mountProviderRecorder } from '../ui/hands-recorder.js';
+import { mountProviderRecorder } from '../ui/features/hands/hands-recorder.js';
 
 test('recorder preserves its loss warning after export and owns asynchronous replay setup', async t => {
   const window = new EventTarget(), previous = ['addEventListener', 'confirm'].map(key => [key, Object.getOwnPropertyDescriptor(globalThis, key)] as const);

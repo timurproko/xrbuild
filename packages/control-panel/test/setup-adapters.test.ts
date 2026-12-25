@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { panelSetupAdapter } from '../ui/hands-mesh-setup.js';
-import { packagedSetupAdapter } from '../ui/packaged-setup.js';
+import { panelSetupAdapter } from '../ui/features/hands/hands-mesh-setup.js';
+import { packagedSetupAdapter } from '../ui/features/console/packaged-setup.js';
 import { surfacePrerequisite } from './user-prerequisite.fixture.ts';
 
 test('panel refresh, reinstall, consent and recovery retain authoring behavior', async t => {

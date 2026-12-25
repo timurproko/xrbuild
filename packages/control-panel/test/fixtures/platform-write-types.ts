@@ -1,6 +1,6 @@
 // Strict type fixture for PlatformWrite (platform-state.d.ts), compiled by platform-state-types.test.ts. Every
 // expect-error directive below must stay an error: an unused one fails the compile.
-import type { PlatformNormalWrite, PlatformRebaseWrite, PlatformSavesState, PlatformWrite, RequestId } from '../../ui/platform-state.js';
+import type { PlatformNormalWrite, PlatformRebaseWrite, PlatformSavesState, PlatformWrite, RequestId } from '../../ui/shared/models/platform-state.js';
 
 const normal: PlatformNormalWrite = { surface: 'display', choice: 'host:', requests: ['p1'], queued: null, rebasing: null };
 const rebase: PlatformRebaseWrite = { surface: 'display', choice: 'host:', requests: ['p1'], queued: { surface: 'display', choice: 'webxr:', requests: ['p3'] }, rebasing: 'webxr:', carried: ['p2'] };

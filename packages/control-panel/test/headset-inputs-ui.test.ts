@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { CONTROLLER_MODEL_MODES, headsetInputs, withControllerModels, withHeadsetInput } from '../ui/headset-inputs.js';
+import { CONTROLLER_MODEL_MODES, headsetInputs, withControllerModels, withHeadsetInput } from '../ui/shared/models/headset-inputs.js';
 import { validateManifest } from '../src/projects.ts';
 
 test('the Build tab shows both headset inputs on by default and stores only an explicit false', () => {

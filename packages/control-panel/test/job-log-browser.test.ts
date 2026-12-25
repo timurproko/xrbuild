@@ -25,7 +25,7 @@ test('progress and Jobs copy full retained logs, while failed Update copies its 
       await navigate(panel.url,`!!document.querySelector('#jobs')`);
       await evaluate(`(async()=>{
         Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async text=>{if(window.denyCopy)throw new Error('denied');window.copiedLog=text;}}});
-        const {rebuildProgressDialog}=await import('/rebuild-dialog.js'),{readJobLog}=await import('/job-log.js');
+        const {rebuildProgressDialog}=await import('/features/console/rebuild-dialog.js'),{readJobLog}=await import('/design-system/enhancers/job-log.js');
         window.copyProgress=rebuildProgressDialog();copyProgress.setLogReader((job,fallback)=>readJobLog(location.origin,job,fallback));
       })()`);
       for(const kind of ['host-rebuild','update','desktop-setup','run','preview-run'])for(const state of ['running','done','failed']){

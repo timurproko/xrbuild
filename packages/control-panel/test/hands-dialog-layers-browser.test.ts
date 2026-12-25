@@ -15,7 +15,7 @@ async function dialogPage() {
       const pathname = new URL(req.url!, 'http://localhost').pathname;
       if (pathname === '/') {
         res.setHeader('content-type', 'text/html');
-        res.end('<!doctype html><meta charset="utf-8">' + IMPORT_MAP + '<link rel="stylesheet" href="/design-system.css"><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/hands.css"><dialog open class="xrb-dialog hands-adjust-dialog" style="width:420px"><section class="xrb-sidebar-section"><div class="hands-adjust-mesh xrb-stack" id="layers"></div></section></dialog>'); return;
+        res.end('<!doctype html><meta charset="utf-8">' + IMPORT_MAP + '<link rel="stylesheet" href="/design-system/design-system.css"><link rel="stylesheet" href="/pages/style.css"><link rel="stylesheet" href="/features/hands/hands.css"><dialog open class="xrb-dialog hands-adjust-dialog" style="width:420px"><section class="xrb-sidebar-section"><div class="hands-adjust-mesh xrb-stack" id="layers"></div></section></dialog>'); return;
       }
       await serveUiFile(res, ui, pathname);
     } catch { res.writeHead(404).end(); }
@@ -52,7 +52,7 @@ const STAND_INS = `
     }, retry: async () => ({ delivery: null }) });
   };
   window.mount = async () => {
-    const { mountHandLayers } = await import('/hands-layers.js');
+    const { mountHandLayers } = await import('/features/hands/hands-layers.js');
     window.shown = []; window.skeletonShown = []; window.lastPlace = [];
     window.layers = mountHandLayers(document.querySelector('#layers'), {
       mesh: { pollMs: 0, load: mesh.load, save: mesh.save, retry: mesh.retry, onLayer: layer => shown.push(layer?.label ?? null) },
@@ -63,7 +63,7 @@ const STAND_INS = `
 `;
 const setUp = (browser: Browser, stores: string) => browser.evaluate(`(async () => {
   ${STAND_INS}
-  const { installDropdowns } = await import('/design-system.js');
+  const { installDropdowns } = await import('/design-system/design-system.js');
   installDropdowns(document);
   ${stores}
   await mount();

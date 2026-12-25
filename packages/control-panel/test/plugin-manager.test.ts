@@ -221,7 +221,7 @@ test('the panel keeps what a run reported in use and shows it right after the se
   assert.equal(handStatusText('    4.512 [panel] host exited with code 0'), null);
   assert.match(panel, /inUseText: this\.settingsInUse\.get\(/);
   assert.match(panel, /sendJson\(res, 200, \{ \.\.\.available, providers, handProviders, handAvailability, handsInUse,/, 'the Hands section gets what the run used');
-  const chips = await fs.readFile(new URL('../ui/react/sections/hands.tsx', import.meta.url), 'utf8');
+  const chips = await fs.readFile(new URL('../ui/features/settings/sections/hands.tsx', import.meta.url), 'utf8');
   assert.match(chips, /data-hands-preset-status=\{presetId\}[\s\S]*status-chips-more[\s\S]*\{inUse\.map\(item => \(/, 'it shows right after the preset status');
   assert.match(chips, /<Badge key=\{item\.text\} tone=\{item\.running \? 'ok' : 'neutral'\} data-hands-in-use/, 'the Ready/Running chip style: neutral when selected, green while running');
   assert.match(panel, /if \(s\.phase === 'idle' && this\.settingsInUse\.size\) \{\s*this\.settingsInUse\.clear\(\);/, 'what a run used ends with the run');

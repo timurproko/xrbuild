@@ -8,14 +8,14 @@ const ui = path.resolve(import.meta.dirname, '../ui');
 
 test('project 2D mode replaces global camera settings and keeps the remaining controls explicit', async () => {
   const [html, app, navigation, style, design, panel, server, fullscreenHtml, fullscreenApp] = await Promise.all([
-    ...['index.html', 'app.js', 'navigation.js', 'style.css', 'design-system.css'].map((file) => /^app\.js$/.test(file) ? appSource() : fs.readFile(path.join(ui, file), 'utf8')),
+    ...['pages/index.html', 'pages/app.js', 'features/shell/navigation.js', 'pages/style.css', 'design-system/design-system.css'].map((file) => /(?:^|\/)app\.js$/.test(file) ? appSource() : fs.readFile(path.join(ui, file), 'utf8')),
     fs.readFile(path.resolve(import.meta.dirname, '../src/panel.ts'), 'utf8'),
     fs.readFile(path.resolve(import.meta.dirname, '../src/server.ts'), 'utf8'),
-    fs.readFile(path.join(ui, 'fullscreen-preview.html'), 'utf8'),
-    fs.readFile(path.join(ui, 'fullscreen-preview.js'), 'utf8'),
+    fs.readFile(path.join(ui, 'pages/fullscreen-preview.html'), 'utf8'),
+    fs.readFile(path.join(ui, 'pages/fullscreen-preview.js'), 'utf8'),
   ]);
   // Run's own fields (Display, Input, Fullscreen, Camera Projection, Dev server) are declared data drawn by one renderer.
-  const [declarations, page] = await Promise.all(['platform-declarations.js', 'run-page-model.js'].map((file) => /^app\.js$/.test(file) ? appSource() : fs.readFile(path.join(ui, file), 'utf8')));
+  const [declarations, page] = await Promise.all(['shared/models/platform-declarations.js', 'shared/models/run-page-model.js'].map((file) => /(?:^|\/)app\.js$/.test(file) ? appSource() : fs.readFile(path.join(ui, file), 'utf8')));
   assert.match(html, /id="global-settings"/);
   assert.match(navigation, /id:'settings',label:'Settings'/);
   assert.doesNotMatch(app, /camera-channel-options|camera-projection-options|Camera projection|saveCameraProjection|globalSettings/);
@@ -53,11 +53,11 @@ test('project 2D mode replaces global camera settings and keeps the remaining co
   assert.match(app, /if \(effects\.live\) \{[\s\S]*?followRunningView\(p, edit\.preference, input\);\s*after\(\);\s*return;/);
   assert.doesNotMatch(app, /\$\{publicationLink\}/, 'the header shows no published address: the Publish tab\'s Live list does');
   assert.match(app, /function projectFolderAction[\s\S]*id: 'out-path'[\s\S]*id: 'open-dir'/);
-  const general = await fs.readFile(new URL('../ui/react/sections/general.tsx', import.meta.url), 'utf8');
+  const general = await fs.readFile(new URL('../ui/features/settings/sections/general.tsx', import.meta.url), 'utf8');
   assert.doesNotMatch(app, /function runSwitch[^}]*debugSelect/, 'the Debug profile belongs to its own card header');
   assert.match(declarations, /forced: \{ when: EXTERNAL, value: true, reason: '3D displays always run fullscreen\.' \}/);
   assert.match(html, /<div id="display-menu" class="menu xrb-menu" role="menu" aria-label="Display actions" hidden><\/div>/);
-  assert.match(await fs.readFile(new URL('../ui/react/page-menus.tsx', import.meta.url), 'utf8'), /data-act="refresh-displays" onClick=\{[^}]*\}>Refresh displays/);
+  assert.match(await fs.readFile(new URL('../ui/features/apps/page-menus.tsx', import.meta.url), 'utf8'), /data-act="refresh-displays" onClick=\{[^}]*\}>Refresh displays/);
   assert.match(app, /name="display"[\s\S]*closest\('\.dropdown'\)[\s\S]*contextmenu/);
   assert.match(app, /mountDisplayMenu\(\$\('#display-menu'\)[\s\S]*await loadMonitors\(\);[\s\S]*renderDetail\(false\);/);
   assert.doesNotMatch(app, /refreshedDesktopDisplay/, 'refreshing the displays never replaces the chosen one');
@@ -85,20 +85,20 @@ test('project 2D mode replaces global camera settings and keeps the remaining co
   assert.match(fullscreenApp, /BroadcastChannel\('app-preview-projection'\)[\s\S]*postMessage\(\{ \.\.\.event\.data, token \}/);
   assert.match(app, /api\('POST', '\/api\/run\/view', \{ flat: preference\.value \}\)/);
 
-  const { settingsFilters } = await import('../ui/plugin-model.js');
+  const { settingsFilters } = await import('../ui/shared/models/plugin-model.js');
   assert.deepEqual([...settingsFilters([{ id: 'tracker', settings: [{}] }] as any[]).ids], ['all', 'control-panel', 'tracker'], 'All leads when a plugin has settings');
   assert.deepEqual([...settingsFilters([]).ids], ['control-panel'], 'Apps alone when none has');
   assert.match(app, /\{ id: 'all', name: 'All', meta: 'settings'/);
   assert.match(app, /\{ id: 'control-panel', name: 'Apps', meta: 'core'/);
   assert.doesNotMatch(app, /state\.appSettings|app-preferences|\/api\/app-settings/);
   assert.match(app, /requestedFilter && !filters\.has\(requestedFilter\)[\s\S]*searchParams\.delete\('module'\)/);
-  assert.match(await fs.readFile(path.resolve(ui, 'react/plugin-settings.tsx'), 'utf8'), /data-plugin-settings=/);
+  assert.match(await fs.readFile(path.resolve(ui, 'features/plugins/plugin-settings.tsx'), 'utf8'), /data-plugin-settings=/);
   assert.match(app, /panelSettings/);
   assert.match(style, /settings-toolbar \.display-options \{ display: inline-flex; gap: var\(--xrb-space-8\); \}/);
   assert.doesNotMatch(style, /\.display-field|\.refresh-displays/);
   assert.doesNotMatch(style, /settings-camera-field/);
   assert.match(design, /\.xrb-app-bar, \.top[^}]*z-index: var\(--xrb-z-chrome\)/);
-  const runDock = await fs.readFile(new URL('../ui/react/run-dock.tsx', import.meta.url), 'utf8');
+  const runDock = await fs.readFile(new URL('../ui/features/apps/run-dock.tsx', import.meta.url), 'utf8');
   assert.match(html, /<div id="run-dock" class="run-dock" hidden><\/div>/);
   assert.match(runDock, /className="run-project xrb-run-control" data-panel-run-control="">[\s\S]*className="xrb-run-button"[\s\S]*className="xrb-run-button xrb-run-pause" data-run-pause=""[\s\S]*<span id="run-state" className="xrb-run-status" role="status">Ready<\/span>/,
     'the selected app header retains Start/Stop, Pause and status inside the neutral contribution mount');

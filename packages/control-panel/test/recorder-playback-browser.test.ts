@@ -79,7 +79,7 @@ for (const order of [null, ['experimental-refiner', 'constraints'], ['constraint
     const until = async (expression: string) => { for (let n = 0; n < 180; n++) { if (await evaluate(expression)) return; await sleep(30); } assert.fail(`Browser condition: ${expression}`); };
     const state = async () => { const value = await (await fetch(app.url + 'api/panel-extensions/bundled%3Ahand-recorder/state')).json(); return value.playback; };
     await navigate(app.url + 'hands/', `document.body?.dataset.handsView==='ready'&&!!document.querySelector('[data-console-item=plugin-bundled-hand-recorder-recordings]')`);
-    await evaluate(`(async()=>{window.page=(await import('/hands.js')).handsPage;window.recorderApi='/api/panel-extensions/bundled%3Ahand-recorder/';})()`);
+    await evaluate(`(async()=>{window.page=(await import('/pages/hands.js')).handsPage;window.recorderApi='/api/panel-extensions/bundled%3Ahand-recorder/';})()`);
     assert.equal(acquired, 0); assert.equal(app.panel.recordedInputs.targets().targets.length, 0);
     await until(`page.view.profile?.offsetMm.x===10&&page.view.profile?.sizeFactor===.8`);
     await evaluate(`page.session.start({provider:{owner:'core',id:'simulated'},revision:'fixture',registryRevision:'fixture'})`);

@@ -4,7 +4,7 @@ export function previewNoticesDocument(html: string): string {
     const detail=event.detail;if(!detail||typeof detail.message!=='string')return;
     let removed=false,card;
     detail.notice={remove(){removed=true;card?.close(true);}};
-    import('/preview-notices.js').then(async({previewNotice})=>{
+    import('/features/shell/preview-notices.js').then(async({previewNotice})=>{
       card=await previewNotice(detail.message,()=>removed);if(removed)card.close(true);
     }).catch(()=>{
       if(removed)return;

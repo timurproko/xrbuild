@@ -2,7 +2,7 @@
 
 ## Context
 
-The lower part of an app's Run, Publish and Build views is two React cards in `ui/react/settings-card.tsx`: the Settings card, drawn from a section registry with tabs when folded, and the App card after it, which stacks the app's own settings, each library's parameters and the controller map. The switch block in `ui/react/blocks.tsx` draws a plain switch, or one with a word on each side. The desktop frame-rate governor is a Run declaration switch in General.
+The lower part of an app's Run, Publish and Build views is two React cards in `ui/features/settings/settings-card.tsx`: the Settings card, drawn from a section registry with tabs when folded, and the App card after it, which stacks the app's own settings, each library's parameters and the controller map. The switch block in `ui/react/blocks.tsx` draws a plain switch, or one with a word on each side. The desktop frame-rate governor is a Run declaration switch in General.
 
 ## Goals / Non-Goals
 

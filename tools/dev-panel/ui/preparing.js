@@ -1,5 +1,5 @@
 // Shows the development command's preparation and moves into the panel once it answers on this address.
-import { preparationCard } from '/preparation-progress.js';
+import { preparationCard } from '/design-system/enhancers/preparation-progress.js';
 const card = preparationCard(document);
 document.body.append(card.element);
 const POLL_MS = 500;

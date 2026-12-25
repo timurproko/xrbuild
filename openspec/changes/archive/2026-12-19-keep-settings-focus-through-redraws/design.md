@@ -2,7 +2,7 @@
 
 ## Context
 
-The page keeps its state in `ui/app.js` and draws the Settings and App cards with React. Every redraw from the page's state publishes a new epoch, and the form is keyed by it, so all of its controls are made again; uncontrolled inputs take their value from `defaultValue` that way. A field the person is typing into is protected: its first input marks the form dirty, and a redraw that is not forced waits until the edit ends. A field that has focus but no typed key yet had no protection, and the startup plugin read's redraw lands in exactly that window.
+The page keeps its state in `ui/pages/app.js` and draws the Settings and App cards with React. Every redraw from the page's state publishes a new epoch, and the form is keyed by it, so all of its controls are made again; uncontrolled inputs take their value from `defaultValue` that way. A field the person is typing into is protected: its first input marks the form dirty, and a redraw that is not forced waits until the edit ends. A field that has focus but no typed key yet had no protection, and the startup plugin read's redraw lands in exactly that window.
 
 ## Goals / Non-Goals
 

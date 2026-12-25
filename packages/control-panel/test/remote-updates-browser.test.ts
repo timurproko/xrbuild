@@ -53,9 +53,9 @@ test('every page offers Update for new remote commits and sends one Update reque
       const requests = await evaluate('window.updateCalls');
       assert.deepEqual(requests, ['POST /api/update'], `${page}: clicking Update requests one update`);
       await evaluate(`document.querySelector('[data-xrb-rebuild-dialog]')?.close()`);
-      await evaluate(`import('/navigation.js').then(({ renderRemoteUpdate }) => renderRemoteUpdate(document.querySelector('#panel-menu') || document.querySelector('[role=menu]'), { available: true, workspace: { available: true, branch: 'release', checkedMs: Date.now() } }))`);
+      await evaluate(`import('/features/shell/navigation.js').then(({ renderRemoteUpdate }) => renderRemoteUpdate(document.querySelector('#panel-menu') || document.querySelector('[role=menu]'), { available: true, workspace: { available: true, branch: 'release', checkedMs: Date.now() } }))`);
       assert.equal(await evaluate(`${update}.dataset.tooltip`), 'New commits on workspace', page);
-      await evaluate(`import('/navigation.js').then(({ renderRemoteUpdate }) => renderRemoteUpdate(document.querySelector('#panel-menu') || document.querySelector('[role=menu]'), { available: false }))`);
+      await evaluate(`import('/features/shell/navigation.js').then(({ renderRemoteUpdate }) => renderRemoteUpdate(document.querySelector('#panel-menu') || document.querySelector('[role=menu]'), { available: false }))`);
       assert.equal(await evaluate(`${update}.hidden`), true, `${page}: no notice hides Update`);
     }
     assert.equal(panel.panel.jobs.list().length, 0, 'browser fixtures never run Update');

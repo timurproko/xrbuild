@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { handsEditorRevisions } from '../ui/hands-editor-revisions.js';
+import { handsEditorRevisions } from '../ui/features/hands/hands-editor-revisions.js';
 import { LiveHands, HAND_PROFILE_ACK_TIMEOUT_MS } from '../src/hands-live.ts';
 import { handProfile } from '@app/runtime/core';
 

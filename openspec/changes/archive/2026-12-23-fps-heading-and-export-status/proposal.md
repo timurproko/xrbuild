@@ -21,4 +21,4 @@ People will notice the switches, the shorter heading and title, and the status b
 
 ## Impact
 
-`ui/react/plugin-settings.tsx`, `ui/style.css` and its pin in `src/prerequisite-resources.ts`, `ui/react/sections/render.tsx`, `ui/apps/header.js`, `ui/status-bar.js`, `ui/react/console/status-bar.tsx`, their tests, `README.md`, `docs/debug.md`, `docs/embedded-extensions.md` and `ui/DESIGN-SYSTEM.md`.
+`ui/features/plugins/plugin-settings.tsx`, `ui/pages/style.css` and its pin in `src/prerequisite-resources.ts`, `ui/features/settings/sections/render.tsx`, `ui/features/apps/header.js`, `ui/features/console/status-bar.js`, `ui/features/console/status-bar.tsx`, their tests, `README.md`, `docs/debug.md`, `docs/embedded-extensions.md` and `ui/design-system/DESIGN-SYSTEM.md`.

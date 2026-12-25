@@ -35,7 +35,7 @@ test('failed Update uses the shared error dialog with the full clipboard diagnos
         if (route==='/api/jobs'&&__updatePosts) return Promise.resolve(Response.json({jobs:[__retrySucceeds ? {id:900+__updatePosts,kind:'update',state:'done',result:{title:'Updated',restartRequired:false},lines:[]} : {id:900+__updatePosts,...${JSON.stringify(failed)}}]}));
         return realFetch(url,init);
       };
-      window.__start=async()=>{const {updateInPlace}=await import('/rebuild-dialog.js');return updateInPlace(location.origin);};`);
+      window.__start=async()=>{const {updateInPlace}=await import('/features/console/rebuild-dialog.js');return updateInPlace(location.origin);};`);
     await evaluate('__start()');
     const sized = `document.querySelector('${dialog}').getBoundingClientRect().width === Math.min(540, innerWidth - 32)`;
     for (let i = 0; i < 50 && !await evaluate(sized); i++) await sleep(20);
@@ -46,7 +46,7 @@ test('failed Update uses the shared error dialog with the full clipboard diagnos
       focus:document.activeElement.textContent, buttons:[...d.querySelectorAll('.xrb-dialog-actions button:not([hidden])')].map(b=>b.textContent),
       scrollable:log.scrollHeight>log.clientHeight, old:!!document.querySelector('[data-xrb-rebuild-dialog][open]')};})()`);
     assert.deepEqual(state, { title: 'Update needs attention', message: 'Local changes in the core would be overwritten. Reconcile them, then retry.', tooltip: false, focus: 'Close', buttons: ['Close', 'Retry', 'Restart'], scrollable: true, old: false });
-    await evaluate(`import('/error-dialog.js').then(({showErrorDialog}) => { showErrorDialog({ title: 'Something went wrong',
+    await evaluate(`import('/design-system/enhancers/error-dialog.js').then(({showErrorDialog}) => { showErrorDialog({ title: 'Something went wrong',
       message: 'Apps could not refresh.', details: 'HTTP 500: project inventory' }); })`);
     assert.equal(await evaluate(`document.querySelector('${dialog} [data-error-title]').textContent`), 'Update needs attention');
     assert.equal(await evaluate(`document.querySelector('${dialog} [data-error-retry]').hidden`), false, 'a newer error leaves Update recovery intact');
@@ -104,8 +104,8 @@ for (const holdStart of [false, true]) test(`dismissing Update Retry during a st
         return realFetch(url,init);
       };
     }`);
-    await evaluate(`import('/rebuild-dialog.js').then(({updateInPlace})=>updateInPlace(location.origin))`);
-    await evaluate(`import('/error-dialog.js').then(({showErrorDialog})=>{showErrorDialog({title:'Apps could not refresh',message:'Try again later.',details:'HTTP 500: project inventory'});})`);
+    await evaluate(`import('/features/console/rebuild-dialog.js').then(({updateInPlace})=>updateInPlace(location.origin))`);
+    await evaluate(`import('/design-system/enhancers/error-dialog.js').then(({showErrorDialog})=>{showErrorDialog({title:'Apps could not refresh',message:'Try again later.',details:'HTTP 500: project inventory'});})`);
     await evaluate(`document.querySelector('${dialog} [data-error-retry]').click()`);
     const stalled = holdStart ? 'window.acknowledgeRetry' : 'window.finishRetry';
     await until(`!!${stalled} && !!document.querySelector('${progress}')`, 'Retry progress opens before the held response');
@@ -200,7 +200,7 @@ for (const outcome of ['job failed', 'start refused', 'dismissed before refusal'
         await evaluate(`document.querySelector('${progress} [data-xrb-rebuild-x]').click()`);
       }
     }
-    await evaluate(`void (window.updateWork=import('/rebuild-dialog.js').then(({updateInPlace})=>updateInPlace(location.origin)))`);
+    await evaluate(`void (window.updateWork=import('/features/console/rebuild-dialog.js').then(({updateInPlace})=>updateInPlace(location.origin)))`);
     await until(`!!document.querySelector('${checklist} [data-desktop-install="native-deps"]')`, 'the missing prerequisite checklist appears');
     assert.equal(await evaluate(`document.querySelector('${checklist} [data-desktop-build]').disabled`), true);
     await evaluate(`document.querySelector('${checklist} [data-desktop-install="native-deps"]').click()`);

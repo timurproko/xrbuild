@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { platformChoiceOf, platformChoices, selectPlatform, switchRunSettings } from '../ui/platform-choice.js';
+import { platformChoiceOf, platformChoices, selectPlatform, switchRunSettings } from '../ui/shared/models/platform-choice.js';
 
 const plugins = {
   providers: [{ role: 'platform', name: 'station' }, { role: 'display', name: 'stereo-panel' }],

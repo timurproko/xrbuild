@@ -5,7 +5,7 @@ import test, { type TestContext } from 'node:test';
 import { createServer } from '@xr-build/control-panel/dev';
 import { REPO } from '../src/env.ts';
 import { freePort } from '../src/host-runner.ts';
-import { navigationItems, managedToolDestination } from '../ui/navigation.js';
+import { navigationItems, managedToolDestination } from '../ui/features/shell/navigation.js';
 import { validateToolLinks } from '../src/navigation.ts';
 import { withBrowser } from './browser-fixture.ts';
 import { temporaryDirectory } from '@xr-build/test-runner/temp';

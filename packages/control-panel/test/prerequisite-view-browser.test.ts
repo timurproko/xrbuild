@@ -9,13 +9,13 @@ import { buildPrerequisiteResources } from '../src/prerequisite-resources.ts';
 import { surfacePrerequisite } from './user-prerequisite.fixture.ts';
 
 test('the reviewed authored template is pinned and resources contain no authoring transport/recovery', async () => {
-  const source = await fs.readFile(new URL('../ui/mesh-setup-view.js', import.meta.url), 'utf8');
+  const source = await fs.readFile(new URL('../ui/features/hands/mesh-setup-view.js', import.meta.url), 'utf8');
   const template = /dialog.innerHTML = `([\s\S]*?)`;/.exec(source)![1].replace(/\r\n/g, '\n');
   assert.equal(createHash('sha256').update(template).digest('hex'), '8c5387d0fe85a959524e3679075fe436f33b820f373b2d6d654038869d59d3e2');
   const resources = await buildPrerequisiteResources();
   for (const [file, text] of Object.entries(resources.files)) assert.doesNotMatch(text, /XR Build|\/api\/|setup-input|XMLHttpRequest|Choose Rebuild|https?:\/\//i, file);
-  for (const file of ['design-system.css', 'style.css', 'hands.css']) {
-    const source = await fs.readFile(new URL(`../ui/${file}`, import.meta.url), 'utf8');
+  for (const [file, path] of [['design-system.css', 'design-system/design-system.css'], ['style.css', 'pages/style.css'], ['hands.css', 'features/hands/hands.css']]) {
+    const source = await fs.readFile(new URL(`../ui/${path}`, import.meta.url), 'utf8');
     assert.equal(resources.files[file], source.replace(/\r\n/g, '\n').replace(/\/\*[\s\S]*?\*\//g, ''), 'actual stylesheet bytes, only comments omitted');
   }
   await resources.verify();
@@ -55,7 +55,7 @@ test('real shared view matches panel geometry and supports local picker, Done, C
       for (const theme of ['light', 'dark']) for (const width of [400, 1000]) {
         await send('Emulation.setDeviceMetricsOverride', { width, height: 900, deviceScaleFactor: 1, mobile: false });
         await evaluate(`document.documentElement.dataset.theme='${theme}';prerequisite.texts.status='Surface: choose Surface archive. It is copied to your user folder only for this install.';`);
-        await evaluate(`(async()=>{const {openMeshSetup}=await import('/hands-mesh-setup.js');window.panelResult=openMeshSetup({owner:'workspace:surface',label:'Surface'});await waitFor(()=>!document.querySelector('[data-setup-file]').hidden)})()`);
+        await evaluate(`(async()=>{const {openMeshSetup}=await import('/features/hands/hands-mesh-setup.js');window.panelResult=openMeshSetup({owner:'workspace:surface',label:'Surface'});await waitFor(()=>!document.querySelector('[data-setup-file]').hidden)})()`);
         const panel = await evaluate(geometry);
         await evaluate(`document.querySelector('[data-setup-x]').click();await panelResult;await openHost()`);
         const host = await evaluate(geometry); assert.deepEqual(host, panel, `${theme}/${width}`);

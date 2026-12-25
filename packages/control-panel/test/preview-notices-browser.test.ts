@@ -55,7 +55,7 @@ test('dev notice relay requires a bounded loopback preview scope and the expecte
   const parent = { postMessage(data: any, origin: string) { messages.push({ data, origin }); } };
   const window = { parent, location: { hostname: '127.0.0.1', search: `?${query}` }, crypto: { randomUUID: () => 'notice-id' },
     addEventListener(name: string, handler: () => void) { events.set(name, handler); }, removeEventListener(name: string) { events.delete(name); } };
-  const document = { referrer: `${panel}/fullscreen-preview.html` };
+  const document = { referrer: `${panel}/pages/fullscreen-preview.html` };
   const relay = new Function('window', 'document', `return (${relayPreviewNotice.toString()});`)(window, document);
   const handle = relay('early notice');
   assert.equal(messages[0].origin, panel);
@@ -94,7 +94,7 @@ test('browser previews reuse isolated shared toasts with dismissal, replacement 
       const toast = `${root}?.querySelector('.xrb-toast:not([data-leaving])')`;
       for (const wrapped of [false, true]) {
         const target = `${origin}/preview/notice/`;
-        const url = wrapped ? `${origin}/fullscreen-preview.html?${new URLSearchParams({ route: '/preview/notice/', token: 'notice-test-token' })}#${target}` : target;
+        const url = wrapped ? `${origin}/pages/fullscreen-preview.html?${new URLSearchParams({ route: '/preview/notice/', token: 'notice-test-token' })}#${target}` : target;
         await navigate(url, wrapped ? `!!document.querySelector('#preview')?.contentWindow?.runtime` : `!!window.runtime`);
         // Evaluate in the app document for both direct and fullscreen-wrapper previews.
         const app = async (expression: string) => evaluate(wrapped ? `document.querySelector('#preview').contentWindow.eval(${JSON.stringify(expression)})` : expression);
@@ -166,7 +166,7 @@ test('managed separate dev-origin iframe relays early notices, dismissal and rem
     const route = '/preview/dev-notice/', token = 'dev-notice-token', session = 'dev-notice-session';
     const target = new URL('/dev-app', devOrigin);
     for (const [key, value] of Object.entries({ panel: origin, route, token, session })) target.searchParams.set(`app-preview-${key}`, value);
-    const wrapper = `${origin}/fullscreen-preview.html?${new URLSearchParams({ route, token, session })}#${target.href}`;
+    const wrapper = `${origin}/pages/fullscreen-preview.html?${new URLSearchParams({ route, token, session })}#${target.href}`;
     await withBrowser(async ({ navigate, evaluate, send }) => {
       await send('Page.addScriptToEvaluateOnNewDocument', { source: `window.noticeMessages=[];addEventListener('message',event=>{if(event.origin!==${JSON.stringify(devOrigin)})return;if(event.data?.type==='notice-fixture-state')window.fixtureState=event.data;if(event.data?.type==='app-preview-notice')noticeMessages.push(event.data);});` });
       const until = async (expression: string) => {
@@ -212,7 +212,7 @@ test('managed separate dev-origin iframe relays early notices, dismissal and rem
       }
       // A stylesheet failure retains bounded readable/dismissible feedback, not a lost notice.
       await send('Network.enable');
-      await send('Network.setBlockedURLs', { urls: [`${origin}/design-system.css`] });
+      await send('Network.setBlockedURLs', { urls: [`${origin}/design-system/design-system.css`] });
       const fallbackWrapper = new URL(wrapper);
       fallbackWrapper.searchParams.set('case', 'stylesheet-blocked');
       await navigate(fallbackWrapper.href, '!!window.fixtureState');

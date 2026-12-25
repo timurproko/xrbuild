@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import path from 'node:path';
 import { createServer } from '../src/server.ts';
 import { freePort } from '../src/host-runner.ts';
-import { maintenanceBlockers } from '../ui/status-bar.js';
+import { maintenanceBlockers } from '../ui/features/console/status-bar.js';
 import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
 
 test('restart and confirmed quit both refuse an active rebuild, and Rebuild cannot start after restart admission', async t => {

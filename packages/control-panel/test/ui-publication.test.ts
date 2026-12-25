@@ -7,10 +7,10 @@ import { appSource } from './app-source.ts';
 const ui = path.resolve(import.meta.dirname, '..', 'ui');
 test('Publish and Build separate publication from package actions without a standalone web build button', async () => {
   const app = await appSource();
-  const index = await fs.readFile(path.join(ui, 'index.html'), 'utf8');
+  const index = await fs.readFile(path.join(ui, 'pages/index.html'), 'utf8');
   const platformSave = app.slice(app.indexOf('async function writePlatformChoice'), app.indexOf('const platformFlow = createPlatformAdapters'));
   // Platform presses, queued writes and rebases are decided by platform-state.js; platform-adapters.js performs them.
-  const [platformState, platformAdapters] = await Promise.all(['platform-state.js', 'platform-adapters.js'].map((file) => fs.readFile(path.join(ui, file), 'utf8')));
+  const [platformState, platformAdapters] = await Promise.all(['shared/models/platform-state.js', 'shared/models/platform-adapters.js'].map((file) => fs.readFile(path.join(ui, file), 'utf8')));
   assert.match(app, /const actionName = published && versioned \? 'update' : 'publish';/, 'a release-capable publisher updates in place; a legacy publisher publishes again; the form has no Unpublish');
   assert.doesNotMatch(app, /id="act-unpublish"/, 'Unpublish is the Live row button only');
   assert.match(app, /actionName === 'publish' \|\| actionName === 'update' \? canPublish && versionValid/, 'Publish and Update availability remains state-specific');
@@ -64,7 +64,7 @@ test('Publish and Build separate publication from package actions without a stan
   assert.doesNotMatch(app, /id="act-web"/);
   assert.doesNotMatch(app, /function webBuildStatus/);
   assert.doesNotMatch(app, />last \$\{esc\(pkg\.lastPackaged\)\}</);
-  assert.match(await fs.readFile(path.join(ui, 'style.css'), 'utf8'), /\.settings-toolbar \{ display: grid; grid-template-columns: minmax\(0, auto\) 1fr auto; align-items: end;/, 'run options align with the titled tab row');
+  assert.match(await fs.readFile(path.join(ui, 'pages/style.css'), 'utf8'), /\.settings-toolbar \{ display: grid; grid-template-columns: minmax\(0, auto\) 1fr auto; align-items: end;/, 'run options align with the titled tab row');
   assert.match(app, /const packaging = p\.packagingChoices\?\.\[/, 'every Platform choice uses preloaded packaging details');
   assert.match(app, /project = \{ \.\.\.project, manifest: next, packaging, publication: target === 'webxr' && !next\.platform \? project\.publicationStandalone/, 'standalone publication controls are preloaded before rendering');
   assert.match(platformState, /effects: \[\{ type: 'preview-platform', projectId, choice \}, \{ type: 'write-platform', projectId, surface, choice \}\]/, 'Platform controls render before their save completes (the write names the tab it was pressed on)');
@@ -96,13 +96,13 @@ test('Publish and Build separate publication from package actions without a stan
   assert.match(app, /state\.packageSetupChecks\.get\(key\) !== request\) return null/, 'outdated prerequisite responses cannot repaint the selected Platform');
   assert.match(app, /if \(acceptTerms && !\(await ask\([\s\S]*link: status\.termsUrl[\s\S]*Accept and install/, 'third-party terms require explicit consent and a link');
   assert.match(app, /showProgressDialog\('setup', job\)/, 'installation gets its own live-log progress state');
-  const consoleSource = await fs.readFile(path.join(ui, 'console.js'), 'utf8');
+  const consoleSource = await fs.readFile(path.join(ui, 'features/console/console.js'), 'utf8');
   assert.match(consoleSource, /const \{ jobs: list, latestMaintenance \} = await get\('\/api\/jobs'\);[\s\S]*?for \(const j of list\) jobs\.set\(j\.id, snapshotJob\(j, jobs\.get\(j\.id\)\)\);/, 'reloading restores queued and running jobs through the snapshot merge');
   assert.match(consoleSource, /lines: live\?\.lines\?\.length \? live\.lines : snapshot\.lines \?\? \[\]/, 'the merge restores saved log lines when the live stream has none');
   assert.match(app, /console: \{ jobs: state\.jobs, events: false \}/, 'the console fills the page\'s own jobs store');
   assert.match(app, /j\.kind === 'packager-setup' && j\.state === 'running'/, 'a restored setup job disables duplicate setup actions');
-  assert.match(await fs.readFile(path.join(ui, 'console.js'), 'utf8'), /const JOB_TONES = \{ queued: 'warn', running: 'accent'/, 'the console exposes queued publication jobs separately from running work');
-  assert.match(await fs.readFile(path.join(ui, 'console.js'), 'utf8'), /const pill = \{ queued: 'busy', running: 'live'/, 'queued jobs use a distinct non-running state');
+  assert.match(await fs.readFile(path.join(ui, 'features/console/console.js'), 'utf8'), /const JOB_TONES = \{ queued: 'warn', running: 'accent'/, 'the console exposes queued publication jobs separately from running work');
+  assert.match(await fs.readFile(path.join(ui, 'features/console/console.js'), 'utf8'), /const pill = \{ queued: 'busy', running: 'live'/, 'queued jobs use a distinct non-running state');
   assert.match(app, /\[\.\.\.statuses\]\.map\(\(\[publisher, status\]\) => effectivePublicationStatus\(p, publisher, status\)\?\.state\)/, 'idle sidebar publication state includes optimistic completion instead of waiting for polling');
   assert.match(app, /state\.jobs\.set\(job\.id,[\s\S]*renderJobsSoon\(\);[\s\S]*renderProjects\(\);[\s\S]*renderDetail\(\);/, 'an accepted publication request paints its sidebar job state immediately');
   assert.match(app, /state\.publicationOverrides\.set\(key, override\);[\s\S]*renderProjects\(\);[\s\S]*renderDetail\(true\)/, 'successful publication completion paints the final sidebar state before publisher polling');
@@ -121,7 +121,7 @@ test('Publish and Build separate publication from package actions without a stan
 });
 test('eligible project context menus force rebuild and record its job without opening Activity', async () => {
   const app = await appSource();
-  const index = await fs.readFile(path.join(ui, 'react', 'page-menus.tsx'), 'utf8');
+  const index = await fs.readFile(path.join(ui, 'features/apps/page-menus.tsx'), 'utf8');
   assert.match(index, /<MenuItem data-act="rebuild-app" onClick=\{[^}]*\}>Rebuild<\/MenuItem>/);
   assert.match(index, /<MenuItem data-act="favicon" className="submenu-item" aria-haspopup="menu" aria-expanded="false" onClick=\{[^}]*\}>Favicon<\/MenuItem>/, 'the row menu offers the icon actions under Favicon');
   assert.match(app, /function openFaviconSubmenu\(item, id\)[\s\S]*openIconMenu\(rect\.right \+ 4, rect\.top, p\);[\s\S]*\$\('#ctx-menu'\)\.hidden = false;/, 'Favicon opens the icon menu beside the row menu, which stays open');
@@ -164,7 +164,7 @@ test('eligible project context menus force rebuild and record its job without op
     assert.deepEqual(JSON.parse(JSON.stringify(jobs.get(job.id))), { ...job, lines: retainedLines },
       'a refused request preserves existing job output');
   }
-  const consoleSource = await fs.readFile(path.join(ui, 'console.js'), 'utf8');
+  const consoleSource = await fs.readFile(path.join(ui, 'features/console/console.js'), 'utf8');
   assert.match(app, /const openJobInActivity = \(jobId\) => activity\.showJob\(jobId\);/, 'opening a job opens the console on it');
   assert.match(consoleSource, /show\('jobs'\); renderJobs\(\);\r?\n    win\.requestAnimationFrame\(\(\) => \{[\s\S]*list\.scrollTop \+= card\.getBoundingClientRect\(\)\.top - list\.getBoundingClientRect\(\)\.top;[\s\S]*card\.scrollIntoView\(\{ block: 'nearest' \}\);/,
     'opening a job aligns its card header and status with the top of the Jobs viewport (behaviour: console-browser.test.ts)');
@@ -173,7 +173,7 @@ test('eligible project context menus force rebuild and record its job without op
 
 test('publication is offered only on the selected local project Publish surface', async () => {
   const app = await appSource();
-  const index = await fs.readFile(path.join(ui, 'index.html'), 'utf8');
+  const index = await fs.readFile(path.join(ui, 'pages/index.html'), 'utf8');
   assert.doesNotMatch(index, /id="public-apps-open"/);
   assert.doesNotMatch(app, /remote-publications|renderRemoteDetail|\bloadRemote(?!Updates\b)\w*\b/);
   assert.match(app, /projectUrl\(p\.id\)\}\/\$\{route\}/);
@@ -181,8 +181,8 @@ test('publication is offered only on the selected local project Publish surface'
 
 test('project fields share responsive columns and stack only at the narrow breakpoint', async () => {
   const app = await appSource();
-  const css = await fs.readFile(path.join(ui, 'style.css'), 'utf8');
-  const shared = await fs.readFile(path.join(ui, 'design-system.css'), 'utf8');
+  const css = await fs.readFile(path.join(ui, 'pages/style.css'), 'utf8');
+  const shared = await fs.readFile(path.join(ui, 'design-system/design-system.css'), 'utf8');
   assert.match(css, /\.publication-config \{[^}]*grid-template-columns: repeat\(2, minmax\(0, 1fr\)\)/, 'Publisher and App slug use two equal columns like Display and Input');
   assert.match(css, /\.package-inline \{[^}]*grid-template-columns: repeat\(2, minmax\(0, 1fr\)\)/, 'Package title and version use the same equal columns');
   assert.doesNotMatch(css, /\.runtime-settings > label \{ grid-column: 1 \/ -1;/, 'Display and Input keep the shared two-column grid');

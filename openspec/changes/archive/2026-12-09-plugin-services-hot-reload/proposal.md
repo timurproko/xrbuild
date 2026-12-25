@@ -41,7 +41,7 @@ None.
 
 - `packages/control-panel/src/panel.ts` (services preparation entry, `refreshPluginServices`, `panelFreshness`),
   `panel-freshness.ts`, `publishers.ts`, `packagers.ts`, `managed-tools.ts`, `server.ts`.
-- `packages/control-panel/ui/rebuild-dialog.js` (result presentation).
+- `packages/control-panel/ui/features/console/rebuild-dialog.js` (result presentation).
 - `embedded/plugins/publisher-webxr`, `publisher-azure`, `platform-headset/packager` `package.json` declarations;
   `publisher-webxr/src/local-service.mjs` keeps `close()` and forgets its instance on close.
 - `packages/control-panel/test/fixtures/rebuild-bench.ts`, tests in `rebuild-components.test.ts`,

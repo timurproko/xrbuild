@@ -1,5 +1,5 @@
-import {iconSvg, setProgressTitle} from '/design-system.js';
-import {installJobLogCopy} from '/job-log.js';
+import {iconSvg, setProgressTitle} from '/design-system/design-system.js';
+import {installJobLogCopy} from '/design-system/enhancers/job-log.js';
 const $ = selector => document.querySelector(selector);
 const dialog = $('dialog'), token = location.hash.slice(1);
 let snapshot, working = true, stopped = false, switching = false;

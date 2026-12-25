@@ -16,7 +16,7 @@ test('both real adapters align file actions and open only declared help without 
   const server = http.createServer(async (req, res) => {
     const route = new URL(req.url!, 'http://localhost').pathname;
     const json = (value: unknown) => { res.setHeader('content-type', 'application/json'); res.end(JSON.stringify(value)); };
-    if (route === '/') return res.end('<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="/design-system.css"><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/hands.css"><main></main>');
+    if (route === '/') return res.end('<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="/design-system/design-system.css"><link rel="stylesheet" href="/pages/style.css"><link rel="stylesheet" href="/features/hands/hands.css"><main></main>');
     if (route === '/api/hands/postprocessing/setup-plan') {
       if (planFailed) { res.statusCode = 500; return json({ error: 'Could not read the setup plan' }); }
       return json({ input, destination: 'home', items: [], downloadBytes: 0, installedBytes: 0, consent: 'one' });
@@ -40,7 +40,7 @@ test('both real adapters align file actions and open only declared help without 
       await navigate(url, '!!document.querySelector("main")');
       await evaluate(`window.declaration=${JSON.stringify({ ...surfacePrerequisite(), helpLink })};window.name=${JSON.stringify(longName)};window.helpCalls=[];
         window.waitFor=async predicate=>{for(let i=0;i<150;i++){if(predicate())return;await new Promise(r=>setTimeout(r,20))}throw Error('state timed out')};
-        window.open=async kind=>{window.kind=kind;if(kind==='panel'){const {openMeshSetup}=await import('/hands-mesh-setup.js');window.result=openMeshSetup({owner:'workspace:surface',label:'Surface'});}
+        window.open=async kind=>{window.kind=kind;if(kind==='panel'){const {openMeshSetup}=await import('/features/hands/hands-mesh-setup.js');window.result=openMeshSetup({owner:'workspace:surface',label:'Surface'});}
           else{const {openPackagedSetup}=await import('/bundle/setup.mjs');window.result=openPackagedSetup({prerequisite:declaration,bridge:{choose:async()=>({token:'file-one',name:window.name,size:3}),openHelp:async(...args)=>{helpCalls.push(args)},install:()=>new Promise(r=>window.finish=r),cancel:async()=>finish({state:'cancelled'}),hide:()=>{}}});}
           await waitFor(()=>!!document.querySelector('[data-setup-install]'));await new Promise(r=>setTimeout(r,50));};
         window.choose=async()=>{if(kind==='panel'){const d=new DataTransfer();d.items.add(new File(['file'],window.name));const i=document.querySelector('[data-setup-file-input]');i.files=d.files;i.dispatchEvent(new Event('change'));}else document.querySelector('[data-setup-choose]').click();await waitFor(()=>!document.querySelector('[data-setup-install]').disabled)};

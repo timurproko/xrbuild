@@ -2,7 +2,7 @@
   "version": 1,
   "sharedValidator": {
     "commit": "453e6b82ba5e194bc1dd5cf681c531e02718f070",
-    "path": "packages/control-panel/ui/setup-help.js",
+    "path": "packages/control-panel/ui/shared/models/setup-help.js",
     "sha256": "91531ef5075814d6bfe1f85384ffba1c5481c22bc1523e7151435a1081951cb8"
   },
   "cases": [

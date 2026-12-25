@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { decodeMessage } from '@app/runtime';
 import { handProfile } from '@app/runtime/core';
-import { createHandsSession } from '../ui/hands-session.js';
+import { createHandsSession } from '../ui/features/hands/hands-session.js';
 const epoch = 'a'.repeat(64), sessionId = '12345678-1234-1234-1234-123456789abc';
 function envelope(sequence = 1, count = 0, capture = 1101) {
   const data = new ArrayBuffer(120 + count * 456), v = new DataView(data); v.setUint8(0, 21); v.setUint8(1, 2); v.setUint32(4, sequence + 10, true); v.setFloat64(8, 1103, true);

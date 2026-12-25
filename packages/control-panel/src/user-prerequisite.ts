@@ -1,5 +1,5 @@
 // Data-only destination-user prerequisite contract. Parsing never accesses a store or executes code.
-import { setupHelpLink, type SetupHelpLink } from '../ui/setup-help.js';
+import { setupHelpLink, type SetupHelpLink } from '../ui/shared/models/setup-help.js';
 import { meshPackageArguments, meshPackagePath, resolveMeshPackageArguments, type MeshPackageArgument } from './mesh-package-launch.ts';
 
 export const PREREQUISITE_CAPABILITY = 'user-prerequisite-v1';

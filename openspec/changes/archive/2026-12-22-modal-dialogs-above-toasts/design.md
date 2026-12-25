@@ -1,8 +1,8 @@
 ## Context
 
-Toasts live in one manual popover layer per document (`ui/toast.js`). In the browser's top layer the element shown last is drawn in front, so the toast layer hid and showed itself again when it got its first toast, when a fullscreen viewer changed and when another top-layer element announced itself with `xrb-layer-open` (the overlay scrollbars do). A modal dialog opened with `showModal()` is also in the top layer, so a toast raised while it was open landed in front of it.
+Toasts live in one manual popover layer per document (`ui/design-system/enhancers/toast.js`). In the browser's top layer the element shown last is drawn in front, so the toast layer hid and showed itself again when it got its first toast, when a fullscreen viewer changed and when another top-layer element announced itself with `xrb-layer-open` (the overlay scrollbars do). A modal dialog opened with `showModal()` is also in the top layer, so a toast raised while it was open landed in front of it.
 
-The Rebuild needed toast (`components-rebuild`) is raised from `renderDetail` in `ui/apps/workflow.js` whenever the selected app's Publish or Build is locked until a rebuild. The status bar's Rebuild (`ui/status-bar.js`) follows what the page pushes with `renderHost`, which runs after a project or plugin list read, and the bar's own status reads. `loadHost` keeps the host read at once but pushes it to the bar only after the plugin list read that follows, which is slow on a real panel. About seventy places redraw the Apps detail, so the toast could come first.
+The Rebuild needed toast (`components-rebuild`) is raised from `renderDetail` in `ui/features/apps/workflow.js` whenever the selected app's Publish or Build is locked until a rebuild. The status bar's Rebuild (`ui/features/console/status-bar.js`) follows what the page pushes with `renderHost`, which runs after a project or plugin list read, and the bar's own status reads. `loadHost` keeps the host read at once but pushes it to the bar only after the plugin list read that follows, which is slow on a real panel. About seventy places redraw the Apps detail, so the toast could come first.
 
 ## Goals / Non-Goals
 

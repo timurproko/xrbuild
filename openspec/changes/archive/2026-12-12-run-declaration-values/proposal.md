@@ -23,4 +23,4 @@ None.
 
 ## Impact
 
-Primary seams are `packages/control-panel/ui/app.js`, `ui/run-page-model.js`, `ui/run-preset-model.js` and their adjacent types; focused baseline/model/adapter/page tests and `docs/development.md` describe the result. Existing SettingsWriter/platform effects, storage routes/revisions, package/Export consumers and CI lanes remain compatible. One outcome, one PR; implementation waits for plan approval.
+Primary seams are `packages/control-panel/ui/pages/app.js`, `ui/shared/models/run-page-model.js`, `ui/shared/models/run-preset-model.js` and their adjacent types; focused baseline/model/adapter/page tests and `docs/development.md` describe the result. Existing SettingsWriter/platform effects, storage routes/revisions, package/Export consumers and CI lanes remain compatible. One outcome, one PR; implementation waits for plan approval.

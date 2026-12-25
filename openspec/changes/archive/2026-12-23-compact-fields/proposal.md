@@ -22,4 +22,4 @@ People will notice that switches sit two or three to a column on Runtime General
 
 ## Impact
 
-`ui/design-system.css`, `ui/style.css`, `ui/react/design-system/compact-fields.tsx` and its `index.ts`, the General, Debug, Render and App sections in `ui/react/sections/`, `ui/apps/run-params.js`, `ui/react/types.ts`, the gallery cases in `ui/design-system/`, the pinned setup resources in `src/prerequisite-resources.ts`, `ui/DESIGN-SYSTEM.md` and `README.md`.
+`ui/design-system/design-system.css`, `ui/pages/style.css`, `ui/design-system/components/compact-fields.tsx` and its `index.ts`, the General, Debug, Render and App sections in `ui/react/sections/`, `ui/features/apps/run-params.js`, `ui/state/types.ts`, the gallery cases in `ui/design-system/`, the pinned setup resources in `src/prerequisite-resources.ts`, `ui/design-system/DESIGN-SYSTEM.md` and `README.md`.

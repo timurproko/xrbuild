@@ -2,8 +2,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { checkedExtension, EXTENSION_RUN, extensionPlatform } from './fixtures/run-declaration-extension.ts';
-import { runRegistry, runSnapshot, runFields, runChipObservations, runFeatureTabs } from '../ui/run-model.js';
-import { runParameterTags } from '../ui/run-parameter-summary.js';
+import { runRegistry, runSnapshot, runFields, runChipObservations, runFeatureTabs } from '../ui/shared/models/run-model.js';
+import { runParameterTags } from '../ui/shared/models/run-parameter-summary.js';
 
 const declaration = checkedExtension();
 const registry = runRegistry([{ declaration, runPlatform: extensionPlatform, ownerKey: 'lantern' }]);

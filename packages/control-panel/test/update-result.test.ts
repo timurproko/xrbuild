@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { compactUpdateResult } from '../src/update-result.ts';
 import { UpdateFailure, type RepoOutcome, type UpdateResult } from '../src/update.ts';
 import { JobFailure, JobRunner } from '../src/jobs.ts';
-import { rebuildPresentation } from '../ui/rebuild-dialog.js';
+import { rebuildPresentation } from '../ui/features/console/rebuild-dialog.js';
 
 const repo = (role: 'core' | 'workspace', extra: Partial<RepoOutcome> = {}): RepoOutcome => ({ role, roles: [role], dir: `/fixture/${role}`,
   state: 'updated', from: '1234567'.padEnd(40, 'a'), to: 'abcdef0'.padEnd(40, 'b'), commits: 1, fetched: true, defaultBranch: 'main',

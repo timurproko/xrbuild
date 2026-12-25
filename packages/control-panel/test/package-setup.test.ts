@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { packageChecklistHtml } from '../ui/package-setup.js';
+import { packageChecklistHtml } from '../ui/features/console/package-setup.js';
 
 test('manual checklist prerequisites retain package-specific instructions without promising a future install action', () => {
   const directory = 'config/plugins/platform-headset/signing/com.example.app/';

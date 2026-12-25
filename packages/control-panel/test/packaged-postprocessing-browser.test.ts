@@ -7,7 +7,7 @@ test('Hands Mesh has no supported-context footer or empty layout slot and starts
   await withPostprocessing(async browser => {
     assert.equal(await browser.evaluate(`root.querySelector('[data-mesh-context]')`), null);
     assert.equal(await browser.evaluate(`root.textContent.includes('Hands sessions, panel desktop runs')`), false);
-    assert.deepEqual(await browser.evaluate(`[...root.querySelector('form').children].filter(e=>getComputedStyle(e).display!=='none').map(e=>e.matches('[data-mesh-layers]')?'picker':e.matches('[data-mesh-layer]')?'layer':e.tagName)`), ['picker', 'layer'], 'only the picker and layer occupy layout space');
+    assert.deepEqual(await browser.evaluate(`[...root.querySelector('form').children].filter(e=>getComputedStyle(e).display!=='none').map(e=>e.matches('[data-mesh-layer]')?'layer':e.tagName)`), ['layer'], 'only the layer occupies layout space');
     assert.equal(await browser.evaluate(`root.hidden`), false);
     assert.equal(await browser.evaluate(`requests.length`), 0);
     assert.equal(await browser.evaluate(`retries.length`), 0);

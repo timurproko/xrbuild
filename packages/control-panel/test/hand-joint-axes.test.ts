@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 // @ts-expect-error plain browser module
-import { jointAxisSegments } from '../ui/hands-joint-axes.js';
+import { jointAxisSegments } from '../ui/features/hands/hands-joint-axes.js';
 
 // Intent: the viewer's Joint axes checkbox draws each joint's frame as short axes.
 test('a joint turned a quarter about z points its x axis along y', () => {

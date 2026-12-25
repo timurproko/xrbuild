@@ -30,8 +30,8 @@ import { ManagedNativeInputRun, type ManagedNativeInputOptions } from './recorde
 import { withoutRecordedInputEnvironment } from './recorded-input-socket.ts';
 import type { RecordedInputBroker } from './recorded-input.ts';
 import { DEBUG_SESSION_ID } from './debug-session.ts';
-import { validShortcut } from '../ui/shortcut.js';
-import { GOVERNOR_TUNING, type GovernorTuning } from '../ui/frame-governor-tuning.js';
+import { validShortcut } from '../ui/shared/shortcut.js';
+import { GOVERNOR_TUNING, type GovernorTuning } from '../ui/shared/models/frame-governor-tuning.js';
 import { HandTimelineStore, handTimelineEnvironment, type TimelineStatus } from './hand-timeline.ts';
 import { appSettingsLaunchParameters, closeButtonLaunchParameters, renderingLaunchParameters, type AppSettingValues, type CursorStyle } from '@app/runtime';
 
@@ -120,11 +120,16 @@ export interface PreviewRequest {
   liveRuntime?: { source: string; target: string };
 }
 
-/** `presentNextRefresh` passes --present-next-refresh=on. `syncRender` false passes --frame-governor=off and true --frame-governor=on; absent keeps the saved setting. */
+/**
+ * `presentNextRefresh` false passes --present-next-refresh=off (the blocking Present) and true --present-next-refresh=on; absent
+ * keeps the host's default, the next-refresh present. `syncRender` false passes --frame-governor=off and true --frame-governor=on;
+ * absent keeps the saved setting.
+ */
 export interface HostLaunchOptions { presentNextRefresh?: boolean; syncRender?: boolean }
 
 export function hostLaunchArgs(launch: HostLaunchOptions | undefined): string[] {
-  return [...launch?.syncRender === undefined ? [] : [`--frame-governor=${launch.syncRender ? 'on' : 'off'}`], ...launch?.presentNextRefresh ? ['--present-next-refresh=on'] : []];
+  return [...launch?.syncRender === undefined ? [] : [`--frame-governor=${launch.syncRender ? 'on' : 'off'}`],
+    ...launch?.presentNextRefresh === undefined ? [] : [`--present-next-refresh=${launch.presentNextRefresh ? 'on' : 'off'}`]];
 }
 
 export interface RunRequest {

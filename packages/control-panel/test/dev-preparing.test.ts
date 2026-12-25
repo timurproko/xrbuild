@@ -20,10 +20,10 @@ test('the preparing page answers every document path, its own assets and the pro
     // The card itself is the shared preparation card, mounted by the page script.
     assert.match(await response.text(), /<script type="module" src="\/preparing.js">/);
   }
-  assert.match(await (await get(page.port, '/design-system.css')).text(), /\.xrb-loading-card/);
+  assert.match(await (await get(page.port, '/design-system/design-system.css')).text(), /\.xrb-loading-card/);
   assert.equal((await get(page.port, '/preparing.js')).status, 200);
-  assert.equal((await get(page.port, '/job-log.js')).status, 200, 'the shared card\'s Copy log module');
-  assert.equal((await get(page.port, '/app.js')).status, 404);
+  assert.equal((await get(page.port, '/design-system/enhancers/job-log.js')).status, 200, 'the shared card\'s Copy log module');
+  assert.equal((await get(page.port, '/pages/app.js')).status, 404);
   assert.equal((await get(page.port, '/api/ping')).status, 404);
   const refused = await fetch(`http://127.0.0.1:${page.port}/api/restart`, { method: 'POST' });
   assert.equal(refused.status, 503);
@@ -43,7 +43,7 @@ test('the preparing page answers every document path, its own assets and the pro
   assert.equal(await shown(), 'Compile the host and selected plugins.');
   page.phase(4); page.files(12);
   assert.deepEqual(await (await get(page.port, '/api/preparing')).json(), { preparing: true, at: 4, total: 4, step: 'Starting panel.', files: 12, failed: null });
-  for (const asset of ['/preparation-progress.js', '/design-system.js', '/range-control.js']) assert.equal((await get(page.port, asset)).status, 200);
+  for (const asset of ['/design-system/enhancers/preparation-progress.js', '/design-system/design-system.js', '/design-system/enhancers/range-control.js']) assert.equal((await get(page.port, asset)).status, 200);
   assert.throws(() => page.phase(5), /Invalid preparation phase/);
 });
 

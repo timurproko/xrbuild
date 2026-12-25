@@ -6,7 +6,7 @@ providers behind abstract contracts; every concrete integration is a plugin. Rev
 core-owned `embedded/` workspace; generic engine code stays independent of concrete integrations. Authorized developers separately clone a
 private development **workspace** at the ignored `.xrbuild/` path (see [Workspace](#workspace)). It owns its Git
 history and documentation; read its `docs/` and each affected plugin's `DEVELOPMENT.md` before private edits. Ordinary users use `XRB_HOME`, else `%USERPROFILE%\.xrbuild`; explicit
-repository-development commands or the separate XR Build Dev Start-menu shortcut select this checkout's `.xrbuild/`. The plan lives in OpenSpec (`openspec/specs/`, `openspec/changes/`).
+repository-development commands or the separate XR Build Dev Start-menu shortcut select this checkout's `.xrbuild/`. The plan lives in OpenSpec (`openspec/specs/`, `openspec/changes/`); a pull request that carries a change follows [OpenSpec pull requests](openspec-pull-requests.md).
 
 Related: [Confidentiality](confidentiality.md) for what must stay out of this repository, and
 [Private workspace](private-workspace.md) for the ignored `.xrbuild/` clone.
@@ -73,10 +73,10 @@ A chosen screen is saved as a slot; `src/run-local-bindings.ts` keeps which phys
 of its device path that no page, log, package or command line ever gets. The start proves it again. The native host
 (`native/host/src/builtin_placement.cpp`) checks it before it creates, shows and loads anything, and answers with one
 `@monitor-placement` line; `src/host-runner.ts` keeps the run `starting` until that line and gives up after 10 seconds. A
-Browser run (`src/preview-browser.ts`) opens on the empty `ui/preview-hold.html`, which gets the app's address only once
+Browser run (`src/preview-browser.ts`) opens on the empty `ui/pages/preview-hold.html`, which gets the app's address only once
 `src/preview-window.ps1` finds that window on the chosen screen. A host older than this cannot answer: rebuild it.
 
-On the page, `ui/run-settings-state.js` holds the served view with the edits still being saved, writes them one at a time and
+On the page, `ui/shared/models/run-settings-state.js` holds the served view with the edits still being saved, writes them one at a time and
 hands out a receipt only when nothing is pending. `project.served` is the app as the panel sent it; `project.manifest` is that
 with the shown platform and Run values over it. Save only what `savedManifest` returns, so shown Run values never enter the
 app's files. A tab or a run saves no platform: a press on Run saves the slot, a press on Build also saves the build target. A
@@ -86,7 +86,7 @@ platform a plugin declares with its own fields has no slot or presets; its field
 ### Fast Run/preset model tests
 
 Pure modules decide the panel's Run fields, preset choices, summary chips, feature tabs, per-surface platform choice/order
-and queued settings saves (`packages/control-panel/ui/run-model.js`, `run-preset-model.js`,
+and queued settings saves (`packages/control-panel/ui/shared/models/run-model.js`, `run-preset-model.js`,
 `platform-state.js`, `settings-save-state.js`, with `run-parameter-summary.js` and `platform-order.js`). They take
 supplied data and return data and effects. The page consumes them through thin adapters:
 
@@ -99,7 +99,7 @@ supplied data and return data and effects. The page consumes them through thin a
 - `run-page-model.js` turns the platform's Run declaration (its registry owner comes from the served
   `platformRunOwners`) into the GENERAL fields, edits and their effects, and the settings sections (MOUSE, HANDS, DEBUG,
   RENDER) its tab conditions show; a switch with `placement: 'render'` (Sync render with tracking) sits in RENDER, or with GENERAL's
-  switches where the platform shows no RENDER. `ui/app.js` draws them into the Runtime card and the separate Application
+  switches where the platform shows no RENDER. `ui/pages/app.js` draws them into the Runtime card and the separate Application
   card from the same Run platform.
   Dev server is the only Run choice the browser keeps. `test/run-page-adapters.test.ts` executes the actual page seams;
   browser wiring also covers a plugin owner's namespace, surface/label propagation and queued-press rollback. Auto cursor
@@ -689,7 +689,7 @@ recovery sentence fully wrapped. Once the new panel instance answers `/api/ping`
 
 No restart opens a dialog. Every path (**More → Restart**, the Restart needed prompt's Restart, Rebuild's restart when
 idle, Update activation, a followed preparation, and the reloaded page's handoff) shows one status-bar label,
-**Reloading**, beside More (`ui/panel-away.js`). During warm preparation the old
+**Reloading**, beside More (`ui/features/shell/panel-away.js`). During warm preparation the old
 panel is still usable: only Update, Rebuild and changes to runtime files wait. At transfer, the page stays visible and
 readable while sending controls pause. A responsive old worker preparing a replacement does not count toward the
 30 s missing-panel allowance. Failure shows the Restart failed notice with Restart and Close.
@@ -700,13 +700,13 @@ outside it, `src/ui-revision.ts`).
 `waitForRestart` waits for `ready` for a 10 s grace after the replacement answers, then swaps anyway: a panel that
 answered has returned, so only a missing replacement fails a restart. When the `uiRevision` the page
 loaded with equals the new panel's and the page registered `document.xrbPanelResume` (Apps, Plugins and Settings), it
-keeps its document, opens its event stream again and reads its data in the background; controls resume as soon as the replacement is ready (`ui/panel-swap.js`). Otherwise, and always
-on Hands, Debug and Calibration, it saves its view (`ui/view-state.js`: scroll of panes and sidebars, focused field, text
+keeps its document, opens its event stream again and reads its data in the background; controls resume as soon as the replacement is ready (`ui/features/shell/panel-swap.js`). Otherwise, and always
+on Hands, Debug and Calibration, it saves its view (`ui/shared/view-state.js`: scroll of panes and sidebars, focused field, text
 typed but not saved) to `sessionStorage` and replaces the document at the same address. On Apps, Plugins and Settings
 (`index.html` opts in with `data-background-swap`), Chrome first loads the new page out of sight with a speculation-rules
-prerender (`ui/background-swap.js`) while the old page keeps working: it scrolls, answers the pointer and keeps
+prerender (`ui/features/shell/background-swap.js`) while the old page keeps working: it scrolls, answers the pointer and keeps
 **Reloading** moving, while sending controls stay paused. The hidden page reports through `localStorage`
-(`ui/theme.js`) once it has drawn and its startup reads have finished (`data-panel-loaded`); the old page switches to it
+(`ui/design-system/theme.js`) once it has drawn and its startup reads have finished (`data-panel-loaded`); the old page switches to it
 as soon as no press, key or write is under way, and the shown page restores the saved view. A write from the old page
 loads the hidden page again. A hidden page that has not drawn after 60 seconds, or not finished its reads 10 seconds after
 drawing, is shown as it is. Where the browser cannot load it out of sight (another browser, the preload setting off, a

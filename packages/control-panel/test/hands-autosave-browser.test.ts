@@ -38,7 +38,7 @@ test('autosave retains network failures, queues finished edits with source write
       const unsubscribe = on<NonNullable<typeof heldEditor>>('Fetch.requestPaused', event => { heldEditor = event; });
       try {
         // A provider rescan must not mount the editor twice while its initial module is still loading.
-        await send('Fetch.enable', { patterns: [{ urlPattern: `${origin}/hands-adjustments.js` }] });
+        await send('Fetch.enable', { patterns: [{ urlPattern: `${origin}/rev/*/features/hands/hands-adjustments.js` }] });
         await navigate(`${origin}/hands/`, `document.querySelector('#hands-provider')?.value==='workspace:alpha/alpha' && document.xrbConsole?.events?.readyState===1`, { loading: true });
         await until(evaluate, () => !!heldEditor, 'the first profile read requests the held editor module');
         assert.ok(heldEditor);
@@ -73,7 +73,7 @@ test('autosave retains network failures, queues finished edits with source write
       assert.equal(await evaluate(`document.querySelector('[data-field="offsetMm.x"]').getAttribute('aria-invalid')`), 'true');
       await commit('offsetMm.x', 30); await until(evaluate, settled);
       // A mounted live component owns the view. Neither the save callback nor idle polling may apply to it.
-      await evaluate(`(async()=>{const {handsPage}=await import('/hands.js');window.ownedView=handsPage.view;window.activeDescriptor=Object.getOwnPropertyDescriptor(ownedView,'active');window.originalSetProfile=ownedView.setProfile;window.foreignProfileCalls=0;Object.defineProperty(ownedView,'active',{configurable:true,get:()=>true});ownedView.setProfile=async()=>{foreignProfileCalls++;return true};})()`);
+      await evaluate(`(async()=>{const {handsPage}=await import('/pages/hands.js');window.ownedView=handsPage.view;window.activeDescriptor=Object.getOwnPropertyDescriptor(ownedView,'active');window.originalSetProfile=ownedView.setProfile;window.foreignProfileCalls=0;Object.defineProperty(ownedView,'active',{configurable:true,get:()=>true});ownedView.setProfile=async()=>{foreignProfileCalls++;return true};})()`);
       await commit('offsetMm.y', 8); await until(evaluate, settled); await sleep(1200);
       assert.equal((await readHandsState(core, workspace)).profile.offsetMm.y, 8);
       assert.equal(await evaluate('foreignProfileCalls'), 0);

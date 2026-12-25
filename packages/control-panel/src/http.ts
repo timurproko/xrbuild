@@ -116,12 +116,12 @@ export function resolveServedFile(root: string, urlPath: string): { file: string
 }
 
 /** Serves `urlPath` (already stripped of its prefix, still percent-encoded) from `root`. */
-export function serveStatic(res: ServerResponse, root: string, urlPath: string): void {
+export function serveStatic(res: ServerResponse, root: string, urlPath: string, cacheControl = 'no-store'): void {
   const { file, stat } = resolveServedFile(root, urlPath);
   res.writeHead(200, {
     'content-type': MIME[path.extname(file).toLowerCase()] ?? 'application/octet-stream',
     'content-length': stat.size,
-    'cache-control': 'no-store',
+    'cache-control': cacheControl,
   });
   fs.createReadStream(file).pipe(res);
 }
@@ -159,7 +159,7 @@ export class EventHub {
 export interface AssetWatcher { close(): void }
 
 /** Data files a panel page fetches; every other `.json` under ui/ (a fixture, a debug app's configuration) is not loaded. */
-const LOADED_DATA = new Set(['hands-suzanne.json']);
+const LOADED_DATA = new Set(['features/hands/hands-suzanne.json']);
 /** Editor temporary and backup names: JetBrains safe write, vim swap files and backups, emacs autosaves. */
 const EDITOR_TEMPORARY = /___jb_(?:tmp|old|bak)___$|~$|\.sw[a-p]x?$|^#.*#$/i;
 

@@ -1,9 +1,9 @@
 ## Context
 
-Every panel page mounts the status bar (`ui/status-bar.js`). It polls `/api/panel`, `/api/host` and
+Every panel page mounts the status bar (`ui/features/console/status-bar.js`). It polls `/api/panel`, `/api/host` and
 `/api/update/available`, and on a lost live stream or a failed poll it asks `/api/preparing` whether the server went
 into preparation (`followPreparation`). A failed read is ignored today, so the last known maintenance state stays.
-Restart (`restartPanelInPlace` in `ui/navigation.js`) treats a request that gets no answer and no preparation as a
+Restart (`restartPanelInPlace` in `ui/features/shell/navigation.js`) treats a request that gets no answer and no preparation as a
 failure and shows the browser's error text.
 
 ## Goals / Non-Goals
