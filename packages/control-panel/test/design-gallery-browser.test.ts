@@ -422,7 +422,7 @@ test('Design system offers dependency cases on the normal page background with s
       items.find(item => item.textContent === 'Restart')?.click();
       return result;
     })()`);
-    assert.deepEqual(maintenance, { inline: [], more: ['Rebuild all', 'Restart'] });
+    assert.deepEqual(maintenance, { inline: [], more: ['Restart', 'Rebuild all'] });
     await until(evaluate,`document.querySelector('[data-toast-id="panel-restart-failed"]')?.textContent.includes('Synthetic maintenance refusal')&&!document.querySelector('dialog[open]')`);
     assert.equal(await evaluate(`[...document.querySelectorAll('[data-toast-id="panel-restart-failed"] button')].map(b=>b.textContent).join()`),'Restart,Close');
     // Once panel code is current, Rebuild alone is the next action even though Update is still needed.
