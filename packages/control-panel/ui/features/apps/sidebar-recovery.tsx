@@ -8,9 +8,9 @@ export const hideSidebarRecovery = () => mount.hide();
 
 export function showSidebarRecovery(host: HTMLElement, error: string, retry: () => void) {
   mount.show(host, (
-    <ScrollArea className="xrb-workspace-sidebar-content xrb-sidebar-list nav-list">
-      <EmptyState className="xrb-sidebar-list-empty">{`Projects could not be loaded: ${error}`}</EmptyState>
-      <button type="button" id="projects-retry" className="xrb-add-action xrb-focus-inset " onClick={retry}>Retry</button>
+    <ScrollArea className="ds-workspace-sidebar-content ds-sidebar-list nav-list">
+      <EmptyState className="ds-sidebar-list-empty">{`Projects could not be loaded: ${error}`}</EmptyState>
+      <button type="button" id="projects-retry" className="ds-add-action ds-focus-inset " onClick={retry}>Retry</button>
     </ScrollArea>
   ));
 }

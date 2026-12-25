@@ -29,7 +29,7 @@ test('a folded Advanced ends its own section without a line, keeps two columns a
     await evaluate(`document.querySelector('[data-plugin-settings] details > summary').click()`);
     const layout = await evaluate(`(() => {
       const form = document.querySelector('[data-plugin-settings]'), details = form.querySelector('details'), style = getComputedStyle(details);
-      const box = name => form.querySelector('[name=' + name + ']').closest('.xrb-field-label').getBoundingClientRect();
+      const box = name => form.querySelector('[name=' + name + ']').closest('.ds-field-label').getBoundingClientRect();
       const item = name => [...form.children].find(child => child.contains(form.querySelector('[name=' + name + ']'))).getBoundingClientRect();
       const calibration = box('calibrationPath'), area = box('interactionArea'), cameras = box('minCameras'), fold = details.getBoundingClientRect();
       return { open: details.open, next: details.nextElementSibling?.textContent, line: style.borderTopWidth + ' ' + style.borderTopStyle,

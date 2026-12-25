@@ -54,7 +54,7 @@ test('Swatch is a colour button the page opens the shared colour popover from, n
   const { swatch } = await markup(t);
   const html = swatch();
   assert.match(html, /<button type="button" aria-haspopup="dialog"/);
-  assert.match(html, /class="xrb-swatch"/);
+  assert.match(html, /class="ds-swatch"/);
   assert.match(html, /aria-label="Choose grid color"/);
   assert.match(html, /style="background-color:#336699"/);
   assert.match(html, /data-color="grid"/);

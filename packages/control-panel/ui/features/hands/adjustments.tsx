@@ -47,7 +47,7 @@ function NumberRow({ spec, model }: { spec: AdjustFieldSpec; model: AdjustmentsM
       <NumberSlider className={`hands-number-row${swatch ? ' hands-number-row--color' : ''}`} label={label} min={min} max={max} step={step} text={field.text} value={field.slider} error={field.error} disabled={!ready} required
         numberProps={{ 'data-field': key, 'aria-label': label, ref: number }} sliderProps={{ 'data-range': key, 'aria-label': `${label} slider`, ref: slider }}
         after={swatch ? (
-          <span className="xrb-inline-icons">
+          <span className="ds-inline-icons">
             <Swatch label={`Choose ${swatch.label.toLowerCase()}`} data-color={colorKey} data-color-value={hex || undefined} color={ready ? hex : undefined} aria-pressed="true" disabled={!ready}
               onClick={event => on.swatch(colorKey, event.currentTarget)}
               onContextMenu={event => { if (!ready) return; event.preventDefault(); on.colorMenu(colorKey, event.currentTarget, { x: event.clientX, y: event.clientY }); }} />
@@ -66,7 +66,7 @@ function ShowToggle({ model, spec }: { model: AdjustmentsModel; spec: AdjustFiel
 function DisplayRow({ model }: { model: AdjustmentsModel }) {
   if (!model.display) return null;
   const choices = model.display.map(choice => ({ key: choice.key, label: choice.label, hint: choice.hint, checked: choice.checked, disabled: !choice.ready }));
-  return <div className="xrb-field-label"><DisplayToggles choices={choices} onToggle={model.on.display} data-hands-adjust-display="" /></div>;
+  return <div className="ds-field-label"><DisplayToggles choices={choices} onToggle={model.on.display} data-hands-adjust-display="" /></div>;
 }
 
 /**
@@ -79,10 +79,10 @@ export function AdjustmentsForm({ prefix, setup, store }: { prefix: string; setu
   return (
     <>
       <Stack as="form" className="hands-adjustment-sections" aria-label="Hand adjustments" onSubmit={event => event.preventDefault()}>
-        <Section className="xrb-sidebar-section" role="tabpanel" id={`${prefix}-panel-geometry`} aria-labelledby={`${prefix}-tab-geometry`} hidden={tab !== 'geometry'}>
+        <Section className="ds-sidebar-section" role="tabpanel" id={`${prefix}-panel-geometry`} aria-labelledby={`${prefix}-tab-geometry`} hidden={tab !== 'geometry'}>
           {TRANSFORM.map(spec => <NumberRow key={spec.key} spec={spec} model={model} />)}
         </Section>
-        <Section className="xrb-sidebar-section" role="tabpanel" id={`${prefix}-panel-appearance`} aria-labelledby={`${prefix}-tab-appearance`} hidden={tab !== 'appearance'}>
+        <Section className="ds-sidebar-section" role="tabpanel" id={`${prefix}-panel-appearance`} aria-labelledby={`${prefix}-tab-appearance`} hidden={tab !== 'appearance'}>
           {setup ? <PageDisplayToggles /> : <DisplayRow model={model} />}
           {/* The skeleton's own options; dimmed and inert while the skeleton is not displayed. */}
           <div className={`hands-skeleton-group${model.skeletonOn ? '' : ' is-disabled'}`} data-skeleton-group inert={!model.skeletonOn}>
@@ -95,7 +95,7 @@ export function AdjustmentsForm({ prefix, setup, store }: { prefix: string; setu
             {SKELETON.map(spec => <NumberRow key={spec.key} spec={spec} model={model} />)}
           </div>
         </Section>
-        <Recovery className="xrb-stack hands-adjustments-recovery" data-recovery="" hidden={!recovery.visible} withMessage message={recovery.text} messageAttributes={{ 'data-status': '' }}
+        <Recovery className="ds-stack hands-adjustments-recovery" data-recovery="" hidden={!recovery.visible} withMessage message={recovery.text} messageAttributes={{ 'data-status': '' }}
           retryAttributes={{ 'data-action': 'retry' }} discardAttributes={{ 'data-action': 'discard' }} discard={recovery.discard} busy={recovery.busy} onRetry={on.retry} onDiscard={on.discard} />
       </Stack>
       <ColorMenu model={model} />

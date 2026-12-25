@@ -253,7 +253,7 @@ export function syncRebuildToast(p, lockedByRebuild) {
   } else if (p?.manifest && !componentsPending(p) && state.rebuildToastShown) { state.rebuildToastShown = false; closeToast('components-rebuild'); }
 }
 
-document.addEventListener('xrb-status-shown', () => {
+document.addEventListener('ds-status-shown', () => {
   const p = selected();
   // An app whose app.json does not read has no tabs: its surface is not asked for.
   syncRebuildToast(p, !!p?.manifest && waitsForRebuild(p, projectSurface(p)));

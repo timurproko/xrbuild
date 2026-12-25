@@ -41,32 +41,32 @@ const plugin = (extra: Record<string, unknown> = {}) => ({ id: 'w', enabled: tru
 test('each destination is one row with its name, description, status and switch', async t => {
   const html = await card(t, plugin({ destinationStatus: { localhost: { configured: true }, production: { configured: false, problem: 'Configure production in Settings' } } }));
   assert.deepEqual([...html.matchAll(/data-destination="([^"]+)"/g)].map(m => m[1]), ['localhost', 'production']);
-  assert.match(html, /<h2 class="settings-section">Localhost<\/h2><span class="xrb-help">Test on this computer\.<\/span>/);
+  assert.match(html, /<h2 class="settings-section">Localhost<\/h2><span class="ds-help">Test on this computer\.<\/span>/);
   assert.match(html, /<span class="state ok">Ready<\/span>/);
-  assert.match(html, /<span class="state busy" data-xrb-tooltip-title="Configure production in Settings">Not configured<\/span>/);
-  assert.match(html, /<label class="xrb-switch"><input type="checkbox" role="switch" aria-label="Production" name="production" checked=""/);
-  assert.match(html, /<p class="xrb-help settings-destination-problem">Configure production in Settings\.<\/p>/);
-  assert.doesNotMatch(html, /xrb-tabs/, 'no tabs');
+  assert.match(html, /<span class="state busy" data-ds-tooltip-title="Configure production in Settings">Not configured<\/span>/);
+  assert.match(html, /<label class="ds-switch"><input type="checkbox" role="switch" aria-label="Production" name="production" checked=""/);
+  assert.match(html, /<p class="ds-help settings-destination-problem">Configure production in Settings\.<\/p>/);
+  assert.doesNotMatch(html, /ds-tabs/, 'no tabs');
   assert.equal(html.match(/name="production"/g)?.length, 1, 'no second control for the destination setting');
   assert.match(html, /<section class="settings-destination" data-destination="localhost">/, 'the first section has no divider');
-  assert.match(html, /<section class="settings-destination xrb-section-divider" data-destination="production">/, 'later sections use the shared divider, not a border');
+  assert.match(html, /<section class="settings-destination ds-section-divider" data-destination="production">/, 'later sections use the shared divider, not a border');
 });
 
 test('a boolean plugin setting draws the design system On/Off switch under its label, not a checkbox', async t => {
   const html = await card(t, plugin({ config: [], values: { localhost: true, production: false } }));
-  const control = (label: string, name: string) => html.match(new RegExp(`<label class="xrb-field-label">${label}<span class="xrb-switch xrb-switch-on-off">(<input [^>]*name="${name}"[^>]*/>)`))?.[1] ?? '';
+  const control = (label: string, name: string) => html.match(new RegExp(`<label class="ds-field-label">${label}<span class="ds-switch ds-switch-on-off">(<input [^>]*name="${name}"[^>]*/>)`))?.[1] ?? '';
   const localhost = control('Localhost', 'localhost'), production = control('Production', 'production');
   // The page saves a boolean setting by reading the checkbox input's `checked`, so the switch must still be one.
   assert.match(localhost, /^<input type="checkbox" role="switch" [^>]*checked=""/, 'a setting that is on draws its switch on');
   assert.match(production, /^<input type="checkbox" role="switch" /);
   assert.doesNotMatch(production, /checked/, 'a setting that is off draws its switch off');
-  assert.match(html, /name="localhost"[^]*?<span class="xrb-help">Test on this computer\.<\/span><\/label>/, 'the hint stays under its switch');
+  assert.match(html, /name="localhost"[^]*?<span class="ds-help">Test on this computer\.<\/span><\/label>/, 'the hint stays under its switch');
   assert.doesNotMatch(html, /class="toggle"/);
 });
 
 test('a destination that is off shows only its row; its fields and form are not rendered', async t => {
   const html = await card(t, plugin({ values: { localhost: true, production: false } }));
-  assert.match(html, /<section class="settings-destination xrb-section-divider" data-destination="production">/);
+  assert.match(html, /<section class="settings-destination ds-section-divider" data-destination="production">/);
   assert.doesNotMatch(html, /productionOrigin|plugin-config-w-production/);
   assert.match(html, /<form id="plugin-config-w-localhost"[^>]*data-plugin-config="w"[^>]*data-config-group="localhost"[^>]*hidden=""/);
 });
@@ -75,7 +75,7 @@ test('configuration fields belong to their destination form, with Advanced folde
   const html = await card(t, plugin({ configValues: { productionOrigin: 'https://site.example' } }));
   assert.match(html, /<input [^>]*name="productionOrigin"[^>]*value="https:\/\/site\.example"|<input [^>]*value="https:\/\/site\.example"[^>]*name="productionOrigin"/);
   assert.match(html, /form="plugin-config-w-production"/);
-  assert.match(html, /<details class="xrb-disclosure settings-config-advanced"><summary>Advanced<\/summary><div class="settings-card-fields">[^]*name="productionTimeoutMs"/);
+  assert.match(html, /<details class="ds-disclosure settings-config-advanced"><summary>Advanced<\/summary><div class="settings-card-fields">[^]*name="productionTimeoutMs"/);
   assert.doesNotMatch(html.slice(0, html.indexOf('<details')), /name="productionTimeoutMs"/, 'advanced fields stay folded');
   assert.doesNotMatch(html, /<button[^>]*>Save<\/button>/, 'configuration saves on change, so no Save button is drawn');
   assert.match(html, /<p class="errors" id="plugin-config-w-production-error" data-config-error="" role="alert" hidden=""><\/p>/);
@@ -94,13 +94,13 @@ test('advanced runtime settings fold into a closed Advanced at the end of their 
   ] });
   const form = html.slice(html.indexOf('<form'), html.indexOf('</form>') + '</form>'.length);
   const names = (part: string) => [...part.matchAll(/name="([^"]+)"/g)].map(match => match[1]);
-  const fold = '<details class="xrb-disclosure settings-advanced"><summary>Advanced</summary><div class="settings-card-fields">';
+  const fold = '<details class="ds-disclosure settings-advanced"><summary>Advanced</summary><div class="settings-card-fields">';
   const [tracking, rest] = form.split(fold);
   assert.ok(rest, 'one Advanced fold without a divider line');
   const [folded, after] = rest.split('</div></details>');
   assert.deepEqual(names(tracking), ['trackingLibrary', 'takeTurns'], 'Tracking keeps its other fields above the fold');
   assert.deepEqual(names(folded), ['calibrationPath', 'interactionArea'], 'the fold holds both advanced fields');
-  assert.match(after, /^<h2 class="settings-section xrb-section-divider">Cameras<\/h2>/, 'the fold ends Tracking, right before the Cameras heading');
+  assert.match(after, /^<h2 class="settings-section ds-section-divider">Cameras<\/h2>/, 'the fold ends Tracking, right before the Cameras heading');
   assert.deepEqual(names(after), ['minCameras', 'exposureUs']);
   assert.doesNotMatch(form, /<details[^>]* open/, 'Advanced starts collapsed');
   assert.deepEqual([...form.matchAll(/<h2 class="settings-section[^"]*">([^<]+)<\/h2>/g)].map(match => match[1]), ['Tracking', 'Cameras'], 'the fold adds no heading');
@@ -259,7 +259,7 @@ test('a publisher with an account shows one account row with Sign in, Sign out o
   assert.doesNotMatch(out, /settings-destination-problem/, 'the row already says what is missing');
   assert.ok(out.indexOf('data-publisher-access') < out.indexOf('name="subscription"'), 'the account row is above the fields');
   const signedIn = await card(t, azurePlugin({ configured: true, publisher: 'azure', account: { state: 'signedIn', name: 'you@company.example', detail: 'Contoso' } }));
-  assert.match(signedIn, /<strong>you@company\.example<\/strong><span class="xrb-help">Contoso\.<\/span>/);
+  assert.match(signedIn, /<strong>you@company\.example<\/strong><span class="ds-help">Contoso\.<\/span>/);
   assert.match(signedIn, /data-publisher-action="sign-out"[^>]*>Sign out<\/button>/);
   const unavailable = await card(t, azurePlugin({ configured: false, problem: 'x', publisher: 'azure', account: { state: 'unavailable', problem: 'The Azure tool did not answer.' } }));
   assert.match(unavailable, /Sign-in unavailable[^]*The Azure tool did not answer\./);
@@ -271,7 +271,7 @@ test('a publisher with an account shows one account row with Sign in, Sign out o
 
 test('a missing prerequisite shows Install with the Prerequisite chip, and a blocked one only the reason', async t => {
   const required = await card(t, azurePlugin({ configured: false, problem: 'Install', publisher: 'azure', setup: { state: 'setup-required', reason: 'The Azure command-line tool is not installed.' } }));
-  assert.match(required, /<button type="button" class="xrb-setup-install" data-publisher-action="setup" data-publisher="azure"\s*><span>Install<\/span><\/button><span class="state busy">Prerequisite<\/span>/);
+  assert.match(required, /<button type="button" class="ds-setup-install" data-publisher-action="setup" data-publisher="azure"\s*><span>Install<\/span><\/button><span class="state busy">Prerequisite<\/span>/);
   assert.match(required, /The Azure command-line tool is not installed\./);
   assert.doesNotMatch(required, /data-publisher-action="sign-in"/, 'Install replaces the account row');
   const blocked = await card(t, azurePlugin({ configured: false, problem: 'x', publisher: 'azure', setup: { state: 'blocked', reason: 'No package manager on this computer.' } }));
@@ -288,10 +288,10 @@ test('the result block has a warning and an error variant, both in the normal te
   const error = publicationResultHtml({ tone: 'error', title: 'Not served right now', message: 'The site <did> not answer' });
   assert.match(error, /^<div class="publication-result error"/);
   assert.match(error, /The site &lt;did&gt; not answer/);
-  assert.doesNotMatch(warn + error, /field-error|xrb-help/, 'no red or muted text');
+  assert.doesNotMatch(warn + error, /field-error|ds-help/, 'no red or muted text');
   const css = readFileSync(path.resolve(import.meta.dirname, '..', 'ui', 'pages/style.css'), 'utf8');
-  assert.match(css, /\.publication-result\.warn \{ border-color: var\(--xrb-warning\); \}/);
-  assert.match(css, /\.publication-result\.error \{ border-color: var\(--xrb-error\); \}/);
+  assert.match(css, /\.publication-result\.warn \{ border-color: var\(--ds-warning\); \}/);
+  assert.match(css, /\.publication-result\.error \{ border-color: var\(--ds-error\); \}/);
   assert.match(css, /\.publication-result-text \{[^}]*color: var\(--text\)/);
 });
 

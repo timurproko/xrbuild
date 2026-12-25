@@ -142,7 +142,7 @@ test('Debug uses one right sidebar with shared Library/Overlay tabs and an icon-
   const server = await fixture(t);
   await withBrowser(async ({ navigate, evaluate, send }) => {
     const wait = async (expression: string) => { for (let i = 0; i < 100; i++) { if (await evaluate(expression)) return; await sleep(30); } assert.fail(expression); };
-    await navigate(server.url + 'debug/', `!!document.querySelector('#debug-root') && !document.querySelector('#debug-root').hidden && !!document.querySelector('.debug-panel-tabs .xrb-tab-indicator')`);
+    await navigate(server.url + 'debug/', `!!document.querySelector('#debug-root') && !document.querySelector('#debug-root').hidden && !!document.querySelector('.debug-panel-tabs .ds-tab-indicator')`);
     for (const width of [1600, 1100, 1001]) {
       await send('Emulation.setDeviceMetricsOverride', { width, height: 800, deviceScaleFactor: 1, mobile: false });
       assert.ok(await evaluate(`(()=>{const b=document.querySelector('#debug-board').getBoundingClientRect(),s=document.querySelector('#debug-sidebar').getBoundingClientRect();return s.left>b.right&&s.right<=innerWidth&&s.width>=290&&s.bottom<=innerHeight})()`), `right sidebar fits at ${width}px`);
@@ -151,17 +151,17 @@ test('Debug uses one right sidebar with shared Library/Overlay tabs and an icon-
       await wait(`document.querySelector('#debug-${id}-tab').getAttribute('aria-selected')==='true'`);
       assert.deepEqual(await evaluate(`Array.from(document.querySelectorAll('#debug-sidebar > [role="tabpanel"]')).filter(p=>!p.hidden).map(p=>p.id)`), [`debug-${id}`]);
       assert.equal(await evaluate(`document.querySelector('#debug-${id}-tab').tabIndex`), 0);
-      assert.ok(await evaluate(`(()=>{const el=document.querySelector('#debug-sidebar'),s=el.getBoundingClientRect(),p=el.querySelector('[role="tabpanel"]:not([hidden])'),r=p.getBoundingClientRect(),padding=parseFloat(getComputedStyle(el).paddingBottom),gap=parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--xrb-workspace-block-end'));return s.bottom<=innerHeight-gap+2&&Math.abs(s.bottom-r.bottom-padding-1)<2})()`), 'every tab fits its content or viewport cap without a stretched empty region');
+      assert.ok(await evaluate(`(()=>{const el=document.querySelector('#debug-sidebar'),s=el.getBoundingClientRect(),p=el.querySelector('[role="tabpanel"]:not([hidden])'),r=p.getBoundingClientRect(),padding=parseFloat(getComputedStyle(el).paddingBottom),gap=parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--ds-workspace-block-end'));return s.bottom<=innerHeight-gap+2&&Math.abs(s.bottom-r.bottom-padding-1)<2})()`), 'every tab fits its content or viewport cap without a stretched empty region');
       assert.equal(await evaluate(`getComputedStyle(document.querySelector('#debug-${id}-tab')).borderRadius`), '0px');
       if (id === 'library') {
         assert.ok(await evaluate(`(()=>{const sample=document.createElement('h2');document.body.append(sample);const reference=getComputedStyle(sample),panel=document.querySelector('#debug-library'),headings=Array.from(panel.querySelectorAll('h2'));return headings.length>0&&headings.every(h=>{const s=getComputedStyle(h);return ['fontSize','fontWeight','color','lineHeight','letterSpacing','textTransform'].every(key=>s[key]===reference[key])})&&Math.abs(headings[0].getBoundingClientRect().top-panel.getBoundingClientRect().top-parseFloat(getComputedStyle(panel).paddingTop))<1})()`), 'Widgets groups use shared section-heading typography without fixed-height heading space');
       }
-      await wait(`(()=>{const i=document.querySelector('.debug-panel-tabs .xrb-tab-indicator').getBoundingClientRect(),t=document.querySelector('#debug-${id}-tab').getBoundingClientRect();return Math.abs(i.left-t.left)<1&&Math.abs(i.width-t.width)<1})()`);
+      await wait(`(()=>{const i=document.querySelector('.debug-panel-tabs .ds-tab-indicator').getBoundingClientRect(),t=document.querySelector('#debug-${id}-tab').getBoundingClientRect();return Math.abs(i.left-t.left)<1&&Math.abs(i.width-t.width)<1})()`);
     };
     await selected('library');
     await wait(`document.querySelectorAll('#debug-board .debug-remove svg').length===4`);
     assert.equal(await evaluate(`document.querySelectorAll('#debug-board .debug-remove[data-no-tooltip]:not([data-tooltip]):not([title])').length`), 4);
-    await evaluate(`import('/design-system/design-system.js').then(({iconSvg})=>{const b=document.createElement('button');b.id='reference-icon';b.className='xrb-icon-button';b.dataset.noTooltip='';b.style.cssText='position:fixed;right:8px;top:8px;z-index:100';b.innerHTML=iconSvg('folder');document.body.append(b)})`);
+    await evaluate(`import('/design-system/design-system.js').then(({iconSvg})=>{const b=document.createElement('button');b.id='reference-icon';b.className='ds-icon-button';b.dataset.noTooltip='';b.style.cssText='position:fixed;right:8px;top:8px;z-index:100';b.innerHTML=iconSvg('folder');document.body.append(b)})`);
     const reference = await evaluate(`(()=>{const b=document.querySelector('#reference-icon'),r=b.getBoundingClientRect(),s=b.querySelector('svg').getBoundingClientRect();return {width:r.width,height:r.height,iconWidth:s.width,iconHeight:s.height}})()`);
     assert.deepEqual(await evaluate(`Array.from(document.querySelectorAll('#debug-board .debug-remove')).map(b=>{const r=b.getBoundingClientRect(),s=b.querySelector('svg').getBoundingClientRect();return {width:r.width,height:r.height,iconWidth:s.width,iconHeight:s.height}})`), Array(4).fill(reference), 'close icons use the same glyph and target dimensions as the shared Folder icon');
     assert.ok(await evaluate(`Array.from(document.querySelectorAll('#debug-board .debug-remove')).every(b=>{const r=b.getBoundingClientRect(),c=b.closest('.app-debug-card').getBoundingClientRect();return c.right-r.right<=8&&r.top-c.top<=8})`), 'standard-size icons retain corner alignment');
@@ -179,7 +179,7 @@ test('Debug uses one right sidebar with shared Library/Overlay tabs and an icon-
       await selected(id);
       assert.equal(await evaluate(`document.activeElement.id`), `debug-${id}-tab`);
     }
-    await evaluate(`document.querySelector('#debug-overlay-position button').click();document.querySelector('.xrb-select-options [data-value="vertical:bottom"]').click()`);
+    await evaluate(`document.querySelector('#debug-overlay-position button').click();document.querySelector('.ds-select-options [data-value="vertical:bottom"]').click()`);
     for (let i = 0; i < 100; i++) {
       const state = await fetch(server.url + 'api/debug/presets').then(r => r.json());
       if (state.document.overlay.position === 'bottom') break;
@@ -208,8 +208,8 @@ test('Debug sidebar resizes like Hands with independent saved width, keyboard an
     await send('Page.addScriptToEvaluateOnNewDocument', { source: `localStorage.setItem('xrb.hands.panelWidth','777');` });
     const ready = `!!document.querySelector('#debug-sidebar') && !document.querySelector('#debug-root').hidden && !!document.querySelector('#debug-splitter[aria-valuenow]')`;
     await navigate(server.url + 'debug/', ready);
-    assert.equal(await evaluate(`document.querySelector('#debug-board').closest('.xrb-card').classList.contains('debug-board-panel')`), true);
-    assert.equal(await evaluate(`document.querySelector('.debug-board-panel > .xrb-card-heading, .debug-board-panel > h2')`), null, 'the board does not repeat the Debug page heading');
+    assert.equal(await evaluate(`document.querySelector('#debug-board').closest('.ds-card').classList.contains('debug-board-panel')`), true);
+    assert.equal(await evaluate(`document.querySelector('.debug-board-panel > .ds-card-heading, .debug-board-panel > h2')`), null, 'the board does not repeat the Debug page heading');
     await evaluate(`document.querySelector('#debug-library-tab').click()`);
     assert.doesNotMatch(await evaluate(`document.querySelector('#debug-library').textContent`), /No app is running/);
     const before = await evaluate(`document.querySelector('#debug-sidebar').getBoundingClientRect().width`);
@@ -250,14 +250,14 @@ test('Debug Start/Stop owns only its background session and uses exact tooltips'
     assert.equal(await evaluate(`document.querySelector('#debug-start-stop').dataset.tooltip`), 'Start', 'background Start is independent of Apps selection');
     assert.equal(await evaluate(`document.querySelector('#debug-live-state').textContent`), 'Ready');
     assert.equal(await evaluate(`document.querySelector('#debug-live-state').dataset.tone`), 'idle');
-    assert.deepEqual(await evaluate(`(()=>{const s=document.querySelector('#debug-live-state'),c=s.parentElement;return {control:c.classList.contains('xrb-run-control'),status:s.classList.contains('xrb-run-status'),children:Array.from(c.children).map(e=>e.id||(e.matches('[data-run-pause]')?'pause':e.className))}})()`),
+    assert.deepEqual(await evaluate(`(()=>{const s=document.querySelector('#debug-live-state'),c=s.parentElement;return {control:c.classList.contains('ds-run-control'),status:s.classList.contains('ds-run-status'),children:Array.from(c.children).map(e=>e.id||(e.matches('[data-run-pause]')?'pause':e.className))}})()`),
       { control: true, status: true, children: ['debug-start-stop', 'pause', 'debug-live-state'] }, 'status sits inside the run control after Start/Stop and Pause');
-    assert.ok(await evaluate(`document.querySelector('.xrb-run-control [data-run-pause]').classList.contains('xrb-run-pause') && document.querySelector('.xrb-run-control [data-run-pause]').disabled`), 'Pause is part of the run control and idle without a running session');
-    await evaluate(`for(const e of document.querySelectorAll('.xrb-app-bar [data-maintenance]'))e.hidden=false`);
-    assert.ok(await evaluate(`(()=>{const r=document.querySelector('.xrb-run-control').getBoundingClientRect();return Array.from(document.querySelectorAll('.xrb-app-bar [data-maintenance]')).every(e=>e.getBoundingClientRect().right<r.left)})()`), 'the run control follows restart, rebuild and update when all are shown');
+    assert.ok(await evaluate(`document.querySelector('.ds-run-control [data-run-pause]').classList.contains('ds-run-pause') && document.querySelector('.ds-run-control [data-run-pause]').disabled`), 'Pause is part of the run control and idle without a running session');
+    await evaluate(`for(const e of document.querySelectorAll('.ds-app-bar [data-maintenance]'))e.hidden=false`);
+    assert.ok(await evaluate(`(()=>{const r=document.querySelector('.ds-run-control').getBoundingClientRect();return Array.from(document.querySelectorAll('.ds-app-bar [data-maintenance]')).every(e=>e.getBoundingClientRect().right<r.left)})()`), 'the run control follows restart, rebuild and update when all are shown');
     assert.deepEqual(await evaluate(`__requests`), []);
     // Start/Stop sits in the run control pill, which owns the visible surface and outline; the button itself fills it.
-    const chrome = () => evaluate(`(()=>{const b=document.querySelector('#debug-start-stop'),c=b.closest('.xrb-run-control'),r=b.getBoundingClientRect(),s=getComputedStyle(b),p=getComputedStyle(c);return {background:s.backgroundColor,surface:p.backgroundColor,border:p.borderTopWidth,borderStyle:p.borderTopStyle,width:r.width,height:r.height}})()`);
+    const chrome = () => evaluate(`(()=>{const b=document.querySelector('#debug-start-stop'),c=b.closest('.ds-run-control'),r=b.getBoundingClientRect(),s=getComputedStyle(b),p=getComputedStyle(c);return {background:s.backgroundColor,surface:p.backgroundColor,border:p.borderTopWidth,borderStyle:p.borderTopStyle,width:r.width,height:r.height}})()`);
     const idleChrome = await chrome();
     assert.notEqual(idleChrome.surface, 'rgba(0, 0, 0, 0)', 'idle Start retains a visible control surface');
     assert.equal(idleChrome.border, '1px'); assert.equal(idleChrome.borderStyle, 'solid');
@@ -268,7 +268,7 @@ test('Debug Start/Stop owns only its background session and uses exact tooltips'
     assert.equal(hoverChrome.width, idleChrome.width); assert.equal(hoverChrome.height, idleChrome.height);
     await evaluate(`localStorage.setItem('panel.selected','sample');localStorage.setItem('panel.flat.sample','1');localStorage.setItem('panel.fullscreen.sample','1');dispatchEvent(new StorageEvent('storage',{key:'panel.selected'}));`);
     await wait(`!document.querySelector('#debug-start-stop').disabled`);
-    assert.ok(await evaluate(`(()=>{const r=document.querySelector('#debug-start-stop').closest('.xrb-run-control').getBoundingClientRect();return Math.abs((r.left+r.right)/2-innerWidth/2)<1})()`), 'the run control is centred in the header');
+    assert.ok(await evaluate(`(()=>{const r=document.querySelector('#debug-start-stop').closest('.ds-run-control').getBoundingClientRect();return Math.abs((r.left+r.right)/2-innerWidth/2)<1})()`), 'the run control is centred in the header');
     await evaluate(`document.querySelector('#debug-start-stop').click()`);
     await wait(`__requests.length===1`);
     assert.equal(await evaluate(`document.querySelector('#debug-start-stop').disabled`), true);
@@ -380,7 +380,7 @@ test('Widgets rows choose the items a card shows, keep their layout and still ad
     await wait(`!document.querySelector('${machine} .app-chart-graph')`);
     for (let i = 0; i < 100 && JSON.stringify((await debugLibrary(server)).document.custom?.hidden) !== JSON.stringify({ 'core.machine': ['history'] }); i++) await sleep(20);
     assert.deepEqual((await debugLibrary(server)).document.custom?.hidden, { 'core.machine': ['history'] }, 'the choice is kept with the board\'s other edits');
-    await evaluate(`document.querySelector('${dialog} .xrb-dialog-close').click()`);
+    await evaluate(`document.querySelector('${dialog} .ds-dialog-close').click()`);
     await wait(`!document.querySelector('dialog.debug-widget-items-dialog')`);
 
     await saveBoardToDefault(server, evaluate);
@@ -391,7 +391,7 @@ test('Widgets rows choose the items a card shows, keep their layout and still ad
     await evaluate(`${gear}.click()`);
     await wait(`!!document.querySelector('${dialog}')`);
     assert.deepEqual((await items()).at(-1), ['History graph', false], 'and its gear shows the choice');
-    await evaluate(`document.querySelector('${dialog} .xrb-dialog-close').click()`);
+    await evaluate(`document.querySelector('${dialog} .ds-dialog-close').click()`);
     await wait(`!document.querySelector('dialog.debug-widget-items-dialog')`);
 
     const listed = `Array.from(document.querySelectorAll('#debug-library .debug-library-group')).map(g=>[g.querySelector('h2').textContent,Array.from(g.querySelectorAll('.debug-library-row')).map(r=>[r.dataset.topic,r.querySelector('.debug-widget-item').textContent,!!r.querySelector('.debug-widget-items-button')])])`;
@@ -505,7 +505,7 @@ test('Apps rename uses the shared name field without changing font size or row h
     const before=await evaluate(`(()=>{const p=document.querySelector('.proj[data-id="sample"]');return{font:getComputedStyle(p.querySelector('.name')).fontSize,left:p.querySelector('.name').getBoundingClientRect().left,height:p.getBoundingClientRect().height}})()`);
     const rename=async()=>evaluate(`document.querySelector('.proj[data-id="sample"]').dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true,clientX:150,clientY:150}));document.querySelector('#ctx-menu [data-act=rename]').click()`);
     await rename();
-    assert.deepEqual(await evaluate(`(()=>{const p=document.querySelector('.proj[data-id="sample"]'),i=p.querySelector('.xrb-name-editor input');return{font:getComputedStyle(i).fontSize,weight:getComputedStyle(i).fontWeight,height:p.getBoundingClientRect().height,actions:p.querySelectorAll('.xrb-name-editor-actions button').length}})()`),{font:before.font,weight:'400',height:before.height,actions:2});
+    assert.deepEqual(await evaluate(`(()=>{const p=document.querySelector('.proj[data-id="sample"]'),i=p.querySelector('.ds-name-editor input');return{font:getComputedStyle(i).fontSize,weight:getComputedStyle(i).fontWeight,height:p.getBoundingClientRect().height,actions:p.querySelectorAll('.ds-name-editor-actions button').length}})()`),{font:before.font,weight:'400',height:before.height,actions:2});
     // A focused field shows one ring (control-panel spec): the rename field takes the shared accent selection ring, with no outer outline.
     assert.deepEqual(await evaluate(`(()=>{const i=document.querySelector('.proj[data-id="sample"] .rename'),s=getComputedStyle(i),c=document.createElement('span');c.style.color='var(--accent)';document.body.append(c);const accent=getComputedStyle(c).color;c.remove();return{focused:document.activeElement===i,outline:s.outlineStyle,border:s.borderTopColor===accent,ring:s.boxShadow.includes(accent)&&s.boxShadow.includes('inset')}})()`),{focused:true,outline:'none',border:true,ring:true},'Apps rename shows the shared one-ring focus');
     assert.ok(await evaluate(`(()=>{const p=document.querySelector('.proj[data-id="sample"]'),i=p.querySelector('.rename'),s=getComputedStyle(p);return Math.abs(p.getBoundingClientRect().right-i.getBoundingClientRect().right-parseFloat(s.paddingRight)-parseFloat(s.borderRightWidth))<.5})()`),'rename fills the right edge without an unused badge-column gap');
@@ -743,20 +743,20 @@ test('sidebar cards fit active content across Apps, Plugins, Settings, Design, H
       const panel = `document.querySelector('${selector}')`;
       const ready = route === '' ? `document.body?.hasAttribute('data-panel-loaded') && !!document.querySelector('#new-project')`
         : route === 'hands/' ? `!!document.querySelector('[data-field="sizeFactor"]')?.value`
-        : route.startsWith('design') ? `document.querySelector('.xrb-status-bar [data-status-item="update"]')?.dataset.needed === 'true'` : 'true';
+        : route.startsWith('design') ? `document.querySelector('.ds-status-bar [data-status-item="update"]')?.dataset.needed === 'true'` : 'true';
       await navigate(server.url + route, `!!${panel} && ${panel}.getBoundingClientRect().height > 0 && !!${panel}.textContent.trim() && (${ready})`);
       const box=await evaluate(`(()=>{const e=document.querySelector('${selector}'),r=e.getBoundingClientRect(),s=getComputedStyle(e);return {height:r.height,top:r.top,max:parseFloat(s.maxHeight),scroll:e.scrollHeight,client:e.clientHeight}})()`);
       // The library lists 73 components, so its sidebar fills the page and scrolls inside; only its bounds are checked below.
       if(route!=='design')assert.ok(box.height<1000,`${route||'Apps'} fits its short content: ${JSON.stringify(box)}`);
       assert.ok(box.top+box.height<=1400,`${route} stays within the viewport`);
-      const barTop=await evaluate(`document.querySelector('.xrb-status-bar')?.getBoundingClientRect().top ?? innerHeight`);
+      const barTop=await evaluate(`document.querySelector('.ds-status-bar')?.getBoundingClientRect().top ?? innerHeight`);
       assert.ok(box.top+box.height<=barTop,`${route||'Apps'} sidebar stays clear of the status bar: ${JSON.stringify({box,barTop})}`);
       if(route==='hands/'){
         const layersTab = `document.querySelector('[data-tab="post"]')`;
         // The shared tab handler starts the card height transition on the frame after the click.
         await evaluate(`(async () => { ${layersTab}.click(); await new Promise(requestAnimationFrame); })()`);
         const layersReady = `${layersTab}.getAttribute('aria-selected') === 'true' && !document.querySelector('#hands-post-panel').hidden
-          && !${panel}.hasAttribute('data-xrb-height-animating')`;
+          && !${panel}.hasAttribute('data-ds-height-animating')`;
         for (let i = 0; i < 100 && !await evaluate(layersReady); i++) await sleep(30);
         assert.equal(await evaluate(layersReady), true, 'the Layers tab and its height transition have settled');
         const layersHeight = await evaluate(`${panel}.getBoundingClientRect().height`);
@@ -805,9 +805,9 @@ test('sidebar cards fit active content across Apps, Plugins, Settings, Design, H
           'New project hover matches regular sidebar items');
       }
       if(route.startsWith('design')){
-        assert.equal(await evaluate(`document.querySelector('.xrb-status-bar [data-status-item="update"]').dataset.tooltip`), 'New commits on core', 'Design shows the server’s Update reason in the status bar');
-        assert.equal(await evaluate(`!!document.querySelector('.xrb-app-bar [data-maintenance], .xrb-app-bar [data-status-item]')`),false,'the Design header carries no maintenance label');
-        assert.ok(await evaluate(`(()=>{const b=document.querySelector('.xrb-status-bar').getBoundingClientRect(),p=document.querySelector('#design-nav').getBoundingClientRect();return Math.abs(b.bottom-innerHeight)<1&&b.left===0&&Math.abs(b.right-document.documentElement.clientWidth)<1&&p.bottom<=b.top})()`),'the status bar spans the bottom of the viewport, clear of the library sidebar');
+        assert.equal(await evaluate(`document.querySelector('.ds-status-bar [data-status-item="update"]').dataset.tooltip`), 'New commits on core', 'Design shows the server’s Update reason in the status bar');
+        assert.equal(await evaluate(`!!document.querySelector('.ds-app-bar [data-maintenance], .ds-app-bar [data-status-item]')`),false,'the Design header carries no maintenance label');
+        assert.ok(await evaluate(`(()=>{const b=document.querySelector('.ds-status-bar').getBoundingClientRect(),p=document.querySelector('#design-nav').getBoundingClientRect();return Math.abs(b.bottom-innerHeight)<1&&b.left===0&&Math.abs(b.right-document.documentElement.clientWidth)<1&&p.bottom<=b.top})()`),'the status bar spans the bottom of the viewport, clear of the library sidebar');
       }
     }
     assert.equal(server.panel.jobs.list().length,0);
@@ -828,7 +828,7 @@ test('missing Hands provider is a deduplicated toast instead of a blocking launc
     await send('Page.addScriptToEvaluateOnNewDocument', { source: `localStorage.setItem('panel.selected', 'sample')` });
     const start = `document.querySelector('#run-dock button')`;
     const toast = '[data-toast-id="hands-provider-required"]';
-    const error = 'dialog[data-xrb-error-dialog]:modal';
+    const error = 'dialog[data-ds-error-dialog]:modal';
     const until = async (condition: string, message: string) => {
       for (let i = 0; i < 100; i++) { if (await evaluate(condition)) return; await sleep(30); }
       assert.fail(message);
@@ -841,7 +841,7 @@ test('missing Hands provider is a deduplicated toast instead of a blocking launc
       assert.equal(await evaluate(`document.querySelectorAll('${toast}').length`), 1, 'repeated refusal leaves one toast');
       assert.equal(await evaluate(`document.querySelector('${toast}').getAttribute('role')`), 'alert');
       assert.match(await evaluate(`document.querySelector('${toast}').textContent`), /Hand requires a provider choice in Hands/);
-      assert.equal(await evaluate(`document.querySelector('${toast} .xrb-toast-actions button').textContent`), 'Open Hands');
+      assert.equal(await evaluate(`document.querySelector('${toast} .ds-toast-actions button').textContent`), 'Open Hands');
       assert.equal(await evaluate(`!!document.querySelector('dialog:modal')`), false);
       assert.equal(await evaluate(`${start}.getAttribute('aria-label')`), 'Start');
     }
@@ -982,8 +982,8 @@ test('Settings Debug layouts: an ordered multi-select by keyboard and an Overlay
     // The section is DEBUG: Presets, then Overlay; the console's Debug toolbar has no chooser and no switch.
     assert.equal(await evaluate(`${overlaySwitch}.closest('[data-settings-key]').dataset.settingsKey`), 'debug');
     assert.equal(await evaluate(`${layoutsInput}.closest('[data-settings-key]').dataset.settingsKey`), 'debug');
-    assert.deepEqual(await evaluate(`[...document.querySelectorAll('[data-settings-key="debug"] .xrb-field-label')].map(l=>l.firstChild.textContent.trim()).slice(0,2)`), ['Presets', 'Overlay'], 'the field reads Presets, the word the Debug page and the in-app toolbar use');
-    assert.equal(await evaluate(`document.querySelectorAll('#xrb-console [data-profile], #xrb-console [role="radiogroup"], #xrb-console [role="switch"], #xrb-console .dropdown-btn').length`), 0, 'no console editor');
+    assert.deepEqual(await evaluate(`[...document.querySelectorAll('[data-settings-key="debug"] .ds-field-label')].map(l=>l.firstChild.textContent.trim()).slice(0,2)`), ['Presets', 'Overlay'], 'the field reads Presets, the word the Debug page and the in-app toolbar use');
+    assert.equal(await evaluate(`document.querySelectorAll('#ds-console [data-profile], #ds-console [role="radiogroup"], #ds-console [role="switch"], #ds-console .dropdown-btn').length`), 0, 'no console editor');
     assert.deepEqual(await evaluate(listedLayouts), library.map((p: any) => [p.name, false]), 'every layout of the Debug library, in its order, none chosen');
     assert.deepEqual(await evaluate(switchState), { checked: false, disabled: true }, 'with no layout the overlay is Off and cannot be turned on');
     assert.equal(await evaluate(`${layoutsDrop}.querySelector('.dropdown-btn').textContent.trim()`), 'None');

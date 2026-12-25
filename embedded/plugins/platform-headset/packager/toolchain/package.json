@@ -1,5 +1,5 @@
 {
-  "name": "xrb-headset-toolchain",
+  "name": "ds-headset-toolchain",
   "private": true,
   "description": "Pinned packaging library the headset setup checklist installs (npm ci, scripts disabled).",
   "dependencies": {

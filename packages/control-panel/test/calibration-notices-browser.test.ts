@@ -55,10 +55,10 @@ test('Calibration prerequisite notices retain result access and use shared expli
     const panelReady = "document.getElementById('calibration-loading')?.hidden === true && !document.querySelector('[data-page-pending]')";
     for (const [name, value] of Object.entries(cases)) {
       await browser.navigate(`http://127.0.0.1:${port}/calibration/?case=${name}`, panelReady);
-      const text = await browser.evaluate("document.querySelector('.xrb-toast[data-toast-id=\"calibration-availability\"]:not([data-leaving])')?.innerText || ''");
+      const text = await browser.evaluate("document.querySelector('.ds-toast[data-toast-id=\"calibration-availability\"]:not([data-leaving])')?.innerText || ''");
       if (!value.available) assert.ok(text.includes(value.reason), text);
-      if (!value.available) assert.equal(await browser.evaluate("document.querySelector('.xrb-toast[data-toast-id=\"calibration-availability\"]:not([data-leaving])').dataset.tone"), 'warn', 'unavailability shows as a warning toast');
-      else assert.equal(await browser.evaluate("!document.querySelector('.xrb-toast[data-toast-id=\"calibration-availability\"]:not([data-leaving])')"), true);
+      if (!value.available) assert.equal(await browser.evaluate("document.querySelector('.ds-toast[data-toast-id=\"calibration-availability\"]:not([data-leaving])').dataset.tone"), 'warn', 'unavailability shows as a warning toast');
+      else assert.equal(await browser.evaluate("!document.querySelector('.ds-toast[data-toast-id=\"calibration-availability\"]:not([data-leaving])')"), true);
       assert.equal(await browser.evaluate("/Camera B → A transform|Checking calibration plugin/.test(document.body.innerText)"), false);
       if (!['plugin-missing', 'plugin-conflict', 'services-stale', 'component-unsafe'].includes(name)) {
         assert.equal(await browser.evaluate("document.getElementById('cal-import-button').disabled"), false);
@@ -70,18 +70,18 @@ test('Calibration prerequisite notices retain result access and use shared expli
     await browser.evaluate("document.getElementById('cal-connect').click()");
     for (let i = 0; i < 100; i++) { if (await browser.evaluate("!document.getElementById('cal-error').hidden")) break; await new Promise(resolve => setTimeout(resolve, 20)); }
     assert.match(await browser.evaluate("document.getElementById('cal-error').textContent"), /device runtime could not start/);
-    assert.equal(await browser.evaluate("document.getElementById('cal-error').className"), 'xrb-error-banner');
+    assert.equal(await browser.evaluate("document.getElementById('cal-error').className"), 'ds-error-banner');
     await shot('runtime-failed');
     await browser.navigate(`http://127.0.0.1:${port}/calibration/?case=bridge-stale`, panelReady);
     const beforeRebuild = await browser.evaluate('Number(sessionStorage.views)');
-    await browser.evaluate("document.querySelector('.xrb-toast[data-toast-id=\"calibration-availability\"]:not([data-leaving])').querySelector('.xrb-toast-actions button').click()");
+    await browser.evaluate("document.querySelector('.ds-toast[data-toast-id=\"calibration-availability\"]:not([data-leaving])').querySelector('.ds-toast-actions button').click()");
     for (let i = 0; i < 100; i++) { if (await browser.evaluate("!!document.querySelector('dialog[open]')")) break; await new Promise(resolve => setTimeout(resolve, 20)); }
     await shot('rebuild-progress');
     assert.deepEqual(await browser.evaluate('mutations'), ['/api/host/rebuild']);
     await browser.evaluate('finishRebuild=true');
     const recovered = `Number(sessionStorage.views)===${beforeRebuild + 1} && (${panelReady}) &&
       sessionStorage.rebuilt==='done' && document.getElementById('calibration-root')?.hidden === false &&
-      !document.querySelector('.xrb-toast[data-toast-id="calibration-availability"]:not([data-leaving])')`;
+      !document.querySelector('.ds-toast[data-toast-id="calibration-availability"]:not([data-leaving])')`;
     for (let i = 0; i < 100; i++) { if (await browser.evaluate(recovered)) break; await new Promise(resolve => setTimeout(resolve, 50)); }
     assert.equal(await browser.evaluate(recovered), true, 'the completed build reloads and clears its warning');
     assert.equal(await browser.evaluate("document.getElementById('cal-connect').disabled"), false);
@@ -89,7 +89,7 @@ test('Calibration prerequisite notices retain result access and use shared expli
     await browser.evaluate(`(async()=>{
       const {mountCalibration}=await import('/calibration/tools/calibration-browser.mjs');
       const old=document.getElementById('calibration-root'),root=old.cloneNode(true);
-      for(const select of root.querySelectorAll('select')){const wrapper=select.closest('.xrb-select');if(wrapper)wrapper.replaceWith(select);delete select.dataset.xrbSelect;select.classList.remove('xrb-native-select');select.removeAttribute('tabindex');}old.replaceWith(root);
+      for(const select of root.querySelectorAll('select')){const wrapper=select.closest('.ds-select');if(wrapper)wrapper.replaceWith(select);delete select.dataset.dsSelect;select.classList.remove('ds-native-select');select.removeAttribute('tabindex');}old.replaceWith(root);
       window.disposeMock=await mountCalibration(root,{capture:{available:true},storage:{getItem:()=>null},request:async()=>({id:'fixture',cameras:[{},{}]}),notice:value=>{window.lastNotice=value?.available===false?value.reason||'':'';},createCamera:()=>({connect:async()=>{},stop:async()=>{},disconnect(){},snapshot:()=>({devices:[]})})});
       document.getElementById('cal-connect').click();
     })()`);

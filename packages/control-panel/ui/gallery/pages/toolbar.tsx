@@ -1,7 +1,7 @@
 import { Badge, IconButton, Toolbar } from '/design-system/components/index.ts';
 import { definePage } from '../library.ts';
 
-const title = <span className="xrb-console-title">Title</span>;
+const title = <span className="ds-console-title">Title</span>;
 const clear = <IconButton icon="close" label="Clear" tooltip="Clear" />;
 
 export default definePage({

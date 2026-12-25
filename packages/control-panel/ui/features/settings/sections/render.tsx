@@ -19,8 +19,8 @@ function GovernorStepper({ s }: { s: GovernorStepperModel }) {
 /** FPS: the Sync render with tracking switch, then its three steppers sharing the column beside it. */
 function AdaptiveFps({ toggle, steppers }: NonNullable<RenderModel['syncRender']>) {
   return (
-    <section className="xrb-stack settings-subgroup xrb-section-divider adaptive-fps-settings" aria-labelledby="settings-adaptive-fps-label">
-      <h3 className="xrb-section-label" id="settings-adaptive-fps-label">FPS</h3>
+    <section className="ds-stack settings-subgroup ds-section-divider adaptive-fps-settings" aria-labelledby="settings-adaptive-fps-label">
+      <h3 className="ds-section-label" id="settings-adaptive-fps-label">FPS</h3>
       <Grid className="settings-grid">
         <RunSwitch f={toggle} />
         {steppers.length ? <CompactFields className="governor-steppers">{steppers.map(s => <GovernorStepper key={s.name} s={s} />)}</CompactFields> : null}
@@ -32,8 +32,8 @@ function AdaptiveFps({ toggle, steppers }: NonNullable<RenderModel['syncRender']
 /** Upscaler: Resolution, the share of each eye the 3D scene is drawn at, and Type, how it is enlarged. */
 function Upscaler({ selects }: { selects: NonNullable<RenderModel['upscaler']> }) {
   return (
-    <section className="xrb-stack settings-subgroup xrb-section-divider upscaler-settings" aria-labelledby="settings-upscaler-label">
-      <h3 className="xrb-section-label" id="settings-upscaler-label">Upscaler</h3>
+    <section className="ds-stack settings-subgroup ds-section-divider upscaler-settings" aria-labelledby="settings-upscaler-label">
+      <h3 className="ds-section-label" id="settings-upscaler-label">Upscaler</h3>
       <Grid className="settings-grid">
         {selects.map(select => <SelectField key={select.name} {...select} />)}
       </Grid>

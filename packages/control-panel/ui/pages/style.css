@@ -1,330 +1,330 @@
 /* Product-specific control-panel layout. Shared typography, chrome and components live in design-system.css. */
 body.plugins-page .run-dock, body.plugins-page .stats-dock, body.settings-page .run-dock, body.settings-page .stats-dock { display: none; }
 #settings-nav { align-self: start; }
-.settings-module-heading, .settings-owner-heading { position: sticky; top: var(--xrb-workspace-sticky-top); z-index: var(--xrb-z-sticky); background: var(--xrb-surface-page); box-shadow: var(--xrb-shadow-sticky-mask); }
+.settings-module-heading, .settings-owner-heading { position: sticky; top: var(--ds-workspace-sticky-top); z-index: var(--ds-z-sticky); background: var(--ds-surface-page); box-shadow: var(--ds-shadow-sticky-mask); }
 .settings-owner-heading { justify-content: space-between; width: 100%; }
 /* Inside its card the title row is the card's header: no sticky mask, a divider below like a tab row. */
-.card > .settings-owner-heading { position: static; z-index: auto; box-shadow: none; background: transparent; display: flex; align-items: center; gap: var(--xrb-space-8); width: auto; border-bottom: 1px solid var(--xrb-border-default); font-size: var(--xrb-font-size-xs); font-weight: var(--xrb-font-weight-semibold); letter-spacing: .08em; text-transform: uppercase; color: var(--xrb-text-secondary); }
+.card > .settings-owner-heading { position: static; z-index: auto; box-shadow: none; background: transparent; display: flex; align-items: center; gap: var(--ds-space-8); width: auto; border-bottom: 1px solid var(--ds-border-default); font-size: var(--ds-font-size-xs); font-weight: var(--ds-font-weight-semibold); letter-spacing: .08em; text-transform: uppercase; color: var(--ds-text-secondary); }
 .settings-owner-heading > h2 { margin: 0; color: inherit; font: inherit; letter-spacing: inherit; text-transform: inherit; }
 .settings-owner-heading > .settings-saving { margin-left: auto; }
-.settings-owner-section + .settings-owner-section { margin-top: var(--xrb-space-20); }
-.settings-card-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--xrb-space-stack); }
+.settings-owner-section + .settings-owner-section { margin-top: var(--ds-space-20); }
+.settings-card-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--ds-space-stack); }
 /* A section's folded Advanced spans the card under that section's fields; its own grid keeps the two columns. */
 .settings-card-fields > :is(.settings-section, .settings-advanced) { grid-column: 1 / -1; }
 .settings-card-fields > label { min-width: 0; }
-.settings-section, .settings-subgroup.xrb-section-divider { margin: var(--xrb-space-field) 0 0; }
+.settings-section, .settings-subgroup.ds-section-divider { margin: var(--ds-space-field) 0 0; }
 /* Every settings block starts its content the same distance below its title row, section heading or not. */
 .settings-card-fields > .settings-section:first-child, .settings-destination:first-child .settings-section { margin-top: 0; }
 /* Destination sections: the same heading and divider as other settings sections, with a switch on the right;
    the configuration opens beneath it with its own Save. */
 .settings-card-fields > .settings-destination { grid-column: 1 / -1; }
-.settings-destination { display: grid; gap: var(--xrb-space-stack); }
-.settings-destination-head { display: flex; align-items: center; gap: var(--xrb-space-12); }
-.settings-destination-title { display: grid; gap: var(--xrb-space-2); flex: 1; min-width: 0; }
-.settings-destination-body, .settings-config { display: grid; gap: var(--xrb-space-stack); }
+.settings-destination { display: grid; gap: var(--ds-space-stack); }
+.settings-destination-head { display: flex; align-items: center; gap: var(--ds-space-12); }
+.settings-destination-title { display: grid; gap: var(--ds-space-2); flex: 1; min-width: 0; }
+.settings-destination-body, .settings-config { display: grid; gap: var(--ds-space-stack); }
 /* A publisher's account row (name with Sign in / Sign out) or its prerequisite (Install with the Prerequisite chip). */
-.settings-publisher-access { display: grid; gap: var(--xrb-space-4); min-width: 0; }
-.settings-account-label { color: var(--xrb-text-secondary); font-size: var(--xrb-font-size-sm); }
-.settings-account-row { display: flex; align-items: center; gap: var(--xrb-space-12); flex-wrap: wrap; min-width: 0; }
-.settings-account-who { display: flex; align-items: center; gap: var(--xrb-space-10); flex: 1 1 220px; min-width: 0; padding: var(--xrb-space-8) var(--xrb-space-12); border-radius: var(--xrb-radius-md); background: var(--xrb-surface-subtle); }
+.settings-publisher-access { display: grid; gap: var(--ds-space-4); min-width: 0; }
+.settings-account-label { color: var(--ds-text-secondary); font-size: var(--ds-font-size-sm); }
+.settings-account-row { display: flex; align-items: center; gap: var(--ds-space-12); flex-wrap: wrap; min-width: 0; }
+.settings-account-who { display: flex; align-items: center; gap: var(--ds-space-10); flex: 1 1 220px; min-width: 0; padding: var(--ds-space-8) var(--ds-space-12); border-radius: var(--ds-radius-md); background: var(--ds-surface-subtle); }
 .settings-account-text { display: grid; min-width: 0; }
-.settings-account-text strong { font-weight: var(--xrb-font-weight-semibold); overflow-wrap: anywhere; }
-.settings-account-text .xrb-help { overflow-wrap: anywhere; }
-.settings-prerequisite-head { display: flex; align-items: center; gap: var(--xrb-space-10); flex-wrap: wrap; }
-.settings-prerequisite > .xrb-help { margin: 0; }
+.settings-account-text strong { font-weight: var(--ds-font-weight-semibold); overflow-wrap: anywhere; }
+.settings-account-text .ds-help { overflow-wrap: anywhere; }
+.settings-prerequisite-head { display: flex; align-items: center; gap: var(--ds-space-10); flex-wrap: wrap; }
+.settings-prerequisite > .ds-help { margin: 0; }
 .settings-destination-body > .errors, .settings-config > .errors, .settings-destination-problem { margin: 0; }
-.settings-card-disabled { opacity: var(--xrb-opacity-strong); }
+.settings-card-disabled { opacity: var(--ds-opacity-strong); }
 
 /* ---- project and plugin list content */
 /* The stripe shows only a colour the developer set (right-click menu), at full strength. */
-.proj .stripe { align-self: stretch; margin-block: calc(-1 * var(--xrb-sidebar-list-gap)); background: transparent; }
+.proj .stripe { align-self: stretch; margin-block: calc(-1 * var(--ds-sidebar-list-gap)); background: transparent; }
 .proj img { width: 40px; height: 40px; object-fit: contain; }
 /* While an app's icon loads: a soft round placeholder of the same size, so the card never blanks or shifts. */
-.proj img.icon-loading { border-radius: var(--xrb-radius-round); background: var(--xrb-surface-subtle); }
+.proj img.icon-loading { border-radius: var(--ds-radius-round); background: var(--ds-surface-subtle); }
 /* The run state (the bulb) is a badge on the row's top-right corner, where it is easy to see. */
 .proj .pill { grid-column: 4; grid-row: 1; align-self: center; justify-self: end; }  /* error, archived */
 /* An absolute grid item with a grid area is placed in that area: reset it to place it on the row itself. */
-.proj .pill:has(.run-dot) { position: absolute; grid-column: auto; grid-row: auto; top: var(--xrb-space-8); right: var(--xrb-space-10); z-index: var(--xrb-z-raised); }
+.proj .pill:has(.run-dot) { position: absolute; grid-column: auto; grid-row: auto; top: var(--ds-space-8); right: var(--ds-space-10); z-index: var(--ds-z-raised); }
 /* The publication tag (Live, Publishing…) sits on the right, its box centred in the card in every state, and is the shared
    status chip as is (size, weight, colours), like the Run tab's summary chips. */
 .proj .published { grid-column: 4; grid-row: 1; align-self: center; justify-self: end; }
 /* Steady while running like the header status; only starting and stopping blink. */
-.run-dot { display: block; width: 9px; height: 9px; border-radius: var(--xrb-radius-round); }
-.run-dot:is(.launching, .stopping) { animation: blink var(--xrb-duration-pulse) ease-in-out infinite; }
-.run-dot.launching { background: var(--xrb-warning); box-shadow: var(--xrb-shadow-halo-warning); }  /* the header run status colours: starting yellow, */
-.run-dot.running { background: var(--xrb-success); box-shadow: var(--xrb-shadow-halo-success); }  /* running green, */
-.run-dot.stopping { background: var(--xrb-warning); box-shadow: var(--xrb-shadow-halo-warning); }  /* stopping yellow, */
-.run-dot.paused { background: var(--xrb-warning); box-shadow: var(--xrb-shadow-halo-warning); }  /* paused steady yellow */
+.run-dot { display: block; width: 9px; height: 9px; border-radius: var(--ds-radius-round); }
+.run-dot:is(.launching, .stopping) { animation: blink var(--ds-duration-pulse) ease-in-out infinite; }
+.run-dot.launching { background: var(--ds-warning); box-shadow: var(--ds-shadow-halo-warning); }  /* the header run status colours: starting yellow, */
+.run-dot.running { background: var(--ds-success); box-shadow: var(--ds-shadow-halo-success); }  /* running green, */
+.run-dot.stopping { background: var(--ds-warning); box-shadow: var(--ds-shadow-halo-warning); }  /* stopping yellow, */
+.run-dot.paused { background: var(--ds-warning); box-shadow: var(--ds-shadow-halo-warning); }  /* paused steady yellow */
 /* A plugin with a badge (not compiled, invalid) carries the same corner bulb in its badge colour, steady. */
 .run-dot.plugin-issue { animation: none; }
-.run-dot.plugin-issue.rebuild { background: var(--xrb-rebuild); box-shadow: var(--xrb-shadow-halo-rebuild); }
-.run-dot.plugin-issue.err { background: var(--xrb-error); box-shadow: var(--xrb-shadow-halo-error); }
+.run-dot.plugin-issue.rebuild { background: var(--ds-rebuild); box-shadow: var(--ds-shadow-halo-rebuild); }
+.run-dot.plugin-issue.err { background: var(--ds-error); box-shadow: var(--ds-shadow-halo-error); }
 /* Inline rename of a project: the name's own font in a field with the focus ring (no jump). */
-.proj .text:has(.xrb-name-editor) { grid-column: 3 / -1; grid-row: 1; }
-.proj:has(.xrb-name-editor) > :is(.published, .pill:not(:has(.run-dot))) { visibility: hidden; }
-.proj .name .xrb-name-editor { min-width: 0; }
-.proj .name input.rename { font-weight: var(--xrb-font-weight-regular); }
+.proj .text:has(.ds-name-editor) { grid-column: 3 / -1; grid-row: 1; }
+.proj:has(.ds-name-editor) > :is(.published, .pill:not(:has(.run-dot))) { visibility: hidden; }
+.proj .name .ds-name-editor { min-width: 0; }
+.proj .name input.rename { font-weight: var(--ds-font-weight-regular); }
 
-.unregistered { font-size: var(--xrb-font-size-md); color: var(--xrb-text-secondary); padding: var(--xrb-space-6) var(--xrb-space-2); }
+.unregistered { font-size: var(--ds-font-size-md); color: var(--ds-text-secondary); padding: var(--ds-space-6) var(--ds-space-2); }
 
 /* ---- cards */
 /* Compact project hero: icon, name and run controls share one row. */
-.hero-top { display: grid; grid-template-columns: 112px minmax(0, 1fr) auto; gap: var(--xrb-space-20); align-items: center; }
+.hero-top { display: grid; grid-template-columns: 112px minmax(0, 1fr) auto; gap: var(--ds-space-20); align-items: center; }
 /* The selected app's icon, name and Run live in the header; the card starts at its workflow tabs,
    whose row also carries the Folder/JSON actions at its right edge. */
-.project-hero .hero-tag { display: flex; align-items: center; gap: var(--xrb-space-6); flex-wrap: wrap; }
-.project-workflow-tabs { margin-bottom: var(--xrb-space-4); }
-.project-hero .hero-actions { display: flex; align-items: center; gap: var(--xrb-space-8); flex: none; }
-.project-workflow-tabs > .hero-actions { align-self: center; margin-inline-end: var(--xrb-edge-icon-pull); }
+.project-hero .hero-tag { display: flex; align-items: center; gap: var(--ds-space-6); flex-wrap: wrap; }
+.project-workflow-tabs { margin-bottom: var(--ds-space-4); }
+.project-hero .hero-actions { display: flex; align-items: center; gap: var(--ds-space-8); flex: none; }
+.project-workflow-tabs > .hero-actions { align-self: center; margin-inline-end: var(--ds-edge-icon-pull); }
 /* The Hands readiness chips' line: one line in the neighbouring column's width, chips whole (never cut), the rest behind '…'. */
 .field-with-status:has(> .status-chips) { grid-template-columns: 100% 100%; }
-.status-chips { display: flex; flex-wrap: nowrap; align-items: center; gap: var(--xrb-space-6); min-width: 0; overflow: hidden; }
+.status-chips { display: flex; flex-wrap: nowrap; align-items: center; gap: var(--ds-space-6); min-width: 0; overflow: hidden; }
 .status-chips > .state { flex: none; }
 .status-chips > .state.is-overflow { display: none; }
 .status-chips > .status-chips-more { cursor: default; }
 /* A dialog's presets icon sits on the close X's line, right before it, in the X's look and size. */
-.xrb-dialog-header > .xrb-dialog-presets { display: flex; align-self: flex-start; margin: -7px calc(-1 * var(--xrb-space-12)) -7px auto; }
-.xrb-dialog-header > .xrb-dialog-presets + .xrb-dialog-close-corner { margin-left: 0; }
-.xrb-dialog-presets button[data-presets-button] { width: 28px; height: 28px; min-width: 28px; margin: 0; padding: 0; display: grid; place-items: center; border: 0; border-radius: var(--xrb-radius-md); background: transparent; box-shadow: none; color: var(--xrb-text-secondary); }
-.xrb-dialog-presets button[data-presets-button]:hover:not(:disabled) { border: 0; background: var(--xrb-surface-subtle); color: var(--xrb-text-primary); }
+.ds-dialog-header > .ds-dialog-presets { display: flex; align-self: flex-start; margin: -7px calc(-1 * var(--ds-space-12)) -7px auto; }
+.ds-dialog-header > .ds-dialog-presets + .ds-dialog-close-corner { margin-left: 0; }
+.ds-dialog-presets button[data-presets-button] { width: 28px; height: 28px; min-width: 28px; margin: 0; padding: 0; display: grid; place-items: center; border: 0; border-radius: var(--ds-radius-md); background: transparent; box-shadow: none; color: var(--ds-text-secondary); }
+.ds-dialog-presets button[data-presets-button]:hover:not(:disabled) { border: 0; background: var(--ds-surface-subtle); color: var(--ds-text-primary); }
 .hands-adjust-dialog:focus, .debug-overlay-dialog:focus { outline: none; }
 /* Publish / Build while an app runs: shown, greyed and not interactive (inert). */
 /* Locked content disables each control (fieldset) so it matches every other disabled field; no extra fade. */
 .project-hero-bare { display: flex; align-items: center; min-height: 28px; }
-.project-notices { display: flex; flex-direction: column; gap: var(--xrb-space-8); min-width: 0; }
-.project-actions { display: flex; align-items: center; justify-content: flex-start; gap: var(--xrb-space-12); flex-wrap: wrap; }
+.project-notices { display: flex; flex-direction: column; gap: var(--ds-space-8); min-width: 0; }
+.project-actions { display: flex; align-items: center; justify-content: flex-start; gap: var(--ds-space-12); flex-wrap: wrap; }
 .project-actions:has(.project-save-status) { flex-wrap: nowrap; }
-.project-save-status { display: flex; align-items: center; gap: var(--xrb-space-6); min-width: 0; flex: 1; }
-.project-save-status > .xrb-help { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.project-save-status { display: flex; align-items: center; gap: var(--ds-space-6); min-width: 0; flex: 1; }
+.project-save-status > .ds-help { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .project-save-status > button { flex: none; }
 .hero-tag:empty { display: none; }
-.hero .actions { border-top: 1px solid var(--xrb-border-default); margin: var(--xrb-space-4) calc(-1 * var(--card-inline)) 0; padding: 0 var(--card-inline); }
-.hero .sub { color: var(--xrb-text-secondary); font-size: var(--xrb-font-size-base); display: flex; gap: var(--xrb-space-8); flex-wrap: wrap; align-items: center; margin-top: var(--xrb-space-4); }
+.hero .actions { border-top: 1px solid var(--ds-border-default); margin: var(--ds-space-4) calc(-1 * var(--card-inline)) 0; padding: 0 var(--card-inline); }
+.hero .sub { color: var(--ds-text-secondary); font-size: var(--ds-font-size-base); display: flex; gap: var(--ds-space-8); flex-wrap: wrap; align-items: center; margin-top: var(--ds-space-4); }
 
 /* The project thumbnail: right-click opens its icon menu. */
-.icon-btn { position: relative; width: 112px; height: 112px; padding: 0; border-radius: var(--xrb-radius-lg); border: 1px solid var(--xrb-border-default); overflow: hidden; display: block; background: var(--xrb-surface-media); }  /* on black, like the package thumbnail */
+.icon-btn { position: relative; width: 112px; height: 112px; padding: 0; border-radius: var(--ds-radius-lg); border: 1px solid var(--ds-border-default); overflow: hidden; display: block; background: var(--ds-surface-media); }  /* on black, like the package thumbnail */
 .icon-btn img { width: 100%; height: 100%; object-fit: contain; display: block; }
 .icon-btn { cursor: default; }  /* a plain thumbnail: its actions live under Favicon in the row menu */
-.icon-btn:focus-visible { border-color: var(--xrb-interactive); box-shadow: var(--xrb-shadow-selected); outline: none; background: var(--xrb-surface-media); }
+.icon-btn:focus-visible { border-color: var(--ds-interactive); box-shadow: var(--ds-shadow-selected); outline: none; background: var(--ds-surface-media); }
 
 /* Actions: equal rows (same height, same padding, dividers between), the row name in sentence
    case and normal weight so it reads as a row caption, not as another card title. */
 /* Tabbed card (Actions | Settings). Shared tab visuals are in design-system.css. */
-.project-hero { padding-top: var(--xrb-space-16); }
-.project-hero > .project-workflow-tabs.xrb-tabs { margin-top: calc(-1 * var(--xrb-space-16)); flex: none; }
-.card.tabbed { gap: var(--xrb-space-4); padding-top: var(--xrb-space-6); }
-.tab-extra { display: inline-flex; align-items: center; gap: var(--xrb-space-10); }
-.tab-pane { padding-top: var(--xrb-space-10); }
-#settings.tab-pane { padding-top: var(--xrb-space-16); padding-bottom: var(--xrb-space-2); }
-.actions .act { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--xrb-space-16); align-items: center; min-height: 58px; padding: var(--xrb-space-10) 0; border-top: 1px solid var(--xrb-border-default); }
+.project-hero { padding-top: var(--ds-space-16); }
+.project-hero > .project-workflow-tabs.ds-tabs { margin-top: calc(-1 * var(--ds-space-16)); flex: none; }
+.card.tabbed { gap: var(--ds-space-4); padding-top: var(--ds-space-6); }
+.tab-extra { display: inline-flex; align-items: center; gap: var(--ds-space-10); }
+.tab-pane { padding-top: var(--ds-space-10); }
+#settings.tab-pane { padding-top: var(--ds-space-16); padding-bottom: var(--ds-space-2); }
+.actions .act { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--ds-space-16); align-items: center; min-height: 58px; padding: var(--ds-space-10) 0; border-top: 1px solid var(--ds-border-default); }
 .actions .act:first-of-type { border-top: 0; }
 .actions .act:last-child { padding-bottom: 0; min-height: 48px; }
 .build-actions .act:last-child { min-height: 0; padding: 0; }
-.actions .act > .label { margin: 0; font-size: var(--xrb-font-size-sm); font-weight: var(--xrb-font-weight-medium); text-transform: none; letter-spacing: 0; color: var(--xrb-text-secondary); }  /* = form labels ("Name") */
+.actions .act > .label { margin: 0; font-size: var(--ds-font-size-sm); font-weight: var(--ds-font-weight-medium); text-transform: none; letter-spacing: 0; color: var(--ds-text-secondary); }  /* = form labels ("Name") */
 .actions .act .row { flex-wrap: nowrap; min-height: 34px; }
 .actions .act button, .actions .act .version { height: 34px; }
 /* The pill or text after the main button starts where the second control of the other rows starts. */
 .actions .act .row > .state { align-self: center; height: 26px; }
 /* Lifecycle, package and publication actions reserve one shared width, so labels never move controls. */
-#act-run, #act-stop, #act-web, #act-package, #act-publish, #act-update, #act-activate, #act-make-live { width: var(--action-button-w); box-sizing: border-box; padding-inline: var(--xrb-space-8); white-space: nowrap; }
+#act-run, #act-stop, #act-web, #act-package, #act-publish, #act-update, #act-activate, #act-make-live { width: var(--action-button-w); box-sizing: border-box; padding-inline: var(--ds-space-8); white-space: nowrap; }
 .run-control { width: 100%; display: grid; }
-.run-main { display: flex; align-items: center; justify-content: flex-start; gap: var(--xrb-space-8); flex-wrap: wrap; }
+.run-main { display: flex; align-items: center; justify-content: flex-start; gap: var(--ds-space-8); flex-wrap: wrap; }
 .version { width: 110px; }
-.package-inline { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--xrb-space-12); align-items: end; }
+.package-inline { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--ds-space-12); align-items: end; }
 .package-inline > *, .package-extra-fields { min-width: 0; }
-.package-extra-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--xrb-space-12); margin-top: var(--xrb-space-12); }
+.package-extra-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--ds-space-12); margin-top: var(--ds-space-12); }
 .package-extra-fields:empty { display: none; }
 /* A package that was just built slides in at the top of the list; the ones already there just make room. */
 @keyframes package-in { from { opacity: 0; transform: translateY(-8px); } }
-.package-history .item.package-new { animation: package-in var(--xrb-duration-slow) cubic-bezier(.2, .8, .2, 1) both; }
+.package-history .item.package-new { animation: package-in var(--ds-duration-slow) cubic-bezier(.2, .8, .2, 1) both; }
 /* A row's delete icon shows while the row is hovered or holds focus; without hover (touch) it always shows. */
-.package-history .item .package-delete { opacity: 0; transition: opacity var(--xrb-duration-fast); }
+.package-history .item .package-delete { opacity: 0; transition: opacity var(--ds-duration-fast); }
 .package-history .item:is(:hover, :focus-within) .package-delete { opacity: 1; }
 /* A row's delete (a build, or unpublishing from a publisher) takes the danger tone when pointed at or focused. */
-.package-history .item .package-delete:is(:hover, :focus-visible):not(:disabled) { color: var(--xrb-error); background: var(--xrb-error-subtle); }
+.package-history .item .package-delete:is(:hover, :focus-visible):not(:disabled) { color: var(--ds-error); background: var(--ds-error-subtle); }
 @media (hover: none) { .package-history .item .package-delete { opacity: 1; } }
 @keyframes package-out { to { opacity: 0; transform: translateY(-8px); } }
-.package-history .item.package-out { animation: package-out var(--xrb-duration-slow) cubic-bezier(.4, 0, 1, 1) both; pointer-events: none; }
+.package-history .item.package-out { animation: package-out var(--ds-duration-slow) cubic-bezier(.4, 0, 1, 1) both; pointer-events: none; }
 @media (prefers-reduced-motion: reduce) { .package-history .item.package-new { animation: none; } .package-history .item.package-out { animation: none; opacity: 0; } }
-.package-history .item .title { font-weight: var(--xrb-font-weight-regular); font-family: var(--font-mono); font-size: var(--xrb-font-size-md); }
+.package-history .item .title { font-weight: var(--ds-font-weight-regular); font-family: var(--font-mono); font-size: var(--ds-font-size-md); }
 /* The publish notice under Build is a Builds row in the warning tone: as tall as one (a row is as tall as its 28px delete
    button), its sentence in regular weight and free to wrap. */
 .package-publication-needed .main { display: grid; align-items: center; min-height: 28px; }
-.package-publication-needed .title { font-weight: var(--xrb-font-weight-regular); white-space: normal; }
+.package-publication-needed .title { font-weight: var(--ds-font-weight-regular); white-space: normal; }
 /* The builds list's header reads like the Settings card's: uppercase muted title, count badge, chevron at the right edge. */
-.package-history > .collapse-heading { display: flex; align-items: center; gap: var(--xrb-space-8); min-height: 28px; font-size: var(--xrb-font-size-xs); font-weight: var(--xrb-font-weight-semibold); letter-spacing: .08em; text-transform: uppercase; color: var(--xrb-text-secondary); }
-.package-history > .collapse-heading > h2 { display: flex; align-items: center; gap: var(--xrb-space-8); margin: 0; color: inherit; font: inherit; letter-spacing: inherit; text-transform: inherit; }
-.package-history > .collapse-heading .card-collapse { margin-left: auto; margin-inline-end: var(--xrb-edge-icon-pull); }
+.package-history > .collapse-heading { display: flex; align-items: center; gap: var(--ds-space-8); min-height: 28px; font-size: var(--ds-font-size-xs); font-weight: var(--ds-font-weight-semibold); letter-spacing: .08em; text-transform: uppercase; color: var(--ds-text-secondary); }
+.package-history > .collapse-heading > h2 { display: flex; align-items: center; gap: var(--ds-space-8); margin: 0; color: inherit; font: inherit; letter-spacing: inherit; text-transform: inherit; }
+.package-history > .collapse-heading .card-collapse { margin-left: auto; margin-inline-end: var(--ds-edge-icon-pull); }
 .package-history[data-collapsed] { gap: 0; }
-.package-history { display: flex; flex-direction: column; gap: var(--xrb-space-12); margin-top: var(--xrb-space-4); padding-top: var(--xrb-space-16); border-top: 1px solid var(--xrb-border-default); }
+.package-history { display: flex; flex-direction: column; gap: var(--ds-space-12); margin-top: var(--ds-space-4); padding-top: var(--ds-space-16); border-top: 1px solid var(--ds-border-default); }
 /* The Publish tab's Live list is the Builds list: one line in the same title style (the shared .package-history title),
    the address first as an underlined new-tab link, then the version and age; the edge bar says whether it is served.
    On the right only the Builds row's delete button, which unpublishes from that publisher. A long address shortens. */
 .publication-live-section .item { grid-template-columns: 4px minmax(0, 1fr) auto; }
 .publication-live-section .item .main { min-width: 0; }
 .publication-live-section .item .title { display: flex; min-width: 0; white-space: nowrap; }
-.publication-live-section .item .value { display: flex; align-items: center; justify-content: flex-end; gap: var(--xrb-space-8); min-height: 28px; }
+.publication-live-section .item .value { display: flex; align-items: center; justify-content: flex-end; gap: var(--ds-space-8); min-height: 28px; }
 .publication-live-section .item .package-delete[aria-busy="true"] { opacity: 1; }
 .publication-live-link { flex: 0 1 auto; min-width: 0; overflow: hidden; color: inherit; text-decoration: underline; text-underline-offset: 3px; text-overflow: ellipsis; }
-.publication-live-link:hover, .publication-live-link:focus-visible { color: var(--xrb-interactive); outline: none; }
+.publication-live-link:hover, .publication-live-link:focus-visible { color: var(--ds-interactive); outline: none; }
 .publication-live-tail { flex: none; white-space: pre; }
-.version-field { display: flex; align-items: end; gap: var(--xrb-space-8); min-width: 0; }
+.version-field { display: flex; align-items: end; gap: var(--ds-space-8); min-width: 0; }
 .version-field > label { flex: 1; min-width: 0; }
 .version-field .version { width: 100%; }
 /* While a version set by hand saves, the field keeps it and shows the dropdowns' spinner on its right. */
 .version-field[aria-busy="true"] > label { position: relative; }
 .version-field[aria-busy="true"] .version { padding-right: 34px; }
-.version-field[aria-busy="true"] > label::after { content: ""; position: absolute; right: var(--xrb-space-12); bottom: var(--xrb-space-12); box-sizing: border-box; width: 14px; height: 14px; border: 2px solid color-mix(in srgb, var(--xrb-text-secondary) 45%, transparent); border-top-color: var(--xrb-interactive); border-radius: var(--xrb-radius-round); animation: xrb-spin var(--xrb-duration-spin) linear infinite; }
+.version-field[aria-busy="true"] > label::after { content: ""; position: absolute; right: var(--ds-space-12); bottom: var(--ds-space-12); box-sizing: border-box; width: 14px; height: 14px; border: 2px solid color-mix(in srgb, var(--ds-text-secondary) 45%, transparent); border-top-color: var(--ds-interactive); border-radius: var(--ds-radius-round); animation: ds-spin var(--ds-duration-spin) linear infinite; }
 .settings-toolbar { min-height: 36px; flex-wrap: wrap; }
-.settings-toolbar .display-options { display: inline-flex; gap: var(--xrb-space-8); }
-.project-surface-content { display: grid; gap: var(--xrb-space-stack); min-width: 0; }
+.settings-toolbar .display-options { display: inline-flex; gap: var(--ds-space-8); }
+.project-surface-content { display: grid; gap: var(--ds-space-stack); min-width: 0; }
 #settings { container-type: inline-size; width: 100%; }  /* a size container does not size to its content */
-.settings-toolbar { display: grid; grid-template-columns: minmax(0, auto) 1fr auto; align-items: end; gap: var(--xrb-space-8); }
-.platform-switch { gap: var(--xrb-space-field); }
-.platform-switch .platform-title { font-size: var(--xrb-font-size-sm); color: var(--xrb-text-secondary); font-weight: var(--xrb-font-weight-medium); }
+.settings-toolbar { display: grid; grid-template-columns: minmax(0, auto) 1fr auto; align-items: end; gap: var(--ds-space-8); }
+.platform-switch { gap: var(--ds-space-field); }
+.platform-switch .platform-title { font-size: var(--ds-font-size-sm); color: var(--ds-text-secondary); font-weight: var(--ds-font-weight-medium); }
 .platform-switch .state { justify-self: start; }
-.settings-tools { grid-column: 2; grid-row: 1; justify-self: start; display: flex; align-items: center; gap: var(--xrb-space-8); min-height: 36px; }
+.settings-tools { grid-column: 2; grid-row: 1; justify-self: start; display: flex; align-items: center; gap: var(--ds-space-8); min-height: 36px; }
 .settings-tools:has(:is(#act-dev, #act-embed, #act-wifi)) { grid-column-end: -1; justify-self: end; }
 .settings-tools:empty { display: none; }
 .settings-toolbar #open-manifest { grid-column: 3; grid-row: 1; }
 @container (max-width: 430px) {
   .settings-tools { grid-column: 1 / -1; grid-row: 2; justify-self: start; }
 }
-.settings-toolbar + .runtime-settings { margin-top: var(--xrb-space-12); }
+.settings-toolbar + .runtime-settings { margin-top: var(--ds-space-12); }
 .runtime-settings { align-items: start; }
 /* General's switches start the line under its dropdowns, on the grid's own columns: Headset's Hand ray keeps its place
    while the Controller models dropdown comes and goes beside Inputs. */
-.runtime-settings > .runtime-switches { grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; align-items: start; row-gap: var(--xrb-space-stack); }
+.runtime-settings > .runtime-switches { grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; align-items: start; row-gap: var(--ds-space-stack); }
 .runtime-settings:empty { display: none; }
-.platform-switch { position: relative; z-index: var(--xrb-z-base); min-width: 0; display: grid; justify-items: start; align-items: start; gap: var(--xrb-space-field); }
+.platform-switch { position: relative; z-index: var(--ds-z-base); min-width: 0; display: grid; justify-items: start; align-items: start; gap: var(--ds-space-field); }
 /* Dragging a tab to reorder: the dragged one fades, a bar marks where it lands. */
-.platform-options button.dragging { opacity: var(--xrb-opacity-disabled); }
-.platform-options button.drop-before { box-shadow: var(--xrb-shadow-drop-start); }
-.platform-options button.drop-after { box-shadow: var(--xrb-shadow-drop-end); }
+.platform-options button.dragging { opacity: var(--ds-opacity-disabled); }
+.platform-options button.drop-before { box-shadow: var(--ds-shadow-drop-start); }
+.platform-options button.drop-after { box-shadow: var(--ds-shadow-drop-end); }
 /* ---- running */
-.log-head { margin-top: var(--xrb-space-2); }
+.log-head { margin-top: var(--ds-space-2); }
 .log-head .label { margin: 0; }
-/* Compact toggle placement is feature layout; its visuals come from xrb-toggle-pill. */
-.actions .xrb-toggle-pill, .xrb-toggle-pill.dev-server-toggle { margin-left: auto; }
-.actions .xrb-toggle-pill + .xrb-toggle-pill, .xrb-toggle-pill.dev-server-toggle + .xrb-toggle-pill, .display-options .xrb-toggle-pill { margin-left: 0; }
+/* Compact toggle placement is feature layout; its visuals come from ds-toggle-pill. */
+.actions .ds-toggle-pill, .ds-toggle-pill.dev-server-toggle { margin-left: auto; }
+.actions .ds-toggle-pill + .ds-toggle-pill, .ds-toggle-pill.dev-server-toggle + .ds-toggle-pill, .display-options .ds-toggle-pill { margin-left: 0; }
 /* ---- icon studio */
-.studio { display: flex; flex-direction: column; gap: var(--xrb-space-10); }
-.studio-body { display: flex; gap: var(--xrb-space-20); margin-top: var(--xrb-space-4); }
-.studio-live { position: relative; width: 512px; height: 512px; border-radius: var(--xrb-radius-lg); overflow: hidden; border: 1px solid var(--xrb-border-default); background: var(--xrb-media-backdrop); }
+.studio { display: flex; flex-direction: column; gap: var(--ds-space-10); }
+.studio-body { display: flex; gap: var(--ds-space-20); margin-top: var(--ds-space-4); }
+.studio-live { position: relative; width: 512px; height: 512px; border-radius: var(--ds-radius-lg); overflow: hidden; border: 1px solid var(--ds-border-default); background: var(--ds-media-backdrop); }
 /* Match the app page's colour scheme (the SDK sets "light" in the studio), so transparent
    frames show the dark preview surface instead of an opaque iframe background. */
 .studio-live iframe { width: 512px; height: 512px; border: 0; background: transparent; display: block; color-scheme: light; }
 .studio-image { position: absolute; inset: 0; width: 100%; height: 100%; cursor: default; touch-action: none; }
 .studio-image[hidden], .studio-live iframe[hidden] { display: none; }
 /* The package thumbnail is the icon on black (the packager flattens it): preview it the same way. */
-.studio-thumb { width: 220px; height: 220px; border-radius: var(--xrb-radius-lg); display: grid; place-items: center; background: var(--xrb-surface-media); border: 1px solid var(--xrb-border-default); }
+.studio-thumb { width: 220px; height: 220px; border-radius: var(--ds-radius-lg); display: grid; place-items: center; background: var(--ds-surface-media); border: 1px solid var(--ds-border-default); }
 .studio-thumb img { width: 208px; height: 208px; object-fit: contain; }
-.studio-side { width: 220px; display: flex; flex-direction: column; gap: var(--xrb-space-10); }
-.studio-actions { display: flex; flex-direction: column; gap: var(--xrb-space-8); }
+.studio-side { width: 220px; display: flex; flex-direction: column; gap: var(--ds-space-10); }
+.studio-actions { display: flex; flex-direction: column; gap: var(--ds-space-8); }
 
 /* ---- dialogs (ask(): confirm / prompt / message; the archive list) */
-dialog.ask { width: min(460px, 92vw); padding: var(--xrb-space-20) var(--xrb-space-24); }
-dialog.ask form { display: flex; flex-direction: column; gap: var(--xrb-space-12); }
+dialog.ask { width: min(460px, 92vw); padding: var(--ds-space-20) var(--ds-space-24); }
+dialog.ask form { display: flex; flex-direction: column; gap: var(--ds-space-12); }
 /* A question asked over another open dialog (the job's progress) covers it: the dialog behind no longer shows through. */
-dialog.ask.is-stacked::backdrop { background: var(--xrb-surface-page); }
-dialog.ask #ask-input[aria-invalid="true"] { background: var(--xrb-surface-subtle); border-color: transparent; }
-dialog.ask #ask-input[aria-invalid="true"]:hover { border-color: var(--xrb-border-default); }
-.restart-status { display: flex; align-items: center; gap: var(--xrb-space-16); }
+dialog.ask.is-stacked::backdrop { background: var(--ds-surface-page); }
+dialog.ask #ask-input[aria-invalid="true"] { background: var(--ds-surface-subtle); border-color: transparent; }
+dialog.ask #ask-input[aria-invalid="true"]:hover { border-color: var(--ds-border-default); }
+.restart-status { display: flex; align-items: center; gap: var(--ds-space-16); }
 .restart-status h3, .restart-status p { margin: 0; }
-.restart-status p { margin-top: var(--xrb-space-4); }
-dialog.ask h3 { font-size: var(--xrb-font-size-lg); }
+.restart-status p { margin-top: var(--ds-space-4); }
+dialog.ask h3 { font-size: var(--ds-font-size-lg); }
 dialog.ask p { margin: 0; white-space: pre-wrap; }
 dialog.ask .ask-address { white-space: nowrap; }
 dialog.ask .log { max-height: 200px; }
-.ask-buttons { margin-top: var(--xrb-space-6); }
+.ask-buttons { margin-top: var(--ds-space-6); }
 #ask-cancel, #ask-ok { min-width: 96px; width: auto; box-sizing: border-box; white-space: nowrap; }
 #archive { width: min(560px, 92vw); }
 #archive-list { max-height: 60vh; overflow: auto; }
 
 /* Archive entry at the bottom of the project list */
-.archive-entry { display: flex; align-items: center; justify-content: space-between; width: 100%; flex: none; background: var(--xrb-surface-page); border: 1px dashed var(--xrb-border-default); color: var(--xrb-text-secondary); font-size: var(--xrb-font-size-md); }
-.archive-entry:hover:not(:disabled) { background: transparent; color: var(--xrb-text-primary); }
-.archive-entry .count { font-size: var(--xrb-font-size-xs); font-weight: var(--xrb-font-weight-semibold); padding: var(--xrb-space-1) var(--xrb-space-8); border-radius: var(--xrb-radius-pill); background: var(--xrb-surface-subtle); }
+.archive-entry { display: flex; align-items: center; justify-content: space-between; width: 100%; flex: none; background: var(--ds-surface-page); border: 1px dashed var(--ds-border-default); color: var(--ds-text-secondary); font-size: var(--ds-font-size-md); }
+.archive-entry:hover:not(:disabled) { background: transparent; color: var(--ds-text-primary); }
+.archive-entry .count { font-size: var(--ds-font-size-xs); font-weight: var(--ds-font-weight-semibold); padding: var(--ds-space-1) var(--ds-space-8); border-radius: var(--ds-radius-pill); background: var(--ds-surface-subtle); }
 
 /* Left column = a window-high panel: the list scrolls inside it, Archive stays pinned at its
    bottom. Its labels stick to the top of this panel (not of the page). */
 /* exactly the window below the top bar minus main's padding (20 top, 40 bottom): the page itself */
 /* never scrolls because of this column, and the list scrolls on its own */
-.plugin-symbol { width: 40px; height: 40px; display: grid; place-items: center; border-radius: var(--xrb-radius-md); background: var(--xrb-surface-subtle); color: var(--xrb-interactive); }
-.plugin-symbol-emoji { font: var(--xrb-font-size-2xl)/var(--xrb-line-height-none) "Segoe UI Emoji", "Apple Color Emoji", sans-serif; transform: translateY(-1px); }
-.plugin-symbol-tinted { filter: var(--xrb-glyph-filter); }
-.plugin-hero-card .plugin-hero-top { grid-template-columns: 72px minmax(0, 1fr) auto; grid-template-rows: auto auto; gap: var(--xrb-space-8) var(--xrb-space-16); }
-.plugin-hero-icon { grid-column: 1; grid-row: 1 / 3; align-self: start; width: 72px; height: 72px; display: grid; place-items: center; overflow: hidden; border-radius: var(--xrb-radius-lg); background: var(--xrb-surface-subtle); }
+.plugin-symbol { width: 40px; height: 40px; display: grid; place-items: center; border-radius: var(--ds-radius-md); background: var(--ds-surface-subtle); color: var(--ds-interactive); }
+.plugin-symbol-emoji { font: var(--ds-font-size-2xl)/var(--ds-line-height-none) "Segoe UI Emoji", "Apple Color Emoji", sans-serif; transform: translateY(-1px); }
+.plugin-symbol-tinted { filter: var(--ds-glyph-filter); }
+.plugin-hero-card .plugin-hero-top { grid-template-columns: 72px minmax(0, 1fr) auto; grid-template-rows: auto auto; gap: var(--ds-space-8) var(--ds-space-16); }
+.plugin-hero-icon { grid-column: 1; grid-row: 1 / 3; align-self: start; width: 72px; height: 72px; display: grid; place-items: center; overflow: hidden; border-radius: var(--ds-radius-lg); background: var(--ds-surface-subtle); }
 .plugin-hero-icon img, .plugin-hero-icon .plugin-symbol { width: 72px; height: 72px; object-fit: contain; }
 .plugin-hero-icon .plugin-symbol { background: transparent; }
-.plugin-hero-icon .plugin-symbol-emoji { font-size: var(--xrb-font-size-4xl); }
+.plugin-hero-icon .plugin-symbol-emoji { font-size: var(--ds-font-size-4xl); }
 .plugin-identity { grid-column: 2; grid-row: 1; min-width: 0; }
-.plugin-hero-links { grid-column: 3; grid-row: 1; align-self: start; display: flex; align-items: center; gap: var(--xrb-space-4); }
+.plugin-hero-links { grid-column: 3; grid-row: 1; align-self: start; display: flex; align-items: center; gap: var(--ds-space-4); }
 .plugin-hero-settings svg { transform: translateY(1px); }
-.plugin-hero-actions { grid-column: 2 / 4; grid-row: 2; display: flex; align-items: center; flex-wrap: wrap; gap: var(--xrb-space-8) var(--xrb-space-16); }
+.plugin-hero-actions { grid-column: 2 / 4; grid-row: 2; display: flex; align-items: center; flex-wrap: wrap; gap: var(--ds-space-8) var(--ds-space-16); }
 .plugin-hero-actions .plugin-roles { margin-left: auto; justify-content: flex-end; }
 .plugin-toggle-action { height: 34px; }
-.plugin-roles { display: flex; flex-wrap: wrap; gap: var(--xrb-space-6); }
-.plugin-settings { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: var(--xrb-space-20) var(--xrb-space-24); width: 100%; }
-.plugin-setting { display: grid; min-width: 0; gap: var(--xrb-space-6); margin: 0; }
+.plugin-roles { display: flex; flex-wrap: wrap; gap: var(--ds-space-6); }
+.plugin-settings { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: var(--ds-space-20) var(--ds-space-24); width: 100%; }
+.plugin-setting { display: grid; min-width: 0; gap: var(--ds-space-6); margin: 0; }
 .plugin-setting-text, .plugin-setting-boolean { grid-column: 1 / -1; }
-.plugin-setting-boolean { display: flex; align-items: center; gap: var(--xrb-space-8); justify-self: start; }
+.plugin-setting-boolean { display: flex; align-items: center; gap: var(--ds-space-8); justify-self: start; }
 .plugin-setting-boolean input[type="checkbox"] { flex: none; margin: 0; }
 .plugin-settings .toggle { justify-self: start; }
-.plugin-description { margin: 0; font-size: var(--xrb-font-size-base); color: var(--xrb-text-secondary); line-height: var(--xrb-line-height-normal); }
-.plugin-sample-list { display: grid; gap: var(--xrb-space-10); }
-.plugin-sample { display: flex; align-items: center; gap: var(--xrb-space-20); padding: var(--xrb-space-16); border: 1px solid var(--xrb-border-default); border-radius: var(--xrb-radius-lg); background: var(--xrb-surface-subtle); }
+.plugin-description { margin: 0; font-size: var(--ds-font-size-base); color: var(--ds-text-secondary); line-height: var(--ds-line-height-normal); }
+.plugin-sample-list { display: grid; gap: var(--ds-space-10); }
+.plugin-sample { display: flex; align-items: center; gap: var(--ds-space-20); padding: var(--ds-space-16); border: 1px solid var(--ds-border-default); border-radius: var(--ds-radius-lg); background: var(--ds-surface-subtle); }
 .plugin-sample > div { min-width: 0; flex: 1; }
-.plugin-sample h3 { margin: 0; font-size: var(--xrb-font-size-base); }
-.plugin-sample .xrb-help { margin: var(--xrb-space-4) 0 0; }
+.plugin-sample h3 { margin: 0; font-size: var(--ds-font-size-base); }
+.plugin-sample .ds-help { margin: var(--ds-space-4) 0 0; }
 /* Until the first project list arrives the Apps dashboard keeps its layout but shows nothing (no reload flash). */
 #dashboard[data-loading] { visibility: hidden; }
-.nav-tabs.xrb-section-label { flex: none; }
+.nav-tabs.ds-section-label { flex: none; }
 /* Disabled plugins remain selectable so they can be re-enabled, but their tiles look inactive. */
 #plugin-nav .proj.plugin-disabled .text, #plugin-nav .proj.plugin-disabled img, #plugin-nav .proj.plugin-disabled .plugin-symbol,
-#settings-nav .proj.plugin-disabled .text, #settings-nav .proj.plugin-disabled img, #settings-nav .proj.plugin-disabled .plugin-symbol { opacity: var(--xrb-opacity-disabled); filter: grayscale(1); }
-#plugin-nav .proj.plugin-disabled.selected { background: var(--xrb-surface-subtle); }
-#plugin-sort { margin-inline: auto var(--xrb-edge-icon-pull); }
-#plugin-back:hover:not(:disabled) { border-bottom-color: transparent; color: var(--xrb-text-primary); }
-.hero-tag { display: flex; gap: var(--xrb-space-6); }
+#settings-nav .proj.plugin-disabled .text, #settings-nav .proj.plugin-disabled img, #settings-nav .proj.plugin-disabled .plugin-symbol { opacity: var(--ds-opacity-disabled); filter: grayscale(1); }
+#plugin-nav .proj.plugin-disabled.selected { background: var(--ds-surface-subtle); }
+#plugin-sort { margin-inline: auto var(--ds-edge-icon-pull); }
+#plugin-back:hover:not(:disabled) { border-bottom-color: transparent; color: var(--ds-text-primary); }
+.hero-tag { display: flex; gap: var(--ds-space-6); }
 
 /* ---- sections of the project list (xrb-panel.json): headings, drag & drop, new section */
-.sec { transition: background var(--xrb-duration-fast); }
+.sec { transition: background var(--ds-duration-fast); }
 .sec-head { cursor: default; }
 /* Keep the heading's line box. Let the input's padding and border extend into the gaps without moving the cards. */
-#projects .sec-head .xrb-name-editor { height: 1lh; }
-#projects .sec-head input { height: auto; text-transform: inherit; padding-block: var(--xrb-space-4); }
+#projects .sec-head .ds-name-editor { height: 1lh; }
+#projects .sec-head input { height: auto; text-transform: inherit; padding-block: var(--ds-space-4); }
 /* Leave room above the first or sticky heading so the scrollport doesn't clip the field. */
 #projects .nav-list:has(.sec-head input) { margin-top: -5px; padding-top: 5px; }
 /* Measure the constrained card independently of the unpinned layout, which scrolls with the page. */
-.project-sidebar-cap { position: absolute; inset: 0 auto auto 0; width: 0; height: var(--xrb-sidebar-cap); visibility: hidden; pointer-events: none; }
+.project-sidebar-cap { position: absolute; inset: 0 auto auto 0; width: 0; height: var(--ds-sidebar-cap); visibility: hidden; pointer-events: none; }
 #projects[data-project-footer-inline] { position: relative; top: auto; max-height: none; overflow: visible; }
 #projects[data-project-footer-inline] > .nav-list { overflow: visible; }
-#projects[data-project-footer-inline] :is(button, input) { scroll-margin-block: var(--xrb-workspace-sticky-top) var(--xrb-bottom-reserve, 0px); }
-.sec.drop-into { background: var(--xrb-interactive-subtle); }
-.sec.drop-into .empty-note { border-color: var(--xrb-interactive); color: var(--xrb-interactive); }
-.proj.dragging { opacity: var(--xrb-opacity-disabled); }
-.proj.drop-before { box-shadow: var(--xrb-shadow-drop-top); }
-.proj.drop-after { box-shadow: var(--xrb-shadow-drop-bottom); }
+#projects[data-project-footer-inline] :is(button, input) { scroll-margin-block: var(--ds-workspace-sticky-top) var(--ds-bottom-reserve, 0px); }
+.sec.drop-into { background: var(--ds-interactive-subtle); }
+.sec.drop-into .empty-note { border-color: var(--ds-interactive); color: var(--ds-interactive); }
+.proj.dragging { opacity: var(--ds-opacity-disabled); }
+.proj.drop-before { box-shadow: var(--ds-shadow-drop-top); }
+.proj.drop-after { box-shadow: var(--ds-shadow-drop-bottom); }
 
 /* Project colours (--c-*) are semantic tokens in design-system.css. */
 
 /* ---- icon studio: feature layout and loading state */
-.studio-msg { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--xrb-space-12); padding: var(--xrb-space-40); text-align: center; font-size: var(--xrb-font-size-base); color: var(--xrb-text-secondary); }
+.studio-msg { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--ds-space-12); padding: var(--ds-space-40); text-align: center; font-size: var(--ds-font-size-base); color: var(--ds-text-secondary); }
 .studio-msg[hidden] { display: none; }
-.studio-msg[data-kind="info"] { background: color-mix(in srgb, var(--xrb-surface-raised) 88%, transparent); color: var(--xrb-text-primary); line-height: var(--xrb-line-height-normal); }
-.studio-msg .xrb-spinner { display: none; }
-.studio-msg[data-kind="loading"] .xrb-spinner { display: block; }
+.studio-msg[data-kind="info"] { background: color-mix(in srgb, var(--ds-surface-raised) 88%, transparent); color: var(--ds-text-primary); line-height: var(--ds-line-height-normal); }
+.studio-msg .ds-spinner { display: none; }
+.studio-msg[data-kind="loading"] .ds-spinner { display: block; }
 /* The two preview labels share the first row, so both previews start level. */
-.studio-grid { display: grid; grid-template-columns: 512px 220px; column-gap: var(--xrb-space-20); row-gap: var(--xrb-space-10); align-items: end; margin-top: var(--xrb-space-2); }
+.studio-grid { display: grid; grid-template-columns: 512px 220px; column-gap: var(--ds-space-20); row-gap: var(--ds-space-10); align-items: end; margin-top: var(--ds-space-2); }
 .studio-grid > .studio-side { align-self: start; }
-.studio-thumb-label { margin: 0 0 var(--xrb-space-2); }
+.studio-thumb-label { margin: 0 0 var(--ds-space-2); }
 .studio-hint { text-align: center; }
 #studio-pause .play-icon { display: none; }
 #studio-pause[aria-pressed="true"] .play-icon { display: block; }
 #studio-pause[aria-pressed="true"] .pause-icon { display: none; }
 .studio-live.paused iframe { pointer-events: none; }
-.studio-msg button { margin-top: var(--xrb-space-4); }
+.studio-msg button { margin-top: var(--ds-space-4); }
 /* Status of each action (built …, last …) on the card's right edge */
 .actions .act .row > .state { margin-left: auto; }
 /* Start / Stop of the selected app in the top bar on every tab */
@@ -332,49 +332,49 @@ dialog.ask .log { max-height: 200px; }
 .run-dock { display: contents; }
 .run-dock[hidden] { display: none; }
 
-.publication-fields { display: flex; flex-direction: column; gap: var(--xrb-space-12); }
-.publication-block { margin-top: var(--xrb-space-16); padding-top: var(--xrb-space-16); border-top: 1px solid var(--xrb-border-default); }
-.publication-block .xrb-card-heading { margin-top: calc(-1 * var(--xrb-space-16)); }
-#build-settings.has-package .publication-fields { margin-top: var(--xrb-space-16); }
-#version-menu [data-version-bump] { display: flex; align-items: center; justify-content: space-between; gap: var(--xrb-space-24); }
-#version-menu .version-next { color: var(--xrb-text-secondary); font-variant-numeric: tabular-nums; }
+.publication-fields { display: flex; flex-direction: column; gap: var(--ds-space-12); }
+.publication-block { margin-top: var(--ds-space-16); padding-top: var(--ds-space-16); border-top: 1px solid var(--ds-border-default); }
+.publication-block .ds-card-heading { margin-top: calc(-1 * var(--ds-space-16)); }
+#build-settings.has-package .publication-fields { margin-top: var(--ds-space-16); }
+#version-menu [data-version-bump] { display: flex; align-items: center; justify-content: space-between; gap: var(--ds-space-24); }
+#version-menu .version-next { color: var(--ds-text-secondary); font-variant-numeric: tabular-nums; }
 /* A row-menu item that opens a submenu (Favicon) shows a chevron and keeps the open state while the submenu shows. */
-.menu .submenu-item { display: flex; align-items: center; justify-content: space-between; gap: var(--xrb-space-16); }
-.menu .submenu-item::after { content: ""; width: 6px; height: 6px; border: solid currentColor; border-width: 2px 2px 0 0; transform: rotate(45deg); opacity: var(--xrb-opacity-strong); }
-.menu .submenu-item[aria-expanded="true"] { background: var(--xrb-interactive-subtle); color: var(--xrb-interactive); }
-.publication-config { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--xrb-space-12); align-items: start; }
+.menu .submenu-item { display: flex; align-items: center; justify-content: space-between; gap: var(--ds-space-16); }
+.menu .submenu-item::after { content: ""; width: 6px; height: 6px; border: solid currentColor; border-width: 2px 2px 0 0; transform: rotate(45deg); opacity: var(--ds-opacity-strong); }
+.menu .submenu-item[aria-expanded="true"] { background: var(--ds-interactive-subtle); color: var(--ds-interactive); }
+.publication-config { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--ds-space-12); align-items: start; }
 .publication-config label { min-width: 0; }
 /* One row: Next version (draft, Patch/Minor/Major on its context menu) beside the verified Live version. */
-.publication-version { display: grid; grid-template-columns: minmax(145px, .85fr) minmax(145px, .85fr); gap: var(--xrb-space-12); align-items: end; }
+.publication-version { display: grid; grid-template-columns: minmax(145px, .85fr) minmax(145px, .85fr); gap: var(--ds-space-12); align-items: end; }
 .publication-version label { min-width: 0; }
 .publication-version input { width: 100%; }
-.publication-result { min-width: 0; padding: var(--xrb-space-12) var(--xrb-space-16); border: 1px solid var(--xrb-border-default); border-radius: var(--xrb-radius-md); background: var(--xrb-surface-subtle); }
-.publication-result.good { background: var(--xrb-success-subtle); border-color: color-mix(in srgb, var(--xrb-success) 45%, var(--xrb-border-default)); }
-.publication-result.good .publication-hero-link { color: var(--xrb-success); }
+.publication-result { min-width: 0; padding: var(--ds-space-12) var(--ds-space-16); border: 1px solid var(--ds-border-default); border-radius: var(--ds-radius-md); background: var(--ds-surface-subtle); }
+.publication-result.good { background: var(--ds-success-subtle); border-color: color-mix(in srgb, var(--ds-success) 45%, var(--ds-border-default)); }
+.publication-result.good .publication-hero-link { color: var(--ds-success); }
 /* Amber outline: what is missing before a publisher can be used; red outline: a failure. Text stays the normal colour. */
-.publication-result.warn { border-color: var(--xrb-warning); }
-.publication-result.error { border-color: var(--xrb-error); }
-.publication-result-text { display: block; color: var(--text); font-size: var(--xrb-font-size-md); line-height: var(--xrb-line-height-snug); overflow-wrap: anywhere; }
-.publication-result .publication-configure { display: inline-block; margin-top: var(--xrb-space-6); font-family: inherit; color: var(--xrb-interactive); font-size: var(--xrb-font-size-md); font-weight: var(--xrb-font-weight-semibold); text-decoration: none; }
+.publication-result.warn { border-color: var(--ds-warning); }
+.publication-result.error { border-color: var(--ds-error); }
+.publication-result-text { display: block; color: var(--text); font-size: var(--ds-font-size-md); line-height: var(--ds-line-height-snug); overflow-wrap: anywhere; }
+.publication-result .publication-configure { display: inline-block; margin-top: var(--ds-space-6); font-family: inherit; color: var(--ds-interactive); font-size: var(--ds-font-size-md); font-weight: var(--ds-font-weight-semibold); text-decoration: none; }
 .publication-result .publication-configure:hover, .publication-result .publication-configure:focus-visible { text-decoration: underline; text-underline-offset: 3px; outline: none; }
-.publication-result-head { display: flex; align-items: center; justify-content: space-between; gap: var(--xrb-space-12); margin-bottom: var(--xrb-space-10); color: var(--text); font-size: var(--xrb-font-size-sm); font-weight: var(--xrb-font-weight-bold); }
-.publication-result > a { display: block; min-width: 0; overflow: hidden; color: var(--xrb-interactive); font-family: var(--font-mono); font-size: var(--xrb-font-size-sm); font-weight: var(--xrb-font-weight-semibold); text-decoration: none; text-overflow: ellipsis; white-space: nowrap; }
+.publication-result-head { display: flex; align-items: center; justify-content: space-between; gap: var(--ds-space-12); margin-bottom: var(--ds-space-10); color: var(--text); font-size: var(--ds-font-size-sm); font-weight: var(--ds-font-weight-bold); }
+.publication-result > a { display: block; min-width: 0; overflow: hidden; color: var(--ds-interactive); font-family: var(--font-mono); font-size: var(--ds-font-size-sm); font-weight: var(--ds-font-weight-semibold); text-decoration: none; text-overflow: ellipsis; white-space: nowrap; }
 .publication-result > a:hover, .publication-result > a:focus-visible { text-decoration: underline; text-underline-offset: 3px; outline: none; }
 
 /* The element React draws the Settings and App cards into adds no box: the cards stay children of the form it holds. */
 .settings-host { display: contents; }
 /* The Settings card shares the Plugins card header: a full-width divider under the title. */
 /* Content starts one card padding (16px: the 12px card gap + 4px) below the divider, matching the bottom padding. */
-#component-settings > .card > .settings-owner-heading { margin-bottom: var(--xrb-space-4); }
-#component-settings-title, #app-settings-title { padding-inline: var(--xrb-tab-label-inset); }
+#component-settings > .card > .settings-owner-heading { margin-bottom: var(--ds-space-4); }
+#component-settings-title, #app-settings-title { padding-inline: var(--ds-tab-label-inset); }
 /* The chevron's visible edge lines up with the workflow card's folder/settings icons and the Debug switch (19px from the card edge). */
-.component-settings-card .card-collapse { margin-left: auto; margin-inline-end: var(--xrb-edge-icon-pull); }
+.component-settings-card .card-collapse { margin-left: auto; margin-inline-end: var(--ds-edge-icon-pull); }
 /* A collapsible section (Settings, the builds list): its header's chevron points up while the section is folded. */
 [data-collapsible][data-collapsed] > [data-collapse-heading] .card-chevron::after { transform: translateY(1px) rotate(-135deg); }
 /* Compact Settings: the section tabs fill the header row up to the chevron, like the RUN / PUBLISH / BUILD tabs; only
    the selected section shows, without its own heading text (the tab names it) or a divider above it. */
 .component-settings-card { position: relative; }
-/* The list is the shared .xrb-tabs component as is (underline on the header's bottom border); only its placement in
+/* The list is the shared .ds-tabs component as is (underline on the header's bottom border); only its placement in
    the row changes: it fills the space up to the selected section's gear and the chevron. */
 .component-settings-card > .settings-owner-heading > .settings-section-tabs { flex: 1 1 auto; min-width: 0; height: auto; align-self: stretch; margin: 0 36px 0 0; padding: 0; border: 0; }
 .settings-section-tabs[hidden], .component-settings-group[hidden] { display: none; }
@@ -384,55 +384,55 @@ dialog.ask .log { max-height: 200px; }
 .component-settings-card[data-collapsed] .component-settings-group > .component-settings-heading { display: contents; }
 .settings-owner-heading > [data-section-heading-action] { display: flex; margin-inline-start: auto; }
 .settings-owner-heading:has(> [data-section-heading-action]) > :is(.run-presets-menu, .run-presets, .card-collapse) { margin-left: 0; }
-.component-settings-card[data-collapsed] .component-settings-group > .component-settings-heading > .xrb-icon-button { position: absolute; top: calc((43px - 28px) / 2); right: calc(var(--card-inline) + var(--xrb-edge-icon-pull) + 28px + 8px); margin: 0; }
+.component-settings-card[data-collapsed] .component-settings-group > .component-settings-heading > .ds-icon-button { position: absolute; top: calc((43px - 28px) / 2); right: calc(var(--card-inline) + var(--ds-edge-icon-pull) + 28px + 8px); margin: 0; }
 /* With the Run presets icon before the chevron, a section's gear (Hands) moves one more icon to the left. */
-.component-settings-card[data-collapsed]:has(.settings-owner-heading > .run-presets-menu) .component-settings-group > .component-settings-heading > .xrb-icon-button { right: calc(var(--card-inline) + var(--xrb-edge-icon-pull) + 2 * (28px + 8px)); }
+.component-settings-card[data-collapsed]:has(.settings-owner-heading > .run-presets-menu) .component-settings-group > .component-settings-heading > .ds-icon-button { right: calc(var(--card-inline) + var(--ds-edge-icon-pull) + 2 * (28px + 8px)); }
 .component-settings-card[data-collapsed]:has(.settings-owner-heading > .run-presets-menu) > .settings-owner-heading:has(~ #settings-sections > .component-settings-group:not([hidden]) > .component-settings-heading) > .settings-section-tabs { margin-right: 44px; }
-.run-debug-heading.xrb-card-heading { height: auto; min-height: 28px !important; margin-top: calc(var(--xrb-space-stack) - 16px); padding-block: 0; }
+.run-debug-heading.ds-card-heading { height: auto; min-height: 28px !important; margin-top: calc(var(--ds-space-stack) - 16px); padding-block: 0; }
 
 /* Component colour settings: the Hands colour swatch (24px, colour only; hover adds the shared 1px field line inside
    the box, so nothing shifts), centred on a row as tall as a dropdown beside it. */
 /* The control keeps its full column width; the status sits just outside it, in the grid's free neighbouring space. */
 /* A dropdown's status beside it (the RUN value chips, the Hands preset's readiness): one line, vertically centred on the
    dropdown box, so the row is the dropdown's height. */
-.field-with-status { display: grid; grid-template-columns: 100% max-content; align-items: center; column-gap: var(--xrb-space-16); min-width: 0; }
+.field-with-status { display: grid; grid-template-columns: 100% max-content; align-items: center; column-gap: var(--ds-space-16); min-width: 0; }
 .field-with-status > .dropdown { min-width: 0; }
-.component-color-row { display: flex; align-items: center; gap: var(--xrb-space-12); min-height: 36px; }
-.component-color-row button.xrb-swatch.component-color { width: 24px; height: 24px; border: 3px solid var(--xrb-surface-subtle); background-clip: padding-box; box-shadow: none; transform: none; }
+.component-color-row { display: flex; align-items: center; gap: var(--ds-space-12); min-height: 36px; }
+.component-color-row button.ds-swatch.component-color { width: 24px; height: 24px; border: 3px solid var(--ds-surface-subtle); background-clip: padding-box; box-shadow: none; transform: none; }
 /* Like a dropdown: its fill (surface-2) always around the colour, and on hover the same hover line at the edge. */
-.component-color-row button.xrb-swatch.component-color:hover:not(:disabled) { transform: none; border-color: var(--xrb-surface-subtle); outline: 1px solid var(--xrb-border-hover); outline-offset: -1px; }
-.component-color-row button.xrb-swatch.component-color:focus-visible { transform: none; outline: 2px solid var(--xrb-interactive); outline-offset: -2px; }
+.component-color-row button.ds-swatch.component-color:hover:not(:disabled) { transform: none; border-color: var(--ds-surface-subtle); outline: 1px solid var(--ds-border-hover); outline-offset: -1px; }
+.component-color-row button.ds-swatch.component-color:focus-visible { transform: none; outline: 2px solid var(--ds-interactive); outline-offset: -2px; }
 
 /* A settings group heading with an action at its end (Hands: open the Hands module). */
-.component-settings-heading { display: flex; align-items: center; gap: var(--xrb-space-8); }
+.component-settings-heading { display: flex; align-items: center; gap: var(--ds-space-8); }
 /* The row keeps the heading's own height (and so the standard spacing above it); the icon overhangs vertically. */
 .component-settings-heading > h2 { margin: 0; }
-.component-settings-heading > .xrb-icon-button { margin: calc(-1 * var(--xrb-space-8)) var(--xrb-edge-icon-pull) calc(-1 * var(--xrb-space-8)) auto; }
+.component-settings-heading > .ds-icon-button { margin: calc(-1 * var(--ds-space-8)) var(--ds-edge-icon-pull) calc(-1 * var(--ds-space-8)) auto; }
 
 /* Hands adjustments dialog: a fixed size; the title and tabs stay put, only the tab content scrolls, with its
    scrollbar at the dialog's right edge. Its top edge stays put, so the tabs never move under the pointer. */
 .hands-adjust-dialog, .debug-overlay-dialog { width: min(420px, calc(100vw - 32px)); margin: auto; flex-direction: column; }
 /* Header like the progress dialogs: the plugin icon, the title and a muted subheader (the Hands preset, or Overlay). */
-.hands-adjust-dialog .hands-adjust-header, .debug-overlay-dialog .debug-overlay-header { align-items: center; gap: var(--xrb-space-16); }
+.hands-adjust-dialog .hands-adjust-header, .debug-overlay-dialog .debug-overlay-header { align-items: center; gap: var(--ds-space-16); }
 .hands-adjust-dialog .hands-adjust-icon, .debug-overlay-dialog .debug-overlay-icon { display: grid; place-items: center; flex: none; }
 /* The plugin glyph alone, like the progress dialogs' status icon: no tile behind it. */
 .hands-adjust-dialog .hands-adjust-icon .plugin-symbol, .debug-overlay-dialog .debug-overlay-icon .plugin-symbol { width: 32px; height: 32px; background: transparent; }
-.hands-adjust-dialog .hands-adjust-icon .plugin-symbol-emoji, .debug-overlay-dialog .debug-overlay-icon .plugin-symbol-emoji { font-size: var(--xrb-font-size-3xl); }
+.hands-adjust-dialog .hands-adjust-icon .plugin-symbol-emoji, .debug-overlay-dialog .debug-overlay-icon .plugin-symbol-emoji { font-size: var(--ds-font-size-3xl); }
 /* The close button stays in the top corner, level with the title, however tall the header is. */
-.hands-adjust-dialog .hands-adjust-header > .xrb-dialog-close-corner, .debug-overlay-dialog .debug-overlay-header > .xrb-dialog-close-corner { align-self: flex-start; margin-top: -7px; }
+.hands-adjust-dialog .hands-adjust-header > .ds-dialog-close-corner, .debug-overlay-dialog .debug-overlay-header > .ds-dialog-close-corner { align-self: flex-start; margin-top: -7px; }
 .hands-adjust-dialog .hands-adjust-heading, .debug-overlay-dialog .debug-overlay-heading { flex: 1 1 auto; min-width: 0; }
 .hands-adjust-dialog .hands-adjust-heading h3, .hands-adjust-dialog .hands-adjust-heading p, .debug-overlay-dialog .debug-overlay-heading h3, .debug-overlay-dialog .debug-overlay-heading p { margin: 0; }
-.hands-adjust-dialog .hands-adjust-heading p, .debug-overlay-dialog .debug-overlay-heading p { margin-top: var(--xrb-space-4); }
+.hands-adjust-dialog .hands-adjust-heading p, .debug-overlay-dialog .debug-overlay-heading p { margin-top: var(--ds-space-4); }
 .hands-adjust-dialog[open], .debug-overlay-dialog[open] { display: flex; }
 /* The Debug overlay dialog holds only the Overlay settings, so it is as tall as they are; a spinner stands in while they load. */
-.debug-overlay-dialog .debug-overlay-body { position: relative; min-height: 120px; margin-top: var(--xrb-space-20); }
+.debug-overlay-dialog .debug-overlay-body { position: relative; min-height: 120px; margin-top: var(--ds-space-20); }
 .debug-overlay-dialog .debug-overlay-spinner { position: absolute; left: calc(50% - 14px); top: calc(50% - 14px); display: none; }
 .debug-overlay-dialog .debug-overlay-body.is-loading .debug-overlay-spinner { display: block; }
 .debug-overlay-dialog .debug-overlay-body.is-loading #debug-overlay-dialog-root { visibility: hidden; }
-.hands-adjust-dialog .hands-adjust-body { display: flex; flex-direction: column; height: min(46vh, 420px); min-height: 0; margin: var(--xrb-space-8) calc(-1 * var(--xrb-space-20)) calc(-1 * var(--xrb-space-20)) 0; }
-.hands-adjust-dialog .hands-adjustment-tabs { flex: none; margin: var(--xrb-space-12) var(--xrb-space-20) 0 0; padding-inline: 0; }
+.hands-adjust-dialog .hands-adjust-body { display: flex; flex-direction: column; height: min(46vh, 420px); min-height: 0; margin: var(--ds-space-8) calc(-1 * var(--ds-space-20)) calc(-1 * var(--ds-space-20)) 0; }
+.hands-adjust-dialog .hands-adjustment-tabs { flex: none; margin: var(--ds-space-12) var(--ds-space-20) 0 0; padding-inline: 0; }
 /* 6px of inline room keeps focus rings (2px ring, 2px offset, antialiasing) inside the scroll clip; the negative margin keeps alignment. */
-.hands-adjust-dialog #hands-adjust-root { flex: 1; min-height: 0; overflow: hidden auto; margin-left: calc(-1 * var(--xrb-space-6)); padding: var(--xrb-space-16) var(--xrb-space-20) var(--xrb-space-20) var(--xrb-space-6); }
+.hands-adjust-dialog #hands-adjust-root { flex: 1; min-height: 0; overflow: hidden auto; margin-left: calc(-1 * var(--ds-space-6)); padding: var(--ds-space-16) var(--ds-space-20) var(--ds-space-20) var(--ds-space-6); }
 /* The dialog adjusts the preset's existing mesh layer; adding or removing layers stays on the Hands page. */
 /* Loading: one spinner where the content goes, the content revealed whole once every value is in. */
 .hands-adjust-dialog .hands-adjust-body { position: relative; }
@@ -446,85 +446,85 @@ dialog.ask .log { max-height: 200px; }
    field and slider) fills the second column. Row 2, only for a cursor with options of its own (Ring's Dot), starts under
    Cursor. The preview is the cursor alone on the panel's surface, whole, centred on the dropdown's row by an empty label
    line, centred in its slot and sized by Scale about that centre. Auto shows the cursor it resolves to, with no caption. */
-.cursor-first { display: flex; align-items: flex-start; gap: var(--xrb-space-12); min-width: 0; }
-.cursor-first > .xrb-field-label:first-child { flex: 1 1 0; min-width: 0; }
-.cursor-preview-field { flex: 0 0 var(--xrb-select-h); }
-.cursor-preview { display: flex; align-items: center; justify-content: center; height: var(--xrb-select-h); pointer-events: none; }
-.cursor-preview-mark { display: flex; align-items: center; justify-content: center; flex: 0 0 var(--xrb-select-h); height: var(--xrb-select-h); }
+.cursor-first { display: flex; align-items: flex-start; gap: var(--ds-space-12); min-width: 0; }
+.cursor-first > .ds-field-label:first-child { flex: 1 1 0; min-width: 0; }
+.cursor-preview-field { flex: 0 0 var(--ds-select-h); }
+.cursor-preview { display: flex; align-items: center; justify-content: center; height: var(--ds-select-h); pointer-events: none; }
+.cursor-preview-mark { display: flex; align-items: center; justify-content: center; flex: 0 0 var(--ds-select-h); height: var(--ds-select-h); }
 .cursor-preview img { display: block; flex: 0 0 auto; width: auto; }
-.cursor-options { grid-column: 1 / -1; display: flex; align-items: flex-start; gap: var(--xrb-space-16); min-width: 0; }
+.cursor-options { grid-column: 1 / -1; display: flex; align-items: flex-start; gap: var(--ds-space-16); min-width: 0; }
 .app-own-settings { container-type: inline-size; }
 @container (max-width: 500px) {
   .settings-grid > :has(.app-setting-range-row) { grid-column: 1 / -1; }
 }
 
 /* Run presets: the one sliders icon in Settings' header, directly before its chevron, on every workflow tab. */
-.settings-owner-heading > .run-presets-menu, .settings-owner-heading > .run-presets { display: flex; flex: none; align-items: center; margin-left: auto; font-size: var(--xrb-font-size-md); font-weight: var(--xrb-font-weight-regular); letter-spacing: normal; text-transform: none; }
+.settings-owner-heading > .run-presets-menu, .settings-owner-heading > .run-presets { display: flex; flex: none; align-items: center; margin-left: auto; font-size: var(--ds-font-size-md); font-weight: var(--ds-font-weight-regular); letter-spacing: normal; text-transform: none; }
 .settings-owner-heading > .run-presets:empty { display: none; }
 .component-settings-card .run-presets-menu + .card-collapse { margin-left: 0; }
-.settings-owner-heading:has(> .run-presets-menu) > .settings-section-tabs { margin-right: var(--xrb-space-8); }
+.settings-owner-heading:has(> .run-presets-menu) > .settings-section-tabs { margin-right: var(--ds-space-8); }
 /* Compact tabs scroll sideways. Include the heading divider in the scrollport so it cannot clip the underline. */
 .component-settings-card > .settings-owner-heading > .settings-section-tabs {
   overflow-x: auto; scrollbar-width: none;
-  margin-bottom: calc(-1 * var(--xrb-tab-underline-h)); padding-bottom: var(--xrb-tab-underline-h);
-  --xrb-tab-underline-bottom: 0px;
+  margin-bottom: calc(-1 * var(--ds-tab-underline-h)); padding-bottom: var(--ds-tab-underline-h);
+  --ds-tab-underline-bottom: 0px;
 }
-.settings-section-tabs > .xrb-tab { flex: none; }
+.settings-section-tabs > .ds-tab { flex: none; }
 .settings-section-tabs > [draggable="true"] { cursor: pointer; }
-.settings-section-tabs > .xrb-tab-dragging { cursor: grabbing; }
+.settings-section-tabs > .ds-tab-dragging { cursor: grabbing; }
 /* APPLICATION folds like Runtime: folded, its section tabs fill the header row up to the chevron and only the selected
    section shows, without its heading (the tab names it) or a divider above it. It has no section gear to leave room for. */
-.app-settings-card .card-collapse { margin-left: auto; margin-inline-end: var(--xrb-edge-icon-pull); }
+.app-settings-card .card-collapse { margin-left: auto; margin-inline-end: var(--ds-edge-icon-pull); }
 .app-settings-card > .settings-owner-heading > .app-section-tabs {
   flex: 1 1 auto; min-width: 0; height: auto; align-self: stretch; border: 0; overflow-x: auto; scrollbar-width: none;
-  margin: 0 0 calc(-1 * var(--xrb-tab-underline-h)); padding: 0 0 var(--xrb-tab-underline-h); --xrb-tab-underline-bottom: 0px;
+  margin: 0 0 calc(-1 * var(--ds-tab-underline-h)); padding: 0 0 var(--ds-tab-underline-h); --ds-tab-underline-bottom: 0px;
 }
 /* The sections' wrapper spaces them as the card spaces its children, so a divider keeps the insets it had as a card child. */
-#app-sections { display: flex; flex-direction: column; gap: var(--xrb-space-stack); min-width: 0; }
+#app-sections { display: flex; flex-direction: column; gap: var(--ds-space-stack); min-width: 0; }
 .app-section-tabs[hidden], .app-settings-group[hidden] { display: none; }
-.app-section-tabs > .xrb-tab { flex: none; }
+.app-section-tabs > .ds-tab { flex: none; }
 .app-section-tabs > [draggable="true"] { cursor: pointer; }
-.app-section-tabs > .xrb-tab-dragging { cursor: grabbing; }
+.app-section-tabs > .ds-tab-dragging { cursor: grabbing; }
 .app-settings-card[data-collapsed] #app-sections > .app-settings-group { margin-top: 0; padding-top: 0; border-top: 0; }
 .app-settings-card[data-collapsed] .app-settings-group > h3 { display: none; }
 /* APP's parts: the app's own settings, each exposed library (UI Kit) and the controllers, under small headings. */
-.settings-subgroup { display: grid; gap: var(--xrb-space-stack); min-width: 0; }
-.settings-subgroup > h3.xrb-section-label { height: auto; margin: 0; padding: 0; border-bottom: 0; background: transparent; }
+.settings-subgroup { display: grid; gap: var(--ds-space-stack); min-width: 0; }
+.settings-subgroup > h3.ds-section-label { height: auto; margin: 0; padding: 0; border-bottom: 0; background: transparent; }
 /* The LEFT and RIGHT headers of Controllers are plain section titles, as UPSCALER is, not the band a section label draws. */
-.controller-settings-group > h4.xrb-section-label { height: auto; margin: 0; padding: 0; border-bottom: 0; background: transparent; }
+.controller-settings-group > h4.ds-section-label { height: auto; margin: 0; padding: 0; border-bottom: 0; background: transparent; }
 .governor-stepper { display: block; min-width: 0; }
 .settings-empty { margin: 0; }
-.controller-settings-group > .xrb-controller-map { grid-template-columns: minmax(0, 1fr); }
-.controller-settings-group .xrb-controller-half,
-.controller-settings-group .xrb-controller-half[data-hand="right"] { grid-template-areas: "callouts figure"; }
-.controller-settings-group .xrb-controller-map.is-lineless .xrb-controller-half { grid-template-columns: minmax(0, 1fr); grid-template-areas: "figure" "callouts"; }
+.controller-settings-group > .ds-controller-map { grid-template-columns: minmax(0, 1fr); }
+.controller-settings-group .ds-controller-half,
+.controller-settings-group .ds-controller-half[data-hand="right"] { grid-template-areas: "callouts figure"; }
+.controller-settings-group .ds-controller-map.is-lineless .ds-controller-half { grid-template-columns: minmax(0, 1fr); grid-template-areas: "figure" "callouts"; }
 /* A dialog action under way: a small spinner before its progress label (ask busyLabel). */
-#ask-ok[aria-busy="true"] { display: inline-flex; align-items: center; gap: var(--xrb-space-8); }
-#ask-ok[aria-busy="true"]::before { content: ""; width: 12px; height: 12px; box-sizing: border-box; border: 2px solid color-mix(in srgb, currentColor 35%, transparent); border-top-color: currentColor; border-radius: var(--xrb-radius-round); animation: xrb-spin var(--xrb-duration-spin) linear infinite; }
+#ask-ok[aria-busy="true"] { display: inline-flex; align-items: center; gap: var(--ds-space-8); }
+#ask-ok[aria-busy="true"]::before { content: ""; width: 12px; height: 12px; box-sizing: border-box; border: 2px solid color-mix(in srgb, currentColor 35%, transparent); border-top-color: currentColor; border-radius: var(--ds-radius-round); animation: ds-spin var(--ds-duration-spin) linear infinite; }
 
 /* These rules name the Settings and Apps pages' own classes. */
-.empty-note.app-error { color: var(--xrb-error); background: var(--xrb-error-subtle); border-color: var(--xrb-error); }
+.empty-note.app-error { color: var(--ds-error); background: var(--ds-error-subtle); border-color: var(--ds-error); }
 /* Headset Run: whether the Quest is connected follows the Headset tab on its line. */
-.platform-line { display: flex; flex-wrap: wrap; align-items: center; gap: var(--xrb-space-8); min-width: 0; }
+.platform-line { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ds-space-8); min-width: 0; }
 
 /* ---- Settings > Agents: Key storage and provider cards, shaped like a Hands layer card. */
-.agents-section { display: grid; gap: var(--xrb-space-stack); min-width: 0; }
-.agents-section > .agents-group-title { margin: var(--xrb-space-6) 0 calc(-1 * var(--xrb-space-2)); }
-.agents-layer { display: grid; gap: var(--xrb-space-12); padding: var(--xrb-space-12); border: 1px solid var(--xrb-border-default); border-radius: var(--xrb-radius-lg); min-width: 0; }
-.agents-layer-header { display: flex; align-items: center; gap: var(--xrb-space-8) var(--xrb-space-12); min-width: 0; }
-.agents-layer-header > strong { flex: 1 1 0; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: var(--xrb-font-size-sm); font-weight: var(--xrb-font-weight-semibold); text-transform: uppercase; letter-spacing: .06em; color: var(--xrb-text-secondary); }
+.agents-section { display: grid; gap: var(--ds-space-stack); min-width: 0; }
+.agents-section > .agents-group-title { margin: var(--ds-space-6) 0 calc(-1 * var(--ds-space-2)); }
+.agents-layer { display: grid; gap: var(--ds-space-12); padding: var(--ds-space-12); border: 1px solid var(--ds-border-default); border-radius: var(--ds-radius-lg); min-width: 0; }
+.agents-layer-header { display: flex; align-items: center; gap: var(--ds-space-8) var(--ds-space-12); min-width: 0; }
+.agents-layer-header > strong { flex: 1 1 0; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: var(--ds-font-size-sm); font-weight: var(--ds-font-weight-semibold); text-transform: uppercase; letter-spacing: .06em; color: var(--ds-text-secondary); }
 .agents-layer-header > .spacer { display: none; }
 .agents-layer-header > :not(strong) { flex: none; }
-.agents-layer-header > button.agents-layer-collapse { margin: calc(-1 * var(--xrb-space-4)) calc(-1 * var(--xrb-space-8)) calc(-1 * var(--xrb-space-4)) calc(-1 * var(--xrb-space-6)); }
+.agents-layer-header > button.agents-layer-collapse { margin: calc(-1 * var(--ds-space-4)) calc(-1 * var(--ds-space-8)) calc(-1 * var(--ds-space-4)) calc(-1 * var(--ds-space-6)); }
 .agents-layer[data-collapsed] .agents-layer-collapse .card-chevron::after { transform: translateY(1px) rotate(-135deg); }
 .agents-layer-switch { margin: 0; gap: 0; }
-.agents-layer-body { display: grid; gap: var(--xrb-space-stack); min-width: 0; }
-.agents-buttons { display: flex; gap: var(--xrb-space-8); flex-wrap: wrap; }
+.agents-layer-body { display: grid; gap: var(--ds-space-stack); min-width: 0; }
+.agents-buttons { display: flex; gap: var(--ds-space-8); flex-wrap: wrap; }
 .agents-fields { min-width: 0; }
-.agents-devices { display: grid; gap: var(--xrb-space-8); margin: 0; padding: 0; list-style: none; }
-.agents-device { display: flex; align-items: center; gap: var(--xrb-space-8) var(--xrb-space-12); flex-wrap: wrap; padding: var(--xrb-space-8) 0; border-top: 1px solid var(--xrb-border-default); }
+.agents-devices { display: grid; gap: var(--ds-space-8); margin: 0; padding: 0; list-style: none; }
+.agents-device { display: flex; align-items: center; gap: var(--ds-space-8) var(--ds-space-12); flex-wrap: wrap; padding: var(--ds-space-8) 0; border-top: 1px solid var(--ds-border-default); }
 .agents-device > .settings-account-text { flex: 1 1 14rem; min-width: 0; }
 .agents-key-dialog { width: min(520px, calc(100vw - 32px)); }
-.agents-key-form { display: grid; gap: var(--xrb-space-stack); }
-.agents-key-input { display: flex; gap: var(--xrb-space-8); align-items: center; }
+.agents-key-form { display: grid; gap: var(--ds-space-stack); }
+.agents-key-input { display: flex; gap: var(--ds-space-8); align-items: center; }
 .agents-key-input > input { flex: 1 1 auto; min-width: 0; }

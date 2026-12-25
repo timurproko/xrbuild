@@ -58,7 +58,7 @@ test('the Run, Build and Publish tabs draw their fields, action row and lists wi
 
     await open(browser, base, 'build-error');
     assert.equal(await evaluate(`document.querySelector('#act-version').getAttribute('aria-invalid')`), 'true');
-    assert.equal(await evaluate(`document.querySelector('#act-version').closest('label').querySelector('.xrb-help.field-error').textContent`), 'Version must be a number like 1.2.3.');
+    assert.equal(await evaluate(`document.querySelector('#act-version').closest('label').querySelector('.ds-help.field-error').textContent`), 'Version must be a number like 1.2.3.');
 
     await open(browser, base, 'publish');
     assert.equal(await evaluate(`document.querySelector('#build-settings [name="publication.publisher"]').value`), 'alpha');
@@ -84,8 +84,8 @@ test('a card locked by a running app keeps its content visible but unusable, one
     await open(browser, base, 'locked-run');
     assert.equal(await evaluate(`document.querySelector('.project-surface-content').inert`), true);
     assert.equal(await evaluate(`document.querySelector('.project-surface-content').hasAttribute('data-locked-by-run')`), true);
-    assert.equal(await evaluate(`document.querySelector('.project-surface-content > fieldset.xrb-locked-group').disabled`), true);
-    assert.equal(await evaluate(`document.querySelector('.project-surface-content').getAttribute('data-xrb-tooltip-title')`), 'Stop the running app to publish or build');
+    assert.equal(await evaluate(`document.querySelector('.project-surface-content > fieldset.ds-locked-group').disabled`), true);
+    assert.equal(await evaluate(`document.querySelector('.project-surface-content').getAttribute('data-ds-tooltip-title')`), 'Stop the running app to publish or build');
     assert.equal(await evaluate(`!!document.querySelector('#act-package')`), true, 'the content stays visible');
 
     // A pending rebuild never replaces the tab with a lock: the fields and the Builds list stay usable, only Build waits.

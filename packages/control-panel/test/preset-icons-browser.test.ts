@@ -37,10 +37,10 @@ test('every presets icon opens its menu on a real click', { skip: !process.env.X
     const opens = async (slot: string, where: string, shown?: () => Promise<void>) => {
       await press(`${slot} [data-presets-button]`);
       // Require a visible hit target, not a menu covered by another surface.
-      await wait(`(()=>{const m=document.querySelector(${JSON.stringify(`${slot} .xrb-preset-menu`)});if(!m||m.hidden)return false;const r=m.getBoundingClientRect();return r.height>0&&document.elementFromPoint(r.x+r.width/2,r.y+Math.min(12,r.height/2))?.closest('.xrb-preset-menu')===m&&/Save preset/.test(m.textContent)})()`, `${where}: the presets menu opens on a click`);
+      await wait(`(()=>{const m=document.querySelector(${JSON.stringify(`${slot} .ds-preset-menu`)});if(!m||m.hidden)return false;const r=m.getBoundingClientRect();return r.height>0&&document.elementFromPoint(r.x+r.width/2,r.y+Math.min(12,r.height/2))?.closest('.ds-preset-menu')===m&&/Save preset/.test(m.textContent)})()`, `${where}: the presets menu opens on a click`);
       await shown?.();
       await press(`${slot} [data-presets-button]`);
-      await wait(`document.querySelector(${JSON.stringify(`${slot} .xrb-preset-menu`)})?.hidden !== false`, `${where}: a second click closes the menu`);
+      await wait(`document.querySelector(${JSON.stringify(`${slot} .ds-preset-menu`)})?.hidden !== false`, `${where}: a second click closes the menu`);
     };
     await navigate(`${server.url}?project=sample`, `!!document.querySelector('[data-id="sample"]')`);
     await evaluate(`document.querySelector('[data-id="sample"]').click()`);
@@ -58,7 +58,7 @@ test('every presets icon opens its menu on a real click', { skip: !process.env.X
     }
     const handsSlot = '.hands-adjust-dialog[open] .hands-adjust-presets';
     const handsButton = `${handsSlot} [data-presets-button]`;
-    const handsMenu = `${handsSlot} .xrb-preset-menu`;
+    const handsMenu = `${handsSlot} .ds-preset-menu`;
     const captureHands = async (name: string) => {
       const proof = process.env.XRB_PROOF_DIR;
       if (!proof) return;

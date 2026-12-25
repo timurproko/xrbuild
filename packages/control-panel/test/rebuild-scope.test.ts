@@ -29,7 +29,7 @@ const PACKAGES: InputPackage[] = [
   { name: '@app-runtime/launcher', relative: 'projects/core/launcher', dependencies: ['@app/runtime', '@app/ui-components'] },
   { name: '@app-runtime/hello-cube', relative: 'projects/archive/hello-cube', dependencies: ['@app/runtime'] },
   { name: '@xr-build/headset-pack', relative: 'plugins/platform-headset/packager', dependencies: [] },
-  { name: 'xrb-publisher', relative: 'plugins/publisher-webxr', dependencies: [] },
+  { name: 'ds-publisher', relative: 'plugins/publisher-webxr', dependencies: [] },
 ];
 
 async function fixture(t: TestContext) {
@@ -95,7 +95,7 @@ test('a build recipe file changes the whole fingerprint only: per-package finger
 
 test('components follow plugin packages and the shared part; an app follows its own package', async t => {
   const f = await fixture(t), before = await f.read();
-  assert.deepEqual(componentPackages(PACKAGES).map(pkg => pkg.name), ['@xr-build/headset-pack', 'xrb-publisher']);
+  assert.deepEqual(componentPackages(PACKAGES).map(pkg => pkg.name), ['@xr-build/headset-pack', 'ds-publisher']);
   await f.append('embedded/projects/core/launcher/src/main.ts');
   const app = await f.read();
   assert.equal(componentFingerprint(app, PACKAGES), componentFingerprint(before, PACKAGES), 'an app change leaves components current');
@@ -107,8 +107,8 @@ test('components follow plugin packages and the shared part; an app follows its 
   assert.notEqual(componentFingerprint(plugin, PACKAGES), componentFingerprint(app, PACKAGES), 'a plugin change makes components stale');
   for (const relative of ['projects/core/launcher', 'projects/archive/hello-cube', 'projects/core/ui-kit']) assert.equal(packageFingerprint(plugin, PACKAGES, relative), packageFingerprint(app, PACKAGES, relative), relative);
   // A plugin package that depends on an app package is rebuilt with it.
-  const linked = PACKAGES.map(pkg => pkg.name === 'xrb-publisher' ? { ...pkg, dependencies: ['@app/ui-components'] } : pkg);
-  assert.deepEqual(componentPackages(linked).map(pkg => pkg.name), ['@app/runtime', '@app/ui-components', '@xr-build/headset-pack', 'xrb-publisher']);
+  const linked = PACKAGES.map(pkg => pkg.name === 'ds-publisher' ? { ...pkg, dependencies: ['@app/ui-components'] } : pkg);
+  assert.deepEqual(componentPackages(linked).map(pkg => pkg.name), ['@app/runtime', '@app/ui-components', '@xr-build/headset-pack', 'ds-publisher']);
 });
 
 test('whole scope reproduces the one fingerprint of before for every package, the components and the shared part', async t => {

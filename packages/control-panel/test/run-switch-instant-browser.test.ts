@@ -58,7 +58,7 @@ test('Hand ray flips instantly on every quick press while saves are held, and a 
 
     await evaluate(`window.__fail=true;document.querySelector('#act-headset-handRay').click()`);
     assert.equal((await state()).checked, false, 'the press shows at once');
-    await until(`document.querySelector('#act-headset-handRay').checked===true && [...document.querySelectorAll('.xrb-toast, [role="status"], [role="alert"]')].some(e=>/Not saved/.test(e.textContent))`);
+    await until(`document.querySelector('#act-headset-handRay').checked===true && [...document.querySelectorAll('.ds-toast, [role="status"], [role="alert"]')].some(e=>/Not saved/.test(e.textContent))`);
     assert.equal((await state()).chips, 0, 'no chip summary returns');
   });
 });

@@ -16,13 +16,13 @@ function SidebarHead({ search, onOpen, onClose, onSearch, onSubmit }: {
   search: string | null; onOpen(): void; onClose(): void; onSearch(value: string): void; onSubmit(): void;
 }) {
   if (search !== null) return (
-    <div className="nav-tabs xrb-tabs xrb-tabs-compact xrb-search-bar" data-xrb-tabs-search="">
+    <div className="nav-tabs ds-tabs ds-tabs-compact ds-search-bar" data-ds-tabs-search="">
       <SearchField label="Search components" placeholder="Search components" value={search} onSearch={onSearch} onClose={onClose} onSubmit={onSubmit} />
     </div>
   );
   return (
-    <div className="nav-tabs xrb-tabs xrb-tabs-compact">
-      <span className="xrb-tab">Components</span>
+    <div className="nav-tabs ds-tabs ds-tabs-compact">
+      <span className="ds-tab">Components</span>
       <IconButton icon="search" label="Search" id="search-open" title="Search components" data-react-island="" onClick={onOpen} />
     </div>
   );
@@ -36,7 +36,7 @@ export function LibraryShell({ initial, onSelect }: { initial: string; onSelect(
   const searching = search !== null;
   // The field mounts only while the search is open, so focus follows the opening as it does in the Apps sidebar.
   useEffect(() => {
-    if (searching) document.querySelector<HTMLInputElement>('#design-nav .xrb-search-input')?.focus();
+    if (searching) document.querySelector<HTMLInputElement>('#design-nav .ds-search-input')?.focus();
   }, [searching]);
   const choose = (id: string) => { setSelected(id); onSelect(id); };
   useEffect(() => {
@@ -50,7 +50,7 @@ export function LibraryShell({ initial, onSelect }: { initial: string; onSelect(
   const entry = pageById(selected)!;
   return (
     <>
-      <nav id="design-nav" className="xrb-workspace-sidebar" aria-label="Components">
+      <nav id="design-nav" className="ds-workspace-sidebar" aria-label="Components">
         <SidebarHead search={search} onOpen={() => setSearch('')} onClose={() => setSearch(null)} onSearch={setSearch}
           onSubmit={() => { const first = visible[0]; if (first) { choose(first.id); setSearch(null); } }} />
         <SidebarList ref={list} compact>

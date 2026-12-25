@@ -16,7 +16,7 @@ const packager = (name: string, label: string, webxr = false) => ({ name, label,
 // The status after the Headset tab as the person reads it: its words, its badge tone and what pointing at it says.
 const STATUS = `(() => { const badge = document.querySelector('[data-headset-status]'); return badge && {
   text: badge.textContent, tone: ['neutral', 'ok'].filter(tone => badge.classList.contains('state') && badge.classList.contains(tone)).join(),
-  hint: badge.getAttribute('data-xrb-tooltip-title') }; })()`;
+  hint: badge.getAttribute('data-ds-tooltip-title') }; })()`;
 
 test('Headset Run shows a grey Disconnected or green Connected badge and a WiFi checkbox at the right end', { skip: !process.env.XRB_TEST_BROWSER, timeout: 120000 }, async t => {
   const f = await componentSettingsFixture(t), panel = f.server.panel as any;

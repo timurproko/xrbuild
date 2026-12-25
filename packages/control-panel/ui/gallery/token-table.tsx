@@ -31,9 +31,9 @@ function declaredTokens(): Map<string, Declared> {
 
 /** The tiers the stylesheet is organised in; a token no pattern names is a component or layout token. */
 const TIERS = {
-  palette: /^--xrb-(palette-|alpha-|white$|black$|gradient-)/,
-  scales: /^--xrb-(space-\d|font-|line-height-|radius-|opacity-|duration-|ease-|z-|shadow-(thumb|popover|overlay|drawer|inset|pressed|hairline)$)/,
-  semantic: /^--xrb-(surface-|text-|border-|interactive|focus-|selection-|success|warning|error|info|rebuild|test|chart-|switch-|label-|disabled-|space-(field|stack|section)|shadow-(selected|ring|thumb-hover|focus-offset|chosen|halo-|drop-))/,
+  palette: /^--ds-(palette-|alpha-|white$|black$|gradient-)/,
+  scales: /^--ds-(space-\d|font-|line-height-|radius-|opacity-|duration-|ease-|z-|shadow-(thumb|popover|overlay|drawer|inset|pressed|hairline)$)/,
+  semantic: /^--ds-(surface-|text-|border-|interactive|focus-|selection-|success|warning|error|info|rebuild|test|chart-|switch-|label-|disabled-|space-(field|stack|section)|shadow-(selected|ring|thumb-hover|focus-offset|chosen|halo-|drop-))/,
   aliases: /^--(bg|surface|surface-2|log-bg|fg|muted|on-accent|line|field-hover-line|accent|accent-soft|scrim|switch-thumb|ok|ok-soft|warn|warn-soft|err|err-soft|update|update-soft|rebuild|rebuild-soft|test|test-soft|chart-violet|c-[a-z0-9-]+|font-sans|font-mono)$/,
 };
 export const tier = {

@@ -76,7 +76,7 @@ test('Settings shows both kept Reset paths and reasons despite a failed settings
     await evaluate('window.beforeReloadAnswer=redraws; window.releaseRead()');
     await until('redraws>window.beforeReloadAnswer', 'Settings redrew after the failed read');
     assert.deepEqual(await evaluate(displayed), answer.kept, 'the failed read cannot hide either path or reason');
-    assert.equal(await evaluate(`!!document.querySelector('[data-xrb-error-dialog][open]')`), false, 'a one-file error modal does not cover the Reset report');
+    assert.equal(await evaluate(`!!document.querySelector('[data-ds-error-dialog][open]')`), false, 'a one-file error modal does not cover the Reset report');
     await evaluate(`document.querySelector('[data-id="plain"]').click()`);
     await until(`document.querySelector('[data-settings-owner="plain"]') && !document.querySelector('${report}')`, 'the report belongs only to the reset app');
   });

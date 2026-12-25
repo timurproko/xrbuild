@@ -15,7 +15,7 @@ const labelGone = `(!${label} || ${label}.hidden)`;
 const noDialog = `!document.querySelector('dialog[open]')`;
 // Session closed is the page's own notice that its panel stopped answering; the external-preparation tests stop the panel first,
 // so it can show briefly before the preparer answers. A restart that keeps its server up must show no dialog at all.
-const noRestartDialog = `!document.querySelector('dialog[open]:not([data-xrb-session-closed])')`;
+const noRestartDialog = `!document.querySelector('dialog[open]:not([data-ds-session-closed])')`;
 // These timeout journeys begin after the worker stops serving; preparation would leave the controls usable.
 const restartingAcknowledgment = (instanceId: string) => JSON.stringify({ instanceId, pid: process.pid, restarting: true, restartPreparing: false });
 const until = async (evaluate: (js: string) => Promise<any>, js: string) => {
@@ -33,7 +33,7 @@ test('explicit Restart shows the label and the preparation step past the old tim
     await evaluate(`window.__restartMarker=true;window.__mode='preparing';window.__advance=0;const actualNow=Date.now;Date.now=()=>actualNow()+__advance;const actualFetch=fetch;window.fetch=(url,init)=>{
       const route=new URL(url,location.href).pathname;
       if(route==='/api/restart')return Promise.resolve(Response.json({instanceId:'before',pid:1}));
-      if(route==='/api/ping')return Promise.resolve(Response.json(__mode==='ready'?{app:'xrb-control-panel',instanceId:'after',pid:2}:{},{status:__mode==='ready'?200:404}));
+      if(route==='/api/ping')return Promise.resolve(Response.json(__mode==='ready'?{app:'ds-control-panel',instanceId:'after',pid:2}:{},{status:__mode==='ready'?200:404}));
       if(route==='/api/preparing')return Promise.resolve(Response.json({preparing:true,at:1,total:4,files:87872,step:'Copying workspace.',failed:null}));
       return actualFetch(url,init);
     };void import('/features/shell/navigation.js').then(m=>m.restartPanelInPlace(location.origin));`);
@@ -142,11 +142,11 @@ test('a restart that reloads a page shows no dialog or Loading screen and restor
     await navigate(new URL('/design?page=input', panel.url).href, `!!document.xrbStatusBar && !document.body.hasAttribute('data-page-shell-pending')`);
     // Typed text, a scrolled sidebar and the focused field are what a reload would lose.
     await evaluate(`(()=>{const field=document.querySelector('#example-text');field.focus();field.value='typed but not saved';field.dispatchEvent(new Event('input',{bubbles:true}));field.setSelectionRange(3,8);
-      document.querySelector('[class~=xrb-sidebar-list]').scrollTop=60;})()`);
+      document.querySelector('[class~=ds-sidebar-list]').scrollTop=60;})()`);
     await evaluate(`window.__oldPage=true;addEventListener('pagehide',()=>{sessionStorage.setItem('dialogAtUnload',String(!!document.querySelector('dialog[open]')));sessionStorage.setItem('labelAtUnload',String(!document.querySelector('[data-status-reloading]')?.hidden));});
       const actualFetch=fetch;window.fetch=(url,init)=>{const route=new URL(url,location.href).pathname;
         if(route==='/api/restart')return Promise.resolve(Response.json({instanceId:'before',pid:1}));
-        if(route==='/api/ping')return Promise.resolve(Response.json({app:'xrb-control-panel',instanceId:'after',pid:2}));
+        if(route==='/api/ping')return Promise.resolve(Response.json({app:'ds-control-panel',instanceId:'after',pid:2}));
         return actualFetch(url,init);};void import('/features/shell/navigation.js').then(m=>m.restartPanelInPlace(location.origin));`);
     await until(evaluate, `window.__afterRestart===true && !!document.body`);
     assert.equal(await evaluate(`sessionStorage.getItem('dialogAtUnload')`), 'false', 'the old page opened no dialog');
@@ -158,7 +158,7 @@ test('a restart that reloads a page shows no dialog or Loading screen and restor
     await until(evaluate, `document.querySelector('#example-text').value==='typed but not saved'`);
     assert.equal(await evaluate(`document.activeElement?.id`), 'example-text', 'focus returns to the field');
     assert.deepEqual(await evaluate(`[document.querySelector('#example-text').selectionStart,document.querySelector('#example-text').selectionEnd]`), [3, 8]);
-    assert.equal(await evaluate(`document.querySelector('[class~=xrb-sidebar-list]').scrollTop`), 60, 'the sidebar scroll returns');
+    assert.equal(await evaluate(`document.querySelector('[class~=ds-sidebar-list]').scrollTop`), 60, 'the sidebar scroll returns');
     assert.equal(await evaluate(`sessionStorage.getItem('panel.viewState')`), null, 'the saved view is used once');
   });
 });
@@ -179,7 +179,7 @@ test('the reloaded Apps page keeps the label past the Loading delay while its pr
     await evaluate(`document.xrbUiRevision='older-files';
       const actualFetch=fetch;window.fetch=(url,init)=>{const route=new URL(url,location.href).pathname;
         if(route==='/api/restart')return Promise.resolve(Response.json({instanceId:'before',pid:1}));
-        if(route==='/api/ping')return Promise.resolve(Response.json({app:'xrb-control-panel',instanceId:'after',pid:2,uiRevision:'new-files'}));
+        if(route==='/api/ping')return Promise.resolve(Response.json({app:'ds-control-panel',instanceId:'after',pid:2,uiRevision:'new-files'}));
         return actualFetch(url,init);};void import('/features/shell/navigation.js').then(m=>m.restartPanelInPlace(location.origin));`);
     await until(evaluate, `window.__afterRestart===true && ${labelShown}`);
     await sleep(900);
@@ -208,7 +208,7 @@ test('while the label shows, controls that send to the panel wait with a tooltip
     const paused = await evaluate(`(()=>{const b=document.querySelector('.action-button');b.click();return {aria:b.getAttribute('aria-disabled'),tip:b.dataset.tooltip,clicks:window.__clicks}})()`);
     assert.deepEqual(paused, { aria: 'true', tip: 'Waiting for the panel to reload', clicks: 0 });
     // A control that sends to the panel: pressed while away it sends nothing, and nothing is kept to send later.
-    await evaluate(`document.body.insertAdjacentHTML('beforeend','<button id="send" class="action-button">Send</button><button id="run" class="xrb-run-button">Start</button>');
+    await evaluate(`document.body.insertAdjacentHTML('beforeend','<button id="send" class="action-button">Send</button><button id="run" class="ds-run-button">Start</button>');
       document.querySelector('#send').addEventListener('click',()=>{void fetch('/api/jobs');});`);
     await evaluate(`document.querySelector('#send').click()`);
     assert.deepEqual(await evaluate(`__sent`), [], 'nothing was sent while the panel was away');

@@ -81,7 +81,7 @@ function HeadsetWifi() {
 function PlatformField({ platform, actions, headset }: { platform: PlatformModel; actions: WorkflowActions; headset: boolean }) {
   const wire = useCallback((group: HTMLDivElement | null) => (group ? actions.wirePlatform(group) : undefined), [actions]);
   return (
-    <div className="platform-switch xrb-field-label">
+    <div className="platform-switch ds-field-label">
       <span className="platform-title">Platform</span>
       <input type="hidden" name="platform-choice" value={platform.selected} readOnly />
       <div className="platform-line">
@@ -122,7 +122,7 @@ function ActionRow({ action, actions }: { action: ActionRowModel; actions: Workf
   if (!guard) return <>{control}{after}</>;
   const guardProps = { [guard.attribute]: '', 'data-tooltip': guard.tooltip, role: 'group', tabIndex: 0, 'aria-label': guard.ariaLabel };
   return guard.busyGroup
-    ? <span className="xrb-busy-group" {...guardProps}>{control}{after}</span>
+    ? <span className="ds-busy-group" {...guardProps}>{control}{after}</span>
     : <><span {...guardProps}>{control}</span>{after}</>;
 }
 
@@ -208,7 +208,7 @@ function BuildsSection({ actions }: { actions: WorkflowActions }) {
   const rows = model?.rows ?? [];
   return (
     <WorkflowCollapsible name="builds" label="builds" headingId="packages-title" listId="packages" className="package-history" hidden={rows.length === 0} actions={actions}
-      heading={<>Builds <span className="xrb-tab-count" id="packages-count">{String(model?.count ?? 0)}</span></>}>
+      heading={<>Builds <span className="ds-tab-count" id="packages-count">{String(model?.count ?? 0)}</span></>}>
       {collapsed => (
         <div ref={list} id="packages" className="list" hidden={collapsed}>
           {rows.map((row: BuildRowModel) => (
@@ -225,7 +225,7 @@ function BuildsSection({ actions }: { actions: WorkflowActions }) {
 function LiveSection({ rows, actions }: { rows: LiveRowModel[]; actions: WorkflowActions }) {
   return (
     <WorkflowCollapsible name="live" label="live" headingId="publication-live-title" listId="publication-live-list" className="package-history publication-live-section" actions={actions}
-      heading={<>Live <span className="xrb-tab-count">{rows.length}</span></>}>
+      heading={<>Live <span className="ds-tab-count">{rows.length}</span></>}>
       {collapsed => (
         <div id="publication-live-list" className="list" hidden={collapsed}>
           {rows.map(row => (
@@ -328,7 +328,7 @@ function WorkflowCard({ hostRoot }: { hostRoot: () => HTMLElement | null }) {
       {model.live ? <LiveSection rows={model.live} actions={actions} /> : null}
     </>
   );
-  const content = lockedByRun ? <fieldset className="xrb-locked-group" disabled>{body}</fieldset> : body;
+  const content = lockedByRun ? <fieldset className="ds-locked-group" disabled>{body}</fieldset> : body;
   return (
     <section className="card hero project-hero" data-project-id={model.projectId}>
       <WorkflowTabs model={model} tools={tools} />

@@ -86,7 +86,7 @@ test('wrapper entries remain stable and enter dependency-free bootstrap before p
 });
 test('probe separates exact panels, other cores/workspaces/projects, foreign programs and free ports',async t=>{
   const f=fixture(t), holder={pid:1234,name:'fixture.exe',started:'fixture-start'};
-  let identity={app:'xrb-control-panel',repo:f.root,workspace:f.target.workspace,projects:f.target.projects};
+  let identity={app:'ds-control-panel',repo:f.root,workspace:f.target.workspace,projects:f.target.projects};
   const server=http.createServer((req,res)=>res.end(JSON.stringify(identity)));
   await new Promise(r=>server.listen(0,'127.0.0.1',r));f.target.port=server.address().port;
   try {
@@ -161,7 +161,7 @@ test('detached panel imports/logs survive coordinator teardown without inherited
   // Reserve a fresh port independently of any live panel.
   const net=await import('node:net');const reserve=net.createServer();await new Promise(r=>reserve.listen(0,'127.0.0.1',r));const port=reserve.address().port;await new Promise(r=>reserve.close(r));
   f.target.port=port;
-  f.put('packages/control-panel/src/server.ts',`import http from 'node:http';console.log('early server output');const server=http.createServer((q,s)=>s.end(JSON.stringify({app:'xrb-control-panel',repo:process.cwd(),workspace:process.env.XRB_HOME,projects:process.env.XRB_PROJECTS_HOME})));server.listen(Number(process.env.XRB_PANEL_PORT),'127.0.0.1');setTimeout(()=>console.log('late server output'),250);`);
+  f.put('packages/control-panel/src/server.ts',`import http from 'node:http';console.log('early server output');const server=http.createServer((q,s)=>s.end(JSON.stringify({app:'ds-control-panel',repo:process.cwd(),workspace:process.env.XRB_HOME,projects:process.env.XRB_PROJECTS_HOME})));server.listen(Number(process.env.XRB_PANEL_PORT),'127.0.0.1');setTimeout(()=>console.log('late server output'),250);`);
   const c=await f.coordinator({}, {startTimeout:5000});const m=await c.register(f.target);
   await until(()=>probePanel(f.target,f.root),v=>v.state==='matching',5000);
   const child=[...c.sessions.values()][0].child;f.cleanup(()=>new Promise(resolve=>{if(!child||child.exitCode!=null)return resolve();child.once('exit',resolve);child.kill();}));await c.close();

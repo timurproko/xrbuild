@@ -29,7 +29,7 @@ const SHOWN = `(() => ({
 const STATION_BUILD = { tabs: ['Run', 'Publish', 'Build'], platforms: ['Desktop', 'Station (chosen)', 'Headset'], embedded: true, title: 'Launcher2027', version: '0.1.6', builds: 2,
   settings: 'launcher:host:station', locked: false };
 const BUILD_WAIT = `[document.querySelector('#act-package')?.disabled ?? null, document.querySelector('[data-services-wait]')?.dataset.tooltip ?? null]`;
-const HINT = `[...document.querySelectorAll('.xrb-tooltip')].find(tip => tip.matches(':popover-open'))?.textContent ?? null`;
+const HINT = `[...document.querySelectorAll('.ds-tooltip')].find(tip => tip.matches(':popover-open'))?.textContent ?? null`;
 
 test('the app card keeps its platforms, package fields, Builds and Publish while plugin services reload or wait for a rebuild', { skip: !process.env.XRB_TEST_BROWSER, timeout: 180000 }, async t => {
   const f = await componentSettingsFixture(t);

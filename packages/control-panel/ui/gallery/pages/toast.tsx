@@ -11,9 +11,9 @@ function Toast(options: Options) {
   useEffect(() => {
     const host = box.current!;
     const shown = toast({ timeoutMs: 0, ...options }, document, host as unknown as Document);
-    const layer = host.querySelector<HTMLElement>('.xrb-toasts');
+    const layer = host.querySelector<HTMLElement>('.ds-toasts');
     if (layer) { layer.removeAttribute('popover'); Object.assign(layer.style, { position: 'static', inset: 'auto', width: '100%', alignItems: 'flex-start' }); }
-    for (const card of host.querySelectorAll<HTMLElement>('.xrb-toast')) Object.assign(card.style, { width: '100%', maxWidth: '360px', boxSizing: 'border-box' });
+    for (const card of host.querySelectorAll<HTMLElement>('.ds-toast')) Object.assign(card.style, { width: '100%', maxWidth: '360px', boxSizing: 'border-box' });
     return () => { shown.close(); layer?.remove(); };
   }, []);
   return <div ref={box} style={{ width: '100%' }} />;

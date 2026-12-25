@@ -1,10 +1,10 @@
-/* Same outer spacing and card gaps as the other workspace pages (xrb-workspace-layout, xrb-card-stack). */
-.calibration-page { max-width: var(--xrb-workspace-max); margin: 0 auto; }
+/* Same outer spacing and card gaps as the other workspace pages (ds-workspace-layout, ds-card-stack). */
+.calibration-page { max-width: var(--ds-workspace-max); margin: 0 auto; }
 .calibration-method { align-items: end; }
-.calibration-columns { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: var(--xrb-space-20); }
-.calibration-fields { display: flex; flex-wrap: wrap; align-items: end; gap: var(--xrb-space-12); }
+.calibration-columns { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: var(--ds-space-20); }
+.calibration-fields { display: flex; flex-wrap: wrap; align-items: end; gap: var(--ds-space-12); }
 .calibration-fields > label { flex: 1 1 180px; min-width: 0; }
-.calibration-page canvas { display: block; width: 100%; height: auto; background: var(--xrb-surface-page); border-radius: var(--xrb-radius-md); cursor: crosshair; }
+.calibration-page canvas { display: block; width: 100%; height: auto; background: var(--ds-surface-page); border-radius: var(--ds-radius-md); cursor: crosshair; }
 .calibration-page pre { white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; }
 .calibration-page h2 { margin: 0; }
 @media (max-width: 600px) { .calibration-columns { grid-template-columns: 1fr; } }

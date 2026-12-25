@@ -57,20 +57,20 @@ test('the progress dialog orders its buttons Cancel, Retry, Restart, Close in ev
     // Only a running job hides its finished-state buttons; the stylesheet blanks them while a dialog is building.
     const shown = await browser.evaluate(`['Running', 'Done', 'Failed', 'Restart'].map(label => [document.querySelector('dialog[aria-label=' + label + ']')]).map(([row]) => [row.getAttribute('aria-label').toLowerCase(), [...row.querySelectorAll('.ask-buttons button')].filter(b => getComputedStyle(b).visibility === 'visible' && !b.hidden).map(b => b.textContent)])`);
     assert.deepEqual(shown, [['running', ['Cancel']], ['done', ['Close']], ['failed', ['Retry', 'Close']], ['restart', ['Restart', 'Close']]]);
-    assert.deepEqual(await browser.evaluate(`['Running', 'Done', 'Failed', 'Restart'].map(label => document.querySelector('dialog[aria-label=' + label + '] .xrb-progress-status-icon')).map(icon => icon.dataset.state)`), ['running', 'done', 'failed', 'done']);
+    assert.deepEqual(await browser.evaluate(`['Running', 'Done', 'Failed', 'Restart'].map(label => document.querySelector('dialog[aria-label=' + label + '] .ds-progress-status-icon')).map(icon => icon.dataset.state)`), ['running', 'done', 'failed', 'done']);
   });
 });
 
 test('each dialog shell draws one corner close button', { skip, timeout: 90000 }, async t => {
   const base = await panelUrl(t);
   await withBrowser(async browser => {
-    const closes = `[...document.querySelectorAll('.design-tile-body dialog')].map(d => [d.getAttribute('aria-label'), d.querySelectorAll('.xrb-dialog-close').length, d.querySelectorAll('.xrb-dialog-close-corner').length])`;
+    const closes = `[...document.querySelectorAll('.design-tile-body dialog')].map(d => [d.getAttribute('aria-label'), d.querySelectorAll('.ds-dialog-close').length, d.querySelectorAll('.ds-dialog-close-corner').length])`;
     await open(browser, base, 'dialog');
     assert.deepEqual(await browser.evaluate(closes), [['Dialog', 1, 1], ['Form dialog', 1, 1]]);
     await open(browser, base, 'progress-dialog');
     assert.deepEqual((await browser.evaluate(closes) as unknown[][]).slice(-2), [['Setup header', 2, 0], ['Session closed', 0, 0]]);
     await open(browser, base, 'dialog');
-    assert.equal(await browser.evaluate(`!!document.querySelector('dialog[aria-label="Form dialog"] .xrb-dialog-close svg')`), true, 'the app icon script draws the form dialog close icon');
+    assert.equal(await browser.evaluate(`!!document.querySelector('dialog[aria-label="Form dialog"] .ds-dialog-close svg')`), true, 'the app icon script draws the form dialog close icon');
   });
 });
 

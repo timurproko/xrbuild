@@ -28,7 +28,7 @@ test('Render shows actual inherited values, matches presets, restores sparse set
       await evaluate(`document.querySelector('#settings-tab-render')?.click()`);
     };
     const until = async (expression: string) => { for (let i = 0; i < 100; i++) { if (await evaluate(expression)) return; await sleep(50); } assert.fail(expression); };
-    const labels = () => evaluate(`[...document.querySelectorAll('.rendering-settings-group .dropdown-btn .xrb-option-label')].map(e=>e.textContent.trim()).slice(0, 4)`);
+    const labels = () => evaluate(`[...document.querySelectorAll('.rendering-settings-group .dropdown-btn .ds-option-label')].map(e=>e.textContent.trim()).slice(0, 4)`);
     const expect = async (values: string[]) => {
       for (let i = 0; i < 80; i++) { if (JSON.stringify(await labels()) === JSON.stringify(values)) return; await sleep(50); }
       assert.deepEqual(await labels(), values);
@@ -136,7 +136,7 @@ test('a report does not replace a text draft, and one field can follow an unknow
         for (let i = 0; i < 80; i++) { if (await check()) return; await sleep(50); }
         assert.fail('Expected Render state was not reached');
       };
-      const scale = `document.querySelector('[name="rendering.renderScale"]').closest('.dropdown').querySelector('.xrb-option-label').textContent.trim()`;
+      const scale = `document.querySelector('[name="rendering.renderScale"]').closest('.dropdown').querySelector('.ds-option-label').textContent.trim()`;
       const caption = `document.querySelector('[name="appSettings.caption"]')`;
       const pickScale = async (value: string) => {
         await evaluate(`document.querySelector('[name="rendering.renderScale"]').closest('.dropdown').querySelector('button').click()`);
@@ -187,7 +187,7 @@ test('Render\'s Upscaler section shows Resolution down to 25% and Type, with no 
     await withBrowser(async ({ navigate, evaluate }) => {
       const until = async (expression: string) => { for (let i = 0; i < 100; i++) { if (await evaluate(expression)) return; await sleep(50); } assert.fail(expression); };
       const dropdown = (field: string) => `document.querySelector('[name="rendering.${field}"]').closest('.dropdown')`;
-      const shown = (field: string) => evaluate(`${dropdown(field)}.querySelector('.xrb-option-label').textContent.trim()`);
+      const shown = (field: string) => evaluate(`${dropdown(field)}.querySelector('.ds-option-label').textContent.trim()`);
       const disabled = (field: string) => evaluate(`${dropdown(field)}.querySelector('button').disabled`);
       const options = `[...document.querySelectorAll('.dropdown-list [role="option"]')]`;
       const unrunnable = `${dropdown('upscaler')}.dataset.disabled ?? ''`;
@@ -199,7 +199,7 @@ test('Render\'s Upscaler section shows Resolution down to 25% and Type, with no 
       // Each section of Render in order, with its heading (none for the first) and its field labels.
       assert.deepEqual(await evaluate(`[...document.querySelector('.rendering-settings-group [name="rendering.quality"]').closest('.settings-grid').parentElement.children]
         .filter(e => e.matches('.settings-grid, section')).map(e => [e.querySelector(':scope > h3')?.textContent.trim() ?? '',
-          [...e.querySelectorAll('.dropdown')].map(d => d.closest('.xrb-field-label')?.firstChild?.textContent.trim())])`), [
+          [...e.querySelectorAll('.dropdown')].map(d => d.closest('.ds-field-label')?.firstChild?.textContent.trim())])`), [
         ['', ['Quality', 'Ambient Occlusion', 'Anti-aliasing', 'Render scale', 'Eye width']],
         ['Upscaler', ['Resolution', 'Type']],
         ['FPS', []],
@@ -238,7 +238,7 @@ test('Eye width shows Full and Panel and no Default, idle and running, and one v
     await withBrowser(async ({ navigate, evaluate }) => {
       const until = async (expression: string) => { for (let i = 0; i < 100; i++) { if (await evaluate(expression)) return; await sleep(50); } assert.fail(expression); };
       const dropdown = `document.querySelector('[name="rendering.eyeWidth"]').closest('.dropdown')`;
-      const shown = () => evaluate(`${dropdown}.querySelector('.xrb-option-label').textContent.trim()`);
+      const shown = () => evaluate(`${dropdown}.querySelector('.ds-option-label').textContent.trim()`);
       const options = async () => {
         await evaluate(`${dropdown}.querySelector('button').click()`);
         const labels = await evaluate(`[...document.querySelectorAll('.dropdown-list [role="option"]')].map(o=>o.textContent.trim())`);
@@ -257,11 +257,11 @@ test('Eye width shows Full and Panel and no Default, idle and running, and one v
       };
       await pick('Panel');
       await saved({ eyeWidth: 'panel' });
-      await until(`${dropdown}.querySelector('.xrb-option-label').textContent.trim() === 'Panel'`);
+      await until(`${dropdown}.querySelector('.ds-option-label').textContent.trim() === 'Panel'`);
       assert.deepEqual(await options(), ['Full', 'Panel'], 'Panel chosen: no Default');
       await pick('Full');
       await saved(undefined);
-      await until(`${dropdown}.querySelector('.xrb-option-label').textContent.trim() === 'Full'`);
+      await until(`${dropdown}.querySelector('.ds-option-label').textContent.trim() === 'Full'`);
       await pick('Panel');
       await saved({ eyeWidth: 'panel' });
 
@@ -278,7 +278,7 @@ test('Eye width shows Full and Panel and no Default, idle and running, and one v
       await pick('Full');
       for (let i = 0; i < 80 && !panel.runtimeSettings('launcher')?.rendering; i++) await sleep(50);
       assert.deepEqual(panel.runtimeSettings('launcher')?.rendering, {}, 'Full during the run keeps no Eye width choice for it: the run follows the app again');
-      await until(`${dropdown}.querySelector('.xrb-option-label').textContent.trim() === 'Full'`);
+      await until(`${dropdown}.querySelector('.ds-option-label').textContent.trim() === 'Full'`);
       await saved({ eyeWidth: 'panel' });
       await report({ page: 1920, shown: 1920 });
       await until(`${dropdown}.querySelector('button').disabled`);
@@ -295,7 +295,7 @@ test('Picking the value a Render field\'s preset or app gives saves no choice fo
   await withBrowser(async ({ navigate, evaluate }) => {
     const until = async (expression: string) => { for (let i = 0; i < 100; i++) { if (await evaluate(expression)) return; await sleep(50); } assert.fail(expression); };
     const dropdown = (field: string) => `document.querySelector('[name="rendering.${field}"]').closest('.dropdown')`;
-    const shows = (field: string, label: string) => until(`${dropdown(field)}.querySelector('.xrb-option-label').textContent.trim() === ${JSON.stringify(label)}`);
+    const shows = (field: string, label: string) => until(`${dropdown(field)}.querySelector('.ds-option-label').textContent.trim() === ${JSON.stringify(label)}`);
     const pick = (field: string, label: string) => evaluate(`${dropdown(field)}.querySelector('button').click(); [...document.querySelectorAll('.dropdown-list [role="option"]')].find(o=>o.textContent.trim()===${JSON.stringify(label)}).click()`);
     const options = async (field: string) => {
       await evaluate(`${dropdown(field)}.querySelector('button').click()`);

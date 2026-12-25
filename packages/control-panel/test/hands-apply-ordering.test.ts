@@ -111,11 +111,11 @@ for (const ordering of ['before', 'after'] as const) for (const delivery of ['fa
         assert.equal(current.deliveryState, actualDelivery);
         assert.equal(await evaluate(`!!document.querySelector('[data-action="apply"],[data-action="reload"]')`), false);
         const toast = '[data-toast-id="hands-adjustments-save"]:not([data-leaving])';
-        const message = await evaluate(`document.querySelector('${toast} .xrb-toast-text')?.textContent ?? ''`);
+        const message = await evaluate(`document.querySelector('${toast} .ds-toast-text')?.textContent ?? ''`);
         if (delivery === 'applied') assert.equal(message, '');
         else {
           assert.match(message, /Couldn't apply to the running app/);
-          assert.equal(await evaluate(`document.querySelector('${toast} .xrb-toast-actions button')?.textContent`), 'Retry');
+          assert.equal(await evaluate(`document.querySelector('${toast} .ds-toast-actions button')?.textContent`), 'Retry');
         }
         await evaluate(commitX(26));
         await until(evaluate, settled);

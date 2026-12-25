@@ -26,7 +26,7 @@ window.fetch = async (input, init) => {
 };
 let rebuildShown = false;
 new MutationObserver(records => {
-  for (const record of records) for (const node of record.addedNodes) if (node.classList?.contains('xrb-toast')) window.__log.push({ id: node.dataset.toastId, text: node.textContent });
+  for (const record of records) for (const node of record.addedNodes) if (node.classList?.contains('ds-toast')) window.__log.push({ id: node.dataset.toastId, text: node.textContent });
   const rebuild = document.querySelector('[data-status-item="rebuild"]'), shown = !!rebuild && !rebuild.hidden && rebuild.dataset.needed === 'true';
   if (shown && !rebuildShown) window.__log.push({ id: 'status-bar-rebuild', text: rebuild.dataset.tooltip });
   rebuildShown = shown;

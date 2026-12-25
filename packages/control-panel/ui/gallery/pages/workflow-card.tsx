@@ -19,6 +19,6 @@ export default definePage({
   usage: {
     import: "import { showWorkflowCard } from '/features/apps/workflow-card.tsx';",
     code: 'showWorkflowCard(host, model); // model: surface, tabs, platform, toggles, build, action, lock',
-    live: <p className="xrb-help">The tiles above are drawn by this call with sample data.</p>,
+    live: <p className="ds-help">The tiles above are drawn by this call with sample data.</p>,
   },
 });

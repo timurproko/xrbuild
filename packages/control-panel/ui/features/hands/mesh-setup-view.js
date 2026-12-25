@@ -11,17 +11,17 @@ const size = bytes => bytes >= 2 ** 30 ? `${(bytes / 2 ** 30).toFixed(2)} GB` : 
 export function openSetupView({ adapter, start = false, document: doc = globalThis.document }) {
   return new Promise(resolve => {
     const dialog = doc.createElement('dialog');
-    dialog.className = 'xrb-dialog xrb-progress-dialog xrb-rebuild-dialog hands-mesh-setup';
+    dialog.className = 'ds-dialog ds-progress-dialog ds-rebuild-dialog hands-mesh-setup';
     dialog.setAttribute('aria-labelledby', 'hands-mesh-setup-title');
-    dialog.innerHTML = `<div class="xrb-progress-status"><span class="xrb-progress-status-icon" data-state="idle" aria-hidden="true">
-      <span class="xrb-progress-idle">${iconSvg('settings')}</span>
-      <span class="xrb-spinner xrb-spinner-accent xrb-progress-running"></span>
-      <span class="xrb-progress-check">${iconSvg('check-circle')}</span>
-      <span class="xrb-progress-error">${iconSvg('error-circle')}</span>
+    dialog.innerHTML = `<div class="ds-progress-status"><span class="ds-progress-status-icon" data-state="idle" aria-hidden="true">
+      <span class="ds-progress-idle">${iconSvg('settings')}</span>
+      <span class="ds-spinner ds-spinner-accent ds-progress-running"></span>
+      <span class="ds-progress-check">${iconSvg('check-circle')}</span>
+      <span class="ds-progress-error">${iconSvg('error-circle')}</span>
     </span><div><h3 id="hands-mesh-setup-title">Install prerequisites</h3><p class="muted" data-setup-message role="status">Reading the setup plan…</p></div>
-      <button type="button" data-setup-x class="xrb-dialog-close xrb-dialog-close-corner" aria-label="Close" data-tooltip="Close (the job keeps running)">${iconSvg('close')}</button></div>
-    <div class="xrb-copy-block"><button type="button" class="xrb-icon-button xrb-copy-action" data-setup-copy aria-label="Copy setup log">${iconSvg('copy')}</button><pre class="log" data-setup-output aria-label="Setup details">Reading the setup plan…</pre></div>
-    <div class="hands-mesh-setup-file xrb-stack" data-setup-file hidden><div class="row hands-mesh-setup-label-line xrb-dialog-caption"><span class="muted" data-setup-file-label></span><span class="muted" data-setup-help-separator aria-hidden="true" hidden>·</span><a role="link" tabindex="0" data-setup-help hidden></a></div>
+      <button type="button" data-setup-x class="ds-dialog-close ds-dialog-close-corner" aria-label="Close" data-tooltip="Close (the job keeps running)">${iconSvg('close')}</button></div>
+    <div class="ds-copy-block"><button type="button" class="ds-icon-button ds-copy-action" data-setup-copy aria-label="Copy setup log">${iconSvg('copy')}</button><pre class="log" data-setup-output aria-label="Setup details">Reading the setup plan…</pre></div>
+    <div class="hands-mesh-setup-file ds-stack" data-setup-file hidden><div class="row hands-mesh-setup-label-line ds-dialog-caption"><span class="muted" data-setup-file-label></span><span class="muted" data-setup-help-separator aria-hidden="true" hidden>·</span><a role="link" tabindex="0" data-setup-help hidden></a></div>
       <div class="row hands-mesh-setup-file-row"><button type="button" class="action-button" data-setup-choose>${iconSvg('folder')}<span>Choose file…</span></button>
       <span class="muted hands-mesh-setup-file-name" data-setup-file-name>No file chosen</span></div>
       <input type="file" data-setup-file-input hidden></div>
@@ -29,7 +29,7 @@ export function openSetupView({ adapter, start = false, document: doc = globalTh
       <button type="button" class="action-button" data-setup-cancel hidden>Cancel</button>
       <button type="button" class="action-button primary" data-setup-install disabled>Install</button></div>`;
     doc.body.append(dialog);
-    const status = dialog.querySelector('.xrb-progress-status-icon'), message = dialog.querySelector('[data-setup-message]');
+    const status = dialog.querySelector('.ds-progress-status-icon'), message = dialog.querySelector('[data-setup-message]');
     const output = dialog.querySelector('[data-setup-output]'), cancel = dialog.querySelector('[data-setup-cancel]'), install = dialog.querySelector('[data-setup-install]');
     const fileRow = dialog.querySelector('[data-setup-file]'), fileInput = dialog.querySelector('[data-setup-file-input]');
     const choose = dialog.querySelector('[data-setup-choose]'), fileName = dialog.querySelector('[data-setup-file-name]');

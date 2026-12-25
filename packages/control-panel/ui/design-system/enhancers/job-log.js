@@ -14,7 +14,7 @@ export function followLog(pre) {
   if (followed) return followed;
   const doc = pre.ownerDocument, host = pre.parentElement;
   const jump = doc.createElement('button');
-  jump.type = 'button'; jump.className = 'xrb-icon-button xrb-log-jump'; jump.hidden = true;
+  jump.type = 'button'; jump.className = 'ds-icon-button ds-log-jump'; jump.hidden = true;
   jump.setAttribute('aria-label', 'Jump to the latest output'); jump.dataset.tooltip = 'Latest output';
   jump.innerHTML = iconSvg('arrow-down');
   host.append(jump);
@@ -42,7 +42,7 @@ export function followLog(pre) {
   return controller;
 }
 
-const FOLLOWED_LOG = '.xrb-copy-block > pre.log';
+const FOLLOWED_LOG = '.ds-copy-block > pre.log';
 /**
  * Every log in a copy block, on the page now or added later, follows its output as one component: it keeps all its
  * lines, opens at the latest one, and scrolled up offers the arrow back. Returns the stop.
@@ -74,11 +74,11 @@ const copyTimers = new WeakMap();
  * polite live region, so screen readers hear it too, and fades out after a moment.
  */
 export function showCopyStatus(button, ok = true) {
-  const block = button.closest('.xrb-copy-block') ?? button.parentElement;
-  let pill = block.querySelector(':scope > .xrb-copy-pill');
+  const block = button.closest('.ds-copy-block') ?? button.parentElement;
+  let pill = block.querySelector(':scope > .ds-copy-pill');
   if (!pill) {
     pill = button.ownerDocument.createElement('span');
-    pill.className = 'state neutral xrb-copy-pill';
+    pill.className = 'state neutral ds-copy-pill';
     pill.setAttribute('role', 'status'); pill.setAttribute('aria-live', 'polite');
     block.insertBefore(pill, button);
   }
