@@ -53,6 +53,9 @@ test('the package dialog keeps its pipeline (X/4) through the archive and names 
       await until(`!!document.querySelector('#act-package') && !document.querySelector('#act-package').disabled`, 'Build is offered');
       await evaluate(`document.querySelector('#act-package').click()`);
       await until(`document.querySelector('#job-progress')?.open`, 'Build opens the dialog');
+      // The page opens its event stream only after its first reads, and a line sent before then never reaches it.
+      for (let i = 0; i < 100 && !server.hub.size; i++) await sleep(20);
+      assert.ok(server.hub.size, 'the page opened its event stream');
 
       context.line('pipeline: resolve');
       // Asked for: the running title reads Building, like Starting and Updating, with the step count after it.
