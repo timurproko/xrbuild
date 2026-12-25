@@ -298,9 +298,10 @@ export const AUDITED_SETUP_RESOURCES = Object.freeze({
   // those rules read, in no other markers). No visible text, imports or URLs; setup draws no Agents settings.
   // Re-pinned (Agents relay card): style.css adds the device list rules (.agents-devices, .agents-device; 395 -> 400 markers: the --xrb-*
   // tokens they read). No visible text, imports or URLs; setup draws no Agents settings.
-  // Re-pinned (Headset Run reason): style.css spaces the warning under the Headset line (.headset-problem; 400 -> 401 markers:
-  // the --xrb-space-8 token). No visible text, imports or URLs; setup draws no Run tab.
-  'style.css': ['010317c9d33fad65e1fea3d2e66eaed9b461e721e7b03371d61db74d422d5a54', 401, 'd65e4aabd46d44e0e88539aff33c962fc4ec350d1ec9ad842e52de6cc7109960'],
+  // Re-pinned (Headset Run reason): style.css spaces the warning or prerequisite under the Headset line and lays the
+  // prerequisite out (.headset-problem, .headset-prerequisite; 400 -> 402 markers: the --xrb-space-8 and --xrb-space-4
+  // tokens). No visible text, imports or URLs; setup draws no Run tab.
+  'style.css': ['b7b194ee4b8c8f6b731e40a6001661ef9b9c11d81ab46072ab48bacc078d2fb3', 402, 'ed9c68f22928a57221c75200f0b3f3ab5bb26e7fabbfb93bda4f72622e9478a2'],
   // A layer card keeps its grip on the header row: only Layers tab rules change (grip position, title style and width,
   // header wrapping order), with one empty-content row break. The same 53 markers in the same order, shifted; no visible
   // text, imports or URLs. The setup view draws no layer cards.

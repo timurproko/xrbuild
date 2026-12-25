@@ -23,7 +23,9 @@ export interface Quest { serial: string; name: string; transport: 'usb' | 'wifi'
  * Quest can be found or used (no adb, adb failing, USB debugging not allowed, several Quests), which the Run tab shows in
  * the open; a Quest that is simply not plugged in is not one.
  */
-export interface HeadsetStatus { tools: boolean; quest: { name: string; transport: 'usb' | 'wifi' } | null; reason: string | null; problem: boolean }
+export interface HeadsetStatus { tools: boolean; quest: { name: string; transport: 'usb' | 'wifi' } | null; reason: string | null; problem: boolean; setup?: HeadsetToolsSetup }
+/** Headset setup's platform-tools step, offered on the Run tab while no adb is installed and the step can install here. */
+export interface HeadsetToolsSetup { label: string; detail?: string; termsUrl?: string }
 
 const WIFI_SERIAL = /^\d{1,3}(?:\.\d{1,3}){3}:\d+$/;
 // Codenames of the Quest line, for a headset whose model field is not in the usual `Quest_3` form.

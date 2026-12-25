@@ -656,6 +656,10 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
       if (!isHeadsetConnection(connection)) throw new HttpError(400, 'connection must be cable or wifi');
       return sendJson(res, 200, await panel.headsetStatus(connection));
     }
+    if (url.pathname === '/api/headset/tools' && method === 'POST') {
+      const body = await readJson<{ acceptTerms?: unknown }>(req);
+      return sendJson(res, 202, await panel.headsetToolsSetup(body?.acceptTerms === true));
+    }
     // Chrome policy that lets this panel's view windows open fullscreen without a click (Windows, user's own policy).
     if (url.pathname === '/api/browser/chrome-policy' && method === 'POST') { await openChromePolicyPage(); return sendJson(res, 200, { opened: true }); }
     if (url.pathname === '/api/browser/auto-fullscreen') {

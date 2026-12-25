@@ -50,7 +50,7 @@ const packageSize = (bytes: number) => bytes >= 1024 ** 3 ? `${(bytes / 1024 ** 
 
 import { launchBlocker, PLUGINS_WAITING_MESSAGE, restartBlocker, type LaunchState } from './launch-blockers.ts';
 import { dataDir, log } from './env.ts';
-import { adbHolder, execAdb, HeadsetError, HeadsetLink, isHeadsetConnection, pinnedAdb, wifiAddressFile, type HeadsetConnection, type HeadsetStatus } from './headset-adb.ts';
+import { adbHolder, execAdb, HeadsetError, HeadsetLink, isHeadsetConnection, pinnedAdb, wifiAddressFile, type HeadsetConnection, type HeadsetStatus, type HeadsetToolsSetup } from './headset-adb.ts';
 import { pluginApiPath } from './plugin-api-location.ts';
 import { resolvedHostFreshness, listProviders, resolvedPluginBinDirs, clearProviderCache } from './host-build.ts';
 import { rebuildHostInWorker } from './host-build-worker.ts';
@@ -77,7 +77,7 @@ import { ActivityLog, ActivityRejected } from './activity-log.ts';
 import { cancelBlockedReason, JobFailure, JobRefused, JobRunner, publishCancelState, runProcess, throwIfJobCancelled, type Job, type JobContext } from './jobs.ts';
 import { fetchUpdateSources, loadedUpdateRevisions, pendingUpdateWorkspace, runUpdate, updateStatus, type LoadedUpdateRevisions, type UpdateDeps, type UpdateResult, type UpdateStatus } from './update.ts';
 import { RemoteUpdates, type RemoteTip } from './remote-updates.ts';
-import { discoverPackagers, discoverPackagersWithCatalog, packagerFor, platformsFor, publishedOnly, targetOf, validSetupStatus, type BuildTarget, type IdentityField, type PackagerDiscovery, type PackagerSetupStatus, type RoleSelection } from './packagers.ts';
+import { discoverPackagers, discoverPackagersWithCatalog, packagerFor, platformsFor, publishedOnly, targetOf, validSetupStatus, type BuildTarget, type IdentityField, type PackagerDiscovery, type PackagerSetupStatus, type PackagerSetupStep, type RoleSelection } from './packagers.ts';
 import { declaredCapabilities, runRegistryOf, type RunRegistry } from './run-declarations.ts';
 import { resolveRun } from '../ui/shared/models/run-resolver.js';
 import { GOVERNOR_TUNING, isGovernorTuning, type GovernorTuning } from '../ui/shared/models/frame-governor-tuning.js';
@@ -163,6 +163,8 @@ function deliveryLines({ settings, controllers }: DeliveryAdmission): string[] {
 }
 
 const jobSummary = (j: Job) => ({ ...j, lines: undefined });
+/** Headset setup's checklist step that installs the adb a Headset Run uses. */
+const HEADSET_TOOLS_STEP = 'platform-tools';
 
 /** Release support of the selected publisher as the UI sees it (`publication.releases`). */
 export interface PublicationReleases {
@@ -3440,9 +3442,43 @@ ${target.identity.slug}`;
   headsetStatus(connection: HeadsetConnection): Promise<HeadsetStatus> {
     const read = this.headsetStatusRead;
     if (read && read.connection === connection && Date.now() - read.at < 1_000) return read.status;
-    const status = this.headsetAdb().then(link => link.status(connection));
+    const status = this.headsetAdb().then(link => link.status(connection)).then(async found => {
+      if (found.tools) return found;
+      const step = await this.headsetToolsStep().catch(() => undefined);
+      if (step?.state !== 'missing' || !step.installable) return found;
+      const setup: HeadsetToolsSetup = { label: step.label, ...(step.detail ? { detail: step.detail } : {}), ...(step.termsUrl ? { termsUrl: step.termsUrl } : {}) };
+      return { ...found, reason: 'XR Build finds a Quest with its own adb, not Meta Quest Developer Hub\'s, and needs it installed once', setup };
+    });
     this.headsetStatusRead = { connection, at: Date.now(), status };
     return status;
+  }
+
+  /** Headset setup's platform-tools step as the Headset packager reports it; undefined without that packager. */
+  private headsetToolsStep(): Promise<PackagerSetupStep | undefined> {
+    return this.withPluginServices(async () => {
+      const packager = packagerFor(this.packagers, 'headset')?.packager;
+      const status = await packager?.setupStatus?.();
+      return validSetupStatus(status) ? status.steps?.find(step => step.id === HEADSET_TOOLS_STEP) : undefined;
+    });
+  }
+
+  /** Installs Headset setup's platform-tools step from the Run tab, after its license, as the Build tab's checklist does. */
+  async headsetToolsSetup(acceptTerms: boolean) {
+    return this.withPluginServices(async () => {
+      const packager = packagerFor(this.packagers, 'headset')?.packager, step = await this.headsetToolsStep();
+      if (!packager?.setup || !step || step.state !== 'missing' || !step.installable) throw new HttpError(409, 'Android platform-tools cannot be installed here now; open Setup on the Build tab');
+      if (step.termsUrl && !acceptTerms) throw new HttpError(409, 'accept the license before installing', { termsUrl: step.termsUrl });
+      return jobSummary(this.startJob('packager-setup', null, `install ${step.label} (${packager.name})`, async ctx => {
+        try { await packager.setup!({ log: ctx.line, acceptTerms, step: HEADSET_TOOLS_STEP, signal: ctx.signal }); }
+        catch (error) { throwIfJobCancelled(ctx); throw error; }
+        this.headsetStatusRead = null;
+        // Asked of the packager directly: the shared services gate would refuse a check from inside this job.
+        const raw = await packager.setupStatus!();
+        if ((validSetupStatus(raw) ? raw.steps?.find(item => item.id === HEADSET_TOOLS_STEP) : undefined)?.state !== 'ready') throw new Error(`${step.label} is not ready after installing`);
+        ctx.line(`${step.label} is ready.`);
+        return { platform: packager.name, step: HEADSET_TOOLS_STEP };
+      }));
+    });
   }
 
   /**

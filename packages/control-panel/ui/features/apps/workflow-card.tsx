@@ -79,10 +79,24 @@ function HeadsetLink() {
   );
 }
 
-/** Under the platform row: what to fix before any Quest can be found or used. A Quest that is not plugged in shows nothing. */
-function HeadsetProblem() {
-  const { status } = useHeadset();
-  return status?.problem && status.reason ? <div className="warning headset-problem" role="status" data-headset-problem="">{status.reason}</div> : null;
+/**
+ * Under the platform row: what to fix before any Quest can be found or used. A missing adb that Headset setup can install
+ * here is a prerequisite with Install, as elsewhere in the panel; another problem is a warning. A Quest that is not plugged
+ * in shows nothing.
+ */
+function HeadsetProblem({ actions }: { actions: WorkflowActions }) {
+  const { status, installing } = useHeadset();
+  if (!status?.problem || !status.reason) return null;
+  if (status.setup) return (
+    <div className="headset-problem headset-prerequisite settings-prerequisite" role="status" data-headset-problem="" data-headset-setup="">
+      <div className="settings-prerequisite-head">
+        <button type="button" className="xrb-setup-install" data-headset-install="" aria-busy={installing ? true : undefined} disabled={installing} onClick={() => actions.installHeadsetTools()}><span>Install</span></button>
+        <Badge tone="warn">Prerequisite</Badge>
+      </div>
+      <Help as="p">{status.reason}</Help>
+    </div>
+  );
+  return <div className="warning headset-problem" role="status" data-headset-problem="">{status.reason}</div>;
 }
 
 function PlatformField({ platform, actions, headset }: { platform: PlatformModel; actions: WorkflowActions; headset: boolean }) {
@@ -322,7 +336,7 @@ function WorkflowCard({ hostRoot }: { hostRoot: () => HTMLElement | null }) {
                 {model.platform ? <PlatformField platform={model.platform} actions={actions} headset={headset} /> : null}
                 {model.toggles.length ? <div className="settings-tools"><span className="display-options">{model.toggles.map(toggle => <Toggle key={toggle.id} toggle={toggle} actions={actions} />)}</span></div> : null}
               </Flex>
-              {headset ? <HeadsetProblem /> : null}
+              {headset ? <HeadsetProblem actions={actions} /> : null}
               <span className="field-error">{model.generalError}</span>
             </form>
           ) : null}

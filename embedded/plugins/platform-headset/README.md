@@ -8,7 +8,7 @@ The default is **unconfigured**. Discovery reads no global mobile-tool configura
 
 ## Explicit user toolchain
 
-Headset setup also installs a pinned Android platform-tools (adb) release into this plugin's tools folder once its license is accepted. The panel's Headset Run uses only that adb (or, before that step runs, the one in the Android SDK Headset setup installed), never one found on the PC's path or installed with another tool such as Meta Quest Developer Hub, to run the app on a Quest by cable or ADB over Wi-Fi.
+Headset setup also installs a pinned Android platform-tools (adb) release into this plugin's tools folder once its license is accepted; while no adb is installed, the panel's Run tab offers the same step with **Install**. The panel's Headset Run uses only that adb (or, before that step runs, the one in the Android SDK Headset setup installed), never one found on the PC's path or installed with another tool such as Meta Quest Developer Hub, to run the app on a Quest by cable or ADB over Wi-Fi.
 
 Provision optional tools yourself after reviewing their source/versions/licenses. No tool library, SDK, JDK, build system, device binary or signing material is redistributed or fetched by this package. Headset setup (Build tab → Setup) installs the tools, writes `toolchain.json` and sets `toolchainConfigured` for you; both keys are kept in this plugin's `config.json` and are not shown in Settings. To use your own toolchain instead, create the relative `toolchainFile` (default `toolchain.json`) in this plugin's user config directory, then set `toolchainConfigured` to `true` in `config.json`.
 
