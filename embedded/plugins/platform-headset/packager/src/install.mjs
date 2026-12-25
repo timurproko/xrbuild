@@ -158,6 +158,58 @@ export async function installJdk(context, {log, fetchImpl = globalThis.fetch, ex
 }
 
 /**
+ * Google's Android SDK Platform-Tools 37.0.4 (Windows), for its adb alone: Run on a headset uses it to reach a Quest by
+ * USB cable or ADB over Wi-Fi. Kept in tools/ beside the JDK and recorded in installed.json; the panel runs this copy and
+ * never an adb found on the PATH or installed with another tool. Needs neither the JDK nor the SDK.
+ */
+export const PLATFORM_TOOLS = Object.freeze({
+  version: '37.0.4',
+  url: 'https://dl.google.com/android/repository/platform-tools_r37.0.4-win.zip',
+  sha256: '03970b47fa3fa4115287c1ed1a47226bbee4d7af467abf42b31ddcdbac02722a',
+  size: 8186951,
+  license: 'https://developer.android.com/studio/terms',
+});
+const adbFile = folder => path.join(folder, process.platform === 'win32' ? 'adb.exe' : 'adb');
+
+/** Whether the checklist-installed platform-tools are present with their adb. */
+export async function installedPlatformTools(context) {
+  const tools = (await installedTools(context)).platformTools;
+  return typeof tools?.path === 'string' && await exists(adbFile(tools.path)) ? tools : null;
+}
+
+/** Downloads, verifies and unpacks the pinned platform-tools, then records their folder. Safe to repeat. */
+export async function installPlatformTools(context, {log, fetchImpl = globalThis.fetch, extract = extractZip, signal} = {}) {
+  if (process.platform !== 'win32' && extract === extractZip) throw Error('Installing platform-tools from the checklist is supported on Windows');
+  const {config} = await contextPaths(context);
+  await relocateTools(config, log);
+  const root = toolsFolder(config), target = path.join(root, `platform-tools-${PLATFORM_TOOLS.version}`);
+  await fs.mkdir(root, {recursive: true});
+  if (await exists(adbFile(target))) {
+    log(`Android platform-tools ${PLATFORM_TOOLS.version} are already installed.`);
+    await record(config, {platformTools: {version: PLATFORM_TOOLS.version, path: target}});
+    return target;
+  }
+  const work = path.join(root, `.platform-tools-${randomUUID()}`), archive = `${work}.zip`;
+  await fs.mkdir(work);
+  try {
+    log(`Downloading Android platform-tools ${PLATFORM_TOOLS.version} (${Math.round(PLATFORM_TOOLS.size / 1048576)} MB)…`);
+    await download(PLATFORM_TOOLS.url, archive, {expected: PLATFORM_TOOLS.sha256, size: PLATFORM_TOOLS.size, log, fetchImpl, signal});
+    log('Checksum verified. Unpacking…');
+    await extract(archive, work);
+    const folder = path.join(work, 'platform-tools');
+    if (!await exists(adbFile(folder))) throw Error('Unexpected platform-tools archive layout');
+    await fs.rm(target, {recursive: true, force: true});
+    await fs.rename(folder, target);
+    await record(config, {platformTools: {version: PLATFORM_TOOLS.version, path: target}});
+    log(`Android platform-tools ${PLATFORM_TOOLS.version} installed in ${target}.`);
+    return target;
+  } finally {
+    await fs.rm(work, {recursive: true, force: true});
+    await fs.rm(archive, {force: true});
+  }
+}
+
+/**
  * Google's Android command-line tools 22.0 (Windows), the last release whose sdkmanager runs on the installed JDK.
  * 23.0 replaced it with a native CLI that downloads another runtime into the user's home on first start.
  */

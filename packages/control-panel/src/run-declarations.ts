@@ -13,7 +13,7 @@ export type { RunRegistry } from '../ui/shared/models/run-model.js';
  * a workspace copy or another plugin naming itself "headset" gets only its own namespace.
  */
 const COMPATIBILITY: Record<string, RunDeclarationAdmission & { marker: string }> = {
-  'bundled:platform-headset/headset': { paths: ['headset'], legacyRecords: true, marker: 'headset' },
+  'bundled:platform-headset/headset': { paths: ['headset'], preferences: ['dev'], legacyRecords: true, marker: 'headset' },
 };
 /** Record markers of reviewed owners, still checked in declarations written for earlier versions (the panel's list). No preset is read through them. */
 export const RESERVED_RUN_MARKERS: readonly string[] = PANEL_RESERVED_MARKERS;

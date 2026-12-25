@@ -25,7 +25,7 @@ test('Headset Run configures shared presets, Build starts with Runtime and heads
   await client.platform('launcher', 'headset');
   await client.choose('launcher', { general: { inputs: ['controller'], handRay: true, controllerModels: 'simple' } });
   const refused = await client.act('launcher', 'preview', { mode: 'built', token: crypto.randomUUID() });
-  assert.equal(refused.status, 409); assert.match(refused.json.error, /not supported yet/); assert.equal(preparations, 0);
+  assert.equal(refused.status, 409); assert.match(refused.json.error, /Run platform is Headset/); assert.equal(preparations, 0);
   panel.preparationNeeded = preparation;
   await withBrowser(async ({ navigate, evaluate, send }) => {
     await send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1100, deviceScaleFactor: 1, mobile: false });
@@ -116,7 +116,7 @@ test('Headset Run configures shared presets, Build starts with Runtime and heads
       await until(`fetch('/api/projects/launcher/portable-run').then(r=>r.json()).then(p=>p.values.general.controllerModels==='${mode}')`);
     }
     assert.equal(await evaluate(`document.querySelector('#run-dock button').disabled`), true);
-    assert.match(await evaluate(`document.querySelector('#run-dock button').dataset.tooltip || document.querySelector('#run-dock button').title`), /not supported yet/);
+    assert.match(await evaluate(`document.querySelector('#run-dock button').dataset.tooltip || document.querySelector('#run-dock button').title`), /platform-tools|Quest/);
     const beforeClick = await saved();
     await evaluate(`document.querySelector('#run-dock button').dispatchEvent(new MouseEvent('click',{bubbles:true}))`);
     assert.deepEqual(await saved(), beforeClick, 'the refused Play changes no headset setting');

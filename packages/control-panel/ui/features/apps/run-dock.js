@@ -5,6 +5,10 @@ import { renderStatsDock } from './debug.js';
 import { choicesForSurface, headsetChoice, isHeadset, isPackagedHeadset, platformFlow, projectRunning, projectSurface, selected, slotChoice, startProjectRun } from './detail.js';
 import { devMode, runBlocker, stopManagedRun } from './run-params.js';
 import { api, updateRunDock } from './api.js';
+import { headsetBlocker, watchHeadset } from './headset-link.ts';
+
+// Polls the Quest only while a Headset Run is the choice.
+let watchingHeadset = null;
 import { renderRun } from './host-run.js';
 
 
@@ -35,13 +39,15 @@ export function syncRunDock(p) {
     const storedRunChoice = slotChoice(p, 'display');
     runChoice = displayChoices.includes(storedRunChoice) ? storedRunChoice : (isPackagedHeadset(m) ? 'host:' : currentChoice);
   }
-  const unsupported = headsetChoice(runChoice);
+  const headsetRun = headsetChoice(runChoice), noQuest = headsetRun ? headsetBlocker() : null;
+  if (headsetRun && !watchingHeadset) watchingHeadset = watchHeadset(() => { const q = selected(); if (q) syncRunDock(q); });
+  else if (!headsetRun && watchingHeadset) { watchingHeadset(); watchingHeadset = null; }
   const runnable = m?.kind === 'app' && displayChoices.length > 0;
   const available = !onRunChoice || !isHeadset(m) || p.entryExists || !!m?.scripts?.build || (p.canDev && (!p.entryExists || devMode(p)));
-  const blocker = running || unsupported ? null : runBlocker(p);
-  const title = running ? 'Stop' : unsupported ? 'Running on a headset is not supported yet. Build a package instead.' : blocker ?? 'Start';
+  const blocker = running || headsetRun ? null : runBlocker(p);
+  const title = running ? 'Stop' : noQuest ?? blocker ?? 'Start';
   updateRunDock({ running, hidden: !running && !runnable, title,
-    disabled: pending || (!running && (busy || !runnable || !available || unsupported || !!blocker)),
+    disabled: pending || (!running && (busy || !runnable || !available || !!noQuest || !!blocker)),
     paused: !!state.run?.paused, pauseEnabled: running && state.run?.phase === 'running' && !!state.run?.channelUrl });
   state.runDockVisible = true;
   dock.hidden = false;

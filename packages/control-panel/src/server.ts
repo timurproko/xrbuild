@@ -20,6 +20,7 @@ import { defaultIcon } from '@xr-build/app-icon';
 import { DEFAULT_PORT, log, openLog, panelPort, PANEL_DIR, projectsDir, projectsFromArgs, REPO, shortcutWorkspace, WORKSPACE, workspaceDir, workspaceSelection } from './env.ts';
 import { retireOldRunPresets } from './portable-run-store.ts';
 import { isUiModule, serveUiModule, serveVendorModule } from './ui-modules.ts';
+import { isHeadsetConnection } from './headset-adb.ts';
 import { type AssetWatcher, checkRequest, EventHub, HttpError, readBody, readJson, resolveServedFile, sendJson, serveStatic, watchAssets } from './http.ts';
 import {
   ARCHIVE,
@@ -607,6 +608,11 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
       await panel.handSessions.handle(req, res); return;
     }
     if (url.pathname === '/api/hands/tools' && method === 'GET') return sendJson(res, 200, await handsTools.status());
+    if (url.pathname === '/api/headset/device' && method === 'GET') {
+      const connection = url.searchParams.get('connection') ?? 'cable';
+      if (!isHeadsetConnection(connection)) throw new HttpError(400, 'connection must be cable or wifi');
+      return sendJson(res, 200, await panel.headsetStatus(connection));
+    }
     // Chrome policy that lets this panel's view windows open fullscreen without a click (Windows, user's own policy).
     if (url.pathname === '/api/browser/chrome-policy' && method === 'POST') { await openChromePolicyPage(); return sendJson(res, 200, { opened: true }); }
     if (url.pathname === '/api/browser/auto-fullscreen') {
@@ -684,8 +690,9 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
         const document = await projectFile({ ...p, dir: entry }, 'index.html');
         const policy = await panel.previewHandPolicy(p, url);
         res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' });
-        let html = handPolicyDocument(await fs.readFile(document, 'utf8'), policy, await panel.previewHandProfile(url, p), false);
-        const controllers = await panel.previewControllerMapping(p);
+        const headset = panel.previewHeadset(p, url);
+        let html = handPolicyDocument(await fs.readFile(document, 'utf8'), policy, await panel.previewHandProfile(url, p), false, true, headset?.inputs);
+        const controllers = headset ? headset.controllers : await panel.previewControllerMapping(p);
         if (controllers) html = controllerMappingDocument(html, controllers);
         html = renderingDocument(html, renderForRuntime(await panel.previewManifest(p, url)));
         const { appSettings, appSettingValues } = usable(p);

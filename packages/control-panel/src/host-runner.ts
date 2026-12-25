@@ -118,6 +118,8 @@ export interface PreviewRequest {
   flat?: boolean;
   /** dev mode: mirror the core runtime package (source) into the project's vendored runtime copy (target) while the dev server runs */
   liveRuntime?: { source: string; target: string };
+  /** dev mode: HTML put at the start of the dev page's head, so the dev server's pages carry what a served preview page is stamped with */
+  devHead?: string;
 }
 
 /**
@@ -483,6 +485,7 @@ export class HostRunner extends EventEmitter {
   private preview: ChildProcess | null = null;
   private previewStopping = false;
   private dev: ChildProcess | null = null;
+  private devHeadFile: string | null = null;
   private runtimeMirror: RuntimeMirror | null = null;
   private linkedFolders: string[] = [];
   private log: string[] = [];
@@ -520,6 +523,9 @@ export class HostRunner extends EventEmitter {
     const s=this.s,c=s.capture;if(!c||!s.projectId||s.projectId===DEBUG_SESSION_ID)return null;
     return {targetId:s.projectId,targetEpoch:c.epoch,sessionId:c.epoch,headerId:JSON.stringify([s.projectId,s.startedMs]),kind:'app',running:s.phase==='running',paused:!!s.paused,pauseKnown:c.pauseKnown!==false,changedAtMs:c.changedAtMs,enabledKinds:[...c.enabledKinds]};
   }
+
+  /** A line from the panel in the run's log, for a run the runner does not itself watch (a headset). */
+  note(text: string): void { this.addLog(`[panel] ${text}`); }
 
   logLines(): string[] {
     return [...this.log];
@@ -562,11 +568,18 @@ export class HostRunner extends EventEmitter {
     const links = core ? await devCoreLinks(core, req.projectDir, req.devScript) : [];
     this.linkedFolders = links.map(link => link.folder);
     if (links.length) {
-      env.XRB_DEV_LINKS = JSON.stringify(links);
-      env.XRB_DEV_CONFIG = fileURLToPath(new URL('./dev-core.vite.mjs', import.meta.url));
       for (const link of links) this.addLog(`[panel] live core: using ${link.source} instead of ${link.folder}/ for this run`);
     }
-    const config = links.length ? ' --config "%XRB_DEV_CONFIG%"' : '';
+    if (req.devHead) {
+      this.devHeadFile = path.join(await fs.mkdtemp(path.join(dataDir(), 'dev-head-')), 'head.html');
+      await fs.writeFile(this.devHeadFile, req.devHead);
+      env.XRB_DEV_HEAD = this.devHeadFile;
+    }
+    if (links.length || req.devHead) {
+      env.XRB_DEV_LINKS = JSON.stringify(links);
+      env.XRB_DEV_CONFIG = fileURLToPath(new URL('./dev-core.vite.mjs', import.meta.url));
+    }
+    const config = links.length || req.devHead ? ' --config "%XRB_DEV_CONFIG%"' : '';
     this.addLog(`[panel] starting the dev server: corepack pnpm run ${req.devScript} on ${devUrl}`);
     // cmd /s removes the outer quotes. Preserve the inner quotes around the config path, including spaces.
     this.dev = spawn('cmd.exe', ['/d', '/s', '/c', `"corepack pnpm run ${req.devScript} --host 127.0.0.1 --port ${port} --strictPort${config}"`], {
@@ -850,6 +863,7 @@ export class HostRunner extends EventEmitter {
 
   private stopDev(): void {
     this.runtimeMirror?.stop(); this.runtimeMirror = null;
+    if (this.devHeadFile) { void fs.rm(path.dirname(this.devHeadFile), { recursive: true, force: true }); this.devHeadFile = null; }
     if (this.dev?.pid && this.dev.exitCode === null) void this.kill(this.dev.pid, true);
     this.dev = null;
   }

@@ -7,6 +7,7 @@ import { useCallback, useLayoutEffect, useRef, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import { resumeAnimations, transitionPanelHeight } from '../../design-system/design-system.js';
 import { Badge, Collapsible, Field, Flex, Help, IconButton, Item, SelectField, Section, Stack, Tabs, tip, type TabModel } from '../../design-system/components/index.ts';
+import { setHeadsetConnection, useHeadset } from './headset-link.ts';
 import { createRootMount } from '../../shared/mount.tsx';
 import { useStoredFlag } from '../../shared/storage.ts';
 import { useStore } from '../../state/store.ts';
@@ -62,12 +63,29 @@ function Toggle({ toggle, actions }: { toggle: ToggleModel; actions: WorkflowAct
   );
 }
 
-function PlatformField({ platform, actions }: { platform: PlatformModel; actions: WorkflowActions }) {
+/** After the Headset tab: the Quest Run starts on, and how it is reached. */
+function HeadsetLink() {
+  const { status, connection } = useHeadset();
+  const name = status?.quest?.name ?? (status ? 'No Quest connected' : 'Looking for a Quest…');
+  return (
+    <>
+      <span className="headset-status" role="status" data-connected={status?.quest ? '' : undefined} data-tooltip={status?.quest ? undefined : status?.reason ?? undefined}>{name}</span>
+      <div className="xrb-segmented headset-connection" role="group" aria-label="Connection">
+        {(['cable', 'wifi'] as const).map(value => (
+          <button key={value} type="button" data-connection={value} aria-pressed={connection === value} onClick={() => setHeadsetConnection(value)}>{value === 'cable' ? 'Cable' : 'Wi-Fi'}</button>
+        ))}
+      </div>
+    </>
+  );
+}
+
+function PlatformField({ platform, actions, headset }: { platform: PlatformModel; actions: WorkflowActions; headset: boolean }) {
   const wire = useCallback((group: HTMLDivElement | null) => (group ? actions.wirePlatform(group) : undefined), [actions]);
   return (
     <div className="platform-switch xrb-field-label">
       <span className="platform-title">Platform</span>
       <input type="hidden" name="platform-choice" value={platform.selected} readOnly />
+      <div className="platform-line">
       <div ref={wire} className="platform-options xrb-segmented" role="group" aria-label="Platform"
         onClick={event => {
           const button = (event.target as HTMLElement).closest<HTMLButtonElement>('button[data-choice]');
@@ -80,6 +98,8 @@ function PlatformField({ platform, actions }: { platform: PlatformModel; actions
               disabled={unavailable} data-tooltip={unavailable ? platform.warning! : undefined}>{label}</button>
           );
         })}
+      </div>
+      {headset ? <HeadsetLink /> : null}
       </div>
     </div>
   );
@@ -293,7 +313,7 @@ function WorkflowCard({ hostRoot }: { hostRoot: () => HTMLElement | null }) {
           {model.settingsForm ? (
             <form key={`settings-${epoch}`} ref={wireRun} id="settings" data-dropdown-scope={model.scope}>
               <Flex className="settings-toolbar">
-                {model.platform ? <PlatformField platform={model.platform} actions={actions} /> : null}
+                {model.platform ? <PlatformField platform={model.platform} actions={actions} headset={model.surface === 'display' && model.platform.selected.startsWith('webxr:') && model.platform.selected !== 'webxr:'} /> : null}
                 {model.toggles.length ? <div className="settings-tools"><span className="display-options">{model.toggles.map(toggle => <Toggle key={toggle.id} toggle={toggle} actions={actions} />)}</span></div> : null}
               </Flex>
               <span className="field-error">{model.generalError}</span>

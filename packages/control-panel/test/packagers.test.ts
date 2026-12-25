@@ -606,7 +606,7 @@ test('target and packager must match: a host app cannot use a headset packager',
 
 test('a WebXR headset app does not run on the host', async t => {
   const { panel, projects } = await fixture(t, true);
-  await assert.rejects(panel.run(projects['glasses'], 'built'), /Running on a headset is not supported yet/);
+  await assert.rejects(panel.run(projects['glasses'], 'built'), /Run platform is Headset/);
 });
 
 test('the manifest target is host or webxr; unset means host', async t => {

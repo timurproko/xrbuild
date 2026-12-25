@@ -1,0 +1,215 @@
+// Runs an app on a Meta Quest through adb: finds the one authorized Quest on a USB cable or ADB over Wi-Fi, carries the
+// panel's ports to it with `adb reverse`, and opens Quest Browser on the app straight into XR. The adb is the pinned
+// platform-tools of Headset setup; no adb found on PATH or installed with another tool is ever used.
+import { execFile, spawn, type ChildProcess } from 'node:child_process';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+
+export type HeadsetConnection = 'cable' | 'wifi';
+export const isHeadsetConnection = (value: unknown): value is HeadsetConnection => value === 'cable' || value === 'wifi';
+/** adb's TCP port on the Quest once `adb tcpip` switched it on. */
+export const WIFI_PORT = 5555;
+export const QUEST_BROWSER = 'com.oculus.browser';
+
+export interface AdbResult { code: number; stdout: string; stderr: string }
+/** One adb call. Tests replace it with a stand-in that answers like a Quest. */
+export type AdbRun = (args: string[], options?: { timeoutMs?: number }) => Promise<AdbResult>;
+
+export interface AdbDevice { serial: string; state: string; model: string; product: string; transport: 'usb' | 'wifi' }
+export interface Quest { serial: string; name: string; transport: 'usb' | 'wifi' }
+/** What the Run tab shows: the Quest (or none) and, when Run cannot start, why. */
+export interface HeadsetStatus { tools: boolean; quest: { name: string; transport: 'usb' | 'wifi' } | null; reason: string | null }
+
+const WIFI_SERIAL = /^\d{1,3}(?:\.\d{1,3}){3}:\d+$/;
+// Codenames of the Quest line, for a headset whose model field is not in the usual `Quest_3` form.
+const QUEST_PRODUCTS = new Set(['monterey', 'hollywood', 'seacliff', 'eureka', 'panther']);
+
+/** `adb devices -l`: one device per line after the header, `serial state key:value ...`. */
+export function parseDevices(output: string): AdbDevice[] {
+  const devices: AdbDevice[] = [];
+  for (const line of output.split(/\r?\n/)) {
+    const match = /^(\S+)\s+(device|unauthorized|offline|no permissions\S*|connecting|authorizing)\b(.*)$/.exec(line.trim());
+    if (!match) continue;
+    const fields = Object.fromEntries([...match[3].matchAll(/(\w+):(\S+)/g)].map(field => [field[1], field[2]]));
+    devices.push({ serial: match[1], state: match[2], model: fields.model ?? '', product: fields.product ?? fields.device ?? '', transport: WIFI_SERIAL.test(match[1]) ? 'wifi' : 'usb' });
+  }
+  return devices;
+}
+const isQuest = (device: AdbDevice) => /^Quest/i.test(device.model) || QUEST_PRODUCTS.has(device.product);
+/** `Quest_3` is shown as `Meta Quest 3`. */
+export const questName = (device: AdbDevice) => `Meta ${(/^Quest/i.test(device.model) ? device.model : 'Quest').replaceAll('_', ' ')}`;
+
+const NO_TOOLS = 'Install Android platform-tools in Headset setup (Build tab) to run on a headset';
+const PLUG_IN = 'Plug in the Quest with a USB cable and turn on Developer Mode';
+const WIFI_FIRST = 'Plug in the Quest with a USB cable once to turn on ADB over Wi-Fi';
+
+/** The platform-tools folder Headset setup installed, as it recorded it in the plugin's config; null until installed. */
+export async function pinnedAdb(workspace: string): Promise<string | null> {
+  try {
+    const record = JSON.parse(await fs.readFile(path.join(workspace, 'config', 'plugins', 'platform-headset', 'installed.json'), 'utf8'));
+    const folder = record?.platformTools?.path;
+    if (typeof folder !== 'string' || !path.isAbsolute(folder)) return null;
+    const exe = path.join(folder, process.platform === 'win32' ? 'adb.exe' : 'adb');
+    return await fs.stat(exe).then(stat => stat.isFile(), () => false) ? exe : null;
+  } catch { return null; }
+}
+
+export function execAdb(exe: string): AdbRun {
+  return (args, { timeoutMs = 15_000 } = {}) => new Promise(resolve => {
+    execFile(exe, args, { windowsHide: true, timeout: timeoutMs, maxBuffer: 4 << 20, encoding: 'utf8' }, (error, stdout, stderr) => {
+      const code = error ? (typeof (error as { code?: unknown }).code === 'number' ? (error as unknown as { code: number }).code : 1) : 0;
+      resolve({ code, stdout: String(stdout), stderr: error && !stderr ? error.message : String(stderr) });
+    });
+  });
+}
+
+const shellQuote = (value: string) => `'${value.replaceAll("'", "'\\''")}'`;
+const sleep = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms));
+/** What failed, in the words adb used. */
+const said = (result: AdbResult) => (result.stderr || result.stdout).trim().split(/\r?\n/).filter(Boolean).slice(-2).join(' ') || `adb exited with ${result.code}`;
+export class HeadsetError extends Error {}
+
+export interface HeadsetLinkOptions {
+  /** The pinned adb, or null while Headset setup has not installed it. */
+  run: AdbRun | null;
+  /** The Wi-Fi address of the Quest from its last Wi-Fi setup, kept on this PC. */
+  wifi: { read(): Promise<string | null>; write(address: string): Promise<void> };
+  /** Waits for Quest Browser after a launch before checking it opened. */
+  settleMs?: number;
+  /** A long-lived process that ends when the Quest goes away; it is the run the panel's Stop ends. */
+  hold?: (serial: string) => ChildProcess;
+}
+
+export class HeadsetLink {
+  private readonly o: HeadsetLinkOptions;
+  constructor(options: HeadsetLinkOptions) { this.o = options; }
+  private get run(): AdbRun { if (!this.o.run) throw new HeadsetError(NO_TOOLS); return this.o.run; }
+
+  private async devices(): Promise<AdbDevice[]> {
+    const result = await this.run(['devices', '-l']);
+    if (result.code !== 0) throw new HeadsetError(`adb could not list devices: ${said(result)}`);
+    return parseDevices(result.stdout).filter(isQuest);
+  }
+  /** Reconnects the saved Wi-Fi address; a Quest that is off or on another network is simply not listed afterwards. */
+  private async reconnect(): Promise<void> {
+    const address = await this.o.wifi.read();
+    if (address) await this.run(['connect', address], { timeoutMs: 6_000 });
+  }
+
+  /** The one Quest the chosen connection can use, with the reason it cannot be used when there is none. */
+  async status(connection: HeadsetConnection): Promise<HeadsetStatus> {
+    if (!this.o.run) return { tools: false, quest: null, reason: NO_TOOLS };
+    let quests: AdbDevice[];
+    try {
+      quests = await this.devices();
+      if (connection === 'wifi' && !quests.some(device => device.transport === 'wifi' && device.state === 'device') && await this.o.wifi.read()) {
+        await this.reconnect();
+        quests = await this.devices();
+      }
+    } catch (error) { return { tools: true, quest: null, reason: (error as Error).message }; }
+    const usable = quests.filter(device => device.state === 'device');
+    const wanted = connection === 'wifi' ? usable.filter(device => device.transport === 'wifi') : usable.filter(device => device.transport === 'usb');
+    // Wi-Fi is switched on through the cable once, so a Quest on the cable is already good enough to run.
+    const candidates = wanted.length || connection === 'cable' ? wanted : usable.filter(device => device.transport === 'usb');
+    if (candidates.length > 1) return { tools: true, quest: null, reason: 'More than one Quest is connected; unplug the ones you do not want to run on' };
+    if (candidates.length === 1) return { tools: true, quest: { name: questName(candidates[0]), transport: candidates[0].transport }, reason: null };
+    const blocked = quests.find(device => device.state !== 'device');
+    if (blocked) return { tools: true, quest: null, reason: `Put the headset on and allow USB debugging (it shows ${blocked.state})` };
+    return { tools: true, quest: null, reason: connection === 'wifi' ? WIFI_FIRST : PLUG_IN };
+  }
+
+  /**
+   * The serial to run on. On Wi-Fi without a link yet, the Quest on the cable is switched to adb over Wi-Fi: `adb tcpip`,
+   * its address read from the headset, `adb connect`, and the address kept for the next Run.
+   */
+  async connect(connection: HeadsetConnection, log: (line: string) => void): Promise<string> {
+    const quests = await this.devices(), ready = quests.filter(device => device.state === 'device');
+    if (connection === 'cable') {
+      const usb = ready.filter(device => device.transport === 'usb');
+      if (usb.length > 1) throw new HeadsetError('More than one Quest is connected by cable; unplug the ones you do not want to run on');
+      if (!usb.length) throw new HeadsetError(quests.find(device => device.transport === 'usb' && device.state !== 'device') ? 'Put the headset on and allow USB debugging' : PLUG_IN);
+      log(`Running on ${questName(usb[0])} over the cable`);
+      return usb[0].serial;
+    }
+    let wifi = ready.filter(device => device.transport === 'wifi');
+    if (!wifi.length) { await this.reconnect(); wifi = (await this.devices()).filter(device => device.transport === 'wifi' && device.state === 'device'); }
+    if (wifi.length > 1) throw new HeadsetError('More than one Quest is connected over Wi-Fi; disconnect the ones you do not want to run on');
+    if (wifi.length) { log(`Running on ${questName(wifi[0])} over Wi-Fi (${wifi[0].serial})`); return wifi[0].serial; }
+    const usb = ready.filter(device => device.transport === 'usb');
+    if (usb.length !== 1) throw new HeadsetError(WIFI_FIRST);
+    const serial = usb[0].serial;
+    log('Turning on ADB over Wi-Fi through the cable');
+    const tcpip = await this.run(['-s', serial, 'tcpip', String(WIFI_PORT)]);
+    if (tcpip.code !== 0) throw new HeadsetError(`The Quest did not switch to ADB over Wi-Fi: ${said(tcpip)}`);
+    const address = await this.wifiAddress(serial);
+    if (!address) throw new HeadsetError('The Quest has no Wi-Fi address; join it to the same network as this PC');
+    const target = `${address}:${WIFI_PORT}`;
+    let joined = false;
+    // adbd restarts after `tcpip`, so the first connect can arrive before it listens.
+    for (let attempt = 0; attempt < 5 && !joined; attempt++) {
+      if (attempt) await sleep(1_000);
+      const connected = await this.run(['connect', target], { timeoutMs: 8_000 });
+      joined = connected.code === 0 && /connected to/i.test(connected.stdout) && !/cannot|failed|unable/i.test(connected.stdout);
+    }
+    if (!joined) throw new HeadsetError(`Could not reach the Quest at ${target}; the PC and the Quest must be on the same Wi-Fi network`);
+    await this.o.wifi.write(target);
+    log(`ADB over Wi-Fi is on at ${target}; the cable is no longer needed`);
+    return target;
+  }
+
+  private async wifiAddress(serial: string): Promise<string | null> {
+    const result = await this.run(['-s', serial, 'shell', 'ip', '-f', 'inet', 'addr', 'show', 'wlan0']);
+    return /inet (\d{1,3}(?:\.\d{1,3}){3})\//.exec(result.stdout)?.[1] ?? null;
+  }
+
+  /** The process that stands for the running app: adb's log stream for the Quest, which ends when the Quest is unplugged. */
+  hold(serial: string): ChildProcess {
+    if (!this.o.hold) throw new HeadsetError(NO_TOOLS);
+    return this.o.hold(serial);
+  }
+
+  /** Makes the PC's ports the Quest's own `127.0.0.1` ports, so the page is a local, secure address there. */
+  async reverse(serial: string, ports: readonly number[]): Promise<void> {
+    for (const port of ports) {
+      const done = await this.run(['-s', serial, 'reverse', `tcp:${port}`, `tcp:${port}`]);
+      if (done.code !== 0) throw new HeadsetError(`adb reverse for port ${port} failed: ${said(done)}`);
+    }
+  }
+  async unreverse(serial: string, ports: readonly number[]): Promise<void> {
+    for (const port of ports) await this.run(['-s', serial, 'reverse', '--remove', `tcp:${port}`]).catch(() => undefined);
+  }
+
+  /**
+   * Opens Quest Browser on the page inside XR through the Quest shell's launch link; if Quest Browser does not come up,
+   * opens it with a plain VIEW intent, and the page's Enter button starts XR. Returns which way worked.
+   */
+  async launch(serial: string, address: string, log: (line: string) => void): Promise<'xr' | 'browser'> {
+    const shell = (...args: string[]) => this.run(['-s', serial, 'shell', ...args]);
+    const link = `ovrweb://vr?uri=${encodeURIComponent(address).replaceAll("'", '%27')}`;
+    const broadcast = await shell('am', 'broadcast', '-n', 'com.oculus.vrshell/.ShellControlBroadcastReceiver', '-a', 'com.oculus.vrshell.intent.action.LAUNCH',
+      '-d', 'apk://com.oculus.browser', '-e', 'uri', shellQuote(link));
+    await sleep(this.o.settleMs ?? 2_500);
+    const open = broadcast.code === 0 && !/error|exception|no receiver/i.test(broadcast.stdout + broadcast.stderr) && (await shell('pidof', QUEST_BROWSER)).stdout.trim() !== '';
+    if (open) { log(`Opened ${address} in XR`); return 'xr'; }
+    log(`The Quest shell did not open the page in XR (${said(broadcast)}); opening it in Quest Browser, press Enter in the page`);
+    const view = await shell('am', 'start', '-a', 'android.intent.action.VIEW', '-d', shellQuote(address), QUEST_BROWSER);
+    if (view.code !== 0 || /error|exception/i.test(view.stdout + view.stderr)) throw new HeadsetError(`Quest Browser did not open the page: ${said(view)}`);
+    return 'browser';
+  }
+
+  /** Quest Browser has no per-tab command over adb; ending it closes the page and leaves XR. */
+  async closePage(serial: string): Promise<void> {
+    await this.run(['-s', serial, 'shell', 'am', 'force-stop', QUEST_BROWSER]).catch(() => undefined);
+  }
+}
+
+export const adbHolder = (exe: string): NonNullable<HeadsetLinkOptions['hold']> =>
+  serial => spawn(exe, ['-s', serial, 'logcat', '-T', '1', '-s', 'xr-build-run:S'], { windowsHide: true, stdio: 'ignore' });
+
+/** The Wi-Fi address file in the panel's data folder. */
+export function wifiAddressFile(file: string): HeadsetLinkOptions['wifi'] {
+  return {
+    async read() { try { const text = JSON.parse(await fs.readFile(file, 'utf8'))?.address; return typeof text === 'string' && WIFI_SERIAL.test(text) ? text : null; } catch { return null; } },
+    async write(address) { await fs.mkdir(path.dirname(file), { recursive: true }); await fs.writeFile(file, JSON.stringify({ address }) + '\n'); },
+  };
+}
