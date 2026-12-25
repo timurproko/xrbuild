@@ -229,6 +229,12 @@ class Server {
 // kHands: f64 captureTimeMs, f32 trackingHz, u8 count, u8 capabilities (XRB_CAP_*), u8 pad[2],
 // then count x 456-byte XrbHand.
 std::vector<uint8_t> encodeHands(const XrbHandFrame& frame);
+// The highest joint score acquisition admits. The ABI asks for 0..1, but a real tracker reported up to 1.04 on the
+// Oct 8 2026 rig recording; such scores pass unchanged. A larger one still means a malformed or differently scaled
+// tracker. The JavaScript checks of the same frames use the same ceiling: MAX_HAND_SCORE in
+// packages/control-panel/ui/services/hands-stream.js, packages/runtime/src/recorded-input.ts and
+// embedded/plugins/hand-recorder/format.mjs.
+constexpr float kMaxHandScore = 1.25f;
 // kStatus: u8 state (XRB_INPUT_*: starting, running, needs-setup, device-missing, failed), u8 pad[3],
 // f32 trackingHz, u16 textLen, utf8 text.
 std::vector<uint8_t> encodeStatus(int state, float trackingHz, const std::string& text);

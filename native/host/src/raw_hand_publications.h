@@ -68,7 +68,7 @@ class Collector {
         for (auto v : h.pinch) if (v > 1) r.gap = "pinch-flag";
         for (int j = 0; j < 84 && !r.gap; ++j) {
           if (!std::isfinite(h.keypoints[j])) { r.gap = "joint-nonfinite"; r.joint = j / 4; }
-          else if (j % 4 == 3 && (h.keypoints[j] < 0 || h.keypoints[j] > 1)) { r.gap = "confidence-range"; r.joint = j / 4; }
+          else if (j % 4 == 3 && (h.keypoints[j] < 0 || h.keypoints[j] > channel::kMaxHandScore)) { r.gap = "confidence-range"; r.joint = j / 4; }
         }
         for (float v : h.pinch_positions) if (!std::isfinite(v)) r.gap = "pinch-position-nonfinite";
         for (float v : h.grab_position) if (!std::isfinite(v)) r.gap = "grab-position-nonfinite";

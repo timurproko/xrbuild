@@ -348,7 +348,13 @@ import { buildPrerequisiteResources } from './prerequisite-resources.ts';
 // host build key and Rebuild freshness cover it. The prerequisite dialog, its capability, consumers, audited setup resources,
 // dependency pins and admission checks are unchanged. Restoring these four inputs reproduces the producer fingerprint
 // 6b4177d67b7be0b8e29ee082223f4173addb6c89fa72b0e3905aaa4db4e70726 of the review above.
-export const REVIEWED_PREREQUISITE_PRODUCER = '6cf43a93ed388403f3d06181a35e5376c68e36f6994d33e78fdfaa375e84b356';
+// Reviewed for tracker scores a little over 1: host_channel.h adds kMaxHandScore (1.25), and provider-session/published_frame.h
+// and raw_hand_publications.h admit a joint score up to it instead of up to 1, passing it unchanged; a score of 2 is still
+// refused. tests/frame_tests.cpp and tests/raw_publication_tests.cpp check a 1.0408 score from the Oct 8 2026 rig recording.
+// The prerequisite dialog, its capability, consumers, audited setup resources, dependency pins, build recipe and admission
+// checks are unchanged. Restoring these five inputs reproduces the producer fingerprint
+// 6cf43a93ed388403f3d06181a35e5376c68e36f6994d33e78fdfaa375e84b356 of the review above.
+export const REVIEWED_PREREQUISITE_PRODUCER = '5a5a867fc4d05015d32f3c7543b31b985d4596f5e4bf008677845a3e4b44dcef';
 const recipe = ['packages/control-panel/src/host-build.ts', 'packages/control-panel/src/host-artifacts.ts', 'packages/control-panel/src/portable-native.ts'];
 export async function prerequisiteProducerFingerprint(repo: string): Promise<string> {
   const files: string[] = [];

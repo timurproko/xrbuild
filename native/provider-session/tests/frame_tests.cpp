@@ -64,6 +64,12 @@ int main() {
     check(!healthy, "same-timestamp malformed callback cannot inherit previous healthy snapshot");
     frame.count = 1; frame.hands = nullptr; check(!frames.publish(frame, 110, &why), "missing borrowed pointer refused"); frame.hands = &hand;
     check(frames.publish(frame, 110, &why), "zero confidence and optional zero buffers are valid");
+    // A tracker score a little over 1 passes unchanged; 1.0408 is the highest on the Oct 8 2026 rig recording.
+    hand.keypoints[20 * 4 + 3] = 1.0408f;
+    check(frames.publish(frame, 110, &why), "tracker score a little over 1 admitted");
+    float published; memcpy(&published, frames.newest().packet.data() + 32 + 12 + (20 * 4 + 3) * 4, 4);
+    check(published == 1.0408f, "tracker score a little over 1 published unchanged");
+    hand.keypoints[20 * 4 + 3] = 0;
     for (float value : {-1.f, 2.f, std::numeric_limits<float>::infinity(), std::numeric_limits<float>::quiet_NaN()}) {
       hand.keypoints[8 * 4 + 3] = value;
       check(!frames.publish(frame, 110, &why), "invalid confidence rejected");
