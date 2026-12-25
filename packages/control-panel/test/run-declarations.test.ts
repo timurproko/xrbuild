@@ -40,7 +40,7 @@ test('the public Headset declaration gives the base Headset fields and is admitt
   // Declared in summary order (Input, Hand ray, Controller models); laid out as dropdowns, then the switches line.
   assert.deepEqual(d.map((p: any) => p.id), ['inputs', 'handRay', 'controllerModels', 'dev']);
   const laidOut = [...d.filter((p: any) => p.control !== 'switch'), ...d.filter((p: any) => p.control === 'switch')];
-  assert.deepEqual(laidOut.map((p: any) => [p.id, p.label, p.control, p.default]), [...base.fields.map(f => [f.id, f.label, f.control, f.default]), ...base.switches.map(f => [f.id, f.label, 'switch', f.default])]);
+  assert.deepEqual(laidOut.map((p: any) => [p.id, p.label, p.control, p.default]), [...base.fields.map(f => [f.id, f.label, f.control, f.default]), ...base.switches.map(f => [f.id, f.label, 'switch', f.default]), ['dev', 'Dev server', 'switch', false]]);
   assert.deepEqual(d[2].options, [['off', 'Off'], ['realistic', 'Realistic'], ['simple', 'Simple ray']], 'Off first');
   assert.deepEqual(HEADSET_DECLARATION.tabs.map(t => t.feature), ['controller-left', 'controller-right'], 'a headset tracks hands itself: no Hands section');
   assert.deepEqual(HEADSET_DECLARATION.capabilities, {}, 'no Debug overlay on Headset');
