@@ -2,10 +2,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { aiDocument, appAiConfig, createRelayChannel, deviceIdOf, signingString, webCryptoPass, type PassStore } from '../src/relay-client.ts';
 import { createAi } from '../src/ai-client.ts';
-// @ts-expect-error the relay is plain JavaScript in the embedded Agents plugin
-import { startLocalRelay } from '../../../embedded/plugins/agents/relay/local.mjs';
-// @ts-expect-error see above
-import { signingString as relaySigningString, deviceIdOf as relayDeviceIdOf } from '../../../embedded/plugins/agents/relay/protocol.mjs';
+import { spawn } from 'node:child_process';
+import path from 'node:path';
 
 // Intent source: the task's brief - "Every call is signed over body, time and a nonce", "packages carry only the relay
 // address and app id", and a device registers on first open. The relay here is the real one over memory storage.
@@ -18,21 +16,34 @@ async function memoryPass(): Promise<PassStore> {
   };
 }
 const ADMIN = 'admin-DISTINCT-4d8e1b7a90c3f526';
-const gateway = (async () => new Response(JSON.stringify({ model: 'gpt-4o-mini', choices: [{ message: { content: 'Hello' } }], usage: { prompt_tokens: 3, completion_tokens: 2 } }), { status: 200, headers: { 'content-type': 'application/json' } })) as unknown as typeof fetch;
+
+/** The Agents plugin's relay as a process, with a stand-in provider behind it that answers "Hello" for 3 + 2 tokens. */
+async function startRelay(): Promise<{ address: string; close(): Promise<void> }> {
+  const script = path.join(import.meta.dirname, '../../../embedded/plugins/agents/relay/serve.mjs');
+  const child = spawn(process.execPath, [script], { env: { ...process.env, RELAY_ADMIN_TOKEN: ADMIN }, stdio: ['pipe', 'pipe', 'inherit'], windowsHide: true });
+  const exited = new Promise<void>(resolve => child.once('close', () => resolve()));
+  let output = '';
+  const address = await new Promise<string>((resolve, reject) => {
+    child.stdout.on('data', bytes => { output += bytes; const found = /@relay (http:\/\/127\.0\.0\.1:\d+)/.exec(output); if (found) resolve(found[1]); });
+    child.once('error', reject); child.once('close', () => reject(new Error(`The relay stopped: ${output}`)));
+  });
+  return { address, close: async () => { child.stdin.end(); await exited; } };
+}
 
 async function relayFor(t: { after(run: () => unknown): void }, platform: 'station' | 'page' = 'station') {
-  const relay = await startLocalRelay({ env: { ADMIN_TOKEN: ADMIN, GATEWAY_BASE: 'http://127.0.0.1:1/v1/a/g', GATEWAY_TOKEN: 'gateway-DISTINCT-77ab' }, fetch: gateway });
+  const relay = await startRelay();
   t.after(() => relay.close());
   const admin = (path: string, method: string, body?: unknown) => fetch(`${relay.address}/admin${path}`, { method, headers: { authorization: `Bearer ${ADMIN}` }, ...(body ? { body: JSON.stringify(body) } : {}) }).then(response => response.json());
   await admin('/apps/planet', 'PUT', { enabled: true, provider: 'openai', model: 'gpt-4o-mini', imageModel: '', maxTokens: 256, callsPerMinute: 5 });
   return { relay, admin, config: { relay: relay.address, app: 'planet', platform } };
 }
 
-test('the client signs the exact string the relay verifies, and the device id is the relay\'s', async () => {
-  const pass = await memoryPass(), key = await pass.publicKey();
-  assert.equal(await deviceIdOf(key), await relayDeviceIdOf(key));
+test('the client signs the string and names the device the relay\'s protocol defines', async () => {
+  // Expected values come from the relay's own protocol module (relay/protocol.mjs) for these inputs.
+  const key = { kty: 'EC' as const, crv: 'P-256' as const, x: 'f83OJ3D2xF1Bg8vub9tLe1gHMzV76e8Tus9uPHvRVEU', y: 'x_FEzRu9m36HLN_tue659LNpXW6pCyStikYjKIWI5a0' };
+  assert.equal(await deviceIdOf(key), 'a0a232c2f194a53553cb1310ddbc0821');
   const input = { method: 'post', path: '/v1/ai', app: 'planet', device: 'd'.repeat(32), time: 1_700_000_000_000, nonce: 'n'.repeat(22), body: '{"op":"available"}' };
-  assert.equal(await signingString(input), await relaySigningString(input));
+  assert.equal(await signingString(input), 'app-relay-v1\nPOST\n/v1/ai\nplanet\n' + 'd'.repeat(32) + '\n1700000000000\n' + 'n'.repeat(22) + '\n2c8fbe23d9b7318fee21b6fc4dcac09c5d2f15e4aba948b95f38a83b8200dfd5');
 });
 
 test('a packaged app registers on first use, is approved, and gets answers through ai.chat', async t => {

@@ -11,16 +11,37 @@ import { freePort } from '../src/host-runner.ts';
 import { createServer } from '../src/server.ts';
 import { sleep, withBrowser } from './browser-fixture.ts';
 import { BROWSER_STARTUP_MS } from './browser-launch.ts';
-// @ts-expect-error The plugin's tests are plain modules with no declarations.
-import { standInDevice } from '../../../embedded/plugins/agents/test/relay-device.mjs';
-// @ts-expect-error The plugin's relay is a plain module with no declarations.
-import { startLocalRelay } from '../../../embedded/plugins/agents/relay/local.mjs';
+import { spawn } from 'node:child_process';
+import { createRelayChannel, type PassStore } from '@app/runtime';
 
 const options = { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 90000 };
 
+/** A device as an app on it would be: the runtime's own relay client with a key held in memory. */
+async function standInDevice({ app, name, platform }: { app: string; name: string; platform: 'station' | 'headset' | 'page' }) {
+  const pair = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, false, ['sign', 'verify']) as CryptoKeyPair;
+  const pass: PassStore = {
+    async publicKey() { const jwk = await crypto.subtle.exportKey('jwk', pair.publicKey); return { kty: 'EC', crv: 'P-256', x: jwk.x!, y: jwk.y! }; },
+    async sign(bytes) { return new Uint8Array(await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, pair.privateKey, bytes as BufferSource)); },
+  };
+  return (relay: string) => { const channel = createRelayChannel({ relay, app, platform, name }, { pass }); return { register: () => channel.register(), call: (payload: unknown) => channel.call(payload) }; };
+}
+
+/** The Agents plugin's relay, with a stand-in provider behind it, run as a process. */
+async function startRelay(adminToken: string): Promise<{ address: string; close(): Promise<void> }> {
+  const script = path.join(REPO, 'embedded/plugins/agents/relay/serve.mjs');
+  const child = spawn(process.execPath, [script], { env: { ...process.env, RELAY_ADMIN_TOKEN: adminToken }, stdio: ['pipe', 'pipe', 'inherit'], windowsHide: true });
+  const exited = new Promise<void>(resolve => child.once('close', () => resolve()));
+  let output = '';
+  const address = await new Promise<string>((resolve, reject) => {
+    child.stdout.on('data', bytes => { output += bytes; const found = /@relay (http:\/\/127\.0\.0\.1:\d+)/.exec(output); if (found) resolve(found[1]); });
+    child.once('error', reject); child.once('close', () => reject(new Error(`The relay stopped: ${output}`)));
+  });
+  return { address, close: async () => { child.stdin.end(); await exited; } };
+}
+
 async function fixture(t: TestContext) {
   const adminToken = crypto.randomBytes(16).toString('hex');
-  const relay = await startLocalRelay({ env: { ADMIN_TOKEN: adminToken, GATEWAY_TOKEN: 'unused-gateway-token-0001', GATEWAY_BASE: 'http://127.0.0.1:9' } });
+  const relay = await startRelay(adminToken);
   onTeardown(t, () => relay.close());
   const authorized = (method: string, route: string, body?: unknown) => fetch(`${relay.address}/admin${route}`, { method, headers: { authorization: `Bearer ${adminToken}`, 'content-type': 'application/json' }, ...(body ? { body: JSON.stringify(body) } : {}) });
   await authorized('PUT', '/apps/shop', { enabled: true, provider: 'openai', model: 'gpt-4o-mini', imageModel: '', maxTokens: 512, callsPerMinute: 5 });
@@ -52,32 +73,32 @@ test('Settings > Agents lists devices a stand-in registers and lets the person A
     assert.doesNotMatch(text, /24 hours|monthly budget/i, 'nothing is shown that the relay does not enforce');
 
     // An installed app opens for the first time: approved at once, listed with its name, platform and no tokens yet.
-    const quest = await standInDevice({ app: 'shop', name: 'Quest 3', platform: 'headset' });
-    assert.equal((await quest.register(relay.address)).status, 200);
+    const quest = (await standInDevice({ app: 'shop', name: 'Quest 3', platform: 'headset' }))(relay.address);
+    assert.equal((await quest.register()).state, 'approved');
     await navigate(`${server.url}settings/`, `!!document.querySelector('[data-agents-device]')`);
     const row = `document.querySelector('[data-agents-device]')`;
     assert.equal(await evaluate(`${row}.dataset.deviceState`), 'approved');
     assert.match(await evaluate(`${row}.textContent`) as string, /shop · headset · last call Never · 0 tokens this month/);
     await click('Revoke');
     await wait(`${row}.dataset.deviceState === 'revoked'`);
-    assert.equal((await quest.call(relay.address, { op: 'available' })).status, 403, 'a revoked device is refused by the relay');
+    assert.equal((await quest.call({ op: 'available' })).status, 403, 'a revoked device is refused by the relay');
     await click('Allow');
     await wait(`${row}.dataset.deviceState === 'approved'`);
-    assert.equal((await quest.call(relay.address, { op: 'available' })).status, 200, 'allowed again, the same device is answered');
+    assert.equal((await quest.call({ op: 'available' })).status, 200, 'allowed again, the same device is answered');
 
     // A published page always waits, with a code the person can match, and answers only after Allow.
-    const page = await standInDevice({ app: 'shop', name: 'Published page', platform: 'page' });
-    const registered = await (await page.register(relay.address)).json() as { state: string; code: string };
+    const page = (await standInDevice({ app: 'shop', name: 'Published page', platform: 'page' }))(relay.address);
+    const registered = await page.register();
     assert.equal(registered.state, 'waiting');
     await navigate(`${server.url}settings/`, `document.querySelectorAll('[data-agents-device]').length === 2`);
     assert.equal(await evaluate(`document.querySelector('[data-device-state="waiting"] [data-agents-code]').textContent`), registered.code, 'the page shows the code the page shows');
-    assert.equal((await page.call(relay.address, { op: 'chat', messages: [{ role: 'user', content: 'hi' }] })).status, 403, 'a waiting device is refused');
+    assert.equal((await page.call({ op: 'chat', messages: [{ role: 'user', content: 'hi' }] })).status, 403, 'a waiting device is refused');
     await evaluate(`[...document.querySelectorAll('[data-device-state="waiting"] button')].find(b => b.textContent.trim() === 'Deny').click()`);
     await wait(`!document.querySelector('[data-device-state="waiting"]')`);
-    assert.equal((await page.call(relay.address, { op: 'chat', messages: [{ role: 'user', content: 'hi' }] })).status, 403, 'a denied device is refused');
+    assert.equal((await page.call({ op: 'chat', messages: [{ role: 'user', content: 'hi' }] })).status, 403, 'a denied device is refused');
     await evaluate(`[...document.querySelectorAll('[data-device-state="denied"] button')].find(b => b.textContent.trim() === 'Allow').click()`);
     await wait(`!!document.querySelector('[data-device-state="approved"][data-agents-device]') && document.querySelectorAll('[data-device-state="approved"]').length === 2`);
-    assert.equal((await page.call(relay.address, { op: 'available' })).status, 200);
+    assert.equal((await page.call({ op: 'available' })).status, 200);
   });
 });
 
@@ -92,7 +113,7 @@ test('the New devices setting is edited on the page and the relay follows it', o
     await evaluate(`[...document.querySelectorAll('[role=option]')].find(o => o.textContent.includes('Wait for my approval')).click()`);
     await wait(`/Wait for my approval/.test(document.querySelector('[data-agents-relay] .dropdown-btn').textContent)`);
     assert.equal(((await (await authorized('GET', '/state')).json()) as { settings: { newDevices: string } }).settings.newDevices, 'wait');
-    const station = await standInDevice({ app: 'shop', name: 'Station', platform: 'station' });
-    assert.equal(((await (await station.register(relay.address)).json()) as { state: string }).state, 'waiting', 'an installed app now waits too');
+    const station = (await standInDevice({ app: 'shop', name: 'Station', platform: 'station' }))(relay.address);
+    assert.equal((await station.register()).state, 'waiting', 'an installed app now waits too');
   });
 });
