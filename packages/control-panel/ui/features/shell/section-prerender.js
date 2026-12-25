@@ -21,12 +21,12 @@ export function changesSections({ method, url }, origin) {
   try { const target = new URL(url, origin); return target.origin === origin && !QUIET_WRITES.test(target.pathname); } catch { return false; }
 }
 
-/** Menu items that open a section of this origin, other than the page in view: `{ id, href }`, at most the limit. */
-export function sectionTargets(menu, origin) {
+/** Menu items that open a section of this origin, other than the page in view and the sections it switches to in place: `{ id, href }`, at most the limit. */
+export function sectionTargets(menu, origin, inPlace = []) {
   const found = [];
   for (const item of menu.querySelectorAll('[data-navigation]')) {
     const path = SECTIONS[item.dataset.navigation];
-    if (path === undefined || item.getAttribute('aria-current') === 'page') continue;
+    if (path === undefined || inPlace.includes(item.dataset.navigation) || item.getAttribute('aria-current') === 'page') continue;
     let url;
     try { url = new URL(item.href); } catch { continue; }
     if (url.origin !== origin || url.pathname !== path || url.search || url.hash) continue;
@@ -44,7 +44,7 @@ export const canPrerenderSections = doc => doc.visibilityState === 'visible' && 
  * moment after it closes, and loaded again when a write in this page finished (the pages read what it changed) or when
  * the pages are old. A navigation ends the document and with it the rule; the browser then shows the loaded page.
  */
-export function mountSectionPrerender(menu, { doc = menu.ownerDocument, origin = doc.location.origin } = {}) {
+export function mountSectionPrerender(menu, { doc = menu.ownerDocument, origin = doc.location.origin, inPlace = [] } = {}) {
   const view = doc.defaultView;
   const events = new AbortController(), signal = events.signal;
   let rule = null, hrefs = [], loadedAt = 0, add = 0, drop = 0, again = 0;
@@ -67,7 +67,7 @@ export function mountSectionPrerender(menu, { doc = menu.ownerDocument, origin =
   /** Asks for every section of the menu unless they are already loaded and recent. */
   const ensure = () => {
     view.clearTimeout(drop);
-    const list = canPrerenderSections(doc) ? sectionTargets(menu, origin) : [];
+    const list = canPrerenderSections(doc) ? sectionTargets(menu, origin, inPlace) : [];
     if (!list.length) { remove(); return; }
     if (hrefs.length && Date.now() - loadedAt <= MAX_AGE_MS && list.every(target => hrefs.includes(target.href))) return;
     write(list);

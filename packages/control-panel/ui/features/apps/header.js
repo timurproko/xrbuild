@@ -200,7 +200,8 @@ export let finishedSetups;
 export function init() {
 
 renderPanelNavigation();
-mountSectionPrerender($('#panel-menu'));
+// The Apps document switches to Apps in place from Plugins and Settings, so Apps is never loaded ahead from it.
+mountSectionPrerender($('#panel-menu'), { inPlace: ['projects'] });
 
 
 $('#panel-menu-button').addEventListener('click', (event) => {

@@ -2,7 +2,7 @@
 
 ### Requirement: Product menu loads the other sections out of sight
 
-While the product menu is open, or when one of its items is hovered or focused, the panel SHALL ask the browser to prerender the sections a click would open (Apps, Hands, Cameras and Debug, other than the page in view) with a speculation rule, at most four pages, so a click shows a page that is already drawn. The rule SHALL stay a short time after the menu closes and then be removed.
+While the product menu is open, or when one of its items is hovered or focused, the panel SHALL ask the browser to prerender the sections a click would open (Apps, Hands, Cameras and Debug, other than the page in view and sections it switches to in place) with a speculation rule, at most four pages, so a click shows a page that is already drawn. The rule SHALL stay a short time after the menu closes and then be removed.
 
 #### Scenario: Menu opened on Apps
 - **WHEN** the product menu opens on Apps

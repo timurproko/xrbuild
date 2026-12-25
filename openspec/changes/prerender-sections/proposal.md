@@ -1,6 +1,6 @@
 ## Why
 
-Every product-menu click is a full page load: the new section downloads its browser files again and waits for its first reads before it shows, so switching between Apps, Hands, Cameras and Debug shows the Loading card for most of a second, and Apps for longer. Chrome can load those pages out of sight while the menu is open, so a click shows a page that is already drawn.
+Every product-menu click that leaves the page's own document is a full page load (Apps, Plugins and Settings switch in place): the new section downloads its browser files again and waits for its first reads before it shows, so switching between Apps, Hands, Cameras and Debug shows the Loading card for most of a second, and Apps for longer. Chrome can load those pages out of sight while the menu is open, so a click shows a page that is already drawn.
 
 ## What Changes
 

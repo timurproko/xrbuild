@@ -716,7 +716,7 @@ frame and **Reloading** status visible until then, without a fade. If the browse
 still is not ready after 20 seconds, the replacement shows a loading message without a dialog. This only applies to
 reloads the panel initiates; it does not intercept the browser’s Refresh command.
 While the product menu is open (or an item is hovered or focused), the panel also loads the sections a click would open (Apps,
-Hands, Cameras and Debug, other than the page in view, at most four) out of sight with a speculation rule
+Hands, Cameras and Debug, other than the page in view and sections the page switches to in place, at most four) out of sight with a speculation rule
 (`ui/features/shell/section-prerender.js`), so the click shows a page that is already drawn. The rule is dropped 15 seconds after
 the menu closes, and the pages are loaded again after a write in the page in view (not the Hands session's status posts, the Cameras capture heartbeat or log
 lines) and when more than 30 seconds old at the next open. A page loaded this way holds its side effects until it is shown:

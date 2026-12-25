@@ -20,6 +20,11 @@ test('a menu on Apps asks for Hands, Cameras and Debug, never the page in view, 
   assert.deepEqual(sectionTargets(menu(item('hands', `${origin}/hands/?preset=x`), item('calibration', 'http://127.0.0.1:9999/calibration/')) as never, origin), []);
 });
 
+test('a menu on the Apps document showing Plugins never asks for Apps, which that document switches to in place', () => {
+  const items = [item('projects', `${origin}/`), item('plugins', `${origin}/plugins/`, true), item('hands', `${origin}/hands/`), item('calibration', `${origin}/calibration/`)];
+  assert.deepEqual(sectionTargets(menu(...items) as never, origin, ['projects']).map(target => target.id), ['hands', 'calibration']);
+});
+
 test('from Hands the menu asks for Apps, Debug and Cameras, and never for more than the limit', () => {
   const all = [item('projects', `${origin}/`), item('hands', `${origin}/hands/`), item('debug', `${origin}/debug/`), item('calibration', `${origin}/calibration/`)];
   const without = (id: string) => all.map(entry => entry.dataset.navigation === id ? { ...entry, getAttribute: () => 'page' } : entry);
