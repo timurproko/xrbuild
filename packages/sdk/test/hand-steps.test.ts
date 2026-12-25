@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 import pose from '@app/runtime/hand-correction-pose';
 import { HandInput, KP } from '../src/hands.ts';
 import { HandFrameIngress } from '../src/hand-source.ts';
-import { handSampleTarget } from '../../runtime/src/display-lead.ts';
+import { handSampleTarget } from '@app/runtime/display-lead';
 import type { HandsMessage, Vec3 } from '../src/protocol.ts';
 import { readHandsRecording } from './recording.ts';
 
