@@ -343,8 +343,9 @@ test('Debug Library refreshes disabled plugin visibility without rewriting saved
 
 // The request: a gear at the right of a Widgets row, shown on hover, opens checkboxes for the items of that widget's card;
 // unticking one hides it, and saving the template keeps the choice. While an app runs the Widgets list keeps its stopped
-// groups and rows, disabled and without drag grips. At about 1040 px the board shows two cards side by side.
-test('Widgets rows choose the items a card shows, keep their layout while an app runs, and the board fits two cards a row at 1040 px', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
+// groups and rows. At about 1040 px the board shows two cards side by side. A later request: a preset saved while an app
+// runs reaches that app at once, so the rows keep adding widgets, with their grips, while it runs.
+test('Widgets rows choose the items a card shows, keep their layout and still add widgets while an app runs, and the board fits two cards a row at 1040 px', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
   const server = await fixture(t);
   await seedDefaultCards(server, FIVE_CARDS);
   await withBrowser(async ({ navigate, evaluate, send }) => {
@@ -395,14 +396,21 @@ test('Widgets rows choose the items a card shows, keep their layout while an app
 
     const listed = `Array.from(document.querySelectorAll('#debug-library .debug-library-group')).map(g=>[g.querySelector('h2').textContent,Array.from(g.querySelectorAll('.debug-library-row')).map(r=>[r.dataset.topic,r.querySelector('.debug-widget-item').textContent,!!r.querySelector('.debug-widget-items-button')])])`;
     const stopped = await evaluate(listed);
-    assert.equal(await evaluate(`Array.from(document.querySelectorAll('#debug-library .debug-widget-item')).every(b=>!b.disabled&&b.draggable&&!!b.querySelector('[data-app-icon="grip"]'))`), true, 'stopped rows can be dragged onto the board');
+    const rowsAdd = `Array.from(document.querySelectorAll('#debug-library .debug-widget-item')).every(b=>!b.disabled&&b.draggable&&!!b.querySelector('[data-app-icon="grip"]'))`;
+    assert.equal(await evaluate(rowsAdd), true, 'stopped rows can be dragged onto the board');
     fakeRun(server, 'sample', `ws://127.0.0.1:${await freePort()}/`);
-    await wait(`Array.from(document.querySelectorAll('#debug-library .debug-widget-item')).every(b=>b.disabled)`);
+    await wait(`document.querySelector('${machine}').dataset.reason.startsWith('The running app')`);
     assert.deepEqual(await evaluate(listed), stopped, 'a running app changes no group, row or line of the list');
-    assert.equal(await evaluate(`Array.from(document.querySelectorAll('#debug-library .debug-widget-item')).every(b=>!b.draggable&&!b.querySelector('[data-app-icon="grip"]'))`), true, 'running rows have no drag grip and cannot be dragged');
+    assert.equal(await evaluate(rowsAdd), true, 'running rows keep their grip and can still be dragged onto the board');
     assert.equal(await evaluate(`!!document.querySelector('${machine} .app-chart-graph')`), false, 'the running board keeps the choice');
+    const boardTopics = `Array.from(document.querySelectorAll('#debug-board > .app-debug-card')).map(c=>c.dataset.topic)`, shown = await evaluate(boardTopics);
+    await evaluate(`document.querySelector('#debug-library .debug-widget-item[data-topic="core.cameras"]').click()`);
+    await wait(`${boardTopics}.length===${shown.length + 1}`);
+    assert.deepEqual(await evaluate(boardTopics), [...shown, 'core.cameras'], 'a row clicked while the app runs adds its widget at the end of the board');
+    for (let i = 0; i < 100 && !(await debugLibrary(server)).document.custom?.cards.some((card: any) => (typeof card === 'string' ? card : card.topic) === 'core.cameras'); i++) await sleep(20);
+    assert.ok((await debugLibrary(server)).document.custom?.cards.some((card: any) => (typeof card === 'string' ? card : card.topic) === 'core.cameras'), 'and saves it with the board\'s other edits, ready for Save preset');
     fakeRun(server, null);
-    await wait(`Array.from(document.querySelectorAll('#debug-library .debug-widget-item')).every(b=>!b.disabled)`);
+    await wait(`document.querySelector('${machine}').dataset.reason==='No app is running.'`);
 
     fakeRun(server, 'sample', `ws://127.0.0.1:${await freePort()}/`);
     await navigate(server.url, `!!document.querySelector('#run-debug [data-topic="core.machine"] .app-debug-machine')`);
