@@ -68,8 +68,8 @@ test('generated App controls save idle values and overlay only the active run', 
     assert.deepEqual((await f.get()).manifest.appSettingValues, { palette: 'cool' });
 
     await open('plain');
-    // App remains visible even without a declaration or exposed component settings.
-    await until(`!!${card} && document.querySelector('[data-settings-key="app"] .settings-empty')?.textContent.trim() === 'No app settings.' && !document.querySelector('[data-settings-key="app"] [name^="appSettings."]')`, 'an empty App says No app settings.');
+    // App remains visible even without a declaration or exposed component settings: every app has its AI tab there.
+    await until(`!!${card} && JSON.stringify([...document.querySelectorAll('#app-sections > section')].map(s => s.dataset.appSection)) === '["ai"]' && !document.querySelector('[data-settings-key="app"] .settings-empty, [data-settings-key="app"] [name^="appSettings."]')`, 'an App with no settings of its own shows only its AI section');
     await open('bundled:launcher');
     await until(`!!${card} && ${field('volume')}?.disabled`, 'read-only App controls are locked');
     assert.equal(await evaluate(`${field('palette')}.parentElement.querySelector('button').disabled && ${field('music')}.disabled`), true);
