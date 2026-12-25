@@ -2850,44 +2850,24 @@ When the panel stops and no restart/preparation is underway, the page SHALL show
 - **WHEN** a plugin request encounters a transient unavailable panel and the core marks the session closed or restarting
 - **THEN** it shows no failed-fetch toast, pauses reads while closed, and resumes through existing recovery/reload without suppressing genuine plugin-operation errors
 
-### Requirement: Controllers settings section for headset apps
-
-When Headset Controllers apply, App SHALL contain their mappings and one controller schema selector. It SHALL preserve schema selection, Duplicate, Rename, Delete and reorder in the controller store, with the established run lock and deletion warning. Run presets SHALL NOT change a controller schema or app-owned binding.
-
-#### Scenario: Headset app
-- **WHEN** an app selects Headset and Controllers
-- **THEN** App shows the controller subgroup, and it disappears when Controllers or the platform no longer applies
-
-#### Scenario: Duplicate a built-in for this app
-- **WHEN** the app uses Default and the person duplicates it through the schema control
-- **THEN** the editable copy is selected for that app, without modifying a Run preset
-
-#### Scenario: Delete a schema in use
-- **WHEN** the person deletes a schema two apps use
-- **THEN** the confirmation says two apps will use Default and those apps subsequently resolve Default
-
-#### Scenario: Other preset menus unchanged
-- **WHEN** Run presets or standalone Hands presets are opened
-- **THEN** their Custom, Save preset and Reset to defaults behavior remains independent of controller schemas
-
 ### Requirement: Drawn controllers with action callouts
 
-The Controllers section SHALL show the panel's own line drawing of the left and right controllers, a front view and a small side view for trigger and grip, with one colour-coded callout per input slot. Each callout's menu SHALL list only actions of that slot's kind, including the app's declared actions. The right system button SHALL show as reserved and not editable. Edits SHALL save to the schema at once.
+The Controllers section SHALL show the panel's own line drawing of the left and right controllers, a front view and a small side view for trigger and grip, with one colour-coded callout per input slot. Each callout's menu SHALL list only actions of that slot's kind, including the app's declared actions. The right system button SHALL show as reserved and not editable. Edits SHALL save to the app's Headset Run settings at once.
 
 #### Scenario: Menus filtered by kind
 - **WHEN** the app declares `fire` as a button action and `zoom` as an axis action
 - **THEN** the A button's menu lists Fire and not Zoom, and the thumbstick up / down menu lists Zoom and not Fire
 
 #### Scenario: Edit saves
-- **WHEN** the person sets the right A button of a user schema to Fire and reloads the page
-- **THEN** the callout shows Fire and the stored schema binds `button-a` on the right hand to `fire`
+- **WHEN** the person sets the right A button to Fire and reloads the page
+- **THEN** the callout shows Fire and the app's Headset Run settings bind `button-a` on the right hand to `fire`
 
 #### Scenario: System button
 - **WHEN** the section shows the right controller
 - **THEN** its system button callout reads "Reserved by the system" and offers no menu
 
 #### Scenario: Undeclared action
-- **WHEN** a schema binds an action this app does not declare
+- **WHEN** the Headset Run settings bind an action this app does not declare
 - **THEN** that callout shows the id with a warning mark
 
 #### Scenario: Narrow card
@@ -3908,7 +3888,7 @@ The new model SHALL keep one ordered workspace preset list per Run platform (Bro
 
 ### Requirement: Run preset payloads carry portable intent only
 
-Both new stores SHALL contain only applicable General, Mouse and Render intent, one Hands library preset reference, a set of Debug library layout references, and portable plugin contributions subject to separate admission. Platform SHALL scope the record outside its payload. The codec SHALL preserve explicit values separately from defaults and local effective values.
+Both new stores SHALL contain only applicable General, Mouse and Render intent, Headset controller bindings, one Hands library preset reference, a set of Debug library layout references, and portable plugin contributions subject to separate admission. Platform SHALL scope the record outside its payload. The codec SHALL preserve explicit values separately from defaults and local effective values.
 
 #### Scenario: Store selections without copying their libraries or resolving the machine
 - **WHEN** portable intent contains a display or monitor choice, a Hands preset selection or Debug layouts
@@ -3924,8 +3904,12 @@ Both new stores SHALL contain only applicable General, Mouse and Render intent, 
 - **THEN** the input edits succeed and neither saved preference is rejected, erased or replaced
 - **AND** the preferences remain saved intent even when the corresponding control or runtime effect does not apply
 
+#### Scenario: Headset controller bindings
+- **WHEN** a Headset payload carries both hands' controller bindings in a schema's shape
+- **THEN** they are stored whole, while app controller action declarations and Browser or Desktop bindings are refused
+
 #### Scenario: Nonportable or inapplicable values
-- **WHEN** a proposed payload includes platform, Dev server, App settings, UI Kit, app controller actions or bindings, package identity or version, Embed, Publish settings, panel appearance, recording, calibration, machine bindings, secrets, paths or values outside the platform's portable schema
+- **WHEN** a proposed payload includes platform, Dev server, App settings, UI Kit, app controller actions, controller bindings outside Headset, package identity or version, Embed, Publish settings, panel appearance, recording, calibration, machine bindings, secrets, paths or values outside the platform's portable schema
 - **THEN** admission refuses the payload rather than copying or silently stripping those fields
 
 ### Requirement: Typed portable plugin admission
@@ -5452,3 +5436,19 @@ Each console tab's checkbox in More SHALL show or hide that tab in the status ba
 #### Scenario: Keyboard with the current tab hidden
 - **WHEN** the console's current tab is hidden
 - **THEN** the first shown tab is the status-bar tablist's one tab stop
+
+### Requirement: Headset controller sections use the block's Run presets menu
+
+When Headset Controllers apply, the first Settings block SHALL contain their mappings and no controller schema selector. Their bindings SHALL be Headset Run values, chosen with the block's one Run presets menu, with the established run lock. Binding edits and Run presets SHALL NOT change a controller schema or an app's own mapping.
+
+#### Scenario: Headset app
+- **WHEN** an app selects Headset and Controllers
+- **THEN** the controller subgroup shows, and it disappears when Controllers or the platform no longer applies
+
+#### Scenario: One preset menu for the block
+- **WHEN** the person opens the Controllers tab of a Headset app
+- **THEN** the Settings header shows only the Headset Run presets menu, and the controller subgroup has no preset menu
+
+#### Scenario: Other preset menus unchanged
+- **WHEN** standalone Hands presets are opened
+- **THEN** their Custom, Save preset and Reset to defaults behavior remains independent of controller bindings

@@ -45,10 +45,10 @@ A schema SHALL bind, per hand, only inputs that hand has to a core action or an 
 
 ### Requirement: Apps choose a schema and declare actions
 
-An app SHALL choose a schema with `controllerMapping` in `app.json`; unset or naming a missing schema SHALL mean Default without rewriting the manifest. A bundled app SHALL keep its choice as a personal run setting. An app MAY declare its own actions in `controllerActions`, each with an id, a label and kind `button` or `axis`; invalid declarations SHALL be field errors naming the entry.
+An app's `controllerMapping` in `app.json` SHALL name its own mapping, used without Headset Run bindings; unset or naming a missing schema SHALL mean Default without rewriting the manifest. A bundled app SHALL keep its choice as a personal run setting. An app MAY declare its own actions in `controllerActions`, each with an id, a label and kind `button` or `axis`; invalid declarations SHALL be field errors naming the entry.
 
 #### Scenario: Missing schema
-- **WHEN** an app names a user schema that was deleted
+- **WHEN** an app whose Headset Run values carry no bindings names a user schema that was deleted
 - **THEN** its builds use Default, the build log says so, and `app.json` keeps the old id
 
 #### Scenario: Invalid action declaration
@@ -56,29 +56,37 @@ An app SHALL choose a schema with `controllerMapping` in `app.json`; unset or na
 - **THEN** the manifest reports an error naming that entry's field
 
 #### Scenario: Bundled app choice
-- **WHEN** the person chooses a schema for a bundled app
-- **THEN** the choice is saved in that app's personal run settings and its product manifest is unchanged
+- **WHEN** a bundled app's personal run settings name a schema and its Headset Run values carry no bindings
+- **THEN** its builds use that schema and its product manifest is unchanged
 
 ### Requirement: WebXR outputs carry the resolved mapping
 
-Compatible WebXR previews, staged built pages, publications and source exports SHALL carry the app's independently resolved controller mapping, id, name and content revision. A mapping SHALL NOT be embedded as a portable Run preset value. Host app pages SHALL NOT be stamped. Stamping SHALL be idempotent and safe; delivery logs SHALL identify the schema and warn about undeclared actions.
+WebXR previews, built pages, publications and source exports SHALL carry a resolved mapping with id, name and content revision: for Headset delivery the admitted Headset Run bindings, named after the applied preset or Custom, else the app's own mapping; for a browser preview the app's own mapping. Host app pages SHALL NOT be stamped. Stamping SHALL be idempotent and safe; logs SHALL name the mapping and warn about undeclared actions.
 
 #### Scenario: Package carries the mapping
-- **WHEN** a Headset Build is prepared for an app using a user schema
-- **THEN** its staged WebXR page and requested source include the applicable mapping, id, name and revision
+- **WHEN** a Headset Build is prepared for an app whose Headset Run settings came from the preset Mirror
+- **THEN** its staged WebXR page and requested source include Mirror's bindings, the preset's id, the name Mirror and a revision
 - **AND** the installed launcher runs only its live published page, whose mapping changes only by Publish, not by building the launcher
 
+#### Scenario: Custom bindings
+- **WHEN** the app's Headset Run settings carry bindings and no preset is applied
+- **THEN** the stamped mapping has the id `custom` and the name Custom
+
+#### Scenario: No saved bindings
+- **WHEN** the app's Headset Run settings carry no bindings
+- **THEN** the stamped mapping is the app's own mapping, resolved from its `controllerMapping`
+
 #### Scenario: Name with markup
-- **WHEN** a schema's name contains `</script>`
+- **WHEN** a mapping's name contains `</script>`
 - **THEN** the stamped page still parses and the name reads back unchanged
 
 #### Scenario: Undeclared app action
-- **WHEN** a schema binds `fire` and the app does not declare `fire`
+- **WHEN** the stamped bindings bind `fire` and the app does not declare `fire`
 - **THEN** the build succeeds, keeps the binding and logs a warning naming the input and `fire`
 
 #### Scenario: Mapping edited after admission
-- **WHEN** either controller is edited under the same schema id after an operation is admitted
-- **THEN** the operation stamps both sides and the content revision it resolved at admission; a later Publish can deliver the new revision at the same route
+- **WHEN** either controller is edited after an operation is admitted
+- **THEN** the operation stamps both sides and the content revision it resolved at admission; a later Publish can deliver the new bindings at the same route
 
 ### Requirement: The runtime applies the baked mapping at start
 
@@ -96,43 +104,9 @@ At start the runtime SHALL apply a baked mapping before the first headset frame 
 - **WHEN** an app with a baked mapping calls `setControllerMapping`
 - **THEN** the new mapping applies from the next frame
 
-### Requirement: Controller presets use the Settings header menu
-
-The App card SHALL place the one controller schema selector in its controller subgroup, not beside the Run preset icon. It SHALL be clearly named for controller schemas and preserve existing schema management and locks. Controller actions and mappings SHALL NOT become Run preset data.
-
-#### Scenario: Choose a schema from the header
-- **WHEN** the person chooses Trigger only from the Controller schemas control inside App
-- **THEN** the app's saved schema becomes Trigger only and both drawings reflect its bindings
-- **AND** the Run preset match, the package target and the publication destination are unchanged
-
-#### Scenario: Duplicate through the context menu
-- **WHEN** the person opens the Default schema's context menu in App and chooses Duplicate
-- **THEN** an editable copy is available from the same controller-specific menu with existing Rename, Duplicate and Delete behavior
-
-#### Scenario: Collapsed settings retain access to presets
-- **WHEN** Settings is compact and controllers apply
-- **THEN** the schema selector remains accessible within App and opening it neither expands Settings nor switches tabs
-
-#### Scenario: Running app locks schema changes
-- **WHEN** the selected app is running and exposes controller mappings
-- **THEN** schema selection and binding edits are disabled
-
-#### Scenario: Host app has no controller presets control
-- **WHEN** controller mapping settings do not apply to the current Run platform or input
-- **THEN** the controller schema selector and mapping controls are absent, while App remains present
-
-### Requirement: Controller presets open from cached section data
-
-The controller presets menu SHALL use the schemas already loaded for its settings section before the first click. Opening the icon SHALL synchronously show the available preset rows, without a loading state, while refreshing remote changes in the background.
-
-#### Scenario: Refresh is slower than the first click
-- **WHEN** the section has loaded its schemas and a background refresh remains pending as the person opens the presets icon
-- **THEN** the menu immediately shows the cached presets with their selected state
-- **AND** no Loading presets row is shown
-
 ### Requirement: Each controller is a Settings section
 
-The Application card SHALL group the applicable Left and Right drawings, headings and callouts inside its controller subgroup, sharing one schema choice. Controllers SHALL be one section of Application, which becomes one of its tabs when Application is collapsed. There SHALL NOT be separate Left or Right tabs, a Controllers tab in Runtime or extra dark heading bands.
+The Application card SHALL group the applicable Left and Right drawings, headings and callouts inside its controller subgroup, with no preset menu of their own: the Settings header's Run presets menu covers them. Controllers SHALL be one section of Application, which becomes one of its tabs when Application is collapsed. There SHALL NOT be separate Left or Right tabs, a Controllers tab in Runtime or extra dark heading bands.
 
 #### Scenario: Expanded controller sections
 - **WHEN** Runtime is expanded on a Headset app with Controllers selected
@@ -140,20 +114,29 @@ The Application card SHALL group the applicable Left and Right drawings, heading
 
 #### Scenario: Compact controller tabs
 - **WHEN** Runtime is compact on a Headset app with Controllers selected
-- **THEN** both applicable drawings and the shared schema control are accessible in Application below Runtime without a separate Right or Left tab
+- **THEN** both applicable drawings are accessible in Application below Runtime without a separate Right or Left tab
+- **AND** the Settings header shows one Run presets menu and no other preset menu
+
+#### Scenario: Running app locks binding changes
+- **WHEN** the selected app is running and exposes controller mappings
+- **THEN** every binding menu is disabled
+
+#### Scenario: Host app has no controller sections
+- **WHEN** controller mapping settings do not apply to the current Run platform or input
+- **THEN** the controller sections are absent, while Application remains present
 
 ### Requirement: Controller data is ready before Settings first renders
 
-The panel SHALL load and cache controller schemas and their rendering dependencies alongside project data before the first Settings render. Normal navigation SHALL show the controller drawings and preset icon without an interim controller-loading section. Cold initialization SHALL use the normal page-loading lifecycle, and failed schema reads SHALL show a local actionable error without preventing project access.
+The panel SHALL load and cache controller schemas and their rendering dependencies alongside project data before the first Settings render. Normal navigation SHALL show the controller drawings without an interim controller-loading section. Cold initialization SHALL use the normal page-loading lifecycle, and failed schema reads SHALL show a local actionable error without preventing project access.
 
 #### Scenario: Cold schema read is delayed
 - **WHEN** the person opens Apps and the initial schema read is delayed
 - **THEN** the panel waits for that read within its normal page-loading lifecycle
-- **AND** the first controller Settings render has its drawings and preset icon without a Reading controller schemas state
+- **AND** the first controller Settings render has its drawings without a Reading controller schemas state
 
 #### Scenario: Reopen cached controller settings
 - **WHEN** the person switches to an app with controller settings after project data has loaded
-- **THEN** its controller content and seeded preset icon render from the cache without another blocking read
+- **THEN** its controller content renders from the cache without another blocking read
 
 ### Requirement: Controller callouts group related inputs
 
@@ -166,11 +149,11 @@ Each controller's callouts SHALL group thumbstick up/down, left/right and press 
 
 ### Requirement: Assignable mapping menus start with None
 
-Every assignable controller mapping menu SHALL put None first. Reserved System controls SHALL remain disabled, and user presets and per-app Custom mappings SHALL preserve saved bindings through lazy migration.
+Every assignable controller mapping menu SHALL put None first. Reserved System controls SHALL remain disabled, and saved schemas and Headset Run bindings SHALL keep a None binding.
 
 #### Scenario: Remove a mapping
 - **WHEN** the person opens any assignable mapping menu and selects its first item
-- **THEN** the selected binding is None and the saved preset or Custom mapping retains that choice
+- **THEN** the selected binding is None and the app's Headset Run settings keep that choice
 - **AND** the reserved System control cannot be assigned
 
 ### Requirement: Illustration details and interaction stay focused on controls
@@ -186,11 +169,45 @@ Both controller illustrations SHALL omit decorative edge ovals, strap tabs and s
 - **WHEN** the person views either controller illustration
 - **THEN** the specified decorations are absent and its handle outline remains continuous
 
-### Requirement: The next binding menu survives the first Custom save
+### Requirement: Headset Run settings carry controller bindings
 
-If saving the app's Custom schema choice redraws Application > Controllers while a binding menu is open, the panel SHALL keep the menu open and usable on the same input in the same app's settings while that input remains editable.
+Headset Run values SHALL carry optional `controllers`: both hands' bindings, whole, checked as a schema's bindings. The Headset block's one Run presets menu SHALL save, apply, match and reset them with the other Headset values. A binding edit SHALL save to the app's Headset Run working copy, starting from the shown bindings. Without saved bindings the section SHALL show the app's own mapping.
 
-#### Scenario: Make a second binding during the Custom selection save
-- **WHEN** a person edits a preset binding and opens the menu for another input before the new Custom schema choice finishes saving
+#### Scenario: Edit a binding
+- **WHEN** the person sets the right A button to Fire on an app whose Headset Run values carry no bindings
+- **THEN** the working copy carries both hands' shown bindings with `button-a` on the right hand bound to `fire`
+- **AND** the Run presets menu marks Custom, and `app.json` and the controller schema store are unchanged
+
+#### Scenario: Save and apply a preset
+- **WHEN** the person saves those settings as a Headset Run preset, resets to defaults and then chooses the preset
+- **THEN** Reset shows the app's own mapping, and choosing the preset shows Fire again and marks the preset chosen
+
+#### Scenario: Invalid bindings
+- **WHEN** a Headset Run value carries only one hand, an input the hand lacks, the right system button or a non-object
+- **THEN** the value is refused, and Browser and Desktop values refuse `controllers` at all
+
+### Requirement: Saved controller schemas are copied once into Headset Run presets
+
+On the first panel start that finds a controller schema store and no copy record, the panel SHALL add a Headset Run preset for each schema the store lists, named after it, except an app's own Custom mapping and a schema whose bindings a Headset preset already carries. A taken name SHALL get a number and a full list SHALL stop the copy. The panel SHALL then write a record so the copy never runs again.
+
+#### Scenario: First start after the change
+- **WHEN** the store holds Default, Left-handed mirror, Trigger only, a user schema and one app's Custom mapping, a Headset preset carries Default's bindings and another named Trigger only carries other bindings
+- **THEN** Headset Run presets gain Left-handed mirror, Trigger only 2 and the user schema, and not Default or the Custom mapping
+- **AND** the existing presets keep their names, order and values
+
+#### Scenario: Deleted copy stays deleted
+- **WHEN** the person deletes a copied preset and the panel starts again
+- **THEN** no preset is added
+
+#### Scenario: No schema store
+- **WHEN** the workspace has no controller schema store
+- **THEN** no preset is added and no record is written
+
+### Requirement: The next binding menu survives the first Run edit
+
+If saving a binding edit to the app's Headset Run settings redraws the controller sections while a binding menu is open, the panel SHALL keep the menu open and usable on the same input in the same app's settings while that input remains editable.
+
+#### Scenario: Make a second binding during the first save
+- **WHEN** a person edits a binding and opens the menu for another input before the first edit finishes saving
 - **THEN** the menu remains open on that input through the redraw and accepts a choice without being reopened
-- **AND** a reload shows both binding edits on the app's Custom schema
+- **AND** a reload shows both binding edits in the app's Headset Run settings
