@@ -2325,18 +2325,30 @@ export class Panel {
     const done = await this.jobs.wait(job);
     if (done.state === 'failed') this.activity.append({ source: 'panel', level: 'warn', text: `Background rebuild of ${piece.label} failed: ${done.error ?? 'unknown error'}. It is tried again when its inputs change, or by Rebuild.` });
     else if (done.state === 'done') this.activity.append({ source: 'panel', text: `Background rebuild finished: ${piece.label}.` });
-    if (done.state === 'done' && (done.result as { restartRequired?: boolean } | null)?.restartRequired && await this.backgroundIdle()) {
-      await fs.mkdir(path.dirname(this.backgroundMarkerFile()), { recursive: true }).then(() => fs.writeFile(this.backgroundMarkerFile(), String(Date.now()))).catch(() => {});
-      this.activity.append({ source: 'panel', text: 'Background rebuild: the panel restarts to load the changed code.' });
-      this.beginRestart();
-    }
+    if (done.state === 'done' && (done.result as { restartRequired?: boolean } | null)?.restartRequired) { this.restartOwed = true; await this.startOwedRestart(); }
     return { state: done.state === 'done' ? 'done' : done.state === 'failed' ? 'failed' : 'cancelled' };
+  }
+
+  /** A background job changed plugin code the running panel has not loaded: the quiet restart is owed until the panel is idle. */
+  private restartOwed = false;
+  private async startOwedRestart(): Promise<void> {
+    if (!this.restartOwed || !await this.backgroundIdle()) return;
+    this.restartOwed = false;
+    await fs.mkdir(path.dirname(this.backgroundMarkerFile()), { recursive: true }).then(() => fs.writeFile(this.backgroundMarkerFile(), String(Date.now()))).catch(() => {});
+    this.activity.append({ source: 'panel', text: 'Background rebuild: the panel restarts to load the changed code.' });
+    this.beginRestart();
   }
 
   private keeperHost(): KeeperHost {
     return {
       enabled: () => this.backgroundRebuildState().enabled,
-      idle: () => this.backgroundIdle(),
+      // The busy retry reaches an owed restart too: a piece the memo settled would otherwise never come back for it.
+      idle: async () => {
+        if (!await this.backgroundIdle()) return false;
+        if (!this.restartOwed) return true;
+        await this.startOwedRestart();
+        return false;
+      },
       stale: () => this.backgroundStale(),
       rebuild: piece => this.rebuildInBackground(piece),
       log: line => log(line),

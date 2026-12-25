@@ -75,3 +75,11 @@ A check that finds the panel busy SHALL look again shortly, so work waiting for 
 #### Scenario: Busy at the check
 - **WHEN** a check finds a plugin discovery or a person's request under way
 - **THEN** the check repeats within seconds and starts the work once the panel is idle
+
+### Requirement: A restart a background job needs waits for an idle panel
+
+When a background job changes code the running panel has not loaded, the panel SHALL keep the quiet restart owed until a check finds it idle, then start it once.
+
+#### Scenario: Busy when the job ends
+- **WHEN** a person's request or plugin discovery is under way as a background job ends needing a restart
+- **THEN** no restart starts yet, and the quiet restart starts at the next check that finds the panel idle

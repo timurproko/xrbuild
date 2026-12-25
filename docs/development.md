@@ -790,8 +790,11 @@ watched change (app folders, core sources, plugin sources, components; noise suc
 backup copies is filtered), at panel start, when a job or run ends and after a request that changes something. Only
 the content checks decide. When the panel is fully idle it starts one job per stale piece in preparation-list order
 (`Background: …`, `Job.background`), refreshing only unedited core copies. A person's job or non-passive request calls
-`cancelBackground()` first and the keeper reschedules; a cancelled job is not a failure. A failed piece waits for its
-areas to change. A restart a background job needs uses the quiet restart, at most once in two minutes. It is off in
+`cancelBackground()` first (Cancel on a job in Jobs is exempt) and counts as not idle until it is answered; the panel
+re-checks idle right before it admits a job. A cancelled job is not a failure. A piece whose job failed, or whose job
+finished and left it stale, waits for its areas to change after that job. A check that finds the panel busy looks
+again after 5 s. A restart a background job needs stays owed until a check finds the panel idle, then uses the quiet
+restart, at most once in two minutes. It is off in
 managed test runs (`XRB_TEST_RUN` with `XRB_TEST_ROOT`) unless `XRB_BACKGROUND_REBUILD=on`; `GET/POST
 /api/background-rebuild` read and save the setting. Tests: `background-rebuild*.test.ts`.
 

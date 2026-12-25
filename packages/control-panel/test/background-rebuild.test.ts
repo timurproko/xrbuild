@@ -8,13 +8,16 @@ import { BACKGROUND_QUIET_MS, BackgroundKeeper, backgroundRebuildEnabled, isBuil
 
 const piece = (key: string, areas = [key]): Piece => ({ label: key, key, areas });
 const settle = (ms = 60) => new Promise(resolve => setTimeout(resolve, ms));
+/** Waits for a condition that timers make true, up to a deadline, so slow timer resolution never decides the result. */
+async function until(condition: () => boolean, ms = 3000): Promise<void> { for (const end = Date.now() + ms; !condition() && Date.now() < end;) await settle(10); }
 
 function host(stale: () => Piece[], outcome: (piece: Piece) => PieceOutcome = () => ({ state: 'done' })) {
   const state = { idle: true, enabled: true, refuse: 0, rebuilt: [] as string[], logs: [] as string[] };
   const fake: KeeperHost = {
     enabled: () => state.enabled,
     idle: async () => state.idle,
-    stale: async () => stale(),
+    // A regression that retries a settled piece ends in the rebuilt assertion instead of looping inside one pass.
+    stale: async () => state.rebuilt.length > 6 ? [] : stale(),
     rebuild: async item => { state.rebuilt.push(item.key); return outcome(item); },
     log: line => state.logs.push(line),
   };
@@ -95,7 +98,7 @@ test('a check that finds the panel busy, or refused by a person\'s action, looks
   state.idle = false;
   await keeper.check(); await settle(60);
   assert.deepEqual(state.rebuilt, [], 'still busy: nothing starts');
-  state.idle = true; await settle(60);
+  state.idle = true; await until(() => state.rebuilt.length >= 2);
   assert.deepEqual(state.rebuilt, ['services', 'services'], 'idle again: the refused attempt and the retry both ran from the timer alone');
   keeper.close();
 });

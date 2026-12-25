@@ -155,13 +155,13 @@ test('background rebuilds are off in a test run unless asked for, and the saved 
 });
 
 /** Preparation entries as the Panel's own list orders them, each preparing only itself. */
-function entries(prepared: string[], options: { restart?: boolean } = {}) {
+function entries(prepared: string[], options: { restart?: boolean; during?: () => void } = {}) {
   const done = new Set<string>();
   const entry = (id: string, label: string, restart = false) => ({
     id, label, exclusive: true,
     check: async (request: { native?: boolean }) => done.has(id) || id === 'native' && !request.native ? { ready: true as const } : { ready: false as const, reason: `${label} are not current` },
     preparedBy: () => true,
-    prepare: async (_request: unknown, ctx: JobContext) => { ctx.line(`prepare ${id}`); prepared.push(id); done.add(id); return restart ? { restart: true } : {}; },
+    prepare: async (_request: unknown, ctx: JobContext) => { ctx.line(`prepare ${id}`); prepared.push(id); options.during?.(); done.add(id); return restart ? { restart: true } : {}; },
   });
   return new PreparationList<JobContext>([entry('services', 'application components', options.restart), entry('native', 'host and plugins')]);
 }
@@ -204,6 +204,29 @@ test('a background job that needs the panel restarted uses the quiet restart onc
   assert.deepEqual(prepared, ['services']);
 });
 
+test('a restart a background job needs while the panel is busy stays owed and starts at the next idle check', { timeout: 120000 }, async t => {
+  const home = await fs.realpath(await temporaryDirectory(t, { prefix: 'background-restart-owed' }));
+  const saved = { run: process.env.XRB_TEST_RUN, root: process.env.XRB_TEST_ROOT };
+  t.after(() => { for (const [key, value] of [['XRB_TEST_RUN', saved.run], ['XRB_TEST_ROOT', saved.root]] as const) { if (value === undefined) delete process.env[key]; else process.env[key] = value; } });
+  process.env.XRB_TEST_RUN = 'token'; process.env.XRB_TEST_ROOT = home;
+  const { panel, check } = await workspaceLab(t);
+  let finished: (() => void) | null = null;
+  const list = entries([], { restart: true, during: () => { finished = panel.personRequestStarted(); } });
+  Object.defineProperty(panel, 'preparations', { configurable: true, get: () => list });
+  (panel as unknown as { desktopSetup: { deps: { tools(): Promise<object> } } }).desktopSetup.deps.tools = async () => ({});
+  let restarts = 0;
+  (panel as unknown as { beginRestart(): void }).beginRestart = () => { restarts++; };
+  await check();
+  assert.equal(restarts, 0, 'a person\'s request was under way when the job ended: no restart yet');
+  await check();
+  assert.equal(restarts, 0, 'still busy');
+  finished!();
+  await check();
+  assert.equal(restarts, 1, 'the owed restart starts at the next idle check, though the piece itself is settled');
+  await check();
+  assert.equal(restarts, 1);
+});
+
 test('a person\'s request under way is not idle, and a request that starts while the staleness check runs stops the job before it is admitted', { timeout: 120000 }, async t => {
   const { panel, internals, lab, jobs, check } = await workspaceLab(t);
   const finished = panel.personRequestStarted();
@@ -223,6 +246,11 @@ test('a person\'s request under way is not idle, and a request that starts while
 });
 
 test('over HTTP: Cancel on a background job in Jobs cancels it without the "not running" error, and any other request from a person stops it first', { timeout: 120000 }, async t => {
+  // The saved setting goes to this test's own folder: the run's shared home would switch background builds on for later files.
+  const home = await fs.realpath(await temporaryDirectory(t, { prefix: 'background-http' }));
+  const envBefore = { run: process.env.XRB_TEST_RUN, root: process.env.XRB_TEST_ROOT };
+  t.after(() => { for (const [key, value] of [['XRB_TEST_RUN', envBefore.run], ['XRB_TEST_ROOT', envBefore.root]] as const) { if (value === undefined) delete process.env[key]; else process.env[key] = value; } });
+  process.env.XRB_TEST_RUN = 'token'; process.env.XRB_TEST_ROOT = home;
   const f = await componentSettingsFixture(t, { launcher: { inputs: ['mouse', 'keyboard'] } }), panel = f.server.panel as any;
   const hold = () => panel.jobs.start('web-build', 'launcher', 'Background: build Launcher', (ctx: JobContext) => new Promise((_, reject) => ctx.signal!.addEventListener('abort', () => reject(new Error('cancelled')), { once: true })), null, null, null, { background: true });
   const first = hold();
