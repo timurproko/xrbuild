@@ -21,6 +21,7 @@
 
 - [x] 5.1 Draw the AI tab as an App card section and stop registering it as a Runtime section.
 - [x] 5.2 Update the browser tests that list the Runtime or App card sections.
+- [x] 5.3 Draw the App card's AI tab without waiting for the app's run view, so a saved AI tab survives the wait for the plugin list.
 
 ## 6. Run presets leave AI settings alone
 
