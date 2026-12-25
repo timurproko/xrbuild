@@ -8,5 +8,5 @@ export interface AlertProps extends HTMLAttributes<HTMLDivElement> {
 
 /** A boxed line that warns about or reports a problem. */
 export function Alert({ tone = 'warning', className, ...rest }: AlertProps) {
-  return <div {...rest} className={join(tone === 'error' ? 'xrb-error-banner' : 'warning', className)} />;
+  return <div {...rest} className={join(tone === 'error' ? 'ds-error-banner' : 'warning', className)} />;
 }

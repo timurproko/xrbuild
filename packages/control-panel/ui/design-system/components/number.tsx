@@ -37,7 +37,7 @@ export interface SliderProps extends Omit<InputHTMLAttributes<HTMLInputElement>,
 
 /** A range input. Arrow keys, Home, End and Page keys move it natively; give it `aria-label` when no label wraps it. */
 export function Slider({ className, fill = true, hue, ...input }: SliderProps) {
-  return <input {...input} type="range" className={join('xrb-range', hue && 'xrb-hue', className)} {...(fill && !hue ? { 'data-xrb-range-fill': '' } : {})} />;
+  return <input {...input} type="range" className={join('ds-range', hue && 'ds-hue', className)} {...(fill && !hue ? { 'data-ds-range-fill': '' } : {})} />;
 }
 
 type DataAttributes = { [name: `data-${string}`]: string | undefined };

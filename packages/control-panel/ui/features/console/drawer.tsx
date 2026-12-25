@@ -123,7 +123,7 @@ function Drawer({ store, handlers }: { store: ReturnType<typeof createStore<Cons
       </div>
       <div id="activity-debug" role="tabpanel" aria-labelledby="activity-debug-tab" hidden={tab !== 'debug'}>
         {/* The Debug board and its notes are drawn by console-debug.js into these nodes. */}
-        <div id="run-card" className="xrb-console-debug-card" hidden>
+        <div id="run-card" className="ds-console-debug-card" hidden>
           <Alert id="run-warning" data-react-island="" hidden />
           <EmptyState as="p" id="run-note" data-react-island="" hidden />
           <div id="run-debug" className="run-debug app-debug-grid" data-react-island=""></div>

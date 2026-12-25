@@ -12,7 +12,7 @@ export default definePage({
   ],
   usage: {
     import: "import { Disclosure } from '/design-system/components/index.ts';",
-    code: '<Disclosure summary="Advanced">\n  <p className="xrb-supporting-text">Details</p>\n</Disclosure>',
+    code: '<Disclosure summary="Advanced">\n  <p className="ds-supporting-text">Details</p>\n</Disclosure>',
     live: <Disclosure summary="Advanced">{body}</Disclosure>,
   },
 });

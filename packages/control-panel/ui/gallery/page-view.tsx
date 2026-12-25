@@ -33,7 +33,7 @@ export function PageView({ page, content }: { page: PageEntry; content: PageCont
         </div>
       </section>
       <section className="design-section design-usage" aria-label="Usage">
-        <h2 className="xrb-section-label">Usage</h2>
+        <h2 className="ds-section-label">Usage</h2>
         <CodeBlock className="design-usage-code"><code>{usage.import}{'\n\n'}{usage.code}</code></CodeBlock>
         <div className="design-usage-live" {...(content.variants[0]?.plain && !usage.live ? {} : { 'data-react-root': '' })}>
           {usage.live ?? content.variants[0]?.node ?? null}
