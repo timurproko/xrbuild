@@ -83,6 +83,11 @@ Every frame SHALL be validated before copying or SDK admission for bounded layou
 - **WHEN** an ABI-valid frame contains zero confidence, zero-filled optional data or no detected hands
 - **THEN** it remains valid without invented joint positions, confidence rescaling or a session failure
 
+#### Scenario: Tracker score a little over 1
+- **WHEN** a provider publishes a finite joint confidence above 1 and at most 1.25, as a real tracker did at up to 1.04
+- **THEN** the worker, raw hand publications, recordings and the Hands page admit that hand with the score unchanged, without rescaling or a counted rejection
+- **AND** a confidence above 1.25 or below 0 stays malformed and excludes that hand
+
 #### Scenario: One malformed hand among valid peers
 - **WHEN** a safely bounded frame contains a malformed hand and a valid hand
 - **THEN** the malformed hand is excluded, the valid peer is retained and the visible rejection counter advances
