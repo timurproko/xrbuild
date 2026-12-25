@@ -38,7 +38,12 @@ export const STUB = `(() => {
     }
     if (/\\/api\\/projects\\/sample\\/ai$/.test(href)) {
       if (init.method === 'PUT') { window.__calls.push({ action: 'ai/put', body }); ai.settings = body.settings; ai.revision++; }
-      return json({ ...ai, providers: [{ id: 'example-ai', label: 'Example AI', models: ['model-a', 'model-b'], defaultModel: 'model-a', imageModel: '', canImage: true }], available: true });
+      // A test may hold the reads (window.__holdAiReads, a promise) or take the provider's key away (window.__aiNoKey);
+      // the reason is the Agents plugin's own.
+      else if (window.__holdAiReads) await window.__holdAiReads;
+      const offer = window.__aiNoKey ? { providers: [], available: false, reason: 'No AI provider is ready; add a key in Settings > Agents.' }
+        : { providers: [{ id: 'example-ai', label: 'Example AI', models: ['model-a', 'model-b'], defaultModel: 'model-a', imageModel: '', canImage: true }], available: true };
+      return json({ ...ai, ...offer });
     }
     return real(...args);
   };

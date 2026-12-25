@@ -294,7 +294,7 @@ export async function createAgents({ workspace, pluginId = 'agents', credentials
     async availability() {
       const providers = data.providers.map(providerState).filter(entry => entry.ready)
         .map(({ id, label, models, defaultModel, imageModel, canImage }) => ({ id, label, models, defaultModel, imageModel, canImage }));
-      return providers.length ? { available: true, providers } : { available: false, reason: 'No AI provider is ready. Add a key in Settings > Agents.', providers };
+      return providers.length ? { available: true, providers } : { available: false, reason: 'No AI provider is ready; add a key in Settings > Agents.', providers };
     },
     async chat(call, { signal, onText }) {
       checkTokens(call.maxTokens);
