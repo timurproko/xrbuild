@@ -235,7 +235,7 @@ test('a touched file with unchanged contents sends no reload and a real edit sti
     await navigate(new URL('/design', panel.url).href, `!!globalThis.xrbPanelReload && !!document.xrbConsole?.events`);
     await until(evaluate, `document.xrbConsole.events.readyState === 1`);
     await evaluate(`window.__samePage=true`);
-    const file = path.join(ui, 'gallery/gallery.js'), text = await fs.readFile(file, 'utf8');
+    const file = path.join(ui, 'gallery/gallery.tsx'), text = await fs.readFile(file, 'utf8');
     // Same bytes, new modification time: what a sync tool or a formatter leaves behind.
     await fs.writeFile(file, text);
     const later = new Date(Date.now() + 5000);
@@ -247,5 +247,5 @@ test('a touched file with unchanged contents sends no reload and a real edit sti
   });
   const reloads = logged.mock.calls.map(call => String(call.arguments[0])).filter(line => line.includes('[panel] development reload:'));
   assert.equal(reloads.length, 1, 'only the real edit is logged');
-  assert.match(reloads[0], /development reload: gallery\/gallery\.js$/);
+  assert.match(reloads[0], /development reload: gallery\/gallery\.tsx$/);
 });
