@@ -1,8 +1,8 @@
 ## 1. The host presents at the next refresh by default
 
-- [ ] 1.1 Turn `HostArgs::presentNextRefresh` on by default, with `--present-next-refresh=off`, `=0` or `=false` turning it off, and test the parsing.
-- [ ] 1.2 Choose the swap chain, the present-on-paint loop and the start line in a device-free `presentgate::Path` that `main.cpp` feeds, and test each branch.
-- [ ] 1.3 Record the review of the changed host sources and move `REVIEWED_PREREQUISITE_PRODUCER`.
+- [x] 1.1 Turn `HostArgs::presentNextRefresh` on by default, with `--present-next-refresh=off`, `=0` or `=false` turning it off, and test the parsing.
+- [x] 1.2 Choose the swap chain, the present-on-paint loop and the start line in a device-free `presentgate::Path` that `main.cpp` feeds, and test each branch.
+- [x] 1.3 Record the review of the changed host sources and move `REVIEWED_PREREQUISITE_PRODUCER`.
 
 ## 2. The panel passes the option off
 
