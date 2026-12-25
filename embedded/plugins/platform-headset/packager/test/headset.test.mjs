@@ -63,6 +63,7 @@ async function configuredTools(f){
  const gradle=await f.write(path.join(f.root,'gradle'),'synthetic-tool-not-executable');
  await f.write(path.join(f.config,'toolchain.json'),JSON.stringify({version:1,reviewed:true,source:{url:'https://example.test/source.tgz',version:'1.0.0',sha256:'a'.repeat(64),license:'Test-only',notice:'LICENSE'},module:'index.mjs',files:[{path:'index.mjs',sha256:hash(module)},{path:'LICENSE',sha256:hash(notice)}],jdkPath:f.root,sdkPath:f.root,gradleCommand:gradle,manifestOptions:{}}));
  f.context.config.values.toolchainConfigured=true;
+ for(const name of ['adb.exe','adb'])await f.write(path.join(f.config,'tools/platform-tools-test',name),'');await f.write(path.join(f.config,'installed.json'),JSON.stringify({platformTools:{version:'test',path:path.join(f.config,'tools/platform-tools-test')}}));
 }
 for(const missing of ['signing folder','package folder','android.keystore','secret.json'])test(`app signing preflight classifies missing ${missing} without mutation or replacing identity`,async t=>{
  const f=await fixture(t);await configuredTools(f);
@@ -100,7 +101,7 @@ test('interrupted signing is explicitly reported without adopting a stale lock',
 test('complete synthetic signing status is app-specific and leaves identity bytes unchanged',async t=>{
  const f=await fixture(t);await configuredTools(f);const p=await createPackager(f.context);
  const identity=f.options.project.identity,status=await p.setupStatus({identity});
- assert.equal(status.state,'ready');assert.equal(status.steps.length,5);assert.ok(status.steps.every(s=>s.state==='ready'));
+ assert.equal(status.state,'ready');assert.equal(status.steps.length,6);assert.ok(status.steps.every(s=>s.state==='ready'));
  assert.equal((await p.setupStatus({identity:{...identity,id:'com.example.other'}})).state,'ready');
  assert.equal((await p.setupStatus({identity:{...identity,id:'../escape'}})).state,'unavailable');
  assert.equal((await p.setupStatus({identity})).state,'ready');

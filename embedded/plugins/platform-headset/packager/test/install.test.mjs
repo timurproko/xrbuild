@@ -4,7 +4,7 @@ import path from 'node:path';
 import {test} from 'node:test';
 import {createRequire} from 'node:module';
 import {pathToFileURL} from 'node:url';
-import {ANDROID_SDK,GRADLE,JDK,LIBRARY,installAndroidSdk,installGradle,installJdk,installLibrary,installedAndroidSdk,installedGradle,installedJdk} from '../src/install.mjs';
+import {ANDROID_SDK,GRADLE,JDK,LIBRARY,PLATFORM_TOOLS,installAndroidSdk,installGradle,installJdk,installLibrary,installPlatformTools,installedAndroidSdk,installedGradle,installedJdk,installedPlatformTools} from '../src/install.mjs';
 import {createPackager} from '../src/packager.mjs';
 if(!process.env.XRB_PLUGIN_API)throw new Error('Tests require XRB_PLUGIN_API');
 const {temporaryDirectory}=await import(pathToFileURL(createRequire(process.env.XRB_PLUGIN_API).resolve('@xr-build/plugin-api/testing-temp')).href);
@@ -116,7 +116,14 @@ test('the library row installs from the lockfile, moves tools out of toolchain/ 
  assert.equal(Object.hasOwn(descriptor,'embeddedWebViewVersion'),false);
  assert.deepEqual(saved,[{toolchainConfigured:true,toolchainFile:'toolchain.json'}]);
  const status=await p.setupStatus();
- assert.equal(status.state,'ready');assert.deepEqual(status.steps.map(s=>s.state),['ready','ready','ready','ready']);
+ assert.deepEqual(status.steps.map(s=>s.state),['ready','ready','ready','ready','missing'],'platform-tools is the one step not installed here');
+ await installPlatformTools(f.context,{log(){},fetchImpl:async()=>body(Buffer.from('not platform-tools')),extract:async(archive,into)=>{await fs.mkdir(path.join(into,'platform-tools'),{recursive:true});await fs.writeFile(path.join(into,'platform-tools','adb.exe'),'');await fs.writeFile(path.join(into,'platform-tools','adb'),'');}}).catch(error=>assert.match(error.message,/does not match the pinned SHA-256/));
+ assert.equal(await installedPlatformTools(f.context),null,'a download that fails its checksum installs nothing');
+ for(const name of ['adb.exe','adb']){await fs.mkdir(path.join(f.config,'tools',`platform-tools-${PLATFORM_TOOLS.version}`),{recursive:true});await fs.writeFile(path.join(f.config,'tools',`platform-tools-${PLATFORM_TOOLS.version}`,name),'');}
+ await installPlatformTools(f.context,{log(){},fetchImpl:async()=>{throw Error('installed platform-tools are not downloaded again');}});
+ const done=await p.setupStatus();
+ assert.equal(done.state,'ready');assert.deepEqual(done.steps.map(s=>s.state),['ready','ready','ready','ready','ready']);
+ assert.equal(done.steps.at(-1).id,'platform-tools');assert.equal(done.steps.at(-1).termsUrl,PLATFORM_TOOLS.license);
  assert.ok(lines.some(l=>/Offline Gradle cache ready/.test(l)));
 });
 

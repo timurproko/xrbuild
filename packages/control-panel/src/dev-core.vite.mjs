@@ -112,9 +112,17 @@ export function liveCoreConfig(dir, links, configFiles = []) {
   };
 }
 
+/** Puts the panel's page stamp (hand policy, headset inputs, controller bindings) at the start of the dev page's head, read at each page load. */
+export const devHead = file => ({
+  name: 'xrb-dev-head', apply: 'serve',
+  transformIndexHtml: { order: 'pre', handler: html => /<head(?:\s[^>]*)?>/i.test(html) ? html.replace(/<head(?:\s[^>]*)?>/i, tag => tag + readFileSync(file, 'utf8')) : readFileSync(file, 'utf8') + html },
+});
+
 export default async function (env) {
   const dir = process.cwd();
   const vite = createRequire(path.join(dir, 'package.json'))('vite');
   const app = await vite.loadConfigFromFile(env, undefined, dir);
-  return vite.mergeConfig(app?.config ?? {}, liveCoreConfig(dir, JSON.parse(process.env.XRB_DEV_LINKS), app?.dependencies ?? []));
+  const links = JSON.parse(process.env.XRB_DEV_LINKS || '[]'), head = process.env.XRB_DEV_HEAD;
+  const live = links.length ? liveCoreConfig(dir, links, app?.dependencies ?? []) : {};
+  return vite.mergeConfig(vite.mergeConfig(app?.config ?? {}, live), head ? { plugins: [devHead(head)] } : {});
 }

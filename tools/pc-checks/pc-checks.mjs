@@ -42,6 +42,7 @@ export const CHECKS = [
   { id: 'scene', title: 'Scene detail High, Medium and Low', about: () => `${SCENE_S} s at each level while you move a hand; the app restarts for each level`, minutes: 6 },
   { id: 'cameraview', title: 'Camera view off and on', about: () => `the hands check with the camera view off, then on, ${CAMERA_VIEW_S} s each; records tracking fps and each camera's frames a second`, minutes: 4 },
   { id: 'present', title: 'Present at the next refresh', about: () => 'Sync off with the option off, then on, 60 s each, with the hand timeline; compares the present path and the delay to the display', minutes: 4 },
+  { id: 'headset', title: 'Headset by cable and Wi-Fi', seconds: 20, about: s => `runs the app on a Quest over the cable for ${s} s, asks you to unplug it, then runs it over Wi-Fi for ${s} s`, minutes: 5 },
 ];
 const secondsOf = (id, options) => options.seconds ?? CHECKS.find(c => c.id === id).seconds;
 const ID_WIDTH = Math.max(...CHECKS.map(c => c.id.length));
@@ -344,19 +345,53 @@ export class AppRun {
    * the Run settings with Desktop's receipt. The panel runs only a Desktop app natively, and the person is never asked to
    * switch a setting for a check; restorePlatform puts the platform back when the check ends.
    */
-  async runOnDesktop(view) {
-    const from = platformName(view.platform);
+  async runOnDesktop(view, target = 'desktop') {
+    const from = platformName(view.platform), to = platformName(target);
     let saved;
     try {
-      saved = await api(this.port, 'PUT', `/api/projects/${this.id}/active-run-slot`, { platform: 'desktop', revision: view.slotRevision });
+      saved = await api(this.port, 'PUT', `/api/projects/${this.id}/active-run-slot`, { platform: target, revision: view.slotRevision });
     } catch (error) {
-      throw new Error(`${this.label}'s Run platform is ${from}, and XR Build did not let the check switch it to Desktop (${error.message}). Set it to Desktop in the panel, then run this again.`);
+      throw new Error(`${this.label}'s Run platform is ${from}, and XR Build did not let the check switch it to ${to} (${error.message}). Set it to ${to} in the panel, then run this again.`);
     }
     this.platformSwitch = { platform: view.platform, revision: saved.revision };
-    this.note(`${this.label}'s Run platform is ${from}. The check runs it on Desktop and puts ${from} back when it ends.`);
+    this.note(`${this.label}'s Run platform is ${from}. The check runs it on ${to} and puts ${from} back when it ends.`);
     const now = await api(this.port, 'GET', `/api/projects/${this.id}/portable-run`);
-    if (now.platform !== 'desktop') throw new Error(`${this.label}'s Run platform is ${platformName(now.platform)} after the check switched it to Desktop. Set it to Desktop in the panel, then run this again.`);
+    if (now.platform !== target) throw new Error(`${this.label}'s Run platform is ${platformName(now.platform)} after the check switched it to ${to}. Set it to ${to} in the panel, then run this again.`);
     return now;
+  }
+
+  /**
+   * Runs the app on the Quest over `connection` ('cable' or 'wifi') from its last build, holds `seconds`, and stops it.
+   * Returns the Quest the panel read, and the run's lines reach the log with the rest of the panel's.
+   */
+  async runOnHeadset(connection, seconds) {
+    await this.stopAny();
+    let view = await api(this.port, 'GET', `/api/projects/${this.id}/portable-run`);
+    if (view.platform !== 'headset') view = await this.runOnDesktop(view, 'headset');
+    const device = await api(this.port, 'GET', `/api/headset/device?connection=${connection}`);
+    this.note(`Quest over ${connection}: ${device.quest ? `${device.quest.name} (${device.quest.transport})` : device.reason}`);
+    if (!device.quest) throw new Error(`No Quest is ready over ${connection}: ${device.reason}`);
+    const started = await api(this.port, 'POST', `/api/projects/${this.id}/headset-run`, { receipt: view.receipt, mode: 'built', connection }, 600000);
+    this.started = true;
+    const jobId = started && typeof started.id === 'number' && started.kind ? started.id : null;
+    const begun = Date.now();
+    for (;;) {
+      const state = await this.state();
+      if (state.phase === 'running' && state.projectId === this.project.id) break;
+      if (jobId && state.phase === 'idle') {
+        const job = await api(this.port, 'GET', `/api/jobs/${jobId}`).catch(() => null);
+        if (job && ['failed', 'cancelled'].includes(job.state)) throw new Error(`The panel could not start ${this.label} on the Quest: ${job.error ?? job.state}`);
+      }
+      if (Date.now() - begun > 10 * 60000) throw new Error(`${this.label} did not start on the Quest within 10 minutes.`);
+      await sleep(1000);
+    }
+    this.note(`${this.label} is running on the Quest over ${connection}. Put the headset on: the app should be open in XR. Holding ${seconds} s.`);
+    await sleep(seconds * 1000);
+    const after = await this.state();
+    if (after.phase !== 'running') throw new Error(`${this.label} stopped on the Quest by itself (${after.phase}).`);
+    await this.stopRun();
+    this.note(`Stopped ${this.label} on the Quest.`);
+    return { connection, quest: device.quest };
   }
 
   /**
@@ -913,7 +948,32 @@ export function presentResults({ off, on }) {
 
 const MOVE = 'Sit in front of the display and keep one hand moving in front of the cameras, at medium to fast speed.';
 
+// How long an unattended run waits for the cable to be unplugged, and a person at the window.
+const UNPLUG_WAIT_S = 120, UNPLUG_ASKED_S = 30;
 const RUNNERS = {
+  async headset(run, options, step) {
+    const seconds = secondsOf('headset', options), results = [];
+    step(`running ${run.label} on the Quest over the cable for ${seconds} seconds, from its last build.`);
+    const cable = await run.runOnHeadset('cable', seconds);
+    results.push(`Cable: ${cable.quest.name} ran the app for ${seconds} s.`);
+    step('unplug the USB cable from the Quest. Leave the headset on the same Wi-Fi as this PC.');
+    if (interactive()) {
+      const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
+      try { await rl.question('Press Enter once the cable is unplugged> '); } finally { rl.close(); }
+    } else run.note(`Unattended run: waiting up to ${UNPLUG_WAIT_S} s for the cable to be unplugged.`);
+    const waited = Date.now(), limit = (interactive() ? UNPLUG_ASKED_S : UNPLUG_WAIT_S) * 1000;
+    for (;;) {
+      const usb = await api(run.port, 'GET', '/api/headset/device?connection=cable');
+      if (!usb.quest || usb.quest.transport !== 'usb') break;
+      if (Date.now() - waited > limit) throw new Error('The Quest is still on the cable. Unplug it, then run this again.');
+      await sleep(2000);
+    }
+    step(`switching to Wi-Fi by itself and running ${run.label} for ${seconds} seconds with no cable.`);
+    const wifi = await run.runOnHeadset('wifi', seconds);
+    results.push(`Wi-Fi: ${wifi.quest.name} ran the app for ${seconds} s with the cable unplugged.`);
+    return { phases: [], results };
+  },
+
   async hands(run, options, step) {
     step(`starting ${run.label} with its saved settings. The first start after an update can take a few minutes.`);
     await run.start({ handTimeline: false });
@@ -1635,7 +1695,7 @@ function folderSize(folder) {
 }
 
 const INTERRUPTS = ['SIGINT', 'SIGHUP', 'SIGBREAK'];
-const STEP_COUNTS = { hands: 5, delay: 5, sync: 6, record: 5, eyewidth: 7, turn: 7, tune: 7, scene: 6, cameraview: 6, present: 7 };
+const STEP_COUNTS = { hands: 5, delay: 5, sync: 6, record: 5, eyewidth: 7, turn: 7, tune: 7, scene: 6, cameraview: 6, present: 7, headset: 6 };
 const LINE = '-'.repeat(72);
 
 /** Runs one check and writes its log. Resolves to the files to send back, or throws after logging why it stopped. */
