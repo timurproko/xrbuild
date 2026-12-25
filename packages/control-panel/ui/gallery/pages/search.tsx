@@ -2,7 +2,7 @@ import { SearchField } from '/design-system/composites/index.ts';
 import { definePage } from '../library.ts';
 
 const bar = (label: string, value: string) => (
-  <div className="nav-tabs xrb-tabs xrb-tabs-compact xrb-search-bar" data-xrb-tabs-search="">
+  <div className="nav-tabs ds-tabs ds-tabs-compact ds-search-bar" data-ds-tabs-search="">
     <SearchField label={label} placeholder="Search apps" value={value} closeId={`${label.toLowerCase().replace(/ /g, '-')}-close`} onSearch={() => {}} onClose={() => {}} />
   </div>
 );

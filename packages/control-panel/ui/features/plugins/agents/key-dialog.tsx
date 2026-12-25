@@ -42,22 +42,22 @@ export function KeyDialog({ provider, catalog, replace, storage, submit, onClose
   }
   const close = () => { if (!busyRef.current) onClose(); };
   return createPortal(
-    <dialog ref={dialog} className="xrb-dialog agents-key-dialog" aria-labelledby="agents-key-title" data-agents-key-dialog={provider.id}
+    <dialog ref={dialog} className="ds-dialog agents-key-dialog" aria-labelledby="agents-key-title" data-agents-key-dialog={provider.id}
       onCancel={event => { event.preventDefault(); close(); }}
       onClick={event => { if ((event.target as HTMLElement).closest('[data-agents-close]')) close(); }}>
       <Dialog title={`${replace ? 'Replace' : 'Add'} ${provider.label} key`} titleId="agents-key-title" close={{ attributes: { 'data-agents-close': '' } }}>
         <form className="agents-key-form" onSubmit={event => { event.preventDefault(); void save(); }}>
-          <p className="xrb-help">
+          <p className="ds-help">
             {catalog?.keyUrl ? <>Create a key at <strong>{catalog.keyUrl}</strong>, then paste it here. </> : 'Paste the key here. '}
             XR Build tests it, then saves it with {storage.label}. {storage.note}{replace ? ' The current key stays until the new one passes the test.' : ''}
           </p>
-          <label className="xrb-field-label">API key
+          <label className="ds-field-label">API key
             <span className="agents-key-input">
               <input type={show ? 'text' : 'password'} name="agents-key" autoComplete="off" spellCheck={false} autoFocus disabled={busy} value={key}
                 placeholder={prefix ? `${prefix}…` : ''} aria-invalid={error || mismatch ? true : undefined} onChange={event => setKey(event.target.value)} />
               <Button size="sm" onClick={() => setShow(!show)}>{show ? 'Hide' : 'Show'}</Button>
             </span>
-            {mismatch ? <span className="xrb-help" role="status">This does not look like a {provider.label} key; they start with {prefix}.</span> : null}
+            {mismatch ? <span className="ds-help" role="status">This does not look like a {provider.label} key; they start with {prefix}.</span> : null}
             {error ? <Help error>{error}</Help> : null}
           </label>
           <div className="row ask-buttons"><span className="spacer" />

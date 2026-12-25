@@ -80,7 +80,7 @@ test('approved warm restart keeps the page usable and lets a later Restart confi
   await withBrowser(async ({ send, navigate, evaluate }) => {
     // Hold delivery of the real inventory so this journey cannot pass by finishing the startup reads first.
     await send('Page.addScriptToEvaluateOnNewDocument', { source: `(() => {
-      document.addEventListener('xrb-events', event => { window.handoffEvents = event.detail; });
+      document.addEventListener('ds-events', event => { window.handoffEvents = event.detail; });
       const fetch = window.fetch.bind(window);
       window.fetch = (...args) => {
         const response = fetch(...args);

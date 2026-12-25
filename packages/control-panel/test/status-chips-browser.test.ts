@@ -65,9 +65,9 @@ test('Hands status chips stay on one line: the chips that fit, then …, which l
     const dropdownLook = `(() => { const c = getComputedStyle(${dropdown}); return [c.borderColor, c.outlineStyle, c.outlineColor, c.backgroundColor, c.boxShadow].join('|'); })()`;
     const idleLook = await evaluate(dropdownLook);
     await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: at.x, y: at.y });
-    await until(`[...document.querySelectorAll('.xrb-tooltip')].some(t => t.matches(':popover-open') && t.querySelector('.state'))`, 'hover shows the chips');
+    await until(`[...document.querySelectorAll('.ds-tooltip')].some(t => t.matches(':popover-open') && t.querySelector('.state'))`, 'hover shows the chips');
     // The popover holds the row's own chips: the same class, every label in order, and the same look.
-    const popover = await evaluate(`(() => { const tip = [...document.querySelectorAll('.xrb-tooltip')].find(t => t.matches(':popover-open')), row = [...${line}.querySelectorAll(':scope > .state:not(.status-chips-more)')].filter(c => !c.hidden);
+    const popover = await evaluate(`(() => { const tip = [...document.querySelectorAll('.ds-tooltip')].find(t => t.matches(':popover-open')), row = [...${line}.querySelectorAll(':scope > .state:not(.status-chips-more)')].filter(c => !c.hidden);
       const look = el => { const c = getComputedStyle(el); return [c.backgroundColor, c.color, c.fontSize, c.fontWeight, c.paddingTop, c.paddingLeft, c.borderRadius, Math.round(el.getBoundingClientRect().height * 10) / 10].join('|'); };
       const chips = [...tip.children], visibleRow = row.find(el => el.getClientRects().length);
       const tops = [...new Set(chips.map(c => Math.round(c.getBoundingClientRect().top)))], gap = chips.length > 1 && Math.round(chips[0].getBoundingClientRect().top) === Math.round(chips[1].getBoundingClientRect().top) ? chips[1].getBoundingClientRect().left - chips[0].getBoundingClientRect().right : null;
@@ -82,7 +82,7 @@ test('Hands status chips stay on one line: the chips that fit, then …, which l
     assert.equal(popover.tipBg, popover.cardBg, 'on the same surface as the row, so the colours match');
     assert.ok(popover.width <= 320.5, `a sensible width (${popover.width})`);
     // It shrinks to its content: its widest row of chips plus its padding and border, up to the cap.
-    const fit = await evaluate(`(() => { const tip = [...document.querySelectorAll('.xrb-tooltip')].find(t => t.matches(':popover-open')), c = getComputedStyle(tip), kids = [...tip.children].map(k => k.getBoundingClientRect()), r = tip.getBoundingClientRect(), card = ${line}.closest('.card').getBoundingClientRect(), anchor = ${more}.getBoundingClientRect();
+    const fit = await evaluate(`(() => { const tip = [...document.querySelectorAll('.ds-tooltip')].find(t => t.matches(':popover-open')), c = getComputedStyle(tip), kids = [...tip.children].map(k => k.getBoundingClientRect()), r = tip.getBoundingClientRect(), card = ${line}.closest('.card').getBoundingClientRect(), anchor = ${more}.getBoundingClientRect();
       const content = Math.max(...kids.map(k => k.right)) - Math.min(...kids.map(k => k.left)), edges = parseFloat(c.paddingLeft) + parseFloat(c.paddingRight) + parseFloat(c.borderLeftWidth) + parseFloat(c.borderRightWidth);
       return { width: r.width, content, edges, padding: c.paddingLeft, right: r.right, left: r.left, cardRight: card.right, cardLeft: card.left, below: r.top >= anchor.bottom, spare: r.right - parseFloat(c.paddingRight) - parseFloat(c.borderRightWidth) - Math.max(...kids.map(k => k.right)) }; })()`) as any;
     assert.ok(Math.abs(fit.width - Math.min(320, fit.content + fit.edges)) <= 1.5 && fit.spare <= 1.5, `the popover is as wide as its chips (${JSON.stringify(fit)})`);
@@ -96,17 +96,17 @@ test('Hands status chips stay on one line: the chips that fit, then …, which l
     for (const type of ['mousePressed', 'mouseReleased']) await send('Input.dispatchMouseEvent', { type, x: at.x, y: at.y, button: 'left', clickCount: 1 });
     await sleep(200);
     assert.equal(await evaluate(`${dropdown}.getAttribute('aria-expanded')`), 'false', 'clicking … does not open the dropdown');
-    assert.equal(await evaluate(`!!document.querySelector('.dropdown-list:popover-open, .xrb-dropdown-list:popover-open, [role="listbox"]:not([hidden])')`), false, 'no option list opens');
+    assert.equal(await evaluate(`!!document.querySelector('.dropdown-list:popover-open, .ds-dropdown-list:popover-open, [role="listbox"]:not([hidden])')`), false, 'no option list opens');
     assert.equal(await evaluate(`${dropdown}.getAttribute('aria-labelledby') && document.getElementById(${dropdown}.getAttribute('aria-labelledby')).textContent`), 'Preset', 'the label text still names the dropdown');
     if (popover.gap !== null) assert.ok(Math.abs(popover.gap - 6) <= 0.5, `the normal chip gap (${popover.gap})`);
     await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 5, y: 5 });
-    await until(`![...document.querySelectorAll('.xrb-tooltip')].some(t => t.matches(':popover-open'))`, 'the tooltip leaves with the pointer');
+    await until(`![...document.querySelectorAll('.ds-tooltip')].some(t => t.matches(':popover-open'))`, 'the tooltip leaves with the pointer');
     // Keyboard: Tab from the Preset dropdown reaches '…'.
     await evaluate(`${line}.closest('.field-with-status').querySelector('.dropdown-btn').focus()`);
     for (let i = 0; i < 4 && !await evaluate(`document.activeElement === ${more}`); i++)
       for (const type of ['keyDown', 'keyUp']) await send('Input.dispatchKeyEvent', { type, key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 });
     assert.equal(await evaluate(`document.activeElement === ${more}`), true, '… takes keyboard focus');
-    await until(`[...document.querySelectorAll('.xrb-tooltip')].some(t => t.matches(':popover-open') && [...t.querySelectorAll('.state')].map(c => c.textContent).join('|') === ${JSON.stringify(narrow.labels.join('|'))})`, 'keyboard focus shows the same chips');
+    await until(`[...document.querySelectorAll('.ds-tooltip')].some(t => t.matches(':popover-open') && [...t.querySelectorAll('.state')].map(c => c.textContent).join('|') === ${JSON.stringify(narrow.labels.join('|'))})`, 'keyboard focus shows the same chips');
     await evaluate(`${more}.blur()`);
 
     // Not even one chip fits: only '…'.

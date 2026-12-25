@@ -77,7 +77,7 @@ never leave it.
   local GET/HEAD redirects owned by the selected plugin; short tool routes do not rename provider/storage IDs. Full worktree UX review needs independently provisioned
   task-local workspace data and explicit service setup, not the primary workspace or a synthetic gallery substitute. Preserve a
   running process's mode; never restart active work to change visibility. Keep component visuals in the shared design
-  system, including compact xrb-choice-list rows, not copied fixture palettes. Shared scrollbars overlay document,
+  system, including compact ds-choice-list rows, not copied fixture palettes. Shared scrollbars overlay document,
   nested and modal content without gutters while preserving native scrolling and forced-colors fallback; standalone
   static adapters must serve scrollbars.js and workspace-layout.js alongside design-system.js. Apps and Design Main use the shared workspace grid/sidebar/card-stack templates and document scrolling; only isolated workflow demos use preview frames. Layout sizing and rhythm belong in shared primitives, not product-specific copies. Small is the single reduced control size;
   primary buttons do not stretch by default, maintenance colors belong only to bulbs, and warning/error banners
@@ -141,7 +141,7 @@ Panel updates use the recoverable index-aware checkout for every fast-forward so
 CLI updates also use it when incoming protected data differs locally. Protected working paths are excluded and
 the branch advances to the exact fetched commit, or to the merge commit built from it for a branch with its own commits.
 
-The recoverable checkout publishes one immutable prepared journal directory under Git metadata (`xrb-update-checkout`),
+The recoverable checkout publishes one immutable prepared journal directory under Git metadata (`ds-update-checkout`),
 separately from build resume markers. It has no mutable checkout/ready phase or owner-token file writes. A complete
 index snapshot and its ownership file acquire the index lock atomically. New Windows/Linux records bind the PID to
 its OS process creation identity, so a reused PID does not strand a dead writer's lock or preparation. Unknown

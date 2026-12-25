@@ -12,16 +12,16 @@ export function packageChecklistHtml(status, accepted = new Set()) {
   // One card per prerequisite, like Desktop setup: a missing one offers Install, others show their state.
   // A licensed step installs only after its acceptance box is ticked.
   const install = step => step.installable
-    ? `<button type="button" class="xrb-setup-install" data-package-install="${esc(step.id)}" ${step.termsUrl && !accepted.has(step.id) ? 'disabled' : ''}><span>Install</span></button>`
-    : `<button type="button" class="xrb-setup-install" disabled data-tooltip="Follow the instructions shown for this prerequisite"><span>Install</span></button>`;
-  return `<ol class="xrb-setup-list">${steps.map(step => {
+    ? `<button type="button" class="ds-setup-install" data-package-install="${esc(step.id)}" ${step.termsUrl && !accepted.has(step.id) ? 'disabled' : ''}><span>Install</span></button>`
+    : `<button type="button" class="ds-setup-install" disabled data-tooltip="Follow the instructions shown for this prerequisite"><span>Install</span></button>`;
+  return `<ol class="ds-setup-list">${steps.map(step => {
     const terms = step.state === 'missing' && step.installable && step.termsUrl
       // The check-row label style of Desktop setup's tool list (CMake 3.21+), with the acceptance box before it.
-      ? `<span class="xrb-setup-checks"><label class="xrb-setup-terms"><input type="checkbox" data-package-accept="${esc(step.id)}" ${accepted.has(step.id) ? 'checked' : ''}><span class="xrb-setup-label">I accept the <a href="${esc(step.termsUrl)}" target="_blank" rel="noopener">license</a></span></label></span>` : '';
-    const info = step.state !== 'ready' && step.detail ? `<p class="xrb-help">${esc(step.detail)}</p>` : '';
+      ? `<span class="ds-setup-checks"><label class="ds-setup-terms"><input type="checkbox" data-package-accept="${esc(step.id)}" ${accepted.has(step.id) ? 'checked' : ''}><span class="ds-setup-label">I accept the <a href="${esc(step.termsUrl)}" target="_blank" rel="noopener">license</a></span></label></span>` : '';
+    const info = step.state !== 'ready' && step.detail ? `<p class="ds-help">${esc(step.detail)}</p>` : '';
     // Detail on the left, license acceptance on the right of the same line (the heading row's layout).
-    const detail = terms ? `<div class="xrb-setup-heading">${info || '<span></span>'}${terms}</div>` : info;
-    return `<li class="xrb-setup-step xrb-setup-card" data-package-step="${esc(step.id)}"><header class="xrb-setup-group-header"><div class="xrb-setup-heading"><strong class="xrb-setup-label">${esc(step.label)}</strong><div class="xrb-setup-state">${step.state === 'missing' ? install(step) : badge(step.state)}</div></div>${detail}</header></li>`;
+    const detail = terms ? `<div class="ds-setup-heading">${info || '<span></span>'}${terms}</div>` : info;
+    return `<li class="ds-setup-step ds-setup-card" data-package-step="${esc(step.id)}"><header class="ds-setup-group-header"><div class="ds-setup-heading"><strong class="ds-setup-label">${esc(step.label)}</strong><div class="ds-setup-state">${step.state === 'missing' ? install(step) : badge(step.state)}</div></div>${detail}</header></li>`;
   }).join('')}</ol>`;
 }
 
@@ -33,11 +33,11 @@ export async function openPackageSetupChecklist({label, status, refresh, install
   const { drawSetupHeader } = await import('./status-dialogs.tsx');
   return new Promise(resolve => {
     const dialog = doc.createElement('dialog');
-    dialog.className = 'xrb-dialog xrb-progress-dialog xrb-rebuild-dialog';
+    dialog.className = 'ds-dialog ds-progress-dialog ds-rebuild-dialog';
     dialog.dataset.packageSetup = '';
     dialog.setAttribute('aria-labelledby', 'package-setup-title');
     dialog.setAttribute('aria-describedby', 'package-setup-message');
-    dialog.innerHTML = `<div class="xrb-stack"><div data-setup-header></div><div data-package-steps></div><p class="xrb-help field-error" data-package-error role="alert" hidden></p><div class="row xrb-dialog-actions"><span class="spacer"></span><button type="button" class="action-button" data-package-close data-away-safe>Close</button><button type="button" class="action-button primary" data-package-build>Build</button></div></div>`;
+    dialog.innerHTML = `<div class="ds-stack"><div data-setup-header></div><div data-package-steps></div><p class="ds-help field-error" data-package-error role="alert" hidden></p><div class="row ds-dialog-actions"><span class="spacer"></span><button type="button" class="action-button" data-package-close data-away-safe>Close</button><button type="button" class="action-button primary" data-package-build>Build</button></div></div>`;
     const header = dialog.querySelector('[data-setup-header]');
     // The header is a React root of its own inside the checklist's stack; it takes no box of its own in the layout.
     header.style.display = 'contents';

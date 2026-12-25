@@ -40,7 +40,7 @@ test('Build package version menu previews choices and saves the selected bump', 
       await send('Input.dispatchMouseEvent', { type: 'mousePressed', button: 'right', buttons: 2, clickCount: 1, ...point });
       await send('Input.dispatchMouseEvent', { type: 'mouseReleased', button: 'right', buttons: 0, clickCount: 1, ...point });
       await until(`!document.querySelector('#version-menu').hidden`, 'right-click opens the version menu');
-      assert.deepEqual(await evaluate(`(() => { const menu = document.querySelector('#version-menu'); return [document.querySelectorAll('#version-menu').length, menu.classList.contains('menu'), menu.classList.contains('xrb-menu')]; })()`), [1, true, true], 'the shared version menu keeps its DOM contract');
+      assert.deepEqual(await evaluate(`(() => { const menu = document.querySelector('#version-menu'); return [document.querySelectorAll('#version-menu').length, menu.classList.contains('menu'), menu.classList.contains('ds-menu')]; })()`), [1, true, true], 'the shared version menu keeps its DOM contract');
       assert.deepEqual(await evaluate(`[...document.querySelectorAll('#version-menu [role="menuitem"]')].map(item => [item.dataset.versionBump, item.textContent.trim(), item.disabled])`), [['patch', 'Patch2.4.8', false], ['minor', 'Minor2.5.0', false], ['major', 'Major3.0.0', false]]);
       assert.equal(await evaluate(`window.contextPrevented`), true, 'the handled context menu prevents the native menu');
       assert.deepEqual(await evaluate(`window.versionEvents`), [], 'right-click does not focus the version input');

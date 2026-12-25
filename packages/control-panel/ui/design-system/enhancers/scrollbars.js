@@ -9,7 +9,7 @@ export function installOverlayScrollbars(doc = document) {
   const events = new win.AbortController(), {signal} = events;
   const forced = win.matchMedia('(forced-colors: active)');
   let frame = 0, dirty = true, stopped = false, suspended = false;
-  const own = node => node?.nodeType === 1 && (node.matches('.xrb-scrollbar-layer') || node.closest('.xrb-scrollbar-layer'));
+  const own = node => node?.nodeType === 1 && (node.matches('.ds-scrollbar-layer') || node.closest('.ds-scrollbar-layer'));
   const schedule = (scan = false) => {
     if (stopped || suspended) return;
     dirty ||= scan;
@@ -21,23 +21,23 @@ export function installOverlayScrollbars(doc = document) {
     if (records.some(record => !own(record.target) && (record.type === 'attributes'
       || [...record.addedNodes, ...record.removedNodes].some(node => !own(node))))) schedule(true);
   });
-  mutations.observe(doc.documentElement, {subtree:true, childList:true, attributes:true, attributeFilter:['class','style','hidden','open','data-xrb-scrollbar','data-xrb-height-animating']});
+  mutations.observe(doc.documentElement, {subtree:true, childList:true, attributes:true, attributeFilter:['class','style','hidden','open','data-ds-scrollbar','data-ds-height-animating']});
   const setStyle = (element, key, value) => {if (element.style[key] !== value) element.style[key] = value;};
   const idFor = element => {
     if (element.id) return element.id;
-    const id = `xrb-scroll-region-${++sequence}`;element.id = id;generatedIds.set(element, id);return id;
+    const id = `ds-scroll-region-${++sequence}`;element.id = id;generatedIds.set(element, id);return id;
   };
   const layerFor = host => {
     let layer = layers.get(host);
     if (!layer) {
-      layer = doc.createElement('div');layer.className = 'xrb-scrollbar-layer';
+      layer = doc.createElement('div');layer.className = 'ds-scrollbar-layer';
       // A manual popover stays above menus/dialogs without taking part in document layout.
       if (typeof layer.showPopover === 'function') layer.setAttribute('popover','manual');
       host.append(layer);layers.set(host,layer);
       if (typeof layer.showPopover === 'function') {
         try { layer.showPopover(); } catch { layer.removeAttribute('popover'); }
         // Notices (toasts) stay in front of this new top-layer element.
-        doc.dispatchEvent(new win.Event('xrb-layer-open'));
+        doc.dispatchEvent(new win.Event('ds-layer-open'));
       }
     }
     return layer;
@@ -45,7 +45,7 @@ export function installOverlayScrollbars(doc = document) {
   function barFor(element, axis) {
     const listeners = new win.AbortController(), signal = listeners.signal;
     const bar = doc.createElement('div'), thumb = doc.createElement('span');
-    bar.className = `xrb-scrollbar xrb-scrollbar-${axis}`;thumb.className = 'xrb-scrollbar-thumb';bar.append(thumb);
+    bar.className = `ds-scrollbar ds-scrollbar-${axis}`;thumb.className = 'ds-scrollbar-thumb';bar.append(thumb);
     bar.tabIndex = 0;bar.role = 'scrollbar';bar.setAttribute('aria-orientation',axis === 'y' ? 'vertical' : 'horizontal');
     bar.setAttribute('aria-controls',idFor(element));bar.setAttribute('aria-valuemin','0');
     const isPage = element === doc.scrollingElement;
@@ -96,7 +96,7 @@ export function installOverlayScrollbars(doc = document) {
     return state;
   }
   function visible(element) {
-    if (!element.isConnected || element.closest('[hidden], [data-xrb-scrollbar="none"], [data-xrb-height-animating]')) return false;
+    if (!element.isConnected || element.closest('[hidden], [data-ds-scrollbar="none"], [data-ds-height-animating]')) return false;
     if (typeof element.checkVisibility === 'function' && !element.checkVisibility({visibilityProperty:true, opacityProperty:true, contentVisibilityAuto:true})) return false;
     const box = element.getBoundingClientRect();
     if (box.width <= 0 || box.height <= 0) return false;
@@ -107,9 +107,9 @@ export function installOverlayScrollbars(doc = document) {
     return true;
   }
   function scan() {
-    const candidates = new Set(doc.body.closest('[data-xrb-scrollbar="none"]') ? [] : [doc.scrollingElement]);
+    const candidates = new Set(doc.body.closest('[data-ds-scrollbar="none"]') ? [] : [doc.scrollingElement]);
     for (const element of doc.body.querySelectorAll('*')) {
-      if (own(element) || element.matches('iframe,canvas,svg,option') || element.closest('[data-xrb-scrollbar="none"]')) continue;
+      if (own(element) || element.matches('iframe,canvas,svg,option') || element.closest('[data-ds-scrollbar="none"]')) continue;
       const style = win.getComputedStyle(element);
       if (/(auto|scroll|overlay)/.test(`${style.overflowX} ${style.overflowY}`)) candidates.add(element);
     }
@@ -119,35 +119,35 @@ export function installOverlayScrollbars(doc = document) {
     }
     for (const element of candidates) if (element && !regions.has(element)) {regions.set(element,[]);resize.observe(element);}
   }
-  const SIDE_PANELS = '.xrb-workspace-sidebar, .debug-panel, .hands-panel';
+  const SIDE_PANELS = '.ds-workspace-sidebar, .debug-panel, .hands-panel';
   function viewport(element, isPage, inset) {
     // Bars of the page and of anything on it end above the bottom chrome (the status bar and an open console), which
     // float over the page; only the chrome's own scrollers draw inside it.
-    const onPage = isPage || !element.closest('.xrb-status-bar, .xrb-console');
-    const chrome = onPage ? [...doc.querySelectorAll('.xrb-status-bar, .xrb-console:not([hidden])')].map(e=>e.getBoundingClientRect().top).filter(top=>top>0) : [];
+    const onPage = isPage || !element.closest('.ds-status-bar, .ds-console');
+    const chrome = onPage ? [...doc.querySelectorAll('.ds-status-bar, .ds-console:not([hidden])')].map(e=>e.getBoundingClientRect().top).filter(top=>top>0) : [];
     const box = isPage ? {left:0,top:0,right:win.innerWidth,bottom:win.innerHeight} : element.getBoundingClientRect();
     const result = {left:box.left,top:box.top,right:box.right,bottom:box.bottom};
     let endGap = 0;
     if (isPage) {
       // The page's bar starts where the content starts: below the sticky header and the page's top padding, level
       // with the top of the side panels' cards.
-      const header = doc.querySelector('.xrb-app-bar, .top');
+      const header = doc.querySelector('.ds-app-bar, .top');
       if (header && win.getComputedStyle(header).position !== 'static') {
-        const start = parseFloat(win.getComputedStyle(doc.documentElement).getPropertyValue('--xrb-workspace-block-start')) || 0;
+        const start = parseFloat(win.getComputedStyle(doc.documentElement).getPropertyValue('--ds-workspace-block-start')) || 0;
         result.top = Math.max(result.top, header.getBoundingClientRect().bottom + start);
         // ...and ends as far above the bottom chrome as it starts below the header.
-        endGap = parseFloat(win.getComputedStyle(doc.documentElement).getPropertyValue('--xrb-workspace-block-end')) || 0;
+        endGap = parseFloat(win.getComputedStyle(doc.documentElement).getPropertyValue('--ds-workspace-block-end')) || 0;
       }
     } else {
       result.left += element.clientLeft;result.top += element.clientTop;
       result.right = result.left + element.clientWidth;result.bottom = result.top + element.clientHeight;
       // A console tab's bar keeps the tab's own top and bottom padding as its inset, like the page's bar.
-      if (element.matches('.xrb-console [role="tabpanel"]')) {
+      if (element.matches('.ds-console [role="tabpanel"]')) {
         const style = win.getComputedStyle(element);
         result.top += parseFloat(style.paddingTop) || 0;result.bottom -= parseFloat(style.paddingBottom) || 0;
       }
       // Anything scrolled under the sticky header draws its bar behind the header, not over it.
-      const header = doc.querySelector('.xrb-app-bar, .top');
+      const header = doc.querySelector('.ds-app-bar, .top');
       if (header && !header.contains(element) && win.getComputedStyle(header).position !== 'static') chrome.push(-header.getBoundingClientRect().bottom);
       // A sidebar or side panel's scroller keeps its bar inside its content area; it never runs beside the panel's
       // tab header.
@@ -160,13 +160,13 @@ export function installOverlayScrollbars(doc = document) {
         // Lists already start below all fixed rows, including search and filters. Align the painted track
         // to that scrollport (update adds the overlay inset), rather than guessing which row is the title.
         let top = own.top - inset;
-        if (!element.matches('.xrb-sidebar-list')) {
-          const heads = [...panel.querySelectorAll('[role="tablist"], .nav-tabs, .xrb-workspace-sidebar-heading')].filter(h=>!element.contains(h)&&h.getBoundingClientRect().bottom<=own.top+1);
+        if (!element.matches('.ds-sidebar-list')) {
+          const heads = [...panel.querySelectorAll('[role="tablist"], .nav-tabs, .ds-workspace-sidebar-heading')].filter(h=>!element.contains(h)&&h.getBoundingClientRect().bottom<=own.top+1);
           top = (heads.length ? Math.max(...heads.map(h=>h.getBoundingClientRect().bottom)) : card.top + panel.clientTop) + 16;
         }
         const bottom = card.bottom - panel.clientTop - 16;
         area = {top,
-          bottom: element.nextElementSibling?.matches('.xrb-sidebar-list-footer') ? Math.min(bottom, own.bottom) : bottom};
+          bottom: element.nextElementSibling?.matches('.ds-sidebar-list-footer') ? Math.min(bottom, own.bottom) : bottom};
       }
       for (let parent = element.parentElement; parent && parent !== doc.body; parent = parent.parentElement) {
         const style = win.getComputedStyle(parent),clip = parent.getBoundingClientRect();
@@ -183,16 +183,16 @@ export function installOverlayScrollbars(doc = document) {
   }
   function update() {
     frame = 0;if (stopped || suspended) return;
-    doc.documentElement.classList.toggle('xrb-overlay-scrollbars',!forced.matches);
+    doc.documentElement.classList.toggle('ds-overlay-scrollbars',!forced.matches);
     if (dirty) {dirty = false;scan();}
     const modal = [...doc.querySelectorAll('dialog:modal')].at(-1);
     const tokens = win.getComputedStyle(doc.documentElement);
-    const thickness = parseFloat(tokens.getPropertyValue('--xrb-scrollbar-size')) || 10;
-    const inset = parseFloat(tokens.getPropertyValue('--xrb-scrollbar-inset')) || 2;
-    const minimum = parseFloat(tokens.getPropertyValue('--xrb-scrollbar-min')) || 24;
+    const thickness = parseFloat(tokens.getPropertyValue('--ds-scrollbar-size')) || 10;
+    const inset = parseFloat(tokens.getPropertyValue('--ds-scrollbar-inset')) || 2;
+    const minimum = parseFloat(tokens.getPropertyValue('--ds-scrollbar-min')) || 24;
     for (const [element,bars] of regions) {
       const isPage = element === doc.scrollingElement,style = win.getComputedStyle(element),box = viewport(element,isPage,inset);
-      const hidden = forced.matches || !visible(element) || (isPage && doc.body.closest('[data-xrb-scrollbar="none"]')) || (modal && !modal.contains(element)) || (doc.fullscreenElement && !doc.fullscreenElement.contains(element)) || box.right <= box.left || box.bottom <= box.top;
+      const hidden = forced.matches || !visible(element) || (isPage && doc.body.closest('[data-ds-scrollbar="none"]')) || (modal && !modal.contains(element)) || (doc.fullscreenElement && !doc.fullscreenElement.contains(element)) || box.right <= box.left || box.bottom <= box.top;
       const axes = {y:!hidden && (isPage || /auto|scroll|overlay/.test(style.overflowY)) && !/hidden|clip/.test(style.overflowY) && element.scrollHeight > element.clientHeight + 1,
         x:!hidden && (isPage || /auto|scroll|overlay/.test(style.overflowX)) && !/hidden|clip/.test(style.overflowX) && element.scrollWidth > element.clientWidth + 1};
       for (const axis of ['y','x']) {
@@ -215,7 +215,7 @@ export function installOverlayScrollbars(doc = document) {
         setStyle(state.thumb,'transform',`translate${vertical ? 'Y':'X'}(${offset}px)`);
       }
     }
-    for (const [host,layer] of layers) if (!host.isConnected || !layer.querySelector('.xrb-scrollbar:not([hidden])')) {layer.remove();layers.delete(host);}
+    for (const [host,layer] of layers) if (!host.isConnected || !layer.querySelector('.ds-scrollbar:not([hidden])')) {layer.remove();layers.delete(host);}
   }
   doc.addEventListener('scroll',()=>schedule(),{capture:true,passive:true,signal});
   doc.addEventListener('load',()=>schedule(true),{capture:true,signal});
@@ -234,7 +234,7 @@ export function installOverlayScrollbars(doc = document) {
     for (const bars of regions.values()) bars.forEach(state=>state.dispose());
     for (const layer of layers.values()) layer.remove();
     for (const [element,id] of generatedIds) if (element.id === id) element.removeAttribute('id');
-    doc.documentElement.classList.remove('xrb-overlay-scrollbars');mounted.delete(doc);
+    doc.documentElement.classList.remove('ds-overlay-scrollbars');mounted.delete(doc);
   };
   mounted.set(doc,dispose);schedule(true);return dispose;
 }

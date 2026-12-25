@@ -41,7 +41,7 @@ function Setting({ setting, model }: { setting: LayerSetting; model: LayerModel 
  * hundredth of its range.
  */
 function stepAny(event: MouseEvent<HTMLElement>) {
-  const button = (event.target as HTMLElement).closest<HTMLElement>('[data-number-step]'), input = button?.closest('.xrb-number-control')?.querySelector('input');
+  const button = (event.target as HTMLElement).closest<HTMLElement>('[data-number-step]'), input = button?.closest('.ds-number-control')?.querySelector('input');
   if (!button || !input || input.disabled || input.step !== 'any') return;
   event.preventDefault(); event.nativeEvent.stopImmediatePropagation();
   const min = Number(input.min), max = Number(input.max), delta = (max - min) / 100 || 1;
@@ -72,7 +72,7 @@ function Brightness({ model }: { model: LayerModel }) {
     <Field as="div" label="Mesh color">
       <NumberSlider className="hands-number-row" label="Mesh brightness" min={0} max={2} step={0.01} text={brightness} value={Number.isFinite(Number(brightness)) && brightness !== '' ? Number(brightness) : ''} disabled={locked}
         numberProps={{ id: 'hands-mesh-brightness', 'aria-label': 'Mesh brightness', ref: number }} sliderProps={{ id: 'hands-mesh-brightness-range', 'aria-label': 'Mesh brightness slider', ref: slider }}
-        after={<span className="xrb-inline-icons"><Swatch id="hands-mesh-color" label="Choose mesh color" color={color} disabled={locked} onClick={event => model.host.swatch(event.currentTarget)} /></span>} />
+        after={<span className="ds-inline-icons"><Swatch id="hands-mesh-color" label="Choose mesh color" color={color} disabled={locked} onClick={event => model.host.swatch(event.currentTarget)} /></span>} />
     </Field>
   );
 }
@@ -105,8 +105,8 @@ export function PostprocessingForm({ correction, swatchId = 'hands-correction-co
           <CollapseButton name="layer" className="hands-layer-collapse" controls={bodyId} collapsed={model.collapsed} onToggle={on.collapse} label={model.title || 'layer'} attributes={{ 'data-layer-collapse': '' }} />
           <strong {...a('layer-title')}>{model.title}</strong><span className="spacer" />
           <Badge tone={badge.tone as 'ok'} {...a('ready')} data-prerequisite={String(badge.prerequisite)} hidden={badge.hidden}>{badge.label}</Badge>
-          <Button className="xrb-setup-install" {...a('install')} hidden={model.install.hidden} disabled={model.install.disabled} onClick={on.install}><span>Install</span></Button>
-          <Button className="xrb-setup-install" {...a('delivery-retry')} hidden={model.deliveryRetry.hidden} disabled={model.deliveryRetry.disabled} onClick={on.deliveryRetry}><span>Retry</span></Button>
+          <Button className="ds-setup-install" {...a('install')} hidden={model.install.hidden} disabled={model.install.disabled} onClick={on.install}><span>Install</span></Button>
+          <Button className="ds-setup-install" {...a('delivery-retry')} hidden={model.deliveryRetry.hidden} disabled={model.deliveryRetry.disabled} onClick={on.deliveryRetry}><span>Retry</span></Button>
           {correction ? <Swatch id={swatchId} data-corrective-swatch="" label="Choose this layer's skeleton color" color={model.swatch.color} onClick={event => model.host.swatch(event.currentTarget)} /> : null}
           <Switch bare wrapperClassName={`hands-mesh-layer-switch${model.layerSwitch.pending ? ' is-pending' : ''}`} aria-label="Layer on" {...a('layer-enabled')} ref={switchRef} checked={model.layerSwitch.on}
             disabled={model.layerSwitch.disabled || model.layerSwitch.pending} aria-busy={model.layerSwitch.pending || undefined} onChange={event => on.toggle(event.currentTarget.checked)} />

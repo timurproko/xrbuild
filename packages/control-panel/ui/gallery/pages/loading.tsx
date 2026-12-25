@@ -2,13 +2,13 @@
 // markup the script draws.
 import { definePage } from '../library.ts';
 
-const card = <div className="xrb-loading-card" role="status" aria-label="Loading" style={{ position: 'static', transform: 'none', width: '100%' }}>
-  <div className="xrb-progress-status"><span className="xrb-progress-spinner" aria-hidden="true" /><div><h3>Loading</h3><p className="muted">The page will show when it is ready.</p></div></div>
+const card = <div className="ds-loading-card" role="status" aria-label="Loading" style={{ position: 'static', transform: 'none', width: '100%' }}>
+  <div className="ds-progress-status"><span className="ds-progress-spinner" aria-hidden="true" /><div><h3>Loading</h3><p className="muted">The page will show when it is ready.</p></div></div>
 </div>;
 
-const reloading = <footer className="xrb-status-bar" style={{ position: 'static', width: '100%' }}>
-  <span className="xrb-status-spacer" aria-hidden="true" />
-  <span className="xrb-status-item xrb-status-reloading" role="status"><span className="xrb-status-reloading-spinner" aria-hidden="true" /><span>Reloading</span></span>
+const reloading = <footer className="ds-status-bar" style={{ position: 'static', width: '100%' }}>
+  <span className="ds-status-spacer" aria-hidden="true" />
+  <span className="ds-status-item ds-status-reloading" role="status"><span className="ds-status-reloading-spinner" aria-hidden="true" /><span>Reloading</span></span>
 </footer>;
 
 export default definePage({

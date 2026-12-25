@@ -7,7 +7,7 @@ function Sides({ idPrefix, off }: { idPrefix: string; off?: boolean }) {
   return <>
     <SecondaryTabs label="Sides" idPrefix={idPrefix} selected={selected} onSelect={setSelected}
       tabs={[{ key: 'left', label: 'Left', panelId: `${idPrefix}panel` }, { key: 'right', label: 'Right', panelId: `${idPrefix}panel` }, ...(off ? [{ key: 'off', label: 'Off', disabled: true }] : [])]} />
-    <p id={`${idPrefix}panel`} role="tabpanel" aria-labelledby={`${idPrefix}${selected}`} className="xrb-help">Shown: {selected}</p>
+    <p id={`${idPrefix}panel`} role="tabpanel" aria-labelledby={`${idPrefix}${selected}`} className="ds-help">Shown: {selected}</p>
   </>;
 }
 

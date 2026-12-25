@@ -28,7 +28,7 @@ export function AppCard({ model, host }: { model: SettingsModel; host: HTMLEleme
   const sections: AppSection[] = [];
   for (const [index, section] of own.entries()) sections.push({ key: section.key, title: index === 0 ? APP_TITLE : section.title, draw: (frame, first) => (
     <section key={section.key} {...frame} className={`${frame.className} app-own-settings`}>
-      {!first ? <h3 className="xrb-section-label">{index === 0 ? APP_TITLE : section.title}</h3> : null}
+      {!first ? <h3 className="ds-section-label">{index === 0 ? APP_TITLE : section.title}</h3> : null}
       <Grid className="settings-grid">{packFields(section.controls.map(control => ({
         key: control.kind === 'select' ? control.select.name : control.name, compact: control.kind === 'boolean' || control.kind === 'number', node: <PropertyField property={appProperty(control)} />,
       })))}</Grid>
@@ -36,7 +36,7 @@ export function AppCard({ model, host }: { model: SettingsModel; host: HTMLEleme
   ) });
   for (const library of libraries) sections.push({ key: libraryKey(library.id), title: library.title, draw: (frame, first) => (
     <section key={library.id} {...frame} data-settings-library={library.id}>
-      {!first ? <h3 className="xrb-section-label">{library.title}</h3> : null}
+      {!first ? <h3 className="ds-section-label">{library.title}</h3> : null}
       <Grid className="settings-grid">{library.fields.map(field => <PropertyField key={field.kind === 'select' ? field.select.name : field.name} property={field} />)}</Grid>
     </section>
   ) });
@@ -51,7 +51,7 @@ export function AppCard({ model, host }: { model: SettingsModel; host: HTMLEleme
   return (
     <Card className="app-settings-card" data-settings-key="app" aria-labelledby="app-settings-title" collapsible collapsed={collapsed}>
       <CardHeading className="settings-owner-heading">
-        <h2 id="app-settings-title" className={collapsed ? 'xrb-visually-hidden' : undefined}>{shown[0]?.title ?? APP_TITLE}</h2>
+        <h2 id="app-settings-title" className={collapsed ? 'ds-visually-hidden' : undefined}>{shown[0]?.title ?? APP_TITLE}</h2>
         <FoldingTabControls label="Application sections" stripId="app-sections" className="app-section-tabs" idPrefix="app-tab-"
           tabs={shown.map(section => ({ key: section.key, label: section.title, panelId: `app-section-${section.key}` }))} selected={active} onSelect={select}
           collapseName="app" collapseLabel="application" collapsed={collapsed} onToggle={toggle} />
@@ -60,7 +60,7 @@ export function AppCard({ model, host }: { model: SettingsModel; host: HTMLEleme
         <div id="app-sections">
           {shown.map((section, index) => section.draw({
             id: `app-section-${section.key}`, 'data-app-section': section.key, hidden: collapsed && active !== section.key,
-            className: `xrb-stack settings-subgroup app-settings-group${index > 0 ? ' xrb-section-divider' : ''}`,
+            className: `ds-stack settings-subgroup app-settings-group${index > 0 ? ' ds-section-divider' : ''}`,
             ...(collapsed ? { role: 'tabpanel' as const, 'aria-labelledby': `app-tab-${section.key}` } : {}),
           }, index === 0))}
         </div>

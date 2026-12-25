@@ -8,12 +8,12 @@ export function mount(host) {
   tab.body.classList.add('hand-recorder-library');
   const header = tab.center;
   const transport = doc.createElement('template');
-  transport.innerHTML = `<div class="xrb-run-control recorder-buttons" role="group" aria-label="Playback">
-      <button type="button" class="xrb-run-button recorder-play" aria-label="Play" data-tooltip="Play" disabled>${host.ui.iconSvg('play')}</button>
-      <button type="button" class="xrb-run-button recorder-stop" aria-label="Stop" data-tooltip="Stop" disabled>${host.ui.iconSvg('stop')}</button>
+  transport.innerHTML = `<div class="ds-run-control recorder-buttons" role="group" aria-label="Playback">
+      <button type="button" class="ds-run-button recorder-play" aria-label="Play" data-tooltip="Play" disabled>${host.ui.iconSvg('play')}</button>
+      <button type="button" class="ds-run-button recorder-stop" aria-label="Stop" data-tooltip="Stop" disabled>${host.ui.iconSvg('stop')}</button>
     </div>
     <div class="recorder-track">
-      <input class="xrb-range recorder-position" type="range" min="0" max="1" step="0.01" value="0" aria-label="Position">
+      <input class="ds-range recorder-position" type="range" min="0" max="1" step="0.01" value="0" aria-label="Position">
       <input class="recorder-handle recorder-in" type="range" min="0" max="1" step="0.01" value="0" aria-label="In point">
       <input class="recorder-handle recorder-out" type="range" min="0" max="1" step="0.01" value="0" aria-label="Out point">
       <span class="recorder-marker recorder-in-marker" aria-hidden="true"><span class="recorder-marker-label">In</span></span>
@@ -118,7 +118,7 @@ export function mount(host) {
       const aside = doc.createElement('span'); aside.className = 'aside';
       const actions = doc.createElement('span'); actions.className = 'value recorder-actions';
       const rowButton = (name, icon, label, run) => {
-        const element = doc.createElement('button'); element.type = 'button'; element.className = `xrb-icon-button recorder-${name}`; element.innerHTML = host.ui.iconSvg(icon);
+        const element = doc.createElement('button'); element.type = 'button'; element.className = `ds-icon-button recorder-${name}`; element.innerHTML = host.ui.iconSvg(icon);
         element.setAttribute('aria-label', `${label} ${entry.name}`); element.dataset.tooltip = label;
         // The row selects on click; its buttons act on their own row without selecting it first.
         element.onclick = event => { event.stopPropagation(); run(); };
@@ -154,7 +154,7 @@ export function mount(host) {
     if (hasItems && !header.firstChild) header.append(...transportNodes);
     if (!hasItems && header.firstChild) header.replaceChildren();
     for (const button of list.querySelectorAll('.recorder-delete')) button.disabled = deleteBlocked(button.closest('.recorder-row').dataset.id);
-    position.toggleAttribute('data-xrb-range-fill', !!live);
+    position.toggleAttribute('data-ds-range-fill', !!live);
     position.style.setProperty('--range-progress', live ? `${100 * live.elapsedMs / live.maxMs}%` : '0%');
     if (live) {
       play.disabled = stop.disabled = true;
@@ -271,7 +271,7 @@ export function mount(host) {
     }
   }
   const stopRun = host.runControls.register(({ element,target,signal,setStatus }) => {
-    const button = doc.createElement('button'); button.type = 'button'; button.className = 'xrb-run-button recorder-record'; button.innerHTML = dot; button.disabled = true;
+    const button = doc.createElement('button'); button.type = 'button'; button.className = 'ds-run-button recorder-record'; button.innerHTML = dot; button.disabled = true;
     button.setAttribute('aria-label', 'Record'); button.setAttribute('aria-pressed', 'false'); button.dataset.tooltip = 'Record'; element.append(button);
     const h={button,target,signal,setStatus};headers.add(h);renderHeaders();
     const click=async()=>{

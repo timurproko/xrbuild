@@ -199,7 +199,7 @@ export async function probePanel(target, root, timeout = 1500, holder = portHold
         if (!res.complete) return incomplete();
         try {
           const p = JSON.parse(bytes);
-          const panel = res.statusCode === 200 && p.app === 'xrb-control-panel'
+          const panel = res.statusCode === 200 && p.app === 'ds-control-panel'
             && [p.repo, p.workspace, p.projects].every(v => typeof v === 'string' && path.isAbsolute(v));
           if (!panel) return finish({state:'foreign'});
           let matchesPaths = false;

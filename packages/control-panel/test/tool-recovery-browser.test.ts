@@ -72,7 +72,7 @@ test('Apps sidebar embedded labels and inset focus rings fit rows and section bo
         await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: theme }] });
         await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 });
         const layout = await evaluate(`(() => {
-          const nav=document.querySelector('#projects .xrb-sidebar-list'),section=nav.querySelector('[data-sec="0"]'),row=section.querySelector('[data-id="bundled:fixture"]'),heading=nav.querySelector('[data-sec="1"] .sec-head');
+          const nav=document.querySelector('#projects .ds-sidebar-list'),section=nav.querySelector('[data-sec="0"]'),row=section.querySelector('[data-id="bundled:fixture"]'),heading=nav.querySelector('[data-sec="1"] .sec-head');
           nav.scrollTop=0;row.focus();const box=row.getBoundingClientRect(),parent=nav.getBoundingClientRect(),next=heading.getBoundingClientRect();
           return {offset:parseFloat(getComputedStyle(row).outlineOffset),inside:box.left>=parent.left&&box.right<=parent.right+.5,clear:next.top>=box.bottom,
             labels:[...section.querySelectorAll('.sec-head,.meta')].map(node=>node.textContent)};

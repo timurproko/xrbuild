@@ -22,7 +22,7 @@ export function RunSwitch({ f }: { f: RunSwitchModel }) {
 function General({ model }: SectionProps) {
   const { dropdowns, switches } = model.general!;
   return (
-    <div className="settings-grid xrb-field-grid inline runtime-settings">
+    <div className="settings-grid ds-field-grid inline runtime-settings">
       {dropdowns.map(dropdown => <SelectField key={dropdown.name} {...dropdown} />)}
       {switches.length ? <div className="runtime-switches">{packFields(switches.map(f => ({ key: f.labelId, compact: true, node: <RunSwitch f={f} /> })))}</div> : null}
     </div>

@@ -62,7 +62,7 @@ test('Bar position on the Debug page puts every app\'s overlay toolbar at the bo
 
     await send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
     await openOverlayTab();
-    assert.deepEqual(await evaluate(`[${barField}.closest('.xrb-field-label').firstChild.textContent, ${barField}.querySelector('.dropdown-btn').textContent.trim()]`), ['Bar position', 'Top'], 'a workspace saved before the choice existed reads Top');
+    assert.deepEqual(await evaluate(`[${barField}.closest('.ds-field-label').firstChild.textContent, ${barField}.querySelector('.dropdown-btn').textContent.trim()]`), ['Bar position', 'Top'], 'a workspace saved before the choice existed reads Top');
     await click(`${barField}.querySelector('.dropdown-btn')`);
     await until(`document.querySelectorAll('.dropdown-list [role="option"]').length === 2`, 'Bar position opens its list');
     assert.deepEqual(await evaluate(`Array.from(document.querySelectorAll('.dropdown-list [role="option"]'), option => option.textContent.trim())`), ['Top', 'Bottom']);

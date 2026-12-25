@@ -357,7 +357,7 @@ test('a failed merge write does not strand the journal when the person commits b
   assert.notEqual(result.state, 'failed');
   assert.equal(await read(f, 'plugins/tracker/main.cs'), 'A remote\nb\nc\nd\nE local\n');
   assert.equal(git(dir, 'merge-base', '--is-ancestor', target, 'HEAD') === '', true);
-  assert.deepEqual((await fs.readdir(path.join(dir, '.git'))).filter(name => name.startsWith('xrb-update-checkout')), []);
+  assert.deepEqual((await fs.readdir(path.join(dir, '.git'))).filter(name => name.startsWith('ds-update-checkout')), []);
 });
 
 test('on a default branch with unpushed commits a project edit next to them is not held', async t => {

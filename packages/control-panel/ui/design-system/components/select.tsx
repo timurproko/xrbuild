@@ -71,14 +71,14 @@ export function Select(model: SelectModel) {
   }, []);
   const value = multiple ? JSON.stringify(model.value) : String(model.value ?? '');
   return (
-    <div ref={owner} className={join('dropdown', variant && 'xrb-select', model.fitOptions && 'xrb-select-fit-options', model.compact && 'xrb-select-compact', model.alignEnd && 'xrb-select-align-end')} aria-busy={model.busy ? true : undefined} {...model.owner}
+    <div ref={owner} className={join('dropdown', variant && 'ds-select', model.fitOptions && 'ds-select-fit-options', model.compact && 'ds-select-compact', model.alignEnd && 'ds-select-align-end')} aria-busy={model.busy ? true : undefined} {...model.owner}
       data-options={options.join('|')} data-disabled={model.disabledOptions?.length ? model.disabledOptions.join('|') : undefined}
       data-default={model.defaultLabel ?? ''} data-placeholder={model.placeholder || undefined} data-labels={JSON.stringify(labels)}
       data-marks={model.marks ? JSON.stringify(model.marks) : undefined} data-details={model.details ? JSON.stringify(model.details) : undefined}
       data-summary={model.summary} data-groups={model.groups ? JSON.stringify(model.groups) : undefined} data-checked={model.checked ? model.checked.join('|') : undefined} data-raw={model.raw ? '1' : undefined} data-multi={multiple ? '1' : undefined} data-live={multiple ? '1' : undefined} {...tip(model.title)}>
       <input ref={input} type="hidden" name={name} defaultValue={value} aria-invalid={invalid} {...(model.attributes as object)} />
       {busyLabel
-        ? <button key="busy" type="button" className="dropdown-btn" aria-haspopup="listbox" aria-expanded="false" aria-busy="true" aria-labelledby={model.labelledBy} disabled><span className="xrb-option-label">{busyLabel}</span></button>
+        ? <button key="busy" type="button" className="dropdown-btn" aria-haspopup="listbox" aria-expanded="false" aria-busy="true" aria-labelledby={model.labelledBy} disabled><span className="ds-option-label">{busyLabel}</span></button>
         : <button key="ready" type="button" className="dropdown-btn" aria-haspopup="listbox" aria-expanded="false" aria-invalid={invalid} aria-labelledby={model.labelledBy} disabled={model.disabled} {...model.buttonAttributes} />}
     </div>
   );

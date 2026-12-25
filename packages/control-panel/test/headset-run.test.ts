@@ -117,7 +117,7 @@ test('the Run tab offers Install for a missing adb, shows other problems in a wa
   await withBrowser(async ({ navigate, evaluate, send }) => {
     await send('Emulation.setDeviceMetricsOverride', { width: 1200, height: 900, deviceScaleFactor: 1, mobile: false });
     const shown = `(() => { const box = document.querySelector('#settings [data-headset-problem]'), row = document.querySelector('#settings .settings-toolbar');
-      return { text: box?.querySelector('.xrb-help')?.textContent ?? box?.textContent ?? null, warning: !!box?.classList.contains('warning'),
+      return { text: box?.querySelector('.ds-help')?.textContent ?? box?.textContent ?? null, warning: !!box?.classList.contains('warning'),
         install: box?.querySelector('[data-headset-install]')?.textContent ?? null, chip: box?.querySelector('.state')?.textContent ?? null,
         below: !!box && box.getBoundingClientRect().top >= row.getBoundingClientRect().bottom,
         platform: row?.querySelector('[aria-label="Platform"] [aria-pressed="true"]')?.textContent ?? null,

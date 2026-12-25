@@ -1,13 +1,13 @@
 /* The transport sits in the drawer header, in the space between the Recordings title and the Hide chevron. Its parts
    fit the header's 43px row so the header keeps the height Jobs, Logs and Debug give it. */
-.hand-recorder-transport { gap:var(--xrb-space-12); padding-inline:var(--xrb-space-16) 0; }
+.hand-recorder-transport { gap:var(--ds-space-12); padding-inline:var(--ds-space-16) 0; }
 /* Play and Stop are the run control's segmented pill, at the drawer header's 28px control height. */
 .hand-recorder-transport .recorder-buttons { position:static; transform:none; flex:none; height:28px; }
-.recorder-buttons button.xrb-run-button { width:32px; }
-.recorder-buttons button.xrb-run-button:last-child { border-right:0; }
-.recorder-buttons button.xrb-run-button svg { width:16px; height:16px; }
+.recorder-buttons button.ds-run-button { width:32px; }
+.recorder-buttons button.ds-run-button:last-child { border-right:0; }
+.recorder-buttons button.ds-run-button svg { width:16px; height:16px; }
 .recorder-time { flex:none; min-width:82px; text-align:right; font-size:.72rem; color:var(--muted); font-variant-numeric:tabular-nums; white-space:nowrap; }
-.recorder-track { position:relative; flex:1 1 auto; min-width:64px; height:36px; margin:0 var(--xrb-space-8); --track-center:24px; --mark-half:9px; }
+.recorder-track { position:relative; flex:1 1 auto; min-width:64px; height:36px; margin:0 var(--ds-space-8); --track-center:24px; --mark-half:9px; }
 .recorder-track .recorder-position { position:absolute; top:calc(var(--track-center) - 8px); left:0; z-index:1; }
 .recorder-track .recorder-handle { position:absolute; width:1px; height:1px; margin:0; padding:0; opacity:0; pointer-events:none; }
 /* At the shared center line the slider always wins the hit test. Trim labels and
@@ -30,7 +30,7 @@
 /* A take is one line in the Builds list's title style: name, range and kinds in regular mono text joined by dots.
    The name gives way first when the line is too long. */
 .recorder-row { cursor:pointer; }
-.recorder-row .title { display:flex; align-items:center; min-width:0; font-family:var(--font-mono); font-size:var(--xrb-font-size-md); font-weight:var(--xrb-font-weight-regular); white-space:nowrap; }
+.recorder-row .title { display:flex; align-items:center; min-width:0; font-family:var(--font-mono); font-size:var(--ds-font-size-md); font-weight:var(--ds-font-weight-regular); white-space:nowrap; }
 .recorder-name-slot { flex:0 1 auto; min-width:0; overflow:hidden; }
 .recorder-detail { flex:none; white-space:pre; }
 .recorder-row[data-selected="true"] { background:var(--accent-soft); box-shadow:inset 0 0 0 1px var(--accent); }
@@ -39,22 +39,22 @@
 .recorder-name-text { min-width:0; overflow:hidden; text-overflow:ellipsis; }
 button.recorder-name:is(:hover, :active):not(:disabled) { background:transparent; color:inherit; border-color:transparent; }
 /* As on a Builds row, hovering or focusing a take only reveals its buttons; the row itself keeps its look. */
-.recorder-actions { display:flex; align-items:center; gap:var(--xrb-space-4); }
-.recorder-row .recorder-actions .xrb-icon-button { opacity:0; transition:opacity var(--xrb-duration-fast); }
-.recorder-row:is(:hover, :focus-within) .recorder-actions .xrb-icon-button { opacity:1; }
-.recorder-row .recorder-delete:is(:hover, :focus-visible):not(:disabled) { color:var(--xrb-error); background:var(--xrb-error-subtle); }
-@media (hover: none) { .recorder-row .recorder-actions .xrb-icon-button { opacity:1; } }
+.recorder-actions { display:flex; align-items:center; gap:var(--ds-space-4); }
+.recorder-row .recorder-actions .ds-icon-button { opacity:0; transition:opacity var(--ds-duration-fast); }
+.recorder-row:is(:hover, :focus-within) .recorder-actions .ds-icon-button { opacity:1; }
+.recorder-row .recorder-delete:is(:hover, :focus-visible):not(:disabled) { color:var(--ds-error); background:var(--ds-error-subtle); }
+@media (hover: none) { .recorder-row .recorder-actions .ds-icon-button { opacity:1; } }
 /* Renaming swaps the name for the shared editor on the same line, wide enough for a typical name and its apply and
    cancel buttons; the range and kinds stay after it and the row keeps its height. */
-.recorder-row:has(.xrb-name-editor) .title,
-.recorder-row:has(.xrb-name-editor) .recorder-name-slot { overflow:visible; }
-.recorder-row:has(.xrb-name-editor) .recorder-name-slot { flex:0 1 36ch; min-width:16ch; }
-.recorder-row:has(.xrb-name-editor) .recorder-actions { visibility:hidden; }
-.recorder-row .xrb-name-editor { height:28px; }
+.recorder-row:has(.ds-name-editor) .title,
+.recorder-row:has(.ds-name-editor) .recorder-name-slot { overflow:visible; }
+.recorder-row:has(.ds-name-editor) .recorder-name-slot { flex:0 1 36ch; min-width:16ch; }
+.recorder-row:has(.ds-name-editor) .recorder-actions { visibility:hidden; }
+.recorder-row .ds-name-editor { height:28px; }
 .recorder-menu { position:fixed; z-index:100; min-width:150px; }
-.xrb-run-control .recorder-record { color:var(--err); }
-.xrb-run-control .recorder-record[aria-pressed="true"] { background:var(--err-soft); border-color:var(--err); }
-.xrb-run-control .recorder-record:disabled { color:var(--muted); }
+.ds-run-control .recorder-record { color:var(--err); }
+.ds-run-control .recorder-record[aria-pressed="true"] { background:var(--err-soft); border-color:var(--err); }
+.ds-run-control .recorder-record:disabled { color:var(--muted); }
 /* While capturing there are no In/Out labels, so the line sits in the middle of the header. */
 .hand-recorder-transport[data-recording="true"] .recorder-track { height:28px; --track-center:14px; }
 .hand-recorder-transport[data-recording="true"] .recorder-position { --range-fill-color:var(--err); }

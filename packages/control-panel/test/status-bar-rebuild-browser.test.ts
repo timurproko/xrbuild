@@ -52,7 +52,7 @@ test('pending plugin services show Rebuild in the status bar, so closing the toa
       finish(); await server.panel.jobs.wait(rebuild);
       await until(toastShown, 'the notice returns when the rebuild ends and the rebuild is still needed');
       // Closing the toast leaves the status bar's Rebuild to start it.
-      await evaluate(`document.querySelector('[data-toast-id="components-rebuild"] .xrb-toast-close, [data-toast-id="components-rebuild"] button[aria-label="Close"], [data-toast-id="components-rebuild"] button[aria-label="Dismiss"]')?.click()`);
+      await evaluate(`document.querySelector('[data-toast-id="components-rebuild"] .ds-toast-close, [data-toast-id="components-rebuild"] button[aria-label="Close"], [data-toast-id="components-rebuild"] button[aria-label="Dismiss"]')?.click()`);
       await until(`(() => { const b = document.querySelector('[data-status-item="rebuild"]'); return !!b && !b.hidden && b.dataset.needed === 'true'; })()`, 'the status bar shows Rebuild');
       assert.match(await evaluate(`document.querySelector('[data-status-item="rebuild"]').dataset.tooltip`), /Components changed|Stop the running app/);
 
@@ -201,7 +201,7 @@ test('item 25: Rebuilding or Updating stands in the needed item\'s place while i
     // Record every moment Rebuild is visible, so a flash between two reads is caught too.
     const watch = `(() => { window.__seen = []; const b = document.querySelector('[data-status-item="rebuild"]'); new MutationObserver(() => { if (!b.hidden) window.__seen.push(Date.now()); }).observe(b, { attributes: true }); })()`;
     // The label's text, with its spinner, and its right edge; empty while it is hidden.
-    const working = `(() => { const l = document.querySelector('[data-status-working]'); return l && !l.hidden ? [l.textContent.trim(), !!l.querySelector('.xrb-status-reloading-spinner'), Math.round(l.getBoundingClientRect().right)] : []; })()`;
+    const working = `(() => { const l = document.querySelector('[data-status-working]'); return l && !l.hidden ? [l.textContent.trim(), !!l.querySelector('.ds-status-reloading-spinner'), Math.round(l.getBoundingClientRect().right)] : []; })()`;
     await navigate(server.url, `!!document.querySelector('[data-status-item="rebuild"]')`);
     await until(shown, 'Rebuild shows while needed');
     assert.deepEqual(await evaluate(working), [], 'no label while nothing runs');

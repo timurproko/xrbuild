@@ -11,7 +11,7 @@ export function viewPath(element) {
   const steps = [];
   for (let el = element; el && el.nodeType === 1; el = el.parentElement) {
     // Ids the scrollbar layer assigns at runtime differ between loads, so they name nothing across a reload.
-    if (el.id && !/^xrb-scroll-region-/.test(el.id) && el.ownerDocument.querySelectorAll(`[id="${CSS.escape(el.id)}"]`).length === 1) { steps.unshift(`#${CSS.escape(el.id)}`); break; }
+    if (el.id && !/^ds-scroll-region-/.test(el.id) && el.ownerDocument.querySelectorAll(`[id="${CSS.escape(el.id)}"]`).length === 1) { steps.unshift(`#${CSS.escape(el.id)}`); break; }
     if (el === el.ownerDocument.body) { steps.unshift('body'); break; }
     const index = [...el.parentElement.children].indexOf(el) + 1;
     steps.unshift(`${el.localName}:nth-child(${index})`);

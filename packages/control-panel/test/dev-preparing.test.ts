@@ -20,7 +20,7 @@ test('the preparing page answers every document path, its own assets and the pro
     // The card itself is the shared preparation card, mounted by the page script.
     assert.match(await response.text(), /<script type="module" src="\/preparing.js">/);
   }
-  assert.match(await (await get(page.port, '/design-system/design-system.css')).text(), /\.xrb-loading-card/);
+  assert.match(await (await get(page.port, '/design-system/design-system.css')).text(), /\.ds-loading-card/);
   assert.equal((await get(page.port, '/preparing.js')).status, 200);
   assert.equal((await get(page.port, '/design-system/enhancers/job-log.js')).status, 200, 'the shared card\'s Copy log module');
   assert.equal((await get(page.port, '/pages/app.js')).status, 404);

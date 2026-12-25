@@ -11,7 +11,7 @@ export interface SegmentedProps extends HTMLAttributes<HTMLDivElement> {
 
 /** A row of joined buttons where one is chosen; put `SegmentedButton`s inside. */
 export function Segmented({ label, fill, className, ...group }: SegmentedProps) {
-  return <div {...group} className={join('xrb-segmented', fill && 'xrb-segmented-fill', className)} role="group" aria-label={label} />;
+  return <div {...group} className={join('ds-segmented', fill && 'ds-segmented-fill', className)} role="group" aria-label={label} />;
 }
 
 export interface SegmentedButtonProps extends Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'aria-pressed'> {

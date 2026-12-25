@@ -47,7 +47,7 @@ test('shipped native sources carry no build-tool name in string literals', async
 });
 
 test('the literal check sees through prefixes and escapes, and ignores comments', () => {
-  const found = stringLiterals('#include "xrb_plugin.h" // "xrb-comment"\nauto a = L"Local\\\\XRBuildHost"; /* "xrb_x" */ auto b = "app-host";')
+  const found = stringLiterals('#include "xrb_plugin.h" // "ds-comment"\nauto a = L"Local\\\\XRBuildHost"; /* "xrb_x" */ auto b = "app-host";')
     .filter(({ text }) => compiledName(text));
   assert.deepEqual(found, [{ text: 'Local\\XRBuildHost', line: 2 }]);
   assert.equal(stringLiterals('auto c = L"\\\\xrb_*.dll";').some(({ text }) => compiledName(text)), true, "former compatibility names fail");

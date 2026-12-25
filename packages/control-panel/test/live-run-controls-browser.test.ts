@@ -128,11 +128,11 @@ test('items 27 and 31: live run controls change at once, never flick back, survi
     for (let i = 0; i < 200 && heldRender().antialias !== 'fxaa'; i++) await sleep(50);
     assert.deepEqual(heldRender(), { renderScale: 1.5, antialias: 'fxaa' }, 'the run holds both Render changes before the page reloads');
     await pick();
-    await until(`document.querySelector('#act-flat + .xrb-switch-side')?.textContent === 'Orthographic'`, 'reload reflects the live projection');
+    await until(`document.querySelector('#act-flat + .ds-switch-side')?.textContent === 'Orthographic'`, 'reload reflects the live projection');
     // A refused live edit must roll back both the native checkbox and the label drawn next to it.
     server.panel.runner.setView = async () => { throw new Error('View unavailable'); };
-    assert.equal(await evaluate(`(document.querySelector('#act-flat').click(),document.querySelector('#act-flat + .xrb-switch-side').textContent)`), 'Perspective');
-    await until(`!document.querySelector('#act-flat').checked && document.querySelector('#act-flat + .xrb-switch-side')?.textContent === 'Orthographic'`, 'a refused view restores the switch and mode');
+    assert.equal(await evaluate(`(document.querySelector('#act-flat').click(),document.querySelector('#act-flat + .ds-switch-side').textContent)`), 'Perspective');
+    await until(`!document.querySelector('#act-flat').checked && document.querySelector('#act-flat + .ds-switch-side')?.textContent === 'Orthographic'`, 'a refused view restores the switch and mode');
     await until(`document.querySelector('[name="rendering.renderScale"]')?.value === '1.5' && document.querySelector('[name="rendering.antialias"]')?.value === 'fxaa'`, 'a reloaded page shows the run\'s temporary Render settings');
     await evaluate(`(() => { for (const [k,v] of [['quality','high'],['renderScale','2'],['ambientOcclusion','off']]) { const i = document.querySelector('[name="rendering.'+k+'"]'); i.value = v; i.dispatchEvent(new Event('change', { bubbles: true })); } })()`);
     const viewer = async () => (await discoverProjectCatalog(repo, workspace, (server.panel as any).projects)).projects.find(({ project }: any) => project.id === projectId)!.project;

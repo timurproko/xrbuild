@@ -237,7 +237,7 @@ test('real built Desktop and station packages provision once, activate and recov
         const state = await view.evaluate(`(() => {
           const install = document.querySelector('[data-setup-install]');
           return {
-            stage: document.querySelector('#hands-mesh-setup-title .xrb-title-progress')?.textContent ?? null,
+            stage: document.querySelector('#hands-mesh-setup-title .ds-title-progress')?.textContent ?? null,
             message: document.querySelector('[data-setup-message]').textContent,
             installDisabled: install.disabled,
             installHidden: install.hidden,

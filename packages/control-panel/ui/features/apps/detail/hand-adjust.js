@@ -22,7 +22,7 @@ import { projectSurface } from './surface.js';
  */
 export async function openDebugOverlaySettings() {
   const dialog = document.createElement('dialog');
-  dialog.className = 'xrb-dialog debug-overlay-dialog';
+  dialog.className = 'ds-dialog debug-overlay-dialog';
   dialog.setAttribute('aria-labelledby', 'debug-overlay-dialog-title');
   drawDebugOverlayFrame(dialog, { icon: state.managedPlugins?.find((p) => p.id === 'bundled:debug') ?? { glyph: '〽️' } });
   document.body.append(dialog);
@@ -31,7 +31,7 @@ export async function openDebugOverlaySettings() {
   let settings = null;
   const stopSelects = enhanceSelects(dialog);
   const close = () => { settings?.dispose(); stopSelects(); dialog.remove(); };
-  dialog.querySelector('.xrb-dialog-close').addEventListener('click', () => dialog.close());
+  dialog.querySelector('.ds-dialog-close').addEventListener('click', () => dialog.close());
   dialog.addEventListener('close', close, { once: true });
   const notify = (message, tone = 'warn') => toast({ id: 'debug-overlay-dialog', title: 'Debug', message, tone, timeoutMs: tone === 'warn' ? 8000 : 4000 });
   try {
@@ -59,7 +59,7 @@ export async function openHandsAdjust(presetId, presetName) {
     const link = document.createElement('link'); link.rel = 'stylesheet'; link.href = '/features/hands/hands.css'; link.dataset.handsCss = ''; document.head.append(link);
   }
   const dialog = document.createElement('dialog');
-  dialog.className = 'xrb-dialog hands-adjust-dialog';
+  dialog.className = 'ds-dialog hands-adjust-dialog';
   dialog.setAttribute('aria-labelledby', 'hands-adjust-title');
   drawHandsAdjustFrame(dialog, { icon: state.managedPlugins?.find((p) => p.id === 'bundled:input-hands') ?? { glyph: '👋' }, presetLabel: presetId === 'default' ? 'Custom' : presetName });
   document.body.append(dialog);
@@ -71,16 +71,16 @@ export async function openHandsAdjust(presetId, presetName) {
   dialog.tabIndex = -1; dialog.showModal(); dialog.focus();
   let editor = null, mesh = null, presetsMenu = null, following = false;
   const close = () => { editor?.dispose(); mesh?.dispose(); presetsMenu?.dispose(); dialog.remove(); };
-  dialog.querySelector('.xrb-dialog-close').addEventListener('click', () => dialog.close());
+  dialog.querySelector('.ds-dialog-close').addEventListener('click', () => dialog.close());
   dialog.addEventListener('close', close, { once: true });
   const [{ mountHandAdjustments }, { handsRuntimeRequests, movedPreset }, { mountHandLayers, LAYER_COLORS, layerColorKey }] = await Promise.all([import('../../hands/hands-adjustments.js'), import('../../hands/hands-runtime-target.js'), import('../../hands/hands-layers.js')]);
   const moved = movedPreset();
   const send = async (method, body, endpoint) => {
     if (method !== 'GET' && document.xrbPanelRestarting) throw new Error('The panel is restarting');
-    // `x-xrb-preset-app`: an edit here lands in this app's own Custom values, never in a saved preset, another app's
+    // `x-ds-preset-app`: an edit here lands in this app's own Custom values, never in a saved preset, another app's
     // values or the workspace's Custom values.
     const sent = moved.request(endpoint, body), started = moved.epoch();
-    const response = await fetch(sent.endpoint, { method, cache: 'no-store', ...(body ? { headers: { 'content-type': 'application/json', 'x-xrb-preset-edit': 'custom', 'x-xrb-preset-app': encodeURIComponent(projectId) }, body: JSON.stringify(sent.body) } : {}) });
+    const response = await fetch(sent.endpoint, { method, cache: 'no-store', ...(body ? { headers: { 'content-type': 'application/json', 'x-ds-preset-edit': 'custom', 'x-ds-preset-app': encodeURIComponent(projectId) }, body: JSON.stringify(sent.body) } : {}) });
     const data = await response.json(); if (!response.ok) { const error = new Error(data.error ?? 'Hands request failed'); error.status = response.status; throw error; }
     // The server moved this edit to the app's own Custom values: every tab of this dialog reloads them.
     if (method !== 'GET' && !sent.redirected && typeof data?.presetId === 'string' && data.presetId !== presetId && !projectRunning(selected())) { const custom = data.presetId, token = moved.epoch(); if (moved.note(body?.presetId ?? presetId, custom, started)) queueMicrotask(() => void followCustom(custom, token)); }
@@ -129,9 +129,9 @@ export async function openHandsAdjust(presetId, presetName) {
   // The tab keeps its `mesh` key, so a saved tab order still applies.
   const root = dialog.querySelector('#hands-adjust-root'), prefix = editor.prefix;
   const panel = document.createElement('section');
-  Object.assign(panel, { id: `${prefix}-panel-mesh`, className: 'xrb-sidebar-section', hidden: true });
+  Object.assign(panel, { id: `${prefix}-panel-mesh`, className: 'ds-sidebar-section', hidden: true });
   panel.setAttribute('role', 'tabpanel'); panel.setAttribute('aria-labelledby', `${prefix}-tab-mesh`);
-  panel.append(Object.assign(document.createElement('div'), { className: 'hands-adjust-mesh xrb-stack' }));
+  panel.append(Object.assign(document.createElement('div'), { className: 'hands-adjust-mesh ds-stack' }));
   root.append(panel);
   // The editor draws the tab and opens on the first tab as the strip is ordered (tabs can be reordered by drag).
   const meshTab = editor.addTab({ key: 'mesh', label: 'Layers', panel });

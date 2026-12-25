@@ -15,6 +15,6 @@ export default definePage({
   usage: {
     import: "import { prerequisiteSetupFixture } from '/gallery/fixtures/prerequisite-setup-fixture.js';",
     code: 'prerequisiteSetupFixture // the sample title, details, file name and messages the card shows',
-    live: <p className="xrb-help">A script outside the panel's views draws this card; each tile shows its output.</p>,
+    live: <p className="ds-help">A script outside the panel's views draws this card; each tile shows its output.</p>,
   },
 });
