@@ -22,9 +22,9 @@ The maintainer integration decision accepts these scenarios:
     "A package build that fails while the Apps page's event stream reconnects shows as failed, with its failure line, once it reconnects.",
     "A page whose jobs did not change since its jobs read gets no job event when its event stream connects."
   ],
-  "archiveDigest": "c2631f895bdf1cc1387cfff51e470a32713588e49914d03b0a7cf0c192974fd2",
-  "specDigest": "ca55fabbc79c085a975f39d01c87a4d18a89553d8f266eb22146cce8fc1681bf",
-  "tasksDigest": "26961712afdab10556968b08ec3174125911e38f48a8490872041a15ddc56d96",
+  "archiveDigest": "c1216d396d0018bfba33bea02e20ad033073061192159b764656eac207cad921",
+  "specDigest": "8383cb5ebf7e88be8d166c1b372c023e49f70ce5ea3998a33a4b42576ab846d8",
+  "tasksDigest": "c5e868e35d6e1143bd9f614ba9af44f65bd0625da3fefd76082174665011bf1e",
   "evidenceDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
   "knownGaps": []
 }
