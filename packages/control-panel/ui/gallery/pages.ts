@@ -16,7 +16,7 @@ export const PAGES: readonly PageEntry[] = [
   ...page('Feedback', 'Badge', 'Spinner', 'Alert', 'Toast', 'Empty', 'Recovery', 'Loading'),
   ...page('Layout', 'Card', 'Collapsible', 'Disclosure', 'Item', 'Separator', 'Stack', 'Flex', 'Grid', 'Panel', 'Section', 'Header', 'Toolbar', 'Scroll area', 'Split pane', 'Resizable'),
   ...page('Data', 'Glyph', 'Stat', 'Code block', 'Log', 'Media'),
-  ...page('Blocks', 'Workflow card', 'Settings card', 'Plugin card', 'Publisher', 'Run dock', 'Status bar', 'Hands panel', 'Controller map', 'Dependencies', 'Prerequisites'),
+  ...page('Blocks', 'Workflow card', 'Plugin card', 'Publisher', 'Run dock', 'Status bar', 'Hands panel', 'Controller map', 'Dependencies', 'Prerequisites'),
 ];
 
 export const DEFAULT_PAGE = 'colors';

@@ -218,4 +218,4 @@ configuration groups, drafts, which plugins Settings lists) are in `ui/shared/mo
    more: it shows while the section has an error badge or a Prerequisite one. App is no section: it is the card after Settings.
 3. Import the file from `ui/features/settings/sections/index.ts`; registration order is the default tab order. The saved drag order,
    the remembered tab, collapse and the panel's id (`settings-section-<key>`) follow from the entry.
-4. Show it on the **Settings card** library page (`ui/gallery/fixtures/settings-card.tsx`).
+4. Draw it in the settings card fixture (`ui/gallery/fixtures/settings-card.tsx`) that `react-settings-browser.test.ts` loads; it is not a library page.

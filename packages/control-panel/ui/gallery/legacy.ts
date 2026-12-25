@@ -9,7 +9,7 @@ const CASES: Record<string, string | Record<string, string>> = {
   'install-dependencies': 'dependencies',
   'react-blocks': { buttons: 'button', text: 'badge', fields: 'select', choices: 'input', controls: 'switch', navigation: 'tabs', tabs: 'tabs', cards: 'card', layout: 'stack', panes: 'split-pane', '': 'select' },
   'react-composites': { dialogs: 'dialog', progress: 'progress-dialog', fields: 'setting-field', drawn: 'setting-field', menus: 'menu', empty: 'empty', names: 'name-editor', '': 'dialog' },
-  'react-settings': 'settings-card',
+  'react-settings': 'tabs',
   'react-workflow': 'workflow-card',
 };
 

@@ -8,7 +8,7 @@ find one component or see how to use it.
 
 - `/design` becomes one component library in the style of a documentation site's component list. The header case picker
   and its eleven cases are removed.
-- One sidebar lists 73 pages in nine groups (Foundations, Actions, Forms, Navigation, Overlays, Feedback, Layout, Data,
+- One sidebar lists 72 pages in nine groups (Foundations, Actions, Forms, Navigation, Overlays, Feedback, Layout, Data,
   Blocks), each named in one or two words, as compact rows with names only. Its search is the Apps search bar.
 - Each page shows its group, name, a one-line description, where it is used, one tile per variant and a Usage block with its
   import, drawn by the component itself. A page is addressed as `/design?page=<id>`; old `?case=` links open the nearest page.

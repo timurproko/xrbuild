@@ -5413,11 +5413,11 @@ When Headset Controllers apply, the first Settings block SHALL contain their map
 
 ### Requirement: Design is a component library
 
-`/design` SHALL be one component library: one sidebar of 73 pages in nine groups, in the order Foundations, Actions, Forms, Navigation, Overlays, Feedback, Layout, Data and Blocks. Each page SHALL be named in one or two words, and no file, label or heading of the library SHALL contain the word "React". Sidebar rows SHALL be compact rows that show the name only, with no status or plan tag. Every page SHALL be one file registered in one list that the sidebar and the tests read.
+`/design` SHALL be one component library: one sidebar of 72 pages in nine groups, in the order Foundations, Actions, Forms, Navigation, Overlays, Feedback, Layout, Data and Blocks. Each page SHALL be named in one or two words, and no file, label or heading of the library SHALL contain the word "React". Sidebar rows SHALL be compact rows that show the name only, with no status or plan tag. Every page SHALL be one file registered in one list that the sidebar and the tests read.
 
 #### Scenario: Names only
 - **WHEN** the sidebar is displayed
-- **THEN** its nine group headings and 73 rows show names of one or two words, with no tag
+- **THEN** its nine group headings and 72 rows show names of one or two words, with no tag
 
 ### Requirement: A library page shows one component and is addressed by its id
 
