@@ -185,3 +185,26 @@ test('Allow AI on with no provider chosen is refused with a reason that says to 
   assert.equal(chat.status, 409);
   assert.match((await chat.json()).error, /Choose a provider/);
 });
+
+test('a build stamps the relay address and app id only when AI is on and the relay is set up, after telling the relay what the app may do', async t => {
+  // Intent: the brief - packages carry only the relay address and app id; the relay learns the app's provider, model and limits first.
+  const { panel, save, setAgents } = await fixture(t);
+  const synced: Array<{ app: string; config: unknown }> = [];
+  const base = service({ chats: [], aborted: 0, images: 0, hang: false });
+  const withRelay = (address: string | null): AgentsServiceV1 => ({ ...base, relay: { address: () => address, syncApp: async (app, config) => { synced.push({ app, config }); } } });
+  const stamp = (platform: 'station' | 'page' = 'station') => panel.appAi.relayStamp('launcher', platform);
+
+  setAgents(withRelay('https://relay.example.test'));
+  assert.deepEqual(await stamp(), { config: null, note: '' }, 'AI off: no stamp and nothing to say');
+  assert.deepEqual(synced, []);
+
+  await save({ ...ON, callsPerMinute: 7 });
+  const on = await stamp('page');
+  assert.deepEqual(on.config, { relay: 'https://relay.example.test', app: 'launcher', platform: 'page' });
+  assert.deepEqual(synced, [{ app: 'launcher', config: { enabled: true, provider: 'alpha', model: 'a-1', imageModel: 'img-1', maxTokens: 64, callsPerMinute: 7 } }]);
+
+  setAgents(withRelay(null));
+  const missing = await stamp();
+  assert.equal(missing.config, null);
+  assert.match(missing.note, /relay is not set up/);
+});

@@ -3,6 +3,7 @@
 // Prompts and answers pass through memory only: nothing here writes, logs or keeps them.
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { AgentsCallError, type AgentsServiceV1, type AiAvailability, type AiContentPart, type AiMessage, type AppAiAvailable, type AppAiSettings } from './agents-contract.ts';
+import type { AppAiConfig } from '@app/runtime';
 import { HttpError, readBody } from './http.ts';
 
 export const APP_AI_BODY_LIMIT = 12 * 1024 * 1024;
@@ -65,6 +66,22 @@ export class AppAi {
     const found = await this.resolve(projectId);
     if ('reason' in found) return { available: false, reason: found.reason, images: false };
     return { available: true, provider: found.provider.id, model: found.model, images: found.provider.canImage };
+  }
+
+  /**
+   * What a package of this app carries so it can call AI with no key: the relay's address and the app id, after the relay
+   * is told what the app may do. `note` says why a package has no AI, for the build log.
+   */
+  async relayStamp(projectId: string, platform: AppAiConfig['platform']): Promise<{ config: AppAiConfig | null; note: string }> {
+    const found = await this.resolve(projectId);
+    if ('reason' in found) return { config: null, note: found.reason === OFF ? '' : `No AI in this package: ${found.reason}.` };
+    const address = found.service.relay?.address();
+    if (!found.service.relay || !address) return { config: null, note: 'AI is on for this app, but the relay is not set up (Settings > Agents), so this package has no AI.' };
+    const app = projectId.toLowerCase().replace(/[^a-z0-9-]+/g, '-').replace(/^-+/, '').slice(0, 63) || 'app';
+    try {
+      await found.service.relay.syncApp(app, { enabled: true, provider: found.provider.id, model: found.model, imageModel: found.provider.imageModel, maxTokens: found.settings.maxTokens, callsPerMinute: found.settings.callsPerMinute });
+    } catch (error) { return { config: null, note: `No AI in this package: the relay could not be updated (${(error as Error).message}).` }; }
+    return { config: { relay: address, app, platform }, note: `AI: this package calls the relay as app ${app} (${found.provider.id}, ${found.model || 'default model'}).` };
   }
 
   private admit(projectId: string, limit: number): void {
