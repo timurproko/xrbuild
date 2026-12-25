@@ -197,6 +197,8 @@ import { digest, plainPath } from './package-content.ts';
 // hands.css fades the open fullscreen side panel with the view's idle controls: an opacity transition, opacity 0 and no pointer
 // input under `#hands-workspace:fullscreen > .hands-viewport[data-idle] ~ .hands-panel`, which the setup view never has. No
 // visible text and no new marker (still 52); the content hash and the offsets digest move.
+// hands.css adds the Smoothing card's readout row (.hands-layer-readouts): five rules, no visible text. The five added markers (164 -> 169)
+// are the --xrb- custom properties they read; the setup view draws no layer card.
 // hands.css groups the Layers tab cards under layer-type headings and adds the cards' drag grip, collapse chevron and drop marks
 // (.hands-layer-group, .hands-layer-grip, .hands-layer-collapse, data-collapsed/-dragging/-drop). The only added marker is the
 // existing .xrb-icon-button class in the grip and chevron rule (52 -> 53). The setup view draws none of these; no text changed.
@@ -298,7 +300,7 @@ export const AUDITED_SETUP_RESOURCES = Object.freeze({
   // Re-pinned (Hands layer sections on a store): hands.css drops the rule that hid the hidden layer section pickers, which the
   // setup view never draws. The same 164 markers (no marker sat in the removed rule), shifted;
   // no visible text, imports or URLs.
-  'hands.css': ['a8bc552816f72773930450601aca378f34443969aca607e007dfbcb04cdc0c7a', 164, '6fd3eaa0a1bb733ce4912b60fef70801cdf3a21b1cea5cbe02ba74c3b08a987b'],
+  'hands.css': ['972e3ee822bdd5abe974726b51e465429cf5147278d425ff211cb0f70fb47c4b', 169, '416908e2717f9aa56c44da28f080f52d7de2555dbda42fc076bdaaa34e9905dd'],
   'host.css': ['7c0e72e0cb59c11331f6d706dc57ff4a5b5d619dc5b8f0013dd5f7fef595a5ab', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
   'index.html': ['d2e37d16a947ee837daeb42a157bafbcae67108daef51ffd826dce20d51044fd', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
 } as const);
