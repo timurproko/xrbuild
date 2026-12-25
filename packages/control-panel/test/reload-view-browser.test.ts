@@ -112,7 +112,8 @@ test('requested reload retains Apps until startup data is ready, or shows loadin
     await waitFor(`!window.previousApps && window.projectsHeld && !!${label}`);
     assert.equal(await evaluate('window.reloadFrame'), 'no snapshot');
     assert.equal(await evaluate(`document.documentElement.matches(':active-view-transition')`), false);
-    assert.equal(await evaluate(`getComputedStyle(document.body, '::after').content`), '"The updated page is loading."');
+    // The reload shows the standard loading card, the same one a page shows while it loads, from its first paint.
+    assert.deepEqual(await evaluate(`(() => { const card = document.querySelector('[data-page-loading]'), r = card.getBoundingClientRect(); return { title: card.querySelector('h3').textContent, line: card.querySelector('p').textContent, shown: getComputedStyle(card).display !== 'none' && r.width > 0 && r.height > 0 }; })()`), { title: 'Loading', line: 'The page will show when it is ready.', shown: true });
     await evaluate('releaseProjects()');
     await waitFor(`document.querySelector('#projects').innerText.includes('UI Kit') && ${label}.hidden`);
     assert.equal(await evaluate('location.href'), url);
