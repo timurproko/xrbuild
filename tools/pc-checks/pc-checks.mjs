@@ -43,6 +43,7 @@ export const CHECKS = [
   { id: 'cameraview', title: 'Camera view off and on', about: () => `the hands check with the camera view off, then on, ${CAMERA_VIEW_S} s each; records tracking fps and each camera's frames a second`, minutes: 4 },
   { id: 'present', title: 'Present at the next refresh', about: () => 'Sync off with the option off, then on, 60 s each, with the hand timeline; compares the present path and the delay to the display', minutes: 4 },
   { id: 'headset', title: 'Headset by cable and Wi-Fi', seconds: 20, about: s => `runs the app on a Quest over the cable for ${s} s, asks you to unplug it, then runs it over Wi-Fi for ${s} s`, minutes: 5 },
+  { id: 'shake', title: 'Hand shake by speed', about: () => '5 variants of the hand\'s path to the screen, 60 s each with the hand timeline: no layer with Sync off and on, and Smoothing at Prediction 0%, 50% and 100%', minutes: 8 },
 ];
 const secondsOf = (id, options) => options.seconds ?? CHECKS.find(c => c.id === id).seconds;
 const ID_WIDTH = Math.max(...CHECKS.map(c => c.id.length));
@@ -514,6 +515,44 @@ export class AppRun {
     return api(this.port, 'POST', '/api/run/frame-governor', { projectId: this.project.id, runEpoch: this.epoch, ...body });
   }
 
+  /**
+   * Sets the running app's skeleton layers for this run only, through the panel's run-bound Hands settings that the Hands
+   * page edits while an app runs: nothing is saved and the next start begins from the saved layers again. `smoothing`
+   * null turns every layer off; else Smoothing runs alone with those values (the other settings at their defaults).
+   * Resolves once the app has taken the layers.
+   */
+  async setHandLayers(smoothing) {
+    const stale = 'This XR Build cannot set hand layers for one run. Use Update in the panel menu, then run this again.';
+    const runtime = await api(this.port, 'GET', '/api/hands/runtime').catch(() => { throw new Error(stale); });
+    const presetId = runtime?.presetId;
+    if (typeof presetId !== 'string' || !presetId.startsWith('run:')) throw new Error(`XR Build gave ${this.label} no run-only hand settings (${presetId ?? 'none'}), so the check cannot set its layers. ${stale}`);
+    const route = `/api/hands/correction?presetId=${encodeURIComponent(presetId)}`;
+    const view = await api(this.port, 'GET', route);
+    if (smoothing && !view.plugins.some(p => p.owner === SMOOTHING.owner && p.id === SMOOTHING.id && p.available)) throw new Error('Smoothing is not available in this XR Build. Use Update, then Rebuild in the panel, and run this again.');
+    let revision = view.revision;
+    // The panel refuses a save while it prepares hands; that passes within seconds.
+    const save = async body => {
+      for (let attempt = 0; ; attempt++) {
+        try { return await api(this.port, 'PUT', '/api/hands/correction', { presetId, registryRevision: view.registryRevision, revision, ...body }); }
+        catch (error) { if (error.status !== 409 || attempt >= 10 || !/Wait for Hands preparation/.test(error.message)) throw error; await sleep(1000); }
+      }
+    };
+    const wanted = smoothing ? SMOOTHING : null;
+    for (const layer of view.choice.layers) {
+      if (!layer.enabled || (wanted && layer.key.owner === wanted.owner && layer.key.id === wanted.id)) continue;
+      revision = (await save({ selected: layer.key, layer: layer.key, enabled: false, values: {} })).revision;
+    }
+    let delivery = null;
+    if (wanted) delivery = (await save({ selected: wanted, layer: wanted, enabled: true, values: smoothing })).delivery;
+    else delivery = (await api(this.port, 'GET', route)).delivery;
+    for (let i = 0; delivery && delivery.phase !== 'Ready'; i++) {
+      if (delivery.phase === 'Failed') throw new Error(`${this.label} did not take the hand layers: ${delivery.reason || 'the panel gave no reason'}.`);
+      if (i >= 30) throw new Error(`${this.label} had not taken the hand layers after 30 s (${delivery.phase}).`);
+      await sleep(1000);
+      delivery = (await api(this.port, 'GET', route)).delivery;
+    }
+  }
+
   /** Waits for the 60-second hand timeline of this run to finish and returns it; null when there is none. */
   async timelineTrace() {
     for (let i = 0; i < 30 && this.timeline.phase === 'capturing'; i++) {
@@ -739,6 +778,115 @@ export function queuedAhead(presents, syncByPresent) {
   return { presents: presents.length, queued, share: presents.length ? (100 * queued) / presents.length : null };
 }
 
+/** Wrist speed bins of the jitter readings, m/s (XR2-660): the tracker's noise grows with speed, so one figure would hide it. */
+export const SPEED_BINS = [0, 0.05, 0.15, 0.3, 0.5, 0.8, Infinity];
+const binName = i => i === SPEED_BINS.length - 2 ? `over ${SPEED_BINS[i]}` : `${SPEED_BINS[i]}-${SPEED_BINS[i + 1]}`;
+const rmsOf = values => values.length ? Math.sqrt(values.reduce((sum, x) => sum + x * x, 0) / values.length) : null;
+
+/**
+ * The residual of each wrist from the quadratic through the 7 around it (least squares per axis), with the speed that
+ * quadratic gives at that wrist. A wrist whose 7 span more than 140 ms (a gap in the track) gives none. `points` are
+ * `{ t, p }`, time in ms and position in metres, sorted by time. Residuals and speeds are in metres and m/s.
+ */
+export function wristResiduals(points) {
+  const det = A => A[0][0] * (A[1][1] * A[2][2] - A[1][2] * A[2][1]) - A[0][1] * (A[1][0] * A[2][2] - A[1][2] * A[2][0]) + A[0][2] * (A[1][0] * A[2][1] - A[1][1] * A[2][0]);
+  const out = [];
+  for (let i = 3; i + 3 < points.length; i++) {
+    const w = points.slice(i - 3, i + 4);
+    if (w[6].t - w[0].t > 140) continue;
+    const t0 = points[i].t, fit = [], vel = [];
+    for (let axis = 0; axis < 3; axis++) {
+      let s0 = 0, s1 = 0, s2 = 0, s3 = 0, s4 = 0, y0 = 0, y1 = 0, y2 = 0;
+      for (const q of w) { const x = (q.t - t0) / 1000, y = q.p[axis]; s0++; s1 += x; s2 += x * x; s3 += x ** 3; s4 += x ** 4; y0 += y; y1 += x * y; y2 += x * x * y; }
+      const M = [[s0, s1, s2], [s1, s2, s3], [s2, s3, s4]], Y = [y0, y1, y2], D = det(M);
+      const column = k => M.map((row, r) => row.map((v, c) => c === k ? Y[r] : v));
+      fit.push(det(column(0)) / D); vel.push(det(column(1)) / D);
+    }
+    out.push({ t: t0, r: Math.hypot(...[0, 1, 2].map(k => points[i].p[k] - fit[k])), speed: Math.hypot(...vel) });
+  }
+  return out;
+}
+
+/** RMS of residuals in mm: per speed bin, while moving (over 0.3 m/s) and while still (under 0.05 m/s). RMS is null with no residual. */
+export function jitterReadings(residuals) {
+  const mm = keep => residuals.filter(keep).map(x => x.r * 1000);
+  const reading = values => ({ rms: rmsOf(values), n: values.length });
+  return {
+    bins: SPEED_BINS.slice(0, -1).map((low, i) => ({ name: binName(i), ...reading(mm(x => x.speed >= low && x.speed < SPEED_BINS[i + 1])) })),
+    moving: reading(mm(x => x.speed > 0.3)),
+    still: reading(mm(x => x.speed < 0.05)),
+  };
+}
+
+/** The tracker's wrists of each hand as one track: a pose counted once by its sequence, ordered by capture time (field 5). */
+function poseTracks(poses) {
+  const hands = new Map();
+  for (const p of poses) { const k = `${p[1]}:${p[3]}`; if (!hands.has(k)) hands.set(k, new Map()); hands.get(k).set(p[2], p); }
+  return new Map([...hands].map(([hand, bySequence]) => [hand, [...bySequence.values()].sort((a, b) => a[5] - b[5])]));
+}
+
+/** The hand tracker's wrist jitter by speed, from the tracker wrists of every hand (a window never spans two hands). */
+export function poseJitter(poses) {
+  const residuals = [];
+  for (const track of poseTracks(poses).values()) residuals.push(...wristResiduals(track.map(p => ({ t: p[5], p: metres(p) }))));
+  return jitterReadings(residuals);
+}
+
+/** The drawn wrist's jitter: the same residual over the 7 draws around each, at their display targets, coasting draws left out. */
+export function drawnJitter(drawn) {
+  const hands = new Map();
+  for (const d of drawn) if (d[4] === 0 && d[6] > 0) { const k = `${d[1]}:${d[3]}`; if (!hands.has(k)) hands.set(k, []); hands.get(k).push(d); }
+  const residuals = [];
+  for (const rows of hands.values()) residuals.push(...wristResiduals(rows.sort((a, b) => a[2] - b[2]).map(d => ({ t: d[6], p: metres(d) }))));
+  return jitterReadings(residuals);
+}
+
+/**
+ * How old the pose a draw used was, in ms: at the page's sample and at the draw's display target. The pose is the newest
+ * one the page had admitted of the drawn hand when it sampled. `admits` maps a pose's sequence to its admission time and
+ * `samples` a draw (`document:id`) to its sample record (time in field 5, display target in field 6).
+ */
+export function poseAges(drawn, poses, admits, samples) {
+  const lists = new Map();
+  for (const [hand, track] of poseTracks(poses)) lists.set(hand, track.filter(p => admits.has(p[2])).map(p => ({ admit: admits.get(p[2]), capture: p[5] })).sort((a, b) => a.admit - b.admit));
+  const atSample = [], atTarget = [];
+  for (const d of drawn) {
+    const s = d[4] === 0 ? samples.get(`${d[1]}:${d[2]}`) : null, list = lists.get(`${d[1]}:${d[3]}`);
+    if (!s || !list) continue;
+    const pose = list[firstAtOrAfter(list, s[5] + 1e-6, q => q.admit) - 1];
+    if (!pose) continue;
+    atSample.push(s[5] - pose.capture);
+    if (s[6] > 0) atTarget.push(s[6] - pose.capture);
+  }
+  return { atSample, atTarget };
+}
+
+/** How long the page holds a hand that left the tracker's results (`graceMs` of the hand filter, packages/runtime/src/hands.ts). */
+export const HAND_HOLD_MS = 400;
+
+/**
+ * Hands the tracker lost, counted as the page's Hand drops reading counts them (hand-display-timing.ts): a hand missing
+ * from tracker results that kept coming, and back within the hold, is a drop; back only after the hold, a lost hand. A
+ * hand is missing between two of its poses when they are 1.5 results apart or more and a result lies between them.
+ * `results` are the capture times of every tracker result, ms.
+ */
+export function handLosses(poses, results) {
+  const times = [...results].sort((a, b) => a - b);
+  const interval = median(times.slice(1).map((t, i) => t - times[i]).filter(g => g < 100));
+  const out = { results: times.length, drops: 0, lost: 0 };
+  if (interval === null) return out;
+  for (const track of poseTracks(poses).values()) {
+    for (let i = 1; i < track.length; i++) {
+      const from = track[i - 1][5], to = track[i][5];
+      if (to - from < 1.5 * interval) continue;
+      const between = firstAtOrAfter(times, to - interval / 2, t => t) - firstAtOrAfter(times, from + interval / 2, t => t);
+      if (between < 1) continue;
+      if (to - from <= HAND_HOLD_MS) out.drops++; else out.lost++;
+    }
+  }
+  return out;
+}
+
 export function analyseTimeline(trace) {
   const by = Object.fromEntries(Object.keys(K).map(k => [k, []]));
   const names = Object.fromEntries(Object.entries(K).map(([k, v]) => [v, k]));
@@ -828,6 +976,10 @@ export function analyseTimeline(trace) {
   out.counts = { draws: draws.length, samples: by.sample.length, paints: paints.length, copies: by.copy.length, wholeCopies: by.copy.filter(e => e[3] === 1).length, presents: presents.length, syncs: by.sync.length, cameras: by.camera.length, raws: by.raw.length, admits: by.admit.length, anchors: by.anchor.length, drawnWrists: by.drawnWrist.length, poseWrists: by.poseWrist.length };
   out.wristsRecorded = (trace.drops ?? []).length > DROPS_BEFORE_WRISTS;
   out.wristSteps = wristSteps(by.drawnWrist, by.poseWrist);
+  out.poseJitter = poseJitter(by.poseWrist);
+  out.drawnJitter = drawnJitter(by.drawnWrist);
+  out.poseAge = poseAges(by.drawnWrist, by.poseWrist, new Map(by.admit.map(e => [e[2], e[5]])), samples);
+  out.handLoss = handLosses(by.poseWrist, [...raw.values()].filter(r => r && r[6] > 0).map(r => r[6]));
   out.seconds = seconds;
   out.drops = trace.drops ?? [];
   out.pageTailUnknown = trace.pageTailUnknown;
@@ -839,6 +991,12 @@ const wristRow = a => `${'wrist steps'.padEnd(26)} ${
   : !a.counts.drawnWrists ? 'no drawn wrist: no hand was drawn, or the app was built before wrist records.'
   : !a.wristSteps.draws ? `none with the hand moving faster than 0.3 m/s, of ${a.counts.drawnWrists} drawn wrists`
   : `uneven ${(a.wristSteps.uneven * 100).toFixed(0)}%  step error ${a.wristSteps.errorMm.toFixed(2)} mm  lag ${a.wristSteps.lagMm.toFixed(1)} mm  n ${a.wristSteps.draws}`}`;
+
+/** The hand tracker's wrist jitter by speed: RMS residual of each tracker wrist from the quadratic through the 7 around it, mm (n). */
+const jitterRow = a => `${'wrist jitter by speed'.padEnd(26)} ${
+  !a.wristsRecorded ? 'not recorded: this host records no wrist. Use Update, then Rebuild in the panel, and run the check again.'
+  : !a.counts.poseWrists ? 'no tracker wrist: hand tracking gave no pose to the page.'
+  : `${a.poseJitter.bins.map(b => `${b.name} m/s ${b.rms === null ? '-' : b.rms.toFixed(2)} (${b.n})`).join(' | ')} mm`}`;
 
 export function timelineReport(a, label) {
   return [
@@ -869,6 +1027,7 @@ export function timelineReport(a, label) {
     row('capture->sync slow', a.captureToSyncSlow),
     `queued ahead ${a.queuedAhead.queued} of ${a.queuedAhead.presents} presents had an earlier picture still unshown${a.queuedAhead.share === null ? '' : ` (${a.queuedAhead.share.toFixed(0)}%)`}`,
     `refreshes ${a.refreshes.total}, of which ${a.refreshes.repeated} showed a picture again (${a.refreshes.pictures} pictures)`,
+    jitterRow(a),
     wristRow(a),
   ].join('\n');
 }
@@ -939,6 +1098,71 @@ export function presentResults({ off, on }) {
     return `No gain: sample to sync changed by ${signed(-gain)} ms and present to sync is ${fmt(b.presentToSync)} ms with the option on; Better needs a fall of ${PRESENT_GAIN_MS} ms or more and present to sync of ${PRESENT_TO_SYNC_MS} ms or less.`;
   })();
   lines.push('', `Verdict: ${verdict}`);
+  return lines;
+}
+
+// The shake check: five variants of the hand's path to the screen, each from its own hand timeline.
+
+/** Smoothing, the rebuilt corrective skeleton filter (hand-correction-modules.ts). */
+const SMOOTHING = { owner: 'core', id: 'experimental-refiner' };
+/** Sync render with tracking at the values the plan measured (XR2-660). */
+const SHAKE_SYNC = { frameGovernorMinFps: 45, frameGovernorTargetHz: 60, frameGovernorStepFps: 10 };
+/** `layer`: null runs no correction layer; else Smoothing alone with these settings, the others at their defaults. */
+export const SHAKE_VARIANTS = [
+  { file: 'no-layer', column: 'no layer', title: 'No correction layer, Sync render off', sync: false, layer: null },
+  { file: 'sync-on', column: 'Sync on', title: 'No correction layer, Sync render on (Render 45, Tracking 60, Rate step 10)', sync: true, layer: null },
+  { file: 'smoothing-0', column: 'Smooth 0%', title: 'Smoothing, Prediction 0%, Sync render off', sync: false, layer: { prediction: 0 } },
+  { file: 'smoothing-50', column: 'Smooth 50%', title: 'Smoothing, Prediction 50%, Sync render off', sync: false, layer: { prediction: 50 } },
+  { file: 'smoothing-100', column: 'Smooth 100%', title: 'Smoothing, Prediction 100%, Sync render off', sync: false, layer: { prediction: 100 } },
+];
+
+/** The readings of one variant from its settled hand timeline and its status samples (null or empty where the run gave none). */
+export function shakeReadings({ analysis: a, phase }) {
+  const settled = phase.samples.filter(s => s.t >= SETTLE_S);
+  return {
+    poseBins: a.poseJitter.bins, drawnMoving: a.drawnJitter.moving, drawnStill: a.drawnJitter.still,
+    steps: a.wristSteps, ageSample: a.poseAge.atSample, ageTarget: a.poseAge.atTarget,
+    refreshes: a.refreshes, pageFps: median(settled.map(s => s.pageFps)), trackingFps: median(settled.map(s => s.handsHz)),
+    pass: a.inference, loss: a.handLoss, recorded: a.wristsRecorded && a.counts.poseWrists > 0,
+  };
+}
+
+/**
+ * The results of the shake check: every variant in a column, then how each differs from the first. `variants` are
+ * `{ column, title, analysis, phase }` in order. No verdict: the log informs the Sync render default and the layer's
+ * default Prediction, which the person picks.
+ */
+export function shakeResults(variants) {
+  const reads = variants.map(shakeReadings);
+  const width = 13;
+  const mm = (reading, digits = 2) => reading.rms === null ? '-' : `${reading.rms.toFixed(digits)} (${reading.n})`;
+  const both = (values, f = fmt) => values.length ? `${f(median(values))} / ${f(pct(values, .95))}` : '-';
+  const table = (label, read) => `${label.padEnd(40)}${reads.map(r => String(read(r)).padStart(width)).join('')}`;
+  const lines = [
+    `Medians over the settled part of each hand timeline (after ${SETTLE_S} s). Jitter is RMS in mm, with the number of wrists in brackets.`,
+    `${''.padEnd(40)}${variants.map(v => v.column.padStart(width)).join('')}`, '',
+  ];
+  lines.push(
+    'Tracker wrist jitter by speed (m/s):',
+    ...reads[0].poseBins.map((b, i) => table(`  ${b.name}`, r => mm(r.poseBins[i]))),
+    table('Drawn wrist jitter moving, over 0.3 m/s', r => mm(r.drawnMoving)),
+    table('Drawn wrist jitter still, under 0.05', r => mm(r.drawnStill)),
+    table('Wrist steps uneven (%)', r => r.steps.draws ? (r.steps.uneven * 100).toFixed(0) : '-'),
+    table('Wrist step error (mm)', r => fmt(r.steps.errorMm)),
+    table('Lag behind the tracker (mm)', r => fmt(r.steps.lagMm)),
+    table('Pose age at sample p50 / p95 (ms)', r => both(r.ageSample)),
+    table('Pose age at display target p50 / p95 (ms)', r => both(r.ageTarget)),
+    table('Refreshes that repeated a picture', r => r.refreshes.total ? `${r.refreshes.repeated} of ${r.refreshes.total}` : '-'),
+    table('Page (fps)', r => fmt(r.pageFps)),
+    table('Tracking (fps)', r => fmt(r.trackingFps)),
+    table('Tracker pass p50 / p95 (ms)', r => both(r.pass)),
+    table('Hands lost: drops / lost', r => `${r.loss.drops} / ${r.loss.lost}`),
+    '',
+  );
+  const base = reads[0], change = (a, b, digits = 2) => a === null || b === null ? 'not measured' : `${b - a >= 0 ? '+' : ''}${(b - a).toFixed(digits)}`;
+  lines.push(`Against ${variants[0].column}:`);
+  reads.slice(1).forEach((r, i) => lines.push(`  ${variants[i + 1].column}: drawn jitter moving ${change(base.drawnMoving.rms, r.drawnMoving.rms)} mm, lag ${change(base.steps.lagMm, r.steps.lagMm, 1)} mm, page ${change(base.pageFps, r.pageFps, 1)} fps, tracking ${change(base.trackingFps, r.trackingFps, 1)} fps, repeated refreshes ${r.refreshes.total ? `${r.refreshes.repeated} of ${r.refreshes.total}` : '-'}`));
+  if (reads.some(r => !r.recorded)) lines.push('', 'A variant shows no wrist figure when its hand timeline holds no tracker wrist: use Update, then Rebuild in the panel, keep a hand moving in front of the cameras, and run the check again.');
   return lines;
 }
 
@@ -1046,6 +1270,34 @@ const RUNNERS = {
     }));
     else results.push('Verdict: Not tested: a hand timeline export is missing.');
     return { phases: [off.phase, on.phase], results, files: variants.map(v => v.file).filter(Boolean) };
+  },
+
+  // Each variant is a fresh start, so its 60-second hand timeline holds only that variant. The layers and Sync render's
+  // values are set for the run alone; the 10 s the readings skip cover the layers settling.
+  async shake(run, options, step) {
+    const readings = [];
+    for (const variant of SHAKE_VARIANTS) {
+      step(`starting ${run.label}: ${variant.title}. The first start after an update can take a few minutes.`);
+      await run.start({ handTimeline: true, launch: { syncRender: variant.sync } });
+      if (variant.sync) {
+        await run.setSync({ tuning: SHAKE_SYNC });
+        const s = (await run.state()).status ?? {};
+        run.note(`Sync render with tracking for this run: ${s.frameGovernor ? 'On' : 'Off'}, Render ${s.frameGovernorMinFps ?? '-'}, Tracking ${s.frameGovernorTargetHz ?? '-'}, Rate step ${s.frameGovernorStepFps ?? '-'}.`);
+      } else if (run.first.frameGovernor !== false) run.note('The host reports Sync render with tracking on for a run that should have it off; read this variant with that in mind.');
+      await run.setHandLayers(variant.layer);
+      run.note(variant.layer ? `Hand layers for this run: Smoothing alone, Prediction ${variant.layer.prediction}%, its other settings at their defaults.` : 'Hand layers for this run: none.');
+      step(`recording the hand timeline for 60 seconds: ${variant.title}. ${MOVE}`);
+      const phase = await run.hold(variant.column, options.holdSeconds ?? 62);
+      const file = options.logFile.replace(/\.txt$/, `-${variant.file}-hand-timeline.json`);
+      const trace = await run.saveTimeline(file);
+      readings.push({ ...variant, phase, trace, file: trace ? file : null, analysis: trace ? analyseTimeline(settledTimeline(trace)) : null });
+    }
+    const done = readings.filter(v => v.trace);
+    const results = [];
+    if (done.length === readings.length) results.push(...shakeResults(readings));
+    else results.push(`Not compared: ${readings.length - done.length} of ${readings.length} variants have no hand timeline export. Update XR Build, then run this again.`);
+    for (const v of readings) results.push('', v.trace ? timelineReport(v.analysis, `${run.label}, ${v.title}, after ${SETTLE_S} s`) : `${v.title}: no hand timeline export.`);
+    return { phases: readings.map(v => v.phase), results, files: readings.map(v => v.file).filter(Boolean) };
   },
 
   async record(run, options, step) {
@@ -1695,7 +1947,7 @@ function folderSize(folder) {
 }
 
 const INTERRUPTS = ['SIGINT', 'SIGHUP', 'SIGBREAK'];
-const STEP_COUNTS = { hands: 5, delay: 5, sync: 6, record: 5, eyewidth: 7, turn: 7, tune: 7, scene: 6, cameraview: 6, present: 7, headset: 6 };
+const STEP_COUNTS = { hands: 5, delay: 5, sync: 6, record: 5, eyewidth: 7, turn: 7, tune: 7, scene: 6, cameraview: 6, present: 7, headset: 6, shake: 13 };
 const LINE = '-'.repeat(72);
 
 /** Runs one check and writes its log. Resolves to the files to send back, or throws after logging why it stopped. */

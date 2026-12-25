@@ -9,7 +9,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { temporaryDirectory } from '../test-runner/temp.mjs';
-import { queuedAhead, analyseTimeline, AppRun, busiestGpuEngine, cameraRates, cameraViewResults, eyeWidthResults, handReadiness, HANDS_LATE_S, logFileFor, pacingSummary, parseCommand, presentResults, recordingCue, refreshRepeats, runCheck, RunLog, sampleTable, sceneLevels, sceneResults, settledTimeline, timelineReport, trimTimeline, turnResults, turnVerdicts, wristSteps } from './pc-checks.mjs';
+import { queuedAhead, analyseTimeline, handLosses, SHAKE_VARIANTS, shakeResults, wristResiduals, AppRun, busiestGpuEngine, cameraRates, cameraViewResults, eyeWidthResults, handReadiness, HANDS_LATE_S, logFileFor, pacingSummary, parseCommand, presentResults, recordingCue, refreshRepeats, runCheck, RunLog, sampleTable, sceneLevels, sceneResults, settledTimeline, timelineReport, trimTimeline, turnResults, turnVerdicts, wristSteps } from './pc-checks.mjs';
 import { sweepRows, tensorrtState, tuneVerdicts } from './tune.mjs';
 
 const folder = path.dirname(fileURLToPath(import.meta.url));
@@ -37,8 +37,10 @@ test('a check is picked by its name or by its menu number, with options after it
 });
 
 test('an unknown check or option is refused with the reason the menu shows', () => {
-  assert.throws(() => parseCommand(['12']), /There is no check 12\. Choose 1 \(hands\), 2 \(delay\), 3 \(sync\), 4 \(record\), 5 \(eyewidth\), 6 \(turn\), 7 \(tune\), 8 \(scene\), 9 \(cameraview\), 10 \(present\), 11 \(headset\)./);
+  assert.throws(() => parseCommand(['13']), /There is no check 13\. Choose 1 \(hands\), 2 \(delay\), 3 \(sync\), 4 \(record\), 5 \(eyewidth\), 6 \(turn\), 7 \(tune\), 8 \(scene\), 9 \(cameraview\), 10 \(present\), 11 \(headset\), 12 \(shake\)\./);
   assert.equal(parseCommand(['11']).check, 'headset');
+  assert.equal(parseCommand(['12']).check, 'shake');
+  assert.equal(parseCommand(['shake', '--app', 'Ascendis']).app, 'Ascendis');
   assert.throws(() => parseCommand(['hands', '--seconds', '5']), /--seconds must be a whole number from 10 to 600\./);
   assert.throws(() => parseCommand(['delay', '--seconds', '30']), /--seconds applies to the hands, record, turn and tune checks only\./);
   assert.throws(() => parseCommand(['cameraview', '--seconds', '30']), /--seconds applies to the hands, record, turn and tune checks only\./);
@@ -527,6 +529,153 @@ test('the present check starts the app with the option off, then on, and prints 
   assert.match(text, /Verdict: No gain: /);
   assert.match(text, /option off, present lines: .*\[host\] present as before/);
   assert.match(text, /option on, present lines: .*\[host\] present at the next display refresh/);
+  assert.doesNotMatch(text, /\bHz\b/);
+});
+
+// The shake check (XR2-660 part pc-check-hand-shake). Its fixture is the PC's two Dec 25 check 10 hand timelines, trimmed to
+// the tracker wrist of the hand seen most and each draw's sample and display time (packages/sdk/test/data/trim-timelines.mjs).
+// XR2-660's lab scripts (bins.ts, ahead.ts) read the same timelines: the hand tracker's wrist jitter rose from 0.5 mm still to 3.7 mm
+// above 0.8 m/s, and the pose a draw used was 22.9 ms old at its sample and 82.5 ms at its display target (15.1 and 65.2 ms
+// with the next-refresh present). The expected numbers below were worked out by a separate script, not by pc-checks.mjs.
+const handTimelines = JSON.parse(fs.readFileSync(path.join(folder, '..', '..', 'packages', 'sdk', 'test', 'data', 'hand-timelines-2026-12-25.json'), 'utf8'));
+const medianOf = values => [...values].sort((a, b) => a - b)[Math.ceil(values.length / 2) - 1];
+/** One trimmed run as a hand timeline: tracker wrists (18) with their admits (11), and each draw's sample (13) and drawn wrist (17), which sits on the tracker's own path at the display target. */
+function shakeTimeline(run) {
+  const { hand, poses, draws } = handTimelines[run];
+  const events = [];
+  for (const [seq, capture, admit, x, y, z] of poses) events.push([18, 1, seq, hand, 0, capture, 0, x, y, z], [11, 1, seq, 0, 0, admit, 0]);
+  for (const [id, sample, display] of draws) {
+    const i = Math.max(1, poses.findIndex(p => p[1] >= display)), [, t0, , ...a] = poses[i - 1], [, t1, , ...b] = poses[i], k = Math.min(1, Math.max(0, (display - t0) / (t1 - t0)));
+    events.push([13, 1, id, 0, 0, sample, display], [17, 1, id, hand, 0, sample, display, ...a.map((v, j) => v + (b[j] - v) * k)]);
+  }
+  return { startQpcMs: -10000, endQpcMs: 50000, drops: Array(18).fill(0), pageTailUnknown: false, events };
+}
+
+test('the hand timeline summary gives the hand tracker\'s wrist jitter by speed, as the lab measured it on the PC\'s timelines', () => {
+  const bins = run => analyseTimeline(shakeTimeline(run)).poseJitter.bins.map(b => [b.name, Number(b.rms.toFixed(2)), b.n]);
+  assert.deepEqual(bins('off'), [['0-0.05', 0.51, 61], ['0.05-0.15', 0.85, 283], ['0.15-0.3', 1.56, 594], ['0.3-0.5', 2.44, 830], ['0.5-0.8', 3.29, 681], ['over 0.8', 3.64, 83]]);
+  assert.deepEqual(bins('on'), [['0-0.05', 0.67, 25], ['0.05-0.15', 1.51, 167], ['0.15-0.3', 1.94, 595], ['0.3-0.5', 2.95, 1132], ['0.5-0.8', 3.43, 877], ['over 0.8', 3.85, 174]]);
+  const line = timelineReport(analyseTimeline(shakeTimeline('off')), 'Ascendis').split('\n').at(-2);
+  assert.equal(line, `${'wrist jitter by speed'.padEnd(26)} 0-0.05 m/s 0.51 (61) | 0.05-0.15 m/s 0.85 (283) | 0.15-0.3 m/s 1.56 (594) | 0.3-0.5 m/s 2.44 (830) | 0.5-0.8 m/s 3.29 (681) | over 0.8 m/s 3.64 (83) mm`);
+});
+
+test('a wrist\'s jitter is its distance from the quadratic through the 7 around it, with the speed of that quadratic', () => {
+  // Seven poses 16 ms apart, a still hand, the middle one 7 mm off: a quadratic through 7 points follows a centre spike to 1/3, leaving 2/3 of 7 mm.
+  const still = Array.from({ length: 7 }, (_, i) => ({ t: 16 * i, p: [0.1, 0.2, i === 3 ? 0.307 : 0.3] }));
+  const [only] = wristResiduals(still);
+  assert.ok(Math.abs(only.r - 0.007 * 2 / 3) < 1e-9, String(only.r));
+  assert.ok(Math.abs(only.speed) < 1e-9, String(only.speed));
+  // A hand sweeping at 0.4 m/s is on a straight line: no residual, and 0.4 m/s at the middle.
+  const sweep = Array.from({ length: 7 }, (_, i) => ({ t: 16 * i, p: [0.4 * 0.016 * i, 0, 0] }));
+  const [line] = wristResiduals(sweep);
+  assert.ok(line.r < 1e-9 && Math.abs(line.speed - 0.4) < 1e-9, JSON.stringify(line));
+  assert.deepEqual(wristResiduals(sweep.map((q, i) => i > 3 ? { ...q, t: q.t + 100 } : q)), [], 'a window spanning over 140 ms gives none');
+});
+
+test('the pose a draw used is the newest the page admitted before it sampled, and its age counts from its capture', () => {
+  const ages = run => { const a = analyseTimeline(shakeTimeline(run)).poseAge; return { sample: medianOf(a.atSample), target: medianOf(a.atTarget), n: a.atSample.length }; };
+  const off = ages('off'), on = ages('on');
+  assert.ok(Math.abs(off.sample - 22.9) < 0.3 && Math.abs(off.target - 82.5) < 0.3, JSON.stringify(off));
+  assert.ok(Math.abs(on.sample - 15.0) < 0.3 && Math.abs(on.target - 65.3) < 0.3, JSON.stringify(on));
+  assert.equal(off.n, 2773);
+});
+
+// Intent: hands lost are counted as the page's Hand drops reading counts them: missing from results that kept coming and back within 400 ms is a drop.
+test('a hand missing from tracker results for under 400 ms is a drop and one back only after that is a lost hand', () => {
+  const { hand, poses } = handTimelines.off;
+  const rows = poses.map(([seq, capture, , x, y, z]) => [18, 1, seq, hand, 0, capture, 0, x, y, z]);
+  const results = poses.map(p => p[1]);
+  assert.deepEqual(handLosses(rows, results), { results: poses.length, drops: 0, lost: 0 });
+  const without = (list, from, to) => list.filter(r => r[5] < from || r[5] >= to);
+  const dropped = without(rows, 10000, 10150);
+  assert.deepEqual(handLosses(dropped, results), { results: poses.length, drops: 1, lost: 0 });
+  assert.deepEqual(handLosses(without(dropped, 20000, 20700), results), { results: poses.length, drops: 1, lost: 1 });
+  assert.equal(handLosses(dropped, []).drops, 0, 'with no tracker results nothing is known to be missing');
+});
+
+test('the shake results put every variant in a column with the jitter by speed, drawn jitter, lag, pose age, repeats, rates and lost hands', () => {
+  const analysis = run => analyseTimeline(settledTimeline(shakeTimeline(run)));
+  const phase = statusSamples(60, 23);
+  const variants = SHAKE_VARIANTS.map((v, i) => ({ ...v, analysis: analysis(i === 1 ? 'on' : 'off'), phase: { name: v.column, samples: phase } }));
+  const text = shakeResults(variants).join('\n');
+  assert.match(text, /\n\s+no layer\s+Sync on\s+Smooth 0%\s+Smooth 50%\s+Smooth 100%\n/);
+  assert.match(text, /\n  0-0\.05\s+0\.51 \(61\)\s+0\.67 \(25\)\s+0\.51 \(61\)\s+0\.51 \(61\)\s+0\.51 \(61\)\n/);
+  assert.match(text, /\n  over 0\.8\s+3\.64 \(83\)\s+3\.85 \(174\)/);
+  assert.match(text, /\nPose age at display target p50 \/ p95 \(ms\)\s+82\.\d \/ 10\d\.\d\s+65\.\d \/ 7\d\.\d\s+82\.\d/);
+  assert.match(text, /\nDrawn wrist jitter moving, over 0\.3 m\/s\s+\d\.\d\d \(\d+\)\s/);
+  assert.match(text, /\nHands lost: drops \/ lost\s+0 \/ 0\s+0 \/ 0/);
+  assert.match(text, /\nPage \(fps\)\s+60\.0\s+60\.0/);
+  assert.match(text, /\n {2}Smooth 0%: drawn jitter moving \+0\.00 mm, lag \+0\.0 mm, page \+0\.0 fps, tracking \+0\.0 fps/);
+  assert.doesNotMatch(text, /\bHz\b/);
+});
+
+test('the shake check starts the app five times, sets Sync render and the layers for each run only, and prints every variant in one log, unattended', async t => {
+  const out = await temporaryDirectory(t, { prefix: 'pc-checks-shake' });
+  const local = await temporaryDirectory(t, { prefix: 'pc-checks-local' });
+  fs.mkdirSync(path.join(local, 'XRBuild', 'logs'), { recursive: true });
+  const trace = shakeTimeline('off'), writes = [];
+  // The saved layers: Constraints on. A run starts from them; the run-bound settings change only the run's own copy.
+  const saved = [{ key: { owner: 'core', id: 'constraints' }, enabled: true, settings: null }];
+  let phase = 'idle', layers = saved, governor = false, revision = 0;
+  const server = http.createServer((req, res) => {
+    let body = '';
+    req.on('data', chunk => { body += chunk; });
+    req.on('end', () => {
+      const send = (value, status = 200) => { res.writeHead(status, { 'content-type': 'application/json' }); res.end(JSON.stringify(value)); };
+      const url = new URL(req.url, 'http://127.0.0.1');
+      if (req.method !== 'GET') writes.push({ route: `${req.method} ${url.pathname}`, body: body ? JSON.parse(body) : null });
+      const status = { stereo: true, eyeW: 2880, eyeH: 1620, pageFpsCap: 60, frameGovernor: governor, frameGovernorMinFps: governor ? 45 : 30, frameGovernorTargetHz: governor ? 60 : 30, frameGovernorStepFps: 10, pageFps: 60, handsHz: 23, hands: 1, handState: 'running' };
+      if (url.pathname === '/api/ping') return send({ app: 'xrb-control-panel', repo: null, workspace: 'stand-in' });
+      if (url.pathname === '/api/projects') return send({ projects: [{ id: 'launcher', manifest: { name: 'Launcher' } }] });
+      if (url.pathname === '/api/run/state') return send(phase === 'idle' ? { phase, last: { projectId: 'launcher' } } : { phase, projectId: 'launcher', startedMs: Date.now(), capture: { epoch: 'e' }, status, handTimeline: { id: 'timeline', projectId: 'launcher', phase: 'ready' } });
+      if (url.pathname === '/api/projects/launcher/portable-run') return send({ platform: 'desktop', receipt: 'receipt' });
+      if (url.pathname === '/api/projects/launcher/run' && req.method === 'POST') { phase = 'running'; layers = saved; governor = JSON.parse(body).syncRender; return send({}); }
+      if (url.pathname === '/api/run/stop') { phase = 'idle'; return send({}); }
+      if (url.pathname === '/api/run/frame-governor') return send({});
+      if (url.pathname === '/api/run') return send({ log: [] });
+      if (url.pathname === '/api/hands/runtime') return send({ presetId: 'run:1' });
+      if (url.pathname === '/api/hands/correction') {
+        const plugins = [{ owner: 'core', id: 'experimental-refiner', available: true }, { owner: 'core', id: 'constraints', available: true }];
+        if (req.method === 'PUT') {
+          const asked = JSON.parse(body);
+          if (asked.revision !== `r${revision}`) return send({ error: 'Running Hands changed; reload before applying' }, 409);
+          layers = [...layers.filter(l => l.key.id !== asked.selected.id), { key: asked.selected, enabled: asked.enabled, settings: { version: 3, values: asked.values } }];
+          revision++;
+        }
+        return send({ presetId: 'run:1', revision: `r${revision}`, registryRevision: 'g', plugins, choice: { version: 2, layers }, delivery: { phase: 'Ready', layers: layers.filter(l => l.enabled).map(l => l.key) } });
+      }
+      if (url.pathname === '/api/projects/launcher/hand-timeline/timeline') return send(trace);
+      send({ error: `no ${url.pathname}` }, 404);
+    });
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => server.close());
+  const env = { local: process.env.LOCALAPPDATA, unattended: process.env.XRB_PC_CHECKS_UNATTENDED };
+  process.env.LOCALAPPDATA = local;
+  process.env.XRB_PC_CHECKS_UNATTENDED = '1';
+  t.after(() => { for (const [name, value] of [['LOCALAPPDATA', env.local], ['XRB_PC_CHECKS_UNATTENDED', env.unattended]]) { if (value === undefined) delete process.env[name]; else process.env[name] = value; } });
+  const files = await runCheck({ ...parseCommand(['shake', '--port', String(server.address().port), '--out', out]), holdSeconds: 2 });
+  const asks = writes.filter(w => w.route === 'POST /api/projects/launcher/run').map(w => [w.body.handTimeline, w.body.syncRender]);
+  assert.deepEqual(asks, [[true, false], [true, true], [true, false], [true, false], [true, false]]);
+  assert.deepEqual(writes.filter(w => w.route === 'POST /api/run/frame-governor').map(w => w.body.tuning), [{ frameGovernorMinFps: 45, frameGovernorTargetHz: 60, frameGovernorStepFps: 10 }]);
+  // Every layer write names the run's own settings; the saved ones are never written, and nothing else is.
+  const layerWrites = writes.filter(w => w.route === 'PUT /api/hands/correction');
+  assert.ok(layerWrites.every(w => w.body.presetId === 'run:1'));
+  assert.deepEqual(layerWrites.map(w => [w.body.selected.id, w.body.enabled, w.body.values]), [
+    ['constraints', false, {}], ['constraints', false, {}],
+    ['constraints', false, {}], ['experimental-refiner', true, { prediction: 0 }],
+    ['constraints', false, {}], ['experimental-refiner', true, { prediction: 50 }],
+    ['constraints', false, {}], ['experimental-refiner', true, { prediction: 100 }],
+  ]);
+  assert.deepEqual([...new Set(writes.map(w => w.route))].sort(), ['POST /api/projects/launcher/run', 'POST /api/run/frame-governor', 'POST /api/run/stop', 'PUT /api/hands/correction']);
+  assert.equal(files.length, 6);
+  assert.deepEqual(files.slice(1).map(file => path.basename(file).replace(/^pc-check-shake-\d{4}-\d{2}-\d{2}-\d{6}-/, '')), SHAKE_VARIANTS.map(v => `${v.file}-hand-timeline.json`));
+  const text = fs.readFileSync(files[0], 'utf8');
+  assert.match(text, /Step 13 of 13: results/);
+  assert.match(text, /no layer\s+Sync on\s+Smooth 0%\s+Smooth 50%\s+Smooth 100%/);
+  assert.match(text, /Hand layers for this run: Smoothing alone, Prediction 50%/);
+  assert.match(text, /Hand timeline \| Launcher, Smoothing, Prediction 100%, Sync render off, after 10 s/);
+  assert.match(text, /wrist jitter by speed\s+0-0\.05 m\/s 0\.51 \(61\)/);
   assert.doesNotMatch(text, /\bHz\b/);
 });
 
