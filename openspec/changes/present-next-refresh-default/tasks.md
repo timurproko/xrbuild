@@ -10,4 +10,4 @@
 
 ## 3. The debug guide
 
-- [ ] 3.1 Describe the default, where it applies, what PC check `present` measured and the way back in the debug guide.
+- [x] 3.1 Describe the default, where it applies, what PC check `present` measured and the way back in the debug guide.

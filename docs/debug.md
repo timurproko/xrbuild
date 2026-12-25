@@ -351,16 +351,25 @@ them. A host that does not report all three values keeps the steppers locked unt
 
 ### Presenting at the next refresh
 
-`--present-next-refresh=on` (off unless given) is for a run with Sync render with tracking off and a hand input shown on a display. Without it the
-host blocks in `Present(1, 0)` for the refresh the swap chain is behind (15.9 ms in the Dec 22 PC capture) and the picture then shows one refresh
-after the call returns. With it the swap chain is waitable, the main loop sleeps on the frame-latency handle and on CEF's own request for work (the
-browser's external message pump), and `present_gate.h` sends the picture as soon as a new page paint has been copied and the swap chain has a free
-slot, with `Present(0, 0)` on the flip chain (no tearing flag) so a newer picture replaces one still queued and none waits behind another. Every Present
-takes a slot signal, the first pass included. When no paint comes, the last picture goes out once the slot has been free for one refresh. A window that
-never frees a slot still runs its frame pass every 100 ms but presents nothing. Every 5 s the host logs `[host] presentation mode composed|overlay|none`
-from DXGI's media statistics (`none` is a direct flip), so whether the window is composed is read, not inferred. Page frames stay on the browser's own timer. With Sync render with tracking on at launch the option changes nothing: the
-host already waits on the swap chain and presents on its own clock. Either way the host logs one `[host] present ...` line at start that says which
-path it took.
+A run with a hand input shown on a display and Sync render with tracking off presents each page picture at the next display refresh.
+`--present-next-refresh=off` keeps the blocking Present for one run, as every run had it before; only the panel's run call with `presentNextRefresh`
+false passes it, so a Run from the panel and a packaged app, whose host starts without it, both get the default. With it off, the host blocks in
+`Present(1, 0)` for the refresh the swap chain is behind (15.9 ms in the Dec 22 PC capture) and the picture then shows one refresh after the call
+returns. Otherwise the swap chain is waitable, the main loop sleeps on the frame-latency handle and on CEF's own request for work (the browser's
+external message pump), and `present_gate.h` sends the picture as soon as a new page paint has been copied and the swap chain has a free slot, with
+`Present(0, 0)` on the flip chain (no tearing flag) so a newer picture replaces one still queued and none waits behind another. Every Present takes a
+slot signal, the first pass included. When no paint comes, the last picture goes out once the slot has been free for one refresh. A window that never
+frees a slot still runs its frame pass every 100 ms but presents nothing. Every 5 s the host logs `[host] presentation mode composed|overlay|none`
+from DXGI's media statistics (`none` is a direct flip), so whether the window is composed is read, not inferred. Page frames stay on the browser's own
+timer.
+
+With Sync render with tracking on at launch the next-refresh present changes nothing: the host already waits on the swap chain and presents on its
+own clock. A run with no hand input, the hidden diagnostic renderer (`--background=on`) and an icon render keep the browser's timer and the blocking
+Present. `presentgate::Path` makes this choice, and the host logs one `[host] present ...` line at start that says which path it took and why.
+
+It became the default after PC check `present` on Dec 25, on one PC whose window the display took on an overlay plane: present to sync fell from 32.6
+to 16.5 ms and sample to sync by 11.6 ms, page fps stayed at 60, and the refreshes that repeated a picture fell from 224 to 5 of about 3000. Copy to
+present rose from 0.2 to 4.1 ms, because a copied picture now waits for the slot that opens at a refresh instead of inside Present.
 
 The hand timeline reads both paths the same way: its Present events keep the page copy they show, so the present call, present to sync and the
 count of refreshes that repeated a picture (PC check `present`, [PC checks](pc-checks.md)) compare them directly. The panel's run call takes
