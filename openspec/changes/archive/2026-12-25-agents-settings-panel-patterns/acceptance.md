@@ -9,6 +9,10 @@ The maintainer integration decision accepts these scenarios:
 - Add provider is one settings column wide and nothing says the provider list is empty.
 - No OAuth client id field shows, and no request can set the Cloudflare issuer, callback port or client id.
 - A build without a Cloudflare OAuth client id shows sign-in as unavailable with one hint line saying why.
+- An added provider is a section flush with Key storage under a divider, with no box of its own; switched off it shows no fields, and with a key and no model chosen it says Choose a model.
+- Before Cloudflare is signed in, the Relay field shows a Not set up pill, a disabled Set up relay button and a hint naming the first step.
+- A ready relay with no device shows no Devices heading and no line saying the list is empty.
+- While the page waits for its first answer, Store keys in and Add provider are drawn, disabled, and say Refreshing.
 
 ```openspec-delivery
 {
@@ -19,18 +23,22 @@ The maintainer integration decision accepts these scenarios:
   "archive": "openspec/changes/archive/2026-12-25-agents-settings-panel-patterns/",
   "acceptanceManifest": "openspec/changes/archive/2026-12-25-agents-settings-panel-patterns/acceptance.md",
   "finalizedDate": "2026-12-25",
-  "specBaseSha": "aaecf94dd3b9948f4fd434ce7f54d063bcbb3ad4",
+  "specBaseSha": "61a7c4bf6607ecc1c205f580ab8a6ef07b6887da",
   "acceptanceScenarios": [
     "Store keys in is one settings column wide, its closed and open list show only store names, and the note is the hint under it.",
     "The Cloudflare account shows a grey Not signed in or Unavailable pill, or a green Signed in pill, beside a normal button.",
     "Each API key shows a No key or Saved pill beside Add key, or Test and Replace key, with test time and usage as its hint.",
     "Add provider is one settings column wide and nothing says the provider list is empty.",
     "No OAuth client id field shows, and no request can set the Cloudflare issuer, callback port or client id.",
-    "A build without a Cloudflare OAuth client id shows sign-in as unavailable with one hint line saying why."
+    "A build without a Cloudflare OAuth client id shows sign-in as unavailable with one hint line saying why.",
+    "An added provider is a section flush with Key storage under a divider, with no box of its own; switched off it shows no fields, and with a key and no model chosen it says Choose a model.",
+    "Before Cloudflare is signed in, the Relay field shows a Not set up pill, a disabled Set up relay button and a hint naming the first step.",
+    "A ready relay with no device shows no Devices heading and no line saying the list is empty.",
+    "While the page waits for its first answer, Store keys in and Add provider are drawn, disabled, and say Refreshing."
   ],
-  "archiveDigest": "1b198104151038074e96f0a68c3b70e1ddab02d177738781e33efd59423c2c71",
-  "specDigest": "2529eec5c85ba39d09c990484c912fc25045a01f256c0f9b61add36ed2082189",
-  "tasksDigest": "d921b3629cf73139d4beb211a771e789e728b9ee93fa34c65a98a4f7e2f1cbec",
+  "archiveDigest": "4a07442f5e43c77effb5a635a0e6a137ebd6fe4e1cd6f89da253f16faba2d080",
+  "specDigest": "47436ab39aac62f17af336bcbb22f74e13aa6a5461cdb76dfa5f8cf4b8a4896e",
+  "tasksDigest": "bef003a78545c030c1f7e8f7b9067420874048347b26d1d7cf23037f4fd90f75",
   "evidenceDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
   "knownGaps": []
 }
