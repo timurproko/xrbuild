@@ -4,6 +4,7 @@ import { PropertyField, type Property } from '../../../design-system/composites/
 import { useFoldingTabs } from '../folding-tabs.ts';
 import type { SettingsModel } from '../../../state/types.ts';
 import type { AppControl, LibraryField } from '../../../state/types.ts';
+import { AiSettings } from './ai.tsx';
 
 /** An App setting as a property: the script that saves a text input finds it by data-app-setting-text, and a number is always required. */
 const appProperty = (control: AppControl): Property => control.kind === 'text' ? { ...control, attributes: { 'data-app-setting-text': '' } } : control.kind === 'number' ? { ...control, required: true } : control;
@@ -19,7 +20,7 @@ const libraryKey = (id: string) => `library-${id.replace(/[^\w-]/g, '-')}`;
 
 /**
  * The App card, always present, under Runtime: the app's own settings, then each section its app.json
- * declares (such as Sound) and the settings of each library it exposes (UI Kit's Theme). Expanded, every section shows under its heading; folded, one shows and their tabs sit
+ * declares (such as Sound), the settings of each library it exposes (UI Kit's Theme) and its AI tab. Expanded, every section shows under its heading; folded, one shows and their tabs sit
  * on the header row, like Runtime's. Each setting keeps its own storage and live behaviour; none is a Run value. An app
  * with none of them says so.
  */
@@ -40,6 +41,15 @@ export function AppCard({ model, host }: { model: SettingsModel; host: HTMLEleme
       <Grid className="settings-grid">{library.fields.map(field => <PropertyField key={field.kind === 'select' ? field.select.name : field.name} property={field} />)}</Grid>
     </section>
   ) });
+  if (model.ai) {
+    const { projectId } = model.ai;
+    sections.push({ key: 'ai', title: 'AI', draw: (frame, first) => (
+      <section key="ai" {...frame}>
+        {!first ? <h3 className="ds-section-label">AI</h3> : null}
+        <AiSettings projectId={projectId} />
+      </section>
+    ) });
+  }
 
   const { collapsed: folded, ordered, active, select, toggle } = useFoldingTabs({
     tabKey: 'panel.applicationTab', collapsedKey: 'panel.applicationCollapsed', stripLabel: 'Application sections', stripClass: 'app-section-tabs',

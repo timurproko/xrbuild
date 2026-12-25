@@ -66,7 +66,7 @@ async function setup(t) {
   // The typed key is tested against the provider directly, so the provider's real address is steered to its stand-in.
   const fetchImpl = (url, init) => String(url).startsWith('https://api.openai.com') ? fetch(`${provider.origin}${new URL(url).pathname}`, init)
     : String(url).startsWith('https://api.anthropic.com') ? fetch(`${anthropic.origin}${new URL(url).pathname}`, init) : fetch(url, init);
-  const endpoints = { issuer: cloudflare.origin, apiBase: `${cloudflare.origin}/client/v4`, gatewayBase: `${cloudflare.origin}/v1`, callbackPort: '0' };
+  const endpoints = { issuer: cloudflare.origin, apiBase: `${cloudflare.origin}/client/v4`, gatewayBase: `${cloudflare.origin}/v1`, callbackPort: '0', clientId: 'built-in-xrb' };
   const service = await createAgents({ workspace, credentials, fetch: fetchImpl, timeoutMs: 5000, endpoints });
   t.after(async () => { await service.close(); await provider.close(); await anthropic.close(); await cloudflare.close(); await fs.rm(workspace, { recursive: true, force: true }); });
   const call = (action, body, method = 'POST') => service.request(action, method, body);
@@ -85,6 +85,13 @@ async function signIn({ call }, code = 'code-1') {
   redirect.searchParams.set('code', code); redirect.searchParams.set('state', url.searchParams.get('state'));
   return { url, finish: async () => { await fetch(redirect); for (let i = 0; i < 100; i++) { const now = await call('state', undefined, 'GET'); if (now.storage.state !== 'signing-in' && !now.storage.moving && !/move to Cloudflare once you sign in/.test(now.storage.notice ?? '')) return now; await new Promise(r => setTimeout(r, 20)); } throw new Error('sign-in never finished'); } };
 }
+
+test('with no client id saved, sign-in uses XR Build\'s built-in client', async t => {
+  const context = await setup(t);
+  await context.call('storage/update', { values: { clientId: '' } });
+  const { url } = await signIn(context);
+  assert.equal(url.searchParams.get('client_id'), 'built-in-xrb');
+});
 
 test('Sign in builds a PKCE S256 authorization request and exchanges the code with the verifier', async t => {
   const context = await setup(t);

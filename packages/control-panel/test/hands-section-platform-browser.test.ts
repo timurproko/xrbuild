@@ -66,7 +66,7 @@ test('Settings has no HANDS where the platform does not offer Hands as an input'
       await open(surface);
       const v = await view();
       assert.ok(!v.tabs.includes('hands') && !v.stacked.includes('hands'), `Browser ${surface}: no HANDS (${v.tabs.join(', ')})`);
-      assert.deepEqual(v.tabs.filter((tab: string) => !['general', 'mouse', 'hands', 'debug', 'render', 'ai'].includes(tab)), [], 'no placeholder tab');
+      assert.deepEqual(v.tabs.filter((tab: string) => !['general', 'mouse', 'hands', 'debug', 'render'].includes(tab)), [], 'no placeholder tab');
       assert.deepEqual(await handsGeneral(), ['Hands (not available)', 'true'], `Browser ${surface}: General keeps the saved Hand input`);
     }
     // HANDS was the open tab: the first remaining tab shows instead.
@@ -90,7 +90,7 @@ test('Settings has no HANDS where the platform does not offer Hands as an input'
     await choose('webxr', 'headset');
     await open('build');
     // (This fixture's Headset declares no Run fields, so General has nothing to show; settings-sections-locked covers both.)
-    assert.deepEqual((await view()).tabs.filter((tab: string) => !['general', 'ai'].includes(tab)), [], 'Headset has no Settings tabs besides applicable General fields');
+    assert.deepEqual((await view()).tabs.filter((tab: string) => !['general'].includes(tab)), [], 'Headset has no Settings tabs besides applicable General fields');
     const after = (await f.get()).manifest;
     assert.equal(JSON.stringify({ ...after, target: undefined, platform: undefined }), JSON.stringify({ ...JSON.parse(before), target: undefined, platform: undefined }), 'drawing Settings wrote nothing else');
   });

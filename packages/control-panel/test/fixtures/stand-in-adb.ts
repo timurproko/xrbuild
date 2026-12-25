@@ -27,8 +27,11 @@ export class StandInAdb {
   run: AdbRun = async args => { this.calls.push(args); return this.answer(args); };
   hold = (_serial: string): ChildProcess => spawn(process.execPath, ['-e', 'setInterval(()=>{},1e6)'], { stdio: 'ignore', windowsHide: true });
 
+  // adb lists product, model and device only for a device that allows USB debugging: it learns them from the device's
+  // own reply, which an unauthorized or offline device does not send.
   private line(serial: string, usb: boolean) {
-    return `${serial.padEnd(22)}${this.quest.state} ${usb ? 'usb:1-1 ' : ''}product:eureka model:${this.quest.model} device:eureka transport_id:${usb ? 1 : 2}`;
+    const identity = this.quest.state === 'device' ? `product:eureka model:${this.quest.model} device:eureka ` : '';
+    return `${serial.padEnd(22)}${this.quest.state} ${usb ? 'usb:1-1 ' : ''}${identity}transport_id:${usb ? 1 : 2}`;
   }
   private answer(args: string[]): AdbResult {
     const ok = (stdout = ''): AdbResult => ({ code: 0, stdout, stderr: '' }), fail = (stdout: string): AdbResult => ({ code: 1, stdout, stderr: '' });

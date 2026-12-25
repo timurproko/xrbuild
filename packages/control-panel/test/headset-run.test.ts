@@ -4,6 +4,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { onTeardown } from '@xr-build/test-runner/temp';
+import { sleep, withBrowser } from './browser-fixture.ts';
+import { BROWSER_STARTUP_MS } from './browser-launch.ts';
 import { componentSettingsFixture } from './component-settings.fixture.ts';
 import { runSettingsClient } from './run-settings.client.ts';
 import { HEADSET_DECLARATION } from './fixtures/headset-run-declaration.ts';
@@ -31,6 +33,24 @@ async function headsetFixture(t: test.TestContext) {
   };
   onTeardown(t, () => { for (const { child } of holders) child.kill(); });
   return { f, client, adb, panel, holders, saved };
+}
+
+// Headset setup's platform-tools step as the Headset packager reports it (embedded/plugins/platform-headset/packager/src/
+// toolchain.mjs, with PLATFORM_TOOLS of install.mjs).
+const PLATFORM_TOOLS_STEP = { id: 'platform-tools', label: 'Android platform-tools (adb)', installable: true, termsUrl: 'https://developer.android.com/studio/terms',
+  detail: 'Platform-Tools 37.0.4, about 8 MB; runs apps on a Quest over USB or Wi-Fi without publishing' };
+
+/** No adb installed until the Headset packager's platform-tools step runs; the step records the license answer it got. */
+function withoutAdb(panel: any) {
+  const tools = { installed: false, accepted: [] as boolean[] }, working = panel.headsetAdb;
+  const headset = panel.packagers.found.find((entry: any) => entry.packager.name === 'headset').packager;
+  headset.setupStatus = async () => ({ state: 'setup-required', steps: [{ ...PLATFORM_TOOLS_STEP, state: tools.installed ? 'ready' : 'missing' }] });
+  headset.setup = async ({ step, acceptTerms, log }: { step?: string; acceptTerms: boolean; log(line: string): void }) => {
+    assert.equal(step, 'platform-tools'); tools.accepted.push(acceptTerms);
+    log('Android platform-tools 37.0.4 installed.'); tools.installed = true;
+  };
+  panel.headsetAdb = async () => tools.installed ? working() : new HeadsetLink({ run: null, wifi: { read: async () => null, write: async () => {} } });
+  return tools;
 }
 
 test('a Headset run opens the built app on the Quest in XR with its Run values, and Stop closes it', async t => {
@@ -65,9 +85,67 @@ test('a Headset run with no Quest is refused with the reason and opens nothing',
 
 test('the device route answers the Run tab with the Quest or the reason', async t => {
   const { f, adb } = await headsetFixture(t);
-  assert.deepEqual((await f.request('GET', '/api/headset/device?connection=cable')).json, { tools: true, quest: { name: 'Meta Quest 3', transport: 'usb' }, reason: null });
+  assert.deepEqual((await f.request('GET', '/api/headset/device?connection=cable')).json, { tools: true, quest: { name: 'Meta Quest 3', transport: 'usb' }, reason: null, problem: false });
   adb.quest.cable = null;
   await new Promise(resolve => setTimeout(resolve, 1_100));
   assert.equal((await f.request('GET', '/api/headset/device?connection=cable')).json.quest, null);
   assert.equal((await f.request('GET', '/api/headset/device?connection=usb')).status, 400);
+});
+
+// The captain's Quest, connected in Meta Quest Developer Hub, read only "No Quest connected" on the Run tab while the reason
+// (no adb installed by Headset setup) sat in a hover tooltip, and they asked for a prerequisite install so a person on a
+// fresh PC sees that adb is needed and gets it working (Dec 25).
+test('with no adb installed the device route offers Headset setup\'s platform-tools step, and installing it after its license finds the Quest', async t => {
+  const { f, panel } = await headsetFixture(t);
+  const tools = withoutAdb(panel);
+  const missing = (await f.request('GET', '/api/headset/device?connection=cable')).json;
+  assert.deepEqual(missing.setup, { label: PLATFORM_TOOLS_STEP.label, detail: PLATFORM_TOOLS_STEP.detail, termsUrl: PLATFORM_TOOLS_STEP.termsUrl });
+  assert.equal(missing.tools, false); assert.equal(missing.problem, true); assert.match(missing.reason, /its own adb, not Meta Quest Developer Hub's/);
+  const refused = await f.request('POST', '/api/headset/tools', {});
+  assert.equal(refused.status, 409); assert.match(refused.json.error, /accept the license/); assert.equal(tools.installed, false);
+  const started = await f.request('POST', '/api/headset/tools', { acceptTerms: true });
+  assert.equal(started.status, 202, JSON.stringify(started.json));
+  assert.equal((await panel.jobs.wait(panel.jobs.get(started.json.id))).state, 'done');
+  assert.deepEqual(tools.accepted, [true]);
+  assert.deepEqual((await f.request('GET', '/api/headset/device?connection=cable')).json, { tools: true, quest: { name: 'Meta Quest 3', transport: 'usb' }, reason: null, problem: false });
+  assert.equal((await f.request('POST', '/api/headset/tools', { acceptTerms: true })).status, 409, 'an installed step is not installed again');
+});
+
+test('the Run tab offers Install for a missing adb, shows other problems in a warning under Platform, and nothing for a Quest left unplugged', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60_000 }, async t => {
+  const { f, adb, panel } = await headsetFixture(t);
+  const tools = withoutAdb(panel);
+  await withBrowser(async ({ navigate, evaluate, send }) => {
+    await send('Emulation.setDeviceMetricsOverride', { width: 1200, height: 900, deviceScaleFactor: 1, mobile: false });
+    const shown = `(() => { const box = document.querySelector('#settings [data-headset-problem]'), row = document.querySelector('#settings .settings-toolbar');
+      return { text: box?.querySelector('.ds-help')?.textContent ?? box?.textContent ?? null, warning: !!box?.classList.contains('warning'),
+        install: box?.querySelector('[data-headset-install]')?.textContent ?? null, chip: box?.querySelector('.state')?.textContent ?? null,
+        below: !!box && box.getBoundingClientRect().top >= row.getBoundingClientRect().bottom,
+        platform: row?.querySelector('[aria-label="Platform"] [aria-pressed="true"]')?.textContent ?? null,
+        asking: document.querySelector('#ask')?.open ? { title: document.querySelector('#ask-title').textContent, terms: document.querySelector('#ask-link').hidden ? null : document.querySelector('#ask-link').href } : null,
+        progress: !!document.querySelector('#job-progress')?.open }; })()`;
+    // The page asks for the Quest every 3 s and the panel keeps an answer for 1 s.
+    const until = async (want: (seen: any) => boolean, what: string) => {
+      let seen;
+      for (let i = 0; i < 100; i++) { seen = await evaluate(shown); if (want(seen)) return seen; await sleep(100); }
+      assert.fail(`${what}: ${JSON.stringify(seen)}`);
+    };
+    await navigate(`${f.server.url}?project=launcher`, `!!document.querySelector('#component-settings')`);
+    await evaluate(`document.querySelector('button.proj[data-id="launcher"]').click()`);
+    const none = await until(seen => seen.install !== null, 'Install for the missing adb');
+    assert.deepEqual({ install: none.install, chip: none.chip, warning: none.warning, below: none.below, platform: none.platform }, { install: 'Install', chip: 'Prerequisite', warning: false, below: true, platform: 'Headset' });
+    assert.match(none.text, /its own adb, not Meta Quest Developer Hub's/);
+    await evaluate(`document.querySelector('[data-headset-install]').click()`);
+    const license = await until(seen => seen.asking !== null, 'the license question');
+    assert.deepEqual(license.asking, { title: 'Install Android platform-tools (adb)?', terms: PLATFORM_TOOLS_STEP.termsUrl });
+    assert.equal(tools.installed, false, 'nothing installs before the license is accepted');
+    await evaluate(`document.querySelector('#ask-ok').click()`);
+    const ready = await until(seen => seen.text === null && !seen.progress, 'the Quest found once the step is installed');
+    assert.deepEqual(tools.accepted, [true]); assert.equal(ready.platform, 'Headset');
+    adb.quest.state = 'unauthorized';
+    const asking = await until(seen => /allow USB debugging/.test(seen.text ?? ''), 'a Quest asking to allow USB debugging in the warning');
+    assert.deepEqual({ warning: asking.warning, install: asking.install, below: asking.below }, { warning: true, install: null, below: true });
+    adb.quest.cable = null;
+    const unplugged = await until(seen => seen.text === null, 'no warning for a Quest left unplugged');
+    assert.equal(unplugged.platform, 'Headset');
+  });
 });

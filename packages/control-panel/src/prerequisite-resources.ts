@@ -300,7 +300,10 @@ export const AUDITED_SETUP_RESOURCES = Object.freeze({
   // tokens they read). No visible text, imports or URLs; setup draws no Agents settings.
   // Re-pinned (dialog action labels, ds- rename): style.css lets the question dialog's buttons grow to fit their label instead of a fixed
   // 96 px width, with ds- names, so it has no markers (was 400, the --xrb-* tokens). No visible text, imports or URLs.
-  'style.css': ['db7160e8671556c40d14d6d8b920c98710f5f6bd9da7c76ad54e1afa579562a0', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
+  // Re-pinned (Headset Run reason): style.css spaces the warning or prerequisite under the Headset line and lays the
+  // prerequisite out (.headset-problem, .headset-prerequisite, with the --ds-space-8 and --ds-space-4 tokens; still no
+  // markers). No visible text, imports or URLs; setup draws no Run tab.
+  'style.css': ['14232306133d4b94ae59d0e007c3f516e9d84e7f4f6026a44c7316783dd21a00', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
   // A layer card keeps its grip on the header row: only Layers tab rules change (grip position, title style and width,
   // header wrapping order), with one empty-content row break. The same 53 markers in the same order, shifted; no visible
   // text, imports or URLs. The setup view draws no layer cards.
