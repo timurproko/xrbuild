@@ -58,7 +58,7 @@ test('the apps step of Rebuild rebuilds every workspace app that needs it, skips
   const second = await step(ctx);
   assert.deepEqual(second.rebuilt, ['Stale']);
   assert.match(lines.join('\n'), /^Current: current; skipped\.$/m);
-  assert.match(lines.join('\n'), /^Stale: rebuilding \(its build is not current\)\.$/m);
+  assert.match(lines.join('\n'), /^Stale: rebuilding \(its build output changed\)\.$/m);
   assert.match(await fs.readFile(path.join(stale, 'dist/index.html'), 'utf8'), /stale/);
 });
 

@@ -11,7 +11,7 @@ function Folding() {
         <FoldingTabControls label="Sections" stripId="card-tabs-strip" tabs={[{ key: 'one', label: 'One' }, { key: 'two', label: 'Two' }]} selected={tab} onSelect={setTab}
           collapseName="card-tabs" collapseLabel="settings" collapsed={collapsed} onToggle={() => setCollapsed(!collapsed)} />
       </CardHeading>
-      <p className="xrb-help">{collapsed ? `Section ${tab} shows; the tabs sit on the heading.` : 'Every section shows; the tabs are hidden.'}</p>
+      <p className="ds-help">{collapsed ? `Section ${tab} shows; the tabs sit on the heading.` : 'Every section shows; the tabs are hidden.'}</p>
     </Card>
   );
 }
@@ -24,7 +24,7 @@ function Foldable() {
         <h2 id="card-fold-title">Card</h2>
         <CollapseButton name="card-fold" controls="card-fold-body" collapsed={collapsed} onToggle={() => setCollapsed(!collapsed)} label="card" />
       </CardHeading>
-      <p id="card-fold-body" className="xrb-help" hidden={collapsed}>Only the chevron folds the card.</p>
+      <p id="card-fold-body" className="ds-help" hidden={collapsed}>Only the chevron folds the card.</p>
     </Card>
   );
 }
@@ -33,14 +33,14 @@ export default definePage({
   description: 'The bordered surface that settings and workflow views sit on.',
   usedIn: 'Settings card, Apps',
   variants: [
-    { label: 'Default', node: <Card style={{ width: '100%' }}><p className="xrb-help">A card holds its content on a raised surface.</p></Card> },
-    { label: 'Heading', node: <Card style={{ width: '100%' }}><CardHeading><h2>Heading</h2></CardHeading><p className="xrb-help">A heading row above the content.</p></Card> },
+    { label: 'Default', node: <Card style={{ width: '100%' }}><p className="ds-help">A card holds its content on a raised surface.</p></Card> },
+    { label: 'Heading', node: <Card style={{ width: '100%' }}><CardHeading><h2>Heading</h2></CardHeading><p className="ds-help">A heading row above the content.</p></Card> },
     { label: 'Collapsible', node: <Foldable /> },
     { label: 'Folding tabs', node: <Folding /> },
   ],
   usage: {
     import: "import { Card, CardHeading } from '/design-system/components/index.ts';",
     code: '<Card>\n  <CardHeading><h2>Title</h2></CardHeading>\n  …\n</Card>',
-    live: <Card style={{ width: '100%' }}><CardHeading><h2>Title</h2></CardHeading><p className="xrb-help">Content</p></Card>,
+    live: <Card style={{ width: '100%' }}><CardHeading><h2>Title</h2></CardHeading><p className="ds-help">Content</p></Card>,
   },
 });

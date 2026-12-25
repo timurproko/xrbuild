@@ -24,10 +24,10 @@ test('Hands has minimal persistent panels, stable live mounts and scene-only con
   const handsOwn = html.replace(/<span [^>]*data-maintenance="[a-z]+"[^>]*>[^<]*<\/span>/g, '');
   assert.doesNotMatch(handsOwn, /hands-diagnostics|Acquisition diagnostics|Local fixture|Motion \+ pinch|Restart|Capture|Calibration/);
   assert.equal((html.match(/Pause/g) ?? []).length, 1, 'the only Pause is the run control\'s');
-  assert.match(html, /<button type="button" class="xrb-run-button xrb-run-pause" id="hands-pause" data-run-pause="true" aria-label="Pause" disabled=""><\/button>/);
+  assert.match(html, /<button type="button" class="ds-run-button ds-run-pause" id="hands-pause" data-run-pause="true" aria-label="Pause" disabled=""><\/button>/);
   assert.equal((html.match(/role="tab"/g) ?? []).length, 4, 'only the Setup, Transform, Display and Layers tabs (Hands lines are in the console\'s Logs)');
   assert.deepEqual([...html.matchAll(/role="tab"[^>]*data-tab-label="([^"]+)"/g)].map(match => match[1]), ['Setup', 'Transform', 'Display', 'Layers'], 'Layers follows Display');
-  assert.match(html, /<div class="xrb-stack xrb-sidebar-content hands-layers" id="hands-post-panel" data-tab-panel="post" role="tabpanel" aria-labelledby="hands-adjustments-page-tab-post" hidden="">[\s\S]*?id="hands-layer-picker"/, 'the page draws the Layers frame itself, hidden until its tab is chosen');
+  assert.match(html, /<div class="ds-stack ds-sidebar-content hands-layers" id="hands-post-panel" data-tab-panel="post" role="tabpanel" aria-labelledby="hands-adjustments-page-tab-post" hidden="">[\s\S]*?id="hands-layer-picker"/, 'the page draws the Layers frame itself, hidden until its tab is chosen');
   // The page's strip and panels carry the ids and roles that tie them together; the editor writes none of them.
   assert.match(html, /id="hands-adjustments-page-tab-geometry"[^>]*data-tab="geometry" role="tab" aria-controls="hands-adjustments-page-panel-geometry"/);
   assert.match(html, /id="hands-adjustments-page-tab-setup"[^>]*role="tab" aria-controls="hands-setup"/);
@@ -39,13 +39,13 @@ test('Hands has minimal persistent panels, stable live mounts and scene-only con
   const markup = html;
   for (const id of ['hands-view-reset', 'hands-fullscreen']) assert.match(markup, new RegExp(`id="${id}"[^>]*data-no-tooltip`));
   assert.match(markup, /aria-label="View options" data-no-tooltip/);
-  assert.match(markup, /<section class="xrb-card hands-viewport" id="hands-viewport"[\s\S]*<section class="xrb-card hands-panel" id="hands-panel" aria-label="Hand setup and adjustments">[\s\S]*?role="tablist"[\s\S]*?<\/div>\s*<div id="hands-setup" class="xrb-sidebar-content xrb-stack hands-source" role="tabpanel" aria-labelledby="hands-adjustments-page-tab-setup">/, 'setup moved into the single right card after the viewer');
-  assert.equal((markup.match(/class="xrb-card hands-panel"/g) ?? []).length, 1);
-  assert.match(markup, /<div class="hands-header-run xrb-run-control" data-react-island=""><div id="hands-session-actions" class="hands-session-actions" data-panel-run-control="true"><button type="button" id="hands-start-stop" class="xrb-run-button"[^>]*disabled=""><svg[\s\S]*?<span class="xrb-visually-hidden">Start<\/span><\/button><button type="button" class="xrb-run-button xrb-run-pause" id="hands-pause" data-run-pause="true" aria-label="Pause" disabled=""><\/button><span id="hands-live-state" class="xrb-run-status" role="status" data-tone="idle">Ready<\/span><\/div><\/div>/, 'Start is the header play icon from the first paint, disabled until live controls load');
+  assert.match(markup, /<section class="ds-card hands-viewport" id="hands-viewport"[\s\S]*<section class="ds-card hands-panel" id="hands-panel" aria-label="Hand setup and adjustments">[\s\S]*?role="tablist"[\s\S]*?<\/div>\s*<div id="hands-setup" class="ds-sidebar-content ds-stack hands-source" role="tabpanel" aria-labelledby="hands-adjustments-page-tab-setup">/, 'setup moved into the single right card after the viewer');
+  assert.equal((markup.match(/class="ds-card hands-panel"/g) ?? []).length, 1);
+  assert.match(markup, /<div class="hands-header-run ds-run-control" data-react-island=""><div id="hands-session-actions" class="hands-session-actions" data-panel-run-control="true"><button type="button" id="hands-start-stop" class="ds-run-button"[^>]*disabled=""><svg[\s\S]*?<span class="ds-visually-hidden">Start<\/span><\/button><button type="button" class="ds-run-button ds-run-pause" id="hands-pause" data-run-pause="true" aria-label="Pause" disabled=""><\/button><span id="hands-live-state" class="ds-run-status" role="status" data-tone="idle">Ready<\/span><\/div><\/div>/, 'Start is the header play icon from the first paint, disabled until live controls load');
   assert.match(live, /document\.getElementById\('hands-start-stop'\) \?\? document\.createElement\('button'\)/);
-  assert.match(markup, /<div id="hands-adjustments-root" class="xrb-sidebar-content xrb-stack" hidden=""><\/div>/, 'adjustments stay hidden until their editor mounts');
+  assert.match(markup, /<div id="hands-adjustments-root" class="ds-sidebar-content ds-stack" hidden=""><\/div>/, 'adjustments stay hidden until their editor mounts');
   assert.doesNotMatch(markup, /unavailable in this version/);
-  assert.match(markup, /class="xrb-tabs hands-adjustment-tabs" role="tablist"/, 'tabs exist before the editor loads');
+  assert.match(markup, /class="ds-tabs hands-adjustment-tabs" role="tablist"/, 'tabs exist before the editor loads');
   assert.doesNotMatch(markup, /hands-view-empty/, 'the viewer carries no centre text');
   assert.doesNotMatch(markup, /data-tab="log"|hands-log/, 'diagnostics live in the console\'s Logs (source Hands), not in a Hands tab');
   const activity = await fs.readFile(path.join(ui, 'features/hands/hands-activity.js'), 'utf8');
@@ -66,7 +66,7 @@ test('Hands has minimal persistent panels, stable live mounts and scene-only con
   assert.doesNotMatch(gizmo, /getPixelRatio/, 'no pixel-ratio rescaling that would shrink the main view on scaled displays');
   assert.doesNotMatch(markup, /hands-resolution|hands-custom-resolution|Monitor resolution/, 'Setup has no monitor resolution controls');
   assert.match(markup, /data-options="cube\|sphere\|suzanne"[^>]*>[^]*?<input type="hidden" id="hands-object" name="object" value="cube"\/>/, 'Setup chooses one centre object');
-  assert.match(markup, /id="hands-grid-color"[^>]*class="xrb-swatch"/, 'Setup chooses the grid color');
+  assert.match(markup, /id="hands-grid-color"[^>]*class="ds-swatch"/, 'Setup chooses the grid color');
   const targetsSource = await fs.readFile(path.join(ui, 'features/hands/hands-targets.js'), 'utf8');
   assert.match(targetsSource, /new PinchTarget\(object[\s\S]*new GrabTarget\(object/, 'one object carries both hand checks');
   const mesh = JSON.parse(await fs.readFile(path.join(ui, 'features/hands/hands-suzanne.json'), 'utf8'));
@@ -75,7 +75,7 @@ test('Hands has minimal persistent panels, stable live mounts and scene-only con
   assert.match(markup, /data-options="grid\|axes\|object"/, 'View offers only Grid, Axes and Object');
   assert.doesNotMatch(viewSource, /setMonitor|monitorSize|monitorShown|new THREE\.LineLoop\(/, 'the unused monitor overlay is removed');
   assert.match(live, /for \(const label of \['Start', 'Stop'\]\)/, 'Start keeps one width for every label');
-  assert.match(live, /button\.id = 'hands-start-stop'; button\.className = 'xrb-run-button';/);
+  assert.match(live, /button\.id = 'hands-start-stop'; button\.className = 'ds-run-button';/);
   assert.doesNotMatch(live, /Press Start to track the saved provider/);
   assert.match(await fs.readFile(path.join(ui, 'pages/hands.js'), 'utf8'), /setup: true,/, 'the page tells the editor its tab strip, Setup panel and selected tab are the page\'s own');
   const shell = await fs.readFile(path.join(ui, 'features/hands/hands-shell.js'), 'utf8');
@@ -130,7 +130,7 @@ test('the up arrows on Object position, Grid opacity and Mesh brightness step th
   try {
     await withBrowser(async ({ navigate, evaluate }) => {
       await navigate(`${panel.url}hands/`, `document.body?.dataset.handsView==='ready' && !!document.querySelector('#hands-mesh-brightness')`);
-      const press = (id: string) => evaluate(`(()=>{const input=document.querySelector('#${id}');input.closest('.xrb-number-control').querySelector('[data-number-step="up"]').click();return input.value;})()`);
+      const press = (id: string) => evaluate(`(()=>{const input=document.querySelector('#${id}');input.closest('.ds-number-control').querySelector('[data-number-step="up"]').click();return input.value;})()`);
       assert.equal(await press('hands-object-x'), '1');
       assert.equal(await press('hands-grid-opacity'), '0.11');
       assert.equal(await press('hands-mesh-brightness'), '1.01');
@@ -193,7 +193,7 @@ test('a Display choice stays as set when the Display box redraws', { skip: !proc
 
 test('adjustment groups are direct standard sections, retain controls without hint text', async () => {
   const form = await renderHands('adjustments.tsx', 'AdjustmentsForm', { prefix: 'hands', setup: true });
-  assert.equal((form.match(/<section role="tabpanel"[^>]*class="xrb-stack xrb-sidebar-section"/g) ?? []).length, 2);
+  assert.equal((form.match(/<section role="tabpanel"[^>]*class="ds-stack ds-sidebar-section"/g) ?? []).length, 2);
   assert.doesNotMatch(form, /class="card|Drawing only|X right/);
   assert.doesNotMatch(form, /Changes where the hand touches/);
   assert.match(form, /role="tabpanel" id="hands-panel-appearance" aria-labelledby="hands-tab-appearance" hidden=""/);
@@ -236,8 +236,8 @@ test('a post-processing layer at work shows after its name in Display, and Displ
   assert.match(post, /: \['Ready', 'neutral'\];/, 'a ready layer is grey, not green');
   assert.match(js, /onActivity: activity =>/);
   const css = await fs.readFile(path.join(ui, 'features/hands/hands.css'), 'utf8');
-  assert.match(css, /\.hands-display-choices > \.hands-display-check \{[^}]*background: color-mix\(in srgb, var\(--xrb-text-primary\) 5%, transparent\); \}/, 'Display rows are banded across the card');
-  assert.match(css, /\.hands-display-state\[data-tone="neutral"\] \{ background: var\(--xrb-surface-subtle\); color: var\(--xrb-text-secondary\); \}/);
+  assert.match(css, /\.hands-display-choices > \.hands-display-check \{[^}]*background: color-mix\(in srgb, var\(--ds-text-primary\) 5%, transparent\); \}/, 'Display rows are banded across the card');
+  assert.match(css, /\.hands-display-state\[data-tone="neutral"\] \{ background: var\(--ds-surface-subtle\); color: var\(--ds-text-secondary\); \}/);
   assert.match(js, /onTracking: tracking =>[^\n]*displayTracking = tracking; renderDisplayChoices\(\);/, 'tracking state from the live controls reaches Display');
   assert.match(visual, /this\.meshVisual\.update\(surfaces, panel, this\.style\);[\s\S]{0,120}?if \(!this\.displayMesh\) this\.meshVisual\.visible = false;/);
 });
@@ -274,7 +274,7 @@ test('one Add layer picker lists Skeleton, then a line and Hand mesh, and hands 
   assert.ok(!defaults.includes('#facc15'), 'no layer defaults to yellow');
   // Intent (owner's ask): the colour swatch sits in the card header just before the on/off switch, with no Color title.
   const card = await renderHands('postprocessing.tsx', 'PostprocessingForm', { correction: true });
-  assert.match(card, /<button type="button" aria-haspopup="dialog" id="hands-correction-color" data-corrective-swatch="" class="xrb-swatch"[^>]*><\/button><label class="xrb-switch hands-mesh-layer-switch">/, 'the swatch comes right before the layer switch');
+  assert.match(card, /<button type="button" aria-haspopup="dialog" id="hands-correction-color" data-corrective-swatch="" class="ds-swatch"[^>]*><\/button><label class="ds-switch hands-mesh-layer-switch">/, 'the swatch comes right before the layer switch');
   assert.doesNotMatch(card, />Color</, 'the card has no Color title');
   assert.match(js, /view\?\.setLayerColors\?\.\(\{ last: layerColors\[layerOrder\.last\], first: layerColors\[layerOrder\.first\] \}\)/, 'each layer\'s chosen colour reaches the view');
   assert.match(await handsMarkup(), /data-tab="post"[^>]*data-tab-label="Layers"/, 'the tab is named Layers');

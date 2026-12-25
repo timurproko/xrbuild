@@ -7,7 +7,7 @@ const box = { position: 'static', width: '100%' } as const;
 function Items({ compact = false, heading = true }: { compact?: boolean; heading?: boolean }) {
   const [selected, setSelected] = useState('Sketch');
   return (
-    <nav className="xrb-workspace-sidebar" style={box} aria-label="Sidebar example">
+    <nav className="ds-workspace-sidebar" style={box} aria-label="Sidebar example">
       <SidebarList compact={compact}>
         <SidebarSection heading={heading ? 'Examples' : undefined}>
           {['Sketch', 'Viewer', 'Planner'].map(name => <SidebarItem key={name} aria-current={name === selected ? 'true' : undefined} onClick={() => setSelected(name)}>{name}</SidebarItem>)}
@@ -19,7 +19,7 @@ function Items({ compact = false, heading = true }: { compact?: boolean; heading
 
 function Sections() {
   return (
-    <nav className="xrb-workspace-sidebar" style={box} aria-label="Sections example">
+    <nav className="ds-workspace-sidebar" style={box} aria-label="Sections example">
       <SidebarList>
         <SidebarSection heading="Examples"><SidebarItem aria-current="true">Sketch</SidebarItem><SidebarItem>Viewer</SidebarItem></SidebarSection>
         <SidebarSection heading="Archive"><SidebarItem>Planner</SidebarItem></SidebarSection>
@@ -30,7 +30,7 @@ function Sections() {
 
 function Empty() {
   return (
-    <nav className="xrb-workspace-sidebar" style={box} aria-label="Empty example">
+    <nav className="ds-workspace-sidebar" style={box} aria-label="Empty example">
       <SidebarList><SidebarSection heading="New items"><SidebarEmpty>No new items yet.</SidebarEmpty></SidebarSection></SidebarList>
     </nav>
   );
@@ -39,7 +39,7 @@ function Empty() {
 function AddAction() {
   const [added, setAdded] = useState(['Sketch']);
   return (
-    <nav className="xrb-workspace-sidebar" style={box} aria-label="Add action example">
+    <nav className="ds-workspace-sidebar" style={box} aria-label="Add action example">
       <SidebarList>
         <SidebarSection>{added.map(name => <SidebarItem key={name}>{name}</SidebarItem>)}</SidebarSection>
         <SidebarAdd onClick={() => setAdded([...added, `Example ${added.length}`])}>+ Add example</SidebarAdd>
@@ -50,7 +50,7 @@ function AddAction() {
 
 function Scrolling() {
   return (
-    <nav className="xrb-workspace-sidebar" style={{ ...box, height: 180 }} aria-label="Scrolling example">
+    <nav className="ds-workspace-sidebar" style={{ ...box, height: 180 }} aria-label="Scrolling example">
       <SidebarList>
         <SidebarSection heading="Many rows">{Array.from({ length: 12 }, (_, index) => <SidebarItem key={index}>Row {index + 1}</SidebarItem>)}</SidebarSection>
       </SidebarList>

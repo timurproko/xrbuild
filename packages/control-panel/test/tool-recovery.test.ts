@@ -11,7 +11,7 @@ import { REPO } from '../src/env.ts';
 import { resolvePluginCatalog } from '../src/extension-catalog.ts';
 import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
 
-const identity = { app: 'xrb-control-panel', instanceId: 'original', repo: '/core', workspace: '/user', projects: '/projects' };
+const identity = { app: 'ds-control-panel', instanceId: 'original', repo: '/core', workspace: '/user', projects: '/projects' };
 function recoveryFixture(overrides: Record<string, any> = {}) {
   let clock = 100_000, restarted = false;
   const calls: Array<{ route: string; body?: any }> = [], messages: string[] = [], destinations: string[] = [], values = new Map<string, string>();

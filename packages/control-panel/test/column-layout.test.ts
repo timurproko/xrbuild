@@ -37,18 +37,18 @@ test('folder glyph is optically raised without moving its SVG container', () => 
 });
 
 test('column headings share responsive sticky offsets and section-label alignment', () => {
-  assert.match(shared, /--xrb-workspace-sticky-top: calc\(var\(--xrb-app-bar-height, var\(--top-h\)\) \+ var\(--xrb-workspace-block-start\)\)/);
-  for (const [selector, source] of [['.settings-module-heading, .settings-owner-heading', css], ['.xrb-workspace-sidebar', shared]]) {
+  assert.match(shared, /--ds-workspace-sticky-top: calc\(var\(--ds-app-bar-height, var\(--top-h\)\) \+ var\(--ds-workspace-block-start\)\)/);
+  for (const [selector, source] of [['.settings-module-heading, .settings-owner-heading', css], ['.ds-workspace-sidebar', shared]]) {
     const rule = source.slice(source.indexOf(`${selector} {`)).split('}')[0];
-    assert.match(rule, /top: var\(--xrb-workspace-sticky-top\)/);
+    assert.match(rule, /top: var\(--ds-workspace-sticky-top\)/);
     assert.doesNotMatch(rule, /(?:top: calc\(var\(--top-h\) \+ 20px\)|0 -20px)/);
   }
-  assert.match(shared, /\.xrb-sidebar-list-section > \.xrb-sidebar-list-label \{\s*position: sticky; top: 0;/, 'section headings stick to the list scrollport');
+  assert.match(shared, /\.ds-sidebar-list-section > \.ds-sidebar-list-label \{\s*position: sticky; top: 0;/, 'section headings stick to the list scrollport');
   assert.doesNotMatch(app, /<span>Plugins<\/span><\/div>/, 'the Plugins sidebar starts with its Core and Custom sections');
   assert.doesNotMatch(app, /<span>Module<\/span>/, 'the Settings sidebar starts with All and its Core and Custom sections');
-  assert.match(pluginPagesSourceSync(), /className="settings-owner-heading xrb-card-heading"/);
+  assert.match(pluginPagesSourceSync(), /className="settings-owner-heading ds-card-heading"/);
   assert.doesNotMatch(css, /^\.settings-owner-heading \{[^}]*align-items: center/m, 'outside a card the owner heading keeps baseline alignment');
-  assert.match(css, /\.nav-tabs\.xrb-section-label \{ flex: none; \}/);
+  assert.match(css, /\.nav-tabs\.ds-section-label \{ flex: none; \}/);
 });
 
 test('folder actions live in Project tools, preserve surface targets and remain available without a manifest', () => {

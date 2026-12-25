@@ -27,14 +27,14 @@ export interface ProgressStatusProps {
 /** The header every progress dialog and status dialog starts with: its status icon, a title and one line of message. */
 export function ProgressStatus({ as: Tag = 'div', className, state, icon, muted, iconAttributes, title, titleAttributes, message, messageAttributes, messageRole, children }: ProgressStatusProps) {
   return (
-    <Tag className={join('xrb-progress-status', className)}>
+    <Tag className={join('ds-progress-status', className)}>
       {icon
         // The stylesheet sizes and colours a fixed icon as a direct child svg of the status icon, so it is drawn without an Icon wrapper.
-        ? <span {...(iconAttributes as object)} className={join('xrb-progress-status-icon', muted && 'xrb-progress-status-icon--muted')} aria-hidden="true" dangerouslySetInnerHTML={{ __html: iconSvg(icon) }} />
-        : <span {...(iconAttributes as object)} className="xrb-progress-status-icon" data-state={state} aria-hidden="true">
-          <Spinner accent className="xrb-progress-running" />
-          <Icon name="check-circle" className="xrb-progress-check" />
-          <Icon name="error-circle" className="xrb-progress-error" />
+        ? <span {...(iconAttributes as object)} className={join('ds-progress-status-icon', muted && 'ds-progress-status-icon--muted')} aria-hidden="true" dangerouslySetInnerHTML={{ __html: iconSvg(icon) }} />
+        : <span {...(iconAttributes as object)} className="ds-progress-status-icon" data-state={state} aria-hidden="true">
+          <Spinner accent className="ds-progress-running" />
+          <Icon name="check-circle" className="ds-progress-check" />
+          <Icon name="error-circle" className="ds-progress-error" />
         </span>}
       <div>
         <h3 {...(titleAttributes as object)}>{title}</h3>

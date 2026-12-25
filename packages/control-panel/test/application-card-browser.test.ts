@@ -43,7 +43,7 @@ test('Runtime and App label their first tabs, omit first-section headings, and k
     await until(`!!document.querySelector('#act-frameGovernor') && !!document.querySelector('.app-settings-card [name="appSettings.music"]') && ${runSettingsRead('launcher')}`, 'both cards drawn');
 
     // Each switch's visible word beside it: the stylesheet shows the one for its position.
-    const word = (input: string) => `[...document.querySelector(${JSON.stringify(input)}).closest('.xrb-switch').children].filter(e => e !== document.querySelector(${JSON.stringify(input)}) && e.getClientRects().length).map(e => e.textContent).join('|')`;
+    const word = (input: string) => `[...document.querySelector(${JSON.stringify(input)}).closest('.ds-switch').children].filter(e => e !== document.querySelector(${JSON.stringify(input)}) && e.getClientRects().length).map(e => e.textContent).join('|')`;
     assert.deepEqual(await evaluate(`[document.querySelector('#component-settings-title').textContent, document.querySelector('#app-settings-title').textContent]`), ['Display', 'App']);
     await capture('expanded');
 

@@ -26,17 +26,17 @@ export interface SwitchProps extends Omit<InputHTMLAttributes<HTMLInputElement>,
  */
 export function Switch({ sides, bare, hint, wrapperClassName, className, children, ...input }: SwitchProps) {
   const control = <input type="checkbox" role="switch" className={className} {...input} />;
-  if (bare) return <label className={join('xrb-switch', wrapperClassName)} {...tip(hint)}>{control}{children}</label>;
+  if (bare) return <label className={join('ds-switch', wrapperClassName)} {...tip(hint)}>{control}{children}</label>;
   if (!sides) {
     return (
-      <span className={join('xrb-switch xrb-switch-on-off', wrapperClassName)} {...tip(hint)}>
+      <span className={join('ds-switch ds-switch-on-off', wrapperClassName)} {...tip(hint)}>
         {control}
-        <span className="xrb-switch-state" data-state="on" aria-hidden="true">On</span>
-        <span className="xrb-switch-state" data-state="off" aria-hidden="true">Off</span>
+        <span className="ds-switch-state" data-state="on" aria-hidden="true">On</span>
+        <span className="ds-switch-state" data-state="off" aria-hidden="true">Off</span>
       </span>
     );
   }
-  const side = (which: 'on' | 'off', text?: string) => text ? <span className="xrb-switch-side" data-side={which} aria-hidden="true">{text}</span> : null;
+  const side = (which: 'on' | 'off', text?: string) => text ? <span className="ds-switch-side" data-side={which} aria-hidden="true">{text}</span> : null;
   const [left, right] = sides.reversed ? [side('on', sides.on), side('off', sides.off)] : [side('off', sides.off), side('on', sides.on)];
-  return <span className={join('xrb-switch xrb-switch-sides', sides.reversed && 'xrb-switch-reversed', wrapperClassName)} {...tip(hint)}>{left}{control}{right}</span>;
+  return <span className={join('ds-switch ds-switch-sides', sides.reversed && 'ds-switch-reversed', wrapperClassName)} {...tip(hint)}>{left}{control}{right}</span>;
 }

@@ -18,7 +18,7 @@ test('a running app is shown with its status and Stop; idle and Debug runs are n
 test('every page other than Apps mounts the running app header',async()=>{
   const root=path.resolve(import.meta.dirname,'..');
   const [navigation,app,css,header]=await Promise.all(['ui/features/shell/navigation.js','ui/pages/app.js','ui/design-system/design-system.css','ui/features/apps/app-run-header.js'].map(file=>/(?:^|[\/])app\.js$/.test(file)?appSource():fs.readFile(path.join(root,file),'utf8')));
-  assert.match(navigation,/maintenance && safe === location\.origin \? mountAppRunHeader\(button\.closest\('\.xrb-app-bar, \.top'\)\)/);
+  assert.match(navigation,/maintenance && safe === location\.origin \? mountAppRunHeader\(button\.closest\('\.ds-app-bar, \.top'\)\)/);
   assert.match(navigation,/disposeAppRun\(\)/);
   assert.match(app,/mountAppRunHeader\(document\.querySelector\('header\.top'\)\)/);
   assert.match(css,/body:not\(\.plugins-page\):not\(\.settings-page\) \.top \[data-app-run-header\] \{ display: none; \}/);
@@ -33,11 +33,11 @@ test('run controls pair Start/Stop with a fixed-width status whose tone follows 
   assert.deepEqual(captions.map(runStatusTone),tones);
   assert.deepEqual(captions.map(caption=>runStatusTone(caption.toLowerCase())),tones,'tones match captions case-insensitively');
   const css=await fs.readFile(path.resolve(import.meta.dirname,'../ui/design-system/design-system.css'),'utf8');
-  assert.match(css,/\.xrb-run-status \{ display: block; width: calc\(7\.5ch \+ 24px\); padding: 0 var\(--xrb-space-12\); text-align: center;/);
-  assert.doesNotMatch(css,/\.xrb-run-status::before/,'the status carries colour, not a dot');
+  assert.match(css,/\.ds-run-status \{ display: block; width: calc\(7\.5ch \+ 24px\); padding: 0 var\(--ds-space-12\); text-align: center;/);
+  assert.doesNotMatch(css,/\.ds-run-status::before/,'the status carries colour, not a dot');
   const style=await fs.readFile(path.resolve(import.meta.dirname,'../ui/pages/style.css'),'utf8');
-  assert.match(style,/\.run-dot\.launching \{ background: var\(--xrb-warning\);[\s\S]*?\.run-dot\.running \{ background: var\(--xrb-success\);[\s\S]*?\.run-dot\.stopping \{ background: var\(--xrb-warning\);/);
-  assert.match(css,/\.xrb-run-status\[hidden\] \{ display: block; visibility: hidden; \}/,'the control keeps its size before the first state');
+  assert.match(style,/\.run-dot\.launching \{ background: var\(--ds-warning\);[\s\S]*?\.run-dot\.running \{ background: var\(--ds-success\);[\s\S]*?\.run-dot\.stopping \{ background: var\(--ds-warning\);/);
+  assert.match(css,/\.ds-run-status\[hidden\] \{ display: block; visibility: hidden; \}/,'the control keeps its size before the first state');
 });
 
 test('network failures do not erase the loaded plugins',async()=>{
@@ -61,7 +61,7 @@ test('the list bulb follows the header status in place and blinks only while sta
   assert.match(app,/runStatusTone\(appRunStatusLabel\(r, state\.status\)\)/);
   assert.match(app,/setRunStatus\(runState, appRunStatusLabel\(r, s\)\)/);
   assert.match(app,/renderStatsDock\(running \? s : null\);\r?\n\s*syncRunDot\(\);/);
-  assert.match(style,/\.run-dot \{ display: block; width: 9px; height: 9px; border-radius: var\(--xrb-radius-round\); \}\r?\n\.run-dot:is\(\.launching, \.stopping\) \{ animation: blink/);
+  assert.match(style,/\.run-dot \{ display: block; width: 9px; height: 9px; border-radius: var\(--ds-radius-round\); \}\r?\n\.run-dot:is\(\.launching, \.stopping\) \{ animation: blink/);
 });
 
 test('Synthetic hands are offered on the Hands page and held still in an open pose',async()=>{
@@ -130,7 +130,7 @@ test('Synthetic hands offer an animation choice that travels with Start',async()
   const options=html.match(/id="hands-animation"[^>]*>/)?.[0]??'',owner=html.slice(html.lastIndexOf('<div',html.indexOf('id="hands-animation"')));
   assert.ok(options,'the animation field is drawn');
   assert.match(owner,new RegExp(`data-options="${SYNTHETIC_ANIMATIONS.join('\\|')}"`));
-  assert.match(html,/id="hands-animation-field" hidden="" class="xrb-field-label">Animation/);
+  assert.match(html,/id="hands-animation-field" hidden="" class="ds-field-label">Animation/);
   assert.match(live,/key\(data\.selected\) === 'core\/simulated' \? \{ animation: animation\.value \|\| 'still' \} : \{\}/);
   assert.match(live,/patchAnimation\(\{ visible: provider\.value === 'core\/simulated' \}\)/);
   assert.match(session,/throw new HttpError\(400, 'Unknown synthetic animation'\)/);

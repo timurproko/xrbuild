@@ -5,7 +5,7 @@ import { describe, it, type TestContext } from 'node:test';
 import { temporaryDirectory } from '@xr-build/test-runner/temp';
 import { discoverPublishers, publicationUrl } from '../src/publishers.ts';
 import { newPublicationId, normalizePublicationSlug, publicationProblems, verifyBuildReceipt, writeBuildReceipt } from '../src/publication.ts';
-async function root(t: TestContext) { return await temporaryDirectory(t, { prefix: 'xrb-pub' }); }
+async function root(t: TestContext) { return await temporaryDirectory(t, { prefix: 'ds-pub' }); }
 async function plugin(workspace: string, name: string, body: string, declaration: unknown = './publisher.mjs') {
   const dir = path.join(workspace, 'plugins', name); await mkdir(dir, { recursive: true });
   await writeFile(path.join(dir, 'xrb-plugin.json'), JSON.stringify({ title: name, type: 'publisher', version: '0.1.0' }));

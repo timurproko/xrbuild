@@ -32,11 +32,11 @@ test('progress and Jobs copy full retained logs, while failed Update copies its 
         const failedUpdate=kind==='update'&&state==='failed';
         const result=failedUpdate?{repositories:[{role:'core',state:'failed',step:'fetch',error:'Remote repository is unavailable.'}]}:undefined;
         await evaluate(`copiedLog=null;copyProgress.show({id:${job.id},kind:'${kind}',state:'${state}',error:'Compile failed.',lines:${JSON.stringify(lines.slice(-200))},result:${JSON.stringify(result)}})`);
-        const copy=failedUpdate?'[data-error-copy]':'[data-xrb-rebuild-copy]';
-        const output=failedUpdate?'[data-error-details]':'[data-xrb-rebuild-output]';
+        const copy=failedUpdate?'[data-error-copy]':'[data-ds-rebuild-copy]';
+        const output=failedUpdate?'[data-error-details]':'[data-ds-rebuild-output]';
         if(failedUpdate){
           assert.equal(await evaluate(`copyProgress.element.open`),false);
-          assert.equal(await evaluate(`document.querySelector('[data-xrb-error-dialog][open] [data-error-title]')?.textContent`),'Update needs attention');
+          assert.equal(await evaluate(`document.querySelector('[data-ds-error-dialog][open] [data-error-title]')?.textContent`),'Update needs attention');
         }
         const geometry=await evaluate(`(()=>{const control=document.querySelector('${copy}'),button=control.getBoundingClientRect(),box=document.querySelector('${output}').getBoundingClientRect();return {top:button.top-box.top,right:box.right-button.right,shown:!control.hidden};})()`);
         assert.deepEqual(geometry,{top:4,right:6,shown:true},`${kind}/${state}: Copy is at the top right`);
@@ -45,12 +45,12 @@ test('progress and Jobs copy full retained logs, while failed Update copies its 
         assert.equal(await evaluate('copiedLog'),failedUpdate?'Core: unknown → unknown; Remote repository is unavailable.':lines.join('\n'),`${kind}/${state}: copy the full text for the visible dialog`);
         if(failedUpdate)await evaluate(`document.querySelector('[data-error-close]').click()`);
       }
-      await evaluate(`copyProgress.show(null,'The job could not start: network unavailable.');document.querySelector('[data-xrb-rebuild-copy]').click()`);
+      await evaluate(`copyProgress.show(null,'The job could not start: network unavailable.');document.querySelector('[data-ds-rebuild-copy]').click()`);
       for(let n=0;n<50&&!String(await evaluate('copiedLog')).includes('could not start');n++)await sleep(20);
       assert.match(await evaluate('copiedLog'),/could not start/);
-      await evaluate(`denyCopy=true;document.querySelector('[data-xrb-rebuild-copy]').click()`);await sleep(50);
+      await evaluate(`denyCopy=true;document.querySelector('[data-ds-rebuild-copy]').click()`);await sleep(50);
       assert.equal(await evaluate(`copyProgress.element.open`),true);
-      assert.equal(await evaluate(`document.querySelector('[data-xrb-rebuild-copy]').parentElement.querySelector('.xrb-copy-pill.is-shown.err')?.textContent`),'Copy failed','the shared copy pill reports a failed copy');
+      assert.equal(await evaluate(`document.querySelector('[data-ds-rebuild-copy]').parentElement.querySelector('.ds-copy-pill.is-shown.err')?.textContent`),'Copy failed','the shared copy pill reports a failed copy');
       await evaluate(`denyCopy=false;copyProgress.close();document.querySelector('#job-progress-output').textContent='Package diagnostic';document.querySelector('#job-progress').showModal();document.querySelector('#job-progress-copy').click()`);
       for(let n=0;n<50&&await evaluate('copiedLog')!=='Package diagnostic';n++)await sleep(20);
       assert.equal(await evaluate('copiedLog'),'Package diagnostic');

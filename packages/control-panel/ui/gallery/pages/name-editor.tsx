@@ -9,7 +9,7 @@ function Demo({ label, note }: { label: string; note: (save: boolean, value: str
   const [done, setDone] = useState<string | null>(null);
   return done === null
     ? <NameEditor value="Studio" label={label} type={type} anchorLeft={0} alignText={false} onFinish={(save, value) => setDone(note(save, value))} />
-    : <p className="xrb-help">{done}</p>;
+    : <p className="ds-help">{done}</p>;
 }
 
 export default definePage({
@@ -23,6 +23,6 @@ export default definePage({
   usage: {
     import: "import { NameEditor } from '/design-system/composites/index.ts';",
     code: '<NameEditor value="Studio" label="App name" type={type} anchorLeft={left} onFinish={(save, value) => save && rename(value)} />',
-    live: <p className="xrb-help">Press Enter or Apply to save and Esc or Cancel to keep the name.</p>,
+    live: <p className="ds-help">Press Enter or Apply to save and Esc or Cancel to keep the name.</p>,
   },
 });

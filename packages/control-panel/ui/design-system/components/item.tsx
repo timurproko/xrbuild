@@ -21,7 +21,7 @@ export interface ItemProps extends Omit<HTMLAttributes<HTMLDivElement>, 'title'>
 /** A list row: a coloured stripe, a title with a detail line, a value with a note and an optional body. */
 export function Item({ tone, className, title, detail, value, note, body, elapsed, tooltip, ...rest }: ItemProps) {
   return (
-    <div {...rest} className={join('item', `tone-${tone}`, className)} data-xrb-animation-elapsed={elapsed ?? undefined} data-tooltip={tooltip || undefined}>
+    <div {...rest} className={join('item', `tone-${tone}`, className)} data-ds-animation-elapsed={elapsed ?? undefined} data-tooltip={tooltip || undefined}>
       <span className="stripe" />
       <div className="main"><div className="title">{title}</div>{detail ? <div className="detail">{detail}</div> : null}</div>
       <div className="aside">{value ? <div className="value">{value}</div> : null}{note ? <div className="detail">{note}</div> : null}</div>

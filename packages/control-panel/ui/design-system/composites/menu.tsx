@@ -24,7 +24,7 @@ export interface MenuProps extends Omit<HTMLAttributes<HTMLDivElement>, 'onKeyDo
 
 /** The menu panel: the container the shared menu rules style, with its keyboard behaviour. */
 export function Menu({ label, onClose, className, children, ref, ...rest }: MenuProps) {
-  return <div {...rest} ref={ref} className={join('menu xrb-menu', className)} role="menu" aria-label={label} onKeyDown={event => menuKeyboard(event.nativeEvent, event.currentTarget, () => onClose?.())}>{children}</div>;
+  return <div {...rest} ref={ref} className={join('menu ds-menu', className)} role="menu" aria-label={label} onKeyDown={event => menuKeyboard(event.nativeEvent, event.currentTarget, () => onClose?.())}>{children}</div>;
 }
 
 /** An icon button that opens a menu below it, aligned to its right edge, and closes it on a choice, Escape or a press outside. */

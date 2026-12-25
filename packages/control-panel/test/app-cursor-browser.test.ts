@@ -36,7 +36,7 @@ test("Settings' MOUSE section: per app, only with Mouse; Cursor, its preview, th
       let edge = 0, ink = 0; for (let py = 0; py < c.height; py++) for (let px = 0; px < c.width; px++) { const a = alpha(px, py); if (a > 8) { ink++; if (px === 0 || py === 0 || px === c.width - 1 || py === c.height - 1) edge++; } }
       const r = img.getBoundingClientRect(), s = getComputedStyle(shown), tile = s.backgroundColor !== 'rgba(0, 0, 0, 0)' || parseFloat(s.borderTopWidth) > 0;
       return { style: shown.dataset.cursorPreview, image: img.getAttribute('src'), ink, edge, tile, centre: (r.top + r.height / 2) - (box.top + box.height / 2), dropWidth: box.width, slot: shown.querySelector('.cursor-preview-mark').getBoundingClientRect().left, previewRight: r.right, fieldRight: shown.closest('.cursor-preview-field').getBoundingClientRect().right,
-        caption: shown.closest('.cursor-preview-field').textContent.trim() + (shown.closest('.cursor-preview-field').querySelector('[class*="badge"], [class*="caption"]') ? 'badge' : ''), help: !!document.querySelector('#component-settings .cursor-settings-group .xrb-help') }; })()`) as any;
+        caption: shown.closest('.cursor-preview-field').textContent.trim() + (shown.closest('.cursor-preview-field').querySelector('[class*="badge"], [class*="caption"]') ? 'badge' : ''), help: !!document.querySelector('#component-settings .cursor-settings-group .ds-help') }; })()`) as any;
     let layout: any;
     const previewIs = async (style: string) => {
       await until(`document.querySelector('#component-settings .cursor-preview')?.dataset.cursorPreview === '${style}' && !!document.querySelector('#component-settings .cursor-preview img')`, `the preview shows ${style}`);
@@ -67,10 +67,10 @@ test("Settings' MOUSE section: per app, only with Mouse; Cursor, its preview, th
     await choose('ring'); await savedAs('launcher', 'ring');
     await until(`!!${dot}`, 'Dot shows for Ring');
     const ring = await previewIs('ring');
-    assert.equal(await evaluate(`document.querySelector('#component-settings [name="cursor"]').closest('.xrb-field-label').firstChild.textContent.trim()`), 'Cursor');
+    assert.equal(await evaluate(`document.querySelector('#component-settings [name="cursor"]').closest('.ds-field-label').firstChild.textContent.trim()`), 'Cursor');
     assert.equal(await evaluate(`document.querySelector('#settings-cursor-dot-label').textContent`), 'Dot');
     assert.equal(await evaluate(`${dot}.checked`), false);
-    assert.equal(await evaluate(`!!${dot}.closest('.settings-debug-switch')?.querySelector('.xrb-switch')`), true, 'the Debug Overlay switch control');
+    assert.equal(await evaluate(`!!${dot}.closest('.settings-debug-switch')?.querySelector('.ds-switch')`), true, 'the Debug Overlay switch control');
     await evaluate(`(() => { const t = document.querySelector('[name="componentSettings.bundled:ui-kit.theme"]'); if (t.value !== 'accent') { t.value = 'accent'; t.dispatchEvent(new Event('change', { bubbles: true })); } })()`);
     await until(`!!document.querySelector('[name="componentSettings.bundled:ui-kit.accentColor"]')`, 'Color shows for the accent theme');
     const cell = (selector: string) => `(() => { let c = document.querySelector('${selector}'); while (c.parentElement && !c.parentElement.classList.contains('settings-grid')) c = c.parentElement; return c.getBoundingClientRect(); })()`;
@@ -153,8 +153,8 @@ test("Settings' MOUSE Scale: aligned in the second column, the preview follows i
       const number = document.querySelector('#settings-cursor-scale'), slider = document.querySelector('[data-cursor-scale-range]'), img = document.querySelector('#component-settings .cursor-preview img'), slot = document.querySelector('#component-settings .cursor-preview-mark');
       const theme = document.querySelector('[name="componentSettings.bundled:ui-kit.accentColor"]'), dot = document.querySelector('#settings-cursor-dot'), box = document.querySelector('#component-settings [name="cursor"]').closest('.dropdown').querySelector('.dropdown-btn');
       const firstCol = cell(document.querySelector('#component-settings [name="cursor"]'));
-      return { firstLeft: firstCol.left, firstRight: firstCol.right, firstBottom: firstCol.bottom, rows: [...document.querySelectorAll('#component-settings .cursor-settings-group .settings-grid > *')].map(e => Math.round(rect(e).top)), label: document.querySelector('#settings-cursor-scale-label').textContent, labelLeft: rect(document.querySelector('#settings-cursor-scale-label')).left, numberLeft: rect(number.closest('.xrb-number-control') ?? number).left,
-        sliderRight: rect(slider).right, secondLeft: cell(number).left, secondRight: cell(number).right, themeLeft: cell(theme).left, themeRight: cell(theme).right, dotLeft: dot ? rect(dot.closest('.xrb-field-label') ?? dot).left : null,
+      return { firstLeft: firstCol.left, firstRight: firstCol.right, firstBottom: firstCol.bottom, rows: [...document.querySelectorAll('#component-settings .cursor-settings-group .settings-grid > *')].map(e => Math.round(rect(e).top)), label: document.querySelector('#settings-cursor-scale-label').textContent, labelLeft: rect(document.querySelector('#settings-cursor-scale-label')).left, numberLeft: rect(number.closest('.ds-number-control') ?? number).left,
+        sliderRight: rect(slider).right, secondLeft: cell(number).left, secondRight: cell(number).right, themeLeft: cell(theme).left, themeRight: cell(theme).right, dotLeft: dot ? rect(dot.closest('.ds-field-label') ?? dot).left : null,
         numberCentre: rect(number).top + rect(number).height / 2, boxCentre: rect(box).top + rect(box).height / 2, imgHeight: rect(img).height, imgLeft: rect(img).left, boxRight: rect(box).right, imgRight: rect(img).right, slotLeft: rect(slot).left, slotRight: rect(slot).right, slotTop: rect(slot).top, slotBottom: rect(slot).bottom, imgTop: rect(img).top, imgBottom: rect(img).bottom, dropWidth: rect(box).width,
         number: number.value, slider: slider.value, min: number.min, max: number.max, step: number.step, disabled: [number.disabled, slider.disabled, document.querySelector('#component-settings [name="cursor"]').closest('.dropdown').querySelector('.dropdown-btn').disabled, dot?.disabled ?? null] }; })()`) as Promise<any>;
 

@@ -12,7 +12,7 @@ The shared `change-delivery` skill governs delivery in both repositories.
    curl --noproxy 127.0.0.1 --max-time 3 -fsS http://127.0.0.1:5181/api/ping
    ```
 
-   Check that `app` is `xrb-control-panel`, `repo` is the main checkout, and both `workspace` and `projects`
+   Check that `app` is `ds-control-panel`, `repo` is the main checkout, and both `workspace` and `projects`
    point to its `.xrbuild/` root. A matching workspace alone isn't enough: the panel can serve apps from a
    separate project root. If all fields match, reuse it. **Never stop, quit or restart an already running
    panel on 5181.** Leave a mismatched panel or other listener alone and report the conflict. A timeout does

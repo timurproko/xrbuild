@@ -51,7 +51,7 @@ test('slow discovery during a build serves read-only views but keeps fresh-servi
     for (const route of ['/', '/settings/', '/api/panel', '/api/packages', '/api/projects', '/api/plugins/manage']) {
       const response = await request(route, 1500);
       assert.equal(response.status, 200, route);
-      if (route === '/api/projects' || route === '/api/plugins/manage') assert.equal(response.headers.get('x-xrb-plugin-discovery'), 'checking');
+      if (route === '/api/projects' || route === '/api/plugins/manage') assert.equal(response.headers.get('x-ds-plugin-discovery'), 'checking');
       if (route === '/api/projects') assert.equal((await response.json()).projects[0].packaging.packager, 'station');
       else await response.text();
     }
@@ -73,7 +73,7 @@ test('slow discovery during a build serves read-only views but keeps fresh-servi
     finish.resolve();
     await (app.panel as any).servicesSync?.work;
     assert.deepEqual(await (await request('/api/plugins/discovery')).json(), { checking: false });
-    assert.equal((await request('/api/projects?afterDiscovery=1')).headers.get('x-xrb-plugin-discovery'), null);
+    assert.equal((await request('/api/projects?afterDiscovery=1')).headers.get('x-ds-plugin-discovery'), null);
     assert.ok(validated > 0, 'the settled view uses the checked plugin services normally');
     assert.equal(scans, 1, 'repainting a settled view does not trigger a scan');
   } finally {
@@ -127,7 +127,7 @@ export function createPanelExtension() {
     assert.equal(await asset.text(), 'export default { version: 1, mount() {} };');
     const navigation = await request('/api/navigation');
     assert.equal(navigation.status, 200, 'a gated API read without a grace period answers too');
-    assert.equal(navigation.headers.get('x-xrb-plugin-discovery'), 'checking');
+    assert.equal(navigation.headers.get('x-ds-plugin-discovery'), 'checking');
     assert.deepEqual(await (await request('/api/plugins/discovery')).json(), { checking: true }, 'the check is still running');
 
     finishBuild.resolve();

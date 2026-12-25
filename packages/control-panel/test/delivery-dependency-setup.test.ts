@@ -168,7 +168,7 @@ test('a preparation error that holds a URL, a program name or a one-segment word
   };
   await kept(`throw new Error('download failed: HTTP 404 from https://example.com/surface-models.zip');`, 'download failed: HTTP 404 from https://example.com/surface-models.zip');
   await kept(`throw new Error('download failed: http://example.com/a/b.zip');`, 'download failed: http://example.com/a/b.zip');
-  await kept(`const { spawn } = await import('node:child_process'); await new Promise((_, reject) => spawn('xrb-missing-tool').on('error', reject));`, 'spawn xrb-missing-tool ENOENT');
+  await kept(`const { spawn } = await import('node:child_process'); await new Promise((_, reject) => spawn('ds-missing-tool').on('error', reject));`, 'spawn ds-missing-tool ENOENT');
   await kept(`throw new Error('the supplier refused /api');`, 'the supplier refused /api');
 });
 

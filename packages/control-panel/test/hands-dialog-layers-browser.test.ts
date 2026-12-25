@@ -15,7 +15,7 @@ async function dialogPage() {
       const pathname = new URL(req.url!, 'http://localhost').pathname;
       if (pathname === '/') {
         res.setHeader('content-type', 'text/html');
-        res.end('<!doctype html><meta charset="utf-8">' + IMPORT_MAP + '<link rel="stylesheet" href="/design-system/design-system.css"><link rel="stylesheet" href="/pages/style.css"><link rel="stylesheet" href="/features/hands/hands.css"><dialog open class="xrb-dialog hands-adjust-dialog" style="width:420px"><section class="xrb-sidebar-section"><div class="hands-adjust-mesh xrb-stack" id="layers"></div></section></dialog>'); return;
+        res.end('<!doctype html><meta charset="utf-8">' + IMPORT_MAP + '<link rel="stylesheet" href="/design-system/design-system.css"><link rel="stylesheet" href="/pages/style.css"><link rel="stylesheet" href="/features/hands/hands.css"><dialog open class="ds-dialog hands-adjust-dialog" style="width:420px"><section class="ds-sidebar-section"><div class="hands-adjust-mesh ds-stack" id="layers"></div></section></dialog>'); return;
       }
       await serveUiFile(res, ui, pathname);
     } catch { res.writeHead(404).end(); }
@@ -227,7 +227,7 @@ test('the Hands dialog Layers tab groups the cards, saves the dragged skeleton o
 
       // A refused reorder puts the cards back in the saved order.
       await browser.evaluate(`correction.refuse = true; document.querySelector('#hands-correction-root [data-layer-grip]').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }))`);
-      await until(() => browser.evaluate(`[...document.querySelectorAll('.xrb-toast')].map(t => t.textContent).join(' ')`), text => /Couldn't reorder the layers/.test(text), 'the refusal is shown');
+      await until(() => browser.evaluate(`[...document.querySelectorAll('.ds-toast')].map(t => t.textContent).join(' ')`), text => /Couldn't reorder the layers/.test(text), 'the refusal is shown');
       assert.deepEqual((await until(tab, value => value.order[0] === 'Smoothing', 'the cards go back')).order, ['Smoothing', 'Constraints']);
       await browser.evaluate(`correction.refuse = false`);
 

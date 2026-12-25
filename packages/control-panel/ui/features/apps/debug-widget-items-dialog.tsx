@@ -23,8 +23,8 @@ function WidgetItems({ title, items, hidden: initial, onChange }: WidgetItemsOpt
     onChange(items.map(item => item.key).filter(item => next.has(item)));
   };
   return <Dialog title={title} titleId="debug-widget-items-title" close={{}}>
-    <p className="xrb-help">Choose what this widget shows. Saving the template keeps the choice.</p>
-    <div className="xrb-toggle-grid debug-widget-items" role="group" aria-labelledby="debug-widget-items-title">
+    <p className="ds-help">Choose what this widget shows. Saving the template keeps the choice.</p>
+    <div className="ds-toggle-grid debug-widget-items" role="group" aria-labelledby="debug-widget-items-title">
       {items.map(item => <Checkbox key={item.key} label={item.label} checked={!hidden.has(item.key)} onChange={event => toggle(item.key, event.currentTarget.checked)} />)}
     </div>
   </Dialog>;
@@ -33,11 +33,11 @@ function WidgetItems({ title, items, hidden: initial, onChange }: WidgetItemsOpt
 /** Opens the modal where a Debug widget's items are ticked to show or unticked to leave out; it is removed when closed. */
 export function openWidgetItemsDialog(options: WidgetItemsOptions) {
   const dialog = document.createElement('dialog');
-  dialog.className = 'xrb-dialog xrb-progress-dialog debug-widget-items-dialog';
+  dialog.className = 'ds-dialog ds-progress-dialog debug-widget-items-dialog';
   dialog.setAttribute('aria-labelledby', 'debug-widget-items-title');
   const dispose = drawInto(dialog, <WidgetItems {...options} />);
   document.body.append(dialog);
-  dialog.querySelector('.xrb-dialog-close')?.addEventListener('click', () => dialog.close());
+  dialog.querySelector('.ds-dialog-close')?.addEventListener('click', () => dialog.close());
   dialog.addEventListener('close', () => { dispose(); dialog.remove(); }, { once: true });
   dialog.showModal();
   return dialog;

@@ -26,10 +26,10 @@ export function mountPanelExtensions(doc, drawer, origin) {
         const target = runControlTarget(host), current = slots.get(host);
         if (current && (!current.element.isConnected || current.target.generation !== target.generation)) { current.stop(); slots.delete(host); }
         if (slots.has(host)) continue;
-        const pause = host.querySelector('[data-run-pause],.xrb-run-pause'), chip = host.querySelector('.xrb-run-status');
+        const pause = host.querySelector('[data-run-pause],.ds-run-pause'), chip = host.querySelector('.ds-run-status');
         if (!pause || !chip) continue;
         const abort = new AbortController();
-        const element = doc.createElement('span'); element.className = 'xrb-run-extension'; pause.after(element);
+        const element = doc.createElement('span'); element.className = 'ds-run-extension'; pause.after(element);
         let override = null, base = chip.textContent, last = base, stop = null, dead = false;
         const paint = () => {
           const blocked = !target.active || terminal(base) || chip.dataset.tone === 'err';
@@ -37,7 +37,7 @@ export function mountPanelExtensions(doc, drawer, origin) {
           const text = (override ? override.text : base).trim() || 'Ready';
           last = text;
           if (chip.textContent !== text) chip.textContent = text;
-          chip.classList.toggle('xrb-extension-recording', !!override && override.tone === 'recording');
+          chip.classList.toggle('ds-extension-recording', !!override && override.tone === 'recording');
           chip.hidden = false; syncRunStatusTooltip(chip);
         };
         const observer = new win.MutationObserver(() => {
@@ -60,7 +60,7 @@ export function mountPanelExtensions(doc, drawer, origin) {
           if (dead) return;
           dead = true; abort.abort(); observer.disconnect();
           if (chip.textContent !== last) base = chip.textContent;
-          stop?.(); element.remove(); override = null; chip.textContent = base.trim() || 'Ready'; chip.hidden = false; chip.classList.remove('xrb-extension-recording'); syncRunStatusTooltip(chip);
+          stop?.(); element.remove(); override = null; chip.textContent = base.trim() || 'Ready'; chip.hidden = false; chip.classList.remove('ds-extension-recording'); syncRunStatusTooltip(chip);
         } };
         slots.set(host, entry); paint();
         Promise.resolve().then(() => dead ? undefined : mount({ element, setStatus, signal: abort.signal, target })).then(cleanup => {
@@ -69,9 +69,9 @@ export function mountPanelExtensions(doc, drawer, origin) {
       }
       for (const [host, entry] of slots) if (!host.isConnected) { entry.stop(); slots.delete(host); }
     };
-    doc.addEventListener('xrb-run-control-mounted', scan); doc.addEventListener('xrb-run-target-changed', scan); scan();
+    doc.addEventListener('ds-run-control-mounted', scan); doc.addEventListener('ds-run-target-changed', scan); scan();
     const dispose = () => {
-      doc.removeEventListener('xrb-run-control-mounted', scan); doc.removeEventListener('xrb-run-target-changed', scan); ownerSignal.removeEventListener('abort', dispose);
+      doc.removeEventListener('ds-run-control-mounted', scan); doc.removeEventListener('ds-run-target-changed', scan); ownerSignal.removeEventListener('abort', dispose);
       for (const entry of slots.values()) entry.stop(); slots.clear();
     };
     ownerSignal.addEventListener('abort', dispose, { once: true });
@@ -140,7 +140,7 @@ export function mountPanelExtensions(doc, drawer, origin) {
   }
   const onPlugins = () => void refresh().catch(error => { if (!disposed && !isPanelUnavailable(error)) console.warn('Panel extensions unavailable', error); });
   const stream = event => event.detail?.addEventListener?.('plugins-changed', onPlugins, { signal: rootAbort.signal });
-  doc.addEventListener('xrb-events', stream);
+  doc.addEventListener('ds-events', stream);
   const stopRefresh = pollPanel(win, { read: refresh, signal: rootAbort.signal, isClosed: sessionClosed, interval: 3000, onError: error => console.warn('Panel extensions unavailable', error) });
-  return () => { disposed = true; sheet.remove(); rootAbort.abort(); stopRefresh(); doc.removeEventListener('xrb-events', stream); for (const owner of owners.values()) owner.retire(); owners.clear(); };
+  return () => { disposed = true; sheet.remove(); rootAbort.abort(); stopRefresh(); doc.removeEventListener('ds-events', stream); for (const owner of owners.values()) owner.retire(); owners.clear(); };
 }

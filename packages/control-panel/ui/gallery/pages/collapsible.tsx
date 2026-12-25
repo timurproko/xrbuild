@@ -6,7 +6,7 @@ function Sample({ id, initial, count }: { id: string; initial: boolean; count?: 
   const [collapsed, setCollapsed] = useState(initial);
   return (
     <div style={{ width: '100%' }}><Collapsible name={id} label="builds" headingId={`${id}-title`} bodyId={`${id}-body`} collapsed={collapsed} onToggle={() => setCollapsed(!collapsed)}
-      heading={<>Builds{count === undefined ? null : <> <span className="xrb-tab-count">{count}</span></>}</>}>
+      heading={<>Builds{count === undefined ? null : <> <span className="ds-tab-count">{count}</span></>}</>}>
       <div id={`${id}-body`} className="list" hidden={collapsed}>
         <Item tone="ok" title="Ready" detail="build-1.2.0.zip" value={<Badge tone="ok">Done</Badge>} />
       </div>

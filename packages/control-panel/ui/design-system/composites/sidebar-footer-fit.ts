@@ -9,8 +9,8 @@ export function fitProjectFooter(nav: HTMLElement, list: HTMLElement, footer: HT
   gauge.className = 'project-sidebar-cap';
   gauge.setAttribute('aria-hidden', 'true');
   nav.append(gauge);
-  const rows = [...list.querySelectorAll('.proj, .xrb-sidebar-list-empty, .unregistered')];
-  const headings = [...list.querySelectorAll('.xrb-sidebar-list-label')];
+  const rows = [...list.querySelectorAll('.proj, .ds-sidebar-list-empty, .unregistered')];
+  const headings = [...list.querySelectorAll('.ds-sidebar-list-label')];
   const tallest = (elements: Element[]) => elements.reduce((height, element) => Math.max(height, element.getBoundingClientRect().height), 0);
   const fit = () => {
     // The gauge measures the pinned height cap even when the sidebar is in normal page flow.
