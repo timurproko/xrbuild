@@ -100,6 +100,11 @@ function palmRotation(J: readonly (readonly number[])[]): Q4 | null {
 }
 const sameHemisphere = (q: Q4, ref: Q4): Q4 => q[0] * ref[0] + q[1] * ref[1] + q[2] * ref[2] + q[3] * ref[3] < 0 ? [-q[0], -q[1], -q[2], -q[3]] : q;
 
+/** A resting hand's estimate only gains noise: the process noise tuned for a moving hand passes the tracker's jitter straight through. Below its reference rate (m/s or rad/s) a quantity gets less process noise and more measurement noise, in proportion to how still it is. */
+const stillness = (rate: number, ref: number): number => 1 - Math.min(1, (rate / ref) ** 2);
+const restBoost = (rate: number, ref: number, boost: number): number => 1 + (boost - 1) * stillness(rate, ref);
+const restDamping = (rate: number, ref: number, floor: number): number => 1 - (1 - floor) * stillness(rate, ref);
+
 /** Advance one hand. Returns null when the palm cannot be measured; the caller then holds the previous state. */
 export function poseStep(m: PoseMeasurement, previous: PoseState | null, s: PoseCorrectorSettings): PoseState | null {
   if (!hasPalmSupport(m.supported)) return null;
@@ -155,7 +160,7 @@ export function poseStep(m: PoseMeasurement, previous: PoseState | null, s: Pose
   const doubt = { ...previous.doubt, dirs: previous.doubt.dirs.slice() };
   // Origin: predicted to this capture's time at the estimated rate, then pulled toward the measurement by its share of the doubt.
   const predicted = add(previous.origin, mul(previous.originRate, dt)), nu = sub(origin, predicted);
-  const up = update(previous.originCov, dt, T.Q_POS * s.responsiveness, noise * noise, nu, gate);
+  const up = update(previous.originCov, dt, T.Q_POS * s.responsiveness * restDamping(norm(previous.originRate), .12, .05), (noise * restBoost(norm(previous.originRate), .12, 4)) ** 2, nu, gate);
   doubt.origin = up.doubted ? doubt.origin + 1 : 0;
   const reseedOrigin = doubt.origin >= T.RESEED_AFTER;
   const outOrigin: V3 = reseedOrigin ? origin : add(predicted, mul(nu, up.k0));
@@ -164,7 +169,7 @@ export function poseStep(m: PoseMeasurement, previous: PoseState | null, s: Pose
   if (reseedOrigin) doubt.origin = 0;
   // Palm rotation: the same on the rotation vector between the predicted and the measured rotation.
   const predictedRotation = qnorm(qmul(qexp(mul(previous.rotationRate, dt)), previous.rotation)), nuR = qlog(qmul(sameHemisphere(R0, predictedRotation), qconj(predictedRotation)));
-  const upR = update(previous.rotationCov, dt, T.Q_ROT * s.responsiveness, (noise / T.ROT_ARM_M) ** 2, nuR, gate);
+  const upR = update(previous.rotationCov, dt, T.Q_ROT * s.responsiveness * restDamping(norm(previous.rotationRate), 2, .01), (noise * restBoost(norm(previous.rotationRate), 2, 4) / T.ROT_ARM_M) ** 2, nuR, gate);
   doubt.rotation = upR.doubted ? doubt.rotation + 1 : 0;
   const reseedRotation = doubt.rotation >= T.RESEED_AFTER;
   const rotation = reseedRotation ? R0 : qnorm(qmul(qexp(mul(nuR, upR.k0)), predictedRotation));
@@ -179,11 +184,12 @@ export function poseStep(m: PoseMeasurement, previous: PoseState | null, s: Pose
   // Bones: unit directions in the palm frame, estimated on the sphere. A bone that is not measured keeps its estimate.
   const measured = toLocal(directions(previous.dirs.map(d => qrot(previous.rotation, d))));
   const dirRates = previous.dirRates.slice(), dirCov = previous.dirCov.slice();
-  const dirNoise = T.FINGER_NOISE_RAD * growth * s.steadiness;
+  const dirNoiseOf = (c: number) => T.FINGER_NOISE_RAD * growth * s.steadiness * restBoost(norm(previous.dirRates[c]), 2, 2);
   const dirs = previous.dirs.map((u, c) => {
     if (!IS_FINGER_BONE[c]) return u;
     const ahead = unit(rotateBy(mul(previous.dirRates[c], dt), u)), towards = turn(ahead, measured[c]);
-    const ud = update(previous.dirCov[c], dt, T.Q_DIR * s.responsiveness, dirNoise * dirNoise, towards, gate);
+    const dirNoise = dirNoiseOf(c);
+    const ud = update(previous.dirCov[c], dt, T.Q_DIR * s.responsiveness * restDamping(norm(previous.dirRates[c]), 2, .01), dirNoise * dirNoise, towards, gate);
     doubt.dirs[c] = ud.doubted ? doubt.dirs[c] + 1 : 0;
     if (doubt.dirs[c] >= T.RESEED_AFTER) { doubt.dirs[c] = 0; dirRates[c] = [0, 0, 0]; dirCov[c] = newCov(dirNoise, T.START_DIR_TURN); return measured[c]; }
     dirRates[c] = add(previous.dirRates[c], mul(towards, ud.k1)); dirCov[c] = ud.cov;

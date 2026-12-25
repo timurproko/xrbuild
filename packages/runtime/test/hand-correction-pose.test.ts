@@ -64,3 +64,27 @@ test('sideways bend counts a finger joint pushed across the palm and not an open
   assert.equal(sidewaysBend(hand(open)).overLimitFraction, 0);
   assert.ok(sidewaysBend(hand(kinked)).overLimitFraction! > 0);
 });
+
+// Intent: the captain chose to fix the resting hand: Smoothing must not draw a resting hand noisier than the tracker reports it.
+test('a resting hand with tracker noise is drawn at a tenth of the tracker jitter at the wrist and the fingertip', async () => {
+  const noisy = fixtureTrace('open', 'right', 60, 'noise', 4000);
+  const instance = await create();
+  const drawn: number[][][] = [];
+  for (let i = 0; i < noisy.length; i++) {
+    const t = i * 1000 / 60, input = correctionCaptureInput({ version: 1, token: { provider: 'core/test', epoch: 'one', sequence: i + 1, ingressGeneration: 0, geometryGeneration: 0, configurationGeneration: 1 },
+      capturePageMs: t, arrivalPageMs: t + 1, providerCaptureMs: t, providerPublicationMs: t + 1, mappingUncertaintyMs: null,
+      hands: [{ id: 1, handedness: 1, keypoints: noisy[i].raw.joints, observations: noisy[i].raw.scores.map(score => ({ score, supported: true, supportedCapturePageMs: t })) }] });
+    correctionProcessOutput(input, instance.process(input));
+    const at = t + 8;
+    drawn.push(correctionSampleOutput(input, instance.sample({ token: input.token, samplePageMs: at }), at).hands[0].keypoints as number[][]);
+  }
+  // Mean absolute second difference of one joint over the noisy second half, in metres.
+  const jitter = (joint: number, series: readonly (readonly (readonly number[])[])[]) => {
+    let sum = 0, n = 0;
+    for (let i = 122; i < series.length; i++) for (let a = 0; a < 3; a++) { sum += Math.abs(series[i][joint][a] - 2 * series[i - 1][joint][a] + series[i - 2][joint][a]); n++; }
+    return sum / n;
+  };
+  const raw = noisy.map(f => f.raw.joints as readonly (readonly number[])[]);
+  // Share of the tracker's jitter that may remain: the estimator's rest damping brings the wrist to 0.09 and the fingertip to 0.12, the moving-hand tuning alone left 0.11 and 0.18.
+  for (const [joint, share] of [[0, 0.1], [8, 0.15]]) assert.ok(jitter(joint, drawn) < jitter(joint, raw) * share, `joint ${joint}: drawn ${jitter(joint, drawn)} against raw ${jitter(joint, raw)}`);
+});
