@@ -424,16 +424,19 @@ async function startAndFollowJob(origin, route, placeholder, options, label, set
     cancel: cancelJob(safe),
     restart: async () => (await import('../shell/navigation.js')).restartPanelInPlace(safe),
   });
+  // The panel queues an Update pressed while an app runs or starts, and that press opens no dialog, not even until the
+  // answer arrives. Progress opens only if the panel answers with a started job (the app stopped meanwhile).
+  const waitsForApp = route === '/api/update' && !!globalThis.document?.xrbConsole?.appRunning;
   let started;
   try {
-    progress.show(placeholder);
+    if (!waitsForApp) progress.show(placeholder);
     let confirmedChecklist = false;
     if (!await desktopSetupBeforeRebuild(safe, { progress, onJob: options.onJob, action: setupAction,
       onChecklistConfirmed: () => { confirmedChecklist = true; } })) { progress.close(); return null; }
     if (globalThis.document?.xrbPanelRestarting) { progress.close({ restart: false }); return null; }
     // The setup installer can close its own progress. An explicit checklist confirmation starts a fresh action;
     // an ordinary ready preflight does not undo a person's earlier dismissal.
-    if (confirmedChecklist) progress.show(placeholder);
+    if (confirmedChecklist && !waitsForApp) progress.show(placeholder);
     // Rebuild all asks the same route to prepare every entry, not only the stale ones.
     const response = await fetch(new URL(route, safe), options.all ? {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify({all: true})} : {method: 'POST'});
     const body = await response.json().catch(() => ({}));
@@ -441,7 +444,7 @@ async function startAndFollowJob(origin, route, placeholder, options, label, set
     // An Update pressed while an app runs is accepted and waits: the status bar says so; no dialog or notice.
     if (body.queued) { progress.close({ restart: false }); return null; }
     started = body;
-    progress.render(started);
+    if (waitsForApp) progress.show(started); else progress.render(started);
     options.onJob?.(started);
   } catch (error) {
     // A restart racing preflight is not a failed build; the restart dialog owns recovery and fresh-document loading.

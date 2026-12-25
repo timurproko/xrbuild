@@ -93,9 +93,14 @@ the rig's still jitter is 0.326 mm, 0.013 mm above the SDK's 0.313 mm; the look-
 recording's still jitter is 0.638 mm, under the SDK's 0.773 mm. The price is lag: the rig's is 0.8 mm above the old
 engine's, and the replay's lag margin under the shipped page filter plus 1 mm is 0.2 and 1.0 mm.
 
+The Smoothing column was measured again once the stage passed a tracker score a little over 1 to the layer as 1. Before,
+the rig recording's scores of up to 1.04 latched the layer off for 325 of its 3,403 tracked frames, which then showed the
+raw skeleton; the touch recording has no such score.
+
 Smoothing no longer straightens the fingers, so its sideways fraction is the provider's. Before version 2 the engine's
-default hinge cost about 1.3 mm of display error at a 30 ms lead (7.13 mm against 5.81 mm) and brought sideways bend
-to 0.4 %; that work now belongs to Constraints, which also acts after Off.
+default hinge cost about 1.3 mm of display error at a 30 ms lead (7.13 mm against 5.81 mm, both measured before scores
+over 1 reached the layer as 1) and brought sideways bend to 0.4 %; that work now belongs to Constraints, which also acts
+after Off.
 
 ## Targets that were not met
 

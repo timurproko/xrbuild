@@ -7,6 +7,11 @@ export interface CorrectionContext { provider: string; epoch: string; sequence?:
 export interface CorrectionState { state: 'off' | 'active' | 'bypassed' | 'failed'; reason: string; failures: number; status?: string; durationMs?: number }
 /** One frame's 2 ms allowance, shared by the stages that run on it: each spends what it used, the next gets what is left. */
 export interface CorrectionBudget { remainingMs(): number; spend(ms: number): void }
+/**
+ * Trackers report scores a little over 1 (up to 1.04 on the rig recording), which the capture contract refuses: three
+ * such frames in a row would latch the layer off. The module sees them as 1; the frame handed on keeps the tracker's score.
+ */
+const moduleScore = (score: number): number => Number.isFinite(score) && score > 1 ? 1 : score;
 export class HandCorrectionStage {
   state: CorrectionState = { state: 'off', reason: '', failures: 0 };
   readonly policy;
@@ -15,6 +20,12 @@ export class HandCorrectionStage {
   output: CheckedCorrectionCapture | null = null;
   raw: HandsMessage | null = null;
   private failures = 0;
+  /**
+   * Whether the current run of failures includes a failed sample. A good capture ends a run of capture failures, even
+   * when no frame was drawn between them (a busy page at startup); a run that includes a failed sample ends only at a
+   * good sample, so a module whose every sample fails still latches although each capture before it succeeds.
+   */
+  private sampleFailed = false;
   private sequence = -1;
   private capture = -Infinity;
   private owner = '';
@@ -94,7 +105,7 @@ export class HandCorrectionStage {
         hands: frame.hands.map(h => ({ id: h.id, handedness: h.handedness, keypoints: h.keypoints, observations: h.scores.map((score, j) => {
           const supported = Number.isFinite(score) && score > 0;
           const old = [...(previous.get(h.id)?.values() ?? [])].reverse().find(r => r.supported[j]);
-          return { score, supported, supportedCapturePageMs: supported ? capturePageMs : old?.at ?? null };
+          return { score: moduleScore(score), supported, supportedCapturePageMs: supported ? capturePageMs : old?.at ?? null };
         }) })) });
       for (const hand of this.input.hands) {
         const refs = this.references.get(hand.id) ?? new Map(); this.references.set(hand.id, refs);
@@ -110,7 +121,7 @@ export class HandCorrectionStage {
         return this.raw;
       }
       this.transition(true); this.output = result;
-      if (this.policy === 'pre-filter') this.failures = 0;
+      if (!this.sampleFailed) this.failures = 0;
       this.state = { state: 'active', reason: '', failures: this.failures, status: result.status, durationMs };
       return this.poseFrame(result.hands);
     } catch { this.fail(); return this.raw!; }
@@ -132,9 +143,9 @@ export class HandCorrectionStage {
       const start = this.now(), result = correctionSampleOutput(this.input, this.instance.sample(request), samplePageMs);
       this.checkHeld(result);
       if (this.overran(this.now() - start)) throw new Error('overrun');
-      this.failures = 0; this.state = { ...this.state, failures: 0 };
+      this.failures = 0; this.sampleFailed = false; this.state = { ...this.state, failures: 0 };
       return this.poseFrame(result.hands);
-    } catch { this.fail(); return null; }
+    } catch { this.sampleFailed = true; this.fail(); return null; }
   }
   /**
    * Post-filter only: one hand's joints at capture, after the SDK filter or after Smoothing. Returns the constrained
@@ -147,7 +158,7 @@ export class HandCorrectionStage {
         providerCaptureMs: this.raw?.captureTimeMs ?? capturePageMs, providerPublicationMs: this.raw?.hostTimeMs ?? capturePageMs,
         hands: [{ id: hand.id, handedness: hand.handedness, keypoints: hand.keypoints, observations: hand.scores.map(score => {
           const supported = Number.isFinite(score) && score > 0;
-          return { score: Number.isFinite(score) ? score : null, supported, supportedCapturePageMs: supported ? capturePageMs : null };
+          return { score: Number.isFinite(score) ? moduleScore(score) : null, supported, supportedCapturePageMs: supported ? capturePageMs : null };
         }) }] });
       const start = this.now(), result = correctionProcessOutput(input, this.instance.process(input));
       const durationMs = this.now() - start;
@@ -212,7 +223,7 @@ export class HandCorrectionStage {
     if (recovery || this.state.state !== 'failed') this.invokeReset(reason); this.output = null; this.input = null; this.references.clear(); this.rotations.clear(); this.constrained.clear(); this.sides.clear(); this.sequence = -1; this.capture = -Infinity;
     this.owner = ''; this.epoch = '';
     if (recovery) {
-      if (this.instance) { this.failures = 0; this.state = { state: 'off', reason: '', failures: 0 }; }
+      if (this.instance) { this.failures = 0; this.sampleFailed = false; this.state = { state: 'off', reason: '', failures: 0 }; }
     }
   }
   private retire(): void { const instance = this.instance; this.instance = null; try { instance?.dispose(); } catch { this.failures = 3; } }

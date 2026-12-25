@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { test, type TestContext } from 'node:test';
-import { execFile } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
+import { once } from 'node:events';
 import { promisify } from 'node:util';
 import { createServer } from '../src/server.ts';
 import { freePort } from '../src/host-runner.ts';
@@ -176,6 +177,24 @@ for (const kind of ['native', 'preview', 'hands']) test(`launch winning the fina
   launch.release(); await starting;
   const queued = f.server.panel.jobs.list()[0]!;
   assert.equal(queued.kind, 'update'); assert.equal((await f.finish(queued.id)).state, 'done');
+});
+
+// Bug seen on main CI: an Update queued during a run started when closing the panel stopped that run, after shutdown had
+// already cancelled jobs.
+test('closing the panel stops a running app without starting the Update queued behind it', { timeout: 90000 }, async t => {
+  const f = await serverFixture(t), runner = f.server.panel.runner;
+  await f.core.publish(); const before = f.core.head();
+  await runner.startPreview({ projectId: 'demo', projectDir: path.join(f.workspace.checkout, 'projects/demo') }, 'built', async (_url, started) => {
+    const browser = spawn(process.execPath, ['-e', 'process.stdin.resume()'], { stdio: ['pipe', 'ignore', 'ignore'], windowsHide: true });
+    await once(browser, 'spawn'); started(browser);
+    return browser;
+  });
+  const queued = await f.request('POST');
+  assert.equal(queued.status, 202); assert.equal(queued.data.queued, true);
+  await f.server.close();
+  assert.equal(runner.busy, false, 'closing stopped the app');
+  assert.deepEqual(f.server.panel.jobs.list().map(job => job.kind), []);
+  assert.equal(f.core.head(), before);
 });
 
 test('Update keeps active mutation, restart and setup guards despite the services-only recovery exception', async t => {

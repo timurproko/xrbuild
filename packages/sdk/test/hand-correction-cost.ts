@@ -7,8 +7,7 @@ import type { HandsMessage } from '../src/protocol.ts';
 import { DEFAULT_RECORDINGS } from './stability-bench.ts';
 import { readHandsRecording } from './recording.ts';
 
-// The rig recording holds tracker scores up to 1.04, which the stage's capture contract refuses (after three it latches Smoothing off), so they are clamped here to time the filter rather than the refusal.
-const rig = readHandsRecording(DEFAULT_RECORDINGS[0]).map(f => ({ ...f, hands: f.hands.map(h => ({ ...h, scores: h.scores.map(s => Math.min(1, Math.max(0, s))) })) }));
+const rig = readHandsRecording(DEFAULT_RECORDINGS[0]);
 const withHands = (count: 1 | 2): HandsMessage[] => rig.map(f => ({ ...f, hands: f.hands.length === 0 ? [] : count === 1 ? [f.hands[0]] : [f.hands[0], { ...f.hands[0], id: f.hands[0].id + 100, handedness: -f.hands[0].handedness }] }));
 
 function pass(frames: HandsMessage[]) {
