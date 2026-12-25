@@ -20,7 +20,7 @@ The maintainer integration decision accepts these scenarios:
     "A provider session no longer fails on an event line split by the transport thread's connection log line.",
     "The Controllers browser test no longer reads the bindings from before Reset when the save answers late."
   ],
-  "archiveDigest": "e618be0d6723746a88f08133bcfd3971f667e62fbd4d62380c12fa295a3e9fb6",
+  "archiveDigest": "7fc2c2166be82a24d3c7e6c2e6c5fd0ab654d5cb41ab823c0b807bd6f1cb2772",
   "specDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
   "tasksDigest": "c7c6d395e17b24ba6fef5b32ae1376d2f5538ec073db85d6fbb5ea00412be2f7",
   "evidenceDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
