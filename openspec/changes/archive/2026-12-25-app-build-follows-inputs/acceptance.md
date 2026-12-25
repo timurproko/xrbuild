@@ -18,7 +18,7 @@ The maintainer integration decision accepts these scenarios:
   "archive": "openspec/changes/archive/2026-12-25-app-build-follows-inputs/",
   "acceptanceManifest": "openspec/changes/archive/2026-12-25-app-build-follows-inputs/acceptance.md",
   "finalizedDate": "2026-12-25",
-  "specBaseSha": "258c963a613269d2a585639fe3d56bc1f36bbab5",
+  "specBaseSha": "130fade0f3bdc49e32d4e1b6336f002f7fd0777b",
   "acceptanceScenarios": [
     "Saving a launch-only setting or rewriting app.json with the same bytes keeps an app's build current.",
     "An edited source file, a changed componentLibraries setting or a changed package file makes the build out of date and is named in the reason.",
@@ -27,7 +27,7 @@ The maintainer integration decision accepts these scenarios:
     "A native plugin source rewritten with the same bytes stays current, and an edited one is outdated."
   ],
   "archiveDigest": "cfdcb87e4521a6e565052401b2ef472d3c5459c8fde0617f4e847002fdffed84",
-  "specDigest": "7f525176069c9c0c3c5e3cff29a818c6eb065976accd9c96fc281e83283aefee",
+  "specDigest": "1ec8484cd0fdf07f0637435f863c8c8ae58f697f4614eee6d6bd494ee1c7d792",
   "tasksDigest": "e3d7cdced2447664b5fe94f7980437634c2a323f8811c71dfbcd82511b28405d",
   "evidenceDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
   "knownGaps": []
