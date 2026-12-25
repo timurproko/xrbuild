@@ -140,12 +140,12 @@ change and of the default branch, alternating, at a processor load of about 10 %
 | Draw | 1 | 0.07 ms | 0.21 to 0.23 ms | 0.25 to 0.29 ms | 0.72 to 1.12 ms |
 | Draw | 2 | 0.13 to 0.15 ms | 0.37 to 0.43 ms | 0.43 to 0.58 ms | 1.08 to 1.11 ms |
 
-A two-hand capture call exceeds the 2 ms allowance in more than one frame in twenty on this PC (the default branch's P99 is at the allowance), and its mean is above the
-plan's 0.1 ms per hand target. The default branch's two runs give 0.57 to 0.62 ms mean, 1.73 to 1.92 P95 and 1.97 to 2.29 ms
-P99 for two hands, so the estimator adds 0.1 to 0.2 ms to a two-hand capture call and its P99 sits above the default
-branch's: the time goes to the shared bone-length learner (`hand-bone-lengths.ts`, a median over a 64-sample window for
-each of twenty bones on every frame) and to the vector helpers. Cutting it means changing that shared learner, which this
-change does not do; it is filed as a follow-up. The allowance and its failure latch are unchanged.
+A two-hand capture call exceeds the 2 ms allowance in more than one frame in twenty in the bench on this PC (the default branch's P99 is at the allowance), and its mean is above the
+plan's 0.1 ms per hand target. Live in Chrome, 480 two-hand frames bypassed 2, 3 and 2 frames against 3, 3 and 1 on the default branch,
+so a person drew the raw skeleton for no more frames than before. The default branch's two runs give 0.57 to 0.62 ms mean, 1.73 to 1.92 P95 and 1.97 to 2.29 ms
+P99 for two hands, so the new kernel adds 0.1 to 0.2 ms of its own work to a two-hand capture call, on top of the shared bone-length learner
+(`hand-bone-lengths.ts`, a median over a 64-sample window for each of twenty bones on every frame) that the default branch's kernel and
+Constraints also call. A cheaper learner is the planned way under the allowance; it is filed, not started. The allowance and its failure latch are unchanged.
 
 ## Constraints: measured results
 
