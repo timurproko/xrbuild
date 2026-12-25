@@ -1,5 +1,5 @@
 // Intent: Settings > Agents manages key storage and providers, a key is saved only once its provider accepts it and is
-// never kept in the page, and each app's Settings card has an AI tab that saves on change. The Agents plugin and the app's
+// never kept in the page, and each app's App card has an AI tab that saves on change. The Agents plugin and the app's
 // AI route are stood in for by a page-level stub that answers the contract's shapes; the keys below are fixtures.
 export const STUB = `(() => {
   const catalog = [

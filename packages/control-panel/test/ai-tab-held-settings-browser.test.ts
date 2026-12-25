@@ -7,9 +7,9 @@ import { HEADSET_DECLARATION } from './fixtures/headset-run-declaration.ts';
 
 const packager = { name: 'headset', label: 'Headset', target: 'webxr', needs: { built: true as const }, identityFields: [], validate: () => [], build: async () => { throw new Error('fixture: no build'); } };
 
-// The AI tab belongs with the sections the app's run entry gives. Where the platform has no entry yet (a Headset app before the
-// plugin list answers) no other section draws, and a lone AI tab would take the tab selection and overwrite the person's saved tab.
-test('a Headset app whose plugin list is pending draws no AI tab and never saves AI as the settings tab', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
+// Where the platform has no run entry yet (a Headset app before the plugin list answers) no Runtime section draws, and the
+// person's saved Runtime tab must survive the wait. The AI tab sits in the App card, so it never joins the Runtime tabs.
+test('a Headset app whose plugin list is pending keeps its saved Runtime tab, and AI never joins the Runtime tabs', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
   const f = await componentSettingsFixture(t);
   f.server.panel.packagers = { found: [{ dir: f.core, packager: packager as any, run: HEADSET_DECLARATION }], problems: [] };
   const p = await f.get();
@@ -31,9 +31,10 @@ test('a Headset app whose plugin list is pending draws no AI tab and never saves
     await until(`!!window.releasePlugins`, 'the plugin list read is held');
     await evaluate(`document.querySelector('[data-id="launcher"]')?.click()`);
     await sleep(1500);
-    assert.deepEqual(await evaluate(`({ tabs: ${tabs}, savedIsAi: localStorage.getItem('panel.appSettingsTab') === 'ai' })`), { tabs: [], savedIsAi: false }, 'the held plugin list leaves no AI tab alone and the saved tab is not AI');
+    const savedTab = `localStorage.getItem('panel.appSettingsTab')`;
+    assert.deepEqual(await evaluate(`({ tabs: ${tabs}, saved: ${savedTab} })`), { tabs: [], saved: 'controllers' }, 'the held plugin list draws no Runtime tab and keeps the saved one');
     await evaluate(`window.releasePlugins()`);
-    await until(`${tabs}.includes('ai')`, 'the AI tab appears with the platform sections');
-    assert.deepEqual(await evaluate(tabs), ['general', 'controllers', 'ai']);
+    await until(`${tabs}.includes('controllers') && !!document.querySelector('#app-section-ai')`, 'the platform sections and the App card\'s AI tab appear');
+    assert.deepEqual(await evaluate(`({ tabs: ${tabs}, saved: ${savedTab} })`), { tabs: ['general', 'controllers'], saved: 'controllers' });
   });
 });

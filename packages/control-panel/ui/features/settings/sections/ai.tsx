@@ -2,12 +2,11 @@ import { useEffect, useSyncExternalStore } from 'react';
 import type { AiAvailability, AppAiSettings } from '../../../../src/agents-contract.ts';
 import { Field, NumberInput, SelectField, Switch, packFields } from '../../../design-system/components/index.ts';
 import { APP_AI_DEFAULTS, APP_AI_LIMITS } from './ai-limits.ts';
-import { registerSection, type SectionProps } from '../registry.ts';
 
 interface AiAnswer { settings: AppAiSettings; revision: number; providers: AiAvailability['providers']; available: boolean; reason?: string }
 
 /**
- * What the AI tab knows of one app. It lives outside the tab because the Apps page makes the Settings card again on every
+ * What the AI tab knows of one app. It lives outside the tab because the Apps page makes the settings cards again on every
  * redraw: a tab made again draws this at once instead of waiting for a read. `saves` counts saves under way and `writes`
  * every save begun, so a read that overlapped a save is dropped: the save's own answer is newer.
  */
@@ -65,11 +64,11 @@ const clamp = (value: number, { min, max }: { min: number; max: number }) => Mat
 const SETTINGS_BEFORE_ANSWER: AppAiSettings = { enabled: false, provider: '', model: '', ...APP_AI_DEFAULTS };
 
 /**
- * AI: whether this app may call an AI provider, and within which limits. It loads and saves on its own: the settings are not
- * part of the portable run snapshot. Until the first answer the same controls show, disabled, with Refreshing in the dropdowns.
+ * The App card's AI tab: whether this app may call an AI provider, and within which limits. It loads and saves on its own, beside
+ * the app on this PC: no Run preset holds or applies it. Until the first answer the same controls show, disabled, with
+ * Refreshing in the dropdowns.
  */
-function Ai({ model }: SectionProps) {
-  const projectId = model.ai!.projectId;
+export function AiSettings({ projectId }: { projectId: string }) {
   const { answer, problem, saves } = useSyncExternalStore(subscribe, () => knownOf(projectId), () => NOTHING_KNOWN);
   useEffect(() => { refresh(projectId); }, [projectId]);
 
@@ -113,5 +112,3 @@ function Ai({ model }: SectionProps) {
     </div>
   );
 }
-
-registerSection({ key: 'ai', title: 'AI', when: (_features, model) => !!model.ai, Component: Ai });

@@ -92,14 +92,16 @@ test('Leaving a signed-out store that holds keys removes nothing, so it switches
   });
 });
 
-test('Each app Settings card has an AI tab that saves on change', options, async t => {
+// Intent: the AI settings belong to the app, not to the shared Runtime settings that Run presets keep and apply.
+test('Each app\'s App card has an AI tab, outside the Runtime card, that saves on change', options, async t => {
   const server = await fixture(t);
   await withBrowser(async ({ navigate, evaluate, send }) => {
     const wait = async (expression: string) => { for (let i = 0; i < 150; i++) { if (await evaluate(expression)) return; await sleep(30); } assert.fail(expression); };
     await send('Page.addScriptToEvaluateOnNewDocument', { source: STUB });
-    await send('Page.addScriptToEvaluateOnNewDocument', { source: `localStorage.setItem('panel.selected','sample');localStorage.setItem('panel.appSettingsTab','ai');` });
+    await send('Page.addScriptToEvaluateOnNewDocument', { source: `localStorage.setItem('panel.selected','sample');localStorage.setItem('panel.applicationTab','ai');` });
     await send('Emulation.setDeviceMetricsOverride', { width: 1000, height: 900, deviceScaleFactor: 1, mobile: false });
     await navigate(server.url, `!!document.querySelector('[data-ai-section]:not([aria-busy])')`);
+    assert.deepEqual(await evaluate(`['.app-settings-card', '.component-settings-card'].map(card => !!document.querySelector(card + ' [data-ai-section]'))`), [true, false], 'AI is in the App card only');
     assert.equal(await evaluate(`document.querySelector('[name="ai-enabled"]').checked`), false, 'AI is off by default');
     await evaluate(`document.querySelector('[name="ai-enabled"]').click()`);
     await wait(`window.__calls.some(c => c.action === 'ai/put')`);
@@ -120,14 +122,14 @@ test('The AI tab keeps its controls through Apps page redraws and changes only w
   await withBrowser(async ({ navigate, evaluate, send }) => {
     const wait = async (expression: string) => { for (let i = 0; i < 150; i++) { if (await evaluate(expression)) return; await sleep(30); } assert.fail(expression); };
     await send('Page.addScriptToEvaluateOnNewDocument', { source: STUB });
-    await send('Page.addScriptToEvaluateOnNewDocument', { source: `localStorage.setItem('panel.selected','sample');localStorage.setItem('panel.appSettingsTab','ai');` });
+    await send('Page.addScriptToEvaluateOnNewDocument', { source: `localStorage.setItem('panel.selected','sample');localStorage.setItem('panel.applicationTab','ai');` });
     await send('Emulation.setDeviceMetricsOverride', { width: 1000, height: 900, deviceScaleFactor: 1, mobile: false });
     await navigate(server.url, `!!document.querySelector('[data-ai-section]:not([aria-busy])')`);
-    const steady = await evaluate(`document.querySelector('#settings-section-ai').textContent`);
+    const steady = await evaluate(`document.querySelector('#app-section-ai').textContent`);
     // The host outlives every redraw: each change under it records what the AI panel showed then.
     await evaluate(`(() => {
       window.__aiSeen = [];
-      new MutationObserver(() => { window.__aiSeen.push(document.querySelector('#settings-section-ai')?.textContent ?? '(no AI panel)'); })
+      new MutationObserver(() => { window.__aiSeen.push(document.querySelector('#app-section-ai')?.textContent ?? '(no AI panel)'); })
         .observe(document.querySelector('.settings-host'), { subtree: true, childList: true, characterData: true });
     })()`);
     const redraw = async () => {
@@ -140,7 +142,7 @@ test('The AI tab keeps its controls through Apps page redraws and changes only w
     await evaluate(`window.__aiNoKey = true`);
     await redraw();
     await wait(`document.querySelector('.settings-ai-note').textContent === 'No AI provider is ready; add a key in Settings > Agents.'`);
-    const changed = await evaluate(`document.querySelector('#settings-section-ai').textContent`);
+    const changed = await evaluate(`document.querySelector('#app-section-ai').textContent`);
     const seen: string[] = await evaluate(`window.__aiSeen`);
     assert.deepEqual([...new Set(seen)], [steady, changed], 'the AI controls showed nothing else before the answer changed');
     assert.ok(seen.filter(text => text === steady).length >= 6, 'each redraw made the card again and drew the same AI controls');
@@ -154,16 +156,16 @@ test('Before its first answer the AI tab shows its controls disabled, with Refre
     const wait = async (expression: string) => { for (let i = 0; i < 150; i++) { if (await evaluate(expression)) return; await sleep(30); } assert.fail(expression); };
     await send('Page.addScriptToEvaluateOnNewDocument', { source: `window.__holdAiReads = new Promise(resolve => { window.releaseAiReads = resolve; });` });
     await send('Page.addScriptToEvaluateOnNewDocument', { source: STUB });
-    await send('Page.addScriptToEvaluateOnNewDocument', { source: `localStorage.setItem('panel.selected','sample');localStorage.setItem('panel.appSettingsTab','ai');` });
+    await send('Page.addScriptToEvaluateOnNewDocument', { source: `localStorage.setItem('panel.selected','sample');localStorage.setItem('panel.applicationTab','ai');` });
     await send('Emulation.setDeviceMetricsOverride', { width: 1000, height: 900, deviceScaleFactor: 1, mobile: false });
-    await navigate(server.url, `!!document.querySelector('#settings-section-ai')`);
+    await navigate(server.url, `!!document.querySelector('#app-section-ai')`);
     const shown = `({
-      loading: document.querySelector('#settings-section-ai').textContent.includes('Loading'),
+      loading: document.querySelector('#app-section-ai').textContent.includes('Loading'),
       allow: document.querySelector('[name="ai-enabled"]')?.disabled,
       provider: [${dropdown('ai-provider')}.textContent, ${dropdown('ai-provider')}.disabled],
       model: [${dropdown('ai-model')}.textContent, ${dropdown('ai-model')}.disabled],
-      numbers: [...document.querySelectorAll('#settings-section-ai input[type=number]')].map(input => [input.name, input.value, input.disabled]),
-      oneGroup: new Set([...document.querySelectorAll('#settings-section-ai input[type=number]')].map(input => input.closest('.xrb-compact-fields'))).size === 1 && !!document.querySelector('#settings-section-ai .xrb-compact-fields input[type=number]'),
+      numbers: [...document.querySelectorAll('#app-section-ai input[type=number]')].map(input => [input.name, input.value, input.disabled]),
+      oneGroup: new Set([...document.querySelectorAll('#app-section-ai input[type=number]')].map(input => input.closest('.xrb-compact-fields'))).size === 1 && !!document.querySelector('#app-section-ai .xrb-compact-fields input[type=number]'),
       note: document.querySelector('.settings-ai-note')?.innerHTML ?? null,
     })`;
     assert.deepEqual(await evaluate(shown), {
