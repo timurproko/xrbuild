@@ -1,7 +1,17 @@
 # Shared UI components
 
-The Design page (`/design`) is the component library: one sidebar of pages in nine groups, each page showing one component's variants and how to use it. Reuse
+The Design page (`/design`) is the component library. Its sidebar has three tabs: **Tokens** (the stylesheet's colours,
+type, spacing, radius, shadows, sizes, motion and icons), **Components** (each design-system part with its variants and
+how to use it, grouped by kind) and **Samples** (the app's own views and each distinct modal, drawn by the code the app
+runs). Every page renders the same source the app is built on, never a copy, so changing a component changes both. Reuse
 `/design-system/design-system.css` and `/design-system/design-system.js` rather than copying product-specific styles.
+
+## Build UI from the design system
+
+New UI, such as a plugin's settings, an AI tab or a headset view, is built only from the components, tokens and samples
+the Design page shows: no class names, colours, sizes or copied markup of its own. The project skill
+[`build-ui`](../.delivery/skills/build-ui/SKILL.md) holds the table of which component answers which need. When nothing
+fits, extend or add a component and its Design page in the same change (see [Add a component](#add-a-component)).
 
 ## Compact dropdown
 
@@ -172,9 +182,9 @@ before `hands.js` runs. `#hands-app` is `display: contents`, so the header and w
 - `Dialog`, `DialogHeader`, `DialogClose`: the titled header with the corner close button the ask, Hands adjust, Debug overlay, icon studio and progress dialogs share. The `<dialog>` element belongs to the page.
 - `ProgressDialog` and `ProgressStatus`: the Rebuild/Update dialog and the job progress dialog, and the status header of the setup checklists and Session closed. Buttons are always Cancel, Retry, Restart, Close. Autoclose on finish is `panel.progressAutoclose`; an older `panel.rebuildAutoclose` value is carried over once. `preparation-progress.js` and `mesh-setup-view.js` keep their own header markup (the first is served without React, the second has pinned bytes).
 - `PropertyField` and `FormField`: one renderer for a declared setting (`boolean`, `select`, `text`, `number`, `range`, `color`). A boolean is a switch that names On and Off. `surface="drawn"` is for plain markup that design-system.js finishes after it is drawn; only the design gallery's sample uses it now. A number with `rangeAttributes` draws a `NumberSlider`.
-- `Menu`, `MenuItem`, `MenuLink`, `Popover`, `SearchField`, `EmptyState` and `NameEditor`.
+- `Menu`, `MenuItem`, `MenuLink`, `Popover`, `SearchField` and `SearchBar` (the Apps sidebar's search strip), `EmptyState` and `NameEditor`.
 
-The panel has no React notification or context menu yet (`toast.js` and the context-menu handlers are scripts), so the composites have none. Each composite has its own library page (Dialog, Progress dialog, Setting field, Menu, Empty, Name editor).
+The panel has no React notification or context menu yet (`toast.js` and the context-menu handlers are scripts), so the composites have none. Each composite has its own library page (Dialog, Progress dialog, Setting field, Menu, Search, Empty, Name editor).
 
 ### Add a component
 
@@ -183,15 +193,15 @@ The panel has no React notification or context menu yet (`toast.js` and the cont
    (`design-system.js`) and write its result: a select is `.dropdown` with a hidden input and a button the design system's
    `drawDropdown` fills (call it from `useLayoutEffect`; give the button no React children), a number field is
    `.xrb-number-control` with its steppers, a tooltip is `data-xrb-tooltip-title`.
-3. Add a library page for it: a file `ui/gallery/pages/<id>.tsx` that default-exports `definePage({ description, usedIn, variants, usage })` with one tile per variant, size and state, registered by one line in `ui/gallery/pages.ts` (name it in one or two words and place it in a group).
+3. Add a library page for it: a file `ui/gallery/pages/<id>.tsx` that default-exports `definePage({ description, usedIn, variants, usage })` with one tile per variant, size and state, registered by one line in `ui/gallery/pages.ts` (name it in one or two words and place it in a Components group). Its Usage `import` names every part the page shows. `test/design-gallery-browser.test.ts` fails when an exported component has no page whose Usage imports it, or when a token the stylesheet declares is missing from the Tokens pages, and `npm run check:types` type-checks every page against the components it draws.
 
-A Blocks page shows a whole view of the app. Its frame loads a fixture in `ui/gallery/fixtures/` that draws the view with the
-call the app makes (`showWorkflowCard`, `showSettingsContent`, `showSettingsCard` with `mountControllerIsland`, the Hands
-panel's own tab and preset mounts, the real menus) and sample data, never a copy of its markup. Each fixture imports
-`memory-storage.ts` first, so the frame keeps its tabs and folds to itself instead of the panel's saved choices.
-`test/design-library-parity-browser.test.ts` reads a block in the running panel and in the fixture that stands for it and
-compares their element kinds and the styles that decide their look; a page that no longer matches the app fails it with
-the kinds only one side draws. Add a case there when a new Blocks page stands for an app view.
+A Samples page shows a whole view or a distinct modal of the app. Its frame loads a fixture in `ui/gallery/fixtures/` that
+draws the view with the call the app makes (`showWorkflowCard`, `showSettingsContent`, `showSettingsCard` with
+`mountControllerIsland`, the Hands panel's own tab and preset mounts, the real menus, `askIn`, `showErrorDialog`,
+`rebuildProgressDialog`, `KeyDialog`, `mountIconStudioDialog`) and sample data, never a copy of its markup. Each fixture
+imports `memory-storage.ts` first, so the frame keeps its tabs and folds to itself instead of the panel's saved choices.
+Add a sample only for UI that differs from every other sample; a modal that is the ask dialog with other words is a tile
+of Ask dialog, not a page.
 
 ### The workflow card
 
