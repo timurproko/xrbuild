@@ -19,7 +19,7 @@ The maintainer integration decision accepts these scenarios:
   "archive": "openspec/changes/archive/2026-12-25-design-library-same-source/",
   "acceptanceManifest": "openspec/changes/archive/2026-12-25-design-library-same-source/acceptance.md",
   "finalizedDate": "2026-12-25",
-  "specBaseSha": "28ce8edb7d1cb11c9ef5b6147fd84736353d7159",
+  "specBaseSha": "2c3ef052683cc99d1907be364d7a01fde99d8544",
   "acceptanceScenarios": [
     "Every Design library page imports the component or app view it shows; no page keeps its own copy of app markup.",
     "The Controller map sample shows the Display card with Left and Right tabs, drawn by the same Settings card the Run settings use.",
@@ -29,7 +29,7 @@ The maintainer integration decision accepts these scenarios:
     "The panel's own views draw the same markup as before the change."
   ],
   "archiveDigest": "7e00aa524ee62e7523f4f884c4e114a8e5b52f071282eda7a7987ece4f4c5b21",
-  "specDigest": "d4dfe7845371c1b35354308ec700af03e52422a767a01b1c6b6ace405671e94a",
+  "specDigest": "bb57e7bcde5b283c7c1a321bf45624d6507b3e15d119d18ddb0ba17ef58f716b",
   "tasksDigest": "fabf1caabd165be8a66493e746bac8fea13e58b5ae65a2ecf5564dc3d4eda373",
   "evidenceDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
   "knownGaps": []
