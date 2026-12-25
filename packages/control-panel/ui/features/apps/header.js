@@ -1,5 +1,5 @@
 // Apps page script: header.
-import { menuKeyboard, renderNavigationMenu, restartPanelInPlace, shouldReportNavigationError } from '../shell/navigation.js';
+import { menuKeyboard, renderNavigationMenu, requestedNavigation, restartPanelInPlace, shouldReportNavigationError } from '../shell/navigation.js';
 import { activityText, displayJobLines, failureSummary, progressText, queuedJobText } from '../../shared/job-lines.js';
 import { setProgressTitle } from '../../design-system/design-system.js';
 import { rebuildHostInPlace, updateInPlace, jobLineProgress } from '../console/rebuild-dialog.js';
@@ -10,7 +10,7 @@ import { closeMenu, placeMenu } from './menus.js';
 import { action, activity, api, report } from './api.js';
 import { allProjects, loadHost } from './loading.js';
 import { publishFromPage, refreshPackageSetup, selected, startSourceExport } from './detail.js';
-import { PUBLISHER_JOB_TEXT } from '../plugins/plugin-manager.js';
+import { PUBLISHER_JOB_TEXT, showPage } from '../plugins/plugin-manager.js';
 import { renderJobsSoon } from './debug.js';
 import { renderDetail } from './workflow.js';
 
@@ -216,8 +216,22 @@ $('#panel-menu-button').addEventListener('click', (event) => {
 $('#panel-menu').addEventListener('click',event=>{
   const item=event.target.closest('[data-navigation]');if(!item)return;const id=item.dataset.navigation;
   if(id==='rebuild'||id==='rebuild-all'||id==='restart'||id==='update')event.preventDefault();
+  const inPlace=['projects','plugins','settings'].includes(id)&&['projects','plugins','settings'].includes(state.page);
+  // Apps, Plugins and Settings are one document: switch in place. Modified clicks keep their new-tab or new-window meaning.
+  if(inPlace&&event.button===0&&!event.metaKey&&!event.ctrlKey&&!event.shiftKey&&!event.altKey&&!event.defaultPrevented){
+    event.preventDefault();closeMenu();
+    // The same section with another address (Settings filtered to one module) still reopens at the link's address.
+    if(item.href!==location.href){history.pushState(null,'',item.href);void showPage(id).catch(report);}
+    return;
+  }
   if(id==='rebuild'||id==='rebuild-all')void rebuildHost(id==='rebuild-all');else if(id==='restart')void restartPanel().catch(report);
   else if(id==='update'&&item.getAttribute('aria-disabled')!=='true')void updateBoth();
+});
+
+// Back and Forward between the in-place sections: the address says which section to show.
+addEventListener('popstate',()=>{
+  const page=requestedNavigation(location.href).page;
+  if(['projects','plugins','settings'].includes(page)&&(page!==state.page||page==='settings'))void showPage(page).catch(report);
 });
 
 $('#panel-menu').addEventListener('keydown',e=>menuKeyboard(e,$('#panel-menu'),()=>{closeMenu();$('#panel-menu-button').focus();}));
