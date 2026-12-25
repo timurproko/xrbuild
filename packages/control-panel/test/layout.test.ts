@@ -158,6 +158,21 @@ test('a section rename saves the layout after a Windows reader releases xrb-pane
   assert.deepEqual((await fs.readdir(ws)).sort(), ['projects', LAYOUT_FILE], 'no temporary layout file or lock is left behind');
 });
 
+// A section rename failed with EPERM, and the name snapped back, while a reader held app.json inside the section folder.
+test('a section rename moves its folder after a Windows reader releases a file inside it', { skip: process.platform !== 'win32' }, async t => {
+  const { ws } = await workspace(t);
+  const manifest = path.join(ws, 'projects', 'studio', 'planet', 'app.json');
+  await fs.mkdir(path.dirname(manifest), { recursive: true });
+  await fs.writeFile(manifest, JSON.stringify({ name: 'Planet', kind: 'app', entry: 'dist' }));
+  await fs.writeFile(path.join(ws, LAYOUT_FILE), JSON.stringify({ sections: [{ name: 'studio', items: ['planet'] }] }));
+  const live = await discoverProjects(ws), { revision } = await readLayout(ws, live);
+  await releaseAtFirstRename(t, { held: manifest, to: path.join(ws, 'projects', 'experiments') },
+    () => applyLayout(ws, { sections: [{ name: 'experiments', items: ['planet'], from: 'studio' }], revision }, live));
+  assert.deepEqual((await fs.readdir(path.join(ws, 'projects'))).sort(), ['experiments'], 'the folder was renamed, not copied');
+  assert.deepEqual((await discoverProjects(ws)).map((p) => [p.id, p.section]), [['planet', 'experiments']]);
+  assert.deepEqual((await readLayout(ws, await discoverProjects(ws))).sections.map((s) => s.name), ['experiments']);
+});
+
 test('the platform tab order is saved with the layout and kept by archive moves', async t => {
   assert.match(validateLayout({ sections: [], platformOrder: [1] })!, /platformOrder/);
   const { ws, project } = await workspace(t);

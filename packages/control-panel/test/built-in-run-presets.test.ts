@@ -1,0 +1,63 @@
+// Intent: the Headset Run presets menu always offers default controller presets, even in a workspace that never kept a
+// controller schema store: Default, Left-handed mirror and Trigger only are whole Run presets, read-only like other built-ins.
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import test, { type TestContext } from 'node:test';
+import { BUILT_IN_SCHEMAS } from '@app/runtime';
+import { componentSettingsFixture } from './component-settings.fixture.ts';
+
+const [DEFAULT, MIRROR, TRIGGER] = BUILT_IN_SCHEMAS;
+const LIBRARY = 'config/run/portable-presets.json';
+
+async function headset(t: TestContext) {
+  const f = await componentSettingsFixture(t), base = '/api/projects/launcher/';
+  const call = async (status: number, method: string, route: string, body?: unknown) => { const r = await f.request(method, route.startsWith('/') ? route : base + route, body); assert.equal(r.status, status, JSON.stringify(r.json)); return r.json; };
+  const slot = await call(200, 'GET', 'active-run-slot');
+  await call(200, 'PUT', 'active-run-slot', { platform: 'headset', revision: slot.revision });
+  return { ...f, ok: (method: string, route: string, body?: unknown) => call(200, method, route, body), refused: call };
+}
+
+test('Headset lists Default, Left-handed mirror and Trigger only first without any store, and Browser and Desktop list none', async t => {
+  const f = await headset(t), view = await f.ok('GET', 'portable-run');
+  assert.deepEqual(view.presets.map(({ id, name, values, builtIn }: any) => [id, name, values, builtIn]), [
+    ['builtin:default', 'Default', { controllers: DEFAULT.bindings }, true],
+    ['builtin:left-handed', 'Left-handed mirror', { controllers: MIRROR.bindings }, true],
+    ['builtin:trigger-only', 'Trigger only', { controllers: TRIGGER.bindings }, true],
+  ]);
+  assert.deepEqual(view.choice, { kind: 'custom' }, 'an app with no Run values has chosen no preset');
+  await assert.rejects(fs.stat(path.join(f.workspace, LIBRARY)), { code: 'ENOENT' }, 'listing them writes no library');
+  await assert.rejects(fs.stat(path.join(f.workspace, 'config/controllers')), { code: 'ENOENT' });
+  const own = await f.ok('PUT', '/api/portable-presets', { platform: 'headset', revision: view.libraryRevision, edit: { action: 'add', name: 'Hands only', values: { general: { inputs: ['hand'] } } } });
+  assert.deepEqual((await f.ok('GET', 'portable-run')).presets.map((preset: any) => preset.name), ['Default', 'Left-handed mirror', 'Trigger only', 'Hands only']);
+  assert.deepEqual(own.lists.headset.map((preset: any) => preset.name), ['Hands only'], 'the library file holds only the workspace\'s own');
+  for (const platform of ['desktop', 'browser']) {
+    const slot = await f.ok('GET', 'active-run-slot'); await f.ok('PUT', 'active-run-slot', { platform, revision: slot.revision });
+    assert.deepEqual((await f.ok('GET', 'portable-run')).presets, [], platform);
+  }
+});
+
+test('choosing a built-in preset sets both controllers\' bindings with the block\'s defaults and stays chosen after a reload', async t => {
+  const f = await headset(t), view = await f.ok('GET', 'portable-run');
+  const edited = await f.ok('PUT', 'portable-run', { action: 'write', platform: 'headset', revision: view.workingRevision, values: { general: { handRay: true } } });
+  const applied = await f.ok('PUT', 'portable-run', { action: 'apply', platform: 'headset', revision: edited.workingRevision, presetId: 'builtin:left-handed', libraryRevision: view.libraryRevision });
+  assert.deepEqual(applied.values, { controllers: MIRROR.bindings }, 'a whole Run choice: the earlier Hand ray value is back to its default');
+  assert.deepEqual(applied.choice, { kind: 'preset', id: 'builtin:left-handed', name: 'Left-handed mirror' });
+  assert.deepEqual((await f.ok('GET', 'portable-run')).choice, applied.choice);
+  await f.refused(404, 'PUT', 'portable-run', { action: 'apply', platform: 'headset', revision: applied.workingRevision, presetId: 'builtin:missing', libraryRevision: view.libraryRevision });
+  await f.refused(409, 'PUT', 'portable-run', { action: 'apply', platform: 'headset', revision: edited.workingRevision, presetId: 'builtin:default', libraryRevision: view.libraryRevision });
+  const reset = await f.ok('PUT', 'portable-run', { action: 'clear', platform: 'headset', revision: applied.workingRevision });
+  assert.deepEqual([reset.values, reset.choice], [{}, { kind: 'custom' }], 'Reset to defaults leaves the app\'s own mapping, which no preset names');
+});
+
+test('a built-in preset cannot be renamed, overwritten, deleted, reordered or named again, and can be duplicated', async t => {
+  const f = await headset(t), view = await f.ok('GET', 'portable-run'), revision = view.libraryRevision;
+  const edit = (change: object, at = revision) => ({ platform: 'headset', revision: at, edit: change });
+  for (const change of [{ action: 'rename', id: 'builtin:default', name: 'Mine' }, { action: 'overwrite', id: 'builtin:default', values: {} }, { action: 'delete', id: 'builtin:trigger-only' }, { action: 'reorder', order: ['builtin:default'] }])
+    assert.match((await f.refused(400, 'PUT', '/api/portable-presets', edit(change))).error, /built-in|invalid/i, JSON.stringify(change));
+  assert.match((await f.refused(400, 'PUT', '/api/portable-presets', edit({ action: 'add', name: 'Trigger only', values: {} }))).error, /already used/);
+  const copy = await f.ok('PUT', '/api/portable-presets', edit({ action: 'add', name: 'Default copy', values: { controllers: DEFAULT.bindings } }));
+  assert.match((await f.refused(400, 'PUT', '/api/portable-presets', edit({ action: 'rename', id: copy.createdId, name: 'Default' }, copy.revision))).error, /already used/);
+  assert.deepEqual((await f.ok('GET', 'portable-run')).presets.map((preset: any) => [preset.name, preset.builtIn ?? false]),
+    [['Default', true], ['Left-handed mirror', true], ['Trigger only', true], ['Default copy', false]]);
+});

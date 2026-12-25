@@ -303,14 +303,12 @@ export async function mountDebugBoard(root, { fetch: request = globalThis.fetch,
   }
   function renderLibrary() {
     library.replaceChildren();
-    // A running app changes nothing here: the list keeps the groups it has while stopped, and its rows are disabled
-    // because widgets are added while no app runs.
-    const running = !!run;
+    // A running app changes nothing here: the list keeps the groups and rows it has while stopped, and they still add widgets.
     for (const group of libraryGroups({ plugins: client.plugins, cards: preset()?.cards ?? [] })) {
       const list = h(doc, 'div', { class: 'debug-library-group' }, h(doc, 'h2', { text: group.group }));
       for (const entry of group.entries) {
-        const item = h(doc, 'button', { type: 'button', draggable: running ? 'false' : 'true', disabled: running, class: `debug-library-entry debug-widget-item${entry.available ? '' : ' unavailable'}`, 'data-topic': entry.topic, 'aria-label': `Add ${entry.title}`, 'data-no-tooltip': true, onclick: () => void editCards(cards => addWidget(cards, entry.topic)) },
-          running ? null : h(doc, 'span', { 'data-app-icon': 'grip', 'aria-hidden': 'true' }), h(doc, 'span', { text: entry.title }),
+        const item = h(doc, 'button', { type: 'button', draggable: 'true', class: `debug-library-entry debug-widget-item${entry.available ? '' : ' unavailable'}`, 'data-topic': entry.topic, 'aria-label': `Add ${entry.title}`, 'data-no-tooltip': true, onclick: () => void editCards(cards => addWidget(cards, entry.topic)) },
+          h(doc, 'span', { 'data-app-icon': 'grip', 'aria-hidden': 'true' }), h(doc, 'span', { text: entry.title }),
           entry.reason && entry.reason !== 'No app is running.' ? h(doc, 'span', { class: 'xrb-help debug-library-reason', text: entry.reason }) : null);
         item.addEventListener('dragstart', event => { incoming = entry.topic; dragged = null; event.dataTransfer?.setData('text/plain', entry.topic); if (event.dataTransfer) event.dataTransfer.effectAllowed = 'copy'; });
         item.addEventListener('dragend', () => { incoming = null; clearDrop(); });

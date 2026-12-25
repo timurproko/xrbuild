@@ -12,6 +12,7 @@ import { resolveOperationHands, type OperationHands } from './hands-presets-stat
 import { HttpError } from './http.ts';
 import type { Monitor } from './monitors.ts';
 import { admitPortablePluginBlocks, isRunPlatform, portablePluginRegistry, type PortablePluginRegistry, type UnavailablePluginBlock } from './portable-run-plugins.ts';
+import { builtInRunPresets } from './portable-run-builtins.ts';
 import { readPortableRunLibrary, readPortableRunWorkingCopy, type PortableRunAppScope, type PortableRunPreset } from './portable-run-store.ts';
 import type { PortableRunValues, PortableRunValuesByPlatform, RunPlatform } from './portable-run-values.ts';
 import { headsetInputsOf, selectionOf, type Manifest, type Project } from './projects.ts';
@@ -82,7 +83,8 @@ async function readOnce(sources: RunOperationSources, surface: RunSurface): Prom
     debug = await sources.debug();
     references.debug = debug ? { owner: debug.owner, libraryRevision: debug.libraryRevision, shortcutRevision: debug.shortcutRevision } : { owner: null };
   }
-  const known = debug ? debug.layouts.map(layout => layout.id) : null, presets = library.lists[platform] as PortableRunPreset[];
+  // The menu's list: the platform's built-in presets, then the workspace's own in their stored order.
+  const known = debug ? debug.layouts.map(layout => layout.id) : null, presets = [...builtInRunPresets(platform), ...library.lists[platform]] as PortableRunPreset[];
   const match = matchingPortablePreset(presets, values, entry?.previousPresetId, known);
   const revision = digest(['run-settings-receipt/v1', key, surface, platform, surface === 'build' ? buildChoice(manifest) : slot.revision, working.revision, library.revision, local.revision, authoredDefaults({ project, manifest }), references, binding?.targetKey ?? null]);
   return { key, project, manifest, platform, revision, slotRevision: slot.revision, workingRevision: working.revision, libraryRevision: library.revision, localRevision: local.revision, references,

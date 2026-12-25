@@ -94,6 +94,8 @@ supplied data and return data and effects. The page consumes them through thin a
 - `run-presets.js` is the one Run presets menu in the Runtime card header, over `run-settings-state.js`: choose, save,
   overwrite, delete and reset. It opts the shared `preset-menu.js` into `bound`: a row or Save dialog acts on the list it
   showed, with that list's revision, even when a newer read lands first, so a list changed elsewhere is refused.
+  The view lists the platform's built-in presets (`src/portable-run-builtins.ts`) first; the menu marks them
+  `readOnly`, so they are chosen or duplicated only, and a reorder sends only the workspace's own.
   `test/run-preset-adapters.test.ts` drives it on a page stand-in; `test/run-preset-wiring-browser.test.ts` holds a
   refresh and changes the list from a second client. `test/run-settings-view.test.ts` covers which preset is checked.
 - `run-page-model.js` turns the platform's Run declaration (its registry owner comes from the served

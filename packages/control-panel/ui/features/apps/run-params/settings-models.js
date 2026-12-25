@@ -100,7 +100,7 @@ export function appModel(p, rp, hands) {
         : { kind: 'select', select: { label: parameter.label, ...selectModel(full, values[name], { options: parameter.options.map(option => option.value), optionLabels: Object.fromEntries(parameter.options.map(option => [option.value, option.label])), raw: true }) } };
     }) };
   });
-  return { own: appOwnSections(rp), libraries, controllers: hands.length ? { running: projectRunning(p) } : null };
+  return { own: appOwnSections(rp), libraries, controllers: hands.length ? { running: projectRunning(p), hands } : null };
 }
 
 /** Hands settings belong to apps that take hand input where the platform runs the preset's hands; its readiness shows beside it. */

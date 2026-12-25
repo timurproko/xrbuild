@@ -2,8 +2,9 @@
 // PC checks: the one script for checks that need the PC with the 3D display, hand tracker and cameras
 // (docs/pc-checks.md). pc-checks.cmd beside it starts it. Every run starts an app through the local XR Build panel
 // (or, for a camera recording and its replays, the workspace's bench:hands), asks the person to move a hand, and writes
-// one log and any timeline export or recording into this folder. It changes no saved settings: Sync render with tracking,
-// Eye width, Scene detail and the camera view are switched for the current run only.
+// one log and any timeline export or recording into this folder. It leaves saved settings as it found them: Sync render
+// with tracking, Eye width, Scene detail and the camera view are switched for the current run only, and an app whose Run
+// platform is not Desktop runs on Desktop and gets its platform back when the check ends.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -167,7 +168,7 @@ async function api(port, method, route, body, timeoutMs = 120000) {
   const text = await res.text();
   let data = text;
   try { data = JSON.parse(text); } catch { data = text; }
-  if (!res.ok) throw new Error(`${method} ${route} answered ${res.status}: ${data && typeof data === 'object' && data.error ? data.error : String(text).slice(0, 300)}`);
+  if (!res.ok) throw Object.assign(new Error(`${method} ${route} answered ${res.status}: ${data && typeof data === 'object' && data.error ? data.error : String(text).slice(0, 300)}`), { status: res.status });
   return data;
 }
 
@@ -242,6 +243,8 @@ function coreVersion(core) {
 // One run of the app: start it, hold phases while sampling its status, close it and collect its logs.
 
 const HAND_STOPS = { 'needs-setup': 'needs setup', failed: 'failed' };
+const PLATFORM_NAMES = { desktop: 'Desktop', headset: 'Headset', browser: 'Browser' };
+const platformName = platform => PLATFORM_NAMES[platform] ?? String(platform);
 
 /**
  * What a check does with the hand tracking a run's status reports: measure ('ready'), wait ('wait') or stop ('stop'),
@@ -265,6 +268,9 @@ export class AppRun {
     this.epoch = null;
     this.first = null;
     this.timeline = { id: null, phase: null };
+    // While the check runs the app on Desktop in place of its saved Run platform: that platform and the slot revision the
+    // switch saved, which tells a later choice in the panel from the check's own.
+    this.platformSwitch = null;
   }
 
   note(text) { this.log.say(`[${clock()}] ${text}`); }
@@ -291,8 +297,8 @@ export class AppRun {
   async start({ handTimeline, launch }, again = false) {
     this.timeline = { id: null, phase: null };
     await this.stopAny();
-    const view = await api(this.port, 'GET', `/api/projects/${this.id}/portable-run`);
-    if (view.platform !== 'desktop') throw new Error(`${this.label}'s Run platform is ${view.platform}. Set it to Desktop in the panel, then run this again.`);
+    let view = await api(this.port, 'GET', `/api/projects/${this.id}/portable-run`);
+    if (view.platform !== 'desktop') view = await this.runOnDesktop(view);
     const body = { receipt: view.receipt, ...(handTimeline ? { handTimeline: true } : {}), ...(launch ?? {}) };
     const started = await api(this.port, 'POST', `/api/projects/${this.id}/run`, body, 600000).catch(error => {
       if (launch && /presentNextRefresh|syncRender/.test(error.message)) throw new Error('This XR Build cannot start the app with the present option yet. Use Update in the panel menu, then run this again.');
@@ -330,6 +336,52 @@ export class AppRun {
       this.note(`Restarting ${this.label} once: its hand tracking ran ${late} s after it started, and the 60-second hand timeline counts from the start.`);
       await this.stopRun();
       await this.start({ handTimeline, launch }, true);
+    }
+  }
+
+  /**
+   * Switches the app's Run platform to Desktop, as choosing Desktop under Run > Platform in the panel does, and returns
+   * the Run settings with Desktop's receipt. The panel runs only a Desktop app natively, and the person is never asked to
+   * switch a setting for a check; restorePlatform puts the platform back when the check ends.
+   */
+  async runOnDesktop(view) {
+    const from = platformName(view.platform);
+    let saved;
+    try {
+      saved = await api(this.port, 'PUT', `/api/projects/${this.id}/active-run-slot`, { platform: 'desktop', revision: view.slotRevision });
+    } catch (error) {
+      throw new Error(`${this.label}'s Run platform is ${from}, and XR Build did not let the check switch it to Desktop (${error.message}). Set it to Desktop in the panel, then run this again.`);
+    }
+    this.platformSwitch = { platform: view.platform, revision: saved.revision };
+    this.note(`${this.label}'s Run platform is ${from}. The check runs it on Desktop and puts ${from} back when it ends.`);
+    const now = await api(this.port, 'GET', `/api/projects/${this.id}/portable-run`);
+    if (now.platform !== 'desktop') throw new Error(`${this.label}'s Run platform is ${platformName(now.platform)} after the check switched it to Desktop. Set it to Desktop in the panel, then run this again.`);
+    return now;
+  }
+
+  /**
+   * Puts back the Run platform runOnDesktop switched, unless someone chose a platform in the panel meanwhile, which stays.
+   * Resolves to the line the window should end with when the person has to put it back, else null.
+   */
+  async restorePlatform(timeoutMs) {
+    const was = this.platformSwitch;
+    if (!was) return null;
+    this.platformSwitch = null;
+    const name = platformName(was.platform), route = `/api/projects/${this.id}/active-run-slot`;
+    try {
+      await api(this.port, 'PUT', route, { platform: was.platform, revision: was.revision }, timeoutMs);
+      this.note(`Put ${this.label}'s Run platform back to ${name}.`);
+      return null;
+    } catch (error) {
+      // The panel refuses a save over a revision other than its own: the platform was chosen again since the switch.
+      const chosen = error.status === 409 ? await api(this.port, 'GET', route, undefined, timeoutMs).catch(() => null) : null;
+      if (chosen) {
+        this.note(`${this.label}'s Run platform was changed in the panel during the check, so the check left it at ${platformName(chosen.platform)}.`);
+        return null;
+      }
+      const line = `The check could not put ${this.label}'s Run platform back to ${name} (${error.message}). Set it to ${name} in the panel.`;
+      this.note(line);
+      return line;
     }
   }
 
@@ -1582,6 +1634,7 @@ function folderSize(folder) {
   return { files, bytes };
 }
 
+const INTERRUPTS = ['SIGINT', 'SIGHUP', 'SIGBREAK'];
 const STEP_COUNTS = { hands: 5, delay: 5, sync: 6, record: 5, eyewidth: 7, turn: 7, tune: 7, scene: 6, cameraview: 6, present: 7 };
 const LINE = '-'.repeat(72);
 
@@ -1601,9 +1654,17 @@ export async function runCheck(options) {
   log.record(`Started ${startedAt.toString()}`);
   log.record(`Computer ${os.hostname()} | Windows ${os.release()} | Node.js ${process.version}`);
   log.say(`Log file: ${options.logFile}`);
-  log.say('The check changes no saved settings.');
+  log.say('The check leaves your saved settings as it found them.');
 
   let run = null, outcome = null, failure = null;
+  // Ctrl+C or closing the window ends the check where it is, but a Run platform the check switched is put back first.
+  // Windows ends the process about 10 s after its window closes, so the panel gets 5 s to answer, and the window, which
+  // may be gone, is not written to before that.
+  const interrupted = signal => {
+    log.record(`\n[${clock()}] The check was interrupted (${signal}).`);
+    (run?.restorePlatform(5000) ?? Promise.resolve(null)).finally(() => process.exit(1));
+  };
+  for (const signal of INTERRUPTS) process.on(signal, interrupted);
   try {
     step('finding the XR Build control panel');
     const needApp = !['record', 'turn', 'tune'].includes(check.id);
@@ -1620,6 +1681,8 @@ export async function runCheck(options) {
   }
   step(run?.started ? `closing ${run.label} and reading its logs. You can stop moving.` : 'reading the logs');
   const logs = run ? await run.close() : { panelLines: [], hostLines: null };
+  const putBack = run ? await run.restorePlatform() : null;
+  for (const signal of INTERRUPTS) process.off(signal, interrupted);
   step('results');
   log.say(LINE);
   if (failure) log.say(`Stopped: ${failure.message}`);
@@ -1640,8 +1703,13 @@ export async function runCheck(options) {
   } else log.record('host.log: not found');
   log.record('');
   const files = [options.logFile, ...(outcome?.files ?? [])];
-  log.say(failure ? `[${clock()}] The check stopped. Send this file to the agent; it says why:` : `[${clock()}] Finished. Send ${files.length > 1 ? 'these files' : 'this file'} to the agent:`);
+  // A stop ends the window with its reason, in front of the person until they press Enter (see showFiles).
+  if (failure) {
+    log.say(`[${clock()}] The check stopped: ${failure.message}`);
+    log.say('Send this file to the agent; it keeps everything up to the stop:');
+  } else log.say(`[${clock()}] Finished. Send ${files.length > 1 ? 'these files' : 'this file'} to the agent:`);
   for (const file of files) log.say(`  ${file}`);
+  if (putBack) log.say(putBack);
   // The last lines of the log, so a reader finds the answer without scrolling past the host log.
   for (const line of outcome?.closing ?? []) log.record(line);
   if (failure) throw Object.assign(failure, { logged: true, files });
@@ -1685,8 +1753,16 @@ async function chooseFromMenu(argv) {
   } finally { rl.close(); }
 }
 
-function showFiles(files) {
+/**
+ * Opens Explorer with the log selected. After a stop it waits for Enter first: Explorer opens in front of the window, and
+ * a window behind Explorer, waiting with the reason, looked as if it had closed.
+ */
+async function showFiles(files, { stopped = false } = {}) {
   if (process.env.XRB_PC_CHECKS_UNATTENDED === '1' || process.platform !== 'win32') return;
+  if (stopped && interactive()) {
+    const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
+    try { await rl.question('\nPress Enter to open the folder with this file. '); } finally { rl.close(); }
+  }
   spawn('explorer.exe', [`/select,"${files[0]}"`], { detached: true, stdio: 'ignore', windowsVerbatimArguments: true }).unref();
 }
 
@@ -1707,11 +1783,11 @@ async function main(argv) {
   }
   try {
     const files = await runCheck(options);
-    showFiles(files);
+    await showFiles(files);
     return 0;
   } catch (error) {
     if (!error.logged) { console.error(`Stopped: ${error.message}`); return 1; }
-    showFiles(error.files);
+    await showFiles(error.files, { stopped: true });
     return 1;
   }
 }

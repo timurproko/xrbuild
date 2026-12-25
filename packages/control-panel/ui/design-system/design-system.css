@@ -643,6 +643,9 @@ a.xrb-path:hover, a.xrb-path:focus-visible { color: var(--xrb-interactive); text
 .xrb-preset-edit { position: relative; display: flex; align-items: center; min-width: 0; box-sizing: border-box; padding: var(--xrb-space-4) var(--xrb-space-6); }
 .xrb-preset-grip { display: inline-flex; flex: none; color: var(--xrb-text-secondary); opacity: var(--xrb-opacity-disabled); }
 .xrb-preset-menu [data-preset-id] { cursor: grab; }
+/* A preset that cannot be dragged keeps its grip's room, so labels stay aligned, without the grip or the grab cursor. */
+.xrb-preset-menu [data-preset-id][draggable="false"] { cursor: pointer; }
+.xrb-preset-menu [draggable="false"] .xrb-preset-grip { visibility: hidden; }
 .xrb-preset-menu [data-dragging] { opacity: var(--xrb-opacity-disabled); }
 .xrb-preset-menu [data-drop=before] { box-shadow: var(--xrb-shadow-drop-top); }
 .xrb-preset-menu [data-drop=after] { box-shadow: var(--xrb-shadow-drop-bottom); }
@@ -1143,6 +1146,17 @@ html[data-panel-away] [data-away-disabled] { opacity: var(--xrb-opacity-disabled
 .xrb-console-count { color: var(--xrb-interactive); font-size: var(--xrb-font-size-2xs); font-weight: var(--xrb-font-weight-bold); line-height: var(--xrb-line-height-none); align-self: center; position: relative; top: var(--xrb-space-1); font-variant-numeric: tabular-nums; }
 .xrb-console-alert { width: 7px; height: 7px; border-radius: var(--xrb-radius-round); background: var(--xrb-error); align-self: center; position: relative; top: var(--xrb-space-1); }
 .xrb-console-count[hidden], .xrb-console-alert[hidden] { display: none; }
+/* Secondary tabs (SecondaryTabs): a small switch between the views of one section, such as Left and Right, drawn like the
+   console tabs above: muted labels, the chosen one on a subtle filled pill, hover and keyboard focus a soft fill, no
+   underline (a shared indicator mounted on a plain-markup strip stays hidden). */
+.xrb-secondary-tabs { display: flex; flex-wrap: wrap; align-items: center; gap: var(--xrb-space-4); min-width: 0; }
+.xrb-secondary-tabs > .xrb-tab-indicator { display: none; }
+.xrb-secondary-tab { display: inline-flex; align-items: center; height: 24px; padding: 0 var(--xrb-space-8); border: 0; border-radius: var(--xrb-radius-md); background: transparent; color: var(--xrb-text-secondary); font: inherit; font-size: var(--xrb-font-size-sm); font-weight: var(--xrb-font-weight-semibold); white-space: nowrap; cursor: pointer; }
+/* button.… :not(:disabled) outranks the shared button hover and active tints, so the fills stay neutral. */
+button.xrb-secondary-tab:is(:hover, :focus-visible):not(:disabled) { outline: none; box-shadow: none; background: var(--xrb-surface-subtle); color: var(--xrb-text-primary); }
+.xrb-secondary-tab[aria-selected="true"] { background: var(--xrb-surface-subtle); color: var(--xrb-text-primary); }
+button.xrb-secondary-tab[aria-selected="true"]:is(:hover, :focus-visible):not(:disabled) { background: color-mix(in srgb, var(--xrb-text-primary) 12%, var(--xrb-surface-raised)); }
+.xrb-secondary-tab:disabled { cursor: default; background: transparent; color: var(--xrb-text-secondary); }
 
 /* The console drawer: full width above the status bar, its height dragged at the top edge (kept between 160px and 70%
    of the window). It covers the page rather than pushing it; the page can scroll its last content clear of it. */

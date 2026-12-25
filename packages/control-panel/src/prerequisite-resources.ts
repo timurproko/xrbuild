@@ -259,7 +259,13 @@ export const AUDITED_SETUP_RESOURCES = Object.freeze({
   // Re-pinned (shared hover): design-system.css adds one --xrb-hover-line token to each theme block and uses it for every
   // control and menu hover border, in place of the stronger --xrb-border-hover (2727 -> 2734 markers: one --xrb-shadow-hover-ring token and the base --xrb-hover-line, which every theme reads;
   // the hover rules that now read it). No visible text, imports or URLs; setup draws no hover states from these rules.
-  'design-system.css': ['16b719accf1d26ae83798673c437f22f829dd48e21595d5102a34933db106e68', 2734, '854ae3626c6829d7d1f2cbaa978b8e445ddab4d933b2d50baba1030218265de0'],
+  // Re-pinned (secondary tabs): design-system.css adds the .xrb-secondary-tabs strip and its .xrb-secondary-tab buttons, drawn
+  // like the console tabs, and hides the drag grip of a preset menu row that cannot be dragged (2734 -> 2758 markers: the new
+  // .xrb-secondary-tabs (2) and .xrb-secondary-tab (5) classes, the existing .xrb-tab-indicator, .xrb-preset-menu (2) and
+  // .xrb-preset-grip classes, and the existing --xrb-space-4, --xrb-space-8, --xrb-radius-md, --xrb-text-secondary (2),
+  // --xrb-font-size-sm, --xrb-font-weight-semibold, --xrb-surface-subtle (2), --xrb-text-primary (3) and --xrb-surface-raised
+  // tokens). No visible text, imports or URLs; setup draws no secondary tabs or preset menu.
+  'design-system.css': ['7e7cda3d550823c722151b9c2a7f8d58bd3fb3493a8407606268c6141e927801', 2758, '990a6057fe123494ac627441ccd836e301a643ada643378393e53e47597bae8d'],
   // Settings tab alignment, drag cursors and the first Application heading change only panel rules. Setup has neither card;
   // the two added markers are the existing .xrb-tab-dragging class (89 -> 91), with no visible text, imports or URLs added.
   // The App slider row uses three columns only when a unit readout follows the slider, which drops its number-width minimum.

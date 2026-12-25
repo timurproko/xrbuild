@@ -1,5 +1,6 @@
 // Intent: Headset's whole first settings block, Controllers included, is one Run preset system, and the controller presets a
-// workspace kept before stay choices of it: they are copied once into its Headset Run presets.
+// workspace kept before stay choices of it: they are copied once into its Headset Run presets. The shipped schemas are
+// built-in Headset Run presets already, so they are not copied, and their names stay theirs.
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -12,6 +13,7 @@ import { mutatePortableRunLibrary, readPortableRunLibrary } from '../src/portabl
 const RECORD = 'config/run/controller-presets-copied.json';
 const SAVED = { id: 'c-00000000-0000-4000-8000-000000000002', name: 'Fire on A', basedOn: 'default', bindings: { left: { trigger: 'press' }, right: { trigger: 'press', 'button-a': 'fire' } } };
 const OWN = { id: 'c-00000000-0000-4000-8000-000000000003', name: 'Custom', owner: 'sample', bindings: { left: {}, right: { trigger: 'fire' } } };
+const GRAB = { id: 'c-00000000-0000-4000-8000-000000000004', name: 'Grab both', basedOn: 'default', bindings: { left: { trigger: 'grab' }, right: { trigger: 'grab' } } };
 const [DEFAULT, MIRROR, TRIGGER] = BUILT_IN_SCHEMAS;
 
 async function fixture(t: TestContext, schemas?: object[]) {
@@ -26,19 +28,18 @@ async function fixture(t: TestContext, schemas?: object[]) {
   return { core, workspace, headset, add, copy: () => copyControllerSchemasToRunPresets(core, workspace) };
 }
 
-test('each listed controller preset becomes a Headset Run preset once; an app\'s own Custom and an equal preset are not copied', async t => {
-  const f = await fixture(t, [DEFAULT, MIRROR, TRIGGER, SAVED, OWN]);
+test('each listed controller preset becomes a Headset Run preset once; a shipped one, an app\'s own Custom and an equal preset are not copied', async t => {
+  // The workspace's Trigger only was edited before the change: its bindings are no longer the shipped ones.
+  const edited = { ...TRIGGER, bindings: { left: { trigger: 'grab' }, right: {} } };
+  const f = await fixture(t, [DEFAULT, MIRROR, edited, SAVED, GRAB, OWN]);
   const display = { general: { inputs: ['hand'] } };
   await f.add('Hands only', display);
-  await f.add('Trigger only', { controllers: { left: { trigger: 'grab' }, right: {} } });
-  await f.add('Mine', { controllers: DEFAULT.bindings });
-  assert.deepEqual(await f.copy(), ['Left-handed mirror', 'Trigger only 2', 'Fire on A']);
+  await f.add('Mine', { controllers: GRAB.bindings });
+  assert.deepEqual(await f.copy(), ['Trigger only 2', 'Fire on A']);
   assert.deepEqual((await f.headset()).map(({ name, values }) => [name, values]), [
     ['Hands only', display],
-    ['Trigger only', { controllers: { left: { trigger: 'grab' }, right: {} } }],
-    ['Mine', { controllers: DEFAULT.bindings }],
-    ['Left-handed mirror', { controllers: MIRROR.bindings }],
-    ['Trigger only 2', { controllers: TRIGGER.bindings }],
+    ['Mine', { controllers: GRAB.bindings }],
+    ['Trigger only 2', { controllers: edited.bindings }],
     ['Fire on A', { controllers: SAVED.bindings }],
   ]);
   const copied = (await f.headset()).find(preset => preset.name === 'Fire on A')!;

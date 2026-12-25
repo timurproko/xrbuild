@@ -12,6 +12,12 @@ Three presets ship with the runtime (`BUILT_IN_SCHEMAS` in `packages/runtime/src
 lists them, and the panel reads them without writing. A person saves a binding choice as a Headset Run preset, not into
 this store.
 
+They are also built-in **Headset Run presets** (`src/portable-run-builtins.ts`): the Headset Run presets menu lists
+Default, Left-handed mirror and Trigger only first in every workspace, with or without a store. Each carries only that
+schema's bindings, so choosing one sets both controllers and returns the block's other values to their defaults. They
+are read-only: choose one or **Duplicate** it to make your own; they cannot be renamed, deleted, dragged or
+overwritten, no preset can take their names, and they are never written to `config/run/portable-presets.json`.
+
 | Id | Name | Left hand | Right hand |
 | --- | --- | --- | --- |
 | `default` | Default | trigger press, squeeze grab, stick up/down moves the panel nearer or farther, stick press recenters the panel | trigger press, squeeze grab, stick up/right steps the value up, down/left steps it down |
@@ -37,8 +43,9 @@ schema's `bindings` shape, beside the app's other Headset values:
 - A value with one hand only, an input the hand lacks or the right system button is refused, as in a schema. Browser
   and Desktop values have no `controllers`.
 - The first panel start after this arrived copies each schema of the workspace store into the Headset Run presets once,
-  named after it: the shipped three and saved presets, but not an app's own Custom mapping, and not a schema whose
-  bindings a Headset preset already carries. A taken name gets a number. `config/run/controller-presets-copied.json`
+  named after it: saved presets, but not the shipped three (built-in Headset Run presets already), not an app's own
+  Custom mapping, and not a schema whose bindings a Headset preset already carries. A name any listed preset uses gets
+  a number. `config/run/controller-presets-copied.json`
   records the copy, so a copied preset you delete is not added again. A workspace without a store copies nothing.
 
 ## The workspace store
@@ -125,8 +132,9 @@ the Headset inputs; folded, it is one of the block's tabs:
   the bindings. Schemas and rendering dependencies load alongside project data before Settings first renders; cold
   startup uses the normal page loader, not a separate controller-loading part. A failed schema read shows a local error
   without hiding the project list.
-- **Left** and **Right** are small groups of the Controllers part, shown together in both the expanded and the compact
-  view; there are no separate LEFT or RIGHT tabs. Each has a drawing with a field per input, listing None first and
+- **Left** and **Right** are secondary tabs of the Controllers part, in both the expanded and the compact view: one
+  controller shows at a time, and this browser keeps the one you chose. A platform that declares one side shows that
+  side with its name and no tabs. Each side has a drawing with a field per input, listing None first and
   then only the choices that fit that input (button or axis) and this app's own actions; an edit saves to the app's
   Headset Run settings at once. If you open another input's menu during the first save, you can finish that choice
   without reopening the menu.
