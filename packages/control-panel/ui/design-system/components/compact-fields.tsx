@@ -5,11 +5,11 @@ import { join } from './types.ts';
 export interface GridField { key: Key; compact: boolean; node: ReactNode }
 
 /**
- * Two or three compact fields sharing one column of a field grid (`.settings-grid`, `.xrb-field-grid`) in equal cells.
+ * Two or three compact fields sharing one column of a field grid (`.settings-grid`, `.ds-field-grid`) in equal cells.
  * A column too narrow for all of them wraps the last onto the next line.
  */
 export function CompactFields({ className, children, ...rest }: HTMLAttributes<HTMLDivElement>) {
-  return <div className={join('xrb-compact-fields', className)} {...rest}>{children}</div>;
+  return <div className={join('ds-compact-fields', className)} {...rest}>{children}</div>;
 }
 
 /** How many fields each column holds for a run of `count` compact fields: as few columns as hold three each, filled evenly. */

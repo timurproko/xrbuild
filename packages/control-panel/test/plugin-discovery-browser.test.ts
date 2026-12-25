@@ -11,7 +11,7 @@ import { BROWSER_STARTUP_MS } from './browser-launch.ts';
 const options = { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60_000 };
 const polled = `performance.getEntriesByName(location.origin+'/api/plugins/discovery').length > 0`;
 const noProgress = `!window.__checkingPlugins && !document.querySelector('[data-plugin-discovery]')`;
-const noErrorModal = `!window.__discoveryErrorModal && !document.querySelector('#ask[open], [data-xrb-error-dialog][open]')`;
+const noErrorModal = `!window.__discoveryErrorModal && !document.querySelector('#ask[open], [data-ds-error-dialog][open]')`;
 const projectsVisible = (name: string) => `(() => {
   const dashboard = document.querySelector('#dashboard');
   return !!dashboard && !dashboard.hidden && !dashboard.inert && getComputedStyle(dashboard).visibility === 'visible'
@@ -44,7 +44,7 @@ const watchNotices = `new MutationObserver(records => {
       if (/checking plugins/i.test(node.textContent ?? '')) window.__checkingPlugins = true;
     }
   }
-  if (document.querySelector('[data-xrb-error-dialog][open] [data-error-title]')?.textContent === 'Something went wrong') window.__discoveryErrorModal = true;
+  if (document.querySelector('[data-ds-error-dialog][open] [data-error-title]')?.textContent === 'Something went wrong') window.__discoveryErrorModal = true;
 }).observe(document, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['open'] });`;
 
 // Neither an SSE event nor a job ending is needed for the automatic refresh.
@@ -65,7 +65,7 @@ test('Apps loads during a slow plugin scan and refreshes in place when it settle
       assert.equal(await evaluate(`${noProgress} && ${noErrorModal}`), true);
       assert.equal(build.state, 'running');
       await evaluate(`window.__sameDocument = true; document.querySelector('[data-console-item="jobs"]').click()`);
-      await until(evaluate, `!document.querySelector('#xrb-console').hidden && document.querySelector('#jobs').textContent.includes('build and package')`);
+      await until(evaluate, `!document.querySelector('#ds-console').hidden && document.querySelector('#jobs').textContent.includes('build and package')`);
       await app.rename('Refreshed project');
       assert.equal(await evaluate(projectsVisible('Sample project')), true);
       finish.resolve();

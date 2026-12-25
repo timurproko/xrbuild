@@ -1,6 +1,6 @@
 import { definePage } from '../library.ts';
 
-const box = (name: string) => <div className="design-swatch-box" style={{ boxShadow: `var(--xrb-shadow-${name})` }}><code>--xrb-shadow-{name}</code></div>;
+const box = (name: string) => <div className="design-swatch-box" style={{ boxShadow: `var(--ds-shadow-${name})` }}><code>--ds-shadow-{name}</code></div>;
 
 export default definePage({
   description: 'Depth for menus, dialogs and drawers, and the inset and pressed looks of controls.',
@@ -14,7 +14,7 @@ export default definePage({
   ],
   usage: {
     import: "@import '/design-system/design-system.css';",
-    code: '.menu { box-shadow: var(--xrb-shadow-popover); }',
+    code: '.menu { box-shadow: var(--ds-shadow-popover); }',
     live: box('popover'),
   },
 });

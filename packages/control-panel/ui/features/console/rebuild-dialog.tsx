@@ -3,7 +3,7 @@
 import { drawInto } from '../../shared/draw.tsx';
 import { ProgressDialog, type AutocloseStorage, type ProgressParts } from '../../design-system/composites/index.ts';
 
-const part = (name: string) => ({ [`data-xrb-rebuild-${name}`]: '' });
+const part = (name: string) => ({ [`data-ds-rebuild-${name}`]: '' });
 
 export function drawRebuildDialog(dialog: HTMLElement, idPrefix: string, storage: AutocloseStorage = null) {
   const parts: ProgressParts = {

@@ -38,7 +38,7 @@ function findLiterals(file: string, css: string): Literal[] {
       const bare = withoutCalc(withoutVars(value));
       if (COLOR.test(value)) report('colour');
       if (/radius/.test(property) && LENGTH.test(bare)) report('radius');
-      if (property === 'box-shadow' && !/^(?:none|inherit|initial|unset)$/.test(value) && !/^var\(--xrb-shadow-[\w-]+\)(?:\s*,\s*var\(--xrb-shadow-[\w-]+\))*$/.test(value)) report('shadow');
+      if (property === 'box-shadow' && !/^(?:none|inherit|initial|unset)$/.test(value) && !/^var\(--ds-shadow-[\w-]+\)(?:\s*,\s*var\(--ds-shadow-[\w-]+\))*$/.test(value)) report('shadow');
       if (property === 'z-index' && /\d/.test(bare)) report('z-index');
       if (/^(?:transition|animation)(?:-duration|-delay)?$/.test(property) && TIME.test(bare) && !/(?<![\w.-])0s\b/.test(bare)) report('duration');
       if (property === 'font-size' && LENGTH.test(bare)) report('font size');
@@ -67,15 +67,15 @@ test('the guard names each kind of literal a new rule could add', () => {
   assert.deepEqual(rule('background: rgb(0 0 0 / .5)'), ['colour']);
   assert.deepEqual(rule('border-radius: 6px'), ['radius']);
   assert.deepEqual(rule('box-shadow: 0 6px 18px rgba(0,0,0,.3)'), ['colour', 'shadow']);
-  assert.deepEqual(rule('box-shadow: 0 2px 4px var(--xrb-text-primary)'), ['shadow']);
+  assert.deepEqual(rule('box-shadow: 0 2px 4px var(--ds-text-primary)'), ['shadow']);
   assert.deepEqual(rule('z-index: 40'), ['z-index']);
   assert.deepEqual(rule('transition: opacity .15s'), ['duration']);
   assert.deepEqual(rule('animation: spin 1s linear infinite'), ['duration']);
   assert.deepEqual(rule('font-size: .9rem'), ['font size']);
   assert.deepEqual(rule('font: 600 13px var(--font-sans)'), ['font size']);
   // Tokens, keywords and derived values stay legal.
-  assert.deepEqual(rule('color: var(--xrb-text-primary); border-radius: var(--xrb-radius-md); box-shadow: var(--xrb-shadow-overlay); z-index: var(--xrb-z-menu); transition: opacity var(--xrb-duration-fast) ease; font-size: var(--xrb-font-size-sm); border-radius: 0; box-shadow: none; z-index: auto; font-size: calc(var(--xrb-font-size-sm) * 1.1)'), []);
-  assert.deepEqual(findLiterals('sample.css', ':root { --xrb-surface-page: #f4f6f9; --xrb-radius-md: 6px; --xrb-z-menu: 50 }'), []);
+  assert.deepEqual(rule('color: var(--ds-text-primary); border-radius: var(--ds-radius-md); box-shadow: var(--ds-shadow-overlay); z-index: var(--ds-z-menu); transition: opacity var(--ds-duration-fast) ease; font-size: var(--ds-font-size-sm); border-radius: 0; box-shadow: none; z-index: auto; font-size: calc(var(--ds-font-size-sm) * 1.1)'), []);
+  assert.deepEqual(findLiterals('sample.css', ':root { --ds-surface-page: #f4f6f9; --ds-radius-md: 6px; --ds-z-menu: 50 }'), []);
   assert.deepEqual(findLiterals('sample.css', '.card { --local: #f4f6f9 }').map(o => o.kind), ['colour']);
   assert.deepEqual(findLiterals('sample.css', '@media (max-width: 800px) { .card { border-radius: 6px } }').map(o => o.kind), ['radius']);
 });
@@ -87,26 +87,26 @@ test('the three tiers exist and a theme maps only semantic tokens', () => {
   const names = [...dark.matchAll(/(--[\w-]+)\s*:\s*([^;]+);/g)];
   assert.ok(names.length > 20, 'the dark theme maps the semantic tokens');
   for (const [, name, value] of names) {
-    assert.match(name, /^--xrb-/, `${name} is a semantic token, not an alias`);
-    assert.ok(/^var\(--xrb-[\w-]+\)$/.test(value.trim()) || name.includes('glyph'), `${name} maps a primitive instead of holding a literal`);
+    assert.match(name, /^--ds-/, `${name} is a semantic token, not an alias`);
+    assert.ok(/^var\(--ds-[\w-]+\)$/.test(value.trim()) || name.includes('glyph'), `${name} maps a primitive instead of holding a literal`);
   }
   // Aliases hold no value of their own.
   const aliases = /Aliases: [^\n]*\n:root, :host \{([^}]*)\}/.exec(system)?.[1] ?? '';
   const pairs = [...aliases.matchAll(/(--[\w-]+)\s*:\s*([^;]+);/g)];
   assert.ok(pairs.some(([, name]) => name === '--bg') && pairs.some(([, name]) => name === '--accent'));
-  for (const [, name, value] of pairs) assert.match(value.trim(), /^var\(--xrb-[\w-]+\)$/, `${name} aliases a semantic token`);
+  for (const [, name, value] of pairs) assert.match(value.trim(), /^var\(--ds-[\w-]+\)$/, `${name} aliases a semantic token`);
 });
 
 test('every token definition and every fallback-less read in a rule resolves to a declared token, in light and dark', () => {
   const { light, dark } = themeBlocks();
   const darkTheme = new Map([...light, ...dark]);
   for (const name of light.keys()) { resolveToken(name, light, light); resolveToken(name, darkTheme, light); }
-  const declared = new Set(PANEL_STYLESHEETS.flatMap(file => [...readFileSync(new URL(file, ui), 'utf8').matchAll(/(--xrb-[\w-]+)\s*:/g)].map(m => m[1])));
+  const declared = new Set(PANEL_STYLESHEETS.flatMap(file => [...readFileSync(new URL(file, ui), 'utf8').matchAll(/(--ds-[\w-]+)\s*:/g)].map(m => m[1])));
   for (const file of PANEL_STYLESHEETS) {
     const css = readFileSync(new URL(file, ui), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
-    for (const [, name] of css.matchAll(/var\((--xrb-[\w-]+)\)/g)) assert.ok(declared.has(name), `${file} reads ${name}, which no stylesheet declares`);
+    for (const [, name] of css.matchAll(/var\((--ds-[\w-]+)\)/g)) assert.ok(declared.has(name), `${file} reads ${name}, which no stylesheet declares`);
   }
-  assert.match(resolveToken('--xrb-gradient-hue', light, light), /^linear-gradient\(to right, #f00,/);
+  assert.match(resolveToken('--ds-gradient-hue', light, light), /^linear-gradient\(to right, #f00,/);
 });
 
 test('System mirrors Dark, and the old names keep the values they had before the tiers', () => {

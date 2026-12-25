@@ -16,7 +16,7 @@ test('a tab action added or grown after mount makes the tabs compact instead of 
   await new Promise<void>(r => server.server.listen(port, '127.0.0.1', r));
   try {
     await withBrowser(async ({ navigate, evaluate }) => {
-      await navigate(server.url, `document.querySelectorAll('.nav-tabs .xrb-tab').length >= 2`);
+      await navigate(server.url, `document.querySelectorAll('.nav-tabs .ds-tab').length >= 2`);
       const until = async (expression: string) => { for (let i = 0; i < 50; i++) { if (await evaluate(expression)) return; await sleep(100); } assert.fail(expression); };
       // Four labelled tabs exactly fill the bar; the action arrives after mount, as the preset menu does.
       // The bar is the one the page draws: the Hands tab strip component, not a hand-built stand-in.
@@ -33,8 +33,8 @@ test('a tab action added or grown after mount makes the tabs compact instead of 
         return { icons: 'iconTabs' in bar.dataset, inside: !a || a.right <= b.right + 0.5 }; })()`;
       await sleep(200);
       assert.deepEqual(await evaluate(state), { icons: false, inside: true }, 'labels stay while everything fits');
-      await evaluate(`{ const slot = document.createElement('span'); slot.className = 'hands-tab-action xrb-tab-action'; document.querySelector('#proof-bar').append(slot);
-        setTimeout(() => { slot.innerHTML = '<button type="button" class="xrb-icon-button" aria-label="Presets" data-no-tooltip>P</button>'; }, 150); }`);
+      await evaluate(`{ const slot = document.createElement('span'); slot.className = 'hands-tab-action ds-tab-action'; document.querySelector('#proof-bar').append(slot);
+        setTimeout(() => { slot.innerHTML = '<button type="button" class="ds-icon-button" aria-label="Presets" data-no-tooltip>P</button>'; }, 150); }`);
       await until(`document.querySelector('#proof-bar .hands-tab-action button') && 'iconTabs' in document.querySelector('#proof-bar').dataset`);
       assert.deepEqual(await evaluate(state), { icons: true, inside: true }, 'the action stays inside the bar and tabs become icons');
     });

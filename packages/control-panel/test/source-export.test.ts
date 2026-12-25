@@ -301,7 +301,7 @@ test('source producer includes only selected native payloads and refuses binary 
   const tree = await prepareSourceDelivery({ ...f.options, native }, f.folder);
   assert.ok(tree.files['native/app-host.exe']); assert.ok(tree.files['native/plugins/tracker/app_tracker.dll']);
   assert.ok(!Object.keys(tree.files).some(name => /pdb|runtime.json|^app\//.test(name)));
-  await fs.writeFile(path.join(runtimeDir, 'app-host.exe'), Buffer.from('binary containing xrb-marker', 'utf16le'));
+  await fs.writeFile(path.join(runtimeDir, 'app-host.exe'), Buffer.from('binary containing ds-marker', 'utf16le'));
   await assert.rejects(prepareSourceDelivery({ ...f.options, native }, path.join(f.root, 'rejected')), /app-host\.exe: build-tool marker/);
   await fs.writeFile(path.join(runtimeDir, 'app-host.exe'), peFixture());
   await fs.writeFile(path.join(plugin, 'xrb_tracker.dll'), peFixture([], [], 'xrb_tracker.dll'));
@@ -323,7 +323,7 @@ test('source declaration rejects injected files, linked inputs and overlapping o
 });
 
 test('source gates reject branding, author paths, links and stale locks before writing a zip', async t => {
-  for (const [name, content] of [['src/bad.js', 'const brand = "xrb-marker";'], ['src/bad.ts', 'const location = "C:\\Users\\author\\app";']]) {
+  for (const [name, content] of [['src/bad.js', 'const brand = "ds-marker";'], ['src/bad.ts', 'const location = "C:\\Users\\author\\app";']]) {
     const f = await sourceFixture(t); await f.put(`app/${name}`, content);
     await assert.rejects(exportSource(f.options, f.folder, path.join(f.root, 'out'), path.join(f.root, 'work')), /build-tool marker|author path/);
     await assert.rejects(fs.access(path.join(f.root, 'out')));

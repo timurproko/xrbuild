@@ -34,6 +34,6 @@ test('current root is required across nested and resumed child handoffs', () => 
 });
 test('foreign origins, arbitrary files, malformed generations and unscoped previews cannot authorize a child', () => {
   for (const value of [`${origin}/preview/child/`, child().replace('@r-Abc123', '@r-wrong'), child().replace('index.html', 'arbitrary.html'), child().replace('127.0.0.1:5180', '127.0.0.1:5181'), child().replace('/preview/child/', '/preview/unknown/'), child().replace('/preview/child/', '/preview/child-extra/')]) assert.equal(nativeInputDocumentPolicy(value, root, origin, children), null);
-  const ordinary = new URL(child()); ordinary.searchParams.delete('app-launch'); ordinary.searchParams.delete('xrb-launch');
+  const ordinary = new URL(child()); ordinary.searchParams.delete('app-launch'); ordinary.searchParams.delete('ds-launch');
   assert.equal(nativeInputDocumentPolicy(ordinary.href, root, origin, children), null);
 });

@@ -5,7 +5,7 @@ import { definePage } from '../library.ts';
 const items = (close?: () => void) => <><MenuItem onClick={close}>First</MenuItem><MenuItem onClick={close}>Second</MenuItem></>;
 
 // The open menu floats over the page, so the Open tile draws its panel in place under the button.
-const open = <div className="xrb-stack">
+const open = <div className="ds-stack">
   <IconButton icon="more" label="More, open" aria-haspopup="menu" aria-expanded="true" data-no-tooltip="" />
   <Menu label="More, open" style={{ position: 'static' }}>{items()}</Menu>
 </div>;

@@ -11,7 +11,7 @@ const read = async (name: string) => (await fs.readFile(new URL('../ui/'+name, i
 const approved = {
   'shared/controller-reference-derived.svg': '4d48f8c780d1d092488983526eda5c8c20526d97ef296cd8c34c0183c66043af',
   'shared/controller-reference-attribution.txt': 'aa2c630597457e0448311a7f6a797a978ada78bc4354fb183b476ef2baf5b43a',
-  'shared/controller-art.js': '40c1a925ffbf51c3631aae0dd51382d291bf06d0876bfecd144d6a9aba50f013',
+  'shared/controller-art.js': '5258984c14a99a1e3efad86e21ddc2b25f59fee016b1c93b59c3993ff4de2cd9',
 };
 
 test('controller adaptation matches the owner-approved snapshot and factual restricted-use notice', async () => {

@@ -1,7 +1,7 @@
 import { Disclosure } from '/design-system/components/index.ts';
 import { definePage } from '../library.ts';
 
-const body = <p className="xrb-supporting-text">Additional details are revealed here.</p>;
+const body = <p className="ds-supporting-text">Additional details are revealed here.</p>;
 
 export default definePage({
   description: 'A summary line that opens extra details under it.',

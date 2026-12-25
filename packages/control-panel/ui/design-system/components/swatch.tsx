@@ -10,5 +10,5 @@ export interface SwatchProps extends Omit<ButtonHTMLAttributes<HTMLButtonElement
 
 /** A round colour swatch that opens the shared colour popover; the owner draws its colour and handles the press. */
 export function Swatch({ label, color, className, style, ...rest }: SwatchProps) {
-  return <button type="button" aria-haspopup="dialog" {...rest} className={join('xrb-swatch', className)} aria-label={label} style={color ? { backgroundColor: color, ...style } : style} />;
+  return <button type="button" aria-haspopup="dialog" {...rest} className={join('ds-swatch', className)} aria-label={label} style={color ? { backgroundColor: color, ...style } : style} />;
 }

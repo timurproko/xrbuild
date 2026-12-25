@@ -23,7 +23,7 @@ export async function status(options) { globalThis.fixtureStatus = options; retu
 export async function install(options) { globalThis.fixtureInstall = options; options.onProgress({ step: 'download', done: 1048576, total: 2097152 }); options.onProgress({ step: 'self-check' }); }`;
 
 test('post-processing plugins offer their prerequisite setup and stay selectable before it runs', async t => {
-  const workspace = await temporaryDirectory(t, { prefix: 'xrb-mesh-setup' }), plugin = path.join(workspace, 'plugins', 'fixture-mesh');
+  const workspace = await temporaryDirectory(t, { prefix: 'ds-mesh-setup' }), plugin = path.join(workspace, 'plugins', 'fixture-mesh');
   try {
     await fs.mkdir(path.join(plugin, 'setup'), { recursive: true });
     await fs.writeFile(path.join(plugin, 'xrb-plugin.json'), JSON.stringify({ title: 'Fixture mesh', type: 'plugin', version: '1.0.0', exports: { 'mesh-runtime-setup': './setup/runtime-setup.mjs' }, handMesh }));
@@ -70,7 +70,7 @@ test('every setup reports progress through one shape that core validates and for
 // Reported in the Install prerequisites dialog: a download appended a log line for every 0.1 MB and packages one per
 // poll. Each byte count is logged once per whole percent, and the log shows one line per step that updates in place.
 test('an install logs a byte count once per whole percent and its log keeps one line per step', async t => {
-  const workspace = await temporaryDirectory(t, { prefix: 'xrb-mesh-progress' }), plugin = path.join(workspace, 'plugins', 'fixture-mesh');
+  const workspace = await temporaryDirectory(t, { prefix: 'ds-mesh-progress' }), plugin = path.join(workspace, 'plugins', 'fixture-mesh');
   await fs.mkdir(path.join(plugin, 'setup'), { recursive: true });
   await fs.writeFile(path.join(plugin, 'xrb-plugin.json'), JSON.stringify({ title: 'Fixture mesh', type: 'plugin', version: '1.0.0', exports: { 'mesh-runtime-setup': './setup/runtime-setup.mjs' }, handMesh }));
   // A 53.3 MB download in 64 KiB chunks, then a 330.5 MB package step polled from its cache and closed by its wheel
@@ -104,7 +104,7 @@ test('a setup with install kinds needs the kind its saved settings call for', as
 });
 
 test('a runtime prepared for an older plugin version needs setup, and Install re-checks it without downloading', async t => {
-  const workspace = await temporaryDirectory(t, { prefix: 'xrb-mesh-stale' }), plugin = path.join(workspace, 'plugins', 'fixture-mesh'), userRoot = path.join(workspace, 'user');
+  const workspace = await temporaryDirectory(t, { prefix: 'ds-mesh-stale' }), plugin = path.join(workspace, 'plugins', 'fixture-mesh'), userRoot = path.join(workspace, 'user');
   const runtime = path.join(userRoot, 'plugins', 'fixture-mesh', 'g1');
   try {
     await fs.mkdir(path.join(plugin, 'setup'), { recursive: true }); await fs.mkdir(path.join(runtime, 'python'), { recursive: true });
@@ -136,7 +136,7 @@ test('a runtime prepared for an older plugin version needs setup, and Install re
 });
 
 test('a setup can ask for a local file: the plan names it, the copy stays private and reaches install as from', async t => {
-  const workspace = await temporaryDirectory(t, { prefix: 'xrb-mesh-input' }), plugin = path.join(workspace, 'plugins', 'fixture-mesh'), userRoot = path.join(workspace, 'user');
+  const workspace = await temporaryDirectory(t, { prefix: 'ds-mesh-input' }), plugin = path.join(workspace, 'plugins', 'fixture-mesh'), userRoot = path.join(workspace, 'user');
   try {
     await fs.mkdir(path.join(plugin, 'setup'), { recursive: true });
     await fs.writeFile(path.join(plugin, 'xrb-plugin.json'), JSON.stringify({ title: 'Fixture mesh', type: 'plugin', version: '1.0.0', exports: { 'mesh-runtime-setup': './setup/runtime-setup.mjs' }, handMesh }));

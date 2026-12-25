@@ -23,7 +23,7 @@ test('the Custom dot on a presets button is the accent blue on the Apps, Hands a
   await withBrowser(async ({ navigate, evaluate, send }) => {
     await send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false });
     const wait = async (expression: string, message = expression) => { for (let i = 0; i < 150; i++) { if (await evaluate(expression)) return; await sleep(40); } assert.fail(message); };
-    const custom = (button: string) => `document.querySelector(${JSON.stringify(button)})?.classList.contains('xrb-presets-custom')`;
+    const custom = (button: string) => `document.querySelector(${JSON.stringify(button)})?.classList.contains('ds-presets-custom')`;
     // The dot's color beside the theme's accent, both as the page computes them.
     const dot = (button: string) => evaluate(`(()=>{const probe=document.createElement('i');probe.style.color='var(--accent)';document.body.append(probe);
       const accent=getComputedStyle(probe).color;probe.remove();return{dot:getComputedStyle(document.querySelector(${JSON.stringify(button)}),'::after').backgroundColor,accent}})()`);

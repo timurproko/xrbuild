@@ -186,7 +186,7 @@ test('Hands fullscreen: a side panel that reaches the Display card moves the car
       await until(`document.querySelector('.hands-adjustment-tabs > [data-tab="${tab}"]').getAttribute('aria-selected') === 'true'`, `the ${tab} tab opens`);
       // From the frame after the click the panel eases to the new tab's height; the card follows it each frame.
       await evaluate(`new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))`);
-      await until(`!document.querySelector('#hands-panel').hasAttribute('data-xrb-height-animating')`, `the panel settles at the ${tab} tab's height`);
+      await until(`!document.querySelector('#hands-panel').hasAttribute('data-ds-height-animating')`, `the panel settles at the ${tab} tab's height`);
     };
 
     // The tabs past Setup work once the adjustment editor has loaded its values.

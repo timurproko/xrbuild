@@ -11,15 +11,15 @@ function RunDock({ onRun, onPause }: { onRun: () => void; onPause: () => void })
   if (!model) return null;
   const label = model.running ? 'Stop' : 'Start';
   const pauseLabel = model.paused ? 'Resume' : 'Pause';
-  return <div className="run-project xrb-run-control" data-panel-run-control="">
-    <button type="button" className="xrb-run-button" hidden={model.hidden} disabled={model.disabled} title={model.title} data-tooltip={model.title} aria-label={label} onClick={onRun}>
-      <Icon name={model.running ? 'stop' : 'play'} /><span className="xrb-visually-hidden">{label}</span>
+  return <div className="run-project ds-run-control" data-panel-run-control="">
+    <button type="button" className="ds-run-button" hidden={model.hidden} disabled={model.disabled} title={model.title} data-tooltip={model.title} aria-label={label} onClick={onRun}>
+      <Icon name={model.running ? 'stop' : 'play'} /><span className="ds-visually-hidden">{label}</span>
     </button>
-    <button type="button" className="xrb-run-button xrb-run-pause" data-run-pause="" aria-label={pauseLabel} data-tooltip={pauseLabel} aria-pressed={model.paused} disabled={!model.pauseEnabled} onClick={onPause}>
-      <Icon name="pause" /><span className="xrb-visually-hidden">Pause</span>
+    <button type="button" className="ds-run-button ds-run-pause" data-run-pause="" aria-label={pauseLabel} data-tooltip={pauseLabel} aria-pressed={model.paused} disabled={!model.pauseEnabled} onClick={onPause}>
+      <Icon name="pause" /><span className="ds-visually-hidden">Pause</span>
     </button>
     {/* The run-status controller and panel extensions update this retained DOM slot. */}
-    <span id="run-state" className="xrb-run-status" role="status">Ready</span>
+    <span id="run-state" className="ds-run-status" role="status">Ready</span>
   </div>;
 }
 

@@ -92,7 +92,7 @@ ${live}`, 'the question ends in the loopback address on its own line, with no fu
       await evaluate(`document.querySelector('[data-id="sample"]').click()`);
       await until(`!!document.querySelector('[data-surface="publish"]:not(:disabled)')`, 'the selected app offers Publish');
       await evaluate(`document.querySelector('[data-surface="publish"]').click()`);
-      const settled = `!document.querySelector('#detail [aria-busy="true"], .project-actions .xrb-busy-after')`;
+      const settled = `!document.querySelector('#detail [aria-busy="true"], .project-actions .ds-busy-after')`;
       await until(`!!document.querySelector('#act-update:not(:disabled)') && ${settled}`, 'after a restart and a reload Publish is enabled and nothing is shown busy');
       assert.equal(await evaluate(`!!document.querySelector('[data-publication-status]') || /Publication failed|Not served/.test(document.querySelector('#detail').textContent)`), false, 'no failure box');
       assert.equal(await evaluate(`document.querySelector('#publication-live-list .publication-live-link')?.href`), live, 'the Live list links to the live app');

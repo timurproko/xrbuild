@@ -19,7 +19,7 @@ test('Runtime is its own card under Run on every tab, with shared dividers and n
     assert.ok(await evaluate(`(()=>{const groups=Array.from(document.querySelectorAll('#settings-sections > .component-settings-group'));return groups.length===5&&!groups[0].classList.contains('xrb-section-divider')&&groups.slice(1).every(g=>g.classList.contains('xrb-section-divider')&&getComputedStyle(g).borderTopStyle==='solid')})()`));
     assert.deepEqual(await evaluate(`Object.fromEntries(Array.from(document.querySelectorAll('#component-settings [data-settings-key]')).filter(g=>g.dataset.settingsKey!=='ai').map(g=>[g.dataset.settingsKey, Array.from(g.querySelectorAll('.dropdown input[name]')).map(i=>i.name).filter(n=>!n.startsWith('rendering'))]))`),
       { general: ['display', 'inputs'], mouse: ['cursor'], hands: ['handPreset'], render: [], app: ['componentSettings.bundled:ui-kit.theme'] });
-    assert.equal(await evaluate(`!!document.querySelector('#component-settings .xrb-help:not(.settings-empty):not([data-settings-section="ai"] .xrb-help)')`), false);
+    assert.equal(await evaluate(`!!document.querySelector('#component-settings .ds-help:not(.settings-empty):not([data-settings-section="ai"] .ds-help)')`), false);
     await evaluate(`document.querySelector('[name="componentSettings.bundled:ui-kit.theme"]').parentElement.querySelector('.dropdown-btn').click()`);
     await until(`!!document.querySelector('[role="option"]')`);
     await evaluate(`Array.from(document.querySelectorAll('[role="option"]')).find(x=>x.textContent.trim()==='Classic').click()`);

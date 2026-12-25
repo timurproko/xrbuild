@@ -24,10 +24,10 @@ test('a boolean plugin setting takes one column of its settings card, with its d
     await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false });
     await navigate(panel.url + 'settings/', `!!document.querySelector('[data-plugin-settings] [name=turnWait]')`);
     const layout = await evaluate(`(() => {
-      const field = name => document.querySelector('[data-plugin-settings] [name=' + name + ']').closest('.xrb-field-label');
+      const field = name => document.querySelector('[data-plugin-settings] [name=' + name + ']').closest('.ds-field-label');
       const box = element => element.getBoundingClientRect();
       const toggle = field('turnWait'), text = field('calibration'), form = box(toggle.closest('form'));
-      const help = box(toggle.querySelector(':scope > .xrb-help'));
+      const help = box(toggle.querySelector(':scope > .ds-help'));
       return { width: box(toggle).width, column: box(text).width, left: box(toggle).left - box(text).left, form: form.width, helpLeft: help.left - box(toggle).left, helpRight: box(toggle).right - help.right };
     })()`);
     assert.ok(layout.column < layout.form / 2, 'the card has two columns');

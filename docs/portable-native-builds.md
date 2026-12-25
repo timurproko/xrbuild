@@ -8,7 +8,7 @@ Explicit source-local host builds keep their development configuration.
 The policy requires MSVC 19.29 or newer and checks that the compiler actually maps `__FILE__`
 in a generated compilation, with unknown-option warnings treated as errors. It applies deterministic
 prefix mapping to the host and linked browser wrapper. The separately compiled packaged
-`mesh-supervisor` always uses it; the authoring `xrb-mesh-supervisor` retains its existing behavior.
+`mesh-supervisor` always uses it; the authoring `ds-mesh-supervisor` retains its existing behavior.
 The native package allowlist currently ships no provider-session helper or provider-common library.
 Any newly admitted core-native target must use the same policy and built-byte verification.
 

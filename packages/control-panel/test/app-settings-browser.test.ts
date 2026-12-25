@@ -136,7 +136,7 @@ test('a bounded App slider reads, steps, saves, and edits only the active run', 
     assert.equal(await see(60), true);
     const { nodes }: { nodes: { role?: { value: string }; name?: { value: string }; value?: { value: number } }[] } = await send('Accessibility.getFullAXTree');
     assert.ok(nodes.some(node => node.role?.value === 'slider' && node.name?.value === 'Master volume' && node.value?.value === 60));
-    await evaluate(`${number}.closest('.xrb-number-control').querySelector('[data-number-step="up"]').click()`);
+    await evaluate(`${number}.closest('.ds-number-control').querySelector('[data-number-step="up"]').click()`);
     assert.equal(await see(61), true);
     await until(async () => (await f.get()).manifest.appSettingValues?.masterVolume === 61, 'stepper edit saves the shared value');
     await evaluate(`${number}.value = '101'; ${number}.dispatchEvent(new Event('change', { bubbles: true }))`);
@@ -261,7 +261,7 @@ test('App slider number drafts survive project refresh and late rejection; a val
     await type('101');
     await evaluate(`${number}.blur()`);
     assert.equal(await evaluate(`${number}.value`), '60', 'invalid draft rejected without a write');
-    await evaluate(`${number}.closest('.xrb-number-control').querySelector('[data-number-step="up"]').click()`);
+    await evaluate(`${number}.closest('.ds-number-control').querySelector('[data-number-step="up"]').click()`);
     await until('!!window.rejectStep');
     assert.deepEqual(await evaluate('window.writes'), [61]);
     await type('73');
@@ -272,7 +272,7 @@ test('App slider number drafts survive project refresh and late rejection; a val
     await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
     await until('window.writes.length === 2');
     assert.deepEqual(await evaluate('window.writes'), [61, 73]);
-    assert.deepEqual(await evaluate(`[${slider}.value, ${slider}.getAttribute('aria-valuetext'), ${number}.hasAttribute('aria-invalid'), !!${number}.closest('.xrb-field-label').querySelector('.field-error')]`), ['73', '73%', false, false]);
+    assert.deepEqual(await evaluate(`[${slider}.value, ${slider}.getAttribute('aria-valuetext'), ${number}.hasAttribute('aria-invalid'), !!${number}.closest('.ds-field-label').querySelector('.field-error')]`), ['73', '73%', false, false]);
     for (let i = 0; i < 100 && (await f.get()).manifest.appSettingValues?.volume !== 73; i++) await sleep(30);
     assert.equal((await f.get()).manifest.appSettingValues?.volume, 73);
   });
@@ -293,7 +293,7 @@ test('an invalidated manifest removes Start without discarding a draft or blocki
       assert.fail(message);
     };
     await send('Page.addScriptToEvaluateOnNewDocument', { source: `
-      document.addEventListener('xrb-events', event => { window.appsEvents = event.detail; });
+      document.addEventListener('ds-events', event => { window.appsEvents = event.detail; });
       const realFetch = window.fetch;
       window.startAttempts = 0;
       window.fetch = async (url, init) => {

@@ -25,7 +25,7 @@ try {
     document.querySelector('#example-dialog-description').textContent = text;
     document.querySelector('#example-dialog-field').hidden = state !== 'question';
     for (const button of dialog.querySelectorAll('[data-close-dialog]')) button.addEventListener('click', () => dialog.close());
-    dialog.querySelector('.xrb-dialog-close').innerHTML = iconSvg('close');
+    dialog.querySelector('.ds-dialog-close').innerHTML = iconSvg('close');
     dialog.showModal();
   } else if (state === 'error') {
     const notice = { title: 'Update needs attention', message: 'Local changes in the core would be overwritten. Reconcile them, then retry.',
@@ -38,7 +38,7 @@ try {
     document.body.append(card.element);
     card.render({at: 3, step: 'Compile the host and selected plugins.'});
   } else if (JOBS[state]) {
-    const progress = rebuildProgressDialog({storage: null, idPrefix: 'xrb-example'});
+    const progress = rebuildProgressDialog({storage: null, idPrefix: 'ds-example'});
     progress.show({id: 1, kind: 'desktop-setup', title: 'install example components', startedMs: Date.now(), endedMs: null, result: null, error: null, ...JOBS[state]});
   } else throw new Error('Unknown preview state.');
   document.documentElement.dataset.fixtureReady = 'true';

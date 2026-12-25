@@ -29,16 +29,16 @@ test('standalone View job links still open retained jobs without holding up the 
       // The shell shows (it is still loading) while the job list is withheld.
       // (The fixture's navigate also waits for the page to finish loading, which needs the job list: poll the shell instead.)
       await send('Page.navigate',{url:`${panel.url}${route}?job=${job.id}`});
-      let shell=false;for(let n=0;n<100&&!shell;n++){await sleep(50);shell=await evaluate(`window.jobsWaiting===true && !!document.querySelector('.xrb-app-bar') && !!document.xrbConsole`).catch(()=>false);}
+      let shell=false;for(let n=0;n<100&&!shell;n++){await sleep(50);shell=await evaluate(`window.jobsWaiting===true && !!document.querySelector('.ds-app-bar') && !!document.xrbConsole`).catch(()=>false);}
       assert.ok(shell,'the shell and console mount before the job list arrives');
       assert.equal(await evaluate('jobsReleased'),false,'job data is still withheld after shell readiness');
-      assert.equal(await evaluate(`getComputedStyle(document.querySelector('.xrb-app-bar')).visibility`),'visible');
-      assert.equal(await evaluate(`document.querySelector('#xrb-console').hidden`),true,'the console waits for the job');
+      assert.equal(await evaluate(`getComputedStyle(document.querySelector('.ds-app-bar')).visibility`),'visible');
+      assert.equal(await evaluate(`document.querySelector('#ds-console').hidden`),true,'the console waits for the job');
       await evaluate('releaseJobs()');
       await evaluate(`localStorage.setItem('panel.activityOpen','0')`);
       let opened=false;
       for(let n=0;n<100;n++){
-        opened=await evaluate(`!document.querySelector('#xrb-console').hidden && document.querySelector('#activity-jobs-tab').getAttribute('aria-selected')==='true' && document.querySelector('details[data-job="${job.id}"]')?.open===true`);
+        opened=await evaluate(`!document.querySelector('#ds-console').hidden && document.querySelector('#activity-jobs-tab').getAttribute('aria-selected')==='true' && document.querySelector('details[data-job="${job.id}"]')?.open===true`);
         if(opened)break;await sleep(50);
       }
       assert.ok(opened,`${route||'Apps'} job navigation opens the console on the job when the delayed job list arrives`);

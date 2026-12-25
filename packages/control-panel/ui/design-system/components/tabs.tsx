@@ -20,7 +20,7 @@ export interface TabModel {
   /** A count after the label. */
   count?: number | string;
   disabled?: boolean;
-  /** Overrides the strip's tab class (a console tab is a status-bar item, not an `xrb-tab`). */
+  /** Overrides the strip's tab class (a console tab is a status-bar item, not an `ds-tab`). */
   className?: string;
   ariaLabel?: string;
   tooltip?: string;
@@ -38,10 +38,10 @@ export interface TabsProps {
   /** The strip's accessible name; the saved order is kept under it unless `order.id` names it. */
   label: string;
   stripId?: string;
-  /** The strip's own class: `xrb-tabs`, unless the strip is another kind of bar (the console's). */
+  /** The strip's own class: `ds-tabs`, unless the strip is another kind of bar (the console's). */
   stripClass?: string;
   className?: string;
-  /** The class of each tab: `xrb-tab`. */
+  /** The class of each tab: `ds-tab`. */
   tabClass?: string;
   hidden?: boolean;
   tabs: TabModel[];
@@ -66,11 +66,11 @@ export interface TabsProps {
 
 function Content({ tab }: { tab: TabModel }) {
   if (tab.content) return <>{tab.content}</>;
-  const label = tab.dot || tab.icon ? <span className="xrb-tab-label">{tab.label}</span> : tab.label;
+  const label = tab.dot || tab.icon ? <span className="ds-tab-label">{tab.label}</span> : tab.label;
   return <>
-    {tab.icon ? <span className="xrb-tab-icon" dangerouslySetInnerHTML={{ __html: iconSvg(tab.icon) }} /> : null}
+    {tab.icon ? <span className="ds-tab-icon" dangerouslySetInnerHTML={{ __html: iconSvg(tab.icon) }} /> : null}
     {label}
-    {tab.count !== undefined ? <>{' '}<span className="xrb-tab-count">{tab.count}</span></> : null}
+    {tab.count !== undefined ? <>{' '}<span className="ds-tab-count">{tab.count}</span></> : null}
   </>;
 }
 
@@ -79,7 +79,7 @@ function Content({ tab }: { tab: TabModel }) {
  * enhancement (data-react-enhance) draws the sliding underline and makes the tabs draggable; the strip puts the order it
  * saved back when a redraw adds or removes a tab. Arrow keys select, Home and End jump, Alt+Left and Alt+Right move a tab.
  */
-export function Tabs({ label, stripId, stripClass = 'xrb-tabs', className, tabClass = 'xrb-tab', hidden, tabs, selected = null, onSelect, onOrdered, idPrefix, icons, order, keys = true, stripProps, overflow, children }: TabsProps) {
+export function Tabs({ label, stripId, stripClass = 'ds-tabs', className, tabClass = 'ds-tab', hidden, tabs, selected = null, onSelect, onOrdered, idPrefix, icons, order, keys = true, stripProps, overflow, children }: TabsProps) {
   const strip = useRef<HTMLDivElement>(null);
   const names = tabs.map(tab => tab.key).join(' ');
   // React leaves keyed tabs where a person's drag put them; a tab added or removed is placed by React's own order, so the
@@ -96,8 +96,8 @@ export function Tabs({ label, stripId, stripClass = 'xrb-tabs', className, tabCl
     if (next && !(next as HTMLButtonElement).disabled) { onSelect?.(next.dataset.tab!); next.focus(); }
   };
   return (
-    <div ref={strip} className={join(stripClass, className)} role="tablist" aria-label={label} data-xrb-tabs-id={stripId} data-react-enhance="" data-xrb-keep-hidden-order=""
-      data-icon-tabs={icons ? '' : undefined} data-xrb-tabs-order={order?.id} data-xrb-tabs-order-shared={order?.shared ? '' : undefined} hidden={hidden} {...stripProps} onKeyDown={keydown}>
+    <div ref={strip} className={join(stripClass, className)} role="tablist" aria-label={label} data-ds-tabs-id={stripId} data-react-enhance="" data-ds-keep-hidden-order=""
+      data-icon-tabs={icons ? '' : undefined} data-ds-tabs-order={order?.id} data-ds-tabs-order-shared={order?.shared ? '' : undefined} hidden={hidden} {...stripProps} onKeyDown={keydown}>
       {tabs.map(tab => {
         const isSelected = tab.selected ?? selected === tab.key;
         return (
@@ -127,7 +127,7 @@ export interface SecondaryTabsProps {
 /**
  * A small switch between the views of one section, such as Left and Right, under a card's own tabs. It is drawn like the
  * status bar's console tabs: muted labels, the chosen one on a subtle filled pill, no underline. Its tabs keep the order the
- * owner gives (data-xrb-tab-pinned: never dragged); arrow keys select, Home and End jump.
+ * owner gives (data-ds-tab-pinned: never dragged); arrow keys select, Home and End jump.
  */
 export function SecondaryTabs({ label, tabs, selected, onSelect, idPrefix, className }: SecondaryTabsProps) {
   const keydown = (event: KeyboardEvent<HTMLDivElement>) => {
@@ -136,11 +136,11 @@ export function SecondaryTabs({ label, tabs, selected, onSelect, idPrefix, class
     if (next && !(next as HTMLButtonElement).disabled) { onSelect(next.dataset.tab!); next.focus(); }
   };
   return (
-    <div className={join('xrb-secondary-tabs', className)} role="tablist" aria-label={label} onKeyDown={keydown}>
+    <div className={join('ds-secondary-tabs', className)} role="tablist" aria-label={label} onKeyDown={keydown}>
       {tabs.map(tab => {
         const isSelected = selected === tab.key;
         return (
-          <button key={tab.key} type="button" className="xrb-secondary-tab" id={tab.id ?? (idPrefix ? `${idPrefix}${tab.key}` : undefined)} data-tab={tab.key} data-xrb-tab-pinned=""
+          <button key={tab.key} type="button" className="ds-secondary-tab" id={tab.id ?? (idPrefix ? `${idPrefix}${tab.key}` : undefined)} data-tab={tab.key} data-ds-tab-pinned=""
             role="tab" aria-controls={tab.panelId} aria-selected={isSelected} tabIndex={isSelected ? 0 : -1} disabled={tab.disabled} data-tooltip={tab.tooltip}
             onClick={() => onSelect(tab.key)}>
             {tab.label}

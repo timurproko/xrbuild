@@ -21,13 +21,13 @@ export function PageView({ page, content }: { page: PageEntry; content: PageCont
   return (
     <article className="design-page" data-page={page.id} aria-labelledby="design-page-title">
       <header className="design-page-head">
-        <p className="xrb-section-label design-page-group">{page.group}</p>
+        <p className="ds-section-label design-page-group">{page.group}</p>
         <h1 id="design-page-title" className="design-page-title">{page.name}</h1>
         <p className="design-page-description">{content.description}</p>
-        <p className="xrb-help design-page-used"><strong>Used in</strong> {content.usedIn}</p>
+        <p className="ds-help design-page-used"><strong>Used in</strong> {content.usedIn}</p>
       </header>
       <section className="design-section" aria-label="Variants">
-        <h2 className="xrb-section-label">Variants</h2>
+        <h2 className="ds-section-label">Variants</h2>
         <div className="design-tiles">
           {content.variants.map(variant => <Tile key={variant.label} variant={variant} page={page} />)}
         </div>
@@ -55,6 +55,6 @@ export function LoadedPage({ page }: { page: PageEntry }) {
     return () => { current = false; };
   }, [page.id]);
   if (state.id !== page.id) return null;
-  if (state.error || !state.content) return <p className="xrb-help field-error" role="alert" data-page-error="">{state.error ?? `The ${page.name} page is unavailable.`}</p>;
+  if (state.error || !state.content) return <p className="ds-help field-error" role="alert" data-page-error="">{state.error ?? `The ${page.name} page is unavailable.`}</p>;
   return <Fragment key={page.id}><PageView page={page} content={state.content} /></Fragment>;
 }
