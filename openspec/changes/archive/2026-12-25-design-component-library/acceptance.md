@@ -24,9 +24,9 @@ The maintainer integration decision accepts these scenarios:
     "An old Design case link opens the nearest page.",
     "The sidebar search opens from its button, opens the first match on Enter and closes on Escape."
   ],
-  "archiveDigest": "ded4ba08af9eb3943bbc24ba0159bd25efd92c29d0710b2646e3e1d808726afe",
-  "specDigest": "ce355f298e7557bc797cfbc127140d55377c31c6c195ee0f6a8f17e88c6ecbf6",
-  "tasksDigest": "07ec9e3858f9c3cf834ba038e98b1735c3c079cee9689aca5cc7b338f2746216",
+  "archiveDigest": "3a7d40f271990d07248b90e69efbbf2e0dbf039d6eb304d841ad0ed5d1729aa4",
+  "specDigest": "a667bb6804223e3d6e1be6308bbed8ba5d08ea641f17982521afa0fd023763d4",
+  "tasksDigest": "32c51f59b45af1a7232cbd003cf852127511d0c761875e4bb705fd8c865f91d6",
   "evidenceDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
   "knownGaps": []
 }
