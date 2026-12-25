@@ -80,7 +80,7 @@ function ProviderCard({ provider, catalog, state, busy, collapsed, onToggle, run
       <div className="agents-layer-header">
         <CollapseButton name="agents-provider" className="agents-layer-collapse" controls={bodyId} collapsed={collapsed} onToggle={onToggle} label={provider.label} />
         <strong>{provider.label}</strong><span className="spacer" />
-        <Badge tone={provider.ready ? 'ok' : 'warn'} data-agents-ready={provider.ready ? '' : undefined}>{provider.ready ? 'ready' : 'not configured'}</Badge>
+        <Badge tone={provider.ready ? 'ok' : 'warn'} data-agents-ready={provider.ready ? '' : undefined}>{provider.ready ? 'Ready' : 'Not configured'}</Badge>
         <Switch bare wrapperClassName="agents-layer-switch" aria-label={`Use ${provider.label}`} checked={provider.enabled} disabled={busy === `update:${provider.id}`} onChange={event => void update({ enabled: event.target.checked })} />
         <IconButton icon="close" label={`Remove ${provider.label}`} data-no-tooltip="" onClick={() => void remove()} />
       </div>
@@ -117,7 +117,7 @@ function StorageCard({ state, busy, run }: { state: AgentsState; busy: string | 
   // A ready account store names its account but no longer offers a sign-in label; a store that keeps keys with no account has nothing to sign out of.
   const accountStore = !!storage.signInLabel || (storage.state === 'ready' && !!storage.account), signedIn = storage.state === 'ready' && accountStore, signingIn = storage.state === 'signing-in';
   const tone = storage.state === 'ready' ? 'ok' : storage.state === 'unavailable' ? 'err' : 'warn';
-  const badge = storage.state === 'ready' ? (accountStore ? 'signed in' : 'ready') : storage.state === 'signing-in' ? 'signing in' : storage.state === 'signed-out' ? 'signed out' : 'unavailable';
+  const badge = storage.state === 'ready' ? (accountStore ? 'Signed in' : 'Ready') : storage.state === 'signing-in' ? 'Signing in' : storage.state === 'signed-out' ? 'Signed out' : 'Unavailable';
   const who = storage.state === 'ready'
     ? <><strong>{storage.account ?? option?.label}</strong><span className="xrb-help">{option?.note}</span></>
     : signingIn
