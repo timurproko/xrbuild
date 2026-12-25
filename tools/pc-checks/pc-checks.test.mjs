@@ -494,7 +494,7 @@ test('the present check starts the app with the option off, then on, and prints 
         phase = 'running';
         // The first start reports its hand tracking as running late, so the check restarts that run once with the same launch options.
         startedMs = Date.now() - (runs.length === 1 ? (HANDS_LATE_S + 5) * 1000 : 0);
-        const line = request.presentNextRefresh ? '[host] present at the next display refresh: waitable swap chain' : '[host] present as before: Present blocks until the display takes the frame';
+        const line = request.presentNextRefresh ? '[host] present at the next display refresh: waitable swap chain' : '[host] present as before, --present-next-refresh=off: Present blocks until the display takes the frame';
         fs.writeFileSync(path.join(local, 'XRBuild', 'logs', 'host.log'), `    0.001 ${line}\n`);
         return send({});
       }

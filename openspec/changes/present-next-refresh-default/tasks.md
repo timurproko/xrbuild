@@ -6,7 +6,7 @@
 
 ## 2. The panel passes the option off
 
-- [ ] 2.1 Pass `--present-next-refresh=off` from `hostLaunchArgs` when a run's `presentNextRefresh` is false, and test it through the host runner and the run call.
+- [x] 2.1 Pass `--present-next-refresh=off` from `hostLaunchArgs` when a run's `presentNextRefresh` is false, and test it through the host runner and the run call.
 
 ## 3. The debug guide
 

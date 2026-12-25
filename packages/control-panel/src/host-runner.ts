@@ -120,11 +120,16 @@ export interface PreviewRequest {
   liveRuntime?: { source: string; target: string };
 }
 
-/** `presentNextRefresh` passes --present-next-refresh=on. `syncRender` false passes --frame-governor=off and true --frame-governor=on; absent keeps the saved setting. */
+/**
+ * `presentNextRefresh` false passes --present-next-refresh=off (the blocking Present) and true --present-next-refresh=on; absent
+ * keeps the host's default, the next-refresh present. `syncRender` false passes --frame-governor=off and true --frame-governor=on;
+ * absent keeps the saved setting.
+ */
 export interface HostLaunchOptions { presentNextRefresh?: boolean; syncRender?: boolean }
 
 export function hostLaunchArgs(launch: HostLaunchOptions | undefined): string[] {
-  return [...launch?.syncRender === undefined ? [] : [`--frame-governor=${launch.syncRender ? 'on' : 'off'}`], ...launch?.presentNextRefresh ? ['--present-next-refresh=on'] : []];
+  return [...launch?.syncRender === undefined ? [] : [`--frame-governor=${launch.syncRender ? 'on' : 'off'}`],
+    ...launch?.presentNextRefresh === undefined ? [] : [`--present-next-refresh=${launch.presentNextRefresh ? 'on' : 'off'}`]];
 }
 
 export interface RunRequest {
