@@ -84,7 +84,7 @@ test('the Run tab shows what blocks finding a Quest in a warning under Platform,
     await send('Emulation.setDeviceMetricsOverride', { width: 1200, height: 900, deviceScaleFactor: 1, mobile: false });
     const shown = `(() => { const box = document.querySelector('#settings [data-headset-problem]'), row = document.querySelector('#settings .settings-toolbar');
       return { warning: box?.textContent ?? null, below: !!box && box.getBoundingClientRect().top >= row.getBoundingClientRect().bottom,
-        status: document.querySelector('#settings .headset-status')?.textContent ?? null }; })()`;
+        platform: row?.querySelector('[aria-label="Platform"] [aria-pressed="true"]')?.textContent ?? null }; })()`;
     // The page asks for the Quest every 3 s and the panel keeps an answer for 1 s.
     const until = async (want: (seen: any) => boolean, what: string) => {
       let seen;
@@ -94,13 +94,13 @@ test('the Run tab shows what blocks finding a Quest in a warning under Platform,
     await navigate(`${f.server.url}?project=launcher`, `!!document.querySelector('#component-settings')`);
     await evaluate(`document.querySelector('button.proj[data-id="launcher"]').click()`);
     const none = await until(seen => seen.warning !== null, 'the missing adb in a warning');
-    assert.match(none.warning, /install Android platform-tools \(adb\)/); assert.equal(none.below, true); assert.equal(none.status, 'No Quest connected');
+    assert.match(none.warning, /install Android platform-tools \(adb\)/); assert.equal(none.below, true); assert.equal(none.platform, 'Headset');
     panel.headsetAdb = working;
     adb.quest.state = 'unauthorized';
     const asking = await until(seen => /allow USB debugging/.test(seen.warning ?? ''), 'a Quest asking to allow USB debugging in the warning');
     assert.equal(asking.below, true);
     adb.quest.cable = null;
     const unplugged = await until(seen => seen.warning === null, 'no warning for a Quest left unplugged');
-    assert.equal(unplugged.status, 'No Quest connected');
+    assert.equal(unplugged.platform, 'Headset');
   });
 });
