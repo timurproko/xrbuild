@@ -625,7 +625,7 @@ test('the shake check starts the app five times, sets Sync render and the layers
       const url = new URL(req.url, 'http://127.0.0.1');
       if (req.method !== 'GET') writes.push({ route: `${req.method} ${url.pathname}`, body: body ? JSON.parse(body) : null });
       const status = { stereo: true, eyeW: 2880, eyeH: 1620, pageFpsCap: 60, frameGovernor: governor, frameGovernorMinFps: governor ? 45 : 30, frameGovernorTargetHz: governor ? 60 : 30, frameGovernorStepFps: 10, pageFps: 60, handsHz: 23, hands: 1, handState: 'running' };
-      if (url.pathname === '/api/ping') return send({ app: 'xrb-control-panel', repo: null, workspace: 'stand-in' });
+      if (url.pathname === '/api/ping') return send({ app: 'ds-control-panel', repo: null, workspace: 'stand-in' });
       if (url.pathname === '/api/projects') return send({ projects: [{ id: 'launcher', manifest: { name: 'Launcher' } }] });
       if (url.pathname === '/api/run/state') return send(phase === 'idle' ? { phase, last: { projectId: 'launcher' } } : { phase, projectId: 'launcher', startedMs: Date.now(), capture: { epoch: 'e' }, status, handTimeline: { id: 'timeline', projectId: 'launcher', phase: 'ready' } });
       if (url.pathname === '/api/projects/launcher/portable-run') return send({ platform: 'desktop', receipt: 'receipt' });
