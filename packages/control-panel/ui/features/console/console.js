@@ -392,6 +392,8 @@ export function mountConsole(doc = document, { barView = null, origin = location
   /** Repaints Jobs (and the job lines in Logs) on the next frame; job output arrives many times a second. */
   function jobsChanged() { if (!jobsFrame) jobsFrame = win.requestAnimationFrame(() => { jobsFrame = 0; renderJobs(); renderLogs(); }); }
   let maintenance = null, clearGeneration = 0;
+  /** The jobs revision of the last jobs read, null before it answers (see missedJobs in the panel). */
+  let jobsRevision = null;
   const rememberMaintenance = summary => { maintenance = newerMaintenance(maintenance, summary); };
   async function clearJobs() {
     try {
@@ -495,9 +497,10 @@ export function mountConsole(doc = document, { barView = null, origin = location
   const pageReady = whenPageReady(doc);
   const readJobs = async () => {
     const generation = clearGeneration;
-    const { jobs: list, latestMaintenance } = await get('/api/jobs');
+    const { jobs: list, latestMaintenance, revision } = await get('/api/jobs');
     // Clear removed the terminal rows against which a stale running snapshot would otherwise be compared.
     if (clearGeneration !== generation) return;
+    jobsRevision = revision ?? null;
     rememberMaintenance(latestMaintenance);
     for (const j of list) jobs.set(j.id, snapshotJob(j, jobs.get(j.id)));
     renderJobs(); renderLogs();
@@ -546,7 +549,8 @@ export function mountConsole(doc = document, { barView = null, origin = location
     on('job', (j) => {
       if (isMaintenanceAttempt(j)) rememberMaintenance({ id: j.id, kind: j.kind, state: j.state });
       const prev = jobs.get(j.id);
-      jobs.set(j.id, { ...j, lines: prev?.lines ?? [] });
+      // A job the panel sends as the stream connects (one this page has not seen) brings its lines; a live one has none.
+      jobs.set(j.id, { ...j, lines: Array.isArray(j.lines) ? j.lines : prev?.lines ?? [] });
       if (j.state === 'failed' && prev?.state !== 'failed') alertError();
       for (const fn of jobListeners) fn(j, prev);
       jobsChanged();
@@ -584,7 +588,11 @@ export function mountConsole(doc = document, { barView = null, origin = location
   function connect() {
     if (!events) return;
     own?.close();
-    own = new win.EventSource(new URL('/api/events', origin));
+    const url = new URL('/api/events', origin);
+    // Before the jobs read answers, an empty revision: the stream opens without waiting for the read, so the panel
+    // cannot know which of the two it served first and sends every job.
+    url.searchParams.set('jobs', jobsRevision ?? '');
+    own = new win.EventSource(url);
     useEvents(own);
     own.onerror = () => { /* EventSource reconnects by itself */ };
   }
@@ -628,6 +636,8 @@ export function mountConsole(doc = document, { barView = null, origin = location
       return latest;
     },
     jobsReady, runReady, activityReady, refreshData,
+    /** The jobs revision of the last jobs read; a page that opens its own stream names it as `jobs` (see connect). */
+    get jobsRevision() { return jobsRevision; },
     /** Starts the jobs read now; the page asks when its own content needs it before the page is shown. */
     startJobsNow: () => startJobsNow(),
     /** Lists a line this page just added to /api/activity: it can land between the first read and the stream's connection. */
