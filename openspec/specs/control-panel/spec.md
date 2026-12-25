@@ -5512,6 +5512,33 @@ A section rename SHALL rename the section's folder. When another program keeps a
 - **WHEN** a person renames a section while a terminal, editor or dev server keeps a file inside its folder open
 - **THEN** the section keeps its old name and folder, no error dialog opens, and a Not saved notice says another program is using the section folder and to close it
 
+### Requirement: Core apps take the identity their site serves them under
+
+Once per workspace, the panel SHALL give the embedded Launcher (the destination's root route) and UI Kit (route `ui-kit`) the publication identity that a configured destination's inventory already records for that route, replacing an ID the Publish tab minted earlier and keeping the selected publisher. The panel SHALL NOT adopt again after that, and SHALL change nothing when the destination is unreachable or does not serve the route.
+
+#### Scenario: Both core apps are live
+
+- **WHEN** the production site serves Launcher at its root and UI Kit at `ui-kit`, and the panel starts
+- **THEN** each app's Publish tab shows the production publisher with its live version
+
+### Requirement: A publisher chosen during the first save keeps the app's ID
+
+A publication edit made while the app's first publication save is running SHALL be written with the pending publication's ID and SHALL NOT be refused as an invalid publication ID.
+
+#### Scenario: Publisher picked at once
+
+- **WHEN** a person opens Publish on an app with no publication and picks another publisher before the first save ends
+- **THEN** the second save carries the same ID and the choice is kept
+
+### Requirement: Not-live reason names a package association difference
+
+When a published app is not live because the site's `assetlinks.json` differs from the workspace's package associations, its reason SHALL say so instead of reporting a version difference.
+
+#### Scenario: Associations missing
+
+- **WHEN** the site serves a package association the workspace does not hold
+- **THEN** the status reason names `assetlinks.json` and does not say a different version is served
+
 ### Requirement: Product menu loads the other sections out of sight
 
 While the product menu is open, or when one of its items is hovered or focused, the panel SHALL ask the browser to prerender the sections a click would open (Apps, Hands, Cameras and Debug, other than the page in view and sections it switches to in place) with a speculation rule, at most four pages, so a click shows a page that is already drawn. The rule SHALL stay a short time after the menu closes and then be removed.
@@ -5547,30 +5574,3 @@ A write finished in the page in view SHALL load the pages again, except posts th
 #### Scenario: Browser without prerendering
 - **WHEN** the browser cannot prerender and the menu opens
 - **THEN** no speculation rule is added and a click loads the section normally
-
-### Requirement: Core apps take the identity their site serves them under
-
-Once per workspace, the panel SHALL give the embedded Launcher (the destination's root route) and UI Kit (route `ui-kit`) the publication identity that a configured destination's inventory already records for that route, replacing an ID the Publish tab minted earlier and keeping the selected publisher. The panel SHALL NOT adopt again after that, and SHALL change nothing when the destination is unreachable or does not serve the route.
-
-#### Scenario: Both core apps are live
-
-- **WHEN** the production site serves Launcher at its root and UI Kit at `ui-kit`, and the panel starts
-- **THEN** each app's Publish tab shows the production publisher with its live version
-
-### Requirement: A publisher chosen during the first save keeps the app's ID
-
-A publication edit made while the app's first publication save is running SHALL be written with the pending publication's ID and SHALL NOT be refused as an invalid publication ID.
-
-#### Scenario: Publisher picked at once
-
-- **WHEN** a person opens Publish on an app with no publication and picks another publisher before the first save ends
-- **THEN** the second save carries the same ID and the choice is kept
-
-### Requirement: Not-live reason names a package association difference
-
-When a published app is not live because the site's `assetlinks.json` differs from the workspace's package associations, its reason SHALL say so instead of reporting a version difference.
-
-#### Scenario: Associations missing
-
-- **WHEN** the site serves a package association the workspace does not hold
-- **THEN** the status reason names `assetlinks.json` and does not say a different version is served
