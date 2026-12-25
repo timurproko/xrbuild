@@ -7,7 +7,7 @@ import { LiveComponentEdits } from '../live-component-edits.js';
 import { toast, closeToast } from '../toast.js';
 import { patchRenderIntent, renderIntent } from '../render-settings.js';
 import { GOVERNOR_TUNING } from '../frame-governor-tuning.js';
-import { onControllerMappingsLoaded, setControllerMappingUsage } from '../controller-mapping.js';
+import { onControllerMappingsLoaded } from '../controller-mapping.js';
 import { runGroupValues } from '../run-settings-state.js';
 import { logicalInputNames } from '../provider-choice.js';
 import { handPresetReadiness, handPresetBadge } from '../hand-preset-status.js';
@@ -343,15 +343,6 @@ export function watchStatusFields(root) {
     chipChanges.observe(line, { subtree: true, characterData: true, childList: true, attributes: true, attributeFilter: ['hidden'] });
     fitChips(line);
   }
-}
-
-export async function selectControllerSchema(p, id) {
-  const input = document.querySelector(`[data-controller-settings="${CSS.escape(p.id)}"] [name="controllerMapping"]`);
-  if (!input || input.value === id) return;
-  input.value = id;
-  const form = new FormData();
-  form.set('controllerMapping', id);
-  await saveSettings(p, form, 'controllerMapping');
 }
 
 /** The app's Hands preset. Only a preset of the Hands list can be chosen: Custom values are saved as a preset first. */
@@ -1827,11 +1818,7 @@ chipChanges = new MutationObserver((records) => {
  * app runs, on the running copy, so changes show at once). Edits autosave exactly as on the Hands page.
  */
 /** Switch the app to a saved Hands preset, or with id 'default' (the base settings) to the Custom values: `custom`. */
-/** Chooses a Headset app's controller schema through its hidden Settings input, using the normal save path. */
 onControllerMappingsLoaded(() => { if (selected()?.manifest) renderDetail(true); });
-
-// The apps using a schema: Headset and Browser apps (WebXR) whose effective choice names it; unset means Default.
-setControllerMappingUsage((id) => allProjects().filter((p) => p.manifest?.kind === 'app' && isHeadset(p.manifest) && (p.manifest.controllerMapping ?? 'default') === id).length);
 
 document.addEventListener('click', (event) => {
   const button = event.target.closest?.('[data-debug-overlay-settings]');

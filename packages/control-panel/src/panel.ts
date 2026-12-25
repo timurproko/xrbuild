@@ -41,7 +41,7 @@ import { copyMissingAppAssets } from './app-assets.ts';
 import { completeCoreCopiesInstall, copyDifference, coreCopiesOutOfDate, refreshCoreCopies } from './core-copies.ts';
 import { isCoreCopyBackup } from './core-copy-backup.ts';
 import { projectStateKey, readProjectRunSettings, saveProjectRunSettings, withRunSettings } from './project-run-settings.ts';
-import { controllerMappingsPayload, mutateControllerMappings, resolveAppControllerMapping, type ResolvedControllerMapping } from './controller-mappings-state.ts';
+import { controllerMappingsPayload, mutateControllerMappings, resolveAppControllerMapping, resolveRunControllerMapping, type ResolvedControllerMapping } from './controller-mappings-state.ts';
 import { controllerMappingLog, stampedControllerMapping, type StampedControllerMapping } from './controller-mapping-document.ts';
 import { DEFAULT_SCHEMA_ID } from '@app/runtime';
 
@@ -2831,8 +2831,13 @@ ${target.identity.slug}`;
   /** The settings a delivery uses, taken once before it waits or prepares anything. */
   private async admitDelivery(p: Project, operation: 'publish' | 'build' | 'export', { settings, receipt }: RunAdmission): Promise<DeliveryAdmission> {
     const admitted = settings ?? await this.runSettings.capture(p, operation, receipt), own = this.manifestOf(p);
-    // A page keeps its own bindings; a headset's are those of the app on that headset.
-    return { settings: admitted, controllers: structuredClone(await this.appControllerMapping(operation === 'publish' && admitted.platform !== 'headset' ? own : projectRunOperation(own, admitted))) };
+    // A page keeps its own bindings. A headset takes those its Run settings carry, else the app's own mapping on that headset.
+    const m = operation === 'publish' && admitted.platform !== 'headset' ? own : projectRunOperation(own, admitted);
+    const saved = admitted.platform === 'headset' ? (admitted.intent as PortableRunValuesByPlatform['headset']).controllers : undefined;
+    const controllers = saved && buildTargetOf(m) === 'webxr'
+      ? resolveRunControllerMapping(saved, admitted.choice.kind === 'preset' ? admitted.choice : { id: 'custom', name: 'Custom' }, m)
+      : await this.appControllerMapping(m);
+    return { settings: admitted, controllers: structuredClone(controllers) };
   }
   /** The admitted inputs as a delivery takes them. A headset uses its own WebXR hands, never a Hands preset or a desktop tracker. */
   private async deliverySelection(m: Manifest, settings: AdmittedRunSettings): Promise<ReturnType<typeof admittedSelection> & { headsetInputs?: XrInputs }> {

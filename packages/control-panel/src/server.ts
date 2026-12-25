@@ -1139,10 +1139,12 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
       sendJson(res, status, { error: (e as Error).message, details: e instanceof HttpError ? e.details : undefined });
     }).finally(() => { if (mutation) activeMutations.delete(req); handlers.delete(req); }));
   });
-  let retirement: Promise<void> | null = null;
+  let retirement: Promise<void> | null = null, schemaCopy: Promise<void> | null = null;
   server.once('listening', () => {
     panel.remoteUpdates.start(); panel.watchPackages();
     retirement = retireOldRunPresets(panel.repo, panel.workspace).then(outcome => { if (outcome.result === 'kept') log(`[panel] config/run/presets.json is no longer used and was left as it is: ${outcome.reason}`); });
+    schemaCopy = panel.runSettings.copyControllerSchemas().then(added => { if (added.length) log(`[panel] controller schemas copied into Headset Run presets: ${added.join(', ')}`); },
+      (e: Error) => log(`[panel] controller schemas were not copied into Headset Run presets; the next start tries again: ${e.message}`));
   });
   panel.onQuit = () => void closeServer();
   panel.onRestart = () => void closeServer();
@@ -1160,6 +1162,7 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
       // A change already admitted, such as a save, finishes before the services it uses close, even if its page is gone.
       await settleHandlers(activeMutations, 'Changes in progress');
       await retirement;
+      await schemaCopy;
       await managedTools.close();
       await handsTools.close();
       await calibrationTools.close();

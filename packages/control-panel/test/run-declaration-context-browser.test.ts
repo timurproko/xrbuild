@@ -56,7 +56,7 @@ for (const [side, other] of [['right', 'left'], ['left', 'right']] as const) {
     await headsetPage(t, run, async ({ evaluate, until }) => {
       await until(`!!document.querySelector('[data-controller-hand="${side}"]')`);
       assert.equal(await evaluate(`!!document.querySelector('[data-controller-hand="${other}"]')`), false, `no ${other} section`);
-      assert.equal(await evaluate(`!!document.querySelector('[data-controller-hand="${side}"] [name="controllerMapping"]')`), true, 'the shown side carries the schema choice');
+      await until(`!!document.querySelector('[data-controller-hand="${side}"] .xrb-controller-map [data-slot^="${side}."]')`);
       assert.deepEqual(await evaluate(`[...document.querySelectorAll('[data-settings-key="controllers"] [data-controller-settings][data-controller-hand]')].map(e=>e.dataset.controllerHand)`), [side], 'Controllers holds only that side');
       assert.deepEqual(await evaluate(`[...document.querySelectorAll('.settings-section-tabs [role="tab"]')].map(t=>t.dataset.tab).filter(t=>t==='left'||t==='right')`), [], 'no controller tab');
     });

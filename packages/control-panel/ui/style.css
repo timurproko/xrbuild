@@ -481,20 +481,13 @@ dialog.ask .log { max-height: 200px; }
 .app-section-tabs > .xrb-tab { flex: none; }
 .app-section-tabs > [draggable="true"] { cursor: pointer; }
 .app-section-tabs > .xrb-tab-dragging { cursor: grabbing; }
-#app-sections > .app-settings-group:first-child > .settings-subgroup-heading > h3 { display: none; }
 .app-settings-card[data-collapsed] #app-sections > .app-settings-group { margin-top: 0; padding-top: 0; border-top: 0; }
-.app-settings-card[data-collapsed] .app-settings-group > h3, .app-settings-card[data-collapsed] .app-settings-group > .settings-subgroup-heading > h3 { display: none; }
-/* Folded Controllers keep their presets menu at the row's end. */
-.app-settings-card[data-collapsed] .app-settings-group > .settings-subgroup-heading { justify-content: flex-end; }
+.app-settings-card[data-collapsed] .app-settings-group > h3 { display: none; }
 /* APP's parts: the app's own settings, each exposed library (UI Kit) and the controllers, under small headings. */
 .settings-subgroup { display: grid; gap: var(--xrb-space-stack); min-width: 0; }
-.settings-subgroup > h3.xrb-section-label, .settings-subgroup-heading > h3.xrb-section-label { height: auto; margin: 0; padding: 0; border-bottom: 0; background: transparent; }
-.settings-subgroup-heading { display: flex; align-items: center; gap: var(--xrb-space-8); min-width: 0; }
-.settings-subgroup-heading > h3 { flex: 1 1 auto; }
-.settings-subgroup-heading > .controller-presets { display: flex; flex: none; font-size: var(--xrb-font-size-md); }
+.settings-subgroup > h3.xrb-section-label { height: auto; margin: 0; padding: 0; border-bottom: 0; background: transparent; }
 /* The LEFT and RIGHT headers of Controllers are plain section titles, as UPSCALER is, not the band a section label draws. */
 .controller-settings-group > h4.xrb-section-label { height: auto; margin: 0; padding: 0; border-bottom: 0; background: transparent; }
-.controller-settings > .settings-subgroup-heading { justify-content: flex-end; }
 .governor-stepper { display: block; min-width: 0; }
 .settings-empty { margin: 0; }
 .controller-settings-group > .xrb-controller-map { grid-template-columns: minmax(0, 1fr); }

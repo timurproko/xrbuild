@@ -212,13 +212,24 @@ export function undeclaredActionNotices(bindings: SchemaBindings, actions: reado
   return notices;
 }
 
+function resolved({ id, name, bindings }: Pick<ControllerSchema, 'id' | 'name' | 'bindings'>, manifest: { controllerActions?: AppControllerAction[] }, notices: string[]): ResolvedControllerMapping {
+  const actions = Array.isArray(manifest.controllerActions) ? manifest.controllerActions : [];
+  return { id, name, revision: schemaRevision(bindings), mapping: toControllerMapping({ name, bindings }), notices: [...notices, ...undeclaredActionNotices(bindings, actions)], appActions: actions.length };
+}
+
 /** The schema an app's `controllerMapping` names, resolved for a build: a missing one falls back to Default. */
 export async function resolveAppControllerMapping(core: string, workspace: string, manifest: { controllerMapping?: string; controllerActions?: AppControllerAction[] }): Promise<ResolvedControllerMapping> {
   const wanted = manifest.controllerMapping ?? DEFAULT_SCHEMA_ID, notices: string[] = [];
   const store = await readControllerMappings(core, workspace).catch((e: Error) => { notices.push(e.message); return null; });
   let schema: ControllerSchema | undefined = store?.schemas.find(s => s.id === wanted);
   if (!schema) { notices.push(`Controller mapping ${wanted} is missing; using Default`); schema = builtInSchema(DEFAULT_SCHEMA_ID)!; }
-  const actions = Array.isArray(manifest.controllerActions) ? manifest.controllerActions : [];
-  notices.push(...undeclaredActionNotices(schema.bindings, actions));
-  return { id: schema.id, name: schema.name, revision: schemaRevision(schema.bindings), mapping: toControllerMapping(schema), notices, appActions: actions.length };
+  return resolved(schema, manifest, notices);
+}
+
+/**
+ * The bindings a Headset's Run settings carry, resolved for a build like a schema. They are named after the Run preset they
+ * equal, or Custom (`custom`), so the build log and the page's stamp say which choice they came from.
+ */
+export function resolveRunControllerMapping(bindings: SchemaBindings, source: { id: string; name: string }, manifest: { controllerActions?: AppControllerAction[] }): ResolvedControllerMapping {
+  return resolved({ ...source, bindings }, manifest, []);
 }

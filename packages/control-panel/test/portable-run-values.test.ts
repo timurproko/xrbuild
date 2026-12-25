@@ -13,7 +13,8 @@ const FULL = {
     hands: { presetId: 'p-office' }, render: { antialias: 'auto', ambientOcclusion: 'off', renderScale: 1, quality: 'high', preset: 'low' }, plugins: [block] },
   desktop: { general: { display: 'provider:stereo-panel', monitor: 'slot:left-wall', inputs: ['keyboard'], fullscreen: true, perspective: false }, mouse: { cursor: 'arrow', cursorScale: 5 },
     hands: { presetId: 'p-1' }, debug: { layoutIds: ['fps', 'latency'] }, render: { renderScale: 0.5 }, plugins: [block] },
-  headset: { general: { inputs: ['hand', 'controller'], handRay: false, controllerModels: 'simple' }, plugins: [block] },
+  headset: { general: { inputs: ['hand', 'controller'], handRay: false, controllerModels: 'simple' },
+    controllers: { left: { trigger: 'press' }, right: { trigger: 'press', 'button-a': 'fire' } }, plugins: [block] },
 };
 
 test('each platform keeps its complete payload as detached intent', () => {
@@ -94,6 +95,17 @@ test('wrong types, nesting and prototype tricks are refused', () => {
   refused('browser', { general: { fullscreen: undefined } }, 'undefined'); refused('browser', { general: { get fullscreen() { return true; } } }, 'accessor');
   refused('browser', { general: { inputs: new Array(2) } }, 'sparse list'); refused('browser', { [Symbol('x')]: 1 }, 'symbol');
   for (const platform of ['Browser', 'visor', '', 'constructor', undefined]) refused(platform as RunPlatform, {}, `platform ${platform}`);
+});
+// Intent: Headset's whole first settings block, Controllers included, is one Run preset system, so a Headset Run value
+// carries both controllers' bindings.
+test('Headset Run values carry both controllers\' bindings whole, as a schema would', () => {
+  const mirror = { left: { trigger: 'press', squeeze: 'grab' }, right: {} };
+  assert.deepEqual(parsePortableRunValues('headset', { controllers: mirror }), { controllers: mirror });
+  for (const controllers of [{ left: { trigger: 'press' } }, { right: {} }, { left: {}, right: {}, extra: {} }, { left: { trigger: 3 }, right: {} },
+    { left: { 'not-an-input': 'press' }, right: {} }, { left: {}, right: { menu: 'press' } }, { left: [], right: {} }, null, 'default'])
+    refused('headset', { controllers });
+  refused('headset', { general: { controllers: mirror } });
+  for (const platform of ['browser', 'desktop'] as const) refused(platform, { controllers: mirror });
 });
 test('refusals do not repeat supplied values', () => {
   for (const raw of [{ general: { monitor: 'SECRET-1' } }, { 'SECRET-1': 1 }, { plugins: [{ ...block, values: { note: 'SECRET-1' } }] }])
