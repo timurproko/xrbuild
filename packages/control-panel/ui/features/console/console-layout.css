@@ -41,6 +41,9 @@ body.xrb-has-status-bar.xrb-console-open:not(.hands-page) { padding-bottom: calc
 .xrb-console #jobs { max-height: none; overflow: visible; }
 /* An open job output keeps the same space below the log as at its right edge. */
 #jobs .item:has(> .body > details[open]) { padding-bottom: var(--xrb-space-12); }
+/* A job's seconds sit on its output row, right aligned, so the title lines up with the status pill and the row is shorter. */
+#jobs .item details { position: relative; }
+#jobs .item details > summary .job-time { position: absolute; top: 0; right: 0; font-family: var(--font-mono); color: var(--xrb-text-secondary); font-variant-numeric: tabular-nums; }
 .xrb-console #run-debug:empty { display: none; }
 .xrb-console #activity-debug .empty-note { margin: 0; }
 .xrb-console #run-note.app-error { cursor: pointer; }
