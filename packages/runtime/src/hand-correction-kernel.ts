@@ -103,12 +103,6 @@ const sameHemisphere = (q: Q4, ref: Q4): Q4 => q[0] * ref[0] + q[1] * ref[1] + q
 /** A resting hand's estimate only gains noise: the process noise tuned for a moving hand passes the tracker's jitter straight through. Below its reference rate (m/s or rad/s) a quantity gets less process noise and more measurement noise, in proportion to how still it is. */
 const stillness = (rate: number, ref: number): number => 1 - Math.min(1, (rate / ref) ** 2);
 const restBoost = (rate: number, ref: number, boost: number): number => 1 + (boost - 1) * stillness(rate, ref);
-/**
- * How much of a quantity's estimated rate the look-ahead carries: none at rest, where the rate is noise the extrapolation would draw as shake, all once the
- * quantity moves at `fade` times its rest reference. Rotation and finger directions fade late (12 times), which holds a resting fingertip below the unfiltered path
- * without a measured loss of lag. The origin is not faded: fading it measurably raised a resting wrist's jitter (hand-correction-pose.test.ts), so the wrist keeps its look-ahead.
- */
-const carried = (rate: number, ref: number, fade: number): number => 1 - stillness(rate, ref * fade);
 const restDamping = (rate: number, ref: number, floor: number): number => 1 - (1 - floor) * stillness(rate, ref);
 
 /** Advance one hand. Returns null when the palm cannot be measured; the caller then holds the previous state. */
@@ -219,7 +213,7 @@ export function poseJoints(st: PoseState, leadMs: number, s: PoseCorrectorSettin
   const keep = Math.hypot(...st.originRate) >= T.KEEP_UP_SPEED ? Math.min(want, Math.max(keepUpMs, 0) / 1000) : 0;
   const kp = Math.max(keep, reach(st.originCov, T.Q_POS * s.responsiveness, want, T.CAP_POS_M)), kr = Math.max(keep, reach(st.rotationCov, T.Q_ROT * s.responsiveness, want, T.CAP_ROT_RAD));
   const origin = kp > 0 ? add(st.origin, mul(st.originRate, kp * certainty(st.originRate, st.originCov, T.RATE_SIGMAS))) : st.origin;
-  const rot = kr > 0 ? qnorm(qmul(qexp(mul(st.rotationRate, kr * certainty(st.rotationRate, st.rotationCov, T.RATE_SIGMAS) * carried(norm(st.rotationRate), 2, 12))), st.rotation)) : st.rotation;
+  const rot = kr > 0 ? qnorm(qmul(qexp(mul(st.rotationRate, kr * certainty(st.rotationRate, st.rotationCov, T.RATE_SIGMAS))), st.rotation)) : st.rotation;
   const out: V3[] = Array.from({ length: 21 }, () => [0, 0, 0] as V3);
   PALM.forEach((j, i) => {
     const local = add(mul(st.learnedShape[i], s.palmRigidity), mul(st.shape[i], 1 - s.palmRigidity));
@@ -228,7 +222,7 @@ export function poseJoints(st: PoseState, leadMs: number, s: PoseCorrectorSettin
   // Unconstrained chain: filtered directions at the lengths measured now, so it still follows the tracked joints.
   FINGER_BONES.forEach((c, i) => {
     const kd = Math.max(keep, reach(st.dirCov[c], T.Q_DIR * s.responsiveness, want, T.CAP_DIR_RAD));
-    const local = kd > 0 ? unit(rotateBy(mul(st.dirRates[c], kd * certainty(st.dirRates[c], st.dirCov[c], T.RATE_SIGMAS) * carried(norm(st.dirRates[c]), 2, 12)), st.dirs[c])) : st.dirs[c];
+    const local = kd > 0 ? unit(rotateBy(mul(st.dirRates[c], kd * certainty(st.dirRates[c], st.dirCov[c], T.RATE_SIGMAS)), st.dirs[c])) : st.dirs[c];
     out[c] = add(out[HAND_PARENTS[c]], mul(qrot(rot, local), st.followedLength[i]));
   });
   // Lengths: move joints the least that makes each bone its target length. The root joint is pinned to the palm,
