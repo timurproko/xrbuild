@@ -17,7 +17,7 @@ The maintainer integration decision accepts these scenarios:
   "archive": "openspec/changes/archive/2026-12-25-design-component-library/",
   "acceptanceManifest": "openspec/changes/archive/2026-12-25-design-component-library/acceptance.md",
   "finalizedDate": "2026-12-25",
-  "specBaseSha": "d5d13937944ba54eb1cec1e5a3b4ed7b1582ab07",
+  "specBaseSha": "258c963a613269d2a585639fe3d56bc1f36bbab5",
   "acceptanceScenarios": [
     "The Design sidebar lists 72 short names in nine groups, with no status tags and no word React.",
     "Opening a page address shows that component's variants and its Usage block.",
@@ -25,7 +25,7 @@ The maintainer integration decision accepts these scenarios:
     "The sidebar search opens from its button, opens the first match on Enter and closes on Escape."
   ],
   "archiveDigest": "3a7d40f271990d07248b90e69efbbf2e0dbf039d6eb304d841ad0ed5d1729aa4",
-  "specDigest": "4197fb425d23e8ea579ab9eeba1620c04d26e6167af8fefdac3372a2ed2c8560",
+  "specDigest": "30be3f8a87b1f62d8d8e6fe4fa73c85523b84f3a75eb2a80533abff5fd22d694",
   "tasksDigest": "32c51f59b45af1a7232cbd003cf852127511d0c761875e4bb705fd8c865f91d6",
   "evidenceDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
   "knownGaps": []
