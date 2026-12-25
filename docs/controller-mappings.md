@@ -9,8 +9,8 @@ bindings reach a build.
 ## Shipped presets
 
 Three presets ship with the runtime (`BUILT_IN_SCHEMAS` in `packages/runtime/src/controller-schemas.ts`). The store
-holds them as ordinary presets: they can be edited, renamed, deleted and reordered like any other, and restoring
-defaults brings the shipped three back.
+lists them, and the panel reads them without writing. A person saves a binding choice as a Headset Run preset, not into
+this store.
 
 | Id | Name | Left hand | Right hand |
 | --- | --- | --- | --- |
@@ -44,7 +44,9 @@ schema's `bindings` shape, beside the app's other Headset values:
 ## The workspace store
 
 Schemas live in `config/controllers/mappings.json` of the workspace. They are the apps' own mappings and the source of
-the one-time copy above; the panel's pages no longer edit them. Without that file the three shipped presets are listed. An app's own **Custom** mapping is stored with its `owner` and is not listed as a preset:
+the one-time copy above. The panel only reads this file: no panel route creates, renames, edits, reorders or deletes a
+schema, and it never rewrites the file. Without that file the three shipped presets are listed. An app's own **Custom**
+mapping is stored with its `owner` and is not listed as a preset:
 
 ```json
 { "version": 2, "schemas": [
@@ -57,13 +59,12 @@ the one-time copy above; the panel's pages no longer edit them. Without that fil
 
 A version 1 store (user schemas only) is read with the shipped presets ahead of its schemas.
 
-- New ids are `c-` followed by a lowercase UUID; preset names are 1 to 40 characters and unique.
-- At most 64 presets beyond the shipped three, one Custom per app, and 512 KB. Writes are serialized, atomic and carry the store's revision: a stale revision is
-  refused with 409 and the panel reads the store again.
-- The panel's REST routes are `GET /api/controllers/mappings`, `POST` (duplicate), `POST …/custom` (an app's
-  Custom), `POST …/save` (Save preset), `POST …/reset` (restore defaults), `PUT …/order`, `PUT …/:id/bindings`,
-  `PATCH …/:id` (rename) and `DELETE …/:id`. Each change sends the
-  `controller-mappings-changed` event to every open panel page. Only the `GET` route is used by the panel's pages.
+- Schema ids are `c-` followed by a lowercase UUID, and preset names are unique.
+- Reads refuse a file over 512 KB and more than 64 presets beyond the shipped three. Its `revision` is a hash of the
+  file's bytes, so it changes only when the file does.
+- The only route is `GET /api/controllers/mappings`, which answers the store, the shipped presets and the editor slots.
+  Other methods on it are not served.
+- To change a stored schema, edit the file. A preview reads it at each load and a build resolves it at each build.
 - An invalid store is reported in the Controllers section and left untouched; an app that chose a user schema then
   builds with Default and a warning.
 

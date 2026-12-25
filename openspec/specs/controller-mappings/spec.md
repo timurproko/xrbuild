@@ -7,26 +7,6 @@ and its own declared actions, how a build fixes the resolved mapping into the ap
 
 ## Requirements
 
-### Requirement: Workspace controller mapping schemas
-
-The panel SHALL keep controller mapping schemas in a workspace store with a revision. Three built-in schemas, Default, Left-handed mirror and Trigger only, SHALL always exist and SHALL NOT be renamed, edited or deleted. User schemas SHALL be created only by duplicating a schema, and SHALL be renamable, editable, reorderable and deletable. A change made against an older revision SHALL be refused.
-
-#### Scenario: Duplicate a built-in
-- **WHEN** the person duplicates Default
-- **THEN** a user schema named "Default copy" with Default's bindings is stored and Default is unchanged
-
-#### Scenario: Built-in is read-only
-- **WHEN** a request renames, edits or deletes a built-in schema
-- **THEN** it is refused and the store is unchanged
-
-#### Scenario: Stale revision
-- **WHEN** two pages read the store and both save an edit
-- **THEN** the second save is refused as changed, and nothing it sent is written
-
-#### Scenario: Invalid store file
-- **WHEN** the store file is not valid
-- **THEN** reads report the file as invalid, built-in schemas stay usable and the file is not rewritten
-
 ### Requirement: Schema bindings use controller inputs and actions
 
 A schema SHALL bind, per hand, only inputs that hand has to a core action or an app action id. The right controller's system button SHALL NOT be an input. Core actions SHALL be press, grab, step value up and down, recenter panel, move panel nearer and farther, and none; there SHALL be no back or menu action.
@@ -211,3 +191,27 @@ If saving a binding edit to the app's Headset Run settings redraws the controlle
 - **WHEN** a person edits a binding and opens the menu for another input before the first edit finishes saving
 - **THEN** the menu remains open on that input through the redraw and accepts a choice without being reopened
 - **AND** a reload shows both binding edits in the app's Headset Run settings
+
+### Requirement: Read-only workspace controller mapping store
+
+The panel SHALL read controller mapping schemas from a workspace store with a revision, and SHALL NOT write it. The revision SHALL be a hash of the store's bytes. Three built-in schemas, Default, Left-handed mirror and Trigger only, SHALL always be listed. No panel route SHALL create, duplicate, rename, edit, reorder or delete a schema, or store an app's Custom mapping; the store is changed only by its owner, and a changed file is read again at the next preview load or build.
+
+#### Scenario: Shipped presets without a store
+- **WHEN** the workspace has no controller mapping store
+- **THEN** the panel lists Default, Left-handed mirror and Trigger only, and creates no file
+
+#### Scenario: Stored schemas are read as written
+- **WHEN** the store holds a user schema
+- **THEN** the panel lists it with its bindings, and the store's bytes are unchanged after every read
+
+#### Scenario: Write routes are not served
+- **WHEN** a request duplicates, renames, edits, reorders, deletes, saves or resets a schema through the panel
+- **THEN** the panel does not serve the request, and the store is unchanged
+
+#### Scenario: Invalid store file
+- **WHEN** the store file is not valid
+- **THEN** reads report the file as invalid, the built-in schemas stay listed, and the file is not rewritten
+
+#### Scenario: Store changed by its owner
+- **WHEN** the owner edits the store file between two preview loads
+- **THEN** the second load shows the edited bindings

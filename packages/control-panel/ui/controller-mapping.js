@@ -20,12 +20,6 @@ export function loadControllerMappings(api, force = false) {
     .finally(() => { if (loading === request) loading = null; });
   return request;
 }
-/** The store changed: read it again and redraw a section on screen if it differs. */
-export async function controllerMappingsChanged(api) {
-  const before = store?.revision;
-  await loadControllerMappings(api, true).catch(() => {});
-  if (store?.revision !== before) mounted?.redraw();
-}
 /** Called once the first read lands, so a section drawn before it can be drawn with the schemas. */
 export const onControllerMappingsLoaded = (listener) => { listeners.add(listener); return () => listeners.delete(listener); };
 
