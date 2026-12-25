@@ -41,9 +41,8 @@ import { copyMissingAppAssets } from './app-assets.ts';
 import { completeCoreCopiesInstall, copyDifference, coreCopiesOutOfDate, refreshCoreCopies } from './core-copies.ts';
 import { isCoreCopyBackup } from './core-copy-backup.ts';
 import { projectStateKey, readProjectRunSettings, saveProjectRunSettings, withRunSettings } from './project-run-settings.ts';
-import { controllerMappingsPayload, mutateControllerMappings, resolveAppControllerMapping, resolveRunControllerMapping, type ResolvedControllerMapping } from './controller-mappings-state.ts';
+import { controllerMappingsPayload, resolveAppControllerMapping, resolveRunControllerMapping, type ResolvedControllerMapping } from './controller-mappings-state.ts';
 import { controllerMappingLog, stampedControllerMapping, type StampedControllerMapping } from './controller-mapping-document.ts';
-import { DEFAULT_SCHEMA_ID } from '@app/runtime';
 
 /** A package's size as the delete confirmation names it: `812 MB`, `1.4 GB`. */
 const packageSize = (bytes: number) => bytes >= 1024 ** 3 ? `${(bytes / 1024 ** 3).toFixed(1)} GB` : `${Math.max(1, Math.round(bytes / 1024 ** 2))} MB`;
@@ -1564,22 +1563,6 @@ export class Panel {
     const m = (settings ? withRunSettings(p, settings) : p).manifest;
     const resolved = m ? await this.appControllerMapping(m) : null;
     return resolved ? stampedControllerMapping(resolved) : null;
-  }
-
-  /** How many listed apps choose each controller mapping schema (bundled apps: their personal run settings). */
-  private async controllerMappingUsage(): Promise<Record<string, number>> {
-    const usage: Record<string, number> = {};
-    const catalog = await discoverProjectCatalog(this.repo, this.workspace, this.projects).catch(() => ({ projects: [] }));
-    for (const { project } of catalog.projects) {
-      if (project.manifest?.kind !== 'app' || project.manifest.target !== 'webxr') continue;
-      const settings = project.readOnly ? await readProjectRunSettings(this.repo, this.workspace, project).catch(() => null) : null;
-      const effective = settings ? withRunSettings(project, settings) : project;
-      const m = effective.manifest;
-      if (!m || m.kind !== 'app' || m.target !== 'webxr') continue;
-      const id = m.controllerMapping ?? DEFAULT_SCHEMA_ID;
-      usage[id] = (usage[id] ?? 0) + 1;
-    }
-    return usage;
   }
 
   private manifestOf(p: Project): Manifest {
@@ -4061,16 +4044,8 @@ ${target.identity.slug}`;
       return true;
     }
     if (api[0] === 'controllers' && api[1] === 'mappings') {
-      if (method === 'GET' && api.length === 2) { sendJson(res, 200, await controllerMappingsPayload(this.repo, this.workspace, await this.controllerMappingUsage())); return true; }
-      const action = api.length === 2 && method === 'POST' ? 'duplicate' : api.length === 3 && method === 'POST' && api[2] === 'custom' ? 'custom'
-        : api.length === 3 && method === 'POST' && api[2] === 'save' ? 'save' : api.length === 3 && method === 'POST' && api[2] === 'reset' ? 'reset'
-        : api.length === 3 && api[2] === 'order' && method === 'PUT' ? 'reorder'
-        : api.length === 4 && api[3] === 'bindings' && method === 'PUT' ? 'bindings' : api.length === 3 && method === 'PATCH' ? 'rename' : api.length === 3 && method === 'DELETE' ? 'delete' : null;
-      if (!action) return false;
-      const saved = await mutateControllerMappings(this.repo, this.workspace, action, ['duplicate', 'reorder', 'custom', 'save', 'reset'].includes(action) ? undefined : api[2], await readJson<Record<string, unknown>>(req));
-      this.hub.send('controller-mappings-changed', {});
-      sendJson(res, 200, { ...(await controllerMappingsPayload(this.repo, this.workspace, await this.controllerMappingUsage())), ...(saved.id ? { id: saved.id } : {}) });
-      return true;
+      if (method === 'GET' && api.length === 2) { sendJson(res, 200, await controllerMappingsPayload(this.repo, this.workspace)); return true; }
+      return false;
     }
     if (api[0] === 'hands' && api[1] === 'presets') {
       if (method === 'GET' && api.length === 2) { sendJson(res, 200, handPresetsList(await readHandPresetsState(this.repo, this.workspace))); return true; }

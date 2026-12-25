@@ -11,7 +11,6 @@ import { readProject, type Manifest } from '../src/projects.ts';
 import { writeBuildReceipt, receiptMatchesOutput } from '../src/publication.ts';
 import type { PublicationIdentity } from '../src/publishers.ts';
 import { HEADSET_DECLARATION } from './fixtures/headset-run-declaration.ts';
-import { mutateControllerMappings, readControllerMappings } from '../src/controller-mappings-state.ts';
 import { headsetInputs } from '@app/runtime/core';
 import { runSettingsClient } from './run-settings.client.ts';
 
@@ -183,9 +182,8 @@ test('mapping edits under the same ID publish both new binding bytes and a new r
   let open!: () => void; const gate = new Promise<void>(resolve => { open = resolve; }), held = f.server.panel.jobs.start('web-build', 'other', 'held', () => gate);
   const panel = f.server.panel as any, ensure = panel.ensureBrowserBuild.bind(panel); panel.ensureBrowserBuild = async (...args: unknown[]) => { await gate; return ensure(...args); };
   const waiting = await f.request({}); assert.equal(waiting.status, 202, JSON.stringify(waiting.body));
-  const store = await readControllerMappings(REPO, f.workspace);
-  const changed = await mutateControllerMappings(REPO, f.workspace, 'custom', undefined, { owner: 'sample', revision: store.revision, bindings: { left: { squeeze: 'grab' }, right: { trigger: 'fire' } } });
-  assert.equal(changed.id, mappingId); await f.client.choose('sample', values({ hands: false, controllers: false, handRay: false, controllerModels: 'off' }));
+  await fs.writeFile(path.join(f.workspace, 'config/controllers/mappings.json'), JSON.stringify({ version: 2, schemas: [{ id: mappingId, name: 'Custom', owner: 'sample', bindings: { left: { squeeze: 'grab' }, right: { trigger: 'fire' } } }] }));
+  await f.client.choose('sample', values({ hands: false, controllers: false, handRay: false, controllerModels: 'off' }));
   open(); await panel.jobs.wait(held); const job = await panel.jobs.wait(panel.jobs.get(waiting.body.id)); assert.equal(job.state, 'done', job.error);
   const kept = f.captures.at(-1)!;
   assert.deepEqual(kept.page.__APP_CONTROLLER_MAPPING__, before.page.__APP_CONTROLLER_MAPPING__); assert.deepEqual(kept.page.__APP_XR_INPUTS__, before.page.__APP_XR_INPUTS__);
