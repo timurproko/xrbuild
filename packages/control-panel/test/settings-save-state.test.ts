@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
-  MAX_WRITE_ATTEMPTS, acknowledge, emptySaveState, enqueueEdits, failure, fieldChanges, overlayManifest, prepareWrite, retryBase, shouldRetry, withBase, writeBatch,
+  MAX_WRITE_ATTEMPTS, acknowledge, emptySaveState, enqueueEdits, failure, fieldChanges, overlayManifest, prepareWrite, retryBase, shouldRetry, withBase, withShownPublication, writeBatch,
 } from '../ui/shared/models/settings-save-state.js';
 
 const freeze = <T>(value: T): T => {
@@ -210,4 +210,17 @@ for (const row of CONFLICT_ROWS) test(`migration queued input save: ${row.name}`
   const retried = retryBase(failed, latest);
   assert.deepEqual(prepareWrite(writeBatch(retried), latest), { manifest: { name: 'External name', inputs: ['keyboard'] } });
   assert.equal(JSON.stringify(latest), snapshot);
+});
+
+// XR2-677: a publisher chosen while the first publication save runs was written without the app's id (400 "publication ID is invalid").
+test('a publisher chosen while the first publication save runs is written with the pending publication id', () => {
+  const served = freeze({ name: 'UI Kit', kind: 'app' });
+  const id = 'bc7aeb26-ae20-492e-a5c7-f0d0cd95445e';
+  const pending = { enabled: true, publisher: 'local-test', id, slug: 'ui-kit', routes: { 'local-test': 'ui-kit' } };
+  const shown = freeze({ ...served, publication: pending });
+  const next = { ...shown, publication: { enabled: true, publisher: 'production-web', id, slug: 'ui-kit', routes: { 'local-test': 'ui-kit', 'production-web': 'ui-kit' } } };
+  const fieldLevel = overlayManifest(enqueueEdits(emptySaveState(shown), shown, next), served);
+  assert.equal(fieldLevel.publication.id, undefined, 'the field-level write drops the unchanged id');
+  assert.deepEqual(withShownPublication(fieldLevel, next.publication).publication, next.publication);
+  assert.deepEqual(withShownPublication({ ...served, publication: next.publication }, next.publication).publication, next.publication, 'a write that carries the id is left as it is');
 });

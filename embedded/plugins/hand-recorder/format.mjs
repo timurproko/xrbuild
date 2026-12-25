@@ -5,11 +5,14 @@ export const UUID = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{1
 const finite = n => typeof n === 'number' && Number.isFinite(n);
 const text = s => typeof s === 'string' && s.length > 0 && s.length <= 160 && !/[\x00-\x1f]/.test(s);
 const vec = v => Array.isArray(v) && v.length === 3 && v.every(finite);
+// Equal to kMaxHandScore in native/host/src/host_channel.h: raw publications admit tracker scores up to it unchanged, so a
+// captured sample must validate.
+const MAX_HAND_SCORE = 1.25;
 export function validFrame(f) {
   if (!f || f.type !== 2 || f.version !== 2 || !Number.isInteger(f.seq) || f.seq < 0 || f.seq > 0xffffffff || !finite(f.captureTimeMs) || f.captureTimeMs < 0 || !finite(f.hostTimeMs) || f.hostTimeMs < f.captureTimeMs || !finite(f.trackingHz) || f.trackingHz < 0 || f.trackingHz > 1000 || !f.capabilities || ['pinch','grab','palm'].some(k => typeof f.capabilities[k] !== 'boolean') || !Array.isArray(f.hands) || f.hands.length > 255) return false;
   const ids = new Set();
   for (const h of f.hands) {
-    if (!h || !Number.isInteger(h.id) || h.id < -2147483648 || h.id > 2147483647 || ids.has(h.id) || ![-1,0,1].includes(h.handedness) || typeof h.grabbing !== 'boolean' || !Array.isArray(h.pinch) || h.pinch.length !== 4 || h.pinch.some(v => typeof v !== 'boolean') || !Array.isArray(h.keypoints) || h.keypoints.length !== 21 || !h.keypoints.every(vec) || !Array.isArray(h.scores) || h.scores.length !== 21 || h.scores.some(s => !finite(s) || s < 0 || s > 1) || !Array.isArray(h.pinchPositions) || h.pinchPositions.length !== 4 || !h.pinchPositions.every(vec) || !vec(h.grabPosition) || !Array.isArray(h.palm) || h.palm.length !== 4 || !h.palm.every(vec)) return false;
+    if (!h || !Number.isInteger(h.id) || h.id < -2147483648 || h.id > 2147483647 || ids.has(h.id) || ![-1,0,1].includes(h.handedness) || typeof h.grabbing !== 'boolean' || !Array.isArray(h.pinch) || h.pinch.length !== 4 || h.pinch.some(v => typeof v !== 'boolean') || !Array.isArray(h.keypoints) || h.keypoints.length !== 21 || !h.keypoints.every(vec) || !Array.isArray(h.scores) || h.scores.length !== 21 || h.scores.some(s => !finite(s) || s < 0 || s > MAX_HAND_SCORE) || !Array.isArray(h.pinchPositions) || h.pinchPositions.length !== 4 || !h.pinchPositions.every(vec) || !vec(h.grabPosition) || !Array.isArray(h.palm) || h.palm.length !== 4 || !h.palm.every(vec)) return false;
     ids.add(h.id);
   }
   return true;

@@ -123,6 +123,8 @@ export interface Publisher {
   configurationProblem?: string;
   validate(publication: PublicationIdentity): PublisherError[];
   status(publication: PublicationIdentity): Promise<PublisherStatus>;
+  /** Optional, read-only: the identity and route of every app already published at this destination. */
+  identities?(): Promise<PublicationIdentity[]>;
   publish(o: { app: string; publication: PublicationIdentity; card?: PublicationCard; log(message: string): void }): Promise<PublisherResult>;
   unpublish(o: { publication: PublicationIdentity; log(message: string): void }): Promise<PublisherResult>;
   /** Complete versioned-release capability; a legacy publisher omits it and keeps Publish/Unpublish only. */
