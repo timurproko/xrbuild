@@ -84,7 +84,7 @@ function Drawer({ store, handlers }: { store: ReturnType<typeof createStore<Cons
     <ResizeHandle className="xrb-console-resize" orientation="horizontal" label="Resize console" min={model.heightMin} max={model.heightMax} now={model.heightNow}
       onPointerDown={handlers.resizeStart} onKeyDown={handlers.resizeKey} onDoubleClick={handlers.resizeReset} />
     {/* Toolbar, then one strip per contributed tab, then the body: the order the stylesheet lays out. */}
-    <Toolbar start={<span className="xrb-console-title">{model.title}</span>} center={<>
+    <Toolbar title={model.title} center={<>
         <div id="activity-log-filters" className="log-filters xrb-console-filters" hidden={tab !== 'log'}>
           <div id="log-sources" className="xrb-filter-group" role="group" aria-label="Log sources">
             {logs.sources.map(chip => <Chip key={chip.id} chip={chip} group="sources" attr="data-source" onChip={handlers.chip} />)}

@@ -6,7 +6,7 @@
 import { useCallback, useLayoutEffect, useRef, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import { resumeAnimations, transitionPanelHeight } from '../../design-system/design-system.js';
-import { Badge, BusyMark, Collapsible, Field, Flex, Help, IconButton, Item, Segmented, SegmentedButton, SelectField, Section, Stack, Tabs, tip, Toggle as TogglePill, type TabModel } from '../../design-system/components/index.ts';
+import { Badge, BusyMark, Button, Collapsible, Field, Flex, Help, IconButton, Item, ItemList, Segmented, SegmentedButton, SelectField, Section, Stack, Tabs, tip, Toggle as TogglePill, type TabModel } from '../../design-system/components/index.ts';
 import { setHeadsetConnection, useHeadset } from './headset-link.ts';
 import { createRootMount } from '../../shared/mount.tsx';
 import { useStoredFlag } from '../../shared/storage.ts';
@@ -110,8 +110,8 @@ function ActionRow({ action, actions }: { action: ActionRowModel; actions: Workf
     else if (id === 'act-make-live') actions.activate();
   };
   const control = (
-    <button type="button" id={button.id} className="action-button" aria-busy={button.busy ? true : undefined} disabled={button.disabled}
-      aria-label={button.ariaLabel} data-tooltip={button.tooltip} onClick={press}>{button.label}</button>
+    <Button action id={button.id} aria-busy={button.busy ? true : undefined} disabled={button.disabled}
+      aria-label={button.ariaLabel} data-tooltip={button.tooltip} onClick={press}>{button.label}</Button>
   );
   const after = spinner ? <BusyMark label={spinner} /> : null;
   if (!guard) return <>{control}{after}</>;
@@ -184,12 +184,12 @@ function BuildForm({ model, form, remount }: { model: WorkflowModel; form: Build
 }
 
 /** A collapsible list section: its heading with the chevron, and the list the chevron folds. The fold is kept in this browser. */
-function WorkflowCollapsible({ name, label, headingId, listId, className, hidden, heading, actions, children }:
-  { name: keyof typeof COLLAPSED; label: string; headingId: string; listId: string; className: string; hidden?: boolean; heading: ReactNode; actions: WorkflowActions; children: (collapsed: boolean) => ReactNode }) {
+function WorkflowCollapsible({ name, label, headingId, listId, className, hidden, heading, count, countId, actions, children }:
+  { name: keyof typeof COLLAPSED; label: string; headingId: string; listId: string; className: string; hidden?: boolean; heading: ReactNode; count: ReactNode; countId?: string; actions: WorkflowActions; children: (collapsed: boolean) => ReactNode }) {
   const [collapsed, setCollapsed] = useStoredFlag(COLLAPSED[name]);
   return (
     <Collapsible name={name} label={label} headingId={headingId} bodyId={listId} className={className} hidden={hidden} collapsed={collapsed}
-      onToggle={() => actions.animateHeights(() => flushSync(() => setCollapsed(!collapsed)))} heading={heading}>
+      onToggle={() => actions.animateHeights(() => flushSync(() => setCollapsed(!collapsed)))} heading={heading} count={count} countId={countId}>
       {children(collapsed)}
     </Collapsible>
   );
@@ -203,15 +203,15 @@ function BuildsSection({ actions }: { actions: WorkflowActions }) {
   const rows = model?.rows ?? [];
   return (
     <WorkflowCollapsible name="builds" label="builds" headingId="packages-title" listId="packages" className="package-history" hidden={rows.length === 0} actions={actions}
-      heading={<>Builds <span className="xrb-tab-count" id="packages-count">{String(model?.count ?? 0)}</span></>}>
+      heading="Builds" count={String(model?.count ?? 0)} countId="packages-count">
       {collapsed => (
-        <div ref={list} id="packages" className="list" hidden={collapsed}>
+        <ItemList ref={list} id="packages" hidden={collapsed}>
           {rows.map((row: BuildRowModel) => (
             <Item key={row.key} tone={row.tone} className={row.className} elapsed={row.animationElapsed} title={row.title} detail={row.detail}
               value={<IconButton icon="trash" label="Delete package" className="package-delete" data-file={row.file} data-folder={row.folder} {...tip('Delete package')}
                 onClick={() => model!.onDelete(row)} />} />
           ))}
-        </div>
+        </ItemList>
       )}
     </WorkflowCollapsible>
   );
@@ -220,9 +220,9 @@ function BuildsSection({ actions }: { actions: WorkflowActions }) {
 function LiveSection({ rows, actions }: { rows: LiveRowModel[]; actions: WorkflowActions }) {
   return (
     <WorkflowCollapsible name="live" label="live" headingId="publication-live-title" listId="publication-live-list" className="package-history publication-live-section" actions={actions}
-      heading={<>Live <span className="xrb-tab-count">{rows.length}</span></>}>
+      heading="Live" count={rows.length}>
       {collapsed => (
-        <div id="publication-live-list" className="list" hidden={collapsed}>
+        <ItemList id="publication-live-list" hidden={collapsed}>
           {rows.map(row => (
             <Item key={row.publisher} tone={row.tone} tooltip={row.tooltip} title={<>
               <a className="publication-live-link" href={row.url} target="_blank" rel="noopener" data-publisher={row.publisher} data-tooltip={row.linkTooltip}>{row.host}</a>
@@ -232,7 +232,7 @@ function LiveSection({ rows, actions }: { rows: LiveRowModel[]; actions: Workflo
                 aria-busy={row.busy ? true : undefined} disabled={row.locked} onClick={() => actions.unpublish(row.publisher)} />
             </>} />
           ))}
-        </div>
+        </ItemList>
       )}
     </WorkflowCollapsible>
   );
