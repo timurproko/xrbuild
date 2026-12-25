@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { writeFileSync } from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { EventEmitter, once } from 'node:events';
@@ -49,9 +50,11 @@ test('the development panel tells open pages which of its assets changed, coales
     assert.ok(panel.assetWatcher, 'developer mode watches the assets');
     const stream = await listen(port);
     await delay(50);
-    await fs.writeFile(path.join(assets, 'style.css'), 'body{color:red}');
-    await fs.writeFile(path.join(assets, 'style.css'), 'body{color:blue}');
-    await fs.writeFile(path.join(assets, 'design-system', 'gallery.css'), 'body{color:green}');
+    // Written synchronously, as an editor in another process writes them: the panel reads the notifications only after the
+    // whole burst, so a slow disk on a loaded runner cannot spread the saves past the watcher's delay.
+    writeFileSync(path.join(assets, 'style.css'), 'body{color:red}');
+    writeFileSync(path.join(assets, 'style.css'), 'body{color:blue}');
+    writeFileSync(path.join(assets, 'design-system', 'gallery.css'), 'body{color:green}');
     const until = performance.now() + 3_000;
     while (!stream.events.length && performance.now() < until) await delay(20);
     await delay(250);
@@ -103,6 +106,25 @@ test('a watcher error is logged once and stops watching without throwing', async
   assert.deepEqual(lines, ['[panel] development reload stopped: folder gone']);
   assert.equal(closes, 1);
   assert.deepEqual(changes, [], 'no event after the watcher stopped');
+});
+
+// Saves that kept coming within the delay were reported twice once the burst outlasted the delay counted from its first
+// notification; the coalescing test above failed this way on hosted Windows runners.
+test('a burst of saves is reported once, after it has been quiet for the whole delay, however long it lasts', async () => {
+  const changes: string[][] = [];
+  let listener: ((event: string, name: string) => void) | null = null;
+  const fake = Object.assign(new EventEmitter(), { close() {} });
+  const watch = ((_root: string, _options: unknown, cb: (event: string, name: string) => void) => { listener = cb; return fake; }) as unknown as typeof import('node:fs').watch;
+  const watcher = watchAssets('unused', paths => changes.push(paths), { watch, debounceMs: 100 });
+  // Windows reports two notifications for each saved file. Each save comes 60 ms after the one before: 120 ms in all.
+  for (const [index, name] of ['style.css', 'style.css', path.join('design-system', 'gallery.css')].entries()) {
+    if (index) await delay(60);
+    listener!('change', name);
+    listener!('change', name);
+  }
+  await delay(300);
+  watcher.close();
+  assert.deepEqual(changes, [['design-system/gallery.css', 'style.css']]);
 });
 
 /** Saves `file` the way JetBrains' safe write does: a temporary copy, the old file moved aside, the copy renamed in. */
