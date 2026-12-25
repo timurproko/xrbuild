@@ -406,6 +406,45 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
   const debugTools = panel.debugTools;
   let overlayRevision = 0;
   let liveDebugOverlay: { projectId: string; channelUrl: string; startedMs: number | null; pid: number | null; layoutIds: string[]; revision: number; config: Awaited<ReturnType<typeof debugTools.resolve>> | null } | null = null;
+  type RunBinding = { projectId: string; channelUrl: string; startedMs: number | null; pid?: number | null };
+  const runStillMatches = (binding: RunBinding) => {
+    const run = panel.runner.state();
+    return run.phase === 'running' && run.projectId === binding.projectId && run.channelUrl === binding.channelUrl && run.startedMs === binding.startedMs && (binding.pid === undefined || run.pid === binding.pid);
+  };
+  /**
+   * The overlay the saved presets give the running app: the presets the run shows (the panel's live choice for it, else the
+   * ones it started with), composed as a launch composes them. Null with no run or no preset shown, as for a run started with
+   * the overlay off. `config` is undefined when they cannot be composed, such as past the 64-card limit; reading never throws.
+   */
+  async function runOverlayFromLibrary(origin: string) {
+    const run = panel.runner.state();
+    if (run.phase !== 'running' || !run.projectId || !run.channelUrl) return null;
+    const layoutIds = liveDebugOverlay && runStillMatches(liveDebugOverlay) ? liveDebugOverlay.layoutIds : run.debugLayoutIds ?? [];
+    if (!layoutIds.length) return null;
+    const binding = { projectId: run.projectId, channelUrl: run.channelUrl, startedMs: run.startedMs, pid: run.pid };
+    try { return { binding, layoutIds, config: await debugTools.composed(layoutIds, origin) }; }
+    catch (error) { return { binding, layoutIds, config: undefined, problem: (error as Error).message }; }
+  }
+  // A composed preset carries the shared overlay options, which reach a run on their own and redraw it in place
+  // (sharedOptions). Comparing without them keeps an Overlay tab change from remounting the run's cards.
+  const overlayCards = (config: Awaited<ReturnType<typeof debugTools.resolve>> | null) => JSON.stringify(config && { ...config, preset: { ...config.preset, overlay: undefined } });
+  /**
+   * After a Debug library write: when the presets a running app shows now compose to other cards than it was last given, the
+   * run takes them with a new live revision, as the next run would show them. Other writes (another preset, the board's
+   * unsaved Custom values, only the overlay options) leave it alone; presets that no longer compose leave it as it was.
+   * `before`, read before the write, stands for what a run still showing its launch overlay was given.
+   */
+  async function followSavedPresets(before: Awaited<ReturnType<typeof runOverlayFromLibrary>>, origin: string) {
+    const after = await runOverlayFromLibrary(origin);
+    if (!after || !runStillMatches(after.binding)) return;
+    if (after.config === undefined) { log(`[debug] The running app keeps its overlay: ${after.problem}`); return; }
+    const given = liveDebugOverlay && runStillMatches(liveDebugOverlay) ? overlayCards(liveDebugOverlay.config)
+      : before && before.config !== undefined && JSON.stringify(before.binding) === JSON.stringify(after.binding) ? overlayCards(before.config) : null;
+    if (given === overlayCards(after.config)) return;
+    liveDebugOverlay = { ...after.binding, layoutIds: after.layoutIds, revision: ++overlayRevision, config: after.config ? structuredClone(after.config) : null };
+  }
+  // One follow-up at a time, so each compares with what the one before it gave the run, also when saves overlap.
+  let followingSaves = Promise.resolve();
   const debugSession = new DebugSession(core, workspace, url, { runner: panel.runner, jobs: panel.jobs,
     acquire: () => panel.acquireCapture('Debug background preparation'), publish: status => hub.send('debug-session', status) });
   const autoRoute = opts.autoRoute;
@@ -469,19 +508,15 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
     if (url.pathname === '/api/debug/overlay') {
       if (!(await debugTools.available())) throw new HttpError(404, 'Debug is unavailable');
       const current = () => panel.runner.state();
-      const matches = (binding: { projectId: string; channelUrl: string; startedMs: number | null; pid?: number | null }) => {
-        const run = current();
-        return run.phase === 'running' && run.projectId === binding.projectId && run.channelUrl === binding.channelUrl && run.startedMs === binding.startedMs && (binding.pid === undefined || run.pid === binding.pid);
-      };
       if (method === 'POST') {
         const body = await readJson<{ projectId: string; channelUrl: string; startedMs: number; layoutIds: string[] }>(req);
         if (!body || typeof body !== 'object' || typeof body.projectId !== 'string' || typeof body.channelUrl !== 'string' || typeof body.startedMs !== 'number' || Object.keys(body).some(key => !['projectId', 'channelUrl', 'startedMs', 'layoutIds'].includes(key))
           || !Array.isArray(body.layoutIds) || body.layoutIds.length > 64 || body.layoutIds.some(id => typeof id !== 'string' || !/^[a-z0-9][a-z0-9-]{0,47}$/.test(id)) || new Set(body.layoutIds).size !== body.layoutIds.length) throw new HttpError(400, 'Invalid live Debug choice');
-        if (!matches(body)) throw new HttpError(409, 'The selected app run has changed');
+        if (!runStillMatches(body)) throw new HttpError(409, 'The selected app run has changed');
         const binding = { ...body, pid: current().pid };
         // The layouts of this run only, from one read; none (or only deleted ones) is Off. Too many cards refuse and change nothing.
         const config = body.layoutIds.length ? await debugTools.composed(body.layoutIds, url.origin) : null;
-        if (!matches(binding)) throw new HttpError(409, 'The selected app run has changed');
+        if (!runStillMatches(binding)) throw new HttpError(409, 'The selected app run has changed');
         liveDebugOverlay = { ...binding, revision: ++overlayRevision, config: config ? structuredClone(config) : null };
         return sendJson(res, 200, { revision: liveDebugOverlay.revision });
       }
@@ -492,18 +527,18 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
         // presets this run shows: the panel's live choice for the run, else the ones it started with, never the whole library.
         if (url.searchParams.has('presets') || url.searchParams.has('preset')) {
           const binding = { projectId: current().projectId!, channelUrl: current().channelUrl!, startedMs: current().startedMs, pid: current().pid };
-          const chosen = liveDebugOverlay && matches(liveDebugOverlay) ? liveDebugOverlay.layoutIds : current().debugLayoutIds ?? [];
+          const chosen = liveDebugOverlay && runStillMatches(liveDebugOverlay) ? liveDebugOverlay.layoutIds : current().debugLayoutIds ?? [];
           const presets = (await debugTools.listPresets()).filter(preset => chosen.includes(preset.id));
           const id = url.searchParams.get('preset');
           if (id !== null && !presets.some(p => p.id === id)) throw new HttpError(404, 'Debug preset is missing');
           const config = id !== null ? await debugTools.resolve(id, url.origin) : undefined;
-          if (!matches(binding) || !panel.componentSettingsScope(url.searchParams)) throw new HttpError(404, 'App run scope is inactive');
+          if (!runStillMatches(binding) || !panel.componentSettingsScope(url.searchParams)) throw new HttpError(404, 'App run scope is inactive');
           return sendJson(res, 200, id !== null ? { config } : { presets });
         }
         // The shared options reach every run, also one showing the presets it started with; a library that cannot be read
         // leaves them out, and the app keeps the options it shows.
         const options = await debugTools.sharedOptions().catch(() => null);
-        return sendJson(res, 200, { ...(liveDebugOverlay && matches(liveDebugOverlay) ? { revision: liveDebugOverlay.revision, config: liveDebugOverlay.config } : { revision: 0 }), ...(options ? { options } : {}) });
+        return sendJson(res, 200, { ...(liveDebugOverlay && runStillMatches(liveDebugOverlay) ? { revision: liveDebugOverlay.revision, config: liveDebugOverlay.config } : { revision: 0 }), ...(options ? { options } : {}) });
       }
       throw new HttpError(405, 'method not allowed');
     }
@@ -516,11 +551,14 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
     if (url.pathname.startsWith('/debug/tools/') || url.pathname.startsWith('/api/debug/')) {
       if (url.pathname.startsWith('/debug/tools/')) res.setHeader('Access-Control-Allow-Origin', '*');
       if (!(await debugTools.available())) throw new HttpError(404, 'The Debug plugin is not installed or is disabled');
+      const libraryWrite = method !== 'GET' && method !== 'HEAD' && url.pathname.startsWith('/api/debug/presets');
+      const shownBefore = libraryWrite ? await runOverlayFromLibrary(url.origin) : null;
       if (await debugTools.handle(req, res, work => panel.withRestartFileWrite(work))) {
         const wrote = method !== 'GET' && method !== 'HEAD' && res.statusCode >= 200 && res.statusCode < 300;
         // A changed Debug library changes every Desktop app's Run receipt: open pages read their Run settings again.
         if (wrote && url.pathname.startsWith('/api/debug/presets')) panel.runSettings.debugLibraryChanged();
         if (wrote && url.pathname.startsWith('/api/debug/presets')) debugTools.sharedOptionsChanged();
+        if (wrote && libraryWrite) await (followingSaves = followingSaves.then(() => followSavedPresets(shownBefore, url.origin)));
         if (wrote && url.pathname === '/api/debug/shortcut') panel.debugShortcutChanged();
         return;
       }
