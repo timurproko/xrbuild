@@ -96,7 +96,7 @@ The primary menu SHALL offer Debug when the debug plugin is enabled. The page SH
 
 #### Scenario: App running
 - **WHEN** an app starts or stops while the Debug page is open
-- **THEN** the Widgets list keeps the same groups, rows and order, without explanation lines, and while the app runs its rows are disabled and show no drag grip
+- **THEN** the Widgets list keeps the same groups, rows and order, without explanation lines, and while the app runs its rows keep their grip and still add widgets
 
 ### Requirement: Debug presets are stored in the workspace
 
@@ -584,7 +584,7 @@ Overlay dropdowns SHALL support real mouse, emulated pointer and keyboard select
 
 ### Requirement: Library widget tiles
 
-Each widget in the Widgets library SHALL be an outlined tile at rest, like the panel's add actions, highlighting on hover and focus, so it reads as something to drag onto the board. While an app runs the tiles SHALL use the shared disabled style without grips.
+Each widget in the Widgets library SHALL be an outlined tile at rest, like the panel's add actions, highlighting on hover and focus, so it reads as something to drag onto the board. The tiles SHALL look and add widgets the same way while an app runs.
 
 #### Scenario: Idle library
 - **WHEN** the Debug page shows its Widgets library
@@ -592,7 +592,12 @@ Each widget in the Widgets library SHALL be an outlined tile at rest, like the p
 
 #### Scenario: Running library
 - **WHEN** an app runs while the Debug page shows its Widgets library
-- **THEN** every widget appears as a disabled tile with its name and no grip, and it cannot be clicked or dragged onto the board
+- **THEN** every widget appears as an outlined tile with its grip and name, and a click, keyboard activation or drag onto the board adds it at once
+
+#### Scenario: Add while an app runs, then save
+- **GIVEN** an app runs with its overlay showing Performance
+- **WHEN** a person adds Camera from the Widgets library and saves the board into Performance
+- **THEN** the board shows Camera at its end, and the running app shows it with Performance's cards without a restart
 
 ### Requirement: An operation resolves the selected Debug layouts together
 
