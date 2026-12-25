@@ -33,6 +33,7 @@ async function seed(file: string, value: unknown) {
 }
 
 const SEATED = { id: 'c-5f0c7c64-1c1e-4f5e-9d0b-2a7c4b8e9f10', name: 'Seated', bindings: { left: {}, right: { trigger: 'fire' } } };
+const OTHER = { id: 'c-0e6d2a1b-7f3c-4b8a-9e5d-1c2f3a4b5c6d', name: 'Other', bindings: { left: { squeeze: 'grab' }, right: {} } };
 
 test('controller mapping stamping is idempotent, before the app module, and safe for any schema name', () => {
   const name = 'Odd </script><script>alert(1)</script> \u2028 name';
@@ -51,7 +52,7 @@ test('a schema missing from the store resolves to Default and the job log says s
   await seed(file, { version: 2, schemas: [SEATED] });
   const resolved = await resolveAppControllerMapping(core, workspace, { controllerMapping: SEATED.id, controllerActions: [{ id: 'fire', label: 'Fire', kind: 'button' }] });
   assert.deepEqual(controllerMappingLog(resolved), [`controller mapping: Seated (${SEATED.id}), revision ${resolved.revision}, 1 app action`]);
-  await seed(file, { version: 2, schemas: [] });
+  await seed(file, { version: 2, schemas: [OTHER] });
   const fallback = await resolveAppControllerMapping(core, workspace, { controllerMapping: SEATED.id });
   assert.equal(fallback.id, 'default');
   assert.deepEqual(controllerMappingLog(fallback).slice(1), [`Warning: Controller mapping ${SEATED.id} is missing; using Default`]);
