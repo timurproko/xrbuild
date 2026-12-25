@@ -83,7 +83,7 @@ reviewed snapshot is limited to the following files (SHA-256 of UTF-8 bytes with
 
 | Panel UI file | Approved SHA-256 |
 | --- | --- |
-| `packages/control-panel/ui/shared/controller-reference-derived.svg` | `4d48f8c780d1d092488983526eda5c8c20526d97ef296cd8c34c0183c66043af` |
+| `packages/control-panel/ui/shared/controller-reference-derived.svg` | `913456c72fa6a18fea185811bc7bdf77346921cc570b15426d5d72c14cf8b572` |
 | `packages/control-panel/ui/shared/controller-reference-attribution.txt` | `aa2c630597457e0448311a7f6a797a978ada78bc4354fb183b476ef2baf5b43a` |
 | `packages/control-panel/ui/shared/controller-art.js` | `5258984c14a99a1e3efad86e21ddc2b25f59fee016b1c93b59c3993ff4de2cd9` |
 
