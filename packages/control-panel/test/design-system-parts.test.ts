@@ -48,7 +48,7 @@ test('a rate stat keeps its tone class, data-stat, tooltip and icon, value and u
 
 test('a job log keeps its copy block, copy action and log class; a console entry keeps its columns', async () => {
   const block = await render(`<CodeBlock variant="log" aria-label="Build output" copy={{ label: 'Copy job log', className: 'job-copy' }}>line</CodeBlock>`, 'CodeBlock');
-  assert.match(block, /^<div class="ds-copy-block"><button [^>]*class="xrb-icon-button ds-copy-action job-copy"[^>]*aria-label="Copy job log"[^>]*>.*<\/button><pre aria-label="Build output" class="log">line<\/pre><\/div>$/);
+  assert.match(block, /^<div class="ds-copy-block"><button [^>]*class="ds-icon-button ds-copy-action job-copy"[^>]*aria-label="Copy job log"[^>]*>.*<\/button><pre aria-label="Build output" class="log">line<\/pre><\/div>$/);
   const entry = await render(`<Log id="run-log" role="log"><LogEntry level="warn" data-source="app" badge="app" text="Slow" count={3} time="12:00" /></Log>`, 'Log, LogEntry');
   assert.equal(entry, '<div id="run-log" role="log" class="console"><div data-source="app" class="entry warn"><span class="src"><span class="badge">app</span></span><span class="msg">Slow <span class="count">×3</span></span><span class="time">12:00</span></div></div>');
 });
