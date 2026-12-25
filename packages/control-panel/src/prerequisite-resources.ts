@@ -298,11 +298,13 @@ export const AUDITED_SETUP_RESOURCES = Object.freeze({
   // those rules read, in no other markers). No visible text, imports or URLs; setup draws no Agents settings.
   // Re-pinned (Agents relay card): style.css adds the device list rules (.agents-devices, .agents-device; 395 -> 400 markers: the --xrb-*
   // tokens they read). No visible text, imports or URLs; setup draws no Agents settings.
+  // Re-pinned (dialog action labels): style.css lets the question dialog's buttons grow to fit their label instead of a fixed
+  // 96 px width. The same 400 markers, shifted; no visible text, imports or URLs.
   // Re-pinned (Headset Run status and WiFi, Build publish notice): the Quest status is the shared state badge, so its two
   // .headset-status rules go, and the WiFi checkbox sits right as Dev server does (#act-wifi joins that selector); the notice
   // under Build is a Builds row (.package-publication-needed). Still 400 markers: the --xrb-space-field token of the removed
   // padding goes, the notice's --xrb-font-weight-regular comes. No visible text, imports or URLs; setup draws no Run or Build tab.
-  'style.css': ['121abc5624ef0cea5f81e567182bfb13d798ffb891d495a5e6a41b346727aaba', 400, '456f8e95adfc00fe89f029129b3a00bae618c3314ba33de73c703bde49c29407'],
+  'style.css': ['78230b09ac7aca247a481aca817b76d63f48fb1e3c437a0a53d4f2db8ce21192', 400, '56e97a9e9ea5fac0d537ae1bbd23e2cd1ff1a754ce1ab20840714a21785e243b'],
   // A layer card keeps its grip on the header row: only Layers tab rules change (grip position, title style and width,
   // header wrapping order), with one empty-content row break. The same 53 markers in the same order, shifted; no visible
   // text, imports or URLs. The setup view draws no layer cards.

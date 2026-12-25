@@ -237,7 +237,7 @@ dialog.ask p { margin: 0; white-space: pre-wrap; }
 dialog.ask .ask-address { white-space: nowrap; }
 dialog.ask .log { max-height: 200px; }
 .ask-buttons { margin-top: var(--xrb-space-6); }
-#ask-cancel, #ask-ok { width: 96px; box-sizing: border-box; }
+#ask-cancel, #ask-ok { min-width: 96px; width: auto; box-sizing: border-box; white-space: nowrap; }
 #archive { width: min(560px, 92vw); }
 #archive-list { max-height: 60vh; overflow: auto; }
 
