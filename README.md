@@ -192,12 +192,12 @@ See [embedded extension contracts](docs/embedded-extensions.md) for commands, co
 
 ## Build
 
-The control panel rebuilds `app-host.exe` and the workspace plugins itself when their sources are newer
-than their builds ("Rebuild host"). **Rebuild** prepares only what is missing or outdated, with the same checks Run
+The control panel rebuilds `app-host.exe` and the workspace plugins itself when their sources differ
+from what their builds were made from ("Rebuild host"; a plugin counts by the content of its sources, not by file times). **Rebuild** prepares only what is missing or outdated, with the same checks Run
 uses, and its log names each step it skipped (`Host and plugins are current: skipped.`); with nothing changed it ends
 in seconds. **Rebuild all**, the last entry of the app menu, prepares application components and compiles the host and
 plugins from zero; a host build whose output equals the published runtime keeps that runtime. Both then rebuild every
-workspace app whose core copies or build output are out of date, skipping current apps. Component installs share
+workspace app whose core copies or build output are out of date, or whose build inputs changed, skipping current apps. An app's build counts as current by a fingerprint of its files, its manifest and the workspace package files, so saving a run setting never brings Rebuild back; the log names what changed. Component installs share
 one package store per lock file and install offline once it is complete. By hand:
 
 ```text

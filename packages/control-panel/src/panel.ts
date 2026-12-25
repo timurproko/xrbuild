@@ -100,6 +100,7 @@ import { HandMeshRetirement } from './hand-mesh-retirement.ts';
 import { resolveAppHandPreset, resolveOperationHands, readHandPreset, readSelectedHandPreset, writeHandPresetState, readHandPresetsState, handPresetsList, mutateHandPresets, detachHandPreset, copyIntoAppPreset, presetOwner } from './hands-presets-state.ts';
 import { handAvailabilityByPlatform } from '../ui/shared/models/hand-availability.js';
 import { saveHandsState, saveHandAdjustments, selectedHandProvider, validHandProviderKey, resolveHandInput, resolveHeadsetInput, type HandContext, type HandsState } from './hands-state.ts';
+import { collectBuildInputs, localDependencyFingerprint, type BuildInputs } from './build-inputs.ts';
 import { projectManifest, manifestFile, ARCHIVE, buildTargetOf, compareVersions, headsetInputsOf, isHeadsetBuild, defaultEntry, isArchivedId, liveId, MANIFEST, ManifestConflictError, MoveRefused, nextVersion, PROJECTS, UNSORTED, readProject, saveManifest, selectionOf, validateManifest, type FieldError, type Manifest, type Project } from './projects.ts';
 import type { XrInputs } from './hand-policy-document.ts';
 import { archiveProject, readLayout, removeEmptyProjectSection, unarchiveProject } from './layout.ts';
@@ -1922,12 +1923,19 @@ export class Panel {
     if (copied.length) ctx.line(`Copied ${copied.length} file${copied.length === 1 ? '' : 's'} from assets/ into the build. Add appAssets() from '@app/runtime/vite' to vite.config.js so the dev server serves them too.`);
   }
 
-  /** `refresh` (Rebuild): install even when no package.json changed, so replaced local file: dependencies are copied again. */
+  /** `refresh`: install even when the package graph is unchanged, as after a refreshed core copy. */
   private async executeBrowserBuild(p: Project, m: Manifest, ctx: JobContext, refresh = false, unfrozen = false): Promise<void> {
     const script = m.scripts?.build;
     if (!script) throw new Error(`${p.id} has no build script`);
     if (p.workingRoot) await prepareEmbeddedDependencies(this.repo, this.projects, p, ctx);
-    else await this.ensureInstalled(ctx, refresh, unfrozen);
+    else {
+      // pnpm copies `file:` dependencies (an app's runtime and libraries) at install time, so an install is also due when
+      // their content changed since the last one; the package graph stamp cannot see that.
+      const local = await localDependencyFingerprint(p.dir), stamp = path.join(p.dir, 'node_modules', '.xrb-local-dependencies');
+      const installed = await fs.readFile(stamp, 'utf8').then(text => text.trim(), () => null);
+      await this.ensureInstalled(ctx, refresh || local !== installed, unfrozen);
+      await fs.mkdir(path.dirname(stamp), { recursive: true }); await fs.writeFile(stamp, `${local}\n`);
+    }
     // Corepack ships with Node and provides the workspace's pinned pnpm version without requiring
     // a global pnpm command. It runs through cmd.exe; script names are plain names (manifest rules).
     if (p.workingRoot) await runEmbeddedProjectScript(this.repo, this.projects, p, ctx, script);
@@ -1936,10 +1944,21 @@ export class Panel {
     if (await this.finalizeBrowserOutput(p, m)) ctx.line('Applied the project icon as the browser favicon.');
   }
 
-  private async recordBrowserBuild(p: Project, entry: string): Promise<void> {
+  /** The fingerprint of what this app's build is made from (build-inputs.ts), for the receipt and its check. */
+  private buildInputsOf(p: Project, m: Manifest): Promise<BuildInputs> {
+    const ignoreFrom = [p.dir], relative = path.relative(this.workspace, p.dir);
+    if (relative && !relative.startsWith('..') && !path.isAbsolute(relative)) {
+      let folder = p.dir;
+      for (let i = 0; i < relative.split(path.sep).length; i++) { folder = path.dirname(folder); ignoreFrom.unshift(folder); }
+    }
+    return collectBuildInputs({ dir: p.dir, manifest: m as unknown as Record<string, unknown>, manifestFile: projectManifest(p), entry: this.entryOf(p, m), ignoreFrom,
+      packageFiles: [path.join(this.projects, 'package.json'), path.join(this.projects, 'pnpm-workspace.yaml')] });
+  }
+
+  private async recordBrowserBuild(p: Project, entry: string, inputs: BuildInputs): Promise<void> {
     const file = path.join(this.workspace, '.xrb', 'state', 'builds', `${p.id.replace(/[^a-zA-Z0-9_.-]/g, '_')}.json`);
     assertWritablePath(this.repo, this.workspace, file);
-    await writeBuildReceipt(this.workspace, p.id, p.manifestMtimeMs, entry);
+    await writeBuildReceipt(this.workspace, p.id, p.manifestMtimeMs, entry, undefined, inputs);
     if (p.workingRoot) await publishEffectiveOutput(this.repo, this.workspace, p);
   }
 
@@ -1950,18 +1969,26 @@ export class Panel {
     if (!current || current.manifestMtimeMs !== p.manifestMtimeMs || JSON.stringify(current.manifest) !== JSON.stringify(p.manifest)) throw new HttpError(409, 'Project settings changed before Build');
   }
 
-  private async rebuildBrowserOutput(p: Project, m: Manifest, ctx: JobContext, unfrozen = false): Promise<void> {
+  private async rebuildBrowserOutput(p: Project, m: Manifest, ctx: JobContext, install: { unfrozen?: boolean; refresh?: boolean } = {}): Promise<void> {
     await this.checkEffectiveManifest(p);
     const before = p.workingRoot ? await effectiveInputFingerprint(this.repo, p) : null;
+    // Taken before the build, so an edit made while it runs leaves the receipt behind the files and the app out of date.
+    const inputs = await this.buildInputsOf(p, m);
     if (p.workingRoot) await markEffectiveBuildFailed(this.repo, this.workspace, p);
     await this.clearDevDependencyCache(p, ctx);
-    await this.executeBrowserBuild(p, m, ctx, true, unfrozen);
+    await this.executeBrowserBuild(p, m, ctx, install.refresh ?? false, install.unfrozen ?? false);
     if (before && before !== await effectiveInputFingerprint(this.repo, p)) throw new HttpError(409, 'Project source changed during Build; try again');
-    const currentMtimeMs = (await fs.stat(path.join(p.dir, projectManifest(p)))).mtimeMs;
-    if (currentMtimeMs !== p.manifestMtimeMs) throw new Error('Project settings changed during Build. Review them and try again.');
     const entry = this.entryOf(p, m);
-    await this.recordBrowserBuild(p, entry);
-    await verifyBuildReceipt(this.workspace, p.id, currentMtimeMs, entry);
+    if (p.workingRoot) {
+      const currentMtimeMs = (await fs.stat(path.join(p.dir, projectManifest(p)))).mtimeMs;
+      if (currentMtimeMs !== p.manifestMtimeMs) throw new Error('Project settings changed during Build. Review them and try again.');
+    } else {
+      const current = await readProject(p.dir, p.id, p.section);
+      const now = await this.buildInputsOf(p, current?.manifest ?? m);
+      if (JSON.stringify(now.manifest) !== JSON.stringify(inputs.manifest)) throw new Error('Project settings changed during Build. Review them and try again.');
+    }
+    await this.recordBrowserBuild(p, entry, inputs);
+    await verifyBuildReceipt(this.workspace, p.id, p.manifestMtimeMs, entry, undefined, inputs);
   }
 
   /**
@@ -1981,16 +2008,17 @@ export class Panel {
   private async ensureBrowserBuild(p: Project, m: Manifest, ctx: JobContext, requireScriptOnStale = false): Promise<void> {
     await this.checkEffectiveManifest(p);
     const entry = this.entryOf(p, m);
+    const inputs = await this.buildInputsOf(p, m);
     let receiptError: Error | null = null;
     try {
-      await verifyBuildReceipt(this.workspace, p.id, p.manifestMtimeMs, entry);
+      await verifyBuildReceipt(this.workspace, p.id, p.manifestMtimeMs, entry, undefined, inputs);
       if (p.workingRoot) await effectiveProjectOutput(this.repo, this.workspace, p);
     } catch (error) {
       receiptError = error as Error;
     }
     if (!receiptError) {
       if (await this.finalizeBrowserOutput(p, m)) {
-        await this.recordBrowserBuild(p, entry);
+        await this.recordBrowserBuild(p, entry, inputs);
         ctx.line('Updated the current successful build with the project favicon.');
       } else ctx.line('The current successful build is unchanged; using it.');
       return;
@@ -2002,7 +2030,7 @@ export class Panel {
       if (!exists || (requireScriptOnStale && !(await receiptMatchesOutput(this.workspace, p.id, entry)) && !(await staticSourcesMatchBaseline(p)))) throw new Error(`A current build is required, but ${p.id} has no build script.`);
       ctx.line('No build script is configured; using and recording the existing app output.');
       if (await this.finalizeBrowserOutput(p, m)) ctx.line('Applied the project icon as the browser favicon.');
-      await this.recordBrowserBuild(p, entry);
+      await this.recordBrowserBuild(p, entry, inputs);
       return;
     }
     ctx.line(`The build is not current (${receiptError.message}). Building now.`);
@@ -2035,7 +2063,7 @@ export class Panel {
     if (!m.scripts?.build) throw new HttpError(409, `${p.id} has no build script`);
     return this.startJob('web-build', p.id, `rebuild: ${m.name}`, async (ctx) => {
       const copies = await this.refreshAppCoreCopies(p, ctx);
-      await this.rebuildBrowserOutput(p, m, ctx, copies.dependenciesChanged);
+      await this.rebuildBrowserOutput(p, m, ctx, { unfrozen: copies.dependenciesChanged, refresh: copies.refreshed.length > 0 });
       // Only now is the install after a refresh done; an interrupted one is repeated (unfrozen if needed) next time.
       if (!p.workingRoot && p.origin !== 'bundled') await completeCoreCopiesInstall(this.repo, this.writableRoot(p), p);
     });
@@ -2054,8 +2082,12 @@ export class Panel {
    */
   private async appRebuildReasons(p: Project): Promise<string[]> {
     const reasons = await coreCopiesOutOfDate(this.repo, p);
-    try { await verifyBuildReceipt(this.workspace, p.id, p.manifestMtimeMs, this.entryOf(p, p.manifest!)); }
-    catch (error) { reasons.push((error as Error).message.startsWith('run Build successfully') ? 'not built yet' : 'its build is not current'); }
+    try { await verifyBuildReceipt(this.workspace, p.id, p.manifestMtimeMs, this.entryOf(p, p.manifest!), undefined, await this.buildInputsOf(p, p.manifest!)); }
+    catch (error) {
+      const message = (error as Error).message;
+      reasons.push(message.startsWith('run Build successfully') ? 'not built yet' : message.startsWith('build inputs changed') ? message.replace(/: run Build again$/, '')
+        : message.startsWith('build output changed') ? 'its build output changed' : 'its build is not current');
+    }
     return reasons;
   }
 
@@ -2081,7 +2113,7 @@ export class Panel {
         line(`rebuilding (${reasons.join('; ')}).`);
         const appCtx: JobContext = { ...(ctx.signal ? { signal: ctx.signal } : {}), line, run: (cmd, args, opts) => ctx.run(cmd, args, opts) };
         const copies = await this.refreshAppCoreCopies(p, appCtx);
-        await this.rebuildBrowserOutput(p, this.editableManifest(p), appCtx, copies.dependenciesChanged);
+        await this.rebuildBrowserOutput(p, this.editableManifest(p), appCtx, { unfrozen: copies.dependenciesChanged, refresh: copies.refreshed.length > 0 });
         await completeCoreCopiesInstall(this.repo, this.writableRoot(p), p);
         line('rebuilt.');
         out.rebuilt.push(name);
@@ -2563,10 +2595,7 @@ ${target.identity.slug}`;
     const build = async (ctx: JobContext) => {
       await this.runSettings.recheck(settings);
       for (const line of deliveryLines(admission)) ctx.line(line);
-      if (m.scripts?.build) {
-        ctx.line('Building current source before publishing.');
-        await this.rebuildBrowserOutput(p, m, ctx);
-      } else await this.ensureBrowserBuild(p, m, ctx, true);
+      await this.ensureBrowserBuild(p, m, ctx, true);
     };
     if (!publisher.releases) {
       if (body.version !== undefined) throw new HttpError(409, `publisher "${publisher.name}" has no versioned release support`);
