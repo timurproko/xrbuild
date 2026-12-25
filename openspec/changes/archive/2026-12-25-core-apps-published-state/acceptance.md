@@ -16,14 +16,14 @@ The maintainer integration decision accepts these scenarios:
   "archive": "openspec/changes/archive/2026-12-25-core-apps-published-state/",
   "acceptanceManifest": "openspec/changes/archive/2026-12-25-core-apps-published-state/acceptance.md",
   "finalizedDate": "2026-12-25",
-  "specBaseSha": "d5d13937944ba54eb1cec1e5a3b4ed7b1582ab07",
+  "specBaseSha": "258c963a613269d2a585639fe3d56bc1f36bbab5",
   "acceptanceScenarios": [
     "Launcher and UI Kit take the identity their site already serves them under, and an ID minted earlier by the Publish tab is replaced.",
     "A publisher chosen during an app's first publication save is written with that app's ID instead of being refused.",
     "A published app that is not live because of package associations says so instead of reporting a version difference."
   ],
   "archiveDigest": "98ff0bde69139dad2f4efe3241fbd715a3f601c825a03263e088042ecf91adc6",
-  "specDigest": "24e3b217c1ca9a62de550dca06ec8c3e6cd48caa7bf730461c8b2c6be108df38",
+  "specDigest": "4813feb2ad034057af38fdcc06a5d38ebee5c3948efa6a935a3215a061433006",
   "tasksDigest": "9e7167fc5a28504aa947a2395ac2a02d3b116995bd746cd5de18f26ac918490f",
   "evidenceDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
   "knownGaps": []
