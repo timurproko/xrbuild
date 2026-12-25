@@ -110,10 +110,10 @@ The plan set numeric targets before the engine existed. Four are not met, and th
 
 ## Cost
 
-The module's own cost is about 0.015 ms mean per hand for `process` and under 0.001 ms for `sample`
-(`packages/sdk/test/hand-refiner-cost.ts` now also times `display`). Run through the cost harness, which restarts the stage whenever the set of hands changes, the same stream reports 0.29 ms
-mean and 0.45 ms P95 per hand. That is about twenty times the direct measurement and the cause was not found, so the
-mean target of 0.1 ms is met by the direct measurement only. The 2 ms allowance and its failure latch are unchanged.
+Run through the cost harness (`packages/sdk/test/hand-refiner-cost.ts`, which restarts the stage whenever the set of hands
+changes) on the rig recording, Smoothing costs 0.52 ms mean and 1.07 ms P95 per hand per call (0.47 and 0.96 ms at
+Prediction 0). That is under the 2 ms allowance and its failure latch, which are unchanged, but over the plan's 0.1 ms
+mean target, which the One Euro engine met by a direct measurement and the estimator was not measured against directly.
 
 ## Constraints: measured results
 
@@ -163,11 +163,11 @@ Bone lengths are preserved to rounding. A left hand gives the mirror image of th
 
 ### Targets that were not met
 
-- **Still-tip jitter** is about 4 % above the input (0.239 against 0.230 mm; 0.298 against 0.287 mm). A tip held at a limit
+- **Still-tip jitter** is about 3 to 4 % above the input (0.227 against 0.221 mm after Off; 0.276 against 0.265 mm after Smoothing). A tip held at a limit
   follows the clamp, which adds a kink to a path that was noise. Raising the fingertip weight to 30 did not help and
   pushed sideways bend over the target. The bench asserts at most 5 % above the input.
-- **Thumb axis step while straight** is 6.3° after Off and 6.0° after Smoothing against 5°; the unconstrained thumb steps
-  60.6° and 28.0°. The metric carries the previous axis along the thumb's own swing and ignores the axis sign, because the
+- **Thumb axis step while straight** is 6.0° after Off and 6.0° after Smoothing against 5°; the unconstrained thumb steps
+  51.3° and 28.0°. The metric carries the previous axis along the thumb's own swing and ignores the axis sign, because the
   axis of two near-parallel bones flips. The bench asserts at most a quarter of the input's step.
 - **Cost** per hand per call through the stage is 0.044 to 0.055 ms mean across repeated runs on this PC (p95 0.06 to
   0.09 ms), so it sits at the plan's 0.05 ms for one call and passes or misses it with run-to-run noise. After Off a hand
