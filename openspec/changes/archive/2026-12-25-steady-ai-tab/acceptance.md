@@ -6,8 +6,10 @@ The maintainer integration decision accepts these scenarios:
 - An Apps page redraw leaves the AI tab's controls and values exactly as they were.
 - A changed AI answer, such as the last provider losing its key, still updates the tab on the next redraw.
 - The AI tab never shows a Loading line; Provider and Model read Refreshing until its first answer.
-- Tokens per call and Calls per minute sit side by side in one settings column.
-- The note under the AI fields is one sentence with no link.
+- Tokens per call and Calls per minute sit side by side in one settings column, and the note is one sentence with no link.
+- The AI tab is in the App card, never in the Runtime card.
+- Run presets neither keep nor apply AI settings.
+- A refused AI settings read keeps the controls drawn and shows the reason under them, as wide as the fields.
 
 ```openspec-delivery
 {
@@ -23,12 +25,14 @@ The maintainer integration decision accepts these scenarios:
     "An Apps page redraw leaves the AI tab's controls and values exactly as they were.",
     "A changed AI answer, such as the last provider losing its key, still updates the tab on the next redraw.",
     "The AI tab never shows a Loading line; Provider and Model read Refreshing until its first answer.",
-    "Tokens per call and Calls per minute sit side by side in one settings column.",
-    "The note under the AI fields is one sentence with no link."
+    "Tokens per call and Calls per minute sit side by side in one settings column, and the note is one sentence with no link.",
+    "The AI tab is in the App card, never in the Runtime card.",
+    "Run presets neither keep nor apply AI settings.",
+    "A refused AI settings read keeps the controls drawn and shows the reason under them, as wide as the fields."
   ],
-  "archiveDigest": "2291dcdab37dff5b2efcf90f950c5523d96a48ecf17174ecc6a25265972602c0",
-  "specDigest": "b71e1f86a273927f9ad7823c194dfc37bdc9d45f6913a388ce3deb8e00dcb105",
-  "tasksDigest": "6044803feb160b3e9324a966983d1d20d304e717d6b6c6ccfa7bdd1783c6eac6",
+  "archiveDigest": "50a834b14fc84a351b258e68505572f2f29b8700ef14d62dc66d912e8940d4f0",
+  "specDigest": "9a5611f6e9b04fa7bcae8ee033724583c5738b313b30634e449c5d4374172457",
+  "tasksDigest": "b66cb1e2f0cbb5628cf0044e8ecdb486024e4190f0b9cb51b87f8dc44ab9fc96",
   "evidenceDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
   "knownGaps": []
 }
