@@ -462,6 +462,8 @@ test('plugins-only build leaves product sources unchanged and freshness/run path
   assert.equal(fresh.plugins[0].outdated, false);
   const later = Date.now() / 1000 + 10;
   await fs.utimes(path.join(product, 'src/plugin.cpp'), later, later);
+  assert.equal((await resolvedHostFreshness(f.core, f.workspace)).plugins[0].outdated, false, 'a newer file time with the same content is not a change');
+  await fs.appendFile(path.join(product, 'src/plugin.cpp'), '\n// edited\n');
   assert.equal((await resolvedHostFreshness(f.core, f.workspace)).plugins[0].outdated, true);
 });
 

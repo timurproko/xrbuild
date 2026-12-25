@@ -3,7 +3,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { temporaryDirectory } from '@xr-build/test-runner/temp';
-import { cachedSourceDir, hostFreshness, parseProviderList, PLUGIN_BUILD_SUCCESS, pluginBinDirs, pluginCmakeVars, recordPluginBuildSuccess } from '../src/host-build.ts';
+import { cachedSourceDir, hostFreshness, parseProviderList, PLUGIN_BUILD_SUCCESS, pluginBinDirs, pluginCmakeVars, pluginProjects, recordPluginBuildSuccess, sourcesFingerprint } from '../src/host-build.ts';
 
 async function layout(t: TestContext) {
   const repo = await temporaryDirectory(t, { prefix: 'panel-hostbuild' });
@@ -79,6 +79,26 @@ test('freshness: a workspace plugin without a build, or with newer sources, make
   f = hostFreshness(repo, ws);
   assert.equal(f.plugins[0].built, false);
   assert.equal(f.outdated, true);
+});
+
+test('freshness: a plugin build recorded with its source fingerprint is outdated by content, not by file time', async context => {
+  const { repo, ws, w } = await layout(context);
+  const t = Date.now() - 100_000;
+  await w('native/host/src/main.cpp', 'x', t);
+  await w('native/host/build/Release/app-host.exe', 'exe', t + 10_000);
+  await w('ws:plugins/input-test/xrb-plugin.json', '{}', t);
+  await w('ws:plugins/input-test/CMakeLists.txt', 'x', t);
+  await w('ws:plugins/input-test/src/plugin.cpp', 'x', t);
+  await w('ws:plugins/input-test/build/Release/xrb_input_test.dll', 'dll', t + 10_000);
+  const buildDir = path.join(ws, 'plugins', 'input-test', 'build');
+  await recordPluginBuildSuccess(buildDir, sourcesFingerprint(pluginProjects(ws, repo)[0].sources));
+  assert.equal(hostFreshness(repo, ws).outdated, false);
+
+  await w('ws:plugins/input-test/src/plugin.cpp', 'x', t + 50_000);
+  assert.equal(hostFreshness(repo, ws).outdated, false, 'a git checkout or a touch rewrites the same bytes with a newer time');
+
+  await w('ws:plugins/input-test/src/plugin.cpp', 'y', t + 60_000);
+  assert.equal(hostFreshness(repo, ws).outdated, true, 'an edited source is outdated');
 });
 
 test('plugins left next to the host by an older build make it outdated', async context => {
