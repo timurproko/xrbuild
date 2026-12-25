@@ -1,0 +1,38 @@
+// An app's AI switch and limits, kept beside its working copy on this PC: never part of a preset, a manifest or a package.
+import { HttpError } from './http.ts';
+import { portableRunCompanion, type PortableRunAppScope, type PortableRunCompanionFile } from './portable-run-store.ts';
+import { APP_AI_DEFAULTS, APP_AI_LIMITS, type AppAiSettings } from './agents-contract.ts';
+
+const KEYS = ['enabled', 'provider', 'model', 'maxTokens', 'callsPerMinute'] as const;
+const whole = (value: unknown, { min, max }: { min: number; max: number }) => typeof value === 'number' && Number.isInteger(value) && value >= min && value <= max;
+const text = (value: unknown) => typeof value === 'string' && value.length <= 120 && !/[\x00-\x1f\x7f]/.test(value);
+
+/** Throws a plain Error naming the first bad field; callers map it to 400 or to an unreadable document. */
+function checked(raw: Record<string, unknown>): AppAiSettings {
+  if (typeof raw.enabled !== 'boolean') throw new Error('Allow AI must be on or off');
+  if (!text(raw.provider) || !text(raw.model)) throw new Error('Provider and model must be short text');
+  if (!whole(raw.maxTokens, APP_AI_LIMITS.maxTokens)) throw new Error(`Tokens per call must be a whole number from ${APP_AI_LIMITS.maxTokens.min} to ${APP_AI_LIMITS.maxTokens.max}`);
+  if (!whole(raw.callsPerMinute, APP_AI_LIMITS.callsPerMinute)) throw new Error(`Calls per minute must be a whole number from ${APP_AI_LIMITS.callsPerMinute.min} to ${APP_AI_LIMITS.callsPerMinute.max}`);
+  return { enabled: raw.enabled, provider: raw.provider as string, model: raw.model as string, maxTokens: raw.maxTokens as number, callsPerMinute: raw.callsPerMinute as number };
+}
+
+export const APP_AI_COMPANION = {
+  name: 'run-ai.json', label: 'The app\'s AI settings', keys: KEYS,
+  parse: raw => checked(raw),
+} satisfies PortableRunCompanionFile<AppAiSettings>;
+
+export interface AppAiSettingsView { settings: AppAiSettings; revision: string }
+export async function readAppAiSettings(workspace: string, app: PortableRunAppScope): Promise<AppAiSettingsView> {
+  const { value, revision } = await portableRunCompanion(workspace, app, APP_AI_COMPANION).read();
+  return { settings: value ?? { ...APP_AI_DEFAULTS }, revision };
+}
+export async function saveAppAiSettings(workspace: string, app: PortableRunAppScope, settings: unknown, expectedRevision: unknown): Promise<AppAiSettingsView> {
+  if (typeof expectedRevision !== 'string') throw new HttpError(400, 'AI settings revision required');
+  if (!settings || typeof settings !== 'object' || Array.isArray(settings)) throw new HttpError(400, 'AI settings must be an object');
+  const raw = settings as Record<string, unknown>;
+  if (Object.keys(raw).some(key => !(KEYS as readonly string[]).includes(key))) throw new HttpError(400, 'Unknown AI setting');
+  let value: AppAiSettings;
+  try { value = checked(raw); } catch (error) { throw new HttpError(400, (error as Error).message); }
+  const saved = await portableRunCompanion(workspace, app, APP_AI_COMPANION).replace(expectedRevision, value);
+  return { settings: saved.value, revision: saved.revision };
+}

@@ -261,6 +261,10 @@ mounts without stopping a valid backend operation. Disable/owner change/shutdown
 under a five-second cleanup allowance; no late request may publish a result for a retired instance. Raw observation
 and recorded-input capabilities are independent and are not advertised by this initial hosting contract.
 
+## Agents service (optional, version 1)
+
+A panel extension owned by the plugin `agents` may add `agents: { version: 1, availability(), chat(call, { signal, onText }), image(call, { signal }) }` to its instance. Core reads it through `PanelExtensions.agents()` and refuses a missing or malformed service. The shapes are `packages/control-panel/src/agents-contract.ts`; the plugin's Settings operations (`state`, `storage/*`, `provider/*`, `key/*`) follow `AGENTS_ACTIONS`. Core names no provider. Keys are never part of a service answer, plugin settings, a page, a log or a package, and only token counts are kept, never prompts. Apps reach the service through `POST /api/app-ai` under their own run scope and per-app limits (`packages/runtime/README.md`, "AI").
+
 ## Platform Run declarations (optional, version 1)
 
 A platform packager may add `run` to its metadata: one passive JSON declaration of its Run parameters, capabilities and

@@ -9,7 +9,7 @@ const packager = (name: string, label: string, target?: 'webxr') => ({ name, lab
   validate: () => [], build: async () => { throw new Error('fixture: no build'); } });
 
 /** The tabs Desktop shows in this fixture with a native Hands preset. */
-const DESKTOP = 'general,mouse,hands,render';
+const DESKTOP = 'general,mouse,hands,render,ai';
 
 // Reported bug: with Station on Build, a reload or a panel restart showed the Runtime card with Hands and Render (and
 // Debug) until the plugin list arrived, then dropped some of them. Build has its own platform and Station runs as Desktop, so

@@ -78,6 +78,11 @@ test('workspace plugins: preferences, metadata, safe icons and settings', async 
     await assert.rejects(pluginMeta(workspace, 'input-tracker'), /invalid plugin version/);
     await fs.writeFile(path.join(dir, 'xrb-plugin.json'), JSON.stringify({ title: 'Tracker', type: 'input', version: '0.1.0', glyph: 'two' }));
     await assert.rejects(pluginMeta(workspace, 'input-tracker'), /glyph must be one bounded visible character/);
+    // Intent: the Agents plugin's robot keeps its inner detail (glyphDetail), a flag only a boolean may set.
+    await fs.writeFile(path.join(dir, 'xrb-plugin.json'), JSON.stringify({ title: 'Tracker', type: 'input', version: '0.1.0', glyph: '🤖', glyphDetail: 'yes' }));
+    await assert.rejects(pluginMeta(workspace, 'input-tracker'), /glyphDetail must be boolean/);
+    await fs.writeFile(path.join(dir, 'xrb-plugin.json'), JSON.stringify({ title: 'Tracker', type: 'input', version: '0.1.0', glyph: '🤖', glyphDetail: true }));
+    assert.equal((await pluginMeta(workspace, 'input-tracker')).glyphDetail, true);
     await fs.writeFile(path.join(dir, 'xrb-plugin.json'), JSON.stringify({ title: 'Tracker', type: 'input', version: '0.1.0', panel: { targets: ['host'] } }));
     await assert.rejects(pluginMeta(workspace, 'input-tracker'), /panel.targets/);
     await fs.writeFile(path.join(dir, 'xrb-plugin.json'), JSON.stringify({ title: 'Tracker', type: 'input', version: '0.1.0', panel: { settingsDescription: '' } }));

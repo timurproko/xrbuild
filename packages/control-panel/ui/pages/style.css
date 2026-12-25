@@ -504,3 +504,22 @@ dialog.ask .log { max-height: 200px; }
 .platform-line { display: flex; flex-wrap: wrap; align-items: center; gap: var(--xrb-space-field); min-width: 0; }
 .headset-status { color: var(--fg-3); white-space: nowrap; padding: 0 var(--xrb-space-field); }
 .headset-status[data-connected] { color: var(--fg-1); }
+
+/* ---- Settings > Agents: Key storage and provider cards, shaped like a Hands layer card. */
+.agents-section { display: grid; gap: var(--xrb-space-stack); min-width: 0; }
+.agents-section > .agents-group-title { margin: var(--xrb-space-6) 0 calc(-1 * var(--xrb-space-2)); }
+.agents-layer { display: grid; gap: var(--xrb-space-12); padding: var(--xrb-space-12); border: 1px solid var(--xrb-border-default); border-radius: var(--xrb-radius-lg); min-width: 0; }
+.agents-layer-header { display: flex; align-items: center; gap: var(--xrb-space-8) var(--xrb-space-12); min-width: 0; }
+.agents-layer-header > strong { flex: 1 1 0; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: var(--xrb-font-size-sm); font-weight: var(--xrb-font-weight-semibold); text-transform: uppercase; letter-spacing: .06em; color: var(--xrb-text-secondary); }
+.agents-layer-header > .spacer { display: none; }
+.agents-layer-header > :not(strong) { flex: none; }
+.agents-layer-header > button.agents-layer-collapse { margin: calc(-1 * var(--xrb-space-4)) calc(-1 * var(--xrb-space-8)) calc(-1 * var(--xrb-space-4)) calc(-1 * var(--xrb-space-6)); }
+.agents-layer[data-collapsed] .agents-layer-collapse .card-chevron::after { transform: translateY(1px) rotate(-135deg); }
+.agents-layer-switch { margin: 0; gap: 0; }
+.agents-layer-body { display: grid; gap: var(--xrb-space-stack); min-width: 0; }
+.agents-buttons { display: flex; gap: var(--xrb-space-8); flex-wrap: wrap; }
+.agents-fields { min-width: 0; }
+.agents-key-dialog { width: min(520px, calc(100vw - 32px)); }
+.agents-key-form { display: grid; gap: var(--xrb-space-stack); }
+.agents-key-input { display: flex; gap: var(--xrb-space-8); align-items: center; }
+.agents-key-input > input { flex: 1 1 auto; min-width: 0; }

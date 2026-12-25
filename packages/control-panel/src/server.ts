@@ -51,6 +51,7 @@ import { refreshManifest } from './embedded-source-refresh.ts';
 import { projectWritableRoot, withEmbeddedProjectLock, embeddedProjectRoot, embeddedManifestRevision } from './embedded-project-state.ts';
 import { effectiveProjectOutput, effectiveOutputRoot } from './embedded-project-output.ts';
 import { discoverProjectCatalog, resolvePluginCatalog } from './extension-catalog.ts';
+import { readAppAiBody } from './app-ai.ts';
 import { projectComponentGroups, projectComponentErrors } from './component-settings.ts';
 import { bundledBuildPlan, resolveProjectOutput, requireProjectOutput, projectPreviewRoute, projectBuildRoot } from './project-build.ts';
 import { copyBundledProject, duplicateProject, projectFile, projectPath } from './embedded-projects.ts';
@@ -544,9 +545,11 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
     }
     const fileCache = revised ? IMMUTABLE_CACHE : 'no-store';
     const report = method === 'POST' && url.pathname === '/api/app-rendering';
-    const reject = checkRequest(report ? 'GET' : method, req.headers, port);
+    // Like the rendering report, a run's AI call is a scoped POST from a managed app page, not a panel write.
+    const aiCall = method === 'POST' && url.pathname === '/api/app-ai';
+    const reject = checkRequest(report || aiCall ? 'GET' : method, req.headers, port);
     if (reject) throw new HttpError(403, reject);
-    if (report) {
+    if (report || aiCall) {
       const origin = managedAppOrigin(req.headers.origin);
       if (!origin) throw new HttpError(403, 'Origin is not a managed app origin');
       res.setHeader('access-control-allow-origin', origin);
@@ -929,6 +932,12 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
       if (!panel.componentSettingsScope(url.searchParams)) throw new HttpError(404, 'App cursor scope is not active');
       res.setHeader('cache-control', 'no-store');
       return sendJson(res, 200, cursor);
+    }
+    if (aiCall) {
+      if (!panel.componentSettingsScope(url.searchParams)) throw new HttpError(404, 'App AI scope is not active');
+      const body = await readAppAiBody(req);
+      if (!panel.componentSettingsScope(url.searchParams)) throw new HttpError(404, 'App AI scope is not active');
+      return panel.appAi.handle(url.searchParams.get('project')!, body, res);
     }
     // Reports from managed apps are scoped observations, not settings writes.
     if (report) {

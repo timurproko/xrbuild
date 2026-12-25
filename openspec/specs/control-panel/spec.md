@@ -2273,7 +2273,7 @@ Settings SHALL show a MOUSE section for an app whose inputs include the mouse, w
 
 ### Requirement: Collapsed Settings shows sections as tabs
 
-The lower settings card in Run, Publish and Build SHALL show one applicable section at a time when collapsed. Tabs SHALL default to RUNTIME, MOUSE, HANDS, DEBUG and RENDER where applicable. Expanded, the visible sections SHALL stack in tab order: the first tab labels the card, and each later tab labels its section. Only the chevron SHALL toggle collapse. A separate Application card SHALL follow in either view, without an Application tab or divider in the settings card.
+The lower settings card in Run, Publish and Build SHALL show one applicable section at a time when collapsed. Tabs SHALL default to RUNTIME, MOUSE, HANDS, DEBUG, RENDER and AI where applicable. Expanded, the visible sections SHALL stack in tab order: the first tab labels the card, and each later tab labels its section. Only the chevron SHALL toggle collapse. A separate Application card SHALL follow in either view, without an Application tab or divider in the settings card.
 
 #### Scenario: Reorder tabs
 - **WHEN** the person reorders a visible Runtime tab and reloads
@@ -2301,6 +2301,11 @@ The lower settings card in Run, Publish and Build SHALL show one applicable sect
 #### Scenario: Reload with an obsolete selection
 - **WHEN** compact Runtime opens with App or a former library or controller tab remembered
 - **THEN** the first visible Runtime tab is selected and remembered instead, and Application remains visible below it
+
+#### Scenario: AI tab
+- **WHEN** an app's Settings card is shown
+- **THEN** it has an AI tab with Allow AI off, a Provider choice that starts at Choose, a Model, Tokens per call and Calls per minute
+- **AND** changes are saved on this PC and apply to the app's next AI call
 
 ### Requirement: Summary chips beside a dropdown
 
