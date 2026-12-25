@@ -109,7 +109,9 @@ The plan set numeric targets before the engine existed. Five are not met (the co
 | Whole (kept) | 0.369 mm | 9 | 1 to 2 mm |
 | Faded from 2 to 5 rad/s | 0.338 mm | 14 | 1 to 2 mm |
 | Faded from 3 to 6 rad/s | 0.313 mm | 14 | 9 to 14 mm |
-| Faded quadratically to 24 rad/s | 0.247 mm | 5 | 27 to 47 mm |
+| Faded quadratically to 24 rad/s | 0.247 mm | 5 | 31 to 47 mm |
+
+  Kept output per row: `stability-bench.txt` (whole), `stability-bench-fade-2-5.txt`, `stability-bench-fade-3-6.txt`, `stability-bench-fade.txt` (quadratic to 24 rad/s) with `turn-probe*.txt`. For the same drive the default branch's Smoothing trails a curl by 41 and 48 mm and a hand turning at 3 and 6 rad/s by up to 45.6 and 73.0 mm (`turn-probe-default-branch.txt`), more than any row here.
 
   The first row keeps a curling finger on the tracker and stays under the old engine's jumps (11); the others move the resting gap by 0.03 to 0.12 mm at the price of fast fingers or of jumps, so the gap to the no-layer path (0.056 mm) stays and goes to the merge card.
 - **Display lag at 30 ms lead** is 6.51 mm on the rig against the old engine's 5.70 mm and the provider's 6.18 mm: the rest damping slows the estimate by 0.8 mm there.
