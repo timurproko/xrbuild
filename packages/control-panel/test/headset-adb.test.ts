@@ -1,8 +1,11 @@
-// The headset run's adb handling against a stand-in Quest: the status the Run tab shows, the Cable and Wi-Fi connections
-// (including switching Wi-Fi on through the cable), the ports carried to the headset and the launch into XR.
+// The headset run's adb handling against a stand-in Quest: which adb it uses, the status the Run tab shows, the Cable and
+// Wi-Fi connections (including switching Wi-Fi on through the cable), the ports carried to the headset and the launch into XR.
 import assert from 'node:assert/strict';
+import { mkdir, writeFile } from 'node:fs/promises';
+import path from 'node:path';
 import test from 'node:test';
-import { HeadsetLink, parseDevices } from '../src/headset-adb.ts';
+import { temporaryDirectory } from '@xr-build/test-runner/temp';
+import { HeadsetLink, parseDevices, pinnedAdb } from '../src/headset-adb.ts';
 import { StandInAdb } from './fixtures/stand-in-adb.ts';
 
 const link = (adb: StandInAdb | null, saved: { value: string | null } = { value: null }) => new HeadsetLink({
@@ -17,15 +20,40 @@ test('adb devices -l is read for the Quest and its link (Meta VR Developer Hub s
     [[SERIAL, 'usb', 'Quest_3'], ['192.168.1.42:5555', 'wifi', 'Quest_3'], ['emulator-5554', 'usb', 'Pixel']]);
 });
 
-test('the status names the one Quest, or says why none can run', async () => {
+// A problem is what the Run tab shows in the open: the captain's Quest, connected in Developer Hub, read only
+// "No Quest connected" while the reason (no adb installed) sat in a tooltip (Dec 25).
+test('the status names the one Quest, or says why none can run and whether that is a problem to fix', async () => {
   const adb = new StandInAdb();
-  assert.deepEqual(await link(adb).status('cable'), { tools: true, quest: { name: 'Meta Quest 3', transport: 'usb' }, reason: null });
+  assert.deepEqual(await link(adb).status('cable'), { tools: true, quest: { name: 'Meta Quest 3', transport: 'usb' }, reason: null, problem: false });
   adb.quest.state = 'unauthorized';
-  assert.match((await link(adb).status('cable')).reason!, /allow USB debugging/);
+  const asking = await link(adb).status('cable');
+  assert.match(asking.reason!, /allow USB debugging \(it shows unauthorized\)/); assert.equal(asking.problem, true);
   adb.quest.cable = null;
   const none = await link(adb).status('cable');
-  assert.equal(none.quest, null); assert.match(none.reason!, /Plug in the Quest/);
-  assert.match((await link(null).status('cable')).reason!, /platform-tools in Headset setup/);
+  assert.equal(none.quest, null); assert.match(none.reason!, /Plug in the Quest/); assert.equal(none.problem, false);
+  const noAdb = await link(null).status('cable');
+  assert.equal(noAdb.tools, false); assert.match(noAdb.reason!, /install Android platform-tools \(adb\)/); assert.equal(noAdb.problem, true);
+});
+
+test('a Quest still asking to allow USB debugging blocks a cable run with that reason, not a plug-in hint', async () => {
+  const adb = new StandInAdb();
+  adb.quest.state = 'unauthorized';
+  await assert.rejects(link(adb).connect('cable', () => {}), /allow USB debugging/);
+});
+
+test('Headset setup\'s adb is its platform-tools step\'s, else the one in its Android SDK, and none before either is installed', async t => {
+  const workspace = await temporaryDirectory(t, { prefix: 'headset-adb' }), config = path.join(workspace, 'config', 'plugins', 'platform-headset');
+  const exe = process.platform === 'win32' ? 'adb.exe' : 'adb';
+  const tools = path.join(config, 'tools', 'platform-tools-37.0.4'), sdk = path.join(config, 'tools', 'android-sdk');
+  for (const folder of [tools, path.join(sdk, 'platform-tools')]) { await mkdir(folder, { recursive: true }); await writeFile(path.join(folder, exe), ''); }
+  const record = (value: object) => writeFile(path.join(config, 'installed.json'), JSON.stringify(value, null, 2) + '\n');
+  assert.equal(await pinnedAdb(workspace), null);
+  // The record shapes Headset setup's install steps write (embedded/plugins/platform-headset/packager/src/install.mjs).
+  const androidSdk = { version: '22.0', path: sdk, packages: ['platform-tools', 'build-tools;36.1.0', 'platforms;android-36'] };
+  await record({ androidSdk });
+  assert.equal(await pinnedAdb(workspace), path.join(sdk, 'platform-tools', exe));
+  await record({ androidSdk, platformTools: { version: '37.0.4', path: tools } });
+  assert.equal(await pinnedAdb(workspace), path.join(tools, exe));
 });
 
 test('Wi-Fi mode shows the Quest on the cable, then the Wi-Fi link, and reconnects the saved address without the cable', async () => {

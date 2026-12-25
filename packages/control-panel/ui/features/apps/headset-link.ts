@@ -4,7 +4,12 @@ import { useSyncExternalStore } from 'react';
 import { readStored, writeStored } from '../../shared/storage.ts';
 
 export type HeadsetConnection = 'cable' | 'wifi';
-export interface HeadsetStatus { tools: boolean; quest: { name: string; transport: 'usb' | 'wifi' } | null; reason: string | null }
+/**
+ * `problem`: the reason is something to fix before any Quest can be found or used, shown in the open under Platform.
+ * `setup`: Headset setup's platform-tools step, which the Run tab offers to install while no adb is installed.
+ */
+export interface HeadsetStatus { tools: boolean; quest: { name: string; transport: 'usb' | 'wifi' } | null; reason: string | null; problem: boolean; setup?: HeadsetToolsSetup }
+export interface HeadsetToolsSetup { label: string; detail?: string; termsUrl?: string }
 
 export const CONNECTION_KEY = 'xrb.headset.connection';
 const POLL_MS = 3_000;
@@ -12,10 +17,14 @@ const POLL_MS = 3_000;
 export const headsetConnection = (): HeadsetConnection => (readStored(CONNECTION_KEY) === 'wifi' ? 'wifi' : 'cable');
 
 let status: HeadsetStatus | null = null, reading: Promise<void> | null = null, timer: ReturnType<typeof setInterval> | undefined;
+let installing = false;
 const listeners = new Set<() => void>();
 const notify = () => { for (const listener of [...listeners]) listener(); };
 
-/** Reads the device again; a read in progress is shared. A failed read shows its message as the reason Run is off. */
+/**
+ * Reads the device again; a read in progress is shared. A failed read shows its message as the reason Run is off, in the
+ * tooltip only: a read fails while the panel restarts, and that must not flash a warning.
+ */
 export function refreshHeadsetStatus(): Promise<void> {
   const connection = headsetConnection();
   if (reading) return reading;
@@ -25,7 +34,7 @@ export function refreshHeadsetStatus(): Promise<void> {
   }).then((next: HeadsetStatus) => {
     if (connection === headsetConnection()) status = next;
   }, (error: Error) => {
-    if (connection === headsetConnection()) status = { tools: true, quest: null, reason: error.message };
+    if (connection === headsetConnection()) status = { tools: true, quest: null, reason: error.message, problem: false };
   }).finally(() => { reading = null; notify(); });
 }
 
@@ -36,6 +45,10 @@ export function setHeadsetConnection(connection: HeadsetConnection): void {
 }
 
 export const headsetStatus = (): HeadsetStatus | null => status;
+
+/** While the Run tab's install of the adb runs, its Install stays busy, also once its progress dialog is closed. */
+export function markHeadsetToolsInstalling(running: boolean): void { installing = running; notify(); }
+const headsetToolsInstalling = () => installing;
 
 /** Watches the device while someone looks at a Headset Run; the first watcher reads at once, the last one stops the polling. */
 export function watchHeadset(onChange: () => void): () => void {
@@ -48,10 +61,10 @@ export function watchHeadset(onChange: () => void): () => void {
 }
 
 const subscribe = (listener: () => void) => watchHeadset(listener);
-export function useHeadset(): { status: HeadsetStatus | null; connection: HeadsetConnection } {
+export function useHeadset(): { status: HeadsetStatus | null; connection: HeadsetConnection; installing: boolean } {
   const current = useSyncExternalStore(subscribe, headsetStatus, () => null);
   useSyncExternalStore(subscribe, () => readStored(CONNECTION_KEY), () => null);
-  return { status: current, connection: headsetConnection() };
+  return { status: current, connection: headsetConnection(), installing: useSyncExternalStore(subscribe, headsetToolsInstalling, () => false) };
 }
 
 /** Why Run cannot start on the headset right now, or null. Unread counts as not ready, so Run never starts on a guess. */
