@@ -19,7 +19,7 @@ The maintainer integration decision accepts these scenarios:
   "archive": "openspec/changes/archive/2026-12-25-agents-settings-panel-patterns/",
   "acceptanceManifest": "openspec/changes/archive/2026-12-25-agents-settings-panel-patterns/acceptance.md",
   "finalizedDate": "2026-12-25",
-  "specBaseSha": "879527a31488dfd300563a6f735a5c369ab1e2ba",
+  "specBaseSha": "aaecf94dd3b9948f4fd434ce7f54d063bcbb3ad4",
   "acceptanceScenarios": [
     "Store keys in is one settings column wide, its closed and open list show only store names, and the note is the hint under it.",
     "The Cloudflare account shows a grey Not signed in or Unavailable pill, or a green Signed in pill, beside a normal button.",
@@ -29,7 +29,7 @@ The maintainer integration decision accepts these scenarios:
     "A build without a Cloudflare OAuth client id shows sign-in as unavailable with one hint line saying why."
   ],
   "archiveDigest": "1b198104151038074e96f0a68c3b70e1ddab02d177738781e33efd59423c2c71",
-  "specDigest": "0cb88943c9dce27a67939b0694d8542fdf03fc715daf5017e57d54d3c91c39ab",
+  "specDigest": "2529eec5c85ba39d09c990484c912fc25045a01f256c0f9b61add36ed2082189",
   "tasksDigest": "d921b3629cf73139d4beb211a771e789e728b9ee93fa34c65a98a4f7e2f1cbec",
   "evidenceDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
   "knownGaps": []
