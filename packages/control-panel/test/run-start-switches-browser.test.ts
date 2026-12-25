@@ -58,11 +58,11 @@ test('Run on a 3D display with a saved Run preset and Dev server starts with the
     await evaluate(`(() => { const dev = document.querySelector('#act-dev'); if (!dev.checked) dev.click(); })()`);
     // Choose their saved Run preset from the Settings header menu, as the person had it.
     const menu = `document.querySelector('.component-settings-card .run-presets')`;
-    await until(`!!${menu}?.querySelector('[data-presets-button]:not(:disabled)') && ${menu}.querySelector('[data-presets-button]').classList.contains('xrb-presets-custom')`, 'the menu shows Custom values before one is chosen');
+    await until(`!!${menu}?.querySelector('[data-presets-button]:not(:disabled)') && ${menu}.querySelector('[data-presets-button]').classList.contains('ds-presets-custom')`, 'the menu shows Custom values before one is chosen');
     await evaluate(`${menu}.querySelector('[data-presets-button]').click()`);
     await until(`[...${menu}.querySelectorAll('[data-preset-id]')].some(e => e.textContent.trim() === 'Stereo wall')`, 'the menu offers the preset');
     await evaluate(`[...${menu}.querySelectorAll('[data-preset-id]')].find(e => e.textContent.trim() === 'Stereo wall').click()`);
-    await until(`!${menu}.querySelector('[data-presets-button]').classList.contains('xrb-presets-custom') && document.querySelector('#act-dev').checked`, 'the preset and Dev server are chosen');
+    await until(`!${menu}.querySelector('[data-presets-button]').classList.contains('ds-presets-custom') && document.querySelector('#act-dev').checked`, 'the preset and Dev server are chosen');
     await sleep(300);
     const projection = `document.querySelector('#act-flat[data-run-inverted]')`;
     const hint = 'Camera projection is perspective when on and orthographic (flat) when off.';
@@ -70,15 +70,15 @@ test('Run on a 3D display with a saved Run preset and Dev server starts with the
     assert.equal(await evaluate(`${projection}.nextElementSibling.textContent`), 'Perspective');
     assert.equal(await evaluate(`${projection}.closest('[data-tooltip]').dataset.tooltip`), hint);
     await evaluate(SAMPLER);
-    assert.equal(await evaluate(`document.querySelector('header .xrb-run-button').dataset.tooltip`), 'Start', 'the run dock names the available action');
+    assert.equal(await evaluate(`document.querySelector('header .ds-run-button').dataset.tooltip`), 'Start', 'the run dock names the available action');
     await evaluate(`[...document.querySelectorAll('header button')].find(b => b.getAttribute('aria-label') === 'Start' && b.offsetParent).click()`);
     await until(`!!document.querySelector('[data-run-locked]')`, 'the page shows the app starting');
     for (let i = 0; i < 40 && runner.state().phase !== 'running'; i++) await sleep(50);
     await sleep(600);
-    await until(`document.querySelector('header .xrb-run-button')?.getAttribute('aria-label') === 'Stop'`, 'the header offers Stop: ' + JSON.stringify({ starts, state: runner.state() }) + await evaluate(`[...document.querySelectorAll('dialog[open], .xrb-toast')].map(d => d.textContent.replace(/\\s+/g, ' ').slice(0, 200)).join(' || ')`) + await evaluate(`document.querySelector('header .xrb-run-button')?.outerHTML.slice(0, 160)`));
+    await until(`document.querySelector('header .ds-run-button')?.getAttribute('aria-label') === 'Stop'`, 'the header offers Stop: ' + JSON.stringify({ starts, state: runner.state() }) + await evaluate(`[...document.querySelectorAll('dialog[open], .ds-toast')].map(d => d.textContent.replace(/\\s+/g, ' ').slice(0, 200)).join(' || ')`) + await evaluate(`document.querySelector('header .ds-run-button')?.outerHTML.slice(0, 160)`));
     assert.equal(await evaluate(`${projection}.closest('[data-tooltip]').dataset.tooltip`), hint, 'the live switch keeps the projection hint');
-    assert.equal(await evaluate(`document.querySelector('header .xrb-run-button').dataset.tooltip`), 'Stop', 'the run dock names the action while running');
-    await evaluate(`document.querySelector('header .xrb-run-button').click()`);
+    assert.equal(await evaluate(`document.querySelector('header .ds-run-button').dataset.tooltip`), 'Stop', 'the run dock names the action while running');
+    await evaluate(`document.querySelector('header .ds-run-button').click()`);
     await until(`!document.querySelector('[data-run-locked]')`, 'the page shows the app stopped');
     await sleep(400);
     const samples = await evaluate(`(cancelAnimationFrame(window.__sampling), window.__samples)`) as { perspective: boolean; fullscreen: boolean }[];

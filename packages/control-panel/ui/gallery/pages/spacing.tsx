@@ -6,14 +6,14 @@ export default definePage({
   description: 'One scale of gaps, and three named gaps for fields, stacked items and sections.',
   usedIn: 'Every page',
   variants: [
-    { label: 'Scale', wide: true, node: <TokenTable match={/^--xrb-space-\d/} /> },
-    { label: 'Field', wide: true, node: <TokenTable match={/^--xrb-space-field$/} /> },
-    { label: 'Stack', wide: true, node: <TokenTable match={/^--xrb-space-stack$/} /> },
-    { label: 'Section', wide: true, node: <TokenTable match={/^--xrb-space-section$/} /> },
+    { label: 'Scale', wide: true, node: <TokenTable match={/^--ds-space-\d/} /> },
+    { label: 'Field', wide: true, node: <TokenTable match={/^--ds-space-field$/} /> },
+    { label: 'Stack', wide: true, node: <TokenTable match={/^--ds-space-stack$/} /> },
+    { label: 'Section', wide: true, node: <TokenTable match={/^--ds-space-section$/} /> },
   ],
   usage: {
     import: "@import '/design-system/design-system.css';",
-    code: '.group { display: grid; gap: var(--xrb-space-stack); }',
-    live: <Stack><span className="xrb-help">First</span><span className="xrb-help">Second</span></Stack>,
+    code: '.group { display: grid; gap: var(--ds-space-stack); }',
+    live: <Stack><span className="ds-help">First</span><span className="ds-help">Second</span></Stack>,
   },
 });

@@ -22,7 +22,7 @@ test('publication read-only, dropdown and editable fields share typography in em
   await withBrowser(async({navigate,evaluate,send})=>{
     const until=async(expression:string)=>{for(let i=0;i<80;i++){if(await evaluate(expression))return;await sleep(50);}assert.fail(expression);};
     const check=async()=>{
-      const styles=await evaluate(`(()=>{const font=element=>{const style=getComputedStyle(element);return ['fontFamily','fontSize','fontWeight','lineHeight','letterSpacing'].map(key=>style[key]);};const slug=document.querySelector('[name="publication.slug"]'),controls=[...document.querySelectorAll('.publication-version input:not([type=hidden]),#build-settings .dropdown-btn,.dropdown-list .xrb-option-label')];return {expected:font(slug),values:controls.map(font)};})()`);
+      const styles=await evaluate(`(()=>{const font=element=>{const style=getComputedStyle(element);return ['fontFamily','fontSize','fontWeight','lineHeight','letterSpacing'].map(key=>style[key]);};const slug=document.querySelector('[name="publication.slug"]'),controls=[...document.querySelectorAll('.publication-version input:not([type=hidden]),#build-settings .dropdown-btn,.dropdown-list .ds-option-label')];return {expected:font(slug),values:controls.map(font)};})()`);
       assert.ok(styles.values.length>=3);
       for(const actual of styles.values)assert.deepEqual(actual,styles.expected);
     };
@@ -33,7 +33,7 @@ test('publication read-only, dropdown and editable fields share typography in em
         await evaluate(`document.querySelector('[data-surface=publish]').click()`);
       }
       await until(`!!document.querySelector('[name="publication.version"]') && !!document.querySelector('${history ? '[name="publication.live"]' : '.publication-live'}')`);
-      assert.equal(await evaluate(`document.querySelector('.publication-live')?.value??document.querySelector('[name="publication.live"]').closest('.dropdown').querySelector('.xrb-option-label').textContent`),'Not live');
+      assert.equal(await evaluate(`document.querySelector('.publication-live')?.value??document.querySelector('[name="publication.live"]').closest('.dropdown').querySelector('.ds-option-label').textContent`),'Not live');
       for(const theme of ['light','dark'])for(const width of [1280,390]){
         await send('Emulation.setEmulatedMedia',{features:[{name:'prefers-color-scheme',value:theme}]});
         await send('Emulation.setDeviceMetricsOverride',{width,height:900,deviceScaleFactor:1,mobile:false});await check();

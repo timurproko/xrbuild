@@ -66,9 +66,9 @@ async function fixture(t: TestContext) {
 
 /** What the Relay field shows: its pill, its buttons and the lines under them. */
 const RELAY_FIELD = `(() => {
-  const field = [...document.querySelectorAll('[data-agents-relay] .xrb-field-label')].find(label => label.firstChild.textContent === 'Relay');
+  const field = [...document.querySelectorAll('[data-agents-relay] .ds-field-label')].find(label => label.firstChild.textContent === 'Relay');
   return { pill: field.querySelector('.state').textContent, buttons: [...field.querySelectorAll('button')].map(b => ({ text: b.textContent.trim(), off: b.disabled, primary: b.classList.contains('primary') })),
-    hints: [...field.querySelectorAll(':scope > .xrb-help')].map(h => h.textContent.trim()) };
+    hints: [...field.querySelectorAll(':scope > .ds-help')].map(h => h.textContent.trim()) };
 })()`;
 
 test('Settings > Agents lists devices a stand-in registers and lets the person Allow, Deny and Revoke them', options, async t => {

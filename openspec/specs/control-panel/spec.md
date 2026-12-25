@@ -2273,7 +2273,7 @@ Settings SHALL show a MOUSE section for an app whose inputs include the mouse, w
 
 ### Requirement: Collapsed Settings shows sections as tabs
 
-The lower settings card in Run, Publish and Build SHALL show one applicable section at a time when collapsed. Tabs SHALL default to RUNTIME, MOUSE, HANDS, DEBUG, RENDER and AI where applicable. Expanded, the visible sections SHALL stack in tab order: the first tab labels the card, and each later tab labels its section. Only the chevron SHALL toggle collapse. A separate Application card SHALL follow in either view, without an Application tab or divider in the settings card.
+The lower settings card in Run, Publish and Build SHALL show one applicable section at a time when collapsed. Tabs SHALL default to RUNTIME, MOUSE, HANDS, DEBUG and RENDER where applicable. Expanded, the visible sections SHALL stack in tab order: the first tab labels the card, and each later tab labels its section. Only the chevron SHALL toggle collapse. A separate Application card SHALL follow in either view, without an Application tab or divider in the settings card.
 
 #### Scenario: Reorder tabs
 - **WHEN** the person reorders a visible Runtime tab and reloads
@@ -2303,9 +2303,8 @@ The lower settings card in Run, Publish and Build SHALL show one applicable sect
 - **THEN** the first visible Runtime tab is selected and remembered instead, and Application remains visible below it
 
 #### Scenario: AI tab
-- **WHEN** an app's Settings card is shown
-- **THEN** it has an AI tab with Allow AI off, a Provider choice that starts at Choose, a Model, Tokens per call and Calls per minute
-- **AND** changes are saved on this PC and apply to the app's next AI call
+- **WHEN** an app's settings cards are shown on any platform
+- **THEN** the Runtime card has no AI tab, and the app's AI tab is in the Application card
 
 ### Requirement: Summary chips beside a dropdown
 
@@ -5597,3 +5596,115 @@ The panel SHALL draw its toggle pills, segmented choices, filter chips, spinners
 #### Scenario: Library page for each component
 - **WHEN** the person opens the Toggle, Segmented, Filter chip, Spinner, Alert, Disclosure, Stat, Code block, Log, Media or Slider page
 - **THEN** every variant tile is drawn by the component, and the Slider page includes a Hue tile
+
+### Requirement: App browser builds count as current by their inputs
+
+An app's browser build SHALL count as current by a content fingerprint of its build inputs recorded in its build receipt, not by the saved time of its manifest. The inputs SHALL be the app's files except the build output, node_modules, core copy backups and git-ignored state; the manifest without launch-only fields; and the workspace package files. Run, preview, Build, Publish, export and Rebuild SHALL use this one check.
+
+#### Scenario: Launch-only setting saved
+- **WHEN** a person changes a Run setting, switches the Platform tab or builds a package, and nothing else changed since the last build
+- **THEN** the app's build stays current and Rebuild is not offered for it
+
+#### Scenario: Same bytes rewritten
+- **WHEN** app.json is rewritten with the same content, as a git checkout or stash does
+- **THEN** the app's build stays current
+
+#### Scenario: Source edited
+- **WHEN** an app file that is not git-ignored changes after the build
+- **THEN** the build is out of date, and the Rebuild reason names the file
+
+#### Scenario: Bundled setting changed
+- **WHEN** componentLibraries, componentSettings or any manifest field not known to be launch-only changes
+- **THEN** the build is out of date, and the Rebuild reason names the setting
+
+#### Scenario: Package files changed
+- **WHEN** the app's package.json or the workspace's package.json or pnpm-workspace.yaml changes
+- **THEN** the build is out of date
+
+#### Scenario: Receipt from before fingerprints
+- **WHEN** a receipt records no fingerprint and its entry and output digest still match
+- **THEN** the build counts as current and the receipt is rewritten with the fingerprint, so no app rebuilds only because of the upgrade
+
+### Requirement: Launch-only manifest fields
+
+A manifest field SHALL be left out of an app's build inputs only when the code shows it reaches the app at launch, packaging or publication and never the bundler. A field not known to be launch-only SHALL stay an input.
+
+#### Scenario: Unknown field
+- **WHEN** a manifest field is not on the launch-only list
+- **THEN** changing it makes the build out of date
+
+### Requirement: App Rebuild installs only what changed
+
+An app's Rebuild SHALL run the package install only when the workspace package graph changed, a core copy was refreshed or an app's local `file:` dependency changed since the last install.
+
+#### Scenario: Source-only rebuild
+- **WHEN** Rebuild runs for an app whose package files and local dependencies are unchanged
+- **THEN** Rebuild runs the app's build without installing packages
+
+#### Scenario: Local dependency changed
+- **WHEN** the files of a `file:` dependency of the app changed since the last install
+- **THEN** Rebuild installs packages before building
+
+### Requirement: Native plugin freshness compares content
+
+A native plugin SHALL count as current when the content fingerprint of its sources equals the one its last successful build recorded. A plugin whose last build recorded none SHALL be judged by file times until it is built again.
+
+#### Scenario: Plugin source rewritten with the same bytes
+- **WHEN** a plugin source file is saved or checked out again with identical content
+- **THEN** the plugin stays current
+
+#### Scenario: Plugin source edited
+- **WHEN** a plugin source file's content changes after its build
+- **THEN** the plugin is outdated
+
+### Requirement: The AI tab stays drawn while it reads
+
+An app's AI tab SHALL keep its controls and last known values when the Apps page redraws its settings cards, and SHALL change only when a read answers differently. Before its first answer it SHALL show the same controls disabled, with Provider and Model reading Refreshing, and never a placeholder line.
+
+#### Scenario: Apps page redraws
+
+- **WHEN** the Apps page redraws while an app's AI tab is shown and the AI settings and providers are unchanged
+- **THEN** the AI tab shows the same controls and values throughout, with no loading state
+
+#### Scenario: A provider stops being ready
+
+- **WHEN** the Apps page redraws after the last ready AI provider loses its key
+- **THEN** the AI tab's note reads "No AI provider is ready; add a key in Settings > Agents." and Allow AI cannot be switched on
+
+#### Scenario: First read
+
+- **WHEN** an app's AI tab opens before its first read answers
+- **THEN** Allow AI, Provider, Model, Tokens per call and Calls per minute show disabled, with Provider and Model reading Refreshing
+
+### Requirement: AI tab layout and note
+
+Tokens per call and Calls per minute SHALL share one settings column as compact number fields. The note under the AI fields SHALL be one sentence without a link: the reason no provider is ready, or "Calls use your own key through the provider you chose." when one is. The note and any problem reading or saving the AI settings SHALL sit under the fields, as wide as them.
+
+#### Scenario: A provider is ready
+
+- **WHEN** an app's AI tab is shown and an AI provider is ready
+- **THEN** Tokens per call and Calls per minute sit side by side in one column and the note reads "Calls use your own key through the provider you chose."
+
+#### Scenario: A read is refused
+
+- **WHEN** the panel refuses to read an app's AI settings
+- **THEN** the AI tab keeps its controls, disabled, and shows the panel's reason under them, as wide as the fields
+- **AND** the next read that succeeds replaces the reason with the note and enables the controls
+
+### Requirement: AI settings sit in the Application card
+
+The Application card SHALL hold the app's AI tab after its own and library sections, for every app and without waiting for the plugin list. Run presets SHALL neither keep nor apply AI settings: saving a preset, applying one and resetting the Run values SHALL leave the app's AI settings as they are.
+
+#### Scenario: AI tab in the Application card
+- **WHEN** an app's settings cards are shown
+- **THEN** the Application card has an AI tab with Allow AI off, a Provider choice that starts at Choose, a Model, Tokens per call and Calls per minute
+- **AND** changes are saved on this PC and apply to the app's next AI call
+
+#### Scenario: Headset app before the plugin list answers
+- **WHEN** a Headset app's settings cards are shown before the plugin list has answered, and AI is the saved Application tab
+- **THEN** the Application card already has its AI tab and keeps it selected
+- **AND** the Runtime card has no AI tab
+
+#### Scenario: Run presets leave AI settings alone
+- **WHEN** a Run preset is saved, the app's AI settings change, and the preset is applied or the Run values are reset
+- **THEN** the preset holds only Run values and the AI settings stay as changed

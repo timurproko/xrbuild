@@ -65,7 +65,7 @@ export function runSettingsClient(url: string) {
  * marks Custom values; it opens the menu to read the row and closes it again.
  */
 export const checkedRunPreset = () => `(async () => { const slot = document.querySelector('.component-settings-card .run-presets'), button = slot?.querySelector('[data-presets-button]');
-  if (!button) return null; if (button.classList.contains('xrb-presets-custom')) return 'custom';
+  if (!button) return null; if (button.classList.contains('ds-presets-custom')) return 'custom';
   const open = button.getAttribute('aria-expanded') === 'true'; if (!open) button.click();
   for (let i = 0; i < 40 && !slot.querySelector('[data-preset-id]'); i++) await new Promise(r => setTimeout(r, 25));
   const id = slot.querySelector('[data-preset-id][aria-checked="true"]')?.dataset.presetId ?? null;

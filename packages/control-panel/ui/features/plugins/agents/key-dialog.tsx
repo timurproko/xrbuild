@@ -43,7 +43,7 @@ export function KeyDialog({ provider, catalog, replace, storage, submit, onClose
   const close = () => { if (!busyRef.current) onClose(); };
   // The app's ask dialog with a field: the title, what happens to the key, the input, then the two buttons.
   return createPortal(
-    <dialog ref={dialog} className="xrb-dialog ask" aria-labelledby="agents-key-title" data-agents-key-dialog={provider.id}
+    <dialog ref={dialog} className="ds-dialog ask" aria-labelledby="agents-key-title" data-agents-key-dialog={provider.id}
       onCancel={event => { event.preventDefault(); close(); }}
       onClick={event => { if ((event.target as HTMLElement).closest('[data-agents-close]')) close(); }}>
       <Dialog title={`${replace ? 'Replace' : 'Add'} ${provider.label} key`} titleId="agents-key-title" close={{ attributes: { 'data-agents-close': '' } }}
@@ -58,7 +58,7 @@ export function KeyDialog({ provider, catalog, replace, storage, submit, onClose
               placeholder={prefix ? `${prefix}…` : ''} aria-invalid={error || mismatch ? true : undefined} onChange={event => setKey(event.target.value)} />
             <Button onClick={() => setShow(!show)}>{show ? 'Hide' : 'Show'}</Button>
           </span>
-          {mismatch ? <span className="xrb-help" role="status">This does not look like a {provider.label} key; they start with {prefix}.</span> : null}
+          {mismatch ? <span className="ds-help" role="status">This does not look like a {provider.label} key; they start with {prefix}.</span> : null}
           {error ? <Help error>{error}</Help> : null}
         </label>
         <div className="row ask-buttons"><span className="spacer" />

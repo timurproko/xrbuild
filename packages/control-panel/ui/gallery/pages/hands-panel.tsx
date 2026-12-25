@@ -14,6 +14,6 @@ export default definePage({
   usage: {
     import: "import { HandsPage } from '/features/hands/page.tsx';",
     code: 'updateHandsPage({ tab: \'geometry\', provider, animation }); // the panel follows the page model',
-    live: <p className="xrb-help">Each tile draws the panel with sample values; nothing starts or saves.</p>,
+    live: <p className="ds-help">Each tile draws the panel with sample values; nothing starts or saves.</p>,
   },
 });

@@ -10,7 +10,7 @@ test('Camera Projection agrees with both mode labels while the selected app’s 
   await runSettingsClient(server.url).choose('plain', { general: { perspective: false } });
   const camera = `document.querySelector('#act-flat')`;
   const viewer = `document.querySelector('nav .proj[data-id="plain"]')`;
-  const mode = `[${camera}.checked, ${camera}.parentElement.querySelector('.xrb-switch-side').textContent, ${camera}.getAttribute('aria-description')]`;
+  const mode = `[${camera}.checked, ${camera}.parentElement.querySelector('.ds-switch-side').textContent, ${camera}.getAttribute('aria-description')]`;
   await withBrowser(async ({ navigate, evaluate, send }) => {
     await send('Page.addScriptToEvaluateOnNewDocument', { source: `
       const realFetch = window.fetch;

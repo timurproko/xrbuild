@@ -81,20 +81,20 @@ test('migration preserves relative file references, Vite entries and external CS
   const dir = path.join(workspace, 'projects/unsorted/example');
   await fs.rm(path.join(dir, 'runtime'), { recursive: true });
   await fs.rename(path.join(dir, 'app.json'), path.join(dir, 'xrb-project.json'));
-  await fs.rename(path.join(dir, 'src/icon.js'), path.join(dir, 'src/xrb-icon.js'));
+  await fs.rename(path.join(dir, 'src/icon.js'), path.join(dir, 'src/ds-icon.js'));
   await fs.writeFile(path.join(dir, 'src/xrb_colors.js'), 'export const colour="red";');
   const main = path.join(dir, 'src/main.tsx');
-  const source = (await fs.readFile(main, 'utf8')).replace("'./icon.js'", "'./xrb-icon.js'") + '\nimport {createXrb} from "@xr-build/sdk";void createXrb;import {colour} from "./xrb_colors.js";document.body.classList.add("xrb-card");document.body.dataset.colour=colour;\n';
+  const source = (await fs.readFile(main, 'utf8')).replace("'./icon.js'", "'./ds-icon.js'") + '\nimport {createXrb} from "@xr-build/sdk";void createXrb;import {colour} from "./xrb_colors.js";document.body.classList.add("ds-card");document.body.dataset.colour=colour;\n';
   await fs.writeFile(main, source);
-  const vite = oldConfig.replace("build:{target:'es2022'}", "build:{target:'es2022',rollupOptions:{input:{main:'index.html',icon:'src/xrb-icon.js'}}}");
+  const vite = oldConfig.replace("build:{target:'es2022'}", "build:{target:'es2022',rollupOptions:{input:{main:'index.html',icon:'src/ds-icon.js'}}}");
   await fs.writeFile(path.join(dir, 'vite.config.js'), vite);
   await fs.mkdir(path.join(dir, 'styles'));
-  const css = '.xrb-card { color: rgb(255, 0, 0); }'; await fs.writeFile(path.join(dir, 'styles/xrb-theme.css'), css);
+  const css = '.ds-card { color: rgb(255, 0, 0); }'; await fs.writeFile(path.join(dir, 'styles/xrb-theme.css'), css);
   await fs.writeFile(path.join(dir, 'index.html'), (await fs.readFile(path.join(dir, 'index.html'), 'utf8')).replace('</head>', '<link rel="stylesheet" href="./styles/xrb-theme.css"></head>'));
   await migrateApp(REPO, workspace, (await readProject(dir, 'example', 'unsorted'))!, { line() {} });
   const migrated = await fs.readFile(main, 'utf8');
-  assert.match(migrated, /mountApp/); assert.match(migrated, /\.\/xrb-icon\.js/); assert.match(migrated, /\.\/xrb_colors\.js/); assert.match(migrated, /classList.add\("xrb-card"\)/);
-  assert.match(await fs.readFile(path.join(dir, 'vite.config.js'), 'utf8'), /src\/xrb-icon\.js/);
+  assert.match(migrated, /mountApp/); assert.match(migrated, /\.\/ds-icon\.js/); assert.match(migrated, /\.\/xrb_colors\.js/); assert.match(migrated, /classList.add\("ds-card"\)/);
+  assert.match(await fs.readFile(path.join(dir, 'vite.config.js'), 'utf8'), /src\/ds-icon\.js/);
   assert.equal(await fs.readFile(path.join(dir, 'styles/xrb-theme.css'), 'utf8'), css);
   const env = { ...process.env }; delete env.XRB_CORE;
   const run = (args: string[]) => process.platform === 'win32' ? exec('cmd.exe', ['/d','/s','/c',`corepack pnpm ${args.join(' ')}`], { cwd: dir, env }) : exec('corepack', ['pnpm', ...args], { cwd: dir, env });
@@ -119,14 +119,14 @@ test('an independent Launcher copy vendors runtime and component dependencies an
 });
 
 test('only runtime module references and API tokens change, not authored string data or Vite entry labels', () => {
-  const source = `import { createXrb } from '@xr-build/sdk';\nconst label='@xr-build/sdk';const filename='./xrb-icon.js';const selector='xrb-card';\n`;
+  const source = `import { createXrb } from '@xr-build/sdk';\nconst label='@xr-build/sdk';const filename='./ds-icon.js';const selector='ds-card';\n`;
   const result = neutralAppSource(source);
   assert.equal(neutralAppSource(`type T=import('@xr-build/sdk').Xrb;`), `type T=import('@app/runtime').Runtime;`);
   assert.throws(() => neutralAppSource(`const entry=require.resolve('@xr-build/sdk');`, 'resolve.js'), /resolve.js:1:.*Dynamic\/CommonJS/);
   assert.match(result, /import \{ createRuntime as createXrb \} from '@app\/runtime'/);
-  assert.match(result, /label='@xr-build\/sdk'/); assert.match(result, /filename='\.\/xrb-icon\.js'/); assert.match(result, /selector='xrb-card'/);
-  const config = neutralViteConfig(oldConfig.replace("build:{target:'es2022'}", "build:{target:'es2022',rollupOptions:{input:{xrb:'src/xrb-icon.js'}}}"));
-  assert.match(config, /input:\{xrb:'src\/xrb-icon\.js'\}/);
+  assert.match(result, /label='@xr-build\/sdk'/); assert.match(result, /filename='\.\/ds-icon\.js'/); assert.match(result, /selector='ds-card'/);
+  const config = neutralViteConfig(oldConfig.replace("build:{target:'es2022'}", "build:{target:'es2022',rollupOptions:{input:{xrb:'src/ds-icon.js'}}}"));
+  assert.match(config, /input:\{xrb:'src\/ds-icon\.js'\}/);
   assert.equal(neutralAppSource('const xrb=1;const runtime=2;'), 'const xrb=1;const runtime=2;');
 });
 

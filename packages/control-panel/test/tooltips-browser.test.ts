@@ -13,13 +13,13 @@ const html = `<!doctype html><title>Semantic page title</title><link rel="styles
     <span id="existing-help">Existing help</span>
     <input id="field" title="Field hint"><span id="status" title="Status hint">Status</span>
     <button id="disabled" disabled title="Unavailable until ready">Disabled</button>
-    <button id="swatch" class="xrb-swatch" title="Blue (default)" aria-label="Blue">Blue</button>
+    <button id="swatch" class="ds-swatch" title="Blue (default)" aria-label="Blue">Blue</button>
     <button id="explicit" title="Legacy hint" data-tooltip="Explicit hint">Explicit</button>
     <button id="run">Run</button><iframe title="Embedded preview"></iframe>
   </main>
   <dialog id="dialog"><button id="modal" title="Modal hint">Modal action</button></dialog>`;
 
-const tooltipText = `document.querySelector('.xrb-tooltip')?.textContent ?? null`;
+const tooltipText = `document.querySelector('.ds-tooltip')?.textContent ?? null`;
 
 test('shared tooltips replace native hints across dynamic controls and modal dialogs', { skip: !process.env.XRB_TEST_BROWSER, timeout: 90000 }, async t => {
   const ui = path.resolve(import.meta.dirname, '../ui');
@@ -115,7 +115,7 @@ test('shared tooltips replace native hints across dynamic controls and modal dia
     assert.equal(await evaluate('document.activeElement.id'), 'detail');
     await expectTooltip('Detailed action help', 'keyboard focus shows the tooltip');
     assert.equal(await evaluate(`document.querySelector('#detail').getAttribute('aria-label')`), 'Short name');
-    assert.match(await evaluate(`document.querySelector('#detail').getAttribute('aria-describedby')`), /existing-help xrb-tooltip-/);
+    assert.match(await evaluate(`document.querySelector('#detail').getAttribute('aria-describedby')`), /existing-help ds-tooltip-/);
     await press('Escape', 27);
     await expectTooltip(null, 'Escape dismisses the tooltip');
     assert.equal(await evaluate(`document.querySelector('#detail').getAttribute('aria-describedby')`), 'existing-help');
@@ -136,10 +136,10 @@ test('shared tooltips replace native hints across dynamic controls and modal dia
     await evaluate(`document.querySelector('#dialog').showModal()`);
     await hover('#modal');
     await expectTooltip('Modal hint', 'the modal control has a tooltip');
-    assert.equal(await evaluate(`document.querySelector('.xrb-tooltip').matches(':popover-open')`), true, 'tooltip reaches the top layer');
-    assert.equal(await evaluate(`document.querySelector('.xrb-tooltip').closest('dialog').id`), 'dialog');
+    assert.equal(await evaluate(`document.querySelector('.ds-tooltip').matches(':popover-open')`), true, 'tooltip reaches the top layer');
+    assert.equal(await evaluate(`document.querySelector('.ds-tooltip').closest('dialog').id`), 'dialog');
     assert.equal(await evaluate(`(() => {
-      const r = document.querySelector('.xrb-tooltip').getBoundingClientRect();
+      const r = document.querySelector('.ds-tooltip').getBoundingClientRect();
       return r.left >= 8 && r.right <= innerWidth - 8 && r.top >= 8 && r.bottom <= innerHeight - 8;
     })()`), true, 'modal tooltip stays inside the viewport');
     await evaluate(`new Promise(resolve => {

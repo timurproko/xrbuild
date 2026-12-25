@@ -25,14 +25,14 @@ const toModel = (choices: Choice[]) => ({
 const HeaderParts = memo(function HeaderParts() {
   return (
     <>
-      <h1 className="xrb-brand">XR Build <button id="hands-menu-button" className="xrb-product-menu" type="button" aria-haspopup="menu" aria-expanded="false">Hands</button></h1>
+      <h1 className="ds-brand">XR Build <button id="hands-menu-button" className="ds-product-menu" type="button" aria-haspopup="menu" aria-expanded="false">Hands</button></h1>
       {/* Present and disabled from the first paint; the live controls adopt it once loaded. */}
-      <div className="hands-header-run xrb-run-control" data-react-island=""><div id="hands-session-actions" className="hands-session-actions" data-panel-run-control>
-        <button type="button" id="hands-start-stop" className="xrb-run-button" aria-label="Start" data-tooltip="Start" disabled>
-          <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="m5 3 7 5-7 5Z" fill="currentColor" /></svg><span className="xrb-visually-hidden">Start</span>
+      <div className="hands-header-run ds-run-control" data-react-island=""><div id="hands-session-actions" className="hands-session-actions" data-panel-run-control>
+        <button type="button" id="hands-start-stop" className="ds-run-button" aria-label="Start" data-tooltip="Start" disabled>
+          <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="m5 3 7 5-7 5Z" fill="currentColor" /></svg><span className="ds-visually-hidden">Start</span>
         </button>
-        <button type="button" className="xrb-run-button xrb-run-pause" id="hands-pause" data-run-pause aria-label="Pause" disabled />
-        <span id="hands-live-state" className="xrb-run-status" role="status" data-tone="idle">Ready</span>
+        <button type="button" className="ds-run-button ds-run-pause" id="hands-pause" data-run-pause aria-label="Pause" disabled />
+        <span id="hands-live-state" className="ds-run-status" role="status" data-tone="idle">Ready</span>
       </div></div>
       <span className="spacer" />
       <div id="hands-stats" className="stats-dock" data-header-rates="hands" data-react-island="" aria-label="Hands frame rates" />
@@ -48,7 +48,7 @@ const FullscreenButton = memo(function FullscreenButton() {
 function ViewTools() {
   const { view, fullscreen, on } = useHandsPage();
   return (
-    <div className="hands-view-tools xrb-controls-small">
+    <div className="hands-view-tools ds-controls-small">
       <Select name="view" value={JSON.parse(view)} multiple summary="View" {...toModel(VIEW_CHOICES)} onChange={on.view} attributes={{ id: 'hands-view-options' }}
         buttonAttributes={{ 'aria-label': 'View options', 'data-no-tooltip': '' }} />
       <Button id="hands-view-reset" aria-label="Reset view" data-no-tooltip="" onClick={on.resetView}>Reset</Button>
@@ -81,7 +81,7 @@ function ObjectPosition() {
 function SetupForm() {
   const { provider, animation, object, grid, on } = useHandsPage();
   return (
-    <form id="hands-form" className="xrb-stack" onSubmit={event => event.preventDefault()}>
+    <form id="hands-form" className="ds-stack" onSubmit={event => event.preventDefault()}>
       <SelectField label="Skeleton provider" name="provider" value={provider.value} {...toModel(provider.choices)} placeholder="Choose a provider" disabled={provider.disabled}
         title={provider.title || undefined} onChange={on.provider} attributes={{ id: 'hands-provider', disabled: provider.disabled || undefined }} buttonAttributes={{ 'aria-label': 'Skeleton provider' }} />
       <Field id="hands-animation-field" hidden={!animation.visible} label="Animation">
@@ -93,7 +93,7 @@ function SetupForm() {
       <Field as="div" label="Grid">
         <NumberSlider className="hands-number-row" label="Grid opacity" min={0} max={1} step={0.01} value={grid.opacity} onChange={on.gridOpacity}
           numberProps={{ id: 'hands-grid-opacity', 'aria-label': 'Grid opacity' }} sliderProps={{ id: 'hands-grid-opacity-range', 'aria-label': 'Grid opacity slider' }}
-          after={<span className="xrb-inline-icons"><Swatch id="hands-grid-color" label="Choose grid color" color={grid.color} onClick={event => on.gridColor(event.currentTarget)} /></span>} />
+          after={<span className="ds-inline-icons"><Swatch id="hands-grid-color" label="Choose grid color" color={grid.color} onClick={event => on.gridColor(event.currentTarget)} /></span>} />
       </Field>
     </form>
   );
@@ -102,7 +102,7 @@ function SetupForm() {
 function Setup() {
   const { tab, message, recovery, on } = useHandsPage();
   return (
-    <div id="hands-setup" className="xrb-sidebar-content xrb-stack hands-source" role="tabpanel" aria-labelledby={`${HANDS_PAGE_PREFIX}-tab-setup`} hidden={tab !== 'setup'}>
+    <div id="hands-setup" className="ds-sidebar-content ds-stack hands-source" role="tabpanel" aria-labelledby={`${HANDS_PAGE_PREFIX}-tab-setup`} hidden={tab !== 'setup'}>
       <SetupForm />
       <p id="hands-message" className="field-error" role="alert" hidden>{message}</p>
       {/* Recovery is the toast's; this block holds the controllers' state for it. */}
@@ -132,11 +132,11 @@ export function HandsPage() {
         <Panel id="hands-panel" className="hands-panel" aria-label="Hand setup and adjustments">
           <HandsTabs selected={tab} onSelect={on.selectTab} overflow={overflow} dots={dots} />
           <Setup />
-          <Stack id="hands-post-panel" className="xrb-sidebar-content hands-layers" data-tab-panel="post" role="tabpanel" aria-labelledby={`${HANDS_PAGE_PREFIX}-tab-post`} hidden={tab !== 'post'}><LayersFrame /></Stack>
-          <div id="hands-adjustments-root" className="xrb-sidebar-content xrb-stack" hidden={tab !== 'geometry' && tab !== 'appearance'} />
+          <Stack id="hands-post-panel" className="ds-sidebar-content hands-layers" data-tab-panel="post" role="tabpanel" aria-labelledby={`${HANDS_PAGE_PREFIX}-tab-post`} hidden={tab !== 'post'}><LayersFrame /></Stack>
+          <div id="hands-adjustments-root" className="ds-sidebar-content ds-stack" hidden={tab !== 'geometry' && tab !== 'appearance'} />
         </Panel>
         } />
-      <div id="hands-menu" className="menu xrb-menu panel-menu" role="menu" aria-label="XR Build navigation" hidden />
+      <div id="hands-menu" className="menu ds-menu panel-menu" role="menu" aria-label="XR Build navigation" hidden />
     </>
   );
 }

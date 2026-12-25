@@ -13,6 +13,6 @@ export default definePage({
   usage: {
     import: "import { controllerMapHtml, mountControllerMap } from '/features/hands/controller-map.js';",
     code: "root.innerHTML = controllerMapHtml({ bindings, actions, readOnly });\nmountControllerMap(root, { onChange });",
-    live: <p className="xrb-help">A script draws this map today; each tile shows its output.</p>,
+    live: <p className="ds-help">A script draws this map today; each tile shows its output.</p>,
   },
 });

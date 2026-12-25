@@ -79,7 +79,7 @@ test('Build > Headset is refused until the app is published, says so with Go to 
       assert.equal(await evaluate(`document.querySelector('[data-package-publication]').dataset.tooltip`), UNPUBLISHED);
       assert.equal(await evaluate(`document.querySelector('#act-package').disabled`), true);
       assert.equal(await evaluate(`document.querySelector('[data-go-publish]').textContent.trim()`), 'Go to Publish');
-      assert.equal(await evaluate(`document.querySelector('[data-package-publication-text]').classList.contains('xrb-help') && document.querySelector('[data-go-publish]').classList.contains('ghost')`), true, 'existing help and text-button styles');
+      assert.equal(await evaluate(`document.querySelector('[data-package-publication-text]').classList.contains('ds-help') && document.querySelector('[data-go-publish]').classList.contains('ghost')`), true, 'existing help and text-button styles');
       assert.equal(await evaluate(`!!document.querySelector('#act-embed')`), false, 'no Embedded choice');
 
       // The server refuses on its own when the page is bypassed, before any job.

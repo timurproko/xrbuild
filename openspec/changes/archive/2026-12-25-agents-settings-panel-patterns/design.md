@@ -11,9 +11,9 @@ Settings pages lay fields out two to a row in `.settings-card-fields`, with a sh
 - **Devices are list rows.** A device is an `Item` row with a toned stripe, its name, one mono detail line, a pill and small buttons. A refused device is quiet: a grey stripe and an outlined pill. The Devices heading counts them and shows only once there is one.
 - **The key dialog is an ask dialog.** It uses `dialog.xrb-dialog.ask` with the shared `Dialog` composite; the page keeps one stylesheet rule, the row of the key input and its Show button.
 - **No placeholder states.** The section draws its fields before the first answer arrives; the dropdowns show Refreshing until then, and nothing shows when no provider is added.
-- **Built-in OAuth client.** `CLOUDFLARE_DEFAULTS.clientId` is the client id XR Build ships. It is empty until the maintainer registers the client; empty means sign-in is unavailable. The id, like the issuer and callback port, is set only through the `endpoints` test seam. `storage/update` accepts only fields the selected store declares, and Cloudflare declares none.
+- **Built-in OAuth client.** `CLOUDFLARE_DEFAULTS.clientId` is the client id XR Build ships. It is the id of the public client registered for XR Build; a build with an empty id shows sign-in as unavailable. The id, like the issuer and callback port, is replaced only through the `endpoints` test seam. `storage/update` accepts only fields the selected store declares, and Cloudflare declares none.
 
 ## Risks / Trade-offs
 
-- Until the OAuth client is registered and its id filled in, nobody can sign in to Cloudflare; This PC keeps working.
+- Sign-in always uses the built-in client, so someone who wants their own OAuth client has no setting for it.
 - A client id saved by an earlier build stays in the settings file unused.

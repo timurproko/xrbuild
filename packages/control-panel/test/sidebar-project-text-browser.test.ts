@@ -43,7 +43,7 @@ test('Apps sidebar keeps project names and manifest error details while searchin
     for (const character of 'planet') await send('Input.insertText', { text: character });
     for (let i = 0; i < 100 && !await evaluate(`document.querySelectorAll('#projects .proj').length === 1`); i++) await sleep(100);
     assert.equal(await evaluate(`document.querySelector('#projects .proj .name').textContent`), 'Planet Explorer');
-    assert.deepEqual(await evaluate(`(() => { const input = document.querySelector('#projects .xrb-search-input'); return [document.activeElement === input, input.selectionStart, input.selectionEnd]; })()`), [true, 6, 6]);
+    assert.deepEqual(await evaluate(`(() => { const input = document.querySelector('#projects .ds-search-input'); return [document.activeElement === input, input.selectionStart, input.selectionEnd]; })()`), [true, 6, 6]);
     if (process.env.XRB_SIDEBAR_SEARCH_SCREENSHOT) {
       const shot = await send('Page.captureScreenshot', { format: 'png' });
       await fs.writeFile(process.env.XRB_SIDEBAR_SEARCH_SCREENSHOT, Buffer.from(shot.data, 'base64'));

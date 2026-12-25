@@ -66,7 +66,7 @@ test('Input updates General and the separate App card immediately; a failed writ
     })()`;
     const expectInputs = (state: unknown, inputs: string[], anchored = true) => {
       const controllers = inputs.includes('controller');
-      assert.deepEqual(state, { inputs, models: controllers ? 'realistic' : null, app: true, controllers, tabs: controllers ? ['general', 'controllers', 'ai'] : ['general', 'ai'], active: 'general', anchored });
+      assert.deepEqual(state, { inputs, models: controllers ? 'realistic' : null, app: true, controllers, tabs: controllers ? ['general', 'controllers'] : ['general'], active: 'general', anchored });
     };
     const toggle = (label = 'Controllers') => evaluate(`(() => { ${option(label)}; return ${snapshot}; })()`);
     const release = async () => {
@@ -112,7 +112,7 @@ test('Input updates General and the separate App card immediately; a failed writ
     await until(`!!${menu}?.querySelector('[data-presets-button]:not(:disabled)')`);
     for (const [id, controllers] of [[no, false], [yes, true]] as const) {
       await evaluate(`${menu}.querySelector('[data-presets-button]').click()`);
-      const row = `${menu}.querySelector('.xrb-preset-menu:not([hidden]) [data-preset-id="${id}"]')`;
+      const row = `${menu}.querySelector('.ds-preset-menu:not([hidden]) [data-preset-id="${id}"]')`;
       await until(`!!${row}?.getClientRects().length`);
       await evaluate(`${row}.click()`);
       const inputs = controllers ? both : ['hand'];

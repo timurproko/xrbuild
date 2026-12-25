@@ -10,7 +10,7 @@ listbox as the standard dropdown, with a 28px control and smaller text:
 
 ```html
 <label>Choice
-  <select data-xrb-compact data-xrb-fit-options data-xrb-align="end">
+  <select data-ds-compact data-ds-fit-options data-ds-align="end">
     <option>First choice</option>
     <option>A longer choice</option>
   </select>
@@ -20,9 +20,9 @@ listbox as the standard dropdown, with a 28px control and smaller text:
 `enhanceSelects(document)` enhances these selects automatically, including dynamically added ones.
 For a single select, call `enhanceSelect(select)` and retain its disposer.
 
-- `data-xrb-compact`: shared compact size; omit it for standard fields.
-- `data-xrb-fit-options`: stable intrinsic width sized to the longest option, without moving adjacent controls.
-- `data-xrb-align="end"`: align the popup's right edge with the control, clamped to the viewport.
+- `data-ds-compact`: shared compact size; omit it for standard fields.
+- `data-ds-fit-options`: stable intrinsic width sized to the longest option, without moving adjacent controls.
+- `data-ds-align="end"`: align the popup's right edge with the control, clamped to the viewport.
 
 These flags are independent. Apps' Debug profile and the Design library's sidebar reuse the compact
 variant; the Select, Input and Switch pages include enabled and disabled examples. The Sidebar page also draws a **Compact rows** variant (`SidebarList compact`): plain one-line rows without item cards, which the Design sidebar uses.
@@ -35,7 +35,7 @@ scrolling for longer lists. Hands and Debug use the same content-fit behavior an
 Hands tabs prefer text, then switch together to Setup (gear), Transform (3D axes), Display (eye), Mesh (hand) and Log (console) icons. Only if the icons also cannot fit do tabs enter the more menu; the selected tab stays visible and all tabs retain accessible names.
 Shared add-action buttons retain a solid border in idle, hover and keyboard-focus states. Their hover uses the same surface, neutral border and foreground text as regular sidebar items; keyboard focus keeps the shared focus ring.
 
-Header Play/Stop buttons and FPS badges share `--xrb-header-control-h` (34px). Run buttons stay square with unchanged accessible Start/Stop labels and keyboard focus treatment.
+Header Play/Stop buttons and FPS badges share `--ds-header-control-h` (34px). Run buttons stay square with unchanged accessible Start/Stop labels and keyboard focus treatment.
 
 ## Tabs and search underline
 
@@ -43,7 +43,7 @@ Text, compact, activity, icon and legacy tabs share the same 1px rounded accent 
 
 Tab clicks and keyboard selection reuse Apps' shared 220ms card-height transition for both growth and shrinkage. Rapid switches retarget from the current height, reduced motion skips animation, and completion restores natural height and scrolling. Transient overflow is hidden from native and overlay scrollbars until the transition settles; tab-strip underlines are not clipped.
 
-Icon tabs use shared `xrb-tab-icon`, `xrb-tab-label`, `xrb-tab-action` and `data-icon-tabs` primitives. Leading and trailing icon frames have equal optical insets, including after overflow changes which tab is first visible. The Design navigation examples show both text and icon variants.
+Icon tabs use shared `ds-tab-icon`, `ds-tab-label`, `ds-tab-action` and `data-icon-tabs` primitives. Leading and trailing icon frames have equal optical insets, including after overflow changes which tab is first visible. The Design navigation examples show both text and icon variants.
 
 ## Delayed page loading
 
@@ -117,7 +117,7 @@ How React and the existing scripts share a page:
   help text) skip everything inside it, so a block draws the finished markup itself. An element marked `data-react-island` inside a
   root is plain DOM code's: the enhancers apply there (the controller map, the Run presets menu).
 - One enhancer still touches a React strip: `data-react-enhance` on a tab strip opts back into `installTabs`, which sets `draggable`
-  on the tabs, moves them when a person reorders them and fires `xrb-tabs-reordered`. A component that draws such a strip (`Tabs`)
+  on the tabs, moves them when a person reorders them and fires `ds-tabs-reordered`. A component that draws such a strip (`Tabs`)
   must redraw on that event so React's order follows the DOM's.
 - `ui/pages/app.js` starts the Apps page and `ui/features/apps/` keeps its state. Where a controller redraws a view it builds a plain model and publishes it to the view's store
   (`ui/state/store.ts`); components read the model with `useStore`. A redraw from the state remounts the form's controls (uncontrolled
@@ -179,7 +179,7 @@ The panel has no React notification or context menu yet (`toast.js` and the cont
 2. Draw today's design-system markup and classes, not a variant. Read the enhancer that would have rewritten the markup
    (`design-system.js`) and write its result: a select is `.dropdown` with a hidden input and a button the design system's
    `drawDropdown` fills (call it from `useLayoutEffect`; give the button no React children), a number field is
-   `.xrb-number-control` with its steppers, a tooltip is `data-xrb-tooltip-title`.
+   `.ds-number-control` with its steppers, a tooltip is `data-ds-tooltip-title`.
 3. Add a library page for it: a file `ui/gallery/pages/<id>.tsx` that default-exports `definePage({ description, usedIn, variants, usage })` with one tile per variant, size and state, registered by one line in `ui/gallery/pages.ts` (name it in one or two words and place it in a group).
 
 ### The workflow card

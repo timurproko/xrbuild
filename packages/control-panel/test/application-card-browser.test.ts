@@ -43,7 +43,7 @@ test('Runtime and App label their first tabs, omit first-section headings, and k
     await until(`!!document.querySelector('#act-frameGovernor') && !!document.querySelector('.app-settings-card [name="appSettings.music"]') && ${runSettingsRead('launcher')}`, 'both cards drawn');
 
     // Each switch's visible word beside it: the stylesheet shows the one for its position.
-    const word = (input: string) => `[...document.querySelector(${JSON.stringify(input)}).closest('.xrb-switch').children].filter(e => e !== document.querySelector(${JSON.stringify(input)}) && e.getClientRects().length).map(e => e.textContent).join('|')`;
+    const word = (input: string) => `[...document.querySelector(${JSON.stringify(input)}).closest('.ds-switch').children].filter(e => e !== document.querySelector(${JSON.stringify(input)}) && e.getClientRects().length).map(e => e.textContent).join('|')`;
     assert.deepEqual(await evaluate(`[document.querySelector('#component-settings-title').textContent, document.querySelector('#app-settings-title').textContent]`), ['Display', 'App']);
     await capture('expanded');
 
@@ -57,9 +57,9 @@ test('Runtime and App label their first tabs, omit first-section headings, and k
     assert.equal(await evaluate(word('#act-frameGovernor')), 'Off');
     assert.deepEqual(await evaluate(`[${word('#act-fullscreen')}, ${word('#act-flat')}]`), ['Off', 'Perspective'], 'Camera keeps its own label');
 
-    // The title labels the first section; Sound and UI Kit need their own headings.
+    // The title labels the first section; Sound, UI Kit and AI need their own headings.
     const sections = () => evaluate(`[...document.querySelectorAll('#app-sections > [data-app-section]')].map(s => [s.querySelector('h3')?.textContent ?? null, s.getClientRects().length > 0, [...s.querySelectorAll('[name^="appSettings."]')].map(i => i.name.slice(12))])`);
-    assert.deepEqual(await sections(), [[null, true, ['layout']], ['Sound', true, ['masterVolume', 'soundEffects', 'music']], ['UI Kit', true, []]]);
+    assert.deepEqual(await sections(), [[null, true, ['layout']], ['Sound', true, ['masterVolume', 'soundEffects', 'music']], ['UI Kit', true, []], ['AI', true, []]]);
     assert.deepEqual(await evaluate(`[...document.querySelectorAll('[data-settings-section="general"] h2, [data-settings-section="general"] h3')].map(h => h.textContent)`), []);
     assert.deepEqual(await evaluate(`[${word('[name="appSettings.soundEffects"]')}, ${word('[name="appSettings.music"]')}]`), ['On', 'On']);
     await evaluate(`document.querySelector('[name="appSettings.music"]').click()`);
@@ -78,11 +78,11 @@ test('Runtime and App label their first tabs, omit first-section headings, and k
 
     await evaluate(`document.querySelector('[data-collapse="app"]').click()`);
     await until(`document.querySelector('.app-settings-card').hasAttribute('data-collapsed')`, 'App folds');
-    assert.deepEqual(await evaluate(`[...document.querySelectorAll('.app-section-tabs [role="tab"]')].map(tab => tab.textContent)`), ['App', 'Sound', 'UI Kit']);
+    assert.deepEqual(await evaluate(`[...document.querySelectorAll('.app-section-tabs [role="tab"]')].map(tab => tab.textContent)`), ['App', 'Sound', 'UI Kit', 'AI']);
     await capture('collapsed');
     await evaluate(`document.querySelector('#app-tab-own-sound').click()`);
     await until(`document.querySelector('#app-tab-own-sound').getAttribute('aria-selected') === 'true'`, 'Sound selected');
-    assert.deepEqual((await sections()).map(([title, shown]: [string, boolean]) => [title, shown]), [[null, false], ['Sound', true], ['UI Kit', false]]);
+    assert.deepEqual((await sections()).map(([title, shown]: [string, boolean]) => [title, shown]), [[null, false], ['Sound', true], ['UI Kit', false], ['AI', false]]);
     assert.equal(await evaluate(`document.querySelector('.component-settings-card').hasAttribute('data-collapsed')`), false);
   });
 });

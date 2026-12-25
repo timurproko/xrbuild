@@ -53,7 +53,7 @@ try {
   if (['installing', 'done', 'failed'].includes(state)) {
     document.querySelector('[data-setup-install]').click();
     await waitFor(() => state === 'done' ? document.querySelector('[data-setup-file]').hidden
-      : state === 'failed' ? document.querySelector('.xrb-progress-status-icon').dataset.state === 'failed' : document.querySelector('.xrb-progress-status-icon').dataset.state === 'running');
+      : state === 'failed' ? document.querySelector('.ds-progress-status-icon').dataset.state === 'failed' : document.querySelector('.ds-progress-status-icon').dataset.state === 'running');
   }
   document.documentElement.dataset.fixtureReady = 'true';
 } catch (error) {

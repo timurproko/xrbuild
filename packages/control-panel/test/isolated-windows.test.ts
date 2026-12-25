@@ -15,7 +15,7 @@ const runner = process.env.XRB_TEST_DESKTOP_RUNNER;
 
 test('GUI isolation cannot be granted by an environment label alone', { skip: !runner }, async () => {
   await assertIsolatedWindowsDesktop();
-  await assert.rejects(exec(runner!, ['--assert', 'xrb-fixture-forged'], { windowsHide: true }), /private, inactive desktop/);
+  await assert.rejects(exec(runner!, ['--assert', 'ds-fixture-forged'], { windowsHide: true }), /private, inactive desktop/);
 });
 test('isolated desktop executes the canonical package-manager shell command, not an idle cmd prompt', { skip: !runner }, async () => {
   await assertIsolatedWindowsDesktop();

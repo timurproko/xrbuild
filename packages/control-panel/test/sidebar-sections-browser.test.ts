@@ -126,7 +126,7 @@ test('sidebar combines origins and keeps saved empty sections available for rena
     for (const id of ['tool', 'bundled:sample', 'user', 'loose']) {
       assert.equal(await evaluate(`(async()=>{const r=await fetch('/api/projects/${encodeURIComponent(id)}/archive',{method:'POST',headers:{'content-type':'application/json'},body:'{}'});return r.status})()`), 200);
     }
-    await navigate(panel.url, `document.querySelector('[data-view="archive"] .xrb-tab-count')?.textContent==='5'`);
+    await navigate(panel.url, `document.querySelector('[data-view="archive"] .ds-tab-count')?.textContent==='5'`);
     await evaluate(`document.querySelector('[data-view="projects"]').click()`);
     assert.deepEqual(await groups(), [{ name: 'empty', index: 0, items: [] }], 'only the deliberately empty section remains');
     assert.equal(await evaluate(`!!document.querySelector('#new-project')`), true);

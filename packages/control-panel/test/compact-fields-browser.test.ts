@@ -47,16 +47,16 @@ async function fixture(t: any) {
 }
 
 /**
- * How the compact fields of `inputs` sit beside the field of `neighbor`: whether they share one .xrb-compact-fields cell,
+ * How the compact fields of `inputs` sit beside the field of `neighbor`: whether they share one .ds-compact-fields cell,
  * lie on one line, take equal parts of the cell, and whether the cell is a column as wide as the neighbor's, level with it.
  */
 const sharing = (neighbor: string, inputs: string[]) => `(() => {
-  const field = selector => document.querySelector(selector).closest('.xrb-field-label');
+  const field = selector => document.querySelector(selector).closest('.ds-field-label');
   const fields = ${JSON.stringify(inputs)}.map(field), cell = fields[0].parentElement, beside = field(${JSON.stringify(neighbor)}).getBoundingClientRect();
   const boxes = fields.map(f => f.getBoundingClientRect()), box = cell.getBoundingClientRect(), gap = parseFloat(getComputedStyle(cell).columnGap);
   const part = (box.width - gap * (fields.length - 1)) / fields.length;
   return {
-    oneCell: cell.classList.contains('xrb-compact-fields') && fields.every(f => f.parentElement === cell),
+    oneCell: cell.classList.contains('ds-compact-fields') && fields.every(f => f.parentElement === cell),
     oneLine: boxes.every(b => Math.abs(b.top - boxes[0].top) < 1),
     equalParts: boxes.every((b, i) => Math.abs(b.width - part) < 1 && Math.abs(b.left - (box.left + i * (part + gap))) < 1),
     columnBeside: Math.abs(box.width - beside.width) < 1 && Math.abs(box.top - beside.top) < 1 && box.left > beside.right,
@@ -92,9 +92,9 @@ test('switches and steppers share one column, two or three to it, on Debug, Rend
 
     // A column too narrow for three steppers wraps the third onto the next line, under the first and as wide, instead of clipping it.
     assert.deepEqual(await evaluate(`(() => {
-      const cell = document.querySelector('#settings-frameGovernorMinFps').closest('.xrb-compact-fields');
+      const cell = document.querySelector('#settings-frameGovernorMinFps').closest('.ds-compact-fields');
       cell.style.width = '250px';
-      const [a, b, c] = ${JSON.stringify(steppers)}.map(s => document.querySelector(s).closest('.xrb-field-label').getBoundingClientRect()), box = cell.getBoundingClientRect();
+      const [a, b, c] = ${JSON.stringify(steppers)}.map(s => document.querySelector(s).closest('.ds-field-label').getBoundingClientRect()), box = cell.getBoundingClientRect();
       const result = [Math.abs(a.top - b.top) < 1, c.top >= a.bottom, Math.abs(c.left - a.left) < 1, Math.abs(c.width - a.width) < 1, [a, b, c].every(r => r.right <= box.right + 0.5)];
       cell.style.width = '';
       return result;

@@ -43,7 +43,7 @@ async function sendRequest(method, body, endpoint = '/api/hands') {
   if (method !== 'GET' && document.xrbPanelRestarting) throw new Error('The panel is restarting');
   // Edits made here are custom values: the server never writes them into the selected preset (Save preset does).
   const sent = moved.request(endpoint, body), started = moved.epoch();
-  const res = await fetch(sent.endpoint, { method, cache: 'no-store', ...(body ? { headers: { 'content-type': 'application/json', 'x-xrb-preset-edit': 'custom' }, body: JSON.stringify(sent.body) } : {}) });
+  const res = await fetch(sent.endpoint, { method, cache: 'no-store', ...(body ? { headers: { 'content-type': 'application/json', 'x-ds-preset-edit': 'custom' }, body: JSON.stringify(sent.body) } : {}) });
   const data = await res.json(); if (!res.ok) { const error = new Error(data.error ?? 'Hands request failed'); error.status = res.status; throw error; }
   // The first edit of a preset moved the page to Custom: every section follows it, and the presets menu drops its check.
   const edited = body?.presetId ?? snapshot?.presetId;

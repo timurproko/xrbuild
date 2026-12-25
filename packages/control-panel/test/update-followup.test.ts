@@ -7,7 +7,7 @@ import type { RepoOutcome } from '../src/update.ts';
 import { temporaryDirectory } from '@xr-build/test-runner/temp';
 
 async function setup(t: TestContext) {
-  const root = await temporaryDirectory(t, { prefix: 'xrb-followup' });
+  const root = await temporaryDirectory(t, { prefix: 'ds-followup' });
   const repos: RepoOutcome[] = [];
   for (const role of ['core', 'workspace'] as const) {
     const dir = path.join(root, role); await fs.mkdir(path.join(dir, '.git'), { recursive: true });

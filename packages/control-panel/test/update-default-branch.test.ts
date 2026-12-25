@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import { fastForward, runGit, workspaceUpdateStatus, UpdateError, type GitRunner } from '../src/update.ts';
 import { ENV, fixture, git, snapshot } from './helpers/update-fixture.ts';
 
-const options = { role: 'core' as const, lfs: 'optional' as const, marker: 'xrb-test-update' };
+const options = { role: 'core' as const, lfs: 'optional' as const, marker: 'ds-test-update' };
 const hasLfs = (await runGit(['lfs', 'version'], process.cwd())).code === 0;
 
 test('real LFS exclusions remain pointers while included files hydrate', { skip: !hasLfs && 'Git LFS unavailable' }, async t => {

@@ -208,3 +208,24 @@ test('a build stamps the relay address and app id only when AI is on and the rel
   assert.equal(missing.config, null);
   assert.match(missing.note, /relay is not set up/);
 });
+
+test('Run presets neither keep nor apply the app\'s AI settings', async t => {
+  // Intent: the AI settings belong to the app, not to the shared Runtime settings that Run presets keep and apply.
+  const f = await componentSettingsFixture(t), base = '/api/projects/launcher/';
+  const call = async (method: string, route: string, body?: unknown) => { const r = await f.request(method, route, body); assert.equal(r.status, 200, JSON.stringify(r.json)); return r.json; };
+  const saveAi = async (settings: object) => call('PUT', `${base}ai`, { settings, revision: (await call('GET', `${base}ai`)).revision });
+  const whenSaved = { enabled: false, provider: '', model: '', maxTokens: 512, callsPerMinute: 3 };
+  const later = { enabled: false, provider: '', model: '', maxTokens: 4096, callsPerMinute: 30 };
+  await saveAi(whenSaved);
+  const before = await call('GET', `${base}portable-run`);
+  const edited = await call('PUT', `${base}portable-run`, { action: 'write', platform: before.platform, revision: before.workingRevision, values: { general: { fullscreen: true } } });
+  await call('PUT', '/api/portable-presets', { platform: before.platform, revision: before.libraryRevision, edit: { action: 'add', name: 'Saved with AI', values: edited.values } });
+  const listed = await call('GET', `${base}portable-run`), preset = listed.presets.find((entry: { name: string }) => entry.name === 'Saved with AI');
+  assert.deepEqual(preset.values, { general: { fullscreen: true } }, 'the preset keeps the Run values alone');
+  await saveAi(later);
+  const applied = await call('PUT', `${base}portable-run`, { action: 'apply', platform: listed.platform, revision: listed.workingRevision, presetId: preset.id, libraryRevision: listed.libraryRevision });
+  assert.deepEqual(applied.choice, { kind: 'preset', id: preset.id, name: 'Saved with AI' });
+  assert.deepEqual((await call('GET', `${base}ai`)).settings, later, 'applying the preset leaves the AI settings as they are');
+  await call('PUT', `${base}portable-run`, { action: 'clear', platform: listed.platform, revision: applied.workingRevision });
+  assert.deepEqual((await call('GET', `${base}ai`)).settings, later, 'resetting the Run values leaves the AI settings as they are');
+});

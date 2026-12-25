@@ -31,7 +31,7 @@ for (const partial of [false, true]) test(`native completion belongs to the sele
   else await runUpdate(f.workspace.checkout, f.ctx, deps(f.workspace.checkout));
   assert.equal(calls[0]!.scope, partial ? 'core' : 'all');
   // Legacy Update commit receipts are deliberately not output proof, even if their hashes match B exactly.
-  await fs.writeFile(path.join(f.core.checkout, '.git', `xrb-update-step-${partial ? 'core-build' : 'workspace-build'}`),
+  await fs.writeFile(path.join(f.core.checkout, '.git', `ds-update-step-${partial ? 'core-build' : 'workspace-build'}`),
     partial ? f.core.head() : `${f.core.head()}:${git(f.workspace.publisher, 'rev-parse', 'HEAD')}`);
   const result = await runUpdate(workspaceB, f.ctx, deps(workspaceB));
   assert.equal(result.state, 'updated');

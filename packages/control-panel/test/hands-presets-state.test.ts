@@ -222,7 +222,7 @@ test('an edit from an app’s Hands dialog lands in that app’s own Custom valu
   await saveHandAdjustments(core, workspace, { sizeFactor: 0.6 }, (await readHandsState(core, workspace)).revision);
   const edit = async (presetId: string, sizeFactor: number) => {
     const state = await (await fetch(`${origin}/api/hands?presetId=${presetId}`)).json();
-    const response = await fetch(`${origin}/api/hands/apply`, { method: 'POST', headers: { origin, 'content-type': 'application/json', 'x-xrb-preset-edit': 'custom', 'x-xrb-preset-app': encodeURIComponent('bundled:demo') },
+    const response = await fetch(`${origin}/api/hands/apply`, { method: 'POST', headers: { origin, 'content-type': 'application/json', 'x-ds-preset-edit': 'custom', 'x-ds-preset-app': encodeURIComponent('bundled:demo') },
       body: JSON.stringify({ presetId, revision: state.revision, registryRevision: state.registryRevision, profile: { sizeFactor } }) });
     assert.equal(response.status, 200, await response.clone().text());
     return (await response.json()).presetId as string;

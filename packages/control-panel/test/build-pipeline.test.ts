@@ -102,7 +102,7 @@ test('resolve, stage, verify precede the target and provide the neutral selected
 
 test('staging neutralizes only generated deployment metadata and leaves authored sources untouched', async t => {
   const f = await fixture(t);
-  const document = '<html><head><link rel="icon" href="./xrb-app-icon.png?v=123" data-xrb-app-icon><meta name="xrb-app-card" content="custom"><meta name="description" content="App" data-xrb-description></head></html>';
+  const document = '<html><head><link rel="icon" href="./xrb-app-icon.png?v=123" data-xrb-app-icon><meta name="xrb-app-card" content="custom"><meta name="description" content="App" data-ds-description></head></html>';
   await f.write('app/index.html', document); await f.write('app/xrb-app-icon.png', 'icon');
   await buildDelivery({ name: 'fixture', async build(o) {
     const html = await fs.readFile(path.join(o.app, 'index.html'), 'utf8');
@@ -136,7 +136,7 @@ test('verified inputs are read-only and caught violations still fail the target'
 });
 
 test('app branding blocks delivery before the target, without scrubbing authored code', async t => {
-  const f = await fixture(t), bundle = 'const policy=globalThis.__XRB_HAND_POLICY__;const keys=["xrb-hand","xrb-mouse","xrb-cursor","xrb-camera"];';
+  const f = await fixture(t), bundle = 'const policy=globalThis.__XRB_HAND_POLICY__;const keys=["xrb-hand","xrb-mouse","ds-cursor","xrb-camera"];';
   await f.write('app/assets/main.js', bundle);
   await assert.rejects(buildDelivery({ name: 'fixture', async build() { assert.fail('target must not run'); } }, f.options, path.join(f.root, 'stage')), /app\/assets\/main.js: build-tool marker/);
   assert.equal(await fs.readFile(path.join(f.options.app, 'assets/main.js'), 'utf8'), bundle);

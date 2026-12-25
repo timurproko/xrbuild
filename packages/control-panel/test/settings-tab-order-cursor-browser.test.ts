@@ -30,7 +30,7 @@ test('Application follows reordered tabs and settings tabs use a pointing cursor
     await evaluate(`document.querySelector('.app-section-tabs [data-tab="own-sound"]').focus()`);
     await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'ArrowLeft', code: 'ArrowLeft', windowsVirtualKeyCode: 37, modifiers: 1 });
     await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'ArrowLeft', code: 'ArrowLeft', windowsVirtualKeyCode: 37, modifiers: 1 });
-    assert.deepEqual(await evaluate(`[...document.querySelectorAll('.app-section-tabs [role="tab"]')].map(tab => tab.textContent)`), ['Sound', 'App', 'UI Kit']);
+    assert.deepEqual(await evaluate(`[...document.querySelectorAll('.app-section-tabs [role="tab"]')].map(tab => tab.textContent)`), ['Sound', 'App', 'UI Kit', 'AI']);
     await evaluate(`document.querySelector('[data-collapse="settings"]').click()`);
     const cursors = await evaluate(`[...document.querySelectorAll('.settings-section-tabs [role="tab"], .app-section-tabs [role="tab"]')].map(tab => [tab.textContent.trim(), getComputedStyle(tab).cursor])`);
     assert.ok(cursors.length >= 5);
@@ -47,7 +47,7 @@ test('Application follows reordered tabs and settings tabs use a pointing cursor
     assert.deepEqual(dragging, { connected: true, cursor: 'grabbing', afterDrag: 'pointer' });
     await evaluate(`document.querySelector('[data-collapse="app"]').click()`);
     assert.equal(await evaluate(`document.querySelector('#app-settings-title').textContent`), 'Sound');
-    assert.deepEqual(await evaluate(`[...document.querySelectorAll('#app-sections > [data-app-section]')].map(section => [section.dataset.appSection, [...section.querySelectorAll(':scope > h3')].filter(heading => getComputedStyle(heading).display !== 'none').map(heading => heading.textContent)])`), [['own-sound', []], ['general', ['App']], ['library-bundled-ui-kit', ['UI Kit']]]);
+    assert.deepEqual(await evaluate(`[...document.querySelectorAll('#app-sections > [data-app-section]')].map(section => [section.dataset.appSection, [...section.querySelectorAll(':scope > h3')].filter(heading => getComputedStyle(heading).display !== 'none').map(heading => heading.textContent)])`), [['own-sound', []], ['general', ['App']], ['library-bundled-ui-kit', ['UI Kit']], ['ai', ['AI']]]);
     if (process.env.XRB_PROOF_DIR) {
       await evaluate(`document.querySelector('.app-settings-card').scrollIntoView({ block: 'center', behavior: 'instant' })`);
       const { data } = await send('Page.captureScreenshot', { format: 'png' });

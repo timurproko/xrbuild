@@ -48,7 +48,7 @@ function Fields({ fields, values, disabled, lead, onCommit }: { fields: AgentsFi
 /** A settings section as the destination sections draw one: heading, one line of help, what sits right of them, then its fields. */
 function Section({ title, help, divided, aside, children, ...rest }: { title: string; help?: string; divided?: boolean; aside?: ReactNode; children?: ReactNode } & Record<`data-${string}`, string | undefined>) {
   return (
-    <section className={`settings-destination${divided ? ' xrb-section-divider' : ''}`} {...rest}>
+    <section className={`settings-destination${divided ? ' ds-section-divider' : ''}`} {...rest}>
       <div className="settings-destination-head">
         <div className="settings-destination-title"><h2 className="settings-section">{title}</h2>{help ? <Help>{help}</Help> : null}</div>
         {aside}
@@ -62,7 +62,7 @@ function Section({ title, help, divided, aside, children, ...rest }: { title: st
 function StatusField({ label, pill, tone, buttons, hint, error, ...rest }: { label: string; pill: string; tone: 'ok' | 'neutral' | 'err'; buttons: ReactNode; hint?: ReactNode; error?: string } & Record<`data-${string}`, string | undefined>) {
   return (
     <Field as="div" label={label}>
-      <span className="xrb-button-row" {...rest}><Badge tone={tone} role="status">{pill}</Badge>{buttons}</span>
+      <span className="ds-button-row" {...rest}><Badge tone={tone} role="status">{pill}</Badge>{buttons}</span>
       {typeof hint === 'string' ? <Help>{hint}</Help> : hint}
       {error ? <Help error role="alert">{error}</Help> : null}
     </Field>
@@ -98,7 +98,7 @@ function ProviderSection({ provider, catalog, state, busy, run, askKey }: {
     ? `${testedAt(provider.key.testedAt) ? `Tested ${testedAt(provider.key.testedAt)} · ` : ''}${provider.tokensMonth.toLocaleString()} tokens by apps this month`
     : !storageReady ? (state.storage.problem || `${state.storage.options.find(option => option.id === state.storage.selected)?.label ?? 'The key store'} is not ready`)
       // An address is shown as written: the hint style would end it with a full stop that a copy picks up.
-      : catalog?.keyUrl ? <span className="xrb-help">Create one at {catalog.keyUrl}</span> : 'Add a key to use this provider';
+      : catalog?.keyUrl ? <span className="ds-help">Create one at {catalog.keyUrl}</span> : 'Add a key to use this provider';
   // With no model chosen the button says so in both cases: the placeholder covers a list of models, where the empty value
   // is not a choice, and the default label covers an empty list, which the dropdown reads as one empty choice.
   const defaultModel: Property = { kind: 'select', select: { label: 'Default model', name: 'defaultModel', value: provider.defaultModel, options: provider.models, raw: true, placeholder: 'Choose a model', defaultLabel: 'Choose a model', hint: 'Choose one: a call with no model is refused.' } };
@@ -138,7 +138,7 @@ function DeviceRow({ device, busy, act }: { device: RelayDevice; busy: boolean; 
   return (
     <Item role="listitem" tone={tone} data-agents-device={device.id} data-device-state={device.state} title={device.name}
       detail={<>{device.app} · {device.platform} · last call {sinceText(device.lastCallAt)} · {device.tokensMonth.toLocaleString()} tokens this month{device.code ? <> · code <strong data-agents-code="">{device.code}</strong></> : null}</>}
-      value={<span className="xrb-button-row">
+      value={<span className="ds-button-row">
         <Badge tone={pill}>{label}</Badge>
         {device.state === 'waiting' ? <><Button size="sm" disabled={busy} onClick={() => act('allow')}>Allow</Button><Button size="sm" disabled={busy} onClick={() => act('deny')}>Deny</Button></> : null}
         {device.state === 'approved' ? <Button size="sm" disabled={busy} onClick={() => act('revoke')}>Revoke</Button> : null}
@@ -170,7 +170,7 @@ function RelaySection({ state, busy, run }: { state: AgentsState; busy: string |
     : relay.state === 'not-set-up' && !relay.permissions ? <Button loading={busy === 'relay/authorize'} onClick={() => void run('relay/authorize', {}, 'relay/authorize')}>Allow relay permissions</Button>
       : <Button disabled={relay.state !== 'not-set-up'} loading={busy === 'relay/setup'} onClick={() => void setUp()}>Set up relay</Button>;
   // An address is shown as written: the hint style would end it with a full stop that a copy picks up.
-  const hint: ReactNode = made ? <span className="xrb-help"><code data-agents-relay-address="">{relay.address}</code></span>
+  const hint: ReactNode = made ? <span className="ds-help"><code data-agents-relay-address="">{relay.address}</code></span>
     : relay.state !== 'not-set-up' ? relay.problem
       : relay.permissions ? price : 'Setting up needs a few more Cloudflare permissions, asked once in your browser.';
   return (
@@ -179,7 +179,7 @@ function RelaySection({ state, busy, run }: { state: AgentsState; busy: string |
         lead={<StatusField label="Relay" pill={relay.state === 'ready' ? 'Ready' : relay.state === 'unreachable' ? 'Not answering' : 'Not set up'}
           tone={relay.state === 'ready' ? 'ok' : relay.state === 'unreachable' ? 'err' : 'neutral'} buttons={buttons} hint={hint} error={relay.state === 'unreachable' ? relay.problem : undefined} />} />
       {devices.length ? <>
-        <h3 className="label">Devices <span className="xrb-tab-count">{devices.length}</span></h3>
+        <h3 className="label">Devices <span className="ds-tab-count">{devices.length}</span></h3>
         <div className="list" role="list">{devices.map(device => <DeviceRow key={device.id} device={device} busy={busy === `relay/device:${device.id}`} act={act(device.id)} />)}</div>
       </> : null}
     </Section>
@@ -205,8 +205,8 @@ function StorageFields({ state, busy, run, choose }: { state: AgentsState | null
   const signedIn = storage?.state === 'ready';
   const pill = signedIn ? 'Signed in' : signingIn ? 'Signing in' : storage?.state === 'signed-out' ? 'Not signed in' : 'Unavailable';
   // An account name is shown as written: the hint style would capitalise an address and end it with a full stop.
-  const hint = signedIn ? <span className="xrb-help">{storage?.account}</span>
-    : signingIn ? <span className="xrb-help">Finish in your browser.{storage?.signInUrl ? <> <a href={storage.signInUrl} target="_blank" rel="noopener noreferrer">Open the sign-in page again</a></> : null}</span>
+  const hint = signedIn ? <span className="ds-help">{storage?.account}</span>
+    : signingIn ? <span className="ds-help">Finish in your browser.{storage?.signInUrl ? <> <a href={storage.signInUrl} target="_blank" rel="noopener noreferrer">Open the sign-in page again</a></> : null}</span>
       : storage?.state === 'unavailable' ? storage.problem : undefined;
   return (
     <>
@@ -276,7 +276,7 @@ export function AgentsSection({ owner, enabled }: { owner: string; enabled: bool
     finally { if (alive.current) setBusy(null); }
   }
 
-  if (!enabled) return <p className="xrb-help">Enable the Agents plugin to add providers.</p>;
+  if (!enabled) return <p className="ds-help">Enable the Agents plugin to add providers.</p>;
   const catalog = state?.catalog ?? [], providers = state?.providers ?? [];
   const added = providers.map(provider => provider.id), dialogProvider = providers.find(provider => provider.id === dialog?.id);
   const storageOption = state?.storage.options.find(option => option.id === state.storage.selected);
@@ -294,7 +294,7 @@ export function AgentsSection({ owner, enabled }: { owner: string; enabled: bool
       <Section title="Key storage">
         {problem ? <p className="errors" role="alert">{problem}</p> : null}
         <StorageFields state={state} busy={busy} run={run} choose={id => void chooseStorage(id)} />
-        {state?.storage.notice ? <p className="xrb-help" data-agents-notice="">{state.storage.notice}</p> : null}
+        {state?.storage.notice ? <p className="ds-help" data-agents-notice="">{state.storage.notice}</p> : null}
       </Section>
       <Section title="Providers" help="Add the AI providers XR Build and your apps may use. Each provider bills the owner of its key" divided>
         <div className="settings-card-fields">

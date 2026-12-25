@@ -22,7 +22,7 @@ test('a python declaration is an exact version and hash-locked wheels, nothing e
 });
 
 test('the pinned uv installs the exact Python and only the locked wheels into a private, reused environment', async t => {
-  const userRoot = await temporaryDirectory(t, { prefix: 'xrb-python' });
+  const userRoot = await temporaryDirectory(t, { prefix: 'ds-python' });
   const d = pythonDeclaration(declaration), plan = await pythonEnvPlan('workspace:surface', d, userRoot);
   assert.equal(plan.ready, false);
   assert.deepEqual(plan.items.map(i => i.name), ['uv', 'CPython', 'numeric'], 'the consent plan lists every download');
@@ -50,7 +50,7 @@ test('the pinned uv installs the exact Python and only the locked wheels into a 
 });
 
 test('a setup that asks for Python lists it in the same plan and consent, and receives its interpreter', async t => {
-  const home = await temporaryDirectory(t, { prefix: 'xrb-python-home' }), previous = process.env.USERPROFILE;
+  const home = await temporaryDirectory(t, { prefix: 'ds-python-home' }), previous = process.env.USERPROFILE;
   const workspace = path.join(home, 'workspace'), plugin = path.join(workspace, 'plugins', 'surface');
   process.env.USERPROFILE = home;
   try {
@@ -85,7 +85,7 @@ export async function install(options) { globalThis.pythonInstall = options; }`)
 });
 
 test('runtime placement copies the exact CPython into the plugin folder and installs one wheel set there', async t => {
-  const userRoot = await temporaryDirectory(t, { prefix: 'xrb-python-runtime' }), dest = path.join(userRoot, 'runtime');
+  const userRoot = await temporaryDirectory(t, { prefix: 'ds-python-runtime' }), dest = path.join(userRoot, 'runtime');
   const d = pythonDeclaration({ ...declaration, sets: { accelerated: { index: 'https://packages.example/whl/accel', wheels: [{ ...wheel, name: 'fastmath' }] } } });
   const uv = path.join(pythonRoot(userRoot), `uv-${UV.version}`, 'uv.exe');
   await fs.mkdir(path.dirname(uv), { recursive: true }); await fs.writeFile(uv, 'fake-not-executed');
@@ -115,7 +115,7 @@ test('runtime placement copies the exact CPython into the plugin folder and inst
 
 test('large wheel downloads report byte progress while uv runs, held below 100% until it finishes', async t => {
   const { withPackageProgress } = await import('../src/python-env.ts');
-  const cache = await temporaryDirectory(t, { prefix: 'xrb-py-progress' });
+  const cache = await temporaryDirectory(t, { prefix: 'ds-py-progress' });
   const events: Array<{ done: number; total: number; unit: string }> = [];
   const set = { wheels: [{ name: 'torch', version: '1', sha256: 'x', bytes: 1000, publisher: 'p', licence: 'l' }] } as never;
   await withPackageProgress(cache, set, (e: never) => events.push(e), async () => {

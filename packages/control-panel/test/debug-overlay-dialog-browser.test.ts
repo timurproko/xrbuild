@@ -62,7 +62,7 @@ test('the gear on the DEBUG tab opens the overlay settings alone, and a running 
     await click(`document.querySelector('#settings-section-debug [data-debug-overlay-settings]')`);
     await until(`!!${dialog}?.querySelector('.debug-overlay-body:not(.is-loading) #debug-overlay-dialog-toolbar')`, 'the gear opens the overlay settings');
     assert.deepEqual(await evaluate(`[${dialog}.querySelector('h3').textContent, ${dialog}.querySelector('.debug-overlay-heading p').textContent]`), ['Debug', 'Overlay']);
-    assert.deepEqual(await evaluate(`Array.from(${dialog}.querySelectorAll('#debug-overlay-dialog-root > .xrb-field-label'), field => field.firstChild.textContent)`),
+    assert.deepEqual(await evaluate(`Array.from(${dialog}.querySelectorAll('#debug-overlay-dialog-root > .ds-field-label'), field => field.firstChild.textContent)`),
       ['Position', 'Bar position', 'Size', 'Opacity', 'Shortcut'], 'the overlay settings, in the Debug page\'s order');
     assert.equal(await evaluate(`${dialog}.querySelectorAll('.debug-widget-item, #debug-board, [data-presets-button]').length`), 0, 'no widgets and no presets');
 
@@ -96,7 +96,7 @@ test('the gear on the DEBUG tab opens the overlay settings alone, and a running 
     await until(`${dialog}.querySelector('#debug-overlay-dialog-shortcut').getAttribute('aria-pressed') === 'true'`, 'the shortcut records');
     await send('Input.dispatchKeyEvent', { type: 'rawKeyDown', modifiers: 2, key: 'g', code: 'KeyG', windowsVirtualKeyCode: 71 });
     await send('Input.dispatchKeyEvent', { type: 'keyUp', modifiers: 2, key: 'g', code: 'KeyG', windowsVirtualKeyCode: 71 });
-    await until(`${dialog}.querySelector('.xrb-help').textContent === 'Shortcut saved.'`, 'the new shortcut is saved');
+    await until(`${dialog}.querySelector('.ds-help').textContent === 'Shortcut saved.'`, 'the new shortcut is saved');
     // Three more completed reads of the app's live state. The second began after the save, but a read's timing entry is
     // recorded when its body arrives, before the app has handled it; the app starts the third only after handling the second.
     const reads = `${app}.performance.getEntriesByType('resource').filter(entry => entry.name.includes('/api/debug/overlay?') && !/[?&]presets?=/.test(entry.name)).length`, seen = await evaluate(reads);

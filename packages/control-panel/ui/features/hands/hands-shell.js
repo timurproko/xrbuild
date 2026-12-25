@@ -61,7 +61,7 @@ export function mountHandsShell(view) {
       controlHome ??= { parent: control.parentElement, next: control.nextSibling };
       if (active) slot.append(control); else if (control.parentElement !== controlHome.parent) controlHome.parent.insertBefore(control, controlHome.next);
     }
-    const stats = document.getElementById('hands-stats'), statsSlot = viewport.querySelector('.hands-view-stats'), bar = document.querySelector('.xrb-app-bar');
+    const stats = document.getElementById('hands-stats'), statsSlot = viewport.querySelector('.hands-view-stats'), bar = document.querySelector('.ds-app-bar');
     if (stats && statsSlot && bar) { if (active) statsSlot.append(stats); else if (stats.parentElement !== bar) bar.append(stats); }
     button.innerHTML = iconSvg('fullscreen');
     button.setAttribute('aria-label', detached ? 'Bring the view back' : active ? 'Exit fullscreen' : 'Enter fullscreen');

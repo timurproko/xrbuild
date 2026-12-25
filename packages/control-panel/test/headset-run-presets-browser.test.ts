@@ -106,7 +106,7 @@ test('Headset Run configures shared presets, Build starts with Runtime and heads
     assert.ok(layout.width < 1 && layout.height < 1 && layout.row < 1, 'Input and appearance use equal standard half-width fields');
     assert.match(layout.label, /^Controller models/); assert.equal(layout.rayInToolbar, false); assert.equal(layout.details, false);
     await evaluate(`document.querySelector('[name="headsetInputs"]').closest('.dropdown').querySelector('.dropdown-btn').click()`);
-    const list = await evaluate(`(()=>{const list=document.querySelector('.dropdown-list'),owner=document.querySelector('[name="headsetInputs"]').closest('.dropdown');return {labels:[...list.querySelectorAll('[role="option"]')].map(e=>e.textContent.trim()),details:list.querySelectorAll('.xrb-option-detail').length,width:Math.abs(list.getBoundingClientRect().width-owner.getBoundingClientRect().width)};})()`);
+    const list = await evaluate(`(()=>{const list=document.querySelector('.dropdown-list'),owner=document.querySelector('[name="headsetInputs"]').closest('.dropdown');return {labels:[...list.querySelectorAll('[role="option"]')].map(e=>e.textContent.trim()),details:list.querySelectorAll('.ds-option-detail').length,width:Math.abs(list.getBoundingClientRect().width-owner.getBoundingClientRect().width)};})()`);
     assert.deepEqual(list.labels, ['Hands','Controllers']); assert.equal(list.details, 0); assert.ok(list.width < 1, 'Input menu matches its field width');
     await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape' });
     await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape' });
@@ -127,21 +127,21 @@ test('Headset Run configures shared presets, Build starts with Runtime and heads
     assert.equal(runGeometry.segments.length, 3);
     assert.equal(await evaluate(`getComputedStyle(document.querySelector('#settings .platform-options button')).paddingInlineStart`), '12px', 'platform controls retain the ordinary segmented padding');
     assert.equal(runGeometry.height, 36);
-    assert.equal(await evaluate(`!!document.querySelector('.xrb-segmented-fixed,.xrb-segment-measure')`), false, 'no custom sizing or hidden measurement markup');
+    assert.equal(await evaluate(`!!document.querySelector('.ds-segmented-fixed,.ds-segment-measure')`), false, 'no custom sizing or hidden measurement markup');
     await evaluate(`document.querySelector('[data-surface="build"]').click()`);
     await until(`document.querySelector('[data-surface="build"]').getAttribute('aria-selected')==='true'`);
     assert.equal((await platformGeometry()).height, 36, 'Build retains the ordinary segmented height too');
     await until(`document.querySelector('.settings-section-tabs [role="tab"]')?.dataset.tab==='general'`);
     assert.deepEqual(await evaluate(`[...document.querySelectorAll('.settings-section-tabs [role="tab"]')].map(e=>[e.dataset.tab, e.textContent.trim()])`),
-      [['general', 'Display'], ['controllers', 'Controllers'], ['ai', 'AI']]);
+      [['general', 'Display'], ['controllers', 'Controllers']]);
     assert.equal(await evaluate(`!!document.querySelector('#act-embed')`), true);
     assert.equal(await evaluate(`!!document.querySelector('#settings [data-headset-input],#settings [name="headsetControllerModels"],#settings [name="headsetInputs"]')`), false, 'Build\'s own card has no loose headset controls');
     assert.equal(await evaluate(`!!document.querySelector('#component-settings [name="headsetInputs"]')`), true, 'Runtime shows them on Build too');
     await evaluate(`(()=>{const c=document.querySelector('.component-settings-card');if(!c.hasAttribute('data-collapsed'))c.querySelector('[data-collapse]').click();c.querySelector('[data-tab="general"]').click();})()`);
-    const headerActions = () => evaluate(`(()=>{const c=document.querySelector('.component-settings-card'),h=c.querySelector('.settings-owner-heading').getBoundingClientRect();return [...c.querySelectorAll('button.xrb-icon-button:not([data-collapse])')].filter(e=>{const r=e.getBoundingClientRect();return r.width>0&&r.top>=h.top&&r.bottom<=h.bottom;}).map(e=>e.closest('.run-presets')?'run':'other');})()`);
+    const headerActions = () => evaluate(`(()=>{const c=document.querySelector('.component-settings-card'),h=c.querySelector('.settings-owner-heading').getBoundingClientRect();return [...c.querySelectorAll('button.ds-icon-button:not([data-collapse])')].filter(e=>{const r=e.getBoundingClientRect();return r.width>0&&r.top>=h.top&&r.bottom<=h.bottom;}).map(e=>e.closest('.run-presets')?'run':'other');})()`);
     assert.deepEqual(await headerActions(), ['run'], 'the header holds only the one Run presets icon');
     await evaluate(`document.querySelector('.component-settings-card [data-tab="controllers"]').click()`);
-    await until(`document.querySelector('.component-settings-card [data-controller-group] .xrb-controller-map')?.getBoundingClientRect().width>0`);
+    await until(`document.querySelector('.component-settings-card [data-controller-group] .ds-controller-map')?.getBoundingClientRect().width>0`);
     assert.deepEqual(await headerActions(), ['run'], 'Controllers share the one Run presets icon');
     assert.equal(await evaluate(`!!document.querySelector('.component-settings-card [data-controller-group] [data-presets-button]')`), false, 'Controllers have no preset menu of their own');
     await evaluate(`document.querySelector('.component-settings-card [data-tab="general"]').click()`);
@@ -154,7 +154,7 @@ test('Headset Run configures shared presets, Build starts with Runtime and heads
     await evaluate(`${menu}.querySelector('[data-presets-button]').click()`);
     await until(`!!${menu}.querySelector('[data-preset-id="${preset}"]')`);
     await evaluate(`${menu}.querySelector('[data-preset-id="${preset}"]').click()`);
-    await until(`!${menu}.querySelector('[data-presets-button]').classList.contains('xrb-presets-custom') && JSON.parse(document.querySelector('[name="headsetInputs"]').value).length===2`);
+    await until(`!${menu}.querySelector('[data-presets-button]').classList.contains('ds-presets-custom') && JSON.parse(document.querySelector('[name="headsetInputs"]').value).length===2`);
     for (let i = 0; i < 100 && (await saved()).general.controllerModels !== 'off'; i++) await sleep(50);
     assert.deepEqual(await saved(), values, 'the preset\'s values are the app\'s now');
     await evaluate(`document.querySelector('[data-surface="display"]').click()`);
@@ -162,14 +162,14 @@ test('Headset Run configures shared presets, Build starts with Runtime and heads
     await until(`JSON.stringify(JSON.parse(document.querySelector('[name="headsetInputs"]')?.value ?? '[]')) === '["hand","controller"]'`);
     assert.deepEqual(await evaluate(`JSON.parse(document.querySelector('[name="headsetInputs"]').value)`), ['hand', 'controller']);
     assert.equal(await evaluate(`document.querySelector('[name="headsetControllerModels"]').value`), 'off');
-    const rayPosition = () => evaluate(`(()=>{const grid=document.querySelector('#component-settings .runtime-settings'),field=grid.querySelector('[data-headset-input="handRay"]').closest('.xrb-field-label'),a=grid.getBoundingClientRect(),b=field.getBoundingClientRect();return {slot:[...grid.children].indexOf(field.parentElement),x:Math.round(b.x-a.x),y:Math.round(b.y-a.y)};})()`);
+    const rayPosition = () => evaluate(`(()=>{const grid=document.querySelector('#component-settings .runtime-settings'),field=grid.querySelector('[data-headset-input="handRay"]').closest('.ds-field-label'),a=grid.getBoundingClientRect(),b=field.getBoundingClientRect();return {slot:[...grid.children].indexOf(field.parentElement),x:Math.round(b.x-a.x),y:Math.round(b.y-a.y)};})()`);
     const position = await rayPosition(); assert.equal(position.slot, 2); assert.ok(position.y > 0, 'switches follow the fixed dropdown row'); assert.equal(position.x, 0);
     // Asked for: switches share a settings column two or three to it, so a lone one keeps a column of its own.
-    assert.equal(await evaluate(`(([ray,inputs])=>Math.abs(ray.width-inputs.width)<=1)(['[data-headset-input="handRay"]','[name="headsetInputs"]'].map(q=>document.querySelector('#component-settings '+q).closest('.xrb-field-label').getBoundingClientRect()))`), true, 'Hand ray keeps a column as wide as Inputs');
+    assert.equal(await evaluate(`(([ray,inputs])=>Math.abs(ray.width-inputs.width)<=1)(['[data-headset-input="handRay"]','[name="headsetInputs"]'].map(q=>document.querySelector('#component-settings '+q).closest('.ds-field-label').getBoundingClientRect()))`), true, 'Hand ray keeps a column as wide as Inputs');
     const narrow = await evaluate(`(()=>{const grid=document.querySelector('#component-settings .runtime-settings');grid.style.width='320px';const r=grid.getBoundingClientRect(),fields=[...grid.children].map(e=>e.getBoundingClientRect());const result={wrap:fields[1].top>fields[0].top,inside:fields.every(b=>b.right<=r.right+1)};grid.style.width='';return result;})()`);
     assert.deepEqual(narrow, { wrap: true, inside: true }, 'the shared field row wraps only when narrow without overflowing');
     assert.equal(await evaluate(`document.querySelector('[data-headset-input="handRay"]').getAttribute('role')`), 'switch');
-    assert.equal(await evaluate(`!!document.querySelector('[data-headset-input="handRay"]').closest('.settings-debug-switch .xrb-switch')`), true, 'the Debug Overlay switch component is reused');
+    assert.equal(await evaluate(`!!document.querySelector('[data-headset-input="handRay"]').closest('.settings-debug-switch .ds-switch')`), true, 'the Debug Overlay switch component is reused');
     assert.equal(await evaluate(`!!document.querySelector('.settings-toolbar [data-headset-input="handRay"]')`), false, 'Platform has no extra headset options');
     for (const checked of [false, true]) {
       await evaluate(`document.querySelector('#component-settings [data-headset-input="handRay"]').click()`);
