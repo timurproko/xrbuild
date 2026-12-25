@@ -2,48 +2,50 @@
 #include "../provider_events.h"
 #include "log.h"
 #include <cstdio>
-#include <filesystem>
-#include <fstream>
+#include <fcntl.h>
 #include <io.h>
 #include <iostream>
 #include <limits>
-#include <process.h>
 #include <latch>
+#include <sstream>
 #include <thread>
 #include <stdexcept>
 void check(bool value, const char* message) { if (!value) throw std::runtime_error(message); }
 // Intent (a nightly hand-worker-transport failure): an event line stays whole while LOGI prints from another thread.
 // Written in pieces, one read "@provider     0.000 [channel] page connected (1 client)" and the panel refused it.
 void eventLinesStayWhole() {
-  const auto path = std::filesystem::temp_directory_path() / ("provider-events-" + std::to_string(_getpid()) + ".txt");
   const std::string logged = "[channel] page connected (1 client)";
+  // A pipe, like the panel's read of the worker: nothing lands in a temp folder, and the reader drains it while both write.
+  int pipe[2];
+  check(_pipe(pipe, 1 << 16, _O_BINARY) == 0, "stdout pipe opened");
   std::fflush(stdout);
   const int console = _dup(_fileno(stdout));
-  FILE* redirected = nullptr;
-  check(console >= 0 && _wfreopen_s(&redirected, path.c_str(), L"w", stdout) == 0, "stdout redirected to a file");
+  check(console >= 0 && _dup2(pipe[1], _fileno(stdout)) == 0, "stdout redirected to the pipe");
+  _close(pipe[1]);
+  std::string output;
+  std::thread reader([&] { char buffer[4096]; for (int n; (n = _read(pipe[0], buffer, sizeof buffer)) > 0;) output.append(buffer, n); });
   constexpr int lines = 20000;
   std::latch start(2);
   std::thread logs([&] { start.arrive_and_wait(); for (int i = 0; i < lines; i++) LOGI("%s", logged.c_str()); });
   start.arrive_and_wait();
   for (int i = 0; i < lines; i++) session::event({{"phase", "running"}, {"sequence", i}});
   logs.join();
+  // Restoring stdout closes the pipe's last write end, which ends the reader.
   std::fflush(stdout); _dup2(console, _fileno(stdout)); _close(console);
+  reader.join(); _close(pipe[0]);
   int events = 0, logLines = 0;
-  {
-    std::ifstream in(path); std::string line;
-    while (std::getline(in, line)) {
-      if (line.ends_with('\r')) line.pop_back();
-      if (line.starts_with("@provider ")) {
-        const auto parsed = nlohmann::json::parse(line.substr(10), nullptr, false);
-        if (!parsed.is_object() || parsed.value("sequence", -1) != events) throw std::runtime_error("every event line is one whole event, in order: " + line);
-        events++;
-      } else {
-        if (!line.ends_with(" " + logged) || line.find("@provider") != std::string::npos) throw std::runtime_error("every log line is one whole log line: " + line);
-        logLines++;
-      }
+  std::istringstream in(output); std::string line;
+  while (std::getline(in, line)) {
+    if (line.ends_with('\r')) line.pop_back();
+    if (line.starts_with("@provider ")) {
+      const auto parsed = nlohmann::json::parse(line.substr(10), nullptr, false);
+      if (!parsed.is_object() || parsed.value("sequence", -1) != events) throw std::runtime_error("every event line is one whole event, in order: " + line);
+      events++;
+    } else {
+      if (!line.ends_with(" " + logged) || line.find("@provider") != std::string::npos) throw std::runtime_error("every log line is one whole log line: " + line);
+      logLines++;
     }
   }
-  std::filesystem::remove(path);
   check(events == lines && logLines == lines, "every event and log line arrived");
 }
 int main() {
