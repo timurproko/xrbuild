@@ -11,7 +11,7 @@ export const PAGES: readonly PageEntry[] = [
   ...page('Foundations', 'Colors', 'Typography', 'Spacing', 'Radius', 'Shadows', 'Motion', 'Icons', 'Tokens'),
   ...page('Actions', 'Button', 'Icon button', 'Toggle', 'Segmented', 'Filter chip'),
   ...page('Forms', 'Field', 'Input', 'Number', 'Select', 'Checkbox', 'Radio', 'Switch', 'Slider', 'Number slider', 'Color', 'Swatch', 'Search', 'Name editor', 'Setting field'),
-  ...page('Navigation', 'Tabs', 'Sidebar', 'Menu', 'Context menu', 'Preset menu'),
+  ...page('Navigation', 'Tabs', 'Secondary tabs', 'Sidebar', 'Menu', 'Context menu', 'Preset menu'),
   ...page('Overlays', 'Dialog', 'Progress dialog', 'Popover', 'Tooltip'),
   ...page('Feedback', 'Badge', 'Spinner', 'Alert', 'Toast', 'Empty', 'Recovery', 'Loading'),
   ...page('Layout', 'Card', 'Collapsible', 'Disclosure', 'Item', 'Separator', 'Stack', 'Flex', 'Grid', 'Panel', 'Section', 'Header', 'Toolbar', 'Scroll area', 'Split pane', 'Resizable'),

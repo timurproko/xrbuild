@@ -5,6 +5,7 @@ import test from 'node:test';
 import { mutateHandPresets, readHandPresetsState } from '../src/hands-presets-state.ts';
 import { checkPortablePluginDeclaration, portablePluginRegistry } from '../src/portable-run-plugins.ts';
 import { mutatePortableRunLibrary } from '../src/portable-run-store.ts';
+import { hostLaunchArgs } from '../src/host-runner.ts';
 import { saveRunLocalSettings } from '../src/run-local-settings.ts';
 import { barrier, flag, runOperationFixture as fixture } from './run-operation.fixture.ts';
 import { storeDebugLayouts } from './run-settings.client.ts';
@@ -38,6 +39,11 @@ test('a Run carries host launch options for that run only', async t => {
   assert.deepEqual(f.started[0].request.hostLaunch, { presentNextRefresh: true, syncRender: false });
   f.idle(); await f.client.act('desk', 'run', { mode: 'built' });
   assert.equal(f.started[1].request.hostLaunch, undefined, 'a run that names neither keeps the saved settings');
+  // XR2-663: the host presents at the next refresh by default, so the option-off run reaches it as --present-next-refresh=off.
+  f.idle(); const off = await f.client.act('desk', 'run', { mode: 'built', syncRender: false, presentNextRefresh: false });
+  assert.ok([200, 202].includes(off.status), JSON.stringify(off.json)); if (off.status === 202) await f.done(off.json.id);
+  assert.deepEqual(f.started[2].request.hostLaunch, { presentNextRefresh: false, syncRender: false });
+  assert.deepEqual(hostLaunchArgs(f.started[2].request.hostLaunch), ['--frame-governor=off', '--present-next-refresh=off']);
 });
 test('what a waiting Run needs is checked again and never replaced; a failed or cancelled wait starts nothing', async t => {
   const f = await fixture(t), hands = await f.tracker('Near', 'simulated', .8); await f.client.choose('desk', { general: { inputs: ['hand'] }, hands: { presetId: hands } });

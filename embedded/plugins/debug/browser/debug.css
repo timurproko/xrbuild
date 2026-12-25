@@ -35,19 +35,15 @@
 .debug-widget-item > [data-app-icon=grip] { display: grid; place-items: center; align-self: center; width: 16px; height: 16px; }
 .debug-widget-item > [data-app-icon=grip] > svg { display: block; }
 .debug-widget-item > span:nth-child(2) { min-width: 0; }
-.debug-widget-item:hover:not(:disabled), .debug-widget-item:focus-visible { background: var(--surface-2); border-color: var(--muted); }
+.debug-widget-item:hover, .debug-widget-item:focus-visible { background: var(--surface-2); border-color: var(--muted); }
 .debug-widget-item:active { cursor: grabbing; }
 .debug-library-entry { display: grid; grid-template-columns: 16px minmax(0, 1fr); align-items: center; column-gap: 8px; color: var(--fg); font-size: .85rem; }
 .debug-library-entry.unavailable { color: var(--muted); }
 .debug-library-reason { grid-column: 2; margin: 0; font-size: .74rem; }
-/* While an app runs the rows are disabled and drop their grip, so the title takes the grip's column. */
-.debug-widget-item:disabled { cursor: default; }
-.debug-library-entry:disabled { grid-template-columns: minmax(0, 1fr); }
-.debug-library-entry:disabled > .debug-library-reason { grid-column: 1; }
 /* The gear sits inside the tile's right edge and shows while the row is hovered or focused. */
 .debug-library-row { position: relative; }
 .debug-library-row:has(> .debug-widget-items-button) > .debug-widget-item { padding-right: 40px; }
-.debug-library-row:hover > .debug-widget-item:not(:disabled) { background: var(--surface-2); border-color: var(--muted); }
+.debug-library-row:hover > .debug-widget-item { background: var(--surface-2); border-color: var(--muted); }
 .debug-library-row > button.debug-widget-items-button { position: absolute; top: 5px; right: 5px; margin: 0; opacity: 0; }
 .debug-library-row:is(:hover, :focus-within) > button.debug-widget-items-button { opacity: 1; }
 @media (hover: none) { .debug-library-row > button.debug-widget-items-button { opacity: 1; } }

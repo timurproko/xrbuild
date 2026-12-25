@@ -18,7 +18,7 @@ const actions = {
   animateHeights: (render: () => void) => render(),
   presetsSlot: () => document.createElement('span'),
   syncRunPresets: () => {},
-  mountControllers: (island: HTMLElement) => { island.innerHTML = '<h3 class="xrb-section-label">Controllers</h3><p class="xrb-help">The controller map is an imperative island, drawn by controller-mapping.js.</p>'; },
+  mountControllers: (island: HTMLElement, hand?: string) => { island.innerHTML = `<p class="xrb-help">The ${hand ?? 'controller'} map is an imperative island, drawn by controller-mapping.js.</p>`; },
   afterRender: () => {},
 };
 const full = state !== 'minimal';
@@ -54,7 +54,7 @@ const model = {
         { key: 'general', title: 'General', controls: [{ kind: 'select', select: { label: 'Layout', ...select('appSettings.layout', 'left', ['left', 'right'], { left: 'Left hand', right: 'Right hand' }) } }] },
         { key: 'own-sound', title: 'Sound', controls: [{ kind: 'boolean', label: 'Music', name: 'appSettings.music', checked: true, disabled: false, title: '' }, { kind: 'number', label: 'Volume', name: 'appSettings.volume', value: 0.5, min: 0, max: 1, step: 0.1, disabled: false, title: '' }] },
       ],
-        libraries: [{ id: 'theme', title: 'Theme', fields: [{ kind: 'color', label: 'Accent colour', name: 'componentSettings.theme.accent', value: '#3366ff', error: null }] }], controllers: { running: false } }
+        libraries: [{ id: 'theme', title: 'Theme', fields: [{ kind: 'color', label: 'Accent colour', name: 'componentSettings.theme.accent', value: '#3366ff', error: null }] }], controllers: { running: false, hands: ['left', 'right'] } }
     : { own: [], libraries: [], controllers: null },
   actions,
 };

@@ -776,7 +776,7 @@ Headers SHALL hold no maintenance items; Design's title has no picker beside it.
 
 ### Requirement: Shared thin tab and search indicators
 
-All text, activity, compact, icon and legacy tabs SHALL use one design-system rounded accent underline on the divider, 1px in whole device pixels. Search underlines SHALL use the same thickness. Selection changes SHALL animate consistently even without DOM IDs, entry and resize SHALL snap to the selected tab, and reduced motion SHALL disable transitions. Icon tab strips SHALL align their first visible icon and trailing action icon with equal optical insets, including after overflow changes.
+Text, activity, compact, icon and legacy tabs, not secondary tabs, SHALL use one rounded accent underline on the divider, 1px in whole device pixels. Search underlines SHALL use the same thickness. Selection changes SHALL animate consistently even without DOM IDs, entry and resize SHALL snap to the selected tab, and reduced motion SHALL disable transitions. Icon tab strips SHALL align their first visible icon and trailing action icon with equal optical insets, including after overflow changes.
 
 #### Scenario: Consistent underline geometry
 - **WHEN** tabs or search render on any core page
@@ -5237,11 +5237,19 @@ While a job runs, a page read gated on plugin discovery, including the panel ext
 
 ### Requirement: A run can carry host launch options for that run only
 
-The panel's run call SHALL accept `presentNextRefresh` and `syncRender` booleans and pass them to the host as `--present-next-refresh` and `--frame-governor` for that run. A value that is not a boolean SHALL be refused, and no saved setting SHALL change.
+The panel's run call SHALL accept `presentNextRefresh` and `syncRender` booleans and pass them to the host as `--present-next-refresh=on|off` and `--frame-governor=on|off` for that run. A run that names neither SHALL pass neither, so the host keeps its default present path and the saved setting. A value that is not a boolean SHALL be refused, and no saved setting SHALL change.
 
 #### Scenario: Sync off and the option on for one run
 - **WHEN** a run is requested with `syncRender` false and `presentNextRefresh` true
 - **THEN** the host starts with `--frame-governor=off` and `--present-next-refresh=on`, and the app's saved Sync render with tracking setting is unchanged
+
+#### Scenario: Sync off and the option off for one run
+- **WHEN** a run is requested with `syncRender` false and `presentNextRefresh` false
+- **THEN** the host starts with `--frame-governor=off` and `--present-next-refresh=off`, so it keeps the blocking Present for that run
+
+#### Scenario: A run that names neither
+- **WHEN** a run is requested without `presentNextRefresh` or `syncRender`
+- **THEN** the host starts with neither option
 
 #### Scenario: A value that is not a boolean
 - **WHEN** a run is requested with `presentNextRefresh` set to a string
@@ -5443,11 +5451,11 @@ The panel SHALL serve its browser files under `/rev/<revision>/` with immutable 
 
 ### Requirement: Design is a component library
 
-`/design` SHALL be one component library: one sidebar of 72 pages in nine groups, in the order Foundations, Actions, Forms, Navigation, Overlays, Feedback, Layout, Data and Blocks. Each page SHALL be named in one or two words, and no file, label or heading of the library SHALL contain the word "React". Sidebar rows SHALL be compact rows that show the name only, with no status or plan tag. Every page SHALL be one file registered in one list that the sidebar and the tests read.
+`/design` SHALL be one component library: one sidebar of 73 pages in nine groups, in the order Foundations, Actions, Forms, Navigation, Overlays, Feedback, Layout, Data and Blocks. Each page SHALL be named in one or two words, and no file, label or heading of the library SHALL contain the word "React". Sidebar rows SHALL be compact rows that show the name only, with no status or plan tag. Every page SHALL be one file registered in one list that the sidebar and the tests read.
 
 #### Scenario: Names only
 - **WHEN** the sidebar is displayed
-- **THEN** its nine group headings and 72 rows show names of one or two words, with no tag
+- **THEN** its nine group headings and 73 rows show names of one or two words, with no tag
 
 ### Requirement: A library page shows one component and is addressed by its id
 
@@ -5476,3 +5484,15 @@ A block that needs mocked requests, such as the dependency checklist, setup view
 #### Scenario: A fixture attempts a request
 - **WHEN** a fixture document tries to reach `/api/host/setup`
 - **THEN** the request is blocked and the panel's server receives none
+
+### Requirement: Secondary tabs switch the views of one section
+
+The design system SHALL offer secondary tabs for a few views of one section, such as Left and Right: ARIA tabs drawn like the status bar's console tabs, with muted labels, the chosen one on a subtle filled pill, a soft fill on hover and keyboard focus, and no underline. Their order SHALL be the owner's and never dragged. Arrow keys SHALL choose the next or previous tab, and Home and End the first or last. The design gallery SHALL show them.
+
+#### Scenario: Choose a secondary tab
+- **WHEN** the person clicks a secondary tab or moves to it with an arrow key
+- **THEN** that tab is selected on the filled pill with the primary text colour, the others are muted, and no underline shows
+
+#### Scenario: Secondary tabs keep their order
+- **WHEN** the person drags a secondary tab
+- **THEN** the tabs keep the order their owner gave

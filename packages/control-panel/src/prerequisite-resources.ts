@@ -259,9 +259,15 @@ export const AUDITED_SETUP_RESOURCES = Object.freeze({
   // Re-pinned (shared hover): design-system.css adds one --xrb-hover-line token to each theme block and uses it for every
   // control and menu hover border, in place of the stronger --xrb-border-hover (2727 -> 2734 markers: one --xrb-shadow-hover-ring token and the base --xrb-hover-line, which every theme reads;
   // the hover rules that now read it). No visible text, imports or URLs; setup draws no hover states from these rules.
+  // Re-pinned (secondary tabs): design-system.css adds the .xrb-secondary-tabs strip and its .xrb-secondary-tab buttons, drawn
+  // like the console tabs, and hides the drag grip of a preset menu row that cannot be dragged (2734 -> 2758 markers: the new
+  // .xrb-secondary-tabs (2) and .xrb-secondary-tab (5) classes, the existing .xrb-tab-indicator, .xrb-preset-menu (2) and
+  // .xrb-preset-grip classes, and the existing --xrb-space-4, --xrb-space-8, --xrb-radius-md, --xrb-text-secondary (2),
+  // --xrb-font-size-sm, --xrb-font-weight-semibold, --xrb-surface-subtle (2), --xrb-text-primary (3) and --xrb-surface-raised
+  // tokens). No visible text, imports or URLs; setup draws no secondary tabs or preset menu.
   // Re-pinned (design component library): design-system.css adds the compact sidebar list rules and drops the rules of five unused
-  // patterns (2734 -> 2709 markers: --xrb-* custom properties and .xrb-* classes only); no visible text, imports or URLs.
-  'design-system.css': ['46575b57a6d5888d69a059244f3b1837a3e0e72e424409f0176c2fc4ebf830ff', 2709, '0c42940aa07f1153871585e1999142c58e1fc4f3e405359b177b2e5ed35c6e3f'],
+  // patterns (on top of the secondary tabs above: 2758 -> 2733 markers, --xrb-* custom properties and .xrb-* classes only); no visible text, imports or URLs.
+  'design-system.css': ['23f3704951807cb819e4d59a563127c4e2d5d0fd0e30ec3e22699d780d4d9446', 2733, '157143ffe43ac703bb1ae51c0ff7a8a41c84f836dc8886b3d48569268c1cceed'],
   // Settings tab alignment, drag cursors and the first Application heading change only panel rules. Setup has neither card;
   // the two added markers are the existing .xrb-tab-dragging class (89 -> 91), with no visible text, imports or URLs added.
   // The App slider row uses three columns only when a unit readout follows the slider, which drops its number-width minimum.

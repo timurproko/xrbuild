@@ -236,15 +236,15 @@ test('Design keeps its status bar and Restart when navigation discovery answers 
 const sidebarNames=`[...document.querySelectorAll('#design-nav [data-page]')].map(item=>item.textContent.trim())`;
 const GROUP_ORDER=['Foundations','Actions','Forms','Navigation','Overlays','Feedback','Layout','Data','Blocks'];
 
-test('Design is one component library: nine groups, 72 one- or two-word pages, no picker, no tags, no "React"', {skip:!process.env.XRB_TEST_BROWSER,timeout:BROWSER_STARTUP_MS + 60000},async t=>{
+test('Design is one component library: nine groups, 73 one- or two-word pages, no picker, no tags, no "React"', {skip:!process.env.XRB_TEST_BROWSER,timeout:BROWSER_STARTUP_MS + 60000},async t=>{
   const f=await fixture(t,true);
   await withBrowser(async({navigate,evaluate})=>{
     await navigate(`${f.url}design`,frameReady);
     assert.equal(await evaluate(`document.querySelector('#case,#states,#preview,#design-main,.design-toolbar select')`),null,'the case picker and its states are gone');
     assert.deepEqual(await evaluate(`[...document.querySelectorAll('#design-nav .xrb-sidebar-list-label')].map(e=>e.textContent.trim())`),GROUP_ORDER);
     const names=await evaluate(sidebarNames) as string[];
-    assert.equal(names.length,72);
-    assert.equal(new Set(names).size,72,'every page has its own name');
+    assert.equal(names.length,73);
+    assert.equal(new Set(names).size,73,'every page has its own name');
     for(const name of names){assert.ok(name.split(/\s+/).length<=2,`${name} is one or two words`);assert.doesNotMatch(name,/react/i,name);}
     assert.equal(await evaluate(`!!document.querySelector('#design-nav .xrb-sidebar-list--compact')`),true,'sidebar rows are the compact rows');
     assert.equal(await evaluate(`[...document.querySelectorAll('#design-nav [data-page]')].some(item=>item.querySelector('.xrb-badge,.chip,.state,[data-plan]'))`),false,'rows carry names only, no status or plan tags');
@@ -273,7 +273,7 @@ test('the sidebar search opens from its button, filters, opens the first match o
     await key('Enter');
     await until(evaluate,`new URL(location.href).searchParams.get('page')==='slider'&&document.querySelector('#design-page-title')?.textContent==='Slider'`);
     assert.equal(await evaluate(`!!document.querySelector('#design-nav .xrb-search-bar')`),false,'Enter closes the search');
-    assert.equal((await evaluate(sidebarNames) as string[]).length,72,'closing restores every page');
+    assert.equal((await evaluate(sidebarNames) as string[]).length,73,'closing restores every page');
     await evaluate(`document.querySelector('#search-open').click()`);
     await until(evaluate,`!!document.querySelector('#design-nav .xrb-search-bar input')`);
     await key('Escape');

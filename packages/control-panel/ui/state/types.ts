@@ -69,7 +69,7 @@ export interface AppModel {
   own: Array<{ key: string; title: string; controls: AppControl[] }>;
   libraries: Array<{ id: string; title: string; fields: LibraryField[] }>;
   /** Present where the platform declares controller sides; the map itself is an imperative island. */
-  controllers: { running: boolean } | null;
+  controllers: { running: boolean; hands: Array<'left' | 'right'> } | null;
 }
 
 export interface Recovery {
@@ -85,8 +85,8 @@ export interface SettingsActions {
   syncRunPresets(slot: HTMLElement | null): void;
   /** The Run presets menu's own element, kept between redraws; the card places it in its heading. */
   presetsSlot(): HTMLElement;
-  /** Fills and wires the Controllers island; returns what to undo on removal. */
-  mountControllers(island: HTMLElement): (() => void) | void;
+  /** Fills and wires the Controllers island with one hand's bindings, or every declared side's; returns what to undo on removal. */
+  mountControllers(island: HTMLElement, hand?: 'left' | 'right'): (() => void) | void;
   /** Work that reads the finished card: status chips fitted to their line, and the like. */
   afterRender(card: HTMLElement): void;
 }

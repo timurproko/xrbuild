@@ -14,7 +14,9 @@ export const runPresetNameProblem = name => /[^\s\p{Z}\p{Cf}\p{M}]/u.test(name) 
 export function mountRunPresets(slot, { projectId, settings, onError, after = () => {}, locked = () => false, platform = () => null }) {
   const view = () => {
     const shown = settings.view(projectId), choice = shown?.choice;
-    return { presets: shown?.presets ?? [], revision: shown?.libraryRevision ?? '', selected: choice?.kind === 'preset' ? choice.id : CUSTOM_RUN };
+    // A built-in preset is read-only in the menu: it is chosen or duplicated, never renamed, deleted, dragged or overwritten.
+    const presets = (shown?.presets ?? []).map(preset => preset.builtIn ? { ...preset, readOnly: true } : preset);
+    return { presets, revision: shown?.libraryRevision ?? '', selected: choice?.kind === 'preset' ? choice.id : CUSTOM_RUN };
   };
   const unlocked = () => { if (locked()) throw new Error('Stop the app to change its Run values'); };
   const apply = async (id, revision) => { unlocked(); await settings.apply(projectId, id, revision); };
@@ -25,7 +27,12 @@ export function mountRunPresets(slot, { projectId, settings, onError, after = ()
     if (operation === 'select') await apply(preset.id, revision);
     else if (operation === 'rename') await library({ action: 'rename', id: preset.id, name: args.name });
     else if (operation === 'delete') await library({ action: 'delete', id: preset.id });
-    else if (operation === 'reorder') { const ids = presets.map(item => item.id); await library({ action: 'reorder', order: reorderedPresetIds(presets, ids, preset.id, args.index) }); }
+    else if (operation === 'reorder') {
+      // The menu lists the built-in presets above the workspace's own, and the stored order holds only its own.
+      const own = presets.filter(item => !item.builtIn), ids = own.map(item => item.id);
+      const order = reorderedPresetIds(own, ids, preset.id, Math.max(0, args.index - (presets.length - own.length)));
+      if (order.join('\n') !== ids.join('\n')) await library({ action: 'reorder', order });
+    }
     else if (operation === 'duplicate') await library({ action: 'add', name: args.name, values: preset.values });
     else if (operation === 'save') {
       const saved = await library(preset ? { action: 'overwrite', id: preset.id, values: values() } : { action: 'add', name: args.name, values: values() });
