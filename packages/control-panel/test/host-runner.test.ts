@@ -398,6 +398,8 @@ test('the started host gets the launch options of its run, and none when the run
     return lines.join('\n');
   };
   assert.match(await lineOf({ syncRender: false, presentNextRefresh: true }), /--frame-governor=off --present-next-refresh=on/);
+  // XR2-663: the host presents at the next refresh unless told otherwise, so the check's option-off run must say off.
+  assert.match(await lineOf({ syncRender: false, presentNextRefresh: false }), /--frame-governor=off --present-next-refresh=off/);
   assert.doesNotMatch(await lineOf(undefined), /--present-next-refresh|--frame-governor/);
 });
 test('host launch options become host arguments only when named', () => {
@@ -405,5 +407,6 @@ test('host launch options become host arguments only when named', () => {
   assert.deepEqual(hostLaunchArgs({}), []);
   assert.deepEqual(hostLaunchArgs({ syncRender: false }), ['--frame-governor=off']);
   assert.deepEqual(hostLaunchArgs({ syncRender: false, presentNextRefresh: true }), ['--frame-governor=off', '--present-next-refresh=on']);
-  assert.deepEqual(hostLaunchArgs({ syncRender: true, presentNextRefresh: false }), ['--frame-governor=on']);
+  assert.deepEqual(hostLaunchArgs({ syncRender: true, presentNextRefresh: false }), ['--frame-governor=on', '--present-next-refresh=off']);
+  assert.deepEqual(hostLaunchArgs({ presentNextRefresh: false }), ['--present-next-refresh=off']);
 });

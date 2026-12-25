@@ -38,11 +38,12 @@ function ownBindings(m) {
 
 /**
  * The sections' markup, drawn from the schemas already read (a short loading line before the first read): one section
- * per hand in `hands` (the sides the platform declares). `saved()` is the app's saved Headset Run bindings, or null.
+ * per hand in `hands` (the sides the platform declares, or the one its Left and Right tabs show). `saved()` is the app's saved
+ * Headset Run bindings, or null. `heading: false` leaves out each section's Left or Right title, which a tab gives instead.
  */
-export function controllerSettingsHtml(p, { running = false, hands = ['left', 'right'], saved = () => null } = {}) {
+export function controllerSettingsHtml(p, { running = false, hands = ['left', 'right'], saved = () => null, heading = true } = {}) {
   const m = p.manifest, first = hands[0];
-  const head = (hand) => `<div class="xrb-stack controller-settings-group" data-controller-settings="${esc(p.id)}" data-controller-hand="${hand}"><h4 class="xrb-section-label controller-side-label">${hand === 'left' ? 'Left' : 'Right'}</h4>`;
+  const head = (hand) => `<div class="xrb-stack controller-settings-group" data-controller-settings="${esc(p.id)}" data-controller-hand="${hand}">${heading ? `<h4 class="xrb-section-label controller-side-label">${hand === 'left' ? 'Left' : 'Right'}</h4>` : ''}`;
   if (!store) return hands.map(hand => `${head(hand)}${hand === first ? `<p class="xrb-help" data-controller-loading>${problem ? `Could not read controller schemas: ${esc(problem)}` : 'Reading controller schemas…'}</p>` : ''}</div>`).join('');
   const chosen = saved();
   const note = !chosen && !ownSchema(m) ? `<p class="xrb-help">This app's own mapping was deleted. Builds use Default until you change a binding or choose a Run preset.</p>` : '';
@@ -52,16 +53,16 @@ export function controllerSettingsHtml(p, { running = false, hands = ['left', 'r
     ${map.controllerMapHtml({ slots: store.slots, bindings, actions: appActionsOf(m), readOnly: running, hand, showHeading: false, fieldGrid: true, appId: p.id })}</div>`).join('');
 }
 
-/** Appends the controller sections to the island, which the Controllers tab draws. */
+/** Draws the controller sections in the island, which the Controllers tab owns, in place of what it showed. */
 export function fillControllerSettings(island, p, options) {
-  island.insertAdjacentHTML('beforeend', controllerSettingsHtml(p, options));
+  island.innerHTML = controllerSettingsHtml(p, options);
 }
 
 /**
  * Wires the map's menus. A menu choice calls `edit(change)`, where `change(saved)` turns the saved bindings (null: none
  * saved) into the bindings to save; `edit` saves them as the app's Headset Run value and draws the card again.
  */
-export async function mountControllerSettings(section, p, { api, edit, saved = () => null, report = () => {}, running = false }) {
+export async function mountControllerSettings(section, p, { api, edit, saved = () => null, report = () => {}, running = false, heading = true }) {
   mounted?.dispose();
   mounted = null;
   if (!section) return;
@@ -80,7 +81,7 @@ export async function mountControllerSettings(section, p, { api, edit, saved = (
     if (!section.isConnected) return;
     dispose();
     const fresh = document.createElement('div');
-    fresh.innerHTML = controllerSettingsHtml(p, { running, saved, hands: sections.map(part => part.dataset.controllerHand) });
+    fresh.innerHTML = controllerSettingsHtml(p, { running, saved, heading, hands: sections.map(part => part.dataset.controllerHand) });
     // Keep each hand's section mounted and redraw only its controls.
     for (const part of sections) part.replaceChildren(...fresh.querySelector(`[data-controller-hand="${part.dataset.controllerHand}"]`).childNodes);
     wire();

@@ -776,7 +776,7 @@ Headers SHALL hold no maintenance items; Design's title is followed by its right
 
 ### Requirement: Shared thin tab and search indicators
 
-All text, activity, compact, icon and legacy tabs SHALL use one design-system rounded accent underline on the divider, 1px in whole device pixels. Search underlines SHALL use the same thickness. Selection changes SHALL animate consistently even without DOM IDs, entry and resize SHALL snap to the selected tab, and reduced motion SHALL disable transitions. Icon tab strips SHALL align their first visible icon and trailing action icon with equal optical insets, including after overflow changes.
+Text, activity, compact, icon and legacy tabs, not secondary tabs, SHALL use one rounded accent underline on the divider, 1px in whole device pixels. Search underlines SHALL use the same thickness. Selection changes SHALL animate consistently even without DOM IDs, entry and resize SHALL snap to the selected tab, and reduced motion SHALL disable transitions. Icon tab strips SHALL align their first visible icon and trailing action icon with equal optical insets, including after overflow changes.
 
 #### Scenario: Consistent underline geometry
 - **WHEN** tabs or search render on any core page
@@ -5279,11 +5279,19 @@ While a job runs, a page read gated on plugin discovery, including the panel ext
 
 ### Requirement: A run can carry host launch options for that run only
 
-The panel's run call SHALL accept `presentNextRefresh` and `syncRender` booleans and pass them to the host as `--present-next-refresh` and `--frame-governor` for that run. A value that is not a boolean SHALL be refused, and no saved setting SHALL change.
+The panel's run call SHALL accept `presentNextRefresh` and `syncRender` booleans and pass them to the host as `--present-next-refresh=on|off` and `--frame-governor=on|off` for that run. A run that names neither SHALL pass neither, so the host keeps its default present path and the saved setting. A value that is not a boolean SHALL be refused, and no saved setting SHALL change.
 
 #### Scenario: Sync off and the option on for one run
 - **WHEN** a run is requested with `syncRender` false and `presentNextRefresh` true
 - **THEN** the host starts with `--frame-governor=off` and `--present-next-refresh=on`, and the app's saved Sync render with tracking setting is unchanged
+
+#### Scenario: Sync off and the option off for one run
+- **WHEN** a run is requested with `syncRender` false and `presentNextRefresh` false
+- **THEN** the host starts with `--frame-governor=off` and `--present-next-refresh=off`, so it keeps the blocking Present for that run
+
+#### Scenario: A run that names neither
+- **WHEN** a run is requested without `presentNextRefresh` or `syncRender`
+- **THEN** the host starts with neither option
 
 #### Scenario: A value that is not a boolean
 - **WHEN** a run is requested with `presentNextRefresh` set to a string
@@ -5468,3 +5476,29 @@ Apps, Plugins and Settings SHALL be one document. A plain click on one of their 
 #### Scenario: Modified click
 - **WHEN** the person Ctrl-clicks, Shift-clicks or middle-clicks a section link
 - **THEN** the panel does not intercept it and the browser opens it as it does any link
+
+### Requirement: Panel browser files are cached by revision
+
+The panel SHALL serve its browser files under `/rev/<revision>/` with immutable caching, where the revision fingerprints the served files, and its documents SHALL name that path. HTML documents and `/api` routes SHALL stay `no-store`. A path of any other revision SHALL answer not found, never the current files.
+
+#### Scenario: Section switch reuses files
+
+- **WHEN** a person switches between panel sections and no served file changed
+- **THEN** each page names the same revision path and the browser reuses its files without requests
+
+#### Scenario: An edit is served at once
+
+- **WHEN** a served file is edited, rebuilt or updated
+- **THEN** the next document names a new revision path, the new bytes are served under it, and the previous revision path answers not found
+
+### Requirement: Secondary tabs switch the views of one section
+
+The design system SHALL offer secondary tabs for a few views of one section, such as Left and Right: ARIA tabs drawn like the status bar's console tabs, with muted labels, the chosen one on a subtle filled pill, a soft fill on hover and keyboard focus, and no underline. Their order SHALL be the owner's and never dragged. Arrow keys SHALL choose the next or previous tab, and Home and End the first or last. The design gallery SHALL show them.
+
+#### Scenario: Choose a secondary tab
+- **WHEN** the person clicks a secondary tab or moves to it with an arrow key
+- **THEN** that tab is selected on the filled pill with the primary text colour, the others are muted, and no underline shows
+
+#### Scenario: Secondary tabs keep their order
+- **WHEN** the person drags a secondary tab
+- **THEN** the tabs keep the order their owner gave

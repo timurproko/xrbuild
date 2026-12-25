@@ -49,7 +49,15 @@ the old fixed 50 ms look-ahead, which made a fast hand stop and then jump.
 
 ### To the time the frame lights the panel
 
-Each draw predicts the hands to the moment its frame lights the panel, not to the draw itself. On a desktop app the host
+With no correction layer, a draw samples the hands at its own time with the default 8 ms lead, as the Hands view does: the
+newest pose is extrapolated 15 to 23 ms past capture. Guessing to the moment the frame lights the panel (65 to 83 ms past
+capture) took its speed from differences of successive noisy poses and magnified the tracker's own noise: replaying check 10
+wrists, the moving wrist shook 7.5 mm (default present) and 5.9 mm (next-refresh present) against 2.9 and 2.6 mm at the draw
+time, at about 50 ms more delay. The replay test in `packages/sdk/test/hand-steps.test.ts` keeps the no-layer moving jitter at
+that level.
+
+With a correction layer such as Smoothing, which predicts in place of the SDK with its own model, each draw predicts the hands
+to the moment its frame lights the panel and the layer receives the display lead. On a desktop app the host
 measures the delay from each page frame's copy to the vblank that first showed it and sends it to the page; the page adds its
 own share, from the frame's hand sample to the host's copy of that frame, and 8 ms of scan-out (the display lead, at most
 150 ms). On a PC with a 3D display and the browser's 60 Hz timer that is about 69 ms: 5 ms of drawing, about 22 ms until the
@@ -65,7 +73,7 @@ display's eye poses are predicted to the same time (see [debug.md](debug.md#disp
 Hand mesh plugins read only the final filtered skeleton, so they follow whichever of these is active without knowing about it.
 The replay tests (`packages/sdk/test/hand-gap.test.ts`) resample `rig-2026-10-08.hands` to tracking 30 and 26 fps and check that a wrist
 moving faster than 0.4 m/s never repeats a pose between draws, that a stop overshoots under 1 cm, and that at tracking 60 fps a
-measured delay leaves the drawn hand unchanged; at a 69 ms display lead a hand at 1 m/s is drawn within 0.5 mm of where it is
+measured delay leaves the drawn hand unchanged; given a 69 ms display lead directly, a hand at 1 m/s is drawn within 0.5 mm of where it is
 when the frame lights the panel. `packages/sdk/test/hand-steps.test.ts` replays the recording with a PC's own camera arrivals and
 draw times (`pc-timing-2026-12-22.json`, camera view on, passes of 15.2 ms, tracking about 59 fps) at a 69 ms lead, and checks that
 under 45% of the draws step under half or over 1.5 times the hand's own step (64% over one interval), with a step error under

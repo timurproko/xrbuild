@@ -14,6 +14,14 @@ export const MAX_DISPLAY_LEAD_MS = 150;
 export const displayLeadShiftMs = (leadMs: number | undefined): number =>
   leadMs !== undefined && Number.isFinite(leadMs) ? Math.min(Math.max(leadMs, DEFAULT_DISPLAY_LEAD_MS), MAX_DISPLAY_LEAD_MS) - DEFAULT_DISPLAY_LEAD_MS : 0;
 /**
+ * When and with which lead a live hand is sampled for a draw at `drawMs`. A correction stage takes the display time and
+ * the lead, so its layers can predict with their own noise model. Without one the hand is sampled at the draw time with
+ * the default lead, as the panel's Hands view does: the measured lead would extrapolate each pose 65 to 83 ms with a speed
+ * taken from differences of noisy poses, which showed as jitter.
+ */
+export const handSampleTarget = (drawMs: number, displayLeadMs: number, corrected: boolean): { targetMs: number; leadMs: number } =>
+  corrected ? { targetMs: drawMs + displayLeadMs, leadMs: displayLeadMs } : { targetMs: drawMs, leadMs: DEFAULT_DISPLAY_LEAD_MS };
+/**
  * A page frame painted at the browser's own timer reaches the host one compositor frame after its draw ends: on a PC at
  * 60 fps a draw after an idle gap was painted 15.5 to 21.7 ms after its end, never sooner. So with the browser's timer the
  * frame a draw made is the first copy at least this many page frame intervals after the draw ended; the copy before it

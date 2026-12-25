@@ -114,6 +114,43 @@ export function Tabs({ label, stripId, stripClass = 'xrb-tabs', className, tabCl
   );
 }
 
+export interface SecondaryTabsProps {
+  /** The strip's accessible name. */
+  label: string;
+  tabs: Array<Pick<TabModel, 'key' | 'label' | 'panelId' | 'id' | 'disabled' | 'tooltip'>>;
+  selected: string;
+  onSelect(key: string): void;
+  idPrefix?: string;
+  className?: string;
+}
+
+/**
+ * A small switch between the views of one section, such as Left and Right, under a card's own tabs. It is drawn like the
+ * status bar's console tabs: muted labels, the chosen one on a subtle filled pill, no underline. Its tabs keep the order the
+ * owner gives (data-xrb-tab-pinned: never dragged); arrow keys select, Home and End jump.
+ */
+export function SecondaryTabs({ label, tabs, selected, onSelect, idPrefix, className }: SecondaryTabsProps) {
+  const keydown = (event: KeyboardEvent<HTMLDivElement>) => {
+    const tab = (event.target as HTMLElement).closest<HTMLElement>('[role="tab"]');
+    const next = tab && !event.altKey ? navigateTab(event.nativeEvent, tab) : null;
+    if (next && !(next as HTMLButtonElement).disabled) { onSelect(next.dataset.tab!); next.focus(); }
+  };
+  return (
+    <div className={join('xrb-secondary-tabs', className)} role="tablist" aria-label={label} onKeyDown={keydown}>
+      {tabs.map(tab => {
+        const isSelected = selected === tab.key;
+        return (
+          <button key={tab.key} type="button" className="xrb-secondary-tab" id={tab.id ?? (idPrefix ? `${idPrefix}${tab.key}` : undefined)} data-tab={tab.key} data-xrb-tab-pinned=""
+            role="tab" aria-controls={tab.panelId} aria-selected={isSelected} tabIndex={isSelected ? 0 : -1} disabled={tab.disabled} data-tooltip={tab.tooltip}
+            onClick={() => onSelect(tab.key)}>
+            {tab.label}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
 type FoldingTabControlsProps = Omit<TabsProps, 'hidden' | 'children'> & {
   collapseName: string;
   collapseLabel: string;

@@ -96,7 +96,7 @@ The primary menu SHALL offer Debug when the debug plugin is enabled. The page SH
 
 #### Scenario: App running
 - **WHEN** an app starts or stops while the Debug page is open
-- **THEN** the Widgets list keeps the same groups, rows and order, without explanation lines, and while the app runs its rows are disabled and show no drag grip
+- **THEN** the Widgets list keeps the same groups, rows and order, without explanation lines, and while the app runs its rows keep their grip and still add widgets
 
 ### Requirement: Debug presets are stored in the workspace
 
@@ -584,7 +584,7 @@ Overlay dropdowns SHALL support real mouse, emulated pointer and keyboard select
 
 ### Requirement: Library widget tiles
 
-Each widget in the Widgets library SHALL be an outlined tile at rest, like the panel's add actions, highlighting on hover and focus, so it reads as something to drag onto the board. While an app runs the tiles SHALL use the shared disabled style without grips.
+Each widget in the Widgets library SHALL be an outlined tile at rest, like the panel's add actions, highlighting on hover and focus, so it reads as something to drag onto the board. The tiles SHALL look and add widgets the same way while an app runs.
 
 #### Scenario: Idle library
 - **WHEN** the Debug page shows its Widgets library
@@ -592,7 +592,12 @@ Each widget in the Widgets library SHALL be an outlined tile at rest, like the p
 
 #### Scenario: Running library
 - **WHEN** an app runs while the Debug page shows its Widgets library
-- **THEN** every widget appears as a disabled tile with its name and no grip, and it cannot be clicked or dragged onto the board
+- **THEN** every widget appears as an outlined tile with its grip and name, and a click, keyboard activation or drag onto the board adds it at once
+
+#### Scenario: Add while an app runs, then save
+- **GIVEN** an app runs with its overlay showing Performance
+- **WHEN** a person adds Camera from the Widgets library and saves the board into Performance
+- **THEN** the board shows Camera at its end, and the running app shows it with Performance's cards without a restart
 
 ### Requirement: An operation resolves the selected Debug layouts together
 
@@ -917,3 +922,27 @@ The app page and console Debug cards, the in-app overlay and packages SHALL leav
 #### Scenario: Two presets together
 - **WHEN** an app shows two presets that both hold Machine and only one hides its history graph
 - **THEN** one Machine card shows the graph and the other does not
+
+### Requirement: Saved presets reach a running app at once
+
+While a managed app runs with its overlay on, a Debug library save that changes the cards of the presets the run shows SHALL reach the run without a restart, as the next run would show them. A save that leaves those cards as they are SHALL NOT replace the run's overlay. A run started with the overlay off SHALL stay off, and a save that would take the run past 64 cards SHALL leave its overlay as it was.
+
+#### Scenario: Save preset while the app runs
+- **GIVEN** an app runs with its overlay showing Performance
+- **WHEN** a person removes Renderer on the Debug board and saves the board into Performance
+- **THEN** the app's overlay shows Performance without Renderer within a second, with no restart
+
+#### Scenario: Saves that leave the shown cards alone
+- **GIVEN** an app runs with its overlay showing Performance
+- **WHEN** a person saves Cameras, edits the board without saving it as a preset, or changes only the Overlay options
+- **THEN** the app's overlay keeps its cards mounted
+
+#### Scenario: Overlay off at launch
+- **GIVEN** an app started with its overlay off
+- **WHEN** a person saves a preset
+- **THEN** the app shows no overlay
+
+#### Scenario: Past the card limit
+- **GIVEN** an app runs showing two presets with 64 cards between them
+- **WHEN** a person saves one of them with one more card
+- **THEN** the app keeps the overlay it shows and the panel log says why
