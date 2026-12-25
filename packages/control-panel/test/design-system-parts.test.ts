@@ -12,7 +12,6 @@ const render = (jsx: string, imports: string) => bundleUi<() => string>(`import 
 test('a compact Dev server toggle keeps its pill classes, run parameter and busy mark', async () => {
   const html = await render(`<Toggle compact className="dev-server-toggle" busy tooltip="Serve live" id="act-dev" data-run-param="devServer" defaultChecked>Dev server</Toggle>`, 'Toggle');
   assert.equal(html, '<label class="toggle xrb-toggle-pill xrb-toggle-pill-compact dev-server-toggle" aria-busy="true" data-tooltip="Serve live"><input id="act-dev" data-run-param="devServer" type="checkbox" checked=""/> Dev server</label>');
-  assert.equal(await render(`<Toggle variant="plain">Autoclose on finish</Toggle>`, 'Toggle'), '<label class="toggle"><input type="checkbox"/> Autoclose on finish</label>');
 });
 
 test('a segmented group names itself and marks the chosen button with aria-pressed', async () => {

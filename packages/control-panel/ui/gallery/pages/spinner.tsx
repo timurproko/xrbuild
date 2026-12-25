@@ -1,4 +1,4 @@
-import { BusyMark, Button, Spinner } from '/design-system/components/index.ts';
+import { BusyMark, Spinner } from '/design-system/components/index.ts';
 import { definePage } from '../library.ts';
 
 export default definePage({
@@ -7,7 +7,7 @@ export default definePage({
   variants: [
     { label: 'Accent', node: <Spinner accent label="Loading" /> },
     { label: 'Small', node: <Spinner size="sm" /> },
-    { label: 'Beside a button', node: <span className="row"><Button className="action-button" loading>Publish</Button><BusyMark label="Publishing…" /></span> },
+    { label: 'Beside a button', node: <span className="row"><button type="button" className="action-button" aria-busy="true" disabled>Publish</button><BusyMark label="Publishing…" /></span> },
   ],
   usage: {
     import: "import { Spinner } from '/design-system/components/index.ts';",

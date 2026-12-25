@@ -7,7 +7,7 @@ export interface CodeBlockProps extends HTMLAttributes<HTMLPreElement> {
   variant?: 'code' | 'log';
   /** Adds the copy action in the corner: `label` names it and the rest goes to the button. */
   copy?: { label: string; className?: string } & Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'aria-label' | 'children'>;
-  /** Fixes the block to a short height that scrolls. */
+  /** Fixes the block to a short height that scrolls; it applies to the block beside a `copy` action. */
   area?: boolean;
   ref?: Ref<HTMLPreElement>;
 }
