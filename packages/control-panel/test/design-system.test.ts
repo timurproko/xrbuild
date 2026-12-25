@@ -160,5 +160,5 @@ test('a busy action keeps its label and one shared spinner follows the row',()=>
   const html=busyAfter('Publishing <now>');
   assert.match(html,/^<span class="ds-busy-after" role="status"><span class="ds-spinner ds-spinner-small" aria-hidden="true"><\/span><span class="ds-visually-hidden">Publishing &lt;now&gt;<\/span><\/span>$/);
   const gallery=readFileSync(new URL('gallery/pages/button.tsx',ui),'utf8');
-  assert.match(gallery,/<Button className="action-button" aria-busy disabled>Publish<\/Button><BusyMark label=/,'the gallery shows the busy row');
+  assert.match(gallery,/<Button action aria-busy disabled>Publish<\/Button><BusyMark label=/,'the gallery shows the busy row');
 });
