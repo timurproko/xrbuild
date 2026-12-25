@@ -38,7 +38,7 @@ export function workflowLock(p, surface) {
  * Publish or Build is shown, not locked by a run, and its action waits for a pending component rebuild: the Rebuild
  * needed notice offers it. The tab itself stays drawn with its last known values (package-setup.js waitingAction).
  */
-const waitsForRebuild = (p, surface) => !!p?.manifest && (surface === 'publish' || surface === 'build') && !workflowLock(p, surface) && componentsPending(p);
+const waitsForRebuild = (p, surface) => (surface === 'publish' || surface === 'build') && !workflowLock(p, surface) && componentsPending(p);
 
 export function buildWorkflowModel(p, rp, surface) {
   const m = p.manifest;
@@ -255,7 +255,8 @@ export function syncRebuildToast(p, lockedByRebuild) {
 
 document.addEventListener('xrb-status-shown', () => {
   const p = selected();
-  syncRebuildToast(p, waitsForRebuild(p, projectSurface(p)));
+  // An app whose app.json does not read has no tabs: its surface is not asked for.
+  syncRebuildToast(p, !!p?.manifest && waitsForRebuild(p, projectSurface(p)));
 });
 
 /**
