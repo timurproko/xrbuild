@@ -24,14 +24,14 @@ export interface ErrorDialogProps {
  */
 export function ErrorDialog({ idPrefix, title, message, details = '', retry, restart, onClose, onRetry, onRestart, onCopy }: ErrorDialogProps) {
   return (
-    <div className="xrb-stack">
-      <header className="xrb-dialog-header"><h3 id={`${idPrefix}-title`} data-error-title="">{title}</h3></header>
+    <div className="ds-stack">
+      <header className="ds-dialog-header"><h3 id={`${idPrefix}-title`} data-error-title="">{title}</h3></header>
       <p className="muted" id={`${idPrefix}-message`} data-error-message="">{message}</p>
-      <div className="xrb-copy-block xrb-copy-block-area" data-error-block="" hidden={!details}>
-        <IconButton icon="copy" className="xrb-copy-action" label="Copy error details" data-error-copy="" onClick={onCopy} />
+      <div className="ds-copy-block ds-copy-block-area" data-error-block="" hidden={!details}>
+        <IconButton icon="copy" className="ds-copy-action" label="Copy error details" data-error-copy="" onClick={onCopy} />
         <pre className="log" aria-label="Error details" tabIndex={0} data-error-details="">{details}</pre>
       </div>
-      <div className="xrb-dialog-actions">
+      <div className="ds-dialog-actions">
         <button type="button" data-error-close="" onClick={onClose}>Close</button>
         <button type="button" className={restart ? undefined : 'primary'} data-error-retry="" hidden={!retry} onClick={onRetry}>Retry</button>
         <button type="button" className="primary" data-error-restart="" hidden={!restart} onClick={onRestart}>Restart</button>

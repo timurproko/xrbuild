@@ -41,8 +41,8 @@ export function createPageLoading({ doc = document, delayMs = PAGE_LOADING_DELAY
   // real bar replaces it when it mounts (status-bar.js).
   if (handoff && doc.body && !doc.xrbStatusBar) {
     const bar = doc.createElement('footer');
-    bar.className = 'xrb-status-bar'; bar.dataset.statusBarHandoff = '';
-    bar.innerHTML = `<span class="xrb-status-spacer" aria-hidden="true"></span><span class="xrb-status-item xrb-status-reloading" data-status-reloading role="status"><span class="xrb-status-reloading-spinner" aria-hidden="true"></span><span>${RELOADING_LABEL}</span></span>`;
+    bar.className = 'ds-status-bar'; bar.dataset.statusBarHandoff = '';
+    bar.innerHTML = `<span class="ds-status-spacer" aria-hidden="true"></span><span class="ds-status-item ds-status-reloading" data-status-reloading role="status"><span class="ds-status-reloading-spinner" aria-hidden="true"></span><span>${RELOADING_LABEL}</span></span>`;
     doc.body.append(bar);
     // The bar and its label are drawn here so they show before React loads; the Reloading component then draws the same label.
     if (typeof view.HTMLElement === 'function' && bar instanceof view.HTMLElement) void import('./page-loading-view.tsx').then(({ drawReloadingBar }) => { if (bar.isConnected) drawReloadingBar(bar, RELOADING_LABEL); }).catch(() => {});
@@ -65,7 +65,7 @@ export function createPageLoading({ doc = document, delayMs = PAGE_LOADING_DELAY
   const resources = resourcesReady ?? documentReady;
   indicator ??= doc.querySelector('[data-page-loading]');
   if (!indicator) {
-    indicator = doc.createElement('div'); indicator.id = 'page-loading'; indicator.className = 'xrb-loading-card'; indicator.dataset.pageLoading = ''; indicator.hidden = true;
+    indicator = doc.createElement('div'); indicator.id = 'page-loading'; indicator.className = 'ds-loading-card'; indicator.dataset.pageLoading = ''; indicator.hidden = true;
     indicator.setAttribute('role','status'); indicator.setAttribute('aria-label','Loading');
     doc.body.append(indicator);
   }

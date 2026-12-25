@@ -28,17 +28,17 @@ export interface ToastProps {
 /** One notice card: a tone dot, the title and message, up to two actions and a close button. The layer that stacks cards belongs to the page (enhancers/toast.js). */
 export function Toast({ title, message = '', tone = 'info', actions = [], id = null, dismissible = true, leaving = false, onClose, onPointerEnter, onPointerLeave }: ToastProps) {
   return (
-    <div className="xrb-toast" data-toast-id={id ?? undefined} data-tone={tone} data-leaving={leaving ? '' : undefined} role={tone === 'err' || tone === 'warn' || tone === 'rebuild' ? 'alert' : 'status'}
+    <div className="ds-toast" data-toast-id={id ?? undefined} data-tone={tone} data-leaving={leaving ? '' : undefined} role={tone === 'err' || tone === 'warn' || tone === 'rebuild' ? 'alert' : 'status'}
       onPointerEnter={onPointerEnter} onPointerLeave={onPointerLeave}>
-      <span className="xrb-toast-dot" aria-hidden="true" />
-      <div className="xrb-toast-body">
+      <span className="ds-toast-dot" aria-hidden="true" />
+      <div className="ds-toast-body">
         <strong>{title}</strong>
-        {message ? <span className="xrb-toast-text">{message}</span> : null}
-        {actions.length ? <div className="xrb-toast-actions">
+        {message ? <span className="ds-toast-text">{message}</span> : null}
+        {actions.length ? <div className="ds-toast-actions">
           {actions.map((action, index) => <button key={index} type="button" className="small" data-sends-to-panel={action.sendsToPanel ? '' : undefined} onClick={action.onPress}>{action.label}</button>)}
         </div> : null}
       </div>
-      {dismissible ? <IconButton icon="close" className="xrb-toast-close" label="Dismiss" data-no-tooltip="" onClick={onClose} /> : null}
+      {dismissible ? <IconButton icon="close" className="ds-toast-close" label="Dismiss" data-no-tooltip="" onClick={onClose} /> : null}
     </div>
   );
 }

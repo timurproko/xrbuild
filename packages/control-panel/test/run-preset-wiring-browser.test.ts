@@ -35,22 +35,22 @@ test('Desktop preset menu selects, deletes to Custom and resets through the decl
     await navigate(`${f.server.url}?project=launcher`, `!!document.querySelector('.run-presets [data-presets-button]')`);
     await evaluate(`document.querySelector('button.proj[data-id="launcher"]').click()`);
     // The menu's checked row says which preset the values equal; the sliders icon marks Custom values. No dropdown, no chips.
-    const checked = () => evaluate(`document.querySelector('.run-presets [data-preset-id][aria-checked="true"]')?.dataset.presetId ?? (document.querySelector('.run-presets [data-presets-button]').classList.contains('xrb-presets-custom') ? 'custom' : null)`);
+    const checked = () => evaluate(`document.querySelector('.run-presets [data-preset-id][aria-checked="true"]')?.dataset.presetId ?? (document.querySelector('.run-presets [data-presets-button]').classList.contains('ds-presets-custom') ? 'custom' : null)`);
     await until(`document.querySelector('button.proj[data-id="launcher"]').getAttribute('aria-current')==='true' && !!document.querySelector('#component-settings #act-fullscreen') && !!document.querySelector('.component-settings-card .run-presets [data-presets-button]')`);
     assert.equal(await evaluate(`!!document.querySelector('[name="runPreset"], .run-chips')`), false, 'no Run preset dropdown or chips');
     await evaluate(`document.querySelector('#act-fullscreen').click()`);
-    await until(`document.querySelector('#act-fullscreen').checked && document.querySelector('.run-presets [data-presets-button]').classList.contains('xrb-presets-custom')`);
+    await until(`document.querySelector('#act-fullscreen').checked && document.querySelector('.run-presets [data-presets-button]').classList.contains('ds-presets-custom')`);
     await openMenu();
     await until(`!!document.querySelector('.run-presets [data-preset-id="${id}"]')`);
     await evaluate(`document.querySelector('.run-presets [data-preset-id="${id}"]').click()`);
-    await until(`!document.querySelector('#act-fullscreen').checked && !document.querySelector('.run-presets [data-presets-button]').classList.contains('xrb-presets-custom')`);
+    await until(`!document.querySelector('#act-fullscreen').checked && !document.querySelector('.run-presets [data-presets-button]').classList.contains('ds-presets-custom')`);
     await until(`fetch('/api/projects/launcher/portable-run').then(r=>r.json()).then(s=>s.choice.id==='${id}')`);
     assert.deepEqual((await client.view('launcher')).values, { general: { inputs: ['mouse'], fullscreen: false, perspective: true } });
     // Edited back to the preset's values, its row is checked again: no forced Custom.
     await evaluate(`document.querySelector('#act-fullscreen').click()`);
-    await until(`document.querySelector('.run-presets [data-presets-button]').classList.contains('xrb-presets-custom')`);
+    await until(`document.querySelector('.run-presets [data-presets-button]').classList.contains('ds-presets-custom')`);
     await evaluate(`document.querySelector('#act-fullscreen').click()`);
-    await until(`!document.querySelector('.run-presets [data-presets-button]').classList.contains('xrb-presets-custom')`);
+    await until(`!document.querySelector('.run-presets [data-presets-button]').classList.contains('ds-presets-custom')`);
     await until(`fetch('/api/projects/launcher/portable-run').then(r=>r.json()).then(s=>s.choice.kind==='preset'&&s.choice.id==='${id}')`);
     await openMenu(); assert.equal(await checked(), id, 'the matching row is checked'); await evaluate(`document.querySelector('.run-presets [data-presets-button]').click()`);
 
@@ -59,23 +59,23 @@ test('Desktop preset menu selects, deletes to Custom and resets through the decl
     await evaluate(`document.querySelector('.run-presets [data-preset-id="${id}"]').dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,clientX:500,clientY:200}))`);
     await until(`!!document.querySelector('.run-presets [data-preset-action="delete"]')`);
     await evaluate(`document.querySelector('.run-presets [data-preset-action="delete"]').click()`);
-    await until(`document.querySelector('.run-presets [data-presets-button]').classList.contains('xrb-presets-custom')`);
+    await until(`document.querySelector('.run-presets [data-presets-button]').classList.contains('ds-presets-custom')`);
     await until(`fetch('/api/projects/launcher/portable-run').then(r=>r.json()).then(s=>!s.presets.length)`);
     assert.deepEqual(await client.presets('launcher'), []);
     assert.deepEqual((await client.view('launcher')).values.general.inputs, ['mouse'], 'delete keeps current values');
 
     await evaluate(`document.querySelector('#act-fullscreen').click();document.querySelector('#act-flat').click()`);
     await until(`document.querySelector('#act-fullscreen').checked && !document.querySelector('#act-flat').checked`);
-    assert.equal(await evaluate(`document.querySelector('#act-flat + .xrb-switch-side').textContent`), 'Orthographic');
+    assert.equal(await evaluate(`document.querySelector('#act-flat + .ds-switch-side').textContent`), 'Orthographic');
     await openMenu();
     await until(`!!document.querySelector('.run-presets [data-preset-reset]')`);
     await evaluate(`document.querySelector('.run-presets [data-preset-reset]').click()`);
     await until(`!document.querySelector('#act-fullscreen').checked && document.querySelector('#act-flat').checked && JSON.parse(document.querySelector('#component-settings [name="inputs"]').value).join(',')==='mouse'`);
-    assert.equal(await evaluate(`document.querySelector('.run-presets [data-presets-button]').classList.contains('xrb-presets-custom')`), true, 'no preset matches the app\'s own values');
+    assert.equal(await evaluate(`document.querySelector('.run-presets [data-presets-button]').classList.contains('ds-presets-custom')`), true, 'no preset matches the app\'s own values');
     await until(`!document.querySelector('.run-presets [data-presets-button]').disabled`);
     await until(`fetch('/api/projects/launcher/portable-run').then(r=>r.json()).then(s=>!s.values.general)`);
     assert.deepEqual((await client.view('launcher')).values, {}, 'Reset puts the app\'s own values back');
-    assert.equal(await evaluate(`document.querySelector('#act-flat + .xrb-switch-side').textContent`), 'Perspective');
+    assert.equal(await evaluate(`document.querySelector('#act-flat + .ds-switch-side').textContent`), 'Perspective');
     assert.deepEqual((await f.get()).manifest, saved, 'none of it changed the app itself');
   });
 });

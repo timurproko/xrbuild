@@ -22,14 +22,14 @@ export interface PresetMenuProps {
 export function PresetMenu({ classPrefix, name, menu, context }: PresetMenuProps) {
   return <>
     <IconButton icon="presets" label={name} tooltip={name} data-presets-button="" aria-haspopup="menu" aria-expanded="false" />
-    <div className={`menu xrb-preset-menu ${classPrefix}-presets-menu`} role="menu" aria-label={name} hidden>{menu}</div>
-    <div className={`menu xrb-preset-context ${classPrefix}-presets-context`} role="menu" aria-label="Preset actions" hidden>{context}</div>
+    <div className={`menu ds-preset-menu ${classPrefix}-presets-menu`} role="menu" aria-label={name} hidden>{menu}</div>
+    <div className={`menu ds-preset-context ${classPrefix}-presets-context`} role="menu" aria-label="Preset actions" hidden>{context}</div>
   </>;
 }
 
-const Check = ({ shown, classPrefix }: { shown: boolean; classPrefix: string }) => <span className={`xrb-preset-check ${classPrefix}-preset-check`} aria-hidden="true" dangerouslySetInnerHTML={{ __html: shown ? iconSvg('check') : '' }} />;
+const Check = ({ shown, classPrefix }: { shown: boolean; classPrefix: string }) => <span className={`ds-preset-check ${classPrefix}-preset-check`} aria-hidden="true" dangerouslySetInnerHTML={{ __html: shown ? iconSvg('check') : '' }} />;
 
-const EditRow = ({ classPrefix, height, children }: { classPrefix: string; height: number; children: ReactNode }) => <div className={`xrb-preset-edit ${classPrefix}-preset-edit`} style={{ height }}>{children}</div>;
+const EditRow = ({ classPrefix, height, children }: { classPrefix: string; height: number; children: ReactNode }) => <div className={`ds-preset-edit ${classPrefix}-preset-edit`} style={{ height }}>{children}</div>;
 
 export interface PresetListProps {
   presets: PresetEntry[];
@@ -47,16 +47,16 @@ export interface PresetListProps {
 export function PresetList({ presets, selected, custom, classPrefix, withActions, editing }: PresetListProps) {
   const rows = presets.map(preset => editing?.replacesRow && editing.id === preset.id ? <EditRow key={`edit-${preset.id}`} classPrefix={classPrefix} height={editing.height}>{editing.node}</EditRow> : (
     <button key={preset.id} type="button" role="menuitemcheckbox" aria-checked={preset.id === selected} draggable={preset.draggable} data-preset-id={preset.id} data-preset-name={preset.name}>
-      <span className="xrb-preset-grip" aria-hidden="true" dangerouslySetInnerHTML={{ __html: iconSvg('grip') }} />
-      <span className="xrb-preset-label">{preset.name}</span>
+      <span className="ds-preset-grip" aria-hidden="true" dangerouslySetInnerHTML={{ __html: iconSvg('grip') }} />
+      <span className="ds-preset-label">{preset.name}</span>
       <Check classPrefix={classPrefix} shown={preset.id === selected} />
     </button>
   ));
   const insertAt = editing && !editing.replacesRow ? rows.length : -1;
   return <>
     {custom ? <>
-      <button type="button" className={join('xrb-preset-custom', `${classPrefix}-preset-custom`)} role="menuitemcheckbox" aria-checked="true" data-preset-custom="" data-preset-name="Custom">
-        <span className="xrb-preset-label">Custom</span><Check classPrefix={classPrefix} shown />
+      <button type="button" className={join('ds-preset-custom', `${classPrefix}-preset-custom`)} role="menuitemcheckbox" aria-checked="true" data-preset-custom="" data-preset-name="Custom">
+        <span className="ds-preset-label">Custom</span><Check classPrefix={classPrefix} shown />
       </button>
       <hr role="separator" />
     </> : null}
@@ -98,16 +98,16 @@ export interface PresetSaveProps {
 /** The Save preset form: choose a preset to overwrite or name a new one. The page script wires its fields and buttons. */
 export function PresetSave({ title, targets, start, maxName }: PresetSaveProps) {
   return (
-    <form method="dialog" className="xrb-stack">
-      <div className="xrb-dialog-header"><h3>{title}</h3><DialogClose attributes={{ 'data-preset-save-close': '' }} /></div>
+    <form method="dialog" className="ds-stack">
+      <div className="ds-dialog-header"><h3>{title}</h3><DialogClose attributes={{ 'data-preset-save-close': '' }} /></div>
       <label><span>Save to</span>
         <select data-preset-save-target="" defaultValue={start ?? ''}>
           <option value="">New preset…</option>
           {targets.map(preset => <option key={preset.id} value={preset.id}>{preset.name}</option>)}
         </select>
       </label>
-      <label data-preset-save-name-field=""><span>Name</span><input data-preset-save-name="" maxLength={maxName} autoComplete="off" defaultValue="" /><span className="xrb-help field-error" data-preset-save-error="" hidden /></label>
-      <div className="xrb-dialog-actions">
+      <label data-preset-save-name-field=""><span>Name</span><input data-preset-save-name="" maxLength={maxName} autoComplete="off" defaultValue="" /><span className="ds-help field-error" data-preset-save-error="" hidden /></label>
+      <div className="ds-dialog-actions">
         <button type="button" className="action-button" data-preset-save-cancel="" data-away-safe="">Cancel</button>
         <button type="submit" className="action-button primary" data-preset-save-ok="">Save</button>
       </div>

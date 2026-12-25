@@ -23,9 +23,9 @@ export function showErrorDialog(notice, { doc = document, container = doc.body }
   let view = mounted.get(container);
   if (!view) {
     loadStyles(doc);
-    const id = `xrb-error-${++nextId}`, dialog = doc.createElement('dialog');
-    dialog.className = 'xrb-dialog xrb-error-dialog';
-    dialog.dataset.xrbErrorDialog = '';
+    const id = `ds-error-${++nextId}`, dialog = doc.createElement('dialog');
+    dialog.className = 'ds-dialog ds-error-dialog';
+    dialog.dataset.dsErrorDialog = '';
     dialog.setAttribute('aria-labelledby', `${id}-title`);
     dialog.setAttribute('aria-describedby', `${id}-message`);
     const root = createRoot(dialog);
@@ -41,7 +41,7 @@ export function showErrorDialog(notice, { doc = document, container = doc.body }
       current = pending.shift();
       const { title, message, details, retry, restart } = current;
       draw({ title, message, details, retry: !!retry, restart: !!restart });
-      get('block').querySelector('.xrb-copy-pill')?.classList.remove('is-shown');
+      get('block').querySelector('.ds-copy-pill')?.classList.remove('is-shown');
       dialog.showModal();
       get('details').scrollTop = 0;
       get('close').focus();

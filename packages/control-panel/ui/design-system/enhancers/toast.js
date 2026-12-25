@@ -14,9 +14,9 @@ const open = new Map();
 const TONES = new Set(['info', 'ok', 'warn', 'err', 'rebuild']);
 
 function host(doc, root) {
-  let layer = root.querySelector('.xrb-toasts');
+  let layer = root.querySelector('.ds-toasts');
   if (!layer) {
-    layer = doc.createElement('div'); layer.className = 'xrb-toasts'; layer.setAttribute('role', 'region'); layer.setAttribute('aria-label', 'Notifications');
+    layer = doc.createElement('div'); layer.className = 'ds-toasts'; layer.setAttribute('role', 'region'); layer.setAttribute('aria-label', 'Notifications');
     if (typeof layer.showPopover === 'function') layer.setAttribute('popover', 'manual');
     (root === doc ? doc.body : root).append(layer);
     // Stay visible over a fullscreen viewer and the overlay scrollbars: a manual popover lives in the top layer, where
@@ -27,7 +27,7 @@ function host(doc, root) {
     const show = () => { if (doc.querySelector('dialog:modal')) return; try { layer.hidePopover?.(); layer.showPopover?.(); } catch {} };
     layer.xrbRaise = show;
     show(); doc.addEventListener('fullscreenchange', show);
-    doc.addEventListener('xrb-layer-open', show);
+    doc.addEventListener('ds-layer-open', show);
     doc.addEventListener('close', show, true);
   }
   return layer;

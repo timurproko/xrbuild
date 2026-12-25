@@ -43,11 +43,11 @@ function ownBindings(m) {
  */
 export function controllerSettingsHtml(p, { running = false, hands = ['left', 'right'], saved = () => null, heading = true } = {}) {
   const m = p.manifest, first = hands[0];
-  const head = (hand) => `<div class="xrb-stack controller-settings-group" data-controller-settings="${esc(p.id)}" data-controller-hand="${hand}">${heading ? `<h4 class="xrb-section-label controller-side-label">${hand === 'left' ? 'Left' : 'Right'}</h4>` : ''}`;
-  if (!store) return hands.map(hand => `${head(hand)}${hand === first ? `<p class="xrb-help" data-controller-loading>${problem ? `Could not read controller schemas: ${esc(problem)}` : 'Reading controller schemas…'}</p>` : ''}</div>`).join('');
+  const head = (hand) => `<div class="ds-stack controller-settings-group" data-controller-settings="${esc(p.id)}" data-controller-hand="${hand}">${heading ? `<h4 class="ds-section-label controller-side-label">${hand === 'left' ? 'Left' : 'Right'}</h4>` : ''}`;
+  if (!store) return hands.map(hand => `${head(hand)}${hand === first ? `<p class="ds-help" data-controller-loading>${problem ? `Could not read controller schemas: ${esc(problem)}` : 'Reading controller schemas…'}</p>` : ''}</div>`).join('');
   const chosen = saved();
-  const note = !chosen && !ownSchema(m) ? `<p class="xrb-help">This app's own mapping was deleted. Builds use Default until you change a binding or choose a Run preset.</p>` : '';
-  const storeProblem = store.problem ? `<p class="xrb-help field-error" role="alert">${esc(store.problem)}</p>` : '';
+  const note = !chosen && !ownSchema(m) ? `<p class="ds-help">This app's own mapping was deleted. Builds use Default until you change a binding or choose a Run preset.</p>` : '';
+  const storeProblem = store.problem ? `<p class="ds-help field-error" role="alert">${esc(store.problem)}</p>` : '';
   return hands.map(hand => `${head(hand)}${hand === first ? `${note}${storeProblem}` : ''}
     <div data-controller-map-host style="display: contents"></div></div>`).join('');
 }

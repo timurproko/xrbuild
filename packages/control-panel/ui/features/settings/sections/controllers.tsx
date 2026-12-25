@@ -28,7 +28,7 @@ function Controllers({ model }: SectionProps) {
   }, [mountControllers, hand]);
   if (!tabbed) return <div ref={island} className="controller-settings" data-controller-group="" data-react-island=""></div>;
   return (
-    <div className="xrb-stack controller-settings-tabs">
+    <div className="ds-stack controller-settings-tabs">
       <SecondaryTabs label="Controller" idPrefix="controller-hand-tab-" selected={hand!} onSelect={store}
         tabs={hands.map(side => ({ key: side, label: HAND_LABELS[side], panelId: 'controller-hand-panel' }))} />
       <div ref={island} id="controller-hand-panel" role="tabpanel" aria-labelledby={`controller-hand-tab-${hand}`}

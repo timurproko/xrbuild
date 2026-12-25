@@ -25,27 +25,27 @@ function StateBadge({ state }: { state: DependencyState }) {
 }
 
 function InstallButton({ action, label = 'Install', disabled, onInstall }: { action: DependencyInstall; label?: string; disabled?: boolean; onInstall?: DependenciesProps['onInstall'] }) {
-  return <button type="button" className="xrb-setup-install" data-desktop-install={action} data-desktop-size-label={LABELS.missing} disabled={disabled} onClick={() => onInstall?.(action)}><span>{label}</span></button>;
+  return <button type="button" className="ds-setup-install" data-desktop-install={action} data-desktop-size-label={LABELS.missing} disabled={disabled} onClick={() => onInstall?.(action)}><span>{label}</span></button>;
 }
 
 /** The setup checklist: each prerequisite with its state, an Install button where one installer fixes it, and the reason where it cannot be fixed here. */
 export function Dependencies({ rows, disabled, onInstall }: DependenciesProps) {
   return (
-    <ol className="xrb-setup-list">
+    <ol className="ds-setup-list">
       {rows.map(row => {
         if ('group' in row) {
           return (
-            <li key={row.id} className="xrb-setup-group" data-desktop-group={row.group}>
+            <li key={row.id} className="ds-setup-group" data-desktop-group={row.group}>
               <section aria-labelledby="desktop-build-tools-title">
-                <header className="xrb-setup-group-header">
-                  <div className="xrb-setup-heading"><h4 id="desktop-build-tools-title">{row.title}</h4>{row.installLabel ? <InstallButton action={row.group} label={row.installLabel} disabled={disabled} onInstall={onInstall} /> : null}</div>
-                  {row.diagnostics.map(detail => <p key={detail} className="xrb-help">{detail}</p>)}
+                <header className="ds-setup-group-header">
+                  <div className="ds-setup-heading"><h4 id="desktop-build-tools-title">{row.title}</h4>{row.installLabel ? <InstallButton action={row.group} label={row.installLabel} disabled={disabled} onInstall={onInstall} /> : null}</div>
+                  {row.diagnostics.map(detail => <p key={detail} className="ds-help">{detail}</p>)}
                 </header>
-                <ul className="xrb-setup-checks">
+                <ul className="ds-setup-checks">
                   {row.steps.map(step => (
-                    <li key={step.id} className="xrb-setup-step" data-desktop-step={step.id}>
-                      <div className="xrb-setup-main"><span className="xrb-setup-label">{step.label}</span></div>
-                      <div className="xrb-setup-state"><StateBadge state={known(step.state)} /></div>
+                    <li key={step.id} className="ds-setup-step" data-desktop-step={step.id}>
+                      <div className="ds-setup-main"><span className="ds-setup-label">{step.label}</span></div>
+                      <div className="ds-setup-state"><StateBadge state={known(step.state)} /></div>
                     </li>
                   ))}
                 </ul>
@@ -55,13 +55,13 @@ export function Dependencies({ rows, disabled, onInstall }: DependenciesProps) {
         }
         const state = known(row.state);
         return (
-          <li key={row.id} className="xrb-setup-step xrb-setup-card" data-desktop-step={row.id}>
-            <header className="xrb-setup-group-header">
-              <div className="xrb-setup-heading">
-                <strong className="xrb-setup-label">{row.label}</strong>
-                <div className="xrb-setup-state">{row.install ? <InstallButton action={row.install} disabled={disabled} onInstall={onInstall} /> : <StateBadge state={state} />}</div>
+          <li key={row.id} className="ds-setup-step ds-setup-card" data-desktop-step={row.id}>
+            <header className="ds-setup-group-header">
+              <div className="ds-setup-heading">
+                <strong className="ds-setup-label">{row.label}</strong>
+                <div className="ds-setup-state">{row.install ? <InstallButton action={row.install} disabled={disabled} onInstall={onInstall} /> : <StateBadge state={state} />}</div>
               </div>
-              {state === 'blocked' || state === 'restart-required' ? <p className="xrb-help">{row.detail}</p> : null}
+              {state === 'blocked' || state === 'restart-required' ? <p className="ds-help">{row.detail}</p> : null}
             </header>
           </li>
         );

@@ -1,4 +1,4 @@
-// xrb-controller-map: both controllers drawn with a colour-coded callout per input slot, each holding a menu of the
+// ds-controller-map: both controllers drawn with a colour-coded callout per input slot, each holding a menu of the
 // choices that fit that slot. The slots and the slot logic are the runtime's CONTROLLER_SLOTS, slotValue and setSlotValue,
 // served from the runtime (/sdk/controller-schemas.js), so nothing here repeats the list of inputs or actions.
 import { useEffect, useLayoutEffect, useMemo, useRef } from 'react';
@@ -62,10 +62,10 @@ function Callout({ slot, bindings, actions, readOnly, appId }: { slot: Slot; bin
   const reserved = slot.kind === 'reserved';
   const value = reserved ? 'reserved' : slotValue(bindings, slot) as string;
   const name = `${slot.hand}.${slot.id}`;
-  const label = <span className="xrb-controller-label"><span className="xrb-controller-dot" aria-hidden="true" />{slot.label}</span>;
+  const label = <span className="ds-controller-label"><span className="ds-controller-dot" aria-hidden="true" />{slot.label}</span>;
   let menu;
   if (reserved) {
-    menu = <div className="dropdown xrb-controller-menu" data-options="reserved" data-raw="1" data-labels={JSON.stringify({ reserved: 'Reserved by the system' })}>
+    menu = <div className="dropdown ds-controller-menu" data-options="reserved" data-raw="1" data-labels={JSON.stringify({ reserved: 'Reserved by the system' })}>
       <input type="hidden" defaultValue="reserved" /><button type="button" className="dropdown-btn" aria-haspopup="listbox" aria-expanded="false" aria-label="Right system button" disabled />
     </div>;
   } else {
@@ -74,13 +74,13 @@ function Callout({ slot, bindings, actions, readOnly, appId }: { slot: Slot; bin
     // Reattach the dropdown after a form redraw without giving the binding a name that submits with the manifest.
     const identity = appId == null ? undefined : `controller-binding:${encodeURIComponent(appId)}:${name}`;
     const marked = Object.keys(model.marks).length > 0;
-    menu = <div className="dropdown xrb-controller-menu" data-options={model.values.join('|')} data-raw="1" data-labels={JSON.stringify(model.labels)}
+    menu = <div className="dropdown ds-controller-menu" data-options={model.values.join('|')} data-raw="1" data-labels={JSON.stringify(model.labels)}
       data-groups={model.own || model.groups[value] ? JSON.stringify(model.groups) : undefined} data-marks={marked ? JSON.stringify(model.marks) : undefined} data-details={marked ? JSON.stringify(model.details) : undefined}>
       <SlotInput value={value} id={identity} name={name} />
       <button type="button" className="dropdown-btn" aria-haspopup="listbox" aria-expanded="false" aria-label={aria} disabled={readOnly} />
     </div>;
   }
-  return <div className="xrb-controller-callout" data-slot={name} data-group={group} data-reserved={reserved ? '' : undefined}><Field label={label} as="div">{menu}</Field></div>;
+  return <div className="ds-controller-callout" data-slot={name} data-group={group} data-reserved={reserved ? '' : undefined}><Field label={label} as="div">{menu}</Field></div>;
 }
 
 /** Keeps each input colour together, then follows drawing height within the group. */
@@ -95,10 +95,10 @@ function Half({ hand, slots, bindings, actions, readOnly, showHeading, fieldGrid
   // The art is a fixed drawing: made once per hand so a redraw never rewrites it and drops the highlight set on its inputs.
   const art = useMemo(() => controllerArtSvg(hand) as string, [hand]);
   return (
-    <section className={`xrb-controller-half${fieldGrid ? ' settings-grid' : ''}`} data-hand={hand} aria-label={`${title} controller`}>
-      {showHeading ? <h3 className="xrb-section-label">{title} controller</h3> : null}
-      <div className="xrb-controller-callouts">{orderedSlots(hand, slots).map(slot => <Callout key={`${slot.hand}.${slot.id}`} slot={slot} bindings={bindings} actions={actions} readOnly={readOnly} appId={appId} />)}</div>
-      <div className="xrb-controller-figure" dangerouslySetInnerHTML={{ __html: art }} />
+    <section className={`ds-controller-half${fieldGrid ? ' settings-grid' : ''}`} data-hand={hand} aria-label={`${title} controller`}>
+      {showHeading ? <h3 className="ds-section-label">{title} controller</h3> : null}
+      <div className="ds-controller-callouts">{orderedSlots(hand, slots).map(slot => <Callout key={`${slot.hand}.${slot.id}`} slot={slot} bindings={bindings} actions={actions} readOnly={readOnly} appId={appId} />)}</div>
+      <div className="ds-controller-figure" dangerouslySetInnerHTML={{ __html: art }} />
     </section>
   );
 }
@@ -115,7 +115,7 @@ export function ControllerMap({ slots = CONTROLLER_SLOTS as Slot[], bindings, ac
   useEffect(() => {
     const root = map.current!;
     let hoverKey: string | null = null, focusKey: string | null = null, pressed: { key: string; open: boolean } | null = null;
-    const ownerOf = (key: string) => root.querySelector<HTMLElement>(`.xrb-controller-callout[data-slot="${key}"] .dropdown`);
+    const ownerOf = (key: string) => root.querySelector<HTMLElement>(`.ds-controller-callout[data-slot="${key}"] .dropdown`);
     const highlight = () => {
       const opened = root.querySelector<HTMLElement>('.dropdown-btn[aria-expanded="true"]')?.closest<HTMLElement>('[data-slot]')?.dataset.slot;
       for (const el of root.querySelectorAll('.is-active')) el.classList.remove('is-active');
@@ -129,7 +129,7 @@ export function ControllerMap({ slots = CONTROLLER_SLOTS as Slot[], bindings, ac
     };
     // Capture before the shared document-level outside handler can close the current menu.
     const pointer = (event: Event) => {
-      const input = (event.target as Element).closest?.<HTMLElement>('.xrb-controller-art [data-input]');
+      const input = (event.target as Element).closest?.<HTMLElement>('.ds-controller-art [data-input]');
       pressed = input && root.contains(input) ? { key: input.dataset.input!, open: ownerOf(input.dataset.input!)?.querySelector('.dropdown-btn')?.getAttribute('aria-expanded') === 'true' } : null;
     };
     const over = (event: Event) => {
@@ -145,7 +145,7 @@ export function ControllerMap({ slots = CONTROLLER_SLOTS as Slot[], bindings, ac
       }
     };
     const click = (event: Event) => {
-      const input = (event.target as Element).closest?.<HTMLElement>('.xrb-controller-art [data-input]');
+      const input = (event.target as Element).closest?.<HTMLElement>('.ds-controller-art [data-input]');
       if (!input) return;
       const owner = ownerOf(input.dataset.input!), button = owner?.querySelector<HTMLButtonElement>('.dropdown-btn');
       const down = pressed as { key: string; open: boolean } | null, wasOpen = down && down.key === input.dataset.input ? down.open : button?.getAttribute('aria-expanded') === 'true';
@@ -157,7 +157,7 @@ export function ControllerMap({ slots = CONTROLLER_SLOTS as Slot[], bindings, ac
       }
     };
     const change = (event: Event) => {
-      const field = (event.target as Element).closest?.<HTMLInputElement>('.xrb-controller-menu input[data-slot-input]');
+      const field = (event.target as Element).closest?.<HTMLInputElement>('.ds-controller-menu input[data-slot-input]');
       const slot = field && latest.current.slots.find(s => `${s.hand}.${s.id}` === field.dataset.slotInput);
       if (slot) latest.current.onChange?.(slot, field.value);
     };
@@ -190,7 +190,7 @@ export function ControllerMap({ slots = CONTROLLER_SLOTS as Slot[], bindings, ac
     return () => observer.disconnect();
   });
   return (
-    <div ref={map} className={`xrb-controller-map${readOnly ? ' is-read-only' : ''}`}>
+    <div ref={map} className={`ds-controller-map${readOnly ? ' is-read-only' : ''}`}>
       {(hand ? [hand] : HANDS).map(side => <Half key={side} hand={side} slots={slots} bindings={bindings} actions={actions} readOnly={readOnly} showHeading={showHeading} fieldGrid={fieldGrid} appId={appId} />)}
     </div>
   );

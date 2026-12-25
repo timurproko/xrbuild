@@ -69,9 +69,9 @@ export function useNameEditor({ anchorLeft, alignText, onFinish }: Pick<NameEdit
 
 export function NameEditor({ value, label, maxLength = 100, placeholder, inputClassName, type, anchorLeft, alignText = true, rowStyle, attributes, onFinish }: NameEditorProps) {
   const editor = useNameEditor({ anchorLeft, alignText, onFinish });
-  return <span ref={editor.row} className="xrb-name-editor" style={rowStyle} {...editor.rowProps}>
+  return <span ref={editor.row} className="ds-name-editor" style={rowStyle} {...editor.rowProps}>
     <input ref={editor.input} type="text" className={inputClassName} defaultValue={value} maxLength={maxLength} placeholder={placeholder} data-name-input="" aria-label={label} style={type} {...attributes?.input} />
-    <span className="xrb-name-editor-actions" {...editor.actionsProps}>
+    <span className="ds-name-editor-actions" {...editor.actionsProps}>
       <IconButton icon="check" data-no-tooltip="" data-name-apply="" {...attributes?.apply} label={`Apply ${label.toLowerCase()}`} onClick={() => editor.finish(true)} />
       <IconButton icon="close" data-no-tooltip="" data-name-cancel="" {...attributes?.cancel} label={`Cancel ${label.toLowerCase()}`} onClick={() => editor.finish(false)} />
     </span>

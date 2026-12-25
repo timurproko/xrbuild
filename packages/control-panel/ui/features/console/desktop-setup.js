@@ -55,11 +55,11 @@ export async function desktopSetupBeforeRebuild(origin, {progress, onJob, onChec
 
   const work = new Promise(resolve => {
     const dialog = doc.createElement('dialog');
-    dialog.className = 'xrb-dialog xrb-progress-dialog xrb-rebuild-dialog';
+    dialog.className = 'ds-dialog ds-progress-dialog ds-rebuild-dialog';
     dialog.dataset.desktopSetup = '';
     dialog.setAttribute('aria-labelledby', 'desktop-setup-title');
     dialog.setAttribute('aria-describedby', 'desktop-setup-message');
-    dialog.innerHTML = `<div class="xrb-stack"><div data-setup-header></div><div data-desktop-steps></div><p class="xrb-help field-error" data-desktop-error role="alert" hidden></p><div class="row xrb-dialog-actions"><span class="spacer"></span><button type="button" class="action-button" data-desktop-close data-away-safe>Close</button><button type="button" class="action-button primary" data-desktop-build>${action === 'Update' ? 'Update' : 'Rebuild'}</button></div></div>`;
+    dialog.innerHTML = `<div class="ds-stack"><div data-setup-header></div><div data-desktop-steps></div><p class="ds-help field-error" data-desktop-error role="alert" hidden></p><div class="row ds-dialog-actions"><span class="spacer"></span><button type="button" class="action-button" data-desktop-close data-away-safe>Close</button><button type="button" class="action-button primary" data-desktop-build>${action === 'Update' ? 'Update' : 'Rebuild'}</button></div></div>`;
     const header = dialog.querySelector('[data-setup-header]');
     // The header is a React root of its own inside the checklist's stack; it takes no box of its own in the layout.
     header.style.display = 'contents';

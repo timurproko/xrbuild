@@ -42,7 +42,7 @@ export function mountPresetMenu(slot, { load, mutate, reset, onSelected = async 
   };
   const draw = () => drawMenu(view());
   drawMenu({ classPrefix, name: initialName, content: 'none', presets: [], selected: '', custom: false, withActions: customValues, editing: null, context: null });
-  const button = slot.querySelector('[data-presets-button]'), menu = slot.querySelector('.xrb-preset-menu'), context = slot.querySelector('.xrb-preset-context');
+  const button = slot.querySelector('[data-presets-button]'), menu = slot.querySelector('.ds-preset-menu'), context = slot.querySelector('.ds-preset-context');
   let reading = null, readSequence = 0;
   let state = null, shown = null, editing = null, contextId = null, busy = false, disposed = false, dragging = null, destination = null, suppressClick = false, origin = null, saveDialog = null;
   const isCustom = () => customValues && !!state && !state.presets.some(p => p.id === state.selected);
@@ -53,7 +53,7 @@ export function mountPresetMenu(slot, { load, mutate, reset, onSelected = async 
     if (!state) return;
     if (!isCustom()) origin = state.selected; else if (origin && !state.presets.some(p => p.id === origin)) origin = null;
     const custom = isCustom();
-    button.classList.toggle('xrb-presets-custom', custom);
+    button.classList.toggle('ds-presets-custom', custom);
     const text = typeof label === 'function' ? label() : label;
     menu.setAttribute('aria-label', text);
     if (!button.disabled) { button.setAttribute('aria-label', custom ? `${text}: custom values` : text); button.dataset.tooltip = custom ? 'Custom values' : text; }
@@ -201,7 +201,7 @@ export function mountPresetMenu(slot, { load, mutate, reset, onSelected = async 
     if (busy || disposed || !state) return;
     saveDialog?.remove();
     const dialog = saveDialog = doc.createElement('dialog');
-    dialog.className = `xrb-dialog xrb-preset-save ${classPrefix}-preset-save`;
+    dialog.className = `ds-dialog ds-preset-save ${classPrefix}-preset-save`;
     const title = 'Save preset', opened = state, targets = state.presets.filter(p => !readOnly(p.id)), start = isCustom() ? origin : state.selected;
     dialog.setAttribute('aria-label', title);
     const disposeForm = drawPresetSave(dialog, { title, targets: targets.map(p => ({ id: p.id, name: p.name })), start: targets.some(p => p.id === start) ? start : null, maxName });

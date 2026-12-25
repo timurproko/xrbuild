@@ -18,12 +18,12 @@ export interface ScreenMenuView {
 }
 
 function Label({ name, size }: { name: string; size?: string }) {
-  return <span className="xrb-screen-text"><span className="xrb-screen-name">{name}</span>{size ? <span className="xrb-screen-size">{size}</span> : null}</span>;
+  return <span className="ds-screen-text"><span className="ds-screen-name">{name}</span>{size ? <span className="ds-screen-size">{size}</span> : null}</span>;
 }
 
 function View(view: ScreenMenuView) {
   return (
-    <ContextMenu label="Fullscreen display" className="xrb-fullscreen-screens" at={view.at} host={view.host} onClose={view.onClose}>
+    <ContextMenu label="Fullscreen display" className="ds-fullscreen-screens" at={view.at} host={view.host} onClose={view.onClose}>
       {view.message ? <MenuItem disabled>{view.message}</MenuItem> : <>
         {view.choices!.map(choice => <MenuItem key={choice.key} checked={choice.checked} data-screen-key={choice.key} onClick={() => view.onChoose(choice.key)}><Label name={choice.name} size={choice.size} /></MenuItem>)}
         {view.keepPanel ? <>
