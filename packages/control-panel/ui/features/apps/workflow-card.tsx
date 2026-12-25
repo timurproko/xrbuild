@@ -67,11 +67,14 @@ function HeadsetStatus() {
   );
 }
 
-/** How the Quest is reached, beside the other Run options: over Wi-Fi when checked, else over the cable. */
+/**
+ * How the Quest is reached: over Wi-Fi when checked, else over the cable. It comes before the other Run options, so Dev
+ * server keeps its place at the row's end when the platform changes.
+ */
 function HeadsetWifi() {
   const { connection } = useHeadset();
   return (
-    <TogglePill compact id="act-wifi" checked={connection === 'wifi'} onChange={event => setHeadsetConnection(event.currentTarget.checked ? 'wifi' : 'cable')}>WiFi</TogglePill>
+    <TogglePill compact id="act-wifi" tooltip="Reach the Quest over Wi-Fi. Uncheck to use the USB cable." checked={connection === 'wifi'} onChange={event => setHeadsetConnection(event.currentTarget.checked ? 'wifi' : 'cable')}>WiFi</TogglePill>
   );
 }
 
@@ -310,8 +313,8 @@ function WorkflowCard({ hostRoot }: { hostRoot: () => HTMLElement | null }) {
             {model.platform ? <PlatformField platform={model.platform} actions={actions} headset={headset} /> : null}
             {model.toggles.length || headset ? (
               <div className="settings-tools"><span className="display-options">
-                {model.toggles.map(toggle => <Toggle key={toggle.id} toggle={toggle} actions={actions} />)}
                 {headset ? <HeadsetWifi /> : null}
+                {model.toggles.map(toggle => <Toggle key={toggle.id} toggle={toggle} actions={actions} />)}
               </span></div>
             ) : null}
           </Flex>

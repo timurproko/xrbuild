@@ -29,6 +29,7 @@ const SHOWN = `(() => ({
 const STATION_BUILD = { tabs: ['Run', 'Publish', 'Build'], platforms: ['Desktop', 'Station (chosen)', 'Headset'], embedded: true, title: 'Launcher2027', version: '0.1.6', builds: 2,
   settings: 'launcher:host:station', locked: false };
 const BUILD_WAIT = `[document.querySelector('#act-package')?.disabled ?? null, document.querySelector('[data-services-wait]')?.dataset.tooltip ?? null]`;
+const HINT = `[...document.querySelectorAll('.xrb-tooltip')].find(tip => tip.matches(':popover-open'))?.textContent ?? null`;
 
 test('the app card keeps its platforms, package fields, Builds and Publish while plugin services reload or wait for a rebuild', { skip: !process.env.XRB_TEST_BROWSER, timeout: 180000 }, async t => {
   const f = await componentSettingsFixture(t);
@@ -53,8 +54,18 @@ test('the app card keeps its platforms, package fields, Builds and Publish while
     assert.equal(zipped.status, 0, String(zipped.stderr));
   }
 
-  await withBrowser(async ({ evaluate, navigate }) => {
+  await withBrowser(async ({ evaluate, navigate, send }) => {
     const until = async (expr: string, message = expr) => { for (let i = 0; i < 200; i++) { if (await evaluate(expr)) return; await sleep(50); } assert.fail(`${message}\n${await evaluate(`document.querySelector('#detail')?.innerText ?? ''`)}`); };
+    // What the pointer over the disabled Build reads: the reason once, not behind the button's accessible name.
+    const buildHint = async () => {
+      const at = await evaluate(`(() => { const box = document.querySelector('#act-package').getBoundingClientRect(); return { x: box.left + box.width / 2, y: box.top + box.height / 2 }; })()`);
+      await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: at.x, y: at.y });
+      await until(`${HINT} !== null`, 'a hint shows over Build');
+      const hint = await evaluate(HINT);
+      await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 1, y: 1 });
+      await until(`${HINT} === null`, 'the hint leaves with the pointer');
+      return hint;
+    };
     const surface = async (name: 'publish' | 'build') => {
       await evaluate(`document.querySelector('[data-surface="${name}"]').click()`);
       await until(`document.querySelector('[data-surface="${name}"]')?.getAttribute('aria-selected') === 'true'`, `${name} is shown`);
@@ -87,6 +98,7 @@ test('the app card keeps its platforms, package fields, Builds and Publish while
     await until(`${BUILD_WAIT}[1] === 'Refreshing'`, 'Build waits while the services reload');
     assert.deepEqual(await evaluate(SHOWN), STATION_BUILD, 'Build while the services reload');
     assert.equal(await evaluate(`document.querySelector('#act-package').disabled`), true);
+    assert.equal(await buildHint(), 'Refreshing');
     held.resolve(); await reload;
     panel.discoverPluginServices = discover;
 
@@ -100,6 +112,7 @@ test('the app card keeps its platforms, package fields, Builds and Publish while
     rebuildNeeded(); announce();
     await until(`${BUILD_WAIT}[1] === 'Build is available after the rebuild.'`, 'Build waits for the rebuild');
     assert.deepEqual(await evaluate(SHOWN), STATION_BUILD, 'Build while a rebuild is pending');
+    assert.equal(await buildHint(), 'Build is available after the rebuild.');
     await surface('publish');
     await until(`!!document.querySelector('#act-publish')`, 'Publish keeps its form');
     assert.deepEqual(await evaluate(`[document.querySelector('[name="publication.publisher"]')?.value, document.querySelector('[name="publication.slug"]')?.value,

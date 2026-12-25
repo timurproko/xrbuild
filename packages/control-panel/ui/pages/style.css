@@ -147,6 +147,10 @@ body.plugins-page .run-dock, body.plugins-page .stats-dock, body.settings-page .
 .package-history .item.package-out { animation: package-out var(--xrb-duration-slow) cubic-bezier(.4, 0, 1, 1) both; pointer-events: none; }
 @media (prefers-reduced-motion: reduce) { .package-history .item.package-new { animation: none; } .package-history .item.package-out { animation: none; opacity: 0; } }
 .package-history .item .title { font-weight: var(--xrb-font-weight-regular); font-family: var(--font-mono); font-size: var(--xrb-font-size-md); }
+/* The publish notice under Build is a Builds row in the warning tone: as tall as one (a row is as tall as its 28px delete
+   button), its sentence in regular weight and free to wrap. */
+.package-publication-needed .main { display: grid; align-items: center; min-height: 28px; }
+.package-publication-needed .title { font-weight: var(--xrb-font-weight-regular); white-space: normal; }
 /* The builds list's header reads like the Settings card's: uppercase muted title, count badge, chevron at the right edge. */
 .package-history > .collapse-heading { display: flex; align-items: center; gap: var(--xrb-space-8); min-height: 28px; font-size: var(--xrb-font-size-xs); font-weight: var(--xrb-font-weight-semibold); letter-spacing: .08em; text-transform: uppercase; color: var(--xrb-text-secondary); }
 .package-history > .collapse-heading > h2 { display: flex; align-items: center; gap: var(--xrb-space-8); margin: 0; color: inherit; font: inherit; letter-spacing: inherit; text-transform: inherit; }
@@ -501,7 +505,7 @@ dialog.ask .log { max-height: 200px; }
 /* These rules name the Settings and Apps pages' own classes. */
 .empty-note.app-error { color: var(--xrb-error); background: var(--xrb-error-subtle); border-color: var(--xrb-error); }
 /* Headset Run: whether the Quest is connected follows the Headset tab on its line. */
-.platform-line { display: flex; flex-wrap: wrap; align-items: center; gap: var(--xrb-space-field); min-width: 0; }
+.platform-line { display: flex; flex-wrap: wrap; align-items: center; gap: var(--xrb-space-8); min-width: 0; }
 
 /* ---- Settings > Agents: Key storage and provider cards, shaped like a Hands layer card. */
 .agents-section { display: grid; gap: var(--xrb-space-stack); min-width: 0; }

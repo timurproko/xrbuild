@@ -249,7 +249,7 @@ export function syncRebuildToast(p, lockedByRebuild) {
   else if (lockedByRebuild && !state.rebuildToastShown) {
     if (!statusBar.shows('rebuild')) return;
     state.rebuildToastShown = true;
-    toast({ id: 'components-rebuild', tone: 'rebuild', title: 'Rebuild needed', message: 'Publish and Build unlock after the rebuild.', actions: [{ label: 'Rebuild', onClick: () => rebuildHost().catch(report) }] });
+    toast({ id: 'components-rebuild', tone: 'rebuild', title: 'Rebuild needed', message: 'Publish and Build are available after the rebuild.', actions: [{ label: 'Rebuild', onClick: () => rebuildHost().catch(report) }] });
   } else if (p?.manifest && !componentsPending(p) && state.rebuildToastShown) { state.rebuildToastShown = false; closeToast('components-rebuild'); }
 }
 

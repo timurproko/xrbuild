@@ -62,8 +62,8 @@ const models: Record<string, object> = {
   run, build, 'build-error': build, publish, 'publish-warning': publish,
   'locked-run': { ...build, lock: 'run' },
   // A pending rebuild leaves the tab as it was; only Build waits, saying why on hover.
-  'build-rebuild': { ...build, action: { guard: { attribute: 'data-services-wait', tooltip: 'Build is available after the rebuild.', ariaLabel: 'Build unavailable: Build is available after the rebuild.' },
-    button: { id: 'act-package', label: 'Build', disabled: true, ariaLabel: 'Build: Build is available after the rebuild.' } } },
+  'build-rebuild': { ...build, action: { guard: { attribute: 'data-services-wait', tooltip: 'Build is available after the rebuild.', ariaLabel: 'Build is available after the rebuild.' },
+    button: { id: 'act-package', label: 'Build', disabled: true, tooltip: 'Build is available after the rebuild.', ariaLabel: 'Build is available after the rebuild.' } } },
   'build-unpublished': { ...build, toggles: [], showBuilds: false,
     build: { ...buildForm, package: { ...buildForm.package, hint: null, details: { errors: [], publicationText: 'Publish this app before building for Headset.' } } },
     action: { guard: { attribute: 'data-package-publication', tooltip: 'Publish this app before building for Headset.', ariaLabel: 'Build unavailable: Publish this app before building for Headset.' },

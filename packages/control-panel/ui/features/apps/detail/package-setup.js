@@ -17,12 +17,16 @@ import { isHeadset } from './run-overrides.js';
 
 /**
  * An action that needs the plugin services while they are away (loading.js servicesWait): it keeps its name, disabled,
- * and says on hover when it is back. A disabled button gets no hover itself, so the reason is on its group.
+ * and says on hover when it is back. The reason is on the button and on its group: a browser that sends a disabled
+ * button no hover shows the group's, and one that does would otherwise show the button's longer accessible name.
  */
 export function waitingAction(wait, { id, label }) {
-  const reason = wait === 'rebuild' ? `${label} is available after the rebuild.` : 'Refreshing';
-  return { guard: { attribute: 'data-services-wait', tooltip: reason, ariaLabel: `${label} unavailable: ${reason}` },
-    button: { id, label, disabled: true, ariaLabel: `${label}: ${reason}` } };
+  const rebuild = wait === 'rebuild';
+  const reason = rebuild ? `${label} is available after the rebuild.` : 'Refreshing';
+  // The rebuild sentence names its action already.
+  const named = rebuild ? reason : `${label}: ${reason}`;
+  return { guard: { attribute: 'data-services-wait', tooltip: reason, ariaLabel: named },
+    button: { id, label, disabled: true, tooltip: reason, ariaLabel: named } };
 }
 
 /** The Publish tab: its fields and its action, as the model the React card draws. Null for anything but an app. */
