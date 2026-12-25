@@ -50,7 +50,7 @@ export async function createAgents({ workspace, pluginId = 'agents', credentials
 
   const persist = { read: () => data.storage.cloudflare ?? {}, write: facts => { data.storage.cloudflare = facts; return save(); } };
   const thisPc = thisPcStore({ credentials, problem: credentials ? '' : credentialsProblem });
-  const cloudflare = credentials ? cloudflareStore({ credentials, fetch: fetchImpl, persist, values: () => data.storage.values, endpoints, listen, now, timeoutMs, onSignedIn: () => scheduleMove() }) : null;
+  const cloudflare = credentials ? cloudflareStore({ credentials, fetch: fetchImpl, persist, endpoints, listen, now, timeoutMs, onSignedIn: () => scheduleMove() }) : null;
   const stores = [cloudflare ?? unavailableCloudflare(credentialsProblem), thisPc];
   // Reading the saved sign-in starts PowerShell; the plugin must not wait for it to load, so each operation waits instead.
   const booted = (cloudflare?.init() ?? Promise.resolve()).then(() => { if (data.storage.moveFromThisPc) scheduleMove(); });
@@ -192,10 +192,9 @@ export async function createAgents({ workspace, pluginId = 'agents', credentials
     'storage/sign-out': async () => { if (cloudflare && selectedStore() === cloudflare) await cloudflare.signOut(); },
     'storage/update': async ({ values }) => {
       if (!values || typeof values !== 'object') throw new Refusal('Values are required.');
-      for (const [key, value] of Object.entries(values)) {
-        if (key !== 'clientId' || typeof value !== 'string' || value.length > 300) throw new Refusal(`Setting ${key} is not accepted.`);
-        data.storage.values[key] = value.trim();
-      }
+      const accepted = new Set((selectedStore().fields ?? []).map(field => field.key)), entries = Object.entries(values);
+      for (const [key, value] of entries) if (!accepted.has(key) || typeof value !== 'string' || value.length > 300) throw new Refusal(`Setting ${key} is not accepted.`);
+      for (const [key, value] of entries) data.storage.values[key] = value.trim();
       await save();
     },
     'provider/add': async ({ id }) => {

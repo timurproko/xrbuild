@@ -7,7 +7,7 @@ export const STUB = `(() => {
     { id: 'example-ai', label: 'Example AI', group: 'API key', keyPrefix: 'sk-', canImage: true },
   ];
   const model = { storage: { selected: 'cloud-store', options: [{ id: 'cloud-store', label: 'Cloud store', note: 'Encrypted in your Cloud store account' }, { id: 'local', label: 'This PC', note: 'Windows credential store' }],
-    state: 'signed-out', problem: 'Sign in to Cloud store to keep keys there.', signInLabel: 'Sign in to Cloud store' }, providers: [] };
+    state: 'signed-out', signInLabel: 'Sign in to Cloud store' }, providers: [] };
   const ai = { settings: { enabled: false, provider: '', model: '', maxTokens: 2048, callsPerMinute: 10 }, revision: 1 };
   window.__calls = [];
   // A test may seed a saved key before the page loads, to start from a signed-out store that already holds one.

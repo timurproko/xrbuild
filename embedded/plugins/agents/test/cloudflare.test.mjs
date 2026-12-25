@@ -66,11 +66,10 @@ async function setup(t) {
   // The typed key is tested against the provider directly, so the provider's real address is steered to its stand-in.
   const fetchImpl = (url, init) => String(url).startsWith('https://api.openai.com') ? fetch(`${provider.origin}${new URL(url).pathname}`, init)
     : String(url).startsWith('https://api.anthropic.com') ? fetch(`${anthropic.origin}${new URL(url).pathname}`, init) : fetch(url, init);
-  const endpoints = { issuer: cloudflare.origin, apiBase: `${cloudflare.origin}/client/v4`, gatewayBase: `${cloudflare.origin}/v1`, callbackPort: '0' };
+  const endpoints = { issuer: cloudflare.origin, apiBase: `${cloudflare.origin}/client/v4`, gatewayBase: `${cloudflare.origin}/v1`, callbackPort: '0', clientId: 'client-xrb' };
   const service = await createAgents({ workspace, credentials, fetch: fetchImpl, timeoutMs: 5000, endpoints });
   t.after(async () => { await service.close(); await provider.close(); await anthropic.close(); await cloudflare.close(); await fs.rm(workspace, { recursive: true, force: true }); });
   const call = (action, body, method = 'POST') => service.request(action, method, body);
-  await call('storage/update', { values: { clientId: 'client-xrb' } });
   await call('provider/add', { id: 'openai' });
   return { service, call, cloudflare, provider, credentials, gatewayCalls, workspace, fetchImpl, endpoints };
 }

@@ -132,13 +132,15 @@ test('stopping the caller aborts the provider request and frees the service', as
   assert.equal(service.busy(), false);
 });
 
-test('Cloudflare shows why it is unavailable until an OAuth client id is entered, and Add key waits for the store', async t => {
+// Intent: nobody types an OAuth client id; XR Build brings its own, and a build without one says so in one line.
+test('Cloudflare without a built-in OAuth client is unavailable with no client id field, and Add key waits for the store', async t => {
   const { call } = await setup(t);
   const shown = await call('storage/select', { id: 'cloudflare' });
   assert.equal(shown.storage.state, 'unavailable');
-  assert.match(shown.storage.problem, /OAuth client is not set up/);
+  assert.equal(shown.storage.problem, 'Cloudflare sign-in is not set up in this version of XR Build.');
+  assert.equal(shown.storage.fields, undefined, 'there is no client id field to fill in');
   assert.equal(shown.storage.leaving.removesKeys, false, 'the leave answer also works when Cloudflare cannot be used');
-  await assert.rejects(call('key/save', { id: 'openai', key: GOOD_KEY }), /OAuth client is not set up|Sign in to Cloudflare first/);
+  await assert.rejects(call('key/save', { id: 'openai', key: GOOD_KEY }), /not set up in this version|Sign in to Cloudflare first/);
   await assert.rejects(call('storage/sign-in', {}), /not set up/);
 });
 
@@ -179,13 +181,16 @@ test('the catalog offers OpenAI, Anthropic and Gemini and lists each one\'s pict
   assert.deepEqual(shown.providers.find(entry => entry.id === 'gemini').imageModels, []);
 });
 
-test('the only store setting a request can change is the OAuth client id', async t => {
+// Intent: a request cannot steer the sign-in to another issuer, port or OAuth client; those come with XR Build.
+test('no request can change where Cloudflare sign-in goes or which OAuth client it uses', async t => {
   const { call } = await setup(t);
   await call('storage/select', { id: 'cloudflare' });
   await assert.rejects(call('storage/update', { values: { issuer: 'https://evil.example' } }), /not accepted/);
   await assert.rejects(call('storage/update', { values: { callbackPort: '80' } }), /not accepted/);
-  const shown = await call('storage/update', { values: { clientId: 'client-1' } });
-  assert.equal(shown.storage.values.clientId, 'client-1');
+  await assert.rejects(call('storage/update', { values: { clientId: 'client-1' } }), /not accepted/);
+  const shown = await call('state', undefined, 'GET');
+  assert.equal(shown.storage.values, undefined);
+  assert.equal(shown.storage.state, 'unavailable', 'the refused client id did not enable sign-in');
 });
 
 test('a saved key is read from Credential Manager once, not for every call', async t => {

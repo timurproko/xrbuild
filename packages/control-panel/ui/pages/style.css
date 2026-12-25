@@ -517,6 +517,9 @@ dialog.ask .log { max-height: 200px; }
 .agents-layer[data-collapsed] .agents-layer-collapse .card-chevron::after { transform: translateY(1px) rotate(-135deg); }
 .agents-layer-switch { margin: 0; gap: 0; }
 .agents-layer-body { display: grid; gap: var(--xrb-space-stack); min-width: 0; }
+/* An account's or a key's status pill and buttons sit on one line as tall as the dropdown beside them. */
+.agents-status { display: flex; flex-wrap: wrap; align-items: center; gap: var(--xrb-space-8) var(--xrb-space-12); min-height: var(--xrb-select-h); min-width: 0; }
+.agents-status > .state { flex: none; }
 .agents-buttons { display: flex; gap: var(--xrb-space-8); flex-wrap: wrap; }
 .agents-fields { min-width: 0; }
 .agents-key-dialog { width: min(520px, calc(100vw - 32px)); }

@@ -35,7 +35,6 @@ test('Settings > Agents adds a provider and saves a key only once the provider a
     await send('Page.addScriptToEvaluateOnNewDocument', { source: STUB });
     await send('Emulation.setDeviceMetricsOverride', { width: 1000, height: 900, deviceScaleFactor: 1, mobile: false });
     await navigate(`${server.url}settings/`, `!!document.querySelector('[data-agents-section]')`);
-    assert.equal(await evaluate(`!!document.querySelector('[data-agents-empty]')`), true, 'no provider yet');
     assert.equal(await evaluate(`document.querySelector('[data-storage-state]').dataset.storageState`), 'signed-out');
     assert.equal(await evaluate(`!!document.querySelector('.plugin-symbol-emoji.xrb-glyph-detail')`), true, 'the Agents row draws its glyph with detail');
 
@@ -72,6 +71,60 @@ test('Settings > Agents adds a provider and saves a key only once the provider a
     const calls = await evaluate(`window.__calls.filter(c => c.action === 'key/save')`);
     assert.equal(calls.length, 2);
     assert.ok(calls.every((call: { url: string }) => !call.url.includes('sk-')), 'a key travels in a body, never a URL');
+  });
+});
+
+// Intent: the Agents page follows the panel's settings fields - a dropdown one column wide that names each store in a word
+// with its note as the hint below, the account as a status pill beside a normal button, and Add provider one column wide
+// with no empty-state line under it.
+test('Settings > Agents draws one-column fields, notes as hints and the account as a status pill', options, async t => {
+  const server = await fixture(t);
+  await withBrowser(async ({ navigate, evaluate, send }) => {
+    const wait = async (expression: string) => { for (let i = 0; i < 150; i++) { if (await evaluate(expression)) return; await sleep(30); } assert.fail(expression); };
+    await send('Page.addScriptToEvaluateOnNewDocument', { source: STUB });
+    await send('Emulation.setDeviceMetricsOverride', { width: 1000, height: 900, deviceScaleFactor: 1, mobile: false });
+    await navigate(`${server.url}settings/`, `!!document.querySelector('[data-storage-state]')`);
+    const storageField = `document.querySelector('[name="agents-storage"]').closest('.xrb-field-label')`;
+    const account = () => evaluate(`(() => {
+      const row = document.querySelector('[data-storage-state]'), pill = row.querySelector('.state'), field = row.closest('.xrb-field-label');
+      return { pill: pill.textContent.trim(), tone: pill.classList.contains('ok') ? 'ok' : pill.classList.contains('neutral') ? 'neutral' : [...pill.classList].join(' '),
+        buttons: [...row.querySelectorAll('button')].map(b => ({ text: b.textContent.trim(), width: b.getBoundingClientRect().width })),
+        hints: [...field.querySelectorAll(':scope > .xrb-help')].map(h => h.textContent.trim()) };
+    })()`);
+    const layout = await evaluate(`(() => {
+      const field = ${storageField}, grid = field.parentElement.getBoundingClientRect().width;
+      return { grid, storage: field.getBoundingClientRect().width, button: field.querySelector('.dropdown-btn').textContent.trim(),
+        hints: [...field.querySelectorAll(':scope > .xrb-help')].map(h => h.textContent.trim()),
+        add: document.querySelector('[name="agents-add"]').closest('.dropdown').getBoundingClientRect().width,
+        text: document.querySelector('[data-agents-section]').textContent };
+    })()`);
+    assert.ok(layout.storage <= layout.grid / 2, `Store keys in is one column wide (${layout.storage} of ${layout.grid})`);
+    assert.equal(layout.button, 'Cloud store', 'the closed dropdown shows the store\'s name only');
+    assert.deepEqual(layout.hints, ['Encrypted in your Cloud store account.'], 'the store\'s note is the hint under the dropdown');
+    assert.ok(layout.add <= layout.grid / 2, `Add provider is one column wide (${layout.add} of ${layout.grid})`);
+    assert.equal(layout.text.includes('No providers yet'), false, 'no empty-state line under Add provider');
+    const signedOut = await account();
+    assert.deepEqual([signedOut.pill, signedOut.tone, signedOut.hints], ['Not signed in', 'neutral', []]);
+    assert.deepEqual(signedOut.buttons.map(b => b.text), ['Sign in to Cloud store']);
+    assert.ok(signedOut.buttons[0].width < layout.grid / 2, 'the sign-in button is a normal button, not a full-width bar');
+
+    await evaluate(`${storageField}.querySelector('.dropdown-btn').click()`);
+    await wait(`document.querySelectorAll('[role=option]').length === 2`);
+    // A label that wraps one letter per line lays its text out on as many lines as it has letters; each text piece is
+    // measured alone because an option's icon and label sit at different heights.
+    const choices = await evaluate(`[...document.querySelectorAll('[role=option]')].map(o => {
+      const walker = document.createTreeWalker(o, NodeFilter.SHOW_TEXT), lines = [];
+      for (let node = walker.nextNode(); node; node = walker.nextNode()) { if (!node.textContent.trim()) continue; const r = document.createRange(); r.selectNodeContents(node);
+        lines.push(new Set([...r.getClientRects()].filter(x => x.width > 0).map(x => Math.round(x.top))).size); }
+      return { text: o.textContent.trim(), lines: Math.max(...lines) }; })`);
+    assert.deepEqual(choices, [{ text: 'Cloud store', lines: 1 }, { text: 'This PC', lines: 1 }], 'the open list names each store on one line, without its note');
+    await evaluate(`${storageField}.querySelector('.dropdown-btn').click()`);
+    await wait(`!document.querySelector('[role=option]')`);
+
+    await evaluate(`[...document.querySelectorAll('[data-agents-storage] button')].find(b => b.textContent.trim() === 'Sign in to Cloud store').click()`);
+    await wait(`document.querySelector('[data-storage-state]').dataset.storageState === 'ready'`);
+    const signedIn = await account();
+    assert.deepEqual([signedIn.pill, signedIn.tone, signedIn.hints, signedIn.buttons.map(b => b.text)], ['Signed in', 'ok', ['owner@example.test'], ['Sign out']]);
   });
 });
 

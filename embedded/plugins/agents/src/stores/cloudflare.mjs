@@ -15,6 +15,8 @@ const ALIAS = 'default';
 export const CLOUDFLARE_DEFAULTS = {
   issuer: 'https://dash.cloudflare.com', apiBase: 'https://api.cloudflare.com/client/v4', gatewayBase: 'https://gateway.ai.cloudflare.com/v1',
   callbackPort: '53682', scope: 'offline_access account-settings.read aig.write aig.run secrets-store.write',
+  // XR Build's own OAuth client, so nobody types a client id. Empty means this build has none and sign-in is unavailable.
+  clientId: '',
 };
 const b64url = buffer => buffer.toString('base64url');
 
@@ -28,13 +30,12 @@ function defaultListen(port, handler) {
 
 /**
  * `persist`: { read(): object, write(object) } for the non-secret facts (account, gateway, secret ids).
- * `values()`: the person's settings for this store (the client id only).
- * `endpoints`: addresses and callback port, a test seam the person cannot set.
+ * `endpoints`: addresses, callback port and client id, a test seam the person cannot set.
  * `onSignedIn()`: runs once a sign-in has finished.
  */
-export function cloudflareStore({ credentials, fetch: fetchImpl, persist, values, endpoints: overrides = {}, onSignedIn = () => {}, listen = defaultListen, now = Date.now, timeoutMs = 5 * 60_000 }) {
+export function cloudflareStore({ credentials, fetch: fetchImpl, persist, endpoints: overrides = {}, onSignedIn = () => {}, listen = defaultListen, now = Date.now, timeoutMs = 5 * 60_000 }) {
   let pending = null, signedIn = false, problem = '', access = null, booting = null, refreshToken = null;
-  const setting = key => String(key === 'clientId' ? values().clientId ?? '' : overrides[key] ?? CLOUDFLARE_DEFAULTS[key] ?? '').trim();
+  const setting = key => String(overrides[key] ?? CLOUDFLARE_DEFAULTS[key] ?? '').trim();
   const secretsToHide = () => [access?.token];
 
   async function endpoints() {
@@ -103,19 +104,19 @@ export function cloudflareStore({ credentials, fetch: fetchImpl, persist, values
 
   return {
     id: 'cloudflare', label: 'Cloudflare', note: 'Keys go into your Cloudflare account\'s Secrets Store, where nobody can read them back. Apps call through your AI Gateway.',
-    fields: [{ key: 'clientId', label: 'OAuth client id', type: 'text', hint: 'The public OAuth client made in your Cloudflare account for XR Build. It needs the authorization_code and refresh_token grant types, so the sign-in lasts.' }],
+    fields: [],
     /** Reads whether a refresh token is already saved, so a restart stays signed in. */
     init() { return booting ??= credentials.get(REFRESH_TARGET).then(token => { signedIn = !!token; refreshToken = token; }, () => {}); },
     describe() {
       const facts = persist.read();
       if (pending) return { state: 'signing-in', signInUrl: pending.url, signInLabel: 'Sign in to Cloudflare' };
       if (signedIn && facts.gatewayId) return { state: 'ready', account: facts.accountName ?? 'Cloudflare account' };
-      if (!setting('clientId')) return { state: 'unavailable', problem: 'The Cloudflare OAuth client is not set up yet. Enter its client id to enable sign-in.', signInLabel: 'Sign in to Cloudflare' };
+      if (!setting('clientId')) return { state: 'unavailable', problem: 'Cloudflare sign-in is not set up in this version of XR Build.', signInLabel: 'Sign in to Cloudflare' };
       return { state: 'signed-out', signInLabel: 'Sign in to Cloudflare', ...(problem ? { problem } : {}) };
     },
 
     async signIn() {
-      if (!setting('clientId')) throw new CallError('The Cloudflare OAuth client is not set up yet.', 409);
+      if (!setting('clientId')) throw new CallError('Cloudflare sign-in is not set up in this version of XR Build.', 409);
       if (pending) return;
       const verifier = b64url(crypto.randomBytes(48)), state = b64url(crypto.randomBytes(16));
       const challenge = b64url(crypto.createHash('sha256').update(verifier).digest());

@@ -1,8 +1,9 @@
 // Settings > Agents: Key storage, the Add provider picker and one card per added provider. Everything the page shows comes
-// from the Agents plugin's state (agents-contract.ts); core names no provider. The pieces are the panel's own patterns: the
-// Hands page's Add layer picker and layer card, the publisher account row, and the shared property renderer for fields.
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { Badge, Button, CollapseButton, IconButton, Select, SelectField, Switch } from '../../../design-system/components/index.ts';
+// from the Agents plugin's state (agents-contract.ts); core names no provider. The pieces are the panel's own patterns:
+// settings fields two to a row with their hint underneath, a status pill with a normal button for an account or a key,
+// the Hands page's Add layer picker and layer card, and the shared property renderer for fields.
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { Badge, Button, CollapseButton, Field, Help, IconButton, Select, SelectField, Switch } from '../../../design-system/components/index.ts';
 import { PropertyField, type Property } from '../../../design-system/composites/index.ts';
 import { confirmPanelAction } from '../../console/panel-extension-confirm.js';
 import type { AgentsAnswer, AgentsFieldDecl, AgentsState, KeyResult, ProviderCatalogEntry, ProviderState } from '../../../../src/agents-contract.ts';
@@ -43,8 +44,15 @@ function Fields({ fields, values, disabled, onCommit }: { fields: AgentsFieldDec
   return <div ref={host} className="settings-card-fields agents-fields">{fields.map(field => <PropertyField key={`${field.key}:${values[field.key] ?? ''}`} property={property(field)} />)}</div>;
 }
 
-function Dot({ tone }: { tone: 'ok' | 'warn' | 'err' | 'idle' }) {
-  return <span className={`xrb-status-dot${tone === 'ok' ? '' : ` ${tone === 'idle' ? 'warn' : tone}`}`} aria-hidden="true" />;
+/** A status pill and its buttons on one line, under the field's label and above its hint, as tall as a dropdown beside it. */
+function StatusField({ label, pill, tone, buttons, hint, error, ...rest }: { label: string; pill: string; tone: 'ok' | 'neutral' | 'err'; buttons: ReactNode; hint?: ReactNode; error?: string } & Record<`data-${string}`, string | undefined>) {
+  return (
+    <Field as="div" label={label}>
+      <span className="agents-status" {...rest}><Badge tone={tone} role="status">{pill}</Badge><span className="agents-buttons">{buttons}</span></span>
+      {typeof hint === 'string' ? <Help>{hint}</Help> : hint}
+      {error ? <Help error role="alert">{error}</Help> : null}
+    </Field>
+  );
 }
 
 
@@ -73,7 +81,7 @@ function ProviderCard({ provider, catalog, state, busy, collapsed, onToggle, run
     if (ok) await run('provider/remove', { id: provider.id }, `remove:${provider.id}`);
   }
   const keyHelp = saved
-    ? (working ? 'Testing…' : `${testedAt(provider.key.testedAt) ? `Tested ${testedAt(provider.key.testedAt)} · ` : ''}${provider.tokensMonth.toLocaleString()} tokens by apps this month`)
+    ? `${testedAt(provider.key.testedAt) ? `Tested ${testedAt(provider.key.testedAt)} · ` : ''}${provider.tokensMonth.toLocaleString()} tokens by apps this month`
     : (!storageReady ? (state.storage.problem || `${state.storage.options.find(option => option.id === state.storage.selected)?.label ?? 'The key store'} is not ready`) : catalog?.keyUrl ? `Create one at ${catalog.keyUrl}` : 'Add a key to use this provider');
   return (
     <section className="agents-layer" data-agents-provider={provider.id} data-collapsed={collapsed ? '' : undefined}>
@@ -86,66 +94,64 @@ function ProviderCard({ provider, catalog, state, busy, collapsed, onToggle, run
       </div>
       {collapsed ? null : <div id={bodyId} className="agents-layer-body">
         {provider.fields?.length ? <Fields fields={provider.fields} values={provider.values ?? {}} disabled={busy === `update:${provider.id}`} onCommit={values => void update({ values })} /> : null}
-        <div className="settings-publisher-access settings-account" data-agents-key={provider.id} data-key-state={provider.key.state}>
-          <span className="settings-account-label">API key</span>
-          <div className="settings-account-row">
-            <div className="settings-account-who" role="status">
-              <Dot tone={saved ? (provider.key.problem ? 'err' : 'ok') : 'idle'} />
-              <span className="settings-account-text"><strong>{saved ? 'Key saved' : 'No key'}</strong><span className="xrb-help">{keyHelp}</span></span>
-            </div>
-            {saved
-              ? <span className="agents-buttons"><Button disabled={working} onClick={() => void run('key/test', { id: provider.id }, `test:${provider.id}`)}>Test</Button><Button onClick={() => askKey(true)}>Replace key</Button></span>
-              : <Button disabled={!storageReady} onClick={() => askKey(false)}>Add key</Button>}
-          </div>
-          {provider.key.problem ? <p className="errors" role="alert">{provider.key.problem}</p> : null}
-        </div>
-        {saved ? <div ref={modelHost} className="settings-card-fields agents-fields">
-          <PropertyField key={`default:${provider.defaultModel}:${provider.models.join()}`} property={models('defaultModel', 'Default model', provider.defaultModel, provider.models, 'Choose a model')} />
-          {provider.canImage
+        <div ref={modelHost} className="settings-card-fields agents-fields">
+          <StatusField label="API key" data-agents-key={provider.id} data-key-state={provider.key.state} pill={saved ? 'Saved' : 'No key'}
+            tone={saved ? (provider.key.problem ? 'err' : 'ok') : 'neutral'} hint={keyHelp} error={provider.key.problem}
+            buttons={saved
+              ? <><Button loading={working} onClick={() => void run('key/test', { id: provider.id }, `test:${provider.id}`)}>Test</Button><Button onClick={() => askKey(true)}>Replace key</Button></>
+              : <Button disabled={!storageReady} onClick={() => askKey(false)}>Add key</Button>} />
+          {saved ? <PropertyField key={`default:${provider.defaultModel}:${provider.models.join()}`} property={models('defaultModel', 'Default model', provider.defaultModel, provider.models, 'Choose a model')} /> : null}
+          {saved && provider.canImage
             ? <PropertyField key={`image:${provider.imageModel}:${provider.models.join()}`} property={imageChoices.length
               ? models('imageModel', 'Image model', provider.imageModel, imageChoices, 'Provider default')
               : { kind: 'text', label: 'Image model', name: 'imageModel', value: provider.imageModel, hint: 'Leave empty for the provider default.' }} />
             : null}
-        </div> : null}
+        </div>
       </div>}
     </section>
   );
 }
 
-function StorageCard({ state, busy, run }: { state: AgentsState; busy: string | null; run(action: string, body: unknown, label: string): Promise<AgentsAnswer | undefined> }) {
-  const { storage } = state, option = storage.options.find(item => item.id === storage.selected);
+type Run = (action: string, body: unknown, label: string) => Promise<AgentsAnswer | undefined>;
+
+/**
+ * The store dropdown with the chosen store's note as its hint and, beside it, the store's account when it has one. Before
+ * the first answer, and while a switch is sent, the dropdown keeps its place and says Refreshing.
+ */
+function StorageFields({ state, busy, run, choose }: { state: AgentsState | null; busy: string | null; run: Run; choose(id: string): void }) {
+  const storage = state?.storage, option = storage?.options.find(item => item.id === storage.selected);
   // A ready account store names its account but no longer offers a sign-in label; a store that keeps keys with no account has nothing to sign out of.
-  const accountStore = !!storage.signInLabel || (storage.state === 'ready' && !!storage.account), signedIn = storage.state === 'ready' && accountStore, signingIn = storage.state === 'signing-in';
-  const tone = storage.state === 'ready' ? 'ok' : storage.state === 'unavailable' ? 'err' : 'warn';
-  const badge = storage.state === 'ready' ? (accountStore ? 'Signed in' : 'Ready') : storage.state === 'signing-in' ? 'Signing in' : storage.state === 'signed-out' ? 'Signed out' : 'Unavailable';
-  const who = storage.state === 'ready'
-    ? <><strong>{storage.account ?? option?.label}</strong><span className="xrb-help">{option?.note}</span></>
-    : signingIn
-      ? <><strong><span className="xrb-spinner xrb-spinner-small" role="status" aria-label="Waiting" /> Finish in your browser…</strong>
-        <span className="xrb-help">{storage.signInUrl ? <>The sign-in page did not open? <a href={storage.signInUrl} target="_blank" rel="noopener noreferrer">Open it again</a></> : option?.note}</span></>
-      : storage.state === 'signed-out'
-        ? <><strong>Not signed in</strong><span className="xrb-help">{storage.problem || option?.note}</span></>
-        : <><strong>Unavailable</strong><span className="xrb-help">{storage.problem || option?.note}</span></>;
+  const accountStore = !!storage && (!!storage.signInLabel || (storage.state === 'ready' && !!storage.account));
+  const signingIn = storage?.state === 'signing-in';
+  const select = (
+    <SelectField label="Store keys in" name="agents-storage" value={storage?.selected ?? ''} options={storage?.options.map(item => item.id) ?? []} raw
+      labels={Object.fromEntries((storage?.options ?? []).map(item => [item.id, item.label]))} hint={option?.note}
+      error={storage && !accountStore && storage.state === 'unavailable' ? storage.problem : undefined}
+      busyLabel={!storage || busy === 'storage/select' ? 'Refreshing' : null} disabled={signingIn}
+      onChange={id => { if (storage && id !== storage.selected) choose(id); }} />
+  );
+  const signedIn = storage?.state === 'ready';
+  const pill = signedIn ? 'Signed in' : signingIn ? 'Signing in' : storage?.state === 'signed-out' ? 'Not signed in' : 'Unavailable';
+  // An account name is shown as written: the hint style would capitalise an address and end it with a full stop.
+  const hint = signedIn ? <span className="xrb-help">{storage?.account}</span>
+    : signingIn ? <span className="xrb-help">Finish in your browser.{storage?.signInUrl ? <> <a href={storage.signInUrl} target="_blank" rel="noopener noreferrer">Open the sign-in page again</a></> : null}</span>
+      : storage?.state === 'unavailable' ? storage.problem : undefined;
   return (
-    <section className="agents-layer" data-agents-storage={storage.selected} data-storage-state={storage.state}>
-      <div className="agents-layer-header"><strong>{option?.label ?? storage.selected}</strong><span className="spacer" /><Badge tone={tone}>{badge}</Badge></div>
-      <div className="agents-layer-body">
-        <div className="settings-publisher-access settings-account">
-          <span className="settings-account-label">{accountStore ? 'Account' : 'Stored in'}</span>
-          <div className="settings-account-row">
-            <div className="settings-account-who" role="status"><Dot tone={tone} /><span className="settings-account-text">{who}</span></div>
-            {accountStore
-              ? signedIn
-                ? <Button disabled={busy === 'storage/sign-out'} onClick={() => void run('storage/sign-out', {}, 'storage/sign-out')}>Sign out</Button>
-                : signingIn
-                  ? <Button onClick={() => void run('storage/sign-out', {}, 'storage/sign-out')}>Cancel</Button>
-                  : <Button variant="primary" disabled={storage.state === 'unavailable' || busy === 'storage/sign-in'} onClick={() => void run('storage/sign-in', {}, 'storage/sign-in')}>{storage.signInLabel ?? 'Sign in'}</Button>
-              : null}
-          </div>
-        </div>
-        {storage.fields?.length ? <Fields fields={storage.fields} values={storage.values ?? {}} onCommit={values => void run('storage/update', { values }, 'storage/update')} /> : null}
+    <>
+      <div className="settings-card-fields agents-fields">
+        {select}
+        {storage && accountStore
+          ? <StatusField label="Account" data-agents-storage={storage.selected} data-storage-state={storage.state} pill={pill} tone={signedIn ? 'ok' : 'neutral'} hint={hint}
+            error={storage.state === 'signed-out' ? storage.problem : undefined}
+            buttons={signedIn
+              ? <Button loading={busy === 'storage/sign-out'} onClick={() => void run('storage/sign-out', {}, 'storage/sign-out')}>Sign out</Button>
+              : signingIn
+                ? <Button onClick={() => void run('storage/sign-out', {}, 'storage/sign-out')}>Cancel</Button>
+                : <Button disabled={storage.state === 'unavailable'} loading={busy === 'storage/sign-in'} onClick={() => void run('storage/sign-in', {}, 'storage/sign-in')}>{storage.signInLabel ?? 'Sign in'}</Button>} />
+          : null}
       </div>
-    </section>
+      {storage?.fields?.length ? <Fields fields={storage.fields} values={storage.values ?? {}} onCommit={values => void run('storage/update', { values }, 'storage/update')} /> : null}
+    </>
   );
 }
 
@@ -192,13 +198,13 @@ export function AgentsSection({ owner, enabled }: { owner: string; enabled: bool
   }
 
   if (!enabled) return <p className="xrb-help">Enable the Agents plugin to add providers.</p>;
-  if (!state) return <p className="xrb-help" role="status">{problem || 'Loading…'}</p>;
-  const added = state.providers.map(provider => provider.id), dialogProvider = state.providers.find(provider => provider.id === dialog?.id);
-  const storageOption = state.storage.options.find(option => option.id === state.storage.selected);
-  const leaving = state.storage.leaving;
+  const catalog = state?.catalog ?? [], providers = state?.providers ?? [];
+  const added = providers.map(provider => provider.id), dialogProvider = providers.find(provider => provider.id === dialog?.id);
+  const storageOption = state?.storage.options.find(option => option.id === state.storage.selected);
   const chooseStorage = async (id: string) => {
+    const leaving = state?.storage.leaving;
     if (leaving?.removesKeys) {
-      const ok = await confirmPanelAction(document, { title: `Switch to ${state.storage.options.find(option => option.id === id)?.label ?? id}?`,
+      const ok = await confirmPanelAction(document, { title: `Switch to ${state?.storage.options.find(option => option.id === id)?.label ?? id}?`,
         message: leaving.message, ok: 'Switch and remove keys', cancel: 'Keep', danger: true });
       if (!ok) return;
     }
@@ -210,19 +216,17 @@ export function AgentsSection({ owner, enabled }: { owner: string; enabled: bool
       <p className="xrb-help">Choose where API keys are kept, then add the AI providers XR Build and your apps may use. Each provider bills the owner of its key.</p>
       {problem ? <p className="errors" role="alert">{problem}</p> : null}
       <h3 className="label agents-group-title">Key storage</h3>
-      <SelectField label="Key storage" name="agents-storage" value={state.storage.selected} options={state.storage.options.map(option => option.id)} raw
-        labels={Object.fromEntries(state.storage.options.map(option => [option.id, option.label]))} details={Object.fromEntries(state.storage.options.map(option => [option.id, option.note]))}
-        disabled={busy === 'storage/select' || signingIn} onChange={id => { if (id !== state.storage.selected) void chooseStorage(id); }} />
-      <StorageCard state={state} busy={busy} run={run} />
-      {state.storage.notice ? <p className="xrb-help" data-agents-notice="">{state.storage.notice}</p> : null}
+      <StorageFields state={state} busy={busy} run={run} choose={id => void chooseStorage(id)} />
+      {state?.storage.notice ? <p className="xrb-help" data-agents-notice="">{state.storage.notice}</p> : null}
       <h3 className="label agents-group-title">Providers</h3>
-      <Select name="agents-add" value="" options={state.catalog.map(entry => entry.id)} labels={Object.fromEntries(state.catalog.map(entry => [entry.id, entry.label]))}
-        groups={Object.fromEntries(state.catalog.map(entry => [entry.id, entry.group]))} checked={added} disabledOptions={added} raw momentary placeholder="Add provider" defaultLabel="Add provider"
-        onChange={id => { if (id && !added.includes(id)) void run('provider/add', { id }, `add:${id}`); }} buttonAttributes={{ 'aria-label': 'Add provider' }} />
-      {state.providers.length ? null : <p className="xrb-help" data-agents-empty="">No providers yet.</p>}
-      {state.providers.map(provider => <ProviderCard key={provider.id} provider={provider} catalog={state.catalog.find(entry => entry.id === provider.id)} state={state} busy={busy}
-        collapsed={collapsed.has(provider.id)} onToggle={() => toggle(provider.id)} run={run} askKey={replace => setDialog({ id: provider.id, replace })} />)}
-      {dialog && dialogProvider ? <KeyDialog provider={dialogProvider} catalog={state.catalog.find(entry => entry.id === dialogProvider.id)} replace={dialog.replace}
+      <div className="settings-card-fields agents-fields">
+        <Select name="agents-add" value="" options={catalog.map(entry => entry.id)} labels={Object.fromEntries(catalog.map(entry => [entry.id, entry.label]))}
+          groups={Object.fromEntries(catalog.map(entry => [entry.id, entry.group]))} checked={added} disabledOptions={added} raw momentary placeholder="Add provider" defaultLabel="Add provider"
+          busyLabel={state ? null : 'Refreshing'} onChange={id => { if (id && !added.includes(id)) void run('provider/add', { id }, `add:${id}`); }} buttonAttributes={{ 'aria-label': 'Add provider' }} />
+      </div>
+      {state ? providers.map(provider => <ProviderCard key={provider.id} provider={provider} catalog={catalog.find(entry => entry.id === provider.id)} state={state} busy={busy}
+        collapsed={collapsed.has(provider.id)} onToggle={() => toggle(provider.id)} run={run} askKey={replace => setDialog({ id: provider.id, replace })} />) : null}
+      {dialog && dialogProvider ? <KeyDialog provider={dialogProvider} catalog={catalog.find(entry => entry.id === dialogProvider.id)} replace={dialog.replace}
         storage={{ label: storageOption?.label ?? 'the key store', note: storageOption?.note ?? '' }}
         submit={key => saveKey(dialogProvider.id, key)} onClose={() => setDialog(null)} /> : null}
     </div>
