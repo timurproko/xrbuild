@@ -6,7 +6,7 @@
 import { useCallback, useLayoutEffect, useRef, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import { resumeAnimations, transitionPanelHeight } from '../../design-system/design-system.js';
-import { Badge, Collapsible, Field, Flex, Help, IconButton, Item, SelectField, Section, Stack, Tabs, tip, type TabModel } from '../../design-system/components/index.ts';
+import { Badge, BusyMark, Collapsible, Field, Flex, Help, IconButton, Item, Segmented, SegmentedButton, SelectField, Section, Stack, Tabs, tip, Toggle as TogglePill, type TabModel } from '../../design-system/components/index.ts';
 import { setHeadsetConnection, useHeadset } from './headset-link.ts';
 import { createRootMount } from '../../shared/mount.tsx';
 import { useStoredFlag } from '../../shared/storage.ts';
@@ -21,10 +21,6 @@ export const workflowStore = panelStore.workflow;
 export const buildsStore = panelStore.builds;
 
 const COLLAPSED = { builds: 'panel.buildsCollapsed', live: 'panel.liveCollapsed' } as const;
-
-function BusyAfter({ label }: { label: string }) {
-  return <span className="xrb-busy-after" role="status"><span className="xrb-spinner xrb-spinner-small" aria-hidden="true" /><span className="xrb-visually-hidden">{label}</span></span>;
-}
 
 /**
  * A field's value is saved as it is edited, so a redraw in place shows the saved one again unless the field is being typed in.
@@ -54,11 +50,9 @@ function TextField({ label, name, value, className, id, disabled, readOnly, titl
 function Toggle({ toggle, actions }: { toggle: ToggleModel; actions: WorkflowActions }) {
   const embed = toggle.id === 'act-embed';
   return (
-    <label className={`toggle xrb-toggle-pill xrb-toggle-pill-compact${toggle.runParam ? ' dev-server-toggle' : ''}`} aria-busy={toggle.busy ? true : undefined}
-      data-tooltip={toggle.tooltip || undefined}>
-      <input type="checkbox" id={toggle.id} data-run-param={toggle.runParam} defaultChecked={toggle.checked} disabled={toggle.disabled}
-        onChange={embed ? event => actions.embed(event.currentTarget) : undefined} /> {toggle.label}
-    </label>
+    <TogglePill compact className={toggle.runParam ? 'dev-server-toggle' : undefined} busy={toggle.busy} tooltip={toggle.tooltip}
+      id={toggle.id} data-run-param={toggle.runParam} defaultChecked={toggle.checked} disabled={toggle.disabled}
+      onChange={embed ? event => actions.embed(event.currentTarget) : undefined}>{toggle.label}</TogglePill>
   );
 }
 
@@ -77,9 +71,7 @@ function HeadsetStatus() {
 function HeadsetWifi() {
   const { connection } = useHeadset();
   return (
-    <label className="toggle xrb-toggle-pill xrb-toggle-pill-compact">
-      <input type="checkbox" id="act-wifi" checked={connection === 'wifi'} onChange={event => setHeadsetConnection(event.currentTarget.checked ? 'wifi' : 'cable')} /> WiFi
-    </label>
+    <TogglePill compact id="act-wifi" checked={connection === 'wifi'} onChange={event => setHeadsetConnection(event.currentTarget.checked ? 'wifi' : 'cable')}>WiFi</TogglePill>
   );
 }
 
@@ -90,7 +82,7 @@ function PlatformField({ platform, actions, headset }: { platform: PlatformModel
       <span className="platform-title">Platform</span>
       <input type="hidden" name="platform-choice" value={platform.selected} readOnly />
       <div className="platform-line">
-      <div ref={wire} className="platform-options xrb-segmented" role="group" aria-label="Platform"
+      <Segmented ref={wire} label="Platform" className="platform-options"
         onClick={event => {
           const button = (event.target as HTMLElement).closest<HTMLButtonElement>('button[data-choice]');
           if (button && !button.disabled && button.dataset.choice !== platform.selected) actions.choosePlatform(button.dataset.choice!);
@@ -98,11 +90,11 @@ function PlatformField({ platform, actions, headset }: { platform: PlatformModel
         {platform.options.map(({ value, label }) => {
           const unavailable = !!platform.warning && value === platform.selected;
           return (
-            <button key={value} type="button" data-choice={value} draggable="true" aria-pressed={value === platform.selected}
-              disabled={unavailable} data-tooltip={unavailable ? platform.warning! : undefined}>{label}</button>
+            <SegmentedButton key={value} data-choice={value} draggable="true" selected={value === platform.selected}
+              disabled={unavailable} data-tooltip={unavailable ? platform.warning! : undefined}>{label}</SegmentedButton>
           );
         })}
-      </div>
+      </Segmented>
       {headset ? <HeadsetStatus /> : null}
       </div>
     </div>
@@ -123,7 +115,7 @@ function ActionRow({ action, actions }: { action: ActionRowModel; actions: Workf
     <button type="button" id={button.id} className="action-button" aria-busy={button.busy ? true : undefined} disabled={button.disabled}
       aria-label={button.ariaLabel} data-tooltip={button.tooltip} onClick={press}>{button.label}</button>
   );
-  const after = spinner ? <BusyAfter label={spinner} /> : null;
+  const after = spinner ? <BusyMark label={spinner} /> : null;
   if (!guard) return <>{control}{after}</>;
   const guardProps = { [guard.attribute]: '', 'data-tooltip': guard.tooltip, role: 'group', tabIndex: 0, 'aria-label': guard.ariaLabel };
   return guard.busyGroup

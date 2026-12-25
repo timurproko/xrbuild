@@ -2,19 +2,29 @@
 // and the panel's scripts read. design-system.js enhancers skip a [data-react-root] subtree (react-root.js), so a
 // primitive draws the finished markup itself. Nothing here may import a store, a feature or a controller
 // (test/design-system-boundary.test.ts).
+export { Alert, type AlertProps } from './alert.tsx';
 export { Badge } from './badge.tsx';
 export { Button, type ButtonProps, type ButtonVariant } from './button.tsx';
 export { Checkbox, Radio } from './check.tsx';
+export { CodeBlock, type CodeBlockProps } from './code-block.tsx';
 export { ColorField } from './color-field.tsx';
 export { CompactFields, packFields, type GridField } from './compact-fields.tsx';
+export { Disclosure, type DisclosureProps } from './disclosure.tsx';
 export { Field } from './field.tsx';
+export { FilterChip, type FilterChipProps } from './filter-chip.tsx';
 export { Glyph } from './glyph.tsx';
 export { Icon, IconButton, type IconButtonProps } from './icon.tsx';
+export { Log, LogEntry, type LogEntryProps } from './log.tsx';
+export { Media, type MediaProps } from './media.tsx';
 export { Input, type InputProps } from './input.tsx';
 export { NumberInput, NumberSlider, Slider, type NumberInputProps, type NumberSliderProps, type SliderProps } from './number.tsx';
 export { Select, SelectField, type SelectModel } from './select.tsx';
+export { Segmented, SegmentedButton, type SegmentedButtonProps, type SegmentedProps } from './segmented.tsx';
 export { Separator } from './separator.tsx';
+export { BusyMark, Spinner, type SpinnerProps } from './spinner.tsx';
+export { Stat, type StatProps } from './stat.tsx';
 export { Swatch, type SwatchProps } from './swatch.tsx';
+export { Toggle, type ToggleProps } from './toggle.tsx';
 export { Switch, type SwitchProps, type SwitchSides } from './switch.tsx';
 export { Card, CardHeading, CollapseButton, Collapsible, type CardProps, type CollapseButtonProps, type CollapsibleProps } from './card.tsx';
 export { Item, type ItemProps } from './item.tsx';

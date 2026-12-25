@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { Button, Icon, IconButton, join, type Attrs, type XrbIconName } from '../components/index.ts';
+import { Button, Checkbox, CodeBlock, Icon, join, Spinner, type Attrs, type XrbIconName } from '../components/index.ts';
 import { iconSvg } from '../design-system.js';
 import { DialogClose } from './dialog.tsx';
 import { useAutoclose, type AutocloseStorage } from './use-autoclose.ts';
@@ -32,7 +32,7 @@ export function ProgressStatus({ as: Tag = 'div', className, state, icon, muted,
         // The stylesheet sizes and colours a fixed icon as a direct child svg of the status icon, so it is drawn without an Icon wrapper.
         ? <span {...(iconAttributes as object)} className={join('xrb-progress-status-icon', muted && 'xrb-progress-status-icon--muted')} aria-hidden="true" dangerouslySetInnerHTML={{ __html: iconSvg(icon) }} />
         : <span {...(iconAttributes as object)} className="xrb-progress-status-icon" data-state={state} aria-hidden="true">
-          <span className="xrb-spinner xrb-spinner-accent xrb-progress-running"></span>
+          <Spinner accent className="xrb-progress-running" />
           <Icon name="check-circle" className="xrb-progress-check" />
           <Icon name="error-circle" className="xrb-progress-error" />
         </span>}
@@ -74,10 +74,9 @@ export function ProgressDialog({ parts, state = 'running', title, message, outpu
     <ProgressStatus state={state} iconAttributes={parts.status} title={title} titleAttributes={parts.title} message={message} messageAttributes={parts.message} messageRole="status">
       <DialogClose attributes={{ ...parts.close, 'data-tooltip': closeTooltip }} />
     </ProgressStatus>
-    <div className="xrb-copy-block"><IconButton icon="copy" className="xrb-copy-action" label="Copy job log" {...(parts.copy as object)} />
-      <pre className="log" aria-label={outputLabel} {...(parts.output as object)}>{output}</pre></div>
+    <CodeBlock variant="log" aria-label={outputLabel} {...(parts.output as object)} copy={{ label: 'Copy job log', ...(parts.copy as object) }}>{output}</CodeBlock>
     <div className={join('row ask-buttons', state === 'running' && 'is-building')} {...(parts.actions as object)}>
-      <label className="toggle"><input type="checkbox" {...(parts.autoclose as object)} checked={autoclose.checked} onChange={autoclose.onChange} /> Autoclose on finish</label>
+      <Checkbox label="Autoclose on finish" {...(parts.autoclose as object)} checked={autoclose.checked} onChange={autoclose.onChange} />
       <span className="spacer"></span>
       <Button className="action-button" disabled hidden={state !== 'running'} {...(parts.cancel as object)}>Cancel</Button>
       <Button className="action-button" hidden={!retry} {...(parts.retry as object)}>Retry</Button>

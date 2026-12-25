@@ -1,5 +1,5 @@
 import { drawInto } from '../../shared/draw.tsx';
-import { Glyph } from '../../design-system/components/index.ts';
+import { Glyph, Spinner } from '../../design-system/components/index.ts';
 import { DialogHeader } from '../../design-system/composites/index.ts';
 
 export type HandsAdjustIcon = { icon?: string | null; glyph?: string | null };
@@ -12,6 +12,6 @@ export function drawHandsAdjustFrame(dialog: HTMLElement, { icon, presetLabel }:
       <div className="hands-adjust-heading"><h3 id="hands-adjust-title">Hands</h3><p className="muted" data-hands-adjust-preset="">{presetLabel}</p></div>
       <span className="xrb-dialog-presets hands-adjust-presets"></span>
     </DialogHeader>
-    <div className="hands-adjust-body is-loading"><div id="hands-adjust-root"></div><span className="xrb-spinner xrb-spinner-accent hands-adjust-spinner" role="status" aria-label="Loading"></span></div>
+    <div className="hands-adjust-body is-loading"><div id="hands-adjust-root"></div><Spinner accent label="Loading" className="hands-adjust-spinner" /></div>
   </>);
 }
