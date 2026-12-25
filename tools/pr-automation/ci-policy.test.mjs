@@ -321,6 +321,20 @@ test('the embedded suite is selected by every path that selects the Node suite, 
   assert.match(job('node'), /pnpm check:types/);
 });
 
+// Intent: the native compiler fixture's first panel page in the Embedded job loads within its readiness limit. With its
+// scratch at the ProgramData fallback on the OS drive it did not, and the failure left no browser report to read.
+test('the embedded fixture step keeps its scratch on the runner temp drive and uploads its browser failure reports', () => {
+  const steps = job('embedded').split('\n      - ');
+  const fixtures = steps.find(step => step.includes('test/native-build.fixture.ts'));
+  assert.ok(fixtures, 'the embedded job runs the native compiler fixture');
+  assert.match(fixtures, /^          XRB_TEST_ROOT: \$\{\{ runner\.temp \}\}\/[\w-]+$/m);
+  const reports = fixtures.match(/^          XRB_TEST_BROWSER_FAILURE_DIR: (.+)$/m)?.[1];
+  assert.ok(reports, 'the fixture step writes browser failure reports');
+  const upload = steps.find(step => step.includes('actions/upload-artifact@') && step.includes(`path: ${reports}\n`));
+  assert.ok(upload, `an upload step keeps ${reports}`);
+  assert.match(upload, /^        if: failure\(\)$/m);
+});
+
 test('only a scheduled default-branch failure automatically enters nightly triage, through the shared reusable workflow', () => {
   assert.match(triage, /github\.event\.workflow_run\.event == 'schedule' && github\.event\.workflow_run\.head_branch == github\.event\.repository\.default_branch/);
   assert.match(triage, /workflows: \[CI\]/);
