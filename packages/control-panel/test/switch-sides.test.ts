@@ -42,7 +42,7 @@ test('the shared switch names both positions on its sides, mirrored when its on 
   assert.doesNotMatch(css, /\.xrb-switch-side[^{]*\{[^}]*font-weight: [5-9]00/);
   assert.match(read('../ui/design-system/DESIGN-SYSTEM.md'), /switchWithSides\(inputHtml, \{ off, on, reversed \}\)/);
   assert.match(read('../ui/design-system/DESIGN-SYSTEM.md'), /regular\s+weight and muted, in one fixed style/);
-  assert.match(read('../ui/gallery/components.html'), /id="example-switch-sides-reversed"/);
+  assert.match(read('../ui/gallery/pages/switch.tsx'), /reversed: true/);
 });
 
 test('Desktop and Browser label Camera and store a positive Perspective', () => {

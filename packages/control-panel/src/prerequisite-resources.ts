@@ -265,7 +265,9 @@ export const AUDITED_SETUP_RESOURCES = Object.freeze({
   // .xrb-preset-grip classes, and the existing --xrb-space-4, --xrb-space-8, --xrb-radius-md, --xrb-text-secondary (2),
   // --xrb-font-size-sm, --xrb-font-weight-semibold, --xrb-surface-subtle (2), --xrb-text-primary (3) and --xrb-surface-raised
   // tokens). No visible text, imports or URLs; setup draws no secondary tabs or preset menu.
-  'design-system.css': ['7e7cda3d550823c722151b9c2a7f8d58bd3fb3493a8407606268c6141e927801', 2758, '990a6057fe123494ac627441ccd836e301a643ada643378393e53e47597bae8d'],
+  // Re-pinned (design component library): design-system.css adds the compact sidebar list rules and drops the rules of five unused
+  // patterns (on top of the secondary tabs above: 2758 -> 2733 markers, --xrb-* custom properties and .xrb-* classes only); no visible text, imports or URLs.
+  'design-system.css': ['23f3704951807cb819e4d59a563127c4e2d5d0fd0e30ec3e22699d780d4d9446', 2733, '157143ffe43ac703bb1ae51c0ff7a8a41c84f836dc8886b3d48569268c1cceed'],
   // Settings tab alignment, drag cursors and the first Application heading change only panel rules. Setup has neither card;
   // the two added markers are the existing .xrb-tab-dragging class (89 -> 91), with no visible text, imports or URLs added.
   // The App slider row uses three columns only when a unit readout follows the slider, which drops its number-width minimum.

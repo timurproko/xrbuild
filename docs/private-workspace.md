@@ -68,9 +68,9 @@ never leave it.
   roots for managed host/plugin builds. Browsing never installs tools. Active setup excludes other jobs/native runs
   and panel quit/restart, preserves failures/foreign locks, and never requests an automatic reboot.
   Core Theme (System/Light/Dark) is immediate browser-local appearance, not a workspace/runtime preference.
-  `/design` provides a Main shared-component catalog and isolated workflow cases with mocked-only installs/builds;
-  old gallery links redirect. Same-origin previews share Theme. Its standard XR Build Design header/menu includes
-  explicit shared Restart/Rebuild handlers (case frames remain mocked) and is exposed in app navigation
+  `/design` is a component library, one page per shared component or block, with mocked-only installs/builds;
+  old `?case=` links open the nearest page. Same-origin previews share Theme. Its standard XR Build Design header/menu includes
+  explicit shared Restart/Rebuild handlers (fixture frames remain mocked) and is exposed in app navigation
   only for Dev/repository launch mode, directly after Settings before the maintenance divider, never inferred from browser query or
   workspace preferences. Registered tools discover the same navigation metadata; managed documents replace stale
   build-time return-address tags with the serving panel origin. Managed tool aliases are bounded, reserved/collision-checked
