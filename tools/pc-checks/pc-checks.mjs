@@ -1761,7 +1761,7 @@ async function showFiles(files, { stopped = false } = {}) {
   if (process.env.XRB_PC_CHECKS_UNATTENDED === '1' || process.platform !== 'win32') return;
   if (stopped && interactive()) {
     const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
-    try { await rl.question('Press Enter to open the folder with this file. '); } finally { rl.close(); }
+    try { await rl.question('\nPress Enter to open the folder with this file. '); } finally { rl.close(); }
   }
   spawn('explorer.exe', [`/select,"${files[0]}"`], { detached: true, stdio: 'ignore', windowsVerbatimArguments: true }).unref();
 }
