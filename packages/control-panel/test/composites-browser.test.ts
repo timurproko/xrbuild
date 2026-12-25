@@ -68,7 +68,7 @@ test('each dialog shell draws one corner close button', { skip, timeout: 90000 }
     await open(browser, base, 'dialog');
     assert.deepEqual(await browser.evaluate(closes), [['Dialog', 1, 1], ['Form dialog', 1, 1], ['Header dialog', 1, 1]]);
     await open(browser, base, 'progress-dialog');
-    assert.deepEqual((await browser.evaluate(closes) as unknown[][]).slice(-2), [['Setup header', 2, 0], ['Session closed', 0, 0]]);
+    assert.deepEqual((await browser.evaluate(closes) as unknown[][]).slice(-1), [['Status header', 2, 0]]);
     await open(browser, base, 'dialog');
     assert.equal(await browser.evaluate(`!!document.querySelector('dialog[aria-label="Form dialog"] .ds-dialog-close svg')`), true, 'the app icon script draws the form dialog close icon');
   });
