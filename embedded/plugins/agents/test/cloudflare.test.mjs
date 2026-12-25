@@ -14,16 +14,17 @@ const REFRESH = 'refresh-token-DISTINCT-9d41';
 
 /** Records the authorize URL's challenge so the token step can verify the verifier against it. */
 async function cloudflareServer(gatewayHits) {
-  const seen = { challenge: null, grants: [], order: [], failConfig: false, failSecretsFor: '', failDelete: false };
+  const seen = { challenge: null, scope: '', grants: [], order: [], failConfig: false, failSecretsFor: '', failDelete: false };
   const server = await serve((request, _req, res) => {
     const url = new URL(request.path, 'http://x'), form = request.headers['content-type']?.includes('x-www-form') ? new URLSearchParams(request.raw) : null;
     if (url.pathname === '/.well-known/openid-configuration') return json(res, 200, { authorization_endpoint: `${server.origin}/oauth2/auth`, token_endpoint: `${server.origin}/oauth2/token` });
+    if (url.pathname === '/oauth2/auth') { seen.scope = url.searchParams.get('scope') ?? ''; return json(res, 204, {}); }
     if (url.pathname === '/oauth2/token') {
       seen.grants.push(Object.fromEntries(form));
       if (form.get('grant_type') === 'authorization_code') {
         const challenge = crypto.createHash('sha256').update(form.get('code_verifier')).digest('base64url');
         if (challenge !== seen.challenge || form.get('code') !== 'code-1') return json(res, 400, { error: 'invalid_grant' });
-        return json(res, 200, { access_token: 'access-token-1', refresh_token: REFRESH, expires_in: 3600 });
+        return json(res, 200, { access_token: 'access-token-1', ...(seen.scope.split(' ').includes('offline_access') ? { refresh_token: REFRESH } : {}), expires_in: 3600 });
       }
       return json(res, 200, { access_token: 'access-token-2', expires_in: 3600 });
     }
@@ -75,6 +76,7 @@ async function signIn({ call }, code = 'code-1') {
   const started = await call('storage/sign-in', {});
   assert.equal(started.storage.state, 'signing-in');
   const url = new URL(started.storage.signInUrl);
+  await fetch(url);
   const redirect = new URL(url.searchParams.get('redirect_uri'));
   redirect.searchParams.set('code', code); redirect.searchParams.set('state', url.searchParams.get('state'));
   return { url, finish: async () => { await fetch(redirect); for (let i = 0; i < 100; i++) { const now = await call('state', undefined, 'GET'); if (now.storage.state !== 'signing-in' && !now.storage.moving && !/move to Cloudflare once you sign in/.test(now.storage.notice ?? '')) return now; await new Promise(r => setTimeout(r, 20)); } throw new Error('sign-in never finished'); } };
@@ -108,12 +110,20 @@ test('a callback with the wrong state is refused and the sign-in stays pending',
   await context.call('storage/sign-out', {});
 });
 
-// Cloudflare's live check refused `offline_access` for the OAuth client and the sign-in only said it did not complete.
-test('the authorization request asks for no offline_access scope, and a refusal from Cloudflare says why', async t => {
+// Cloudflare issues a refresh token only for an offline_access request; without one the sign-in lapses within the hour and at every restart.
+test('the authorization request asks for offline_access, so a refresh token is kept', async t => {
+  const context = await setup(t);
+  const { url, finish } = await signIn(context);
+  assert.ok(url.searchParams.get('scope').split(' ').includes('offline_access'));
+  context.cloudflare.seen.challenge = url.searchParams.get('code_challenge');
+  await finish();
+  assert.equal(context.credentials.map.get('xr-build/agents/cloudflare-refresh-token'), REFRESH);
+});
+
+test('a refusal from Cloudflare at sign-in says why', async t => {
   const context = await setup(t);
   const started = await context.call('storage/sign-in', {});
   const url = new URL(started.storage.signInUrl);
-  assert.equal(url.searchParams.get('scope'), 'account-settings.read aig.write aig.run secrets-store.write');
   const redirect = new URL(url.searchParams.get('redirect_uri'));
   redirect.searchParams.set('error', 'invalid_scope'); redirect.searchParams.set('error_description', "The OAuth 2.0 Client is not allowed to request scope 'x'."); redirect.searchParams.set('state', url.searchParams.get('state'));
   await fetch(redirect);

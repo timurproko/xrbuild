@@ -14,7 +14,7 @@ const REFRESH_TARGET = 'xr-build/agents/cloudflare-refresh-token';
 const ALIAS = 'default';
 export const CLOUDFLARE_DEFAULTS = {
   issuer: 'https://dash.cloudflare.com', apiBase: 'https://api.cloudflare.com/client/v4', gatewayBase: 'https://gateway.ai.cloudflare.com/v1',
-  callbackPort: '53682', scope: 'account-settings.read aig.write aig.run secrets-store.write',
+  callbackPort: '53682', scope: 'offline_access account-settings.read aig.write aig.run secrets-store.write',
 };
 const b64url = buffer => buffer.toString('base64url');
 
@@ -103,7 +103,7 @@ export function cloudflareStore({ credentials, fetch: fetchImpl, persist, values
 
   return {
     id: 'cloudflare', label: 'Cloudflare', note: 'Keys go into your Cloudflare account\'s Secrets Store, where nobody can read them back. Apps call through your AI Gateway.',
-    fields: [{ key: 'clientId', label: 'OAuth client id', type: 'text', hint: 'The public OAuth client made in your Cloudflare account for XR Build.' }],
+    fields: [{ key: 'clientId', label: 'OAuth client id', type: 'text', hint: 'The public OAuth client made in your Cloudflare account for XR Build. It needs the authorization_code and refresh_token grant types, so the sign-in lasts.' }],
     /** Reads whether a refresh token is already saved, so a restart stays signed in. */
     init() { return booting ??= credentials.get(REFRESH_TARGET).then(token => { signedIn = !!token; refreshToken = token; }, () => {}); },
     describe() {

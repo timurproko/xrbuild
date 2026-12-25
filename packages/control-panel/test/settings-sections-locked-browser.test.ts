@@ -99,7 +99,7 @@ test('a tab locked until rebuild shows the same Settings sections as unlocked', 
       assert.deepEqual(lockedPublish, lockedRun, 'locked Publish shows the sections Run shows');
       const lockedMessage = `locked Build sections on ${buildChoice}${forgetPlugins ? ', without a service cache' : ''}`;
       // Until the plugin list answers, Build keeps its saved Headset with no sections; once it answers without Headset, Build falls back to Desktop.
-      if (unknownHeadset) assert.ok([UNKNOWN_TABS, ['ai'], STATION_TABS].some(tabs => JSON.stringify(tabs) === JSON.stringify(lockedBuild)), `${lockedMessage}: ${lockedBuild}`);
+      if (unknownHeadset) assert.ok([UNKNOWN_TABS, STATION_TABS].some(tabs => JSON.stringify(tabs) === JSON.stringify(lockedBuild)), `${lockedMessage}: ${lockedBuild}`);
       else assert.deepEqual(lockedBuild, build, lockedMessage);
     }
 
