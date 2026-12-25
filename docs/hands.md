@@ -63,9 +63,9 @@ own share, from the frame's hand sample to the host's copy of that frame, and 8 
 150 ms). On a PC with a 3D display and the browser's 60 Hz timer that is about 69 ms: 5 ms of drawing, about 22 ms until the
 browser painted the frame and about 33 ms until the vblank. The late-pose window above (where the look-ahead starts to
 fade, where it stops and its 150 ms ceiling), the fade of a coasting hand and the glide all move later by the lead beyond
-8 ms, so they still act at the same page times. With the Smoothing layer on, which predicts in place of the SDK, the
+8 ms, so they still act at the same page times. With the Smoothing layer on, the
 sample time it predicts to already includes the lead: in a replay at a 69 ms lead, a hand at 1 m/s tracked at 60, 30 or 26 fps with
-poses 25, 40 or 61 ms late is drawn within 2 mm of where it is when the frame lights the panel, as with Smoothing off.
+poses 25, 40 or 61 ms late is drawn within 2 mm of where it is when the frame lights the panel.
 Until the host has measured 8 frames, and in a browser or with an older
 host, the app's `displayLatencyMs` (8 ms by default) is used. A WebXR headset predicts its own hands and eyes. A 3D
 display's eye poses are predicted to the same time (see [debug.md](debug.md#display-lead)).

@@ -8,5 +8,5 @@ Each hand carries constant-velocity estimators for the palm origin, the palm rot
 
 ## Risks
 
-- A resting fingertip reads 0.056 mm above the no-layer path, because the estimated rate of a resting finger is noise that look-ahead carries to the draw. Fading it held back real finger motion by 31 to 47 mm, so the gap is kept.
-- The two-hand capture call sits about 5 percent over the 2 ms allowance, as on the default branch; the cost is in the shared bone-length learner.
+- A resting fingertip reads 0.056 mm above the no-layer path (0.369 against 0.313 mm). Most of the gap is the look-ahead: a resting finger's estimated rate is mostly noise, and carrying it to the draw adds 0.043 mm (0.326 mm at Prediction 0). Fading the look-ahead by speed closed the gap only at a price: from 2 to 5 rad/s it reached 0.338 mm with angle jumps up from 9 to 14, from 3 to 6 rad/s it reached 0.313 mm with a curling finger trailing 9 to 14 mm and 14 jumps, and a quadratic fade to 24 rad/s reached 0.247 mm with a curl trailing 31 to 47 mm. None was kept, and the gap is accepted.
+- The two-hand capture call has a P99 of 2.4 to 2.8 ms against the 2 ms allowance, above the default branch's 2.0 to 2.3 ms in back-to-back runs. The cost is in the shared bone-length learner, which a separate change cuts.

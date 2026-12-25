@@ -93,10 +93,6 @@ the rig's still jitter is 0.326 mm, 0.013 mm above the SDK's 0.313 mm; the look-
 recording's still jitter is 0.638 mm, under the SDK's 0.773 mm. The price is lag: the rig's is 0.8 mm above the old
 engine's, and the replay's lag margin under the shipped page filter plus 1 mm is 0.2 and 1.0 mm.
 
-The Smoothing column was measured again once the stage passed a tracker score a little over 1 to the layer as 1. Before,
-the rig recording's scores of up to 1.04 latched the layer off for 325 of its 3,403 tracked frames, which then showed the
-raw skeleton; the touch recording has no such score.
-
 Smoothing no longer straightens the fingers, so its sideways fraction is the provider's. Before version 2 the engine's
 default hinge cost about 1.3 mm of display error at a 30 ms lead (7.13 mm against 5.81 mm, both measured before scores
 over 1 reached the layer as 1) and brought sideways bend to 0.4 %; that work now belongs to Constraints, which also acts
@@ -133,22 +129,23 @@ The plan set numeric targets before the engine existed. Five are not met (the co
 `packages/sdk/test/hand-correction-cost.ts` times the stage's whole capture call (Smoothing, then Constraints for each hand) and
 whole draw call, because the 2 ms allowance is charged per call across every hand and shared with Constraints. An
 overrun drops that frame to the raw skeleton and resets the filter, and three in a row latch Smoothing off. On the rig
-recording (5,615 frames, the one hand repeated under a second id for two hands, this PC, Node 24):
+recording (5,615 frames, the one hand repeated under a second id for two hands, this PC, Node 24), two back-to-back runs of this
+change and of the default branch, alternating, at a processor load of about 10 % before the first (`cost-head-*.json`,
+`cost-default-branch-*.json`):
 
 | Call | Hands | Mean | P95 | P99 | Max |
 | --- | --- | --- | --- | --- | --- |
-| Capture | 1 | 0.30 ms | 0.82 ms | 1.17 ms | 1.88 ms |
-| Capture | 2 | 0.62 ms | 1.82 ms | 2.17 ms | 2.82 ms |
-| Draw | 1 | 0.06 ms | 0.16 ms | 0.24 ms | 0.84 ms |
-| Draw | 2 | 0.11 ms | 0.34 ms | 0.39 ms | 0.93 ms |
+| Capture | 1 | 0.35 to 0.36 ms | 1.08 to 1.19 ms | 1.27 to 1.39 ms | 1.75 to 2.12 ms |
+| Capture | 2 | 0.72 to 0.79 ms | 2.17 to 2.29 ms | 2.42 to 2.83 ms | 3.04 to 3.53 ms |
+| Draw | 1 | 0.07 ms | 0.21 to 0.23 ms | 0.25 to 0.29 ms | 0.72 to 1.12 ms |
+| Draw | 2 | 0.13 to 0.15 ms | 0.37 to 0.43 ms | 0.43 to 0.58 ms | 1.08 to 1.11 ms |
 
-A two-hand capture call exceeds the 2 ms allowance in about one frame in a hundred on this PC, and its mean is above the
-plan's 0.1 ms per hand target. The same script on the branch before this change gives 0.58 ms mean, 1.78 P95 and 2.09
-ms P99 for two hands, so the estimator adds about 5 %: the time goes to the shared bone-length learner
-(`hand-bone-lengths.ts`, a median over a 64-sample window for each of twenty bones on every frame) and to the vector
-helpers, not to the new estimators. Cutting it means changing that shared learner, which this change does not do; it is
-filed as a follow-up. The allowance and its failure latch are unchanged.
-The script ran again on the merged tree, with no score clamp in it, at a busier moment and read higher (0.74 ms mean, 2.83 ms P99 for two hands). The numbers in the table are from the quieter run, and a comparison with the branch before needs both runs back to back.
+A two-hand capture call exceeds the 2 ms allowance in more than one frame in twenty on this PC (the default branch's P99 is at the allowance), and its mean is above the
+plan's 0.1 ms per hand target. The default branch's two runs give 0.57 to 0.62 ms mean, 1.73 to 1.92 P95 and 1.97 to 2.29 ms
+P99 for two hands, so the estimator adds 0.1 to 0.2 ms to a two-hand capture call and its P99 sits above the default
+branch's: the time goes to the shared bone-length learner (`hand-bone-lengths.ts`, a median over a 64-sample window for
+each of twenty bones on every frame) and to the vector helpers. Cutting it means changing that shared learner, which this
+change does not do; it is filed as a follow-up. The allowance and its failure latch are unchanged.
 
 ## Constraints: measured results
 
