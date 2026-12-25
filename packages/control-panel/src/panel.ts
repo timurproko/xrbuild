@@ -1467,9 +1467,12 @@ export class Panel {
     return { queued: true };
   }
 
-  /** Runs a queued Update once nothing holds the host; a refusal keeps it queued for the next idle moment. */
+  /**
+   * Runs a queued Update once nothing holds the host; a refusal keeps it queued for the next idle moment. Quit and
+   * shutdown stop the app themselves after cancelling jobs: that stop must not start an Update the closing panel drops.
+   */
   private startQueuedUpdate(): void {
-    if (!this.updateQueued || this.appHoldsHost() || this.restartPending) return;
+    if (!this.updateQueued || this.appHoldsHost() || this.restartPending || this.quitPending || this.disposing) return;
     try { this.startUpdateJob(); this.setUpdateQueued(false); }
     catch (error) {
       // A job or setting write that is still ending refuses this moment; nothing else signals when it clears.

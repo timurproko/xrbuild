@@ -38,7 +38,7 @@ const closedState = `(()=>{const d=document.querySelector('[data-xrb-session-clo
   open:!!d?.open, title:d?.querySelector('h3')?.textContent, message:d?.querySelector('[data-xrb-session-closed-message]')?.textContent,
   buttons:d?[...d.querySelectorAll('button')].map(b=>b.textContent):[], spinner:!!d?.querySelector('.xrb-progress-spinner'), icon:!!d?.querySelector('.xrb-progress-status-icon svg'),
   maintenance:[...bar.querySelectorAll('[data-status-item],[data-status-menu]')].filter(b=>!b.hidden).map(b=>b.dataset.statusItem??b.dataset.statusMenu),
-  closedItem:!!bar.querySelector('[data-status-closed]'), moreUnavailable:bar.querySelector('[data-status-menu]').hidden?null:document.querySelector('.xrb-status-more-menu [role="menuitem"]')?.getAttribute('aria-disabled')}})()`;
+  closedItem:!!bar.querySelector('[data-status-closed]'), moreUnavailable:bar.querySelector('[data-status-menu]').hidden?null:[...document.querySelectorAll('.xrb-status-more-menu [role="menuitem"]')].find(i=>i.textContent.trim()==='Rebuild all')?.getAttribute('aria-disabled')}})()`;
 
 test('button-less address-only Session closed preserves native Escape and automatic recovery', options, async t => {
   const panel = await stoppablePanel(t, 'session-closed');

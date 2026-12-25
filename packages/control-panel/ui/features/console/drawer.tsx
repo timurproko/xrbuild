@@ -78,9 +78,8 @@ function JobCard({ job, handlers }: { job: JobCardView; handlers: ConsoleHandler
         {job.cancel ? <IconButton icon="close" className="job-cancel" data-job-cancel={job.id} label={`Cancel ${job.title}`} tooltip={job.cancel.tooltip} disabled={job.cancel.disabled}
           onClick={event => { event.stopPropagation(); handlers.cancelJob(job.id); }} /> : null}
       </>}
-      note={job.note}
       body={
-        <details open={job.open} data-job={job.id} onToggle={event => handlers.jobToggled(job.id, event.currentTarget.open)}><summary>output</summary>
+        <details open={job.open} data-job={job.id} onToggle={event => handlers.jobToggled(job.id, event.currentTarget.open)}><summary>output{job.note ? <span className="job-time">{job.note}</span> : null}</summary>
           <div className="xrb-copy-block"><IconButton icon="copy" className="xrb-copy-action job-copy" label="Copy job log" onClick={event => handlers.copyJob(event.currentTarget, event.nativeEvent, job.id)} />
             <JobLog text={job.lines} />
           </div>

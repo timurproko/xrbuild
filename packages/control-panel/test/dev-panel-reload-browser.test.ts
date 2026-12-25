@@ -226,3 +226,26 @@ test('the development reload opens no event stream of its own on any panel page'
     }
   });
 });
+
+// XR2-680: a developer panel reloaded every open page on any reported save, so a program touching ui files reloaded it every few seconds.
+test('a touched file with unchanged contents sends no reload and a real edit still does, naming its file in the log', browser, async t => {
+  const { panel, ui } = await developmentPanel(t, 'dev-reload-touch');
+  const logged = t.mock.method(console, 'log');
+  await withBrowser(async ({ navigate, evaluate }) => {
+    await navigate(new URL('/design', panel.url).href, `!!globalThis.xrbPanelReload && !!document.xrbConsole?.events`);
+    await until(evaluate, `document.xrbConsole.events.readyState === 1`);
+    await evaluate(`window.__samePage=true`);
+    const file = path.join(ui, 'gallery/gallery.js'), text = await fs.readFile(file, 'utf8');
+    // Same bytes, new modification time: what a sync tool or a formatter leaves behind.
+    await fs.writeFile(file, text);
+    const later = new Date(Date.now() + 5000);
+    await fs.utimes(file, later, later);
+    await sleep(900);
+    assert.equal(await evaluate('window.__samePage === true'), true, 'a touch did not reload the page');
+    await fs.appendFile(file, `\nglobalThis.__panelAssetVersion='edited';\n`);
+    await until(evaluate, `window.__samePage !== true && window.__panelAssetVersion === 'edited'`, 350);
+  });
+  const reloads = logged.mock.calls.map(call => String(call.arguments[0])).filter(line => line.includes('[panel] development reload:'));
+  assert.equal(reloads.length, 1, 'only the real edit is logged');
+  assert.match(reloads[0], /development reload: gallery\/gallery\.js$/);
+});

@@ -10,6 +10,7 @@ import { fileURLToPath } from 'node:url';
 import pose from '@app/runtime/hand-correction-pose';
 import { HandInput, KP } from '../src/hands.ts';
 import { HandFrameIngress } from '../src/hand-source.ts';
+import { handSampleTarget } from '@app/runtime/display-lead';
 import type { HandsMessage, Vec3 } from '../src/protocol.ts';
 import { readHandsRecording } from './recording.ts';
 
@@ -169,3 +170,53 @@ for (const [passMs, fps] of [[32, 31], [38, 26]]) {
     assert.ok(on.lagMm < off.lagMm + 1, `Smoothing on trails by ${on.lagMm.toFixed(2)} mm, off by ${off.lagMm.toFixed(2)} mm`);
   });
 }
+
+/**
+ * The drawn wrist's jitter while the hand moves, mm RMS: its distance from the mean of the five draws centred on it, over
+ * runs of draws where the hand moves faster than 0.3 m/s. The hand input is sampled at `draw + sampleAheadMs` with
+ * `leadMs` as its display lead: the app's no-layer path (draw time, default lead) or what it did before (the measured
+ * display lead, 69 ms).
+ */
+function movingJitterMm(sampleAheadMs: number, leadMs: number): { draws: number; jitterMm: number } {
+  const poses = trackerPoses(PASS_MS);
+  let draws = 0, sum2 = 0;
+  for (const startS of [0, 10, 20]) {
+    const offset = RECORDING[0].captureTimeMs + startS * 1000, input = new HandInput(), recorded = { i: 0 }, truePath = { i: 0 };
+    input.displayLeadMs = leadMs;
+    let next = 0, seq = 0, run: Vec3[] = [], last: Vec3 | null = null;
+    const flush = () => {
+      for (let i = 2; i < run.length - 2; i++) {
+        const mean = [0, 1, 2].map(k => (run[i - 2][k] + run[i - 1][k] + run[i][k] + run[i + 1][k] + run[i + 2][k]) / 5);
+        sum2 += (run[i][0] - mean[0]) ** 2 + (run[i][1] - mean[1]) ** 2 + (run[i][2] - mean[2]) ** 2;
+        draws++;
+      }
+      run = [];
+    };
+    for (const draw of TIMING.draws) {
+      while (next < poses.length && poses[next].arrival <= draw) {
+        const p = poses[next++], frame = recordedAt(RECORDING, p.image + offset, recorded);
+        input.push({ ...(frame ?? RECORDING[recorded.i]), hands: frame?.hands ?? [], captureTimeMs: p.capture, seq: ++seq }, p.capture, undefined, undefined, p.arrival);
+      }
+      const hand = input.sample(draw + sampleAheadMs).find(h => h.id === HAND_ID);
+      const truth = recordedAt(TRUE_PATH, draw + offset, truePath)?.hands[0].keypoints[KP.WRIST];
+      const wrist = hand && !hand.coasting && truth ? hand.keypoints[KP.WRIST] : null;
+      const speed = wrist && last && truth ? dist(wrist, last) * 60 : 0;
+      if (wrist && speed >= 0.3) run.push(wrist); else flush();
+      last = wrist;
+    }
+    flush();
+  }
+  return { draws, jitterMm: Math.sqrt(sum2 / draws) * 1000 };
+}
+
+// Intent: with no correction layer a running app draws tracked hands like the panel's Hands view, which is smooth: sampled at the
+// draw time with the default lead. Sampled 69 ms further on with the measured lead (before), the extrapolation multiplied
+// the tracker's own pose noise (check 10 wrists: 7.5 mm moving jitter against 2.9 mm on the Hands view path).
+test('with no correction layer the drawn wrist\'s moving jitter stays at the Hands view level, below the measured-lead path', () => {
+  const target = handSampleTarget(0, LEAD_MS, false);
+  const now = movingJitterMm(target.targetMs, target.leadMs), before = movingJitterMm(LEAD_MS, LEAD_MS);
+  console.log(`moving jitter: draw time ${now.jitterMm.toFixed(2)} mm, measured lead ${before.jitterMm.toFixed(2)} mm over ${now.draws} draws`);
+  assert.ok(now.draws > 100, `the recording has fast motion: ${now.draws}`);
+  assert.ok(now.jitterMm < 0.75 * before.jitterMm, `${now.jitterMm.toFixed(2)} mm against ${before.jitterMm.toFixed(2)} mm at the measured lead`);
+  assert.ok(now.jitterMm < 3.5, `${now.jitterMm.toFixed(2)} mm`);
+});

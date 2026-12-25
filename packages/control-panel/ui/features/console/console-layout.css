@@ -22,6 +22,13 @@ body.xrb-console-open :is(.xrb-workspace-layout) .xrb-workspace-sidebar {
   --xrb-sidebar-cap: calc(100dvh - var(--xrb-app-bar-height, var(--top-h)) - var(--xrb-workspace-block-start) - var(--xrb-workspace-block-end) - var(--xrb-bottom-reserve) - var(--xrb-console-h, 320px));
 }
 
+/* The Debug sidebar is a sticky .debug-panel, not a workspace sidebar: its offset counts from the scroller's padding too,
+   so top 0 keeps it level with its closed-drawer position (the header's bottom plus the top gap). */
+body.xrb-console-open .debug-panel {
+  top: 0;
+  max-height: calc(100dvh - var(--xrb-app-bar-height, var(--top-h)) - var(--xrb-workspace-block-start) - var(--xrb-workspace-block-end) - var(--xrb-bottom-reserve) - var(--xrb-console-h, 320px));
+}
+
 /* These rules name the console body's own ids and classes; this sheet loads last, so the empty-note rule wins over style.css's .empty-note.app-error. */
 /* With the console open, a scrolling page gets room to bring its last content up above the drawer. Content that already
    fits above it adds no scroll. Hands keeps its window-sized viewer under the drawer. */
@@ -34,6 +41,9 @@ body.xrb-has-status-bar.xrb-console-open:not(.hands-page) { padding-bottom: calc
 .xrb-console #jobs { max-height: none; overflow: visible; }
 /* An open job output keeps the same space below the log as at its right edge. */
 #jobs .item:has(> .body > details[open]) { padding-bottom: var(--xrb-space-12); }
+/* A job's seconds sit on its output row, right aligned, so the title lines up with the status pill and the row is shorter. */
+#jobs .item details { position: relative; }
+#jobs .item details > summary .job-time { position: absolute; top: 0; right: 0; font-family: var(--font-mono); color: var(--xrb-text-secondary); font-variant-numeric: tabular-nums; }
 .xrb-console #run-debug:empty { display: none; }
 .xrb-console #activity-debug .empty-note { margin: 0; }
 .xrb-console #run-note.app-error { cursor: pointer; }
@@ -48,3 +58,6 @@ body.xrb-has-status-bar.xrb-console-open:not(.hands-page) { padding-bottom: calc
 .xrb-console .empty-note { border: 0; border-radius: 0; background: transparent; }
 .xrb-console .xrb-console-debug-card:has(> #run-debug:empty):not(:has(> #run-warning:not([hidden]))):not(:has(> #run-note:not([hidden]))) { flex: 1 1 auto; }
 .xrb-console .xrb-console-debug-card:has(> #run-debug:empty) > #run-debug-empty { flex: 1 1 auto; }
+/* The publish callout under Build sits in this panel-only sheet, not pages/style.css, which the packaged setup audits byte for byte. */
+.package-publication-needed { display: flex; align-items: center; gap: var(--xrb-space-12); margin-top: var(--xrb-space-12); padding: var(--xrb-space-8) var(--xrb-space-12); border-radius: var(--xrb-radius-lg); background: var(--bg-2); border-left: 3px solid var(--warn); color: var(--fg-2); }
+.package-publication-needed button.ghost { display: inline-block; width: auto; margin-left: auto; white-space: nowrap; }

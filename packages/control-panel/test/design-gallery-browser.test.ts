@@ -420,7 +420,7 @@ test('Design offers the shell menu and status bar, keeps maintenance explicit an
       items.find(item => item.textContent === 'Restart')?.click();
       return result;
     })()`);
-    assert.deepEqual(maintenance, { inline: [], more: ['Rebuild all', 'Restart'] });
+    assert.deepEqual(maintenance, { inline: [], more: ['Restart', 'Rebuild all'] });
     await until(evaluate,`document.querySelector('[data-toast-id="panel-restart-failed"]')?.textContent.includes('Synthetic maintenance refusal')&&!document.querySelector('dialog[open]')`);
     assert.equal(await evaluate(`[...document.querySelectorAll('[data-toast-id="panel-restart-failed"] button')].map(b=>b.textContent).join()`),'Restart,Close');
     const nextMaintenance = await evaluate(`(() => {

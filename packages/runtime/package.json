@@ -14,6 +14,7 @@
     "./recorded-hand-source": "./src/recorded-hand-source.ts",
     "./hand-correction": "./src/hand-correction.ts",
     "./hand-correction-modules": "./src/hand-correction-modules.ts",
+    "./display-lead": "./src/display-lead.ts",
     "./hand-correction-pose": "./src/hand-correction-pose.ts",
     "./hand-constraints": "./src/hand-constraints.ts",
     "./hand-constraints-solver": "./src/hand-constraints-solver.ts",

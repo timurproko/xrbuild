@@ -370,9 +370,19 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
   const uiDir = opts.uiDir ?? path.join(PANEL_DIR, 'ui');
   // Development reload: only the development panel watches its own browser assets and tells open pages what changed.
   let assetWatcher: AssetWatcher | null = null;
+  let developmentRevision: () => string = () => '';
+  let shownRevision = '';
   if (opts.developerMode === true) {
     try {
-      assetWatcher = watchAssets(uiDir, paths => hub.send('assets-changed', { paths }), { log });
+      // A save that leaves every file's bytes as they were (a touch, a formatter writing the same text) is not a change.
+      // The baseline is read once the revision helpers below exist, so the first report compares against the start-up files.
+      assetWatcher = watchAssets(uiDir, paths => {
+        const revision = developmentRevision();
+        if (revision === shownRevision) return;
+        shownRevision = revision;
+        log(`[panel] development reload: ${paths.join(', ')}`);
+        hub.send('assets-changed', { paths });
+      }, { log });
     } catch (e) {
       log(`[panel] development reload unavailable: ${(e as Error).message}`);
     }
@@ -472,6 +482,7 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
   // The files /rev/ serves. Panel extensions load after a page may have started, and their files are not served from /rev/, so
   // counting them here would turn the revision a page was given into a missing one mid-load.
   const servedRevision = () => uiRevision(uiDir, servedOutsideUi(core));
+  if (assetWatcher) { developmentRevision = servedRevision; shownRevision = servedRevision(); }
   // A page loads about 200 files within a moment; walking every file's stamp for each would cost more than the cache saves.
   // A page's document always reads the revision fresh, so only a file edited within this window of its page loading is judged against the older value.
   let recentRevision: { value: string; at: number } | null = null;

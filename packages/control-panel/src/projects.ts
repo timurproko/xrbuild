@@ -373,6 +373,9 @@ export const liveId = (id: string) => id.replace(/^((?:bundled|workspace):)?arch
 
 export class MoveRefused extends Error {}
 
+/** The errors Windows gives a rename while another program has the file, or any file inside the folder, open. */
+export const heldByAnotherProgram = (error: unknown) => ['EPERM', 'EBUSY', 'EACCES'].includes((error as NodeJS.ErrnoException).code ?? '');
+
 const exists = (p: string) => fs.stat(p).then(() => true, () => false);
 
 /** A section folder name: no path or reserved characters, not reserved. Returns the problem or null. */
@@ -411,7 +414,7 @@ export async function moveProject(ws: string, p: Project, to: string): Promise<s
   try { await fs.rename(p.dir, dest); }
   catch (error) {
     // Windows refuses to rename a folder another program holds open; the folder is left where it was.
-    if (!['EPERM', 'EBUSY', 'EACCES'].includes((error as NodeJS.ErrnoException).code ?? '')) throw error;
+    if (!heldByAnotherProgram(error)) throw error;
     throw new MoveRefused(`${path.basename(p.dir)} cannot be moved: another program is using its folder (a dev server, terminal or editor). Close it and try again.`);
   }
   await removeIfEmpty(path.dirname(p.dir));
@@ -478,8 +481,7 @@ export async function retryHeldRename(from: string, to: string, rename: (from: s
   for (let attempt = 0; ; attempt++) {
     try { return await rename(from, to); }
     catch (error) {
-      const code = (error as NodeJS.ErrnoException).code;
-      if (platform !== 'win32' || !['EPERM', 'EACCES', 'EBUSY'].includes(code ?? '') || attempt >= 9) throw error;
+      if (platform !== 'win32' || !heldByAnotherProgram(error) || attempt >= 9) throw error;
       await new Promise((resolve) => setTimeout(resolve, 15 * (attempt + 1)));
     }
   }

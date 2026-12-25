@@ -2784,7 +2784,7 @@ A run SHALL report the same app version the Build tab shows for the selected pla
 
 ### Requirement: Advanced actions in the status bar More menu
 
-The status bar SHALL always show a More button with vertical dots at its far left, followed by the console tabs, with the maintenance chips and labels at its right end. More SHALL open a menu containing Rebuild all and, only when needed, Restart, then a separator and a checkbox per console tab. An unavailable action SHALL be disabled with its reason. The header menu SHALL NOT offer Rebuild all.
+The status bar SHALL always show a More button with vertical dots at its far left, followed by the console tabs, with the maintenance chips and labels at its right end. More SHALL open a menu containing, only when needed, Restart, then a separator, a checkbox per console tab, and last Rebuild all, so Rebuild all stays in the same place as the list of tabs grows. An unavailable action SHALL be disabled with its reason. The header menu SHALL NOT offer Rebuild all.
 
 #### Scenario: Rebuilding everything
 - **WHEN** the person opens More and chooses Rebuild all
@@ -5502,3 +5502,12 @@ The design system SHALL offer secondary tabs for a few views of one section, suc
 #### Scenario: Secondary tabs keep their order
 - **WHEN** the person drags a secondary tab
 - **THEN** the tabs keep the order their owner gave
+
+### Requirement: A section rename the panel cannot make says why
+
+A section rename SHALL rename the section's folder. When another program keeps a file in that folder open after the brief held-rename retry, the panel SHALL refuse the rename with a notice naming the cause and what to close, leave the folder and saved layout unchanged, and show the section under its old name.
+
+#### Scenario: A section folder in use
+
+- **WHEN** a person renames a section while a terminal, editor or dev server keeps a file inside its folder open
+- **THEN** the section keeps its old name and folder, no error dialog opens, and a Not saved notice says another program is using the section folder and to close it
