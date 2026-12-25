@@ -24,7 +24,7 @@ export function hostPaths(repo: string) {
       ...['main.cpp', 'CMakeLists.txt'].map(name => path.join(repo, 'native/mesh-supervisor', name)),
       path.join(repo, 'native/plugin-sdk/include'), path.join(repo, 'native/plugin-sdk/tests'), path.join(repo, 'tools/fetch-deps/deps.lock.json'),
       path.join(repo, 'native/cmake'),
-      ...['acquisition.h', 'acquisition_main.cpp', 'main.cpp', 'supervise.cpp', 'published_frame.h', 'input_registry.cpp', 'CMakeLists.txt', 'tests'].map(name => path.join(repo, 'native/provider-session', name)),
+      ...['acquisition.h', 'acquisition_main.cpp', 'main.cpp', 'supervise.cpp', 'published_frame.h', 'provider_events.h', 'input_registry.cpp', 'CMakeLists.txt', 'tests'].map(name => path.join(repo, 'native/provider-session', name)),
     ]) };
 }
 /** Standalone CLI default; this query does not prepare or start a host. */

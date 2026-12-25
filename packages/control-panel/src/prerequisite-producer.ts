@@ -334,10 +334,11 @@ import { buildPrerequisiteResources } from './prerequisite-resources.ts';
 // Reviewed for whole provider event lines: provider-session/main.cpp writes each @provider event through the new
 // provider_events.h, which builds the line and writes it with one fwrite, so a LOGI line from the transport thread can no
 // longer land inside an event; tests/frame_tests.cpp races a logging thread against event writes. No host source changes.
-// The prerequisite dialog, its capability, consumers, audited setup resources, dependency pins, build recipe and admission
-// checks are unchanged. Restoring these three inputs reproduces the producer fingerprint
-// 33d5f623bfae1a3c32c8fdbf7e464cf8756d66f56fb06d7c50bc6362622fd717 of the review above. No recipe change.
-export const REVIEWED_PREREQUISITE_PRODUCER = 'b4cedc143eaa95406f73c3c5704277479b4d697f5b9517d58df3364333f8e9c9';
+// Recipe change: host-artifacts.ts lists provider_events.h among the provider-session sources, so this fingerprint, the
+// host build key and Rebuild freshness cover it. The prerequisite dialog, its capability, consumers, audited setup resources,
+// dependency pins and admission checks are unchanged. Restoring these four inputs reproduces the producer fingerprint
+// 33d5f623bfae1a3c32c8fdbf7e464cf8756d66f56fb06d7c50bc6362622fd717 of the review above.
+export const REVIEWED_PREREQUISITE_PRODUCER = '869657cd124f6943195d094c26fe240b9f8a841b10142a2a81579bb3f08965f7';
 const recipe = ['packages/control-panel/src/host-build.ts', 'packages/control-panel/src/host-artifacts.ts', 'packages/control-panel/src/portable-native.ts'];
 export async function prerequisiteProducerFingerprint(repo: string): Promise<string> {
   const files: string[] = [];
