@@ -1,5 +1,6 @@
 // One library page: where it sits, what it is for, a tile per variant and how to use it.
 import { Fragment, useEffect, useState } from 'react';
+import { CodeBlock } from '/design-system/components/index.ts';
 import { Frame } from './frame.tsx';
 import type { PageContent, Variant } from './library.ts';
 import type { PageEntry } from './pages.ts';
@@ -33,7 +34,7 @@ export function PageView({ page, content }: { page: PageEntry; content: PageCont
       </section>
       <section className="design-section design-usage" aria-label="Usage">
         <h2 className="xrb-section-label">Usage</h2>
-        <pre className="xrb-code-block design-usage-code"><code>{usage.import}{'\n\n'}{usage.code}</code></pre>
+        <CodeBlock className="design-usage-code"><code>{usage.import}{'\n\n'}{usage.code}</code></CodeBlock>
         <div className="design-usage-live" {...(content.variants[0]?.plain && !usage.live ? {} : { 'data-react-root': '' })}>
           {usage.live ?? content.variants[0]?.node ?? null}
         </div>
