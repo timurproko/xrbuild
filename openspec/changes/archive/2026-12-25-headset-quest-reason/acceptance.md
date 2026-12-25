@@ -3,7 +3,8 @@
 Verdict: accepted only when an authorized human directly merges the containing exact pull-request head after required current-head validation, explicitly asks the active agent to execute that protected exact-head merge while it is currently eligible, or, only when delivery policy permits it and repository auto-merge is enabled, personally enables native auto-merge for the unchanged head and GitHub integrates it after validation succeeds. The native auto-merge route does not apply to pull requests changing `.delivery/repo.json` or the repository skill catalog.
 
 The maintainer integration decision accepts these scenarios:
-- With no adb installed by Headset setup, the Run tab warns under Platform that XR Build needs its own adb and says to install Android platform-tools from Setup on the Build tab.
+- With no adb installed and Headset setup's platform-tools step installable, the Run tab shows Install, a Prerequisite chip and a reason saying XR Build finds a Quest with its own adb under Platform.
+- Install asks to accept the Android SDK license, installs Headset setup's platform-tools step in the setup progress dialog, and the Quest shows without a restart; without the license nothing installs.
 - A Quest that lists as unauthorized shows a warning asking to allow USB debugging, and a cable run is refused with that reason.
 - A Quest that is simply not plugged in shows no warning; the status and the Run tooltip still say to plug it in.
 - With only Headset setup's Android SDK installed, the panel finds the Quest with that SDK's adb; the platform-tools step's adb wins once installed.
@@ -19,7 +20,8 @@ The maintainer integration decision accepts these scenarios:
   "finalizedDate": "2026-12-25",
   "specBaseSha": "aaecf94dd3b9948f4fd434ce7f54d063bcbb3ad4",
   "acceptanceScenarios": [
-    "With no adb installed by Headset setup, the Run tab warns under Platform that XR Build needs its own adb and says to install Android platform-tools from Setup on the Build tab.",
+    "With no adb installed and Headset setup's platform-tools step installable, the Run tab shows Install, a Prerequisite chip and a reason saying XR Build finds a Quest with its own adb under Platform.",
+    "Install asks to accept the Android SDK license, installs Headset setup's platform-tools step in the setup progress dialog, and the Quest shows without a restart; without the license nothing installs.",
     "A Quest that lists as unauthorized shows a warning asking to allow USB debugging, and a cable run is refused with that reason.",
     "A Quest that is simply not plugged in shows no warning; the status and the Run tooltip still say to plug it in.",
     "With only Headset setup's Android SDK installed, the panel finds the Quest with that SDK's adb; the platform-tools step's adb wins once installed."
