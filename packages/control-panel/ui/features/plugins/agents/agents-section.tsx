@@ -80,9 +80,11 @@ function ProviderCard({ provider, catalog, state, busy, collapsed, onToggle, run
     const ok = await confirmPanelAction(document, { title: `Remove ${provider.label}?`, message: `Its saved key is deleted from ${state.storage.options.find(option => option.id === state.storage.selected)?.label ?? 'the key store'}, and apps set to ${provider.label} stop getting answers.`, ok: 'Remove', danger: true });
     if (ok) await run('provider/remove', { id: provider.id }, `remove:${provider.id}`);
   }
-  const keyHelp = saved
+  const keyHelp: ReactNode = saved
     ? `${testedAt(provider.key.testedAt) ? `Tested ${testedAt(provider.key.testedAt)} · ` : ''}${provider.tokensMonth.toLocaleString()} tokens by apps this month`
-    : (!storageReady ? (state.storage.problem || `${state.storage.options.find(option => option.id === state.storage.selected)?.label ?? 'The key store'} is not ready`) : catalog?.keyUrl ? `Create one at ${catalog.keyUrl}` : 'Add a key to use this provider');
+    : !storageReady ? (state.storage.problem || `${state.storage.options.find(option => option.id === state.storage.selected)?.label ?? 'The key store'} is not ready`)
+      // An address is shown as written: the hint style would end it with a full stop that a copy picks up.
+      : catalog?.keyUrl ? <span className="xrb-help">Create one at {catalog.keyUrl}</span> : 'Add a key to use this provider';
   return (
     <section className="agents-layer" data-agents-provider={provider.id} data-collapsed={collapsed ? '' : undefined}>
       <div className="agents-layer-header">
