@@ -163,10 +163,11 @@ export async function withBrowser(run: (browser: BrowserSession) => Promise<void
       await send('Page.navigate', { url });
       observed?.replied();
       if (navigation) navigation.phase = 'wait for readiness';
-      // A page whose script renders its content (Hands mounts React into an empty #hands-app) has no [data-page-pending]
-      // element until its modules run; only the body's data-page-shell-pending marks that static shell. A ready expression
-      // read there finds none of the page's elements and can throw, which fails at once instead of being read again.
-      const settled = loading ? 'true' : "!document.body?.hasAttribute('data-page-shell-pending') && !document.querySelector('[data-page-pending]')";
+      // A ready expression read before the page has drawn finds none of its elements and can throw, which fails at once
+      // instead of being read again. Two windows have no [data-page-pending] element: while the parser waits on a script
+      // in the head there is no body at all, and a page whose script renders its content (Hands mounts React into an
+      // empty #hands-app) is a static shell, marked only by the body's data-page-shell-pending, until its modules run.
+      const settled = loading ? 'true' : "!!document.body && !document.body.hasAttribute('data-page-shell-pending') && !document.querySelector('[data-page-pending]')";
       for (let i = 0; i < 100; i++) {
         // Only truthiness is read. A ready expression may end on an element, and an element React renders carries
         // its fiber, whose cycles make Chrome refuse to return it by value ("Object reference chain is too long").
