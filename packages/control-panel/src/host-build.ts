@@ -3,8 +3,9 @@
 // selected and conflict-free binary roots reach panel-managed launches or packaging. Managed host builds
 // publish immutable user-cached runtimes; source-local host helpers remain for explicit developer use.
 import { execFile, execFileSync } from 'node:child_process';
-import { randomUUID } from 'node:crypto';
-import { existsSync, lstatSync, readdirSync, statSync } from 'node:fs';
+import { createHash, randomUUID } from 'node:crypto';
+import { existsSync, lstatSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import { hashFileSync } from './file-hash-cache.ts';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import os from 'node:os';
@@ -26,8 +27,36 @@ import { timed } from './step-timing.ts';
 
 export const PLUGIN_BUILD_SUCCESS = '.xrb-last-successful-build';
 
-export async function recordPluginBuildSuccess(buildDir: string): Promise<void> {
-  await fs.writeFile(path.join(buildDir, PLUGIN_BUILD_SUCCESS), `${new Date().toISOString()}\n`, 'utf8');
+/**
+ * Records a successful plugin build. With the sources the build read, the record also holds their content fingerprint
+ * (`sourcesFingerprint`), taken before the build started; freshness then compares content, not file times. A record
+ * without one, written by an older build, is judged by file times until the next build.
+ */
+export async function recordPluginBuildSuccess(buildDir: string, inputs?: string): Promise<void> {
+  const record = { builtAt: new Date().toISOString(), ...(inputs ? { inputs } : {}) };
+  await fs.writeFile(path.join(buildDir, PLUGIN_BUILD_SUCCESS), `${JSON.stringify(record)}\n`, 'utf8');
+}
+
+/** The content of a plugin's source files and folders; refuses a link, as the time scan below does. */
+export function sourcesFingerprint(paths: string[]): string {
+  const hash = createHash('sha256');
+  const visit = (entry: string) => {
+    const stat = lstatSync(entry, { throwIfNoEntry: false });
+    hash.update(entry).update('\0');
+    if (!stat) { hash.update('missing\0'); return; }
+    if (stat.isSymbolicLink()) throw new Error(`Native source/output scan refuses a link: ${entry}`);
+    if (stat.isFile()) hash.update(hashFileSync(entry)).update('\0');
+    else for (const name of readdirSync(entry).sort()) visit(path.join(entry, name));
+  };
+  for (const entry of paths) visit(entry);
+  return hash.digest('hex');
+}
+
+/** Whether the sources differ from the build's recorded fingerprint; null when the build recorded none. */
+function sourcesChangedSinceBuild(buildDir: string, sources: string[]): boolean | null {
+  let inputs: unknown;
+  try { inputs = JSON.parse(readFileSync(path.join(buildDir, PLUGIN_BUILD_SUCCESS), 'utf8')).inputs; } catch { return null; }
+  return typeof inputs === 'string' ? inputs !== sourcesFingerprint(sources) : null;
 }
 
 export interface HostFreshness {
@@ -158,7 +187,7 @@ function pluginFreshness(workspace: string, p: ReturnType<typeof pluginProjects>
     dir: p.dir,
     built: builtMs !== null,
     newestSource: src ? path.relative(workspace, src.file) : null,
-    outdated: builtMs === null || (!!src && src.ms > builtMs),
+    outdated: builtMs === null || (sourcesChangedSinceBuild(p.buildDir, p.sources) ?? (!!src && src.ms > builtMs)),
   };
 }
 
@@ -261,7 +290,7 @@ export async function resolvedHostFreshness(repo: string, workspace: string, cor
       const source = newestOf(project.sources);
       plugins.push({ dir: project.dir, key: plugin.key, origin: plugin.origin, built: builtMs !== null,
         newestSource: source ? path.relative(plugin.origin === 'bundled' ? repo : workspace, source.file) : null,
-        outdated: builtMs === null || !!source && source.ms > builtMs });
+        outdated: builtMs === null || (sourcesChangedSinceBuild(project.buildDir, project.sources) ?? (!!source && source.ms > builtMs)) });
     } catch (error) {
       plugins.push({ dir: project.dir, key: plugin.key, origin: plugin.origin, built: false, newestSource: null, outdated: true, problem: (error as Error).message });
     }
@@ -515,12 +544,13 @@ export async function rebuildNativePlugins(repo: string, workspace: string, ctx:
         await plainNativeTree(project.outputDir);
         newestOf(project.sources); // Reject source links before invoking CMake.
       }
+      const inputs = new Map(projects.map(project => [project, sourcesFingerprint(project.sources)]));
       await writeNativeReceipt(repo, workspace, plugin.sourceRoot, plugin.nativeStateRoot, 'building');
       started = true;
       for (const project of projects) {
         ctx.line(`plugin ${plugin.key}${project.dir.endsWith('/runtime') ? '/runtime' : ''}`);
         await cmakeBuild(cmake, generator, project.sourceDir, project.buildDir, ctx, resolvedPluginCmakeVars(repo, project, dependencies));
-        await recordPluginBuildSuccess(project.buildDir);
+        await recordPluginBuildSuccess(project.buildDir, inputs.get(project));
       }
       await plainNativeTree(projects[0].outputDir);
       if (!(await fs.readdir(projects[0].outputDir)).some(file => /^(?:app|xrb)_.*\.dll$/i.test(file))) throw new Error(`${plugin.key}: build installed no native plugin DLL`);

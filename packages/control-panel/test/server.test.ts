@@ -204,7 +204,7 @@ test('publication API delegates verified WebXR builds and confirms removal', asy
   assert.equal(started.json.operation, 'publish');
   const published = await panel.panel.jobs.wait(panel.panel.jobs.get(started.json.id)!);
   assert.equal(published.state, 'done');
-  assert.match(published.lines.join('\n'), /Building current source before publishing/);
+  assert.match(published.lines.join('\n'), /The build is not current \(run Build successfully before publishing\)\. Building now/);
   const publishedHtml = await fs.readFile(path.join(repo, 'projects/Apps/published/dist/index.html'), 'utf8');
   assert.match(publishedHtml, /data-app-icon/);
   assert.match(publishedHtml, /<h1>built automatically<\/h1>/);
