@@ -43,27 +43,32 @@ Seed 12345, display lead 30 ms, drops 1/3/10, Node 24, Windows x64. The variants
 
 | Recording / metric | SDK, correction Off | Smoothing |
 | --- | --- | --- |
-| Rig still jitter | 0.291 | 0.301 |
+| Rig still jitter | 0.291 | 0.293 |
 | Rig angle jumps | 18 | 11 |
-| Rig median bone variation | 7.7 | 3.6 |
-| Rig sideways bend over 15° (knuckle line) | 6.3 % | 6.7 % |
-| Rig still distance, worst joint group | 1.1 | 4.5 |
-| Rig display error with 30 ms lead | 4.50 | 5.81 |
+| Rig median bone variation | 7.7 | 3.3 |
+| Rig sideways bend over 15° (knuckle line) | 6.3 % | 6.6 % |
+| Rig still distance, worst joint group | 1.1 | 4.6 |
+| Rig display error with 30 ms lead | 4.50 | 5.70 |
 | Touch still jitter | 0.561 | 1.275 |
 | Touch angle jumps | 0 | 0 |
 | Touch sideways bend over 15° (knuckle line) | 7.1 % | 6.9 % |
 | Touch still distance, worst joint group | 2.3 | 3.5 |
 
+The Smoothing column was measured again once the stage passed a tracker score a little over 1 to the layer as 1. Before,
+the rig recording's scores of up to 1.04 latched the layer off for 325 of its 3,403 tracked frames, which then showed the
+raw skeleton; the touch recording has no such score.
+
 Smoothing no longer straightens the fingers, so its sideways fraction is the provider's. Before version 2 the engine's
-default hinge cost about 1.3 mm of display error at a 30 ms lead (7.13 mm against 5.81 mm) and brought sideways bend
-to 0.4 %; that work now belongs to Constraints, which also acts after Off.
+default hinge cost about 1.3 mm of display error at a 30 ms lead (7.13 mm against 5.81 mm, both measured before scores
+over 1 reached the layer as 1) and brought sideways bend to 0.4 %; that work now belongs to Constraints, which also acts
+after Off.
 
 ## Targets that were not met
 
 The plan set numeric targets before the engine existed. Four are not met, and the numbers above are the honest result:
 
-- **Still jitter** is 0.301 mm on the rig against 0.29 mm. Without prediction it is 0.282 mm.
-- **Display error at 30 ms lead** is 5.81 mm against 5.5 mm.
+- **Still jitter** is 0.293 mm on the rig against 0.29 mm. Without prediction it is 0.275 mm.
+- **Display error at 30 ms lead** is 5.70 mm against 5.5 mm.
 - **Bone length lock 1 and palm rigidity 0.7** were planned as defaults. On the rig they put joints 5.6 to 11 mm from the
   provider and tripled jitter, because the provider's own bone lengths vary by 3 to 5 mm and the shared learner is biased
   toward its high-water mark. The defaults are 0.75 and 0.3 instead.
@@ -112,24 +117,27 @@ stage's display call and measures each finger in its own frame (`fingerFrameMetr
 
 | Metric (rig) | Target | Off, input | Off + Constraints | Smoothing, input | Smoothing + Constraints |
 | --- | --- | --- | --- | --- | --- |
-| Side angle over 15° | at most 0.5 % | 5.29 % | 0.02 % | 5.51 % | 0.02 % |
-| DIP backward over 20° | 0 | 0.43 % | 0 | 1.35 % | 0 |
+| Side angle over 15° | at most 0.5 % | 5.29 % | 0.02 % | 5.52 % | 0.02 % |
+| DIP backward over 20° | 0 | 0.43 % | 0 | 1.40 % | 0 |
 | MCP spread over 30° | 0 | 3.38 % | 0 | 3.06 % | 0 |
-| DIP more than 30° from 2/3 PIP | at most 10 % | 14.06 % | 0.01 % | 20.89 % | 0.04 % |
-| Fingertips moved p50 / p95 (mm) | 2 / 6 | | 0.06 / 4.75 | | 0.07 / 4.55 |
-| All finger joints moved p50 / p95 (mm) | | | 2.30 / 9.38 | | 2.29 / 10.70 |
-| Still-tip jitter, mean second difference (mm) | no worse than input | 0.230 | 0.239 | 0.287 | 0.298 |
-| Thumb hinge-axis step p95 while straight (°) | 5 | 60.6 | 6.3 | 39.5 | 5.8 |
+| DIP more than 30° from 2/3 PIP | at most 10 % | 14.06 % | 0.01 % | 20.79 % | 0.04 % |
+| Fingertips moved p50 / p95 (mm) | 2 / 6 | | 0.06 / 4.75 | | 0.07 / 4.58 |
+| All finger joints moved p50 / p95 (mm) | | | 2.30 / 9.38 | | 2.28 / 10.69 |
+| Still-tip jitter, mean second difference (mm) | no worse than input | 0.230 | 0.239 | 0.285 | 0.295 |
+| Thumb hinge-axis step p95 while straight (°) | 5 | 60.6 | 6.3 | 29.1 | 6.4 |
+
+The two Smoothing columns were measured again once the stage passed a tracker score a little over 1 to the layer as 1,
+which keeps Smoothing on through the whole recording.
 
 Bone lengths are preserved to rounding. A left hand gives the mirror image of the right hand's answer. A hand whose tracker reports no side is left as measured, because the palm frame needs one chirality and a wrong guess would pull a left hand's curl open.
 
 ### Targets that were not met
 
-- **Still-tip jitter** is about 4 % above the input (0.239 against 0.230 mm; 0.298 against 0.287 mm). A tip held at a limit
+- **Still-tip jitter** is about 4 % above the input (0.239 against 0.230 mm; 0.295 against 0.285 mm). A tip held at a limit
   follows the clamp, which adds a kink to a path that was noise. Raising the fingertip weight to 30 did not help and
   pushed sideways bend over the target. The bench asserts at most 5 % above the input.
-- **Thumb axis step while straight** is 6.3° after Off and 5.8° after Smoothing against 5°; the unconstrained thumb steps
-  60.6° and 39.5°. The metric carries the previous axis along the thumb's own swing and ignores the axis sign, because the
+- **Thumb axis step while straight** is 6.3° after Off and 6.4° after Smoothing against 5°; the unconstrained thumb steps
+  60.6° and 29.1°. The metric carries the previous axis along the thumb's own swing and ignores the axis sign, because the
   axis of two near-parallel bones flips. The bench asserts at most a quarter of the input's step.
 - **Cost** per hand per call through the stage is 0.044 to 0.055 ms mean across repeated runs on this PC (p95 0.06 to
   0.09 ms), so it sits at the plan's 0.05 ms for one call and passes or misses it with run-to-run noise. After Off a hand
