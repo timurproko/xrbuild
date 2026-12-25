@@ -105,12 +105,12 @@ test('a saved Markdown or type declaration file neither swaps, notifies nor refr
 test('a saved script swaps the idle page without restarting the server and keeps typed text', browser, async t => {
   const { panel, ui } = await developmentPanel(t, 'dev-reload-page');
   await withBrowser(async ({ navigate, evaluate, send }) => {
-    await navigate(new URL('/design', panel.url).href, `!!globalThis.xrbPanelReload && !!document.querySelector('#example-text') && !!document.xrbConsole?.events`);
+    await navigate(new URL('/design?page=input', panel.url).href, `!!globalThis.xrbPanelReload && !!document.querySelector('#example-text') && !!document.xrbConsole?.events`);
     await until(evaluate, `document.xrbConsole.events.readyState === 1`);
     const before = await (await fetch(new URL('/api/ping', panel.url))).json() as { instanceId: string };
     await evaluate(`window.__samePage=true;const bar=document.xrbStatusBar, sync=bar.syncBlocked;bar.syncBlocked=(...args)=>{sync(...args);const label=document.querySelector('[data-status-reloading]');if(label && !label.hidden)sessionStorage.setItem('test-reload-label',label.textContent)};document.querySelector('#example-text').focus();document.querySelector('#example-text').select()`);
     await send('Input.insertText', { text: 'unsaved text' });
-    await fs.appendFile(path.join(ui, 'gallery/gallery.js'), `
+    await fs.appendFile(path.join(ui, 'gallery/gallery.tsx'), `
 globalThis.__panelAssetVersion='new';
 `);
     await until(evaluate, `window.__samePage !== true && window.__panelAssetVersion === 'new' && !!document.xrbStatusBar`, 350);
@@ -132,7 +132,7 @@ test('a script change waits for an open dialog before swapping the page', browse
     await navigate(new URL('/design', panel.url).href, `!!globalThis.xrbPanelReload && !!document.xrbConsole?.events`);
     await until(evaluate, `document.xrbConsole.events.readyState === 1`);
     await evaluate(`window.__samePage=true;const dialog=document.createElement('dialog');dialog.id='fixture-dialog';document.body.append(dialog);dialog.showModal()`);
-    await fs.appendFile(path.join(ui, 'gallery/gallery.js'), `
+    await fs.appendFile(path.join(ui, 'gallery/gallery.tsx'), `
 globalThis.__panelAssetVersion='dialog-new';
 `);
     await sleep(900);
@@ -235,7 +235,7 @@ test('a touched file with unchanged contents sends no reload and a real edit sti
     await navigate(new URL('/design', panel.url).href, `!!globalThis.xrbPanelReload && !!document.xrbConsole?.events`);
     await until(evaluate, `document.xrbConsole.events.readyState === 1`);
     await evaluate(`window.__samePage=true`);
-    const file = path.join(ui, 'gallery/gallery.js'), text = await fs.readFile(file, 'utf8');
+    const file = path.join(ui, 'gallery/gallery.tsx'), text = await fs.readFile(file, 'utf8');
     // Same bytes, new modification time: what a sync tool or a formatter leaves behind.
     await fs.writeFile(file, text);
     const later = new Date(Date.now() + 5000);
@@ -247,5 +247,5 @@ test('a touched file with unchanged contents sends no reload and a real edit sti
   });
   const reloads = logged.mock.calls.map(call => String(call.arguments[0])).filter(line => line.includes('[panel] development reload:'));
   assert.equal(reloads.length, 1, 'only the real edit is logged');
-  assert.match(reloads[0], /development reload: gallery\/gallery\.js$/);
+  assert.match(reloads[0], /development reload: gallery\/gallery\.tsx$/);
 });

@@ -40,3 +40,11 @@ for (const [name, variant] of [['Off', BUILTIN_VARIANTS[1]], ['Smoothing', varia
     if (EVIDENCE) writeFileSync(`${EVIDENCE}/constraints-bench-${name}.json`, JSON.stringify({ input: before, constrained: m }, null, 1));
   });
 }
+
+// Intent: the captain chose to fix the resting hand: on the rig recording Smoothing may not shake a still fingertip much more than the no-layer path.
+test('Smoothing draws a still fingertip on the rig recording within a quarter of the no-layer path jitter', () => {
+  const off = fingerFrameMetrics(replayVariant(recording, BUILTIN_VARIANTS[1], 30)).jitterMm.mean!;
+  const smoothing = fingerFrameMetrics(replayVariant(recording, variants[0], 30)).jitterMm.mean!;
+  // 0.260 against 0.221 mm (1.18 times) with the rest damping; 2.2 times before it.
+  assert.ok(smoothing <= off * 1.25, `Smoothing ${smoothing} mm against no-layer ${off} mm`);
+});

@@ -1,6 +1,6 @@
 # Shared UI components
 
-The Design page (`/design?case=main`) shows the shared components and their states. Reuse
+The Design page (`/design`) is the component library: one sidebar of pages in nine groups, each page showing one component's variants and how to use it. Reuse
 `/design-system/design-system.css` and `/design-system/design-system.js` rather than copying product-specific styles.
 
 ## Compact dropdown
@@ -24,8 +24,8 @@ For a single select, call `enhanceSelect(select)` and retain its disposer.
 - `data-xrb-fit-options`: stable intrinsic width sized to the longest option, without moving adjacent controls.
 - `data-xrb-align="end"`: align the popup's right edge with the control, clamped to the viewport.
 
-These flags are independent. Apps' Debug profile and the Design case picker reuse the compact
-variant; the Fields and controls gallery includes enabled and disabled examples.
+These flags are independent. Apps' Debug profile and the Design library's sidebar reuse the compact
+variant; the Select, Input and Switch pages include enabled and disabled examples. The Sidebar page also draws a **Compact rows** variant (`SidebarList compact`): plain one-line rows without item cards, which the Design sidebar uses.
 
 ## Sidebar cards and add actions
 
@@ -62,7 +62,7 @@ offers only the choices that fit the input and the app's own actions under **App
 action the app does not declare or of the wrong kind. `mountControllerMap(root, { slots, onChange })`
 highlights an input on hover and focus, opens its menu when the drawn input is clicked, and stacks the controllers below
 720 px. The right system button is a disabled field marked Reserved by the system. It is used by App → Controllers
-([controller mappings](controller-mappings.md)) and shown in the design gallery's **Controller map** case.
+([controller mappings](controller-mappings.md)) and shown on the library's **Controller map** page.
 
 `mountPresetMenu()` also takes `readOnlyIds` (presets that cannot be renamed, deleted or moved), `customValues: false`
 (no Custom row, Save preset or Reset) and `confirmText(id)` for the delete confirmation; the controller presets use only `confirmText`, since every preset is
@@ -170,7 +170,7 @@ before `hands.js` runs. `#hands-app` is `display: contents`, so the header and w
 - `PropertyField` and `FormField`: one renderer for a declared setting (`boolean`, `select`, `text`, `number`, `range`, `color`). A boolean is a switch that names On and Off. `surface="drawn"` is for plain markup that design-system.js finishes after it is drawn; only the design gallery's sample uses it now. A number with `rangeAttributes` draws a `NumberSlider`.
 - `Menu`, `MenuItem`, `MenuLink`, `Popover`, `SearchField`, `EmptyState` and `NameEditor`.
 
-The panel has no React notification or context menu yet (`toast.js` and the context-menu handlers are scripts), so the composites have none. Every state is in the design gallery's **Composites** case (`ui/gallery/react-composites.tsx`).
+The panel has no React notification or context menu yet (`toast.js` and the context-menu handlers are scripts), so the composites have none. Each composite has its own library page (Dialog, Progress dialog, Setting field, Menu, Empty, Name editor).
 
 ### Add a component
 
@@ -179,7 +179,7 @@ The panel has no React notification or context menu yet (`toast.js` and the cont
    (`design-system.js`) and write its result: a select is `.dropdown` with a hidden input and a button the design system's
    `drawDropdown` fills (call it from `useLayoutEffect`; give the button no React children), a number field is
    `.xrb-number-control` with its steppers, a tooltip is `data-xrb-tooltip-title`.
-3. Add it to the design gallery (`ui/gallery/react-blocks.tsx`, or `react-composites.tsx` for a composite) with a case for each variant, size and state.
+3. Add a library page for it: a file `ui/gallery/pages/<id>.tsx` that default-exports `definePage({ description, usedIn, variants, usage })` with one tile per variant, size and state, registered by one line in `ui/gallery/pages.ts` (name it in one or two words and place it in a group).
 
 ### The workflow card
 
@@ -190,7 +190,7 @@ redraw remounts the forms' controls, any other keeps them, so a focused field an
 listeners read the selected app from `workflowCtx`, which `renderDetail` fills, so they are wired once per element. To add a field or
 action, add it to the model type, build it in the model builder that owns its tab (`packageModel`, `publicationModel`,
 `identityModels`) and draw it in the component. On the Platform row, Build aligns Embedded to the right like Dev server on Run. The Builds list has its own store (`showBuilds`), so a package arriving redraws only
-that list. The gallery case `react-workflow` (`ui/gallery/react-workflow.tsx`) shows each state.
+that list. The **Workflow card** library page (`ui/gallery/fixtures/workflow-card.tsx`) shows each state.
 
 ### The Plugins and Settings pages
 
@@ -218,4 +218,4 @@ configuration groups, drafts, which plugins Settings lists) are in `ui/shared/mo
    more: it shows while the section has an error badge or a Prerequisite one. App is no section: it is the card after Settings.
 3. Import the file from `ui/features/settings/sections/index.ts`; registration order is the default tab order. The saved drag order,
    the remembered tab, collapse and the panel's id (`settings-section-<key>`) follow from the entry.
-4. Show it in the gallery case `react-settings` (`ui/gallery/react-settings.tsx`).
+4. Draw it in the settings card fixture (`ui/gallery/fixtures/settings-card.tsx`) that `react-settings-browser.test.ts` loads; it is not a library page.

@@ -1,6 +1,6 @@
 /**
- * How far past its capture a pose is predicted, shared by the hand filter's prediction and the Smoothing layer's, which
- * predicts in place of the filter: the late-pose window. It follows the measured capture-to-arrival delay and tracker
+ * How far past its capture a pose is predicted, the hand filter's late-pose window; the Smoothing layer keeps its own look-ahead
+ * up for as long as that window (see keepUpMs in hand-correction-pose.ts). It follows the measured capture-to-arrival delay and tracker
  * interval, so a hand tracked at 26 to 32 fps, whose poses are older when drawn, still keeps up.
  */
 

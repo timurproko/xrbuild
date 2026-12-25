@@ -265,7 +265,9 @@ export const AUDITED_SETUP_RESOURCES = Object.freeze({
   // .xrb-preset-grip classes, and the existing --xrb-space-4, --xrb-space-8, --xrb-radius-md, --xrb-text-secondary (2),
   // --xrb-font-size-sm, --xrb-font-weight-semibold, --xrb-surface-subtle (2), --xrb-text-primary (3) and --xrb-surface-raised
   // tokens). No visible text, imports or URLs; setup draws no secondary tabs or preset menu.
-  'design-system.css': ['7e7cda3d550823c722151b9c2a7f8d58bd3fb3493a8407606268c6141e927801', 2758, '990a6057fe123494ac627441ccd836e301a643ada643378393e53e47597bae8d'],
+  // Re-pinned (design component library): design-system.css adds the compact sidebar list rules and drops the rules of five unused
+  // patterns (on top of the secondary tabs above: 2758 -> 2733 markers, --xrb-* custom properties and .xrb-* classes only); no visible text, imports or URLs.
+  'design-system.css': ['23f3704951807cb819e4d59a563127c4e2d5d0fd0e30ec3e22699d780d4d9446', 2733, '157143ffe43ac703bb1ae51c0ff7a8a41c84f836dc8886b3d48569268c1cceed'],
   // Settings tab alignment, drag cursors and the first Application heading change only panel rules. Setup has neither card;
   // the two added markers are the existing .xrb-tab-dragging class (89 -> 91), with no visible text, imports or URLs added.
   // The App slider row uses three columns only when a unit readout follows the slider, which drops its number-width minimum.
@@ -299,7 +301,9 @@ export const AUDITED_SETUP_RESOURCES = Object.freeze({
   // Re-pinned (Hands layer sections on a store): hands.css drops the rule that hid the hidden layer section pickers, which the
   // setup view never draws. The same 164 markers (no marker sat in the removed rule), shifted;
   // no visible text, imports or URLs.
-  'hands.css': ['a8bc552816f72773930450601aca378f34443969aca607e007dfbcb04cdc0c7a', 164, '6fd3eaa0a1bb733ce4912b60fef70801cdf3a21b1cea5cbe02ba74c3b08a987b'],
+  // Re-pinned (Smoothing card readouts): hands.css adds the readout row (.hands-layer-readouts), five rules with no visible text.
+  // The five added markers (164 -> 169) are the --xrb- custom properties they read; the setup view draws no layer card.
+  'hands.css': ['972e3ee822bdd5abe974726b51e465429cf5147278d425ff211cb0f70fb47c4b', 169, '416908e2717f9aa56c44da28f080f52d7de2555dbda42fc076bdaaa34e9905dd'],
   'host.css': ['7c0e72e0cb59c11331f6d706dc57ff4a5b5d619dc5b8f0013dd5f7fef595a5ab', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
   'index.html': ['d2e37d16a947ee837daeb42a157bafbcae67108daef51ffd826dce20d51044fd', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
 } as const);

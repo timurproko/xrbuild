@@ -1,0 +1,58 @@
+import { useEffect, useRef } from 'react';
+import { drawStatusBar, type ConsoleTabView, type StatusBarModel } from '/features/console/status-bar.tsx';
+import { definePage } from '../library.ts';
+
+const item = (id: string, label: string, over: object = {}) => ({ id, label, inMenu: id === 'restart', hidden: true, needed: false, disabled: false, tooltip: '', ariaLabel: label, ...over });
+const base: StatusBarModel = {
+  moreExpanded: false, moreItems: [],
+  items: [item('restart', 'Restart'), item('rebuild', 'Rebuild'), item('update', 'Update')],
+  reloading: { hidden: true, label: 'Reloading' }, working: { hidden: true, label: 'Rebuilding' },
+};
+const tab = (id: string, label: string, over: Partial<ConsoleTabView> = {}): ConsoleTabView => ({ id, label, shown: true, selected: false, current: false, tooltip: `Open ${label}`, ...over });
+const tabs = (selected: string | null, over: Record<string, Partial<ConsoleTabView>> = {}) =>
+  [['jobs', 'Jobs'], ['log', 'Logs'], ['debug', 'Debug']].map(([id, label]) => tab(id!, label!, { selected: selected === id, current: selected === id, ...over[id!] }));
+
+/** The bar as the footer of every page draws it, held in its tile instead of the window's bottom edge. */
+function Sample({ model, consoleTabs, name }: { model: StatusBarModel; consoleTabs: ConsoleTabView[]; name: string }) {
+  const host = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const bar = document.createElement('footer'), menu = document.createElement('div');
+    bar.className = 'xrb-status-bar'; bar.setAttribute('aria-label', 'Status bar'); bar.setAttribute('data-react-root', '');
+    Object.assign(bar.style, { position: 'relative', inset: 'auto', width: '100%', boxSizing: 'border-box' });
+    menu.setAttribute('data-react-root', ''); menu.hidden = true;
+    host.current!.append(bar, menu);
+    // The bar names its tabs with fixed ids and draws after this effect; renaming keeps every tile's ids unique on the page.
+    const rename = () => bar.querySelectorAll('[id]:not([data-tile-id])').forEach(node => { node.setAttribute('data-tile-id', ''); node.id = `${name}-${node.id}`; });
+    const renamer = new MutationObserver(rename);
+    renamer.observe(bar, { childList: true, subtree: true });
+    const view = drawStatusBar(bar, menu, { more() {}, item() {}, moreItem() {}, tab() {}, tabKey() {}, showTab() {} });
+    view.publishTabs(consoleTabs);
+    view.publish(model);
+    rename();
+    return () => { renamer.disconnect(); view.dispose(); bar.remove(); menu.remove(); };
+  }, [model, consoleTabs, name]);
+  return <div ref={host} className="design-status-bar" />;
+}
+
+const items = (over: Record<string, object>) => base.items.map(entry => ({ ...entry, ...over[entry.id] }));
+const itemsModel: StatusBarModel = { ...base, items: items({
+  rebuild: { hidden: false, needed: true, tooltip: 'Host sources changed' }, update: { hidden: false, needed: true, tooltip: 'Update available' },
+}) };
+const jobsModel: StatusBarModel = { ...base, working: { hidden: false, label: 'Rebuilding', tooltip: 'Rebuilding is running: Jobs shows its progress' } };
+const reloadingModel: StatusBarModel = { ...base, reloading: { hidden: false, label: 'Reloading', tooltip: 'The page stays as it is and the panel returns in a moment' } };
+
+export default definePage({
+  description: 'The bar along the bottom of every page: console tabs on the left, maintenance actions and activity on the right.',
+  usedIn: 'Every page',
+  variants: [
+    { label: 'Items', wide: true, node: <Sample name="design-status-items" model={itemsModel} consoleTabs={tabs(null)} /> },
+    { label: 'Jobs', wide: true, node: <Sample name="design-status-jobs" model={jobsModel} consoleTabs={tabs('jobs', { jobs: { busy: 2 } })} /> },
+    { label: 'Logs', wide: true, node: <Sample name="design-status-logs" model={base} consoleTabs={tabs('log', { log: { alert: true } })} /> },
+    { label: 'Reloading', wide: true, node: <Sample name="design-status-reloading" model={reloadingModel} consoleTabs={tabs(null)} /> },
+  ],
+  usage: {
+    import: "import { mountStatusBar } from '/features/console/status-bar.js';",
+    code: "const bar = mountStatusBar(document, { origin, actions: { rebuild } });\nbar.set('rebuild', { needed: true, reason: 'Host sources changed' });",
+    live: <p className="xrb-help">The bar at the bottom of this page is the real one.</p>,
+  },
+});

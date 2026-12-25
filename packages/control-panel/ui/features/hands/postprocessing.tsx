@@ -124,6 +124,9 @@ export function PostprocessingForm({ correction, swatchId = 'hands-correction-co
             )
             : null}
           {correction ? null : <Brightness model={model} />}
+          <dl className="hands-layer-readouts" {...a('readouts')} hidden={!model.readouts.length} aria-label="Live readouts">
+            {model.readouts.map(row => <div key={row.id}><dt>{row.label}</dt><dd {...a(`readout-${row.id}`)}>{row.value}</dd></div>)}
+          </dl>
           <Help as="p" {...a('readiness')} hidden={!model.readiness}>{model.readiness}</Help>
         </Stack>
       </Stack>
