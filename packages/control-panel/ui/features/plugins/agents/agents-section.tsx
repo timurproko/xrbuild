@@ -5,7 +5,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import { Badge, Button, CollapseButton, IconButton, Select, SelectField, Switch } from '../../../design-system/components/index.ts';
 import { PropertyField, type Property } from '../../../design-system/composites/index.ts';
 import { confirmPanelAction } from '../../console/panel-extension-confirm.js';
-import type { AgentsAnswer, AgentsFieldDecl, AgentsState, KeyResult, ProviderCatalogEntry, ProviderState } from '../../../../../src/agents-contract.ts';
+import type { AgentsAnswer, AgentsFieldDecl, AgentsState, KeyResult, ProviderCatalogEntry, ProviderState } from '../../../../src/agents-contract.ts';
 import { agentsRequest } from './agents-api.ts';
 import { KeyDialog } from './key-dialog.tsx';
 

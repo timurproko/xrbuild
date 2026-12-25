@@ -1,6 +1,8 @@
 // Local stand-ins for the wire formats the plugin speaks. Bodies follow the shapes the providers document; nothing here
 // reaches a real service. `rewrite(server)` sends every request, whatever its address, to the stand-in so the adapters'
 // real default addresses are exercised.
+import { createRequire } from 'node:module';
+import { pathToFileURL } from 'node:url';
 import http from 'node:http';
 
 export const GOOD_KEY = 'sk-test-DISTINCT-7f3a91c2b8e4d6';
@@ -76,4 +78,11 @@ export function anthropicServer() {
 export function fakeCredentials() {
   const map = new Map();
   return { map, get: async target => map.get(target) ?? null, set: async (target, secret) => { map.set(target, secret); }, delete: async target => { map.delete(target); } };
+}
+
+/** A folder the repository's test runner owns and removes, from the plugin API's temp helper the panel hands plugin tests. */
+export async function tempFolder(scope, prefix) {
+  if (!process.env.XRB_PLUGIN_API) throw new Error('Tests require XRB_PLUGIN_API');
+  const { temporaryDirectory } = await import(pathToFileURL(createRequire(process.env.XRB_PLUGIN_API).resolve('@xr-build/plugin-api/testing-temp')).href);
+  return temporaryDirectory(scope, { prefix });
 }

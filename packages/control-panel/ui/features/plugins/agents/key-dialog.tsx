@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Button, Help } from '../../../design-system/components/index.ts';
 import { Dialog } from '../../../design-system/composites/index.ts';
-import type { KeyResult, ProviderCatalogEntry, ProviderState } from '../../../../../src/agents-contract.ts';
+import type { KeyResult, ProviderCatalogEntry, ProviderState } from '../../../../src/agents-contract.ts';
 
 export interface KeyDialogProps {
   provider: ProviderState;

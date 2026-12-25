@@ -5,10 +5,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
-import os from 'node:os';
 import path from 'node:path';
 import { createAgents } from '../src/service.mjs';
-import { anthropicServer, fakeCredentials, GOOD_KEY, json, openAiServer, OTHER_KEY, serve } from './standin.mjs';
+import { anthropicServer, fakeCredentials, GOOD_KEY, json, openAiServer, OTHER_KEY, serve, tempFolder } from './standin.mjs';
 
 const BAD_KEY = 'sk-test-WRONG-0123456789abcdef';
 const REFRESH = 'refresh-token-DISTINCT-9d41';
@@ -51,7 +50,7 @@ async function cloudflareServer(gatewayHits) {
 }
 
 async function setup(t) {
-  const workspace = await fs.mkdtemp(path.join(os.tmpdir(), 'agents-cf-'));
+  const workspace = await tempFolder(t, 'agents-cf');
   const provider = await openAiServer(), anthropic = await anthropicServer(), credentials = fakeCredentials();
   const gatewayCalls = [];
   const cloudflare = await cloudflareServer((request, res) => {

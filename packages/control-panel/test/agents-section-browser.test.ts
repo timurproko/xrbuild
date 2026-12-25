@@ -4,7 +4,7 @@ import path from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
 import { APP_AI_DEFAULTS, APP_AI_LIMITS } from '../src/agents-contract.ts';
-import { APP_AI_DEFAULTS as PAGE_DEFAULTS, APP_AI_LIMITS as PAGE_LIMITS } from '../ui/react/sections/ai-limits.ts';
+import { APP_AI_DEFAULTS as PAGE_DEFAULTS, APP_AI_LIMITS as PAGE_LIMITS } from '../ui/features/settings/sections/ai-limits.ts';
 import { REPO } from '../src/env.ts';
 import { freePort } from '../src/host-runner.ts';
 import { createServer } from '../src/server.ts';

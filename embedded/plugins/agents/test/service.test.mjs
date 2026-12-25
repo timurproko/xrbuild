@@ -3,17 +3,16 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
-import os from 'node:os';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { createAgents } from '../src/service.mjs';
-import { fakeCredentials, GOOD_KEY, OTHER_KEY, json, openAiServer, rewrite } from './standin.mjs';
+import { fakeCredentials, GOOD_KEY, OTHER_KEY, json, openAiServer, rewrite, tempFolder } from './standin.mjs';
 
 const BAD_KEY = 'sk-test-WRONG-0123456789abcdef';
 const keyTarget = 'xr-build/agents/key/openai';
 
 async function setup(t) {
-  const workspace = await fs.mkdtemp(path.join(os.tmpdir(), 'agents-test-'));
+  const workspace = await tempFolder(t, 'agents-test');
   const revoked = { on: false };
   const server = await openAiServer((_request, res) => revoked.on && (json(res, 401, { error: { message: 'Incorrect API key provided' } }), true)), credentials = fakeCredentials();
   const now = () => Date.UTC(2026, 11, 24, 12, 0, 0);
@@ -122,7 +121,7 @@ test('a call without a chosen model asks for one instead of guessing', async t =
 });
 
 test('stopping the caller aborts the provider request and frees the service', async t => {
-  const workspace = await fs.mkdtemp(path.join(os.tmpdir(), 'agents-abort-'));
+  const workspace = await tempFolder(t, 'agents-abort');
   const stalled = await openAiServer((request, res) => request.path.endsWith('/chat/completions') ? (res.writeHead(200, { 'content-type': 'text/event-stream' }), res.write('data: {"choices":[{"delta":{"content":"a"}}]}\n\n'), true) : false);
   const service = await createAgents({ workspace, credentials: fakeCredentials(), fetch: rewrite(stalled) });
   t.after(async () => { await service.close(); await stalled.close(); await fs.rm(workspace, { recursive: true, force: true }); });
@@ -205,7 +204,7 @@ test('a saved key is read from Credential Manager once, not for every call', asy
 });
 
 test('the extension hosts the contract: browser entry, request, agents service and a refusal as a panel error', async t => {
-  const workspace = await fs.mkdtemp(path.join(os.tmpdir(), 'agents-ext-'));
+  const workspace = await tempFolder(t, 'agents-ext');
   t.after(() => fs.rm(workspace, { recursive: true, force: true }));
   const pluginApi = path.resolve(import.meta.dirname, '../../../../packages/plugin-api/index.ts');
   const { createPanelExtension } = await import(pathToFileURL(path.resolve(import.meta.dirname, '../server.mjs')).href);

@@ -1,6 +1,6 @@
 // The Settings > Agents page's requests to the Agents plugin, over the panel-extension route. A key travels only in a
 // request body: never in a URL, a header, storage or a log, and the dialog drops it as soon as the request is sent.
-import type { AgentsAnswer } from '../../../../../src/agents-contract.ts';
+import type { AgentsAnswer } from '../../../../src/agents-contract.ts';
 
 export async function agentsRequest(owner: string, action: string, method: 'GET' | 'POST', body?: unknown, signal?: AbortSignal): Promise<AgentsAnswer> {
   const response = await fetch(`/api/panel-extensions/${encodeURIComponent(owner)}/${action}`, {
