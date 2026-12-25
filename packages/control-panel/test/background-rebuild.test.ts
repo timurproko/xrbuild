@@ -10,7 +10,7 @@ const piece = (key: string, areas = [key]): Piece => ({ label: key, key, areas }
 const settle = (ms = 60) => new Promise(resolve => setTimeout(resolve, ms));
 
 function host(stale: () => Piece[], outcome: (piece: Piece) => PieceOutcome = () => ({ state: 'done' })) {
-  const state = { idle: true, enabled: true, rebuilt: [] as string[], logs: [] as string[] };
+  const state = { idle: true, enabled: true, refuse: 0, rebuilt: [] as string[], logs: [] as string[] };
   const fake: KeeperHost = {
     enabled: () => state.enabled,
     idle: async () => state.idle,
@@ -64,11 +64,39 @@ test('a failed piece is not retried until a watched area of its inputs changes',
   keeper.close();
 });
 
-test('a piece still stale after its own job finished is not started again in a loop', async () => {
+test('a piece still stale after its own job finished is not started again by later checks, until its area changes', async () => {
   const { state, fake } = host(() => [piece('native')]);
   const keeper = new BackgroundKeeper(fake, 10);
   await keeper.check();
-  assert.deepEqual(state.rebuilt, ['native']);
+  await keeper.check();
+  await keeper.check();
+  assert.deepEqual(state.rebuilt, ['native'], 'a job end starts a fresh check; it must not rebuild the same piece again');
+  keeper.touch('native'); await settle(40);
+  assert.deepEqual(state.rebuilt, ['native', 'native'], 'a change after the job tries it again');
+  keeper.close();
+});
+
+test('files a failing job writes itself are no new input: the failure stands', async () => {
+  let keeper!: BackgroundKeeper;
+  const { state, fake } = host(() => [piece('app:apps/demo', ['app:apps/demo'])], () => { keeper.touch('app:apps/demo'); return { state: 'failed' }; });
+  keeper = new BackgroundKeeper(fake, 10);
+  await keeper.check();
+  await settle(40);
+  assert.deepEqual(state.rebuilt, ['app:apps/demo'], 'the job\'s own write scheduled a check, which must find the failure unchanged');
+  keeper.touch('app:apps/demo'); await settle(40);
+  assert.equal(state.rebuilt.length, 2, 'a change after the failure tries it again');
+  keeper.close();
+});
+
+test('a check that finds the panel busy, or refused by a person\'s action, looks again without any other event', async () => {
+  const { state, fake } = host(() => [piece('services')], () => state.refuse-- > 0 ? { state: 'refused' } : { state: 'done' });
+  state.refuse = 1;
+  const keeper = new BackgroundKeeper(fake, 10, 20);
+  state.idle = false;
+  await keeper.check(); await settle(60);
+  assert.deepEqual(state.rebuilt, [], 'still busy: nothing starts');
+  state.idle = true; await settle(60);
+  assert.deepEqual(state.rebuilt, ['services', 'services'], 'idle again: the refused attempt and the retry both ran from the timer alone');
   keeper.close();
 });
 

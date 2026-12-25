@@ -42,6 +42,11 @@ export const PROGRESS_LABELS = Object.freeze({ update: UPDATING_LABEL, 'host-reb
 /** The job kinds that set up tools rather than build or export; the bar keeps its chips beside them. */
 export const SETUP_KINDS = Object.freeze(['packager-setup', 'tool-setup', 'desktop-setup', 'mesh-setup']);
 /** Whether the chips (Rebuild, Update) are hidden while work runs: any progress job but setup, or Rebuilding or Updating. */
+/**
+ * The kinds of the jobs that block and label the bar. A background rebuild is the panel's own work: it gives way to every
+ * action, so it blocks nothing and shows no Rebuilding.
+ */
+export const activeJobKinds = jobs => [...jobs].filter(j => ['queued', 'running'].includes(j?.state) && !j.background).map(j => j.kind);
 export const chipsHiddenWhileWorking = (activeKinds = [], label = '') => activeKinds.some(kind => kind in PROGRESS_LABELS && !SETUP_KINDS.includes(kind)) || [REBUILDING_LABEL, UPDATING_LABEL, UPDATE_WAITING_LABEL].includes(label);
 /** The spinner label for the queued or running job kinds, or '' when none has one; a Rebuild need while a web build runs shows Rebuilding. */
 export function workingLabel(activeKinds = [], rebuildingNeeded = false) {
@@ -247,9 +252,7 @@ export function mountStatusBar(doc = document, { actions = {}, origin = null, co
   const syncBlocked = () => {
     if (doc.xrbPanelRestarting) clearConnectionNotice();
     const shared = doc.xrbConsole;
-    // Background rebuilds are the panel's own work: they give way to every action, so they block and label nothing.
-    const active = shared ? [...shared.jobs.values()].filter(j => ['queued', 'running'].includes(j?.state) && !j.background) : [];
-    const kinds = active.map(j => j.kind);
+    const kinds = activeJobKinds(shared?.jobs.values() ?? []);
     const blockers = maintenanceBlockers(kinds, { appRunning: !!shared?.appRunning, restarting: !!doc.xrbPanelRestarting });
     const now = kinds.some(kind => kind === 'host-rebuild' || kind === 'web-build');
     const ended = rebuilding && !now;

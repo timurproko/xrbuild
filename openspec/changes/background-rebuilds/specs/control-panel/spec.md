@@ -51,3 +51,27 @@ A missing desktop prerequisite SHALL skip the native step in the background with
 #### Scenario: Setting off
 - **WHEN** the setting is off
 - **THEN** no background job starts
+
+### Requirement: Background jobs add no labels, dialogs or locks
+
+A background job SHALL NOT show Rebuilding in the status bar, replace its items, open a dialog, count as maintenance or busy on the Apps page and project tools, or lock any control. It SHALL appear only in Jobs and Logs. The status bar's Rebuild label and rebuild dialog SHALL keep following the jobs a person started.
+
+#### Scenario: Background build runs
+- **WHEN** a background job runs and a person looks at the status bar and the Apps page
+- **THEN** the status bar shows its usual items, no dialog opens, and Run, Build and Publish stay available
+
+### Requirement: A piece still stale is not rebuilt in a loop
+
+A piece that is still out of date after its own background job ended SHALL NOT be started again until a watched input of that piece changes after that job.
+
+#### Scenario: Never current after its job
+- **WHEN** a background job for a piece finishes and the piece still reads as stale
+- **THEN** later checks start no new job for it until a file in its area changes
+
+### Requirement: A busy panel is checked again
+
+A check that finds the panel busy SHALL look again shortly, so work waiting for the panel to be idle starts without a click.
+
+#### Scenario: Busy at the check
+- **WHEN** a check finds a plugin discovery or a person's request under way
+- **THEN** the check repeats within seconds and starts the work once the panel is idle

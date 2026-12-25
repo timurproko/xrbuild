@@ -217,14 +217,16 @@ export function publishCancelState(job: Job): void {
  * with is active. These kinds refuse instead, and so does any job whose conflict is with one of them: an update replaces
  * the sources every job reads and ends with a restart; desktop setup runs an elevated installer; cache maintenance
  * deletes what other jobs use. Each is a deliberate maintenance step the person starts when the panel is quiet, never one
- * that should fire later on its own.
+ * that should fire later on its own. A background job is the exception: any job queues behind a cancelled background job
+ * instead of refusing, since the person never started it.
  */
 export const JOB_REFUSES_TO_QUEUE: ReadonlySet<JobKind> = new Set(['update', 'desktop-setup', 'cache-cleanup']);
 export const isQueueableJob = (kind: JobKind): boolean => !JOB_REFUSES_TO_QUEUE.has(kind);
 /**
  * A queued job needs the output of an earlier job when it would use what that job makes: the app's build (same app),
  * the app's package (same app), or the host (any app). If that job fails or is cancelled, the queued one fails at once
- * with its name; otherwise a queued job runs whether the job before it succeeded or not.
+ * with its name; otherwise a queued job runs whether the job before it succeeded or not. A background job that is
+ * cancelled or fails fails nothing behind it: it was never asked for, and the queued job builds for itself.
  */
 const NEEDS_OUTPUT: Partial<Record<JobKind, { kind: JobKind; sameProject: boolean }[]>> = {
   'run': [{ kind: 'web-build', sameProject: true }, { kind: 'host-rebuild', sameProject: false }],

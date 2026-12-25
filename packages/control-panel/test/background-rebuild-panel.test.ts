@@ -11,6 +11,7 @@ import type { BackgroundKeeper } from '../src/background-rebuild.ts';
 import { PreparationList } from '../src/preparations.ts';
 import { Panel } from '../src/panel.ts';
 import type { JobContext } from '../src/jobs.ts';
+import { componentSettingsFixture } from './component-settings.fixture.ts';
 
 type Internals = {
   keeper: BackgroundKeeper | null;
@@ -201,4 +202,36 @@ test('a background job that needs the panel restarted uses the quiet restart onc
   await check();
   assert.equal(restarts, 1, 'the same need straight after a restart is left to the person\'s Rebuild');
   assert.deepEqual(prepared, ['services']);
+});
+
+test('a person\'s request under way is not idle, and a request that starts while the staleness check runs stops the job before it is admitted', { timeout: 120000 }, async t => {
+  const { panel, internals, lab, jobs, check } = await workspaceLab(t);
+  const finished = panel.personRequestStarted();
+  await check();
+  assert.equal(lab.builds, 0, 'a request whose own busy flag is not set yet still counts');
+  finished(); finished();
+  const stale = internals.backgroundStale.bind(internals);
+  let late: (() => void) | null = null;
+  internals.backgroundStale = async () => { const pieces = await stale(); late = panel.personRequestStarted(); return pieces; };
+  await check();
+  assert.equal(lab.builds, 0, 'idle was read before the check; a request began during it, so no job is admitted');
+  assert.equal(jobs().length, 0);
+  late!();
+  internals.backgroundStale = stale;
+  await check();
+  assert.equal(lab.builds, 1, 'it starts once the request has ended');
+});
+
+test('over HTTP: Cancel on a background job in Jobs cancels it without the "not running" error, and any other request from a person stops it first', { timeout: 120000 }, async t => {
+  const f = await componentSettingsFixture(t, { launcher: { inputs: ['mouse', 'keyboard'] } }), panel = f.server.panel as any;
+  const hold = () => panel.jobs.start('web-build', 'launcher', 'Background: build Launcher', (ctx: JobContext) => new Promise((_, reject) => ctx.signal!.addEventListener('abort', () => reject(new Error('cancelled')), { once: true })), null, null, null, { background: true });
+  const first = hold();
+  const cancelled = await f.request('POST', `/api/jobs/${first.id}/cancel`);
+  assert.equal(cancelled.status, 200, JSON.stringify(cancelled.json));
+  await panel.jobs.wait(first);
+  assert.equal(first.state, 'cancelled');
+  const second = hold();
+  const saved = await f.request('POST', '/api/background-rebuild', { enabled: true });
+  assert.equal(saved.status, 200, JSON.stringify(saved.json));
+  assert.equal(second.state, 'cancelled', 'a person\'s request found no background job still running');
 });

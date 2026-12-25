@@ -562,11 +562,13 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
       res.setHeader('connection', 'close');
       return sendJson(res, 503, { error: 'The panel is restarting' });
     }
-    // A person's action is never refused or delayed by background rebuilds: they stop first. Once the action is served
-    // the keeper looks again (a saved setting can change what is current). Reports from pages and running apps are no action.
+    // A person's action is never refused or delayed by background rebuilds: they stop first, and the request counts as
+    // not idle until it is answered. Pressing Cancel on a background job in Jobs is that action itself, so it skips the
+    // stop (the route would find the job already gone). Reports from pages and running apps are no action.
     if (!['GET', 'HEAD', 'OPTIONS'].includes(method) && url.pathname.startsWith('/api/') && !PASSIVE_REQUESTS.has(url.pathname)) {
-      await panel.yieldBackground();
-      res.once('finish', () => panel.scheduleBackgroundCheck());
+      const done = panel.personRequestStarted();
+      res.once('close', done);
+      if (!/^\/api\/jobs\/[1-9]\d*\/cancel$/.test(url.pathname)) await panel.yieldBackground();
     }
 
     if (url.pathname === '/api/panel-extensions' || url.pathname.startsWith('/api/panel-extensions/') || url.pathname.startsWith('/panel-extensions/')) {

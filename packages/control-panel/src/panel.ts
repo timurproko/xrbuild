@@ -2080,12 +2080,15 @@ export class Panel {
    * Why a workspace app needs Rebuild; empty when it is current: core copies that differ from this core (or an install
    * an interrupted Rebuild left), or browser output without a matching build receipt (never built, settings or output changed).
    */
-  private async appRebuildReasons(p: Project, options: { keepEditedCopies?: boolean } = {}): Promise<string[]> {
+  private async appRebuildReasons(p: Project, options: { keepEditedCopies?: boolean; edited?: string[] } = {}): Promise<string[]> {
     let reasons = await coreCopiesOutOfDate(this.repo, p);
-    // An automatic rebuild leaves a copy holding the app's own changes alone, so it is no reason for one.
+    // An automatic rebuild leaves a copy holding the app's own changes alone, so it is no reason for one. An edited copy
+    // differs from this core, so classifying only when some copy differs reads the copies once and never when all are current.
     if (options.keepEditedCopies && reasons.length) {
-      const edited = (await editedCoreCopies(this.repo, p)).map(copyDifference);
-      reasons = reasons.filter(reason => !edited.includes(reason));
+      const edited = await editedCoreCopies(this.repo, p);
+      options.edited?.push(...edited);
+      const differences = edited.map(copyDifference);
+      reasons = reasons.filter(reason => !differences.includes(reason));
     }
     try { await verifyBuildReceipt(this.workspace, p.id, p.manifestMtimeMs, this.entryOf(p, p.manifest!), undefined, await this.buildInputsOf(p, p.manifest!)); }
     catch (error) {
@@ -2222,6 +2225,17 @@ export class Panel {
   /** Asks the keeper for a content check after its quiet time (a job, a run or an Update ended; a setting was saved). */
   scheduleBackgroundCheck(): void { this.keeper?.schedule(); }
 
+  private personRequests = 0;
+  /**
+   * A person's request is under way until the returned function runs (once): the panel is not idle meanwhile, since the
+   * request's own busy flag may not be set yet. Its end asks for a new check.
+   */
+  personRequestStarted(): () => void {
+    this.personRequests++;
+    let ended = false;
+    return () => { if (ended) return; ended = true; this.personRequests--; this.scheduleBackgroundCheck(); };
+  }
+
   /** A person's action starts: background work stops first, so no guard of the action ever sees it. */
   async yieldBackground(): Promise<void> {
     if (this.jobs.active().some(job => job.background)) await this.jobs.cancelBackground(15_000);
@@ -2243,12 +2257,17 @@ export class Panel {
   private backgroundAppArea(dir: string): string { return `app:${path.relative(this.workspace, dir).split(path.sep).join('/')}`; }
 
   private async backgroundIdle(): Promise<boolean> {
-    if (this.disposing || this.quitPending || this.restartPending || this.restartPreparing || this.pendingUpdateActivation) return false;
-    if (this.appHoldsHost() || this.handSessions.busy || this.handSessions.preparing || this.captureOwner || this.savingHands) return false;
-    if (this.jobs.active().some(job => !job.background) || this.updateQueued) return false;
-    if (this.maintainingCache || this.changingPlugins || this.pluginConsumers || this.settingsWrites.size || this.extensions.busy
-      || this.restartActivities().length || this.restartFileWrites.size || this.workspaceInstalls.size || this.pluginDiscoveryRunning()) return false;
-    return !await this.desktopSetup.isBusy();
+    return !this.backgroundBusy() && !await this.desktopSetup.isBusy();
+  }
+
+  /** Every idle condition that reads without waiting, so a job is admitted in the same turn it was last read. */
+  private backgroundBusy(): boolean {
+    if (this.personRequests > 0) return true;
+    if (this.disposing || this.quitPending || this.restartPending || this.restartPreparing || this.pendingUpdateActivation) return true;
+    if (this.appHoldsHost() || this.handSessions.busy || this.handSessions.preparing || this.captureOwner || this.savingHands) return true;
+    if (this.jobs.active().some(job => !job.background) || this.updateQueued) return true;
+    return !!(this.maintainingCache || this.changingPlugins || this.pluginConsumers || this.settingsWrites.size || this.extensions.busy
+      || this.restartActivities().length || this.restartFileWrites.size || this.workspaceInstalls.size || this.pluginDiscoveryRunning());
   }
 
   private async backgroundStale(): Promise<Piece[]> {
@@ -2267,16 +2286,17 @@ export class Panel {
     this.backgroundAppDirs = apps.map(p => p.dir);
     for (const p of apps) {
       if (!p.manifest!.scripts?.build) continue;
-      const reasons = await this.appRebuildReasons(p, { keepEditedCopies: true }).catch(() => []);
+      const edited: string[] = [];
+      const reasons = await this.appRebuildReasons(p, { keepEditedCopies: true, edited }).catch(() => []);
       if (reasons.length) { const area = this.backgroundAppArea(p.dir); pieces.push({ label: p.manifest!.name || p.id, key: area, areas: [area, 'core', 'workspace'], project: p.id }); }
-      else await this.noteEditedCopies(p);
+      this.noteEditedCopies(p, edited);
     }
     return pieces;
   }
 
   /** One log line per app and edited copy: an automatic rebuild leaves it as it is. */
-  private async noteEditedCopies(p: Project): Promise<void> {
-    for (const folder of await editedCoreCopies(this.repo, p).catch(() => [])) {
+  private noteEditedCopies(p: Project, folders: readonly string[]): void {
+    for (const folder of folders) {
       const key = `${p.id}\0${folder}`;
       if (this.backgroundNoted.has(key)) continue;
       this.backgroundNoted.add(key);
@@ -2286,6 +2306,8 @@ export class Panel {
 
   private async rebuildInBackground(piece: Piece): Promise<PieceOutcome> {
     let job: Job;
+    // The staleness check took seconds: a person may have started something since idle was read.
+    if (this.backgroundBusy()) return { state: 'refused' };
     try {
       const background = { background: true };
       if (piece.project) {

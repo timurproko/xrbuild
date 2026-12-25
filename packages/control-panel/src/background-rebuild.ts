@@ -47,16 +47,18 @@ export const isBuildNoise = (relative: string): boolean => NOISE.test(relative.s
 export class BackgroundKeeper {
   private readonly host: KeeperHost;
   private readonly quietMs: number;
+  private readonly busyRetryMs: number;
   private readonly versions = new Map<string, number>();
-  /** Piece key → what its areas' versions were when its background job last failed. */
-  private readonly failures = new Map<string, string>();
+  /** Piece key → its areas' versions after its last background job ended: failed, or done and still stale. */
+  private readonly settled = new Map<string, string>();
   private timer: NodeJS.Timeout | null = null;
   private checking = false;
   private again = false;
   private closed = false;
   private watchers: fs.FSWatcher[] = [];
 
-  constructor(host: KeeperHost, quietMs = BACKGROUND_QUIET_MS) { this.host = host; this.quietMs = quietMs; }
+  /** `busyRetryMs`: how long a check waits before looking again when the panel was busy. */
+  constructor(host: KeeperHost, quietMs = BACKGROUND_QUIET_MS, busyRetryMs = 5000) { this.host = host; this.quietMs = quietMs; this.busyRetryMs = busyRetryMs; }
 
   /** A watched file changed: the area's inputs differ from now on, so a piece that failed there is tried again. */
   touch(area: string): void {
@@ -64,17 +66,20 @@ export class BackgroundKeeper {
     this.schedule();
   }
 
-  /** Schedules a content check after the quiet time; every call restarts the wait. */
-  schedule(): void {
+  /** Schedules a content check after the quiet time (or `delay`); every call restarts the wait. */
+  schedule(delay = this.quietMs): void {
     if (this.closed) return;
     if (this.timer) clearTimeout(this.timer);
-    this.timer = setTimeout(() => { this.timer = null; void this.check(); }, this.quietMs);
+    this.timer = setTimeout(() => { this.timer = null; void this.check(); }, delay);
     this.timer.unref?.();
   }
 
   private signature(piece: Piece): string { return piece.areas.map(area => `${area}=${this.versions.get(area) ?? 0}`).join(';'); }
-  /** A failed piece waits until a watched area changes; the failed job itself is no new input. */
-  failedUnchanged(piece: Piece): boolean { return this.failures.get(piece.key) === this.signature(piece); }
+  /**
+   * A piece whose job ended without making it current (it failed, or it is still stale) waits until a watched area
+   * changes after that job: the job's own writes are no new input, so the versions are read when it ends.
+   */
+  settledUnchanged(piece: Piece): boolean { return this.settled.get(piece.key) === this.signature(piece); }
 
   /** Runs one check now (tests, and the timer); a check requested while one runs is repeated once it ends. */
   async check(): Promise<void> {
@@ -88,20 +93,20 @@ export class BackgroundKeeper {
   }
 
   private async pass(): Promise<void> {
-    // A piece that is still stale after its own job finished is not retried in this pass (it needs something the
-    // keeper cannot do, such as a person's choice); it is looked at again when its inputs change.
-    const tried = new Set<string>();
     for (;;) {
-      if (this.closed || !this.host.enabled() || !await this.host.idle()) return;
-      const piece = (await this.host.stale()).find(item => !tried.has(item.key) && !this.failedUnchanged(item));
+      if (this.closed || !this.host.enabled()) return;
+      // Nothing else wakes a check when the panel's busy state ends without a job, run or request (plugin discovery,
+      // a settings write, a Hands session ending by itself), so a busy panel is looked at again.
+      if (!await this.host.idle()) { this.schedule(this.busyRetryMs); return; }
+      const stale = await this.host.stale();
+      for (const key of [...this.settled.keys()]) if (!stale.some(item => item.key === key)) this.settled.delete(key);
+      const piece = stale.find(item => !this.settledUnchanged(item));
       if (!piece) return;
-      tried.add(piece.key);
-      const signature = this.signature(piece);
       const outcome = await this.host.rebuild(piece);
-      if (outcome.state === 'failed') { this.failures.set(piece.key, signature); continue; }
-      // Cancelled or refused: a person's action came first. Its end schedules the next check.
-      if (outcome.state !== 'done') return;
-      this.failures.delete(piece.key);
+      // Cancelled: a person's action came first and its end schedules the next check.
+      if (outcome.state === 'cancelled') return;
+      if (outcome.state === 'refused') { this.schedule(this.busyRetryMs); return; }
+      this.settled.set(piece.key, this.signature(piece));
     }
   }
 
