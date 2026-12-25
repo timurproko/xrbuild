@@ -25,7 +25,8 @@ it has since moved only the panel's UI files and this test's import paths.
   page's `clear` write to answer, then reads them. No assertion, budget or timeout changed.
 - **The reviewed prerequisite producer pin moves with the provider worker.** The producer fingerprint covers the
   provider-session sources, so `REVIEWED_PREREQUISITE_PRODUCER` takes the new fingerprint with its review record.
-  Restoring the three provider-session inputs reproduces the previous pin.
+  `host-artifacts.ts` lists `provider_events.h` among those sources, so the fingerprint, the host build key and Rebuild
+  freshness cover the new header. Restoring the four inputs reproduces the previous pin.
 
 ## Validation
 
