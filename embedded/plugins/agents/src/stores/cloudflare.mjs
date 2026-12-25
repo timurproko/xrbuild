@@ -168,7 +168,7 @@ export function cloudflareStore({ credentials, fetch: fetchImpl, persist, values
       }
       let configId = known?.configId;
       if (!configId) {
-        configId = (await api('POST', `${base}/ai-gateway/gateways/${facts.gatewayId}/provider_configs`, { provider_slug: adapter.gatewaySlug, alias: ALIAS, secret_id: secretId }))?.id ?? null;
+        configId = (await api('POST', `${base}/ai-gateway/gateways/${facts.gatewayId}/provider_configs`, { provider_slug: adapter.gatewaySlug, alias: ALIAS, secret_id: secretId, default_config: true }))?.id ?? null;
         await remember({ secretId, configId, name });
       }
     },

@@ -39,6 +39,8 @@ async function cloudflareServer(gatewayHits) {
       if (request.method === 'DELETE' && seen.failDelete) return json(res, 500, { success: false, errors: [{ message: 'delete unavailable' }] });
       if (api === '/accounts/acc1/secrets_store/stores/store1/secrets' && request.method === 'POST' && seen.failSecretsFor && request.body[0].name.includes(`_${seen.failSecretsFor}_`)) return json(res, 500, { success: false, errors: [{ message: 'secrets store unavailable' }] });
       if (api === '/accounts/acc1/secrets_store/stores/store1/secrets' && request.method === 'POST') return json(res, 200, { success: true, result: [{ id: 'secret1', name: request.body[0].name }] });
+      // The live API answers 400 "Required" for default_config when the body leaves it out.
+      if (/\/provider_configs$/.test(api) && typeof request.body?.default_config !== 'boolean') return json(res, 400, { success: false, errors: [{ code: 7001, message: 'Required', path: ['body', 'default_config'] }] });
       if (/\/provider_configs$/.test(api) && seen.failConfig) return json(res, 500, { success: false, errors: [{ message: 'gateway unavailable' }] });
       if (/\/provider_configs$/.test(api)) return json(res, 200, { success: true, result: { id: 'config1' } });
       return json(res, 200, { success: true, result: {} });
@@ -162,7 +164,7 @@ test('sign-in makes the secrets store and a gateway once; a key reaches Secrets 
   assert.match(secrets[0].body[0].name, /^agents-[0-9a-f]{6}_openai_default$/);
   assert.deepEqual(secrets[0].body[0].scopes, ['ai_gateway']);
   const config = context.cloudflare.requests.find(request => request.path.endsWith('/provider_configs'));
-  assert.deepEqual(config.body, { provider_slug: 'openai', alias: 'default', secret_id: 'secret1' });
+  assert.deepEqual(config.body, { provider_slug: 'openai', alias: 'default', secret_id: 'secret1', default_config: true });
 });
 
 test('with Cloudflare the saved key is never read back: calls and tests go through the gateway with the gateway token only', async t => {
