@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { installDropdowns, installIcons, installNumberSteppers, installRanges, installTabs, installTooltips } from '/design-system/design-system.js';
 import { Arrangements, Cards, Panes, TabStrips } from '/gallery/react-layout.tsx';
-import { Badge, Button, Checkbox, CollapseButton, ColorField, CompactFields, Field, Glyph, Icon, IconButton, Input, NumberInput, NumberSlider, Radio, Select, SelectField, Separator, Slider, Switch, Tabs, Text, Tooltip, packFields, type ButtonVariant, type Tone } from '/design-system/components/index.ts';
+import { Badge, Button, Checkbox, CollapseButton, ColorField, CompactFields, Field, Glyph, Icon, IconButton, Input, NumberInput, NumberSlider, Radio, SecondaryTabs, Select, SelectField, Separator, Slider, Switch, Tabs, Text, Tooltip, packFields, type ButtonVariant, type Tone } from '/design-system/components/index.ts';
 
 const pick = (name: string, value: string, options: string[], extra: object = {}) => ({ name, value, options, labels: Object.fromEntries(options.map(option => [option, option[0]!.toUpperCase() + option.slice(1)])), ...extra });
 const state = new URLSearchParams(location.search).get('state') ?? 'fields';
@@ -135,13 +135,17 @@ function Choices() {
 }
 
 function Navigation() {
-  const [tab, setTab] = useState('one'), [collapsed, setCollapsed] = useState(false);
+  const [tab, setTab] = useState('one'), [hand, setHand] = useState('left'), [collapsed, setCollapsed] = useState(false);
   const tabs = [{ key: 'one', label: 'One', panelId: 'p-one' }, { key: 'two', label: 'Two', panelId: 'p-two', dot: 'warning' as const, dotLabel: 'Needs attention' }, { key: 'last', label: 'Last', panelId: 'p-last' }];
   return (
     <div className="xrb-stack">
       <h2>Tabs and collapse heading</h2>
       <Tabs label="Sample tabs" stripId="design-react-tabs" idPrefix="sample-tab-" tabs={tabs} selected={tab} onSelect={setTab} />
       <p className="xrb-help">Selected: {tab}</p>
+      <h2>Secondary tabs</h2>
+      <SecondaryTabs label="Sample sides" idPrefix="sample-side-" selected={hand} onSelect={setHand}
+        tabs={[{ key: 'left', label: 'Left', panelId: 'sample-side-panel' }, { key: 'right', label: 'Right', panelId: 'sample-side-panel' }, { key: 'off', label: 'Off', disabled: true }]} />
+      <p id="sample-side-panel" role="tabpanel" aria-labelledby={`sample-side-${hand}`} className="xrb-help">Shown: {hand}</p>
       <div className="collapse-heading" data-collapse-heading>
         <h2 id="design-react-collapse">Collapsible</h2>
         <CollapseButton name="sample" controls="design-react-body" collapsed={collapsed} onToggle={() => setCollapsed(!collapsed)} label="sample" />
