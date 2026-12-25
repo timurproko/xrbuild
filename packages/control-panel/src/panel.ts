@@ -3430,7 +3430,7 @@ ${target.identity.slug}`;
     return href;
   }
 
-  /** The pinned adb of Headset setup, found at each use so a tool installed meanwhile counts. Tests replace it. */
+  /** The adb Headset setup installed, found at each use so a tool installed meanwhile counts. Tests replace it. */
   headsetAdb: () => Promise<HeadsetLink> = async () => {
     const exe = await pinnedAdb(this.workspace);
     return new HeadsetLink({ run: exe ? execAdb(exe) : null, hold: exe ? adbHolder(exe) : undefined, wifi: wifiAddressFile(path.join(dataDir(), 'headset-wifi.json')) });

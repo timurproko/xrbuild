@@ -4,7 +4,8 @@ import { useSyncExternalStore } from 'react';
 import { readStored, writeStored } from '../../shared/storage.ts';
 
 export type HeadsetConnection = 'cable' | 'wifi';
-export interface HeadsetStatus { tools: boolean; quest: { name: string; transport: 'usb' | 'wifi' } | null; reason: string | null }
+/** `problem`: the reason is something to fix before any Quest can be found or used, shown in the open under Platform. */
+export interface HeadsetStatus { tools: boolean; quest: { name: string; transport: 'usb' | 'wifi' } | null; reason: string | null; problem: boolean }
 
 export const CONNECTION_KEY = 'xrb.headset.connection';
 const POLL_MS = 3_000;
@@ -15,7 +16,10 @@ let status: HeadsetStatus | null = null, reading: Promise<void> | null = null, t
 const listeners = new Set<() => void>();
 const notify = () => { for (const listener of [...listeners]) listener(); };
 
-/** Reads the device again; a read in progress is shared. A failed read shows its message as the reason Run is off. */
+/**
+ * Reads the device again; a read in progress is shared. A failed read shows its message as the reason Run is off, in the
+ * tooltip only: a read fails while the panel restarts, and that must not flash a warning.
+ */
 export function refreshHeadsetStatus(): Promise<void> {
   const connection = headsetConnection();
   if (reading) return reading;
@@ -25,7 +29,7 @@ export function refreshHeadsetStatus(): Promise<void> {
   }).then((next: HeadsetStatus) => {
     if (connection === headsetConnection()) status = next;
   }, (error: Error) => {
-    if (connection === headsetConnection()) status = { tools: true, quest: null, reason: error.message };
+    if (connection === headsetConnection()) status = { tools: true, quest: null, reason: error.message, problem: false };
   }).finally(() => { reading = null; notify(); });
 }
 

@@ -500,10 +500,12 @@ dialog.ask .log { max-height: 200px; }
 
 /* These rules name the Settings and Apps pages' own classes. */
 .empty-note.app-error { color: var(--xrb-error); background: var(--xrb-error-subtle); border-color: var(--xrb-error); }
-/* Headset Run: the Quest's name and the Cable / Wi-Fi switch follow the Headset tab on its line. */
+/* Headset Run: the Quest's name and the Cable / Wi-Fi switch follow the Headset tab on its line; what blocks finding a
+   Quest shows under that line. */
 .platform-line { display: flex; flex-wrap: wrap; align-items: center; gap: var(--xrb-space-field); min-width: 0; }
 .headset-status { color: var(--fg-3); white-space: nowrap; padding: 0 var(--xrb-space-field); }
 .headset-status[data-connected] { color: var(--fg-1); }
+.headset-problem { margin-top: var(--xrb-space-8); }
 
 /* ---- Settings > Agents: Key storage and provider cards, shaped like a Hands layer card. */
 .agents-section { display: grid; gap: var(--xrb-space-stack); min-width: 0; }

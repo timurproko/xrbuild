@@ -79,6 +79,12 @@ function HeadsetLink() {
   );
 }
 
+/** Under the platform row: what to fix before any Quest can be found or used. A Quest that is not plugged in shows nothing. */
+function HeadsetProblem() {
+  const { status } = useHeadset();
+  return status?.problem && status.reason ? <div className="warning headset-problem" role="status" data-headset-problem="">{status.reason}</div> : null;
+}
+
 function PlatformField({ platform, actions, headset }: { platform: PlatformModel; actions: WorkflowActions; headset: boolean }) {
   const wire = useCallback((group: HTMLDivElement | null) => (group ? actions.wirePlatform(group) : undefined), [actions]);
   return (
@@ -304,6 +310,7 @@ function WorkflowCard({ hostRoot }: { hostRoot: () => HTMLElement | null }) {
     );
   }
   const lockedByRun = model.lock === 'run';
+  const headset = !!model.platform && model.surface === 'display' && model.platform.selected.startsWith('webxr:') && model.platform.selected !== 'webxr:';
   const content: ReactNode = model.lock === 'rebuild'
     ? <EmptyState as="p" data-locked-by-rebuild="">Locked until rebuild.</EmptyState>
     : (() => {
@@ -312,9 +319,10 @@ function WorkflowCard({ hostRoot }: { hostRoot: () => HTMLElement | null }) {
           {model.settingsForm ? (
             <form key={`settings-${epoch}`} ref={wireRun} id="settings" data-dropdown-scope={model.scope}>
               <Flex className="settings-toolbar">
-                {model.platform ? <PlatformField platform={model.platform} actions={actions} headset={model.surface === 'display' && model.platform.selected.startsWith('webxr:') && model.platform.selected !== 'webxr:'} /> : null}
+                {model.platform ? <PlatformField platform={model.platform} actions={actions} headset={headset} /> : null}
                 {model.toggles.length ? <div className="settings-tools"><span className="display-options">{model.toggles.map(toggle => <Toggle key={toggle.id} toggle={toggle} actions={actions} />)}</span></div> : null}
               </Flex>
+              {headset ? <HeadsetProblem /> : null}
               <span className="field-error">{model.generalError}</span>
             </form>
           ) : null}

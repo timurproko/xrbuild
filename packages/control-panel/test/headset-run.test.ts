@@ -4,6 +4,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { onTeardown } from '@xr-build/test-runner/temp';
+import { sleep, withBrowser } from './browser-fixture.ts';
+import { BROWSER_STARTUP_MS } from './browser-launch.ts';
 import { componentSettingsFixture } from './component-settings.fixture.ts';
 import { runSettingsClient } from './run-settings.client.ts';
 import { HEADSET_DECLARATION } from './fixtures/headset-run-declaration.ts';
@@ -65,9 +67,40 @@ test('a Headset run with no Quest is refused with the reason and opens nothing',
 
 test('the device route answers the Run tab with the Quest or the reason', async t => {
   const { f, adb } = await headsetFixture(t);
-  assert.deepEqual((await f.request('GET', '/api/headset/device?connection=cable')).json, { tools: true, quest: { name: 'Meta Quest 3', transport: 'usb' }, reason: null });
+  assert.deepEqual((await f.request('GET', '/api/headset/device?connection=cable')).json, { tools: true, quest: { name: 'Meta Quest 3', transport: 'usb' }, reason: null, problem: false });
   adb.quest.cable = null;
   await new Promise(resolve => setTimeout(resolve, 1_100));
   assert.equal((await f.request('GET', '/api/headset/device?connection=cable')).json.quest, null);
   assert.equal((await f.request('GET', '/api/headset/device?connection=usb')).status, 400);
+});
+
+// The captain's Quest, connected in Meta Quest Developer Hub, read only "No Quest connected" on the Run tab while the reason
+// (no adb installed by Headset setup) sat in a hover tooltip (Dec 25): a reason to fix now shows in the open.
+test('the Run tab shows what blocks finding a Quest in a warning under Platform, and nothing for a Quest left unplugged', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60_000 }, async t => {
+  const { f, adb, panel } = await headsetFixture(t);
+  const working = panel.headsetAdb;
+  panel.headsetAdb = async () => new HeadsetLink({ run: null, wifi: { read: async () => null, write: async () => {} } });
+  await withBrowser(async ({ navigate, evaluate, send }) => {
+    await send('Emulation.setDeviceMetricsOverride', { width: 1200, height: 900, deviceScaleFactor: 1, mobile: false });
+    const shown = `(() => { const box = document.querySelector('#settings [data-headset-problem]'), row = document.querySelector('#settings .settings-toolbar');
+      return { warning: box?.textContent ?? null, below: !!box && box.getBoundingClientRect().top >= row.getBoundingClientRect().bottom,
+        status: document.querySelector('#settings .headset-status')?.textContent ?? null }; })()`;
+    // The page asks for the Quest every 3 s and the panel keeps an answer for 1 s.
+    const until = async (want: (seen: any) => boolean, what: string) => {
+      let seen;
+      for (let i = 0; i < 100; i++) { seen = await evaluate(shown); if (want(seen)) return seen; await sleep(100); }
+      assert.fail(`${what}: ${JSON.stringify(seen)}`);
+    };
+    await navigate(`${f.server.url}?project=launcher`, `!!document.querySelector('#component-settings')`);
+    await evaluate(`document.querySelector('button.proj[data-id="launcher"]').click()`);
+    const none = await until(seen => seen.warning !== null, 'the missing adb in a warning');
+    assert.match(none.warning, /install Android platform-tools \(adb\)/); assert.equal(none.below, true); assert.equal(none.status, 'No Quest connected');
+    panel.headsetAdb = working;
+    adb.quest.state = 'unauthorized';
+    const asking = await until(seen => /allow USB debugging/.test(seen.warning ?? ''), 'a Quest asking to allow USB debugging in the warning');
+    assert.equal(asking.below, true);
+    adb.quest.cable = null;
+    const unplugged = await until(seen => seen.warning === null, 'no warning for a Quest left unplugged');
+    assert.equal(unplugged.status, 'No Quest connected');
+  });
 });
