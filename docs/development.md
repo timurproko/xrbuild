@@ -242,14 +242,16 @@ For adding parameters, see the [declaration-only recipe](embedded-extensions.md#
   To run the native checks by hand, or to repeat an edited or flaky test back to back in one job, dispatch `ci-lanes.yml` (inputs `lane`: `native` or `files`, `files`: space-separated test paths, `rounds`: 1 to 10). It publishes no `CI required` check; the pull request's own CI stays the merge gate.
   A ready pull request that adds an unarchived OpenSpec change plans no test job until the delivery bot archives it. A push to `main` whose tree already passed on its merged pull request skips the heavy jobs (see [CI build gates](ci-build-gates.md)).
   The hosted control-panel groups set `XRB_TEST_BROWSER` to the Windows runner's preinstalled Chrome. The planner (see [CI build gates](ci-build-gates.md)) gives each group the control-panel test files its change reaches, its previous run's failed files and the smoke list. Two guard files also run in the public build job, and the Host build and tests job names some control-panel files of its own.
-  Their test scratch, Chrome profiles included, is below `runner.temp` on the runner's temp drive: the OS drive's
-  slow writes, worst while the runner image installs updates early in each job, stalled Chrome past test limits.
+  Their test scratch, Chrome profiles included, is below `runner.temp` on the runner's temp drive, as is that of the
+  Embedded public boundaries job's native compiler and embedded workflow fixtures: the OS drive's slow writes, worst
+  while the runner image installs updates early in each job, stalled Chrome past test limits.
   Test Chrome starts with `TcpPortRandomizationWin` turned off: on these runners about one in 16,384 of the random
   local ports Chrome asks Windows for fails its connect with `net::ERR_NO_BUFFER_SPACE` (System log: Tcpip 4231),
   which left a panel page without one of its modules. Windows' own port choice does not fail this way.
   A control-panel group fails before running tests if Chrome is missing. Every planned group stays required by `CI required`. Group durations come from the duration map in `.delivery/ci.json`; until a measured map is committed, the planner balances groups by file count.
   On a browser-fixture failure, the group's `control-panel-<group>-browser-failures` artifact contains a state report
-  and, when Chrome responds, a viewport screenshot. The public-build job puts the same reports in its gate artifact.
+  and, when Chrome responds, a viewport screenshot. The public-build job puts the same reports in its gate artifact,
+  and the Embedded public boundaries job in its `embedded-browser-failures` artifact.
   For an isolated fixture run, set `XRB_TEST_BROWSER_FAILURE_DIR` to an output directory outside test scratch.
   The fixture captures navigation readiness, selected controls and current transitions before teardown. Its trace
   records Chrome's first test target and document response, matching loopback HTTP request and finish times, Chrome's

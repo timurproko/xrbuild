@@ -42,7 +42,7 @@ import { HandMeshClient, meshRuntime, pageMeshRuntime } from './hand-mesh-client
 import { Interactor, type InteractorOptions } from './interaction/core/interactor.ts';
 import { MouseCursor } from './interaction/core/cursor.ts';
 import { watchAppCursor } from './app-cursor-client.ts';
-import { DisplayLead, DEFAULT_DISPLAY_LEAD_MS } from './display-lead.ts';
+import { DisplayLead, DEFAULT_DISPLAY_LEAD_MS, handSampleTarget } from './display-lead.ts';
 import { HandToDisplay, HandDrops } from './hand-display-timing.ts';
 import { EyePredictor } from './eye-prediction.ts';
 import { DEFAULT_DISPLAY, getHostInfo, type DisplayInfo, type HostInfo } from './host.ts';
@@ -1172,14 +1172,15 @@ export class Runtime {
       this.currentEyes = this.eyePrediction.at(now + leadMs) ?? this.currentEyes;
     }
     const replayHands = this.nativeHands?.active ? this.nativeHands : null;
-    const liveTargetMs = now + leadMs;
-    this.handIngress.displayLeadMs = leadMs;
+    const corrected = !!this.handIngress.correctionStage;
+    const handTarget = handSampleTarget(now, leadMs, corrected), handTargetMs = handTarget.targetMs;
+    this.handIngress.displayLeadMs = handTarget.leadMs;
     if (this.timeline && !this.timeline.active()) this.timeline = null;
-    const trace = this.timeline?.sample(replayHands || xr ? null : liveTargetMs, !replayHands && !xr && !this.handIngress.correctionStage && this.handIngress.policy === 'native');
-    const hands = replayHands ? replayHands.sample() : this.handIngress.sample(liveTargetMs, trace?.observe);
+    const trace = this.timeline?.sample(replayHands || xr ? null : handTargetMs, !replayHands && !xr && !corrected && this.handIngress.policy === 'native');
+    const hands = replayHands ? replayHands.sample() : this.handIngress.sample(handTargetMs, trace?.observe);
     const debugInputBlocked = this.closeInputBlocked;
     this.currentHands = debugInputBlocked ? [] : hands;
-    const handSampleMs = replayHands ? replayHands.source.inputTime : liveTargetMs;
+    const handSampleMs = replayHands ? replayHands.source.inputTime : handTargetMs;
     this.reportCorrection();
     // The panel frame follows the camera, so update it before using it for hands.
     this.view.panel.update(this.view.mapping, camera);

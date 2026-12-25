@@ -292,6 +292,19 @@ jobs:
           footprints: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && 'true' || 'false' }}
       # Compiles both synthetic origins against the public ABI header without CEF, devices or private assets.
       - run: node tools/test-runner/run.mjs -- --test-concurrency=1 packages/control-panel/test/native-build.fixture.ts packages/control-panel/test/embedded-workflows.fixture.ts
+        env:
+          XRB_TEST_BROWSER_FAILURE_DIR: ${{ runner.temp }}/embedded-browser-failures
+          # Chrome's profile and the fixtures' workspaces on the runner's temp drive, as in the control-panel groups. At the
+          # fallback under ProgramData, on the OS drive, the native fixture's first panel page stayed unready past its limit.
+          XRB_TEST_ROOT: ${{ runner.temp }}/embedded-fixtures
+      - name: Upload browser failure diagnostics
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: embedded-browser-failures
+          path: ${{ runner.temp }}/embedded-browser-failures
+          if-no-files-found: warn
+          retention-days: 7
       - name: Write the job's failed tests
         if: failure()
         run: node tools/pr-automation/failing-tests.mjs --job "Embedded public boundaries" --out "${{ runner.temp }}/failed-tests/failed-tests.json"

@@ -17,7 +17,7 @@ const until = async (check: () => boolean | Promise<boolean>) => {
 };
 
 for (const action of ['rebuild', 'update'] as const) test(`${action}: delayed preflight and repeated action cannot reopen or start a second phase after Cancel`, { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 30000 }, async t => {
-  const preflight = gate(), cleanup = gate();
+  const preflight = gate(), cleanup = gate(), held = gate();
   let server: ReturnType<typeof createServer> | undefined;
   t.after(async () => {
     preflight.release(); cleanup.release();
@@ -31,7 +31,7 @@ for (const action of ['rebuild', 'update'] as const) test(`${action}: delayed pr
     checks++; await preflight.wait; return { canBuild: true, busy: false, steps: [] };
   } } as never;
   const work = async (ctx: JobContext) => {
-    phases++;
+    phases++; held.release();
     if (action === 'update') ctx.line('step pull');
     try { await ctx.run(process.execPath, ['-e', 'console.log("active command");setInterval(()=>{},1000)']); }
     catch (error) { if (ctx.signal?.aborted) await cleanup.wait; throw error; }
@@ -68,7 +68,10 @@ for (const action of ['rebuild', 'update'] as const) test(`${action}: delayed pr
     await until(() => browser.evaluate(`document.querySelector('[data-xrb-rebuild-cancel]')?.disabled === false`));
     const enabled = await browser.evaluate(`(()=>{const r=document.querySelector('[data-xrb-rebuild-cancel]').getBoundingClientRect();return {y:r.y,x:r.x};})()`);
     assert.equal(enabled.x, pending.x); assert.equal(enabled.y, pending.y, 'enabling Cancel must not move the footer');
-    await until(() => phases === 1);
+    // Before its held phase, Update runs about 80 Git processes in the two fixture checkouts, one at a time. On a busy
+    // Windows computer that took over 10 s, past until's bound, so the test's own time limit bounds this wait. Its abort
+    // also ends the wait: a phase that never starts must still let withBrowser close Chrome, or the test file never exits.
+    await Promise.race([held.wait, new Promise((_, reject) => t.signal.addEventListener('abort', () => reject(t.signal.reason), { once: true }))]);
     if (action === 'update') await until(() => browser.evaluate(`document.querySelector('[data-xrb-rebuild-title]').textContent.includes('(4/6)')`));
     const active = await browser.evaluate(`({title:document.querySelector('[data-xrb-rebuild-title]').textContent,message:document.querySelector('[data-xrb-rebuild-message]').textContent})`);
     await browser.evaluate(`document.querySelector('[data-xrb-rebuild-cancel]').click()`);

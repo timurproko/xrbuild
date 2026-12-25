@@ -173,6 +173,24 @@ test('a section rename moves its folder after a Windows reader releases a file i
   assert.deepEqual((await readLayout(ws, await discoverProjects(ws))).sections.map((s) => s.name), ['experiments']);
 });
 
+// A terminal, editor or dev server open in the section folder made the rename answer HTTP 500 with the raw EPERM message.
+test('a section rename held past the retry is refused with the reason and leaves the folder in place', { skip: process.platform !== 'win32' }, async t => {
+  const { ws } = await workspace(t);
+  const manifest = path.join(ws, 'projects', 'studio', 'planet', 'app.json');
+  await fs.mkdir(path.dirname(manifest), { recursive: true });
+  await fs.writeFile(manifest, JSON.stringify({ name: 'Planet', kind: 'app', entry: 'dist' }));
+  const sections = [{ name: 'studio', items: ['planet'] }];
+  await fs.writeFile(path.join(ws, LAYOUT_FILE), JSON.stringify({ sections }));
+  const live = await discoverProjects(ws), { revision } = await readLayout(ws, live);
+  const reader = await fs.open(manifest, 'r');
+  try {
+    await assert.rejects(applyLayout(ws, { sections: [{ name: 'experiments', items: ['planet'], from: 'studio' }], revision }, live), (error: Error) => error instanceof MoveRefused
+      && error.message === 'Another program is using the studio section folder (a dev server, terminal or editor). Close it and try again.');
+  } finally { await reader.close(); }
+  assert.deepEqual(await fs.readdir(path.join(ws, 'projects')), ['studio'], 'the folder stayed where it was');
+  assert.deepEqual(JSON.parse(await fs.readFile(path.join(ws, LAYOUT_FILE), 'utf8')).sections, sections, 'the layout was not saved');
+});
+
 test('the platform tab order is saved with the layout and kept by archive moves', async t => {
   assert.match(validateLayout({ sections: [], platformOrder: [1] })!, /platformOrder/);
   const { ws, project } = await workspace(t);

@@ -128,9 +128,10 @@ Import types/helpers from `@app/runtime/hand-correction`; lazy registration is a
 - `CorrectionCaptureInput`: version 1, provider identity, consumer epoch, source sequence, ingress/geometry/
   configuration generations, original provider capture/publication clocks, mapped capture and arrival times,
   nullable mapping uncertainty, and the complete up-to-255-hand set. Each hand has 21 finite panel-metre joints,
-  handedness/ID and acquisition score/support/last-supported mapped time. Scores keep provider meaning; unknown
-  stays null. Original native optional fields/flags remain in the provider packet outside this editable skeleton
-  contract; correction output cannot overwrite them.
+  handedness/ID and acquisition score/support/last-supported mapped time. Scores keep provider meaning and lie in
+  0 to 1; unknown stays null. A tracker score a little over 1 (the rig recording reaches 1.04) reaches the module as 1,
+  while the provider packet keeps the tracker's value. Original native optional fields/flags remain in the provider
+  packet outside this editable skeleton contract; correction output cannot overwrite them.
 - `correctionCaptureInput(value)`: validates, owns copies and deeply freezes input. It does not perform live
   sequence/epoch admission, source freshness, hand score gating or history management itself; shared ingress
   owns those checks. Zero-score joints can have finite coordinates, but cannot claim current support.
@@ -165,7 +166,9 @@ reset fences. It admits a capture once, deeply freezes its provider skeleton/evi
 before user size/offset. Off is the original prepare/push path with no capture copy or callback.
 A returned callback-plus-validation overrun (2 ms), throw, asynchronous result, invalid output or false held
 reference bypasses the **entire current frame** to raw, not a mixture or an old corrected pose. Three consecutive
-execution failures latch correction off; explicit Retry/configuration or a new run is required. Ordinary empty,
+execution failures latch correction off; explicit Retry/configuration or a new run is required. A good capture
+ends a run of capture failures even when no frame was drawn between them, so isolated overruns while a busy page
+starts two hands do not add up to a latch; once a sample has failed, only a good sample ends the run. Ordinary empty,
 stale or cleared Hands input uses an identity reset, not a new-run epoch reset, and cannot clear that latch or
 re-enter the latched module's callbacks. SDK track expiry also retires the module's per-hand anatomy/support
 history, whether expiry is detected while sampling or before the next admitted capture. A backwards capture

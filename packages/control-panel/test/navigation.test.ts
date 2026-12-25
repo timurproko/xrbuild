@@ -83,7 +83,7 @@ test('panel keeps navigation above maintenance and runs restart and rebuild in p
   assert.match(app,/shouldReportNavigationError\(data\.error,state\.panel\)/);assert.match(app,/else if\(data\.error\)console\.warn/);
   assert.match(panel,/hub\.send\('plugins-changed', \{ id \}\)/);
   assert.match(app,/on\('plugins-changed',[\s\S]*?loadNavigation\(\)\.catch\(report\)/);
-  assert.match(app,/on\('plugins-changed',[\s\S]*?loadPlugins\(\)\.catch\(report\)/);
+  assert.match(app,/on\('plugins-changed',[\s\S]*?loadPlugins\(\{ quiet: true \}\)\.catch\(report\)/);
   assert.doesNotMatch(app,/api\('PUT', `\/api\/plugins\/manage\/[\s\S]{0,300}await loadNavigation\(\)/);
 });
 

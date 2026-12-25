@@ -82,7 +82,7 @@ function connect() {
   on('projects-changed', () => {
     loadProjects().catch(report);
     loadPackages().catch(report);
-    loadHost().catch(report);
+    loadHost({ quiet: true }).catch(report);
     if (state.page === 'plugins' || state.page === 'settings') loadManagedPlugins().catch(report);
   });
   // A preset's provider decides where Hand input runs; the inventory carries that per-platform answer.
@@ -94,13 +94,13 @@ function connect() {
       else void store.refresh(projectId, options).catch(() => {});
     }
   });
-  on('hands-changed', () => { handPresetStatus.clear(); void runSettings.reloadAll(); void buildSettings.reloadAll(); loadPlugins().catch(report); });
+  on('hands-changed', () => { handPresetStatus.clear(); void runSettings.reloadAll(); void buildSettings.reloadAll(); loadPlugins({ quiet: true }).catch(report); });
   on('plugins-changed', () => {
     void loadDebug().catch(() => {});
     void runSettings.reloadAll(); void buildSettings.reloadAll();
     state.packageSetup.clear(); state.packageSetupChecks.clear(); state.publicationOverrides.clear(); state.releaseOverrides.clear(); state.releaseSelection.clear();
     loadNavigation().catch(report);
-    loadPlugins().catch(report);
+    loadPlugins({ quiet: true }).catch(report);
     if (state.page === 'plugins' || state.page === 'settings') loadManagedPlugins().catch(report);
   });
   on('project', () => loadProjects().catch(report));
@@ -190,7 +190,7 @@ document.xrbPanelResume = async () => {
   connect();
   await Promise.all([activity.refreshData(), statusBar.refresh(), loadWorkspace(), loadNavigation(), loadDebug().catch(() => {})]);
   await Promise.all([loadProjects(), loadRun()]);
-  await Promise.all([loadPackages(), loadHost(), loadPanelFreshness(), loadPlugins(), loadMonitors()]);
+  await Promise.all([loadPackages(), loadHost({ quiet: true }), loadPanelFreshness(), loadPlugins({ quiet: true }), loadMonitors()]);
   if (state.page === 'plugins' || state.page === 'settings') await loadManagedPlugins();
 };
 
