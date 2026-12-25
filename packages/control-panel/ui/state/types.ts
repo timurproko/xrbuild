@@ -103,6 +103,8 @@ export interface SettingsModel {
   mouse: MouseModel | null;
   hands: HandsModel | null;
   debug: DebugModel | null;
+  /** The app whose AI settings the AI section loads and saves itself. */
+  ai: { projectId: string } | null;
   render: RenderModel | null;
   app: AppModel;
   actions: SettingsActions;

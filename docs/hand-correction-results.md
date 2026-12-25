@@ -129,23 +129,38 @@ The plan set numeric targets before the engine existed. Five are not met (the co
 `packages/sdk/test/hand-correction-cost.ts` times the stage's whole capture call (Smoothing, then Constraints for each hand) and
 whole draw call, because the 2 ms allowance is charged per call across every hand and shared with Constraints. An
 overrun drops that frame to the raw skeleton and resets the filter, and three in a row latch Smoothing off. On the rig
-recording (5,615 frames, the one hand repeated under a second id for two hands, this PC, Node 24), two back-to-back runs of this
-change and of the default branch, alternating, at a processor load of about 10 % before the first (`cost-head-*.json`,
+recording (5,615 frames, the one hand repeated under a second id for two hands, this PC, Node 24), three back-to-back runs of
+this version and of the one before it, alternating, at a processor load of about 25 % before the first (`cost-head-*.json`,
 `cost-default-branch-*.json`):
 
-| Call | Hands | Mean | P95 | P99 | Max |
-| --- | --- | --- | --- | --- | --- |
-| Capture | 1 | 0.35 to 0.36 ms | 1.08 to 1.19 ms | 1.27 to 1.39 ms | 1.75 to 2.12 ms |
-| Capture | 2 | 0.72 to 0.79 ms | 2.17 to 2.29 ms | 2.42 to 2.83 ms | 3.04 to 3.53 ms |
-| Draw | 1 | 0.07 ms | 0.21 to 0.23 ms | 0.25 to 0.29 ms | 0.72 to 1.12 ms |
-| Draw | 2 | 0.13 to 0.15 ms | 0.37 to 0.43 ms | 0.43 to 0.58 ms | 1.08 to 1.11 ms |
+| Call | Hands | Mean | P95 | P99 | Max | Mean before | P99 before |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Capture | 1 | 0.13 to 0.15 ms | 0.23 to 0.33 ms | 0.38 to 0.52 ms | 0.89 to 0.96 ms | 0.31 to 0.34 ms | 1.12 to 1.31 ms |
+| Capture | 2 | 0.34 to 0.36 ms | 0.99 to 1.23 ms | 1.16 to 1.41 ms | 2.34 to 2.94 ms | 0.67 to 0.72 ms | 2.14 to 2.53 ms |
+| Draw | 1 | 0.04 ms | 0.07 to 0.09 ms | 0.10 to 0.13 ms | 0.49 to 1.02 ms | 0.06 to 0.07 ms | 0.22 to 0.25 ms |
+| Draw | 2 | 0.08 to 0.09 ms | 0.22 to 0.29 ms | 0.26 to 0.33 ms | 0.96 to 1.10 ms | 0.12 to 0.13 ms | 0.39 to 0.47 ms |
 
-A two-hand capture call exceeds the 2 ms allowance in more than one frame in twenty in the bench on this PC (the default branch's P99 is at the allowance), and its mean is above the
-plan's 0.1 ms per hand target. Live in Chrome, 480 two-hand frames bypassed 2, 3 and 2 frames against 3, 3 and 1 on the default branch,
-so a person drew the raw skeleton for no more frames than before. The default branch's two runs give 0.57 to 0.62 ms mean, 1.73 to 1.92 P95 and 1.97 to 2.29 ms
-P99 for two hands, so the new kernel adds 0.1 to 0.2 ms of its own work to a two-hand capture call, on top of the shared bone-length learner
-(`hand-bone-lengths.ts`, a median over a 64-sample window for each of twenty bones on every frame) that the default branch's kernel and
-Constraints also call. A cheaper learner is the planned way under the allowance; it is filed, not started. The allowance and its failure latch are unchanged.
+A two-hand capture call stays under the 2 ms allowance at P99 with about 0.6 ms to spare. Its slowest call still passed
+2 ms in each of these three runs; in three more runs counting them (`cost-over-allowance.txt`) none did, against 148 to 360
+of the 5,615 calls in each run before. The mean per hand, 0.13 to 0.15 ms, is still above the plan's 0.1 ms target.
+
+Two changes made the call cheaper. Neither changes a result: on both recordings every output of Smoothing, Constraints, the
+bone stabilizer and the refiner is the same, bit for bit, as before (`identity.txt`).
+
+- The shared bone-length learner (`hand-bone-lengths.ts`, which Smoothing's kernel and the bone stabilizer call, with
+  evidence helpers the refiner also uses; Constraints does not call it) takes the medians and the upper quartile of its
+  window by selection in place instead of sorting a copy each time. Its share of a two-hand capture call fell from 0.32
+  to 0.09 ms on average. On its own this brought the two-hand P99 to 1.75 ms at a processor load of 4 % and to 1.80 to
+  2.26 ms at 15 % (`cost-learner-only-*.json`), too close to the allowance.
+- The kernel's quaternion rotation and its bone-length passes compute each point in place instead of allocating a new
+  vector for every step.
+
+Live in Chrome (the Hands page with Smoothing, 480 recorded two-hand frames pushed in real time, three runs of each version
+alternating; `live-two-hands-*.json`), a push after the first took 0.58 to 0.61 ms on average and 1.2 to 1.6 ms at P99,
+against 0.74 to 0.76 ms and 1.6 to 1.9 ms before. Every run of this version drew the raw skeleton only for the first
+frame, whose push took 4.2 to 4.3 ms while the page compiled the code; before, one of the three runs also did so for
+three later frames.
+The allowance and its failure latch are unchanged.
 
 ## Constraints: measured results
 

@@ -5,8 +5,9 @@ import { Fragment, type ReactNode } from 'react';
 import { Badge, Disclosure, Help, Spinner, Switch, tip } from '../../design-system/components/index.ts';
 import { PropertyField, type Property } from '../../design-system/composites/index.ts';
 import { PublisherAccess } from './publisher-access.tsx';
+import { AgentsSection } from './agents/agents-section.tsx';
 import { settingsSaving, usePluginUi } from './plugin-ui.ts';
-import { managerName, type Plugin, type PluginSetting } from '../../shared/models/plugin-model.js';
+import { isAgentsPlugin, managerName, type Plugin, type PluginSetting } from '../../shared/models/plugin-model.js';
 import { choiceProperty, configControlView, configForms, configGroupView, configUnsaved, isDestination, pluginProperty, sectionRuns } from './plugin-config-view.tsx';
 import { publisherAccessExplains } from '../../shared/models/publisher-account.js';
 import type { PluginContext } from '../../state/models/plugin-view-models.ts';
@@ -125,6 +126,7 @@ export function PluginSettingsCard({ plugin, heading, ctx, onConfigSubmit }: { p
     <div className={`card settings-plugin-card${plugin.enabled ? '' : ' settings-card-disabled'}`} data-settings-owner={plugin.id}>
       {heading}
       {plugin.settingsDescription ? <p className="xrb-supporting-text">{plugin.settingsDescription}</p> : null}
+      {isAgentsPlugin(plugin) ? <AgentsSection owner={plugin.key} enabled={plugin.enabled} /> : null}
       <SettingsForm plugin={plugin} scope="settings" fields={runtime} values={plugin.values ?? {}} ctx={ctx} />
       <SettingsForm plugin={plugin} scope="panelSettings" fields={panel} values={plugin.panelValues ?? {}} divided={runtime.length > 0} ctx={ctx} />
       <GeneralConfigBlock plugin={plugin} ctx={ctx} />

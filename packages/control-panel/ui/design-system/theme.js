@@ -86,6 +86,36 @@
       addEventListener('pagehide', () => { if (document.prerendering) tell('gone'); });
     }
   } catch {}
+  // A page the browser loads out of sight to show later (an updated page after a restart, a section the product menu may
+  // open) acts only once shown: its writes wait for activation and its repeating timers start then. Streams, sessions and
+  // other startup work wait on whenShown (shared/prerender.js). A write that finishes in a page in view raises `xrb-write` with its method and
+  // address, so what was loaded ahead of it can be loaded again (features/shell/section-prerender.js).
+  try {
+    const shown = new Promise(resolve => { if (!document.prerendering) resolve(); else document.addEventListener('prerenderingchange', () => resolve(), { once: true }); });
+    const send = window.fetch;
+    window.fetch = function(input, init) {
+      const method = String(init?.method ?? input?.method ?? 'GET').toUpperCase();
+      if (method === 'GET' || method === 'HEAD') return send.call(this, input, init);
+      const wrote = () => document.dispatchEvent(new CustomEvent('xrb-write', { detail: { method, url: String(input?.url ?? input) } }));
+      const run = () => send.call(this, input, init);
+      return (document.prerendering ? shown.then(run) : run()).then(value => { wrote(); return value; }, error => { wrote(); throw error; });
+    };
+    // Held timers get ids below zero, which the browser never gives out, and take a real id once shown.
+    const start = window.setInterval, stop = window.clearInterval, held = new Map(), started = new Map();
+    let next = 0;
+    window.setInterval = function(handler, delay, ...args) {
+      if (!document.prerendering || typeof handler !== 'function') return start.call(this, handler, delay, ...args);
+      const id = --next;
+      held.set(id, [handler, delay, args]);
+      return id;
+    };
+    window.clearInterval = function(id) {
+      if (held.delete(id)) return;
+      stop.call(this, started.get(id) ?? id);
+      started.delete(id);
+    };
+    void shown.then(() => { for (const [id, [handler, delay, args]] of held) started.set(id, start.call(window, handler, delay, ...args)); held.clear(); });
+  } catch {}
   const normalize = value => ['light', 'dark'].includes(value) ? value : 'system';
   const apply = value => {
     const theme = normalize(value);

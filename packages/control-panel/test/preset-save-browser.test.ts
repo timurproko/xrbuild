@@ -39,6 +39,7 @@ test('startup inventory Refreshing predates Save preset and recovers when its re
     await navigate(f.server.url,`!!document.querySelector('.component-settings-card .run-presets [data-presets-button]')`);
     await until(`!!document.querySelector('#component-settings [name="display"]')&&!!document.querySelector('#component-settings [name="inputs"]')`);
     assert.equal(await evaluate(`document.querySelector('.runtime-settings').textContent.includes('Refreshing')`),true);
+    await until(`window.__inventoryReads>0`);
     const before=await evaluate(`window.__inventoryReads`);
     await evaluate(`document.querySelector('.component-settings-card .run-presets [data-presets-button]').click()`);await until(`!!document.querySelector('.run-presets [data-preset-store]')`);
     await evaluate(`document.querySelector('.run-presets [data-preset-store]').click()`);

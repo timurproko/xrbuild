@@ -1,0 +1,187 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { test } from 'node:test';
+import { componentSettingsFixture } from './component-settings.fixture.ts';
+import { AgentsCallError, type AgentsServiceV1, type AiChatCall } from '../src/agents-contract.ts';
+
+// Intent source: the task's brief for the Agents plugin - "Apps: ai.available(), ai.chat(), ai.image() ... over the run
+// link. Each app's Runtime card gets an AI tab, off by default: Allow AI, provider, model, tokens per call, calls per
+// minute. Cancel calls when the run stops; count usage, never prompts."
+
+const SECRET_PROMPT = 'prompt-text-that-must-never-be-stored-7731';
+const SECRET_ANSWER = 'answer-text-that-must-never-be-stored-5519';
+// The plugin cannot import core's class: it throws its own, shaped like embedded/plugins/agents/src/http.mjs.
+class PluginCallError extends Error {
+  status: number;
+  constructor(message: string, status: number) { super(message); this.name = 'CallError'; this.status = status; }
+}
+
+const ON = { enabled: true, provider: 'alpha', model: '', maxTokens: 64, callsPerMinute: 2 };
+
+function service(log: { chats: AiChatCall[]; aborted: number; images: number; hang: boolean }): AgentsServiceV1 {
+  return {
+    version: 1,
+    async availability() { return { available: true, providers: [{ id: 'alpha', label: 'Alpha', models: ['a-1', 'a-2'], defaultModel: 'a-1', imageModel: 'img-1', canImage: true }] }; },
+    async chat(call, { signal, onText }) {
+      log.chats.push(call);
+      if (log.hang) await new Promise<void>(resolve => signal.addEventListener('abort', () => { log.aborted++; resolve(); }, { once: true }));
+      if (signal.aborted) throw new AgentsCallError('stopped', 499);
+      if (call.messages.some(message => message.content === 'refuse')) throw new AgentsCallError('The provider refused the key', 401);
+      if (call.messages.some(message => message.content === 'plugin-refuse')) throw new PluginCallError('No model is chosen for this provider', 400);
+      onText?.('answer-'); onText?.('text');
+      return { text: SECRET_ANSWER, usage: { inputTokens: 3, outputTokens: 4 }, model: call.model ?? '' };
+    },
+    async image(_call, { signal }) { log.images++; if (signal.aborted) throw new Error('aborted'); return { mime: 'image/png', dataBase64: 'AAAA', usage: { inputTokens: 0, outputTokens: 0 }, model: 'img-1' }; },
+  };
+}
+
+async function fixture(t: import('node:test').TestContext) {
+  const f = await componentSettingsFixture(t), panel = f.server.panel as any, log = { chats: [] as AiChatCall[], aborted: 0, images: 0, hang: false };
+  let agents: AgentsServiceV1 | null = service(log);
+  panel.extensions.agents = () => agents;
+  panel.runner.s = { ...panel.runner.state(), projectId: 'launcher', phase: 'running', startedMs: Date.now() };
+  panel.previewProjection = null; panel.nativeHandPolicy = 'off'; panel.liveHands = { envelope: { runId: 'run-1' }, close() {} };
+  const route = '/api/app-ai?project=launcher&run=run-1';
+  const post = (body: unknown, { origin = 'https://app.local', target = route }: { origin?: string; target?: string } = {}) =>
+    fetch(new URL(target, f.server.url), { method: 'POST', headers: { origin }, body: JSON.stringify(body) });
+  const save = async (settings: object) => {
+    const view = (await f.request('GET', '/api/projects/launcher/ai')).json;
+    return f.request('PUT', '/api/projects/launcher/ai', { settings, revision: view.revision });
+  };
+  return { f, panel, log, route, post, save, setAgents: (next: AgentsServiceV1 | null) => { agents = next; } };
+}
+
+test('AI is off by default and the project route offers what the plugin lists', async t => {
+  const { f, post } = await fixture(t);
+  const view = (await f.request('GET', '/api/projects/launcher/ai')).json;
+  assert.deepEqual(view.settings, { enabled: false, provider: '', model: '', maxTokens: 2048, callsPerMinute: 10 });
+  assert.equal(view.available, true);
+  assert.deepEqual(view.providers.map((p: any) => p.id), ['alpha']);
+  const response = await post({ op: 'available' });
+  assert.deepEqual(await response.json(), { available: false, reason: 'AI is off for this app', images: false });
+  assert.equal((await post({ op: 'chat', messages: [{ role: 'user', content: 'hi' }] })).status, 409, 'a call with AI off is refused');
+});
+
+test('settings validate their limits and refuse a stale revision', async t => {
+  const { f, save } = await fixture(t);
+  assert.equal((await save({ ...ON, maxTokens: 5 })).status, 400);
+  assert.equal((await save({ ...ON, callsPerMinute: 0 })).status, 400);
+  assert.equal((await save({ ...ON, extra: 1 })).status, 400);
+  const first = await save(ON);
+  assert.equal(first.status, 200);
+  assert.deepEqual(first.json.settings, ON);
+  const stale = await f.request('PUT', '/api/projects/launcher/ai', { settings: { ...ON, enabled: false }, revision: 'stale' });
+  assert.equal(stale.status, 409, stale.json.error);
+  assert.deepEqual((await f.request('GET', '/api/projects/launcher/ai')).json.settings, ON);
+});
+
+test('access needs the run scope and a managed app origin', async t => {
+  const { post, route } = await fixture(t);
+  assert.equal((await post({ op: 'available' }, { origin: 'https://outside.invalid' })).status, 403);
+  assert.equal((await post({ op: 'available' }, { target: route.replace('run-1', 'other') })).status, 404, 'another run gets nothing');
+  assert.equal((await post({ op: 'available' }, { target: '/api/app-ai?project=launcher' })).status, 404, 'a bare project id gets nothing');
+  assert.equal((await post({ op: 'available' }, { target: route.replace('launcher', 'plain') })).status, 404, 'another project is outside the run');
+  assert.equal((await post({ op: 'nope' })).status, 400);
+  const ok = await post({ op: 'available' });
+  assert.equal(ok.headers.get('access-control-allow-origin'), 'https://app.local');
+});
+
+test('with AI on a call is capped by the app\'s tokens, limited per minute and keeps no prompt or answer', async t => {
+  const { f, post, save, log } = await fixture(t);
+  await save(ON);
+  assert.deepEqual(await (await post({ op: 'available' })).json(), { available: true, provider: 'alpha', model: 'a-1', images: true });
+  const body = { op: 'chat', messages: [{ role: 'user', content: SECRET_PROMPT }], maxTokens: 9999 };
+  const first = await post(body);
+  assert.equal(first.status, 200);
+  assert.equal((await first.json()).text, SECRET_ANSWER);
+  assert.equal(log.chats[0]!.maxTokens, 64, 'the app\'s own cap wins over the larger ask');
+  assert.equal(log.chats[0]!.model, 'a-1', 'an empty model means the provider default');
+  assert.equal(log.chats[0]!.usageApp, 'launcher', 'usage is counted for the project id, never a prompt');
+  assert.equal((await post({ ...body, maxTokens: 10 })).status, 200);
+  assert.equal(log.chats[1]!.maxTokens, 10, 'a smaller ask is kept');
+  const limited = await post(body);
+  assert.equal(limited.status, 429);
+  assert.match((await limited.json()).error, /2 AI calls per minute/);
+  assert.equal(log.chats.length, 2, 'the refused call never reached the provider');
+  const image = await post({ op: 'image', prompt: 'a cat' });
+  assert.equal(image.status, 429, 'images share the same minute');
+  const files: string[] = [];
+  const walk = async (dir: string) => { for (const entry of await fs.readdir(dir, { withFileTypes: true }).catch(() => [])) { const full = path.join(dir, entry.name); if (entry.isDirectory()) await walk(full); else files.push(full); } };
+  await walk(f.workspace);
+  for (const file of files) { const text = await fs.readFile(file, 'utf8').catch(() => ''); assert.ok(!text.includes(SECRET_PROMPT) && !text.includes(SECRET_ANSWER), `${file} holds no prompt or answer`); }
+});
+
+test('an unusable provider answer maps to a safe status and message', async t => {
+  const { post, save } = await fixture(t);
+  await save({ ...ON, callsPerMinute: 50 });
+  const refused = await post({ op: 'chat', messages: [{ role: 'user', content: 'refuse' }] });
+  assert.equal(refused.status, 401);
+  assert.equal((await refused.json()).error, 'The provider refused the key');
+  assert.equal((await post({ op: 'chat', messages: [] })).status, 400);
+  assert.equal((await post({ op: 'chat', messages: [{ role: 'system', content: 'x' }] })).status, 400);
+  assert.equal((await post({ op: 'image', prompt: 'x', size: '5x5' })).status, 400);
+});
+
+test('a streamed chat arrives as lines of text and a final result', async t => {
+  const { post, save } = await fixture(t);
+  await save({ ...ON, callsPerMinute: 50 });
+  const response = await post({ op: 'chat', stream: true, messages: [{ role: 'user', content: 'hi' }] });
+  assert.equal(response.headers.get('content-type'), 'application/x-ndjson; charset=utf-8');
+  const lines = (await response.text()).trim().split('\n').map(line => JSON.parse(line));
+  assert.deepEqual(lines.slice(0, 2), [{ text: 'answer-' }, { text: 'text' }]);
+  assert.equal(lines[2].done, true);
+  assert.equal(lines[2].result.text, SECRET_ANSWER);
+});
+
+test('an image needs a provider that makes them and returns the picture', async t => {
+  const { post, save, log } = await fixture(t);
+  await save({ ...ON, callsPerMinute: 50 });
+  const response = await post({ op: 'image', prompt: 'a cat', size: '1024x1024' });
+  assert.deepEqual(await response.json(), { mime: 'image/png', dataBase64: 'AAAA', usage: { inputTokens: 0, outputTokens: 0 }, model: 'img-1' });
+  assert.equal(log.images, 1);
+});
+
+test('stopping the run cancels the provider call in flight', async t => {
+  const { post, save, log, panel } = await fixture(t);
+  await save({ ...ON, callsPerMinute: 50 });
+  log.hang = true;
+  const pending = post({ op: 'chat', messages: [{ role: 'user', content: 'wait' }] });
+  for (let i = 0; i < 100 && !log.chats.length; i++) await new Promise(resolve => setTimeout(resolve, 20));
+  assert.equal(log.chats.length, 1, 'the call reached the provider');
+  panel.runner.s = { ...panel.runner.state(), phase: 'idle' };
+  panel.runner.emit('state', panel.runner.state());
+  const response = await pending;
+  assert.equal(response.status, 409);
+  assert.equal(log.aborted, 1, 'the provider call was cancelled');
+});
+
+test('without the plugin the call says why', async t => {
+  const { post, save, setAgents } = await fixture(t);
+  await save(ON);
+  setAgents(null);
+  const view = await (await post({ op: 'available' })).json();
+  assert.equal(view.available, false);
+  assert.match(view.reason, /Agents plugin/);
+});
+
+test('a refusal thrown by the plugin\'s own error class keeps its status and message', async t => {
+  // Intent: the real plugin's refusals (rejected key, no model, rate limit) must reach the app, not "The AI call failed".
+  const { post, save } = await fixture(t);
+  await save({ ...ON, callsPerMinute: 50 });
+  const refused = await post({ op: 'chat', messages: [{ role: 'user', content: 'plugin-refuse' }] });
+  assert.equal(refused.status, 400);
+  assert.equal((await refused.json()).error, 'No model is chosen for this provider');
+});
+
+test('Allow AI on with no provider chosen is refused with a reason that says to choose one', async t => {
+  // Intent: the AI tab's default provider is "Choose", which the route must not treat as an answerable choice.
+  const { post, save } = await fixture(t);
+  await save({ ...ON, provider: '', callsPerMinute: 50 });
+  const available = await (await post({ op: 'available' })).json();
+  assert.equal(available.available, false);
+  assert.match(available.reason, /Choose a provider/);
+  const chat = await post({ op: 'chat', messages: [{ role: 'user', content: 'hi' }] });
+  assert.equal(chat.status, 409);
+  assert.match((await chat.json()).error, /Choose a provider/);
+});

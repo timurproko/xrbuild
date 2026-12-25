@@ -58,7 +58,7 @@ export const PLUGIN_TYPES = ['display', 'input', 'platform', 'publisher', 'post-
 export type PluginType = typeof PLUGIN_TYPES[number];
 export const PLUGIN_PANEL_TARGETS = ['webxr'] as const;
 export type PluginPanelTarget = typeof PLUGIN_PANEL_TARGETS[number];
-export interface PluginMeta { /** False: the plugin starts disabled until the user enables it. */ enabledByDefault?: boolean; handCorrection?: HandCorrectionDeclaration; debugTopics?: PluginDebugTopic[]; debugWarnings?: string[]; handMesh?: HandMeshDeclaration; /** Core-provisioned Python environment the plugin's setup may ask for. */ python?: PythonDeclaration; handProviders?: HandProviderDeclaration[]; title?: string; type?: PluginType; version?: string; hidden?: boolean; /** legacy display title */ name?: string; description?: string; settingsDescription?: string; icon?: string; glyph?: string; screenName?: string; displayMode?: string; settings?: PluginSetting[]; panelSettings?: PluginSetting[]; panelTools?: unknown[]; panelTargets?: PluginPanelTarget[]; panelProviderNames?: Record<string, string>; panelHiddenProviders?: string[]; panelSamples?: PluginSample[]; /** User-owned config/plugins/<id>/config.json schema. */ config?: PluginSetting[]; exports?: Record<string, string>; references?: Record<string, { plugin: string; export: string }> }
+export interface PluginMeta { /** False: the plugin starts disabled until the user enables it. */ enabledByDefault?: boolean; handCorrection?: HandCorrectionDeclaration; debugTopics?: PluginDebugTopic[]; debugWarnings?: string[]; handMesh?: HandMeshDeclaration; /** Core-provisioned Python environment the plugin's setup may ask for. */ python?: PythonDeclaration; handProviders?: HandProviderDeclaration[]; title?: string; type?: PluginType; version?: string; hidden?: boolean; /** legacy display title */ name?: string; description?: string; settingsDescription?: string; icon?: string; glyph?: string; /** Draw the glyph with its inner detail instead of a flat silhouette tint. */ glyphDetail?: boolean; screenName?: string; displayMode?: string; settings?: PluginSetting[]; panelSettings?: PluginSetting[]; panelTools?: unknown[]; panelTargets?: PluginPanelTarget[]; panelProviderNames?: Record<string, string>; panelHiddenProviders?: string[]; panelSamples?: PluginSample[]; /** User-owned config/plugins/<id>/config.json schema. */ config?: PluginSetting[]; exports?: Record<string, string>; references?: Record<string, { plugin: string; export: string }> }
 export interface PluginPrefs { disabled: string[]; /** Plugins off by default that the user turned on. */ enabled?: string[]; settings: Record<string, Record<string, SettingValue>>; panelSettings: Record<string, Record<string, SettingValue>>; origins?: Record<string, 'bundled' | 'workspace'> }
 const empty = (): PluginPrefs => ({ disabled: [], settings: {}, panelSettings: {} });
 
@@ -284,6 +284,7 @@ export async function pluginMeta(workspace: string, id: string): Promise<PluginM
   if (raw.enabledByDefault !== undefined && typeof raw.enabledByDefault !== 'boolean') throw new Error(`${id}: enabledByDefault must be boolean`);
   if (raw.glyph !== undefined && (typeof raw.glyph !== 'string' || !raw.glyph.trim() || raw.glyph !== raw.glyph.trim() || raw.glyph.length > 16 || /[\x00-\x1f\x7f]/.test(raw.glyph) || [...graphemes.segment(raw.glyph)].length !== 1))
     throw new Error(`${id}: glyph must be one bounded visible character`);
+  if (raw.glyphDetail !== undefined && typeof raw.glyphDetail !== 'boolean') throw new Error(`${id}: glyphDetail must be boolean`);
   const panel = (raw as PluginMeta & { panel?: unknown }).panel;
   if (panel !== undefined && (!panel || typeof panel !== 'object' || Array.isArray(panel))) throw new Error(`${id}: panel must be an object`);
   const panelTools = (panel as { tools?: unknown } | undefined)?.tools;
@@ -358,6 +359,7 @@ export async function pluginMeta(workspace: string, id: string): Promise<PluginM
     settingsDescription: typeof settingsDescription === 'string' ? settingsDescription.trim() : undefined,
     icon: typeof raw.icon === 'string' ? raw.icon : undefined,
     glyph: typeof raw.glyph === 'string' ? raw.glyph : undefined,
+    ...(raw.glyphDetail === true ? { glyphDetail: true } : {}),
     screenName: typeof raw.screenName === 'string' ? raw.screenName.trim().slice(0, 100) : undefined,
     displayMode: typeof raw.displayMode === 'string' ? raw.displayMode.trim().slice(0, 32) : undefined,
     ...(raw.handProviders === undefined ? {} : { handProviders: handProviderDeclarations(raw.handProviders) }),

@@ -8,6 +8,7 @@ import {isPanelUnavailable} from '../../shared/panel-availability.js';
 import { waitForRestart } from './restart-wait.js';
 import { beginAway, endAway, watchRestart, watchingRestart } from './panel-away.js';
 import { swapPage } from './panel-swap.js';
+import { mountSectionPrerender } from './section-prerender.js';
 import { toast } from '../../design-system/enhancers/toast.js';
 import { preparationMessage } from '../../design-system/enhancers/preparation-progress.js';
 export { isReplacementPanel } from './restart-wait.js';
@@ -228,6 +229,8 @@ export function mountToolNavigation(button,menu,{origin,tools,current,maintenanc
     if(!response.ok)return;
     const data=await response.json();if(Array.isArray(data.tools))setTools(data.tools);
   }).catch(()=>{/* Existing local links remain usable when discovery is unavailable. */});
+  // The sections a click would open load out of sight while the menu is open (section-prerender.js).
+  const prerender=mountSectionPrerender(menu);
   const close=()=>{menu.hidden=true;button.setAttribute('aria-expanded','false');};
   const dismiss=()=>{close();button.focus();};
   button.addEventListener('click',()=>{if(!menu.hidden){close();return;}openFloating(menu,{anchor:button});button.setAttribute('aria-expanded','true');menu.querySelector('[aria-current="page"]')?.focus();},{signal});
@@ -238,5 +241,5 @@ export function mountToolNavigation(button,menu,{origin,tools,current,maintenanc
   addEventListener('resize',close,{signal});
   // A page that discovers its own tools redraws the menu through setTools. Disposing and mounting again would replace the
   // shared status bar, whose new Restart, Rebuild and Update stay hidden until it has read the status routes again.
-  return Object.assign(()=>{events.abort();disposeAppRun();statusBar?.dispose();menu.replaceChildren();close();},{setTools});
+  return Object.assign(()=>{events.abort();prerender.dispose();disposeAppRun();statusBar?.dispose();menu.replaceChildren();close();},{setTools});
 }

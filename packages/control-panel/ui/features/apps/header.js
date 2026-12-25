@@ -1,4 +1,5 @@
 // Apps page script: header.
+import { mountSectionPrerender } from '../shell/section-prerender.js';
 import { menuKeyboard, renderNavigationMenu, requestedNavigation, restartPanelInPlace, shouldReportNavigationError } from '../shell/navigation.js';
 import { activityText, displayJobLines, failureSummary, progressText, queuedJobText } from '../../shared/job-lines.js';
 import { setProgressTitle } from '../../design-system/design-system.js';
@@ -199,6 +200,8 @@ export let finishedSetups;
 export function init() {
 
 renderPanelNavigation();
+// The Apps document switches to Apps in place from Plugins and Settings, so Apps is never loaded ahead from it.
+mountSectionPrerender($('#panel-menu'), { inPlace: ['projects'] });
 
 
 $('#panel-menu-button').addEventListener('click', (event) => {
