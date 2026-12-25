@@ -82,7 +82,7 @@ test('an action without the current receipt, with values of its own or on anothe
   await f.client.choose('desk', { general: { fullscreen: true } }); const stale = await post('desk', 'run', { mode: 'built', receipt }); assert.equal(stale.status, 409); assert.deepEqual(stale.json.stale ?? stale.json.details?.stale, 'run-settings');
   assert.equal((await f.client.act('desk', 'preview', { mode: 'built' })).status, 409); assert.equal((await f.client.act('page', 'run', { mode: 'built' })).status, 409);
   // A headset app only runs on its headset; there is no browser stand-in.
-  await f.client.platform('desk', 'headset'); for (const action of ['run', 'preview']) { const refused = await f.client.act('desk', action, { mode: 'built' }); assert.equal(refused.status, 409); assert.match(refused.json.error, /headset/); }
+  await f.client.platform('desk', 'headset'); for (const action of ['run', 'preview']) { const refused = await f.client.act('desk', action, { mode: 'built' }); assert.equal(refused.status, 409); assert.match(refused.json.error, /Run platform is Headset/); }
   assert.deepEqual([f.started, f.opened, f.panel.jobs.list().filter((job: any) => job.kind !== 'web-build')], [[], [], []]);
 });
 test('a browser run opens and serves exactly the admitted values, for its own page only', async t => {
