@@ -121,12 +121,12 @@ test('workspace presets import once, reload all editors, retain their check and 
       assert.equal(await evaluate(`!!document.querySelector('.hands-adjustment-tabs [data-tab="log"]')`), false);
       // Preserve the shared color, hover, remembered-tab and disposal regression coverage.
       await evaluate(`document.querySelector('[data-tab="appearance"]').click();document.querySelector('[data-color="appearance.jointColorLinear"]').click()`);
-      const popover = await evaluate(`(()=>{const swatch=document.querySelector('[data-color="appearance.jointColorLinear"]'),pop=document.querySelector('.xrb-color-popover'),r=pop.getBoundingClientRect(),s=swatch.getBoundingClientRect();return {right:Math.round(s.right-r.right),clear:r.top>=s.bottom||r.bottom<=s.top,hex:pop.querySelector('.xrb-color-hex').value,field:swatch.dataset.colorValue};})()`);
+      const popover = await evaluate(`(()=>{const swatch=document.querySelector('[data-color="appearance.jointColorLinear"]'),pop=document.querySelector('.ds-color-popover'),r=pop.getBoundingClientRect(),s=swatch.getBoundingClientRect();return {right:Math.round(s.right-r.right),clear:r.top>=s.bottom||r.bottom<=s.top,hex:pop.querySelector('.ds-color-hex').value,field:swatch.dataset.colorValue};})()`);
       assert.equal(popover.right, 0); assert.equal(popover.clear, true); assert.equal(popover.hex, popover.field);
       await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
-      assert.equal(await evaluate(`!!document.querySelector('.xrb-color-popover')`), false);
+      assert.equal(await evaluate(`!!document.querySelector('.ds-color-popover')`), false);
       await evaluate(`document.querySelector('[data-color="appearance.jointColorLinear"]').click();document.querySelector('[data-color="appearance.jointColorLinear"]').click()`);
-      assert.equal(await evaluate(`!!document.querySelector('.xrb-color-popover')`), false, 'second swatch click dismisses');
+      assert.equal(await evaluate(`!!document.querySelector('.ds-color-popover')`), false, 'second swatch click dismisses');
       const slider = await evaluate(`(()=>{const r=document.querySelector('[data-range="appearance.jointDiameterMm"]').getBoundingClientRect();return {x:r.left+r.width/2,y:r.top+r.height/2};})()`);
       await send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...slider });
       assert.deepEqual(await evaluate(`[document.querySelector('[data-range="appearance.jointDiameterMm"]').matches(':hover'),document.querySelector('[data-field="appearance.jointDiameterMm"]').matches(':hover')]`), [true, false]);

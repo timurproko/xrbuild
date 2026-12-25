@@ -34,6 +34,6 @@ test('saved settings lock while the app runs, unlock when it stops, never save w
     await until(`!${presets}.disabled`);
     // A rejected save says why and leaves the saved choice on screen.
     await evaluate(`{window.reject=true;const i=document.querySelector('#component-settings [name="display"]');i.value='primary';i.dispatchEvent(new Event('change',{bubbles:true}))}`);
-    await until(`[...document.querySelectorAll('.xrb-toast')].some(t=>t.textContent.includes('The screen was not found'))`);
+    await until(`[...document.querySelectorAll('.ds-toast')].some(t=>t.textContent.includes('The screen was not found'))`);
   });
 });

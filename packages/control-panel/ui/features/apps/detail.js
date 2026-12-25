@@ -82,7 +82,7 @@ document.addEventListener('click', (event) => {
   if (!swatch) return;
   const input = swatch.closest('form')?.querySelector(`input[name="${CSS.escape(swatch.dataset.componentColor)}"]`);
   if (!input) return;
-  const show = (color) => { swatch.style.backgroundColor = color; if (inReactRoot(swatch)) swatch.dataset.xrbTooltipTitle = color; else swatch.title = color; };
+  const show = (color) => { swatch.style.backgroundColor = color; if (inReactRoot(swatch)) swatch.dataset.dsTooltipTitle = color; else swatch.title = color; };
   // While the app runs, dragging recolours it live (play-mode style: temporary run settings, never saved, so Stop
   // restores the saved colour). Updates are throttled to one in flight; the last colour always lands.
   let pending = null, sending = false;

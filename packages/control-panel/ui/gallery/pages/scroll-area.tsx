@@ -6,7 +6,7 @@ export default definePage({
   usedIn: 'Sidebars',
   variants: [{
     label: 'Vertical',
-    node: <ScrollArea data-case-row="scroll" style={{ maxHeight: 120, width: '100%' }}>{Array.from({ length: 8 }, (_, index) => <p key={index} className="xrb-help">Row {index + 1}</p>)}</ScrollArea>,
+    node: <ScrollArea data-case-row="scroll" style={{ maxHeight: 120, width: '100%' }}>{Array.from({ length: 8 }, (_, index) => <p key={index} className="ds-help">Row {index + 1}</p>)}</ScrollArea>,
   }],
   usage: {
     import: "import { ScrollArea } from '/design-system/components/index.ts';",

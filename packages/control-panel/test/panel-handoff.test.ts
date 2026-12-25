@@ -127,7 +127,7 @@ test('approved warm handoff preserves startup recovery when plugin discovery fai
   await supervisor.start();
   const ping = await fetch(`${origin}/api/ping`);
   assert.equal(ping.status, 200);
-  assert.equal((await ping.json()).app, 'xrb-control-panel');
+  assert.equal((await ping.json()).app, 'ds-control-panel');
 });
 
 test('approved warm handoff reports preparation failure while the old panel stays available', { timeout: 30000 }, async t => {

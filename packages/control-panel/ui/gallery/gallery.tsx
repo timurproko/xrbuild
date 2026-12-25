@@ -38,8 +38,8 @@ void fetch('/api/navigation', { cache: 'no-store' }).then(async response => {
   if (Array.isArray(data.tools)) navigation.setTools(designTools(data.tools));
 }).catch(() => { /* Keep basic app navigation available if discovery is unavailable. */ });
 
-const identity = () => setPageIdentity('Design', '🎨', getComputedStyle(document.documentElement).getPropertyValue('--xrb-glyph-filter').trim());
-identity(); window.addEventListener('xrb-theme-change', identity);
+const identity = () => setPageIdentity('Design', '🎨', getComputedStyle(document.documentElement).getPropertyValue('--ds-glyph-filter').trim());
+identity(); window.addEventListener('ds-theme-change', identity);
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change', identity);
 
 const requested = pageById(query.get('page'))?.id ?? pageById(legacyPage(query.get('case'), query.get('state')))?.id ?? DEFAULT_PAGE;

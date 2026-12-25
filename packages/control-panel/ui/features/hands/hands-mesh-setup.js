@@ -8,8 +8,8 @@ function upload(owner, file, onProgress) {
     const request = new XMLHttpRequest();
     request.open('POST', '/api/hands/postprocessing/setup-input');
     request.setRequestHeader('content-type', 'application/octet-stream');
-    request.setRequestHeader('x-xrb-setup-owner', owner);
-    request.setRequestHeader('x-xrb-setup-name', file.name);
+    request.setRequestHeader('x-ds-setup-owner', owner);
+    request.setRequestHeader('x-ds-setup-name', file.name);
     request.upload.onprogress = event => { if (event.lengthComputable) onProgress(Math.floor(event.loaded * 100 / event.total)); };
     request.onload = () => {
       let data = {}; try { data = JSON.parse(request.responseText); } catch { /* reported below */ }

@@ -173,7 +173,7 @@ test('a running source export is titled Exporting and shows Exporting in the sta
   await withBrowser(async ({ navigate, evaluate }) => {
     const until = async (expression: string) => { for (let i = 0; i < 100; i++) { if (await evaluate(expression)) return; await sleep(50); } assert.fail(expression); };
     // The bar's working label: its text and whether its spinner is there; empty while hidden.
-    const working = `(() => { const l = document.querySelector('[data-status-working]'); return l && !l.hidden ? [l.textContent.trim(), !!l.querySelector('.xrb-status-reloading-spinner')] : []; })()`;
+    const working = `(() => { const l = document.querySelector('[data-status-working]'); return l && !l.hidden ? [l.textContent.trim(), !!l.querySelector('.ds-status-reloading-spinner')] : []; })()`;
     await navigate(f.server.url, `!!document.querySelector('#project-tools') && !!document.querySelector('[data-status-working]')`);
     assert.deepEqual(await evaluate(working), [], 'no label before the export');
     await evaluate(`document.querySelector('#project-tools').click(); document.querySelector('#export-source').click()`);

@@ -254,7 +254,7 @@ void legacyDiscovery.then(() => {
   $('#dashboard').removeAttribute('data-loading');
 });
 
-document.body.removeAttribute('data-xrb-scrollbar');
+document.body.removeAttribute('data-ds-scrollbar');
 
 // A page loaded out of sight (shared/prerender.js) opens its stream once shown, then reads again what the stream would have told it.
 if (document.prerendering) void whenShown().then(() => { connect(); void Promise.all([loadProjects(), loadRun(), loadHost({ quiet: true })]).catch(report); });

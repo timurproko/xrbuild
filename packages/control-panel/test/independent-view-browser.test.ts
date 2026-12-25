@@ -32,7 +32,7 @@ test('unavailable independent view retains shared header and inline explicit set
   await withBrowser(async ({ navigate, evaluate }) => {
     await navigate(`${panel.url}viewer/`, `!!document.querySelector('#tool-view-status') && !!document.querySelector('#panel-menu [data-navigation="viewer"]')`);
     assert.equal(await evaluate(`!!document.querySelector('.tool-start-card,dialog[open]')`), false);
-    assert.equal(await evaluate(`document.querySelector('.xrb-product-menu').textContent`), 'Viewer');
+    assert.equal(await evaluate(`document.querySelector('.ds-product-menu').textContent`), 'Viewer');
     assert.equal(await evaluate(`document.querySelector('#tool-view-setup').hidden`), false);
     assert.match(await evaluate(`document.querySelector('#tool-view-status').textContent`), /unavailable/);
     const response = await fetch(`${panel.url}viewer/`);

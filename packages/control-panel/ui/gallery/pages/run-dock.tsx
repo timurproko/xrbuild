@@ -12,6 +12,6 @@ export default definePage({
   usage: {
     import: "import { mountRunDock } from '/features/apps/run-dock.tsx';",
     code: 'const publish = mountRunDock(dock, { onRun, onPause });\npublish({ running, hidden: false, disabled: false, title, paused, pauseEnabled });',
-    live: <p className="xrb-help">Each tile mounts the dock in its own header with a sample state.</p>,
+    live: <p className="ds-help">Each tile mounts the dock in its own header with a sample state.</p>,
   },
 });

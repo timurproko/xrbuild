@@ -14,23 +14,23 @@ export function desktopChecklistHtml(status) {
     const state = Object.hasOwn(labels, raw) ? raw : 'blocked';
     return `<span class="state ${state === 'ready' ? 'ok' : state === 'blocked' ? 'err' : 'neutral'}">${labels[state]}</span>`;
   };
-  const installButton = (action, label = 'Install') => `<button type="button" class="xrb-setup-install" data-desktop-install="${action}" data-desktop-size-label="${esc(labels.missing)}"><span>${label}</span></button>`;
+  const installButton = (action, label = 'Install') => `<button type="button" class="ds-setup-install" data-desktop-install="${action}" data-desktop-size-label="${esc(labels.missing)}"><span>${label}</span></button>`;
   const check = (step, compact = false) => {
     const state = Object.hasOwn(labels, step.state) ? step.state : 'blocked';
     const action = compact ? null : installAction(step);
-    const label = compact ? `<span class="xrb-setup-label">${esc(step.label)}</span>` : `<strong class="xrb-setup-label">${esc(step.label)}</strong>`;
+    const label = compact ? `<span class="ds-setup-label">${esc(step.label)}</span>` : `<strong class="ds-setup-label">${esc(step.label)}</strong>`;
     if (!compact) {
-      const diagnostic = ['blocked','restart-required'].includes(state) ? `<p class="xrb-help">${esc(step.detail)}</p>` : '';
-      return `<li class="xrb-setup-step xrb-setup-card" data-desktop-step="${esc(step.id)}"><header class="xrb-setup-group-header"><div class="xrb-setup-heading">${label}<div class="xrb-setup-state">${action ? installButton(action) : stateBadge(state)}</div></div>${diagnostic}</header></li>`;
+      const diagnostic = ['blocked','restart-required'].includes(state) ? `<p class="ds-help">${esc(step.detail)}</p>` : '';
+      return `<li class="ds-setup-step ds-setup-card" data-desktop-step="${esc(step.id)}"><header class="ds-setup-group-header"><div class="ds-setup-heading">${label}<div class="ds-setup-state">${action ? installButton(action) : stateBadge(state)}</div></div>${diagnostic}</header></li>`;
     }
-    return `<li class="xrb-setup-step" data-desktop-step="${esc(step.id)}"><div class="xrb-setup-main">${label}</div><div class="xrb-setup-state">${stateBadge(state)}</div></li>`;
+    return `<li class="ds-setup-step" data-desktop-step="${esc(step.id)}"><div class="ds-setup-main">${label}</div><div class="ds-setup-state">${stateBadge(state)}</div></li>`;
   };
   const buildTools = () => {
     const available = tools.some(step => installAction(step) === 'toolchain');
     const diagnostics = [...new Set(tools.filter(step => ['blocked','restart-required'].includes(step.state)).map(step => step.detail))];
-    return `<li class="xrb-setup-group" data-desktop-group="toolchain"><section aria-labelledby="desktop-build-tools-title"><header class="xrb-setup-group-header"><div class="xrb-setup-heading"><h4 id="desktop-build-tools-title">Build tools</h4>${available ? installButton('toolchain', tools.some(step => step.state === 'ready') ? 'Repair' : 'Install') : ''}</div>${diagnostics.map(detail => `<p class="xrb-help">${esc(detail)}</p>`).join('')}</header><ul class="xrb-setup-checks">${tools.map(step => check(step, true)).join('')}</ul></section></li>`;
+    return `<li class="ds-setup-group" data-desktop-group="toolchain"><section aria-labelledby="desktop-build-tools-title"><header class="ds-setup-group-header"><div class="ds-setup-heading"><h4 id="desktop-build-tools-title">Build tools</h4>${available ? installButton('toolchain', tools.some(step => step.state === 'ready') ? 'Repair' : 'Install') : ''}</div>${diagnostics.map(detail => `<p class="ds-help">${esc(detail)}</p>`).join('')}</header><ul class="ds-setup-checks">${tools.map(step => check(step, true)).join('')}</ul></section></li>`;
   };
-  return `<ol class="xrb-setup-list">${steps.map(step => rowAction(step) === 'toolchain' ? step === tools[0] ? buildTools() : '' : check(step)).join('')}</ol>`;
+  return `<ol class="ds-setup-list">${steps.map(step => rowAction(step) === 'toolchain' ? step === tools[0] ? buildTools() : '' : check(step)).join('')}</ol>`;
 }
 
 export async function desktopSetupBeforeRebuild(origin, {progress, onJob, onChecklistConfirmed, document: doc = globalThis.document, action = 'Rebuild'} = {}) {
@@ -66,11 +66,11 @@ export async function desktopSetupBeforeRebuild(origin, {progress, onJob, onChec
 
   const work = new Promise(resolve => {
     const dialog = doc.createElement('dialog');
-    dialog.className = 'xrb-dialog xrb-progress-dialog xrb-rebuild-dialog';
+    dialog.className = 'ds-dialog ds-progress-dialog ds-rebuild-dialog';
     dialog.dataset.desktopSetup = '';
     dialog.setAttribute('aria-labelledby', 'desktop-setup-title');
     dialog.setAttribute('aria-describedby', 'desktop-setup-message');
-    dialog.innerHTML = `<div class="xrb-stack"><div data-setup-header></div><div data-desktop-steps></div><p class="xrb-help field-error" data-desktop-error role="alert" hidden></p><div class="row xrb-dialog-actions"><span class="spacer"></span><button type="button" class="action-button" data-desktop-close data-away-safe>Close</button><button type="button" class="action-button primary" data-desktop-build>${action === 'Update' ? 'Update' : 'Rebuild'}</button></div></div>`;
+    dialog.innerHTML = `<div class="ds-stack"><div data-setup-header></div><div data-desktop-steps></div><p class="ds-help field-error" data-desktop-error role="alert" hidden></p><div class="row ds-dialog-actions"><span class="spacer"></span><button type="button" class="action-button" data-desktop-close data-away-safe>Close</button><button type="button" class="action-button primary" data-desktop-build>${action === 'Update' ? 'Update' : 'Rebuild'}</button></div></div>`;
     const header = dialog.querySelector('[data-setup-header]');
     // The header is a React root of its own inside the checklist's stack; it takes no box of its own in the layout.
     header.style.display = 'contents';

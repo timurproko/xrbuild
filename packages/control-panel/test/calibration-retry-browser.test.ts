@@ -19,7 +19,7 @@ test('Calibration Retry sends a new Rebuild without waiting for failed-build pan
       const state = await browser.evaluate(`({ views:sessionStorage.views, builds:sessionStorage.builds, recovered:sessionStorage.recovered,
         pending:!!document.querySelector('[data-page-pending]'), visible:document.getElementById('calibration-root')?.hidden===false,
         status:document.getElementById('cal-capture-status')?.textContent,
-        toasts:[...document.querySelectorAll('.xrb-toast:not([data-leaving])')].map(toast=>toast.innerText) })`);
+        toasts:[...document.querySelectorAll('.ds-toast:not([data-leaving])')].map(toast=>toast.innerText) })`);
       assert.fail(`Timed out: ${expression}\n${JSON.stringify(state)}`);
     };
     const shot = async (name: string) => {
@@ -51,15 +51,15 @@ test('Calibration Retry sends a new Rebuild without waiting for failed-build pan
       };` });
     await browser.navigate(`http://127.0.0.1:${port}/calibration/`, "document.getElementById('calibration-root')?.hidden === false");
     assert.equal(await browser.evaluate("document.getElementById('cal-connect').disabled"), true);
-    await browser.evaluate("document.querySelector('.xrb-toast[data-toast-id=\"calibration-availability\"]:not([data-leaving])').querySelector('.xrb-toast-actions button').click()");
-    await until("!!document.querySelector('[data-xrb-rebuild-retry]:not([hidden]):not(:disabled)')?.getClientRects().length");
+    await browser.evaluate("document.querySelector('.ds-toast[data-toast-id=\"calibration-availability\"]:not([data-leaving])').querySelector('.ds-toast-actions button').click()");
+    await until("!!document.querySelector('[data-ds-rebuild-retry]:not([hidden]):not(:disabled)')?.getClientRects().length");
     assert.equal(await browser.evaluate('Number(sessionStorage.views)'), 1, 'failed builds must not reload');
     await shot('retry-first-build-failed');
-    await browser.evaluate("document.querySelector('[data-xrb-rebuild-retry]').click()");
+    await browser.evaluate("document.querySelector('[data-ds-rebuild-retry]').click()");
     await until('Number(sessionStorage.builds)===2');
     await until(`Number(sessionStorage.views)===2
       && !!document.querySelector('#calibration-root:not([hidden]):not([data-page-pending]) #cal-connect:not(:disabled)')?.getClientRects().length
-      && !document.querySelector('.xrb-toast[data-toast-id="calibration-availability"]:not([data-leaving])')
+      && !document.querySelector('.ds-toast[data-toast-id="calibration-availability"]:not([data-leaving])')
       && document.getElementById('calibration-loading')?.hidden === true`);
     assert.equal(await browser.evaluate('Number(sessionStorage.builds)'), 2);
     assert.equal(await browser.evaluate('sessionStorage.recovered'), 'yes');

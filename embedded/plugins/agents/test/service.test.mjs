@@ -132,14 +132,12 @@ test('stopping the caller aborts the provider request and frees the service', as
   assert.equal(service.busy(), false);
 });
 
-test('Cloudflare shows why it is unavailable until an OAuth client id is entered, and Add key waits for the store', async t => {
+test('Cloudflare is signed out until the person signs in, and Add key waits for the store', async t => {
   const { call } = await setup(t);
   const shown = await call('storage/select', { id: 'cloudflare' });
-  assert.equal(shown.storage.state, 'unavailable');
-  assert.match(shown.storage.problem, /OAuth client is not set up/);
-  assert.equal(shown.storage.leaving.removesKeys, false, 'the leave answer also works when Cloudflare cannot be used');
-  await assert.rejects(call('key/save', { id: 'openai', key: GOOD_KEY }), /OAuth client is not set up|Sign in to Cloudflare first/);
-  await assert.rejects(call('storage/sign-in', {}), /not set up/);
+  assert.equal(shown.storage.state, 'signed-out');
+  assert.equal(shown.storage.leaving.removesKeys, false, 'the leave answer also works while signed out of Cloudflare');
+  await assert.rejects(call('key/save', { id: 'openai', key: GOOD_KEY }), /Sign in to Cloudflare first/);
 });
 
 test('moving from This PC to Cloudflare keeps the keys on this PC until the sign-in, and removing one then clears it from this PC', async t => {

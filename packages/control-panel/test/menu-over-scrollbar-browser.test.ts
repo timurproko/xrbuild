@@ -31,8 +31,8 @@ test('an open menu paints above the scrolling Apps list scrollbar, and so do its
       await navigate(server.url, `document.querySelectorAll('nav .proj').length >= 30`);
       const until = async (expression: string, message: string) => { for (let i = 0; i < 100; i++) { if (await evaluate(expression)) return; await sleep(100); } assert.fail(message); };
       // The list scrolls, and its overlay scrollbar is drawn.
-      const bar = `[...document.querySelectorAll('.xrb-scrollbar-y')].find(b => { const region = document.getElementById(b.getAttribute('aria-controls')); return !b.hidden && region !== document.scrollingElement && region?.contains(document.querySelector('nav .proj')) })`;
-      await until(`!!(${bar})`, `the Apps list scrolls in a small window and shows its overlay scrollbar: ${JSON.stringify(await evaluate(`[...document.querySelectorAll('.xrb-scrollbar-y')].map(b => [b.hidden, b.getAttribute('aria-controls'), document.getElementById(b.getAttribute('aria-controls'))?.tagName, JSON.stringify(b.getBoundingClientRect())])`))}`);
+      const bar = `[...document.querySelectorAll('.ds-scrollbar-y')].find(b => { const region = document.getElementById(b.getAttribute('aria-controls')); return !b.hidden && region !== document.scrollingElement && region?.contains(document.querySelector('nav .proj')) })`;
+      await until(`!!(${bar})`, `the Apps list scrolls in a small window and shows its overlay scrollbar: ${JSON.stringify(await evaluate(`[...document.querySelectorAll('.ds-scrollbar-y')].map(b => [b.hidden, b.getAttribute('aria-controls'), document.getElementById(b.getAttribute('aria-controls'))?.tagName, JSON.stringify(b.getBoundingClientRect())])`))}`);
       const box: any = await evaluate(`(() => { const r = (${bar}).getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom }; })()`);
       // Open the row menu just left of the scrollbar, so the menu spans it.
       const x = Math.max(8, box.left - 60), y = box.top + 20;

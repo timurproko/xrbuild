@@ -123,7 +123,7 @@ export async function api(method, path, body) {
       const res = await fetch(path, opts);
       const data = await res.json().catch(error => { if (isPanelNetworkError(error)) throw error; return null; });
       if (res.ok) {
-        if (res.headers.get('x-xrb-plugin-discovery') === 'checking') watchPluginDiscovery(path);
+        if (res.headers.get('x-ds-plugin-discovery') === 'checking') watchPluginDiscovery(path);
         return data;
       }
       const error = new ApiError(res.status, data);

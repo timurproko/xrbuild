@@ -223,7 +223,7 @@ async function standInWorkspace(t, { without = [], flags = [], withoutBenchExe =
 /** A panel answering the routes the turn check reads: ping, the run state (no app running) and the host it runs. */
 async function standInPanel(t, { workspace, host }) {
   const server = http.createServer((req, res) => {
-    const body = { '/api/ping': { app: 'xrb-control-panel', workspace }, '/api/run/state': { phase: 'idle' }, '/api/host': host }[req.url];
+    const body = { '/api/ping': { app: 'ds-control-panel', workspace }, '/api/run/state': { phase: 'idle' }, '/api/host': host }[req.url];
     res.writeHead(body ? 200 : 404, { 'content-type': 'application/json' });
     res.end(JSON.stringify(body ?? { error: 'not found' }));
   });
@@ -487,7 +487,7 @@ test('the present check starts the app with the option off, then on, and prints 
       const send = (value, status = 200) => { res.writeHead(status, { 'content-type': 'application/json' }); res.end(JSON.stringify(value)); };
       const url = new URL(req.url, 'http://127.0.0.1');
       const status = { stereo: true, eyeW: 2880, eyeH: 1620, pageFpsCap: 60, frameGovernor: false, pageFps: 60, handsHz: 23, hands: 1, handState: 'running' };
-      if (url.pathname === '/api/ping') return send({ app: 'xrb-control-panel', repo: null, workspace: 'stand-in' });
+      if (url.pathname === '/api/ping') return send({ app: 'ds-control-panel', repo: null, workspace: 'stand-in' });
       if (url.pathname === '/api/projects') return send({ projects: [{ id: 'launcher', manifest: { name: 'Launcher' } }] });
       if (url.pathname === '/api/run/state') return send(phase === 'idle' ? { phase, last: { projectId: 'launcher' } } : { phase, projectId: 'launcher', startedMs, capture: { epoch: 'e' }, status, handTimeline: { id: 'timeline', projectId: 'launcher', phase: 'ready' } });
       if (url.pathname === '/api/projects/launcher/portable-run') return send({ platform: 'desktop', receipt: 'receipt' });
@@ -625,7 +625,7 @@ test('the shake check starts the app five times, sets Sync render and the layers
       const url = new URL(req.url, 'http://127.0.0.1');
       if (req.method !== 'GET') writes.push({ route: `${req.method} ${url.pathname}`, body: body ? JSON.parse(body) : null });
       const status = { stereo: true, eyeW: 2880, eyeH: 1620, pageFpsCap: 60, frameGovernor: governor, frameGovernorMinFps: governor ? 45 : 30, frameGovernorTargetHz: governor ? 60 : 30, frameGovernorStepFps: 10, pageFps: 60, handsHz: 23, hands: 1, handState: 'running' };
-      if (url.pathname === '/api/ping') return send({ app: 'xrb-control-panel', repo: null, workspace: 'stand-in' });
+      if (url.pathname === '/api/ping') return send({ app: 'ds-control-panel', repo: null, workspace: 'stand-in' });
       if (url.pathname === '/api/projects') return send({ projects: [{ id: 'launcher', manifest: { name: 'Launcher' } }] });
       if (url.pathname === '/api/run/state') return send(phase === 'idle' ? { phase, last: { projectId: 'launcher' } } : { phase, projectId: 'launcher', startedMs: Date.now(), capture: { epoch: 'e' }, status, handTimeline: { id: 'timeline', projectId: 'launcher', phase: 'ready' } });
       if (url.pathname === '/api/projects/launcher/portable-run') return send({ platform: 'desktop', receipt: 'receipt' });
@@ -695,7 +695,7 @@ async function standInPlatformPanel(t, { platform, handState = 'running', onRunn
       const send = (value, status = 200) => { res.writeHead(status, { 'content-type': 'application/json' }); res.end(JSON.stringify(value)); };
       if (req.method !== 'GET') requests.push({ route: `${req.method} ${req.url}`, body: body ? JSON.parse(body) : null });
       const status = { stereo: true, eyeW: 2880, eyeH: 1620, pageFpsCap: 60, frameGovernor: false, pageFps: 60, handsHz: 23, hands: 1, handState, handText: handState === 'failed' ? 'hand models could not be loaded' : TRACKING };
-      if (req.url === '/api/ping') return send({ app: 'xrb-control-panel', repo: null, workspace: 'stand-in' });
+      if (req.url === '/api/ping') return send({ app: 'ds-control-panel', repo: null, workspace: 'stand-in' });
       if (req.url === '/api/projects') return send({ projects: [{ id: 'apps/ascendis', manifest: { name: 'Ascendis' } }] });
       if (req.url === '/api/run/state') {
         if (phase === 'running') onRunning(polls++);
@@ -887,7 +887,7 @@ test('the scene check ends with a clear message, and starts nothing, for an app 
   const server = http.createServer((req, res) => {
     requests.push(`${req.method} ${req.url}`);
     const body = {
-      '/api/ping': { app: 'xrb-control-panel', workspace: 'C:/xrb' },
+      '/api/ping': { app: 'ds-control-panel', workspace: 'C:/xrb' },
       '/api/projects': { projects: [{ id: 'apps/launcher', manifest: { name: 'Launcher', appSettings: [] } }] },
       '/api/run/state': { phase: 'idle' },
     }[req.url];
@@ -1121,7 +1121,7 @@ async function standInCameraPanel(t, { host, cameras }) {
   const server = http.createServer((req, res) => {
     requests.push(`${req.method} ${req.url}`);
     let status = 200, body;
-    if (req.url === '/api/ping') body = { app: 'xrb-control-panel', workspace: 'C:/xrb' };
+    if (req.url === '/api/ping') body = { app: 'ds-control-panel', workspace: 'C:/xrb' };
     else if (req.url === '/api/projects') body = { projects: [{ id: 'apps/ascendis', manifest: { name: 'Ascendis' } }] };
     else if (req.url === '/api/host') body = host;
     else if (req.url === '/api/run/state') body = phase === 'idle' ? { phase } : { phase, projectId: 'apps/ascendis', startedMs, capture: { epoch: 'run-1' }, status: runStatus('running', TRACKING, 58) };

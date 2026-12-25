@@ -2,19 +2,19 @@ import { openRecordingArchive } from './src/live/recording/archive.ts';
 
 /** Legacy playback only. No camera, inference, fusion, calibration or generated input is imported. */
 export function mountHandsTools({ root, view }) {
-  root.innerHTML = `<div class="xrb-stack">
-    <div class="xrb-button-row"><button type="button" data-import>Import</button><button type="button" data-folder>Folder</button></div>
+  root.innerHTML = `<div class="ds-stack">
+    <div class="ds-button-row"><button type="button" data-import>Import</button><button type="button" data-folder>Folder</button></div>
     <input type="file" data-file accept=".csv,.handtracking,.handlab,.handpair" hidden>
-    <div data-list class="xrb-stack"></div>
-    <section data-playback class="xrb-stack" hidden>
-      <p data-label class="xrb-help"></p>
+    <div data-list class="ds-stack"></div>
+    <section data-playback class="ds-stack" hidden>
+      <p data-label class="ds-help"></p>
       <label data-track-label hidden>Stream<select data-track name="recording-stream" aria-label="Recorded stream"></select></label>
-      <div class="xrb-button-row"><button type="button" data-play>Play</button><button type="button" data-rewind>Rewind</button><button type="button" data-export>Export</button><button type="button" data-close>Close</button></div>
-      <input type="range" class="xrb-range" data-seek min="0" value="0" step="1" aria-label="Recorded frame">
+      <div class="ds-button-row"><button type="button" data-play>Play</button><button type="button" data-rewind>Rewind</button><button type="button" data-export>Export</button><button type="button" data-close>Close</button></div>
+      <input type="range" class="ds-range" data-seek min="0" value="0" step="1" aria-label="Recorded frame">
       <label>Speed<select data-speed name="recording-speed"><option value="0.5">½×</option><option value="1" selected>1×</option><option value="2">2×</option></select></label>
-      <div data-media class="xrb-media-stage" hidden><canvas data-image aria-label="Recorded pixels"></canvas></div>
+      <div data-media class="ds-media-stage" hidden><canvas data-image aria-label="Recorded pixels"></canvas></div>
       <label data-plane-label hidden>Pixels<select data-plane name="recording-plane"><option value="rgb">RGB</option><option value="depth">Saved depth</option></select></label>
-      <p data-frame class="xrb-help"></p>
+      <p data-frame class="ds-help"></p>
     </section>
     <p data-error class="field-error" role="status" hidden></p>
   </div>`;
@@ -72,9 +72,9 @@ export function mountHandsTools({ root, view }) {
   async function list() {
     const data = await (await request('recordings')).json(); if (disposed) return;
     const list = $('[data-list]'); list.replaceChildren();
-    if (!data.recordings.length) { const p = document.createElement('p'); p.className = 'xrb-help'; p.textContent = 'No recordings.'; list.append(p); }
+    if (!data.recordings.length) { const p = document.createElement('p'); p.className = 'ds-help'; p.textContent = 'No recordings.'; list.append(p); }
     for (const recording of data.recordings) {
-      const row = document.createElement('div'); row.className = 'xrb-button-row';
+      const row = document.createElement('div'); row.className = 'ds-button-row';
       const open = document.createElement('button'); open.type = 'button'; open.textContent = new Date(recording.createdUtc).toLocaleString();
       open.addEventListener('click', () => { void request(`recordings/${encodeURIComponent(recording.id)}`).then(r => r.blob()).then(file => adopt(file, recording.name)).catch(e => error(e.message)); }, { signal });
       const download = document.createElement('a'); download.textContent = 'Export'; download.href = `/api/hands/tools/recordings/${encodeURIComponent(recording.id)}`; download.download = recording.name;

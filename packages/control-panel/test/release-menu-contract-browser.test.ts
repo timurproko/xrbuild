@@ -13,7 +13,7 @@ test('release actions retain the shared menu DOM contract', { skip: !process.env
       const items = [...menu.querySelectorAll('[role="menuitem"]')];
       return {
         count: document.querySelectorAll('#release-menu').length,
-        classes: [menu.classList.contains('menu'), menu.classList.contains('xrb-menu')],
+        classes: [menu.classList.contains('menu'), menu.classList.contains('ds-menu')],
         role: menu.getAttribute('role'), label: menu.getAttribute('aria-label'), hidden: menu.hidden,
         items: items.map(item => ({ tag: item.tagName, action: item.dataset.act, text: item.textContent,
           type: item.getAttribute('type'), href: item.getAttribute('href'), target: item.getAttribute('target'),

@@ -27,7 +27,7 @@ const RESULTS: Record<string, Array<{ tone: string; title: string; message: stri
 /** The same destination row the Settings page draws for a plugin with an enabling switch. */
 function SettingsCard({ status }: { status: Status }) {
   return (
-    <div className="card settings-plugin-card"><div className="settings-owner-heading xrb-card-heading"><h2>Azure</h2></div>
+    <div className="card settings-plugin-card"><div className="settings-owner-heading ds-card-heading"><h2>Azure</h2></div>
       <div className="settings-card-fields"><section className="settings-destination" data-destination="azure">
         <div className="settings-destination-head"><div className="settings-destination-title"><h2 className="settings-section">Azure</h2><Help>Publish WebXR apps to the static website of your own Microsoft Azure Storage account.</Help></div>
           {status.configured ? <Badge tone="ok">Ready</Badge> : <Badge tone="warn">Not configured</Badge>}
@@ -42,7 +42,7 @@ function SettingsCard({ status }: { status: Status }) {
 function publisherDropdown() {
   const labels = { local: '127.0.0.1', production: 'xrbuild.dev', azure: 'Azure (not configured)' };
   return `<div class="card publication-result-list"><div class="settings-card-fields"><label>Publisher<div class="dropdown" data-options="local|production|azure" data-raw="1" data-labels="${esc(JSON.stringify(labels))}" data-marks="${esc(JSON.stringify({ local: 'ok', azure: 'warn' }))}">
-    <input type="hidden" name="publisher" value="azure"><button type="button" class="dropdown-btn" aria-haspopup="listbox" aria-expanded="false"><span class="xrb-status-dot warn" aria-hidden="true"></span><span class="xrb-option-label">${esc(labels.azure)}</span></button></div></label></div>
+    <input type="hidden" name="publisher" value="azure"><button type="button" class="dropdown-btn" aria-haspopup="listbox" aria-expanded="false"><span class="ds-status-dot warn" aria-hidden="true"></span><span class="ds-option-label">${esc(labels.azure)}</span></button></div></label></div>
     ${publicationResultHtml(RESULTS['result-warning']![0])}</div>`;
 }
 

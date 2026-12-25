@@ -26,8 +26,8 @@ function Presets({ selected, readOnly = false, hint }: { selected: string; readO
     return () => menu.dispose();
   }, [selected, readOnly]);
   return <>
-    <span className="row"><span className="xrb-help">Presets</span><span ref={slot} data-react-island="" /></span>
-    {hint ? <p className="xrb-help">{hint}</p> : null}
+    <span className="row"><span className="ds-help">Presets</span><span ref={slot} data-react-island="" /></span>
+    {hint ? <p className="ds-help">{hint}</p> : null}
   </>;
 }
 

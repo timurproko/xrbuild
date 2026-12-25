@@ -24,7 +24,7 @@ export function Recovery({ message, messageAttributes, retryAttributes, discardA
   return (
     <div {...rest} className={className}>
       {withMessage || message ? <p className="field-error" role="alert" {...(messageAttributes as object)}>{message}</p> : null}
-      <div className="xrb-button-row">
+      <div className="ds-button-row">
         <Button size="sm" disabled={busy} onClick={onRetry} {...(retryAttributes as object)}>Retry</Button>
         <Button size="sm" disabled={busy} hidden={!discard} onClick={onDiscard} {...(discardAttributes as object)}>Use saved</Button>
       </div>

@@ -73,7 +73,7 @@ for (const phase of ['PUT', 'reload']) test(`a drop during the preceding ${phase
     await until(`document.querySelector('.sec[data-sec="0"] .proj[data-id="held"]')!==null`);
     assert.deepEqual(await evaluate(`window.__puts`), [409]);
     assert.deepEqual(await groups(), [['core', ['held']], ['apps', ['first', 'second']]], 'the card is back in its section');
-    const notice = await evaluate(`(()=>{const t=document.querySelector('.xrb-toast[data-toast-id="layout-refused"]');return t&&{tone:t.dataset.tone,title:t.querySelector('strong').textContent,text:t.querySelector('.xrb-toast-text').textContent,box:t.getBoundingClientRect().width>0}})()`);
+    const notice = await evaluate(`(()=>{const t=document.querySelector('.ds-toast[data-toast-id="layout-refused"]');return t&&{tone:t.dataset.tone,title:t.querySelector('strong').textContent,text:t.querySelector('.ds-toast-text').textContent,box:t.getBoundingClientRect().width>0}})()`);
     assert.equal(notice?.title, 'Not moved');
     assert.equal(notice.tone, 'err');
     assert.equal(notice.box, true, 'the notice is visible');

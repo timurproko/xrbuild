@@ -77,7 +77,7 @@ import { allowAutoFullscreen, autoFullscreenStatus, disallowAutoFullscreen, open
 import { applyLayout, readLayout, readPlatformSlots, savePlatformSlots, validateLayout, type Layout } from './layout.ts';
 import { createProject, createProjectWorkspace, createWorkspace, isWorkspace, ProjectRefused, writeEditorConfig } from './workspace.ts';
 
-export const APP_NAME = 'xrb-control-panel';
+export const APP_NAME = 'ds-control-panel';
 const ICON_LIMIT = 8 * 1024 * 1024;
 /**
  * The browser module the panel serves at /sdk/<module>: one of the exact core dependency closure (SDK_MODULES), its types
@@ -849,7 +849,7 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
         const pending = await waitForPluginRead(res, { allowStale, afterDiscovery: allowStale && url.searchParams.has('afterDiscovery') });
         if (pending === null) return;
         discoveryPending = pending;
-        if (pending) res.setHeader('x-xrb-plugin-discovery', 'checking');
+        if (pending) res.setHeader('x-ds-plugin-discovery', 'checking');
       } else await panel.synchronizePluginServices(true);
     }
     if (is('GET', 'navigation')) {

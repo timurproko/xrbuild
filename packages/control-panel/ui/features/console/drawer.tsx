@@ -78,38 +78,38 @@ function Drawer({ store, handlers }: { store: ReturnType<typeof createStore<Cons
   if (!model) return null;
   const { tab, logs, jobs } = model;
   const clear = (id: string, label: string, disabled: boolean, onClick: () => void, className: string) => (
-    <IconButton icon="close" className={`xrb-console-clear ${className}`.trim()} id={id} label={label} tooltip="Clear" disabled={disabled} aria-disabled={disabled} onClick={event => { event.preventDefault(); if (!disabled) onClick(); }} />
+    <IconButton icon="close" className={`ds-console-clear ${className}`.trim()} id={id} label={label} tooltip="Clear" disabled={disabled} aria-disabled={disabled} onClick={event => { event.preventDefault(); if (!disabled) onClick(); }} />
   );
   return <>
-    <ResizeHandle className="xrb-console-resize" orientation="horizontal" label="Resize console" min={model.heightMin} max={model.heightMax} now={model.heightNow}
+    <ResizeHandle className="ds-console-resize" orientation="horizontal" label="Resize console" min={model.heightMin} max={model.heightMax} now={model.heightNow}
       onPointerDown={handlers.resizeStart} onKeyDown={handlers.resizeKey} onDoubleClick={handlers.resizeReset} />
     {/* Toolbar, then one strip per contributed tab, then the body: the order the stylesheet lays out. */}
-    <Toolbar start={<span className="xrb-console-title">{model.title}</span>} center={<>
-        <div id="activity-log-filters" className="log-filters xrb-console-filters" hidden={tab !== 'log'}>
-          <div id="log-sources" className="xrb-filter-group" role="group" aria-label="Log sources">
+    <Toolbar start={<span className="ds-console-title">{model.title}</span>} center={<>
+        <div id="activity-log-filters" className="log-filters ds-console-filters" hidden={tab !== 'log'}>
+          <div id="log-sources" className="ds-filter-group" role="group" aria-label="Log sources">
             {logs.sources.map(chip => <Chip key={chip.id} chip={chip} group="sources" attr="data-source" onChip={handlers.chip} />)}
             <span id="log-debug" className="log-debug" role="group" aria-label="Plugin debug messages" hidden={logs.debugSources.length === 0}>
               {logs.debugSources.map(chip => <Chip key={chip.id} chip={chip} group="sources" attr="data-source" onChip={handlers.chip} />)}
             </span>
           </div>
-          <div className="xrb-filter-group" role="group" aria-label="Log levels">
+          <div className="ds-filter-group" role="group" aria-label="Log levels">
             {logs.levels.map(chip => <Chip key={chip.id} chip={chip} group="levels" attr="data-level" onChip={handlers.chip} />)}
           </div>
         </div>
-        <div id="activity-debug-filters" className="log-filters xrb-console-filters" hidden={tab !== 'debug'}><span id="run-debug-profile" data-react-island=""></span></div>
-        <div id="activity-jobs-filters" className="log-filters xrb-filter-group" role="group" aria-label="Jobs by status" hidden={tab !== 'jobs'}>
+        <div id="activity-debug-filters" className="log-filters ds-console-filters" hidden={tab !== 'debug'}><span id="run-debug-profile" data-react-island=""></span></div>
+        <div id="activity-jobs-filters" className="log-filters ds-filter-group" role="group" aria-label="Jobs by status" hidden={tab !== 'jobs'}>
           {jobs.states.map(chip => <Chip key={chip.id} chip={chip} group="jobStates" attr="data-state" kind="job-filter " onChip={handlers.chip} />)}
         </div>
-        {model.extensions.map(extension => <div key={extension.id} id={`activity-${extension.id}-center`} className="xrb-extension-center" data-react-island="" hidden={tab !== extension.id}></div>)}
+        {model.extensions.map(extension => <div key={extension.id} id={`activity-${extension.id}-center`} className="ds-extension-center" data-react-island="" hidden={tab !== extension.id}></div>)}
     </>} end={<>
         <span id="activity-log-actions" hidden={tab !== 'log'}>{clear('log-clear', 'Clear logs', logs.clearDisabled, handlers.clearLogs, 'log-clear')}</span>
         <span id="activity-debug-actions" hidden={tab !== 'debug'}></span>
         <span id="activity-jobs-actions" hidden={tab !== 'jobs'}>{clear('jobs-clear', 'Clear jobs', jobs.clearDisabled, handlers.clearJobs, '')}</span>
         {model.extensions.map(extension => <span key={extension.id} id={`activity-${extension.id}-actions`} data-react-island="" hidden={tab !== extension.id}></span>)}
-        <button type="button" className="xrb-icon-button card-collapse xrb-console-close" aria-label="Hide console" data-tooltip="Hide" onClick={handlers.hide}><span className="card-chevron" aria-hidden="true"></span></button>
+        <button type="button" className="ds-icon-button card-collapse ds-console-close" aria-label="Hide console" data-tooltip="Hide" onClick={handlers.hide}><span className="card-chevron" aria-hidden="true"></span></button>
     </>} />
-    {model.extensions.map(extension => <div key={extension.id} className="xrb-extension-strip" data-console-strip={extension.id} data-react-island="" hidden={tab !== extension.id}></div>)}
-    <div className="xrb-console-body">
+    {model.extensions.map(extension => <div key={extension.id} className="ds-extension-strip" data-console-strip={extension.id} data-react-island="" hidden={tab !== extension.id}></div>)}
+    <div className="ds-console-body">
       <div id="activity-jobs" role="tabpanel" aria-labelledby="activity-jobs-tab" hidden={tab !== 'jobs'}>
         <div id="jobs" className="list">
           {jobs.cards.length ? jobs.cards.map(job => <JobCard key={job.id} job={job} handlers={handlers} />) : <EmptyState>{jobs.emptyText}</EmptyState>}
@@ -123,7 +123,7 @@ function Drawer({ store, handlers }: { store: ReturnType<typeof createStore<Cons
       </div>
       <div id="activity-debug" role="tabpanel" aria-labelledby="activity-debug-tab" hidden={tab !== 'debug'}>
         {/* The Debug board and its notes are drawn by console-debug.js into these nodes. */}
-        <div id="run-card" className="xrb-console-debug-card" hidden>
+        <div id="run-card" className="ds-console-debug-card" hidden>
           <Alert id="run-warning" data-react-island="" hidden />
           <EmptyState as="p" id="run-note" data-react-island="" hidden />
           <div id="run-debug" className="run-debug app-debug-grid" data-react-island=""></div>
@@ -131,7 +131,7 @@ function Drawer({ store, handlers }: { store: ReturnType<typeof createStore<Cons
         </div>
         <EmptyState as="p" id="run-debug-none" data-react-island="">{model.debugIdleText}</EmptyState>
       </div>
-      {model.extensions.map(extension => <div key={extension.id} id={`activity-${extension.id}`} className="xrb-extension-panel" role="tabpanel" aria-labelledby={extension.labelledBy} data-react-island="" hidden={tab !== extension.id}></div>)}
+      {model.extensions.map(extension => <div key={extension.id} id={`activity-${extension.id}`} className="ds-extension-panel" role="tabpanel" aria-labelledby={extension.labelledBy} data-react-island="" hidden={tab !== extension.id}></div>)}
     </div>
   </>;
 }

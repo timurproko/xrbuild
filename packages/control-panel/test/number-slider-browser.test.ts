@@ -18,7 +18,7 @@ for (const { tab, name, initial, step, partial, typed, external, next } of contr
     : `document.querySelector('.app-settings-card').scrollIntoView({ block: 'nearest', behavior: 'instant' })`;
   const number = `document.querySelector('[name="${name}"]')`;
   const slider = `document.querySelector('[${mouse ? 'data-cursor-scale-range' : 'data-app-setting-range'}]')`;
-  const up = `${number}.closest('.xrb-number-control').querySelector('[data-number-step="up"]').click()`;
+  const up = `${number}.closest('.ds-number-control').querySelector('[data-number-step="up"]').click()`;
   test(`${name}: a generic refusal restores only the failed row while Balance is being edited`, { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
     const f = await componentSettingsFixture(t, { launcher: { appSettings: [volume, balance] } });
     const client = runSettingsClient(f.server.url);
@@ -83,7 +83,7 @@ for (const { tab, name, initial, step, partial, typed, external, next } of contr
           assert.fail(js);
         };
         const other = `document.querySelector('[name="appSettings.balance"]')`;
-        const stepper = (field: string) => `${field}.closest('.xrb-number-control').querySelector('[data-number-step="up"]')`;
+        const stepper = (field: string) => `${field}.closest('.ds-number-control').querySelector('[data-number-step="up"]')`;
         await navigate(`${f.server.url}?project=launcher`, `!!document.querySelector('[data-id="launcher"]')`);
         await evaluate(`document.querySelector('[data-id="launcher"]').click()`);
         await until(`${number}?.value === '${initial}' && ${other}?.value === '50' && !!document.querySelector('.cursor-preview img') && document.body.dataset.panelLoaded !== undefined`);
@@ -165,7 +165,7 @@ for (const { tab, name, initial, step, partial, typed, external, next } of contr
         };
         const tabToStepper = async () => {
           for (const type of ['keyDown', 'keyUp']) await send('Input.dispatchKeyEvent', { type, key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 });
-          assert.equal(await evaluate(`document.activeElement === ${number}.closest('.xrb-number-control').querySelector('[data-number-step="up"]')`), true, 'Tab reaches the up stepper');
+          assert.equal(await evaluate(`document.activeElement === ${number}.closest('.ds-number-control').querySelector('[data-number-step="up"]')`), true, 'Tab reaches the up stepper');
         };
         const refresh = async () => {
           await evaluate(`window.oldRow = document.querySelector('#projects [data-id="launcher"]'); void 0`);
@@ -230,7 +230,7 @@ for (const { tab, name, initial, step, partial, typed, external, next } of contr
           await evaluate(up);
           await until('window.saved');
           assert.deepEqual(await evaluate('writes'), [step, step]);
-          assert.equal(await evaluate(`!!${number}.closest('.xrb-field-label').querySelector('[aria-invalid="true"], .field-error')`), false);
+          assert.equal(await evaluate(`!!${number}.closest('.ds-field-label').querySelector('[aria-invalid="true"], .field-error')`), false);
           return;
         }
         if (live) {
