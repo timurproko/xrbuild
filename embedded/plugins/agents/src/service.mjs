@@ -5,6 +5,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { CallError } from './http.mjs';
 import { providerAdapters, providerCatalog } from './providers/index.mjs';
+import { createRelay, RELAY_FIELDS } from './relay.mjs';
 import { cloudflareStore } from './stores/cloudflare.mjs';
 import { thisPcStore } from './stores/this-pc.mjs';
 
@@ -15,7 +16,7 @@ const MAX_TOKENS = 32768;
 const cloudflareNote = 'Keys go into your Cloudflare account\'s Secrets Store, where nobody can read them back. Apps call through your AI Gateway.';
 
 /** `endpoints` (Cloudflare's addresses and callback port) is a test seam: no setting or request can change where sign-in and keys are sent. */
-export async function createAgents({ workspace, pluginId = 'agents', credentials = null, credentialsProblem = '', fetch: fetchImpl = globalThis.fetch, listen, now = Date.now, timeoutMs, endpoints }) {
+export async function createAgents({ workspace, pluginId = 'agents', credentials = null, credentialsProblem = '', fetch: fetchImpl = globalThis.fetch, listen, now = Date.now, timeoutMs, endpoints, relayLink = null }) {
   const file = path.join(workspace, 'config', 'plugins', pluginId, 'state.json');
   let data = await load();
   let saving = Promise.resolve(), lock = Promise.resolve(), closed = false, moves = 0;
@@ -51,6 +52,7 @@ export async function createAgents({ workspace, pluginId = 'agents', credentials
   const persist = { read: () => data.storage.cloudflare ?? {}, write: facts => { data.storage.cloudflare = facts; return save(); } };
   const thisPc = thisPcStore({ credentials, problem: credentials ? '' : credentialsProblem });
   const cloudflare = credentials ? cloudflareStore({ credentials, fetch: fetchImpl, persist, values: () => data.storage.values, endpoints, listen, now, timeoutMs, onSignedIn: () => scheduleMove() }) : null;
+  const relay = createRelay({ credentials, fetch: fetchImpl, cloudflare, selectedIsCloudflare: () => data.storage.selected === 'cloudflare', data, save, now, link: relayLink });
   const stores = [cloudflare ?? unavailableCloudflare(credentialsProblem), thisPc];
   // Reading the saved sign-in starts PowerShell; the plugin must not wait for it to load, so each operation waits instead.
   const booted = (cloudflare?.init() ?? Promise.resolve()).then(() => { if (data.storage.moveFromThisPc) scheduleMove(); });
@@ -80,7 +82,7 @@ export async function createAgents({ workspace, pluginId = 'agents', credentials
       tokensMonth: tokens(entry.id), models: entry.models, defaultModel: entry.defaultModel, imageModel: entry.imageModel || adapter.defaultImageModel, canImage: adapter.canImage,
       imageModels: adapter.imageModels(entry.models), ready: entry.enabled && saved && view.state === 'ready' && !data.storage.moveFromThisPc };
   }
-  const state = () => ({ version: 1, storage: storageState(), catalog: providerCatalog(), providers: data.providers.map(providerState) });
+  const state = () => ({ version: 1, storage: storageState(), catalog: providerCatalog(), providers: data.providers.map(providerState), relay: relay.describe() });
 
   const requireStoreReady = adapter => {
     const view = storeFor().describe();
@@ -167,8 +169,13 @@ export async function createAgents({ workspace, pluginId = 'agents', credentials
   /** Counts a move from the moment it is queued until it ends, so the page sees "moving" only while one is queued or running. */
   function scheduleMove() { moves++; return exclusive(moveKeys).catch(() => {}).finally(() => { moves--; }); }
 
+  async function relayCall(work) {
+    try { await work(); } catch (error) { if (error instanceof CallError) throw new Refusal(error.message, error.status); throw error; }
+    await relay.refresh();
+  }
+
   const operations = {
-    state: async () => state(),
+    state: async () => { await booted; await relay.refresh(); return state(); },
     'storage/select': async ({ id }) => {
       if (!stores.some(store => store.id === id)) throw new Refusal('Unknown key storage', 404);
       if (id === data.storage.selected) return;
@@ -198,6 +205,19 @@ export async function createAgents({ workspace, pluginId = 'agents', credentials
       }
       await save();
     },
+    // The relay needs more Cloudflare permissions than keys do, so it asks for them in its own sign-in.
+    'relay/authorize': async () => {
+      if (!cloudflare || selectedStore() !== cloudflare) throw new Refusal('Set Key storage to Cloudflare first.', 409);
+      try { await cloudflare.signIn({ relayScopes: true }); } catch (error) { if (error instanceof CallError) throw new Refusal(error.message, error.status === 502 ? 502 : 409); throw error; }
+    },
+    'relay/setup': async ({ consent }) => relayCall(() => relay.setup({ consent })),
+    'relay/remove': async () => relayCall(() => relay.remove()),
+    'relay/settings': async ({ values }) => relayCall(() => {
+      const keys = RELAY_FIELDS.map(field => field.key);
+      if (!values || typeof values !== 'object' || Object.keys(values).some(key => !keys.includes(key))) throw new CallError('That relay setting is not accepted.', 400);
+      return relay.settings(values);
+    }),
+    'relay/device': async ({ id, action }) => relayCall(() => relay.device({ id, action })),
     'provider/add': async ({ id }) => {
       const adapter = adapterOf(id);
       if (entryOf(id)) throw new Refusal(`${adapter.label} is already added.`, 409);
@@ -322,7 +342,7 @@ export async function createAgents({ workspace, pluginId = 'agents', credentials
   };
 
   return {
-    request, agents,
+    request, agents: { ...agents, relay: { address: relay.address, syncApp: (appId, config) => relay.syncApp(appId, config) } },
     busy: () => inflight.size > 0,
     async close() { closed = true; thisPc.forget(); for (const controller of inflight) controller.abort(); await saving.catch(() => {}); },
   };
