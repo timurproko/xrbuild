@@ -29,7 +29,7 @@ test('core Hands opens without optional plugins or state creation; retired route
     assert.match(await fetch(base + '/features/hands/boot.tsx').then(r => r.text()), /HandsPage/);
     assert.match(await handsMarkup(), /Skeleton provider/);
     // The rate widget is the shared one (header rates), mounted by its own module in the core shell.
-    assert.match(await handsMarkup(), /data-header-rates="hands"/); assert.match(html, /<script type="module" src="\/features\/apps\/header-rates\.js"><\/script>/);
+    assert.match(await handsMarkup(), /data-header-rates="hands"/); assert.match(html, /<script type="module" src="\/rev\/[0-9a-f]{16}\/features\/apps\/header-rates\.js"><\/script>/);
     assert.match(await fetch(base + '/features/apps/header-rates.js').then(r => r.text()), /hands: 'Hand tracking\\nNo live session'/);
     for (const route of ['/hand-tracking', '/hand-tracking/', '/hands-diagnostics', '/hands-diagnostics/', '/hands-diagnostics/assets/view.js']) {
       for (const method of ['GET', 'HEAD']) {
