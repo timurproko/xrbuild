@@ -170,7 +170,7 @@ export class RunSettings {
   async aiView(p: Project, saved?: { settings: AppAiSettings; revision: string }) {
     const view = saved ?? await readAppAiSettings(this.workspace, (await this.app(p.key ?? p.id)).scope);
     const offered = await this.aiAvailability();
-    if (!offered) return { ...view, providers: [], available: false, reason: 'The Agents plugin is off or unavailable' };
+    if (!offered) return { ...view, providers: [], available: false, reason: 'The Agents plugin is off or unavailable.' };
     return { ...view, providers: offered.providers, available: offered.available, ...(offered.reason ? { reason: offered.reason } : {}) };
   }
   async saveAi(p: Project, body: unknown) {

@@ -58,7 +58,7 @@ test('the Runtime card draws its tabs and panels from the registry, in order, wi
     const { evaluate } = browser;
     await open(browser, `${base}/gallery/fixtures/settings-card.html?state=attention`);
     assert.deepEqual(await evaluate(`[...document.querySelectorAll('.settings-section-tabs [role=tab]')].map(tab => tab.dataset.tab)`), ['general', 'mouse', 'hands', 'debug', 'render', 'controllers']);
-    assert.deepEqual(await evaluate(`import('/features/settings/registry.ts').then(registry => registry.sectionKeys())`), ['general', 'mouse', 'hands', 'debug', 'render', 'controllers', 'ai'], 'the registry is the one list of sections');
+    assert.deepEqual(await evaluate(`import('/features/settings/registry.ts').then(registry => registry.sectionKeys())`), ['general', 'mouse', 'hands', 'debug', 'render', 'controllers'], 'the registry is the one list of sections');
     assert.equal(await evaluate(`document.querySelector('.component-settings-card + .app-settings-card [data-settings-library], .component-settings-card + .app-settings-card h2') !== null`), true, 'App is a card of its own after Settings, not a tab');
     for (let i = 0; i < 50 && !(await evaluate(`!!document.querySelector('#settings-tab-hands').dataset.dot`)); i++) await sleep(50);
     assert.equal(await evaluate(`document.querySelector('#settings-tab-hands').dataset.dot`), 'warning');
@@ -104,7 +104,7 @@ test('the Runtime card remembers its tab and its collapse, and keeps a dragged o
     await sleep(200);
     const order = `[...document.querySelectorAll('.settings-section-tabs [role=tab]')].map(tab => tab.dataset.tab)`;
     assert.deepEqual(await evaluate(order), ['general', 'mouse', 'hands', 'render', 'debug', 'controllers']);
-    assert.deepEqual(await evaluate(`JSON.parse(localStorage.getItem('xrb.tabOrder.' + location.pathname + '|Settings sections'))`), ['general', 'mouse', 'hands', 'render', 'debug', 'controllers', 'ai']);
+    assert.deepEqual(await evaluate(`JSON.parse(localStorage.getItem('xrb.tabOrder.' + location.pathname + '|Settings sections'))`), ['general', 'mouse', 'hands', 'render', 'debug', 'controllers']);
     // The chevron expands every section, in the same order, and the choice is kept.
     await evaluate(`document.querySelector('[data-collapse="settings"]').click()`);
     assert.equal(await evaluate(`document.querySelector('.component-settings-card').hasAttribute('data-collapsed')`), false);

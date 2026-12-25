@@ -307,7 +307,7 @@ Text is a single line and commits on blur or Enter. It preserves whitespace and 
 `maxLength` is optional (1–512 UTF-16 code units, default 512). With `format: "url"`, the value must be an absolute
 HTTP or HTTPS URL with a host and no raw whitespace; the panel does not visit the URL. The complete effective
 settings map must fit in 1,280 serialized JSON code units, including keys and defaults, for launch and live transport.
-Without a declaration, the Application card still shows applicable library and controller controls, or “No app settings.”
+Without a declaration, the Application card still shows applicable library and controller controls and the app's AI tab.
 
 Application shows the app's settings under **General**. To give some of them a section (a tab when the card is
 folded) of their own, list them in the top-level `appSettingSections`:
