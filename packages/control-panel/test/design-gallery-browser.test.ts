@@ -347,7 +347,7 @@ test('every Toast tile keeps its card and close button inside the tile',{skip:!p
   await withBrowser(async({navigate,evaluate,send})=>{
     await send('Emulation.setDeviceMetricsOverride',{width:1280,height:800,deviceScaleFactor:1,mobile:false});
     await navigate(`${f.url}design?page=toast`,frameReady);
-    const out=await evaluate(`[...document.querySelectorAll('.design-tile')].map(tile=>{const body=tile.querySelector('.design-tile-body').getBoundingClientRect(),close=tile.querySelector('.ds-toast [aria-label], .ds-toast .ds-icon-button, .ds-toast button')?.getBoundingClientRect();return {label:tile.querySelector('.design-tile-label').textContent,hasClose:!!close,inside:!!close&&close.right<=body.right+0.5&&close.left>=body.left};})`) as {label:string,hasClose:boolean,inside:boolean}[];
+    const out=await evaluate(`[...document.querySelectorAll('.design-tile')].map(tile=>{const body=tile.querySelector('.design-tile-body').getBoundingClientRect(),close=tile.querySelector('.ds-toast-close')?.getBoundingClientRect();return {label:tile.querySelector('.design-tile-label').textContent,hasClose:!!close,inside:!!close&&close.right<=body.right+0.5&&close.left>=body.left};})`) as {label:string,hasClose:boolean,inside:boolean}[];
     assert.equal(out.length,5);
     for(const tile of out)assert.ok(tile.hasClose&&tile.inside,`${tile.label}: the close button lies inside its tile`);
   });

@@ -239,7 +239,6 @@ test('managed separate dev-origin iframe relays early notices, dismissal and rem
   }
 });
 
-// Review: a previewed app's own import map must survive next to the toast's React scopes, and an invalid one must not fail the document.
 test('a served preview keeps its own import map beside the toast scopes, and an invalid map still loads the app', {
   skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000,
 }, async t => {
