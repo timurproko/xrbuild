@@ -4,7 +4,7 @@
 
 ### Requirement: Extensible experimental correction module
 
-The shared registration path SHALL expose Smoothing as an engine that owns smoothing and prediction, with six declared settings, and allow another module to register without provider-specific ingress code. Off SHALL remain the default and correction SHALL NOT be enabled by default. Smoothing SHALL carry each pose from its capture to the draw at the estimated velocity, and on from the draw by Prediction's share of the display lead, never further than the estimate is certain of; a moving hand SHALL be kept up for at least the hand filter's late-pose window, moved by the display lead beyond 8 ms. Smoothing SHALL glide each new pose in by the hand filter's rule.
+The shared registration path SHALL expose Smoothing as an engine that owns smoothing and prediction, with six declared settings, and allow another module to register without provider-specific ingress code. Off SHALL remain the default. Smoothing SHALL predict by the estimated velocity, by Prediction's share of the display lead and no further than the estimate is certain of, and keep a moving hand up for the hand filter's late-pose window.
 
 #### Scenario: First available module
 - **WHEN** the person explicitly selects Smoothing in a compatible live consumer
