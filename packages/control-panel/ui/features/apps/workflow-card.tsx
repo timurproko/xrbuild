@@ -159,9 +159,8 @@ function BuildForm({ model, form, remount }: { model: WorkflowModel; form: Build
             </div>
           </div>
           <div className="package-extra-fields">{pkg.extra.map(field => <TextField key={field.name} {...field} />)}</div>
-          {pkg.details.publicationText ? <><Help data-package-publication-text="">{pkg.details.publicationText}</Help> <button type="button" className="ghost" data-go-publish="" onClick={actions.goPublish}>Go to Publish</button></> : null}
           {pkg.details.errors.map(message => <span key={message} className="field-error">{message}</span>)}
-          {pkg.hint ? <Help data-headset-publication-hint={pkg.hint.headset ? '' : undefined} data-app-publication-hint={pkg.hint.appSettings ? '' : undefined}>{pkg.hint.text}</Help> : null}
+          {pkg.hint && !pkg.details.publicationText ? <Help data-headset-publication-hint={pkg.hint.headset ? '' : undefined} data-app-publication-hint={pkg.hint.appSettings ? '' : undefined}>{pkg.hint.text}</Help> : null}
         </>
       ) : null}
       {form.publication ? <PublicationFields publication={form.publication} /> : null}
@@ -301,6 +300,7 @@ function WorkflowCard({ hostRoot }: { hostRoot: () => HTMLElement | null }) {
           ) : null}
           {model.build ? <BuildForm model={model} form={model.build} remount={epoch} /> : null}
           {model.action ? <div className="project-actions"><ActionRow action={model.action} actions={actions} /></div> : null}
+      {model.build?.package?.details.publicationText ? <div className="xrb-help package-publication-needed" data-package-publication-text=""><span>{model.build.package.details.publicationText}</span><button type="button" className="ghost" data-go-publish="" onClick={actions.goPublish}>Go to Publish</button></div> : null}
           {model.showBuilds ? <BuildsSection actions={actions} /> : null}
           {model.live ? <LiveSection rows={model.live} actions={actions} /> : null}
         </>
