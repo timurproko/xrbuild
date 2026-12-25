@@ -222,7 +222,8 @@ export function buildSettingsModel(p, rp) {
     ownerId: rp.id, scope: `${rp.id}:${platformChoiceOf(rp.manifest)}`, features, recovery: runSettingsRecovery(p), presetsMenu: sharedRun(p),
     general: generalModel(rp, { renderShown: !!render }), mouse: features.includes('mouse') ? mouseModel(rp) : null, hands: handsPart,
     debug: features.includes('debug') ? debugModel(rp) : null,
-    // Drawn alone before the app's saved run settings are read, the AI tab would win the tab selection and overwrite the saved tab.
-    ai: shownSettings(rp.id).view(rp.id) || shownSettings(rp.id).problem(rp.id) ? { projectId: p.id } : null, render: render && { ...render, ...renderSwitchModels(rp) }, app: appModel(p, rp, hands), actions: settingsActions,
+    // The AI tab draws with the sections the run entry gives. Without an entry (a Headset app before its plugin declaration arrives)
+    // it would be the only tab, win the tab selection and overwrite the saved tab.
+    ai: projectRunView(rp) ? { projectId: p.id } : null, render: render && { ...render, ...renderSwitchModels(rp) }, app: appModel(p, rp, hands), actions: settingsActions,
   };
 }
