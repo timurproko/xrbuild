@@ -300,7 +300,7 @@ function WorkflowCard({ hostRoot }: { hostRoot: () => HTMLElement | null }) {
           ) : null}
           {model.build ? <BuildForm model={model} form={model.build} remount={epoch} /> : null}
           {model.action ? <div className="project-actions"><ActionRow action={model.action} actions={actions} /></div> : null}
-      {model.build?.package?.details.publicationText ? <div className="xrb-help package-publication-needed" data-package-publication-text=""><span>{model.build.package.details.publicationText}</span><button type="button" className="ghost" data-go-publish="" onClick={actions.goPublish}>Go to Publish</button></div> : null}
+      {model.build?.package?.details.publicationText ? <div className="package-publication-needed"><span className="xrb-help" data-package-publication-text="">{model.build.package.details.publicationText}</span><button type="button" className="ghost" data-go-publish="" onClick={actions.goPublish}>Go to Publish</button></div> : null}
           {model.showBuilds ? <BuildsSection actions={actions} /> : null}
           {model.live ? <LiveSection rows={model.live} actions={actions} /> : null}
         </>
