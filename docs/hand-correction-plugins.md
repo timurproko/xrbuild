@@ -165,7 +165,9 @@ reset fences. It admits a capture once, deeply freezes its provider skeleton/evi
 before user size/offset. Off is the original prepare/push path with no capture copy or callback.
 A returned callback-plus-validation overrun (2 ms), throw, asynchronous result, invalid output or false held
 reference bypasses the **entire current frame** to raw, not a mixture or an old corrected pose. Three consecutive
-execution failures latch correction off; explicit Retry/configuration or a new run is required. Ordinary empty,
+execution failures latch correction off; explicit Retry/configuration or a new run is required. A good capture
+ends a run of capture failures even when no frame was drawn between them, so isolated overruns while a busy page
+starts two hands do not add up to a latch; once a sample has failed, only a good sample ends the run. Ordinary empty,
 stale or cleared Hands input uses an identity reset, not a new-run epoch reset, and cannot clear that latch or
 re-enter the latched module's callbacks. SDK track expiry also retires the module's per-hand anatomy/support
 history, whether expiry is detected while sampling or before the next admitted capture. A backwards capture
