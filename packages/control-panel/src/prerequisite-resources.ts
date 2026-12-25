@@ -298,7 +298,9 @@ export const AUDITED_SETUP_RESOURCES = Object.freeze({
   // those rules read, in no other markers). No visible text, imports or URLs; setup draws no Agents settings.
   // Re-pinned (Agents relay card): style.css adds the device list rules (.agents-devices, .agents-device; 395 -> 400 markers: the --xrb-*
   // tokens they read). No visible text, imports or URLs; setup draws no Agents settings.
-  'style.css': ['aa6b146bc5731111b50fe47ba438f983ef368924f1566e4f47e4528a79483722', 400, '49626cd9e673f079824561edc9c3b724b298118135c3239ca0d6871546bafbb8'],
+  // Re-pinned (dialog action labels): style.css lets the question dialog's buttons grow to fit their label instead of a fixed
+  // 96 px width. The same 400 markers, shifted; no visible text, imports or URLs.
+  'style.css': ['73e449225195198819f9dd8a5ae9bad754df92220e205966efe10693251045b3', 400, 'bbb8276ac88d2e06e83cfb4ceae5f91538cc2176899813d98c929ba0b12e64c2'],
   // A layer card keeps its grip on the header row: only Layers tab rules change (grip position, title style and width,
   // header wrapping order), with one empty-content row break. The same 53 markers in the same order, shifted; no visible
   // text, imports or URLs. The setup view draws no layer cards.
