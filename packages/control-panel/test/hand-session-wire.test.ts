@@ -1,7 +1,30 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { decodeMessage } from '@app/runtime';
+import { recordingDataRoot } from '@xr-build/sdk/testing';
 import { providerPacket, sessionPacket, createSessionClock } from '../ui/features/hands/hands-session-wire.js';
+// The packets the provider worker sends for a recording: WBHANDS1, then length-prefixed host channel messages, HANDS ones
+// type 2. The rig recording holds HANDS v1, which has the v2 layout without a capabilities byte; the Replay input reads a
+// v1 frame as having every capability (builtin_inputs.cpp) and the worker sends it as HANDS v2, so set both bytes so.
+function recordedPackets(name: string) {
+  const file = readFileSync(new URL(name, recordingDataRoot)), packets: Uint8Array[] = [];
+  for (let at = 8; at + 4 <= file.length;) {
+    const length = file.readUInt32LE(at), message = new Uint8Array(file.subarray(at + 4, at + 4 + length)); at += 4 + length;
+    if (message[0] !== 2) continue;
+    if (message[1] === 1) { message[1] = 2; message[29] = 7; }
+    packets.push(message);
+  }
+  return packets;
+}
+const packetScores = (p: Uint8Array) => { const v = new DataView(p.buffer, p.byteOffset); return Array.from({ length: p[28] * 21 }, (_, i) => v.getFloat32(32 + Math.floor(i / 21) * 456 + 12 + (i % 21) * 16 + 12, true)); };
+// Intent: a tracker score a little over 1 keeps the Hands page session running. The provider worker passes such scores
+// unchanged, and the session stops on any packet this check refuses.
+test('provider packets with a tracker score a little over 1, from the rig recording, pass with the score unchanged', () => {
+  const over = recordedPackets('rig-2026-10-08.hands').filter(p => packetScores(p).some(s => s > 1));
+  assert.deepEqual(over.map(p => new DataView(p.buffer).getUint32(4, true)), [2728, 2730, 2736, 2738, 2740, 2989, 3176]);
+  for (const p of over) assert.deepEqual(providerPacket(p, decodeMessage).hands.flatMap(h => h.scores), packetScores(p));
+});
 function packet(count = 0) { const data = new Uint8Array(32 + count * 456), v = new DataView(data.buffer); v.setUint8(0, 2); v.setUint8(1, 2); v.setUint32(4, 1, true); v.setFloat64(8, 1010, true); v.setFloat64(16, 1000, true); v.setFloat32(24, 120, true); v.setUint8(28, count); v.setUint8(29, 7); return data; }
 test('raw packet validation preserves empty/all-255 hands and rejects normalization, duplicates, invalid fields and lengths', () => {
   const empty = packet(); assert.equal(providerPacket(empty, decodeMessage).hands.length, 0);

@@ -54,7 +54,7 @@ class Frames {
       for (auto pinch : hand.pinch) if (pinch > 1) kind = "pinch-flag";
       for (int j = 0; !kind && j < 84; j++) {
         if (!std::isfinite(hand.keypoints[j])) { kind = j % 4 == 3 ? "confidence-nonfinite" : "joint-nonfinite"; joint = j / 4; }
-        else if (j % 4 == 3 && (hand.keypoints[j] < 0 || hand.keypoints[j] > 1)) { kind = "confidence-range"; joint = j / 4; }
+        else if (j % 4 == 3 && (hand.keypoints[j] < 0 || hand.keypoints[j] > channel::kMaxHandScore)) { kind = "confidence-range"; joint = j / 4; }
       }
       for (float value : hand.pinch_positions) if (!kind && !std::isfinite(value)) kind = "pinch-position-nonfinite";
       for (float value : hand.grab_position) if (!kind && !std::isfinite(value)) kind = "grab-position-nonfinite";

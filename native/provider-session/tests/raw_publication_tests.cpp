@@ -57,6 +57,10 @@ int main(int argc, char**) {
       c.publish(0, f, 101); check(c.pop(r) && r.gap && r.size == 0, "header rejected before bounded reads");
       f.count = 2; data[0].keypoints[3] = 2; c.publish(0, f, 101);
       check(c.pop(r) && r.gap && r.joint == 0 && r.sequence == 2, "malformed peer is a whole raw gap"); data[0].keypoints[3] = 0;
+      // A tracker score a little over 1 (1.0408, the highest on the Oct 8 2026 rig recording) is intact, not a gap.
+      data[0].keypoints[20 * 4 + 3] = 1.0408f; c.publish(0, f, 101);
+      check(c.pop(r) && !r.gap && r.count == 2 && r.hands[0].keypoints[20 * 4 + 3] == 1.0408f, "tracker score a little over 1 published intact");
+      data[0].keypoints[20 * 4 + 3] = 0;
       f.count = 0; f.hands = nullptr; c.publish(0, f, 101); check(c.pop(r) && !r.gap && r.count == 0, "genuine empty intact");
       f.capture_time_ms = 99; c.publish(0, f, 101); check(c.pop(r) && r.gap && c.ended(), "backwards clock retires"); }
     { rawhands::Collector c(1); XrbHandFrame f{sizeof(f), 0, 100, 60, 0, nullptr};
