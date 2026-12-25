@@ -23,7 +23,7 @@ The maintainer integration decision accepts these scenarios:
   "archive": "openspec/changes/archive/2026-12-25-agents-settings-panel-patterns/",
   "acceptanceManifest": "openspec/changes/archive/2026-12-25-agents-settings-panel-patterns/acceptance.md",
   "finalizedDate": "2026-12-25",
-  "specBaseSha": "61a7c4bf6607ecc1c205f580ab8a6ef07b6887da",
+  "specBaseSha": "2c3ef052683cc99d1907be364d7a01fde99d8544",
   "acceptanceScenarios": [
     "Store keys in is one settings column wide, its closed and open list show only store names, and the note is the hint under it.",
     "The Cloudflare account shows a grey Not signed in or Unavailable pill, or a green Signed in pill, beside a normal button.",
@@ -36,7 +36,7 @@ The maintainer integration decision accepts these scenarios:
     "A ready relay with no device shows no Devices heading and no line saying the list is empty.",
     "While the page waits for its first answer, Store keys in and Add provider are drawn, disabled, and say Refreshing."
   ],
-  "archiveDigest": "4a07442f5e43c77effb5a635a0e6a137ebd6fe4e1cd6f89da253f16faba2d080",
+  "archiveDigest": "207978640a6ac0627b9b0784518f42f41cac37b91081b79500cd6a06d17550cd",
   "specDigest": "47436ab39aac62f17af336bcbb22f74e13aa6a5461cdb76dfa5f8cf4b8a4896e",
   "tasksDigest": "bef003a78545c030c1f7e8f7b9067420874048347b26d1d7cf23037f4fd90f75",
   "evidenceDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
