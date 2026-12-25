@@ -423,7 +423,7 @@ test('More\'s checkboxes show or hide each console tab in the status bar, kept a
     await contribute();
     assert.equal(await evaluate(bar), 'jobs,log,debug,recordings', 'every tab starts shown, a contributed one too');
     await openMore();
-    assert.deepEqual(await evaluate(menu), ['Rebuild all', '---', 'Jobs:true', 'Logs:true', 'Debug:true', 'Recordings:true']);
+    assert.deepEqual(await evaluate(menu), ['---', 'Jobs:true', 'Logs:true', 'Debug:true', 'Recordings:true', 'Rebuild all']);
     await tick('debug');
     assert.equal(await evaluate(bar), 'jobs,log,recordings', 'an unticked tab leaves the bar');
     assert.deepEqual(await evaluate(`[document.querySelector('.xrb-status-more-menu').hidden,document.querySelector('[data-status-show="debug"]').getAttribute('aria-checked')]`), [false, 'false'], 'More stays open with Debug unticked');
@@ -442,7 +442,7 @@ test('More\'s checkboxes show or hide each console tab in the status bar, kept a
       await contribute();
       assert.equal(await evaluate(bar), 'log,recordings', `${page}: the choice is kept`);
       await openMore();
-      assert.deepEqual(await evaluate(menu), ['Rebuild all', '---', 'Jobs:false', 'Logs:true', 'Debug:false', 'Recordings:true'], `${page}: More shows the kept choice`);
+      assert.deepEqual(await evaluate(menu), ['---', 'Jobs:false', 'Logs:true', 'Debug:false', 'Recordings:true', 'Rebuild all'], `${page}: More shows the kept choice`);
       await evaluate(`document.body.click()`);
     }
     // A tab ticked again returns to its place in the dragged order, and More lists the tabs in that order.
@@ -454,7 +454,7 @@ test('More\'s checkboxes show or hide each console tab in the status bar, kept a
     assert.equal(await evaluate(bar), 'log,debug,jobs');
     await evaluate(`document.body.click()`);
     await openMore();
-    assert.deepEqual(await evaluate(menu), ['Rebuild all', '---', 'Logs:true', 'Debug:true', 'Jobs:true']);
+    assert.deepEqual(await evaluate(menu), ['---', 'Logs:true', 'Debug:true', 'Jobs:true', 'Rebuild all']);
     await tick('debug');
     assert.equal(await evaluate(bar), 'log,jobs');
     await tick('debug');
