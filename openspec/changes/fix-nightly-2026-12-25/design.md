@@ -23,6 +23,9 @@ it has since moved only the panel's UI files and this test's import paths.
   page at once and saves them when the page's `clear` write answers, as choosing a preset already does. The test read the
   saved values as soon as the page showed the defaults, so it sometimes read them before the save. It now waits for the
   page's `clear` write to answer, then reads them. No assertion, budget or timeout changed.
+- **The reviewed prerequisite producer pin moves with the provider worker.** The producer fingerprint covers the
+  provider-session sources, so `REVIEWED_PREREQUISITE_PRODUCER` takes the new fingerprint with its review record.
+  Restoring the three provider-session inputs reproduces the previous pin.
 
 ## Validation
 
@@ -33,6 +36,8 @@ it has since moved only the panel's UI files and this test's import paths.
 - The Controllers test before this change failed on the nightly's assertion when the page's `clear` write was delayed by
   1.5 seconds. The edited test passed under the same delay. With the panel answering `clear` without clearing, the edited
   test failed.
+- The edited Controllers test passed 10 rounds in a row in Chrome.
+- `prerequisite-producer.test.ts` passed with the new pin.
 
 ## Evidence
 
