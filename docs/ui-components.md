@@ -62,7 +62,10 @@ offers only the choices that fit the input and the app's own actions under **App
 action the app does not declare or of the wrong kind. `mountControllerMap(root, { slots, onChange })`
 highlights an input on hover and focus, opens its menu when the drawn input is clicked, and stacks the controllers below
 720 px. The right system button is a disabled field marked Reserved by the system. It is used by App → Controllers
-([controller mappings](controller-mappings.md)) and shown on the library's **Controller map** page.
+([controller mappings](controller-mappings.md)): the Display card's Controllers section has Left and Right tabs, and
+`mountControllerIsland(island, app, { hands, heading, running, saved, edit, api, report })` in
+`ui/features/hands/controller-mapping.js` fills and wires one tab's island. The library's **Controller map** page draws the
+same Display card through `showSettingsCard` and that call, with a sample headset app.
 
 `mountPresetMenu()` also takes `readOnlyIds` (presets that cannot be renamed, deleted or moved), `customValues: false`
 (no Custom row, Save preset or Reset) and `confirmText(id)` for the delete confirmation; the controller presets use only `confirmText`, since every preset is
@@ -181,6 +184,14 @@ The panel has no React notification or context menu yet (`toast.js` and the cont
    `drawDropdown` fills (call it from `useLayoutEffect`; give the button no React children), a number field is
    `.xrb-number-control` with its steppers, a tooltip is `data-xrb-tooltip-title`.
 3. Add a library page for it: a file `ui/gallery/pages/<id>.tsx` that default-exports `definePage({ description, usedIn, variants, usage })` with one tile per variant, size and state, registered by one line in `ui/gallery/pages.ts` (name it in one or two words and place it in a group).
+
+A Blocks page shows a whole view of the app. Its frame loads a fixture in `ui/gallery/fixtures/` that draws the view with the
+call the app makes (`showWorkflowCard`, `showSettingsContent`, `showSettingsCard` with `mountControllerIsland`, the Hands
+panel's own tab and preset mounts, the real menus) and sample data, never a copy of its markup. Each fixture imports
+`memory-storage.ts` first, so the frame keeps its tabs and folds to itself instead of the panel's saved choices.
+`test/design-library-parity-browser.test.ts` reads a block in the running panel and in the fixture that stands for it and
+compares their element kinds and the styles that decide their look; a page that no longer matches the app fails it with
+the kinds only one side draws. Add a case there when a new Blocks page stands for an app view.
 
 ### The workflow card
 

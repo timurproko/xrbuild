@@ -11,7 +11,7 @@ import { matchingQuality, renderIntent, renderValues } from '../../shared/models
 import { GOVERNOR_TUNING } from '../../shared/models/frame-governor-tuning.js';
 import { fieldFocusSelector, refreshDropdown } from '../../design-system/design-system.js';
 import { appSettingTabs } from '../../shared/models/app-setting-sections.js';
-import { fillControllerSettings, mountControllerSettings } from '../hands/controller-mapping.js';
+import { mountControllerIsland } from '../hands/controller-mapping.js';
 import { platformCapabilities } from '../../shared/models/platform-declarations.js';
 import { hideSettingsCard, showSettingsCard } from '../settings/settings-card.tsx';
 import { followStartedJobInPlace, reserveJobProgress } from '../console/rebuild-dialog.js';
@@ -77,9 +77,7 @@ settingsActions = {
     const { p, rp } = settingsView, running = projectRunning(p), hands = hand ? [hand] : settingsView.hands;
     const saved = () => shownSettings(rp.id).view(rp.id)?.values?.controllers ?? null;
     const edit = (change) => saveRunChoice(rp.id, () => shownSettings(rp.id).edit(rp.id, (view) => runGroupValues(view.values, 'controllers', change(view.values.controllers ?? null))), { name: 'controllers' });
-    fillControllerSettings(island, rp, { running, hands, saved, heading: !hand });
-    void mountControllerSettings(island.querySelector('[data-controller-settings]'), rp, { api, report, running, saved, edit, heading: !hand });
-    return () => { void mountControllerSettings(null, null, { api, report }); };
+    return mountControllerIsland(island, rp, { hands, api, report, running, saved, edit, heading: !hand });
   },
   afterRender: (card) => watchStatusFields(card),
 };

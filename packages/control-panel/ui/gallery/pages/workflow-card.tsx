@@ -6,7 +6,8 @@ export default definePage({
   description: 'The app card with its Run, Build and Publish tabs, platform choice and action button.',
   usedIn: 'Apps',
   variants: [
-    { label: 'Run', wide: true, frame: frame('run') },
+    { label: 'Run', wide: true, frame: frame('run', 172) },
+    { label: 'Headset Run', wide: true, frame: frame('run-headset', 172) },
     { label: 'Build', wide: true, frame: frame('build', 420) },
     { label: 'Build error', wide: true, frame: frame('build-error', 420) },
     { label: 'Publish', wide: true, frame: frame('publish', 380) },

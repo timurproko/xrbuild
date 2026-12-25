@@ -1,4 +1,5 @@
 // The Apps header's run dock with sample state: stopped, and running. Its buttons press nothing.
+import './memory-storage.ts';
 import { installIcons, installTooltips } from '/design-system/design-system.js';
 import { mountRunDock } from '/features/apps/run-dock.tsx';
 

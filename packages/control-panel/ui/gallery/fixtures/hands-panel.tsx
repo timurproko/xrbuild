@@ -1,7 +1,10 @@
-// The Hands page's side panel with sample values: one tab per state. Only the panel is shown; the 3D view and the header
-// the page draws around it are not part of this block. Nothing is saved or started.
+// The Hands page's side panel with sample values, its tab layout and its presets button: one tab per state. Only the
+// panel is shown; the 3D view and the header the page draws around it are not part of this block. Nothing is saved or started.
+import './memory-storage.ts';
 import { installDropdowns, installIcons, installNumberSteppers, installRanges, installTabs, installTooltips } from '/design-system/design-system.js';
 import { drawAdjustmentsForm } from '/features/hands/adjustments.tsx';
+import { mountHandsPresets } from '/features/hands/hands-presets.js';
+import { mountTabOverflow } from '/features/hands/hands-layout.js';
 import { publishLayerPicker } from '/features/hands/layers.tsx';
 import { HandsPage } from '/features/hands/page.tsx';
 import { createRootMount } from '/shared/mount.tsx';
@@ -27,6 +30,12 @@ try {
   }));
   store.update({ ready: true, fields });
   drawAdjustmentsForm(document.querySelector<HTMLElement>('#hands-adjustments-root')!, HANDS_PAGE_PREFIX, true, store.store);
+  // What pages/hands.js adds to the tab strip: the layout that turns the tabs into icons when they do not fit, and the
+  // presets slot at its end, with no presets saved yet.
+  const bar = document.querySelector<HTMLElement>('.hands-adjustment-tabs')!;
+  mountTabOverflow(bar);
+  const presets = { revision: 'sample', presets: [{ id: 'default', name: 'Default' }], selected: 'default' };
+  mountHandsPresets(bar, { api: async () => presets, canImport: async () => false, onSelected: () => {}, reset: async () => {} });
   document.querySelector('[data-page-pending]')?.removeAttribute('data-page-pending');
   document.documentElement.dataset.fixtureReady = 'true';
 } catch (error) {

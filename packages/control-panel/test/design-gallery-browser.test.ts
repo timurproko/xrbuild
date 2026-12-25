@@ -599,22 +599,32 @@ test('Workflow card fixture draws its sections and states', {skip:!process.env.X
   });
 });
 
-test('Controller map fixture draws both controllers with one field per slot and no leader lines', {skip:!process.env.XRB_TEST_BROWSER,timeout:90000},async t=>{
+test('Controller map page draws the app\'s Controllers tab: Left and Right tabs, one field per slot, no leader lines', {skip:!process.env.XRB_TEST_BROWSER,timeout:90000},async t=>{
   const f=await fixture(t,true);
   await withBrowser(async({navigate,evaluate,send})=>{
     await send('Emulation.setDeviceMetricsOverride',{width:1280,height:900,deviceScaleFactor:1,mobile:false});
-    await openFixture('controller-map','state=user',navigate,f.url);
+    await openFixture('controller-map','state=left',navigate,f.url);
     f.apiRequests.length=0;
-    const slots=await evaluate(`[...document.querySelectorAll('.xrb-controller-callout')].map(c=>[c.dataset.slot,document.querySelectorAll('.xrb-controller-art [data-input="'+c.dataset.slot.replace(/stick-(vertical|horizontal)$/,'stick-press')+'"]').length,!!c.querySelector('.dropdown'),c.querySelector('.dropdown-btn').disabled])`) as [string,number,boolean,boolean][];
-    assert.equal(slots.length,16);
-    for(const [slot,elements,menu,disabled] of slots){assert.equal(elements,1,slot);assert.equal(menu,true,slot);assert.equal(disabled,slot==='right.system',slot);}
+    const shown=`[...document.querySelectorAll('[data-controller-settings][data-controller-hand]')].filter(e=>e.getClientRects().length)`;
+    const chooseHand=async(label:string)=>{
+      await evaluate(`[...document.querySelectorAll('.xrb-secondary-tabs [role=tab]')].find(e=>e.textContent==='${label}').click()`);
+      await until(evaluate,`${shown}.map(e=>e.dataset.controllerHand).join()==='${label.toLowerCase()}'`);
+    };
+    assert.deepEqual(await evaluate(`[...document.querySelectorAll('[data-settings-section="controllers"] .xrb-secondary-tabs [role=tab]')].map(e=>[e.textContent,e.getAttribute('aria-selected')])`),[['Left','true'],['Right','false']],'Left and Right are tabs, as in the app');
+    assert.equal(await evaluate(`document.querySelector('.controller-side-label, .xrb-controller-half .xrb-section-label')`),null,'the tab names the hand; no controller header band');
+    for(const hand of ['left','right']){
+      if(hand==='right') await chooseHand('Right');
+      const slots=await evaluate(`${shown}.flatMap(hand=>[...hand.querySelectorAll('.xrb-controller-callout')]).map(c=>[c.dataset.slot,document.querySelectorAll('.xrb-controller-art [data-input="'+c.dataset.slot.replace(/stick-(vertical|horizontal)$/,'stick-press')+'"]').length,!!c.querySelector('.dropdown'),c.querySelector('.dropdown-btn').disabled])`) as [string,number,boolean,boolean][];
+      assert.equal(slots.length,8,hand);
+      for(const [slot,elements,menu,disabled] of slots){assert.ok(slot.startsWith(`${hand}.`),slot);assert.equal(elements,1,slot);assert.equal(menu,true,slot);assert.equal(disabled,slot==='right.system',slot);}
+    }
     assert.match(await evaluate(`document.querySelector('[data-slot="right.system"]').textContent`),/Reserved by the system/);
     assert.equal(await evaluate(`document.querySelector('[data-slot="right.face-lower"] .dropdown-btn').getAttribute('aria-label')`),'Right A button');
     // The approved artwork has no leader lines at any width (1a96bf1f).
     for(const width of [1150,800,620,420]){
       await send('Emulation.setDeviceMetricsOverride',{width,height:900,deviceScaleFactor:1,mobile:false});
       assert.equal(await evaluate(`document.querySelectorAll('.xrb-controller-line').length`),0,`no lines at ${width}`);
-      assert.equal(await evaluate(`document.querySelectorAll('.xrb-controller-art').length`),2,`both controllers at ${width}`);
+      assert.equal(await evaluate(`${shown}.flatMap(hand=>[...hand.querySelectorAll('.xrb-controller-art')]).length`),1,`the chosen controller at ${width}`);
     }
     await send('Emulation.setDeviceMetricsOverride',{width:1280,height:900,deviceScaleFactor:1,mobile:false});
     // A resize closes an open menu, so let the page take the new size before one opens.
@@ -624,21 +634,23 @@ test('Controller map fixture draws both controllers with one field per slot and 
     assert.deepEqual(await evaluate(`[...document.querySelectorAll('.dropdown-list [role=option], .dropdown-list .xrb-option-group')].map(o=>o.classList.contains('xrb-option-group')?'#'+o.textContent:o.textContent.trim())`),
       ['None','Press / drag','Grab','Step value up','Step value down','Recenter panel','#App actions','Fire','Reload']);
     await evaluate(`[...document.querySelectorAll('.dropdown-list [role=option]')].find(o=>o.textContent.trim()==='Reload').click()`);
-    assert.equal(await evaluate(`document.querySelector('[data-slot="right.face-lower"] input').value`),'reload');
+    await until(evaluate,`document.querySelector('[data-slot="right.face-lower"] input')?.value==='reload'`);
     await evaluate(`document.querySelector('[data-slot="right.stick-vertical"] .dropdown-btn').click()`);
     assert.deepEqual(await evaluate(`[...document.querySelectorAll('.dropdown-list [role=option]')].map(o=>o.textContent.trim())`),['None','Step value','Panel nearer / farther','Zoom']);
     await evaluate(`document.body.click()`);
+    await chooseHand('Left');
     await evaluate(`document.querySelector('.xrb-controller-art [data-input="left.trigger"]').dispatchEvent(new MouseEvent('click',{bubbles:true}))`);
     assert.equal(await evaluate(`document.querySelector('[data-slot="left.trigger"] .dropdown-btn').getAttribute('aria-expanded')`),'true');
     await evaluate(`document.querySelector('[data-slot="left.squeeze"]').dispatchEvent(new MouseEvent('mouseover',{bubbles:true}))`);
     assert.equal(await evaluate(`document.querySelector('.xrb-controller-art [data-input="left.squeeze"]').classList.contains('is-active')`),true);
-    await openFixture('controller-map','state=built-in',navigate,f.url);
-    assert.equal(await evaluate(`[...document.querySelectorAll('.xrb-controller-menu .dropdown-btn')].every(b=>b.disabled)`),true);
-    assert.equal(await evaluate(`document.querySelector('[data-slot="right.stick-vertical"] .dropdown-btn').textContent.trim()`),'Panel nearer / farther');
+    await openFixture('controller-map','state=running',navigate,f.url);
+    assert.equal(await evaluate(`[...document.querySelectorAll('.xrb-controller-menu .dropdown-btn')].every(b=>b.disabled)`),true,'a running app keeps its bindings read-only');
     await openFixture('controller-map','state=warnings',navigate,f.url);
+    assert.equal(await evaluate(`document.querySelector('[data-settings-section="controllers"] [role=alert]')?.textContent.includes('Invalid controller mapping store')`),true);
+    assert.match(await evaluate(`document.querySelector('[data-slot="left.stick-vertical"] .dropdown-btn').textContent`),/Mixed/);
+    await chooseHand('Right');
     assert.match(await evaluate(`document.querySelector('[data-slot="right.trigger"] .dropdown-btn').textContent`),/jump.*Not declared by this app/);
     assert.match(await evaluate(`document.querySelector('[data-slot="right.face-lower"] .dropdown-btn').textContent`),/Zoom.*Axis action/);
-    assert.match(await evaluate(`document.querySelector('[data-slot="left.stick-vertical"] .dropdown-btn').textContent`),/Mixed/);
   });
   assert.deepEqual(f.apiRequests.filter(request=>!SHELL_READS.includes(request)),[],'the fixture sends nothing');
 });

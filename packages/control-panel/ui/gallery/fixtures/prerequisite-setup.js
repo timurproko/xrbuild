@@ -1,4 +1,5 @@
 // Real shared component, simulated operations only. The case CSP also blocks all connections.
+import './memory-storage.ts';
 import { openSetupView } from '/features/hands/mesh-setup-view.js';
 import { setupHelpLink } from '/shared/models/setup-help.js';
 import { prerequisiteSetupFixture as defaults } from './prerequisite-setup-fixture.js';

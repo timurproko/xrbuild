@@ -1,5 +1,6 @@
 // The shared dialog templates, one per scenario: message dialogs, the loading card and the progress dialog.
 // Every state is local: nothing is sent anywhere and no job runs.
+import './memory-storage.ts';
 import {iconSvg} from '/design-system/design-system.js';
 import {rebuildProgressDialog} from '/features/console/rebuild-dialog.js';
 import {preparationCard} from '/design-system/enhancers/preparation-progress.js';
