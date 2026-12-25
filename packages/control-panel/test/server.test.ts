@@ -738,7 +738,7 @@ test('lists projects and unregistered apps', async () => {
 test('serves the icon preview page with three.js and the SDK icon modules as browser JS', async () => {
   const page = await request('GET', '/pages/icon-preview.html');
   assert.equal(page.status, 200);
-  assert.match(page.body, /"three": "\/vendor\/three\.module\.js"/);
+  assert.match(page.body, /"three":"\/rev\/[0-9a-f]{16}\/vendor\/three\.module\.js"/, "the page names its viewer library under the revision path");
   const three = await request('GET', '/vendor/three.module.js');
   assert.equal(three.status, 200);
   assert.match(three.body, /REVISION/);
