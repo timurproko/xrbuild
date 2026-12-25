@@ -475,7 +475,7 @@ test('pnpm metadata and inherited cache overrides cannot target the live workspa
 });
 
 test('the default snapshot group is under the home, separate from each checkout', async (t: TestContext) => {
-  const home = await temporaryDirectory(t, { prefix: 'xrb-dev-home' });
+  const home = await temporaryDirectory(t, { prefix: 'ds-dev-home' });
   const first = defaultDevSnapshotRoot(path.join(home, 'a', 'xrbuild'), home), second = defaultDevSnapshotRoot(path.join(home, 'b', 'xrbuild'), home);
   assert.equal(path.dirname(first), path.join(home, '.xrbuild-dev'));
   assert.match(path.basename(first), /^xrbuild-[0-9a-f]{8}$/);

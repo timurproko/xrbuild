@@ -37,7 +37,7 @@ test('Settings > Agents adds a provider and saves a key only once the provider a
     await navigate(`${server.url}settings/`, `!!document.querySelector('[data-agents-section]')`);
     assert.equal(await evaluate(`!!document.querySelector('[data-agents-empty]')`), true, 'no provider yet');
     assert.equal(await evaluate(`document.querySelector('[data-storage-state]').dataset.storageState`), 'signed-out');
-    assert.equal(await evaluate(`!!document.querySelector('.plugin-symbol-emoji.xrb-glyph-detail')`), true, 'the Agents row draws its glyph with detail');
+    assert.equal(await evaluate(`!!document.querySelector('.plugin-symbol-emoji.ds-glyph-detail')`), true, 'the Agents row draws its glyph with detail');
 
     await evaluate(`[...document.querySelectorAll('[data-agents-storage] button')].find(b => b.textContent.trim() === 'Sign in to Cloud store').click()`);
     await wait(`document.querySelector('[data-storage-state]').dataset.storageState === 'ready'`);
@@ -62,7 +62,7 @@ test('Settings > Agents adds a provider and saves a key only once the provider a
     assert.equal(await evaluate(`document.querySelector('[data-agents-key="example-ai"]').dataset.keyState`), 'saved');
     assert.equal(await evaluate(`document.documentElement.outerHTML.includes('sk-good-1234') || JSON.stringify(localStorage).includes('sk-good') || [...document.querySelectorAll('input')].some(i => i.value.includes('sk-good'))`), false, 'the typed key is not left in the page or storage');
     // Leaving a store that cannot hand keys back asks first and sends nothing until confirmed.
-    await evaluate(`document.querySelector('[name="agents-storage"], [data-agents-storage-select] button, .agents-section .xrb-select button')?.click()`);
+    await evaluate(`document.querySelector('[name="agents-storage"], [data-agents-storage-select] button, .agents-section .ds-select button')?.click()`);
     await wait(`[...document.querySelectorAll('[role=option]')].some(o => o.textContent.includes('This PC'))`);
     await evaluate(`[...document.querySelectorAll('[role=option]')].find(o => o.textContent.includes('This PC')).click()`);
     await wait(`!!document.querySelector('dialog.ask[open]')`);
@@ -84,7 +84,7 @@ test('Leaving a signed-out store that holds keys removes nothing, so it switches
     await send('Page.addScriptToEvaluateOnNewDocument', { source: STUB });
     await send('Emulation.setDeviceMetricsOverride', { width: 1000, height: 900, deviceScaleFactor: 1, mobile: false });
     await navigate(`${server.url}settings/`, `!!document.querySelector('[data-agents-key="example-ai"]')`);
-    await evaluate(`document.querySelector('[name="agents-storage"], [data-agents-storage-select] button, .agents-section .xrb-select button')?.click()`);
+    await evaluate(`document.querySelector('[name="agents-storage"], [data-agents-storage-select] button, .agents-section .ds-select button')?.click()`);
     await wait(`[...document.querySelectorAll('[role=option]')].some(o => o.textContent.includes('This PC'))`);
     await evaluate(`[...document.querySelectorAll('[role=option]')].find(o => o.textContent.includes('This PC')).click()`);
     await wait(`window.__calls.some(c => c.action === 'storage/select')`);
@@ -105,7 +105,7 @@ test('Each app Settings card has an AI tab that saves on change', options, async
     await wait(`window.__calls.some(c => c.action === 'ai/put')`);
     const put = await evaluate(`window.__calls.find(c => c.action === 'ai/put').body`);
     assert.deepEqual(put, { settings: { enabled: true, provider: '', model: '', maxTokens: 2048, callsPerMinute: 10 }, revision: 1 });
-    assert.equal(await evaluate(`document.querySelector('[name="ai-provider"]').closest('.xrb-field, div').textContent.includes('Choose')`), true, 'the empty provider is labelled Choose');
+    assert.equal(await evaluate(`document.querySelector('[name="ai-provider"]').closest('.ds-field, div').textContent.includes('Choose')`), true, 'the empty provider is labelled Choose');
   });
 });
 

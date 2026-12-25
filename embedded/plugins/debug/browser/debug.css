@@ -1,19 +1,19 @@
 /* Debug page board and library (the cards style themselves; see cards.mjs). Design-system tokens only. */
-.debug-tool-page > .xrb-app-bar { min-width: 0; }
-.debug-page { display: grid; grid-template-columns: minmax(0, 1fr) var(--xrb-workspace-gap, 20px) var(--debug-panel-w, var(--xrb-tool-sidebar-w, 340px)); column-gap: 0; row-gap: var(--xrb-workspace-gap, 20px); max-width: var(--xrb-workspace-max, 1760px); margin: 0 auto; align-items: start; }
-.debug-panel { gap: var(--xrb-card-gap, 16px); position: sticky; top: var(--xrb-workspace-sticky-top); min-width: 0; min-height: 0; height: auto; max-height: calc(100dvh - var(--xrb-workspace-sticky-top) - var(--xrb-workspace-block-end) - var(--xrb-bottom-reserve, 0px)); margin: 0; }
+.debug-tool-page > .ds-app-bar { min-width: 0; }
+.debug-page { display: grid; grid-template-columns: minmax(0, 1fr) var(--ds-workspace-gap, 20px) var(--debug-panel-w, var(--ds-tool-sidebar-w, 340px)); column-gap: 0; row-gap: var(--ds-workspace-gap, 20px); max-width: var(--ds-workspace-max, 1760px); margin: 0 auto; align-items: start; }
+.debug-panel { gap: var(--ds-card-gap, 16px); position: sticky; top: var(--ds-workspace-sticky-top); min-width: 0; min-height: 0; height: auto; max-height: calc(100dvh - var(--ds-workspace-sticky-top) - var(--ds-workspace-block-end) - var(--ds-bottom-reserve, 0px)); margin: 0; }
 .debug-header-run { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); display: flex; }
 .debug-board-panel { min-width: 0; margin: 0; }
 .debug-splitter { align-self: stretch; min-height: 40px; cursor: col-resize; touch-action: none; outline: none; }
 .debug-resizing, .debug-resizing * { cursor: col-resize !important; user-select: none; }
 .debug-panel-tabs { flex: none; gap: 18px; }
-.debug-panel > .xrb-sidebar-content { flex: 1; min-height: 0; padding-top: 16px; margin-top: calc(-1 * var(--xrb-card-gap, 16px)); overflow-y: auto; overflow-x: hidden; overflow-wrap: anywhere; align-content: start; }
+.debug-panel > .ds-sidebar-content { flex: 1; min-height: 0; padding-top: 16px; margin-top: calc(-1 * var(--ds-card-gap, 16px)); overflow-y: auto; overflow-x: hidden; overflow-wrap: anywhere; align-content: start; }
 @media (max-width: 1000px) {
   .debug-page { grid-template-columns: minmax(0, 1fr); }
   .debug-splitter { display: none; }
   .debug-panel { position: static; height: auto; max-height: 70dvh; }
 }
-.debug-board { --app-debug-grid-gap: var(--xrb-card-gap, 16px); }
+.debug-board { --app-debug-grid-gap: var(--ds-card-gap, 16px); }
 .debug-board .app-debug-card { position: relative; cursor: grab; }
 .debug-board .debug-drag-handle { position: absolute; left: 50%; top: 4px; transform: translateX(-50%); margin: 0; cursor: grab; }
 .debug-board .debug-drag-handle:active { cursor: grabbing; }
@@ -28,7 +28,7 @@
 .debug-board-empty { grid-column: 1 / -1; }
 .debug-board .app-debug-card-head { align-items: center; }
 .debug-board .app-debug-card-tools { align-self: start; margin: -8px -8px -4px auto; }
-.debug-panel > .debug-library { display: grid; gap: var(--xrb-space-stack); }
+.debug-panel > .debug-library { display: grid; gap: var(--ds-space-stack); }
 .debug-library-group { display: grid; gap: 8px; }
 /* At rest each widget is an outlined tile like + New project, so it reads as something to drag onto the board. */
 .debug-widget-item { width: 100%; min-height: 38px; padding: 7px 12px 7px 10px; line-height: 1.4; font-weight: 400; text-align: left; background: transparent; border: 1px solid var(--line); border-radius: 6px; cursor: grab; }

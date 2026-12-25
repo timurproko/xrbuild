@@ -3,7 +3,7 @@ import { Spinner } from '../../design-system/components/index.ts';
 import { Dialog } from '../../design-system/composites/index.ts';
 
 export function mountIconStudioDialog(dialog: HTMLElement) {
-  return drawInto(dialog, <Dialog form={{ method: 'dialog', className: 'studio' }} title="Change icon" titleTag="h1" titleId="studio-title" headerClassName="studio-head xrb-dialog-header-compact"
+  return drawInto(dialog, <Dialog form={{ method: 'dialog', className: 'studio' }} title="Change icon" titleTag="h1" titleId="studio-title" headerClassName="studio-head ds-dialog-header-compact"
     close={{ type: 'submit', appIcon: true, attributes: { value: 'cancel', title: 'Close' } }}>
     <div className="studio-grid">
       <span className="label" id="studio-preview-label">Render preview</span>
@@ -18,14 +18,14 @@ export function mountIconStudioDialog(dialog: HTMLElement) {
       <div className="studio-side">
         <div className="studio-thumb"><img id="studio-current" alt="Current icon on black" /></div>
         <div className="studio-actions">
-          <button type="button" id="studio-pause" className="studio-action xrb-tool-button" hidden aria-pressed="false">
+          <button type="button" id="studio-pause" className="studio-action ds-tool-button" hidden aria-pressed="false">
             <span className="pause-icon" data-app-icon="pause"></span><span className="play-icon" data-app-icon="play"></span><span className="studio-pause-label">Pause</span>
           </button>
-          <button type="button" id="studio-take" className="studio-action xrb-tool-button" disabled><span data-app-icon="camera"></span> Take</button>
-          <button type="button" id="studio-reset" className="studio-action xrb-tool-button" hidden><span data-app-icon="reset"></span> Reset</button>
-          <button type="button" id="studio-clear" className="studio-action xrb-tool-button" hidden><span data-app-icon="trash"></span> Delete</button>
+          <button type="button" id="studio-take" className="studio-action ds-tool-button" disabled><span data-app-icon="camera"></span> Take</button>
+          <button type="button" id="studio-reset" className="studio-action ds-tool-button" hidden><span data-app-icon="reset"></span> Reset</button>
+          <button type="button" id="studio-clear" className="studio-action ds-tool-button" hidden><span data-app-icon="trash"></span> Delete</button>
         </div>
-        <p id="studio-hint" className="studio-hint xrb-supporting-text" hidden>Drag to turn · middle-drag to pan · right-drag or scroll to zoom</p>
+        <p id="studio-hint" className="studio-hint ds-supporting-text" hidden>Drag to turn · middle-drag to pan · right-drag or scroll to zoom</p>
       </div>
     </div>
   </Dialog>);

@@ -12,7 +12,7 @@ import { failureReason, startPreparingPage } from './preparing.mjs';
 import { devWorkspaceSource } from './selection.mjs';
 
 const checkout = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
-const APP = 'xrb-control-panel';
+const APP = 'ds-control-panel';
 
 /**
  * Resolves true once this exact child answers on its own port for this workspace, false when cancelled (child exit).

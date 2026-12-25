@@ -21,17 +21,17 @@ test('Theme has no Cursor beside it (Cursor is per app); plugin groups keep thei
   await withBrowser(async({navigate,evaluate,send})=>{
     await navigate(panel.url+'settings/',`!!document.querySelector('#panel-appearance') && !!document.querySelector('[data-plugin-settings]')`);
     assert.equal(await evaluate(`!!document.querySelector('#app-preferences, [name=cursor]')`),false,'the Settings page has no global Cursor');
-    const helpGeometry=()=>evaluate(`(()=>{const get=input=>{const label=input.closest('label'),control=label.querySelector('.dropdown,.xrb-number-control')||input,help=label.querySelector(':scope > .xrb-help:not(.field-error)');return {component:label.classList.contains('xrb-field-label'),gap:help.getBoundingClientRect().top-control.getBoundingClientRect().bottom,expected:parseFloat(getComputedStyle(label).rowGap),width:help.getBoundingClientRect().width-control.getBoundingClientRect().width};};return {select:get(document.querySelector('[data-plugin-settings] [name=mode]')),number:get(document.querySelector('[data-plugin-settings] [name=amount]'))};})()`);
+    const helpGeometry=()=>evaluate(`(()=>{const get=input=>{const label=input.closest('label'),control=label.querySelector('.dropdown,.ds-number-control')||input,help=label.querySelector(':scope > .ds-help:not(.field-error)');return {component:label.classList.contains('ds-field-label'),gap:help.getBoundingClientRect().top-control.getBoundingClientRect().bottom,expected:parseFloat(getComputedStyle(label).rowGap),width:help.getBoundingClientRect().width-control.getBoundingClientRect().width};};return {select:get(document.querySelector('[data-plugin-settings] [name=mode]')),number:get(document.querySelector('[data-plugin-settings] [name=amount]'))};})()`);
     for(const width of [1500,900,390]) {
       await send('Emulation.setDeviceMetricsOverride',{width,height:900,deviceScaleFactor:1,mobile:false});
       const help=await helpGeometry();
       for(const field of [help.select,help.number]){assert.equal(field.component,true);assert.ok(Math.abs(field.gap-field.expected)<0.2);assert.ok(Math.abs(field.width)<0.2);}
       assert.equal(help.select.gap,help.number.gap);
     }
-    const group=await evaluate(`(()=>{const g=document.querySelector('[data-plugin-settings] .settings-section.xrb-section-divider');return {border:getComputedStyle(g).borderTopWidth,text:g.textContent};})()`);
+    const group=await evaluate(`(()=>{const g=document.querySelector('[data-plugin-settings] .settings-section.ds-section-divider');return {border:getComputedStyle(g).borderTopWidth,text:g.textContent};})()`);
     assert.equal(group.border,'1px');assert.equal(group.text,'Second group');
     assert.deepEqual(await evaluate(`(() => {
-      const heading = document.querySelector('[data-plugin-settings] .settings-section.xrb-section-divider');
+      const heading = document.querySelector('[data-plugin-settings] .settings-section.ds-section-divider');
       return [heading.getBoundingClientRect().top - heading.previousElementSibling.getBoundingClientRect().bottom, getComputedStyle(heading).paddingTop];
     })()`), [16, '12px']);
     await evaluate(`const theme=document.querySelector('#panel-appearance [name=theme]');theme.value='dark';theme.dispatchEvent(new Event('change',{bubbles:true}))`);

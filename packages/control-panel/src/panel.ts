@@ -396,10 +396,10 @@ export class Panel {
    * (Custom) and selects those, so the stored preset only changes through Save preset. Other editors are unaffected.
    */
   private async customHandsEdit<P extends { id: string }>(req: IncomingMessage, preset: P, body: { revision?: unknown }): Promise<P> {
-    if (req.headers['x-xrb-preset-edit'] !== 'custom' || isRunHandsId(preset.id) || this.currentRunHands()) return preset;
+    if (req.headers['x-ds-preset-edit'] !== 'custom' || isRunHandsId(preset.id) || this.currentRunHands()) return preset;
     // An app's Hands dialog: the edit lands in that app's own Custom preset (made from the values in use on its first
     // edit). No saved preset, no other app's values and not the workspace's Custom values or choice change.
-    const app = req.headers['x-xrb-preset-app'];
+    const app = req.headers['x-ds-preset-app'];
     if (typeof app === 'string' && app) {
       const owner = decodeURIComponent(app);
       if (await presetOwner(this.repo, this.workspace, preset.id) === owner) return preset;
@@ -4266,7 +4266,7 @@ ${target.identity.slug}`;
         sendJson(res, 200, { opened: true }); return true;
       }
       case 'POST hands/postprocessing/setup-input': {
-        const owner = String(req.headers['x-xrb-setup-owner'] ?? ''), name = String(req.headers['x-xrb-setup-name'] ?? '');
+        const owner = String(req.headers['x-ds-setup-owner'] ?? ''), name = String(req.headers['x-ds-setup-name'] ?? '');
         const plan = await meshSetupPlan(this.repo, this.workspace, owner).catch(e => { throw e instanceof MeshSetupUnavailable ? new HttpError(404, e.message) : e; });
         const extension = path.extname(name).toLowerCase();
         if (!plan.input || !plan.input.accept.split(',').includes(extension)) throw new HttpError(400, plan.input ? `Choose a ${plan.input.accept} file` : 'This install needs no file');

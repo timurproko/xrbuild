@@ -43,7 +43,7 @@ test('merged post-processing controls apply, prepare, fail/retry, select None an
   };
   const original = HandMeshProcess.start;
   t.mock.method(HandMeshProcess, 'start', function (_s, _p, _args, cwd, cancelled, created) { launches++; return original.call(this, process.env.XRB_TEST_MESH_SUPERVISOR, process.execPath, [fileURLToPath(new URL('./fixtures/hand-mesh-sidecar.mjs', import.meta.url))], cwd, cancelled, created); });
-  const call = async (action: string, body: object, owner = '') => { const r = await fetch(origin + '/api/hands/session' + action, { method: 'POST', headers: { origin, 'sec-fetch-site': 'same-origin', 'x-xrb-hands': '1', authorization: `Bearer ${owner}` }, body: JSON.stringify(body) }); const value = await r.json(); assert.equal(r.status, 200, JSON.stringify(value)); return value; };
+  const call = async (action: string, body: object, owner = '') => { const r = await fetch(origin + '/api/hands/session' + action, { method: 'POST', headers: { origin, 'sec-fetch-site': 'same-origin', 'x-ds-hands': '1', authorization: `Bearer ${owner}` }, body: JSON.stringify(body) }); const value = await r.json(); assert.equal(r.status, 200, JSON.stringify(value)); return value; };
   let phase = 'starting the provider';
   const reportPhase = () => t.diagnostic(`Hands mesh journey stopped while ${phase}`);
   t.signal.addEventListener('abort', reportPhase, { once: true });

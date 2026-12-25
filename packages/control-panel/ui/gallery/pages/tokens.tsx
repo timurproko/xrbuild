@@ -12,7 +12,7 @@ export default definePage({
   ],
   usage: {
     import: "@import '/design-system/design-system.css';",
-    code: '.panel { background: var(--xrb-surface-raised); border: 1px solid var(--xrb-border-default); }',
-    live: <div className="design-swatch-box"><code>--xrb-surface-raised</code></div>,
+    code: '.panel { background: var(--ds-surface-raised); border: 1px solid var(--ds-border-default); }',
+    live: <div className="design-swatch-box"><code>--ds-surface-raised</code></div>,
   },
 });

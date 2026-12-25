@@ -62,10 +62,10 @@ test('release-capable publishing: Update, version bumps, history, Make live, leg
       const versionValue = () => evaluate(`document.querySelector('[name="publication.version"]').value`);
       // Live version: a read-only label without history, otherwise the shared dropdown over every retained release.
       const liveBtn = "document.querySelector('[name=\"publication.live\"]')?.closest('.dropdown')?.querySelector('.dropdown-btn')";
-      const liveExpr = (v: string) => `((document.querySelector('.publication-live')?.value ?? ${liveBtn}?.querySelector('.xrb-option-label')?.textContent ?? '') === ${JSON.stringify(v)})`;
-      const liveText = () => evaluate(`document.querySelector('.publication-live')?.value ?? ${liveBtn}?.querySelector('.xrb-option-label')?.textContent ?? ''`);
+      const liveExpr = (v: string) => `((document.querySelector('.publication-live')?.value ?? ${liveBtn}?.querySelector('.ds-option-label')?.textContent ?? '') === ${JSON.stringify(v)})`;
+      const liveText = () => evaluate(`document.querySelector('.publication-live')?.value ?? ${liveBtn}?.querySelector('.ds-option-label')?.textContent ?? ''`);
       const openLive = async () => { await evaluate(`${liveBtn}.click()`); await until(`!!document.querySelector('.dropdown-list [role="option"]')`, 'Live version opens'); };
-      const liveList = async () => { if (!(await evaluate(`!!${liveBtn}`))) return []; await openLive(); const list = await evaluate(`[...document.querySelectorAll('.dropdown-list [role="option"]')].map(o => ({ version: o.querySelector('.xrb-option-label').textContent, live: !!o.querySelector('.xrb-status-dot.ok'), detail: o.querySelector('.xrb-option-detail')?.textContent ?? '' }))`); await key('Escape', 'Escape', 27); await until(`!document.querySelector('.dropdown-list')`); return list; };
+      const liveList = async () => { if (!(await evaluate(`!!${liveBtn}`))) return []; await openLive(); const list = await evaluate(`[...document.querySelectorAll('.dropdown-list [role="option"]')].map(o => ({ version: o.querySelector('.ds-option-label').textContent, live: !!o.querySelector('.ds-status-dot.ok'), detail: o.querySelector('.ds-option-detail')?.textContent ?? '' }))`); await key('Escape', 'Escape', 27); await until(`!document.querySelector('.dropdown-list')`); return list; };
       const chooseLive = async (index: number) => { await openLive(); await evaluate(`document.querySelectorAll('.dropdown-list [role="option"]')[${index}].click()`); };
       // A version's own menu (Open…, Delete): right-click the Live version field, or an entry of its open list.
       const releaseMenuAt = (target: string) => evaluate(`{ const t = ${target}; const r = t.getBoundingClientRect(); t.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: r.left + 10, clientY: r.top + 5 })); }`);
@@ -132,7 +132,7 @@ ${url}`, 'the title carries the version; the address ends the message on its own
       const busyRow = (id: string, label: string, status: string, others: string[] = [], busy = true) => `(() => {
         const button = document.querySelector('#${id}'), row = button?.closest('.project-actions');
         if (!button || (button.getAttribute('aria-busy') === 'true') !== ${busy} || !button.disabled || button.textContent.trim() !== ${JSON.stringify(label)}) return false;
-        if (row?.querySelector('.xrb-busy-after')) return false;
+        if (row?.querySelector('.ds-busy-after')) return false;
         const working = document.querySelector('[data-status-working]');
         if (!working || working.hidden || working.textContent.trim() !== ${JSON.stringify(status)}) return false;
         return ${JSON.stringify(others)}.every(other => document.querySelector('#' + other)?.disabled === true);
@@ -146,19 +146,19 @@ ${url}`, 'the title carries the version; the address ends the message on its own
       assert.equal(await evaluate(`[...document.querySelector('#act-update').closest('.project-actions').querySelectorAll('button')].map(b => b.id).join()`), 'act-update', 'with the live version chosen the action row is Publish only');
       await until(liveExpr('0.5.0'));
       assert.deepEqual((await liveList()).map((r: any) => [r.version, r.live, r.detail.length > 0]), [['0.5.0', true, true]], 'the dropdown lists the release with the live mark and its creation time');
-      await until(`!!document.querySelector('[name="publication.publisher"]').closest('.dropdown').querySelector('.dropdown-btn .xrb-status-dot.ok')`, 'the published destination shows a green dot in the Publisher field');
+      await until(`!!document.querySelector('[name="publication.publisher"]').closest('.dropdown').querySelector('.dropdown-btn .ds-status-dot.ok')`, 'the published destination shows a green dot in the Publisher field');
       // The Live list's address is the one way to open the app: no separate open icon, nothing in the header.
       assert.equal(await evaluate(`!!document.querySelector('#open-live')`), false, 'no separate open icon: the address is the one way to open the app');
       assert.equal(await evaluate(`!!document.querySelector('#publication-links, #publication-address, .publication-hero-link')`), false, 'the header shows no address');
       assert.ok(await evaluate(`document.querySelector('#publication-live-list .publication-live-link')?.dataset.tooltip`), 'the address keeps a tooltip');
       assert.equal(await evaluate(`document.querySelector('#publication-live-list .publication-live-link').tabIndex`), 0, 'the address is reachable with the keyboard');
       await evaluate(`document.querySelector('[name="publication.publisher"]').closest('.dropdown').querySelector('.dropdown-btn').click()`);
-      await until(`!!document.querySelector('.dropdown-list [role="option"] .xrb-status-dot.ok')`, 'the published destination shows a green dot in the option list');
+      await until(`!!document.querySelector('.dropdown-list [role="option"] .ds-status-dot.ok')`, 'the published destination shows a green dot in the option list');
       await key('Escape', 'Escape', 27);
       await until(`!document.querySelector('.dropdown-list')`);
       await until(`document.querySelector('[name="publication.version"]').value === '0.5.1'`, 'success suggests the next patch');
       // Two live destinations: the Live list has a served row for each, selected publisher first.
-      await until(`document.querySelector('#publication-live-title .xrb-tab-count')?.textContent.trim() === '2'`, 'the Live heading counts live destinations');
+      await until(`document.querySelector('#publication-live-title .ds-tab-count')?.textContent.trim() === '2'`, 'the Live heading counts live destinations');
       assert.deepEqual(await evaluate(`[...document.querySelectorAll('#publication-live-list .item')].map(row => { const a = row.querySelector('.publication-live-link'); return [a.href, a.target, row.classList.contains('tone-ok')]; })`), [[url, '_blank', true], ['https://other.example.test/apps/sample/', '_blank', true]], 'every live destination is a new-tab link, selected publisher first');
 
       // Update in place: no Unpublish, the previous release is retained and the Live marker moves after verification.
@@ -193,7 +193,7 @@ ${url}`, 'every publish asks in the same sentence');
       assert.equal(await evaluate(`document.querySelector('#release-menu').hidden`), true, 'the menu closes after a choice');
       // An entry of the open list has the same menu; the live entry cannot be deleted.
       await openLive();
-      await releaseMenuAt(`[...document.querySelectorAll('.dropdown-list [role="option"]')].find(o => o.querySelector('.xrb-status-dot.ok'))`);
+      await releaseMenuAt(`[...document.querySelectorAll('.dropdown-list [role="option"]')].find(o => o.querySelector('.ds-status-dot.ok'))`);
       await until(`!!${releaseMenuItem('delete-release')}`, 'right-click on a list entry opens its menu');
       assert.equal(await evaluate(`${releaseMenuItem('delete-release')}.disabled`), true, 'the live version cannot be deleted');
       await key('Escape', 'Escape', 27);
@@ -353,8 +353,8 @@ ${url}`, 'every publish asks in the same sentence');
       await until(`document.querySelector('#ask').open`);
       await evaluate(`document.querySelector('#ask-ok').click()`);
       await until(busyRow('act-make-live', 'Activate', 'Publishing', [], false), 'the refused Delete is busy first');
-      await until(`[...document.querySelectorAll('.xrb-toast')].some(t => t.textContent.includes('Not deleted') && t.textContent.includes('The host refused to remove this version'))`, 'the reason is shown');
-      await until(`!!document.querySelector('#act-make-live:not(:disabled)') && !document.querySelector('.project-actions .xrb-busy-after')`, 'after the refusal the version is usable again');
+      await until(`[...document.querySelectorAll('.ds-toast')].some(t => t.textContent.includes('Not deleted') && t.textContent.includes('The host refused to remove this version'))`, 'the reason is shown');
+      await until(`!!document.querySelector('#act-make-live:not(:disabled)') && !document.querySelector('.project-actions .ds-busy-after')`, 'after the refusal the version is usable again');
       assert.equal(await liveText(), kept, 'the refused version stays chosen');
       assert.equal((await liveList()).some((r: any) => r.version === kept), true, 'the refused version stays listed');
       assert.equal(store.deletions, 1, 'nothing more was deleted');
@@ -377,7 +377,7 @@ ${url}`, 'every publish asks in the same sentence');
       await evaluate(`(() => { const original = window.fetch; window.fetch = async (...a) => { if (String(a[0]).endsWith('/manifest') && a[1]?.method === 'PUT') await new Promise(r => setTimeout(r, 800)); return original(...a); }; })()`);
       await key('Enter', 'Enter', 13);
       await until(`document.querySelector('.publication-version .version-field')?.getAttribute('aria-busy') === 'true'`, 'Enter saves Next version, with the shared spinner while the save takes time');
-      assert.equal(await evaluate(`getComputedStyle(document.querySelector('.publication-version .version-field > label'), '::after').animationName`), 'xrb-spin');
+      assert.equal(await evaluate(`getComputedStyle(document.querySelector('.publication-version .version-field > label'), '::after').animationName`), 'ds-spin');
       for (let i = 0; i < 60 && await savedVersion() !== '1.2.0'; i++) await sleep(100);
       assert.equal(await savedVersion(), '1.2.0', 'Enter saves the typed version');
       await until(`!document.querySelector('.publication-version .version-field')?.hasAttribute('aria-busy') && ${nextField}.getAttribute('aria-invalid') !== 'true'`, 'the spinner and the error go once the save lands');

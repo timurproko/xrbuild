@@ -9,28 +9,28 @@ import { EmptyState } from './index.ts';
  * plain one-line rows, for a long list of names.
  */
 export function SidebarList({ children, compact, ...rest }: { children?: ReactNode; compact?: boolean } & HTMLAttributes<HTMLDivElement> & { ref?: React.Ref<HTMLDivElement> }) {
-  return <ScrollArea {...rest} className={join('xrb-workspace-sidebar-content xrb-sidebar-list nav-list', compact && 'xrb-sidebar-list--compact', rest.className)}>{children}</ScrollArea>;
+  return <ScrollArea {...rest} className={join('ds-workspace-sidebar-content ds-sidebar-list nav-list', compact && 'ds-sidebar-list--compact', rest.className)}>{children}</ScrollArea>;
 }
 
 export function SidebarSection({ heading, children }: { heading?: string; children?: ReactNode }) {
-  return <section className="xrb-sidebar-list-section">
-    {heading == null ? null : <h2 className="xrb-sidebar-list-label"><span className="xrb-sidebar-list-label-text">{heading}</span></h2>}
-    <div className="xrb-sidebar-list-items">{children}</div>
+  return <section className="ds-sidebar-list-section">
+    {heading == null ? null : <h2 className="ds-sidebar-list-label"><span className="ds-sidebar-list-label-text">{heading}</span></h2>}
+    <div className="ds-sidebar-list-items">{children}</div>
   </section>;
 }
 
 /** One row. `details` rows hold their own stripe, icon and text spans (`SidebarRowContent`); plain rows hold text. */
 export function SidebarItem({ details = false, className, children, ...rest }: { details?: boolean } & ButtonHTMLAttributes<HTMLButtonElement>) {
-  return <button type="button" {...rest} className={join('xrb-sidebar-list-item xrb-focus-inset', details && 'xrb-sidebar-list-item--details', className)}>{children}</button>;
+  return <button type="button" {...rest} className={join('ds-sidebar-list-item ds-focus-inset', details && 'ds-sidebar-list-item--details', className)}>{children}</button>;
 }
 
 /** The add action closing a list. */
 export function SidebarAdd({ className, children, ...rest }: ButtonHTMLAttributes<HTMLButtonElement>) {
-  return <button type="button" {...rest} className={join('xrb-add-action xrb-focus-inset', className)}>{children}</button>;
+  return <button type="button" {...rest} className={join('ds-add-action ds-focus-inset', className)}>{children}</button>;
 }
 
 export function SidebarEmpty({ children }: { children: ReactNode }) {
-  return <EmptyState className="xrb-sidebar-list-empty">{children}</EmptyState>;
+  return <EmptyState className="ds-sidebar-list-empty">{children}</EmptyState>;
 }
 
 /** A plugin's or filter's icon, name and meta line, as the Plugins and Settings rows show them. */

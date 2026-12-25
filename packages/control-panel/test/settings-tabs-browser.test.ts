@@ -21,7 +21,7 @@ test('Settings folds to tabs of its sections, one section at a time; only the ch
     await open();
     const view = () => evaluate(`(() => { const card = document.querySelector('.component-settings-card'), chevron = card.querySelector('[data-collapse="settings"]'), list = card.querySelector('.settings-section-tabs');
       const shown = e => !!e && e.getClientRects().length > 0;
-      return { expanded: chevron.getAttribute('aria-expanded'), tabsShown: shown(list) && !list.hidden, titleShown: !card.querySelector('#component-settings-title').classList.contains('xrb-visually-hidden'),
+      return { expanded: chevron.getAttribute('aria-expanded'), tabsShown: shown(list) && !list.hidden, titleShown: !card.querySelector('#component-settings-title').classList.contains('ds-visually-hidden'),
         tabs: [...card.querySelectorAll('.settings-section-tabs [role="tab"]')].map(t => t.textContent.trim()), selected: card.querySelector('.settings-section-tabs [aria-selected="true"]')?.textContent.trim() ?? null,
         sections: [...card.querySelectorAll('#settings-sections > .component-settings-group')].filter(shown).map(g => g.dataset.settingsSection) }; })()`) as Promise<any>;
     const stacked = { expanded: 'true', tabsShown: false, titleShown: true, tabs: ['Display', 'Mouse', 'Hands', 'Render', 'AI'], selected: 'Display', sections: ['general', 'mouse', 'hands', 'render', 'ai'] };
@@ -65,7 +65,7 @@ test('Settings folds to tabs of its sections, one section at a time; only the ch
     await evaluate(`document.querySelector('[data-collapse="settings"]').click()`);
     await until(`document.querySelector('[data-collapse="settings"]').getAttribute('aria-expanded') === 'false'`);
     assert.deepEqual(await view(), { ...stacked, expanded: 'false', tabsShown: true, titleShown: false, sections: ['general'] }, 'compact: tabs on the header row, one section');
-    assert.equal(await evaluate(`!!document.querySelector('.settings-section-tabs :is(.settings-tabs-divider, [data-xrb-tab-pinned], [data-tab="app"])')`), false);
+    assert.equal(await evaluate(`!!document.querySelector('.settings-section-tabs :is(.settings-tabs-divider, [data-ds-tab-pinned], [data-tab="app"])')`), false);
     assert.equal(await evaluate(`[...document.querySelectorAll('.settings-section-tabs [role="tab"]')].every(t => t.draggable)`), true);
     // The one Run presets icon sits on the header row, after the tabs and right before the chevron.
     assert.deepEqual(await evaluate(`(() => { const head = document.querySelector('.component-settings-card .settings-owner-heading'), icons = head.querySelectorAll('[data-presets-button]'), b = icons[0]?.getBoundingClientRect(), c = head.querySelector('[data-collapse]').getBoundingClientRect(), tabs = head.querySelector('.settings-section-tabs').getBoundingClientRect();
@@ -78,7 +78,7 @@ test('Settings folds to tabs of its sections, one section at a time; only the ch
     // The selected tab's underline is the panel tabs' own: the same indicator, colour and thickness, on the header's
     // bottom border, and the same text colour and weight for selected and unselected tabs.
     await sleep(400);
-    const underline = (list: string) => evaluate(`(() => { const l = document.querySelector('${list}'), i = l.querySelector('.xrb-tab-indicator'), s = i && getComputedStyle(i), on = getComputedStyle(l.querySelector('[role="tab"][aria-selected="true"]')), off = getComputedStyle(l.querySelector('[role="tab"][aria-selected="false"]'));
+    const underline = (list: string) => evaluate(`(() => { const l = document.querySelector('${list}'), i = l.querySelector('.ds-tab-indicator'), s = i && getComputedStyle(i), on = getComputedStyle(l.querySelector('[role="tab"][aria-selected="true"]')), off = getComputedStyle(l.querySelector('[role="tab"][aria-selected="false"]'));
       const head = l.closest('.settings-owner-heading') ?? l;
       const insideClip = getComputedStyle(l).overflowY === 'visible' || i.getBoundingClientRect().bottom <= l.getBoundingClientRect().top + l.clientHeight + 0.5;
       return { shown: !!i && !i.hidden && insideClip && i.getBoundingClientRect().width > 0, onBorder: !!i && Math.round(i.getBoundingClientRect().bottom) === Math.round(head.getBoundingClientRect().bottom), color: s?.borderBottomColor, thickness: s?.borderBottomWidth, radius: s?.borderRadius, on: [on.color, on.fontWeight, on.fontSize, on.letterSpacing, on.textTransform], off: [off.color, off.fontWeight, off.fontSize, off.letterSpacing, off.textTransform] }; })()`);

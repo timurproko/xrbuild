@@ -111,7 +111,7 @@ test('snapshot launcher provisions before serving, keeps source unchanged and re
   const ping = async () => fetch(origin + '/api/ping', { signal: deadline(1000) }).then(r => r.json()).catch(() => null);
   const wait = async (previous?: string) => {
     for (let i = 0; i < 250 && !t.signal.aborted; i++) {
-      const p = await ping(); if (p?.app === 'xrb-control-panel' && p.instanceId !== previous) return p;
+      const p = await ping(); if (p?.app === 'ds-control-panel' && p.instanceId !== previous) return p;
       if (child.exitCode !== null) assert.fail(output);
       await new Promise(resolve => setTimeout(resolve, 100));
     }

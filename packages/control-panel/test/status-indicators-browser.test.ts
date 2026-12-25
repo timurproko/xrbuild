@@ -38,9 +38,9 @@ test('item 24: the Jobs count is a small blue number matching the Logs dot, and 
     const until = async (expression: string, message: string) => { for (let i = 0; i < 100; i++) { if (await evaluate(expression)) return; await sleep(100); } assert.fail(message); };
     await navigate(server.url, `!!document.querySelector('[data-console-item="jobs"]')`);
     // Both indicators shown as they are while a job runs and an unseen error waits.
-    await evaluate(`(()=>{const c=document.querySelector('[data-console-item="jobs"] .xrb-console-count');c.textContent='1';c.hidden=false;document.querySelector('[data-console-item="log"] .xrb-console-alert').hidden=false})()`);
+    await evaluate(`(()=>{const c=document.querySelector('[data-console-item="jobs"] .ds-console-count');c.textContent='1';c.hidden=false;document.querySelector('[data-console-item="log"] .ds-console-alert').hidden=false})()`);
     const look = await evaluate(`(()=>{
-      const c=document.querySelector('[data-console-item="jobs"] .xrb-console-count'),d=document.querySelector('[data-console-item="log"] .xrb-console-alert'),s=getComputedStyle(c);
+      const c=document.querySelector('[data-console-item="jobs"] .ds-console-count'),d=document.querySelector('[data-console-item="log"] .ds-console-alert'),s=getComputedStyle(c);
       const label=item=>{const r=document.createRange();r.selectNodeContents(document.querySelector('[data-console-item="'+item+'"] span'));return r.getBoundingClientRect()};
       const cr=c.getBoundingClientRect(),dr=d.getBoundingClientRect(),jl=label('jobs'),ll=label('log');
       return {background:s.backgroundColor,radius:s.borderRadius,color:s.color,accent:getComputedStyle(document.documentElement).getPropertyValue('--accent').trim(),
@@ -66,13 +66,13 @@ test('item 24: the Jobs count is a small blue number matching the Logs dot, and 
       assert.equal(await evaluate('window.projectionSaveStatus'), 200, 'the panel saved Camera Projection');
     };
     const label = `document.getElementById(${camera}.getAttribute('aria-labelledby'))`;
-    const mode = () => evaluate(`[${camera}.checked, ${camera}.getAttribute('aria-description'), ...[...${camera}.parentElement.querySelectorAll('.xrb-switch-side')].map(e=>e.textContent)]`);
+    const mode = () => evaluate(`[${camera}.checked, ${camera}.getAttribute('aria-description'), ...[...${camera}.parentElement.querySelectorAll('.ds-switch-side')].map(e=>e.textContent)]`);
 
     await openViewer();
     assert.equal(await evaluate(`${label}.textContent`), 'Camera');
     await until(`(${label}.dispatchEvent(new PointerEvent('pointerover', { pointerType: 'mouse', bubbles: true })),
-      document.querySelector('.xrb-tooltip')?.textContent === 'Camera projection is perspective when on and orthographic (flat) when off.')`, 'the label shows the projection tooltip');
-    assert.equal(await evaluate(`!!${camera}.closest('.xrb-switch-reversed')`), false, 'not mirrored');
+      document.querySelector('.ds-tooltip')?.textContent === 'Camera projection is perspective when on and orthographic (flat) when off.')`, 'the label shows the projection tooltip');
+    assert.equal(await evaluate(`!!${camera}.closest('.ds-switch-reversed')`), false, 'not mirrored');
     assert.deepEqual(await mode(), [true, 'Perspective', 'Perspective']);
     await evaluate(`${camera}.click()`);
     assert.deepEqual(await mode(), [false, 'Orthographic', 'Orthographic'], 'switch and mode change together');

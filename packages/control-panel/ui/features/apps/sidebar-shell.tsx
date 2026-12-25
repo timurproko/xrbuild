@@ -18,7 +18,7 @@ function SidebarShell() {
   useLayoutEffect(() => {
     const list = ref.current;
     const nav = list?.parentElement;
-    const footer = nav?.querySelector<HTMLElement>('.xrb-sidebar-list-footer');
+    const footer = nav?.querySelector<HTMLElement>('.ds-sidebar-list-footer');
     if (!add || !nav || !list || !footer) return;
     return fitProjectFooter(nav, list, footer);
   });
@@ -27,7 +27,7 @@ function SidebarShell() {
   return <>
     <SidebarTabs {...tabs} />
     <SidebarList ref={ref}><SidebarProjectList body={body} problems={problems} actions={actions} /></SidebarList>
-    {add ? <div className="xrb-sidebar-list-footer"><button type="button" id={add} className="xrb-add-action xrb-focus-inset " onClick={onNewProject}>+ New project</button></div> : null}
+    {add ? <div className="ds-sidebar-list-footer"><button type="button" id={add} className="ds-add-action ds-focus-inset " onClick={onNewProject}>+ New project</button></div> : null}
   </>;
 }
 

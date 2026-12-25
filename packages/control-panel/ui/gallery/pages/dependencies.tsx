@@ -20,6 +20,6 @@ export default definePage({
   usage: {
     import: "import { desktopSetupBeforeRebuild } from '/features/console/desktop-setup.js';",
     code: 'await desktopSetupBeforeRebuild({ origin });',
-    live: <p className="xrb-help">A script draws this checklist today; each tile shows its output with simulated installs.</p>,
+    live: <p className="ds-help">A script draws this checklist today; each tile shows its output with simulated installs.</p>,
   },
 });

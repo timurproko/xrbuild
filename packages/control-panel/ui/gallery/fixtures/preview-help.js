@@ -1,5 +1,5 @@
 // A no-target request to the serving gallery. Case CSP continues to forbid direct API connections.
-export const DESIGN_SETUP_HELP = 'xrb-design-setup-help';
+export const DESIGN_SETUP_HELP = 'ds-design-setup-help';
 export function requestDesignSetupHelp() {
   return new Promise((resolve, reject) => {
     const channel = new MessageChannel();

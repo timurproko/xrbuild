@@ -13,7 +13,7 @@ export function observeUpdateActivation(doc, origin, reload) {
   const show = options => { closeNotice(); notice = toast({ id, tone: 'info', ...options }, doc); };
   const probe = () => fetch(new URL('/api/ping', origin), { cache: 'no-store', signal: AbortSignal.timeout(2000) })
     .then(response => response.ok ? response.json() : null).catch(() => null);
-  const panelId = ping => ping?.app === 'xrb-control-panel' && typeof ping.instanceId === 'string' ? ping.instanceId : null;
+  const panelId = ping => ping?.app === 'ds-control-panel' && typeof ping.instanceId === 'string' ? ping.instanceId : null;
 
   const renderRecovery = (ping, repaint = false) => {
     if (!recovery || disposed) return;
@@ -63,8 +63,8 @@ export function observeUpdateActivation(doc, origin, reload) {
       const away = () => { if (!disposed) beginAway(doc); };
       const transfer = event => { if (event.detail?.instanceId === state.instanceId) away(); };
       if (state.restarting) away();
-      doc.addEventListener('xrb-restart-transfer', transfer);
-      const result = await waitForRestart(origin, state, { onAway: away }).finally(() => doc.removeEventListener('xrb-restart-transfer', transfer));
+      doc.addEventListener('ds-restart-transfer', transfer);
+      const result = await waitForRestart(origin, state, { onAway: away }).finally(() => doc.removeEventListener('ds-restart-transfer', transfer));
       if (disposed) return;
       if (result.state === 'ready') {
         // Resuming in place ends the wait for this document too; a reload carries the label to the new page.

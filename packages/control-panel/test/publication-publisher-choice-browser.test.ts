@@ -77,7 +77,7 @@ test('a publisher chosen while a projects read waits to be drawn shows at once, 
       };
       const frame = () => evaluate(`new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))`);
       // What a person sees: the Publisher field's label and the publisher of the Live list's first row.
-      const shown = `({ field: document.querySelector('[name="publication.publisher"]')?.closest('.dropdown')?.querySelector('.xrb-option-label')?.textContent.trim() ?? null,
+      const shown = `({ field: document.querySelector('[name="publication.publisher"]')?.closest('.dropdown')?.querySelector('.ds-option-label')?.textContent.trim() ?? null,
         first: document.querySelector('#publication-live-list .publication-live-unpublish')?.dataset.publisher ?? null })`;
       const showing = (name: string) => ({ field: `${name}.example.test`, first: name });
       // A projects read lands and waits to be drawn; then the publisher is chosen, recording every frame from the choice on.
@@ -120,7 +120,7 @@ test('a publisher chosen while a projects read waits to be drawn shows at once, 
 
       assert.deepEqual(await choose('alpha', true), showing('alpha'), 'while the failing save is under way the form shows alpha, first in the Live list');
       await evaluate(`window.__hold.releaseSave()`);
-      await until(`[...document.querySelectorAll('[data-xrb-error-dialog][open]')].some(dialog => dialog.textContent.includes('The app could not be written'))`, 'the failure is shown');
+      await until(`[...document.querySelectorAll('[data-ds-error-dialog][open]')].some(dialog => dialog.textContent.includes('The app could not be written'))`, 'the failure is shown');
       await frame();
       assert.deepEqual(await evaluate(shown), showing('beta'), 'after the save failed the form shows beta again, first in the Live list');
       await settle();

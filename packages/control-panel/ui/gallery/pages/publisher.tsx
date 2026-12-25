@@ -19,6 +19,6 @@ export default definePage({
   usage: {
     import: "import { PublisherAccess } from '/features/plugins/publisher-access.tsx';",
     code: '<PublisherAccess status={status} busy={null} />',
-    live: <p className="xrb-help">Each tile draws a publisher status with sample data; nothing is sent.</p>,
+    live: <p className="ds-help">Each tile draws a publisher status with sample data; nothing is sent.</p>,
   },
 });

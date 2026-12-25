@@ -4,7 +4,7 @@ import { createHandsRecordedInput } from './hands-recorded-input.js';
 export function createHandsSession({ view, replaying = () => false, onStatus = () => {}, fetcher = fetch, Socket = WebSocket, now = () => performance.now(), decode, frame = requestAnimationFrame, cancel = cancelAnimationFrame, requestTimeoutMs = 16000, storage, reloading = globalThis.performance?.getEntriesByType?.('navigation')?.[0]?.type === 'reload' }) {
   let capability = '', bootstrapPromise = null, current = null, disposed = false, generation = 0, raf = 0;
   const raw = new Set(), lifecycle = new Set();
-  const documentId = crypto.randomUUID(), storageKey = 'xrb-hands-page-continuity-v1';
+  const documentId = crypto.randomUUID(), storageKey = 'ds-hands-page-continuity-v1';
   let continuity = '', firstBootstrap = true;
   try { if (!globalThis.window || window.top === window) storage ??= globalThis.sessionStorage; continuity = storage?.getItem(storageKey) || ''; } catch { /* Memory-only renewal still works if tab storage is unavailable. */ }
   const notify = value => { onStatus(value); for (const listener of lifecycle) listener(value); };
@@ -15,7 +15,7 @@ export function createHandsSession({ view, replaying = () => false, onStatus = (
     let response, value;
     try {
       ({ response, value } = await Promise.race([(async () => {
-        const response = await fetcher('/api/hands/session' + action, { signal: controller.signal, method: body ? 'POST' : 'GET', cache: 'no-store', mode: 'same-origin', redirect: 'error', headers: { 'x-xrb-hands': '1', ...(body ? { 'content-type': 'application/json' } : {}), ...(sentCapability ? { authorization: `Bearer ${sentCapability}` } : {}) }, ...(body ? { body: JSON.stringify(body) } : {}) });
+        const response = await fetcher('/api/hands/session' + action, { signal: controller.signal, method: body ? 'POST' : 'GET', cache: 'no-store', mode: 'same-origin', redirect: 'error', headers: { 'x-ds-hands': '1', ...(body ? { 'content-type': 'application/json' } : {}), ...(sentCapability ? { authorization: `Bearer ${sentCapability}` } : {}) }, ...(body ? { body: JSON.stringify(body) } : {}) });
         return { response, value: await response.json() };
       })(), timeout]));
     } finally { clearTimeout(timer); }

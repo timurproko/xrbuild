@@ -30,7 +30,7 @@ test('New project shows progress on its confirmation while the request is pendin
       const error = document.querySelector('#ask-input-error');
       const close = document.querySelector('#ask-close');
       return [error.className, error.hidden, close.className, close.getAttribute('aria-label'), close.dataset.appIcon, close.hidden];
-    })()`), ['xrb-help field-error', true, 'xrb-dialog-close xrb-dialog-close-corner', 'Close', 'close', true]);
+    })()`), ['ds-help field-error', true, 'ds-dialog-close ds-dialog-close-corner', 'Close', 'close', true]);
     await evaluate(`document.querySelector('#ask-ok').click()`);
     await until(`document.querySelector('#ask-input').getAttribute('aria-invalid') === 'true'`);
     assert.deepEqual(await evaluate(`[document.querySelector('#ask-input-error').textContent, document.querySelector('#ask-input-error').hidden, document.activeElement.id]`), ['Enter a project name.', false, 'ask-input'], 'an empty project name shows and focuses its validation error');

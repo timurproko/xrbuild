@@ -13,7 +13,7 @@ const A = { id: '11111111-1111-4111-8111-111111111111', slug: 'hello' };
 const B = { id: '22222222-2222-4222-8222-222222222222', slug: 'other' };
 const card = { name: 'Hello', description: 'A cube', icon: { default: true, color: 'blue', shape: 'cube', model: false } };
 async function build(t, files) {
-  const root = await temporaryDirectory(t, { prefix: 'xrb-azure' });
+  const root = await temporaryDirectory(t, { prefix: 'ds-azure' });
   for (const [name, body] of Object.entries(files)) { await fs.mkdir(path.dirname(path.join(root, name)), { recursive: true }); await fs.writeFile(path.join(root, name), body); }
   return root;
 }

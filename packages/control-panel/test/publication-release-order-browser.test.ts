@@ -44,7 +44,7 @@ test('release history orders versions by age and marks live and requested releas
       await until(`!!document.querySelector('[name="publication.live"]')?.closest('.dropdown')?.querySelector('.dropdown-btn')`);
       await evaluate(`document.querySelector('[name="publication.live"]').closest('.dropdown').querySelector('.dropdown-btn').click()`);
       await until(`document.querySelectorAll('.dropdown-list [role="option"]').length === 3`);
-      assert.deepEqual(await evaluate(`[...document.querySelectorAll('.dropdown-list [role="option"]')].map(option => ({ label: option.querySelector('.xrb-option-label').textContent, ok: !!option.querySelector('.xrb-status-dot.ok'), warn: !!option.querySelector('.xrb-status-dot.warn'), detail: !!option.querySelector('.xrb-option-detail')?.textContent }))`), [
+      assert.deepEqual(await evaluate(`[...document.querySelectorAll('.dropdown-list [role="option"]')].map(option => ({ label: option.querySelector('.ds-option-label').textContent, ok: !!option.querySelector('.ds-status-dot.ok'), warn: !!option.querySelector('.ds-status-dot.warn'), detail: !!option.querySelector('.ds-option-detail')?.textContent }))`), [
         { label: '1.0.0', ok: true, warn: false, detail: true },
         { label: 'Legacy (unversioned)', ok: false, warn: true, detail: true },
         { label: '9.0.0', ok: false, warn: false, detail: true },

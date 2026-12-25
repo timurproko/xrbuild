@@ -17,7 +17,7 @@ async function fixture(options: { prepare?: (request: any) => Promise<any>; hear
   await new Promise<void>(r => server.listen(0, '127.0.0.1', r)); origin = `http://127.0.0.1:${(server.address() as any).port}`;
   const call = async (action = '', body?: any, capability = '', extra: Record<string, string> = {}) => {
     return new Promise<{status: number; body: any}>((resolve, reject) => {
-      const req = http.request(origin + '/api/hands/session' + action, { method: body ? 'POST' : 'GET', headers: { origin, 'sec-fetch-site': 'same-origin', 'x-xrb-hands': '1', ...(capability ? { authorization: `Bearer ${capability}` } : {}), ...extra } }, res => {
+      const req = http.request(origin + '/api/hands/session' + action, { method: body ? 'POST' : 'GET', headers: { origin, 'sec-fetch-site': 'same-origin', 'x-ds-hands': '1', ...(capability ? { authorization: `Bearer ${capability}` } : {}), ...extra } }, res => {
         let text = ''; res.setEncoding('utf8').on('data', chunk => text += chunk).on('end', () => resolve({ status: res.statusCode!, body: JSON.parse(text) }));
       }); req.on('error', reject); req.end(body ? JSON.stringify(body) : undefined);
     });
@@ -28,7 +28,7 @@ const selection = { provider: { owner: 'core', id: 'simulated' }, revision: 'rev
 test('session routes require exact Host/Origin, fetch metadata, header and memory-only capability before acquisition', async () => {
   const f = await fixture({ prepare: async () => { throw new Error('must not acquire'); } });
   try {
-    for (const extra of [{ origin: 'http://foreign.invalid' }, { origin: '' }, { host: 'foreign.invalid' }, { 'sec-fetch-site': 'cross-site' }, { 'sec-fetch-site': '' }, { 'x-xrb-hands': '' }]) assert.equal((await f.call('/bootstrap', {}, '', extra)).status, 403);
+    for (const extra of [{ origin: 'http://foreign.invalid' }, { origin: '' }, { host: 'foreign.invalid' }, { 'sec-fetch-site': 'cross-site' }, { 'sec-fetch-site': '' }, { 'x-ds-hands': '' }]) assert.equal((await f.call('/bootstrap', {}, '', extra)).status, 403);
     assert.equal((await f.call('', selection)).status, 403);
     const page = (await f.call('/bootstrap', {})).body; assert.equal(page.capability.length, 64);
     assert.equal((await f.call('', {}, page.capability)).status, 400);

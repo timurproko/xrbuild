@@ -15,7 +15,7 @@ if (!process.env.XRB_PLUGIN_API) throw new Error('Tests require XRB_PLUGIN_API')
 const { temporaryDirectory } = await import(pathToFileURL(createRequire(process.env.XRB_PLUGIN_API).resolve('@xr-build/plugin-api/testing-temp')).href);
 function screenshots() { const root = process.env.XRB_TEST_ROOT; if (!root) throw new Error('Tests require XRB_TEST_ROOT'); return root; }
 const calibrationReady = "document.querySelector('#calibration-root')?.hidden === false";
-const freshRoot = `const old=document.getElementById('calibration-root'),root=old.cloneNode(true);for(const select of root.querySelectorAll('select')){const wrapper=select.closest('.xrb-select');if(wrapper)wrapper.replaceWith(select);delete select.dataset.xrbSelect;select.classList.remove('xrb-native-select');select.removeAttribute('tabindex');}old.replaceWith(root);`;
+const freshRoot = `const old=document.getElementById('calibration-root'),root=old.cloneNode(true);for(const select of root.querySelectorAll('select')){const wrapper=select.closest('.ds-select');if(wrapper)wrapper.replaceWith(select);delete select.dataset.dsSelect;select.classList.remove('ds-native-select');select.removeAttribute('tabindex');}old.replaceWith(root);`;
 async function fixture(t: any, disabled: boolean, run: (base: string, root: string) => Promise<void>) {
   const root = await temporaryDirectory(t, { prefix: 'calibration-owner' });
   if (disabled) await fs.writeFile(path.join(root, 'xrb-plugins.json'), JSON.stringify({ disabled: ['input-hands'], settings: {} }));
