@@ -764,7 +764,7 @@ An app launch rejected because Hands lacks a provider choice SHALL show the shar
 
 ### Requirement: Consistent header and action geometry
 
-Headers SHALL hold no maintenance items; Design's title has no picker beside it. Hands' preset icon SHALL share the trailing edge inset used by shared header action icons. Circled check/error icons SHALL share frames, ring dimensions and stroke weights with optically balanced inner glyphs. Shared add actions SHALL use solid borders at rest and on hover or keyboard focus.
+Headers SHALL hold no maintenance items; Design's title is followed by its right-hand case picker. Hands' preset icon SHALL share the trailing edge inset used by shared header action icons. Circled check/error icons SHALL share frames, ring dimensions and stroke weights with optically balanced inner glyphs. Shared add actions SHALL use solid borders at rest and on hover or keyboard focus.
 
 #### Scenario: Shared header icons and maintenance
 - **WHEN** Design or Hands headers are displayed
@@ -4454,6 +4454,15 @@ The workflow card SHALL show the content of Publish and Build disabled and unrea
 - **WHEN** components need a rebuild and the Publish or Build tab is shown
 - **THEN** the tab shows one locked notice instead of its fields
 
+### Requirement: The design gallery shows the workflow card's states
+
+The design gallery SHALL show the workflow card in its Run, Build, Publish, locked-by-run, locked-by-rebuild and manifest-error states.
+
+#### Scenario: A gallery state is opened
+
+- **WHEN** a person opens one of the card's gallery states
+- **THEN** the real components draw it with sample data
+
 ### Requirement: Page edges on wide windows
 
 On a window wider than the maximum content width, a page SHALL keep its content at that width, centred, and its scrollbar SHALL sit at the window's right edge whether the console drawer is open or closed. With the drawer open, a workspace sidebar SHALL start level with the top of the content column, and its resize handle SHALL stay between the sidebar and the content.
@@ -4580,10 +4589,10 @@ When restart or idle development reload requires a fresh document, the outgoing 
 
 ### Requirement: Sidebar list section headings start at the cards' edge
 
-In the Apps, Plugins and Settings left-side lists, each section heading's text SHALL start at the left edge of its section's cards, as the Hands sidebar's layer group headings do. The cards' inner spacing and the gaps between headings and cards SHALL stay unchanged. Renaming an Apps section SHALL keep the name's text where the heading drew it.
+In the Apps, Plugins, Settings and Design gallery left-side lists, each section heading's text SHALL start at the left edge of its section's cards, as the Hands sidebar's layer group headings do. The cards' inner spacing and the gaps between headings and cards SHALL stay unchanged. Renaming an Apps section SHALL keep the name's text where the heading drew it.
 
 #### Scenario: Grouped list headings
-- **WHEN** Apps, Plugins or Settings shows a section heading above its cards
+- **WHEN** Apps, Plugins, Settings or a grouped Design case shows a section heading above its cards
 - **THEN** the heading's text starts at the left edge of the first card below it
 
 #### Scenario: Renaming an Apps section
@@ -5001,6 +5010,15 @@ The panel stylesheets and the shared height transition SHALL use tokens, not lit
 - **WHEN** a panel stylesheet gains a literal colour, radius, shadow, z-index, duration or font size outside a token definition
 - **THEN** the design token test fails and names the file and value
 
+### Requirement: The design gallery shows the tokens
+
+The design gallery SHALL offer a Design tokens case that lists each tier with its light and dark mapping and the value in use.
+
+#### Scenario: Open the tokens case
+
+- **WHEN** the person opens `/design?case=tokens`
+- **THEN** the primitive colour, primitive scale, semantic with aliases and component states each list their tokens
+
 ### Requirement: Primitives stay below features
 
 The `ui/design-system/components/` folder SHALL NOT import a store, a feature, a controller or a page module.
@@ -5008,6 +5026,14 @@ The `ui/design-system/components/` folder SHALL NOT import a store, a feature, a
 #### Scenario: A primitive imports a store
 - **WHEN** a file in `ui/design-system/components/` imports a store, feature, controller or page module
 - **THEN** the design-system boundary test fails naming the file, line and target
+
+### Requirement: The design gallery shows every primitive state
+
+The Design gallery SHALL include, for each design-system primitive, a case for each of its variants, sizes and states, and SHALL draw its sidebar lists and the publisher account row from the panel's own React components, not string copies.
+
+#### Scenario: Open the primitives
+- **WHEN** the person opens the React blocks case in `/design`
+- **THEN** every primitive's variants, sizes and states are listed and work
 
 ### Requirement: One tab strip draws every React tab bar
 
@@ -5048,6 +5074,14 @@ The design-system folder SHALL offer `Stack`, `Flex`, `Grid`, `Panel`, `Section`
 #### Scenario: A view is shown again
 - **WHEN** the workflow card, settings card, sidebar recovery, header rates or a page menu is shown again in the same host
 - **THEN** its root is kept and only its model changes
+
+### Requirement: The design gallery shows the layout components
+
+The Design gallery's React blocks case SHALL include a state for the tab strips, for cards, collapsible sections and list rows, for the layout components and for the split pane and resizable panel.
+
+#### Scenario: Open the layout states
+- **WHEN** the person opens the Layout group of the React blocks case in `/design`
+- **THEN** each of those components shows its variants and works
 
 ### Requirement: Switches and number steppers share a settings column
 
@@ -5186,6 +5220,14 @@ The Apps sidebar and `mountNameEditor()` SHALL draw the same name editor, with A
 #### Scenario: A preset menu renames a preset
 - **WHEN** a preset menu mounts a name editor
 - **THEN** it draws the shared editor and commits or cancels through its callbacks
+
+### Requirement: The design gallery shows every composite state
+
+The Design gallery SHALL include a Composites case with dialog shells, status headers, each progress dialog state, each setting field kind on both surfaces, menus, the popover, search, empty states and the name editor.
+
+#### Scenario: Open the composites
+- **WHEN** the person opens the Composites case in `/design`
+- **THEN** each state is drawn by the composites
 
 ### Requirement: A stray error does not end the panel
 
@@ -5410,39 +5452,3 @@ When Headset Controllers apply, the first Settings block SHALL contain their map
 #### Scenario: Other preset menus unchanged
 - **WHEN** standalone Hands presets are opened
 - **THEN** their Custom, Save preset and Reset to defaults behavior remains independent of controller bindings
-
-### Requirement: Design is a component library
-
-`/design` SHALL be one component library: one sidebar of 72 pages in nine groups, in the order Foundations, Actions, Forms, Navigation, Overlays, Feedback, Layout, Data and Blocks. Each page SHALL be named in one or two words, and no file, label or heading of the library SHALL contain the word "React". Sidebar rows SHALL be compact rows that show the name only, with no status or plan tag. Every page SHALL be one file registered in one list that the sidebar and the tests read.
-
-#### Scenario: Names only
-- **WHEN** the sidebar is displayed
-- **THEN** its nine group headings and 72 rows show names of one or two words, with no tag
-
-### Requirement: A library page shows one component and is addressed by its id
-
-Each library page SHALL show its group, its name, a one-line description, where it is used, one tile with a short label for each variant, and a Usage block with the component's import drawn by the component itself. A page SHALL be addressed as `/design?page=<id>`, and an old `/design?case=<case>` link SHALL open the nearest page.
-
-#### Scenario: Open a page
-- **WHEN** the person opens `/design?page=tabs`
-- **THEN** the Tabs page is shown, selected in the sidebar, with a tile for each tab variant and its Usage block
-
-#### Scenario: Old case link
-- **WHEN** the person opens `/design?case=dialogs&state=progress`
-- **THEN** the Progress dialog page is shown
-
-### Requirement: The library search is the Apps search bar
-
-The library sidebar's search SHALL behave as the Apps search: a search button opens the field, the close button or Escape closes it, and Enter opens the first match and closes it. While a query is set, the sidebar SHALL list only the matching pages, and say so when none match.
-
-#### Scenario: Search and open
-- **WHEN** the person opens the search, types `slider` and presses Enter
-- **THEN** the Slider page opens and the search closes
-
-### Requirement: The library draws mocked blocks in isolated frames
-
-A block that needs mocked requests, such as the dependency checklist, setup views and workflow card, SHALL be drawn from a fixture document under a content security policy that blocks real API requests, so no tile installs, builds or sends anything.
-
-#### Scenario: A fixture attempts a request
-- **WHEN** a fixture document tries to reach `/api/host/setup`
-- **THEN** the request is blocked and the panel's server receives none
