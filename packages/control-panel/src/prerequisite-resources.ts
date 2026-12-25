@@ -296,7 +296,9 @@ export const AUDITED_SETUP_RESOURCES = Object.freeze({
   // Re-pinned (Headset Run): the Quest status and connection rules add two markers (373 -> 375): the --xrb-space-field token twice. No visible text, imports or URLs; setup draws no Run tab.
   // Re-pinned (Settings > Agents): style.css adds the Agents page's card rules (.agents-*; 375 -> 395 markers: the --xrb-* tokens
   // those rules read, in no other markers). No visible text, imports or URLs; setup draws no Agents settings.
-  'style.css': ['1b690d1559e13d911d557985a398847c47e54a76a2b1e4882e22b38c1aef0919', 395, 'd1d2bb43758926b5a26d7b376ac4ca596015a9461de9193020f7147f030eedab'],
+  // Re-pinned (Agents status row): one .agents-status rule adds three markers (395 -> 398): the --xrb-space-8,
+  // --xrb-space-12 and --xrb-select-h tokens it reads. No visible text, imports or URLs; setup draws no Agents settings.
+  'style.css': ['98e3013a3c2690c0639464023fe32fe6a42872af9ccbcc0d8cbaf0c85467696e', 398, '15173080671d8bcda0b6d201b8d1aed501c488c0a5097b17916d146ac9b42022'],
   // A layer card keeps its grip on the header row: only Layers tab rules change (grip position, title style and width,
   // header wrapping order), with one empty-content row break. The same 53 markers in the same order, shifted; no visible
   // text, imports or URLs. The setup view draws no layer cards.
