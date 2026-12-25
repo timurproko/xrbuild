@@ -59,7 +59,7 @@ test('HTTP source export is a job, opens output only on success and reports gate
   assert.deepEqual(f.opened, [path.join(f.workspace, 'builds/source')]);
   assert.ok(job.lines.some(line => /pipeline: verify source/.test(line)));
   const first = await fs.readdir(path.join(f.workspace, 'builds/source'));
-  await f.put('projects/unsorted/sample/leak.ts', 'const marker = "ds-leak";');
+  await f.put('projects/unsorted/sample/leak.ts', 'const marker = "xrb-leak";');
   const failedResponse = await post(); assert.equal(failedResponse.status, 202);
   const failedSummary = await failedResponse.json() as { id: number };
   const failed = await f.server.panel.jobs.wait(f.server.panel.jobs.get(failedSummary.id)!);
