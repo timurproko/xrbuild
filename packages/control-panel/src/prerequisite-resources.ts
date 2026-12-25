@@ -227,7 +227,7 @@ import { digest, plainPath } from './package-content.ts';
 // design-system/enhancers/, which the bundled setup view carries in the bundler's order. The same 63 markers, shifted by two
 // bytes of module glue; no text, import or URL is added and the stylesheets are unchanged.
 export const AUDITED_SETUP_RESOURCES = Object.freeze({
-  'setup.mjs': ['bb3d1dc664d10b50c4bf021e61ec734940a12ffe849df91463046a13d9b521cd', 63, 'd4e9279d5e0bc7baee8fed3f828a6b963b9a8913169be763cf83d94468b59684'],
+  'setup.mjs': ['7f91933b361911b9b59528729c046844c062c2fd82e36b82bc3be454a5a89bb6', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
   // Prerequisite buttons already use explicit action or icon sizing; its footer is not a shared dialog action row.
   // The selected-tab indicator rule paints a whole-device-pixel bottom border instead of a 1px fill. Only that rule's
   // declarations changed: the same 1145 marker identities in the same order, no visible text, imports or URLs. Setup draws no tabs.
@@ -267,7 +267,7 @@ export const AUDITED_SETUP_RESOURCES = Object.freeze({
   // tokens). No visible text, imports or URLs; setup draws no secondary tabs or preset menu.
   // Re-pinned (design component library): design-system.css adds the compact sidebar list rules and drops the rules of five unused
   // patterns (on top of the secondary tabs above: 2758 -> 2733 markers, --xrb-* custom properties and .xrb-* classes only); no visible text, imports or URLs.
-  'design-system.css': ['23f3704951807cb819e4d59a563127c4e2d5d0fd0e30ec3e22699d780d4d9446', 2733, '157143ffe43ac703bb1ae51c0ff7a8a41c84f836dc8886b3d48569268c1cceed'],
+  'design-system.css': ['6d0abc43d1187f7162bfb4b970f67f627a865fa6ef8cb5f62619a736c1722ab5', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
   // Settings tab alignment, drag cursors and the first Application heading change only panel rules. Setup has neither card;
   // the two added markers are the existing .xrb-tab-dragging class (89 -> 91), with no visible text, imports or URLs added.
   // The App slider row uses three columns only when a unit readout follows the slider, which drops its number-width minimum.
@@ -296,7 +296,7 @@ export const AUDITED_SETUP_RESOURCES = Object.freeze({
   // Re-pinned (Headset Run): the Quest status and connection rules add two markers (373 -> 375): the --xrb-space-field token twice. No visible text, imports or URLs; setup draws no Run tab.
   // Re-pinned (Settings > Agents): style.css adds the Agents page's card rules (.agents-*; 375 -> 395 markers: the --xrb-* tokens
   // those rules read, in no other markers). No visible text, imports or URLs; setup draws no Agents settings.
-  // Re-pinned (Agents relay card): style.css adds the device list rules (.agents-devices, .agents-device; 395 -> 400 markers: the --xrb-*
+  // Re-pinned (Agents relay card): style.css adds the device list rules (.agents-devices, .agents-device; 395 -> 400 markers: the --ds-*
   // tokens they read). No visible text, imports or URLs; setup draws no Agents settings.
   // Re-pinned (dialog action labels): style.css lets the question dialog's buttons grow to fit their label instead of a fixed
   // 96 px width. The same 400 markers, shifted; no visible text, imports or URLs.
@@ -309,7 +309,7 @@ export const AUDITED_SETUP_RESOURCES = Object.freeze({
   // no visible text, imports or URLs.
   // Re-pinned (Smoothing card readouts): hands.css adds the readout row (.hands-layer-readouts), five rules with no visible text.
   // The five added markers (164 -> 169) are the --xrb- custom properties they read; the setup view draws no layer card.
-  'hands.css': ['972e3ee822bdd5abe974726b51e465429cf5147278d425ff211cb0f70fb47c4b', 169, '416908e2717f9aa56c44da28f080f52d7de2555dbda42fc076bdaaa34e9905dd'],
+  'hands.css': ['e8be635d118cbc9e0e87dbdc494e6a078d844884c228130aef8c6e5b080036eb', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
   'host.css': ['7c0e72e0cb59c11331f6d706dc57ff4a5b5d619dc5b8f0013dd5f7fef595a5ab', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
   'index.html': ['d2e37d16a947ee837daeb42a157bafbcae67108daef51ffd826dce20d51044fd', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
 } as const);

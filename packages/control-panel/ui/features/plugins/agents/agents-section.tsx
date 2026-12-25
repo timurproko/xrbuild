@@ -44,7 +44,7 @@ function Fields({ fields, values, disabled, onCommit }: { fields: AgentsFieldDec
 }
 
 function Dot({ tone }: { tone: 'ok' | 'warn' | 'err' | 'idle' }) {
-  return <span className={`xrb-status-dot${tone === 'ok' ? '' : ` ${tone === 'idle' ? 'warn' : tone}`}`} aria-hidden="true" />;
+  return <span className={`ds-status-dot${tone === 'ok' ? '' : ` ${tone === 'idle' ? 'warn' : tone}`}`} aria-hidden="true" />;
 }
 
 
@@ -91,7 +91,7 @@ function ProviderCard({ provider, catalog, state, busy, collapsed, onToggle, run
           <div className="settings-account-row">
             <div className="settings-account-who" role="status">
               <Dot tone={saved ? (provider.key.problem ? 'err' : 'ok') : 'idle'} />
-              <span className="settings-account-text"><strong>{saved ? 'Key saved' : 'No key'}</strong><span className="xrb-help">{keyHelp}</span></span>
+              <span className="settings-account-text"><strong>{saved ? 'Key saved' : 'No key'}</strong><span className="ds-help">{keyHelp}</span></span>
             </div>
             {saved
               ? <span className="agents-buttons"><Button disabled={working} onClick={() => void run('key/test', { id: provider.id }, `test:${provider.id}`)}>Test</Button><Button onClick={() => askKey(true)}>Replace key</Button></span>
@@ -119,7 +119,7 @@ function DeviceRow({ device, busy, act }: { device: RelayDevice; busy: boolean; 
   return (
     <li className="agents-device" data-agents-device={device.id} data-device-state={device.state}>
       <span className="settings-account-text"><strong>{device.name}</strong>
-        <span className="xrb-help">{device.app} · {device.platform} · last call {sinceText(device.lastCallAt)} · {device.tokensMonth.toLocaleString()} tokens this month{device.code ? <> · code <strong data-agents-code="">{device.code}</strong></> : null}</span></span>
+        <span className="ds-help">{device.app} · {device.platform} · last call {sinceText(device.lastCallAt)} · {device.tokensMonth.toLocaleString()} tokens this month{device.code ? <> · code <strong data-agents-code="">{device.code}</strong></> : null}</span></span>
       <Badge tone={tone}>{device.state === 'approved' ? 'Allowed' : device.state === 'waiting' ? 'Waiting' : device.state === 'denied' ? 'Denied' : 'Revoked'}</Badge>
       <span className="agents-buttons">
         {device.state === 'waiting' ? <><Button disabled={busy} onClick={() => act('allow')}>Allow</Button><Button disabled={busy} onClick={() => act('deny')}>Deny</Button></> : null}
@@ -151,22 +151,22 @@ function RelayCard({ state, busy, run }: { state: AgentsState; busy: string | nu
     <section className="agents-layer" data-agents-relay={relay.state}>
       <div className="agents-layer-header"><strong>Relay in your Cloudflare account</strong><span className="spacer" /><Badge tone={tone}>{badge}</Badge></div>
       <div className="agents-layer-body">
-        <p className="xrb-help">Station, desktop and headset apps, and published pages, use AI through a relay in your Cloudflare account. No key is inside any package. {relay.price}</p>
-        {relay.problem ? <p className="xrb-help" data-agents-relay-problem="">{relay.problem}</p> : null}
-        {relay.address ? <p className="xrb-help">Relay address: <code data-agents-relay-address="">{relay.address}</code></p> : null}
+        <p className="ds-help">Station, desktop and headset apps, and published pages, use AI through a relay in your Cloudflare account. No key is inside any package. {relay.price}</p>
+        {relay.problem ? <p className="ds-help" data-agents-relay-problem="">{relay.problem}</p> : null}
+        {relay.address ? <p className="ds-help">Relay address: <code data-agents-relay-address="">{relay.address}</code></p> : null}
         {relay.state === 'not-set-up'
-          ? <div className="settings-account-row"><span className="xrb-help">{relay.permissions ? 'Cloudflare is signed in with the permissions the relay needs.' : 'Setting up needs a few more Cloudflare permissions, asked once in your browser.'}</span>
+          ? <div className="settings-account-row"><span className="ds-help">{relay.permissions ? 'Cloudflare is signed in with the permissions the relay needs.' : 'Setting up needs a few more Cloudflare permissions, asked once in your browser.'}</span>
             {relay.permissions
               ? <Button variant="primary" disabled={busy === 'relay/setup'} onClick={() => void setUp()}>Set up relay</Button>
               : <Button variant="primary" disabled={busy === 'relay/authorize'} onClick={() => void run('relay/authorize', {}, 'relay/authorize')}>Allow relay permissions</Button>}</div>
           : null}
-        {relay.state === 'ready' || relay.state === 'unreachable' ? <div className="settings-account-row"><span className="xrb-help">Removing deletes the Worker from your account.</span><Button disabled={busy === 'relay/remove'} onClick={() => void remove()}>Remove relay</Button></div> : null}
+        {relay.state === 'ready' || relay.state === 'unreachable' ? <div className="settings-account-row"><span className="ds-help">Removing deletes the Worker from your account.</span><Button disabled={busy === 'relay/remove'} onClick={() => void remove()}>Remove relay</Button></div> : null}
         {relay.state === 'ready' ? <>
           <Fields fields={relay.fields} values={relay.values ?? {}} disabled={busy === 'relay/settings'} onCommit={values => void run('relay/settings', { values }, 'relay/settings')} />
           <h4 className="label">Devices</h4>
           {relay.devices?.length
             ? <ul className="agents-devices">{relay.devices.map(device => <DeviceRow key={device.id} device={device} busy={busy === `relay/device:${device.id}`} act={act(device.id)} />)}</ul>
-            : <p className="xrb-help" data-agents-no-devices="">No device has opened a packaged app yet.</p>}
+            : <p className="ds-help" data-agents-no-devices="">No device has opened a packaged app yet.</p>}
         </> : null}
       </div>
     </section>
@@ -180,13 +180,13 @@ function StorageCard({ state, busy, run }: { state: AgentsState; busy: string | 
   const tone = storage.state === 'ready' ? 'ok' : storage.state === 'unavailable' ? 'err' : 'warn';
   const badge = storage.state === 'ready' ? (accountStore ? 'Signed in' : 'Ready') : storage.state === 'signing-in' ? 'Signing in' : storage.state === 'signed-out' ? 'Signed out' : 'Unavailable';
   const who = storage.state === 'ready'
-    ? <><strong>{storage.account ?? option?.label}</strong><span className="xrb-help">{option?.note}</span></>
+    ? <><strong>{storage.account ?? option?.label}</strong><span className="ds-help">{option?.note}</span></>
     : signingIn
-      ? <><strong><span className="xrb-spinner xrb-spinner-small" role="status" aria-label="Waiting" /> Finish in your browser…</strong>
-        <span className="xrb-help">{storage.signInUrl ? <>The sign-in page did not open? <a href={storage.signInUrl} target="_blank" rel="noopener noreferrer">Open it again</a></> : option?.note}</span></>
+      ? <><strong><span className="ds-spinner ds-spinner-small" role="status" aria-label="Waiting" /> Finish in your browser…</strong>
+        <span className="ds-help">{storage.signInUrl ? <>The sign-in page did not open? <a href={storage.signInUrl} target="_blank" rel="noopener noreferrer">Open it again</a></> : option?.note}</span></>
       : storage.state === 'signed-out'
-        ? <><strong>Not signed in</strong><span className="xrb-help">{storage.problem || option?.note}</span></>
-        : <><strong>Unavailable</strong><span className="xrb-help">{storage.problem || option?.note}</span></>;
+        ? <><strong>Not signed in</strong><span className="ds-help">{storage.problem || option?.note}</span></>
+        : <><strong>Unavailable</strong><span className="ds-help">{storage.problem || option?.note}</span></>;
   return (
     <section className="agents-layer" data-agents-storage={storage.selected} data-storage-state={storage.state}>
       <div className="agents-layer-header"><strong>{option?.label ?? storage.selected}</strong><span className="spacer" /><Badge tone={tone}>{badge}</Badge></div>
@@ -259,8 +259,8 @@ export function AgentsSection({ owner, enabled }: { owner: string; enabled: bool
     finally { if (alive.current) setBusy(null); }
   }
 
-  if (!enabled) return <p className="xrb-help">Enable the Agents plugin to add providers.</p>;
-  if (!state) return <p className="xrb-help" role="status">{problem || 'Loading…'}</p>;
+  if (!enabled) return <p className="ds-help">Enable the Agents plugin to add providers.</p>;
+  if (!state) return <p className="ds-help" role="status">{problem || 'Loading…'}</p>;
   const added = state.providers.map(provider => provider.id), dialogProvider = state.providers.find(provider => provider.id === dialog?.id);
   const storageOption = state.storage.options.find(option => option.id === state.storage.selected);
   const leaving = state.storage.leaving;
@@ -275,21 +275,21 @@ export function AgentsSection({ owner, enabled }: { owner: string; enabled: bool
   const toggle = (id: string) => setCollapsed(current => { const next = new Set(current); if (!next.delete(id)) next.add(id); return next; });
   return (
     <div className="agents-section" data-agents-section="">
-      <p className="xrb-help">Choose where API keys are kept, then add the AI providers XR Build and your apps may use. Each provider bills the owner of its key.</p>
+      <p className="ds-help">Choose where API keys are kept, then add the AI providers XR Build and your apps may use. Each provider bills the owner of its key.</p>
       {problem ? <p className="errors" role="alert">{problem}</p> : null}
       <h3 className="label agents-group-title">Key storage</h3>
       <SelectField label="Key storage" name="agents-storage" value={state.storage.selected} options={state.storage.options.map(option => option.id)} raw
         labels={Object.fromEntries(state.storage.options.map(option => [option.id, option.label]))} details={Object.fromEntries(state.storage.options.map(option => [option.id, option.note]))}
         disabled={busy === 'storage/select' || signingIn} onChange={id => { if (id !== state.storage.selected) void chooseStorage(id); }} />
       <StorageCard state={state} busy={busy} run={run} />
-      {state.storage.notice ? <p className="xrb-help" data-agents-notice="">{state.storage.notice}</p> : null}
+      {state.storage.notice ? <p className="ds-help" data-agents-notice="">{state.storage.notice}</p> : null}
       <h3 className="label agents-group-title">Packaged apps</h3>
       <RelayCard state={state} busy={busy} run={run} />
       <h3 className="label agents-group-title">Providers</h3>
       <Select name="agents-add" value="" options={state.catalog.map(entry => entry.id)} labels={Object.fromEntries(state.catalog.map(entry => [entry.id, entry.label]))}
         groups={Object.fromEntries(state.catalog.map(entry => [entry.id, entry.group]))} checked={added} disabledOptions={added} raw momentary placeholder="Add provider" defaultLabel="Add provider"
         onChange={id => { if (id && !added.includes(id)) void run('provider/add', { id }, `add:${id}`); }} buttonAttributes={{ 'aria-label': 'Add provider' }} />
-      {state.providers.length ? null : <p className="xrb-help" data-agents-empty="">No providers yet.</p>}
+      {state.providers.length ? null : <p className="ds-help" data-agents-empty="">No providers yet.</p>}
       {state.providers.map(provider => <ProviderCard key={provider.id} provider={provider} catalog={state.catalog.find(entry => entry.id === provider.id)} state={state} busy={busy}
         collapsed={collapsed.has(provider.id)} onToggle={() => toggle(provider.id)} run={run} askKey={replace => setDialog({ id: provider.id, replace })} />)}
       {dialog && dialogProvider ? <KeyDialog provider={dialogProvider} catalog={state.catalog.find(entry => entry.id === dialogProvider.id)} replace={dialog.replace}

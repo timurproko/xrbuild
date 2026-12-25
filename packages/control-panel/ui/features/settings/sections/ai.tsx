@@ -26,7 +26,7 @@ function Ai({ model }: SectionProps) {
     return () => abort.abort();
   }, [projectId]);
 
-  if (!answer) return <p className="xrb-help" role="status">{problem ?? 'Loading AI settings…'}</p>;
+  if (!answer) return <p className="ds-help" role="status">{problem ?? 'Loading AI settings…'}</p>;
   const { settings, providers } = answer;
   const save = async (patch: Partial<AppAiSettings>) => {
     const next = { ...settings, ...patch };
@@ -65,7 +65,7 @@ function Ai({ model }: SectionProps) {
         disabled={!modelIds.length} onChange={id => { if (id !== settings.model) void save({ model: id }); }} />
       {number('maxTokens', 'Tokens per call', 'ai-max-tokens')}
       {number('callsPerMinute', 'Calls per minute', 'ai-calls-per-minute')}
-      <p className="xrb-help settings-ai-note">
+      <p className="ds-help settings-ai-note">
         Calls go from your PC through the provider you chose, with your own key, and the provider bills you. The app never sees the key.
         {!answer.available ? <> {answer.reason ?? 'No AI provider is ready.'} <a href="/settings" data-ai-agents-link="">Set one up in Settings › Agents</a>.</> : null}
       </p>

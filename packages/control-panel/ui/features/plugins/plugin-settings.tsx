@@ -125,7 +125,7 @@ export function PluginSettingsCard({ plugin, heading, ctx, onConfigSubmit }: { p
   return (
     <div className={`card settings-plugin-card${plugin.enabled ? '' : ' settings-card-disabled'}`} data-settings-owner={plugin.id}>
       {heading}
-      {plugin.settingsDescription ? <p className="xrb-supporting-text">{plugin.settingsDescription}</p> : null}
+      {plugin.settingsDescription ? <p className="ds-supporting-text">{plugin.settingsDescription}</p> : null}
       {isAgentsPlugin(plugin) ? <AgentsSection owner={plugin.key} enabled={plugin.enabled} /> : null}
       <SettingsForm plugin={plugin} scope="settings" fields={runtime} values={plugin.values ?? {}} ctx={ctx} />
       <SettingsForm plugin={plugin} scope="panelSettings" fields={panel} values={plugin.panelValues ?? {}} divided={runtime.length > 0} ctx={ctx} />
