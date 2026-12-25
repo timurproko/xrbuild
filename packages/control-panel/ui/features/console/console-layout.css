@@ -1,63 +1,63 @@
 /* Panel console only. Keep the prerequisite host's audited stylesheet cascade unchanged. */
-body.xrb-has-status-bar.xrb-console-open { padding-bottom: calc(var(--xrb-bottom-reserve) + var(--xrb-console-h, 320px)); }
+body.ds-has-status-bar.ds-console-open { padding-bottom: calc(var(--ds-bottom-reserve) + var(--ds-console-h, 320px)); }
 
 /* Fit the header, workspace and bottom reserve into one viewport. Only the workspace and the drawer's active tab
    scroll; adding the drawer reserve to an unconstrained body would grow the outer document instead. */
 /* The Hands page is drawn inside the display: contents wrapper #hands-app, so its header and workspace count as the body's children. */
-html:has(> body.xrb-console-open > .xrb-workspace-layout), html:has(> body.xrb-console-open > #hands-app > .xrb-workspace-layout) { overflow: clip; }
-body.xrb-console-open:is(:has(> .xrb-workspace-layout), :has(> #hands-app > .xrb-workspace-layout)) { display: flex; flex-direction: column; min-height: 0; height: 100dvh; overflow: clip; }
-body.xrb-console-open:is(:has(> .xrb-workspace-layout), :has(> #hands-app > .xrb-workspace-layout)) > :is(.xrb-app-bar, #hands-app > .xrb-app-bar) { flex: none; }
-body.xrb-console-open > :is(.xrb-workspace-layout, #hands-app > .xrb-workspace-layout) {
+html:has(> body.ds-console-open > .ds-workspace-layout), html:has(> body.ds-console-open > #hands-app > .ds-workspace-layout) { overflow: clip; }
+body.ds-console-open:is(:has(> .ds-workspace-layout), :has(> #hands-app > .ds-workspace-layout)) { display: flex; flex-direction: column; min-height: 0; height: 100dvh; overflow: clip; }
+body.ds-console-open:is(:has(> .ds-workspace-layout), :has(> #hands-app > .ds-workspace-layout)) > :is(.ds-app-bar, #hands-app > .ds-app-bar) { flex: none; }
+body.ds-console-open > :is(.ds-workspace-layout, #hands-app > .ds-workspace-layout) {
   flex: 1 1 0; min-height: 0; width: 100%; overflow: auto;
-  --xrb-workspace-sticky-top: var(--xrb-workspace-block-start);
+  --ds-workspace-sticky-top: var(--ds-workspace-block-start);
 }
 /* A width-capped workspace still scrolls across the whole window, so its scrollbar sits at the window edge: past the cap,
    wider side padding centres the content instead of a narrower box. */
-body.xrb-console-open > .xrb-workspace-grid { max-width: none; padding-inline: var(--xrb-content-inline); }
-body.xrb-console-open > .xrb-workspace-grid > .xrb-sidebar-splitter { left: calc(var(--xrb-content-inline) + var(--xrb-sidebar-col)); }
+body.ds-console-open > .ds-workspace-grid { max-width: none; padding-inline: var(--ds-content-inline); }
+body.ds-console-open > .ds-workspace-grid > .ds-sidebar-splitter { left: calc(var(--ds-content-inline) + var(--ds-sidebar-col)); }
 /* A sticky offset counts from inside the scroller's padding, which already holds the top gap: at 0 the sidebar rests
    level with the content. */
-body.xrb-console-open :is(.xrb-workspace-layout) .xrb-workspace-sidebar {
+body.ds-console-open :is(.ds-workspace-layout) .ds-workspace-sidebar {
   top: 0;
-  --xrb-sidebar-cap: calc(100dvh - var(--xrb-app-bar-height, var(--top-h)) - var(--xrb-workspace-block-start) - var(--xrb-workspace-block-end) - var(--xrb-bottom-reserve) - var(--xrb-console-h, 320px));
+  --ds-sidebar-cap: calc(100dvh - var(--ds-app-bar-height, var(--top-h)) - var(--ds-workspace-block-start) - var(--ds-workspace-block-end) - var(--ds-bottom-reserve) - var(--ds-console-h, 320px));
 }
 
 /* The Debug sidebar is a sticky .debug-panel, not a workspace sidebar: its offset counts from the scroller's padding too,
    so top 0 keeps it level with its closed-drawer position (the header's bottom plus the top gap). */
-body.xrb-console-open .debug-panel {
+body.ds-console-open .debug-panel {
   top: 0;
-  max-height: calc(100dvh - var(--xrb-app-bar-height, var(--top-h)) - var(--xrb-workspace-block-start) - var(--xrb-workspace-block-end) - var(--xrb-bottom-reserve) - var(--xrb-console-h, 320px));
+  max-height: calc(100dvh - var(--ds-app-bar-height, var(--top-h)) - var(--ds-workspace-block-start) - var(--ds-workspace-block-end) - var(--ds-bottom-reserve) - var(--ds-console-h, 320px));
 }
 
 /* These rules name the console body's own ids and classes; this sheet loads last, so the empty-note rule wins over style.css's .empty-note.app-error. */
 /* With the console open, a scrolling page gets room to bring its last content up above the drawer. Content that already
    fits above it adds no scroll. Hands keeps its window-sized viewer under the drawer. */
-body.xrb-has-status-bar.xrb-console-open:not(.hands-page) { padding-bottom: calc(var(--xrb-bottom-reserve) + var(--xrb-console-h, 320px)); }
-.xrb-console #activity-debug-actions { min-width: 0; }
-.xrb-console .log-debug { display: inline-flex; gap: var(--xrb-space-4); }
-.xrb-console .log-debug[hidden] { display: none; }
-.xrb-console #run-log { border: 0; border-radius: 0; background: transparent; }
-.xrb-console #run-log { max-height: none; overflow: visible; }
-.xrb-console #jobs { max-height: none; overflow: visible; }
+body.ds-has-status-bar.ds-console-open:not(.hands-page) { padding-bottom: calc(var(--ds-bottom-reserve) + var(--ds-console-h, 320px)); }
+.ds-console #activity-debug-actions { min-width: 0; }
+.ds-console .log-debug { display: inline-flex; gap: var(--ds-space-4); }
+.ds-console .log-debug[hidden] { display: none; }
+.ds-console #run-log { border: 0; border-radius: 0; background: transparent; }
+.ds-console #run-log { max-height: none; overflow: visible; }
+.ds-console #jobs { max-height: none; overflow: visible; }
 /* An open job output keeps the same space below the log as at its right edge. */
-#jobs .item:has(> .body > details[open]) { padding-bottom: var(--xrb-space-12); }
+#jobs .item:has(> .body > details[open]) { padding-bottom: var(--ds-space-12); }
 /* A job's seconds sit on its output row, right aligned, so the title lines up with the status pill and the row is shorter. */
 #jobs .item details { position: relative; }
-#jobs .item details > summary .job-time { position: absolute; top: 0; right: 0; font-family: var(--font-mono); color: var(--xrb-text-secondary); font-variant-numeric: tabular-nums; }
-.xrb-console #run-debug:empty { display: none; }
-.xrb-console #activity-debug .empty-note { margin: 0; }
-.xrb-console #run-note.app-error { cursor: pointer; }
-.xrb-console .log-clear[aria-disabled="true"], .xrb-console #jobs-clear:disabled { opacity: var(--xrb-opacity-disabled); cursor: default; }
-.xrb-console #log-empty, .xrb-console #run-debug-none { flex: 1 1 auto; margin: 0; }
-.xrb-console #jobs:has(> .empty-note:only-child) { display: flex; flex-direction: column; flex: 1 1 auto; }
-.xrb-console #jobs > .empty-note:only-child { flex: 1 1 auto; }
+#jobs .item details > summary .job-time { position: absolute; top: 0; right: 0; font-family: var(--font-mono); color: var(--ds-text-secondary); font-variant-numeric: tabular-nums; }
+.ds-console #run-debug:empty { display: none; }
+.ds-console #activity-debug .empty-note { margin: 0; }
+.ds-console #run-note.app-error { cursor: pointer; }
+.ds-console .log-clear[aria-disabled="true"], .ds-console #jobs-clear:disabled { opacity: var(--ds-opacity-disabled); cursor: default; }
+.ds-console #log-empty, .ds-console #run-debug-none { flex: 1 1 auto; margin: 0; }
+.ds-console #jobs:has(> .empty-note:only-child) { display: flex; flex-direction: column; flex: 1 1 auto; }
+.ds-console #jobs > .empty-note:only-child { flex: 1 1 auto; }
 /* The running app's Debug: its profile and on/off switch sit at the toolbar's end, the widgets fill the tab. */
-.run-debug { --app-debug-grid-gap: var(--xrb-card-gap, 16px); }
+.run-debug { --app-debug-grid-gap: var(--ds-card-gap, 16px); }
 #run-debug-profile { display: flex; justify-content: center; min-width: 0; }
 /* Empty states are plain muted text in the middle of the drawer body, with no box around them. */
-.xrb-console .empty-note { border: 0; border-radius: 0; background: transparent; }
-.xrb-console .xrb-console-debug-card:has(> #run-debug:empty):not(:has(> #run-warning:not([hidden]))):not(:has(> #run-note:not([hidden]))) { flex: 1 1 auto; }
-.xrb-console .xrb-console-debug-card:has(> #run-debug:empty) > #run-debug-empty { flex: 1 1 auto; }
+.ds-console .empty-note { border: 0; border-radius: 0; background: transparent; }
+.ds-console .ds-console-debug-card:has(> #run-debug:empty):not(:has(> #run-warning:not([hidden]))):not(:has(> #run-note:not([hidden]))) { flex: 1 1 auto; }
+.ds-console .ds-console-debug-card:has(> #run-debug:empty) > #run-debug-empty { flex: 1 1 auto; }
 /* The publish callout under Build sits in this panel-only sheet, not pages/style.css, which the packaged setup audits byte for byte. */
-.package-publication-needed { display: flex; align-items: center; gap: var(--xrb-space-12); margin-top: var(--xrb-space-12); padding: var(--xrb-space-8) var(--xrb-space-12); border-radius: var(--xrb-radius-lg); background: var(--bg-2); border-left: 3px solid var(--warn); color: var(--fg-2); }
+.package-publication-needed { display: flex; align-items: center; gap: var(--ds-space-12); margin-top: var(--ds-space-12); padding: var(--ds-space-8) var(--ds-space-12); border-radius: var(--ds-radius-lg); background: var(--bg-2); border-left: 3px solid var(--warn); color: var(--fg-2); }
 .package-publication-needed button.ghost { display: inline-block; width: auto; margin-left: auto; white-space: nowrap; }

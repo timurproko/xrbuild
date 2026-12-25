@@ -467,8 +467,8 @@ export async function showPage(page) {
 function syncPanelIdentity() {
   const plugins = state.page === 'plugins';
   const glyphs = getComputedStyle(document.documentElement);
-  const tint = glyphs.getPropertyValue('--xrb-glyph-filter').trim();
-  const detailTint = glyphs.getPropertyValue('--xrb-glyph-detail-filter').trim();
+  const tint = glyphs.getPropertyValue('--ds-glyph-filter').trim();
+  const detailTint = glyphs.getPropertyValue('--ds-glyph-detail-filter').trim();
   if (state.page === 'settings') setPageIdentity('Settings', '⚙️', tint);
   else setPageIdentity(plugins ? 'Plugins' : 'Apps', plugins ? '🧩' : APPS_GLYPH, plugins ? tint : detailTint);
 }
@@ -525,7 +525,7 @@ document.addEventListener('click', (event) => {
 
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change', syncPanelIdentity);
 
-window.addEventListener('xrb-theme-change', () => {
+window.addEventListener('ds-theme-change', () => {
   syncPanelIdentity();
   const input = $('#panel-appearance [name="theme"]');
   if (input) input.value = window.xrbTheme.get();

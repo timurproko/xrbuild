@@ -36,13 +36,13 @@ test('left list sidebars share Apps geometry without sharing selection or search
       assert.fail(condition);
     };
     const measure = (selector: string) => evaluate(`(() => {
-      const nav = document.querySelector('${selector}'), list = nav.querySelector(':scope > .xrb-sidebar-list');
+      const nav = document.querySelector('${selector}'), list = nav.querySelector(':scope > .ds-sidebar-list');
       const box = e => e.getBoundingClientRect(), round = Math.round;
       const shell = box(nav), style = getComputedStyle(nav), border = edge => parseFloat(style['border'+edge+'Width']);
-      const sections = [...list.querySelectorAll('.xrb-sidebar-list-section')];
-      const [a, b] = sections, label = a?.querySelector('.xrb-sidebar-list-label'), text = label?.firstElementChild;
-      const items = [...(a ?? list).querySelectorAll('.xrb-sidebar-list-item')], [first, second] = items;
-      const footer = nav.querySelector('.xrb-add-action'), last = footer ?? list.lastElementChild;
+      const sections = [...list.querySelectorAll('.ds-sidebar-list-section')];
+      const [a, b] = sections, label = a?.querySelector('.ds-sidebar-list-label'), text = label?.firstElementChild;
+      const items = [...(a ?? list).querySelectorAll('.ds-sidebar-list-item')], [first, second] = items;
+      const footer = nav.querySelector('.ds-add-action'), last = footer ?? list.lastElementChild;
       const start = list.previousElementSibling ? box(list.previousElementSibling).bottom : shell.top + border('Top');
       return { top: round(box(list.firstElementChild).top-start), bottom: round(shell.bottom-border('Bottom')-box(last).bottom),
         left: round(box(first).left-shell.left-border('Left')), right: round(shell.right-border('Right')-box(first).right),
@@ -51,15 +51,15 @@ test('left list sidebars share Apps geometry without sharing selection or search
         itemGap: second ? round(box(second).top-box(first).bottom) : null,
         groupGap: b ? round(box(b).top-box(a).bottom) : null,
         addGap: footer ? round(box(footer).top-box(list.lastElementChild).bottom) : null,
-        emptyWidth: a ? round(box(list.querySelector('.xrb-sidebar-list-empty') ?? first).width-box(first).width) : 0 };
+        emptyWidth: a ? round(box(list.querySelector('.ds-sidebar-list-empty') ?? first).width-box(first).width) : 0 };
     })()`);
     const checkListTrack = async (selector: string) => {
       const nav = `document.querySelector('${selector}')`;
-      const header = `${nav}.querySelector('.nav-tabs, .xrb-workspace-sidebar-heading')`;
-      const list = `${nav}.querySelector('.xrb-sidebar-list')`;
+      const header = `${nav}.querySelector('.nav-tabs, .ds-workspace-sidebar-heading')`;
+      const list = `${nav}.querySelector('.ds-sidebar-list')`;
       const top = await evaluate(`${header}.getBoundingClientRect().top`);
       await until(`(() => {
-        const list = ${list}, bar = document.querySelector('.xrb-scrollbar-y[aria-controls="' + list.id + '"]:not([hidden])');
+        const list = ${list}, bar = document.querySelector('.ds-scrollbar-y[aria-controls="' + list.id + '"]:not([hidden])');
         return !!bar && Math.abs(bar.getBoundingClientRect().top - list.getBoundingClientRect().top) < 1
           && bar.getBoundingClientRect().top >= ${header}.getBoundingClientRect().bottom;
       })()`);
@@ -72,19 +72,19 @@ test('left list sidebars share Apps geometry without sharing selection or search
     const grouped = { top: 18, bottom: 18, left: 18, right: 18, labelInset: 0, labelGap: 8, itemGap: 8, groupGap: 24, addGap: null, emptyWidth: 0 };
     await navigate(panel.url, `!!document.querySelector('#new-project')`);
     assert.deepEqual(await measure('#projects'), { ...grouped, addGap: 16 });
-    assert.deepEqual(await evaluate(`(() => { const tabs = document.querySelector('#projects [data-xrb-tabs-id="project-inventory"]'); return { role: tabs?.getAttribute('role'), compact: tabs?.classList.contains('xrb-tabs-compact'), tabs: [...tabs.querySelectorAll('[role="tab"]')].map(tab => [tab.getAttribute('data-view'), !!tab.querySelector('.xrb-tab-count')]) }; })()`), { role: 'tablist', compact: true, tabs: [['projects', true], ['archive', true]] });
+    assert.deepEqual(await evaluate(`(() => { const tabs = document.querySelector('#projects [data-ds-tabs-id="project-inventory"]'); return { role: tabs?.getAttribute('role'), compact: tabs?.classList.contains('ds-tabs-compact'), tabs: [...tabs.querySelectorAll('[role="tab"]')].map(tab => [tab.getAttribute('data-view'), !!tab.querySelector('.ds-tab-count')]) }; })()`), { role: 'tablist', compact: true, tabs: [['projects', true], ['archive', true]] });
     const projectRow = `document.querySelector('#projects [data-id="beta"]')`;
-    assert.equal(await evaluate(`${projectRow}.matches('.xrb-sidebar-list-item--details.proj')`), true, 'project cards retain their detailed sidebar contract');
+    assert.equal(await evaluate(`${projectRow}.matches('.ds-sidebar-list-item--details.proj')`), true, 'project cards retain their detailed sidebar contract');
     assert.equal(await evaluate(`${projectRow}.draggable`), true, 'active projects are draggable');
-    assert.equal(await evaluate(`${projectRow}.classList.contains('xrb-focus-inset')`), true, 'project cards receive the shared focus style');
+    assert.equal(await evaluate(`${projectRow}.classList.contains('ds-focus-inset')`), true, 'project cards receive the shared focus style');
     // A heading with no inset makes the rename field grow left of the cards; it must stay inside the list's scrollport.
     const section = `document.querySelector('#projects .sec[data-sec="0"]')`, field = `${section}.querySelector('[data-name-input]')`;
-    const headingLeft = await evaluate(`${section}.querySelector('.xrb-sidebar-list-label-text').getBoundingClientRect().left`);
+    const headingLeft = await evaluate(`${section}.querySelector('.ds-sidebar-list-label-text').getBoundingClientRect().left`);
     await evaluate(`${section}.querySelector('.sec-head').dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))`);
     await until(`!!${field}`);
     assert.deepEqual(await evaluate(`(() => {
       const input = ${field}, style = getComputedStyle(input), box = input.getBoundingClientRect();
-      const port = document.querySelector('#projects .xrb-sidebar-list').getBoundingClientRect();
+      const port = document.querySelector('#projects .ds-sidebar-list').getBoundingClientRect();
       return { textShift: Math.round(box.left + parseFloat(style.borderLeftWidth) + parseFloat(style.paddingLeft) - ${headingLeft}),
         insideList: box.left >= port.left && box.right <= port.right };
     })()`), { textShift: 0, insideList: true }, 'renaming keeps the name where the heading drew it');
@@ -95,11 +95,11 @@ test('left list sidebars share Apps geometry without sharing selection or search
     await until(`(() => {
       const nav = document.querySelector('#projects'), row = nav.querySelector('.proj');
       const style = getComputedStyle(nav);
-      return !nav.hasAttribute('data-xrb-height-animating') && row?.textContent.includes('Old sample')
+      return !nav.hasAttribute('data-ds-height-animating') && row?.textContent.includes('Old sample')
         && Math.round(nav.getBoundingClientRect().bottom - row.getBoundingClientRect().bottom - parseFloat(style.borderBottomWidth)) === parseFloat(style.getPropertyValue('--card-inline'));
     })()`);
     assert.deepEqual(await measure('#projects'), { ...grouped, labelInset: null, labelGap: null, itemGap: null, groupGap: null });
-    assert.equal(await evaluate(`!!document.querySelector('#projects .xrb-add-action')`), false, 'Archive does not gain a creation action');
+    assert.equal(await evaluate(`!!document.querySelector('#projects .ds-add-action')`), false, 'Archive does not gain a creation action');
     // A one-shot synthetic pointerover loses its anchor when the startup inventory redraws the sidebar.
     await until(`document.body.hasAttribute('data-panel-loaded')`);
     const searchPoint = await evaluate(`(() => {
@@ -115,17 +115,17 @@ test('left list sidebars share Apps geometry without sharing selection or search
       });
     })()`);
     await evaluate(`document.querySelector('#search-open').click()`);
-    const search = (value: string) => evaluate(`{const input=document.querySelector('.xrb-search-input');input.value=${JSON.stringify(value)};input.dispatchEvent(new Event('input',{bubbles:true}));}`);
+    const search = (value: string) => evaluate(`{const input=document.querySelector('.ds-search-input');input.value=${JSON.stringify(value)};input.dispatchEvent(new Event('input',{bubbles:true}));}`);
     await search('no such project');
-    assert.equal(await evaluate(`document.querySelector('#projects .xrb-sidebar-list-empty').textContent`), 'Nothing matches.');
+    assert.equal(await evaluate(`document.querySelector('#projects .ds-sidebar-list-empty').textContent`), 'Nothing matches.');
     await search('beta');
     assert.equal(await evaluate(`${projectRow}.draggable`), false, 'search results are not draggable');
-    await evaluate(`document.querySelector('.xrb-search-input').dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}));`);
+    await evaluate(`document.querySelector('.ds-search-input').dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}));`);
     assert.equal(await evaluate(`${projectRow}.getAttribute('aria-current')`), 'true');
-    await evaluate(`document.querySelector('.xrb-search-input').dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));`);
+    await evaluate(`document.querySelector('.ds-search-input').dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));`);
     assert.equal(await evaluate(`document.querySelector('[data-view="projects"]').getAttribute('aria-selected')`), 'true');
     await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 420, deviceScaleFactor: 1, mobile: false });
-    const list = `document.querySelector('#projects .xrb-sidebar-list')`;
+    const list = `document.querySelector('#projects .ds-sidebar-list')`;
     await until(`${list}.scrollHeight > ${list}.clientHeight`);
     const footer = () => evaluate(`(() => {
       const button = document.querySelector('#new-project'), card = button.closest('#projects');
@@ -138,10 +138,10 @@ test('left list sidebars share Apps geometry without sharing selection or search
     const top = await footer();
     assert.equal(top.visible, true, 'New project is visible before scrolling');
     assert.equal(top.inset, 18);
-    const fade = `parseFloat(getComputedStyle(${list}).getPropertyValue('--xrb-fade-bottom'))`;
+    const fade = `parseFloat(getComputedStyle(${list}).getPropertyValue('--ds-fade-bottom'))`;
     await until(`${fade} > 0`);
     await until(`(() => {
-      const list = ${list}, bar = document.querySelector('.xrb-scrollbar-y[aria-controls="' + list.id + '"]:not([hidden])');
+      const list = ${list}, bar = document.querySelector('.ds-scrollbar-y[aria-controls="' + list.id + '"]:not([hidden])');
       return !!bar && bar.getBoundingClientRect().bottom <= list.getBoundingClientRect().bottom;
     })()`);
     assert.equal(await evaluate(`{const list=${list};list.scrollTop=25;const label=list.querySelector('h2');list.scrollTop===25&&label.getBoundingClientRect().top===list.getBoundingClientRect().top}`), true, 'the bounded list scrolls and pins the section heading');
@@ -183,7 +183,7 @@ test('left list sidebars share Apps geometry without sharing selection or search
     await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 360, deviceScaleFactor: 1, mobile: false });
     await checkListTrack('#plugin-nav');
     // A taller filter area between the title and list must not extend the track into the fixed rows.
-    await evaluate(`document.querySelector('#plugin-nav .xrb-workspace-sidebar-heading').style.marginBottom = '36px'`);
+    await evaluate(`document.querySelector('#plugin-nav .ds-workspace-sidebar-heading').style.marginBottom = '36px'`);
     await checkListTrack('#plugin-nav');
     await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false });
     await evaluate(`document.querySelector('#plugin-nav [data-plugin="bundled:tester"]').click()`);
@@ -262,7 +262,7 @@ test('a wrapped project stays reachable and the Apps footer resizes without a gl
       document.querySelector('#new-project').focus();
     }`);
     await resize(650);
-    await wait(`!!document.querySelector('#projects > .xrb-sidebar-list-footer > #new-project')`);
+    await wait(`!!document.querySelector('#projects > .ds-sidebar-list-footer > #new-project')`);
     assert.equal(await evaluate(`document.activeElement.id`), 'new-project', 'repinning keeps focus on the same button');
     await evaluate(`scrollTo(0, 0); document.querySelector('#projects .nav-list').scrollTop = 0`);
     await resize(240);

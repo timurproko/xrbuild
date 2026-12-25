@@ -9,6 +9,6 @@ export function setRunControlTarget(host, identity, active) {
   const target = Object.freeze({ id, active, generation: previous.generation + 1 });
   host.xrbRunTarget = target;
   host.dataset.panelRunGeneration = String(target.generation);
-  host.dispatchEvent(new host.ownerDocument.defaultView.CustomEvent('xrb-run-target-changed', { bubbles: true }));
+  host.dispatchEvent(new host.ownerDocument.defaultView.CustomEvent('ds-run-target-changed', { bubbles: true }));
   return target;
 }

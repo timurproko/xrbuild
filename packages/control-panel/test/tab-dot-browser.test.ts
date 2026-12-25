@@ -12,8 +12,8 @@ import { BROWSER_STARTUP_MS } from './browser-launch.ts';
 test('the Layers tab dot follows the Prerequisite chip on text and icon tabs', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async () => {
   const ui = path.resolve(import.meta.dirname, '../ui');
   const page = `<!doctype html><meta charset="utf-8">${IMPORT_MAP}<link rel="stylesheet" href="/design-system/design-system.css"><link rel="stylesheet" href="/pages/style.css"><link rel="stylesheet" href="/features/hands/hands.css">
-<div class="xrb-tabs" role="tablist" id="text-tabs"><button type="button" class="xrb-tab" role="tab" aria-selected="true">Transform</button><button type="button" class="xrb-tab" role="tab" aria-selected="false">Display</button><button type="button" class="xrb-tab" role="tab" aria-selected="false" id="text-layers">Layers</button></div>
-<div class="xrb-tabs" role="tablist" id="icon-tabs" data-icon-tabs><button type="button" class="xrb-tab" role="tab" aria-selected="true" aria-label="Setup"><span class="xrb-tab-icon" data-xrb-icon="settings"></span><span class="xrb-tab-label">Setup</span></button><button type="button" class="xrb-tab" role="tab" aria-selected="false" aria-label="Layers" id="icon-layers"><span class="xrb-tab-icon" data-xrb-icon="layers"></span><span class="xrb-tab-label">Layers</span></button></div>
+<div class="ds-tabs" role="tablist" id="text-tabs"><button type="button" class="ds-tab" role="tab" aria-selected="true">Transform</button><button type="button" class="ds-tab" role="tab" aria-selected="false">Display</button><button type="button" class="ds-tab" role="tab" aria-selected="false" id="text-layers">Layers</button></div>
+<div class="ds-tabs" role="tablist" id="icon-tabs" data-icon-tabs><button type="button" class="ds-tab" role="tab" aria-selected="true" aria-label="Setup"><span class="ds-tab-icon" data-ds-icon="settings"></span><span class="ds-tab-label">Setup</span></button><button type="button" class="ds-tab" role="tab" aria-selected="false" aria-label="Layers" id="icon-layers"><span class="ds-tab-icon" data-ds-icon="layers"></span><span class="ds-tab-label">Layers</span></button></div>
 <section style="width:420px"><div id="layers"></div></section>`;
   const server = http.createServer(async (req, res) => {
     try {
@@ -51,8 +51,8 @@ test('the Layers tab dot follows the Prerequisite chip on text and icon tabs', {
         probe.remove(); return result;
       })()`);
       const until = async (check: () => Promise<boolean>, what: string) => { for (let i = 0; i < 60; i++) { if (await check()) return; await sleep(100); } assert.fail(what); };
-      await until(async () => (await dot('text-layers', '.xrb-tab-label')).on === 'warning', 'a layer waiting for its prerequisites puts the dot on the Layers tab');
-      for (const [id, part] of [['text-layers', '.xrb-tab-label'], ['icon-layers', '.xrb-tab-icon']]) {
+      await until(async () => (await dot('text-layers', '.ds-tab-label')).on === 'warning', 'a layer waiting for its prerequisites puts the dot on the Layers tab');
+      for (const [id, part] of [['text-layers', '.ds-tab-label'], ['icon-layers', '.ds-tab-icon']]) {
         const d = await dot(id, part) as Record<string, any>;
         assert.deepEqual(d.chip, ['Prerequisite'], 'the chip it follows shows');
         assert.equal(d.selected, 'false', `${id}: the dot shows while another tab is selected`);
@@ -64,20 +64,20 @@ test('the Layers tab dot follows the Prerequisite chip on text and icon tabs', {
       }
       // The text tab got its label span; the icon tab's hidden label draws nothing outside its clip.
       assert.equal(await browser.evaluate(`document.querySelector('#text-layers').textContent`), 'Layers');
-      assert.equal(await browser.evaluate(`getComputedStyle(document.querySelector('#icon-layers .xrb-tab-label')).position`), 'absolute', 'the icon row keeps its label visually hidden');
+      assert.equal(await browser.evaluate(`getComputedStyle(document.querySelector('#icon-layers .ds-tab-label')).position`), 'absolute', 'the icon row keeps its label visually hidden');
       // Installed: the chip says Ready, and the dot goes with it.
       await browser.evaluate(`layers.mesh.refresh({ ...snapshot, plugins: [{ ...snapshot.plugins[0], available: true, needsSetup: false, reason: 'Available' }] }, { discard: true })`);
-      await until(async () => (await dot('icon-layers', '.xrb-tab-icon')).on === null, 'after install the dot is gone');
-      assert.equal((await dot('text-layers', '.xrb-tab-label')).on, null);
-      assert.equal((await dot('text-layers', '.xrb-tab-label')).description, null, 'no stale description');
+      await until(async () => (await dot('icon-layers', '.ds-tab-icon')).on === null, 'after install the dot is gone');
+      assert.equal((await dot('text-layers', '.ds-tab-label')).on, null);
+      assert.equal((await dot('text-layers', '.ds-tab-label')).description, null, 'no stale description');
       // Back to needing setup, then the layer removed: the chip and the dot go together.
       await browser.evaluate(`layers.mesh.refresh(snapshot, { discard: true })`);
-      await until(async () => (await dot('text-layers', '.xrb-tab-label')).on === 'warning', 'the dot returns with the chip');
+      await until(async () => (await dot('text-layers', '.ds-tab-label')).on === 'warning', 'the dot returns with the chip');
       await browser.evaluate(`document.querySelector('[data-mesh-layer-remove]').click()`);
-      await until(async () => (await dot('text-layers', '.xrb-tab-label')).on === null, 'removing the layer clears the dot');
+      await until(async () => (await dot('text-layers', '.ds-tab-label')).on === null, 'removing the layer clears the dot');
       // The shared helper's neutral tone is the presets icon's muted dot.
       await browser.evaluate(`setTabDot(document.querySelector('#text-layers'), 'neutral', '')`);
-      const neutral = await dot('text-layers', '.xrb-tab-label') as Record<string, any>;
+      const neutral = await dot('text-layers', '.ds-tab-label') as Record<string, any>;
       assert.equal(neutral.background, neutral.muted); assert.equal(neutral.description, null);
       await browser.evaluate('layers.dispose()');
     });

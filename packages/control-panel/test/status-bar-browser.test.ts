@@ -48,28 +48,28 @@ test('shared maintenance keeps Restart in More and shows only Rebuild or Update 
     await evaluate(`ran.length=0;for(const id of ['restart','rebuild','update'])document.xrbStatusBar.set(id,{needed:false})`);
     assert.deepEqual(await shown(), ['hidden', 'hidden', 'hidden']);
     // More stays first on the left even with nothing needed: its menu offers Rebuild all, greyed while Rebuild is blocked.
-    assert.equal(await evaluate(`(()=>{const more=document.querySelector('.xrb-status-bar > :first-child');return more.dataset.statusMenu+':'+more.hidden+':'+more.getAttribute('aria-label')})()`), 'more:false:More actions');
+    assert.equal(await evaluate(`(()=>{const more=document.querySelector('.ds-status-bar > :first-child');return more.dataset.statusMenu+':'+more.hidden+':'+more.getAttribute('aria-label')})()`), 'more:false:More actions');
     await evaluate(`window.ran=[];document.xrbStatusBar.configure({actions:{rebuildAll:()=>ran.push('rebuild-all')}});document.querySelector('[data-status-menu="more"]').click()`);
-    assert.deepEqual(await evaluate(`[document.querySelector('.xrb-status-more-menu').hidden,[...document.querySelectorAll('.xrb-status-more-menu [role=menuitem]:not([hidden])')].map(i=>i.textContent)]`), [false, ['Rebuild all']]);
+    assert.deepEqual(await evaluate(`[document.querySelector('.ds-status-more-menu').hidden,[...document.querySelectorAll('.ds-status-more-menu [role=menuitem]:not([hidden])')].map(i=>i.textContent)]`), [false, ['Rebuild all']]);
     await evaluate(`document.querySelector('[data-status-more="rebuildAll"]').click()`);
-    assert.deepEqual(await evaluate(`[ran, document.querySelector('.xrb-status-more-menu').hidden]`), [['rebuild-all'], true], 'Rebuild all runs and the menu closes');
+    assert.deepEqual(await evaluate(`[ran, document.querySelector('.ds-status-more-menu').hidden]`), [['rebuild-all'], true], 'Rebuild all runs and the menu closes');
     await evaluate(`ran.length=0;document.xrbStatusBar.set('rebuild',{needed:false,disabled:true,disabledReason:'Stop the running app first'});document.querySelector('[data-status-menu="more"]').click();document.querySelector('[data-status-more="rebuildAll"]').click()`);
     assert.deepEqual(await evaluate(`[ran,document.querySelector('[data-status-more="rebuildAll"]').getAttribute('aria-disabled'),document.querySelector('[data-status-more="rebuildAll"]').dataset.tooltip]`), [[], 'true', 'Stop the running app first'], 'blocked like Rebuild, with its reason');
     await evaluate(`document.xrbStatusBar.set('rebuild',{needed:false,disabled:null});document.body.click()`);
-    assert.equal(await evaluate(`document.querySelector('.xrb-status-more-menu').hidden`), true, 'a click outside closes the menu');
-    assert.ok(await evaluate(`(()=>{const bar=document.querySelector('.xrb-status-bar').getBoundingClientRect(),more=document.querySelector('[data-status-menu="more"]').getBoundingClientRect(),jobs=document.querySelector('[data-console-item="jobs"]').getBoundingClientRect();return bar.height===30&&jobs.left-more.right<12})()`), 'the bar keeps its height and the console items on the left, right after More');
+    assert.equal(await evaluate(`document.querySelector('.ds-status-more-menu').hidden`), true, 'a click outside closes the menu');
+    assert.ok(await evaluate(`(()=>{const bar=document.querySelector('.ds-status-bar').getBoundingClientRect(),more=document.querySelector('[data-status-menu="more"]').getBoundingClientRect(),jobs=document.querySelector('[data-console-item="jobs"]').getBoundingClientRect();return bar.height===30&&jobs.left-more.right<12})()`), 'the bar keeps its height and the console items on the left, right after More');
     // The bar keeps its top line. Where the page fade covers it, the fade draws the same line (its own test below).
-    assert.deepEqual(await evaluate(`(()=>{const style=getComputedStyle(document.querySelector('.xrb-status-bar'));return [style.borderTopWidth,style.borderTopStyle]})()`), ['1px', 'solid']);
+    assert.deepEqual(await evaluate(`(()=>{const style=getComputedStyle(document.querySelector('.ds-status-bar'));return [style.borderTopWidth,style.borderTopStyle]})()`), ['1px', 'solid']);
     // Local Restart takes priority over both Rebuild and Update.
     await evaluate(`document.xrbStatusBar.set('restart',{needed:true,reason:'Panel code changed'})`);
     assert.deepEqual(await evaluate(state), [['restart', 'enabled', 'Panel code changed'], ['rebuild', 'hidden', 'Host is up to date'], ['update', 'hidden', 'Core and workspace are up to date']], 'the needed manual action is available');
     await evaluate(`document.xrbStatusBar.set('rebuild',{needed:true,reason:'Host sources changed'});document.xrbStatusBar.set('update',{needed:true,reason:'New commits on core'})`);
     assert.deepEqual(await shown(), ['enabled', 'hidden', 'hidden'], 'Restart takes priority over both inline chips');
-    assert.deepEqual(await evaluate(`[...document.querySelectorAll('.xrb-status-bar [data-status-item]:not([hidden])')].map(item=>item.textContent)`), [], 'Restart is never an inline chip');
-    await evaluate(`if(document.querySelector('.xrb-status-more-menu').hidden)document.querySelector('[data-status-menu="more"]').click();document.querySelector('[data-status-item="restart"]').click()`);
+    assert.deepEqual(await evaluate(`[...document.querySelectorAll('.ds-status-bar [data-status-item]:not([hidden])')].map(item=>item.textContent)`), [], 'Restart is never an inline chip');
+    await evaluate(`if(document.querySelector('.ds-status-more-menu').hidden)document.querySelector('[data-status-menu="more"]').click();document.querySelector('[data-status-item="restart"]').click()`);
     assert.deepEqual(await evaluate('ran.splice(0)'), ['restart'], 'Restart does not invoke Rebuild or Update');
     await evaluate(`document.querySelector('[data-status-menu="more"]').click()`);
-    assert.deepEqual(await evaluate(`[...document.querySelectorAll('.xrb-status-more-menu [role=menuitem]:not([hidden])')].map(i=>i.textContent)`), ['Restart', 'Rebuild all'], 'manual Restart is only in More');
+    assert.deepEqual(await evaluate(`[...document.querySelectorAll('.ds-status-more-menu [role=menuitem]:not([hidden])')].map(i=>i.textContent)`), ['Restart', 'Rebuild all'], 'manual Restart is only in More');
     await evaluate(`document.body.click()`);
     // A failed Update does not change the order or add another chip. Clearing each need exposes the next one.
     await evaluate(`document.xrbConsole.jobs.set(9998,{id:9998,kind:'update',state:'failed',title:'Update'});document.xrbConsole.jobsChanged()`);
@@ -85,7 +85,7 @@ test('shared maintenance keeps Restart in More and shows only Rebuild or Update 
     await until(`document.querySelector('[data-status-item="restart"]').dataset.tooltip==='Update in progress'`);
     await evaluate(`document.xrbStatusBar.set('update',{needed:true,reason:'New commits on core'})`);
     assert.deepEqual(await evaluate(state), [['restart', 'disabled', 'Update in progress'], ['rebuild', 'hidden', 'Update in progress'], ['update', 'hidden', 'New commits on core']]);
-    await evaluate(`document.xrbConsole.jobs.set(9999,{id:9999,kind:'update',state:'running',title:'Update'});document.xrbConsole.jobsChanged();if(document.querySelector('.xrb-status-more-menu').hidden)document.querySelector('[data-status-menu="more"]').click();document.querySelector('[data-status-item="restart"]').click()`);
+    await evaluate(`document.xrbConsole.jobs.set(9999,{id:9999,kind:'update',state:'running',title:'Update'});document.xrbConsole.jobsChanged();if(document.querySelector('.ds-status-more-menu').hidden)document.querySelector('[data-status-menu="more"]').click();document.querySelector('[data-status-item="restart"]').click()`);
     assert.deepEqual(await evaluate('ran'), [], 'a running Update cannot be interrupted by Restart');
     await evaluate(`document.xrbConsole.jobs.delete(9998);document.xrbConsole.jobs.delete(9999);document.xrbConsole.jobsChanged()`);
     await until(`document.querySelector('[data-status-item="restart"]').getAttribute('aria-disabled')==='false'`);
@@ -94,7 +94,7 @@ test('shared maintenance keeps Restart in More and shows only Rebuild or Update 
     await until(`document.querySelector('[data-status-item="restart"]').dataset.tooltip==='Desktop setup in progress'`);
     await evaluate(`document.xrbStatusBar.set('update',{needed:false})`);
     assert.deepEqual((await evaluate(state))[0], ['restart', 'disabled', 'Desktop setup in progress'], 'blocking work shows the needed Restart disabled with why');
-    assert.deepEqual(await evaluate(`(()=>{if(document.querySelector('.xrb-status-more-menu').hidden)document.querySelector('[data-status-menu="more"]').click();document.querySelector('[data-status-item="restart"]').click();return ran.length})()`), 0, 'a blocked item does nothing');
+    assert.deepEqual(await evaluate(`(()=>{if(document.querySelector('.ds-status-more-menu').hidden)document.querySelector('[data-status-menu="more"]').click();document.querySelector('[data-status-item="restart"]').click();return ran.length})()`), 0, 'a blocked item does nothing');
     await evaluate(`document.xrbConsole.jobs.delete(9997);document.xrbConsole.jobsChanged()`);
     await until(`document.querySelector('[data-status-item="restart"]').getAttribute('aria-disabled')==='false'`);
     // A page can force a blocker it knows first.
@@ -129,12 +129,12 @@ test('shared maintenance keeps Restart in More and shows only Rebuild or Update 
       await sleep(200);
       assert.deepEqual(await evaluate(`__restarts`), expected ? [{ confirm: false, ifIdle: true, expectedInstanceId: panel.panel.instanceId }] : [], `rebuild ${JSON.stringify(result)} with the panel ${outdated ? 'outdated' : 'current'}`);
       // (Closing a finished Rebuild that asked for a restart restarts too, asynchronously: let it settle so the next case begins without a restart under way.)
-      await evaluate(`document.querySelector('[data-xrb-rebuild-dialog]')?.close()`); await sleep(600);
+      await evaluate(`document.querySelector('[data-ds-rebuild-dialog]')?.close()`); await sleep(600);
       assert.equal(await evaluate(`!!document.xrbPanelRestarting`), false, 'no restart is being followed before the next case');
     }
     await evaluate(`window.fetch=window.__fetch0`);
     // Shared by every mount: releasing one mount keeps the bar for the others.
-    assert.equal(await evaluate(`import('/features/console/status-bar.js').then(({mountStatusBar})=>{const extra=mountStatusBar(document);extra.dispose();extra.dispose();return document.querySelectorAll('.xrb-status-bar').length;})`),1,'one bar, still there');
+    assert.equal(await evaluate(`import('/features/console/status-bar.js').then(({mountStatusBar})=>{const extra=mountStatusBar(document);extra.dispose();extra.dispose();return document.querySelectorAll('.ds-status-bar').length;})`),1,'one bar, still there');
   });
 });
 
@@ -142,15 +142,15 @@ test('shared maintenance keeps Restart in More and shows only Rebuild or Update 
 // ended on the line's top edge, so at fractional scales the row they shared was only partly covered.
 test('the fade above the status bar reaches over its top line and draws that line itself', {skip:!process.env.XRB_TEST_BROWSER,timeout:BROWSER_STARTUP_MS + 60000},async t=>{
   const ui=path.resolve(import.meta.dirname,'../ui');
-  const html=`<!doctype html><html data-theme="dark"><head><link rel="stylesheet" href="/design-system/design-system.css"></head><body class="xrb-has-status-bar"><div style="height:200vh;background:#fff"></div><footer class="xrb-status-bar"></footer></body></html>`;
+  const html=`<!doctype html><html data-theme="dark"><head><link rel="stylesheet" href="/design-system/design-system.css"></head><body class="ds-has-status-bar"><div style="height:200vh;background:#fff"></div><footer class="ds-status-bar"></footer></body></html>`;
   const server=http.createServer((req,res)=>{if(req.url==='/'){res.setHeader('content-type','text/html');res.end(html);}else {try{serveStatic(res,ui,req.url!);}catch{res.writeHead(404);res.end();}}});
   await new Promise<void>(resolve=>server.listen(0,'127.0.0.1',resolve));const port=(server.address() as {port:number}).port;
   t.after(async()=>{server.closeAllConnections();await new Promise<void>(resolve=>server.close(()=>resolve()));});
   await withBrowser(async({send,navigate,evaluate})=>{
     await send('Emulation.setDeviceMetricsOverride',{width:1400,height:600,deviceScaleFactor:1,mobile:false});
-    await navigate(`http://127.0.0.1:${port}/`,`!!document.querySelector('.xrb-status-bar')&&getComputedStyle(document.querySelector('.xrb-status-bar')).position==='fixed'`);
+    await navigate(`http://127.0.0.1:${port}/`,`!!document.querySelector('.ds-status-bar')&&getComputedStyle(document.querySelector('.ds-status-bar')).position==='fixed'`);
     // The fade is placed against the bar's padding box, which starts below the line and ends at the bar's bottom.
-    const bar=JSON.parse(await evaluate(`(()=>{const bar=document.querySelector('.xrb-status-bar'),top=bar.getBoundingClientRect().top,fade=getComputedStyle(bar,'::before');
+    const bar=JSON.parse(await evaluate(`(()=>{const bar=document.querySelector('.ds-status-bar'),top=bar.getBoundingClientRect().top,fade=getComputedStyle(bar,'::before');
       const probe=document.body.appendChild(document.createElement('i'));probe.style.color='var(--line)';const line=getComputedStyle(probe).color;probe.remove();
       return JSON.stringify({lineTop:top,lineBottom:top+bar.clientTop,fadeBottom:top+bar.clientTop+bar.clientHeight-parseFloat(fade.bottom),line:line.match(/\\d+/g).map(Number)});})()`));
     assert.ok(bar.fadeBottom>=bar.lineBottom,`the fade reaches down over the whole status bar line, leaving no row of page content between them ${JSON.stringify(bar)}`);
@@ -181,10 +181,10 @@ test('the Reloading label takes the Update item\'s place at the right end: spinn
     await until(`(()=>{const u=document.querySelector('[data-status-item="update"]');return !!u&&!u.hidden&&u.dataset.needed==='true';})()`);
     const place=(mark:string,text:string)=>evaluate(`(()=>{const m=document.querySelector(${JSON.stringify(mark)}).getBoundingClientRect(),l=document.querySelector(${JSON.stringify(text)}).getBoundingClientRect();
       return {markY:(m.top+m.bottom)/2,textRight:l.right,inset:document.documentElement.clientWidth-l.right};})()`);
-    const update=await place('[data-status-item="update"] .xrb-status-item-dot','[data-status-item="update"] .xrb-status-item-dot + span');
+    const update=await place('[data-status-item="update"] .ds-status-item-dot','[data-status-item="update"] .ds-status-item-dot + span');
     await evaluate(`import('/features/shell/panel-away.js').then(m=>m.beginAway(document))`);
     await until(`(()=>{const r=document.querySelector('[data-status-reloading]');return !r.hidden&&r.textContent==='Reloading'&&document.querySelector('[data-status-item="update"]').hidden;})()`);
-    const reloading=await place('[data-status-reloading] .xrb-status-reloading-spinner','[data-status-reloading] .xrb-status-reloading-spinner + span');
+    const reloading=await place('[data-status-reloading] .ds-status-reloading-spinner','[data-status-reloading] .ds-status-reloading-spinner + span');
     // Within a quarter pixel: layout rounds to its own sub-pixel units.
     for(const key of ['markY','textRight'] as const)assert.ok(Math.abs(reloading[key]-update[key])<=.25,`${key}: the spinner is on the dot's line and Reloading ends where Update did ${JSON.stringify({update,reloading})}`);
     assert.ok(update.inset<60,`Update and Reloading sit at the bar's right end ${JSON.stringify(update)}`);

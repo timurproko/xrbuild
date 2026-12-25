@@ -51,7 +51,7 @@ test('a package version set by hand stays through redraws and is saved for its p
       await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
       await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
       await until(`document.querySelector('.version-field')?.getAttribute('aria-busy') === 'true'`, 'Enter saves, with a spinner while the save takes time');
-      assert.equal(await evaluate(`getComputedStyle(document.querySelector('.version-field > label'), '::after').animationName`), 'xrb-spin');
+      assert.equal(await evaluate(`getComputedStyle(document.querySelector('.version-field > label'), '::after').animationName`), 'ds-spin');
       for (let i = 0; i < 60 && await saved() !== '0.1.0'; i++) await sleep(100);
       assert.equal(await saved(), '0.1.0', 'Enter saves the version for this platform');
       await until(`!document.querySelector('.version-field')?.hasAttribute('aria-busy')`, 'the spinner goes once the save lands');

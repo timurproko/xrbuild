@@ -12,7 +12,7 @@ export const git = (cwd: string, ...args: string[]) => execFileSync('git', ['-c'
 
 export async function fixture(t: TestContext, branch = 'main') {
   // Windows TEMP may use an 8.3 alias; match the canonical paths used by build ownership checks.
-  const root = await fs.realpath(await temporaryDirectory(t, { prefix: 'xrb-default-update' }));
+  const root = await fs.realpath(await temporaryDirectory(t, { prefix: 'ds-default-update' }));
   const calls: Array<{ args: string[]; cwd: string }> = [], lines: string[] = [];
   const runner: GitRunner = async (args, cwd, opts) => {
     calls.push({ args, cwd });

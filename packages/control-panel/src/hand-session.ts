@@ -101,7 +101,7 @@ export class HandSessions {
   }
   private authorize(req: IncomingMessage) {
     const origin = this.deps.origin();
-    if (req.headers.host !== new URL(origin).host || req.headers.origin !== origin || req.headers['sec-fetch-site'] !== 'same-origin' || req.headers['x-xrb-hands'] !== '1') throw new HttpError(403, 'Hands session requires the exact panel origin and same-origin fetch');
+    if (req.headers.host !== new URL(origin).host || req.headers.origin !== origin || req.headers['sec-fetch-site'] !== 'same-origin' || req.headers['x-ds-hands'] !== '1') throw new HttpError(403, 'Hands session requires the exact panel origin and same-origin fetch');
   }
   async handle(req: IncomingMessage, res: ServerResponse) {
     this.authorize(req);

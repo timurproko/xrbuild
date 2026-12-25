@@ -107,10 +107,10 @@ test('all host rebuild entry points consume one full dialog component',async()=>
   for(const name of['rebuildHostInPlace','updateInPlace','followStartedJobInPlace','jobLineProgress','reserveJobProgress'])assert.match(app,new RegExp(`import \\{[^}]*\\b${name}\\b[^}]*\\} from '\\.\\./console/rebuild-dialog\\.js'`),`the page takes ${name} from the rebuild dialog`);
   assert.match(markup,/>Retry<\/Button>\s*<Button variant="primary"[^\n]*>Restart<\/Button>/,'the buttons keep one order: Cancel, Retry, Restart, Close');
   assert.doesNotMatch(component,/The job could not start\./);
-  assert.doesNotMatch(navigation,/data-xrb-rebuild-output|function rebuildDialog|function renderRebuild/);
-  assert.doesNotMatch(app,/data-xrb-rebuild-output|id="host-rebuilding"/);
-  assert.doesNotMatch(index,/id="host-rebuilding"|data-xrb-rebuild-dialog/);
-  assert.match(system,/\.xrb-progress-status-icon/);assert.match(system,/\.xrb-progress-dialog \.ask-buttons\.is-building button/);
+  assert.doesNotMatch(navigation,/data-ds-rebuild-output|function rebuildDialog|function renderRebuild/);
+  assert.doesNotMatch(app,/data-ds-rebuild-output|id="host-rebuilding"/);
+  assert.doesNotMatch(index,/id="host-rebuilding"|data-ds-rebuild-dialog/);
+  assert.match(system,/\.ds-progress-status-icon/);assert.match(system,/\.ds-progress-dialog \.ask-buttons\.is-building button/);
   assert.doesNotMatch(product,/panel-rebuilding|rebuild-status-icon|rebuild-check|rebuild-error/);
 });
 
@@ -152,7 +152,7 @@ for (const replaced of [false, true]) test(replaced
   t.mock.method(globalThis, 'fetch', async (url: URL, init?: RequestInit) => {
     assert.equal(url.origin, origin);
     if (url.pathname === '/api/ping') return Response.json({
-      app: 'xrb-control-panel', instanceId: replaced && requests.length ? 'replacement' : 'original',
+      app: 'ds-control-panel', instanceId: replaced && requests.length ? 'replacement' : 'original',
       ready: true, uiRevision: 'same-assets',
     });
     assert.equal(url.pathname, '/api/restart');

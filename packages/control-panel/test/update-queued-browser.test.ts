@@ -44,7 +44,7 @@ test('Update pressed while an app runs shows Update waiting, then runs when Stop
       };
     }` });
     const update = `document.querySelector('[data-status-item="update"]')`;
-    const start = `document.querySelector('#run-dock button.xrb-run-button')`;
+    const start = `document.querySelector('#run-dock button.ds-run-button')`;
     const working = `(() => { const l = document.querySelector('[data-status-working]'); return l && !l.hidden ? l.textContent.trim() : ''; })()`;
     const until = async (condition: string, label: string) => {
       assert.equal(await evaluate(`new Promise(resolve => {

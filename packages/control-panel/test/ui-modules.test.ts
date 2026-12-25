@@ -16,7 +16,7 @@ before(async () => {
   ui = path.join(root, 'ui');
   await fs.mkdir(path.join(ui, 'react'), { recursive: true });
   await fs.writeFile(path.join(ui, 'index.html'), '<title>fixture</title>');
-  await fs.writeFile(path.join(ui, 'react', 'greeting.tsx'), "import { useState } from 'react';\nexport function Greeting({ name }: { name: string }) { const [n] = useState(1); return <p className=\"xrb-help\">Hello {name} {n}</p>; }\n");
+  await fs.writeFile(path.join(ui, 'react', 'greeting.tsx'), "import { useState } from 'react';\nexport function Greeting({ name }: { name: string }) { const [n] = useState(1); return <p className=\"ds-help\">Hello {name} {n}</p>; }\n");
   await fs.writeFile(path.join(ui, 'react', 'broken.tsx'), 'export const x = <div;\n');
   await fs.writeFile(path.join(root, 'outside.tsx'), 'export const secret = "outside-the-ui-folder";\n');
   await fs.writeFile(path.join(ui, 'react', 'types.d.ts'), 'export type T = string;\n');

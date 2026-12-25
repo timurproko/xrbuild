@@ -108,7 +108,7 @@ for (const order of [null, ['experimental-refiner', 'constraints'], ['constraint
     const processed = await evaluate('page.view.currentHands[0].keypoints[8][0]'), raw = original!.hands[0].keypoints;
     assert.ok(Math.abs(processed - (raw[0][0] + .8 * (raw[8][0] - raw[0][0]) + .01)) < .000001, 'current geometry exactly once');
     const before = (await state()).positionMs, rawCount = await evaluate('window.__rawCount');
-    await evaluate(`document.querySelector('.xrb-console-close').click()`); await sleep(1200);
+    await evaluate(`document.querySelector('.ds-console-close').click()`); await sleep(1200);
     assert.ok((await state()).positionMs > before, 'backend/common clock progresses with drawer and renderer closed');
     assert.equal(await evaluate('window.__rawCount'), rawCount, 'muted health drain does not publish capture/viewport evidence');
     assert.equal(acquired, 1); assert.equal(released, 0); assert.equal(app.panel.handSessions.status().sessionId, sessionId);
@@ -153,7 +153,7 @@ for (const order of [null, ['experimental-refiner', 'constraints'], ['constraint
     await evaluate(`document.querySelector('.recorder-stop').click()`); for(let n=0;n<180&&(await state()).busy;n++)await sleep(30);
     assert.equal((await state()).busy,false); assert.equal(acquired,1); assert.equal(released,0);
     await until(`!document.querySelector('.recorder-play').disabled&&document.querySelector('.recorder-stop').disabled`);
-    assert.equal(await evaluate(`document.querySelector('.xrb-toast[data-toast-id=hand-recorder-error]')?.textContent??null`),null);
+    assert.equal(await evaluate(`document.querySelector('.ds-toast[data-toast-id=hand-recorder-error]')?.textContent??null`),null);
     for (const theme of ['light','dark']) {
       await send('Emulation.setDeviceMetricsOverride', { width: 480, height: 800, deviceScaleFactor: 1, mobile: false });
       await evaluate(`document.documentElement.dataset.theme='${theme}'`);

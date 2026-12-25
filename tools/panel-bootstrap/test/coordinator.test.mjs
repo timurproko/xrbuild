@@ -31,7 +31,7 @@ test('repository shortcut observes first publication and reopens only its select
   const selected=group+'.g-00000000-0000-4000-8000-000000000001';
   const other=path.join(path.dirname(group),'other-00000000.g-00000000-0000-4000-8000-000000000002');
   let workspace, projects, starts=0, quits=0;
-  const listener=http.createServer((req,res)=>res.end(JSON.stringify({app:'xrb-control-panel',repo:f.root,workspace,projects})));
+  const listener=http.createServer((req,res)=>res.end(JSON.stringify({app:'ds-control-panel',repo:f.root,workspace,projects})));
   await new Promise(r=>listener.listen(0,'127.0.0.1',r));
   f.cleanup(async()=>{listener.closeAllConnections();await new Promise(r=>listener.close(r));});
   const args=['--workspace=.xrbuild','--shortcut-launch=repository'];
@@ -66,7 +66,7 @@ test('development shortcut matches Windows extended-length and ordinary path spe
   const group=defaultDevSnapshotRoot(f.root,home);
   t.mock.method(os,'homedir',()=>path.toNamespacedPath(home));
   let workspace=path.join(group,'workspace');fs.mkdirSync(workspace,{recursive:true});
-  const listener=http.createServer((req,res)=>res.end(JSON.stringify({app:'xrb-control-panel',repo:f.root,workspace,projects:workspace})));
+  const listener=http.createServer((req,res)=>res.end(JSON.stringify({app:'ds-control-panel',repo:f.root,workspace,projects:workspace})));
   await new Promise(r=>listener.listen(0,'127.0.0.1',r));
   f.cleanup(async()=>{listener.closeAllConnections();await new Promise(r=>listener.close(r));});
   const target=selectedTarget(f.root,['--workspace=.xrbuild','--shortcut-launch=repository'],{XRB_DEV_SOURCE:path.join(f.root,'source'),XRB_PANEL_PORT:String(listener.address().port)});
@@ -80,7 +80,7 @@ test('development shortcut matches Windows extended-length and ordinary path spe
 });
 test('A to B to A revalidates ready sessions through IPC and still releases the idle coordinator',async t=>{
   const f=fixture(t);f.install();let occupant=null,starts=0,quits=0;
-  const listener=http.createServer((req,res)=>res.end(JSON.stringify({app:'xrb-control-panel',repo:f.root,workspace:occupant?.workspace,projects:occupant?.projects})));
+  const listener=http.createServer((req,res)=>res.end(JSON.stringify({app:'ds-control-panel',repo:f.root,workspace:occupant?.workspace,projects:occupant?.projects})));
   await new Promise(r=>listener.listen(0,'127.0.0.1',r));f.target.port=listener.address().port;
   f.cleanup(async()=>{listener.closeAllConnections();await new Promise(r=>listener.close(r));});
   const c=await f.coordinator({

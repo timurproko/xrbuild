@@ -99,7 +99,7 @@ for (const presetName of ['Default', 'Mesh preset']) test(`Hands keeps preset ${
     // Leave an unfinished runtime adjustment and an open color popover across Stop: neither may save into idle state.
     await evaluate(`(()=>{const e=document.querySelector('[data-field="offsetMm.y"]');e.value='77';e.dispatchEvent(new Event('input',{bubbles:true}));document.querySelector('#hands-mesh-color').click();})()`);
     panel.runner.s.phase = 'idle'; panel.runner.emit('state', panel.runner.state()); await panel.stopMesh();
-    await until(evaluate, `!document.body.hasAttribute('data-hands-runtime') && document.querySelector('[data-field="sizeFactor"]').value==='1' && document.querySelector('[data-field="offsetMm.y"]').value==='0' && document.querySelector('[data-presets-button]').classList.contains('xrb-presets-custom')`);
+    await until(evaluate, `!document.body.hasAttribute('data-hands-runtime') && document.querySelector('[data-field="sizeFactor"]').value==='1' && document.querySelector('[data-field="offsetMm.y"]').value==='0' && document.querySelector('[data-presets-button]').classList.contains('ds-presets-custom')`);
     assert.equal(await evaluate(`document.querySelector('#hands-view-error').hidden`), true, 'preview remains working');
     assert.equal(await evaluate(`document.querySelector('#hands-provider').disabled`), false);
     assert.equal(await evaluate(`document.querySelector('[data-presets-button]').disabled`), false);

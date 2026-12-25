@@ -6,7 +6,7 @@ export {installOverlayScrollbars} from './enhancers/scrollbars.js';
 
 export {installWorkspaceLayout} from './enhancers/workspace-layout.js';
 
-export function mountPositionPicker(slot, value, onChange) { installControlStyles(slot.ownerDocument,'xrb',false); const picker=positionPicker(slot.ownerDocument,value,onChange,{prefix:'xrb',hideLabel:true,portal:true,fullWidth:true,place:(list,button)=>positionFloating(list,{anchor:button,gap:6})}); slot.append(picker.element); return picker; }
+export function mountPositionPicker(slot, value, onChange) { installControlStyles(slot.ownerDocument,'ds',false); const picker=positionPicker(slot.ownerDocument,value,onChange,{prefix:'ds',hideLabel:true,portal:true,fullWidth:true,place:(list,button)=>positionFloating(list,{anchor:button,gap:6})}); slot.append(picker.element); return picker; }
 
 export { enhanceRange, refreshRange, installRanges } from './enhancers/range-control.js';
 

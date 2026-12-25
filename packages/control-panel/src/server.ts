@@ -77,7 +77,7 @@ import { allowAutoFullscreen, autoFullscreenStatus, disallowAutoFullscreen, open
 import { applyLayout, readLayout, readPlatformSlots, savePlatformSlots, validateLayout, type Layout } from './layout.ts';
 import { createProject, createProjectWorkspace, createWorkspace, isWorkspace, ProjectRefused, writeEditorConfig } from './workspace.ts';
 
-export const APP_NAME = 'xrb-control-panel';
+export const APP_NAME = 'ds-control-panel';
 const ICON_LIMIT = 8 * 1024 * 1024;
 /**
  * The browser module the panel serves at /sdk/<module>: one of the exact core dependency closure (SDK_MODULES), its types
@@ -656,6 +656,10 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
       if (!isHeadsetConnection(connection)) throw new HttpError(400, 'connection must be cable or wifi');
       return sendJson(res, 200, await panel.headsetStatus(connection));
     }
+    if (url.pathname === '/api/headset/tools' && method === 'POST') {
+      const body = await readJson<{ acceptTerms?: unknown }>(req);
+      return sendJson(res, 202, await panel.headsetToolsSetup(body?.acceptTerms === true));
+    }
     // Chrome policy that lets this panel's view windows open fullscreen without a click (Windows, user's own policy).
     if (url.pathname === '/api/browser/chrome-policy' && method === 'POST') { await openChromePolicyPage(); return sendJson(res, 200, { opened: true }); }
     if (url.pathname === '/api/browser/auto-fullscreen') {
@@ -849,7 +853,7 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
         const pending = await waitForPluginRead(res, { allowStale, afterDiscovery: allowStale && url.searchParams.has('afterDiscovery') });
         if (pending === null) return;
         discoveryPending = pending;
-        if (pending) res.setHeader('x-xrb-plugin-discovery', 'checking');
+        if (pending) res.setHeader('x-ds-plugin-discovery', 'checking');
       } else await panel.synchronizePluginServices(true);
     }
     if (is('GET', 'navigation')) {

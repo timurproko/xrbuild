@@ -169,7 +169,7 @@ export function restoreActionPills() {
   for (const [id, pill] of actionPills) {
     if (pill.until && now >= pill.until) { actionPills.delete(id); continue; }
     const button = document.getElementById(id);
-    if (button?.parentElement && !button.parentElement.querySelector(':scope > .xrb-action-pill.is-shown')) showActionStatus(button, pill.text, pill.ok, pill.until ? Math.max(1, pill.until - now) : 0);
+    if (button?.parentElement && !button.parentElement.querySelector(':scope > .ds-action-pill.is-shown')) showActionStatus(button, pill.text, pill.ok, pill.until ? Math.max(1, pill.until - now) : 0);
   }
   if (!actionPills.size) { actionPillObserver?.disconnect(); actionPillObserver = null; }
 }
@@ -177,11 +177,11 @@ export function restoreActionPills() {
 export function showActionStatus(button, text, ok = true, hideAfterMs = 0) {
   const host = button.parentElement;
   if (!host) return;
-  host.classList.add('xrb-action-pill-host');
-  let pill = host.querySelector(':scope > .xrb-action-pill');
+  host.classList.add('ds-action-pill-host');
+  let pill = host.querySelector(':scope > .ds-action-pill');
   if (!pill) {
     pill = document.createElement('span');
-    pill.className = 'state neutral xrb-action-pill';
+    pill.className = 'state neutral ds-action-pill';
     pill.setAttribute('role', 'status'); pill.setAttribute('aria-live', 'polite');
     host.append(pill);
   }

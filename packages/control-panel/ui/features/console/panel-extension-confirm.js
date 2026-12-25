@@ -2,9 +2,9 @@
 export function confirmPanelAction(doc, { title, message = '', ok = 'OK', cancel = 'Cancel', danger = false }, signal) {
   if (signal?.aborted) return Promise.resolve(false);
   return new Promise(resolve => {
-    const dialog = doc.createElement('dialog'); dialog.className = 'xrb-dialog ask';
+    const dialog = doc.createElement('dialog'); dialog.className = 'ds-dialog ask';
     const form = doc.createElement('form'); form.method = 'dialog';
-    const header = doc.createElement('div'); header.className = 'xrb-dialog-header';
+    const header = doc.createElement('div'); header.className = 'ds-dialog-header';
     const heading = doc.createElement('h3'); heading.textContent = title; header.append(heading);
     const description = doc.createElement('p'); description.className = 'muted'; description.textContent = message;
     const row = doc.createElement('div'); row.className = 'row ask-buttons';

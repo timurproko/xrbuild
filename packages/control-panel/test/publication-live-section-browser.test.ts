@@ -97,7 +97,7 @@ test('the Publish tab lists every publisher where the app is live, in place of t
       const rows = () => evaluate(`[...document.querySelectorAll('#publication-live-list .item')].map(row => { const a = row.querySelector('.publication-live-link');
         return { title: row.querySelector('.title').textContent.trim(), href: a.href, target: a.target, rel: a.rel, tooltip: a.dataset.tooltip ?? '', tab: a.tabIndex,
           served: row.classList.contains('tone-ok'), warn: row.classList.contains('tone-warn'), reason: row.dataset.tooltip ?? '',
-          dots: row.querySelectorAll('.xrb-status-dot').length, oneLine: !row.querySelector('.main .detail'), first: row.querySelector('.title').firstElementChild === a, text: a.textContent,
+          dots: row.querySelectorAll('.ds-status-dot').length, oneLine: !row.querySelector('.main .detail'), first: row.querySelector('.title').firstElementChild === a, text: a.textContent,
           underlined: getComputedStyle(a).textDecorationLine.includes('underline'), white: getComputedStyle(a).color === getComputedStyle(row.querySelector('.title')).color,
           asideOnly: [...row.querySelector('.aside').querySelectorAll('a, button')].map(e => e.classList.contains('publication-live-unpublish')).join() }; })`) as Promise<any[]>;
       // A row's look, to compare a Live row with a Builds row: height, the title's text style and its separator's width.
@@ -156,7 +156,7 @@ test('the Publish tab lists every publisher where the app is live, in place of t
       // Each row's delete button unpublishes from that row's publisher: the Builds row's button, shown on hover or focus.
       assert.equal(await evaluate(`!!document.querySelector('#act-unpublish')`), false, 'the form has no Unpublish');
       const alphaButton = `document.querySelector('#publication-live-list .publication-live-unpublish[data-publisher="alpha"]')`;
-      assert.deepEqual(await evaluate(`(b => [b.classList.contains('xrb-icon-button'), b.classList.contains('package-delete'), !!b.querySelector('svg'), b.textContent.trim(), b.dataset.tooltip, b.getAttribute('aria-label'), getComputedStyle(b).opacity])(${alphaButton})`),
+      assert.deepEqual(await evaluate(`(b => [b.classList.contains('ds-icon-button'), b.classList.contains('package-delete'), !!b.querySelector('svg'), b.textContent.trim(), b.dataset.tooltip, b.getAttribute('aria-label'), getComputedStyle(b).opacity])(${alphaButton})`),
         [true, true, true, '', 'Unpublish', 'Unpublish from alpha.example.test', '0'], 'the Builds delete button, an icon alone with the tooltip Unpublish, hidden at rest');
       await evaluate(`${alphaButton}.closest('.item').scrollIntoView({ block: 'center' })`); await sleep(300);
       const box = await evaluate(`(r => ({ x: r.left + 20, y: r.top + r.height / 2 }))(${alphaButton}.closest('.item').getBoundingClientRect())`) as { x: number; y: number };
@@ -176,9 +176,9 @@ test('the Publish tab lists every publisher where the app is live, in place of t
       await until(`document.querySelector('#ask').open && document.querySelector('#ask-title').textContent === 'Unpublish WebXR app?'`, 'the same confirmation as Unpublish had');
       assert.equal(await evaluate(`document.querySelector('#ask-ok').textContent.trim()`), 'Unpublish');
       await evaluate(`document.querySelector('#ask-ok').click()`);
-      await until(`${alphaButton}?.getAttribute('aria-busy') === 'true' && ${alphaButton}.disabled && !${alphaButton}.parentElement.querySelector('.xrb-busy-after') && document.querySelector('[data-status-working]:not([hidden])')?.textContent.trim() === 'Publishing'`, 'the row is busy: its button disabled, and the status bar shows Publishing');
-      assert.equal(await evaluate(`!!document.querySelector('.project-actions .xrb-busy-after')`), false, 'the form and the row show no inline spinner for an unpublish');
-      await until(`[...document.querySelectorAll('.xrb-toast')].some(t => t.textContent.includes('The host refused to unpublish'))`, 'the reason is shown');
+      await until(`${alphaButton}?.getAttribute('aria-busy') === 'true' && ${alphaButton}.disabled && !${alphaButton}.parentElement.querySelector('.ds-busy-after') && document.querySelector('[data-status-working]:not([hidden])')?.textContent.trim() === 'Publishing'`, 'the row is busy: its button disabled, and the status bar shows Publishing');
+      assert.equal(await evaluate(`!!document.querySelector('.project-actions .ds-busy-after')`), false, 'the form and the row show no inline spinner for an unpublish');
+      await until(`[...document.querySelectorAll('.ds-toast')].some(t => t.textContent.includes('The host refused to unpublish'))`, 'the reason is shown');
       await until(`!!${alphaButton} && !${alphaButton}.disabled && !${alphaButton}.hasAttribute('aria-busy')`, 'the refused row stays, pressable again');
       assert.deepEqual(unpublished, []);
       // Unpublishing the publisher the form does not select (beta is selected) removes only that row.
