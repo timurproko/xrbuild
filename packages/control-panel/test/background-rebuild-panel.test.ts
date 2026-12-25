@@ -211,7 +211,8 @@ test('a restart a background job needs while the panel is busy stays owed and st
   process.env.XRB_TEST_RUN = 'token'; process.env.XRB_TEST_ROOT = home;
   const { panel, check } = await workspaceLab(t);
   let finished: (() => void) | null = null;
-  const list = entries([], { restart: true, during: () => { finished = panel.personRequestStarted(); } });
+  const prepared: string[] = [];
+  const list = entries(prepared, { restart: true, during: () => { finished = panel.personRequestStarted(); } });
   Object.defineProperty(panel, 'preparations', { configurable: true, get: () => list });
   (panel as unknown as { desktopSetup: { deps: { tools(): Promise<object> } } }).desktopSetup.deps.tools = async () => ({});
   let restarts = 0;
@@ -222,7 +223,8 @@ test('a restart a background job needs while the panel is busy stays owed and st
   assert.equal(restarts, 0, 'still busy');
   finished!();
   await check();
-  assert.equal(restarts, 1, 'the owed restart starts at the next idle check, though the piece itself is settled');
+  assert.equal(restarts, 1, 'the owed restart starts at the next idle check, with no second job');
+  assert.deepEqual(prepared, ['services'], 'one job ran');
   await check();
   assert.equal(restarts, 1);
 });
