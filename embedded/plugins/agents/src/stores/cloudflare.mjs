@@ -14,7 +14,7 @@ const REFRESH_TARGET = 'xr-build/agents/cloudflare-refresh-token';
 const ALIAS = 'default';
 export const CLOUDFLARE_DEFAULTS = {
   issuer: 'https://dash.cloudflare.com', apiBase: 'https://api.cloudflare.com/client/v4', gatewayBase: 'https://gateway.ai.cloudflare.com/v1',
-  callbackPort: '53682', scope: 'offline_access account-settings.read aig.write aig.run secrets-store.write',
+  callbackPort: '53682', scope: 'account-settings.read aig.write aig.run secrets-store.write',
 };
 const b64url = buffer => buffer.toString('base64url');
 
@@ -128,7 +128,7 @@ export function cloudflareStore({ credentials, fetch: fetchImpl, persist, values
         const reply = text => { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }).end(`<!doctype html><title>Cloudflare</title><p>${text}</p>`); };
         if (done || url.searchParams.get('state') !== state) { res.writeHead(400).end(); return; }
         const code = url.searchParams.get('code');
-        if (!code) { problem = url.searchParams.get('error') === 'access_denied' ? 'Cloudflare sign-in was cancelled.' : 'Cloudflare did not complete the sign-in.'; reply('Sign-in did not finish. You can close this tab.'); end(); return; }
+        if (!code) { const error = url.searchParams.get('error'); problem = error === 'access_denied' ? 'Cloudflare sign-in was cancelled.' : `Cloudflare did not complete the sign-in${error ? `: ${url.searchParams.get('error_description') ?? error}` : '.'}`.slice(0, 240); reply('Sign-in did not finish. You can close this tab.'); end(); return; }
         reply('Signed in. You can close this tab and return to XR Build.');
         finishSignIn(code, verifier, redirectUri).then(() => true, error => { problem = `Cloudflare sign-in failed: ${redact(error.message, secretsToHide())}`.slice(0, 240); return false; })
           // The sign-in is over (state is `ready`) before the hook runs, because the hook uses the store.

@@ -108,6 +108,20 @@ test('a callback with the wrong state is refused and the sign-in stays pending',
   await context.call('storage/sign-out', {});
 });
 
+// Cloudflare's live check refused `offline_access` for the OAuth client and the sign-in only said it did not complete.
+test('the authorization request asks for no offline_access scope, and a refusal from Cloudflare says why', async t => {
+  const context = await setup(t);
+  const started = await context.call('storage/sign-in', {});
+  const url = new URL(started.storage.signInUrl);
+  assert.equal(url.searchParams.get('scope'), 'account-settings.read aig.write aig.run secrets-store.write');
+  const redirect = new URL(url.searchParams.get('redirect_uri'));
+  redirect.searchParams.set('error', 'invalid_scope'); redirect.searchParams.set('error_description', "The OAuth 2.0 Client is not allowed to request scope 'x'."); redirect.searchParams.set('state', url.searchParams.get('state'));
+  await fetch(redirect);
+  const now = await context.call('state', undefined, 'GET');
+  assert.equal(now.storage.state, 'signed-out');
+  assert.match(now.storage.problem, /did not complete the sign-in: The OAuth 2\.0 Client is not allowed to request scope 'x'\./);
+});
+
 test('the refresh token goes only to Credential Manager, never to settings files or answers', async t => {
   const context = await setup(t);
   const { url, finish } = await signIn(context);
