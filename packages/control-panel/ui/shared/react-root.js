@@ -3,8 +3,8 @@
 // moving a title to another attribute), which would leave React holding nodes that are no longer where it put them. So
 // each enhancer skips such a subtree, and the React blocks draw the enhanced markup directly.
 //
-// [data-react-island] marks an imperative island inside a React root (the controller map, the Run presets menu): its
-// content is built by plain DOM code, so the enhancers treat it as they do any other part of the page.
+// [data-react-island] marks a node inside a React root that scripts fill or rewrite themselves (the console's debug
+// filters and extension slots, the Run presets slot): the enhancers treat it as they do any other part of the page.
 const MARKER = '[data-react-root],[data-react-island]';
 
 /** Whether `node` lies in a React-owned subtree and not in an imperative island inside it. */

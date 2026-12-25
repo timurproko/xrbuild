@@ -21,9 +21,10 @@ function Label({ name, size }: { name: string; size?: string }) {
   return <span className="ds-screen-text"><span className="ds-screen-name">{name}</span>{size ? <span className="ds-screen-size">{size}</span> : null}</span>;
 }
 
-function View(view: ScreenMenuView) {
+/** The menu's rows; the Design library draws these same rows inside a menu that is already open. */
+export function ScreenRows(view: Omit<ScreenMenuView, 'at' | 'host' | 'onClose'>) {
   return (
-    <ContextMenu label="Fullscreen display" className="ds-fullscreen-screens" at={view.at} host={view.host} onClose={view.onClose}>
+    <>
       {view.message ? <MenuItem disabled>{view.message}</MenuItem> : <>
         {view.choices!.map(choice => <MenuItem key={choice.key} checked={choice.checked} data-screen-key={choice.key} onClick={() => view.onChoose(choice.key)}><Label name={choice.name} size={choice.size} /></MenuItem>)}
         {view.keepPanel ? <>
@@ -32,8 +33,12 @@ function View(view: ScreenMenuView) {
         </> : null}
         {view.autoFullscreen ? <button type="button" role="menuitemcheckbox" aria-checked={view.autoFullscreen.checked} data-auto-fullscreen="" onClick={view.onAutoFullscreen}><Label name={view.autoFullscreen.label} /></button> : null}
       </>}
-    </ContextMenu>
+    </>
   );
+}
+
+function View(view: ScreenMenuView) {
+  return <ContextMenu label="Fullscreen display" className="ds-fullscreen-screens" at={view.at} host={view.host} onClose={view.onClose}><ScreenRows {...view} /></ContextMenu>;
 }
 
 /** A menu drawn from a root of its own (the menu itself is attached to `view.host`); each call draws the newest view, and `dispose` takes it away. */

@@ -558,6 +558,7 @@ Panel pages and plugins show short notices the same way, as toasts in the bottom
 `ok`, `warn`, `err`), a title, an optional line and up to two actions. A toast with an `id` replaces the previous one
 with that id. Info and success fade after a few seconds; an error with actions stays until it is acted on or closed.
 A modal dialog always stays in front: a toast shown while one is open waits under it and comes forward when it closes.
+`toast.js` keeps the timing and replacement; the `Toast` component draws the notice (see [UI components](ui-components.md)).
 
 - In a page or plugin UI: `import { toast } from '/toast.js'`, then `toast({ title, message, tone, id, actions })`,
   where each action is `{ label, onClick }` or `{ label, href }`.

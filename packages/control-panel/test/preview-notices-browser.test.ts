@@ -28,6 +28,11 @@ test('preview bootstrap precedes app modules and standalone runtime retains its 
   const html = '<html><head><script type="module">app()</script></head></html>';
   assert.ok(previewNoticesDocument(html).indexOf('app-runtime-notice') < previewNoticesDocument(html).indexOf('app()'));
   assert.ok(previewNoticesDocument('<main>App</main>').startsWith('<script type="importmap">'), 'the scoped React map and the bootstrap come before the app markup');
+  const withMap = previewNoticesDocument('<html><head><script type="importmap">{"imports":{"three":"/three.js"}}</script></head></html>');
+  assert.equal(withMap.match(/type="importmap"/g)?.length, 1, 'a second import map would be rejected by browsers that take only the first');
+  const merged = JSON.parse(/<script type="importmap">([\s\S]*?)<\/script>/.exec(withMap)![1]!);
+  assert.equal(merged.imports.three, '/three.js');
+  assert.equal(merged.scopes['/design-system/'].react, '/vendor/react.js');
   const nodes: any[] = [];
   const document = Object.assign(new EventTarget(), {
     createElement: () => ({ style: {}, setAttribute() {}, remove() { nodes.splice(nodes.indexOf(this), 1); } }),
