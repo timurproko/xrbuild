@@ -15,6 +15,8 @@ const ALIAS = 'default';
 export const CLOUDFLARE_DEFAULTS = {
   issuer: 'https://dash.cloudflare.com', apiBase: 'https://api.cloudflare.com/client/v4', gatewayBase: 'https://gateway.ai.cloudflare.com/v1',
   callbackPort: '53682', scope: 'offline_access account-settings.read aig.write aig.run secrets-store.write',
+  // Asked only when the person sets up the relay, so a wrong name here can never break the ordinary sign-in.
+  relayScope: 'workers-scripts.write account-api-tokens.write',
   // XR Build's own OAuth client, so nobody types a client id. Empty means this build has none and sign-in is unavailable.
   clientId: '',
 };
@@ -64,9 +66,10 @@ export function cloudflareStore({ credentials, fetch: fetchImpl, persist, endpoi
     return access.token;
   }
 
+  /** `body` is JSON, or a FormData sent as multipart (its content type, with the boundary, is the runtime's to set). */
   async function api(method, path, body) {
-    const token = await accessToken();
-    const response = await send(fetchImpl, `${setting('apiBase').replace(/\/+$/, '')}${path}`, { method, headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) }, [token]);
+    const token = await accessToken(), form = typeof FormData !== 'undefined' && body instanceof FormData;
+    const response = await send(fetchImpl, `${setting('apiBase').replace(/\/+$/, '')}${path}`, { method, headers: { authorization: `Bearer ${token}`, ...(form ? {} : { 'content-type': 'application/json' }) }, ...(body === undefined ? {} : { body: form ? body : JSON.stringify(body) }) }, [token]);
     const json = await response.json().catch(() => null);
     if (!response.ok || json?.success === false) {
       const reason = json?.errors?.[0]?.message ?? `${response.status}`;
@@ -94,9 +97,10 @@ export function cloudflareStore({ credentials, fetch: fetchImpl, persist, endpoi
     await persist.write({ ...facts, accountId, accountName, gatewayId, secretsStoreId });
   }
 
-  async function finishSignIn(code, verifier, redirectUri) {
+  async function finishSignIn(code, verifier, redirectUri, relayScopes) {
     await tokenRequest({ grant_type: 'authorization_code', code, redirect_uri: redirectUri, code_verifier: verifier });
     await provision();
+    await persist.write({ ...persist.read(), relayScopes });
     signedIn = true; problem = '';
   }
 
@@ -115,7 +119,8 @@ export function cloudflareStore({ credentials, fetch: fetchImpl, persist, endpoi
       return { state: 'signed-out', signInLabel: 'Sign in to Cloudflare', ...(problem ? { problem } : {}) };
     },
 
-    async signIn() {
+    /** `relayScopes`: also ask for what setting up the relay needs; the answer is remembered with the account. */
+    async signIn({ relayScopes = false } = {}) {
       if (!setting('clientId')) throw new CallError('Cloudflare sign-in is not set up in this version of XR Build.', 409);
       if (pending) return;
       const verifier = b64url(crypto.randomBytes(48)), state = b64url(crypto.randomBytes(16));
@@ -131,13 +136,13 @@ export function cloudflareStore({ credentials, fetch: fetchImpl, persist, endpoi
         const code = url.searchParams.get('code');
         if (!code) { const error = url.searchParams.get('error'); problem = error === 'access_denied' ? 'Cloudflare sign-in was cancelled.' : `Cloudflare did not complete the sign-in${error ? `: ${url.searchParams.get('error_description') ?? error}` : '.'}`.slice(0, 240); reply('Sign-in did not finish. You can close this tab.'); end(); return; }
         reply('Signed in. You can close this tab and return to XR Build.');
-        finishSignIn(code, verifier, redirectUri).then(() => true, error => { problem = `Cloudflare sign-in failed: ${redact(error.message, secretsToHide())}`.slice(0, 240); return false; })
+        finishSignIn(code, verifier, redirectUri, relayScopes).then(() => true, error => { problem = `Cloudflare sign-in failed: ${redact(error.message, secretsToHide())}`.slice(0, 240); return false; })
           // The sign-in is over (state is `ready`) before the hook runs, because the hook uses the store.
           .then(async ok => { end(); if (ok) await onSignedIn(); });
       });
       redirectUri = `http://127.0.0.1:${server.port}/callback`;
       const url = new URL(authorize);
-      for (const [key, value] of Object.entries({ response_type: 'code', client_id: setting('clientId'), redirect_uri: redirectUri, scope: setting('scope'), state, code_challenge: challenge, code_challenge_method: 'S256' })) url.searchParams.set(key, value);
+      for (const [key, value] of Object.entries({ response_type: 'code', client_id: setting('clientId'), redirect_uri: redirectUri, scope: relayScopes ? `${setting('scope')} ${setting('relayScope')}` : setting('scope'), state, code_challenge: challenge, code_challenge_method: 'S256' })) url.searchParams.set(key, value);
       problem = '';
       timer = setTimeout(() => { if (!done) { problem = 'Cloudflare sign-in timed out.'; end(); } }, timeoutMs);
       timer.unref?.();
@@ -149,6 +154,11 @@ export function cloudflareStore({ credentials, fetch: fetchImpl, persist, endpoi
       access = null; refreshToken = null; signedIn = false; problem = '';
       // Keys, secrets, provider configs and the gateway stay recorded and in the account: signing in again uses them.
     },
+    /** Authenticated calls for the relay's setup; a failed answer is a CallError with no token in it. */
+    request: api,
+    facts: () => persist.read(),
+    ready: () => ready(),
+    gatewayBase: () => `${setting('gatewayBase').replace(/\/+$/, '')}/${ready().accountId}/${ready().gatewayId}`,
     /** Whether the account holds a key (or a half-saved one) for this provider. */
     holds: providerId => !!persist.read().secrets?.[providerId],
     /** A usable key: the secret and its gateway config both exist; a half-saved record has no config and every call would fail. */

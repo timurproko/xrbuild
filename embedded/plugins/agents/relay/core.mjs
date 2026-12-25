@@ -1,0 +1,247 @@
+// The relay: what a packaged app's AI calls reach instead of a provider. It runs as one Durable Object in the person's
+// Cloudflare account (worker.mjs) and, for tests and development, as a local server over the same code (local.mjs).
+//   - A device registers with the public half of its pass, signed by that pass. It is approved or waits for Allow.
+//   - Every call is signed over method, path, app, device, time, nonce and body. The relay refuses stale and replayed
+//     calls, then checks the device, the app, the provider and model, and the app's limits, and only then adds the key
+//     (the gateway token, held by the Worker alone) and forwards. Only answers and token counts go back.
+// Prompts and answers pass through memory only; storage keeps names, states and counts.
+import { CallError } from '../src/http.mjs';
+import { providerAdapters } from '../src/providers/index.mjs';
+import { HEADERS, PLATFORMS, SKEW_MS, deviceIdOf, publicJwk, sha256Hex, signingString, verifySignature } from './protocol.mjs';
+
+export const NEW_DEVICES = ['automatic', 'wait'];
+export const DEFAULT_SETTINGS = { newDevices: 'automatic' };
+/** Abuse guards, not the person's limits: anyone holding a package can register a key, so unanswered requests are capped per app. */
+export const MAX_WAITING_PER_APP = 20;
+export const MAX_DEVICES_PER_APP = 500;
+const BODY_MAX = 12 * 1024 * 1024;
+const MINUTE = 60_000;
+const CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+const IMAGE_SIZES = ['1024x1024', '1536x1024', '1024x1536'];
+const APP_ID = /^[a-z0-9][a-z0-9-]{0,62}$/;
+const encoder = new TextEncoder();
+
+class Refusal extends Error { constructor(message, status, extra = {}) { super(message); this.status = status; this.extra = extra; } }
+
+const CORS = { 'access-control-allow-origin': '*', 'access-control-allow-methods': 'GET, POST, PUT, OPTIONS', 'access-control-allow-headers': `content-type, authorization, ${Object.values(HEADERS).join(', ')}`, 'access-control-max-age': '600' };
+const reply = (status, body, headers = {}) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', ...CORS, ...headers } });
+const monthOf = now => new Date(now).toISOString().slice(0, 7);
+const clean = (text, max) => String(text ?? '').replace(/[\x00-\x1f\x7f]/g, ' ').trim().slice(0, max);
+const same = async (a, b) => (await sha256Hex(encoder.encode(a))) === (await sha256Hex(encoder.encode(b)));
+
+function newCode() {
+  const bytes = crypto.getRandomValues(new Uint8Array(4));
+  return [...bytes].map(byte => CODE_ALPHABET[byte % CODE_ALPHABET.length]).join('');
+}
+
+/**
+ * `storage`: get(key), put(key, value), delete(key), list({ prefix, end, limit }) -> Map, like a Durable Object's storage.
+ * `env`: { ADMIN_TOKEN, GATEWAY_BASE, GATEWAY_TOKEN }. `fetch` and `now` are test seams.
+ */
+export function createRelay({ storage, env, fetch: fetchImpl = globalThis.fetch, now = Date.now }) {
+  const readSettings = async () => ({ ...DEFAULT_SETTINGS, ...(await storage.get('settings') ?? {}) });
+
+  async function pruneNonces() {
+    const stale = await storage.list({ prefix: 'nt:', end: `nt:${String(now() - SKEW_MS - 1000).padStart(15, '0')}`, limit: 100 });
+    for (const [key, value] of stale) { await storage.delete(key); await storage.delete(value); }
+  }
+
+  /** The one place a call is authenticated. Returns the device. Everything after the nonce check is atomic with it: no await on the network sits between the check and the write. */
+  async function authenticate(request, bodyBytes, path, deviceHeader) {
+    const app = request.headers.get(HEADERS.app) ?? '', time = Number(request.headers.get(HEADERS.time)), nonce = request.headers.get(HEADERS.nonce) ?? '';
+    const signature = request.headers.get(HEADERS.signature) ?? '';
+    if (!APP_ID.test(app) || !Number.isFinite(time) || !/^[A-Za-z0-9_-]{16,64}$/.test(nonce) || !signature) throw new Refusal('The call is missing its signature.', 401);
+    if (Math.abs(now() - time) > SKEW_MS) throw new Refusal('The call is too old or too new. Check this device\'s clock.', 401, { code: 'stale' });
+    const device = deviceHeader.id;
+    const text = await signingString({ method: request.method, path, app, device, time, nonce, body: bodyBytes });
+    if (!await verifySignature(deviceHeader.jwk, signature, text)) throw new Refusal('The signature does not match.', 401, { code: 'signature' });
+    const seen = `nn:${device}:${nonce}`;
+    if (await storage.get(seen) !== undefined) throw new Refusal('This call was already received.', 401, { code: 'replay' });
+    const marker = `nt:${String(time).padStart(15, '0')}:${device}:${nonce}`;
+    await storage.put(seen, marker); await storage.put(marker, seen);
+    await pruneNonces();
+    return { app };
+  }
+
+  async function readBody(request) {
+    const bytes = new Uint8Array(await request.arrayBuffer());
+    if (bytes.length > BODY_MAX) throw new Refusal('The request is too large.', 413);
+    return bytes;
+  }
+  const parseJson = bytes => { try { const value = JSON.parse(new TextDecoder().decode(bytes)); if (value && typeof value === 'object' && !Array.isArray(value)) return value; } catch { /* below */ } throw new Refusal('The request is not valid JSON.', 400); };
+
+  // ---- registration ----
+  async function register(request) {
+    const bytes = await readBody(request), body = parseJson(bytes);
+    const jwk = publicJwk(body.key);
+    if (!jwk) throw new Refusal('The pass key is not a P-256 public key.', 400);
+    const id = await deviceIdOf(jwk);
+    if (request.headers.get(HEADERS.device) !== id) throw new Refusal('The device id does not match its key.', 401);
+    const { app } = await authenticate(request, bytes, '/v1/register', { id, jwk });
+    if (body.app !== app) throw new Refusal('The app id differs from the signed one.', 400);
+    const config = await storage.get(`app:${app}`);
+    if (!config?.enabled) throw new Refusal('This app has no AI set up.', 403);
+    const platform = PLATFORMS.includes(body.platform) ? body.platform : null;
+    if (!platform) throw new Refusal('Unknown platform.', 400);
+    const known = await storage.get(`dev:${id}`);
+    if (known) return reply(200, publicDevice(known, true));
+    const devices = [...(await storage.list({ prefix: `dev:` })).values()].filter(device => device.app === app);
+    if (devices.length >= MAX_DEVICES_PER_APP) throw new Refusal('This app has too many devices. Revoke some in Settings > Agents.', 429);
+    const settings = await readSettings();
+    // A published page can be opened by anyone, so it always waits; an installed app follows the person's setting.
+    const approved = platform !== 'page' && settings.newDevices === 'automatic';
+    if (!approved && devices.filter(device => device.state === 'waiting').length >= MAX_WAITING_PER_APP) throw new Refusal('Too many devices are waiting. Answer them in Settings > Agents.', 429);
+    const device = { id, app, name: clean(body.name, 80) || 'Unnamed device', platform, jwk, state: approved ? 'approved' : 'waiting', ...(approved ? {} : { code: newCode() }), createdAt: now(), lastCallAt: null };
+    await storage.put(`dev:${id}`, device);
+    return reply(200, publicDevice(device, true));
+  }
+  const publicDevice = (device, withCode = false) => ({ id: device.id, app: device.app, name: device.name, platform: device.platform, state: device.state, createdAt: device.createdAt, lastCallAt: device.lastCallAt, ...(withCode && device.state === 'waiting' ? { code: device.code } : {}) });
+
+  // ---- calls ----
+  async function loadDevice(request) {
+    const id = request.headers.get(HEADERS.device) ?? '';
+    const device = /^[0-9a-f]{32}$/.test(id) ? await storage.get(`dev:${id}`) : null;
+    if (!device) throw new Refusal('This device is not registered.', 401, { code: 'unregistered' });
+    return device;
+  }
+
+  async function call(request) {
+    const device = await loadDevice(request), bytes = await readBody(request);
+    const { app } = await authenticate(request, bytes, '/v1/ai', device);
+    if (app !== device.app) throw new Refusal('This device belongs to another app.', 403);
+    const body = parseJson(bytes);
+    if (device.state === 'revoked' || device.state === 'denied') throw new Refusal('This device was turned off in Settings > Agents.', 403, { state: device.state });
+    if (device.state === 'waiting') {
+      if (body.op === 'available') return reply(200, { available: false, state: 'waiting', code: device.code, reason: `This device is waiting for approval in Settings > Agents (code ${device.code}).`, images: false });
+      throw new Refusal('This device is waiting for approval in Settings > Agents.', 403, { state: 'waiting', code: device.code });
+    }
+    const config = await storage.get(`app:${app}`);
+    if (!config?.enabled) {
+      if (body.op === 'available') return reply(200, { available: false, state: 'approved', reason: 'AI is off for this app.', images: false });
+      throw new Refusal('AI is off for this app.', 403);
+    }
+    const adapter = providerAdapters.get(config.provider);
+    if (!adapter) throw new Refusal('The app\'s provider is not available.', 409);
+    device.lastCallAt = now();
+    await storage.put(`dev:${device.id}`, device);
+    if (body.op === 'available') return reply(200, { available: true, state: 'approved', provider: config.provider, model: config.model, images: !!config.canImage });
+    if (body.op !== 'chat' && body.op !== 'image') throw new Refusal('Unknown AI operation.', 400);
+    if (body.provider !== undefined && body.provider !== config.provider) throw new Refusal('This app may not use that provider.', 403);
+    const chat = body.op === 'chat';
+    const model = chat ? config.model : config.imageModel || adapter.defaultImageModel;
+    if (body.model !== undefined && body.model !== model) throw new Refusal('This app may not use that model.', 403);
+    if (!model) throw new Refusal(chat ? 'No model is set for this app.' : 'No image model is set for this app.', 409);
+    if (!chat && !config.canImage) throw new Refusal('The app\'s provider makes no images.', 409);
+    const input = chat ? chatInput(body, config) : imageInput(body);
+    await admit(device, config);
+    const route = { baseUrl: `${String(env.GATEWAY_BASE).replace(/\/+$/, '')}/${adapter.gatewayPath}`, headers: { 'cf-aig-authorization': `Bearer ${env.GATEWAY_TOKEN}` } };
+    const options = { fetch: fetchImpl, signal: request.signal };
+    const finish = async usage => { await addUsage(device, app, usage); };
+    try {
+      if (!chat) { const result = await adapter.image(route, {}, { ...input, model }, options); await finish(result.usage); return reply(200, result); }
+      if (body.stream !== true) { const result = await adapter.chat(route, {}, { ...input, model }, options); await finish(result.usage); return reply(200, result); }
+      const lines = new TransformStream(), writer = lines.writable.getWriter();
+      const write = value => writer.write(encoder.encode(`${JSON.stringify(value)}\n`));
+      (async () => {
+        try {
+          const result = await adapter.chat(route, {}, { ...input, model }, { ...options, onText: text => { void write({ text }); } });
+          await finish(result.usage); await write({ done: true, result });
+        } catch (error) { const failure = failureOf(error); await write({ error: failure.message, status: failure.status }); }
+        finally { await writer.close().catch(() => {}); }
+      })();
+      return new Response(lines.readable, { status: 200, headers: { 'content-type': 'application/x-ndjson; charset=utf-8', 'cache-control': 'no-store', ...CORS } });
+    } catch (error) { const failure = failureOf(error); throw new Refusal(failure.message, failure.status); }
+  }
+
+  const failureOf = error => error instanceof Refusal || error instanceof CallError ? { message: error.message, status: error.status } : { message: 'The AI call failed.', status: 502 };
+
+  function chatInput(body, config) {
+    const messages = body.messages;
+    if (!Array.isArray(messages) || !messages.length || messages.length > 64) throw new Refusal('Send 1 to 64 messages.', 400);
+    for (const message of messages) if (!message || !['user', 'assistant'].includes(message.role) || !(typeof message.content === 'string' || Array.isArray(message.content))) throw new Refusal('A message is not valid.', 400);
+    if (body.system !== undefined && (typeof body.system !== 'string' || body.system.length > 40_000)) throw new Refusal('The system text is invalid.', 400);
+    const schema = body.jsonSchema;
+    if (schema !== undefined && (!schema || typeof schema.name !== 'string' || !/^[\w-]{1,64}$/.test(schema.name) || !schema.schema || typeof schema.schema !== 'object')) throw new Refusal('The JSON schema is invalid.', 400);
+    if (body.maxTokens !== undefined && !(Number.isInteger(body.maxTokens) && body.maxTokens > 0)) throw new Refusal('maxTokens must be a positive whole number.', 400);
+    return { system: body.system, messages, jsonSchema: schema, maxTokens: Math.min(body.maxTokens ?? config.maxTokens, config.maxTokens) };
+  }
+  function imageInput(body) {
+    if (typeof body.prompt !== 'string' || !body.prompt || body.prompt.length > 8000) throw new Refusal('Describe the image in 1 to 8000 characters.', 400);
+    if (body.size !== undefined && !IMAGE_SIZES.includes(body.size)) throw new Refusal('The image size is not offered.', 400);
+    return { prompt: body.prompt, size: body.size };
+  }
+
+  /** Calls per minute for this device, from the app's own setting. A refused call is not counted. */
+  async function admit(device, config) {
+    const at = now(), recent = ((await storage.get(`rate:${device.id}`)) ?? []).filter(time => at - time < MINUTE);
+    if (recent.length >= config.callsPerMinute) throw new Refusal(`This app may make ${config.callsPerMinute} AI call${config.callsPerMinute === 1 ? '' : 's'} per minute on a device. Try again shortly.`, 429);
+    recent.push(at);
+    await storage.put(`rate:${device.id}`, recent);
+  }
+  async function addUsage(device, app, usage) {
+    const total = (usage?.inputTokens ?? 0) + (usage?.outputTokens ?? 0), key = `use:${monthOf(now())}:${device.id}`;
+    await storage.put(key, ((await storage.get(key)) ?? 0) + total);
+  }
+
+  // ---- administration (the panel only; the admin token is a Worker secret) ----
+  async function admin(request, url) {
+    const given = (request.headers.get('authorization') ?? '').replace(/^Bearer /, '');
+    if (!given || !env.ADMIN_TOKEN || !await same(given, env.ADMIN_TOKEN)) throw new Refusal('Not allowed.', 401);
+    const path = url.pathname.replace(/^\/admin/, '');
+    if (request.method === 'GET' && path === '/state') return reply(200, await adminState());
+    if (request.method === 'PUT' && path === '/settings') {
+      const body = parseJson(await readBody(request));
+      if (!NEW_DEVICES.includes(body.newDevices)) throw new Refusal('newDevices must be automatic or wait.', 400);
+      await storage.put('settings', { ...(await readSettings()), newDevices: body.newDevices });
+      return reply(200, await adminState());
+    }
+    let match = /^\/apps\/([a-z0-9-]+)$/.exec(path);
+    if (request.method === 'PUT' && match) {
+      if (!APP_ID.test(match[1])) throw new Refusal('The app id is not valid.', 400);
+      await storage.put(`app:${match[1]}`, appConfig(parseJson(await readBody(request))));
+      return reply(200, await adminState());
+    }
+    match = /^\/devices\/([0-9a-f]{32})\/(allow|deny|revoke)$/.exec(path);
+    if (request.method === 'POST' && match) {
+      const device = await storage.get(`dev:${match[1]}`);
+      if (!device) throw new Refusal('That device is not known.', 404);
+      const [, , action] = match;
+      device.state = action === 'allow' ? 'approved' : action === 'deny' ? 'denied' : 'revoked';
+      delete device.code;
+      await storage.put(`dev:${device.id}`, device);
+      return reply(200, await adminState());
+    }
+    throw new Refusal('Unknown request.', 404);
+  }
+  function appConfig(body) {
+    const adapter = providerAdapters.get(body.provider);
+    const whole = (value, min, max) => Number.isInteger(value) && value >= min && value <= max;
+    if (typeof body.enabled !== 'boolean') throw new Refusal('enabled must be true or false.', 400);
+    if (!adapter) throw new Refusal('Unknown provider.', 400);
+    if (typeof body.model !== 'string' || body.model.length > 200 || typeof (body.imageModel ?? '') !== 'string') throw new Refusal('The model is not valid.', 400);
+    if (!whole(body.maxTokens, 1, 32768) || !whole(body.callsPerMinute, 1, 600)) throw new Refusal('The limits are not valid.', 400);
+    return { enabled: body.enabled, provider: adapter.id, model: body.model, imageModel: body.imageModel ?? '', canImage: !!adapter.canImage, maxTokens: body.maxTokens, callsPerMinute: body.callsPerMinute };
+  }
+  async function adminState() {
+    const month = monthOf(now()), usage = await storage.list({ prefix: `use:${month}:` });
+    const devices = [...(await storage.list({ prefix: 'dev:' })).values()].map(device => ({ ...publicDevice(device, true), tokensMonth: usage.get(`use:${month}:${device.id}`) ?? 0 }));
+    devices.sort((a, b) => b.createdAt - a.createdAt);
+    const apps = Object.fromEntries([...(await storage.list({ prefix: 'app:' }))].map(([key, value]) => [key.slice(4), value]));
+    return { settings: await readSettings(), apps, devices };
+  }
+
+  async function handle(request) {
+    if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: CORS });
+    const url = new URL(request.url);
+    try {
+      if (url.pathname.startsWith('/admin/')) return await admin(request, url);
+      if (request.method === 'POST' && url.pathname === '/v1/register') return await register(request);
+      if (request.method === 'POST' && url.pathname === '/v1/ai') return await call(request);
+      throw new Refusal('Unknown request.', 404);
+    } catch (error) {
+      if (error instanceof Refusal) return reply(error.status, { error: error.message, ...error.extra });
+      return reply(500, { error: 'The relay failed.' });
+    }
+  }
+  return { handle };
+}

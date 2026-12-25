@@ -522,6 +522,9 @@ dialog.ask .log { max-height: 200px; }
 .agents-status > .state { flex: none; }
 .agents-buttons { display: flex; gap: var(--xrb-space-8); flex-wrap: wrap; }
 .agents-fields { min-width: 0; }
+.agents-devices { display: grid; gap: var(--xrb-space-8); margin: 0; padding: 0; list-style: none; }
+.agents-device { display: flex; align-items: center; gap: var(--xrb-space-8) var(--xrb-space-12); flex-wrap: wrap; padding: var(--xrb-space-8) 0; border-top: 1px solid var(--xrb-border-default); }
+.agents-device > .settings-account-text { flex: 1 1 14rem; min-width: 0; }
 .agents-key-dialog { width: min(520px, calc(100vw - 32px)); }
 .agents-key-form { display: grid; gap: var(--xrb-space-stack); }
 .agents-key-input { display: flex; gap: var(--xrb-space-8); align-items: center; }

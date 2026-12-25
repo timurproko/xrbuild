@@ -144,6 +144,8 @@ export interface PackagerBuildOptions {
   appSettings?: import('@app/runtime').AppSettingValues;
   /** The app's close X (Debug > Close button), stamped into its page as `__APP_SHELL__`; absent: the app's own option. */
   closeButton?: boolean;
+  /** The relay address and app id stamped into the page as `__APP_AI__`, so the app can use AI with no key; absent: no AI. */
+  ai?: import('@app/runtime').AppAiConfig;
   /** A headset build's resolved controller mapping, stamped into its page; absent on other targets. */
   controllerMapping?: import('./controller-mapping-document.ts').StampedControllerMapping;
   /** Checked extra input snapshot for hosted debug overlays; omitted for None and WebXR. */

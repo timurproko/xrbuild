@@ -69,7 +69,11 @@ export interface ProviderState {
   values?: Record<string, string>;
 }
 
-export interface AgentsState { version: 1; storage: KeyStorageState; catalog: ProviderCatalogEntry[]; providers: ProviderState[] }
+export type RelayStateName = 'waiting-storage' | 'needs-cloudflare' | 'not-set-up' | 'unreachable' | 'ready';
+export interface RelayDevice { id: string; app: string; name: string; platform: string; state: 'approved' | 'waiting' | 'denied' | 'revoked'; createdAt: number; lastCallAt?: number; tokensMonth: number; /** The 4-character code a waiting device shows, so the person can match it. */ code?: string }
+/** The relay that lets packaged apps use AI with no key in the package. `fields` are every value it follows, each with what it does. */
+export interface RelayView { state: RelayStateName; problem?: string; address?: string; price: string; /** Whether the Cloudflare sign-in already holds the extra permissions setting up the relay needs. */ permissions: boolean; fields: AgentsFieldDecl[]; values?: Record<string, string>; devices?: RelayDevice[] }
+export interface AgentsState { version: 1; storage: KeyStorageState; catalog: ProviderCatalogEntry[]; providers: ProviderState[]; relay?: RelayView }
 
 /**
  * GET  state
@@ -78,9 +82,11 @@ export interface AgentsState { version: 1; storage: KeyStorageState; catalog: Pr
  * POST key/test {id, key?}  - tests the typed key, or the saved one when `key` is absent
  * POST key/save {id, key}   - tests first; saves only when the provider accepts it, otherwise the old key stays
  * POST key/remove {id}
+ * POST relay/authorize {}  - signs in again to Cloudflare with the extra permissions the relay needs
+ * POST relay/setup {consent: true}   POST relay/remove {}   POST relay/settings {values}   POST relay/device {id, action: allow|deny|revoke}
  * Each answers the new AgentsState, plus `result` for the key operations.
  */
-export const AGENTS_ACTIONS = ['state', 'storage/select', 'storage/sign-in', 'storage/sign-out', 'storage/update', 'provider/add', 'provider/remove', 'provider/update', 'key/test', 'key/save', 'key/remove'] as const;
+export const AGENTS_ACTIONS = ['state', 'storage/select', 'storage/sign-in', 'storage/sign-out', 'storage/update', 'provider/add', 'provider/remove', 'provider/update', 'key/test', 'key/save', 'key/remove', 'relay/authorize', 'relay/setup', 'relay/remove', 'relay/settings', 'relay/device'] as const;
 export interface KeyResult { ok: boolean; problem?: string; models?: string[]; status?: number }
 export type AgentsAnswer = AgentsState & { result?: KeyResult };
 
@@ -112,7 +118,11 @@ export interface AgentsServiceV1 {
   /** `onText` receives answer text as it streams; the promise resolves with the whole answer. Rejects with AgentsCallError. */
   chat(call: AiChatCall, options: { signal: AbortSignal; onText?: (text: string) => void }): Promise<AiChatResult>;
   image(call: AiImageCall, options: { signal: AbortSignal }): Promise<AiImageResult>;
+  /** The relay of packaged apps; absent in a plugin without one. */
+  relay?: { address(): string | null; syncApp(appId: string, config: RelayAppConfig): Promise<void> };
 }
+/** What the relay lets one app do; the model is concrete, so the relay never guesses a default. */
+export interface RelayAppConfig { enabled: boolean; provider: string; model: string; imageModel: string; maxTokens: number; callsPerMinute: number }
 
 /** A refused or failed call; `message` is safe to show (it never holds a key or a prompt). */
 export class AgentsCallError extends Error {

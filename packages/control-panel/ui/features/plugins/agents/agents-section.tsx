@@ -6,7 +6,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNo
 import { Badge, Button, CollapseButton, Field, Help, IconButton, Select, SelectField, Switch } from '../../../design-system/components/index.ts';
 import { PropertyField, type Property } from '../../../design-system/composites/index.ts';
 import { confirmPanelAction } from '../../console/panel-extension-confirm.js';
-import type { AgentsAnswer, AgentsFieldDecl, AgentsState, KeyResult, ProviderCatalogEntry, ProviderState } from '../../../../src/agents-contract.ts';
+import type { AgentsAnswer, AgentsFieldDecl, AgentsState, KeyResult, ProviderCatalogEntry, ProviderState, RelayDevice } from '../../../../src/agents-contract.ts';
 import { agentsRequest } from './agents-api.ts';
 import { KeyDialog } from './key-dialog.tsx';
 
@@ -114,6 +114,67 @@ function ProviderCard({ provider, catalog, state, busy, collapsed, onToggle, run
   );
 }
 
+const sinceText = (at?: number) => at ? new Date(at).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }) : 'Never';
+
+function DeviceRow({ device, busy, act }: { device: RelayDevice; busy: boolean; act(action: 'allow' | 'deny' | 'revoke'): void }) {
+  const tone = device.state === 'approved' ? 'ok' : device.state === 'waiting' ? 'warn' : 'err';
+  return (
+    <li className="agents-device" data-agents-device={device.id} data-device-state={device.state}>
+      <span className="settings-account-text"><strong>{device.name}</strong>
+        <span className="xrb-help">{device.app} · {device.platform} · last call {sinceText(device.lastCallAt)} · {device.tokensMonth.toLocaleString()} tokens this month{device.code ? <> · code <strong data-agents-code="">{device.code}</strong></> : null}</span></span>
+      <Badge tone={tone}>{device.state === 'approved' ? 'Allowed' : device.state === 'waiting' ? 'Waiting' : device.state === 'denied' ? 'Denied' : 'Revoked'}</Badge>
+      <span className="agents-buttons">
+        {device.state === 'waiting' ? <><Button disabled={busy} onClick={() => act('allow')}>Allow</Button><Button disabled={busy} onClick={() => act('deny')}>Deny</Button></> : null}
+        {device.state === 'approved' ? <Button disabled={busy} onClick={() => act('revoke')}>Revoke</Button> : null}
+        {device.state === 'denied' || device.state === 'revoked' ? <Button disabled={busy} onClick={() => act('allow')}>Allow</Button> : null}
+      </span>
+    </li>
+  );
+}
+
+/** Packaged apps and published pages reach AI through the person's own relay; every value it follows is listed here with what it does. */
+function RelayCard({ state, busy, run }: { state: AgentsState; busy: string | null; run(action: string, body: unknown, label: string): Promise<AgentsAnswer | undefined> }) {
+  const relay = state.relay;
+  if (!relay) return null;
+  const price = relay.price;
+  const tone = relay.state === 'ready' ? 'ok' : relay.state === 'unreachable' ? 'err' : 'warn';
+  const badge = { ready: 'Ready', unreachable: 'Not answering', 'not-set-up': 'Not set up', 'needs-cloudflare': 'Waiting', 'waiting-storage': 'Waiting' }[relay.state];
+  async function setUp() {
+    const ok = await confirmPanelAction(document, { title: 'Set up the relay in your Cloudflare account?',
+      message: `This adds a small Worker to your Cloudflare account, so apps you package can use AI without a key inside them. ${price}`, ok: 'Set up relay', cancel: 'Not now' });
+    if (ok) await run('relay/setup', { consent: true }, 'relay/setup');
+  }
+  async function remove() {
+    const ok = await confirmPanelAction(document, { title: 'Remove the relay?', message: 'The Worker and its gateway token are deleted from your Cloudflare account. Packages already built stop getting AI answers.', ok: 'Remove relay', danger: true });
+    if (ok) await run('relay/remove', {}, 'relay/remove');
+  }
+  const act = (id: string) => (action: 'allow' | 'deny' | 'revoke') => void run('relay/device', { id, action }, `relay/device:${id}`);
+  return (
+    <section className="agents-layer" data-agents-relay={relay.state}>
+      <div className="agents-layer-header"><strong>Relay in your Cloudflare account</strong><span className="spacer" /><Badge tone={tone}>{badge}</Badge></div>
+      <div className="agents-layer-body">
+        <p className="xrb-help">Station, desktop and headset apps, and published pages, use AI through a relay in your Cloudflare account. No key is inside any package. {relay.price}</p>
+        {relay.problem ? <p className="xrb-help" data-agents-relay-problem="">{relay.problem}</p> : null}
+        {relay.address ? <p className="xrb-help">Relay address: <code data-agents-relay-address="">{relay.address}</code></p> : null}
+        {relay.state === 'not-set-up'
+          ? <div className="settings-account-row"><span className="xrb-help">{relay.permissions ? 'Cloudflare is signed in with the permissions the relay needs.' : 'Setting up needs a few more Cloudflare permissions, asked once in your browser.'}</span>
+            {relay.permissions
+              ? <Button variant="primary" disabled={busy === 'relay/setup'} onClick={() => void setUp()}>Set up relay</Button>
+              : <Button variant="primary" disabled={busy === 'relay/authorize'} onClick={() => void run('relay/authorize', {}, 'relay/authorize')}>Allow relay permissions</Button>}</div>
+          : null}
+        {relay.state === 'ready' || relay.state === 'unreachable' ? <div className="settings-account-row"><span className="xrb-help">Removing deletes the Worker from your account.</span><Button disabled={busy === 'relay/remove'} onClick={() => void remove()}>Remove relay</Button></div> : null}
+        {relay.state === 'ready' ? <>
+          <Fields fields={relay.fields} values={relay.values ?? {}} disabled={busy === 'relay/settings'} onCommit={values => void run('relay/settings', { values }, 'relay/settings')} />
+          <h4 className="label">Devices</h4>
+          {relay.devices?.length
+            ? <ul className="agents-devices">{relay.devices.map(device => <DeviceRow key={device.id} device={device} busy={busy === `relay/device:${device.id}`} act={act(device.id)} />)}</ul>
+            : <p className="xrb-help" data-agents-no-devices="">No device has opened a packaged app yet.</p>}
+        </> : null}
+      </div>
+    </section>
+  );
+}
+
 type Run = (action: string, body: unknown, label: string) => Promise<AgentsAnswer | undefined>;
 
 /**
@@ -184,6 +245,13 @@ export function AgentsSection({ owner, enabled }: { owner: string; enabled: bool
     if (signingIn && signInUrl && opened.current !== signInUrl) { opened.current = signInUrl; window.open(signInUrl, '_blank', 'noopener,noreferrer'); }
     if (!signingIn) opened.current = '';
   }, [signingIn, signInUrl]);
+  // A new device shows up (waiting or allowed) without a reload while the relay is ready.
+  const relayReady = state?.relay?.state === 'ready';
+  useEffect(() => {
+    if (!relayReady) return;
+    const timer = setInterval(() => { agentsRequest(owner, 'state', 'GET', undefined, signal.current.signal).then(accept, () => {}); }, 5000);
+    return () => clearInterval(timer);
+  }, [relayReady, owner, accept]);
   const moving = !!state?.storage.moving;
   useEffect(() => {
     if (!signingIn && !moving) return;
@@ -220,6 +288,8 @@ export function AgentsSection({ owner, enabled }: { owner: string; enabled: bool
       <h3 className="label agents-group-title">Key storage</h3>
       <StorageFields state={state} busy={busy} run={run} choose={id => void chooseStorage(id)} />
       {state?.storage.notice ? <p className="xrb-help" data-agents-notice="">{state.storage.notice}</p> : null}
+      {state ? <><h3 className="label agents-group-title">Packaged apps</h3>
+        <RelayCard state={state} busy={busy} run={run} /></> : null}
       <h3 className="label agents-group-title">Providers</h3>
       <div className="settings-card-fields agents-fields">
         <Select name="agents-add" value="" options={catalog.map(entry => entry.id)} labels={Object.fromEntries(catalog.map(entry => [entry.id, entry.label]))}
