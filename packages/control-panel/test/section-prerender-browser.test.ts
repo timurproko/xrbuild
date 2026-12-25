@@ -93,11 +93,15 @@ test('from Hands, a hidden Apps page holds its stream and writes until shown, an
     assert.deepEqual(hidden.filter(request => !['GET', 'HEAD'].includes(request.method)), [], 'no write while hidden');
     assert.deepEqual(hidden.filter(request => request.path === '/api/events'), [], 'no event stream while hidden');
     assert.equal(hiddenDocuments(seen).filter(page => page === '/').length, 1, 'the Hands page posts its session status every second, which does not load Apps again');
+    // A line sent while Apps waits hidden is a quiet write: Apps is not loaded again, so the shown page must read it itself.
+    await evaluate(`fetch('/api/activity', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ source: 'hands', level: 'info', text: 'sent while hidden 7731' }) })`);
     const mark = seen.length;
     await evaluate(`document.querySelector('[data-navigation="projects"]').click()`);
     await until('the hidden Apps page shown', async () => await evaluate(`location.pathname === '/' && performance.getEntriesByType('navigation')[0].activationStart > 0`));
     assert.equal(await evaluate(`!document.body.hasAttribute('data-page-shell-pending') && (document.querySelector('[data-page-loading]')?.hidden ?? true)`), true, 'the page shows drawn, with no Loading card');
     await until('the shown page opened its stream', () => seen.slice(mark).some(request => !request.hidden && request.path === '/api/events'));
+    await until('the shown page lists the line sent while it was hidden', async () => await evaluate(`document.querySelector('#activity-log').textContent.includes('sent while hidden 7731')`));
+    assert.equal(await evaluate(`document.querySelector('#activity-log').textContent.split('sent while hidden 7731').length - 1`), 1, 'listed once');
   }, { tab: true });
 });
 

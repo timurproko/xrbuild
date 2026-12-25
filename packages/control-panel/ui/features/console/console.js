@@ -596,7 +596,8 @@ export function mountConsole(doc = document, { barView = null, origin = location
   void pageReady.then(() => whenShown(doc)).then(() => {
     if (disposed) return;
     connect();
-    if (loadedHidden) void refreshData().catch(() => {});
+    // After the first reads settle: a read-again beside them would add the server's run log to the page twice.
+    if (loadedHidden) void Promise.allSettled([jobsReady, runReady, activityReady]).then(() => { if (!disposed) return refreshData().catch(() => {}); });
   });
 
   // ---- start ------------------------------------------------------------------------------------------------------
