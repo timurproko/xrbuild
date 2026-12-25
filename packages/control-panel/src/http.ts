@@ -116,12 +116,12 @@ export function resolveServedFile(root: string, urlPath: string): { file: string
 }
 
 /** Serves `urlPath` (already stripped of its prefix, still percent-encoded) from `root`. */
-export function serveStatic(res: ServerResponse, root: string, urlPath: string): void {
+export function serveStatic(res: ServerResponse, root: string, urlPath: string, cacheControl = 'no-store'): void {
   const { file, stat } = resolveServedFile(root, urlPath);
   res.writeHead(200, {
     'content-type': MIME[path.extname(file).toLowerCase()] ?? 'application/octet-stream',
     'content-length': stat.size,
-    'cache-control': 'no-store',
+    'cache-control': cacheControl,
   });
   fs.createReadStream(file).pipe(res);
 }

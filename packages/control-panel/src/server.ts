@@ -3,6 +3,7 @@
 // projects in the user's workspace (projects/<section>/<project>): settings, web and package builds, runs on the
 // display, live status and debug views. Start: start.vbs (no console) or `pnpm panel`.
 import { uiRevision } from './ui-revision.ts';
+import { IMMUTABLE_CACHE, revisionRoute, revisionedDocument } from './ui-revision-path.ts';
 import { frontSupervisor, handleFrontLifetime, hiddenNodeInvocation } from './panel-front-lifecycle.ts';
 export { silentRestartInvocation } from './panel-front-lifecycle.ts';
 import { pluginEnvironment } from './plugin-api-location.ts';
@@ -19,7 +20,7 @@ import { defaultIcon } from '@xr-build/app-icon';
 import { DEFAULT_PORT, log, openLog, panelPort, PANEL_DIR, projectsDir, projectsFromArgs, REPO, shortcutWorkspace, WORKSPACE, workspaceDir, workspaceSelection } from './env.ts';
 import { retireOldRunPresets } from './portable-run-store.ts';
 import { isUiModule, serveUiModule, serveVendorModule } from './ui-modules.ts';
-import { type AssetWatcher, checkRequest, EventHub, HttpError, readBody, readJson, sendJson, serveStatic, watchAssets } from './http.ts';
+import { type AssetWatcher, checkRequest, EventHub, HttpError, readBody, readJson, resolveServedFile, sendJson, serveStatic, watchAssets } from './http.ts';
 import {
   ARCHIVE,
   defaultEntry,
@@ -406,6 +407,45 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
   const debugTools = panel.debugTools;
   let overlayRevision = 0;
   let liveDebugOverlay: { projectId: string; channelUrl: string; startedMs: number | null; pid: number | null; layoutIds: string[]; revision: number; config: Awaited<ReturnType<typeof debugTools.resolve>> | null } | null = null;
+  type RunBinding = { projectId: string; channelUrl: string; startedMs: number | null; pid?: number | null };
+  const runStillMatches = (binding: RunBinding) => {
+    const run = panel.runner.state();
+    return run.phase === 'running' && run.projectId === binding.projectId && run.channelUrl === binding.channelUrl && run.startedMs === binding.startedMs && (binding.pid === undefined || run.pid === binding.pid);
+  };
+  /**
+   * The overlay the saved presets give the running app: the presets the run shows (the panel's live choice for it, else the
+   * ones it started with), composed as a launch composes them. Null with no run or no preset shown, as for a run started with
+   * the overlay off. `config` is undefined when they cannot be composed, such as past the 64-card limit; reading never throws.
+   */
+  async function runOverlayFromLibrary(origin: string) {
+    const run = panel.runner.state();
+    if (run.phase !== 'running' || !run.projectId || !run.channelUrl) return null;
+    const layoutIds = liveDebugOverlay && runStillMatches(liveDebugOverlay) ? liveDebugOverlay.layoutIds : run.debugLayoutIds ?? [];
+    if (!layoutIds.length) return null;
+    const binding = { projectId: run.projectId, channelUrl: run.channelUrl, startedMs: run.startedMs, pid: run.pid };
+    try { return { binding, layoutIds, config: await debugTools.composed(layoutIds, origin) }; }
+    catch (error) { return { binding, layoutIds, config: undefined, problem: (error as Error).message }; }
+  }
+  // A composed preset carries the shared overlay options, which reach a run on their own and redraw it in place
+  // (sharedOptions). Comparing without them keeps an Overlay tab change from remounting the run's cards.
+  const overlayCards = (config: Awaited<ReturnType<typeof debugTools.resolve>> | null) => JSON.stringify(config && { ...config, preset: { ...config.preset, overlay: undefined } });
+  /**
+   * After a Debug library write: when the presets a running app shows now compose to other cards than it was last given, the
+   * run takes them with a new live revision, as the next run would show them. Other writes (another preset, the board's
+   * unsaved Custom values, only the overlay options) leave it alone; presets that no longer compose leave it as it was.
+   * `before`, read before the write, stands for what a run still showing its launch overlay was given.
+   */
+  async function followSavedPresets(before: Awaited<ReturnType<typeof runOverlayFromLibrary>>, origin: string) {
+    const after = await runOverlayFromLibrary(origin);
+    if (!after || !runStillMatches(after.binding)) return;
+    if (after.config === undefined) { log(`[debug] The running app keeps its overlay: ${after.problem}`); return; }
+    const given = liveDebugOverlay && runStillMatches(liveDebugOverlay) ? overlayCards(liveDebugOverlay.config)
+      : before && before.config !== undefined && JSON.stringify(before.binding) === JSON.stringify(after.binding) ? overlayCards(before.config) : null;
+    if (given === overlayCards(after.config)) return;
+    liveDebugOverlay = { ...after.binding, layoutIds: after.layoutIds, revision: ++overlayRevision, config: after.config ? structuredClone(after.config) : null };
+  }
+  // One follow-up at a time, so each compares with what the one before it gave the run, also when saves overlap.
+  let followingSaves = Promise.resolve();
   const debugSession = new DebugSession(core, workspace, url, { runner: panel.runner, jobs: panel.jobs,
     acquire: () => panel.acquireCapture('Debug background preparation'), publish: status => hub.send('debug-session', status) });
   const autoRoute = opts.autoRoute;
@@ -428,9 +468,40 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
     finally { if (autoRouteWork === work) autoRouteWork = null; }
   }
 
+  const currentUiRevision = () => uiRevision(uiDir, [...servedOutsideUi(core), ...panel.extensions.browserFiles()]);
+  // The files /rev/ serves. Panel extensions load after a page may have started, and their files are not served from /rev/, so
+  // counting them here would turn the revision a page was given into a missing one mid-load.
+  const servedRevision = () => uiRevision(uiDir, servedOutsideUi(core));
+  // A page loads about 200 files within a moment; walking every file's stamp for each would cost more than the cache saves.
+  // A page's document always reads the revision fresh, so only a file edited within this window of its page loading is judged against the older value.
+  let recentRevision: { value: string; at: number } | null = null;
+  const revisionForAssets = () => {
+    const now = Date.now();
+    if (!recentRevision || now - recentRevision.at > 300) recentRevision = { value: servedRevision(), at: now };
+    return recentRevision.value;
+  };
+  /** Sends a document from the ui folder with its links to panel files under the current revision path; documents are never cached. */
+  function sendUiDocument(res: ServerResponse, html: string): void {
+    recentRevision = { value: servedRevision(), at: Date.now() };
+    res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' });
+    res.end(revisionedDocument(html, recentRevision.value));
+  }
+  async function serveUiHtml(res: ServerResponse, urlPath: string): Promise<void> {
+    sendUiDocument(res, await fs.readFile(resolveServedFile(uiDir, urlPath).file, 'utf8'));
+  }
+
   async function route(req: IncomingMessage, res: ServerResponse): Promise<void> {
     const method = req.method ?? 'GET';
     const url = new URL(req.url ?? '/', `http://127.0.0.1:${port}`);
+    // Files under /rev/<revision>/ are the ordinary routes below with immutable caching. A path of another revision is gone:
+    // answering it with the current files would let the browser keep them under the old name.
+    const revised = revisionRoute(url.pathname);
+    if (url.pathname.startsWith('/rev/') && !revised) throw new HttpError(404, 'not found');
+    if (revised) {
+      if (method !== 'GET' || revised.revision !== revisionForAssets()) throw new HttpError(404, 'This page was loaded from files that have changed; reload it');
+      url.pathname = revised.path;
+    }
+    const fileCache = revised ? IMMUTABLE_CACHE : 'no-store';
     const report = method === 'POST' && url.pathname === '/api/app-rendering';
     const reject = checkRequest(report ? 'GET' : method, req.headers, port);
     if (reject) throw new HttpError(403, reject);
@@ -469,19 +540,15 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
     if (url.pathname === '/api/debug/overlay') {
       if (!(await debugTools.available())) throw new HttpError(404, 'Debug is unavailable');
       const current = () => panel.runner.state();
-      const matches = (binding: { projectId: string; channelUrl: string; startedMs: number | null; pid?: number | null }) => {
-        const run = current();
-        return run.phase === 'running' && run.projectId === binding.projectId && run.channelUrl === binding.channelUrl && run.startedMs === binding.startedMs && (binding.pid === undefined || run.pid === binding.pid);
-      };
       if (method === 'POST') {
         const body = await readJson<{ projectId: string; channelUrl: string; startedMs: number; layoutIds: string[] }>(req);
         if (!body || typeof body !== 'object' || typeof body.projectId !== 'string' || typeof body.channelUrl !== 'string' || typeof body.startedMs !== 'number' || Object.keys(body).some(key => !['projectId', 'channelUrl', 'startedMs', 'layoutIds'].includes(key))
           || !Array.isArray(body.layoutIds) || body.layoutIds.length > 64 || body.layoutIds.some(id => typeof id !== 'string' || !/^[a-z0-9][a-z0-9-]{0,47}$/.test(id)) || new Set(body.layoutIds).size !== body.layoutIds.length) throw new HttpError(400, 'Invalid live Debug choice');
-        if (!matches(body)) throw new HttpError(409, 'The selected app run has changed');
+        if (!runStillMatches(body)) throw new HttpError(409, 'The selected app run has changed');
         const binding = { ...body, pid: current().pid };
         // The layouts of this run only, from one read; none (or only deleted ones) is Off. Too many cards refuse and change nothing.
         const config = body.layoutIds.length ? await debugTools.composed(body.layoutIds, url.origin) : null;
-        if (!matches(binding)) throw new HttpError(409, 'The selected app run has changed');
+        if (!runStillMatches(binding)) throw new HttpError(409, 'The selected app run has changed');
         liveDebugOverlay = { ...binding, revision: ++overlayRevision, config: config ? structuredClone(config) : null };
         return sendJson(res, 200, { revision: liveDebugOverlay.revision });
       }
@@ -492,18 +559,18 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
         // presets this run shows: the panel's live choice for the run, else the ones it started with, never the whole library.
         if (url.searchParams.has('presets') || url.searchParams.has('preset')) {
           const binding = { projectId: current().projectId!, channelUrl: current().channelUrl!, startedMs: current().startedMs, pid: current().pid };
-          const chosen = liveDebugOverlay && matches(liveDebugOverlay) ? liveDebugOverlay.layoutIds : current().debugLayoutIds ?? [];
+          const chosen = liveDebugOverlay && runStillMatches(liveDebugOverlay) ? liveDebugOverlay.layoutIds : current().debugLayoutIds ?? [];
           const presets = (await debugTools.listPresets()).filter(preset => chosen.includes(preset.id));
           const id = url.searchParams.get('preset');
           if (id !== null && !presets.some(p => p.id === id)) throw new HttpError(404, 'Debug preset is missing');
           const config = id !== null ? await debugTools.resolve(id, url.origin) : undefined;
-          if (!matches(binding) || !panel.componentSettingsScope(url.searchParams)) throw new HttpError(404, 'App run scope is inactive');
+          if (!runStillMatches(binding) || !panel.componentSettingsScope(url.searchParams)) throw new HttpError(404, 'App run scope is inactive');
           return sendJson(res, 200, id !== null ? { config } : { presets });
         }
         // The shared options reach every run, also one showing the presets it started with; a library that cannot be read
         // leaves them out, and the app keeps the options it shows.
         const options = await debugTools.sharedOptions().catch(() => null);
-        return sendJson(res, 200, { ...(liveDebugOverlay && matches(liveDebugOverlay) ? { revision: liveDebugOverlay.revision, config: liveDebugOverlay.config } : { revision: 0 }), ...(options ? { options } : {}) });
+        return sendJson(res, 200, { ...(liveDebugOverlay && runStillMatches(liveDebugOverlay) ? { revision: liveDebugOverlay.revision, config: liveDebugOverlay.config } : { revision: 0 }), ...(options ? { options } : {}) });
       }
       throw new HttpError(405, 'method not allowed');
     }
@@ -516,11 +583,14 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
     if (url.pathname.startsWith('/debug/tools/') || url.pathname.startsWith('/api/debug/')) {
       if (url.pathname.startsWith('/debug/tools/')) res.setHeader('Access-Control-Allow-Origin', '*');
       if (!(await debugTools.available())) throw new HttpError(404, 'The Debug plugin is not installed or is disabled');
+      const libraryWrite = method !== 'GET' && method !== 'HEAD' && url.pathname.startsWith('/api/debug/presets');
+      const shownBefore = libraryWrite ? await runOverlayFromLibrary(url.origin) : null;
       if (await debugTools.handle(req, res, work => panel.withRestartFileWrite(work))) {
         const wrote = method !== 'GET' && method !== 'HEAD' && res.statusCode >= 200 && res.statusCode < 300;
         // A changed Debug library changes every Desktop app's Run receipt: open pages read their Run settings again.
         if (wrote && url.pathname.startsWith('/api/debug/presets')) panel.runSettings.debugLibraryChanged();
         if (wrote && url.pathname.startsWith('/api/debug/presets')) debugTools.sharedOptionsChanged();
+        if (wrote && libraryWrite) await (followingSaves = followingSaves.then(() => followSavedPresets(shownBefore, url.origin)));
         if (wrote && url.pathname === '/api/debug/shortcut') panel.debugShortcutChanged();
         return;
       }
@@ -529,7 +599,7 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
     if (method === 'GET' && url.pathname === '/charts/index.js') {
       // The shared chart library: dependency-free browser modules, served as they are.
       const source = await fs.readFile(path.join(core, 'packages', 'charts', 'src', 'index.js'));
-      res.writeHead(200, { 'content-type': 'text/javascript; charset=utf-8', 'cache-control': 'no-store', 'Access-Control-Allow-Origin': '*' });
+      res.writeHead(200, { 'content-type': 'text/javascript; charset=utf-8', 'cache-control': fileCache, 'Access-Control-Allow-Origin': '*' });
       res.end(source);
       return;
     }
@@ -628,14 +698,14 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
       // Fixed core viewer dependencies, including the WebGL module's relative dependency on three.core.js.
       const require = createRequire(path.join(core, 'packages', 'runtime', 'package.json'));
       return url.pathname === '/vendor/OrbitControls.js'
-        ? serveStatic(res, path.dirname(require.resolve('three/addons/controls/OrbitControls.js')), 'OrbitControls.js')
-        : serveStatic(res, path.dirname(require.resolve('three')), path.posix.basename(url.pathname));
+        ? serveStatic(res, path.dirname(require.resolve('three/addons/controls/OrbitControls.js')), 'OrbitControls.js', fileCache)
+        : serveStatic(res, path.dirname(require.resolve('three')), path.posix.basename(url.pathname), fileCache);
     }
-    if (method === 'GET' && parts[0] === 'vendor' && parts.length === 2 && await serveVendorModule(res, parts[1]!)) return;
+    if (method === 'GET' && parts[0] === 'vendor' && parts.length === 2 && await serveVendorModule(res, parts[1]!, fileCache)) return;
     const sdkModule = parts.slice(1).join('/');
     if (method === 'GET' && parts[0] === 'sdk' && SDK_MODULES.has(sdkModule)) {
       const body = await sdkModuleSource(core, sdkModule);
-      res.writeHead(200, { 'content-type': 'text/javascript; charset=utf-8', 'cache-control': 'no-store' });
+      res.writeHead(200, { 'content-type': 'text/javascript; charset=utf-8', 'cache-control': fileCache });
       res.end(body);
       return;
     }
@@ -643,23 +713,23 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
       if (url.pathname === '/calibration/') {
         if (!['GET', 'HEAD'].includes(method)) throw new HttpError(405, 'method not allowed');
         if (method === 'HEAD') { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }); res.end(); return; }
-        return serveStatic(res, uiDir, 'pages/calibration.html');
+        return serveUiHtml(res, 'pages/calibration.html');
       }
       if (url.pathname === '/debug/') {
         if (!['GET', 'HEAD'].includes(method)) throw new HttpError(405, 'method not allowed');
         if (method === 'HEAD') { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }); res.end(); return; }
-        return serveStatic(res, uiDir, 'pages/debug.html');
+        return serveUiHtml(res, 'pages/debug.html');
       }
       if (url.pathname === '/hands/') {
         if (!['GET', 'HEAD'].includes(method)) throw new HttpError(405, 'method not allowed');
         if (method === 'HEAD') { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }); res.end(); return; }
-        return serveStatic(res, uiDir, 'pages/hands.html');
+        return serveUiHtml(res, 'pages/hands.html');
       }
       if (['/design', '/design/', '/design-system.html'].includes(url.pathname)) {
         if (!['GET','HEAD'].includes(method)) throw new HttpError(405, 'method not allowed');
         if (url.pathname !== '/design') { res.writeHead(302, {location:`/design${url.search}`, 'cache-control':'no-store'}); res.end(); return; }
         if (method === 'HEAD') { res.writeHead(200, {'content-type':'text/html; charset=utf-8'}); res.end(); return; }
-        return serveStatic(res, uiDir, 'gallery/design-system.html');
+        return serveUiHtml(res, 'gallery/design-system.html');
       }
       if (['/', '/plugins', '/plugins/', '/settings', '/settings/'].includes(url.pathname)) {
         if (method !== 'GET') throw new HttpError(405, 'method not allowed');
@@ -673,9 +743,7 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
           const frame = page === 'plugins' ? 'plugins-manager' : 'global-settings';
           html = html.replace(new RegExp(`(<main id="${frame}"[^>]*?) hidden>`), '$1>');
         }
-        res.setHeader('content-type', 'text/html; charset=utf-8');
-        res.setHeader('cache-control', 'no-cache');
-        res.end(html);
+        sendUiDocument(res, html);
         return;
       }
       if (url.pathname.endsWith('/') || parts[0]?.startsWith('__')) {
@@ -688,8 +756,9 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
       // The documented page and plugin UI import `/toast.js`; the file now lives with the design-system enhancers. A redirect
       // (not a copy) makes the module's own relative imports resolve from its real folder.
       if (url.pathname === '/toast.js') { res.writeHead(302, { location: '/design-system/enhancers/toast.js' }); res.end(); return; }
-      if (isUiModule(url.pathname)) return serveUiModule(res, uiDir, url.pathname);
-      return serveStatic(res, uiDir, url.pathname);
+      if (isUiModule(url.pathname)) return serveUiModule(res, uiDir, url.pathname, fileCache);
+      if (/\.html?$/i.test(url.pathname)) return serveUiHtml(res, url.pathname);
+      return serveStatic(res, uiDir, url.pathname, fileCache);
     }
 
     const api = parts.slice(1).map(decodeURIComponent);
@@ -702,7 +771,7 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
       throw new HttpError(409, 'Update is disabled for an isolated development snapshot. Stop this panel and rerun the development command with --refresh.');
     if (is('GET', 'ping')) return sendJson(res, 200, { app: APP_NAME, repo: core, workspace, projects, pid: opts.frontPid ?? process.pid, instanceId: panel.instanceId, restartPreparing: panel.restartPreparing, restarting: panel.restartPending, restartFailure: panel.warmRestartFailure, updateActivation: panel.updateActivation(),
       // ready: the first plugin discovery settled, so a page loaded now is not slowed by it. uiRevision: what the page's files are.
-      ready: panel.pluginDiscoveryReady(), uiRevision: uiRevision(uiDir, [...servedOutsideUi(core), ...panel.extensions.browserFiles()]) });
+      ready: panel.pluginDiscoveryReady(), uiRevision: currentUiRevision() });
     // Only the separate preparation server serves this probe. A running panel has no preparation to report.
     if (is('GET', 'preparing')) throw new HttpError(404, 'no route GET /api/preparing');
     // The shared header polls this in-memory snapshot, without log or plugin access.
