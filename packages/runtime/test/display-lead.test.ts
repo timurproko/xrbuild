@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { DisplayLead, DEFAULT_DISPLAY_LEAD_MS, MAX_DISPLAY_LEAD_MS, SCAN_OUT_MS, type DisplayTiming } from '../src/display-lead.ts';
+import { DisplayLead, DEFAULT_DISPLAY_LEAD_MS, MAX_DISPLAY_LEAD_MS, SCAN_OUT_MS, handSampleTarget, type DisplayTiming } from '../src/display-lead.ts';
 
 const FRAME_MS = 1000 / 60;
 
@@ -82,4 +82,11 @@ test('a draw whose copy comes more than 200 ms later is not counted', () => {
   lead.display({ copyToVblankMs: 30, samples: 64, hostFrames: false, copiesPageMs: [2000, 1990, 1980, 1970] });
   assert.equal(lead.pageShareMs, null);
   assert.equal(lead.ms, 8);
+});
+
+// Intent: the captain's jitter report. With no correction stage a live hand is sampled at the draw time with the default
+// lead, as the Hands view does; a correction stage keeps the display time and the measured lead.
+test('a live hand is sampled at the draw time without a correction stage and at the display time with one', () => {
+  assert.deepEqual(handSampleTarget(5000, 68.6, false), { targetMs: 5000, leadMs: DEFAULT_DISPLAY_LEAD_MS });
+  assert.deepEqual(handSampleTarget(5000, 68.6, true), { targetMs: 5068.6, leadMs: 68.6 });
 });
