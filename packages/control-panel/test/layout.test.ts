@@ -191,6 +191,21 @@ test('a section rename held past the retry is refused with the reason and leaves
   assert.deepEqual(JSON.parse(await fs.readFile(path.join(ws, LAYOUT_FILE), 'utf8')).sections, sections, 'the layout was not saved');
 });
 
+// A drop onto another section answered 409 "another program is using its folder" while the panel's own request read the
+// project's manifest; section-move-browser.test.ts failed this way on hosted Windows runners.
+test('a project moves to another section after a Windows reader releases a file inside its folder', { skip: process.platform !== 'win32' }, async t => {
+  const { ws, project } = await workspace(t);
+  await project('core/first');
+  await project('core/second');
+  await fs.mkdir(path.join(ws, 'projects', 'apps'));
+  await fs.writeFile(path.join(ws, LAYOUT_FILE), JSON.stringify({ sections: [{ name: 'core', items: ['first', 'second'] }, { name: 'apps', items: [] }] }));
+  const live = await discoverProjects(ws), { revision } = await readLayout(ws, live);
+  await releaseAtFirstRename(t, { held: path.join(ws, 'projects', 'core', 'first', 'xrb-project.json'), to: path.join(ws, 'projects', 'apps', 'first') },
+    () => applyLayout(ws, { sections: [{ name: 'core', items: ['second'] }, { name: 'apps', items: ['first'] }], revision }, live));
+  assert.deepEqual((await discoverProjects(ws)).map((p) => [p.id, p.section]).sort(), [['first', 'apps'], ['second', 'core']]);
+  assert.deepEqual(JSON.parse(await fs.readFile(path.join(ws, LAYOUT_FILE), 'utf8')).sections, [{ name: 'core', items: ['second'] }, { name: 'apps', items: ['first'] }]);
+});
+
 test('the platform tab order is saved with the layout and kept by archive moves', async t => {
   assert.match(validateLayout({ sections: [], platformOrder: [1] })!, /platformOrder/);
   const { ws, project } = await workspace(t);
