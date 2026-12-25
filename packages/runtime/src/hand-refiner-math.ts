@@ -10,9 +10,40 @@ export const norm = (a: Point): number => Math.hypot(...a);
 export const distance = (a: Point, b: Point): number => norm(sub(a, b));
 export const finitePoint = (a: Point): boolean => a.length === 3 && a.every(Number.isFinite);
 export const clamp = (x: number, lo: number, hi: number): number => Math.max(lo, Math.min(hi, x));
+/**
+ * The k-th smallest (0-based) of buf[0..n), reordering that range in place so every element after k is at least it.
+ * Selection instead of a sort: the bone-length learner takes several medians over its window for every bone on every
+ * capture, inside the capture call's 2 ms allowance, where comparator sorts cost about a fifth of the call.
+ */
+export function orderStatistic(buf: Float64Array, n: number, k: number): number {
+  let lo = 0, hi = n - 1;
+  while (lo < hi) {
+    const pivot = buf[(lo + hi) >> 1];
+    let i = lo, j = hi;
+    while (i <= j) {
+      while (buf[i] < pivot) i++;
+      while (buf[j] > pivot) j--;
+      if (i <= j) { const t = buf[i]; buf[i] = buf[j]; buf[j] = t; i++; j--; }
+    }
+    if (k <= j) hi = j; else if (k >= i) lo = i; else break;
+  }
+  return buf[k];
+}
+/** The median of buf[0..n), reordering it: the same value as sorting and averaging the two middle elements; 0 when empty. */
+export function medianOf(buf: Float64Array, n: number): number {
+  if (!n) return 0;
+  const k = (n - 1) >> 1, lower = orderStatistic(buf, n, k);
+  if (n & 1) return lower;
+  let upper = Infinity;
+  for (let i = k + 1; i < n; i++) if (buf[i] < upper) upper = buf[i];
+  return (lower + upper) / 2;
+}
+let medianScratch = new Float64Array(64);
 export function median(values: readonly number[]): number {
-  const a = [...values].sort((x, y) => x - y), n = a.length;
-  return n ? (a[(n - 1) >> 1] + a[n >> 1]) / 2 : 0;
+  const n = values.length;
+  if (n > medianScratch.length) medianScratch = new Float64Array(n);
+  for (let i = 0; i < n; i++) medianScratch[i] = values[i];
+  return medianOf(medianScratch, n);
 }
 export function normalizeQ(q: Quaternion): Quaternion {
   const n = Math.hypot(...q);
