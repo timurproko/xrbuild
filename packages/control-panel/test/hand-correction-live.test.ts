@@ -41,8 +41,8 @@ test('correction defaults, preset copies and revision-safe API edits preserve in
     assert.equal(live.acknowledge({ runId: live.envelope.runId, sequence: live.envelope.sequence, revision: live.envelope.revision,
       correction: { version: 1, key: live.envelope.correction.key, generation: live.envelope.sequence, state: 'active', reason: '' } }), true);
   }
-  // Intent: Smoothing's seven settings are declared and an edited value reaches the live Hands consumers.
-  assert.equal(snapshot.plugins[0].declaration.settings.length, 7);
+  // Intent: Smoothing's six settings are declared and an edited value reaches the live Hands consumers.
+  assert.equal(snapshot.plugins[0].declaration.settings.length, 6);
   const fresh = (await request()).data;
   const edited = await request('PUT', '', { selected, values: { prediction: 40, outlierRejection: false }, revision: fresh.revision, registryRevision: fresh.registryRevision });
   assert.equal(edited.status, 200);
