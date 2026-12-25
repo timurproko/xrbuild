@@ -99,6 +99,7 @@ export { connectComponentSettings } from './component-settings-client.ts';
 export { appCursorEndpoint, watchAppCursor, type AppCursorChoice } from './app-cursor-client.ts';
 export { appRenderingEndpoint, watchAppRendering, type AppRenderingChoice } from './app-rendering-client.ts';
 export { ai, createAi, AiError, AI_UNAVAILABLE_OUTSIDE_RUN, type AiAvailability, type AiChatOptions, type AiChatResult, type AiContentPart, type AiImageOptions, type AiImageResult, type AiMessage, type AiUsage } from './ai-client.ts';
+export { aiDocument, appAiConfig, createRelayChannel, webCryptoPass, deviceIdOf, signingString, toBase64Url, type AppAiConfig, type PassStore, type PublicPassKey, type RelayPlatform, type RelayRegistration } from './relay-client.ts';
 export { componentSceneProps, type ComponentChoice, type ComponentColor, type ComponentParameter, type ComponentWhen, type ComponentLibrary, type ComponentConsumer, type ComponentMetadata, type ComponentValues } from './component-settings.ts';
 export { appLaunchContext, appLaunchContextFromLocation, appLaunchUrl, appResumeProjectionFromLocation, appResumeUrl, type AppLaunchContext, type CameraProjection, type LaunchLocationLike } from './launch-context.ts';
 export { loadReturnOverlay, returnTargetFromLaunch } from './return-overlay.ts';

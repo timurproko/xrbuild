@@ -1804,9 +1804,11 @@ export class Panel {
   private async publicationInputs(p: Project, m: Manifest, selection: PublicationSelection, controllers: ResolvedControllerMapping | null | undefined, version: string | undefined, line: (text: string) => void) {
     const stage = await this.openStage('publication', line);
     try {
+      const relay = await this.appAi.relayStamp(p.id, 'page');
+      if (relay.note) line(relay.note);
       const staged = await stagePackagerInputs({ app: p.workingRoot ? (await effectiveProjectOutput(this.repo, this.workspace, p)).entry : this.entryOf(p, m),
         runtimeDir: '', plugins: [], selection: { input: 'none', inputs: [], display: 'desktop', platform: '' }, handPolicy: selection.handPolicy, handProfile: selection.handProfile!, headsetInputs: selection.headsetInputs,
-        ...(controllers ? { controllerMapping: stampedControllerMapping(controllers) } : {}), ...renderDeliveryOptions(m), ...(typeof m.closeButton === 'boolean' ? { closeButton: m.closeButton } : {}),
+        ...(controllers ? { controllerMapping: stampedControllerMapping(controllers) } : {}), ...renderDeliveryOptions(m), ...(typeof m.closeButton === 'boolean' ? { closeButton: m.closeButton } : {}), ...(relay.config ? { ai: relay.config } : {}),
         appSettings: m.appSettings?.length ? resolveAppSettings(m.appSettings, m.appSettingValues) : undefined,
         projectName: m.name, identity: {}, out: path.join(stage.root, 'out'), workDir: path.join(stage.root, 'work'), log: () => {},
       }, path.join(stage.root, 'inputs'), this.entryOf(p, m) === p.dir);
@@ -3039,11 +3041,14 @@ ${target.identity.slug}`;
         await fs.mkdir(path.dirname(packageIcon), { recursive: true });
         await fs.writeFile(packageIcon, defaultIcon(512, m.iconColor, m.iconShape));
       }
+      // A published page is open to anyone, so it is its own platform and always waits for approval at the relay.
+      const relay = await this.appAi.relayStamp(p.id, publication.content ? 'page' : headset ? 'headset' : selection.platform ? 'station' : 'desktop');
+      if (relay.note) ctx.line(relay.note);
       const options: import('./packagers.ts').PackagerBuildOptions = {
         workspace: this.workspace, app: p.workingRoot ? (await effectiveProjectOutput(this.repo, this.workspace, p)).entry : entry, runtimeDir, ...(headset ? {} : { pluginDirs, pluginPayloads }), plugins, selection, handPolicy: selection.handPolicy, headsetInputs: selection.headsetInputs, ...(controllers ? { controllerMapping: stampedControllerMapping(controllers) } : {}), handCorrection: selection.handCorrection,
         handSelection: { presetId: selection.handPresetId, revision: selection.handRevision }, mesh, debug, projectName: m.name, identity, config, embed, ...(publication.content ? { content: publication.content } : {}), launchUrl, publication: publication.publication,
         appSettings: embed !== false && !publication.content && m.appSettings?.length ? resolveAppSettings(m.appSettings, m.appSettingValues) : undefined,
-        icon: packageIcon, iconColor: m.iconColor, signal: ctx.signal, ...renderDeliveryOptions(m), ...(typeof m.closeButton === 'boolean' ? { closeButton: m.closeButton } : {}),
+        icon: packageIcon, iconColor: m.iconColor, signal: ctx.signal, ...renderDeliveryOptions(m), ...(typeof m.closeButton === 'boolean' ? { closeButton: m.closeButton } : {}), ...(relay.config ? { ai: relay.config } : {}),
         out, workDir: path.join(this.workspace, 'build', packaging.channel), log: (msg) => ctx.line(msg),
       };
       if (packager.needs?.source) options.source = { sourceDir: p.dir, dependencyRoot: p.workingRoot ?? this.projects,
