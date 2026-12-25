@@ -197,7 +197,7 @@ test('while the label shows, controls that send to the panel wait with a tooltip
   await new Promise<void>(resolve => panel.server.listen(panel.port, '127.0.0.1', resolve));
   onTeardown(t, () => panel.close());
   await withBrowser(async ({ navigate, evaluate }) => {
-    await navigate(new URL('/design', panel.url).href, `!!document.xrbStatusBar && !!document.querySelector('.action-button')`);
+    await navigate(new URL('/design?page=button', panel.url).href, `!!document.xrbStatusBar && !!document.querySelector('.action-button')`);
     await evaluate(`window.__advance=0;const actualNow=Date.now;Date.now=()=>actualNow()+__advance;window.__sent=[];window.__clicks=0;
       document.querySelector('.action-button').addEventListener('click',()=>window.__clicks++);
       const actualFetch=fetch;window.fetch=(url,init)=>{const route=new URL(url,location.href).pathname;
@@ -241,7 +241,7 @@ test('saved text goes back only into the same field: a position that now holds a
   await new Promise<void>(resolve => panel.server.listen(panel.port, '127.0.0.1', resolve));
   onTeardown(t, () => panel.close());
   await withBrowser(async ({ navigate, evaluate }) => {
-    await navigate(new URL('/design', panel.url).href, `!!document.querySelector('#example-text')`);
+    await navigate(new URL('/design?page=input', panel.url).href, `!!document.querySelector('#example-text')`);
     const result = await evaluate(`import('/shared/view-state.js').then(({ viewPath, applyView }) => {
       document.body.insertAdjacentHTML('beforeend', '<div id="vs"><input name="a" value="kept-a"><input type="checkbox" name="b"><input name="c" value="kept-c"></div>');
       const [a, box, c] = document.querySelectorAll('#vs input');

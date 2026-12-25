@@ -1,6 +1,6 @@
 // Intent (design-system composites part): a declared boolean setting draws as an On/Off switch on every surface, the
 // progress dialog keeps one button order whatever its state, every dialog shell has its corner close button, and each
-// gallery state of the composites draws. Runs in a real browser against the design gallery's composites preview.
+// gallery state of the composites draws. Runs in a real browser against the design library's component pages.
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { test, type TestContext } from 'node:test';
@@ -21,29 +21,28 @@ async function panelUrl(t: TestContext) {
 }
 
 type Browser = Parameters<Parameters<typeof withBrowser>[0]>[0];
-const open = ({ navigate }: Browser, base: string, state: string) => navigate(`${base}/gallery/react-composites.html?state=${state}`, "document.documentElement.dataset.fixtureReady === 'true'");
+const open = ({ navigate }: Browser, base: string, page: string) => navigate(`${base}/design?page=${page}`, "!!document.querySelector('.design-page') && !document.querySelector('[data-page-pending]')");
 
-test('every composites gallery state draws without an error', { skip, timeout: 120000 }, async t => {
+test('every composite page draws its variants without an error', { skip, timeout: 120000 }, async t => {
   const base = await panelUrl(t);
   await withBrowser(async browser => {
-    for (const state of ['dialogs', 'progress', 'fields', 'drawn', 'menus', 'empty', 'names']) {
-      await open(browser, base, state);
-      assert.equal(await browser.evaluate(`document.querySelector('#case-error').hidden`), true, state);
-      assert.equal(await browser.evaluate(`document.querySelector('#composites-case').childElementCount > 0`), true, state);
+    for (const page of ['dialog', 'progress-dialog', 'setting-field', 'menu', 'empty', 'name-editor']) {
+      await open(browser, base, page);
+      assert.equal(await browser.evaluate(`!!document.querySelector('.design-page [role=alert]')`), false, page);
+      assert.equal(await browser.evaluate(`document.querySelectorAll('.design-tile').length > 0`), true, page);
     }
   });
 });
 
-test('a boolean setting is a switch that names On and Off on the React and the drawn surface', { skip, timeout: 90000 }, async t => {
+test('a boolean setting is a switch that names On and Off on the component and the drawn surface', { skip, timeout: 90000 }, async t => {
   const base = await panelUrl(t);
   await withBrowser(async browser => {
-    for (const state of ['fields', 'drawn']) {
-      await open(browser, base, state);
-      assert.deepEqual(await browser.evaluate(`[...document.querySelectorAll('input[name^=gallery-][type=checkbox]')].map(box => [box.name, box.checked, box.disabled])`),
-        [['gallery-enabled', true, false], ['gallery-off', false, false], ['gallery-locked', true, true]], state);
-      const text = await browser.evaluate(`document.querySelector('input[name=gallery-enabled]').parentElement.textContent`);
-      assert.match(text, /Off/, `${state}: the switch names its Off side`);
-      assert.match(text, /On/, `${state}: the switch names its On side`);
+    await open(browser, base, 'setting-field');
+    for (const name of ['gallery-enabled', 'gallery-drawn-enabled']) {
+      assert.deepEqual(await browser.evaluate(`(box => [box.type, box.checked, box.disabled])(document.querySelector('input[name=${name}]'))`), ['checkbox', true, false], name);
+      const text = await browser.evaluate(`document.querySelector('input[name=${name}]').parentElement.textContent`);
+      assert.match(text, /Off/, `${name}: the switch names its Off side`);
+      assert.match(text, /On/, `${name}: the switch names its On side`);
     }
   });
 });
@@ -51,23 +50,26 @@ test('a boolean setting is a switch that names On and Off on the React and the d
 test('the progress dialog orders its buttons Cancel, Retry, Restart, Close in every state', { skip, timeout: 90000 }, async t => {
   const base = await panelUrl(t);
   await withBrowser(async browser => {
-    await open(browser, base, 'progress');
-    const order = await browser.evaluate(`[...document.querySelectorAll('[data-case-row]')].map(row => [row.dataset.caseRow, [...row.querySelectorAll('.ask-buttons button')].map(b => b.textContent + (b.hidden ? '(hidden)' : ''))])`);
+    await open(browser, base, 'progress-dialog');
+    const order = await browser.evaluate(`['Running', 'Done', 'Failed', 'Restart'].map(label => [document.querySelector(`dialog[aria-label=${label}]`)]).map(([row]) => [row.getAttribute('aria-label').toLowerCase(), [...row.querySelectorAll('.ask-buttons button')].map(b => b.textContent + (b.hidden ? '(hidden)' : ''))])`);
     const buttons = (retry: boolean, restart: boolean, running = false) => [`Cancel${running ? '' : '(hidden)'}`, `Retry${retry ? '' : '(hidden)'}`, `Restart${restart ? '' : '(hidden)'}`, 'Close'];
     assert.deepEqual(order, [['running', buttons(false, false, true)], ['done', buttons(false, false)], ['failed', buttons(true, false)], ['restart', buttons(false, true)]]);
     // Only a running job hides its finished-state buttons; the stylesheet blanks them while a dialog is building.
-    const shown = await browser.evaluate(`[...document.querySelectorAll('[data-case-row]')].map(row => [row.dataset.caseRow, [...row.querySelectorAll('.ask-buttons button')].filter(b => getComputedStyle(b).visibility === 'visible' && !b.hidden).map(b => b.textContent)])`);
+    const shown = await browser.evaluate(`['Running', 'Done', 'Failed', 'Restart'].map(label => [document.querySelector(`dialog[aria-label=${label}]`)]).map(([row]) => [row.getAttribute('aria-label').toLowerCase(), [...row.querySelectorAll('.ask-buttons button')].filter(b => getComputedStyle(b).visibility === 'visible' && !b.hidden).map(b => b.textContent)])`);
     assert.deepEqual(shown, [['running', ['Cancel']], ['done', ['Close']], ['failed', ['Retry', 'Close']], ['restart', ['Restart', 'Close']]]);
-    assert.deepEqual(await browser.evaluate(`[...document.querySelectorAll('[data-case-row] .xrb-progress-status-icon')].map(icon => icon.dataset.state)`), ['running', 'done', 'failed', 'done']);
+    assert.deepEqual(await browser.evaluate(`['Running', 'Done', 'Failed', 'Restart'].map(label => document.querySelector(`dialog[aria-label=${label}] .xrb-progress-status-icon`)).map(icon => icon.dataset.state)`), ['running', 'done', 'failed', 'done']);
   });
 });
 
 test('each dialog shell draws one corner close button', { skip, timeout: 90000 }, async t => {
   const base = await panelUrl(t);
   await withBrowser(async browser => {
-    await open(browser, base, 'dialogs');
-    assert.deepEqual(await browser.evaluate(`[...document.querySelectorAll('dialog')].map(d => [d.getAttribute('aria-label'), d.querySelectorAll('.xrb-dialog-close').length, d.querySelectorAll('.xrb-dialog-close-corner').length])`),
-      [['Dialog', 1, 1], ['Form dialog', 1, 1], ['Setup header', 2, 0], ['Session closed', 0, 0]]);
+    const closes = `[...document.querySelectorAll('.design-tile-body dialog')].map(d => [d.getAttribute('aria-label'), d.querySelectorAll('.xrb-dialog-close').length, d.querySelectorAll('.xrb-dialog-close-corner').length])`;
+    await open(browser, base, 'dialog');
+    assert.deepEqual(await browser.evaluate(closes), [['Dialog', 1, 1], ['Form dialog', 1, 1]]);
+    await open(browser, base, 'progress-dialog');
+    assert.deepEqual((await browser.evaluate(closes) as unknown[][]).slice(-2), [['Setup header', 2, 0], ['Session closed', 0, 0]]);
+    await open(browser, base, 'dialog');
     assert.equal(await browser.evaluate(`!!document.querySelector('dialog[aria-label="Form dialog"] .xrb-dialog-close svg')`), true, 'the app icon script draws the form dialog close icon');
   });
 });
@@ -75,7 +77,7 @@ test('each dialog shell draws one corner close button', { skip, timeout: 90000 }
 test('ticking Autoclose in one progress dialog ticks it in the others', { skip, timeout: 90000 }, async t => {
   const base = await panelUrl(t);
   await withBrowser(async browser => {
-    await open(browser, base, 'progress');
+    await open(browser, base, 'progress-dialog');
     const boxes = `[...document.querySelectorAll('.ask-buttons input[type=checkbox]')].map(box => box.checked)`;
     assert.deepEqual(await browser.evaluate(boxes), [false, false, false, false]);
     await browser.evaluate(`document.querySelectorAll('.ask-buttons input[type=checkbox]')[0].click()`);
@@ -86,7 +88,7 @@ test('ticking Autoclose in one progress dialog ticks it in the others', { skip, 
 test('a checked menu row reads differently from an unchecked one, as in the Plugins sort menu', { skip, timeout: 90000 }, async t => {
   const base = await panelUrl(t);
   await withBrowser(async browser => {
-    await open(browser, base, 'menus');
+    await open(browser, base, 'menu');
     const colour = (label: string) => `getComputedStyle([...document.querySelectorAll('[role=menuitemradio]')].find(row => row.textContent === '${label}')).color`;
     const [checked, unchecked] = [await browser.evaluate(colour('Sorted by name')), await browser.evaluate(colour('Sorted by date'))];
     assert.notEqual(checked, unchecked);

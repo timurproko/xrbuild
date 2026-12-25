@@ -731,7 +731,7 @@ test('sidebar cards fit active content across Apps, Plugins, Settings, Design, H
   await withBrowser(async({navigate,evaluate,send})=>{
     await send('Emulation.setDeviceMetricsOverride',{width:1600,height:1400,deviceScaleFactor:1,mobile:false});
     await send('Page.addScriptToEvaluateOnNewDocument',{source:`localStorage.setItem('panel.selected','sample')`});
-    for(const [route,selector] of [['','#projects'],['plugins/','#plugin-nav'],['settings/','#settings-nav'],['design?case=main&state=all','#states'],['hands/','.hands-panel'],['debug/','#debug-sidebar']]){
+    for(const [route,selector] of [['','#projects'],['plugins/','#plugin-nav'],['settings/','#settings-nav'],['design','#design-nav'],['hands/','.hands-panel'],['debug/','#debug-sidebar']]){
       const panel = `document.querySelector('${selector}')`;
       const ready = route === '' ? `document.body?.hasAttribute('data-panel-loaded') && !!document.querySelector('#new-project')`
         : route === 'hands/' ? `!!document.querySelector('[data-field="sizeFactor"]')?.value`

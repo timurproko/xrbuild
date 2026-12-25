@@ -363,7 +363,7 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
   const panel = opts.panel ?? new Panel(core, workspace, hub, projects, workspaceKind === 'user' || workspaceKind === 'repository');
   panel.panelUrl = url;
   panel.designSetupHelp = opts.developerMode === true ? async () => {
-    const { prerequisiteSetupFixture } = await import('../ui/gallery/prerequisite-setup-fixture.js');
+    const { prerequisiteSetupFixture } = await import('../ui/gallery/fixtures/prerequisite-setup-fixture.js');
     return { ...prerequisiteSetupFixture.helpLink };
   } : undefined;
   const uiDir = opts.uiDir ?? path.join(PANEL_DIR, 'ui');

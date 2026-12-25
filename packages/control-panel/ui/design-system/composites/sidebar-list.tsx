@@ -4,9 +4,12 @@ import type { ButtonHTMLAttributes, HTMLAttributes, ReactNode } from 'react';
 import { join, ScrollArea } from '../components/index.ts';
 import { EmptyState } from './index.ts';
 
-/** The scrolling list column of a sidebar. `ref` lets a caller keep its scroll position across a redraw. */
-export function SidebarList({ children, ...rest }: { children?: ReactNode } & HTMLAttributes<HTMLDivElement> & { ref?: React.Ref<HTMLDivElement> }) {
-  return <ScrollArea {...rest} className={join('xrb-workspace-sidebar-content xrb-sidebar-list nav-list', rest.className)}>{children}</ScrollArea>;
+/**
+ * The scrolling list column of a sidebar. `ref` lets a caller keep its scroll position across a redraw. `compact` draws
+ * plain one-line rows, for a long list of names.
+ */
+export function SidebarList({ children, compact, ...rest }: { children?: ReactNode; compact?: boolean } & HTMLAttributes<HTMLDivElement> & { ref?: React.Ref<HTMLDivElement> }) {
+  return <ScrollArea {...rest} className={join('xrb-workspace-sidebar-content xrb-sidebar-list nav-list', compact && 'xrb-sidebar-list--compact', rest.className)}>{children}</ScrollArea>;
 }
 
 export function SidebarSection({ heading, children }: { heading?: string; children?: ReactNode }) {

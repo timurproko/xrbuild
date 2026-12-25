@@ -1,12 +1,23 @@
 /* Gallery topology only. Shared workspace/header/sidebar/card primitives own sizing and rhythm. */
-.design-case-picker { display: flex; justify-content: flex-end; min-width: 0; max-width: 100%; margin-left: auto; }
 .design-layout { width: 100%; }
-.design-stage, #design-main { min-width: 0; min-height: 0; }
-/* Only mocked workflow cases need a viewport-bounded iframe; Main uses ordinary document scrolling. */
-html:has(.design-gallery:is([data-case="install-dependencies"], [data-case="prerequisite-setup"], [data-case="publisher-account"], [data-case="dialogs"])) { overflow: hidden; }
-.design-gallery:is([data-case="install-dependencies"], [data-case="prerequisite-setup"], [data-case="publisher-account"], [data-case="dialogs"]) { height: 100dvh; display: flex; flex-direction: column; overflow: hidden; }
-.design-gallery:is([data-case="install-dependencies"], [data-case="prerequisite-setup"], [data-case="publisher-account"], [data-case="dialogs"]) .design-layout { flex: 1; min-height: 0; align-items: stretch; }
-#preview { display: block; width: 100%; height: 100%; border: 0; }
+.design-view { min-width: 0; min-height: 0; }
+#design-nav { --xrb-sidebar-w: 240px; }
+.design-page { display: flex; flex-direction: column; gap: var(--xrb-space-section); min-width: 0; }
+.design-page-head { display: flex; flex-direction: column; gap: var(--xrb-space-6); }
+.design-page-group, .design-page-title, .design-page-description, .design-page-used { margin: 0; }
+.design-page-description { color: var(--xrb-text-secondary); }
+.design-section { display: flex; flex-direction: column; gap: var(--xrb-space-stack); min-width: 0; }
+.design-section > .xrb-section-label { margin: 0; }
+.design-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: var(--xrb-card-gap); }
+.design-tile { margin: 0; display: flex; flex-direction: column; min-width: 0; background: var(--xrb-surface-raised); border: 1px solid var(--xrb-border-default); border-radius: var(--xrb-radius-lg); overflow: hidden; }
+.design-tile[data-wide] { grid-column: 1 / -1; }
+.design-tile-body { flex: 1; min-width: 0; padding: var(--card-inline); display: flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: var(--xrb-space-stack); }
+.design-tile-body > * { max-width: 100%; }
+.design-tile-body:has(> .design-frame) { padding: 0; align-items: stretch; justify-content: flex-start; }
+.design-tile-label { padding: var(--xrb-space-6) var(--card-inline); border-top: 1px solid var(--xrb-border-default); font-size: var(--xrb-font-size-xs); color: var(--xrb-text-secondary); }
+.design-frame { display: block; width: 100%; border: 0; background: var(--xrb-surface-page); }
+.design-usage-code { margin: 0; }
+.design-usage-live { display: flex; flex-direction: column; align-items: flex-start; gap: var(--xrb-space-stack); }
 /* Case dialogs and the loading card sit at the top of the preview, level with the sidebar, centred across it. */
 .design-dialog-preview dialog { margin-top: 0; }
 .design-dialog-preview .xrb-loading-card { top: 0; transform: translateX(-50%); }
@@ -14,12 +25,6 @@ html:has(.design-gallery:is([data-case="install-dependencies"], [data-case="prer
 /* Only isolated Design case documents omit modal dimming; product dialogs keep their real backdrop. */
 .design-dialog-preview dialog::backdrop { background: transparent; }
 #case-error { padding: var(--xrb-workspace-inline); }
-@media (max-width: 700px) {
-  .design-gallery:is([data-case="install-dependencies"], [data-case="prerequisite-setup"], [data-case="publisher-account"], [data-case="dialogs"]) #states .xrb-sidebar-list { flex-direction: row; gap: var(--xrb-space-section); }
-  .design-gallery:is([data-case="install-dependencies"], [data-case="prerequisite-setup"], [data-case="publisher-account"], [data-case="dialogs"]) #states .xrb-sidebar-list-section { margin: 0; flex-direction: row; align-items: center; }
-  .design-gallery:is([data-case="install-dependencies"], [data-case="prerequisite-setup"], [data-case="publisher-account"], [data-case="dialogs"]) #states .xrb-sidebar-list-items { flex-direction: row; }
-  .design-gallery:is([data-case="install-dependencies"], [data-case="prerequisite-setup"], [data-case="publisher-account"], [data-case="dialogs"]) #states .xrb-sidebar-list-item { width: auto; white-space: nowrap; }
-}
 /* Publisher account case: one card on the page background, like a Settings or Publish tab section. */
 .design-publisher-preview { margin: 0; padding: var(--xrb-workspace-inline); background: var(--xrb-surface-page); }
 .design-publisher-preview .card { max-width: 760px; }
@@ -27,9 +32,9 @@ html:has(.design-gallery:is([data-case="install-dependencies"], [data-case="prer
 .design-controller-preview { margin: 0; padding: var(--xrb-workspace-inline); background: var(--xrb-surface-page); }
 .design-controller-preview .card { max-width: 1100px; }
 
-/* Design tokens case: each tier as names, the per-theme mapping and the value in use. */
-.design-tokens-preview { margin: 0; padding: var(--xrb-workspace-inline); background: var(--xrb-surface-page); }
-.design-token-grid { display: grid; grid-template-columns: minmax(180px, 1.2fr) minmax(140px, 1fr) minmax(140px, 1fr) minmax(160px, 1fr); gap: var(--xrb-space-6) var(--xrb-space-12); align-items: center; }
+/* Token tables: names, the per-theme mapping and the value in use. */
+.design-token-row { display: contents; }
+.design-token-grid { width: 100%; display: grid; grid-template-columns: minmax(180px, 1.2fr) minmax(140px, 1fr) minmax(140px, 1fr) minmax(160px, 1fr); gap: var(--xrb-space-6) var(--xrb-space-12); align-items: center; }
 .design-token-head { font-size: var(--xrb-font-size-xs); font-weight: var(--xrb-font-weight-semibold); color: var(--xrb-text-secondary); text-transform: uppercase; letter-spacing: .08em; }
 .design-token-name, .design-token-map { font-size: var(--xrb-font-size-xs); overflow-wrap: anywhere; }
 .design-token-map { color: var(--xrb-text-secondary); }
@@ -38,3 +43,10 @@ html:has(.design-gallery:is([data-case="install-dependencies"], [data-case="prer
 .design-token-sample.is-space { block-size: var(--xrb-space-8); min-inline-size: 1px; border: 0; background: var(--xrb-interactive); border-radius: 0; }
 .design-token-sample.is-shape { background: var(--xrb-surface-raised); }
 .design-token-sample.is-type { border: 0; inline-size: auto; block-size: auto; line-height: var(--xrb-line-height-none); }
+
+/* Foundations samples: a labelled box that wears one token, and the icon sheet. */
+.design-swatch-box { box-sizing: border-box; min-width: 160px; padding: var(--xrb-space-16); background: var(--xrb-surface-raised); border: 1px solid var(--xrb-border-default); font-size: var(--xrb-font-size-xs); }
+.design-sample-note { margin: 0; padding: var(--xrb-space-8) var(--xrb-space-12); color: var(--xrb-text-secondary); background: var(--xrb-surface-subtle); border-radius: var(--xrb-radius-md); }
+.design-icon-grid { width: 100%; display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: var(--xrb-space-12); }
+.design-icon-cell { display: flex; align-items: center; gap: var(--xrb-space-8); min-width: 0; font-size: var(--xrb-font-size-xs); color: var(--xrb-text-secondary); }
+.design-tile-body > .xrb-icon-button, .design-usage-live > .xrb-icon-button { margin: 0; align-self: flex-start; }

@@ -150,7 +150,7 @@ test('shared ranges cover plain, filled, hue, disabled and dynamic inputs with n
   const app=await fixture(t);
   await withBrowser(async({navigate,evaluate,send})=>{
     const wait=async(expression:string)=>{for(let i=0;i<100;i++){if(await evaluate(expression))return;await sleep(30)}assert.fail(expression)};
-    await navigate(app.url+'design?case=main&state=fields',`!!document.querySelector('#example-range-plain.xrb-range')&&!document.querySelector('[data-page-pending]')`);
+    await navigate(app.url+'design?page=slider',`!!document.querySelector('#example-range-plain.xrb-range')&&!document.querySelector('[data-page-pending]')`);
     assert.ok(await evaluate(`['#example-range','#example-range-plain','#example-range-hue'].every(s=>document.querySelector(s).getBoundingClientRect().height===16)`));
     await wait(`document.querySelector('#example-range').style.getPropertyValue('--range-progress')==='40%'`);
     assert.equal(await evaluate(`document.querySelector('#example-range-plain').style.getPropertyValue('--range-progress')`),'0%');
@@ -160,11 +160,11 @@ test('shared ranges cover plain, filled, hue, disabled and dynamic inputs with n
     await evaluate(`document.querySelector('#example-range-plain').focus()`);
     await send('Input.dispatchKeyEvent',{type:'keyDown',key:'ArrowRight',code:'ArrowRight',windowsVirtualKeyCode:39});
     assert.equal(await evaluate(`document.querySelector('#example-range-plain').value`),'41');
-    await evaluate(`const input=document.createElement('input');input.type='range';input.id='dynamic-shared-range';input.min='-10';input.max='10';input.step='.5';input.value='0';input.dataset.xrbRangeFill='';document.querySelector('#fields').append(input)`);
+    await evaluate(`const input=document.createElement('input');input.type='range';input.id='dynamic-shared-range';input.min='-10';input.max='10';input.step='.5';input.value='0';input.dataset.xrbRangeFill='';document.querySelector('.design-page').append(input)`);
     await wait(`document.querySelector('#dynamic-shared-range').classList.contains('xrb-range') && document.querySelector('#dynamic-shared-range').style.getPropertyValue('--range-progress')==='50%'`);
     await evaluate(`document.querySelector('#dynamic-shared-range').value='200'`);await wait(`document.querySelector('#dynamic-shared-range').style.getPropertyValue('--range-progress')==='100%'`);
     assert.equal(await evaluate(`document.querySelector('#dynamic-shared-range').value`),'10','native clamping remains intact');
-    assert.equal(await evaluate(`document.querySelector('#fields input[type=range][disabled]').disabled`),true);
+    assert.equal(await evaluate(`document.querySelector('input[type=range][disabled]').disabled`),true);
     assert.equal(app.panel.jobs.list().length,0);
   });
 });

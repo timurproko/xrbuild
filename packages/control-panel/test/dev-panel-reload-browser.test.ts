@@ -105,12 +105,12 @@ test('a saved Markdown or type declaration file neither swaps, notifies nor refr
 test('a saved script swaps the idle page without restarting the server and keeps typed text', browser, async t => {
   const { panel, ui } = await developmentPanel(t, 'dev-reload-page');
   await withBrowser(async ({ navigate, evaluate, send }) => {
-    await navigate(new URL('/design', panel.url).href, `!!globalThis.xrbPanelReload && !!document.querySelector('#example-text') && !!document.xrbConsole?.events`);
+    await navigate(new URL('/design?page=input', panel.url).href, `!!globalThis.xrbPanelReload && !!document.querySelector('#example-text') && !!document.xrbConsole?.events`);
     await until(evaluate, `document.xrbConsole.events.readyState === 1`);
     const before = await (await fetch(new URL('/api/ping', panel.url))).json() as { instanceId: string };
     await evaluate(`window.__samePage=true;const bar=document.xrbStatusBar, sync=bar.syncBlocked;bar.syncBlocked=(...args)=>{sync(...args);const label=document.querySelector('[data-status-reloading]');if(label && !label.hidden)sessionStorage.setItem('test-reload-label',label.textContent)};document.querySelector('#example-text').focus();document.querySelector('#example-text').select()`);
     await send('Input.insertText', { text: 'unsaved text' });
-    await fs.appendFile(path.join(ui, 'gallery/gallery.js'), `
+    await fs.appendFile(path.join(ui, 'gallery/gallery.tsx'), `
 globalThis.__panelAssetVersion='new';
 `);
     await until(evaluate, `window.__samePage !== true && window.__panelAssetVersion === 'new' && !!document.xrbStatusBar`, 350);
@@ -132,7 +132,7 @@ test('a script change waits for an open dialog before swapping the page', browse
     await navigate(new URL('/design', panel.url).href, `!!globalThis.xrbPanelReload && !!document.xrbConsole?.events`);
     await until(evaluate, `document.xrbConsole.events.readyState === 1`);
     await evaluate(`window.__samePage=true;const dialog=document.createElement('dialog');dialog.id='fixture-dialog';document.body.append(dialog);dialog.showModal()`);
-    await fs.appendFile(path.join(ui, 'gallery/gallery.js'), `
+    await fs.appendFile(path.join(ui, 'gallery/gallery.tsx'), `
 globalThis.__panelAssetVersion='dialog-new';
 `);
     await sleep(900);
