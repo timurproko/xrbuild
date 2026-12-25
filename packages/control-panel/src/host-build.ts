@@ -32,7 +32,7 @@ export const PLUGIN_BUILD_SUCCESS = '.xrb-last-successful-build';
  * (`sourcesFingerprint`), taken before the build started; freshness then compares content, not file times. A record
  * without one, written by an older build, is judged by file times until the next build.
  */
-export async function recordPluginBuildSuccess(buildDir: string, inputs?: string): Promise<void> {
+export async function recordPluginBuildSuccess(buildDir: string, inputs: string | undefined = undefined): Promise<void> {
   const record = { builtAt: new Date().toISOString(), ...(inputs ? { inputs } : {}) };
   await fs.writeFile(path.join(buildDir, PLUGIN_BUILD_SUCCESS), `${JSON.stringify(record)}\n`, 'utf8');
 }
