@@ -14,12 +14,12 @@ The maintainer integration decision accepts these scenarios:
   "archive": "openspec/changes/archive/2026-12-25-move-rebuild-all-below-the-console-tabs/",
   "acceptanceManifest": "openspec/changes/archive/2026-12-25-move-rebuild-all-below-the-console-tabs/acceptance.md",
   "finalizedDate": "2026-12-25",
-  "specBaseSha": "21bf7db73bf61c2df7092948ce93267c8b51ed34",
+  "specBaseSha": "5bb1843d93a9f053d59108ac11be7f19cb328540",
   "acceptanceScenarios": [
     "Rebuild all stays in the same place at the bottom of the More menu as console tabs are added."
   ],
   "archiveDigest": "e7687a4ba766601558d869b16dd7fb43831f7dd3badff3f8941f7f246d1659b2",
-  "specDigest": "70e20f6f3758be2400fdccf6d69cbe88c74cdb9c6a81d050e3f3c1f0d6629afb",
+  "specDigest": "a654526e35f70e7217909cf59be13e48abbdec83fa47a256f3bf803354034f92",
   "tasksDigest": "948123a52db017de5b168765e651e1734b6f2ca66ce35c07ed19480922f1f002",
   "evidenceDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
   "knownGaps": []
