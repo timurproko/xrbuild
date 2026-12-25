@@ -182,7 +182,7 @@ workflowActions = {
   installHeadsetTools: action(async () => {
     const setup = headsetStatus()?.setup;
     if (!setup) return;
-    if (setup.termsUrl && !(await ask({ title: `Install ${setup.label}?`, message: `${setup.detail ? `${setup.detail}. ` : ''}Read and accept its license before installing.`, link: setup.termsUrl, ok: 'Accept' }))) return;
+    if (setup.termsUrl && !(await ask({ title: `Install ${setup.label}?`, message: `${setup.detail ? `${setup.detail}. ` : ''}Read and accept its license before installing.`, link: setup.termsUrl, ok: 'Accept and install' }))) return;
     markHeadsetToolsInstalling(true);
     try {
       const job = await api('POST', '/api/headset/tools', { acceptTerms: !!setup.termsUrl });

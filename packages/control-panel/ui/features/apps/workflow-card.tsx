@@ -6,7 +6,7 @@
 import { useCallback, useLayoutEffect, useRef, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import { resumeAnimations, transitionPanelHeight } from '../../design-system/design-system.js';
-import { Badge, BusyMark, Collapsible, Field, Flex, Help, IconButton, Item, Segmented, SegmentedButton, SelectField, Section, Stack, Tabs, tip, Toggle as TogglePill, type TabModel } from '../../design-system/components/index.ts';
+import { Alert, Badge, BusyMark, Button, Collapsible, Field, Flex, Help, IconButton, Item, Segmented, SegmentedButton, SelectField, Section, Stack, Tabs, tip, Toggle as TogglePill, type TabModel } from '../../design-system/components/index.ts';
 import { setHeadsetConnection, useHeadset } from './headset-link.ts';
 import { createRootMount } from '../../shared/mount.tsx';
 import { useStoredFlag } from '../../shared/storage.ts';
@@ -84,13 +84,13 @@ function HeadsetProblem({ actions }: { actions: WorkflowActions }) {
   if (status.setup) return (
     <div className="headset-problem headset-prerequisite settings-prerequisite" role="status" data-headset-problem="" data-headset-setup="">
       <div className="settings-prerequisite-head">
-        <button type="button" className="xrb-setup-install" data-headset-install="" aria-busy={installing ? true : undefined} disabled={installing} onClick={() => actions.installHeadsetTools()}><span>Install</span></button>
+        <Button className="xrb-setup-install" data-headset-install="" aria-busy={installing ? true : undefined} disabled={installing} onClick={() => actions.installHeadsetTools()}><span>Install</span></Button>
         <Badge tone="warn">Prerequisite</Badge>
       </div>
       <Help as="p">{status.reason}</Help>
     </div>
   );
-  return <div className="warning headset-problem" role="status" data-headset-problem="">{status.reason}</div>;
+  return <Alert className="headset-problem" role="status" data-headset-problem="">{status.reason}</Alert>;
 }
 
 function PlatformField({ platform, actions, headset }: { platform: PlatformModel; actions: WorkflowActions; headset: boolean }) {
