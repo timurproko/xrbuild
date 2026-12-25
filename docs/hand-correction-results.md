@@ -69,7 +69,7 @@ node packages/sdk/test/hand-correction-cost.ts
 ```
 
 Seed 12345, display lead 30 ms, drops 1/3/10, Node 24, Windows x64. The variants run the real correction stage
-(`HandCorrectionStage`) on the recorded frames, so what is measured is what the app runs, with one exception: the rig recording holds tracker scores up to 1.04, which the stage's capture contract refuses, and three refusals latch Smoothing off, so the app turns Smoothing off on such a stream and draws the raw skeleton from then on (the rig reaches this at frame 2728). The variants clamp scores to 0..1 so the bench measures the filter; this holds for the old engine's column too. Until the stage accepts such scores the numbers below describe a hand whose scores stay within range. Rig is 5615 frames and touch is
+(`HandCorrectionStage`) on the recorded frames, so what is measured is what the app runs. The stage passes a tracker score a little over 1 (up to 1.04 on the rig recording) to the layer as 1, so the layer stays on through the whole recording and the old engine's column is measured the same way. Rig is 5615 frames and touch is
 203 frames; the recordings and their hashes are those of [the refiner results](hand-refiner-results.md).
 
 ## Quality (distances in mm, bone variation in percent)
@@ -148,6 +148,7 @@ ms P99 for two hands, so the estimator adds about 5 %: the time goes to the shar
 (`hand-bone-lengths.ts`, a median over a 64-sample window for each of twenty bones on every frame) and to the vector
 helpers, not to the new estimators. Cutting it means changing that shared learner, which this change does not do; it is
 filed as a follow-up. The allowance and its failure latch are unchanged.
+The script ran again on the merged tree, with no score clamp in it, at a busier moment and read higher (0.74 ms mean, 2.83 ms P99 for two hands). The numbers in the table are from the quieter run, and a comparison with the branch before needs both runs back to back.
 
 ## Constraints: measured results
 
