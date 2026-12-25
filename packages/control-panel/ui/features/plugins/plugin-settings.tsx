@@ -2,7 +2,7 @@
 // destinations a setting switches on, configuration forms with their Save buttons, and a publisher's sign-in. The page
 // controller (features/plugins/plugin-manager.js) saves; it reads these forms by their data attributes and by `form=` links.
 import { Fragment, type ReactNode } from 'react';
-import { Badge, Help, Switch, tip } from '../../design-system/components/index.ts';
+import { Badge, Disclosure, Help, Spinner, Switch, tip } from '../../design-system/components/index.ts';
 import { PropertyField, type Property } from '../../design-system/composites/index.ts';
 import { PublisherAccess } from './publisher-access.tsx';
 import { AgentsSection } from './agents/agents-section.tsx';
@@ -23,7 +23,7 @@ export function UnsavedLabel({ plugin }: { plugin: Plugin }) {
 /** The spinner at the right end of a settings heading while the plugin's change is being applied. */
 export function SavingSpinner({ id }: { id: string }) {
   usePluginUi();
-  return settingsSaving.has(id) ? <span className="xrb-spinner xrb-spinner-small xrb-spinner-accent settings-saving" role="status" aria-label="Saving" /> : null;
+  return settingsSaving.has(id) ? <Spinner size="sm" accent label="Saving" className="settings-saving" /> : null;
 }
 
 /** One setting's control: a switch, a dropdown, a shortcut field, a number or text field. */
@@ -50,7 +50,7 @@ function ConfigBody({ plugin, group, problem = '', ctx }: { plugin: Plugin; grou
     <>
       {plugin.configProblem ? <p className="errors" role="alert">{plugin.configProblem}</p> : null}
       {basic.length ? controls(basic) : null}
-      {advanced.length ? <details className="xrb-disclosure settings-config-advanced"><summary>Advanced</summary>{controls(advanced)}</details> : null}
+      {advanced.length ? <Disclosure summary="Advanced" className="settings-config-advanced">{controls(advanced)}</Disclosure> : null}
       {problem ? <Help as="p" className="settings-destination-problem">{problem}</Help> : null}
       <p className="errors" id={`${formId}-error`} data-config-error="" role="alert" hidden />
     </>
@@ -96,8 +96,8 @@ export function SettingsForm({ plugin, scope, fields, values, divided = false, c
     const advanced = run.fields.filter(field => field.advanced);
     if (advanced.length) hasContent = true;
     const folded = advanced.length
-      ? <details className="xrb-disclosure settings-advanced"><summary>Advanced</summary>
-        <div className="settings-card-fields">{advanced.map(field => <Fragment key={field.key}>{control(field, false)}</Fragment>)}</div></details>
+      ? <Disclosure summary="Advanced" className="settings-advanced">
+        <div className="settings-card-fields">{advanced.map(field => <Fragment key={field.key}>{control(field, false)}</Fragment>)}</div></Disclosure>
       : null;
     return <Fragment key={`${index}:${run.section ?? ''}`}>{heading}{basic}{folded}</Fragment>;
   });
