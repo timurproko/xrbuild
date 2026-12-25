@@ -17,16 +17,16 @@ The maintainer integration decision accepts these scenarios:
   "archive": "openspec/changes/archive/2026-12-25-headset-quest-reason/",
   "acceptanceManifest": "openspec/changes/archive/2026-12-25-headset-quest-reason/acceptance.md",
   "finalizedDate": "2026-12-25",
-  "specBaseSha": "879527a31488dfd300563a6f735a5c369ab1e2ba",
+  "specBaseSha": "aaecf94dd3b9948f4fd434ce7f54d063bcbb3ad4",
   "acceptanceScenarios": [
     "With no adb installed by Headset setup, the Run tab warns under Platform that XR Build needs its own adb and says to install Android platform-tools from Setup on the Build tab.",
     "A Quest that lists as unauthorized shows a warning asking to allow USB debugging, and a cable run is refused with that reason.",
     "A Quest that is simply not plugged in shows no warning; the status and the Run tooltip still say to plug it in.",
     "With only Headset setup's Android SDK installed, the panel finds the Quest with that SDK's adb; the platform-tools step's adb wins once installed."
   ],
-  "archiveDigest": "b12c1cf637a6b5502344d61357582752e29d649d53f190881682b1c22c269ac0",
-  "specDigest": "e078ef6a084a436c0315a81f8ca05286b628b6bcc0d7397a57c3ffd5b4a57cad",
-  "tasksDigest": "533461dc37c35ca309a46ca7324dd969ed00ca1ae0b82c41c2c42ba1f14bb754",
+  "archiveDigest": "18a9ab8aa92f83568bae0b55b5b231506984360a35cfdb69a03faec4826438e3",
+  "specDigest": "1bf8e49f724c84336ac8c53fd0c48c4b0413968cf681e03e3ae689d367d7d7d2",
+  "tasksDigest": "86fd5d5b6860711eb95e6af3a6c2dcd8ff1f5f0c1a2aba69f39c0e8c7e6d7b05",
   "evidenceDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
   "knownGaps": []
 }
