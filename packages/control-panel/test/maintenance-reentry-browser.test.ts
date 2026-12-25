@@ -69,8 +69,9 @@ for (const action of ['rebuild', 'update'] as const) test(`${action}: delayed pr
     const enabled = await browser.evaluate(`(()=>{const r=document.querySelector('[data-xrb-rebuild-cancel]').getBoundingClientRect();return {y:r.y,x:r.x};})()`);
     assert.equal(enabled.x, pending.x); assert.equal(enabled.y, pending.y, 'enabling Cancel must not move the footer');
     // Before its held phase, Update runs about 80 Git processes in the two fixture checkouts, one at a time. On a busy
-    // Windows computer that took over 10 s, past until's bound, so only the test's own time limit bounds this wait.
-    await held.wait;
+    // Windows computer that took over 10 s, past until's bound, so the test's own time limit bounds this wait. Its abort
+    // also ends the wait: a phase that never starts must still let withBrowser close Chrome, or the test file never exits.
+    await Promise.race([held.wait, new Promise((_, reject) => t.signal.addEventListener('abort', () => reject(t.signal.reason), { once: true }))]);
     if (action === 'update') await until(() => browser.evaluate(`document.querySelector('[data-xrb-rebuild-title]').textContent.includes('(4/6)')`));
     const active = await browser.evaluate(`({title:document.querySelector('[data-xrb-rebuild-title]').textContent,message:document.querySelector('[data-xrb-rebuild-message]').textContent})`);
     await browser.evaluate(`document.querySelector('[data-xrb-rebuild-cancel]').click()`);
