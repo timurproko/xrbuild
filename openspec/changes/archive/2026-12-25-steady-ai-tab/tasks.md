@@ -26,10 +26,6 @@
 
 - [x] 6.1 Prove that saving, applying and resetting a Run preset leave the app's AI settings as they are.
 
-## 7. Package dialog test
+## 7. Messages under the fields
 
-- [x] 7.1 Wait for the page's event stream before the package dialog test sends the job's first line.
-
-## 8. Messages under the fields
-
-- [x] 8.1 Draw the note and any read or save problem as help text under the field grid, as wide as it, and cover a refused read in a browser test.
+- [x] 7.1 Draw the note and any read or save problem as help text under the field grid, as wide as it, and cover a refused read in a browser test.
