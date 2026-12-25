@@ -51,10 +51,12 @@ function schedulePageSwap(doc) {
   state.timer = doc.defaultView.setTimeout(attempt, 200);
 }
 
+/** The file's own path: the panel serves its files under /rev/<revision>/, a prefix that names the version the page loaded, not the file. */
+const REVISION_PREFIX = /^rev\/[0-9a-f]{16}\//;
 const assetPath = (href, base = location.href) => {
   try {
     const url = new URL(href, base);
-    return url.origin === location.origin ? decodeURIComponent(url.pathname).replace(/^\/+/, '') : null;
+    return url.origin === location.origin ? decodeURIComponent(url.pathname).replace(/^\/+/, '').replace(REVISION_PREFIX, '') : null;
   } catch { return null; }
 };
 
@@ -72,7 +74,9 @@ function linksFor(rel, doc) {
 /** Inserts a fresh copy after `link` and removes the old one when the copy has loaded; on error the old one stays. */
 function swap(link) {
   link.xrbReplacement?.remove();
+  // The copy loads from the ordinary path: the edit changed the revision, and the page's old revision path no longer answers.
   const copy = link.cloneNode(), url = new URL(link.href, location.href);
+  url.pathname = url.pathname.replace(/^\/rev\/[0-9a-f]{16}\//, '/');
   url.searchParams.set('xrb-reload', String(Date.now()));
   copy.dataset.xrbReplacing = 'true';
   copy.addEventListener('load', () => { delete copy.dataset.xrbReplacing; link.xrbReplacement = null; link.remove(); }, { once: true });

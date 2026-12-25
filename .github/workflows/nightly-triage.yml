@@ -25,10 +25,14 @@ jobs:
     if: >-
       github.event_name == 'workflow_dispatch' ||
       (github.event.workflow_run.event == 'schedule' && github.event.workflow_run.head_branch == github.event.repository.default_branch)
+    # The shared job labels and comments on its draft pull request with this workflow token; GitHub refuses that label
+    # with HTTP 403 unless the token holds pull-requests: write. A called job can only narrow this grant, never widen
+    # it, so the grant must cover everything the shared job asks for.
     permissions:
       actions: read
       contents: read
       issues: write
+      pull-requests: write
     uses: timurproko/MyWorkflows/.github/workflows/nightly-triage.yml@main
     with:
       run_id: ${{ format('{0}', github.event.workflow_run.id || inputs.run_id) }}

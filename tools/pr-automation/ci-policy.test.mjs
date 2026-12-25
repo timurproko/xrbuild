@@ -327,11 +327,17 @@ test('only a scheduled default-branch failure automatically enters nightly triag
   assert.match(triage, /uses: timurproko\/MyWorkflows\/\.github\/workflows\/nightly-triage\.yml@main/);
   // The shared input is a string; workflow_run.id is a number, which GitHub's type check rejects without format().
   assert.match(triage, /run_id: \$\{\{ format\('\{0\}', github\.event\.workflow_run\.id \|\| inputs\.run_id\) \}\}/);
-  assert.match(triage, /^      actions: read$/m);
-  assert.match(triage, /^      issues: write$/m);
   assert.match(triage, /app_id: \$\{\{ vars\.DELIVERY_BOT_APP_ID \}\}/);
   assert.match(triage, /app_private_key: \$\{\{ secrets\.DELIVERY_BOT_PRIVATE_KEY \}\}/);
   assert.doesNotMatch(triage, /nightly-triage\.mjs|nightly-bisect/);
+});
+
+test('the triage caller grants every permission the shared job uses, pull-requests write included for labelling its draft pull request', () => {
+  // A triage run opened its draft pull request and then failed with HTTP 403 labelling it, because this grant held
+  // issues: write without pull-requests: write.
+  const grant = triage.replace(/\r\n/g, '\n').match(/^    permissions:\n((?: {6}[a-z-]+: [a-z]+\n)+)/m);
+  assert.ok(grant, 'the triage job grants its token explicit permissions');
+  assert.deepEqual(grant[1].trim().split(/\n\s*/).sort(), ['actions: read', 'contents: read', 'issues: write', 'pull-requests: write']);
 });
 
 test('every test file named in ci.yml exists, and only the native lane and two guards name a control-panel test outside the control-panel job', () => {
