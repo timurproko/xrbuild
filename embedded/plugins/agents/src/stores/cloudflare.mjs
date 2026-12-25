@@ -12,14 +12,14 @@ import { CallError, failure, redact, send } from '../http.mjs';
 
 const REFRESH_TARGET = 'xr-build/agents/cloudflare-refresh-token';
 const ALIAS = 'default';
-// XR Build's own public OAuth client id (not a secret). Empty until the client is registered in Cloudflare; with no id,
-// sign-in stays off. A saved client id still overrides it.
-export const BUILT_IN_CLIENT_ID = '';
+// XR Build's own public OAuth client id (not a secret), registered in the captain's Cloudflare account as a private client.
+// A saved client id still overrides it; an empty id leaves sign-in off.
+export const BUILT_IN_CLIENT_ID = 'e0c4faea6df07ddd4a4623cbf54c92ec';
 export const CLOUDFLARE_DEFAULTS = {
   issuer: 'https://dash.cloudflare.com', apiBase: 'https://api.cloudflare.com/client/v4', gatewayBase: 'https://gateway.ai.cloudflare.com/v1',
   callbackPort: '53682', scope: 'offline_access account-settings.read aig.write aig.run secrets-store.write',
   // Asked only when the person sets up the relay, so a wrong name here can never break the ordinary sign-in.
-  relayScope: 'workers-scripts.write account-api-tokens.write', clientId: BUILT_IN_CLIENT_ID,
+  relayScope: 'workers-scripts.edit account-api-tokens.write', clientId: BUILT_IN_CLIENT_ID,
 };
 const b64url = buffer => buffer.toString('base64url');
 
