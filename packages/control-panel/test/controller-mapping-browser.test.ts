@@ -87,9 +87,9 @@ test('App > Controllers: headset apps only; bindings are Headset Run values that
           await evaluate(`{ const release = window.__releaseInitialSchemas; window.__releaseInitialSchemas = null; release(); }`);
         })(),
       ]);
-      const runWrite = async (index: number) => {
-        await until(`window.__runWrites.filter(write => write.body.action === 'write').length > ${index}`);
-        const { status, body } = await evaluate(`window.__runWrites.filter(write => write.body.action === 'write')[${index}]`);
+      const runWrite = async (index: number, action = 'write') => {
+        await until(`window.__runWrites.filter(write => write.body.action === '${action}').length > ${index}`);
+        const { status, body } = await evaluate(`window.__runWrites.filter(write => write.body.action === '${action}')[${index}]`);
         assert.equal(status, 200, JSON.stringify(body));
         return body.values;
       };
@@ -185,6 +185,8 @@ test('App > Controllers: headset apps only; bindings are Headset Run values that
       await openRunMenu();
       await evaluate(`${runMenu}.querySelector('[data-preset-reset]').click()`);
       await until(`${shown('right.face-lower')} === 'None' && ${shown('right.stick-vertical')} !== 'Zoom'`);
+      // The page draws the reset at once and saves it after, so the saved values are read once the panel has answered the save.
+      await runWrite(0, 'clear');
       assert.equal((await client.view('headset-proof')).values.controllers, undefined);
 
       // Choosing the preset in the same menu brings the bindings back.
