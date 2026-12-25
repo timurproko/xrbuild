@@ -643,6 +643,9 @@ a.xrb-path:hover, a.xrb-path:focus-visible { color: var(--xrb-interactive); text
 .xrb-preset-edit { position: relative; display: flex; align-items: center; min-width: 0; box-sizing: border-box; padding: var(--xrb-space-4) var(--xrb-space-6); }
 .xrb-preset-grip { display: inline-flex; flex: none; color: var(--xrb-text-secondary); opacity: var(--xrb-opacity-disabled); }
 .xrb-preset-menu [data-preset-id] { cursor: grab; }
+/* A preset that cannot be dragged keeps its grip's room, so labels stay aligned, without the grip or the grab cursor. */
+.xrb-preset-menu [data-preset-id][draggable="false"] { cursor: pointer; }
+.xrb-preset-menu [draggable="false"] .xrb-preset-grip { visibility: hidden; }
 .xrb-preset-menu [data-dragging] { opacity: var(--xrb-opacity-disabled); }
 .xrb-preset-menu [data-drop=before] { box-shadow: var(--xrb-shadow-drop-top); }
 .xrb-preset-menu [data-drop=after] { box-shadow: var(--xrb-shadow-drop-bottom); }
