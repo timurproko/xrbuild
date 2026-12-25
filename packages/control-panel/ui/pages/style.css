@@ -134,8 +134,6 @@ body.plugins-page .run-dock, body.plugins-page .stats-dock, body.settings-page .
 .package-inline > *, .package-extra-fields { min-width: 0; }
 .package-extra-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--xrb-space-12); margin-top: var(--xrb-space-12); }
 .package-extra-fields:empty { display: none; }
-.package-publication-needed { display: flex; align-items: center; gap: var(--xrb-space-12); margin-top: var(--xrb-space-12); padding: var(--xrb-space-8) var(--xrb-space-12); border-radius: 8px; background: var(--bg-2); border-left: 3px solid var(--warn); color: var(--fg-2); }
-.package-publication-needed button.ghost { display: inline-block; width: auto; margin-left: auto; white-space: nowrap; }
 /* A package that was just built slides in at the top of the list; the ones already there just make room. */
 @keyframes package-in { from { opacity: 0; transform: translateY(-8px); } }
 .package-history .item.package-new { animation: package-in var(--xrb-duration-slow) cubic-bezier(.2, .8, .2, 1) both; }
