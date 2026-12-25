@@ -39,16 +39,10 @@ async function startRelay(adminToken: string): Promise<{ address: string; close(
   return { address, close: async () => { child.stdin.end(); await exited; } };
 }
 
-async function fixture(t: TestContext) {
-  const adminToken = crypto.randomBytes(16).toString('hex');
-  const relay = await startRelay(adminToken);
-  onTeardown(t, () => relay.close());
-  const authorized = (method: string, route: string, body?: unknown) => fetch(`${relay.address}/admin${route}`, { method, headers: { authorization: `Bearer ${adminToken}`, 'content-type': 'application/json' }, ...(body ? { body: JSON.stringify(body) } : {}) });
-  await authorized('PUT', '/apps/shop', { enabled: true, provider: 'openai', model: 'gpt-4o-mini', imageModel: '', maxTokens: 512, callsPerMinute: 5 });
-  // The plugin reads this once at load: credentials stay in memory and it manages the local relay instead of a Cloudflare one.
+/** The real panel with the real Agents plugin. The plugin reads `service` once at load; its credentials stay in memory. */
+async function panel(t: TestContext, service: Record<string, unknown>) {
   const testing = Symbol.for('app.agents.testing'), kept = new Map<string, string>();
-  (globalThis as any)[testing] = { credentials: { get: async (key: string) => kept.get(key) ?? null, set: async (key: string, value: string) => { kept.set(key, value); }, delete: async (key: string) => { kept.delete(key); } },
-    service: { relayLink: { address: relay.address, adminToken } } };
+  (globalThis as any)[testing] = { credentials: { get: async (key: string) => kept.get(key) ?? null, set: async (key: string, value: string) => { kept.set(key, value); }, delete: async (key: string) => { kept.delete(key); } }, service };
   onTeardown(t, () => { delete (globalThis as any)[testing]; });
   const workspace = path.join(await temporaryDirectory(t, { prefix: 'agents-relay' }), 'workspace'), port = await freePort();
   const server = createServer({ repo: REPO, workspace, port });
@@ -56,8 +50,26 @@ async function fixture(t: TestContext) {
   server.panel.remoteUpdates.git = async () => ({ code: 1, output: '' });
   await new Promise<void>(resolve => server.server.listen(server.port, '127.0.0.1', resolve));
   onTeardown(t, () => server.close());
+  return server;
+}
+
+async function fixture(t: TestContext) {
+  const adminToken = crypto.randomBytes(16).toString('hex');
+  const relay = await startRelay(adminToken);
+  onTeardown(t, () => relay.close());
+  const authorized = (method: string, route: string, body?: unknown) => fetch(`${relay.address}/admin${route}`, { method, headers: { authorization: `Bearer ${adminToken}`, 'content-type': 'application/json' }, ...(body ? { body: JSON.stringify(body) } : {}) });
+  await authorized('PUT', '/apps/shop', { enabled: true, provider: 'openai', model: 'gpt-4o-mini', imageModel: '', maxTokens: 512, callsPerMinute: 5 });
+  // The plugin manages the local relay instead of a Cloudflare one.
+  const server = await panel(t, { relayLink: { address: relay.address, adminToken } });
   return { server, relay, authorized };
 }
+
+/** What the Relay field shows: its pill, its buttons and the lines under them. */
+const RELAY_FIELD = `(() => {
+  const field = [...document.querySelectorAll('[data-agents-relay] .xrb-field-label')].find(label => label.firstChild.textContent === 'Relay');
+  return { pill: field.querySelector('.state').textContent, buttons: [...field.querySelectorAll('button')].map(b => ({ text: b.textContent.trim(), off: b.disabled, primary: b.classList.contains('primary') })),
+    hints: [...field.querySelectorAll(':scope > .xrb-help')].map(h => h.textContent.trim()) };
+})()`;
 
 test('Settings > Agents lists devices a stand-in registers and lets the person Allow, Deny and Revoke them', options, async t => {
   const { server, relay } = await fixture(t);
@@ -66,8 +78,13 @@ test('Settings > Agents lists devices a stand-in registers and lets the person A
     const click = (label: string, scope = '[data-agents-relay]') => evaluate(`[...document.querySelectorAll('${scope} button')].find(b => b.textContent.trim() === ${JSON.stringify(label)}).click()`);
     await send('Emulation.setDeviceMetricsOverride', { width: 1000, height: 1100, deviceScaleFactor: 1, mobile: false });
     await navigate(`${server.url}settings/`, `!!document.querySelector('[data-agents-relay="ready"]')`);
-    assert.equal(await evaluate(`!!document.querySelector('[data-agents-no-devices]')`), true, 'no device yet');
     const text = await evaluate(`document.querySelector('[data-agents-relay]').textContent`) as string;
+    // Intent: the ruling that text under a control is help, never an empty state - with no device yet, no row and no line stands in for the list.
+    assert.equal(await evaluate(`document.querySelectorAll('[data-agents-device]').length`), 0, 'no device yet');
+    assert.doesNotMatch(text, /No device/, 'and no line stands in for the empty list');
+    assert.equal(await evaluate(`!!document.querySelector('[data-agents-relay] [role=list]') || [...document.querySelectorAll('[data-agents-relay] .label')].some(h => /^Devices/.test(h.textContent))`), false, 'nor a heading or an empty list');
+    // Intent: the standing direction on panel patterns - the relay's state is a status pill beside one normal button, its address the hint below.
+    assert.deepEqual(await evaluate(RELAY_FIELD), { pill: 'Ready', buttons: [{ text: 'Remove relay', off: false, primary: false }], hints: [relay.address] });
     assert.match(text, /New devices/, 'the setting is labelled');
     assert.match(text, /Anyone holding a copy of a package/, 'and says what it does, including the risk');
     assert.doesNotMatch(text, /24 hours|monthly budget/i, 'nothing is shown that the relay does not enforce');
@@ -115,5 +132,18 @@ test('the New devices setting is edited on the page and the relay follows it', o
     assert.equal(((await (await authorized('GET', '/state')).json()) as { settings: { newDevices: string } }).settings.newDevices, 'wait');
     const station = (await standInDevice({ app: 'shop', name: 'Station', platform: 'station' }))(relay.address);
     assert.equal((await station.register()).state, 'waiting', 'an installed app now waits too');
+  });
+});
+
+// Intent: the standing direction that controls stay drawn with only the affected one disabled - before the relay can be
+// set up its field keeps the pill and the button, off, and the hint names the step that comes first.
+test('before Cloudflare is signed in the Relay field keeps its button, disabled, with the next step as its hint', options, async t => {
+  const server = await panel(t, { fetch: async () => { throw new Error('this test reaches no service'); } });
+  await withBrowser(async ({ navigate, evaluate, send }) => {
+    await send('Emulation.setDeviceMetricsOverride', { width: 1000, height: 1100, deviceScaleFactor: 1, mobile: false });
+    await navigate(`${server.url}settings/`, `!!document.querySelector('[data-agents-relay]')`);
+    assert.equal(await evaluate(`document.querySelector('[data-agents-relay]').dataset.agentsRelay`), 'needs-cloudflare');
+    assert.deepEqual(await evaluate(RELAY_FIELD), { pill: 'Not set up', buttons: [{ text: 'Set up relay', off: true, primary: false }], hints: ['Sign in to Cloudflare first.'] });
+    assert.equal(await evaluate(`document.querySelectorAll('[data-agents-relay] .dropdown').length`), 0, 'a relay that does not exist shows no settings');
   });
 });

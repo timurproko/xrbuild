@@ -12,7 +12,7 @@ Each provider and key store SHALL be an adapter that declares its identity, sett
 
 #### Scenario: Add a provider
 - **WHEN** a provider is chosen in the Add provider list
-- **THEN** a card with that adapter's fields appears and the provider cannot be chosen again
+- **THEN** a section with that adapter's fields appears and the provider cannot be chosen again
 
 ### Requirement: A key is saved only once the provider accepts it
 
@@ -84,7 +84,7 @@ Settings > Agents SHALL set up a relay in the person's Cloudflare account only a
 
 #### Scenario: Key storage is This PC
 - **WHEN** Key storage is This PC
-- **THEN** the relay card waits and setup is refused
+- **THEN** the Relay field says to set Key storage to Cloudflare first, its Set up relay button is off and setup is refused
 
 ### Requirement: Every call is signed and replays are refused
 
@@ -104,7 +104,7 @@ Settings > Agents SHALL show every relay setting with its current value and what
 
 ### Requirement: The Agents page uses the panel's settings fields
 
-The Agents page SHALL lay out Store keys in, the account and Add provider as one-column settings fields. The dropdown SHALL name each store in a word, with the chosen store's note as the hint under it. An account or a key SHALL show a status pill beside normal buttons. Text under a field SHALL be a hint or an error, never an empty state, and the fields SHALL stay drawn while the page loads.
+The Agents page SHALL be drawn with the settings card's own sections, fields and list rows. Key storage, Providers, each added provider and Packaged apps SHALL be sections under a heading, with fields two to a row and a field's note as the hint under it. An account, a key and the relay SHALL show a status pill beside normal buttons. Text under a field SHALL be a hint or an error, never an empty state, and the fields SHALL stay drawn while the page loads.
 
 #### Scenario: Choose where keys are stored
 - **WHEN** the person opens Store keys in
@@ -117,3 +117,23 @@ The Agents page SHALL lay out Store keys in, the account and Add provider as one
 #### Scenario: Signed in
 - **WHEN** the cloud key store is signed in
 - **THEN** the Account field shows a green Signed in pill, a Sign out button and the account name as its hint
+
+#### Scenario: Provider switched off
+- **WHEN** an added provider's switch is turned off
+- **THEN** its section keeps its name, its switch and Remove, and shows no chip and no fields
+
+#### Scenario: No model chosen
+- **WHEN** a provider has a saved key and no default model
+- **THEN** its Default model dropdown says Choose a model
+
+#### Scenario: Relay before sign-in
+- **WHEN** the cloud key store is not signed in
+- **THEN** the Relay field shows a Not set up pill, its Set up relay button off and a hint saying to sign in first
+
+#### Scenario: No device yet
+- **WHEN** the relay is ready and no device has registered
+- **THEN** no Devices heading or list shows and no line says the list is empty
+
+#### Scenario: Page loads
+- **WHEN** the page waits for its first answer
+- **THEN** Store keys in and Add provider are drawn, off, and say Refreshing

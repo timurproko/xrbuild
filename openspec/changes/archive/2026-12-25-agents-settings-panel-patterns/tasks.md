@@ -14,3 +14,10 @@
 
 - [x] 4.1 Read the Cloudflare client id from `CLOUDFLARE_DEFAULTS`, remove the OAuth client id field, and accept in `storage/update` only fields the selected store declares.
 - [x] 4.2 Cover the layout in the Agents browser test and the built-in client in the plugin tests.
+
+## 5. Sections, relay and key dialog
+
+- [x] 5.1 Draw Key storage, Providers, each provider and Packaged apps as `settings-destination` sections with dividers; show a provider's fields while its switch is on.
+- [x] 5.2 Draw the relay as a status field leading its settings, keep its button drawn and off before setup is possible, and list devices as `Item` rows only once one registered.
+- [x] 5.3 Draw the key dialog as an `ask` dialog and remove the page's own layout rules from `style.css`.
+- [x] 5.4 Cover the provider section, the relay field, the loading state and the model placeholder in the Agents browser tests.

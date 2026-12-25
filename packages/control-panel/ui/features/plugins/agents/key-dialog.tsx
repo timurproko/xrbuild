@@ -10,8 +10,8 @@ export interface KeyDialogProps {
   provider: ProviderState;
   catalog: ProviderCatalogEntry | undefined;
   replace: boolean;
-  /** Where the key will be kept, in the key store's own words. */
-  storage: { label: string; note: string };
+  /** The name of the key store the key will be kept in. */
+  storage: string;
   /** Tests the key and saves it only when the provider accepts it. */
   submit(key: string): Promise<KeyResult | undefined>;
   onClose(): void;
@@ -41,30 +41,30 @@ export function KeyDialog({ provider, catalog, replace, storage, submit, onClose
     finally { busyRef.current = false; setBusy(false); }
   }
   const close = () => { if (!busyRef.current) onClose(); };
+  // The app's ask dialog with a field: the title, what happens to the key, the input, then the two buttons.
   return createPortal(
-    <dialog ref={dialog} className="xrb-dialog agents-key-dialog" aria-labelledby="agents-key-title" data-agents-key-dialog={provider.id}
+    <dialog ref={dialog} className="xrb-dialog ask" aria-labelledby="agents-key-title" data-agents-key-dialog={provider.id}
       onCancel={event => { event.preventDefault(); close(); }}
       onClick={event => { if ((event.target as HTMLElement).closest('[data-agents-close]')) close(); }}>
-      <Dialog title={`${replace ? 'Replace' : 'Add'} ${provider.label} key`} titleId="agents-key-title" close={{ attributes: { 'data-agents-close': '' } }}>
-        <form className="agents-key-form" onSubmit={event => { event.preventDefault(); void save(); }}>
-          <p className="xrb-help">
-            {catalog?.keyUrl ? <>Create a key at <strong>{catalog.keyUrl}</strong>, then paste it here. </> : 'Paste the key here. '}
-            XR Build tests it, then saves it with {storage.label}. {storage.note}{replace ? ' The current key stays until the new one passes the test.' : ''}
-          </p>
-          <label className="xrb-field-label">API key
-            <span className="agents-key-input">
-              <input type={show ? 'text' : 'password'} name="agents-key" autoComplete="off" spellCheck={false} autoFocus disabled={busy} value={key}
-                placeholder={prefix ? `${prefix}…` : ''} aria-invalid={error || mismatch ? true : undefined} onChange={event => setKey(event.target.value)} />
-              <Button size="sm" onClick={() => setShow(!show)}>{show ? 'Hide' : 'Show'}</Button>
-            </span>
-            {mismatch ? <span className="xrb-help" role="status">This does not look like a {provider.label} key; they start with {prefix}.</span> : null}
-            {error ? <Help error>{error}</Help> : null}
-          </label>
-          <div className="row ask-buttons"><span className="spacer" />
-            <Button data-agents-close="" disabled={busy}>Cancel</Button>
-            <Button type="submit" variant="primary" loading={busy} disabled={!key.trim()}>{busy ? 'Testing…' : 'Test and save'}</Button>
-          </div>
-        </form>
+      <Dialog title={`${replace ? 'Replace' : 'Add'} ${provider.label} key`} titleId="agents-key-title" close={{ attributes: { 'data-agents-close': '' } }}
+        form={{ onSubmit: event => { event.preventDefault(); void save(); } }}>
+        <p className="muted">
+          {catalog?.keyUrl ? <>Create a key at <strong>{catalog.keyUrl}</strong>, then paste it here. </> : 'Paste the key here. '}
+          XR Build tests it, then saves it with {storage}.{replace ? ' The current key stays until the new one passes the test.' : ''}
+        </p>
+        <label>API key
+          <span className="agents-key-input">
+            <input type={show ? 'text' : 'password'} name="agents-key" autoComplete="off" spellCheck={false} autoFocus disabled={busy} value={key}
+              placeholder={prefix ? `${prefix}…` : ''} aria-invalid={error || mismatch ? true : undefined} onChange={event => setKey(event.target.value)} />
+            <Button onClick={() => setShow(!show)}>{show ? 'Hide' : 'Show'}</Button>
+          </span>
+          {mismatch ? <span className="xrb-help" role="status">This does not look like a {provider.label} key; they start with {prefix}.</span> : null}
+          {error ? <Help error>{error}</Help> : null}
+        </label>
+        <div className="row ask-buttons"><span className="spacer" />
+          <Button data-agents-close="" disabled={busy}>Cancel</Button>
+          <Button type="submit" variant="primary" loading={busy} disabled={!key.trim()}>{busy ? 'Testing…' : 'Test and save'}</Button>
+        </div>
       </Dialog>
     </dialog>, document.body);
 }
