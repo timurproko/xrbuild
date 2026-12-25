@@ -423,7 +423,7 @@ test('More\'s checkboxes show or hide each console tab in the status bar, kept a
     await contribute();
     assert.equal(await evaluate(bar), 'jobs,log,debug,recordings', 'every tab starts shown, a contributed one too');
     await openMore();
-    assert.deepEqual(await evaluate(menu), ['Rebuild all', '---', 'Jobs:true', 'Logs:true', 'Debug:true', 'Recordings:true']);
+    assert.deepEqual(await evaluate(menu), ['---', 'Jobs:true', 'Logs:true', 'Debug:true', 'Recordings:true', 'Rebuild all']);
     await tick('debug');
     assert.equal(await evaluate(bar), 'jobs,log,recordings', 'an unticked tab leaves the bar');
     assert.deepEqual(await evaluate(`[document.querySelector('.xrb-status-more-menu').hidden,document.querySelector('[data-status-show="debug"]').getAttribute('aria-checked')]`), [false, 'false'], 'More stays open with Debug unticked');
@@ -442,7 +442,7 @@ test('More\'s checkboxes show or hide each console tab in the status bar, kept a
       await contribute();
       assert.equal(await evaluate(bar), 'log,recordings', `${page}: the choice is kept`);
       await openMore();
-      assert.deepEqual(await evaluate(menu), ['Rebuild all', '---', 'Jobs:false', 'Logs:true', 'Debug:false', 'Recordings:true'], `${page}: More shows the kept choice`);
+      assert.deepEqual(await evaluate(menu), ['---', 'Jobs:false', 'Logs:true', 'Debug:false', 'Recordings:true', 'Rebuild all'], `${page}: More shows the kept choice`);
       await evaluate(`document.body.click()`);
     }
     // A tab ticked again returns to its place in the dragged order, and More lists the tabs in that order.
@@ -454,10 +454,36 @@ test('More\'s checkboxes show or hide each console tab in the status bar, kept a
     assert.equal(await evaluate(bar), 'log,debug,jobs');
     await evaluate(`document.body.click()`);
     await openMore();
-    assert.deepEqual(await evaluate(menu), ['Rebuild all', '---', 'Logs:true', 'Debug:true', 'Jobs:true']);
+    assert.deepEqual(await evaluate(menu), ['---', 'Logs:true', 'Debug:true', 'Jobs:true', 'Rebuild all']);
     await tick('debug');
     assert.equal(await evaluate(bar), 'log,jobs');
     await tick('debug');
     assert.equal(await evaluate(bar), 'log,debug,jobs', 'Debug returns between Logs and Jobs');
+  });
+});
+
+// Asked by the captain: opening or closing the bottom drawer leaves the side panel where it was. Sticky side panels count
+// their offset from the scroller's padding once the drawer makes the workspace the scroller, so a missing offset moves them.
+test('opening and closing the console leaves the side panel in place on Apps, Plugins, Settings, Hands and Debug', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
+  const panel = await fixture(t, true);
+  await withBrowser(async ({ navigate, evaluate, send }) => {
+    await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 800, deviceScaleFactor: 1, mobile: false });
+    const sidePanel = `(async()=>{const find=()=>document.querySelector('#projects, #plugin-nav, #settings-nav, .hands-panel, #debug-sidebar');for(let i=0;i<250&&!(find()?.getBoundingClientRect().height>0);i++)await new Promise(r=>setTimeout(r,20));const e=find();const r=e.getBoundingClientRect();return {id:e.id,top:Math.round(r.top),left:Math.round(r.left)}})()`;
+    const toggleLog = `document.querySelector('[data-console-item="log"]').click()`;
+    const settled = (open: boolean) => `(async()=>{for(let i=0;i<100&&document.body.classList.contains('xrb-console-open')!==${open};i++)await new Promise(r=>setTimeout(r,20));await new Promise(requestAnimationFrame);return ${sidePanel}})()`;
+    for (const page of ['/', '/plugins/', '/settings/', '/hands/', '/debug/']) {
+      await navigate(new URL(page, panel.url).href, ready, { loading: true });
+      const closed = await evaluate(sidePanel);
+      await evaluate(toggleLog);
+      const opened = await evaluate(settled(true));
+      const isOpen = await evaluate(`document.body.classList.contains('xrb-console-open')`);
+      await evaluate(toggleLog);
+      const closedAgain = await evaluate(settled(false));
+      assert.ok(closed.id, `${page}: a side panel is on the page`);
+      assert.equal(isOpen, true, `${page}: the Logs item opens the drawer`);
+      assert.equal(opened.id, closed.id, `${page}: the same side panel is measured with the drawer open`);
+      assert.deepEqual({ top: opened.top, left: opened.left }, { top: closed.top, left: closed.left }, `${page}: opening the drawer moved the side panel from ${JSON.stringify(closed)} to ${JSON.stringify(opened)}`);
+      assert.deepEqual(closedAgain, closed, `${page}: closing the drawer returns the side panel to its place`);
+    }
   });
 });

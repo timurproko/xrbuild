@@ -3,9 +3,5 @@
 :root[data-restart-handoff]::view-transition-old(root) { animation: none; mix-blend-mode: normal; }
 :root[data-restart-handoff]::view-transition-new(root) { animation: none; opacity: 0; }
 @keyframes xrb-hold-reload-frame { from, to { opacity: 1; } }
-/* The replacement draws this from its first paint if the browser skips the frame or the wait expires. */
-[data-restart-handoff] > body[data-page-shell-pending]::after {
-  content: 'The updated page is loading.'; position: fixed; inset: 50% auto auto 50%; transform: translate(-50%, -50%);
-  max-width: calc(100vw - 32px); padding: var(--xrb-space-12) var(--xrb-space-20); border-radius: var(--xrb-radius-lg); background: var(--xrb-surface-raised); color: var(--xrb-text-primary);
-  pointer-events: none; text-align: center;
-}
+/* The replacement shows the standard loading card from its first paint, before its scripts mount it; the card's hidden attribute, which design-system.css forces to none, is overridden only here. */
+[data-restart-handoff] > body[data-page-shell-pending] > [data-page-loading] { display: block !important; }
