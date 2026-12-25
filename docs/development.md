@@ -718,7 +718,7 @@ reloads the panel initiates; it does not intercept the browser’s Refresh comma
 While the product menu is open (or an item is hovered or focused), the panel also loads the sections a click would open (Apps,
 Hands, Cameras and Debug, other than the page in view, at most four) out of sight with a speculation rule
 (`ui/features/shell/section-prerender.js`), so the click shows a page that is already drawn. The rule is dropped 15 seconds after
-the menu closes, and the pages are loaded again after a write in the page in view (not the Hands session's status posts or log
+the menu closes, and the pages are loaded again after a write in the page in view (not the Hands session's status posts, the Cameras capture heartbeat or log
 lines) and when more than 30 seconds old at the next open. A page loaded this way holds its side effects until it is shown:
 `ui/design-system/theme.js` makes it hold writes and start `setInterval` timers only at `prerenderingchange`, and code that opens
 an event stream, calls the Hands session routes or repeats reads waits on `whenShown` (`ui/shared/prerender.js`). New page code

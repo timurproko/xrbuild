@@ -4,9 +4,8 @@ import { test } from 'node:test';
 import vm from 'node:vm';
 import { changesSections, sectionTargets, SECTION_PRERENDER_LIMIT } from '../ui/features/shell/section-prerender.js';
 
-// Intent (the ask): the panel prerenders "the section documents a click would open (Hands, Cameras, Debug, and Apps from
-// those pages)", stays "within Chrome's prerender limits", and "every prerendered page must hold its side effects until
-// prerenderingchange: ... no writes, no repeating loads".
+// These tests guard which sections the menu asks for (never the page in view, within the limit), which writes load them again,
+// and that theme.js holds writes and repeating timers while a page is loaded out of sight.
 const origin = 'http://127.0.0.1:5181';
 const item = (id: string, href: string, current = false) => ({ dataset: { navigation: id }, href, getAttribute: (name: string) => name === 'aria-current' && current ? 'page' : null });
 const menu = (...items: ReturnType<typeof item>[]) => ({ querySelectorAll: () => items }) as unknown as ParentNode;
@@ -36,6 +35,7 @@ test('only a write that can change what a section shows loads the sections again
   // The Hands page posts its session status every second and a log line now and then: neither changes a section.
   assert.equal(changesSections({ method: 'POST', url: '/api/hands/session/status' }, origin), false);
   assert.equal(changesSections({ method: 'POST', url: '/api/activity' }, origin), false);
+  assert.equal(changesSections({ method: 'POST', url: '/api/calibration/capture' }, origin), false);
   assert.equal(changesSections({ method: 'POST', url: 'http://127.0.0.1:9999/api/run/pause' }, origin), false);
 });
 

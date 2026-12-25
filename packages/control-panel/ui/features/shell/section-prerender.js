@@ -12,8 +12,8 @@ export const MAX_AGE_MS = 30000;
 // A burst of writes loads the pages again once.
 export const WRITE_SETTLE_MS = 1000;
 // Routes the page in view posts to again and again without changing what a section reads: the Hands session's status,
-// heartbeat and acknowledgements, and log lines. Counting them would load every section again on each beat.
-const QUIET_WRITES = /^\/api\/(?:hands\/session\/|activity$)/;
+// heartbeat and acknowledgements, the Cameras capture heartbeat, and log lines. Counting them would load every section again on each beat.
+const QUIET_WRITES = /^\/api\/(?:hands\/session\/|calibration\/capture$|activity$)/;
 
 /** A finished request that changes what a section would show. */
 export function changesSections({ method, url }, origin) {

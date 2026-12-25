@@ -26,7 +26,7 @@ A panel page the browser loads out of sight SHALL send no write, start no repeat
 
 ### Requirement: Sections loaded ahead stay current and fall back
 
-A write finished in the page in view SHALL load the pages again, except posts the Hands session sends continuously and log lines, and pages loaded more than 30 seconds ago SHALL load again when the menu opens. Where the browser cannot prerender, or the tab is hidden, a restart is under way or data saver is on, the panel SHALL add no rule and a click SHALL load the section as an ordinary navigation.
+A write finished in the page in view SHALL load the pages again, except posts the Hands session and the Cameras capture send continuously and log lines, and pages loaded more than 30 seconds ago SHALL load again when the menu opens. Where the browser cannot prerender, or the tab is hidden, a restart is under way or data saver is on, the panel SHALL add no rule and a click SHALL load the section as an ordinary navigation.
 
 #### Scenario: Write in the page in view
 - **WHEN** a write finishes in the page in view while the menu is open

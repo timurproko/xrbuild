@@ -15,9 +15,7 @@ const options = { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_
 
 interface Seen { method: string; path: string; hidden: boolean; document: boolean; from: string }
 
-// Intent (the ask): "When the product menu opens ... the panel asks Chrome to prerender the section documents a click would
-// open ... Every prerendered page must hold its side effects until prerenderingchange ... Add browser tests that a
-// prerendered Hands page starts no session and makes no write before it is shown, and that a shown one works normally."
+// These tests guard that a section loaded out of sight holds its side effects until it is shown, and works normally then.
 // The page Chrome loads out of sight sends `Sec-Purpose: prefetch;prerender` with every request it makes; a proxy in front
 // of the panel records them. The panel accepts only its own Host and Origin, so the proxy presents them.
 async function panelBehindProxy(t: Parameters<typeof temporaryDirectory>[0]) {
@@ -53,7 +51,7 @@ test('the menu loads the other sections out of sight; a hidden Hands page starts
   await withBrowser(async ({ navigate, evaluate }) => {
     await navigate(url, loaded);
     await evaluate(`document.querySelector('#panel-menu-button').click()`);
-    await until('the sections loaded out of sight', () => ['/hands/', '/calibration/'].every(page => hiddenDocuments(seen).includes(page)));
+    await until('the sections loaded out of sight', () => ['/hands/', '/calibration/', '/debug/'].every(page => hiddenDocuments(seen).includes(page)));
     const rule = JSON.parse(await evaluate(`document.querySelector('script[data-section-prerender]').textContent`));
     const asked = rule.prerender[0].urls.map((href: string) => new URL(href).pathname);
     assert.ok(asked.length <= 4, 'within the limit');

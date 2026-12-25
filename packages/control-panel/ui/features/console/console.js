@@ -591,7 +591,13 @@ export function mountConsole(doc = document, { barView = null, origin = location
   win.addEventListener('pagehide', () => { if (own) { own.close(); } });
   win.addEventListener('pageshow', (event) => { if (event.persisted && own) connect(); });
   // The stream also waits for a page loaded out of sight to be shown, so a prerendered page holds no connection.
-  void pageReady.then(() => whenShown(doc)).then(() => { if (!disposed) connect(); });
+  // What was sent while it waited is read again, as after a restart.
+  const loadedHidden = !!doc.prerendering;
+  void pageReady.then(() => whenShown(doc)).then(() => {
+    if (disposed) return;
+    connect();
+    if (loadedHidden) void refreshData().catch(() => {});
+  });
 
   // ---- start ------------------------------------------------------------------------------------------------------
   if (read(CONSOLE_KEYS.open) === '1') openDrawer(); else applyHeight(height);
