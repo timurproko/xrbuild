@@ -36,7 +36,7 @@ The maintainer integration decision accepts these scenarios:
     "A ready relay with no device shows no Devices heading and no line saying the list is empty.",
     "While the page waits for its first answer, Store keys in and Add provider are drawn, disabled, and say Refreshing."
   ],
-  "archiveDigest": "207978640a6ac0627b9b0784518f42f41cac37b91081b79500cd6a06d17550cd",
+  "archiveDigest": "61a446cbbaa20f6d5c3ae775c4278da28b77380631e19b144b0f799e52fbd486",
   "specDigest": "47436ab39aac62f17af336bcbb22f74e13aa6a5461cdb76dfa5f8cf4b8a4896e",
   "tasksDigest": "bef003a78545c030c1f7e8f7b9067420874048347b26d1d7cf23037f4fd90f75",
   "evidenceDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
