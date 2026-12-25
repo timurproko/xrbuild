@@ -2,7 +2,7 @@ import { state, projectUrl, $ } from '../core.js';
 import { LiveComponentEdits } from '../../../shared/models/live-component-edits.js';
 import { api, runSettings, withRunReceipt, shownSettings } from '../api.js';
 import { toast } from '../../../design-system/enhancers/toast.js';
-import { renderDetail, saveSettings } from '../workflow.js';
+import { renderDetail } from '../workflow.js';
 import { restoreNumberSlider, renderSettingsRollback, flatMode, devMode, startManagedRun, previewTokenKey, saveRunChoice } from '../run-params.js';
 import { renderIntent, patchRenderIntent } from '../../../shared/models/render-settings.js';
 import { GOVERNOR_TUNING } from '../../../shared/models/frame-governor-tuning.js';
