@@ -154,7 +154,15 @@ test('App > Controllers: headset apps only; bindings are Headset Run values that
       assert.equal(await evaluate(`${card}.querySelector('[data-slot="right.system"] .dropdown-btn').disabled`), true, 'the system button is a disabled field (76f8bcee)');
 
       // Menus list only the choices that fit, with this app's own actions. A binding edit is a Run edit of both hands whole.
-      await evaluate(`${card}.querySelector('[data-slot="right.face-lower"] .dropdown-btn').click()`);
+      // Leaving compact Settings scrolls the page, and Chrome reports that scroll at the next frame; an open menu closes on
+      // any scroll, so a menu opened before that frame on a busy runner closed at once. The field is brought into view, as
+      // a person sees it, and opened after two frames, by when every earlier scroll has been reported.
+      const faceLowerMenu = `${card}.querySelector('[data-slot="right.face-lower"] .dropdown-btn')`;
+      await evaluate(`(async () => {
+        ${faceLowerMenu}.scrollIntoView({ block: 'center' });
+        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+        ${faceLowerMenu}.click();
+      })()`);
       await until(`!!document.querySelector('.dropdown-list')`);
       assert.deepEqual(await evaluate(`[...document.querySelectorAll('.dropdown-list [role=option]')].map(o=>o.textContent.trim())`), ['None', 'Press / drag', 'Grab', 'Step value up', 'Step value down', 'Recenter panel', 'Fire'], 'None first (PR #182 item 14)');
       await evaluate(`window.__holdRunWrite = true`);
