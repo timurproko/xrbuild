@@ -60,9 +60,23 @@ test('Update pressed while an app runs shows Update waiting, then runs when Stop
     await until(`${start}?.getAttribute('aria-label') === 'Stop' && ${start}.disabled === false`, 'the app is running');
 
     const ended = once(panel.jobs, 'end', { signal: t.signal });
-    await evaluate(`${update}.click()`);
+    // Update waiting arrives over the event stream, often before the press's own answer, so a dialog that opens and
+    // closes around that answer is missed by a look at one moment. Every dialog the press opens is recorded instead.
+    await evaluate(`(() => {
+      window.updatePressDialogs = [];
+      new MutationObserver(records => {
+        for (const record of records) {
+          // An added open attribute has no old value; the dialog may already be closed again when this runs.
+          const opened = record.type === 'attributes' ? (record.oldValue === null ? [record.target] : [])
+            : [...record.addedNodes].filter(node => node.nodeType === 1).flatMap(node => [node, ...node.querySelectorAll('dialog[open]')]).filter(node => node.hasAttribute('open'));
+          for (const node of opened) if (node.localName === 'dialog') window.updatePressDialogs.push(node.className);
+        }
+      }).observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['open'], attributeOldValue: true });
+      ${update}.click();
+    })()`);
     await until(`${working} === 'Update waiting'`, 'the status bar says Update waits');
-    assert.equal(await evaluate(`!!document.querySelector('[data-xrb-rebuild-dialog][open]') || /could not start/i.test(document.body.textContent)`), false, 'no dialog or could-not-start notice');
+    const pressShown = `({ dialogs: window.updatePressDialogs, notice: /could not start/i.test(document.body.textContent) })`;
+    assert.deepEqual(await evaluate(pressShown), { dialogs: [], notice: false }, 'no dialog or could-not-start notice');
     if (process.env.XRB_PROOF_DIR) {
       const { data } = await send('Page.captureScreenshot', { format: 'png' });
       await fs.mkdir(process.env.XRB_PROOF_DIR, { recursive: true });
@@ -72,6 +86,7 @@ test('Update pressed while an app runs shows Update waiting, then runs when Stop
     for (let tries = 0; tries < 50 && fetchedTip() !== tip; tries++) await new Promise(resolve => setTimeout(resolve, 100));
     assert.equal(fetchedTip(), tip, 'fetched while the app still runs');
     assert.equal(f.workspace.head(), before, 'nothing moved while the app runs');
+    assert.deepEqual(await evaluate(pressShown), { dialogs: [], notice: false }, 'still no dialog or notice while the app runs');
 
     await evaluate(`${start}.click()`);
     const [job] = await ended;
