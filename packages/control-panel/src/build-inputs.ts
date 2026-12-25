@@ -135,7 +135,7 @@ export function describeInputChange(was: BuildInputs, now: BuildInputs): string 
 
 /** A hash of the folders an app's package.json takes with `file:` (its runtime and component library copies), which pnpm copies at install time. */
 export async function localDependencyFingerprint(dir: string): Promise<string> {
-  const pkg = await fs.readFile(path.join(dir, 'package.json'), 'utf8').then(text => JSON.parse(text) as Record<string, Record<string, unknown> | undefined>, () => ({}));
+  const pkg: Record<string, Record<string, unknown> | undefined> = await fs.readFile(path.join(dir, 'package.json'), 'utf8').then(text => JSON.parse(text), () => ({}));
   const folders = new Set<string>();
   for (const group of ['dependencies', 'devDependencies', 'optionalDependencies'] as const)
     for (const locator of Object.values(pkg[group] ?? {})) if (typeof locator === 'string' && locator.startsWith('file:')) folders.add(path.resolve(dir, locator.slice(5)));
