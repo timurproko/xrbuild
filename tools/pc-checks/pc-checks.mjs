@@ -1134,13 +1134,13 @@ export function shakeReadings({ analysis: a, phase }) {
  */
 export function shakeResults(variants) {
   const reads = variants.map(shakeReadings);
-  const width = 13;
+  const width = 14;
   const mm = (reading, digits = 2) => reading.rms === null ? '-' : `${reading.rms.toFixed(digits)} (${reading.n})`;
   const both = (values, f = fmt) => values.length ? `${f(median(values))} / ${f(pct(values, .95))}` : '-';
-  const table = (label, read) => `${label.padEnd(40)}${reads.map(r => String(read(r)).padStart(width)).join('')}`;
+  const table = (label, read) => `${label.padEnd(44)}${reads.map(r => String(read(r)).padStart(width)).join('')}`;
   const lines = [
     `Medians over the settled part of each hand timeline (after ${SETTLE_S} s). Jitter is RMS in mm, with the number of wrists in brackets.`,
-    `${''.padEnd(40)}${variants.map(v => v.column.padStart(width)).join('')}`, '',
+    `${''.padEnd(44)}${variants.map(v => v.column.padStart(width)).join('')}`, '',
   ];
   lines.push(
     'Tracker wrist jitter by speed (m/s):',
