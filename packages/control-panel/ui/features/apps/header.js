@@ -220,7 +220,8 @@ $('#panel-menu').addEventListener('click',event=>{
   // Apps, Plugins and Settings are one document: switch in place. Modified clicks keep their new-tab or new-window meaning.
   if(inPlace&&event.button===0&&!event.metaKey&&!event.ctrlKey&&!event.shiftKey&&!event.altKey&&!event.defaultPrevented){
     event.preventDefault();closeMenu();
-    if(id!==state.page){history.pushState(null,'',item.href);void showPage(id).catch(report);}
+    // The same section with another address (Settings filtered to one module) still reopens at the link's address.
+    if(item.href!==location.href){history.pushState(null,'',item.href);void showPage(id).catch(report);}
     return;
   }
   if(id==='rebuild'||id==='rebuild-all')void rebuildHost(id==='rebuild-all');else if(id==='restart')void restartPanel().catch(report);
@@ -230,7 +231,7 @@ $('#panel-menu').addEventListener('click',event=>{
 // Back and Forward between the in-place sections: the address says which section to show.
 addEventListener('popstate',()=>{
   const page=requestedNavigation(location.href).page;
-  if(['projects','plugins','settings'].includes(page)&&page!==state.page)void showPage(page).catch(report);
+  if(['projects','plugins','settings'].includes(page)&&(page!==state.page||page==='settings'))void showPage(page).catch(report);
 });
 
 $('#panel-menu').addEventListener('keydown',e=>menuKeyboard(e,$('#panel-menu'),()=>{closeMenu();$('#panel-menu-button').focus();}));
