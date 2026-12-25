@@ -332,6 +332,8 @@ dialog.ask .log { max-height: 200px; }
 .publication-block { margin-top: var(--ds-space-16); padding-top: var(--ds-space-16); border-top: 1px solid var(--ds-border-default); }
 .publication-block .ds-card-heading { margin-top: calc(-1 * var(--ds-space-16)); }
 #build-settings.has-package .publication-fields { margin-top: var(--ds-space-16); }
+#version-menu [data-version-bump] { display: flex; align-items: center; justify-content: space-between; gap: var(--ds-space-24); }
+#version-menu .version-next { color: var(--ds-text-secondary); font-variant-numeric: tabular-nums; }
 /* A row-menu item that opens a submenu (Favicon) shows a chevron and keeps the open state while the submenu shows. */
 .menu .submenu-item { display: flex; align-items: center; justify-content: space-between; gap: var(--ds-space-16); }
 .menu .submenu-item::after { content: ""; width: 6px; height: 6px; border: solid currentColor; border-width: 2px 2px 0 0; transform: rotate(45deg); opacity: var(--ds-opacity-strong); }

@@ -15,6 +15,9 @@
 .design-tile-body > * { max-width: 100%; }
 /* A toast keeps its 360px width in the app; in a tile it fills the tile body instead, so its close button stays inside. */
 .design-tile-body .ds-toast, .design-usage-live .ds-toast { width: 100%; max-width: 360px; box-sizing: border-box; }
+/* The app styles its version rows under #version-menu in pages/style.css, a pinned file the Design page does not load; a tile draws the same rows. */
+.design-tile-body [data-version-bump] { display: flex; align-items: center; justify-content: space-between; gap: var(--ds-space-24); }
+.design-tile-body [data-version-bump] .version-next { color: var(--ds-text-secondary); font-variant-numeric: tabular-nums; }
 .design-tile-body:has(> .design-frame) { padding: 0; align-items: stretch; justify-content: flex-start; }
 .design-tile-label { padding: var(--ds-space-6) var(--card-inline); border-top: 1px solid var(--ds-border-default); font-size: var(--ds-font-size-xs); color: var(--ds-text-secondary); }
 .design-frame { display: block; width: 100%; border: 0; background: var(--ds-surface-page); }
