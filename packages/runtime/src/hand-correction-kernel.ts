@@ -27,7 +27,12 @@ const qmul = (a: Q4, b: Q4): Q4 => [
   a[3] * b[2] + a[0] * b[1] - a[1] * b[0] + a[2] * b[3], a[3] * b[3] - a[0] * b[0] - a[1] * b[1] - a[2] * b[2]];
 const qconj = (q: Q4): Q4 => [-q[0], -q[1], -q[2], q[3]];
 const qnorm = (q: Q4): Q4 => { const n = Math.hypot(q[0], q[1], q[2], q[3]); return [q[0] / n, q[1] / n, q[2] / n, q[3] / n]; };
-const qrot = (q: Q4, v: V3): V3 => { const t = mul(cross([q[0], q[1], q[2]], v), 2); return add(add(v, mul(t, q[3])), cross([q[0], q[1], q[2]], t)); };
+/** v turned by q (v + w t + q.xyz x t, with t = 2 q.xyz x v), written out so a rotation allocates only its result: a capture call makes hundreds. */
+const qrot = (q: Q4, v: V3): V3 => {
+  const x = q[0], y = q[1], z = q[2], w = q[3];
+  const t0 = (y * v[2] - z * v[1]) * 2, t1 = (z * v[0] - x * v[2]) * 2, t2 = (x * v[1] - y * v[0]) * 2;
+  return [v[0] + t0 * w + (y * t2 - z * t1), v[1] + t1 * w + (z * t0 - x * t2), v[2] + t2 * w + (x * t1 - y * t0)];
+};
 const qexp = (r: V3): Q4 => { const a = norm(r); if (a < 1e-12) return qnorm([r[0] / 2, r[1] / 2, r[2] / 2, 1]); const s = Math.sin(a / 2) / a; return [r[0] * s, r[1] * s, r[2] * s, Math.cos(a / 2)]; };
 const qlog = (q: Q4): V3 => { let w = q[3], v: V3 = [q[0], q[1], q[2]]; if (w < 0) { w = -w; v = mul(v, -1); } const s = norm(v); return s < 1e-12 ? mul(v, 2) : mul(v, 2 * Math.atan2(s, w) / s); };
 function qFromBasis(x: V3, y: V3, z: V3): Q4 {
@@ -231,15 +236,18 @@ export function poseJoints(st: PoseState, leadMs: number, s: PoseCorrectorSettin
     const learned = st.lengths?.bones[i]?.length ?? st.followedLength[i];
     return learned + (1 - s.boneLengthLock) * (st.followedLength[i] - learned);
   });
+  // Every out[] point was made in this call, so the passes move them in place.
   if (s.boneLengthLock > 0) for (let pass = 0; pass < T.PBD_PASSES; pass++) {
-    const order = pass % 2 ? [...FINGER_BONES.keys()].reverse() : [...FINGER_BONES.keys()];
-    for (const i of order) {
-      const c = FINGER_BONES[i], p = HAND_PARENTS[c], delta = sub(out[c], out[p]), len = norm(delta);
+    for (let k = 0; k < FINGER_BONES.length; k++) {
+      const i = pass % 2 ? FINGER_BONES.length - 1 - k : k;
+      const c = FINGER_BONES[i], p = HAND_PARENTS[c], child = out[c], parent = out[p];
+      const d0 = child[0] - parent[0], d1 = child[1] - parent[1], d2 = child[2] - parent[2], len = Math.hypot(d0, d1, d2);
       if (len < 1e-9) continue;
       const mobility = ROOT_SET.has(p) ? T.ROOT_MOBILITY : 1, error = (len - target[i]) / len;
       const shareChild = 1 / (1 + mobility), shareParent = mobility / (1 + mobility);
-      out[c] = sub(out[c], mul(delta, error * shareChild));
-      if (shareParent) out[p] = add(out[p], mul(delta, error * shareParent));
+      const kc = error * shareChild;
+      child[0] = child[0] - d0 * kc; child[1] = child[1] - d1 * kc; child[2] = child[2] - d2 * kc;
+      if (shareParent) { const kp = error * shareParent; parent[0] = parent[0] + d0 * kp; parent[1] = parent[1] + d1 * kp; parent[2] = parent[2] + d2 * kp; }
     }
   }
   return out;

@@ -376,6 +376,12 @@
     "reason": "Read source or metadata as fixture data, or spawn the tested CLI; not a module import."
   },
   {
+    "file": "packages/runtime/test/hand-calibration.test.ts",
+    "target": "../../sdk/test/data/rig-2026-10-08.hands",
+    "kind": "url",
+    "reason": "Read source or metadata as fixture data, or spawn the tested CLI; not a module import."
+  },
+  {
     "file": "packages/runtime/test/hand-constraints-ingress.test.ts",
     "target": "../../sdk/test/data/rig-2026-10-08.hands",
     "kind": "url",
