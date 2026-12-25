@@ -13,6 +13,8 @@
 .design-tile[data-wide] { grid-column: 1 / -1; }
 .design-tile-body { flex: 1; min-width: 0; padding: var(--card-inline); display: flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: var(--ds-space-stack); }
 .design-tile-body > * { max-width: 100%; }
+/* A toast keeps its 360px width in the app; in a tile it fills the tile body instead, so its close button stays inside. */
+.design-tile-body .ds-toast, .design-usage-live .ds-toast { width: 100%; max-width: 360px; box-sizing: border-box; }
 .design-tile-body:has(> .design-frame) { padding: 0; align-items: stretch; justify-content: flex-start; }
 .design-tile-label { padding: var(--ds-space-6) var(--card-inline); border-top: 1px solid var(--ds-border-default); font-size: var(--ds-font-size-xs); color: var(--ds-text-secondary); }
 .design-frame { display: block; width: 100%; border: 0; background: var(--ds-surface-page); }

@@ -238,3 +238,40 @@ test('managed separate dev-origin iframe relays early notices, dismissal and rem
     await panel.close();
   }
 });
+
+// Review: a previewed app's own import map must survive next to the toast's React scopes, and an invalid one must not fail the document.
+test('a served preview keeps its own import map beside the toast scopes, and an invalid map still loads the app', {
+  skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000,
+}, async t => {
+  const workspace = await temporaryDirectory(t, { prefix: 'preview-maps' });
+  const apps = {
+    mapped: `<script type="importmap">{"imports":{"app-dep":"/vendor/react.js"}}</script>`,
+    broken: `<script type="importmap">{not json</script>`,
+  };
+  for (const [name, map] of Object.entries(apps)) {
+    const project = path.join(workspace, 'projects/Apps', name);
+    await fs.mkdir(path.join(project, 'dist'), { recursive: true });
+    await fs.writeFile(path.join(project, 'app.json'), JSON.stringify({ name, kind: 'app', entry: 'dist', target: 'webxr' }));
+    await fs.writeFile(path.join(project, 'dist/index.html'), `<html><head>${map}</head><body><main id="app">App</main><script type="module">window.appRan=true;try{const dep=await import('app-dep');window.dep=typeof dep.createElement}catch{window.dep='unmapped'}document.dispatchEvent(new CustomEvent('app-runtime-notice',{detail:{message:'Hand unavailable: offline'}}));</script></body></html>`);
+  }
+  const reserve = http.createServer();
+  await new Promise<void>(resolve => reserve.listen(0, '127.0.0.1', resolve));
+  const port = (reserve.address() as { port: number }).port;
+  await new Promise<void>(resolve => reserve.close(() => resolve()));
+  const panel = createServer({ repo, workspace, port });
+  await new Promise<void>(resolve => panel.server.listen(port, '127.0.0.1', resolve));
+  try {
+    await withBrowser(async ({ navigate, evaluate }) => {
+      const toast = `document.querySelector('[data-preview-notices]')?.shadowRoot?.querySelector('.ds-toast')`;
+      await navigate(`http://127.0.0.1:${port}/preview/mapped/`, `window.dep !== undefined`);
+      for (let i = 0; i < 60 && !await evaluate(`!!${toast}`); i++) await sleep(50);
+      assert.equal(await evaluate(`document.querySelectorAll('script[type=importmap]').length`), 1, 'one import map');
+      assert.equal(await evaluate(`window.dep`), 'function', "the app's own mapping still resolves");
+      assert.equal(await evaluate(`${toast}.querySelector('strong').textContent`), 'Hand unavailable', 'the toast uses the merged scopes');
+      await navigate(`http://127.0.0.1:${port}/preview/broken/`, `window.appRan === true`);
+      for (let i = 0; i < 60 && !await evaluate(`!!document.querySelector('p[role=status]')`); i++) await sleep(50);
+      assert.equal(await evaluate(`document.querySelector('#app').textContent`), 'App', 'the document loads');
+      assert.equal(await evaluate(`document.querySelector('p[role=status]')?.textContent`), 'Hand unavailable: offline', 'the plain notice is the fallback');
+    });
+  } finally { await panel.close(); }
+});

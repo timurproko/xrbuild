@@ -342,6 +342,17 @@ test('Button variants keep the shared width, and the busy spinner is centred on 
   });
 });
 
+test('every Toast tile keeps its card and close button inside the tile',{skip:!process.env.XRB_TEST_BROWSER,timeout:BROWSER_STARTUP_MS + 60000},async t=>{
+  const f=await fixture(t,true);
+  await withBrowser(async({navigate,evaluate,send})=>{
+    await send('Emulation.setDeviceMetricsOverride',{width:1280,height:800,deviceScaleFactor:1,mobile:false});
+    await navigate(`${f.url}design?page=toast`,frameReady);
+    const out=await evaluate(`[...document.querySelectorAll('.design-tile')].map(tile=>{const body=tile.querySelector('.design-tile-body').getBoundingClientRect(),close=tile.querySelector('.ds-toast [aria-label], .ds-toast .ds-icon-button, .ds-toast button')?.getBoundingClientRect();return {label:tile.querySelector('.design-tile-label').textContent,hasClose:!!close,inside:!!close&&close.right<=body.right+0.5&&close.left>=body.left};})`) as {label:string,hasClose:boolean,inside:boolean}[];
+    assert.equal(out.length,5);
+    for(const tile of out)assert.ok(tile.hasClose&&tile.inside,`${tile.label}: the close button lies inside its tile`);
+  });
+});
+
 test('Switch variants look distinct: on and off tracks, white thumb, disabled fades with the default cursor', {skip:!process.env.XRB_TEST_BROWSER,timeout:BROWSER_STARTUP_MS + 60000},async t=>{
   const f=await fixture(t,true);
   await withBrowser(async({navigate,evaluate})=>{
