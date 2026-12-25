@@ -7,3 +7,11 @@ The status bar SHALL always show a More button with vertical dots at its far lef
 #### Scenario: Rebuilding everything
 - **WHEN** the person opens More and chooses Rebuild all
 - **THEN** a full rebuild starts as it did from the header menu
+
+#### Scenario: Restart needed
+- **WHEN** a restart, update or rebuild is needed
+- **THEN** More stays in place; Restart is offered inside it or the highest-priority needed Rebuild or Update label appears at the bar's right end
+
+#### Scenario: Sides of the bar
+- **WHEN** a page shows the status bar with Rebuild needed
+- **THEN** it reads More, Jobs, Logs, Debug and any contributed tab from the left, and Rebuild ends at the standard right page inset
