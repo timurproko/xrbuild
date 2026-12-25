@@ -44,6 +44,8 @@ import {
 } from './projects.ts';
 import { packagerFor } from './packagers.ts';
 import { Panel, packageIdentityOf } from './panel.ts';
+import { adoptCorePublications } from './core-publication-adoption.ts';
+import { publisherUnconfigured } from './publishers.ts';
 import { refreshManifest } from './embedded-source-refresh.ts';
 import { projectWritableRoot, withEmbeddedProjectLock, embeddedProjectRoot, embeddedManifestRevision } from './embedded-project-state.ts';
 import { effectiveProjectOutput, effectiveOutputRoot } from './embedded-project-output.ts';
@@ -238,6 +240,33 @@ async function resolveProject(core: string, workspace: string, projects: string,
   const p = catalog.projects.find(record => record.key === id || record.project.id === id)?.project;
   if (!p) throw new HttpError(404, `no project ${id}`);
   return p;
+}
+
+/** Gives Launcher and UI Kit the identity their site already serves them under, once, in this workspace. */
+export async function adoptCoreIdentities(panel: Panel, hub: EventHub): Promise<string[]> {
+  const { repo, workspace, projects } = panel;
+  const changed = await adoptCorePublications({
+    workspace,
+    publishers: () => panel.publishers.found.map(({ publisher }) => publisher).filter(publisher => typeof publisher.identities === 'function' && !publisherUnconfigured(publisher)),
+    current: async (id) => {
+      const p = await resolveProject(repo, workspace, projects, id).catch(() => null);
+      return p?.manifest ? { publication: p.manifest.publication } : null;
+    },
+    async save(id, publication) {
+      let p = await resolveProject(repo, workspace, projects, id);
+      panel.assertProjectIdle(p);
+      p = await panel.prepareProject(p);
+      const fresh = await readProject(p.dir, p.id, p.section);
+      if (!fresh?.manifest) throw new Error(`${id} has no readable manifest`);
+      await withEmbeddedProjectLock(repo, projects, p, async () => {
+        const saved = await saveManifest(p.dir, { ...fresh.manifest!, publication }, fresh.manifestMtimeMs);
+        if (saved.errors.length) throw new Error(saved.errors[0]!.message);
+      });
+    },
+    log,
+  });
+  if (changed.length) { log(`[publication] adopted site identities for ${changed.join(', ')}`); hub.send('projects-changed', {}); }
+  return changed;
 }
 
 function usable(p: Project): Manifest {
@@ -1431,6 +1460,7 @@ export async function launch(opts: LaunchOptions): Promise<{ result: 'started'; 
   log(`[panel] listening on ${url} (core ${s.panel.repo}, workspace ${s.panel.workspace}, projects ${s.panel.projects})`);
   // Existing embedded working copies follow installed source changes (git pull, Update) without waiting for a Run.
   void s.panel.refreshEmbeddedWorkingCopies('after start');
+  void adoptCoreIdentities(s.panel, s.hub).catch(error => log(`[publication] core app identities not adopted: ${(error as Error).message}`));
   if (opts.open) browser(url);
   return { result: 'started', server: s };
 }
