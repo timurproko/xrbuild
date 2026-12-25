@@ -465,14 +465,18 @@ export async function defaultManifest(dir: string, like?: Manifest | null): Prom
 
 export class ManifestConflictError extends Error {}
 
-/**
- * Renames over `file`. On Windows a rename over a file fails with EPERM, EACCES or EBUSY while anything else has it open for
- * a moment (the panel's own read of the manifest, a virus scanner, the search indexer), so it is retried briefly, about
- * 0.7 s in all, before the error is shown.
- */
 export async function replaceFile(temporary: string, file: string, rename: (from: string, to: string) => Promise<void> = fs.rename, platform = process.platform): Promise<void> {
+  return retryHeldRename(temporary, file, rename, platform);
+}
+
+/**
+ * On Windows a rename fails with EPERM, EACCES or EBUSY while anything else has the file, or any file inside the folder,
+ * open for a moment (the panel's own read of a manifest, a virus scanner, the search indexer), so it is retried briefly,
+ * about 0.7 s in all, before the error is shown.
+ */
+export async function retryHeldRename(from: string, to: string, rename: (from: string, to: string) => Promise<void> = fs.rename, platform = process.platform): Promise<void> {
   for (let attempt = 0; ; attempt++) {
-    try { return await rename(temporary, file); }
+    try { return await rename(from, to); }
     catch (error) {
       const code = (error as NodeJS.ErrnoException).code;
       if (platform !== 'win32' || !['EPERM', 'EACCES', 'EBUSY'].includes(code ?? '') || attempt >= 9) throw error;
