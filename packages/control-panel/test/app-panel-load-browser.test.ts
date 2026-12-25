@@ -56,3 +56,42 @@ test('Apps asks for /api/jobs and shows well before the console startup fallback
     assert.ok(shownAt < 2500, `Apps shown at ${Math.round(shownAt)} ms, before the 3,000 ms fallback`);
   });
 });
+
+// Source: switching among Apps, Plugins and Settings was a full page load (about 0.5 s, every file fetched again); they are one document and switch in place.
+test('menu switches among Apps, Plugins and Settings in place with no document request', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
+  const root = await temporaryDirectory(t, { prefix: 'app-panel-switch' }), core = path.join(root, 'core'), workspace = path.join(root, 'workspace');
+  await fs.mkdir(core);
+  const dir = path.join(workspace, 'projects/unsorted', 'modern'); await fs.mkdir(dir, { recursive: true });
+  await fs.writeFile(path.join(dir, 'app.json'), JSON.stringify({ name: 'modern', kind: 'app', entry: 'dist', inputs: ['mouse'] }));
+  const server = createServer({ repo: core, workspace, port: await freePort() });
+  await new Promise<void>(resolve => server.server.listen(server.port, '127.0.0.1', resolve));
+  onTeardown(t, () => server.close());
+  await withBrowser(async ({ send, on, navigate, evaluate }) => {
+    const documents: string[] = [];
+    await send('Network.enable');
+    on<{ type?: string; request: { url: string } }>('Network.requestWillBeSent', ({ type, request }) => { if (type === 'Document') documents.push(new URL(request.url).pathname); });
+    await navigate(server.url, `document.querySelectorAll('#projects .proj').length===1`);
+    await evaluate(`globalThis.__sameDocument=true`);
+    documents.length = 0;
+    const waitFor = async (expression: string) => { for (let i = 0; i < 200 && !await evaluate(expression); i++) await sleep(25); assert.ok(await evaluate(expression), expression); };
+    const shown = (id: string) => `['dashboard','plugins-manager','global-settings'].every(s=>document.getElementById(s).hidden===(s!=='${id}'))`;
+    const open = async (nav: string) => { await evaluate(`document.querySelector('#panel-menu-button').click()`); await evaluate(`document.querySelector('#panel-menu [data-navigation="${nav}"]').click()`); };
+    await open('plugins');
+    await waitFor(`${shown('plugins-manager')}&&location.pathname==='/plugins/'&&document.title==='XR Build · Plugins'&&document.querySelector('#panel-menu-button').textContent==='Plugins'`);
+    await open('settings');
+    await waitFor(`${shown('global-settings')}&&location.pathname==='/settings/'&&document.title==='XR Build · Settings'&&document.querySelector('#panel-menu-button').textContent==='Settings'`);
+    await open('projects');
+    await waitFor(`${shown('dashboard')}&&location.pathname==='/'&&document.title==='XR Build · Apps'`);
+    await evaluate(`history.back()`);
+    await waitFor(`${shown('global-settings')}&&location.pathname==='/settings/'&&document.querySelector('#panel-menu-button').textContent==='Settings'`);
+    await evaluate(`history.back()`);
+    await waitFor(`${shown('plugins-manager')}&&location.pathname==='/plugins/'`);
+    await evaluate(`history.forward()`);
+    await waitFor(`${shown('global-settings')}`);
+    assert.equal(await evaluate(`globalThis.__sameDocument`), true, 'the document was never replaced');
+    assert.deepEqual(documents, [], 'no document request');
+    // A modified click keeps its new-tab meaning: the panel does not take it over.
+    assert.equal(await evaluate(`(()=>{const a=document.querySelector('#panel-menu [data-navigation="plugins"]');let taken;addEventListener('click',e=>{taken=e.defaultPrevented;e.preventDefault();},{once:true});a.dispatchEvent(new MouseEvent('click',{bubbles:true,cancelable:true,ctrlKey:true,button:0}));return taken;})()`), false);
+    assert.ok(await evaluate(`${shown('global-settings')}`), 'a modified click does not switch in place');
+  });
+});
