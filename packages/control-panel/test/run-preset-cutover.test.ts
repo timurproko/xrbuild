@@ -53,7 +53,8 @@ test('the old Run preset file is removed unread at start; nothing is imported or
   const view = await client.view('sample');
   assert.equal(view.platform, 'desktop', 'the old Headset Build slot chooses nothing');
   assert.deepEqual([view.values, view.presets.map((preset: any) => preset.id)], [{}, [id]], 'nothing of the old presets or choices is imported; the new library stays');
-  for (const platform of ['browser', 'headset']) { await client.platform('sample', platform); assert.deepEqual([(await client.view('sample')).values, (await client.presets('sample'))], [{}, []], platform); }
+  // Headset lists the shipped controller presets, which come with the panel and are not read from the old file.
+  for (const platform of ['browser', 'headset']) { await client.platform('sample', platform); assert.deepEqual([(await client.view('sample')).values, (await client.presets('sample')).filter((preset: any) => !preset.builtIn)], [{}, []], platform); }
   await client.platform('sample', 'desktop');
   // The old routes and request fields are not answered as before.
   for (const [method, route] of [['GET', '/api/run/presets'], ['PUT', '/api/run/presets'], ['POST', '/api/run/presets']]) assert.equal((await client.request(method, route, method === 'GET' ? undefined : { presets: [] })).status, 404, `${method} ${route}`);

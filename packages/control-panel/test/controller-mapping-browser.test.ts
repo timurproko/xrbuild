@@ -13,6 +13,8 @@ import { checkedRunPreset, runSettingsClient } from './run-settings.client.ts';
 
 // Intent: Headset's whole first settings block, Controllers included, is one Run preset system as on Desktop: the block's Run
 // presets menu is the only preset menu, and controller bindings are Headset Run values it saves, applies and resets.
+// Left and Right are secondary tabs of Controllers, so one hand's bindings show at a time instead of one long list. The menu
+// always offers the shipped controller schemas as built-in Headset Run presets, though this workspace kept no schema store.
 test('App > Controllers: headset apps only; bindings are Headset Run values that the block\'s one Run presets menu saves, applies and resets', { skip: !process.env.XRB_TEST_BROWSER, timeout: 120000 }, async t => {
   const repo = path.resolve(import.meta.dirname, '../../..');
   const workspace = await temporaryDirectory(t, { prefix: 'ctrl-mapping-browser' });
@@ -110,13 +112,27 @@ test('App > Controllers: headset apps only; bindings are Headset Run values that
       await open('headset-proof');
       await until(showControllers);
       assert.equal(await evaluate(`window.__controllerLoadingSeen`), false, 'even a delayed cold read never renders an interim controller loading section');
-      assert.deepEqual(await evaluate(`[...${card}.querySelectorAll('[data-controller-group] [data-controller-settings] > h4')].map(e=>e.textContent)`), ['Left', 'Right'], 'Left and Right are groups of Controllers in the Display tabs');
+      const handTabs = `[...${card}.querySelectorAll('[data-settings-section="controllers"] .xrb-secondary-tabs [role=tab]')].map(e=>[e.textContent, e.getAttribute('aria-selected')])`;
+      const handsShown = `[...${card}.querySelectorAll('[data-controller-settings][data-controller-hand]')].filter(e=>e.getClientRects().length).map(e=>e.dataset.controllerHand)`;
+      assert.deepEqual(await evaluate(handTabs), [['Left', 'true'], ['Right', 'false']], 'Left and Right are tabs of Controllers, Left chosen first');
+      assert.deepEqual(await evaluate(handsShown), ['left'], 'only the chosen hand\'s bindings show');
+      assert.equal(await evaluate(`${card}.querySelector('.controller-side-label')`), null, 'the tab names the hand, so its list has no heading of its own');
       assert.equal(await evaluate(`${card}.querySelector('[data-settings-section="controllers"] > h2').textContent.trim()`), 'Controllers');
       for (const hand of ['left', 'right']) {
+        if (hand === 'right') {
+          await evaluate(`[...${card}.querySelectorAll('.xrb-secondary-tabs [role=tab]')].find(e=>e.textContent==='Right').click()`);
+          await until(`${card}.querySelector('.xrb-secondary-tabs [aria-selected="true"]')?.textContent === 'Right' && ${handsShown}.join() === 'right'`);
+        }
         const order = ['stick-vertical', 'stick-horizontal', 'stick-press', 'face-upper', 'face-lower', hand === 'left' ? 'menu' : 'system', 'trigger', 'squeeze'].map(slot => `${hand}.${slot}`);
         assert.deepEqual(await evaluate(`[...${card}.querySelectorAll('[data-controller-hand="${hand}"] .xrb-controller-callout')].map(e=>e.dataset.slot)`), order, 'same-colour inputs stay together in the requested order');
       }
       assert.equal(await evaluate(`${card}.querySelector('.xrb-controller-half .xrb-section-label')`), null, 'no dark controller header bands inside the settings sections');
+      // Arrow keys move between the hand tabs as in any tab strip.
+      await evaluate(`${card}.querySelector('.xrb-secondary-tabs [aria-selected="true"]').focus()`);
+      await press('ArrowLeft');
+      await until(`${handsShown}.join() === 'left' && document.activeElement?.textContent === 'Left'`);
+      await press('ArrowRight');
+      await until(`${handsShown}.join() === 'right' && document.activeElement?.textContent === 'Right'`);
       assert.equal(await evaluate(`[...${card}.querySelectorAll('.settings-section-tabs [role=tab]')].map(e=>e.dataset.tab).includes('controllers')`), true, 'Controllers is a Display tab');
       assert.equal(await evaluate(`[...${card}.querySelectorAll('.settings-section-tabs [role=tab]')].map(e=>e.dataset.tab).includes('app')`), false, 'no APP tab');
       assert.deepEqual(await evaluate(`[...${card}.querySelectorAll('[data-presets-button]')].map(b=>b.getAttribute('aria-label').replace(': custom values', ''))`), ['Headset Run presets'], 'the block has one preset menu, the Run presets icon');
@@ -124,11 +140,12 @@ test('App > Controllers: headset apps only; bindings are Headset Run values that
       assert.equal(await evaluate(`${card}.querySelector('[name="controllerMapping"], .controller-schema-select, [data-controller-duplicate]')`), null, 'no schema choice of its own in the content');
       assert.deepEqual([await evaluate(shown('right.trigger')), await evaluate(shown('right.face-lower'))], ['Press / drag', 'None'], 'without saved bindings the app\'s own mapping (Default) shows');
 
-      // Compact Settings keep both controller sides visible.
+      // Compact Settings keep the hand tabs and the hand chosen in them.
       await evaluate(`${card}.querySelector('[data-collapse]').click()`);
       await until(`${card}.hasAttribute('data-collapsed')`);
       await evaluate(`document.querySelector('.component-settings-card [data-tab="controllers"]').click()`);
-      assert.deepEqual(await evaluate(`[...${card}.querySelectorAll('[data-controller-settings][data-controller-hand]')].filter(e=>e.getClientRects().length).map(e=>e.dataset.controllerHand)`), ['left', 'right'], 'both controller sides remain visible beside compact Settings');
+      await until(`${handsShown}.join() === 'right'`);
+      assert.deepEqual(await evaluate(handTabs), [['Left', 'false'], ['Right', 'true']], 'compact Settings keep the Left and Right tabs with Right chosen');
       assert.equal(await evaluate(`${card}.querySelector('[data-controller-hand="right"] .xrb-controller-half').dataset.hand`), 'right');
       await evaluate(`${card}.querySelector('[data-collapse]').click()`);
       await until(`!${card}.hasAttribute('data-collapsed')`);
@@ -137,7 +154,15 @@ test('App > Controllers: headset apps only; bindings are Headset Run values that
       assert.equal(await evaluate(`${card}.querySelector('[data-slot="right.system"] .dropdown-btn').disabled`), true, 'the system button is a disabled field (76f8bcee)');
 
       // Menus list only the choices that fit, with this app's own actions. A binding edit is a Run edit of both hands whole.
-      await evaluate(`${card}.querySelector('[data-slot="right.face-lower"] .dropdown-btn').click()`);
+      // Leaving compact Settings scrolls the page, and Chrome reports that scroll at the next frame; an open menu closes on
+      // any scroll, so a menu opened before that frame on a busy runner closed at once. The field is brought into view, as
+      // a person sees it, and opened after two frames, by when every earlier scroll has been reported.
+      const faceLowerMenu = `${card}.querySelector('[data-slot="right.face-lower"] .dropdown-btn')`;
+      await evaluate(`(async () => {
+        ${faceLowerMenu}.scrollIntoView({ block: 'center' });
+        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+        ${faceLowerMenu}.click();
+      })()`);
       await until(`!!document.querySelector('.dropdown-list')`);
       assert.deepEqual(await evaluate(`[...document.querySelectorAll('.dropdown-list [role=option]')].map(o=>o.textContent.trim())`), ['None', 'Press / drag', 'Grab', 'Step value up', 'Step value down', 'Recenter panel', 'Fire'], 'None first (PR #182 item 14)');
       await evaluate(`window.__holdRunWrite = true`);
@@ -201,10 +226,34 @@ test('App > Controllers: headset apps only; bindings are Headset Run values that
       await loadPage();
       await open('headset-proof');
       await until(`${showControllers} && ${shown('right.face-lower')} === 'Fire' && ${shown('right.stick-vertical')} === 'Zoom'`);
+      assert.deepEqual(await evaluate(handTabs), [['Left', 'false'], ['Right', 'true']], 'the chosen hand is kept after a reload');
 
       // An action the app does not declare is kept and marked.
       await client.choose('headset-proof', { controllers: { ...second.controllers, right: { ...second.controllers.right, trigger: 'jump' } } });
       await until(`${card}?.querySelector('[data-slot="right.trigger"] .dropdown-btn')?.textContent.includes('Not declared by this app')`);
+
+      // The shipped schemas lead the block's Run presets menu, read-only, and choosing one sets both controllers.
+      await openRunMenu();
+      assert.deepEqual(await evaluate(`[...${runMenu}.querySelectorAll('[data-preset-id]')].map(e=>[e.dataset.presetName, e.draggable, getComputedStyle(e.querySelector('.xrb-preset-grip')).visibility])`),
+        [['Default', false, 'hidden'], ['Left-handed mirror', false, 'hidden'], ['Trigger only', false, 'hidden'], ['Fire and zoom', true, 'visible']], 'the shipped presets come first and show no grip, since they cannot be dragged');
+      await evaluate(`${runMenu}.querySelector('[data-preset-id="builtin:default"]').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 40, clientY: 40 }))`);
+      assert.deepEqual(await evaluate(`[...${runMenu}.querySelectorAll('.xrb-preset-context:not([hidden]) [data-preset-action]:not([hidden])')].map(e=>e.textContent)`), ['Duplicate'], 'a shipped preset can only be duplicated');
+      await press('Escape');
+      await until(`!!${runMenu}.querySelector('.xrb-preset-menu[hidden]')`);
+      await openRunMenu();
+      await evaluate(`${runMenu}.querySelector('[data-preset-store]').click()`);
+      await until(`!!document.querySelector('[data-preset-save-target]')`);
+      assert.deepEqual(await evaluate(`[...document.querySelectorAll('[data-preset-save-target] option')].map(o=>o.textContent)`), ['New preset…', 'Fire and zoom'], 'Save preset never overwrites a shipped preset');
+      await evaluate(`document.querySelector('[data-preset-save-cancel]').click()`);
+      await openRunMenu();
+      await evaluate(`${runMenu}.querySelector('[data-preset-id="builtin:left-handed"]').click()`);
+      await until(`${shown('right.stick-vertical')} === 'Panel nearer / farther' && ${shown('right.stick-press')} === 'Recenter panel'`);
+      for (let i = 0; i < 100 && (await client.view('headset-proof')).choice?.id !== 'builtin:left-handed'; i++) await sleep(50);
+      assert.deepEqual((await client.view('headset-proof')).values, { controllers: {
+        left: { trigger: 'press', squeeze: 'grab', 'thumbstick-up': 'step-up', 'thumbstick-right': 'step-up', 'thumbstick-down': 'step-down', 'thumbstick-left': 'step-down' },
+        right: { trigger: 'press', squeeze: 'grab', 'thumbstick-y': 'move-panel', 'thumbstick-click': 'recenter-panel' },
+      } }, 'the mirror swaps the Default hands, and only the bindings are set');
+      assert.equal(await evaluate(checkedRunPreset()), 'builtin:left-handed');
 
       assert.deepEqual(await evaluate(`window.__otherWrites`), [], 'nothing wrote the controller store or the app');
       assert.equal(await fs.readFile(path.join(headset, 'app.json'), 'utf8'), manifestBytes);

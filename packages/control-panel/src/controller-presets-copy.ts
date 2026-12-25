@@ -4,6 +4,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { CONTROLLER_MAPPINGS_FILE, readControllerMappings } from './controller-mappings-state.ts';
+import { builtInRunPresets } from './portable-run-builtins.ts';
 import { readPortableFile, replacePortableFile, type PortableFile } from './portable-run-files.ts';
 import { mutatePortableRunLibrary, readPortableRunLibrary } from './portable-run-store.ts';
 import { samePortableValues } from '../ui/shared/models/portable-run-adapter.js';
@@ -17,7 +18,8 @@ const MAX_PRESETS = 64, NAME_MAX = 40;
 
 /**
  * Adds a Headset Run preset for each listed schema of the workspace's store whose bindings no Headset preset carries yet,
- * named after the schema. A workspace without a store kept no schema: nothing is added or written. Returns the added names.
+ * built-in ones included (so the shipped schemas are never copied), named after the schema and unlike every name the menu
+ * lists. A workspace without a store kept no schema: nothing is added or written. Returns the added names.
  */
 export async function copyControllerSchemasToRunPresets(core: string, workspace: string): Promise<string[]> {
   const file = record(core, workspace), { bytes, revision } = await readPortableFile(file);
@@ -27,9 +29,10 @@ export async function copyControllerSchemasToRunPresets(core: string, workspace:
   // the record was written equals its schema and is skipped the next time.
   for (const schema of (await readControllerMappings(core, workspace)).schemas.filter(s => s.owner === undefined)) {
     const library = await readPortableRunLibrary(core, workspace), list = library.lists.headset, values = { controllers: schema.bindings };
-    if (list.some(preset => samePortableValues(preset.values, values))) continue;
+    const listed = [...builtInRunPresets('headset'), ...list];
+    if (listed.some(preset => samePortableValues(preset.values, values))) continue;
     if (list.length >= MAX_PRESETS) break;
-    const name = uniquePresetName(schema.name, list, NAME_MAX);
+    const name = uniquePresetName(schema.name, listed, NAME_MAX);
     await mutatePortableRunLibrary(core, workspace, 'headset', library.revision, { action: 'add', name, values });
     added.push(name);
   }
