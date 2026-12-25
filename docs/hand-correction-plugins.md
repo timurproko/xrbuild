@@ -128,9 +128,10 @@ Import types/helpers from `@app/runtime/hand-correction`; lazy registration is a
 - `CorrectionCaptureInput`: version 1, provider identity, consumer epoch, source sequence, ingress/geometry/
   configuration generations, original provider capture/publication clocks, mapped capture and arrival times,
   nullable mapping uncertainty, and the complete up-to-255-hand set. Each hand has 21 finite panel-metre joints,
-  handedness/ID and acquisition score/support/last-supported mapped time. Scores keep provider meaning; unknown
-  stays null. Original native optional fields/flags remain in the provider packet outside this editable skeleton
-  contract; correction output cannot overwrite them.
+  handedness/ID and acquisition score/support/last-supported mapped time. Scores keep provider meaning and lie in
+  0 to 1; unknown stays null. A tracker score a little over 1 (the rig recording reaches 1.04) reaches the module as 1,
+  while the provider packet keeps the tracker's value. Original native optional fields/flags remain in the provider
+  packet outside this editable skeleton contract; correction output cannot overwrite them.
 - `correctionCaptureInput(value)`: validates, owns copies and deeply freezes input. It does not perform live
   sequence/epoch admission, source freshness, hand score gating or history management itself; shared ingress
   owns those checks. Zero-score joints can have finite coordinates, but cannot claim current support.
