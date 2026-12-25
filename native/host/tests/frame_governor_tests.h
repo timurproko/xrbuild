@@ -869,7 +869,46 @@ static void testFollowingGuard() {
   }
 }
 
-// ---- present gate (--present-next-refresh=on). Intent: a picture goes out at the first free slot after its paint, never after
+// ---- present path. Intent (XR2-617, check 10 on PC: present to sync 32.6 -> 16.5 ms): the next-refresh present is what a run
+// with a hand input shown on a display and Sync render with tracking off gets unless it is started with --present-next-refresh=off,
+// which keeps the blocking Present for that run; every other run keeps the path it had.
+static void testPresentPath() {
+  presentgate::Path handRun;
+  handRun.handInput = true;
+  GOV_EXPECT(handRun.wantsWaitable() && handRun.onPaint(true));  // the default for a hand run with Sync off
+  GOV_EXPECT(std::string(handRun.describe(true)).rfind("at the next display refresh", 0) == 0);
+  GOV_EXPECT(!handRun.onPaint(false));  // a swap chain that could not be made waitable keeps the blocking Present...
+  GOV_EXPECT(std::string(handRun.describe(false)).find("could not be made waitable") != std::string::npos);  // ...and says so
+
+  presentgate::Path off = handRun;
+  off.option = false;  // --present-next-refresh=off
+  GOV_EXPECT(!off.wantsWaitable() && !off.onPaint(false));
+  GOV_EXPECT(std::string(off.describe(false)).find("--present-next-refresh=off: Present blocks") != std::string::npos);
+  GOV_EXPECT(std::string(off.describe(false)).find("next display refresh") == std::string::npos);  // check 10 reads the off run as off
+
+  presentgate::Path sync = handRun;
+  sync.syncOn = true;  // Sync on at launch presents on the host's own clock with or without the option
+  GOV_EXPECT(sync.wantsWaitable() && !sync.onPaint(true));
+  sync.option = false;
+  GOV_EXPECT(sync.wantsWaitable() && !sync.onPaint(true));
+
+  presentgate::Path noHands;  // no tracker to follow: the browser's timer and a blocking Present
+  GOV_EXPECT(!noHands.wantsWaitable() && !noHands.onPaint(false));
+  GOV_EXPECT(std::string(noHands.describe(false)).find("needs a hand input shown on a display") != std::string::npos);
+  noHands.syncOn = true;
+  GOV_EXPECT(!noHands.wantsWaitable());
+
+  presentgate::Path hidden = handRun;
+  hidden.background = true;  // the hidden diagnostic renderer is not shown on a display
+  GOV_EXPECT(!hidden.wantsWaitable());
+  presentgate::Path icon = handRun;
+  icon.iconRender = true;
+  GOV_EXPECT(!icon.wantsWaitable());
+  icon.syncOn = true;
+  GOV_EXPECT(!icon.wantsWaitable());
+}
+
+// ---- present gate (the next-refresh present). Intent: a picture goes out at the first free slot after its paint, never after
 // a blocking wait, and a display that gets no new picture still gets a Present within one refresh (60 Hz: 16.7 ms).
 static void testPresentGate() {
   constexpr double kRefresh = 1000.0 / 60;
@@ -950,6 +989,7 @@ inline int testFrameGovernors() {
   testSyncNeverWorse();
   testGovernorBaseline();
   testFollowingGuard();
+  testPresentPath();
   testPresentGate();
   return g_governorFailures;
 }

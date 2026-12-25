@@ -308,8 +308,9 @@ import { buildPrerequisiteResources } from './prerequisite-resources.ts';
 // the producer fingerprint f3bb0083cf9ba4dabacbda810c27c13779d2516e7e80d7e8e447a09168df812d. No recipe change.
 // Reviewed after present-next-refresh: the launch option --present-next-refresh (args.cpp/.h) makes main.cpp create a waitable swap chain with
 // Sync render with tracking off, sleep on the frame-latency handle and CEF's own work request (cef_client.h) and present through the new
-// device-free present_gate.h; presenter.cpp/.h read the monitor's refresh period; frame_governor_tests.h tests the gate. Without the option every path
-// is as before. The prerequisite dialog, its capability, consumers, audited setup resources, dependency pins, build recipe and admission
+// device-free present_gate.h; presenter.cpp/.h read the monitor's refresh period; frame_governor_tests.h tests the gate. The option was off by
+// default at this review, so without it every path was as before; a later review below makes it the default.
+// The prerequisite dialog, its capability, consumers, audited setup resources, dependency pins, build recipe and admission
 // checks are unchanged. Restoring these inputs and the test file reproduces the producer fingerprint
 // f3bb0083cf9ba4dabacbda810c27c13779d2516e7e80d7e8e447a09168df812d of the review above. No recipe change.
 // Reviewed for build-tool names in packages: main.cpp passes each plugin its host block (exeDir, dataDir, pluginDir,
@@ -331,7 +332,15 @@ import { buildPrerequisiteResources } from './prerequisite-resources.ts';
 // The prerequisite dialog, its capability, consumers, audited setup resources, dependency pins, build recipe and admission checks
 // are unchanged. Restoring the test file reproduces the producer fingerprint
 // f0df9b894cd367c171cb56572ab4f7f50ab9b82ccbdcecad6e6e853639d136c4 of the review above. No recipe change.
-export const REVIEWED_PREREQUISITE_PRODUCER = '33d5f623bfae1a3c32c8fdbf7e464cf8756d66f56fb06d7c50bc6362622fd717';
+// Reviewed after the next-refresh present became the default: args.h/args.cpp start --present-next-refresh on, and =off, =0 or =false
+// turns it off for one run; present_gate.h adds presentgate::Path, the device-free choice of a waitable swap chain, the present-on-paint loop
+// and the "[host] present ..." start line that main.cpp now feeds instead of choosing inline; cef_client.h's comment names the path, not the
+// option; host_tests.cpp checks the parsing and frame_governor_tests.h each branch of the choice. Sync render with tracking on, a run with no
+// hand input, the hidden diagnostic renderer and icon renders keep their paths, so the next-refresh present now runs by default for a hand
+// input shown on a display with Sync off, packaged hosts included. The prerequisite dialog, its capability, consumers, audited setup resources,
+// dependency pins, build recipe and admission checks are unchanged. Restoring these inputs and the two test files reproduces the producer
+// fingerprint 33d5f623bfae1a3c32c8fdbf7e464cf8756d66f56fb06d7c50bc6362622fd717 this pin replaces. No recipe change.
+export const REVIEWED_PREREQUISITE_PRODUCER = '6b4177d67b7be0b8e29ee082223f4173addb6c89fa72b0e3905aaa4db4e70726';
 const recipe = ['packages/control-panel/src/host-build.ts', 'packages/control-panel/src/host-artifacts.ts', 'packages/control-panel/src/portable-native.ts'];
 export async function prerequisiteProducerFingerprint(repo: string): Promise<string> {
   const files: string[] = [];

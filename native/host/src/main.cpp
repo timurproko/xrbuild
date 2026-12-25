@@ -437,17 +437,12 @@ int main() {
     int pageW = stereo ? eyeW * 2 : eyeW;
     const int pageH = eyeH;
     auto shownEyeW = [&] { return channel::shownEyeWidth(presenter.clientW(), eyeW, stereo, dinfo.mono_left_half && !stereo); };
-    // Host-driven frames need a waitable swap chain, so the choice is made before the device. Without a hand input there
-    // is no tracker to follow, and an icon render is not shown: those keep the browser's timer and a blocking Present.
-    // --present-next-refresh=on makes it waitable with Sync off as well, for a hand input that is shown on a display.
-    presenter.waitable = (governor.enabled() || (args.presentNextRefresh && !args.background)) && !sel.inputs.empty() && !iconRender;
+    // Host-driven frames and the next-refresh present need a waitable swap chain, so the choice is made before the device.
+    const presentgate::Path presentPath{args.presentNextRefresh, governor.enabled(), !sel.inputs.empty(), args.background, iconRender};
+    presenter.waitable = presentPath.wantsWaitable();
     presenter.createDevice(pageW, pageH);
-    // With Sync on the host starts the page frames and presents on its own clock, so the option has nothing to change there.
-    const bool presentOnPaint = args.presentNextRefresh && presenter.frameWaitable() && !governor.enabled();
-    LOGI("[host] present %s", presentOnPaint ? "at the next display refresh: waitable swap chain, a picture goes out as soon as a paint is copied and a slot is free, never waiting inside Present"
-         : args.presentNextRefresh ? "as before: --present-next-refresh needs a hand input on a display with Sync render with tracking off"
-                                   : presenter.frameWaitable() ? "as before: a waitable swap chain paced by Sync render with tracking"
-                                                               : "as before: Present blocks until the display takes the frame");
+    const bool presentOnPaint = presentPath.onPaint(presenter.frameWaitable() != nullptr);
+    LOGI("[host] present %s", presentPath.describe(presenter.frameWaitable() != nullptr));
     presentgate::Gate presentGate(presenter.refreshMs());
     // Sync interval 0 on the flip chain: a fresh picture replaces one still queued, so none can wait behind another.
     if (presentOnPaint) presenter.presentInterval = 0;

@@ -44,7 +44,7 @@ HostArgs parseArgs(int argc, wchar_t** argv) {
   if (rawFlag(argc, argv, L"record-hands", &v)) a.recordHands = v;
   if (rawFlag(argc, argv, L"camera-view", &v)) a.cameraView = v == L"on" || v == L"1";
   if (rawFlag(argc, argv, L"frame-governor", &v)) { a.frameGovernor = !(v == L"off" || v == L"0" || v == L"false"); a.frameGovernorGiven = true; }
-  if (rawFlag(argc, argv, L"present-next-refresh", &v)) a.presentNextRefresh = v == L"on" || v == L"1";
+  if (rawFlag(argc, argv, L"present-next-refresh", &v)) a.presentNextRefresh = !(v == L"off" || v == L"0" || v == L"false");
   if (rawFlag(argc, argv, L"camera-stream", &v)) a.cameraStream = v == L"on" || v == L"1";
   if (rawFlag(argc, argv, L"icon-size", &v)) {
     const int s = _wtoi(v.c_str());
