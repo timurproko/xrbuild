@@ -64,17 +64,18 @@ export function mountSectionPrerender(menu, { doc = menu.ownerDocument, origin =
       doc.head.append(rule);
     }, 0);
   };
+  const targets = () => canPrerenderSections(doc) ? sectionTargets(menu, origin, inPlace) : [];
   /** Asks for every section of the menu unless they are already loaded and recent. */
   const ensure = () => {
     view.clearTimeout(drop);
-    const list = canPrerenderSections(doc) ? sectionTargets(menu, origin, inPlace) : [];
+    const list = targets();
     if (!list.length) { remove(); return; }
     if (hrefs.length && Date.now() - loadedAt <= MAX_AGE_MS && list.every(target => hrefs.includes(target.href))) return;
     write(list);
   };
   const refresh = () => {
     if (!hrefs.length) return;
-    const list = canPrerenderSections(doc) ? sectionTargets(menu, origin) : [];
+    const list = targets();
     if (list.length) write(list); else remove();
   };
   const closed = () => { view.clearTimeout(drop); drop = view.setTimeout(remove, KEEP_AFTER_CLOSE_MS); };
