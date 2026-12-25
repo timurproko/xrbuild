@@ -31,7 +31,7 @@ export interface ControllersSample {
 export async function controllersSample({ running = false, bindings = null, mapping = DEFAULT_SCHEMA_ID, problem = null, redraw = () => {} }: ControllersSample = {}) {
   const payload = {
     revision: null, problem, schemas: structuredClone([...BUILT_IN_SCHEMAS]), builtIns: [], slots: CONTROLLER_SLOTS,
-    defaultId: DEFAULT_SCHEMA_ID, defaultBindings: builtInSchema(DEFAULT_SCHEMA_ID).bindings,
+    defaultId: DEFAULT_SCHEMA_ID, defaultBindings: builtInSchema(DEFAULT_SCHEMA_ID)!.bindings,
   };
   const api = async (method: string, route: string) => {
     if (method === 'GET' && route === '/api/controllers/mappings') return payload;

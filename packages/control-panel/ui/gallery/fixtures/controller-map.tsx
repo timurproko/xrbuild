@@ -14,7 +14,7 @@ const STATES: Record<string, { hand: 'left' | 'right'; running?: boolean; bindin
   warnings: {
     hand: 'left', problem: 'Invalid controller mapping store',
     bindings: {
-      left: { ...builtInSchema('default').bindings.left, 'thumbstick-up': 'step-up', 'thumbstick-down': 'grab', 'button-x': 'shield' },
+      left: { ...builtInSchema('default')!.bindings.left, 'thumbstick-up': 'step-up', 'thumbstick-down': 'grab', 'button-x': 'shield' },
       right: { trigger: 'jump', 'button-a': 'zoom' },
     },
   },

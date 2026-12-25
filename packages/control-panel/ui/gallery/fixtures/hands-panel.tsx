@@ -8,7 +8,7 @@ import { mountTabOverflow } from '/features/hands/hands-layout.js';
 import { publishLayerPicker } from '/features/hands/layers.tsx';
 import { HandsPage } from '/features/hands/page.tsx';
 import { createRootMount } from '/shared/mount.tsx';
-import { ADJUST_FIELDS, HANDS_PAGE_PREFIX, createAdjustmentsStore } from '/state/hands-adjustments-store.ts';
+import { ADJUST_FIELDS, HANDS_PAGE_PREFIX, createAdjustmentsStore, type AdjustFieldView } from '/state/hands-adjustments-store.ts';
 import { updateHandsPage } from '/state/hands-page-store.ts';
 
 const tab = new URLSearchParams(location.search).get('state') ?? 'setup';
@@ -26,7 +26,8 @@ try {
   publishLayerPicker({ options: ['smoothing', 'mesh'], labels: { smoothing: 'Smoothing', mesh: 'Hand mesh' }, groups: { smoothing: 'Skeleton', mesh: 'Hand mesh' }, checked: [], disabled: [], none: false, empty: true, choose() {}, beforeOpen() {} });
   const fields = Object.fromEntries(ADJUST_FIELDS.map(spec => {
     const value = spec.kind === 'color' ? SAMPLE[spec.key] ?? '#ffffff' : spec.kind === 'checkbox' ? '' : String(spec.min !== undefined && spec.min < 0 ? 0 : spec.max !== undefined && spec.max <= 2 ? spec.max / 2 : (spec.min ?? 0) + 4);
-    return [spec.key, { text: value, slider: spec.kind === 'number' ? Number(value) : '', checked: spec.kind === 'checkbox', error: '' }];
+    const field: AdjustFieldView = { text: value, slider: spec.kind === 'number' ? Number(value) : '', checked: spec.kind === 'checkbox', error: '' };
+    return [spec.key, field];
   }));
   store.update({ ready: true, fields });
   drawAdjustmentsForm(document.querySelector<HTMLElement>('#hands-adjustments-root')!, HANDS_PAGE_PREFIX, true, store.store);

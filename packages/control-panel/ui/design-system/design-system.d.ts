@@ -26,6 +26,7 @@ export function sentenceText(value:unknown):string;
 export function enhanceHelpText(root?:Document|Element):()=>void;
 export function setFieldError(input:HTMLInputElement|HTMLSelectElement|HTMLTextAreaElement,message?:string):HTMLElement|null;
 export function installNumberSteppers(root?:Document|Element):()=>void;
+export function installRanges(root?:Document|Element):()=>void;
 export function closeDropdown(commit?:boolean):void;
 export function openDropdown(owner:HTMLElement):void;
 export function enhanceSelect(select:HTMLSelectElement):()=>void;
