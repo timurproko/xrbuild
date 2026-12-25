@@ -13,7 +13,7 @@ const tabs = (selected: string | null, over: Record<string, Partial<ConsoleTabVi
   [['jobs', 'Jobs'], ['log', 'Logs'], ['debug', 'Debug']].map(([id, label]) => tab(id!, label!, { selected: selected === id, current: selected === id, ...over[id!] }));
 
 /** The bar as the footer of every page draws it, held in its tile instead of the window's bottom edge. */
-function Sample({ model, consoleTabs }: { model: StatusBarModel; consoleTabs: ConsoleTabView[] }) {
+function Sample({ model, consoleTabs, name }: { model: StatusBarModel; consoleTabs: ConsoleTabView[]; name: string }) {
   const host = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const bar = document.createElement('footer'), menu = document.createElement('div');
@@ -21,11 +21,16 @@ function Sample({ model, consoleTabs }: { model: StatusBarModel; consoleTabs: Co
     Object.assign(bar.style, { position: 'relative', inset: 'auto', width: '100%', boxSizing: 'border-box' });
     menu.setAttribute('data-react-root', ''); menu.hidden = true;
     host.current!.append(bar, menu);
+    // The bar names its tabs with fixed ids and draws after this effect; renaming keeps every tile's ids unique on the page.
+    const rename = () => bar.querySelectorAll('[id]:not([data-tile-id])').forEach(node => { node.setAttribute('data-tile-id', ''); node.id = `${name}-${node.id}`; });
+    const renamer = new MutationObserver(rename);
+    renamer.observe(bar, { childList: true, subtree: true });
     const view = drawStatusBar(bar, menu, { more() {}, item() {}, moreItem() {}, tab() {}, tabKey() {}, showTab() {} });
     view.publishTabs(consoleTabs);
     view.publish(model);
-    return () => { view.dispose(); bar.remove(); menu.remove(); };
-  }, [model, consoleTabs]);
+    rename();
+    return () => { renamer.disconnect(); view.dispose(); bar.remove(); menu.remove(); };
+  }, [model, consoleTabs, name]);
   return <div ref={host} className="design-status-bar" />;
 }
 
@@ -40,10 +45,10 @@ export default definePage({
   description: 'The bar along the bottom of every page: console tabs on the left, maintenance actions and activity on the right.',
   usedIn: 'Every page',
   variants: [
-    { label: 'Items', wide: true, node: <Sample model={itemsModel} consoleTabs={tabs(null)} /> },
-    { label: 'Jobs', wide: true, node: <Sample model={jobsModel} consoleTabs={tabs('jobs', { jobs: { busy: 2 } })} /> },
-    { label: 'Logs', wide: true, node: <Sample model={base} consoleTabs={tabs('log', { log: { alert: true } })} /> },
-    { label: 'Reloading', wide: true, node: <Sample model={reloadingModel} consoleTabs={tabs(null)} /> },
+    { label: 'Items', wide: true, node: <Sample name="design-status-items" model={itemsModel} consoleTabs={tabs(null)} /> },
+    { label: 'Jobs', wide: true, node: <Sample name="design-status-jobs" model={jobsModel} consoleTabs={tabs('jobs', { jobs: { busy: 2 } })} /> },
+    { label: 'Logs', wide: true, node: <Sample name="design-status-logs" model={base} consoleTabs={tabs('log', { log: { alert: true } })} /> },
+    { label: 'Reloading', wide: true, node: <Sample name="design-status-reloading" model={reloadingModel} consoleTabs={tabs(null)} /> },
   ],
   usage: {
     import: "import { mountStatusBar } from '/features/console/status-bar.js';",

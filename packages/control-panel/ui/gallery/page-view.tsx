@@ -54,6 +54,6 @@ export function LoadedPage({ page }: { page: PageEntry }) {
     return () => { current = false; };
   }, [page.id]);
   if (state.id !== page.id) return null;
-  if (state.error || !state.content) return <p className="xrb-help field-error" role="alert">{state.error ?? `The ${page.name} page is unavailable.`}</p>;
+  if (state.error || !state.content) return <p className="xrb-help field-error" role="alert" data-page-error="">{state.error ?? `The ${page.name} page is unavailable.`}</p>;
   return <Fragment key={page.id}><PageView page={page} content={state.content} /></Fragment>;
 }

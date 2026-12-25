@@ -195,7 +195,8 @@ test('left list sidebars share Apps geometry without sharing selection or search
     // The library's sidebar is the compact variant: the same outer padding and label inset, plain rows closer together.
     await navigate(`${panel.url}design`, `!!document.querySelector('#design-nav [data-page="colors"]')`);
     const compact = await measure('#design-nav') as Record<string, unknown>;
-    for (const key of ['top', 'bottom', 'left', 'right', 'labelInset', 'emptyWidth']) assert.equal(compact[key], (grouped as Record<string, unknown>)[key], key);
+    // The library list scrolls inside its card, so its last row sits past the card's bottom edge and `bottom` is not comparable.
+    for (const key of ['top', 'left', 'right', 'labelInset', 'emptyWidth']) assert.equal(compact[key], (grouped as Record<string, unknown>)[key], key);
     assert.ok((compact.itemGap as number) < grouped.itemGap, 'compact rows sit closer together than the item cards');
     await evaluate(`document.querySelector('#design-nav [data-page="radius"]').click()`);
     await until(`document.querySelector('#design-nav [data-page="radius"]').getAttribute('aria-current')==='true' && new URLSearchParams(location.search).get('page')==='radius'`);

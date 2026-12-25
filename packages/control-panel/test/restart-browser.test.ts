@@ -139,7 +139,7 @@ test('a restart that reloads a page shows no dialog or Loading screen and restor
       const original=fetch,pending=[];window.releaseProjects=()=>pending.splice(0).forEach(go=>go());
       window.fetch=(url,init)=>new URL(url,location.href).pathname==='/api/projects'&&!window.__released?new Promise(go=>pending.push(go)).then(()=>original(url,init)):original(url,init);
       const watch=()=>{const card=document.querySelector('[data-page-loading]');if(card&&!card.hidden)window.__loadingShown=true;if(document.querySelector('dialog[open]'))window.__dialogShown=true;requestAnimationFrame(watch);};requestAnimationFrame(watch);})();` });
-    await navigate(new URL('/design', panel.url).href, `!!document.xrbStatusBar && !document.body.hasAttribute('data-page-shell-pending')`);
+    await navigate(new URL('/design?page=input', panel.url).href, `!!document.xrbStatusBar && !document.body.hasAttribute('data-page-shell-pending')`);
     // Typed text, a scrolled sidebar and the focused field are what a reload would lose.
     await evaluate(`(()=>{const field=document.querySelector('#example-text');field.focus();field.value='typed but not saved';field.dispatchEvent(new Event('input',{bubbles:true}));field.setSelectionRange(3,8);
       document.querySelector('[class~=xrb-sidebar-list]').scrollTop=60;})()`);

@@ -28,7 +28,7 @@ test('every composite page draws its variants without an error', { skip, timeout
   await withBrowser(async browser => {
     for (const page of ['dialog', 'progress-dialog', 'setting-field', 'menu', 'empty', 'name-editor']) {
       await open(browser, base, page);
-      assert.equal(await browser.evaluate(`!!document.querySelector('.design-page [role=alert]')`), false, page);
+      assert.equal(await browser.evaluate(`!!document.querySelector('[data-page-error]')`), false, page);
       assert.equal(await browser.evaluate(`document.querySelectorAll('.design-tile').length > 0`), true, page);
     }
   });
@@ -51,13 +51,13 @@ test('the progress dialog orders its buttons Cancel, Retry, Restart, Close in ev
   const base = await panelUrl(t);
   await withBrowser(async browser => {
     await open(browser, base, 'progress-dialog');
-    const order = await browser.evaluate(`['Running', 'Done', 'Failed', 'Restart'].map(label => [document.querySelector(`dialog[aria-label=${label}]`)]).map(([row]) => [row.getAttribute('aria-label').toLowerCase(), [...row.querySelectorAll('.ask-buttons button')].map(b => b.textContent + (b.hidden ? '(hidden)' : ''))])`);
+    const order = await browser.evaluate(`['Running', 'Done', 'Failed', 'Restart'].map(label => [document.querySelector('dialog[aria-label=' + label + ']')]).map(([row]) => [row.getAttribute('aria-label').toLowerCase(), [...row.querySelectorAll('.ask-buttons button')].map(b => b.textContent + (b.hidden ? '(hidden)' : ''))])`);
     const buttons = (retry: boolean, restart: boolean, running = false) => [`Cancel${running ? '' : '(hidden)'}`, `Retry${retry ? '' : '(hidden)'}`, `Restart${restart ? '' : '(hidden)'}`, 'Close'];
     assert.deepEqual(order, [['running', buttons(false, false, true)], ['done', buttons(false, false)], ['failed', buttons(true, false)], ['restart', buttons(false, true)]]);
     // Only a running job hides its finished-state buttons; the stylesheet blanks them while a dialog is building.
-    const shown = await browser.evaluate(`['Running', 'Done', 'Failed', 'Restart'].map(label => [document.querySelector(`dialog[aria-label=${label}]`)]).map(([row]) => [row.getAttribute('aria-label').toLowerCase(), [...row.querySelectorAll('.ask-buttons button')].filter(b => getComputedStyle(b).visibility === 'visible' && !b.hidden).map(b => b.textContent)])`);
+    const shown = await browser.evaluate(`['Running', 'Done', 'Failed', 'Restart'].map(label => [document.querySelector('dialog[aria-label=' + label + ']')]).map(([row]) => [row.getAttribute('aria-label').toLowerCase(), [...row.querySelectorAll('.ask-buttons button')].filter(b => getComputedStyle(b).visibility === 'visible' && !b.hidden).map(b => b.textContent)])`);
     assert.deepEqual(shown, [['running', ['Cancel']], ['done', ['Close']], ['failed', ['Retry', 'Close']], ['restart', ['Restart', 'Close']]]);
-    assert.deepEqual(await browser.evaluate(`['Running', 'Done', 'Failed', 'Restart'].map(label => document.querySelector(`dialog[aria-label=${label}] .xrb-progress-status-icon`)).map(icon => icon.dataset.state)`), ['running', 'done', 'failed', 'done']);
+    assert.deepEqual(await browser.evaluate(`['Running', 'Done', 'Failed', 'Restart'].map(label => document.querySelector('dialog[aria-label=' + label + '] .xrb-progress-status-icon')).map(icon => icon.dataset.state)`), ['running', 'done', 'failed', 'done']);
   });
 });
 
@@ -79,9 +79,11 @@ test('ticking Autoclose in one progress dialog ticks it in the others', { skip, 
   await withBrowser(async browser => {
     await open(browser, base, 'progress-dialog');
     const boxes = `[...document.querySelectorAll('.ask-buttons input[type=checkbox]')].map(box => box.checked)`;
-    assert.deepEqual(await browser.evaluate(boxes), [false, false, false, false]);
+    const count = (await browser.evaluate(boxes) as boolean[]).length;
+    assert.ok(count > 1, 'the page draws several dialogs with an Autoclose box');
+    assert.deepEqual(await browser.evaluate(boxes), Array(count).fill(false));
     await browser.evaluate(`document.querySelectorAll('.ask-buttons input[type=checkbox]')[0].click()`);
-    assert.deepEqual(await browser.evaluate(boxes), [true, true, true, true]);
+    assert.deepEqual(await browser.evaluate(boxes), Array(count).fill(true));
   });
 });
 

@@ -33,6 +33,11 @@ export function LibraryShell({ initial, onSelect }: { initial: string; onSelect(
   const [search, setSearch] = useState<string | null>(null);
   const list = useRef<HTMLDivElement>(null);
   const visible = useMemo(() => (search ? matching(search) : PAGES), [search]);
+  const searching = search !== null;
+  // The field mounts only while the search is open, so focus follows the opening as it does in the Apps sidebar.
+  useEffect(() => {
+    if (searching) document.querySelector<HTMLInputElement>('#design-nav .xrb-search-input')?.focus();
+  }, [searching]);
   const choose = (id: string) => { setSelected(id); onSelect(id); };
   useEffect(() => {
     list.current?.querySelector('[aria-current="true"]')?.scrollIntoView({ block: 'nearest' });

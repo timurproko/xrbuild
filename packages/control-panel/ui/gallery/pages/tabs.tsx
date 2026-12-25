@@ -12,6 +12,11 @@ function Text() {
   const [selected, setSelected] = useState('one');
   return <Tabs label="Text tabs" stripId="design-tabs-text" idPrefix="design-tab-text-" tabs={base} selected={selected} onSelect={setSelected} />;
 }
+// The Usage example carries no ids, so it never repeats the ids of the Text variant above it.
+function Sections() {
+  const [selected, setSelected] = useState('one');
+  return <Tabs label="Sections" stripId="design-tabs-usage" tabs={base.map(({ key, label }) => ({ key, label }))} selected={selected} onSelect={setSelected} />;
+}
 function Counts() {
   const [selected, setSelected] = useState('active');
   return <Tabs label="Tabs with counts" stripId="design-tabs-counts" selected={selected} onSelect={setSelected}
@@ -19,8 +24,12 @@ function Counts() {
 }
 function Icons() {
   const [selected, setSelected] = useState('setup');
-  return <Tabs label="Icon tabs" stripId="design-tabs-icons" icons selected={selected} onSelect={setSelected}
-    tabs={[{ key: 'setup', label: 'Setup', icon: 'settings', id: 'example-icon-setup' }, { key: 'geometry', label: 'Transform', icon: 'transform' }, { key: 'appearance', label: 'Display', icon: 'eye' }, { key: 'post', label: 'Layers', icon: 'layers' }]} />;
+  return <>
+    <Tabs label="Icon tabs" stripId="design-tabs-icons" icons selected={selected} onSelect={setSelected}
+      tabs={[{ key: 'setup', label: 'Setup', icon: 'settings', id: 'example-icon-setup', panelId: 'example-icon-setup-panel' }, { key: 'geometry', label: 'Transform', icon: 'transform' }, { key: 'appearance', label: 'Display', icon: 'eye', id: 'example-icon-display', panelId: 'example-icon-display-panel' }, { key: 'post', label: 'Layers', icon: 'layers' }]} />
+    <div id="example-icon-setup-panel" role="tabpanel" aria-labelledby="example-icon-setup" hidden={selected !== 'setup'}>Setup panel</div>
+    <div id="example-icon-display-panel" role="tabpanel" aria-labelledby="example-icon-display" hidden={selected !== 'appearance'}>Display panel</div>
+  </>;
 }
 function Overflow() {
   const [selected, setSelected] = useState('one');
@@ -58,6 +67,6 @@ export default definePage({
   usage: {
     import: "import { Tabs } from '/design-system/components/index.ts';",
     code: '<Tabs label="Sections" stripId="sections" tabs={tabs} selected={key} onSelect={setKey} />',
-    live: <Text />,
+    live: <Sections />,
   },
 });

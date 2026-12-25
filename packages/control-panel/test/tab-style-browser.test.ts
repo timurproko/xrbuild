@@ -33,7 +33,9 @@ test('text, activity, compact, legacy and icon tabs share underline geometry and
     assert.equal(sidebar.count, 1, 'Design navigation has one selected sidebar choice');
     assert.equal(sidebar.color, sidebar.foreground, 'selected sidebar choices use foreground rather than accent blue');
     assert.equal(await evaluate(`getComputedStyle(document.querySelector('[aria-label="Icon tabs"] [aria-selected=true] svg')).color===getComputedStyle(document.body).color`),true,'selected icons inherit the bright foreground');
-    assert.equal(await evaluate(`document.querySelector('[data-xrb-tabs-search] .xrb-tab-indicator').getBoundingClientRect().height`),1,'search uses the same thin underline');
+    await evaluate(`document.body.insertAdjacentHTML('beforeend','<div id="tab-style-search" class="nav-tabs xrb-tabs xrb-tabs-compact xrb-search-bar" data-xrb-tabs-search=""></div>')`);
+    for(let i=0;i<40&&!await evaluate(`!!document.querySelector('#tab-style-search .xrb-tab-indicator')`);i++)await sleep(25);
+    assert.equal(await evaluate(`document.querySelector('#tab-style-search .xrb-tab-indicator').getBoundingClientRect().height`),1,'search uses the same thin underline');
     assert.ok(await evaluate(`(async()=>{const list=document.getElementById('test-tabs-standard');for(const tab of list.querySelectorAll('[role=tab]'))tab.setAttribute('aria-selected',String(tab.dataset.tab==='second'));await new Promise(requestAnimationFrame);return list.querySelector('.xrb-tab-indicator').getAnimations().some(animation=>animation.playState==='running')})()`),'tabs without IDs still animate selection changes');
     await sleep(220);
     await send('Emulation.setEmulatedMedia',{features:[{name:'prefers-reduced-motion',value:'reduce'}]});

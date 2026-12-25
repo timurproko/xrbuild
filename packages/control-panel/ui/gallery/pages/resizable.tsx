@@ -23,5 +23,6 @@ export default definePage({
   usage: {
     import: "import { ResizablePanel } from '/design-system/components/index.ts';",
     code: '<ResizablePanel edge="top" handle={{ label: "Resize the panel" }}>…</ResizablePanel>',
+    live: <Sample id="design-resizable-usage" />,
   },
 });

@@ -288,14 +288,14 @@ test('the sidebar search opens from its button, filters, opens the first match o
 test('a page opens from /design?page=<id>, a sidebar click updates the address, and old ?case= links open the nearest page', {skip:!process.env.XRB_TEST_BROWSER,timeout:BROWSER_STARTUP_MS + 60000},async t=>{
   const f=await fixture(t,true);
   await withBrowser(async({navigate,evaluate})=>{
-    const title=()=>evaluate(`document.querySelector('#design-page-title').textContent`);
+    const title=()=>evaluate(`document.querySelector('#design-page-title')?.textContent`);
     await navigate(`${f.url}design?page=tabs`,frameReady);
     assert.equal(await title(),'Tabs');
     assert.equal(await evaluate(`document.querySelector('#design-nav [aria-current="true"]').dataset.page`),'tabs');
     await evaluate(`document.querySelector('#design-nav [data-page="radius"]').click()`);
-    await until(evaluate,`location.search==='?page=radius'&&document.querySelector('#design-page-title').textContent==='Radius'`);
+    await until(evaluate,`location.search==='?page=radius'&&document.querySelector('#design-page-title')?.textContent==='Radius'`);
     await evaluate(`history.back()`);
-    await until(evaluate,`document.querySelector('#design-page-title').textContent==='Tabs'`);
+    await until(evaluate,`document.querySelector('#design-page-title')?.textContent==='Tabs'`);
     for(const [legacy,page] of [['dialogs&state=progress','progress-dialog'],['install-dependencies','dependencies'],['prerequisite-setup&state=done','prerequisites'],['publisher-account','publisher'],['controller-map','controller-map'],['react-settings','tabs'],['react-workflow','workflow-card'],['tokens','tokens'],['main&state=fields','field']]){
       await navigate(`${f.url}design?case=${legacy}`,frameReady);
       assert.equal(await evaluate(`document.querySelector('#design-nav [aria-current="true"]').dataset.page`),page,legacy);
@@ -310,7 +310,7 @@ test('every library page names its group, describes itself, draws labelled varia
     const pages=await evaluate(`[...document.querySelectorAll('#design-nav [data-page]')].map(item=>[item.dataset.page,item.textContent.trim()])`) as [string,string][];
     for(const [id,name] of pages){
       await evaluate(`document.querySelector('#design-nav [data-page="${id}"]').click()`);
-      await until(evaluate,`document.querySelector('#design-page-title')?.textContent===${JSON.stringify(name)}&&!document.querySelector('[data-page-pending]')&&!document.querySelector('.design-page [role=alert]')`);
+      await until(evaluate,`document.querySelector('#design-page-title')?.textContent===${JSON.stringify(name)}&&!document.querySelector('[data-page-pending]')&&!document.querySelector('[data-page-error]')`);
       const page=await evaluate(`(()=>{const view=document.querySelector('.design-page'),ids=[...document.querySelectorAll('[id]')].map(e=>e.id);return {group:view.querySelector('.design-page-group')?.textContent,description:view.querySelector('.design-page-description')?.textContent.trim().length>0,tiles:view.querySelectorAll('.design-tile').length,labels:[...view.querySelectorAll('.design-tile-label')].every(l=>l.textContent.trim()&&l.textContent.trim().length<=24),usage:/\\bimport\\b/.test(view.querySelector('.design-usage-code')?.textContent??''),duplicate:ids.filter((id,i)=>ids.indexOf(id)!==i)};})()`) as any;
       assert.ok(GROUP_ORDER.includes(page.group),`${id}: group ${page.group}`);
       assert.equal(page.description,true,`${id}: description`);
@@ -617,6 +617,8 @@ test('Controller map fixture draws both controllers with one field per slot and 
       assert.equal(await evaluate(`document.querySelectorAll('.xrb-controller-art').length`),2,`both controllers at ${width}`);
     }
     await send('Emulation.setDeviceMetricsOverride',{width:1280,height:900,deviceScaleFactor:1,mobile:false});
+    // A resize closes an open menu, so let the page take the new size before one opens.
+    await evaluate(`new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done)))`);
     // Menus offer only choices of the slot's kind, None first (PR #182 item 14), the app's actions under their own group.
     await evaluate(`document.querySelector('[data-slot="right.face-lower"] .dropdown-btn').click()`);
     assert.deepEqual(await evaluate(`[...document.querySelectorAll('.dropdown-list [role=option], .dropdown-list .xrb-option-group')].map(o=>o.classList.contains('xrb-option-group')?'#'+o.textContent:o.textContent.trim())`),
