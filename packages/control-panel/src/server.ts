@@ -20,6 +20,7 @@ import { defaultIcon } from '@xr-build/app-icon';
 import { DEFAULT_PORT, log, openLog, panelPort, PANEL_DIR, projectsDir, projectsFromArgs, REPO, shortcutWorkspace, WORKSPACE, workspaceDir, workspaceSelection } from './env.ts';
 import { retireOldRunPresets } from './portable-run-store.ts';
 import { isUiModule, serveUiModule, serveVendorModule } from './ui-modules.ts';
+import { isHeadsetConnection } from './headset-adb.ts';
 import { type AssetWatcher, checkRequest, EventHub, HttpError, readBody, readJson, resolveServedFile, sendJson, serveStatic, watchAssets } from './http.ts';
 import {
   ARCHIVE,
@@ -44,6 +45,8 @@ import {
 } from './projects.ts';
 import { packagerFor } from './packagers.ts';
 import { Panel, packageIdentityOf } from './panel.ts';
+import { adoptCorePublications } from './core-publication-adoption.ts';
+import { publisherUnconfigured } from './publishers.ts';
 import { refreshManifest } from './embedded-source-refresh.ts';
 import { projectWritableRoot, withEmbeddedProjectLock, embeddedProjectRoot, embeddedManifestRevision } from './embedded-project-state.ts';
 import { effectiveProjectOutput, effectiveOutputRoot } from './embedded-project-output.ts';
@@ -238,6 +241,33 @@ async function resolveProject(core: string, workspace: string, projects: string,
   const p = catalog.projects.find(record => record.key === id || record.project.id === id)?.project;
   if (!p) throw new HttpError(404, `no project ${id}`);
   return p;
+}
+
+/** Gives Launcher and UI Kit the identity their site already serves them under, once, in this workspace. */
+export async function adoptCoreIdentities(panel: Panel, hub: EventHub): Promise<string[]> {
+  const { repo, workspace, projects } = panel;
+  const changed = await adoptCorePublications({
+    workspace,
+    publishers: () => panel.publishers.found.map(({ publisher }) => publisher).filter(publisher => typeof publisher.identities === 'function' && !publisherUnconfigured(publisher)),
+    current: async (id) => {
+      const p = await resolveProject(repo, workspace, projects, id).catch(() => null);
+      return p?.manifest ? { publication: p.manifest.publication } : null;
+    },
+    async save(id, publication) {
+      let p = await resolveProject(repo, workspace, projects, id);
+      panel.assertProjectIdle(p);
+      p = await panel.prepareProject(p);
+      const fresh = await readProject(p.dir, p.id, p.section);
+      if (!fresh?.manifest) throw new Error(`${id} has no readable manifest`);
+      await withEmbeddedProjectLock(repo, projects, p, async () => {
+        const saved = await saveManifest(p.dir, { ...fresh.manifest!, publication }, fresh.manifestMtimeMs);
+        if (saved.errors.length) throw new Error(saved.errors[0]!.message);
+      });
+    },
+    log,
+  });
+  if (changed.length) { log(`[publication] adopted site identities for ${changed.join(', ')}`); hub.send('projects-changed', {}); }
+  return changed;
 }
 
 function usable(p: Project): Manifest {
@@ -618,6 +648,11 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
       await panel.handSessions.handle(req, res); return;
     }
     if (url.pathname === '/api/hands/tools' && method === 'GET') return sendJson(res, 200, await handsTools.status());
+    if (url.pathname === '/api/headset/device' && method === 'GET') {
+      const connection = url.searchParams.get('connection') ?? 'cable';
+      if (!isHeadsetConnection(connection)) throw new HttpError(400, 'connection must be cable or wifi');
+      return sendJson(res, 200, await panel.headsetStatus(connection));
+    }
     // Chrome policy that lets this panel's view windows open fullscreen without a click (Windows, user's own policy).
     if (url.pathname === '/api/browser/chrome-policy' && method === 'POST') { await openChromePolicyPage(); return sendJson(res, 200, { opened: true }); }
     if (url.pathname === '/api/browser/auto-fullscreen') {
@@ -695,8 +730,9 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
         const document = await projectFile({ ...p, dir: entry }, 'index.html');
         const policy = await panel.previewHandPolicy(p, url);
         res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' });
-        let html = handPolicyDocument(await fs.readFile(document, 'utf8'), policy, await panel.previewHandProfile(url, p), false);
-        const controllers = await panel.previewControllerMapping(p);
+        const headset = panel.previewHeadset(p, url);
+        let html = handPolicyDocument(await fs.readFile(document, 'utf8'), policy, await panel.previewHandProfile(url, p), false, true, headset?.inputs);
+        const controllers = headset ? headset.controllers : await panel.previewControllerMapping(p);
         if (controllers) html = controllerMappingDocument(html, controllers);
         html = renderingDocument(html, renderForRuntime(await panel.previewManifest(p, url)));
         const { appSettings, appSettingValues } = usable(p);
@@ -1431,6 +1467,7 @@ export async function launch(opts: LaunchOptions): Promise<{ result: 'started'; 
   log(`[panel] listening on ${url} (core ${s.panel.repo}, workspace ${s.panel.workspace}, projects ${s.panel.projects})`);
   // Existing embedded working copies follow installed source changes (git pull, Update) without waiting for a Run.
   void s.panel.refreshEmbeddedWorkingCopies('after start');
+  void adoptCoreIdentities(s.panel, s.hub).catch(error => log(`[publication] core app identities not adopted: ${(error as Error).message}`));
   if (opts.open) browser(url);
   return { result: 'started', server: s };
 }

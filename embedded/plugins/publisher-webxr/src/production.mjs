@@ -512,12 +512,18 @@ export function createProductionPublisher(rawConfig, dependencies = {}) {
   }
 
   /** Why a published app is not reachable, in one plain sentence (status only; publishing waits on publicState). */
-  async function notLiveReason(publication) {
+  async function notLiveReason(publication, expectedLinks) {
     const site = await fetchResponse(`${config.origin}/`);
     if (!site) return `${config.origin} cannot be reached`;
     if (!site.ok) return `${config.origin} is not serving the site (HTTP ${site.status})`;
     const marker = await fetchResponse(`${url(publication.slug)}${MARKER_FILE}`);
     if (!marker?.ok) return `${url(publication.slug)} is not on the site yet; it may still be deploying`;
+    // publicState also requires the site's assetlinks.json to equal this workspace's associations: name that difference
+    // before blaming the version, which the marker and index hash already matched when this point is reached.
+    const links = await fetchResponse(new URL('/.well-known/assetlinks.json', `${config.origin}/`).href);
+    const actualLinks = links?.ok ? await links.json().catch(() => null) : null;
+    if (JSON.stringify(actualLinks) !== JSON.stringify(expectedLinks))
+      return `${config.origin}/.well-known/assetlinks.json differs from this workspace's package associations (${expectedLinks.length} here, ${Array.isArray(actualLinks) ? actualLinks.length : 'none'} on the site)`;
     return `${url(publication.slug)} serves a different version than the last publication`;
   }
 
@@ -812,10 +818,15 @@ export function createProductionPublisher(rawConfig, dependencies = {}) {
         const verified = await publicState(record, record.contentHash, expectedLinks, true);
         return verified
           ? { state: 'published', selectedUrl: url(publication.slug), deployedUrl: url(record.slug), deployedSlug: record.slug, publishedMs: record.publishedMs, link: branchLink(), associations: expectedLinks.length }
-          : { state: 'failed', selectedUrl: url(publication.slug), deployedUrl: url(record.slug), deployedSlug: record.slug, publishedMs: record.publishedMs, link: branchLink(), associations: expectedLinks.length, error: await notLiveReason(record) };
+          : { state: 'failed', selectedUrl: url(publication.slug), deployedUrl: url(record.slug), deployedSlug: record.slug, publishedMs: record.publishedMs, link: branchLink(), associations: expectedLinks.length, error: await notLiveReason(record, expectedLinks) };
       } catch (error) {
         return { state: 'unavailable', selectedUrl: url(publication.slug), link: branchLink(), error: error.message };
       }
+    },
+    /** The id and route of every app the site's inventory records, read-only. */
+    async identities() {
+      const inventory = await serialized(readRemoteInventory);
+      return inventory.publications.map((item) => ({ id: item.id, slug: item.slug }));
     },
     publish(options) { return serialized(() => publishTransaction(options)); },
     unpublish(options) { return serialized(() => unpublishTransaction(options)); },

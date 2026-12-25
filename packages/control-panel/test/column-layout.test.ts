@@ -26,7 +26,7 @@ test('console labels and ordering match the visible actions', () => {
     assert.ok(prevented, `${key} does not scroll the page`);
   }
   // Run's one button is the header's Start (syncRunDock): it has a tooltip only for Start/Stop or why it cannot run.
-  assert.match(app, /const title = running \? 'Stop' : unsupported \? 'Running on a headset is not supported yet\. Build a package instead\.' : blocker \?\? 'Start';/);
+  assert.match(app, /const title = running \? 'Stop' : noQuest \?\? blocker \?\? 'Start';/);
 });
 
 test('folder glyph is optically raised without moving its SVG container', () => {

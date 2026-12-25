@@ -124,3 +124,13 @@ export function retryBase(state, latest) {
   const edits = new Map([...state.edits].map(([key, edit]) => [key, { ...edit, before: clone(get(latest, edit.path)) }]));
   return { ...state, edits, error: null };
 }
+
+/**
+ * The manifest to write for a publication edit. While the app's first publication save is still running, the shown
+ * manifest already carries the pending publication, so a field-level diff against it omits the id the panel has not
+ * served yet and the write would lack it. A publication the written manifest does not hold with the shown id is written whole.
+ */
+export function withShownPublication(written, shown) {
+  if (!shown?.id || written.publication?.id === shown.id) return written;
+  return { ...written, publication: clone(shown) };
+}

@@ -164,6 +164,11 @@ test('raw format preserves readable native evidence and rejects settings authori
   const hand = { id: 17, handedness: 1, grabbing: true, pinch: [true, false, true, false], keypoints: points, scores: points.map((_, i) => i / 21), pinchPositions: points.slice(0, 4), grabPosition: points[3], palm: points.slice(4, 8) };
   const detailed = { ...frame, capabilities: { pinch: true, grab: true, palm: true }, hands: [hand] };
   assert.equal(validFrame(detailed), true);
+  // Intent: raw publications pass a tracker score a little over 1 unchanged (1.0408 is the highest on the Oct 8 2026 rig
+  // recording), so the recorder takes the sample; a score of 2 still means a malformed or differently scaled tracker.
+  const scored = score => ({ ...detailed, hands: [{ ...hand, scores: hand.scores.map((s, j) => j === 20 ? score : s) }] });
+  assert.equal(validFrame(scored(Math.fround(1.0408))), true);
+  assert.equal(validFrame(scored(2)), false);
   assert.equal(validFrame({ ...detailed, hands: [{ ...hand, scores: [NaN] }] }), false);
   const complete = { ...doc, samples: [{ ...sample, frame: detailed }, { sequence: 2, captureTimeMs: 111, publishTimeMs: 121, frame: { ...detailed, captureTimeMs: 111, hostTimeMs: 121 } }, { sequence: 3, captureTimeMs: 112, publishTimeMs: 122, frame: { ...frame, captureTimeMs: 112, hostTimeMs: 122 } }] };
   assert.deepEqual(validateRecording(JSON.parse(rawJSON(complete))), complete);

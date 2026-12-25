@@ -28,7 +28,7 @@ function starter(saved: string, options: any = {}) {
   const io = { platformFlow: { settled: async () => { requests.push('settled'); } }, runSettings: { ensure: async () => ({ platform: saved }) },
     withRunReceipt: async (_id: string, send: (receipt: unknown) => unknown) => send(receipt), presentProject: (p: any, surface: string) => { assert.equal(surface, 'display'); return p; },
     flatMode: () => !!options.flat, devMode: () => !!options.dev, runPin: () => options.pin ?? null, projectUrl: (id: string) => `/projects/${id}`,
-    previewTokenKey: () => 'token-key', sessionStorage: { setItem: (key: string, value: string) => requests.push([key, value]) }, crypto: { randomUUID: () => 'token' },
+    previewTokenKey: () => 'token-key', sessionStorage: { setItem: (key: string, value: string) => requests.push([key, value]) }, crypto: { randomUUID: () => 'token' }, headsetConnection: () => options.connection ?? 'cable',
     startManagedRun: (_p: unknown, mode: string, flat: boolean, start: () => Promise<unknown>) => { requests.push([mode, flat]); return start(); },
     api: async (...request: unknown[]) => { requests.push(request); } };
   const start = new Function('io', `const {${Object.keys(io)}}=io; ${between('async function startProjectRun(', '/** Whether a project is built for a WebXR headset')}
@@ -48,10 +48,13 @@ test('a start sends the receipt and launch mode without settings values or diagn
   await browser.start({ entryExists: false });
   assert.deepEqual(browser.requests.slice(1), [['dev', false], ['POST', '/projects/app-id/preview', { receipt: browser.receipt, mode: 'dev', token: 'token' }], ['token-key', 'token']]);
 });
-test('an app on Headset starts nothing', async () => {
-  const headset = starter('headset');
-  await assert.rejects(headset.start(), /Running on a headset is not supported yet/);
-  assert.deepEqual(headset.requests, ['settled']);
+test('an app on Headset starts on the chosen connection, from source when Dev server is on', async () => {
+  const cable = starter('headset', { dev: true });
+  await cable.start();
+  assert.deepEqual(cable.requests.slice(1), [['dev', false], ['POST', '/projects/app-id/headset-run', { receipt: cable.receipt, mode: 'dev', token: 'token', connection: 'cable' }], ['token-key', 'token']]);
+  const wifi = starter('headset', { connection: 'wifi' });
+  await wifi.start();
+  assert.deepEqual(wifi.requests.at(-2), ['POST', '/projects/app-id/headset-run', { receipt: wifi.receipt, mode: 'built', token: 'token', connection: 'wifi' }]);
 });
 
 /** `prefs` are this browser's; `panel.fullscreen/flat` ones stand for the app's saved choices. A numeric monitor is the saved screen. */
