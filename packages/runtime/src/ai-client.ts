@@ -1,7 +1,9 @@
 // AI for apps: ai.available(), ai.chat() and ai.image(). A call goes to the panel that started the run, which holds the
-// provider keys and applies the app's own AI switch and limits; an app never sees a key. Only runs started from the panel
-// reach it. Anywhere else (a package, a published page) ai.available() answers false until packages are supported.
+// provider keys and applies the app's own AI switch and limits; an app never sees a key. A package or published page that
+// was built with AI on has no panel: it carries a relay address and app id (`__APP_AI__`) and signs each call with its
+// device's pass instead. Anywhere else ai.available() answers false with a reason.
 import { managedSettingsEndpoint } from './component-settings-client.ts';
+import { appAiConfig, createRelayChannel, type AppAiConfig, type PassStore } from './relay-client.ts';
 
 export type AiContentPart = { type: 'text'; text: string } | { type: 'image'; mime: string; dataBase64: string };
 export interface AiMessage { role: 'user' | 'assistant'; content: string | AiContentPart[] }
@@ -30,32 +32,40 @@ export class AiError extends Error {
   constructor(message: string, status = 0) { super(message); this.name = 'AiError'; this.status = status; }
 }
 
-export const AI_UNAVAILABLE_OUTSIDE_RUN = 'AI works only in runs started from the development panel for now';
+export const AI_UNAVAILABLE_OUTSIDE_RUN = 'AI is not set up for this build. Turn on Allow AI for the app and build it again';
 
-export function createAi(options: { href?: string; fetch?: typeof fetch } = {}) {
+export function createAi(options: { href?: string; fetch?: typeof fetch; relay?: AppAiConfig | null; pass?: PassStore } = {}) {
   const href = () => options.href ?? (typeof location === 'undefined' ? '' : location.href);
+  let channel: ReturnType<typeof createRelayChannel> | null = null;
+  const relay = () => options.relay !== undefined ? options.relay : appAiConfig();
+  const route = (): 'panel' | 'relay' | null => managedSettingsEndpoint(href(), '/api/app-ai') ? 'panel' : relay() ? 'relay' : null;
   const send = (body: unknown, signal?: AbortSignal): Promise<Response> => {
     const endpoint = managedSettingsEndpoint(href(), '/api/app-ai');
-    if (!endpoint) return Promise.reject(new AiError(AI_UNAVAILABLE_OUTSIDE_RUN));
+    if (!endpoint) {
+      const config = relay();
+      if (!config) return Promise.reject(new AiError(AI_UNAVAILABLE_OUTSIDE_RUN));
+      channel ??= createRelayChannel(config, { ...(options.fetch ? { fetch: options.fetch } : {}), ...(options.pass ? { pass: options.pass } : {}) });
+      return channel.call(body, signal).catch(error => { throw error instanceof AiError ? error : new AiError(signal?.aborted ? 'The AI call was cancelled' : `The AI relay could not be reached: ${(error as Error).message}`); });
+    }
     // No content type: the page and the panel are different origins, and a plain body needs no preflight.
     return (options.fetch ?? globalThis.fetch)(endpoint, { method: 'POST', credentials: 'omit', signal, body: JSON.stringify(body) });
   };
   const failure = async (response: Response): Promise<AiError> => {
     let message = `The AI call failed (${response.status})`;
     try { const body = await response.json(); if (typeof body?.error === 'string') message = body.error; } catch { /* keep the status text */ }
-    if (response.status === 404) message = 'AI is unavailable: this run is no longer active';
+    if (response.status === 404 && route() === 'panel') message = 'AI is unavailable: this run is no longer active';
     return new AiError(message, response.status);
   };
 
   async function available(): Promise<AiAvailability> {
-    if (!managedSettingsEndpoint(href(), '/api/app-ai')) return { available: false, reason: AI_UNAVAILABLE_OUTSIDE_RUN, images: false };
+    if (!route()) return { available: false, reason: AI_UNAVAILABLE_OUTSIDE_RUN, images: false };
     try {
       const response = await send({ op: 'available' });
       if (!response.ok) return { available: false, reason: (await failure(response)).message, images: false };
       const body = await response.json();
       return { available: body.available === true, ...(typeof body.reason === 'string' ? { reason: body.reason } : {}), ...(typeof body.provider === 'string' ? { provider: body.provider } : {}),
         ...(typeof body.model === 'string' ? { model: body.model } : {}), images: body.images === true };
-    } catch { return { available: false, reason: 'The panel did not answer', images: false }; }
+    } catch (error) { return { available: false, reason: route() === 'relay' && error instanceof AiError ? error.message : 'The panel did not answer', images: false }; }
   }
 
   async function chat(input: AiChatOptions): Promise<AiChatResult> {

@@ -31,11 +31,13 @@ export interface SliderProps extends Omit<InputHTMLAttributes<HTMLInputElement>,
   ref?: Ref<HTMLInputElement>;
   /** The design system's range script keeps the filled part of the track in step with the value. */
   fill?: boolean;
+  /** A rainbow track for choosing a colour's hue (0 to 359); it is never filled. */
+  hue?: boolean;
 }
 
 /** A range input. Arrow keys, Home, End and Page keys move it natively; give it `aria-label` when no label wraps it. */
-export function Slider({ className, fill = true, ...input }: SliderProps) {
-  return <input {...input} type="range" className={join('xrb-range', className)} {...(fill ? { 'data-xrb-range-fill': '' } : {})} />;
+export function Slider({ className, fill = true, hue, ...input }: SliderProps) {
+  return <input {...input} type="range" className={join('xrb-range', hue && 'xrb-hue', className)} {...(fill && !hue ? { 'data-xrb-range-fill': '' } : {})} />;
 }
 
 type DataAttributes = { [name: `data-${string}`]: string | undefined };
