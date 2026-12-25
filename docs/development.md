@@ -6,7 +6,7 @@ providers behind abstract contracts; every concrete integration is a plugin. Rev
 core-owned `embedded/` workspace; generic engine code stays independent of concrete integrations. Authorized developers separately clone a
 private development **workspace** at the ignored `.xrbuild/` path (see [Workspace](#workspace)). It owns its Git
 history and documentation; read its `docs/` and each affected plugin's `DEVELOPMENT.md` before private edits. Ordinary users use `XRB_HOME`, else `%USERPROFILE%\.xrbuild`; explicit
-repository-development commands or the separate XR Build Dev Start-menu shortcut select this checkout's `.xrbuild/`. The plan lives in OpenSpec (`openspec/specs/`, `openspec/changes/`).
+repository-development commands or the separate XR Build Dev Start-menu shortcut select this checkout's `.xrbuild/`. The plan lives in OpenSpec (`openspec/specs/`, `openspec/changes/`); a pull request that carries a change follows [OpenSpec pull requests](openspec-pull-requests.md).
 
 Related: [Confidentiality](confidentiality.md) for what must stay out of this repository, and
 [Private workspace](private-workspace.md) for the ignored `.xrbuild/` clone.
