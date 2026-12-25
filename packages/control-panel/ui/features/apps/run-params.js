@@ -73,12 +73,12 @@ settingsActions = {
   syncRunPresets: (slot) => syncRunPresets(slot),
   // The controller map stays imperative (controller-mapping.js): the island is filled and wired here, and undone on removal.
   // Its bindings are the Headset Run value `controllers`, so a binding edit is a Run edit the block's preset menu shows.
-  mountControllers(island) {
-    const { p, rp, hands } = settingsView, running = projectRunning(p);
+  mountControllers(island, hand) {
+    const { p, rp } = settingsView, running = projectRunning(p), hands = hand ? [hand] : settingsView.hands;
     const saved = () => shownSettings(rp.id).view(rp.id)?.values?.controllers ?? null;
     const edit = (change) => saveRunChoice(rp.id, () => shownSettings(rp.id).edit(rp.id, (view) => runGroupValues(view.values, 'controllers', change(view.values.controllers ?? null))), { name: 'controllers' });
-    fillControllerSettings(island, rp, { running, hands, saved });
-    void mountControllerSettings(island.querySelector('[data-controller-settings]'), rp, { api, report, running, saved, edit });
+    fillControllerSettings(island, rp, { running, hands, saved, heading: !hand });
+    void mountControllerSettings(island.querySelector('[data-controller-settings]'), rp, { api, report, running, saved, edit, heading: !hand });
     return () => { void mountControllerSettings(null, null, { api, report }); };
   },
   afterRender: (card) => watchStatusFields(card),

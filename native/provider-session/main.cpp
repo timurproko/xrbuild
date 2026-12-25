@@ -2,6 +2,7 @@
 #include "host_channel.h"
 #include "acquisition.h"
 #include "published_frame.h"
+#include "provider_events.h"
 #include "raw_hand_publications.h"
 #include "providers.h"
 #include "log.h"
@@ -27,8 +28,8 @@ bool readControl(json* out, const std::atomic<bool>* cancelled = nullptr) {
     text += ch;
   }
 }
-void event(const json& data) { std::cout << "@provider " << data.dump(-1, ' ', false, json::error_handler_t::replace) << std::endl; }
 }
+using session::event;
 int main(int argc, char** argv) {
   SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX | SEM_NOOPENFILEERRORBOX);
   if (argc == 2 && std::string(argv[1]) == "--version") { std::cout << "xrb-provider-session 1\n"; return 0; }

@@ -5,6 +5,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import type { CatalogProject, ExtensionOrigin, ProjectCatalog } from './extension-catalog.ts';
+import { BUILT_IN_RUN_PRESET_ID, builtInRunPreset, builtInRunPresets } from './portable-run-builtins.ts';
 import { HttpError } from './http.ts';
 import { canonicalFuturePath } from './plugin-artifacts.ts';
 import { assertPlainDirectories, readPortableFile, replacePortableFile, retirePortableFile, type PortableFile, type Retirement } from './portable-run-files.ts';
@@ -12,7 +13,8 @@ import { isRunPlatform, plainList, plainRecord, pluginBlockId, portablePluginReg
 import { parsePortableRunValues, type PortableRunValues, type RunPlatform } from './portable-run-values.ts';
 import { liveId } from './projects.ts';
 
-export interface PortableRunPreset<P extends RunPlatform = RunPlatform> { id: string; name: string; values: PortableRunValues<P> }
+/** `builtIn`: one the panel ships (portable-run-builtins.ts), listed with the stored ones and never part of the library file. */
+export interface PortableRunPreset<P extends RunPlatform = RunPlatform> { id: string; name: string; values: PortableRunValues<P>; builtIn?: true }
 export type PortableRunLists = { [P in RunPlatform]: PortableRunPreset<P>[] };
 /** A detached snapshot. Its plugin blocks are stored data; nothing here admits them for running or shipping. */
 export interface PortableRunLibrary { version: 1; revision: string; lists: PortableRunLists }
@@ -39,8 +41,14 @@ function platformOf<P extends RunPlatform>(platform: P): P {
 function revisionOf(value: unknown, field: string): string {
   return typeof value === 'string' ? value : invalid(`${field} revision required`);
 }
+/** A stored preset's id: the only kind a library edit names. */
 function presetId(value: unknown): string {
+  if (typeof value === 'string' && BUILT_IN_RUN_PRESET_ID.test(value)) return invalid('A built-in Run preset cannot be changed; duplicate it to make one of your own');
   return typeof value === 'string' && PRESET_ID.test(value) ? value : invalid('Run preset id is invalid');
+}
+/** A stored or a built-in preset's id: what an Apply or a working copy's hint may name. */
+function anyPresetId(value: unknown): string {
+  return typeof value === 'string' && BUILT_IN_RUN_PRESET_ID.test(value) ? value : presetId(value);
 }
 /** A stored name: 1 to 40 printable characters, as names were checked when they were saved. */
 function storedNameOf(value: unknown): string {
@@ -125,7 +133,7 @@ function applyEdit(platform: RunPlatform, list: PortableRunPreset[], edit: Check
   }
   const index = list.findIndex(preset => preset.id === edit.id), preset = list[index];
   if (action !== 'add' && !preset) throw new HttpError(404, 'Run preset is missing from this platform');
-  if (edit.name !== undefined && list.some(other => other !== preset && other.name === edit.name)) throw new HttpError(400, 'Preset name is already used on this platform');
+  if (edit.name !== undefined && [...builtInRunPresets(platform), ...list].some(other => other !== preset && other.name === edit.name)) throw new HttpError(400, 'Preset name is already used on this platform');
   if (edit.values) authorizePlugins(platform, edit.values, preset?.values, registry);
   if (action === 'add') {
     if (list.length >= MAX_PRESETS) throw new HttpError(400, `At most ${MAX_PRESETS} Run presets per platform`);
@@ -237,7 +245,7 @@ const WORKING_DOCUMENT: RunDocument<PortableRunEntries> = {
     const source = plainRecord(raw.entries, 'Entries', RUN_PLATFORMS);
     return Object.fromEntries(RUN_PLATFORMS.filter(platform => platform in source).map(platform => {
       const entry = plainRecord(source[platform], 'Entry', ['values', 'previousPresetId']);
-      return [platform, { values: parsePortableRunValues(platform, entry.values), ...('previousPresetId' in entry ? { previousPresetId: presetId(entry.previousPresetId) } : {}) }];
+      return [platform, { values: parsePortableRunValues(platform, entry.values), ...('previousPresetId' in entry ? { previousPresetId: anyPresetId(entry.previousPresetId) } : {}) }];
     })) as PortableRunEntries;
   },
 };
@@ -277,7 +285,7 @@ export async function writePortableRunWorkingCopy<P extends RunPlatform>(workspa
     if (action === 'clear') { plainRecord(edit, 'App Run edit', ['action']); return null; }
     if (action !== 'write') return invalid('App Run action is invalid');
     const source = plainRecord(edit, 'App Run edit', ['action', 'values', 'previousPresetId']);
-    return { values: parsePortableRunValues(platform, source.values), ...('previousPresetId' in source ? { previousPresetId: presetId(source.previousPresetId) } : {}) };
+    return { values: parsePortableRunValues(platform, source.values), ...('previousPresetId' in source ? { previousPresetId: anyPresetId(source.previousPresetId) } : {}) };
   });
   return commitEntries(workspace, scopeOf(app), revision, [], entries => {
     const all = entries as Partial<Record<RunPlatform, PortableRunEntry>>, saved = all[platform];
@@ -289,15 +297,23 @@ export async function writePortableRunWorkingCopy<P extends RunPlatform>(workspa
 /**
  * Apply a saved preset: copy its values, as stored, to the same platform of this app. Both revisions must be current, and the library
  * stays locked until the copy is committed. This is the only way to store plugin blocks whose owner is unavailable, because they come
- * from the checked library and not from the caller; it does not admit them for running or shipping.
+ * from the checked library and not from the caller; it does not admit them for running or shipping. A built-in preset of the
+ * platform is copied without the library, which it is not part of; only the working revision must be current then.
  */
 export async function copyPortableRunPresetToWorkingCopy<P extends RunPlatform>(workspace: string, app: PortableRunAppScope, platform: P,
   source: { presetId: string; libraryRevision: string }, workingRevision: string): Promise<PortableRunWorkingCopy> {
   const scope = scopeOf(app), from = input(() => {
     platformOf(platform); revisionOf(workingRevision, 'App Run settings');
     const { presetId: id, libraryRevision } = plainRecord(source, 'Run preset source', ['presetId', 'libraryRevision']);
-    return { id: presetId(id), revision: revisionOf(libraryRevision, 'Run preset library') };
+    return { id: anyPresetId(id), revision: revisionOf(libraryRevision, 'Run preset library') };
   });
+  if (BUILT_IN_RUN_PRESET_ID.test(from.id)) {
+    const preset = builtInRunPreset(platform, from.id);
+    if (!preset) throw new HttpError(404, 'Run preset is missing from this platform');
+    return commitEntries(workspace, scope, workingRevision, [], entries => {
+      (entries as Partial<Record<RunPlatform, PortableRunEntry>>)[platform] = { values: preset.values, previousPresetId: preset.id };
+    });
+  }
   const library = libraryFile(scope.core, workspace);
   return commitEntries(workspace, scope, workingRevision, [{ file: library, revision: from.revision }], (entries, [bytes]) => {
     const preset = (listsOf(library, bytes)[platform] as PortableRunPreset[]).find(entry => entry.id === from.id);

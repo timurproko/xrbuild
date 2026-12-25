@@ -1,16 +1,33 @@
 import { useLayoutEffect, useRef } from 'react';
+import { SecondaryTabs } from '../../../design-system/components/index.ts';
+import { useStoredValue } from '../../../shared/storage.ts';
 import { registerSection, type SectionProps } from '../registry.ts';
 
+const HAND_LABELS = { left: 'Left', right: 'Right' } as const;
+
 /**
- * The Controllers tab of the Display group: both controllers' bindings, which controller-mapping.js draws into the island.
- * They are a Headset Run value, so the group's Run presets menu is their only preset menu. The tab's own title is the
- * section heading.
+ * The Controllers tab of the Display group: the bindings of one controller at a time, which controller-mapping.js draws into
+ * the island beside that controller's drawing. Left and Right are secondary tabs, and the chosen one is kept in this browser;
+ * a platform that declares one side shows that side with its title and no tabs. The bindings are a Headset Run value, so
+ * the group's Run presets menu is their only preset menu. The tab's own title is the section heading.
  */
 function Controllers({ model }: SectionProps) {
   const island = useRef<HTMLDivElement>(null);
   const { mountControllers } = model.actions;
-  useLayoutEffect(() => (island.current ? mountControllers(island.current) : undefined), [mountControllers]);
-  return <div ref={island} className="controller-settings" data-controller-group="" data-react-island=""></div>;
+  const hands = model.app.controllers?.hands ?? [];
+  const [stored, store] = useStoredValue('panel.controllersHand');
+  const tabbed = hands.length > 1;
+  const hand = tabbed ? hands.find(side => side === stored) ?? hands[0] : undefined;
+  useLayoutEffect(() => (island.current ? mountControllers(island.current, hand) : undefined), [mountControllers, hand]);
+  if (!tabbed) return <div ref={island} className="controller-settings" data-controller-group="" data-react-island=""></div>;
+  return (
+    <div className="xrb-stack controller-settings-tabs">
+      <SecondaryTabs label="Controller" idPrefix="controller-hand-tab-" selected={hand!} onSelect={store}
+        tabs={hands.map(side => ({ key: side, label: HAND_LABELS[side], panelId: 'controller-hand-panel' }))} />
+      <div ref={island} id="controller-hand-panel" role="tabpanel" aria-labelledby={`controller-hand-tab-${hand}`}
+        className="controller-settings" data-controller-group="" data-react-island=""></div>
+    </div>
+  );
 }
 
 registerSection({ key: 'controllers', title: 'Controllers', when: (_features, model) => !!model.app.controllers, Component: Controllers });
