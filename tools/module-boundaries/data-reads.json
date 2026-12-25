@@ -398,7 +398,7 @@
     "target": "../../sdk/test/data/rig-2026-10-08.hands",
     "kind": "url",
     "reason": "Replay measured rig captures as a two-hand start through Smoothing to check when its failure latch engages."
-    },
+  },
   {
     "file": "packages/runtime/test/hand-correction-scores.test.ts",
     "target": "../../sdk/test/data/rig-2026-10-08.hands",
