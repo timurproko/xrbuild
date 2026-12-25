@@ -127,7 +127,8 @@ test('an Update that changes plugin files shows no Rebuild in the status bar or 
   await withBrowser(async ({ navigate, evaluate, send }) => {
     const until = async (expression: string, message: string) => { for (let i = 0; i < 100; i++) { if (await evaluate(expression)) return; await sleep(100); } assert.fail(message); };
     const buildShown = `document.querySelector('[data-surface="build"]')?.getAttribute('aria-selected') === 'true' && document.body.dataset.panelLoaded !== undefined`;
-    const locked = `!!document.querySelector('[data-locked-by-rebuild]')`;
+    // Build waiting for plugin services: its button disabled, with why on hover.
+    const locked = `!!document.querySelector('[data-services-wait]')`;
     const barTooltip = `document.querySelector('[data-status-item="rebuild"]')?.dataset.tooltip`;
     await send('Page.addScriptToEvaluateOnNewDocument', { source: pageScript });
     await navigate(app.url + '?project=demo', `!!document.querySelector('[data-surface="build"]') && document.body.dataset.panelLoaded !== undefined`);
@@ -144,7 +145,7 @@ test('an Update that changes plugin files shows no Rebuild in the status bar or 
     assert.equal(app.panel.pluginServiceStatus().waiting, true, 'the panel defers loading the changed plugin files');
     await navigate(app.url + '?project=demo', buildShown);
     await until(`${barTooltip} === 'Update in progress'`, 'the status bar shows the Update');
-    assert.equal(await evaluate(locked), false, 'Build is not locked until a rebuild while the Update runs');
+    assert.equal(await evaluate(locked), false, 'Build does not wait for a rebuild while the Update runs');
 
     // The Update ends and the embedded project refresh runs: the page reads the host again while the change still waits.
     const hostReads = await evaluate('window.__hostReads') as number;
@@ -154,7 +155,7 @@ test('an Update that changes plugin files shows no Rebuild in the status bar or 
     onTeardown(t, () => { refresh.resolve(); });
     await until(`window.__hostReads > ${hostReads} && ${barTooltip} !== 'Update in progress'`, 'the status bar reads the host after the Update');
     assert.equal(app.panel.pluginServiceStatus().waiting, true, 'the change still waits for the refresh');
-    assert.equal(await evaluate(locked), false, 'Build is not locked until a rebuild after the Update');
+    assert.equal(await evaluate(locked), false, 'Build does not wait for a rebuild after the Update');
     refresh.resolve(); await app.panel.jobs.wait(refreshJob);
     for (let i = 0; i < 50 && app.panel.pluginServiceStatus().pending; i++) { await app.panel.synchronizePluginServices(true); await sleep(100); }
     assert.equal(app.panel.pluginServiceStatus().pending, false, 'the services loaded once the work ended');

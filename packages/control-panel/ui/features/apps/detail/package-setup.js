@@ -5,7 +5,7 @@ import { ago } from '../../../shared/panel-format.js';
 import { action, api, report } from '../api.js';
 import { renderDetail } from '../workflow.js';
 import { renderHost } from '../host-run.js';
-import { componentsPending } from '../loading.js';
+import { servicesWait } from '../loading.js';
 import { handBuildReason } from '../../../shared/models/hand-package-support.js';
 import { packageEmbedded, packagePublicationReady } from '../../../shared/models/package-embed.js';
 import { publisherDisplayName, effectivePublicationStatus, activePublicationJob, releasesOf, effectiveReleases, ACTION_LABELS, releaseLabel, publicationKey } from './publication.js';
@@ -14,6 +14,16 @@ import { packageSetupSettledStatus, packageSetupSettled, platformFlow, actionPil
 import { selected } from './project-basics.js';
 import { appInputs, appHandPresetId, refreshHandPresetStatus } from './hand-adjust.js';
 import { isHeadset } from './run-overrides.js';
+
+/**
+ * An action that needs the plugin services while they are away (loading.js servicesWait): it keeps its name, disabled,
+ * and says on hover when it is back. A disabled button gets no hover itself, so the reason is on its group.
+ */
+export function waitingAction(wait, { id, label }) {
+  const reason = wait === 'rebuild' ? `${label} is available after the rebuild.` : 'Refreshing';
+  return { guard: { attribute: 'data-services-wait', tooltip: reason, ariaLabel: `${label} unavailable: ${reason}` },
+    button: { id, label, disabled: true, ariaLabel: `${label}: ${reason}` } };
+}
 
 /** The Publish tab: its fields and its action, as the model the React card draws. Null for anything but an app. */
 export function publicationModel(p) {
@@ -97,19 +107,21 @@ export function publicationModel(p) {
   // The action row is Publish with the live version chosen and Activate with an older one; Open… and Delete are that
   // version's own menu (right-click, or the context-menu key or Shift+F10), Unpublish is the Live list's row button.
   const inspectAction = inspected && (!pending || jobRelease) ? { id: 'act-make-live', label: 'Activate', disabled: locked || !info.available, busy: busyOperation === 'activate' } : null;
+  // Publishing, activating and the release list need the publisher: they wait for it with the form drawn as last known.
+  const wait = servicesWait(p);
   const versions = versioned ? {
     live: retained.length
       // While nothing is live, "Not live" stays a permanent first entry so an inspection can be ended again.
       ? { select: dropdownModel('Live version', 'publication.live', inspected?.releaseId ?? live?.releaseId ?? '', { options: [...(published ? [] : ['']), ...retained.map((release) => release.releaseId)],
         optionLabels: Object.fromEntries(retained.map((release) => [release.releaseId, releaseLabel(release)])),
         optionDetails: Object.fromEntries(retained.map((release) => [release.releaseId, ago(release.createdMs)])),
-        marks: releaseMarks, raw: true, defaultLabel: liveLabel, disabled: locked || !info.available }) }
+        marks: releaseMarks, raw: true, defaultLabel: liveLabel, disabled: locked || !info.available || !!wait, busyLabel: wait === 'refreshing' ? 'Refreshing' : null }) }
       : { text: liveLabel },
     next: textModel('Next version', 'publication.version', nextVersion, { autocomplete: 'off', className: 'version', disabled: locked || !!inspected }),
   } : null;
   return {
     // The action row holds Publish/Update, or Activate while a retained release is inspected.
-    action: { button: inspectAction ?? actionButton, spinner },
+    action: wait ? waitingAction(wait, inspectAction ?? actionButton) : { button: inspectAction ?? actionButton, spinner },
     publication: {
       publisher: dropdownModel('Publisher', 'publication.publisher', selectedPublisher, { options: publisherNames, optionLabels: publisherLabels, marks: publisherMarks, defaultLabel: 'No publishers installed', raw: true, disabled: pending || checking || !publisherNames.length }),
       slug: textModel('App slug', 'publication.slug', selectedSlug, { autocomplete: 'off', disabled: pending || checking || !publisherNames.length, readonly: published }),
@@ -132,8 +144,8 @@ export async function refreshPackageSetup(p) {
     catch (e) {
       const transient = /plugin services are (changing|refreshing)/i.test(e.message) || e.status === 503;
       if (transient && attempt < 60 && state.packageSetupChecks.get(key) === request) { await new Promise(resolve => setTimeout(resolve, 1000)); continue; }
-      // A pending component rebuild is not an error of the package tools: Build shows "Locked until rebuild" with the
-      // Rebuild toast instead. Any other failed check keeps the last known answer rather than a red message.
+      // A pending component rebuild is not an error of the package tools: Build waits for the rebuild, with the Rebuild
+      // toast. Any other failed check keeps the last known answer rather than a red message.
       if (e?.data?.details?.needsRebuild) { state.host = { ...state.host, componentsNeedRebuild: true }; renderDetail(); renderHost(); }
       status = packageSetupSettledStatus.get(key) ?? { state: 'checking' };
       // Never leave Setup/Build waiting on a failed check: ask again shortly.
@@ -225,9 +237,9 @@ export const packageBuildActive = (projectId) => [...state.jobs.values()].some((
  */
 export function packageModel(p) {
   const pk = p.packaging, none = { action: null, details: { errors: [], publicationText: null } };
-  // A pending component rebuild locks Build; the notice above the content offers the rebuild itself.
-  if (componentsPending(p)) return { ...none, action: { button: { id: 'act-package', label: 'Build', disabled: true } } };
-  if (!pk?.available) return none;
+  // Building needs the packager: Build waits for the plugin services, the rest of the tab drawn as last known.
+  const wait = servicesWait(p);
+  if (!pk?.available) return wait ? { ...none, action: waitingAction(wait, { id: 'act-package', label: 'Build' }) } : none;
   const usesHands = appInputs(p.manifest).includes('hand') && !isHeadset(p.manifest);
   const preset = appHandPresetId(p, p.manifest);
   if (usesHands) refreshHandPresetStatus(preset);
@@ -239,12 +251,14 @@ export function packageModel(p) {
   // Not an error: the disabled Build says on hover what makes it available (a disabled button gets no hover itself).
   // A published-only platform (Headset) has no Embed choice: it always needs the app's live publication.
   const publicationNeeded = pk.publishedOnly ? `Publish this app before building for ${state.plugins?.packagerLabels?.[pk.packager] ?? pk.packager}.` : PUBLICATION_NEEDED;
-  if ((pk.publishedOnly || !packageEmbedded(p.manifest, pk.platform)) && !packagePublicationReady(p)) return {
+  const needsPublication = (pk.publishedOnly || !packageEmbedded(p.manifest, pk.platform)) && !packagePublicationReady(p);
+  if (wait) return { action: waitingAction(wait, { id: 'act-package', label: 'Build' }), details: { errors: [], publicationText: needsPublication && pk.publishedOnly ? publicationNeeded : null } };
+  if (needsPublication) return {
     action: {
       guard: { attribute: 'data-package-publication', tooltip: publicationNeeded, ariaLabel: `Build unavailable: ${publicationNeeded}` },
       button: { id: 'act-package', label: 'Build', disabled: true, ariaLabel: `Build: ${publicationNeeded}` },
     },
-    // Published-only: the same line in the existing help style, with the way to publish (it starts nothing).
+    // Published-only: the same sentence again below Build as a warning row, since the tooltip alone is easy to miss.
     details: { errors: [], publicationText: pk.publishedOnly ? publicationNeeded : null },
   };
   const setup = packageSetupStatus(p);

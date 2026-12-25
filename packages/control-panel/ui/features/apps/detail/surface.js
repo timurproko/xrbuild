@@ -1,4 +1,4 @@
-import { allProjects, componentsPending, pluginsView, loadProjects } from '../loading.js';
+import { allProjects, componentsPending, keepKnownServices, pluginsView, loadProjects } from '../loading.js';
 import { platformChoiceOf, platformChoices } from '../../../shared/models/platform-choice.js';
 import { buildChoice, buildPlatformOf, runPlatformSeed, applicableValues, projectPortableValues, runPlatformOn } from '../../../shared/models/portable-run-adapter.js';
 import { ApiError } from '../../../shared/panel-api-error.js';
@@ -67,7 +67,7 @@ export function presentProject(served, surface = null) {
 
 /**
  * The platform a tab shows. Run and Publish: the slot's; Build: the app's own saved Build platform, whatever Run's slot is. Null
- * keeps the app's own (no slot known, Build locked, a platform outside the slots).
+ * keeps the app's own (no slot known, a rebuild pending on Build, a platform outside the slots).
  */
 export function shownPlatformChoice(p, view, surface) {
   // Which platforms a tab offers is the plugins' answer, the last known one until the live one is here; with neither,
@@ -77,9 +77,10 @@ export function shownPlatformChoice(p, view, surface) {
   // A platform outside the shared slots has no other tab to show on; every other press shows by its slot, on each tab.
   if (pending && !runPlatformOn(pending, 'run', mapping) && !runPlatformOn(pending, 'build', mapping)) return pending;
   if (surface === 'build') {
-    if (facts.componentsPending) return null;
     const pressed = platformFlow.pendingOn(p.id, 'build');
-    return pressed && facts.options.build.includes(pressed) ? pressed : surfacePlatformChoice(facts, null, 'build', mapping);
+    if (pressed && facts.options.build.includes(pressed)) return pressed;
+    // A pending rebuild can leave the offered platforms without the app's own: Build keeps it rather than another one.
+    return facts.componentsPending ? null : surfacePlatformChoice(facts, null, 'build', mapping);
   }
   if (!slot) return null;
   if (surface === 'publish') {
@@ -108,7 +109,7 @@ export function representProject(id, except = null) {
 export function adoptServedProject(id, served) {
   for (const list of [state.projects, state.archived]) {
     const index = list.findIndex((project) => project.id === id);
-    if (index >= 0) list[index] = presentProject(served);
+    if (index >= 0) list[index] = presentProject(keepKnownServices([served])[0]);
   }
 }
 
@@ -176,7 +177,10 @@ export const choosePlatform = (p, surface, choice) => platformFlow.press(p, surf
 
 export const choicesForSurface = (p, surface) => platformChoices(p.manifest, pluginsView(), surface).options;
 
-/** Publish stays a tab while a component rebuild is pending: its publishers load only after the rebuild, so the tab shows locked instead of vanishing. */
+/**
+ * Publish stays a tab while a component rebuild is pending: its publishers load only after the rebuild. With none known
+ * from before, the tab still shows, its action waiting for the rebuild, instead of vanishing.
+ */
 export const publishTabShown = p => hasProjectPublishers(p) || !!componentsPending(p);
 
 /**

@@ -12,7 +12,6 @@ import { createRootMount } from '../../shared/mount.tsx';
 import { useStoredFlag } from '../../shared/storage.ts';
 import { useStore } from '../../state/store.ts';
 import { panelStore } from '../../state/panel-store.ts';
-import { EmptyState } from '../../design-system/composites/index.ts';
 import type {
   ActionRowModel, BuildFormModel, BuildRowModel, BuildsModel, LiveRowModel, NoticeModel, PlatformModel, PublicationModel,
   PublicationResultModel, Surface, TextFieldModel, ToggleModel, WorkflowActions, WorkflowModel,
@@ -63,19 +62,24 @@ function Toggle({ toggle, actions }: { toggle: ToggleModel; actions: WorkflowAct
   );
 }
 
-/** After the Headset tab: the Quest Run starts on, and how it is reached. */
-function HeadsetLink() {
-  const { status, connection } = useHeadset();
-  const name = status?.quest?.name ?? (status ? 'No Quest connected' : 'Looking for a Quest…');
+/** After the Headset tab: whether the Quest Run starts on is connected. Its name, or why it is not, shows on hover. */
+function HeadsetStatus() {
+  const { status } = useHeadset();
+  const quest = status?.quest;
   return (
-    <>
-      <span className="headset-status" role="status" data-connected={status?.quest ? '' : undefined} data-tooltip={status?.quest ? undefined : status?.reason ?? undefined}>{name}</span>
-      <div className="xrb-segmented headset-connection" role="group" aria-label="Connection">
-        {(['cable', 'wifi'] as const).map(value => (
-          <button key={value} type="button" data-connection={value} aria-pressed={connection === value} onClick={() => setHeadsetConnection(value)}>{value === 'cable' ? 'Cable' : 'Wi-Fi'}</button>
-        ))}
-      </div>
-    </>
+    <Badge tone={quest ? 'ok' : 'neutral'} role="status" data-headset-status="" data-connected={quest ? '' : undefined} {...tip(quest?.name ?? status?.reason ?? undefined)}>
+      {quest ? 'Connected' : 'Disconnected'}
+    </Badge>
+  );
+}
+
+/** How the Quest is reached, beside the other Run options: over Wi-Fi when checked, else over the cable. */
+function HeadsetWifi() {
+  const { connection } = useHeadset();
+  return (
+    <label className="toggle xrb-toggle-pill xrb-toggle-pill-compact">
+      <input type="checkbox" id="act-wifi" checked={connection === 'wifi'} onChange={event => setHeadsetConnection(event.currentTarget.checked ? 'wifi' : 'cable')} /> WiFi
+    </label>
   );
 }
 
@@ -99,7 +103,7 @@ function PlatformField({ platform, actions, headset }: { platform: PlatformModel
           );
         })}
       </div>
-      {headset ? <HeadsetLink /> : null}
+      {headset ? <HeadsetStatus /> : null}
       </div>
     </div>
   );
@@ -304,29 +308,32 @@ function WorkflowCard({ hostRoot }: { hostRoot: () => HTMLElement | null }) {
     );
   }
   const lockedByRun = model.lock === 'run';
-  const content: ReactNode = model.lock === 'rebuild'
-    ? <EmptyState as="p" data-locked-by-rebuild="">Locked until rebuild.</EmptyState>
-    : (() => {
-      const body = (
-        <>
-          {model.settingsForm ? (
-            <form key={`settings-${epoch}`} ref={wireRun} id="settings" data-dropdown-scope={model.scope}>
-              <Flex className="settings-toolbar">
-                {model.platform ? <PlatformField platform={model.platform} actions={actions} headset={model.surface === 'display' && model.platform.selected.startsWith('webxr:') && model.platform.selected !== 'webxr:'} /> : null}
-                {model.toggles.length ? <div className="settings-tools"><span className="display-options">{model.toggles.map(toggle => <Toggle key={toggle.id} toggle={toggle} actions={actions} />)}</span></div> : null}
-              </Flex>
-              <span className="field-error">{model.generalError}</span>
-            </form>
-          ) : null}
-          {model.build ? <BuildForm model={model} form={model.build} remount={epoch} /> : null}
-          {model.action ? <div className="project-actions"><ActionRow action={model.action} actions={actions} /></div> : null}
-      {model.build?.package?.details.publicationText ? <div className="package-publication-needed"><span className="xrb-help" data-package-publication-text="">{model.build.package.details.publicationText}</span><button type="button" className="ghost" data-go-publish="" onClick={actions.goPublish}>Go to Publish</button></div> : null}
-          {model.showBuilds ? <BuildsSection actions={actions} /> : null}
-          {model.live ? <LiveSection rows={model.live} actions={actions} /> : null}
-        </>
-      );
-      return lockedByRun ? <fieldset className="xrb-locked-group" disabled>{body}</fieldset> : body;
-    })();
+  const headset = model.surface === 'display' && !!model.platform?.selected.startsWith('webxr:') && model.platform.selected !== 'webxr:';
+  const publicationText = model.build?.package?.details.publicationText;
+  const body = (
+    <>
+      {model.settingsForm ? (
+        <form key={`settings-${epoch}`} ref={wireRun} id="settings" data-dropdown-scope={model.scope}>
+          <Flex className="settings-toolbar">
+            {model.platform ? <PlatformField platform={model.platform} actions={actions} headset={headset} /> : null}
+            {model.toggles.length || headset ? (
+              <div className="settings-tools"><span className="display-options">
+                {model.toggles.map(toggle => <Toggle key={toggle.id} toggle={toggle} actions={actions} />)}
+                {headset ? <HeadsetWifi /> : null}
+              </span></div>
+            ) : null}
+          </Flex>
+          <span className="field-error">{model.generalError}</span>
+        </form>
+      ) : null}
+      {model.build ? <BuildForm model={model} form={model.build} remount={epoch} /> : null}
+      {model.action ? <div className="project-actions"><ActionRow action={model.action} actions={actions} /></div> : null}
+      {publicationText ? <Item tone="warn" className="package-publication-needed" role="status" data-package-publication-text="" title={publicationText} /> : null}
+      {model.showBuilds ? <BuildsSection actions={actions} /> : null}
+      {model.live ? <LiveSection rows={model.live} actions={actions} /> : null}
+    </>
+  );
+  const content = lockedByRun ? <fieldset className="xrb-locked-group" disabled>{body}</fieldset> : body;
   return (
     <section className="card hero project-hero" data-project-id={model.projectId}>
       <WorkflowTabs model={model} tools={tools} />

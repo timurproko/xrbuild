@@ -1,6 +1,6 @@
 import { state, projectUrl, $ } from '../core.js';
 import { ask, settingsWriter, api, withRunReceipt, report } from '../api.js';
-import { loadProjects, allProjects } from '../loading.js';
+import { loadProjects, allProjects, servicesWait } from '../loading.js';
 import { renderDetail, saveSettings, showFieldErrors } from '../workflow.js';
 import { versionFieldProblem } from '../../../shared/models/package-version.js';
 import { publishedVersions, closeMenu, placeMenu } from '../menus.js';
@@ -314,7 +314,8 @@ export function liveRows(p) {
   // An unpublish started from a row: that row is busy (its button disabled, the spinner after it) until it resolves.
   const job = activePublicationJob(p.id), view = state.publicationJobViews.get(p.id);
   const unpublishing = job?.operation === 'unpublish' ? view?.target ?? publicationJobTarget(job, p.manifest?.publication).target ?? selected : null;
-  const locked = !!job || state.savingPublication.has(p.id);
+  // Unpublishing needs the publisher: while the plugin services are away the row stays, its button disabled.
+  const locked = !!job || state.savingPublication.has(p.id) || !!servicesWait(p);
   return destinations.map(({ name, label, url, reachable, error }) => {
     const destination = p.publicationDestinations?.[name];
     // The selected publisher's version follows its release list as the form shows it; another one's comes with its status.

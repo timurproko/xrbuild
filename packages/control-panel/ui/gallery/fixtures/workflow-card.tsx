@@ -1,5 +1,5 @@
-// The workflow card (the app's Run, Publish and Build tabs) with sample data: each tab, the locked states and a manifest
-// with errors. Nothing is saved; the actions only note that they were pressed.
+// The workflow card (the app's Run, Publish and Build tabs) with sample data: each tab, a Build waiting for a rebuild or a
+// publication, the run lock and a manifest with errors. Nothing is saved; the actions only note that they were pressed.
 import { installDropdowns, installIcons, installNumberSteppers, installRanges, installTabs, installTooltips } from '/design-system/design-system.js';
 import { showBuilds, showWorkflowCard } from '/features/apps/workflow-card.tsx';
 
@@ -13,7 +13,7 @@ const pressed: string[] = [];
 const note = (name: string) => () => { pressed.push(name); document.documentElement.dataset.pressed = pressed.join(','); };
 const actions = {
   selectSurface: note('selectSurface'), choosePlatform: note('choosePlatform'), openTools: note('openTools'), wirePlatform: () => {}, wireForm: () => {},
-  embed: note('embed'), build: note('build'), setup: note('setup'), publish: note('publish'), activate: note('activate'), goPublish: note('goPublish'),
+  embed: note('embed'), build: note('build'), setup: note('setup'), publish: note('publish'), activate: note('activate'),
   unpublish: note('unpublish'), animateHeights: (render: () => void) => render(), animating: () => {},
 };
 const text = (label: string, name: string, value: string, extra: object = {}) => ({ label, name, value, ...extra });
@@ -61,7 +61,13 @@ const publish = {
 const models: Record<string, object> = {
   run, build, 'build-error': build, publish, 'publish-warning': publish,
   'locked-run': { ...build, lock: 'run' },
-  'locked-rebuild': { ...build, lock: 'rebuild', build: null, action: null, showBuilds: false },
+  // A pending rebuild leaves the tab as it was; only Build waits, saying why on hover.
+  'build-rebuild': { ...build, action: { guard: { attribute: 'data-services-wait', tooltip: 'Build is available after the rebuild.', ariaLabel: 'Build unavailable: Build is available after the rebuild.' },
+    button: { id: 'act-package', label: 'Build', disabled: true, ariaLabel: 'Build: Build is available after the rebuild.' } } },
+  'build-unpublished': { ...build, toggles: [], showBuilds: false,
+    build: { ...buildForm, package: { ...buildForm.package, hint: null, details: { errors: [], publicationText: 'Publish this app before building for Headset.' } } },
+    action: { guard: { attribute: 'data-package-publication', tooltip: 'Publish this app before building for Headset.', ariaLabel: 'Build unavailable: Publish this app before building for Headset.' },
+      button: { id: 'act-package', label: 'Build', disabled: true, ariaLabel: 'Build: Publish this app before building for Headset.' } } },
   'manifest-errors': { ...base, manifest: false, tabs: null, notices: { tags: [], errors: [{ field: 'name', message: 'is required' }] } },
 };
 

@@ -6,7 +6,7 @@ const toggle = (label: string, props: { defaultChecked?: boolean; disabled?: boo
 
 export default definePage({
   description: 'A pill with a checkbox for a yes or no that sits in a row of actions.',
-  usedIn: 'Workflow card (Dev server)',
+  usedIn: 'Workflow card (Dev server, WiFi)',
   variants: [
     { label: 'On', plain: true, node: toggle('Dev server', { defaultChecked: true }) },
     { label: 'Off', plain: true, node: toggle('Dev server', {}) },

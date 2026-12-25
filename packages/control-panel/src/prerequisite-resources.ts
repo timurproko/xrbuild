@@ -296,7 +296,10 @@ export const AUDITED_SETUP_RESOURCES = Object.freeze({
   // Re-pinned (Headset Run): the Quest status and connection rules add two markers (373 -> 375): the --xrb-space-field token twice. No visible text, imports or URLs; setup draws no Run tab.
   // Re-pinned (Settings > Agents): style.css adds the Agents page's card rules (.agents-*; 375 -> 395 markers: the --xrb-* tokens
   // those rules read, in no other markers). No visible text, imports or URLs; setup draws no Agents settings.
-  'style.css': ['1b690d1559e13d911d557985a398847c47e54a76a2b1e4882e22b38c1aef0919', 395, 'd1d2bb43758926b5a26d7b376ac4ca596015a9461de9193020f7147f030eedab'],
+  // Re-pinned (Headset Run status and WiFi): the Quest status is the shared state badge, so its two .headset-status rules go,
+  // and the WiFi checkbox sits right as Dev server does (#act-wifi joins that selector). 395 -> 394 markers: the
+  // --xrb-space-field token of the removed padding. No visible text, imports or URLs; setup draws no Run tab.
+  'style.css': ['8a4a85341b8216dbe902cac47789fcc2988d07555f4624095fb9934a0ae3d05f', 394, 'c6daa518bdb9f4629b73b7ddcbd2dcfb97af1ab043a1b756cb1e973f6d004e22'],
   // A layer card keeps its grip on the header row: only Layers tab rules change (grip position, title style and width,
   // header wrapping order), with one empty-content row break. The same 53 markers in the same order, shifted; no visible
   // text, imports or URLs. The setup view draws no layer cards.
