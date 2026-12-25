@@ -1,5 +1,5 @@
 import { correctionCaptureInput, correctionProcessOutput, correctionSampleOutput, correctionFilteringPolicy, HAND_CORRECTION_ALLOWANCE_MS,
-  type HandCorrectionModule, type HandCorrectionInstance, type CorrectionCaptureInput, type CorrectionPoseHand, type CheckedCorrectionCapture, type CorrectionReset, type CorrectionToken } from './hand-correction.ts';
+  type HandCorrectionModule, type HandCorrectionInstance, type CorrectionReadouts, type CorrectionCaptureInput, type CorrectionPoseHand, type CheckedCorrectionCapture, type CorrectionReset, type CorrectionToken } from './hand-correction.ts';
 import type { HandsMessage, Vec3 } from './protocol.ts';
 import type { CorrectionQuaternion } from './hand-correction.ts';
 
@@ -53,6 +53,11 @@ export class HandCorrectionStage {
     catch { this.state = { state: 'failed', reason: 'Correction could not start', failures: 3 }; }
   }
   get captureInput() { return this.input; }
+  /** What the layer reports about itself for its card; null when it reports nothing or has failed. */
+  readouts(): CorrectionReadouts | null {
+    if (!this.instance?.readouts || this.state.state === 'failed') return null;
+    try { return this.instance.readouts(); } catch { return null; }
+  }
   /** Charges `ms` to the shared allowance (or the stage's own) and says whether it was more than what was left. */
   private overran(ms: number): boolean {
     const allowance = this.budget?.remainingMs() ?? HAND_CORRECTION_ALLOWANCE_MS;

@@ -248,6 +248,8 @@ export function createHandsView({ canvas, viewport, onMetrics = () => {}, onStat
     /** The colours of the last and the first skeleton layer (viewer preferences, hex); everything else follows the preset. */
     setLayerColors({ last = null, first = null } = {}) { colors = { last, first }; paintSkeletons(); },
     get correctionState() { const state = ingress.correctionState; return correctionLoader.problem ? { state: 'failed', reason: correctionLoader.problem } : { ...state, state: state.state === 'off' && correctionLoader.layers.length ? 'ready' : state.state }; },
+    /** What the Smoothing layer reports about itself while it runs (noise, jitter, lag), or null when it is not running. */
+    get correctionReadouts() { return ingress.correctionStage?.readouts?.() ?? null; },
     get meshState() { return meshClient?.state ?? null; },
     get meshStatus() { return meshClient?.status ?? 'None'; },
     get meshConnectError() { return meshClient?.connectError ?? null; },

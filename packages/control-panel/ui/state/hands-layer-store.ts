@@ -74,6 +74,8 @@ export interface LayerModel {
   values: Record<string, LayerSettingView>;
   readiness: string;
   runtime: string;
+  /** What the running layer reports about itself, one row each; none draws no readouts. */
+  readouts: { id: string; label: string; value: string }[];
   recovery: { message: string; discard: boolean; busy: boolean };
   /** The mesh card's colour and brightness. */
   appearance: { color: string; brightness: string };
@@ -91,7 +93,7 @@ export const NO_LAYER_HOST: LayerHost = { brightness: none, swatch: none, axes: 
 export const initialLayer = (kind: LayerModel['kind'], swatchId = 'hands-correction-color', jointAxes = false): LayerModel => ({
   kind, swatchId, jointAxes, shown: false, title: '', prerequisite: false, off: false, badge: { label: 'Ready', tone: 'ok', prerequisite: false, hidden: true },
   install: { hidden: true, disabled: false }, deliveryRetry: { hidden: true, disabled: true }, layerSwitch: { on: false, disabled: false, pending: false },
-  collapsed: false, gripHidden: true, dragging: false, drop: '', settingsKey: '', settings: [], values: {}, readiness: '', runtime: '',
+  collapsed: false, gripHidden: true, dragging: false, drop: '', settingsKey: '', settings: [], values: {}, readiness: '', runtime: '', readouts: [],
   recovery: { message: '', discard: false, busy: false }, appearance: { color: '#e8b796', brightness: '1' }, swatch: { color: '' },
   axes: { checked: false, disabled: true, tooltip: '' }, host: NO_LAYER_HOST, on: NO_LAYER_CALLBACKS,
 });

@@ -39,9 +39,23 @@ export function migrateCorrectionSettings(key: string, entry: { version: number;
   }
   return { version, values };
 }
+function migrateToVersion2(values: Readonly<Record<string, unknown>>): Record<string, unknown> { const { fingerHinge: _moved, ...kept } = values; return kept; }
+const finite = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
+/**
+ * Version 2 chose two cutoffs in Hz (lower is steadier) and a prediction floor in ms out of 50. Steadiness is the default
+ * cutoff, 1.5 Hz, over the mean of the two chosen, so a preset that was steadier stays steadier; Prediction is that floor
+ * as a share of 50 ms. Values out of range are clamped by the settings reader, never dropped.
+ */
+function migrateToVersion3(values: Readonly<Record<string, unknown>>): Record<string, unknown> {
+  const { palmSteadiness, fingerSteadiness, predictionMs, ...kept } = values;
+  const cutoffs = [palmSteadiness, fingerSteadiness].filter(finite).filter(hz => hz > 0);
+  return { ...kept,
+    ...(cutoffs.length ? { steadiness: Math.min(4, Math.max(.25, 1.5 / (cutoffs.reduce((a, b) => a + b, 0) / cutoffs.length))) } : {}),
+    ...(finite(predictionMs) ? { prediction: predictionMs > 0 ? 100 : 0 } : {}) };
+}
 registerHandCorrection({ owner: 'core', id: 'experimental-refiner', label: 'Smoothing', filteringPolicy: 'owns-smoothing',
   settingsVersion: POSE_CORRECTOR_SETTINGS_VERSION, settings: POSE_CORRECTOR_SETTING_DECLARATIONS,
-  migrate: (from, values) => { if (from !== 1) return null; const { fingerHinge: _moved, ...kept } = values; return kept; },
+  migrate: (from, values) => from === 1 ? migrateToVersion2(values) : from === 2 ? migrateToVersion3(values) : null,
   load: async () => (await import('./hand-correction-pose.ts')).default });
 registerHandCorrection({ owner: 'core', id: 'constraints', label: 'Constraints', filteringPolicy: 'post-filter',
   settingsVersion: CONSTRAINTS_SETTINGS_VERSION, settings: CONSTRAINTS_SETTING_DECLARATIONS,

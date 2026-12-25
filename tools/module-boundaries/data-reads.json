@@ -518,5 +518,7 @@
     "target": "packages/react/package.json",
     "kind": "core-path",
     "reason": "Read source or metadata as fixture data, or spawn the tested CLI; not a module import."
-  }
+  },
+  { "file": "packages/runtime/test/hand-replay.ts", "target": "../../sdk/test/data/hand-timelines-2026-12-25.json", "kind": "url", "reason": "Read the recorded wrist timelines or the rig recording as fixture data; not a module import." },
+  { "file": "packages/runtime/test/hand-replay.ts", "target": "../../sdk/test/data/rig-2026-10-08.hands", "kind": "url", "reason": "Read the recorded wrist timelines or the rig recording as fixture data; not a module import." }
 ]

@@ -27,8 +27,9 @@ the old fixed 50 ms look-ahead, which made a fast hand stop and then jump.
 - **Predict** (the `gaps` default): the newest pose is extrapolated at its velocity. The look-ahead keeps its speed until the next
   pose is half an interval overdue (measured delay plus 1.5 intervals, never below 50 ms), then fades out over one interval; the
   limit is the delay plus 2.5 intervals, at most 150 ms. At tracking 60 fps the window is the same as the old 50 ms limit.
-  The Smoothing layer, which predicts in place of this filter, uses the same window (`packages/runtime/src/hand-prediction-window.ts`)
-  with its **Prediction** setting as the floor, measuring the delay and interval itself. Prediction 0 turns its look-ahead off.
+  The Smoothing layer, which predicts in place of this filter, carries each pose from its capture to the draw at the estimated
+  velocity, and on from the draw by its **Prediction** share of the display lead (so 0 draws where the hand is when the frame
+  is drawn). It carries a moving hand at least as far as this window allows and no further than its estimate is certain of.
 - **A new pose glides in.** While a hand accelerates, each pose puts it further along than the look-ahead drawn before it. Applied
   at once, that correction landed in the one draw after the pose and the draw between two poses moved little, so at tracking
   28 fps a fast hand advanced in short and long steps and looked stuck. A pose now moves each drawn joint from where the last
@@ -62,8 +63,8 @@ own share, from the frame's hand sample to the host's copy of that frame, and 8 
 150 ms). On a PC with a 3D display and the browser's 60 Hz timer that is about 69 ms: 5 ms of drawing, about 22 ms until the
 browser painted the frame and about 33 ms until the vblank. The late-pose window above (where the look-ahead starts to
 fade, where it stops and its 150 ms ceiling), the fade of a coasting hand and the glide all move later by the lead beyond
-8 ms, so they still act at the same page times. With the Smoothing layer on, its
-window moves later by the same amount: in a replay at a 69 ms lead, a hand at 1 m/s tracked at 60, 30 or 26 fps with
+8 ms, so they still act at the same page times. With the Smoothing layer on, the
+sample time it predicts to already includes the lead: in a replay at a 69 ms lead, a hand at 1 m/s tracked at 60, 30 or 26 fps with
 poses 25, 40 or 61 ms late is drawn within 2 mm of where it is when the frame lights the panel.
 Until the host has measured 8 frames, and in a browser or with an older
 host, the app's `displayLatencyMs` (8 ms by default) is used. A WebXR headset predicts its own hands and eyes. A 3D

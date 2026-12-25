@@ -495,7 +495,15 @@ addEventListener('beforeunload', event => { if (sourceEdit || sourceBusy) { even
     const url = new URL(location.href); url.searchParams.delete('preset'); history.replaceState(null, '', url);
   }
 }
-addEventListener('pagehide', () => { disposed = true; readGeneration++; clearInterval(deliveryTimer); events.close(); liveControls.dispose(); session.dispose(); recorder.dispose(); adjustments?.dispose(); correction.dispose(); constraints.dispose(); postprocessing.dispose(); presetsMenu?.dispose(); navigation?.(); disposeShell(); view?.dispose(); }, { once: true });
+// Smoothing's card shows what the layer measures while the preview runs; dashes until it has a reading.
+const readoutText = (value, digits = 1) => value === null || value === undefined ? '–' : `${value.toFixed(digits)} mm`;
+const readoutTimer = setInterval(() => {
+  const live = view?.active && !view.replaying ? view.correctionReadouts : null;
+  correction?.setChrome({ readouts: [
+    { id: 'noise', label: 'Tracker noise', value: readoutText(live?.noiseMm) }, { id: 'jitter', label: 'Drawn jitter', value: readoutText(live?.jitterMm) },
+    { id: 'lag', label: 'Lag', value: readoutText(live?.lagMm, 0) }] });
+}, 500);
+addEventListener('pagehide', () => { disposed = true; clearInterval(readoutTimer); readGeneration++; clearInterval(deliveryTimer); events.close(); liveControls.dispose(); session.dispose(); recorder.dispose(); adjustments?.dispose(); correction.dispose(); constraints.dispose(); postprocessing.dispose(); presetsMenu?.dispose(); navigation?.(); disposeShell(); view?.dispose(); }, { once: true });
 void pollLoad();
 await firstDrawn;
 void pageLoading.finish();
