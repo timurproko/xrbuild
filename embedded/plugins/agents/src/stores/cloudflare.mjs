@@ -14,7 +14,7 @@ const REFRESH_TARGET = 'xr-build/agents/cloudflare-refresh-token';
 const ALIAS = 'default';
 export const CLOUDFLARE_DEFAULTS = {
   issuer: 'https://dash.cloudflare.com', apiBase: 'https://api.cloudflare.com/client/v4', gatewayBase: 'https://gateway.ai.cloudflare.com/v1',
-  callbackPort: '53682', scope: 'offline_access account:read ai-gateway:write secrets-store:write',
+  callbackPort: '53682', scope: 'offline_access account-settings.read aig.write aig.run secrets-store.write',
 };
 const b64url = buffer => buffer.toString('base64url');
 
