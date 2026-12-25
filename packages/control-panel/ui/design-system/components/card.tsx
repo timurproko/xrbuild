@@ -19,7 +19,7 @@ export interface CollapseButtonProps {
 export function CollapseButton({ name, controls, collapsed, onToggle, label, id, className, verbs = ['Collapse', 'Expand'], attributes }: CollapseButtonProps) {
   const verb = verbs[collapsed ? 1 : 0];
   return (
-    <button type="button" id={id} className={join('xrb-icon-button card-collapse', className)} data-collapse={name} aria-controls={controls} aria-expanded={!collapsed}
+    <button type="button" id={id} className={join('ds-icon-button card-collapse', className)} data-collapse={name} aria-controls={controls} aria-expanded={!collapsed}
       aria-label={`${verb} ${label}`} data-tooltip={verb} {...attributes}
       onClick={onToggle}><span className="card-chevron" aria-hidden="true" /></button>
   );
@@ -45,7 +45,7 @@ export function Card({ as: Tag = 'section', className, collapsible, collapsed, c
 
 /** A card's heading row: the title, then what the owner puts on it (tabs, actions, the chevron). */
 export function CardHeading({ className, children, ...rest }: HTMLAttributes<HTMLDivElement>) {
-  return <div {...rest} className={join('xrb-card-heading', className)} data-collapse-heading="">{children}</div>;
+  return <div {...rest} className={join('ds-card-heading', className)} data-collapse-heading="">{children}</div>;
 }
 
 export interface CollapsibleProps {
@@ -73,7 +73,7 @@ export function Collapsible({ name, label, headingId, bodyId, className, hidden,
   return (
     <section className={className} aria-labelledby={headingId} data-collapsible="" data-collapsed={collapsed ? '' : undefined} hidden={hidden}>
       <div className="collapse-heading" data-collapse-heading="">
-        <h2 id={headingId}>{heading}{count === undefined ? null : <>{' '}<span className="xrb-tab-count" id={countId}>{count}</span></>}</h2>
+        <h2 id={headingId}>{heading}{count === undefined ? null : <>{' '}<span className="ds-tab-count" id={countId}>{count}</span></>}</h2>
         <CollapseButton name={name} controls={bodyId} collapsed={collapsed} onToggle={onToggle} label={label} />
       </div>
       {children}

@@ -9,7 +9,7 @@ export default definePage({
   usedIn: 'Page menu, status bar, Hands',
   variants: [
     { label: 'Items', node: sample('Items', <><MenuItem>Rename</MenuItem><MenuItem>Duplicate</MenuItem><MenuItem>Archive</MenuItem></>) },
-    { label: 'Checked', node: sample('Checked', <><MenuItem checked>Sorted by name</MenuItem><MenuItem checked={false}>Sorted by date</MenuItem></>, 'xrb-choice-menu') },
+    { label: 'Checked', node: sample('Checked', <><MenuItem checked>Sorted by name</MenuItem><MenuItem checked={false}>Sorted by date</MenuItem></>, 'ds-choice-menu') },
     { label: 'Link', node: sample('Link', <><MenuLink href="#docs">Open docs</MenuLink><MenuItem>Copy address</MenuItem></>) },
     { label: 'Danger', node: sample('Danger', <><MenuItem>Rename</MenuItem><MenuItem tone="danger">Delete</MenuItem></>) },
     { label: 'Disabled', node: sample('Disabled', <><MenuItem>Rename</MenuItem><MenuItem disabled>Unavailable</MenuItem></>) },

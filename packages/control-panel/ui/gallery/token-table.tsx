@@ -34,12 +34,12 @@ const looksColor = (value: string) => /^(#|rgb|hsl|color-mix|linear-gradient)/.t
 
 export type TokenPage = 'colors' | 'typography' | 'spacing' | 'radius' | 'shadows' | 'motion' | 'sizes';
 const BY_NAME: [TokenPage, RegExp][] = [
-  ['spacing', /^--xrb-space-/],
-  ['typography', /^--(xrb-)?(font-|line-height-)/],
-  ['radius', /^--xrb-radius-/],
-  ['shadows', /^--xrb-shadow-/],
-  ['motion', /^--xrb-(duration-|ease-)/],
-  ['sizes', /^--xrb-(z|opacity)-/],
+  ['spacing', /^--ds-space-/],
+  ['typography', /^--(ds-)?(font-|line-height-)/],
+  ['radius', /^--ds-radius-/],
+  ['shadows', /^--ds-shadow-/],
+  ['motion', /^--ds-(duration-|ease-)/],
+  ['sizes', /^--ds-(z|opacity)-/],
 ];
 
 /**

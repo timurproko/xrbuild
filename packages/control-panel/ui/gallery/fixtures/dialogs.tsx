@@ -48,7 +48,7 @@ async function presetSave() {
 }
 
 function iconStudio() {
-  const dialog = Object.assign(document.createElement('dialog'), { id: 'studio', className: 'xrb-dialog' });
+  const dialog = Object.assign(document.createElement('dialog'), { id: 'studio', className: 'ds-dialog' });
   document.body.append(dialog);
   mountIconStudioDialog(dialog);
   // The upload mode as icon-studio.js opens it for a project without a 3D icon: its message asks for a PNG.
@@ -76,7 +76,7 @@ try {
   installIcons(document);
   const state = new URLSearchParams(location.search).get('state') ?? 'confirmation';
   if (state in ASKS) {
-    const dialog = Object.assign(document.createElement('dialog'), { id: 'ask', className: 'xrb-dialog ask' });
+    const dialog = Object.assign(document.createElement('dialog'), { id: 'ask', className: 'ds-dialog ask' });
     document.body.append(dialog);
     mountAskDialog(dialog);
     void askIn($, ASKS[state as keyof typeof ASKS]);
@@ -93,7 +93,7 @@ try {
     document.body.append(card.element);
     card.render({ at: 3, step: 'Compile the host and selected plugins.' });
   } else if (state in JOBS) {
-    const progress = rebuildProgressDialog({ storage: null, idPrefix: 'xrb-example' });
+    const progress = rebuildProgressDialog({ storage: null, idPrefix: 'ds-example' });
     progress.show({ id: 1, kind: 'desktop-setup', title: 'install example components', error: null, ...JOBS[state] });
   } else if (state === 'session-closed') {
     showSessionClosed(document, 'http://127.0.0.1:5173');

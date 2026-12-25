@@ -11,7 +11,7 @@ test('publisher dropdown aligns marked and unmarked destinations and retains the
     const options = await evaluate(`(() => {
       const tokenColor = token => { const probe = document.createElement('span'); probe.style.color = 'var(' + token + ')'; document.body.append(probe); const result = getComputedStyle(probe).color; probe.remove(); return result; };
       return [...document.querySelectorAll('[role="option"]')].map(option => {
-        const dot = option.querySelector('.xrb-status-dot'), label = option.querySelector('.xrb-option-label'), style = getComputedStyle(dot);
+        const dot = option.querySelector('.ds-status-dot'), label = option.querySelector('.ds-option-label'), style = getComputedStyle(dot);
         return { label: label.textContent, left: label.getBoundingClientRect().left, inset: label.getBoundingClientRect().left - option.getBoundingClientRect().left, hidden: dot.getAttribute('aria-hidden'),
           placeholder: dot.classList.contains('placeholder'), background: style.backgroundColor, shadow: style.boxShadow,
           expectedOk: tokenColor('--ok'), expectedWarn: tokenColor('--warn') };
@@ -26,10 +26,10 @@ test('publisher dropdown aligns marked and unmarked destinations and retains the
     assert.equal(options[0].background, options[0].expectedOk);
     assert.equal(options[2].background, options[2].expectedWarn);
     await evaluate(`document.querySelectorAll('[role="option"]')[0].click()`);
-    assert.deepEqual(await evaluate(`(() => { const button = document.querySelector('[name="publication.publisher"]').closest('.dropdown').querySelector('.dropdown-btn'); return [button.querySelector('.xrb-option-label').textContent, button.querySelector('.xrb-status-dot').classList.contains('ok')]; })()`), ['127.0.0.1', true]);
+    assert.deepEqual(await evaluate(`(() => { const button = document.querySelector('[name="publication.publisher"]').closest('.dropdown').querySelector('.dropdown-btn'); return [button.querySelector('.ds-option-label').textContent, button.querySelector('.ds-status-dot').classList.contains('ok')]; })()`), ['127.0.0.1', true]);
     await navigate(`${fixture.server.url}design?page=select`, `!!document.querySelector('[name="sample-select"]')?.closest('.dropdown')?.querySelector('.dropdown-btn')`);
     await evaluate(`document.querySelector('[name="sample-select"]').closest('.dropdown').querySelector('.dropdown-btn').click()`);
-    const plain = await evaluate(`(() => { const option = document.querySelector('[role="option"]'); const label = option.querySelector('.xrb-option-label'); return { inset: label.getBoundingClientRect().left - option.getBoundingClientRect().left, dots: document.querySelectorAll('[role="option"] .xrb-status-dot').length }; })()`);
+    const plain = await evaluate(`(() => { const option = document.querySelector('[role="option"]'); const label = option.querySelector('.ds-option-label'); return { inset: label.getBoundingClientRect().left - option.getBoundingClientRect().left, dots: document.querySelectorAll('[role="option"] .ds-status-dot').length }; })()`);
     assert.equal(plain.dots, 0, 'an entirely unmarked list does not reserve dots');
     assert.ok(plain.inset < options[0].inset, 'unmarked labels do not reserve the marked list’s dot column');
   });

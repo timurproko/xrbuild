@@ -21,7 +21,7 @@ async function version() {
   const field = Object.assign(document.createElement('div'), { className: 'version-field' });
   stage.append(field);
   drawInto(field, <Field label="Version"><input name="version" defaultValue="1.2.3" /></Field>);
-  const menu = Object.assign(document.createElement('div'), { id: 'version-menu', className: 'menu xrb-menu', hidden: true });
+  const menu = Object.assign(document.createElement('div'), { id: 'version-menu', className: 'menu ds-menu', hidden: true });
   menu.setAttribute('role', 'menu'); menu.setAttribute('aria-label', 'Version actions');
   document.body.append(menu);
   const wire = createVersionMenu(menu, { closeMenu: () => { menu.hidden = true; }, placeMenu: (m: HTMLElement, x: number, y: number) => openFloating(m, { x, y }), selectedId: () => null });
@@ -40,9 +40,9 @@ async function preset() {
   const view = { presets: [{ id: 'default', name: 'Default' }, { id: 'studio', name: 'Studio' }, { id: 'lab', name: 'Lab' }], selected: 'studio' };
   mountPresetMenu(slot, { protectedId: 'default', label: 'Run presets', load: async () => view, mutate: async () => view, reset: async () => {} });
   slot.querySelector<HTMLButtonElement>('[data-presets-button]')!.click();
-  await until(() => !!slot.querySelector('.xrb-preset-menu [data-preset-id="studio"]'));
-  rightClick(slot.querySelector('.xrb-preset-menu [data-preset-id="studio"]')!);
-  await until(() => !slot.querySelector<HTMLElement>('.xrb-preset-context')!.hidden);
+  await until(() => !!slot.querySelector('.ds-preset-menu [data-preset-id="studio"]'));
+  rightClick(slot.querySelector('.ds-preset-menu [data-preset-id="studio"]')!);
+  await until(() => !slot.querySelector<HTMLElement>('.ds-preset-context')!.hidden);
 }
 
 /** The Hands view's fullscreen button with two displays; its menu offers to keep the panel and show only the 3D view. */
@@ -52,12 +52,12 @@ async function display() {
     { label: '', isPrimary: false, left: 2560, top: 0, width: 1920, height: 1080 },
   ];
   Object.assign(window, { getScreenDetails: async () => ({ screens }) });
-  const button = Object.assign(document.createElement('button'), { type: 'button', className: 'xrb-icon-button', innerHTML: iconSvg('fullscreen') });
+  const button = Object.assign(document.createElement('button'), { type: 'button', className: 'ds-icon-button', innerHTML: iconSvg('fullscreen') });
   button.setAttribute('aria-label', 'Fullscreen');
   stage.append(button);
   installFullscreenScreenMenu(button, { enter: () => {}, signal: new AbortController().signal, keepPanel: 'Only the 3D view' });
   rightClick(button);
-  await until(() => !!document.querySelector('.xrb-fullscreen-screens:not([hidden]) [role="menuitemradio"]'));
+  await until(() => !!document.querySelector('.ds-fullscreen-screens:not([hidden]) [role="menuitemradio"]'));
 }
 
 const STATES: Record<string, () => Promise<void>> = { version, preset, display };

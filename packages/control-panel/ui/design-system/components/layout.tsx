@@ -12,7 +12,7 @@ const box = (tag: Tag, className: string, props: HTMLAttributes<HTMLElement>, ch
 
 /** A column of children one stack gap apart. */
 export function Stack({ as = 'div', className, children, ...rest }: BoxProps) {
-  return box(as, join('xrb-stack', className), rest, children);
+  return box(as, join('ds-stack', className), rest, children);
 }
 
 export interface FlexProps extends BoxProps {
@@ -27,28 +27,28 @@ export interface FlexProps extends BoxProps {
 
 /** A row (or column) of children, with the alignment and gap a page asks for. */
 export function Flex({ as = 'div', direction, align, justify, gap, wrap, className, children, ...rest }: FlexProps) {
-  return box(as, join('xrb-flex', className), {
+  return box(as, join('ds-flex', className), {
     ...rest, 'data-direction': direction, 'data-align': align, 'data-justify': justify, 'data-gap': gap, 'data-wrap': wrap === false ? 'false' : undefined,
   } as HTMLAttributes<HTMLElement>, children);
 }
 
 /** Children in equal columns (one, two or three). */
 export function Grid({ as = 'div', columns = 2, className, children, ...rest }: BoxProps & { columns?: 1 | 2 | 3 }) {
-  return box(as, join('xrb-grid', className), { ...rest, 'data-columns': columns } as HTMLAttributes<HTMLElement>, children);
+  return box(as, join('ds-grid', className), { ...rest, 'data-columns': columns } as HTMLAttributes<HTMLElement>, children);
 }
 
 /** A bordered surface for a view; `flush` removes its padding for a view that fills it (a canvas). */
 export function Panel({ as = 'section', flush, className, children, ...rest }: BoxProps & { flush?: boolean }) {
-  return box(as, join('xrb-card', className), { ...rest, 'data-flush': flush ? '' : undefined } as HTMLAttributes<HTMLElement>, children);
+  return box(as, join('ds-card', className), { ...rest, 'data-flush': flush ? '' : undefined } as HTMLAttributes<HTMLElement>, children);
 }
 
 /** A section of a view: a heading, then its content one stack gap apart. The heading names the section. */
-export function Section({ title, level = 3, headingClass = 'xrb-section-label', className, children, ...rest }:
+export function Section({ title, level = 3, headingClass = 'ds-section-label', className, children, ...rest }:
   Omit<BoxProps, 'title'> & { title?: ReactNode; level?: 2 | 3 | 4; headingClass?: string }) {
   const id = useId();
   const Heading = `h${level}` as 'h3';
   return (
-    <section {...rest} className={join('xrb-stack', className)} aria-labelledby={title ? id : rest['aria-labelledby']}>
+    <section {...rest} className={join('ds-stack', className)} aria-labelledby={title ? id : rest['aria-labelledby']}>
       {title ? <Heading id={id} className={headingClass}>{title}</Heading> : null}
       {children}
     </section>
@@ -57,7 +57,7 @@ export function Section({ title, level = 3, headingClass = 'xrb-section-label', 
 
 /** The product name at the start of an app bar; `children` follow it, such as the page menu's button. */
 export function Brand({ className, children, ...rest }: HTMLAttributes<HTMLHeadingElement>) {
-  return <h1 {...rest} className={join('xrb-brand', className)}>XR Build{children ? <> {children}</> : null}</h1>;
+  return <h1 {...rest} className={join('ds-brand', className)}>XR Build{children ? <> {children}</> : null}</h1>;
 }
 
 /** Takes the free space in a row, pushing what follows it to the far end. */
@@ -67,28 +67,28 @@ export function Spacer() {
 
 /** The app bar along the top of a page; `wrap` lets its controls wrap onto a second line on a narrow window. */
 export function Header({ wrap, className, children, ...rest }: HTMLAttributes<HTMLElement> & { wrap?: boolean }) {
-  return <header {...rest} className={join('xrb-app-bar', wrap && 'xrb-app-bar--wrap', className)}>{children}</header>;
+  return <header {...rest} className={join('ds-app-bar', wrap && 'ds-app-bar--wrap', className)}>{children}</header>;
 }
 
 /** A sticky side column: an optional heading row, then content that scrolls inside it. */
 export function Sidebar({ as = 'aside', heading, className, children, ...rest }: Omit<BoxProps, 'title'> & { heading?: ReactNode }) {
-  return box(as, join('xrb-workspace-sidebar', className), rest, <>{heading ? <div className="xrb-workspace-sidebar-heading">{heading}</div> : null}{children}</>);
+  return box(as, join('ds-workspace-sidebar', className), rest, <>{heading ? <div className="ds-workspace-sidebar-heading">{heading}</div> : null}{children}</>);
 }
 
 /** One heading row: `start` (or a plain `title`) on the left, `center` in the middle and `end` on the right. */
 export function Toolbar({ title, start, center, end, className, ...rest }: Omit<HTMLAttributes<HTMLDivElement>, 'children' | 'title'> & { title?: string; start?: ReactNode; center?: ReactNode; end?: ReactNode }) {
   return (
-    <div {...rest} className={join('xrb-tab-toolbar', className)}>
-      {start ?? (title ? <span className="xrb-console-title">{title}</span> : null)}
-      <div className="xrb-tab-toolbar-center">{center}</div>
-      <div className="xrb-tab-toolbar-end">{end}</div>
+    <div {...rest} className={join('ds-tab-toolbar', className)}>
+      {start ?? (title ? <span className="ds-console-title">{title}</span> : null)}
+      <div className="ds-tab-toolbar-center">{center}</div>
+      <div className="ds-tab-toolbar-end">{end}</div>
     </div>
   );
 }
 
 /** A box that scrolls inside the space it is given, keeping the scroll from passing to the page behind it. */
 export function ScrollArea({ as = 'div', className, children, ...rest }: BoxProps) {
-  return box(as, join('xrb-scroll-area', className), rest, children);
+  return box(as, join('ds-scroll-area', className), rest, children);
 }
 
 export interface ResizeHandleProps extends Omit<HTMLAttributes<HTMLDivElement>, 'children'> {
@@ -101,14 +101,14 @@ export interface ResizeHandleProps extends Omit<HTMLAttributes<HTMLDivElement>, 
 
 /** A focusable separator a pane is resized by. The owner handles the pointer and keys. */
 export function ResizeHandle({ orientation = 'vertical', label, controls, min, max, now, className, ...rest }: ResizeHandleProps) {
-  return <div role="separator" tabIndex={0} {...rest} className={join('xrb-resize-handle', className)} aria-orientation={orientation} aria-label={label}
+  return <div role="separator" tabIndex={0} {...rest} className={join('ds-resize-handle', className)} aria-orientation={orientation} aria-label={label}
     aria-controls={controls} aria-valuemin={min} aria-valuemax={max} aria-valuenow={now} />;
 }
 
 /** Two panes side by side with a splitter between them. The owner keeps their widths. */
 export function SplitPane({ as = 'main', first, second, splitter, className, ...rest }:
   Omit<HTMLAttributes<HTMLElement>, 'children'> & { as?: 'main' | 'div' | 'section'; first: ReactNode; second: ReactNode; splitter: ResizeHandleProps }) {
-  return box(as, join('xrb-workspace-layout xrb-split-pane', className), rest, <>{first}<ResizeHandle {...splitter} />{second}</>);
+  return box(as, join('ds-workspace-layout ds-split-pane', className), rest, <>{first}<ResizeHandle {...splitter} />{second}</>);
 }
 
 export interface ResizablePanelProps {
@@ -124,5 +124,5 @@ export interface ResizablePanelProps {
 /** A panel with a resize handle on one edge. */
 export function ResizablePanel({ edge = 'top', handle, className, bare, children }: ResizablePanelProps) {
   const content = <><ResizeHandle orientation={edge === 'top' ? 'horizontal' : 'vertical'} {...handle} />{children}</>;
-  return bare ? <Fragment>{content}</Fragment> : <div className={join('xrb-resizable', className)} data-edge={edge}>{content}</div>;
+  return bare ? <Fragment>{content}</Fragment> : <div className={join('ds-resizable', className)} data-edge={edge}>{content}</div>;
 }

@@ -9,7 +9,7 @@ export default definePage({
   variants: [{ label: 'Scale', wide: true, node: radius }],
   usage: {
     import: "@import '/design-system/design-system.css';",
-    code: '.chip { border-radius: var(--xrb-radius-pill); }',
-    live: <TokenTable match={name => name === '--xrb-radius-lg'} />,
+    code: '.chip { border-radius: var(--ds-radius-pill); }',
+    live: <TokenTable match={name => name === '--ds-radius-lg'} />,
   },
 });

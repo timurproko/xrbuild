@@ -76,7 +76,7 @@ function HeadsetLink() {
 function PlatformField({ platform, actions, headset }: { platform: PlatformModel; actions: WorkflowActions; headset: boolean }) {
   const wire = useCallback((group: HTMLDivElement | null) => (group ? actions.wirePlatform(group) : undefined), [actions]);
   return (
-    <div className="platform-switch xrb-field-label">
+    <div className="platform-switch ds-field-label">
       <span className="platform-title">Platform</span>
       <input type="hidden" name="platform-choice" value={platform.selected} readOnly />
       <div className="platform-line">
@@ -117,7 +117,7 @@ function ActionRow({ action, actions }: { action: ActionRowModel; actions: Workf
   if (!guard) return <>{control}{after}</>;
   const guardProps = { [guard.attribute]: '', 'data-tooltip': guard.tooltip, role: 'group', tabIndex: 0, 'aria-label': guard.ariaLabel };
   return guard.busyGroup
-    ? <span className="xrb-busy-group" {...guardProps}>{control}{after}</span>
+    ? <span className="ds-busy-group" {...guardProps}>{control}{after}</span>
     : <><span {...guardProps}>{control}</span>{after}</>;
 }
 
@@ -314,12 +314,12 @@ function WorkflowCard({ hostRoot }: { hostRoot: () => HTMLElement | null }) {
           ) : null}
           {model.build ? <BuildForm model={model} form={model.build} remount={epoch} /> : null}
           {model.action ? <div className="project-actions"><ActionRow action={model.action} actions={actions} /></div> : null}
-      {model.build?.package?.details.publicationText ? <div className="package-publication-needed"><span className="xrb-help" data-package-publication-text="">{model.build.package.details.publicationText}</span><button type="button" className="ghost" data-go-publish="" onClick={actions.goPublish}>Go to Publish</button></div> : null}
+      {model.build?.package?.details.publicationText ? <div className="package-publication-needed"><span className="ds-help" data-package-publication-text="">{model.build.package.details.publicationText}</span><button type="button" className="ghost" data-go-publish="" onClick={actions.goPublish}>Go to Publish</button></div> : null}
           {model.showBuilds ? <BuildsSection actions={actions} /> : null}
           {model.live ? <LiveSection rows={model.live} actions={actions} /> : null}
         </>
       );
-      return lockedByRun ? <fieldset className="xrb-locked-group" disabled>{body}</fieldset> : body;
+      return lockedByRun ? <fieldset className="ds-locked-group" disabled>{body}</fieldset> : body;
     })();
   return (
     <section className="card hero project-hero" data-project-id={model.projectId}>

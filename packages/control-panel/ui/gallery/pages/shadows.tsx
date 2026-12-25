@@ -7,7 +7,7 @@ export default definePage({
   variants: [{ label: 'Shadows', wide: true, node: <TokenTable match={name => tokenPage(name) === 'shadows'} /> }],
   usage: {
     import: "@import '/design-system/design-system.css';",
-    code: '.menu { box-shadow: var(--xrb-shadow-popover); }',
-    live: <TokenTable match={name => name === '--xrb-shadow-popover'} />,
+    code: '.menu { box-shadow: var(--ds-shadow-popover); }',
+    live: <TokenTable match={name => name === '--ds-shadow-popover'} />,
   },
 });

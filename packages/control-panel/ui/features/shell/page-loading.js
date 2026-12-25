@@ -33,9 +33,9 @@ function takeRestartHandoff(view) {
 /** Delayed visual feedback, with explicit content readiness AND the document's resource readiness. */
 /** The Loading card a page shows while it draws; hidden until the page has taken longer than the delay. */
 export function loadingCard(doc = document) {
-  const card = doc.createElement('div'); card.id = 'page-loading'; card.className = 'xrb-loading-card'; card.dataset.pageLoading = ''; card.hidden = true;
+  const card = doc.createElement('div'); card.id = 'page-loading'; card.className = 'ds-loading-card'; card.dataset.pageLoading = ''; card.hidden = true;
   card.setAttribute('role','status'); card.setAttribute('aria-label','Loading');
-  card.innerHTML = '<div class="xrb-progress-status"><span class="xrb-progress-spinner" aria-hidden="true"></span><div><h3>Loading</h3><p class="muted">The page will show when it is ready.</p></div></div>';
+  card.innerHTML = '<div class="ds-progress-status"><span class="ds-progress-spinner" aria-hidden="true"></span><div><h3>Loading</h3><p class="muted">The page will show when it is ready.</p></div></div>';
   return card;
 }
 
@@ -49,8 +49,8 @@ export function createPageLoading({ doc = document, delayMs = PAGE_LOADING_DELAY
   // real bar replaces it when it mounts (status-bar.js).
   if (handoff && doc.body && !doc.xrbStatusBar) {
     const bar = doc.createElement('footer');
-    bar.className = 'xrb-status-bar'; bar.dataset.statusBarHandoff = '';
-    bar.innerHTML = `<span class="xrb-status-spacer" aria-hidden="true"></span><span class="xrb-status-item xrb-status-reloading" data-status-reloading role="status"><span class="xrb-status-reloading-spinner" aria-hidden="true"></span><span>${RELOADING_LABEL}</span></span>`;
+    bar.className = 'ds-status-bar'; bar.dataset.statusBarHandoff = '';
+    bar.innerHTML = `<span class="ds-status-spacer" aria-hidden="true"></span><span class="ds-status-item ds-status-reloading" data-status-reloading role="status"><span class="ds-status-reloading-spinner" aria-hidden="true"></span><span>${RELOADING_LABEL}</span></span>`;
     doc.body.append(bar);
   }
   const dropHandoff = () => {

@@ -18,7 +18,7 @@ function Sample({ model, consoleTabs, name }: { model: StatusBarModel; consoleTa
   const host = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const bar = document.createElement('footer'), menu = document.createElement('div');
-    bar.className = 'xrb-status-bar'; bar.setAttribute('aria-label', 'Status bar'); bar.setAttribute('data-react-root', '');
+    bar.className = 'ds-status-bar'; bar.setAttribute('aria-label', 'Status bar'); bar.setAttribute('data-react-root', '');
     Object.assign(bar.style, { position: 'relative', inset: 'auto', width: '100%', boxSizing: 'border-box' });
     menu.setAttribute('data-react-root', ''); menu.hidden = true;
     host.current!.append(bar, menu);

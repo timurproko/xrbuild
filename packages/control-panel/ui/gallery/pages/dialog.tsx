@@ -4,18 +4,18 @@ import { definePage } from '../library.ts';
 
 const open = { open: true, style: { position: 'static', margin: 0 } } as const;
 
-const shell = <dialog {...open} className="xrb-dialog ask-dialog" aria-label="Dialog">
+const shell = <dialog {...open} className="ds-dialog ask-dialog" aria-label="Dialog">
   <Dialog title="A dialog" titleId="design-dialog-title" close={{ attributes: { id: 'design-dialog-close' } }}><Text variant="help" as="p">The header with its corner close button, then the body.</Text></Dialog>
 </dialog>;
 
-const form = <dialog {...open} className="xrb-dialog ask-dialog" aria-label="Form dialog">
-  <Dialog title="A form dialog" titleTag="h1" headerClassName="xrb-dialog-header-compact" close={{ type: 'submit', appIcon: true, attributes: { value: 'cancel' } }} form={{ method: 'dialog' }}>
+const form = <dialog {...open} className="ds-dialog ask-dialog" aria-label="Form dialog">
+  <Dialog title="A form dialog" titleTag="h1" headerClassName="ds-dialog-header-compact" close={{ type: 'submit', appIcon: true, attributes: { value: 'cancel' } }} form={{ method: 'dialog' }}>
     <Text variant="help" as="p">A method="dialog" form closes it from the close button.</Text>
   </Dialog>
 </dialog>;
 
 // A header of the dialog's own, as Adjust hands and Debug overlay draw it: the title with its controls, then the close.
-const header = <dialog {...open} className="xrb-dialog ask-dialog" aria-label="Header dialog">
+const header = <dialog {...open} className="ds-dialog ask-dialog" aria-label="Header dialog">
   <DialogHeader close={{ appIcon: true }}><h3>Adjust hands</h3><Badge tone="ok">Tracking</Badge></DialogHeader>
   <Text variant="help" as="p">DialogHeader alone, where the title row carries more than the title.</Text>
 </dialog>;
@@ -30,7 +30,7 @@ export default definePage({
   ],
   usage: {
     import: "import { Dialog, DialogClose, DialogHeader } from '/design-system/composites/index.ts';",
-    code: '<dialog className="xrb-dialog" open><Dialog title="Title" close={{}}><p>Body</p></Dialog></dialog>',
-    live: <dialog {...open} className="xrb-dialog ask-dialog" aria-label="Usage"><Dialog title="Title"><Text variant="help" as="p">Body</Text></Dialog></dialog>,
+    code: '<dialog className="ds-dialog" open><Dialog title="Title" close={{}}><p>Body</p></Dialog></dialog>',
+    live: <dialog {...open} className="ds-dialog ask-dialog" aria-label="Usage"><Dialog title="Title"><Text variant="help" as="p">Body</Text></Dialog></dialog>,
   },
 });

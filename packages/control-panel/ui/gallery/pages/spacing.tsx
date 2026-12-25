@@ -8,12 +8,12 @@ export default definePage({
   description: 'One scale of gaps, and three named gaps for fields, stacked items and sections.',
   usedIn: 'Every page',
   variants: [
-    { label: 'Scale', wide: true, node: <TokenTable match={name => spacing(name) && /^--xrb-space-\d/.test(name)} /> },
-    { label: 'Named gaps', wide: true, node: <TokenTable match={name => spacing(name) && !/^--xrb-space-\d/.test(name)} /> },
+    { label: 'Scale', wide: true, node: <TokenTable match={name => spacing(name) && /^--ds-space-\d/.test(name)} /> },
+    { label: 'Named gaps', wide: true, node: <TokenTable match={name => spacing(name) && !/^--ds-space-\d/.test(name)} /> },
   ],
   usage: {
     import: "@import '/design-system/design-system.css';",
-    code: '.group { display: grid; gap: var(--xrb-space-stack); }',
+    code: '.group { display: grid; gap: var(--ds-space-stack); }',
     live: <Stack><Help>First</Help><Help>Second</Help></Stack>,
   },
 });

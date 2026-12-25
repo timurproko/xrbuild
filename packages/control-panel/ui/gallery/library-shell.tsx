@@ -20,7 +20,7 @@ function SidebarHead({ search, section, onSection, onClose, onSearch, onSubmit }
 }) {
   if (search !== null) return <SearchBar label="Search components" placeholder="Search components" value={search} onSearch={onSearch} onClose={onClose} onSubmit={onSubmit} />;
   return (
-    <Tabs label="Design sections" className="nav-tabs xrb-tabs-compact" idPrefix="design-section-" selected={section} onSelect={key => onSection(key as Section)}
+    <Tabs label="Design sections" className="nav-tabs ds-tabs-compact" idPrefix="design-section-" selected={section} onSelect={key => onSection(key as Section)}
       tabs={SECTIONS.map(key => ({ key, label: key, props: { 'data-section': key } }))} />
   );
 }
@@ -35,7 +35,7 @@ export function LibraryShell({ initial, onSelect }: { initial: string; onSelect(
   const searching = search !== null;
   // The field mounts only while the search is open, so focus follows the opening as it does in the Apps sidebar.
   useEffect(() => {
-    if (searching) document.querySelector<HTMLInputElement>('#design-nav .xrb-search-input')?.focus();
+    if (searching) document.querySelector<HTMLInputElement>('#design-nav .ds-search-input')?.focus();
   }, [searching]);
   const choose = (id: string) => { setSelected(id); setSection(pageById(id)!.section); onSelect(id); };
   useEffect(() => {
@@ -52,7 +52,7 @@ export function LibraryShell({ initial, onSelect }: { initial: string; onSelect(
   const entry = pageById(selected)!;
   return (
     <>
-      <nav id="design-nav" className="xrb-workspace-sidebar" aria-label="Components">
+      <nav id="design-nav" className="ds-workspace-sidebar" aria-label="Components">
         <SidebarHead search={search} section={section} onSection={setSection} onClose={() => setSearch(null)} onSearch={setSearch}
           onSubmit={() => { const first = visible[0]; if (first) { choose(first.id); setSearch(null); } }} />
         {searching ? null : <SidebarAdd id="search-open" className="design-search-open" onClick={() => setSearch('')}><Icon name="search" /><span>Search components</span></SidebarAdd>}

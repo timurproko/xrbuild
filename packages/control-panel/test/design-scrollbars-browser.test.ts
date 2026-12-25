@@ -19,12 +19,12 @@ test('Apps and Design Main use the same layout templates, card rhythm and docume
   for (let i = 0; i < 8; i++) await panel.panel.jobs.wait(panel.panel.jobs.start('web-build', null, `Fixture ${i}`, async ctx => ctx.line('Local job output')));
   await withBrowser(async ({ navigate, evaluate, send }) => {
     const until = async (expr: string) => { for (let i = 0; i < 100; i++) { if (await evaluate(expr)) return; await sleep(40); } assert.fail(expr); };
-    const pageBar = `.xrb-scrollbar-y[aria-controls="'+document.scrollingElement.id+'"]`;
+    const pageBar = `.ds-scrollbar-y[aria-controls="'+document.scrollingElement.id+'"]`;
     const appsCards = '#detail .workflow-host > .card, #detail .component-settings-card';
     const measure = (design: boolean) => evaluate(`(()=>{
-      const header=document.querySelector('.xrb-app-bar'),layout=document.querySelector('${design ? '.design-layout' : '#dashboard'}'),sidebar=document.querySelector('${design ? '#design-nav' : '#projects'}'),cards=[...document.querySelectorAll('${design ? '.design-tiles > .design-tile' : appsCards}')],first=cards[0];
+      const header=document.querySelector('.ds-app-bar'),layout=document.querySelector('${design ? '.design-layout' : '#dashboard'}'),sidebar=document.querySelector('${design ? '#design-nav' : '#projects'}'),cards=[...document.querySelectorAll('${design ? '.design-tiles > .design-tile' : appsCards}')],first=cards[0];
       const sh=sidebar.firstElementChild,style=getComputedStyle(layout),h=header.getBoundingClientRect(),r=layout.getBoundingClientRect(),s=sidebar.getBoundingClientRect(),card=first.getBoundingClientRect(),cs=getComputedStyle(first),a=cards[0].getBoundingClientRect(),b=cards[1].getBoundingClientRect(),bar=document.querySelector('${pageBar}').getBoundingClientRect();
-      return {padding:[style.paddingTop,style.paddingRight,style.paddingBottom,style.paddingLeft],edges:[r.left,innerWidth-r.right],header:h.height,sidebar:s.width,sidebarHeading:[sh.getBoundingClientRect().height,getComputedStyle(sh).marginBottom],font:cs.fontFamily,contentLeft:card.left,firstTop:card.top-h.bottom,cardPadding:[cs.paddingTop,cs.paddingRight,cs.paddingLeft],cardGap:b.top-a.bottom,track:[bar.top,innerWidth-bar.right,bar.width,bar.height],gutter:innerWidth-document.documentElement.clientWidth,shared:layout.classList.contains('xrb-workspace-grid')&&sidebar.classList.contains('xrb-workspace-sidebar')};
+      return {padding:[style.paddingTop,style.paddingRight,style.paddingBottom,style.paddingLeft],edges:[r.left,innerWidth-r.right],header:h.height,sidebar:s.width,sidebarHeading:[sh.getBoundingClientRect().height,getComputedStyle(sh).marginBottom],font:cs.fontFamily,contentLeft:card.left,firstTop:card.top-h.bottom,cardPadding:[cs.paddingTop,cs.paddingRight,cs.paddingLeft],cardGap:b.top-a.bottom,track:[bar.top,innerWidth-bar.right,bar.width,bar.height],gutter:innerWidth-document.documentElement.clientWidth,shared:layout.classList.contains('ds-workspace-grid')&&sidebar.classList.contains('ds-workspace-sidebar')};
     })()`);
     for (const width of [1900, 1280, 900, 390]) for (const theme of ['light', 'dark']) {
       await send('Emulation.setDeviceMetricsOverride', { width, height: 650, deviceScaleFactor: 1, mobile: false });
@@ -40,7 +40,7 @@ test('Apps and Design Main use the same layout templates, card rhythm and docume
       if (width > 700) assert.equal(design.header, apps.header);
       await evaluate(`document.querySelector('${pageBar}').dispatchEvent(new WheelEvent('wheel',{deltaY:100,cancelable:true}))`);
       assert.ok(await evaluate(`scrollY`)>0);
-      assert.ok(await evaluate(`(()=>{const s=getComputedStyle(document.documentElement),minimum=parseFloat(s.getPropertyValue('--sidebar-compact-w'))+parseFloat(s.getPropertyValue('--xrb-workspace-detail-min'))+parseFloat(s.getPropertyValue('--xrb-workspace-gap'))+2*parseFloat(s.getPropertyValue('--xrb-workspace-inline'));return document.documentElement.scrollWidth<=Math.max(innerWidth,minimum)+1&&(innerWidth>=minimum||document.documentElement.scrollWidth>=minimum)})()`),'narrow pages honor the shared side-by-side minimum without extra overflow');
+      assert.ok(await evaluate(`(()=>{const s=getComputedStyle(document.documentElement),minimum=parseFloat(s.getPropertyValue('--sidebar-compact-w'))+parseFloat(s.getPropertyValue('--ds-workspace-detail-min'))+parseFloat(s.getPropertyValue('--ds-workspace-gap'))+2*parseFloat(s.getPropertyValue('--ds-workspace-inline'));return document.documentElement.scrollWidth<=Math.max(innerWidth,minimum)+1&&(innerWidth>=minimum||document.documentElement.scrollWidth>=minimum)})()`),'narrow pages honor the shared side-by-side minimum without extra overflow');
     }
     await send('Emulation.setDeviceMetricsOverride', { width: 1500, height: 2000, deviceScaleFactor: 1, mobile: false });
     await evaluate(`document.querySelector('#design-nav [data-section="Samples"]').click()`);

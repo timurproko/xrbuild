@@ -3,7 +3,7 @@ import { Button, Spinner } from '../../design-system/components/index.ts';
 import { Dialog } from '../../design-system/composites/index.ts';
 
 export function mountIconStudioDialog(dialog: HTMLElement) {
-  return drawInto(dialog, <Dialog form={{ method: 'dialog', className: 'studio' }} title="Change icon" titleTag="h1" titleId="studio-title" headerClassName="studio-head xrb-dialog-header-compact"
+  return drawInto(dialog, <Dialog form={{ method: 'dialog', className: 'studio' }} title="Change icon" titleTag="h1" titleId="studio-title" headerClassName="studio-head ds-dialog-header-compact"
     close={{ type: 'submit', appIcon: true, attributes: { value: 'cancel', title: 'Close' } }}>
     <div className="studio-grid">
       <span className="label" id="studio-preview-label">Render preview</span>
@@ -25,7 +25,7 @@ export function mountIconStudioDialog(dialog: HTMLElement) {
           <Button variant="tool" id="studio-reset" className="studio-action" hidden><span data-app-icon="reset"></span> Reset</Button>
           <Button variant="tool" id="studio-clear" className="studio-action" hidden><span data-app-icon="trash"></span> Delete</Button>
         </div>
-        <p id="studio-hint" className="studio-hint xrb-supporting-text" hidden>Drag to turn · middle-drag to pan · right-drag or scroll to zoom</p>
+        <p id="studio-hint" className="studio-hint ds-supporting-text" hidden>Drag to turn · middle-drag to pan · right-drag or scroll to zoom</p>
       </div>
     </div>
   </Dialog>);

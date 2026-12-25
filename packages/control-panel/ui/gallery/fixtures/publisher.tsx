@@ -6,7 +6,7 @@ import { installDropdowns, installIcons, installNumberSteppers, installTooltips 
 import { mountSettingsPage, showSettingsContent } from '/features/settings/settings-page.tsx';
 import { notifyPluginUi } from '/features/plugins/plugin-ui.ts';
 
-// The fields of embedded/plugins/publisher-azure/xrb-plugin.json.
+// The fields of embedded/plugins/publisher-azure/ds-plugin.json.
 const config = [
   { key: 'subscription', label: 'Subscription', type: 'choice', default: '', hint: 'The subscription of the storage account apps are published to.' },
   { key: 'storageAccount', label: 'Storage account', type: 'choice', default: '', dependsOn: ['subscription'], hint: 'An existing storage account; XR Build creates no Azure resources.' },

@@ -3,10 +3,10 @@ import { DialogClose, DialogCornerActions, ProgressDialog, ProgressStatus } from
 import { definePage } from '../library.ts';
 
 const open = { open: true, style: { position: 'static', margin: 0 } } as const;
-const parts = { status: { 'data-xrb-rebuild-status': '' }, title: { 'data-xrb-rebuild-title': '' }, message: { 'data-xrb-rebuild-message': '' }, close: { 'data-xrb-rebuild-x': '' }, output: { 'data-xrb-rebuild-output': '' }, cancel: { 'data-xrb-rebuild-cancel': '' }, retry: { 'data-xrb-rebuild-retry': '' }, restart: { 'data-xrb-rebuild-restart': '' }, dismiss: { 'data-xrb-rebuild-close': '' } };
+const parts = { status: { 'data-ds-rebuild-status': '' }, title: { 'data-ds-rebuild-title': '' }, message: { 'data-ds-rebuild-message': '' }, close: { 'data-ds-rebuild-x': '' }, output: { 'data-ds-rebuild-output': '' }, cancel: { 'data-ds-rebuild-cancel': '' }, retry: { 'data-ds-rebuild-retry': '' }, restart: { 'data-ds-rebuild-restart': '' }, dismiss: { 'data-ds-rebuild-close': '' } };
 
 const job = (label: string, props: Partial<Parameters<typeof ProgressDialog>[0]>) => (
-  <dialog {...open} className="xrb-dialog xrb-progress-dialog xrb-rebuild-dialog" aria-label={label}>
+  <dialog {...open} className="ds-dialog ds-progress-dialog ds-rebuild-dialog" aria-label={label}>
     <ProgressDialog parts={parts} title="" message="" output="" {...props} />
   </dialog>
 );
@@ -14,10 +14,10 @@ const job = (label: string, props: Partial<Parameters<typeof ProgressDialog>[0]>
 const running = job('Running', { state: 'running', title: 'Rebuilding', message: 'Build app-host…', output: 'Waiting for build output…' });
 
 // The status header alone, as the setup checklists start: an icon, the title and message, then Refresh beside Close.
-const status = <dialog {...open} className="xrb-dialog xrb-progress-dialog" aria-label="Status header">
-  <ProgressStatus as="header" className="xrb-setup-dialog-header" icon="settings" title="Desktop setup" message="Install missing prerequisites, then rebuild the desktop host.">
+const status = <dialog {...open} className="ds-dialog ds-progress-dialog" aria-label="Status header">
+  <ProgressStatus as="header" className="ds-setup-dialog-header" icon="settings" title="Desktop setup" message="Install missing prerequisites, then rebuild the desktop host.">
     <DialogCornerActions>
-      <IconButton icon="refresh" className="xrb-dialog-close" label="Refresh" tooltip="Refresh" />
+      <IconButton icon="refresh" className="ds-dialog-close" label="Refresh" tooltip="Refresh" />
       <DialogClose corner={false} attributes={{ 'data-tooltip': 'Close' }} />
     </DialogCornerActions>
   </ProgressStatus>
