@@ -4,12 +4,16 @@ import test from 'node:test';
 import { decodeMessage } from '@app/runtime';
 import { recordingDataRoot } from '@xr-build/sdk/testing';
 import { providerPacket, sessionPacket, createSessionClock } from '../ui/features/hands/hands-session-wire.js';
-// The recording's provider packets as published: WBHANDS1, then length-prefixed host channel messages, HANDS ones type 2.
+// The packets the provider worker sends for a recording: WBHANDS1, then length-prefixed host channel messages, HANDS ones
+// type 2. The rig recording holds HANDS v1, which has the v2 layout without a capabilities byte; the Replay input reads a
+// v1 frame as having every capability (builtin_inputs.cpp) and the worker sends it as HANDS v2, so set both bytes so.
 function recordedPackets(name: string) {
   const file = readFileSync(new URL(name, recordingDataRoot)), packets: Uint8Array[] = [];
   for (let at = 8; at + 4 <= file.length;) {
     const length = file.readUInt32LE(at), message = new Uint8Array(file.subarray(at + 4, at + 4 + length)); at += 4 + length;
-    if (message[0] === 2) packets.push(message);
+    if (message[0] !== 2) continue;
+    if (message[1] === 1) { message[1] = 2; message[29] = 7; }
+    packets.push(message);
   }
   return packets;
 }

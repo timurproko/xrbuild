@@ -8,7 +8,9 @@ import { RecordedInputCodecs } from '../src/recorded-input.ts';
 // unchanged (up to 1.04 on the rig recording), so the hands codec takes those frames; a score of 2 still means a malformed
 // or differently scaled tracker.
 const codec = new RecordedInputCodecs().get('hands', 'provider-hands-v1')!;
-const frames = readHandsRecording(fileURLToPath(new URL('../../sdk/test/data/rig-2026-10-08.hands', import.meta.url)));
+// The rig recording holds HANDS v1 frames, decoded with every capability; acquisition sends and records them as HANDS v2
+// with the same capabilities.
+const frames = readHandsRecording(fileURLToPath(new URL('../../sdk/test/data/rig-2026-10-08.hands', import.meta.url))).map(f => ({ ...f, version: 2 }));
 
 test('the hands codec takes the rig recording frames with a tracker score a little over 1', () => {
   const over = frames.filter(f => f.hands.some(h => h.scores.some(s => s > 1)));
