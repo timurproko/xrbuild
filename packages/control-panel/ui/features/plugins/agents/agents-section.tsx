@@ -101,7 +101,7 @@ function ProviderSection({ provider, catalog, state, busy, run, askKey }: {
       : catalog?.keyUrl ? <span className="ds-help">Create one at {catalog.keyUrl}</span> : 'Add a key to use this provider';
   // With no model chosen the button says so in both cases: the placeholder covers a list of models, where the empty value
   // is not a choice, and the default label covers an empty list, which the dropdown reads as one empty choice.
-  const defaultModel: Property = { kind: 'select', select: { label: 'Default model', name: 'defaultModel', value: provider.defaultModel, options: provider.models, raw: true, placeholder: 'Choose a model', defaultLabel: 'Choose a model', hint: 'Choose one: a call with no model is refused.' } };
+  const defaultModel: Property = { kind: 'select', select: { label: 'Default model', name: 'defaultModel', value: provider.defaultModel, options: provider.models, raw: true, placeholder: 'Choose a model', defaultLabel: 'Choose a model', hint: 'Used by calls that name no model. With none, they are refused.' } };
   // The empty value is the first choice, so the provider's own default can be chosen again.
   const imageModel: Property = imageChoices.length
     ? { kind: 'select', select: { label: 'Image model', name: 'imageModel', value: provider.imageModel, options: ['', ...imageChoices], raw: true, defaultLabel: 'Provider default' } }
