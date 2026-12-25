@@ -38,7 +38,7 @@ test('autosave retains network failures, queues finished edits with source write
       const unsubscribe = on<NonNullable<typeof heldEditor>>('Fetch.requestPaused', event => { heldEditor = event; });
       try {
         // A provider rescan must not mount the editor twice while its initial module is still loading.
-        await send('Fetch.enable', { patterns: [{ urlPattern: `${origin}/features/hands/hands-adjustments.js` }] });
+        await send('Fetch.enable', { patterns: [{ urlPattern: `${origin}/rev/*/features/hands/hands-adjustments.js` }] });
         await navigate(`${origin}/hands/`, `document.querySelector('#hands-provider')?.value==='workspace:alpha/alpha' && document.xrbConsole?.events?.readyState===1`, { loading: true });
         await until(evaluate, () => !!heldEditor, 'the first profile read requests the held editor module');
         assert.ok(heldEditor);
