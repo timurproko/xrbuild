@@ -8,7 +8,7 @@ import { createServer } from '../src/server.ts';
 import { freePort } from '../src/host-runner.ts';
 import { findCmake } from '../src/host-build.ts';
 import { JobRunner, type JobContext } from '../src/jobs.ts';
-import { desktopChecklistHtml } from '../ui/features/console/desktop-setup.js';
+import { desktopChecklistRows } from '../ui/features/console/desktop-setup.js';
 import { rebuildPresentation } from '../ui/features/console/rebuild-dialog.js';
 import { withBrowser, sleep } from './browser-fixture.ts';
 import { BROWSER_STARTUP_MS } from './browser-launch.ts';
@@ -204,12 +204,12 @@ test('setup API enforces consent/revision and prevents forced quit/restart durin
   release(); const job = await f.server.panel.jobs.wait(f.server.panel.jobs.get(started.data.id)!); assert.equal(job.state, 'done', job.error ?? '');
 });
 
-test('checklist escapes diagnostics and setup progress preserves restart/failure semantics', async t => {
-  const f = await fixture(t), status = await f.setup.check(); status.steps[0].detail = '<unsafe>'; status.steps[0].state = 'blocked';
+test('checklist shows shared toolchain diagnostics once and setup progress preserves restart/failure semantics', async t => {
+  // Escaping is the Dependencies component's job (React); this keeps the once-only grouping.
+  const f = await fixture(t), status = await f.setup.check();
   for (const step of status.steps.slice(0, 3)) { step.state = 'blocked'; step.detail = '<unsafe>'; }
-  const html = desktopChecklistHtml(status);
-  assert.match(html, /&lt;unsafe&gt;/); assert.doesNotMatch(html, /<unsafe>/);
-  assert.equal((html.match(/&lt;unsafe&gt;/g) ?? []).length, 1, 'shared toolchain diagnostics are shown once');
+  const group: any = desktopChecklistRows(status).find((row: any) => row.group === 'toolchain');
+  assert.deepEqual(group.diagnostics, ['<unsafe>'], 'shared toolchain diagnostics are listed once');
   const restart = rebuildPresentation({kind:'desktop-setup',state:'done',id:1,result:{restartRequired:true},lines:['restart']});
   assert.equal(restart.message, 'Restart Windows when convenient, then refresh Desktop setup.');
   assert.equal(restart.title, 'Restart required'); assert.equal(restart.succeeded, false);
@@ -218,9 +218,9 @@ test('checklist escapes diagnostics and setup progress preserves restart/failure
 
 test('checklist keeps fixed workflow positions regardless of readiness without mutating status', async t => {
   const f = await fixture(t), status = await f.setup.check();
-  const rowLabels = () => [...desktopChecklistHtml(status).matchAll(/<(?:strong|span) class="xrb-setup-label">(.*?)<\/(?:strong|span)>/g)].map(match => match[1]);
+  const rowLabels = () => desktopChecklistRows(status).flatMap((row: any) => row.group ? row.steps.map((step: any) => step.label) : [row.label]);
   const order = ['Core native libraries', 'CMake 3.21+', 'C++ build tools', 'Desktop SDK'];
-  assert.doesNotMatch(desktopChecklistHtml(status), /Host runtime|data-desktop-step="runtime"/);
+  assert.doesNotMatch(JSON.stringify(desktopChecklistRows(status)), /Host runtime|"runtime"/);
   assert.deepEqual(rowLabels(), order);
   status.steps[0].state = 'ready';
   status.steps[1].state = 'blocked';
@@ -235,14 +235,13 @@ test('checklist keeps fixed workflow positions regardless of readiness without m
 
 test('checklist uses one Install/Repair flow without library descriptions, output links or manual setup', async t => {
   const f = await fixture(t), status = await f.setup.check();
-  const html = desktopChecklistHtml(status);
-  assert.doesNotMatch(html, /View setup output|data-desktop-output|Required to compile|Pinned native libraries/);
-  assert.doesNotMatch(html, /CEF browser runtime|nlohmann\/json|xrb-setup-includes|data-desktop-manual|visualstudio\.microsoft\.com/);
-  assert.match(html, /data-desktop-group="toolchain"/);
-  assert.equal((html.match(/data-desktop-install="toolchain"/g) ?? []).length, 1);
+  const rows = () => desktopChecklistRows(status);
+  assert.doesNotMatch(JSON.stringify(rows()), /View setup output|Required to compile|Pinned native libraries|CEF browser runtime|nlohmann\/json|visualstudio\.microsoft\.com/);
+  const groups = rows().filter((row: any) => row.group === 'toolchain');
+  assert.equal(groups.length, 1);
+  assert.equal((groups[0] as any).installLabel, 'Install');
   status.steps[0].state='ready';
-  assert.match(desktopChecklistHtml(status), /data-desktop-install="toolchain"[^>]*><span>Repair<\/span><\/button>/);
-  assert.doesNotMatch(desktopChecklistHtml(status), /Install \/ repair/);
+  assert.equal((rows().find((row: any) => row.group === 'toolchain') as any).installLabel, 'Repair');
 });
 
 const until = async (evaluate: (expression: string) => Promise<any>, expression: string) => {

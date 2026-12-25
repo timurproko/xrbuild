@@ -200,7 +200,7 @@ test('a Run preset row and Save dialog act on the list they showed, refused when
 
     // A fresh action on B works.
     await until(`!!${menu}.querySelector('[data-presets-button]:not(:disabled)')`);
-    await evaluate(`${menu}.querySelector('[data-preset-id]')||${menu}.querySelector('[data-presets-button]').click()`);
+    await evaluate(`void (${menu}.querySelector('[data-preset-id]')||${menu}.querySelector('[data-presets-button]').click())`);
     await until(`!!${menu}.querySelector('[data-preset-id="${id}"]')`);
     await evaluate(`${menu}.querySelector('[data-preset-id="${id}"]').click()`);
     await until(`fetch('/api/projects/launcher/portable-run').then(r=>r.json()).then(s=>s.choice.kind==='preset'&&s.choice.id==='${id}')`);

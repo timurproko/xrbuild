@@ -5,6 +5,7 @@ import path from 'node:path';
 import { temporaryDirectory } from '@xr-build/test-runner/temp';
 import { test } from 'node:test';
 import { createServer, sdkModuleSource } from '../src/server.ts';
+import { isUiModule, serveUiModule, serveVendorModule } from '../src/ui-modules.ts';
 import { packager } from '@xr-build/desktop-package/testing';
 import { withBrowser, sleep } from './browser-fixture.ts';
 import { BROWSER_STARTUP_MS } from './browser-launch.ts';
@@ -277,10 +278,8 @@ test('App > Controllers: headset apps only; bindings are Headset Run values that
 
 test('controller illustration toggles menus and tints linked controls while hovered, focused or open', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async () => {
   const repo = path.resolve(import.meta.dirname, '../../..');
+  const uiDir = path.join(repo, 'packages/control-panel/ui');
   const files = new Map<string, { bytes: string | Buffer; type: string }>();
-  for (const name of ['features/hands/controller-map.js', 'design-system/design-system.js', 'design-system/design-system.css', 'design-system/enhancers/scrollbars.js', 'design-system/enhancers/workspace-layout.js', 'design-system/enhancers/range-control.js', 'design-system/enhancers/tab-reorder.js', 'design-system/enhancers/dropdown.js', 'design-system/enhancers/icons.js', 'design-system/enhancers/floating.js', 'design-system/enhancers/tooltips.js', 'design-system/enhancers/tabs.js', 'design-system/enhancers/panel-motion.js', 'design-system/enhancers/identity-chips.js', 'design-system/enhancers/field-text.js', 'design-system/enhancers/number-steppers.js', 'design-system/enhancers/color-popover.js', 'design-system/enhancers/run-status.js', 'design-system/enhancers/sidebar-splitter.js', 'design-system/enhancers/horizontal-drop.js', 'design-system/enhancers/dom-controls.js', 'shared/react-root.js']) {
-    files.set(`/${name}`, { bytes: await fs.readFile(path.join(repo, 'packages/control-panel/ui', name)), type: name.endsWith('.css') ? 'text/css' : name.endsWith('.svg') ? 'image/svg+xml' : 'text/javascript' });
-  }
   // Interaction protocol fixture: abstract hit targets, no dependency on licensed artwork or its publication policy.
   files.set('/shared/controller-art.js', { type: 'text/javascript', bytes: `
     export const SLOT_GROUP={trigger:'trigger',squeeze:'grip','stick-vertical':'stick','stick-horizontal':'stick','stick-press':'stick','face-upper':'face','face-lower':'face',menu:'system',system:'system'};
@@ -294,15 +293,21 @@ test('controller illustration toggles menus and tints linked controls while hove
   ` });
   // The runtime modules exactly as the panel serves them at /sdk/.
   for (const name of ['controller-schemas.js', 'controller-mapping.js']) files.set(`/sdk/${name}`, { bytes: await sdkModuleSource(repo, name), type: 'text/javascript' });
-  const html = `<!doctype html><link rel="stylesheet" href="/design-system/design-system.css"><main id="map"></main><button id="outside">Outside</button><script type="module">
-    import {controllerMapHtml,mountControllerMap} from '/features/hands/controller-map.js';
+  const html = `<!doctype html><script type="importmap">{"imports":{"react":"/vendor/react.js","react/jsx-runtime":"/vendor/react-jsx-runtime.js","react-dom":"/vendor/react-dom.js","react-dom/client":"/vendor/react-dom-client.js"}}</script><link rel="stylesheet" href="/design-system/design-system.css"><main id="map"></main><button id="outside">Outside</button><script type="module">
+    import {mountControllerMap} from '/features/hands/controller-map.js';
     import {installDropdowns,closeDropdown} from '/design-system/design-system.js';
-    const root=document.querySelector('#map');root.innerHTML=controllerMapHtml({bindings:{left:{},right:{}},actions:[{id:'fire',label:'Fire',kind:'button'},{id:'zoom',label:'Zoom',kind:'axis'}]});
-    mountControllerMap(root);installDropdowns(document);window.__closeDropdown=closeDropdown;window.__ready=true;
+    const root=document.querySelector('#map');
+    mountControllerMap(root,{bindings:{left:{},right:{}},actions:[{id:'fire',label:'Fire',kind:'button'},{id:'zoom',label:'Zoom',kind:'axis'}]});installDropdowns(document);window.__closeDropdown=closeDropdown;window.__ready=true;
   </script>`;
-  const server = http.createServer((request, response) => {
-    if (request.url === '/') { response.writeHead(200, { 'content-type': 'text/html' }); response.end(html); return; }
-    const file = files.get(request.url ?? '');
+  // The map is a React module, so the fixture serves the bundled React and the panel's own sources beside the two stand-ins.
+  const server = http.createServer(async (request, response) => {
+    const url = request.url ?? '';
+    if (url === '/') { response.writeHead(200, { 'content-type': 'text/html' }); response.end(html); return; }
+    if (url.startsWith('/vendor/') && await serveVendorModule(response, url.slice('/vendor/'.length))) return;
+    const stub = files.get(url);
+    if (!stub && isUiModule(url)) return serveUiModule(response, uiDir, url);
+    const file = stub ?? (/^\/(design-system|features|shared)\/[\w./-]+$/.test(url) && !url.includes('..')
+      ? await fs.readFile(path.join(uiDir, url)).then(bytes => ({ bytes, type: url.endsWith('.css') ? 'text/css' : url.endsWith('.svg') ? 'image/svg+xml' : 'text/javascript' }), () => undefined) : undefined);
     response.writeHead(file ? 200 : 404, { 'content-type': file?.type ?? 'text/plain' }); response.end(file?.bytes ?? 'Not found');
   });
   await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));

@@ -1,6 +1,6 @@
 // The shared controller map with sample schemas; menu choices change only this page.
 import { installDropdowns } from '/design-system/design-system.js';
-import { controllerMapHtml, mountControllerMap, setSlotValue } from '/features/hands/controller-map.js';
+import { mountControllerMap, setSlotValue } from '/features/hands/controller-map.js';
 import { BUILT_IN_SCHEMAS } from '/sdk/controller-schemas.js';
 
 const ACTIONS = [{ id: 'fire', label: 'Fire', kind: 'button' }, { id: 'reload', label: 'Reload', kind: 'button' }, { id: 'zoom', label: 'Zoom', kind: 'axis' }];
@@ -19,8 +19,7 @@ try {
   let bindings = structuredClone(fixture.bindings), dispose = () => {};
   const render = () => {
     dispose();
-    root.innerHTML = controllerMapHtml({ bindings, actions: fixture.actions, readOnly: fixture.readOnly });
-    dispose = mountControllerMap(root, { onChange: (slot, value) => { bindings = setSlotValue(bindings, slot, value); render(); } });
+    dispose = mountControllerMap(root, { bindings, actions: fixture.actions, readOnly: fixture.readOnly, onChange: (slot, value) => { bindings = setSlotValue(bindings, slot, value); render(); } });
   };
   installDropdowns(document);
   render();

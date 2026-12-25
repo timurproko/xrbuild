@@ -18,7 +18,14 @@ function Controllers({ model }: SectionProps) {
   const [stored, store] = useStoredValue('panel.controllersHand');
   const tabbed = hands.length > 1;
   const hand = tabbed ? hands.find(side => side === stored) ?? hands[0] : undefined;
-  useLayoutEffect(() => (island.current ? mountControllers(island.current, hand) : undefined), [mountControllers, hand]);
+  useLayoutEffect(() => {
+    const host = island.current;
+    if (!host) return undefined;
+    let undo: (() => void) | undefined, cancelled = false;
+    // The map is drawn with flushSync, which React refuses inside its own effect, so it is drawn right after the commit.
+    queueMicrotask(() => { if (!cancelled) undo = mountControllers(host, hand) ?? undefined; });
+    return () => { cancelled = true; undo?.(); };
+  }, [mountControllers, hand]);
   if (!tabbed) return <div ref={island} className="controller-settings" data-controller-group="" data-react-island=""></div>;
   return (
     <div className="xrb-stack controller-settings-tabs">

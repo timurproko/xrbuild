@@ -1,5 +1,5 @@
-// The right-click menus are drawn by scripts today (version-menu.js, preset-menu.js, fullscreen-screens.js); each tile draws the
-// markup the script draws, with the same menu classes.
+// The right-click menus: the Hands view menu is the ContextMenu component, which opens at the pointer; the version and
+// preset-row menus are the same rows inside their page's menu. Each tile draws the rows with the shared menu classes.
 import { Menu, MenuItem } from '/design-system/composites/index.ts';
 import { definePage } from '../library.ts';
 
@@ -31,8 +31,8 @@ export default definePage({
     { label: 'Hands view', node: view },
   ],
   usage: {
-    import: "import { Menu, MenuItem } from '/design-system/composites/index.ts';",
-    code: '<Menu label="Preset actions"><MenuItem>Rename</MenuItem><MenuItem tone="danger">Delete</MenuItem></Menu>',
+    import: "import { ContextMenu, MenuItem } from '/design-system/composites/index.ts';",
+    code: '<ContextMenu label="Preset actions" at={{ x, y }} onClose={close}><MenuItem>Rename</MenuItem><MenuItem tone="danger">Delete</MenuItem></ContextMenu>',
     live: <Menu label="Example actions" style={still}><MenuItem>Rename</MenuItem><MenuItem tone="danger">Delete</MenuItem></Menu>,
   },
 });

@@ -27,7 +27,7 @@ const fixture = `const relayPreviewNotice = ${relayPreviewNotice.toString()};\n`
 test('preview bootstrap precedes app modules and standalone runtime retains its fallback', () => {
   const html = '<html><head><script type="module">app()</script></head></html>';
   assert.ok(previewNoticesDocument(html).indexOf('app-runtime-notice') < previewNoticesDocument(html).indexOf('app()'));
-  assert.ok(previewNoticesDocument('<main>App</main>').startsWith('<script>'));
+  assert.ok(previewNoticesDocument('<main>App</main>').startsWith('<script type="importmap">'), 'the scoped React map and the bootstrap come before the app markup');
   const nodes: any[] = [];
   const document = Object.assign(new EventTarget(), {
     createElement: () => ({ style: {}, setAttribute() {}, remove() { nodes.splice(nodes.indexOf(this), 1); } }),

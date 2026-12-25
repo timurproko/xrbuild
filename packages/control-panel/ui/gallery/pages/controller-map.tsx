@@ -1,3 +1,4 @@
+import { ControllerMap } from '/features/hands/controller-map.tsx';
 import { definePage } from '../library.ts';
 
 const frame = (state: string, height = 700) => ({ src: `/gallery/fixtures/controller-map.html?state=${state}`, height });
@@ -11,8 +12,8 @@ export default definePage({
     { label: 'Warnings', wide: true, frame: frame('warnings') },
   ],
   usage: {
-    import: "import { controllerMapHtml, mountControllerMap } from '/features/hands/controller-map.js';",
-    code: "root.innerHTML = controllerMapHtml({ bindings, actions, readOnly });\nmountControllerMap(root, { onChange });",
-    live: <p className="xrb-help">A script draws this map today; each tile shows its output.</p>,
+    import: "import { ControllerMap } from '/features/hands/controller-map.tsx';",
+    code: '<ControllerMap bindings={bindings} actions={actions} readOnly={readOnly} onChange={onChange} />',
+    live: <ControllerMap bindings={{ left: {}, right: {} }} hand="left" showHeading={false} />,
   },
 });

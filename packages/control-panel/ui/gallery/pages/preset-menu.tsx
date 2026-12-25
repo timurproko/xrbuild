@@ -1,4 +1,5 @@
-// The Run presets menu is drawn by features/shell/preset-menu.js, so each tile mounts that script and shows what it drew.
+// The Run presets menu: features/shell/preset-menu.js keeps its state and draws it with the PresetMenu components, so each
+// tile mounts that script and shows what it drew.
 import { useEffect, useRef } from 'react';
 import { mountPresetMenu } from '/features/shell/preset-menu.js';
 import { definePage } from '../library.ts';
@@ -11,7 +12,10 @@ function Presets({ selected, readOnly = false, hint }: { selected: string; readO
   useEffect(() => {
     let presets = initial(), current = selected, next = 1;
     const view = () => ({ presets, selected: current });
-    const menu = mountPresetMenu(slot.current, {
+    let menu: ReturnType<typeof mountPresetMenu> | undefined, gone = false;
+    // The script draws with flushSync, which React refuses inside its own effect, so it mounts right after the commit.
+    queueMicrotask(() => { if (!gone) menu = mount(); });
+    const mount = () => mountPresetMenu(slot.current, {
       protectedId: 'default', readOnlyIds: new Set(readOnly ? presets.map(p => p.id) : []), load: async () => view(),
       mutate: async (operation: string, args: { id: string; index: number; name: string }) => {
         if (operation === 'reorder') { const [moved] = presets.splice(presets.findIndex(p => p.id === args.id), 1); presets.splice(args.index, 0, moved!); }
@@ -23,7 +27,7 @@ function Presets({ selected, readOnly = false, hint }: { selected: string; readO
       },
       reset: async () => { presets = initial(); current = selected; },
     });
-    return () => menu.dispose();
+    return () => { gone = true; menu?.dispose(); };
   }, [selected, readOnly]);
   return <>
     <span className="row"><span className="xrb-help">Presets</span><span ref={slot} data-react-island="" /></span>

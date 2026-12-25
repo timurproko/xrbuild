@@ -2,7 +2,9 @@
 // drawn by the same ProgressStatus the job dialogs use. The modules load this file themselves because Node tests import
 // them and cannot read a .tsx file.
 import { IconButton } from '../../design-system/components/index.ts';
-import { DialogClose, DialogCornerActions, ProgressStatus } from '../../design-system/composites/index.ts';
+import { Dependencies, DialogClose, DialogCornerActions, ProgressStatus, type DependenciesProps } from '../../design-system/composites/index.ts';
+import { flushSync } from 'react-dom';
+import { createRoot } from 'react-dom/client';
 import { drawInto } from '../../shared/draw.tsx';
 
 type SetupHeaderProps = { title: string; titleId: string; message: string; messageId: string; refresh: Record<string, string>; close: Record<string, string> };
@@ -24,4 +26,10 @@ export function drawSetupHeader(slot: HTMLElement, props: SetupHeaderProps) {
 /** Session closed's header: a muted power icon, the title and the panel's address. */
 export function drawSessionClosedHeader(dialog: HTMLElement, title: string) {
   return drawInto(dialog, <ProgressStatus icon="power" muted title={title} titleAttributes={{ id: 'xrb-session-closed-title' }} message="" messageAttributes={{ id: 'xrb-session-closed-message', 'data-xrb-session-closed-message': '' }} />);
+}
+
+/** The prerequisite checklist of Desktop setup in `slot`; the returned function draws it again with the newest status. */
+export function drawDependencies(slot: HTMLElement) {
+  const root = createRoot(slot);
+  return (props: DependenciesProps) => flushSync(() => root.render(<Dependencies {...props} />));
 }

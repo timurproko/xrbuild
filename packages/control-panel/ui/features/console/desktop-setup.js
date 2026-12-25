@@ -1,36 +1,25 @@
 // Optional desktop setup, entered only by an explicit Rebuild action. No startup installers.
-const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const labels = {ready:'Ready',missing:'Missing',blocked:'Blocked',installing:'Installing', 'restart-required':'Restart required'};
 const controllers = new WeakMap();
 const installAction = step => step.state === 'missing' && ['toolchain','native-deps'].includes(step.action) ? step.action : null;
 // Fixed workflow positions: status changes must never move the row the user just installed.
 const stepPriority = step => step.id === 'native-deps' ? 0 : 1;
 const terminal = job => ['done','failed','cancelled'].includes(job?.state);
 const rowAction = step => step.id === 'native-deps' ? 'native-deps' : ['cmake','compiler','sdk'].includes(step.id) ? 'toolchain' : null;
-export function desktopChecklistHtml(status) {
+const stateOf = step => ['ready','missing','blocked','installing','restart-required'].includes(step.state) ? step.state : 'blocked';
+/**
+ * The checklist as the Dependencies component draws it: the steps in their fixed order, the compiler and SDK steps merged
+ * into one Build tools group whose diagnostics are listed once.
+ */
+export function desktopChecklistRows(status) {
   const steps = status.steps.filter(step => step.id !== 'runtime').sort((a, b) => stepPriority(a) - stepPriority(b));
   const tools = steps.filter(step => rowAction(step) === 'toolchain');
-  const stateBadge = raw => {
-    const state = Object.hasOwn(labels, raw) ? raw : 'blocked';
-    return `<span class="state ${state === 'ready' ? 'ok' : state === 'blocked' ? 'err' : 'neutral'}">${labels[state]}</span>`;
-  };
-  const installButton = (action, label = 'Install') => `<button type="button" class="xrb-setup-install" data-desktop-install="${action}" data-desktop-size-label="${esc(labels.missing)}"><span>${label}</span></button>`;
-  const check = (step, compact = false) => {
-    const state = Object.hasOwn(labels, step.state) ? step.state : 'blocked';
-    const action = compact ? null : installAction(step);
-    const label = compact ? `<span class="xrb-setup-label">${esc(step.label)}</span>` : `<strong class="xrb-setup-label">${esc(step.label)}</strong>`;
-    if (!compact) {
-      const diagnostic = ['blocked','restart-required'].includes(state) ? `<p class="xrb-help">${esc(step.detail)}</p>` : '';
-      return `<li class="xrb-setup-step xrb-setup-card" data-desktop-step="${esc(step.id)}"><header class="xrb-setup-group-header"><div class="xrb-setup-heading">${label}<div class="xrb-setup-state">${action ? installButton(action) : stateBadge(state)}</div></div>${diagnostic}</header></li>`;
-    }
-    return `<li class="xrb-setup-step" data-desktop-step="${esc(step.id)}"><div class="xrb-setup-main">${label}</div><div class="xrb-setup-state">${stateBadge(state)}</div></li>`;
-  };
-  const buildTools = () => {
-    const available = tools.some(step => installAction(step) === 'toolchain');
-    const diagnostics = [...new Set(tools.filter(step => ['blocked','restart-required'].includes(step.state)).map(step => step.detail))];
-    return `<li class="xrb-setup-group" data-desktop-group="toolchain"><section aria-labelledby="desktop-build-tools-title"><header class="xrb-setup-group-header"><div class="xrb-setup-heading"><h4 id="desktop-build-tools-title">Build tools</h4>${available ? installButton('toolchain', tools.some(step => step.state === 'ready') ? 'Repair' : 'Install') : ''}</div>${diagnostics.map(detail => `<p class="xrb-help">${esc(detail)}</p>`).join('')}</header><ul class="xrb-setup-checks">${tools.map(step => check(step, true)).join('')}</ul></section></li>`;
-  };
-  return `<ol class="xrb-setup-list">${steps.map(step => rowAction(step) === 'toolchain' ? step === tools[0] ? buildTools() : '' : check(step)).join('')}</ol>`;
+  const stepRow = step => ({ id: step.id, label: step.label, state: stateOf(step), detail: step.detail, install: installAction(step) ?? undefined });
+  return steps.flatMap(step => rowAction(step) !== 'toolchain' ? [stepRow(step)] : step !== tools[0] ? [] : [{
+    group: 'toolchain', id: 'toolchain', title: 'Build tools',
+    installLabel: tools.some(tool => installAction(tool) === 'toolchain') ? (tools.some(tool => tool.state === 'ready') ? 'Repair' : 'Install') : undefined,
+    diagnostics: [...new Set(tools.filter(tool => ['blocked','restart-required'].includes(tool.state)).map(tool => tool.detail))],
+    steps: tools.map(stepRow),
+  }]);
 }
 
 export async function desktopSetupBeforeRebuild(origin, {progress, onJob, onChecklistConfirmed, document: doc = globalThis.document, action = 'Rebuild'} = {}) {
@@ -60,7 +49,7 @@ export async function desktopSetupBeforeRebuild(origin, {progress, onJob, onChec
     if (accepted) onChecklistConfirmed?.();
     return accepted;
   };
-  const { drawSetupHeader } = await import('./status-dialogs.tsx');
+  const { drawSetupHeader, drawDependencies } = await import('./status-dialogs.tsx');
   const current = controllers.get(doc);
   if (current) return current.then(confirmed);
 
@@ -89,12 +78,9 @@ export async function desktopSetupBeforeRebuild(origin, {progress, onJob, onChec
         fail(blocked ? blocked.detail || 'Setup is blocked. Refresh to recheck.' : '');
       }
     };
+    const drawChecklist = drawDependencies(steps);
     const render = () => {
-      steps.innerHTML = desktopChecklistHtml(latest);
-      steps.querySelectorAll('[data-desktop-install]').forEach(button => {
-        button.disabled = latest.busy || working || checking;
-        button.addEventListener('click', () => void install(button.dataset.desktopInstall));
-      });
+      drawChecklist({ rows: desktopChecklistRows(latest), disabled: latest.busy || working || checking, onInstall: action => void install(action) });
       build.disabled = !latest.canBuild || working || checking;
       refresh.disabled = working || checking;
       // Icon button: the label and tooltip carry the state, the icon spins while checking.

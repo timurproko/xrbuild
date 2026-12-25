@@ -44,6 +44,8 @@ export function createPageLoading({ doc = document, delayMs = PAGE_LOADING_DELAY
     bar.className = 'xrb-status-bar'; bar.dataset.statusBarHandoff = '';
     bar.innerHTML = `<span class="xrb-status-spacer" aria-hidden="true"></span><span class="xrb-status-item xrb-status-reloading" data-status-reloading role="status"><span class="xrb-status-reloading-spinner" aria-hidden="true"></span><span>${RELOADING_LABEL}</span></span>`;
     doc.body.append(bar);
+    // The bar and its label are drawn here so they show before React loads; the Reloading component then draws the same label.
+    if (typeof view.HTMLElement === 'function' && bar instanceof view.HTMLElement) void import('./page-loading-view.tsx').then(({ drawReloadingBar }) => { if (bar.isConnected) drawReloadingBar(bar, RELOADING_LABEL); }).catch(() => {});
   }
   const dropHandoff = () => {
     doc.querySelector('[data-status-bar-handoff]')?.remove();
@@ -65,8 +67,13 @@ export function createPageLoading({ doc = document, delayMs = PAGE_LOADING_DELAY
   if (!indicator) {
     indicator = doc.createElement('div'); indicator.id = 'page-loading'; indicator.className = 'xrb-loading-card'; indicator.dataset.pageLoading = ''; indicator.hidden = true;
     indicator.setAttribute('role','status'); indicator.setAttribute('aria-label','Loading');
-    indicator.innerHTML = '<div class="xrb-progress-status"><span class="xrb-progress-spinner" aria-hidden="true"></span><div><h3>Loading</h3><p class="muted">The page will show when it is ready.</p></div></div>';
     doc.body.append(indicator);
+  }
+  // The pages carry the card's markup in their HTML so it can show before any script loads; once React is ready the Loading
+  // component draws the same content. A stand-in indicator (a Node test's) is not an element and stays as it is.
+  if (typeof view.HTMLElement === 'function' && indicator instanceof view.HTMLElement) {
+    const card = indicator;
+    void import('./page-loading-view.tsx').then(({ drawLoadingCard }) => { if (!disposed) drawLoadingCard(card); }).catch(() => {});
   }
   const reveal = () => {
     dropHandoff();
