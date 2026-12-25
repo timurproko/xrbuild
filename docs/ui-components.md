@@ -125,7 +125,7 @@ How React and the existing scripts share a page:
   keyboard focus, so `showSettings` gives it back to the same control, with a text field's caret, when the card still shows the same
   app and platform: a redraw can land between a person's click into a field and their first key.
 - Keep DOM ids, classes and data attributes. Delegated listeners in `app.js` and the design system read them.
-- Tab strips, cards, folding sections, list rows and page layouts come from `ui/design-system/components/` (`Tabs`, `Card`, `Collapsible`, `Item`, `Stack`, `Flex`, `Grid`, `Panel`, `Section`, `Header`, `Sidebar`, `Toolbar`, `ScrollArea`, `SplitPane`, `ResizablePanel`); a view keeps no copy of them. A remembered fold or tab uses `useStoredFlag` or `useStoredValue` (`ui/shared/storage.ts`), and a view that draws into a host element uses `createRootMount` (`ui/shared/mount.tsx`). The Design library shows each on its page in the Layout group.
+- Tab strips, cards, folding sections, list rows and page layouts come from `ui/design-system/components/` (`Tabs`, `Card`, `Collapsible`, `Item`, `Stack`, `Flex`, `Grid`, `Panel`, `Section`, `Header`, `Sidebar`, `Toolbar`, `ScrollArea`, `SplitPane`, `ResizablePanel`); a view keeps no copy of them. A remembered fold or tab uses `useStoredFlag` or `useStoredValue` (`ui/shared/storage.ts`), and a view that draws into a host element uses `createRootMount` (`ui/shared/mount.tsx`). The Design library shows each on its page: Tabs and Sidebar in Navigation, the rest in Layout.
 - Small controls come from the same folder too: `Toggle`, `Segmented`, `FilterChip`, `Spinner` and `BusyMark`, `Alert`, `Disclosure`, `Stat`, `CodeBlock`, `Log` and `Media`, and `Slider hue`. A view keeps no raw markup copy of them; each has its own Design library page with every variant and state.
 
 ### The Hands page
@@ -175,7 +175,7 @@ The panel has no React notification or context menu yet (`toast.js` and the cont
 
 ### Add a component
 
-1. Put the component in `ui/design-system/components/` if it is a building block (it may import only its own files, React and the two shared script modules; `test/design-system-boundary.test.ts` enforces it), or beside the view that owns it. A dialog, menu or field that several views repeat is a composite in `ui/design-system/composites/` (it may import only its own files, the primitives, React and the three shared scripts; `test/composites-boundary.test.ts` enforces it), with its states in the Composites gallery case (`ui/gallery/react-composites.tsx`).
+1. Put the component in `ui/design-system/components/` if it is a building block (it may import only its own files, React and the two shared script modules; `test/design-system-boundary.test.ts` enforces it), or beside the view that owns it. A dialog, menu or field that several views repeat is a composite in `ui/design-system/composites/` (it may import only its own files, the primitives, React and the three shared scripts; `test/composites-boundary.test.ts` enforces it), with its states on its own page under `ui/gallery/pages/`.
 2. Draw today's design-system markup and classes, not a variant. Read the enhancer that would have rewritten the markup
    (`design-system.js`) and write its result: a select is `.dropdown` with a hidden input and a button the design system's
    `drawDropdown` fills (call it from `useLayoutEffect`; give the button no React children), a number field is

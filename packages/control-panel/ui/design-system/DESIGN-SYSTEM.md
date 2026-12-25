@@ -48,7 +48,7 @@ While the console is open, the workspace has its own scrollport between the head
 
 ### Dialogs: Error
 
-Use `showErrorDialog({ title, message, details, retry?, restart? })` from `error-dialog.js` when an action has failed and the user may need its diagnostics. Keep the title and recovery summary short. The complete plain-text details go into the bounded monospace log with the standard Copy action; never repeat them in a tooltip. Close has initial focus and Escape dismisses. Optional Retry and Restart run only on an explicit press. Notices wait in order so a newer error cannot replace open diagnostics or recovery actions. Generic action errors and failed Updates use this template; the **Dialogs → Error** gallery case uses the same component with simulated data. Normal progress, successful maintenance and restart use their existing templates.
+Use `showErrorDialog({ title, message, details, retry?, restart? })` from `error-dialog.js` when an action has failed and the user may need its diagnostics. Keep the title and recovery summary short. The complete plain-text details go into the bounded monospace log with the standard Copy action; never repeat them in a tooltip. Close has initial focus and Escape dismisses. Optional Retry and Restart run only on an explicit press. Notices wait in order so a newer error cannot replace open diagnostics or recovery actions. Generic action errors and failed Updates use this template; the **Dialog** page's **Error** tile uses the same component with simulated data. Normal progress, successful maintenance and restart use their existing templates.
 
 ## Components
 
@@ -132,14 +132,14 @@ Pages may draw parts of the panel with React (see `docs/ui-components.md`, "Reac
 | `Badge` | `tone` neutral, none, ok, warn (also `busy`), err, rebuild, live, run | |
 | `Separator` | `orientation` horizontal, vertical | decorative or announced |
 | `Tooltip`, `tip` | | |
-| `Toggle` | `variant` pill (default) or plain; `compact` | checked, disabled, `busy` (spinner in place of the checkbox); `tooltip`; the label takes `className`, the checkbox the rest |
+| `Toggle` | the rounded pill; `compact` (a plain checkbox with words is `Checkbox`) | checked, disabled, `busy` (spinner in place of the checkbox); `tooltip`; the label takes `className`, the checkbox the rest |
 | `Segmented`, `SegmentedButton` | `fill` stretches the buttons | `selected` (`aria-pressed`), disabled; `label` names the group |
 | `FilterChip` | `label` or a coloured indicator; `tone` warn, error or a source's own word | `pressed`; the count keeps room for its widest digits |
 | `Spinner`, `BusyMark` | `size` md, sm; `accent` | `label` announces it as a status, otherwise it is decorative; `BusyMark` follows a busy button |
 | `Alert` | `tone` warning (default) or error | the error banner hides itself while empty |
 | `Disclosure` | | closed, `open`; `summary` is the line that opens it |
 | `Stat` | `tone` good, warn, bad; optional `icon` | draw it inside `.stats-dock` |
-| `CodeBlock` | `variant` code or log; `area` fixes a short height | `copy` adds the copy action in the corner |
+| `CodeBlock` | `variant` code or log; `area` fixes a short height beside `copy` | `copy` adds the copy action in the corner |
 | `Log`, `LogEntry` | `level` warn or err tints the line | `count` from 2 shows `×n`; `badge` names the source |
 | `Media` | | `empty` shows the no-feed words over the stage |
 | `Text`, `Help` | `variant` body, label, help, mono; `tone` default, muted, error | |
