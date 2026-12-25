@@ -2,7 +2,7 @@
 
 ### Requirement: The design system draws every repeated pattern with a React component
 
-The panel SHALL draw a toggle pill, a segmented choice, a filter chip, a spinner and its busy mark, an alert, a disclosure, a rate stat, a code block with its copy action, and a log and its entries with the design system's React components, and the Slider SHALL offer a hue variant. The design system SHALL also offer a Media component for the stage a camera feed is drawn into; the Design library draws it, and no panel view does. A view SHALL NOT keep its own markup copy of one of the first group. A component SHALL draw the ids, classes and data attributes of the markup it replaces, so the panel looks and behaves as before.
+The panel SHALL draw its toggle pills, segmented choices, filter chips, spinners, alerts, disclosures, rate stats, code blocks and logs with the design system's React components, and a view SHALL NOT keep its own markup copy. A component SHALL keep the ids, classes and data attributes of the markup it replaces.
 
 #### Scenario: Dev server toggle
 - **WHEN** the Apps workflow card shows a Dev server toggle
@@ -15,6 +15,10 @@ The panel SHALL draw a toggle pill, a segmented choice, a filter chip, a spinner
 #### Scenario: Loading spinners in dialogs
 - **WHEN** the Hands adjust, Debug overlay or Icon studio dialog is loading
 - **THEN** it shows the `Spinner` with the same class, size and place as before, announced as Loading where it was
+
+#### Scenario: Slider hue and Media stage
+- **WHEN** the Design library is opened
+- **THEN** Slider offers a hue variant and a Media component draws the stage a camera feed uses, though no panel view draws it
 
 #### Scenario: Library page for each component
 - **WHEN** the person opens the Toggle, Segmented, Filter chip, Spinner, Alert, Disclosure, Stat, Code block, Log, Media or Slider page
