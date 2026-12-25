@@ -1,19 +1,19 @@
-import { Stack } from '/design-system/components/index.ts';
+import { Help, Stack } from '/design-system/components/index.ts';
 import { definePage } from '../library.ts';
-import { TokenTable } from '../token-table.tsx';
+import { TokenTable, tokenPage } from '../token-table.tsx';
+
+const spacing = (name: string) => tokenPage(name) === 'spacing';
 
 export default definePage({
   description: 'One scale of gaps, and three named gaps for fields, stacked items and sections.',
   usedIn: 'Every page',
   variants: [
-    { label: 'Scale', wide: true, node: <TokenTable match={/^--xrb-space-\d/} /> },
-    { label: 'Field', wide: true, node: <TokenTable match={/^--xrb-space-field$/} /> },
-    { label: 'Stack', wide: true, node: <TokenTable match={/^--xrb-space-stack$/} /> },
-    { label: 'Section', wide: true, node: <TokenTable match={/^--xrb-space-section$/} /> },
+    { label: 'Scale', wide: true, node: <TokenTable match={name => spacing(name) && /^--xrb-space-\d/.test(name)} /> },
+    { label: 'Named gaps', wide: true, node: <TokenTable match={name => spacing(name) && !/^--xrb-space-\d/.test(name)} /> },
   ],
   usage: {
     import: "@import '/design-system/design-system.css';",
     code: '.group { display: grid; gap: var(--xrb-space-stack); }',
-    live: <Stack><span className="xrb-help">First</span><span className="xrb-help">Second</span></Stack>,
+    live: <Stack><Help>First</Help><Help>Second</Help></Stack>,
   },
 });

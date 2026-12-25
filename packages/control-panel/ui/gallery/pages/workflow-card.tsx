@@ -1,3 +1,4 @@
+import { Text } from '/design-system/components/index.ts';
 import { definePage } from '../library.ts';
 
 const frame = (state: string, height = 300) => ({ src: `/gallery/fixtures/workflow-card.html?state=${state}`, height });
@@ -19,6 +20,6 @@ export default definePage({
   usage: {
     import: "import { showWorkflowCard } from '/features/apps/workflow-card.tsx';",
     code: 'showWorkflowCard(host, model); // model: surface, tabs, platform, toggles, build, action, lock',
-    live: <p className="xrb-help">The tiles above are drawn by this call with sample data.</p>,
+    live: <Text variant="help" as="p">The tiles above are drawn by this call with sample data.</Text>,
   },
 });

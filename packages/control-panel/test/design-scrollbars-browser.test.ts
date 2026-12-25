@@ -43,6 +43,8 @@ test('Apps and Design Main use the same layout templates, card rhythm and docume
       assert.ok(await evaluate(`(()=>{const s=getComputedStyle(document.documentElement),minimum=parseFloat(s.getPropertyValue('--sidebar-compact-w'))+parseFloat(s.getPropertyValue('--xrb-workspace-detail-min'))+parseFloat(s.getPropertyValue('--xrb-workspace-gap'))+2*parseFloat(s.getPropertyValue('--xrb-workspace-inline'));return document.documentElement.scrollWidth<=Math.max(innerWidth,minimum)+1&&(innerWidth>=minimum||document.documentElement.scrollWidth>=minimum)})()`),'narrow pages honor the shared side-by-side minimum without extra overflow');
     }
     await send('Emulation.setDeviceMetricsOverride', { width: 1500, height: 2000, deviceScaleFactor: 1, mobile: false });
+    await evaluate(`document.querySelector('#design-nav [data-section="Samples"]').click()`);
+    await until(`!!document.querySelector('#design-nav [data-page="dependencies"]')`);
     await evaluate(`document.querySelector('#design-nav [data-page="dependencies"]').click()`);
     await until(`document.querySelector('iframe[data-fixture="install-dependencies"]')?.contentDocument?.documentElement?.dataset.fixtureReady==='true'`);
     assert.equal(await evaluate(`document.querySelector('iframe[data-fixture="install-dependencies"]').getAttribute('sandbox')`), 'allow-scripts allow-same-origin');

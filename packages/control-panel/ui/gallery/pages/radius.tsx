@@ -1,20 +1,15 @@
 import { definePage } from '../library.ts';
+import { TokenTable, tokenPage } from '../token-table.tsx';
 
-const box = (name: string) => <div className="design-swatch-box" style={{ borderRadius: `var(--xrb-radius-${name})` }}><code>--xrb-radius-{name}</code></div>;
+const radius = <TokenTable match={name => tokenPage(name) === 'radius'} />;
 
 export default definePage({
   description: 'Corner rounding, from small controls to cards and pills.',
   usedIn: 'Every page',
-  variants: [
-    { label: 'XS', node: box('xs') },
-    { label: 'SM', node: box('sm') },
-    { label: 'MD', node: box('md') },
-    { label: 'LG', node: box('lg') },
-    { label: 'Pill', node: box('pill') },
-  ],
+  variants: [{ label: 'Scale', wide: true, node: radius }],
   usage: {
     import: "@import '/design-system/design-system.css';",
     code: '.chip { border-radius: var(--xrb-radius-pill); }',
-    live: box('lg'),
+    live: <TokenTable match={name => name === '--xrb-radius-lg'} />,
   },
 });

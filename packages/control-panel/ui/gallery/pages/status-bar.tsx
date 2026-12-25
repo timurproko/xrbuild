@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { drawStatusBar, type ConsoleTabView, type StatusBarModel } from '/features/console/status-bar.tsx';
+import { Text } from '/design-system/components/index.ts';
 import { definePage } from '../library.ts';
 
 const item = (id: string, label: string, over: object = {}) => ({ id, label, inMenu: id === 'restart', hidden: true, needed: false, disabled: false, tooltip: '', ariaLabel: label, ...over });
@@ -53,6 +54,6 @@ export default definePage({
   usage: {
     import: "import { mountStatusBar } from '/features/console/status-bar.js';",
     code: "const bar = mountStatusBar(document, { origin, actions: { rebuild } });\nbar.set('rebuild', { needed: true, reason: 'Host sources changed' });",
-    live: <p className="xrb-help">The bar at the bottom of this page is the real one.</p>,
+    live: <Text variant="help" as="p">The bar at the bottom of this page is the real one.</Text>,
   },
 });

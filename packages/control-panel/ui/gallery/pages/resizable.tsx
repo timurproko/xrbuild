@@ -21,7 +21,7 @@ export default definePage({
     { label: 'Keyboard', wide: true, node: <Sample id="design-resizable-keys" keys /> },
   ],
   usage: {
-    import: "import { ResizablePanel } from '/design-system/components/index.ts';",
+    import: "import { ResizablePanel, ResizeHandle } from '/design-system/components/index.ts';",
     code: '<ResizablePanel edge="top" handle={{ label: "Resize the panel" }}>…</ResizablePanel>',
     live: <Sample id="design-resizable-usage" />,
   },

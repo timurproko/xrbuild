@@ -1,3 +1,4 @@
+import { Text } from '/design-system/components/index.ts';
 import { definePage } from '../library.ts';
 
 const settings = (state: string, height: number) => ({ src: `/gallery/fixtures/publisher.html?state=${state}`, height });
@@ -20,6 +21,6 @@ export default definePage({
   usage: {
     import: "import { PublisherAccess } from '/features/plugins/publisher-access.tsx';",
     code: '<PublisherAccess status={status} busy={null} />',
-    live: <p className="xrb-help">The Settings tiles draw the Settings page with the Azure plugin's own fields; the Publish tiles draw the app card. Nothing is sent.</p>,
+    live: <Text variant="help" as="p">The Settings tiles draw the Settings page with the Azure plugin's own fields; the Publish tiles draw the app card. Nothing is sent.</Text>,
   },
 });

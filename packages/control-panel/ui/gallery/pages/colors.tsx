@@ -1,17 +1,22 @@
 import { definePage } from '../library.ts';
-import { TOKEN_PATTERNS, TokenTable } from '../token-table.tsx';
+import { TokenTable, tokenPage } from '../token-table.tsx';
+
+// The Colors page lists every colour token once: each tile takes its kind, and Other takes the colours no kind names.
+const KINDS: [string, RegExp][] = [
+  ['Palette', /^--xrb-(palette-|alpha-|white$|black$|gradient-)/],
+  ['Surfaces', /^--xrb-surface-/],
+  ['Text', /^--xrb-text-/],
+  ['Status', /^--xrb-(success|warning|error|info|rebuild|test)/],
+  ['Labels', /^--xrb-label-/],
+  ['Aliases', /^--(?!xrb-)/],
+];
+const kindOf = (name: string) => KINDS.find(([, pattern]) => pattern.test(name))?.[0] ?? 'Other';
+const kind = (label: string) => ({ label, wide: true, node: <TokenTable match={(name, value) => tokenPage(name, value) === 'colors' && kindOf(name) === label} /> });
 
 export default definePage({
   description: 'The palette and the colors every surface, text and status takes from it, in both themes.',
   usedIn: 'Every page',
-  variants: [
-    { label: 'Palette', wide: true, node: <TokenTable match={TOKEN_PATTERNS.palette} /> },
-    { label: 'Surfaces', wide: true, node: <TokenTable match={/^--xrb-surface-/} /> },
-    { label: 'Text', wide: true, node: <TokenTable match={/^--xrb-text-/} /> },
-    { label: 'Status', wide: true, node: <TokenTable match={/^--xrb-(success|warning|error|info|rebuild|test)/} /> },
-    { label: 'Labels', wide: true, node: <TokenTable match={/^--xrb-label-/} /> },
-    { label: 'Aliases', wide: true, node: <TokenTable match={/^--(bg|surface|surface-2|fg|muted|line|accent|ok|warn|err|c-[a-z0-9-]+)$/} /> },
-  ],
+  variants: [...KINDS.map(([label]) => kind(label)), kind('Other')],
   usage: {
     import: "@import '/design-system/design-system.css';",
     code: '.note { color: var(--xrb-text-secondary); background: var(--xrb-surface-subtle); }',

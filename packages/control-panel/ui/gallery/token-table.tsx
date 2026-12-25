@@ -29,23 +29,26 @@ function declaredTokens(): Map<string, Declared> {
   return declared;
 }
 
-/** The tiers the stylesheet is organised in; a token no pattern names is a component or layout token. */
-const TIERS = {
-  palette: /^--xrb-(palette-|alpha-|white$|black$|gradient-)/,
-  scales: /^--xrb-(space-\d|font-|line-height-|radius-|opacity-|duration-|ease-|z-|shadow-(thumb|popover|overlay|drawer|inset|pressed|hairline)$)/,
-  semantic: /^--xrb-(surface-|text-|border-|interactive|focus-|selection-|success|warning|error|info|rebuild|test|chart-|switch-|label-|disabled-|space-(field|stack|section)|shadow-(selected|ring|thumb-hover|focus-offset|chosen|halo-|drop-))/,
-  aliases: /^--(bg|surface|surface-2|log-bg|fg|muted|on-accent|line|field-hover-line|accent|accent-soft|scrim|switch-thumb|ok|ok-soft|warn|warn-soft|err|err-soft|update|update-soft|rebuild|rebuild-soft|test|test-soft|chart-violet|c-[a-z0-9-]+|font-sans|font-mono)$/,
-};
-export const tier = {
-  primitive: (name: string) => TIERS.palette.test(name) || TIERS.scales.test(name),
-  semantic: (name: string) => TIERS.semantic.test(name) && !TIERS.palette.test(name) && !TIERS.scales.test(name),
-  aliases: (name: string) => TIERS.aliases.test(name),
-  component: (name: string) => !Object.values(TIERS).some(pattern => pattern.test(name)),
-};
-export const TOKEN_PATTERNS = TIERS;
-
 const resolve = (name: string) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 const looksColor = (value: string) => /^(#|rgb|hsl|color-mix|linear-gradient)/.test(value);
+
+export type TokenPage = 'colors' | 'typography' | 'spacing' | 'radius' | 'shadows' | 'motion' | 'sizes';
+const BY_NAME: [TokenPage, RegExp][] = [
+  ['spacing', /^--xrb-space-/],
+  ['typography', /^--(xrb-)?(font-|line-height-)/],
+  ['radius', /^--xrb-radius-/],
+  ['shadows', /^--xrb-shadow-/],
+  ['motion', /^--xrb-(duration-|ease-)/],
+  ['sizes', /^--xrb-(z|opacity)-/],
+];
+
+/**
+ * The one Tokens page that lists a token: by its name for the scales, then colours by the value in use, and Sizes for the
+ * rest (component sizes, layers and opacities). Every token the stylesheet declares lands on exactly one page.
+ */
+export function tokenPage(name: string, value = resolve(name)): TokenPage {
+  return BY_NAME.find(([, pattern]) => pattern.test(name))?.[0] ?? (looksColor(value) ? 'colors' : 'sizes');
+}
 
 /** A small picture of what the token's value draws, or nothing for a value with no look. */
 function Sample({ name, value }: { name: string; value: string }) {
@@ -60,8 +63,8 @@ function Sample({ name, value }: { name: string; value: string }) {
   return null;
 }
 
-/** The tokens whose name matches, as a table of name, light value, dark value and value in use. Redraws when the theme changes. */
-export function TokenTable({ match }: { match: RegExp | ((name: string) => boolean) }) {
+/** The tokens that match, as a table of name, light value, dark value and value in use. Redraws when the theme changes. */
+export function TokenTable({ match }: { match: RegExp | ((name: string, value: string) => boolean) }) {
   const declared = useMemo(declaredTokens, []);
   const [, redraw] = useState(0);
   useEffect(() => {
@@ -73,14 +76,14 @@ export function TokenTable({ match }: { match: RegExp | ((name: string) => boole
     return () => { observer.disconnect(); media.removeEventListener('change', again); };
   }, []);
   const test = typeof match === 'function' ? match : (name: string) => match.test(name);
-  const names = [...declared.keys()].filter(test).sort();
+  const names = [...declared.keys()].filter(name => test(name, resolve(name))).sort();
   return (
     <div className="design-token-grid">
       {['Token', 'Light', 'Dark', 'In use'].map(label => <span key={label} className="design-token-head">{label}</span>)}
       {names.map(name => {
         const entry = declared.get(name)!, value = resolve(name);
         return (
-          <div key={name} className="design-token-row">
+          <div key={name} className="design-token-row" data-token={name}>
             <code className="design-token-name">{name}</code>
             <code className="design-token-map">{entry.light ?? ''}</code>
             <code className="design-token-map">{entry.dark ?? 'same'}</code>

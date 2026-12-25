@@ -1,3 +1,4 @@
+import { Text } from '/design-system/components/index.ts';
 import { definePage } from '../library.ts';
 
 const frame = (state: string, height = 312) => ({ src: `/gallery/fixtures/plugin-card.html?state=${state}`, height });
@@ -15,6 +16,6 @@ export default definePage({
   usage: {
     import: "import { PluginSettingsSection } from '/features/plugins/plugin-settings.tsx';",
     code: '<PluginSettingsSection plugin={plugin} ctx={ctx} onConfigSubmit={save} />',
-    live: <p className="xrb-help">Each tile is the Settings page's own view and stylesheet with a sample plugin, as the page shows it with that plugin's filter.</p>,
+    live: <Text variant="help" as="p">Each tile is the Settings page's own view and stylesheet with a sample plugin, as the page shows it with that plugin's filter.</Text>,
   },
 });

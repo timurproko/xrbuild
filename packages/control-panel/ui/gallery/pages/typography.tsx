@@ -1,5 +1,6 @@
 import { Help, Text } from '/design-system/components/index.ts';
 import { definePage } from '../library.ts';
+import { TokenTable, tokenPage } from '../token-table.tsx';
 
 export default definePage({
   description: 'Headings and the text roles a page reads in: body, muted, label, help, error and code.',
@@ -12,6 +13,7 @@ export default definePage({
     { label: 'Help', node: <Text variant="help">Field help and guidance.</Text> },
     { label: 'Error', node: <Text variant="help" tone="error">A value needs attention.</Text> },
     { label: 'Mono', node: <Text variant="mono">projects/example</Text> },
+    { label: 'Tokens', wide: true, node: <TokenTable match={name => tokenPage(name) === 'typography'} /> },
   ],
   usage: {
     import: "import { Text, Help } from '/design-system/components/index.ts';",

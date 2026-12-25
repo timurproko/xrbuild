@@ -16,7 +16,7 @@ export default definePage({
     { label: 'Separator', node: sample('Separator', <><MenuItem>First action</MenuItem><hr role="separator" /><MenuItem>Second action</MenuItem></>) },
   ],
   usage: {
-    import: "import { Menu, MenuItem } from '/design-system/composites/index.ts';",
+    import: "import { Menu, MenuItem, MenuLink } from '/design-system/composites/index.ts';",
     code: '<Menu label="Actions" onClose={close}><MenuItem onClick={rename}>Rename</MenuItem><MenuItem tone="danger">Delete</MenuItem></Menu>',
     live: sample('Actions', <><MenuItem>Rename</MenuItem><MenuItem tone="danger">Delete</MenuItem></>),
   },
