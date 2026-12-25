@@ -276,14 +276,31 @@ export class JobRunner extends EventEmitter {
   /** How long a packager's per-entry lines may go without one being kept; and the clock it is measured by (tests). */
   lineQuietMs = JOB_LINE_QUIET_MS;
   now: () => number = () => Date.now();
+  private changes = 0;
+  /** Each job's `changes` count at its latest change or line (see changedSince). */
+  private readonly changedAt = new WeakMap<Job, number>();
 
   constructor(keep = 30) {
     super();
     this.keep = keep;
+    // Registered before any other listener, so a job's count has moved before anyone is told of the change.
+    const changed = (job: Job) => { this.changedAt.set(job, ++this.changes); };
+    this.on('change', changed);
+    this.on('line', changed);
   }
 
   list(): Job[] {
     return this.jobs.map((j) => ({ ...j, lines: j.lines.slice(-200) }));
+  }
+
+  /** Moves with every change and line of any job; a list read now is at this revision. */
+  get revision(): number {
+    return this.changes;
+  }
+
+  /** The jobs that changed or wrote a line after `revision`, whole: every line they hold. */
+  changedSince(revision: number): Job[] {
+    return this.jobs.filter(j => (this.changedAt.get(j) ?? 0) > revision).map(j => ({ ...j, lines: [...j.lines] }));
   }
 
   /** The latest attempt survives history retention and Clear, without retaining its logs or results. */
