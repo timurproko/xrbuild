@@ -45,6 +45,6 @@ for (const [name, variant] of [['Off', BUILTIN_VARIANTS[1]], ['Smoothing', varia
 test('Smoothing draws a still fingertip on the rig recording within a quarter of the no-layer path jitter', () => {
   const off = fingerFrameMetrics(replayVariant(recording, BUILTIN_VARIANTS[1], 30)).jitterMm.mean!;
   const smoothing = fingerFrameMetrics(replayVariant(recording, variants[0], 30)).jitterMm.mean!;
-  // 0.265 against 0.221 mm with the rest damping; 0.496 against 0.221 mm (2.2 times) before it.
+  // 0.260 against 0.221 mm (1.18 times) with the rest damping; 2.2 times before it.
   assert.ok(smoothing <= off * 1.25, `Smoothing ${smoothing} mm against no-layer ${off} mm`);
 });
