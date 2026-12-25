@@ -5,8 +5,8 @@ A panel page reads its jobs with `/api/jobs` and opens its event stream afterwar
 ## What changes
 
 - The job list carries the jobs revision it was read at; the revision moves with every job change and line.
-- Panel pages hand that revision back when they open their event stream, and the console's own stream opens once its jobs read has answered.
-- When the stream connects, the panel sends that page each job that changed since the revision, whole with every line it holds, as a `job` event; the page takes its lines in place of the ones it held.
+- Panel pages hand that revision back when they open their event stream; a page whose stream opens before its jobs read has answered hands back an empty one.
+- When the stream connects, the panel sends that page each job that changed since the revision, whole with every line it holds, as a `job` event; for an empty revision it sends every job as the job list holds it. The page takes those lines in place of the ones it held.
 
 ## Capabilities
 

@@ -5619,3 +5619,9 @@ A panel page SHALL show each job's lines, stage and state as they stand, even wh
 - **GIVEN** no job changed or wrote a line since a page's jobs read
 - **WHEN** the page opens its event stream naming that read
 - **THEN** the panel sends it no job event on connect
+
+#### Scenario: A page's stream connects before its jobs read answers
+
+- **GIVEN** a package build runs and has written lines
+- **WHEN** a page opens its event stream before its jobs read has answered, naming no read
+- **THEN** the panel sends it every job on connect, each with the lines the jobs read lists

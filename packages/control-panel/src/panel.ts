@@ -2440,20 +2440,23 @@ ${slug}`)?.catalog ?? null;
   }
 
   /**
-   * Names the job list served now; it moves with every job change and line, and with the panel instance. A page opens
-   * its event stream after its jobs read, and a dropped stream reconnects later still, so a job can change or write a
-   * line that reaches no page: the page hands back the revision its jobs were read at (see the `events` route).
+   * Names the job list served now; it moves with every job change and line, and with the panel instance. A page can
+   * open its event stream after its jobs read, and a dropped stream reconnects later still, so a job can change or write
+   * a line that reaches no page: the page hands back the revision its jobs were read at (see the `events` route).
    */
   get jobsRevision(): string {
     return `${this.instanceId}:${this.jobs.revision}`;
   }
 
-  /** The jobs, whole, that changed after the job list a page read at `seen` (a jobsRevision). */
+  /**
+   * The jobs a page connecting now has not seen. `seen` is the jobsRevision of its job list: those that changed since,
+   * whole. Empty (its jobs read has not answered: the read and the stream race) or another instance's (a restart): every
+   * job, as the jobs read lists it, since none of them is known to be on the page.
+   */
   missedJobs(seen: string): Job[] {
     const prefix = `${this.instanceId}:`;
     const revision = seen.startsWith(prefix) ? Number(seen.slice(prefix.length)) : NaN;
-    // A revision from another panel instance (a restart) names none of these jobs: every one is news to that page.
-    return this.jobs.changedSince(Number.isSafeInteger(revision) ? revision : -1);
+    return Number.isSafeInteger(revision) ? this.jobs.changedSince(revision) : this.jobs.list();
   }
 
   /**

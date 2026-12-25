@@ -1,6 +1,7 @@
 // A page reads its jobs and opens its event stream later, and a dropped stream reconnects later still: a job line or
 // change sent in between reached no page. The page names the revision of its jobs read when it connects, and the panel
-// sends that stream each job that changed since, whole; a page whose jobs did not change gets nothing extra.
+// sends that stream each job that changed since, whole; a page whose jobs did not change gets nothing extra. A page's
+// stream can also open before its jobs read answers: it names no read, and gets every job as the read lists it.
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -10,7 +11,7 @@ import { freePort } from '../src/host-runner.ts';
 import type { JobContext } from '../src/jobs.ts';
 import { createServer } from '../src/server.ts';
 
-test('a connecting event stream gets each job changed since the jobs read it names, with its lines, and nothing more', { timeout: 30000 }, async t => {
+test('a connecting event stream gets each job changed since the jobs read it names, or every job when it names none, with its lines', { timeout: 30000 }, async t => {
   const root = await temporaryDirectory(t, { prefix: 'job-events-connect' }), repo = path.join(root, 'core'), workspace = path.join(root, 'workspace');
   await fs.mkdir(repo); await fs.mkdir(workspace);
   const port = await freePort(), server = createServer({ repo, workspace, port });
@@ -50,5 +51,7 @@ test('a connecting event stream gets each job changed since the jobs read it nam
     ]);
 
     assert.deepEqual(await onConnect((await readJobs()).revision), [], 'no job changed since this read');
+    assert.deepEqual((await onConnect('')).map(event => [event.type, event.data.id, event.data.state, event.data.lines.length]),
+      [['job', job.id, 'running', 4]], 'a stream that names no read gets every job with its lines');
   } finally { finish(); }
 });

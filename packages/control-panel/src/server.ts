@@ -910,7 +910,7 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
       const seen = url.searchParams.get('publicationStatus'), seenJobs = url.searchParams.get('jobs');
       hub.attach(res, [
         ...seen !== null && seen !== panel.publicationStatusRevision ? [{ type: 'publication-status', data: {} }] : [],
-        // A missed job comes whole, with its lines, which take the place of the ones the page holds.
+        // A missed job comes with its lines, which take the place of the ones the page holds.
         ...seenJobs !== null ? panel.missedJobs(seenJobs).map(job => ({ type: 'job', data: job })) : [],
       ]);
       hub.send('run', panel.runner.state());

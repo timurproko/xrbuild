@@ -30,7 +30,8 @@ function connect() {
   // a line in between, reach this page on connect.
   const url = new URL('/api/events', location.origin);
   if (state.publicationStatusRevision) url.searchParams.set('publicationStatus', state.publicationStatusRevision);
-  if (activity.jobsRevision) url.searchParams.set('jobs', activity.jobsRevision);
+  // A failed jobs read leaves no revision: the panel then sends every job.
+  url.searchParams.set('jobs', activity.jobsRevision ?? '');
   const es = panelEvents = new EventSource(url);
   addEventListener('pagehide', () => es.close(), { once: true });
   // The console listens first, so the jobs store and run log are current when this page's handlers run.

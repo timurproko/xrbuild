@@ -392,7 +392,7 @@ export function mountConsole(doc = document, { barView = null, origin = location
   /** Repaints Jobs (and the job lines in Logs) on the next frame; job output arrives many times a second. */
   function jobsChanged() { if (!jobsFrame) jobsFrame = win.requestAnimationFrame(() => { jobsFrame = 0; renderJobs(); renderLogs(); }); }
   let maintenance = null, clearGeneration = 0;
-  /** The jobs revision of the last jobs read: the panel sends a connecting stream each job that changed since. */
+  /** The jobs revision of the last jobs read, null before it answers (see missedJobs in the panel). */
   let jobsRevision = null;
   const rememberMaintenance = summary => { maintenance = newerMaintenance(maintenance, summary); };
   async function clearJobs() {
@@ -549,7 +549,7 @@ export function mountConsole(doc = document, { barView = null, origin = location
     on('job', (j) => {
       if (isMaintenanceAttempt(j)) rememberMaintenance({ id: j.id, kind: j.kind, state: j.state });
       const prev = jobs.get(j.id);
-      // A job the panel sends whole as the stream connects (it changed since the jobs read) brings every line it holds.
+      // A job the panel sends as the stream connects (one this page has not seen) brings its lines; a live one has none.
       jobs.set(j.id, { ...j, lines: Array.isArray(j.lines) ? j.lines : prev?.lines ?? [] });
       if (j.state === 'failed' && prev?.state !== 'failed') alertError();
       for (const fn of jobListeners) fn(j, prev);
@@ -589,7 +589,9 @@ export function mountConsole(doc = document, { barView = null, origin = location
     if (!events) return;
     own?.close();
     const url = new URL('/api/events', origin);
-    if (jobsRevision) url.searchParams.set('jobs', jobsRevision);
+    // Before the jobs read answers, an empty revision: the stream opens without waiting for the read, so the panel
+    // cannot know which of the two it served first and sends every job.
+    url.searchParams.set('jobs', jobsRevision ?? '');
     own = new win.EventSource(url);
     useEvents(own);
     own.onerror = () => { /* EventSource reconnects by itself */ };
@@ -597,10 +599,9 @@ export function mountConsole(doc = document, { barView = null, origin = location
   win.addEventListener('pagehide', () => { if (own) { own.close(); } });
   win.addEventListener('pageshow', (event) => { if (event.persisted && own) connect(); });
   // The stream also waits for a page loaded out of sight to be shown, so a prerendered page holds no connection.
-  // What was sent while it waited is read again, as after a restart. It waits for the jobs read as well: connected
-  // before that read answers, it could not name the read's revision, and a job change between the two would be lost.
+  // What was sent while it waited is read again, as after a restart.
   const loadedHidden = !!doc.prerendering;
-  void Promise.all([pageReady.then(() => whenShown(doc)), jobsReady.catch(() => {})]).then(() => {
+  void pageReady.then(() => whenShown(doc)).then(() => {
     if (disposed) return;
     connect();
     // After the first reads settle: a read-again beside them would add the server's run log to the page twice.

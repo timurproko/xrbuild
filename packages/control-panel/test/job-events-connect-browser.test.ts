@@ -15,7 +15,7 @@ import { BROWSER_STARTUP_MS } from './browser-launch.ts';
 
 test('the package dialog shows a line, stage and end its job sent before the Apps page opened or reopened its event stream', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
   const repo = path.resolve(import.meta.dirname, '../../..');
-  const workspace = await temporaryDirectory(t, { prefix: 'job-events-connect-browser' });
+  const workspace = await temporaryDirectory(t, { prefix: 'job-events-browser' });
   const project = path.join(workspace, 'projects/Apps/progress');
   await fs.mkdir(path.join(project, 'dist'), { recursive: true });
   await fs.writeFile(path.join(project, 'app.json'), JSON.stringify({ name: 'Progress', kind: 'app', entry: 'dist', display: 'desktop', inputs: [] }));
