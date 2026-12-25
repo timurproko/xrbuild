@@ -11,7 +11,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { platformSlotsFor } from '../ui/shared/models/platform-order.js';
-import { ARCHIVE, discoverProjects, liveFolderRefusal, liveId, moveProject, MoveRefused, PROJECTS, removeIfEmpty, replaceFile, retryHeldRename, sectionFolders, sectionNameProblem, UNSORTED, type Project } from './projects.ts';
+import { ARCHIVE, discoverProjects, heldByAnotherProgram, liveFolderRefusal, liveId, moveProject, MoveRefused, PROJECTS, removeIfEmpty, replaceFile, retryHeldRename, sectionFolders, sectionNameProblem, UNSORTED, type Project } from './projects.ts';
 
 export const LAYOUT_FILE = 'xrb-panel.json';
 
@@ -230,7 +230,13 @@ async function applyLayoutUnlocked(ws: string, l: Layout, live: Project[], recyc
     const dst = path.join(ws, PROJECTS, s.name.trim());
     const caseOnly = from.toLowerCase() === s.name.trim().toLowerCase();
     if (!existsSync(src) || (!caseOnly && existsSync(dst))) continue;
-    await retryHeldRename(src, dst);
+    try { await retryHeldRename(src, dst); }
+    catch (error) {
+      // Still held after the bounded retry, such as by a terminal, editor or dev server open in the folder; the folder
+      // is left where it was and the layout is not saved.
+      if (!heldByAnotherProgram(error)) throw error;
+      throw new MoveRefused(`Another program is using the ${from} section folder (a dev server, terminal or editor). Close it and try again.`);
+    }
     renamed = true;
   }
   if (renamed) live = [...await discoverProjects(ws), ...live.filter(p => p.origin === 'bundled')];
