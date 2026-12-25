@@ -3,7 +3,7 @@ import path from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {createHash} from 'node:crypto';
 import {contextPaths,inside,plain,read,relative} from './ownership.mjs';
-import {ANDROID_SDK,GRADLE,JDK,LIBRARY,installedAndroidSdk,installedGradle,installedJdk} from './install.mjs';
+import {ANDROID_SDK,GRADLE,JDK,LIBRARY,PLATFORM_TOOLS,installedAndroidSdk,installedGradle,installedJdk,installedPlatformTools} from './install.mjs';
 const digest=b=>createHash('sha256').update(b).digest('hex'),loaded=new Map();
 /**
  * Every library file's identity (size, change time, file id): cheap to read, and any edit, replacement or addition
@@ -60,5 +60,7 @@ export async function toolchainSteps(context){
  const gradle={id:'gradle',label:'Gradle',installable:sdkInstallable,...(sdkInstallable?{termsUrl:GRADLE.license}:{}),detail:jdkReady?`Gradle ${GRADLE.version}, about ${Math.round(GRADLE.size/1048576)} MB`:'Install Java JDK first'};
  const toolsReady=ready.jdk&&ready['android-sdk']&&ready.gradle,libraryInstallable=process.platform==='win32'&&toolsReady;
  const libraryStep={id:'library',label:'Packaging library',installable:libraryInstallable,...(libraryInstallable?{termsUrl:LIBRARY.license}:{}),detail:toolsReady?`Bubblewrap core ${LIBRARY.version} and offline caches for published apps, about ${Math.round(LIBRARY.installedSize/1048576)} MB plus build dependencies`:'Install Java JDK, Android SDK and Gradle first'};
- return[jdk,sdk,gradle,libraryStep].map(step=>({...step,state:ready[step.id]?'ready':'missing'}));
+ const platformTools={id:'platform-tools',label:'Android platform-tools (adb)',installable:process.platform==='win32',termsUrl:PLATFORM_TOOLS.license,detail:`Platform-Tools ${PLATFORM_TOOLS.version}, about ${Math.round(PLATFORM_TOOLS.size/1048576)} MB; runs apps on a Quest over USB or Wi-Fi without publishing`};
+ ready['platform-tools']=!!await installedPlatformTools(context);
+ return[jdk,sdk,gradle,libraryStep,platformTools].map(step=>({...step,state:ready[step.id]?'ready':'missing'}));
 }

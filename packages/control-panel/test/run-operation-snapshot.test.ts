@@ -83,7 +83,8 @@ test('each platform admits its own values and writes nothing', async t => {
   assert.deepEqual(view.choice, { kind: 'custom' }); assert.deepEqual((await f.capture('browser-preview', view.receipt)).selection.inputs, []);
   await assert.rejects(f.capture('native-run', view.receipt), status(409, /Browser/));
   await f.choose('headset'); before = await f.bytes(); view = await f.view();
-  await assert.rejects(f.capture('browser-preview', view.receipt), status(409, /headset/));
+  await assert.rejects(f.capture('browser-preview', view.receipt), status(409, /Run platform is Headset/));
+  assert.equal((await f.capture('headset-run', view.receipt)).platform, 'headset');
   const published = await f.capture('publish', view.receipt);
   assert.equal(published.target, 'webxr:headset'); assert.equal(published.hands, undefined); assert.deepEqual(published.references, {});
   assert.deepEqual(projectRunOperation((await f.sources.app()).project.manifest!, published).headset, { hands: true, controllers: false });

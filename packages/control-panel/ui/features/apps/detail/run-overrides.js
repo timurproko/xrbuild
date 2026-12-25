@@ -10,6 +10,7 @@ import { runGroupValues } from '../../../shared/models/run-settings-state.js';
 import { liveEdits, runOverrideSeq, runRenderWrites, hydratingRuns, platformFlow, chipFitting, chipChanges } from '../detail.js';
 import { selected } from './project-basics.js';
 import { presentProject, runPin } from './surface.js';
+import { headsetConnection } from '../headset-link.ts';
 
 /**
  * Run and Run with dev server. While this project runs, the button that started it turns into
@@ -184,14 +185,13 @@ export function lockSavedSettingsWhileRunning(p) {
 export async function startProjectRun(p) {
   await platformFlow.settled(p.id);
   const { platform } = await runSettings.ensure(p.id);
-  if (platform === 'headset') throw new Error('Running on a headset is not supported yet. Build a package instead.');
   // The Run tab's own platform and values, whichever tab this is started from.
   const run = presentProject(p.served ?? p, 'display'), flat = flatMode(run);
   const mode = p.canDev && (!p.entryExists || devMode(run)) ? 'dev' : 'built';
-  if (platform === 'browser') {
+  if (platform === 'browser' || platform === 'headset') {
     const token = crypto.randomUUID();
     return startManagedRun(p, mode, flat, async () => {
-      const started = await withRunReceipt(p.id, (receipt) => api('POST', `${projectUrl(p.id)}/preview`, { receipt, mode, token }));
+      const started = await withRunReceipt(p.id, (receipt) => api('POST', `${projectUrl(p.id)}/${platform === 'headset' ? 'headset-run' : 'preview'}`, { receipt, mode, token, ...(platform === 'headset' ? { connection: headsetConnection() } : {}) }));
       sessionStorage.setItem(previewTokenKey(p), token);
       return started;
     });

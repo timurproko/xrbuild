@@ -35,7 +35,7 @@ test('the page registry resolves the server-served owners, never another schema,
   assert.equal(runView(pageRunRegistry(null), { manifest: HEADSET }), null);
   assert.deepEqual(pageRunRegistry(null).reservedMarkers, ['headset']);
   assert.deepEqual(runPreferenceNames(BUILTIN_RUN_DECLARATIONS.desktop), ['fullscreen', 'flat', 'dev']);
-  assert.deepEqual(runPreferenceNames(HEADSET_DECLARATION), []);
+  assert.deepEqual(runPreferenceNames(HEADSET_DECLARATION), ['dev']);
 });
 
 test('Desktop Run fields: Display, Input, Fullscreen and Camera Projection with their DOM names; Dev server only on the Platform row; Sync render with tracking in Render', () => {
@@ -96,6 +96,7 @@ test('Headset fields come from its declaration in its own namespace: Input and C
     ['inputs', 'dropdowns', ['hand', 'controller'], false, { name: 'headsetInputs', attributes: {} }],
     ['handRay', 'switches', false, false, { labelId: 'settings-headset-hand-ray-label', id: 'act-headset-handRay', attributes: { 'data-headset-input': 'handRay' } }],
     ['controllerModels', 'dropdowns', 'realistic', true, { name: 'headsetControllerModels', attributes: {} }],
+    ['dev', 'platform-row', false, true, { id: 'act-dev', attributes: {} }],
   ]);
   assert.deepEqual(names({ ...HEADSET, headset: { hands: false } }, true), [
     ['inputs', 'dropdowns', ['controller'], false, { name: 'headsetDialogInputs', attributes: {} }],

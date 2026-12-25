@@ -6,6 +6,7 @@ import { runGroupValues, runFieldValues } from '../../../shared/models/run-setti
 import { projectUrl, state, $ } from '../core.js';
 import { loadProjects, allProjects } from '../loading.js';
 import { GOVERNOR_TUNING, governorTuningPosition } from '../../../shared/models/frame-governor-tuning.js';
+import { withShownPublication } from '../../../shared/models/settings-save-state.js';
 import { selectPlatform } from '../../../shared/models/platform-choice.js';
 import { versionFieldProblem } from '../../../shared/models/package-version.js';
 import { publishedVersions } from '../menus.js';
@@ -173,7 +174,8 @@ export async function saveSettings(p, form, changedName, field = null) {
   }
   const editingPublication = changedName?.startsWith('publication.');
   // Taken before the page shows the edit: what is written is what changed since then.
-  const written = savedManifest({ ...p, manifest: previousManifest }, m);
+  const savedChanges = savedManifest({ ...p, manifest: previousManifest }, m);
+  const written = changedName?.startsWith('publication.') ? withShownPublication(savedChanges, m.publication) : savedChanges;
   const switchingPublisher = changedName === 'publication.publisher' && m.publication?.publisher !== previousManifest.publication?.publisher;
   const destination = switchingPublisher ? p.publicationDestinations?.[m.publication.publisher] : null;
   const publicationSave = editingPublication ? {

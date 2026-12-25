@@ -151,6 +151,30 @@ test('a route move retires the old route and associations follow active ownershi
   assert.deepEqual(links, []);
 });
 
+test('a workspace without the package associations the site serves is not live, and says so as an assetlinks difference', async (t) => {
+  const f = await fixture(t);
+  const publication = { id: id('1'), slug: 'first-app' };
+  const fingerprint = Array(32).fill('AB').join(':');
+  await fs.writeFile(f.associationsFile, JSON.stringify({ version: 1, records: [{ publicationId: publication.id, packageId: 'com.example.first', fingerprints: [fingerprint] }] }));
+  await f.plugin.publish({ app: f.app, publication, log });
+  assert.equal((await f.plugin.status(publication)).state, 'published');
+  await fs.writeFile(f.associationsFile, JSON.stringify({ version: 1, records: [] }));
+  const status = await f.plugin.status(publication);
+  assert.equal(status.state, 'failed');
+  assert.match(status.error, /assetlinks\.json differs/);
+  assert.doesNotMatch(status.error, /different version/);
+});
+
+test('identities lists the id and route of every published app and writes nothing', async (t) => {
+  const f = await fixture(t);
+  const root = { id: id('1'), slug: '' }, kit = { id: id('2'), slug: 'ui-kit' };
+  await f.plugin.publish({ app: f.app, publication: kit, log });
+  await f.plugin.publish({ app: f.app, publication: root, log });
+  const head = git(f.root, '--git-dir', f.remote, 'rev-parse', 'apps');
+  assert.deepEqual((await f.plugin.identities()).sort((a, b) => a.slug.localeCompare(b.slug)), [root, kit]);
+  assert.equal(git(f.root, '--git-dir', f.remote, 'rev-parse', 'apps'), head);
+});
+
 test('existing public associations are not silently overwritten', async (t) => {
   const f = await fixture(t);
   const publication = { id: id('1'), slug: 'first-app' };
