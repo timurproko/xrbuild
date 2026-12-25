@@ -55,7 +55,8 @@ import { temporaryDirectory } from '@xr-build/test-runner/temp';
 // plugin-manager.ts (advanced-settings-list) also sets that flag from a manifest's top-level advancedSettings list, with
 // the same effect. Setting values, build inputs and commands are unchanged.
 // plugin-manager.ts (panel UI layers) imports the shortcut check from its new folder (ui/shared). Only the import path changes, so built output cannot differ and the recipe stays 1.
-const RECORDED = { recipe: 1, files: '36daabb3d00db8f6c5c2a934d4fcf7434bd996d5f8818d20afc2eff1299d7962' };
+// plugin-manager.ts (agents plugin) reads an optional glyphDetail flag from a plugin manifest for the plugin icon's tint. It only adds a manifest field a plugin may set; no component build reads it, so built output cannot differ and the recipe stays 1.
+const RECORDED = { recipe: 1, files: '838ebce6659efbfc4cd82c1c15a9435609744c6568cbd50bf95444f721237073' };
 
 async function recipeFilesHash(repo: string): Promise<string> {
   const hash = createHash('sha256').update('component-recipe-files\0');

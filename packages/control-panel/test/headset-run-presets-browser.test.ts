@@ -133,7 +133,7 @@ test('Headset Run configures shared presets, Build starts with Runtime and heads
     assert.equal((await platformGeometry()).height, 36, 'Build retains the ordinary segmented height too');
     await until(`document.querySelector('.settings-section-tabs [role="tab"]')?.dataset.tab==='general'`);
     assert.deepEqual(await evaluate(`[...document.querySelectorAll('.settings-section-tabs [role="tab"]')].map(e=>[e.dataset.tab, e.textContent.trim()])`),
-      [['general', 'Display'], ['controllers', 'Controllers']]);
+      [['general', 'Display'], ['controllers', 'Controllers'], ['ai', 'AI']]);
     assert.equal(await evaluate(`!!document.querySelector('#act-embed')`), true);
     assert.equal(await evaluate(`!!document.querySelector('#settings [data-headset-input],#settings [name="headsetControllerModels"],#settings [name="headsetInputs"]')`), false, 'Build\'s own card has no loose headset controls');
     assert.equal(await evaluate(`!!document.querySelector('#component-settings [name="headsetInputs"]')`), true, 'Runtime shows them on Build too');
