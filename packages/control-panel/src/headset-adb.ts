@@ -1,6 +1,7 @@
 // Runs an app on a Meta Quest through adb: finds the one authorized Quest on a USB cable or ADB over Wi-Fi, carries the
-// panel's ports to it with `adb reverse`, and opens Quest Browser on the app straight into XR. The adb is the pinned
-// platform-tools of Headset setup; no adb found on PATH or installed with another tool is ever used.
+// panel's ports to it with `adb reverse`, and opens Quest Browser on the app straight into XR. The adb is one Headset setup
+// installed (its platform-tools step, else its Android SDK's platform-tools); no adb found on PATH or installed with another
+// tool is ever used.
 import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -17,8 +18,14 @@ export type AdbRun = (args: string[], options?: { timeoutMs?: number }) => Promi
 
 export interface AdbDevice { serial: string; state: string; model: string; product: string; transport: 'usb' | 'wifi' }
 export interface Quest { serial: string; name: string; transport: 'usb' | 'wifi' }
-/** What the Run tab shows: the Quest (or none) and, when Run cannot start, why. */
-export interface HeadsetStatus { tools: boolean; quest: { name: string; transport: 'usb' | 'wifi' } | null; reason: string | null }
+/**
+ * What the Run tab shows: the Quest (or none) and, when Run cannot start, why. `problem` marks a reason to fix before any
+ * Quest can be found or used (no adb, adb failing, USB debugging not allowed, several Quests), which the Run tab shows in
+ * the open; a Quest that is simply not plugged in is not one.
+ */
+export interface HeadsetStatus { tools: boolean; quest: { name: string; transport: 'usb' | 'wifi' } | null; reason: string | null; problem: boolean; setup?: HeadsetToolsSetup }
+/** Headset setup's platform-tools step, offered on the Run tab while no adb is installed and the step can install here. */
+export interface HeadsetToolsSetup { label: string; detail?: string; termsUrl?: string }
 
 const WIFI_SERIAL = /^\d{1,3}(?:\.\d{1,3}){3}:\d+$/;
 // Codenames of the Quest line, for a headset whose model field is not in the usual `Quest_3` form.
@@ -39,19 +46,24 @@ const isQuest = (device: AdbDevice) => /^Quest/i.test(device.model) || QUEST_PRO
 /** `Quest_3` is shown as `Meta Quest 3`. */
 export const questName = (device: AdbDevice) => `Meta ${(/^Quest/i.test(device.model) ? device.model : 'Quest').replaceAll('_', ' ')}`;
 
-const NO_TOOLS = 'Install Android platform-tools in Headset setup (Build tab) to run on a headset';
+const NO_TOOLS = 'XR Build finds a Quest with its own adb, which is not installed yet: on the Build tab, press Setup and install Android platform-tools (adb)';
 const PLUG_IN = 'Plug in the Quest with a USB cable and turn on Developer Mode';
 const WIFI_FIRST = 'Plug in the Quest with a USB cable once to turn on ADB over Wi-Fi';
 
-/** The platform-tools folder Headset setup installed, as it recorded it in the plugin's config; null until installed. */
+/**
+ * The adb Headset setup installed, as it recorded it in the plugin's config: its platform-tools step's, else the one in
+ * the platform-tools of its Android SDK step (installed for Build); null until either is installed.
+ */
 export async function pinnedAdb(workspace: string): Promise<string | null> {
-  try {
-    const record = JSON.parse(await fs.readFile(path.join(workspace, 'config', 'plugins', 'platform-headset', 'installed.json'), 'utf8'));
-    const folder = record?.platformTools?.path;
-    if (typeof folder !== 'string' || !path.isAbsolute(folder)) return null;
+  let record: { platformTools?: { path?: unknown }; androidSdk?: { path?: unknown } } | null;
+  try { record = JSON.parse(await fs.readFile(path.join(workspace, 'config', 'plugins', 'platform-headset', 'installed.json'), 'utf8')); } catch { return null; }
+  const sdk = record?.androidSdk?.path;
+  for (const folder of [record?.platformTools?.path, typeof sdk === 'string' ? path.join(sdk, 'platform-tools') : null]) {
+    if (typeof folder !== 'string' || !path.isAbsolute(folder)) continue;
     const exe = path.join(folder, process.platform === 'win32' ? 'adb.exe' : 'adb');
-    return await fs.stat(exe).then(stat => stat.isFile(), () => false) ? exe : null;
-  } catch { return null; }
+    if (await fs.stat(exe).then(stat => stat.isFile(), () => false)) return exe;
+  }
+  return null;
 }
 
 export function execAdb(exe: string): AdbRun {
@@ -70,7 +82,7 @@ const said = (result: AdbResult) => (result.stderr || result.stdout).trim().spli
 export class HeadsetError extends Error {}
 
 export interface HeadsetLinkOptions {
-  /** The pinned adb, or null while Headset setup has not installed it. */
+  /** The adb Headset setup installed, or null while it has installed none. */
   run: AdbRun | null;
   /** The Wi-Fi address of the Quest from its last Wi-Fi setup, kept on this PC. */
   wifi: { read(): Promise<string | null>; write(address: string): Promise<void> };
@@ -88,7 +100,8 @@ export class HeadsetLink {
   private async devices(): Promise<AdbDevice[]> {
     const result = await this.run(['devices', '-l']);
     if (result.code !== 0) throw new HeadsetError(`adb could not list devices: ${said(result)}`);
-    return parseDevices(result.stdout).filter(isQuest);
+    // adb learns a device's model only once the device allows USB debugging, so a Quest still asking lists none.
+    return parseDevices(result.stdout).filter(device => isQuest(device) || device.state !== 'device');
   }
   /** Reconnects the saved Wi-Fi address; a Quest that is off or on another network is simply not listed afterwards. */
   private async reconnect(): Promise<void> {
@@ -98,7 +111,7 @@ export class HeadsetLink {
 
   /** The one Quest the chosen connection can use, with the reason it cannot be used when there is none. */
   async status(connection: HeadsetConnection): Promise<HeadsetStatus> {
-    if (!this.o.run) return { tools: false, quest: null, reason: NO_TOOLS };
+    if (!this.o.run) return { tools: false, quest: null, reason: NO_TOOLS, problem: true };
     let quests: AdbDevice[];
     try {
       quests = await this.devices();
@@ -106,16 +119,16 @@ export class HeadsetLink {
         await this.reconnect();
         quests = await this.devices();
       }
-    } catch (error) { return { tools: true, quest: null, reason: (error as Error).message }; }
+    } catch (error) { return { tools: true, quest: null, reason: (error as Error).message, problem: true }; }
     const usable = quests.filter(device => device.state === 'device');
     const wanted = connection === 'wifi' ? usable.filter(device => device.transport === 'wifi') : usable.filter(device => device.transport === 'usb');
     // Wi-Fi is switched on through the cable once, so a Quest on the cable is already good enough to run.
     const candidates = wanted.length || connection === 'cable' ? wanted : usable.filter(device => device.transport === 'usb');
-    if (candidates.length > 1) return { tools: true, quest: null, reason: 'More than one Quest is connected; unplug the ones you do not want to run on' };
-    if (candidates.length === 1) return { tools: true, quest: { name: questName(candidates[0]), transport: candidates[0].transport }, reason: null };
+    if (candidates.length > 1) return { tools: true, quest: null, reason: 'More than one Quest is connected; unplug the ones you do not want to run on', problem: true };
+    if (candidates.length === 1) return { tools: true, quest: { name: questName(candidates[0]), transport: candidates[0].transport }, reason: null, problem: false };
     const blocked = quests.find(device => device.state !== 'device');
-    if (blocked) return { tools: true, quest: null, reason: `Put the headset on and allow USB debugging (it shows ${blocked.state})` };
-    return { tools: true, quest: null, reason: connection === 'wifi' ? WIFI_FIRST : PLUG_IN };
+    if (blocked) return { tools: true, quest: null, reason: `Put the headset on and allow USB debugging (it shows ${blocked.state})`, problem: true };
+    return { tools: true, quest: null, reason: connection === 'wifi' ? WIFI_FIRST : PLUG_IN, problem: false };
   }
 
   /**

@@ -500,10 +500,13 @@ dialog.ask .log { max-height: 200px; }
 
 /* These rules name the Settings and Apps pages' own classes. */
 .empty-note.app-error { color: var(--ds-error); background: var(--ds-error-subtle); border-color: var(--ds-error); }
-/* Headset Run: the Quest's name and the Cable / Wi-Fi switch follow the Headset tab on its line. */
+/* Headset Run: the Quest's name and the Cable / Wi-Fi switch follow the Headset tab on its line; what blocks finding a
+   Quest shows under that line, a missing adb as a prerequisite laid out like a publisher's (Install, the chip, its reason). */
 .platform-line { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ds-space-field); min-width: 0; }
 .headset-status { color: var(--fg-3); white-space: nowrap; padding: 0 var(--ds-space-field); }
 .headset-status[data-connected] { color: var(--fg-1); }
+.headset-problem { margin-top: var(--ds-space-8); }
+.headset-prerequisite { display: grid; gap: var(--ds-space-4); min-width: 0; }
 
 /* ---- Settings > Agents: Key storage and provider cards, shaped like a Hands layer card. */
 .agents-section { display: grid; gap: var(--ds-space-stack); min-width: 0; }
