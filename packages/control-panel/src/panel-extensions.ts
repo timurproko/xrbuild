@@ -13,6 +13,7 @@ import type { RawHandPublicationsV1 } from './raw-hand-publications.ts';
 import type { DeliveredAppInputV1 } from './delivered-app-input.ts';
 import type { RecordedInputV1 } from '@app/runtime/recorded-input';
 import type { InputActivityV1 } from './recorded-input.ts';
+import { AGENTS_PLUGIN_ID, type AgentsServiceV1 } from './agents-contract.ts';
 export interface PanelExtensionCapabilityScope { readonly owner: string; readonly workspace: string; readonly signal: AbortSignal }
 export type PanelExtensionCapabilities = Readonly<Record<string, unknown> & { deliveredAppInputV1?: DeliveredAppInputV1; inputCaptureTargetsV1?: InputCaptureTargetsV1; rawHandPublicationsV1?: RawHandPublicationsV1; recordedInputV1?: RecordedInputV1; inputActivityV1?: InputActivityV1 }>;
 
@@ -33,7 +34,11 @@ export interface PanelExtensionInstance {
   request(action: string, method: string, body: unknown): unknown | Promise<unknown>;
   busy?(): boolean;
   close?(): unknown;
+  /** The agents contract's in-process service, offered by the Agents plugin only. */
+  agents?: AgentsServiceV1;
 }
+const validAgents = (value: unknown): value is AgentsServiceV1 => !!value && typeof value === 'object' && (value as AgentsServiceV1).version === 1
+  && ['availability', 'chat', 'image'].every(name => typeof (value as Record<string, unknown>)[name] === 'function');
 interface Loaded { identity: string; key: string; root: string; instance: PanelExtensionInstance; abort: AbortController; activity: object; descriptor: { key: string; entry: string; styles: string[]; api: string; version: number } }
 const EXPORT = 'panel-extension';
 const deadline = async (work: unknown, ms: number) => {
@@ -72,6 +77,11 @@ export class PanelExtensions {
   constructor(core: string, workspace: string, capabilities: (scope: PanelExtensionCapabilityScope) => PanelExtensionCapabilities = () => ({})) { this.core = core; this.workspace = workspace; this.capabilities = capabilities; }
   /** The browser files of every loaded extension, as paths on disk: part of what a page runs, though they are not in ui/. */
   browserFiles(): string[] { return [...this.loaded.values()].flatMap(e => e.instance.browser.files.map(file => path.join(e.root, file))); }
+  /** The agents service of the loaded Agents plugin, or null while it is disabled, unavailable or offers none. */
+  agents(): AgentsServiceV1 | null {
+    for (const entry of this.loaded.values()) if (entry.key.slice(entry.key.indexOf(':') + 1) === AGENTS_PLUGIN_ID && validAgents(entry.instance.agents)) return entry.instance.agents;
+    return null;
+  }
   get busy() { return this.pending.size > 0 || [...this.loaded.values()].some(e => e.instance.busy?.()); }
   activities(): object[] { return [...this.pending, ...[...this.loaded.values()].filter(e => e.instance.busy?.()).map(e => e.activity)]; }
   private cleanup(instance?: PanelExtensionInstance): Promise<void> {

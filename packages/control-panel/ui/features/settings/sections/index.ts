@@ -5,3 +5,4 @@ import './hands.tsx';
 import './debug.tsx';
 import './render.tsx';
 import './controllers.tsx';
+import './ai.tsx';

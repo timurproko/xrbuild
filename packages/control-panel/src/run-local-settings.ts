@@ -7,6 +7,7 @@ import { isRunPlatform } from './portable-run-plugins.ts';
 import { portableRunCompanion, type PortableRunAppScope, type PortableRunCompanionFile } from './portable-run-store.ts';
 import type { RunPlatform } from './portable-run-values.ts';
 import type { Manifest } from './projects.ts';
+import { APP_AI_COMPANION } from './app-ai-settings.ts';
 
 export interface ActiveRunSlot { platform: RunPlatform; revision: string }
 /** What an app without a saved slot runs as, with the manifest values that decided it. */
@@ -34,7 +35,7 @@ const LOCAL = {
   },
 } satisfies PortableRunCompanionFile;
 /** Every document this module keeps beside an app's working copy, for a reset after its folder was replaced. */
-export const RUN_LOCAL_COMPANIONS: readonly PortableRunCompanionFile[] = [SLOT, LOCAL];
+export const RUN_LOCAL_COMPANIONS: readonly PortableRunCompanionFile[] = [SLOT, LOCAL, APP_AI_COMPANION];
 /** Until a slot is saved, its revision also covers the seed: a changed default makes the earlier view stale. */
 const unsaved = (revision: string, seed: RunSlotSeed) => createHash('sha256').update(JSON.stringify(['run-slot-seed/v1', revision, seed.input, seed.platform])).digest('hex');
 async function currentSlot(workspace: string, app: PortableRunAppScope, seed: RunSlotSeed) {

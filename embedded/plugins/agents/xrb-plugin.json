@@ -1,0 +1,10 @@
+{
+  "title": "Agents",
+  "type": "plugin",
+  "version": "0.1.0",
+  "description": "Brings AI into XR Build: add your own provider keys, choose models, and let apps run from XR Build ask them.",
+  "glyph": "🤖",
+  "glyphDetail": true,
+  "enabledByDefault": true,
+  "exports": { "panel-extension": "./server.mjs" }
+}

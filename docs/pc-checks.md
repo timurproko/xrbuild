@@ -31,6 +31,9 @@ opens Explorer with the log selected. Send the log anyway: it keeps everything u
 | 9 | `cameraview` | Runs the app with the camera view off for 60 s, then restarts it with the camera view on for 60 s, while you move a hand. For each it gives page fps, hand tracking fps and each camera's frames a second, then whether tracking fps with the view on stays within 5% of off and each camera gives about 60 frames a second in both | 4 min | `pc-check-cameraview-<time>.txt` |
 | 10 | `present` | Runs the app twice with **Sync render with tracking** off, each time for 60 s with the hand timeline while you move a hand: first with the host's present option off, then on. Prints the present call, present to sync, draw to paint, sample to sync, page fps, tracking fps and the share of presents made while an earlier picture was still unshown (queued ahead) and the count of display refreshes that repeated a picture for both, then a verdict | 4 min | the log and two `…-hand-timeline.json` files (`-off-`, `-on-`) |
 | 11 | `headset` | Runs the app on a Meta Quest over the USB cable for 20 s from its last build, asks you to unplug the cable, then switches to ADB over Wi-Fi by itself and runs it again for 20 s. Put the headset on: the app should open in XR both times. The log holds both runs, the Quest the panel found and the panel's launch lines. Needs Headset setup's Android platform-tools and Developer Mode on the Quest; an app whose Run platform is not Headset is switched to it and put back when the check ends. |
+| 12 | `shake` | Runs the app five times for 60 s each with the hand timeline while you move a hand, changing no saved setting: with no correction layer and **Sync render with tracking** off, with no layer and Sync on at Render 45, Tracking 60 and Rate step 10, and with the Smoothing layer alone at Prediction 0%, 50% and 100% with Sync off. One table gives every variant in a column: the hand tracker's wrist jitter by speed (bins 0 to 0.05, 0.05 to 0.15, 0.15 to 0.3, 0.3 to 0.5, 0.5 to 0.8 and over 0.8 m/s), the drawn wrist's jitter moving and still, wrist steps, lag, how old the pose a draw used was at the sample and at the display target, refreshes that repeated a picture, page and tracking fps, the tracker's pass times and hands lost. It prints no verdict: the log informs the Sync render default and Smoothing's default Prediction | 8 min | the log and five `…-hand-timeline.json` files (`-no-layer-`, `-sync-on-`, `-smoothing-0-`, `-smoothing-50-`, `-smoothing-100-`) |
+
+The `shake` check sets the layers and Sync render's values for one run each: Sync render through the launch, its values and the skeleton layers through the settings the panel keeps for the running app, which the panel drops when the run ends and never saves. Smoothing runs alone at the Prediction named, its other settings at their defaults, and every other layer is off. A readings column reads the 50 s after the first 10 s of its run. Jitter is the root mean square distance of a wrist from the quadratic through the 7 around it, in mm, by the speed of that quadratic. Pose age is the sample's or the display target's time minus the capture time of the newest pose the page had admitted of the drawn hand. Hands lost counts as the page's Hand drops reading does ([Debug](debug.md#hand-to-display-and-hand-drops)): a hand missing from tracker results that kept arriving, back within 400 ms, is a drop; back after more, a lost hand.
 
 The script leaves saved settings as it found them. It closes any app XR Build is running, starts the app with its saved
 Run settings for Desktop, and switches **Sync render with tracking**, **Eye width**, **Scene detail**, the camera view
@@ -62,7 +65,7 @@ Once the app runs, a check waits for its hand tracking to run before it records,
 tracker reports meanwhile. The first start on TensorRT after an update builds the hand models for 1.5 to 4 minutes:
 the check waits up to 6 minutes and keeps the app open, since closing it would throw that build away. When hand
 tracking needs setup or fails, the check stops and gives the tracker's reason. The hand timeline of `delay`, `sync`,
-`scene`, `cameraview` and `present` count their 60 seconds from the app's start, so when hand tracking ran 15 s or more after the start, the
+`scene`, `cameraview`, `present` and `shake` count their 60 seconds from the app's start, so when hand tracking ran 15 s or more after the start, the
 check restarts the app once and records from the new start.
 
 The hand timeline summary of `delay` and `sync` ends with the `wrist steps` line. It compares the wrist the page drew
@@ -71,6 +74,8 @@ around it), over the frames where the hand moves faster than 0.3 m/s: `uneven` i
 half or over one and a half times the tracker's, `step error` their root mean square difference and `lag` how far the
 drawn wrist trails the tracker's along the hand's path. A host built before the timeline recorded wrists gives a line
 saying to use **Update**, then **Rebuild**; a run that drew no hand gives a line saying so.
+
+Every hand timeline summary also has a `wrist jitter by speed` line above `wrist steps`: the root mean square distance of the hand tracker's wrist from the quadratic through the 7 poses around it, in mm with the number of wrists, for each speed bin of the `shake` check.
 
 Options, typed after the number or after `pc-checks.cmd`:
 

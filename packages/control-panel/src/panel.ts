@@ -108,6 +108,7 @@ import { discoverPublishers, discoverPublishersWithCatalog, readSetupStatus, nor
 import { appVersionDocument, compareVersions as compareReleaseVersions, highestVersion, publicationCard, publicationIdentity, receiptMatchesOutput, suggestedVersion, verifyBuildReceipt, versionProblem, writeBuildReceipt, type PublicationConfig } from './publication.ts';
 import { listMonitors } from './monitors.ts';
 import { RunSettings } from './run-settings-api.ts';
+import { AppAi } from './app-ai.ts';
 import { launchPreviewBrowser } from './preview-browser.ts';
 import type { MonitorPlacement } from './run-local-bindings.ts';
 import type { PortableRunValuesByPlatform } from './portable-run-values.ts';
@@ -586,6 +587,7 @@ export class Panel {
   monitors: typeof listMonitors = listMonitors;
   /** Every app's Run settings, and the one admission of Run, Publish, Build and Export. */
   readonly runSettings: RunSettings;
+  readonly appAi: AppAi;
   /** Device-free transport injection for native control/ack fixtures. */
   nativeHandSocket: typeof WebSocket = WebSocket;
   private liveHands: LiveHands | null = null;
@@ -618,7 +620,9 @@ export class Panel {
     this.hub = hub;
     this.runSettings = new RunSettings({ core: repo, workspace, projects, hub, running: id => this.runner.busy && this.runner.projectId === id, machine: {
       owners: () => this.runRegistry(), hands: () => discoverHandProviders(this.repo, this.workspace, this.nativeProviders), displays: () => this.runDisplays(),
-      monitors: () => this.monitors(), debug: () => this.debugTools.operationState() } });
+      monitors: () => this.monitors(), debug: () => this.debugTools.operationState() },
+      aiAvailability: () => this.extensions.agents()?.availability() ?? null });
+    this.appAi = new AppAi({ agents: () => this.extensions.agents(), settings: id => this.runSettings.appAiSettings(id) });
     this.activity = new ActivityLog(entry => hub.send('activity', entry));
     // Core and plugin code raise toasts on every open page through this one path.
     setPanelNotifier(toast => this.hub.send('toast', toast));
@@ -683,6 +687,8 @@ export class Panel {
     });
     this.jobs.on('line', (j: Job, text: string) => hub.send('job-line', { id: j.id, text }));
     this.runner.on('state', (s) => {
+      // A call still in flight belongs to the run that made it.
+      if (s.phase === 'idle') this.appAi.abort();
       if (s.phase === 'idle') { this.endRun(); void this.stopMesh().catch(() => { this.meshStatus = 'Skeleton fallback: mesh child cleanup failed'; }); }
       this.syncNativeHandObserver(s);
       if (s.phase === 'idle') { void this.remoteUpdates.checkWhenStarted(); this.startQueuedUpdate(); }
@@ -2270,7 +2276,7 @@ export class Panel {
         settingsDescription: meta.settingsDescription ?? '',
         version: meta.version ?? null,
         enabled: selected && pluginEnabled(plugin, prefs), icon: await pluginIcon(plugin.workspaceRoot, plugin.id).catch(() => null) ? `/api/plugins/manage/${encodeURIComponent(id)}/icon` : null,
-        glyph: meta.glyph ?? null,
+        glyph: meta.glyph ?? null, glyphDetail: meta.glyphDetail === true,
         problem, providers: presentedProviders,
         debugTopics: meta.debugTopics, warnings: meta.debugWarnings ?? [],
         packager: isPackager, built: !native.length || native.every((p) => p.built && !p.outdated),
@@ -4709,6 +4715,7 @@ ${target.identity.slug}`;
 
   beginDisposal(): void {
     this.disposing = true;
+    this.appAi.close();
   }
 
   async dispose(): Promise<void> {

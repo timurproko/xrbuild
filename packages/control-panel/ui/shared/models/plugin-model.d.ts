@@ -10,6 +10,7 @@ export function pluginBuildProblem(p: Plugin): string | null;
 export function debugShortcutField(plugin: Plugin, setting: PluginSetting): boolean;
 export function configGroupFields(plugin: Plugin, group: string): PluginSetting[];
 export function shownConfigFields(plugin: Plugin): PluginSetting[];
+export function isAgentsPlugin(plugin: Plugin): boolean;
 export function hasPluginSettings(plugin: Plugin): boolean;
 export function configFormId(plugin: Plugin, group: string): string;
 export function configDisabled(plugin: Plugin): boolean;

@@ -1,3 +1,4 @@
+import { whenShown } from '../../shared/prerender.js';
 import { handsActivity } from './hands-activity.js';
 import { IDLE_RATE, headerRateText } from '../apps/header-rates.js';
 import { isPanelUnavailable } from '../shell/navigation.js';
@@ -135,6 +136,7 @@ export function mountHandsLiveControls({ session, view, load, provider = documen
     finally { polling = false; }
   };
   const timer = setInterval(() => { if (session.active) render(); else void poll(); }, 1000);
-  render(); void poll();
+  // A page loaded out of sight asks the session routes (which register this page as a Hands page) once shown.
+  render(); void whenShown().then(poll);
   return { update, dispose() { closed = true; generation++; clearInterval(timer); closeToast('hands-start-blocked'); unsubscribe(); provider.removeEventListener('change', changed); button.removeEventListener('click', click); pause.removeEventListener('click', togglePause); animation.removeEventListener('change', animationChanged); provider.removeEventListener('change', showAnimation); root.remove(); } };
 }

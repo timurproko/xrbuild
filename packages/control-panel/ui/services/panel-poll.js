@@ -1,13 +1,19 @@
 // Neutral contribution polling: no requests during explicit closure, quiet transport backoff,
 // and one report of a persistent operation error until a successful read resets it.
 import { isPanelUnavailable } from '../shared/panel-availability.js';
+import { whenShown } from '../shared/prerender.js';
 
 export function pollPanel(win, { read, signal, isClosed, onError, interval = 750, maxDelay = 10000 }) {
   if (typeof read !== 'function') throw new TypeError('Panel poll requires a read function');
   interval = Math.max(100, Math.min(60000, Number(interval) || 750));
   maxDelay = Math.max(interval, Math.min(60000, Number(maxDelay) || 10000));
   let stopped = false, timer = null, delay = interval, lastError = null;
-  const schedule = wait => { if (!stopped && !signal.aborted) timer = win.setTimeout(tick, wait); };
+  // A page loaded out of sight reads once and then repeats only after it is shown.
+  const schedule = wait => {
+    if (stopped || signal.aborted) return;
+    if (!win.document?.prerendering) { timer = win.setTimeout(tick, wait); return; }
+    void whenShown(win.document).then(() => { if (!stopped && !signal.aborted) timer = win.setTimeout(tick, wait); });
+  };
   async function tick() {
     if (stopped || signal.aborted) return;
     if (isClosed()) { schedule(interval); return; }
