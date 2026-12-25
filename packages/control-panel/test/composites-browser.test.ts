@@ -21,7 +21,7 @@ async function panelUrl(t: TestContext) {
 }
 
 type Browser = Parameters<Parameters<typeof withBrowser>[0]>[0];
-const open = ({ navigate }: Browser, base: string, state: string) => navigate(`${base}/design-system/react-composites.html?state=${state}`, "document.documentElement.dataset.fixtureReady === 'true'");
+const open = ({ navigate }: Browser, base: string, state: string) => navigate(`${base}/gallery/react-composites.html?state=${state}`, "document.documentElement.dataset.fixtureReady === 'true'");
 
 test('every composites gallery state draws without an error', { skip, timeout: 120000 }, async t => {
   const base = await panelUrl(t);

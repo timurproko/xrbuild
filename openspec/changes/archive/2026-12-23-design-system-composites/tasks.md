@@ -10,4 +10,4 @@
 
 - [x] 2.1 Add the composites gallery case with every state.
 - [x] 2.2 Add the composites boundary test and a browser test for the gallery states, the On/Off switch, the button order and the dialog close buttons.
-- [x] 2.3 Update `docs/ui-components.md` and `ui/DESIGN-SYSTEM.md`.
+- [x] 2.3 Update `docs/ui-components.md` and `ui/design-system/DESIGN-SYSTEM.md`.

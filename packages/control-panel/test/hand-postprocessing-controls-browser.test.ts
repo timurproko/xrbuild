@@ -23,7 +23,7 @@ test('post-processing declared controls, paired numeric layout and preset reset 
     assert.equal(await evaluate(`root.querySelectorAll('[data-mesh-gear],[role="menu"]').length`), 0, 'reset lives in the shared Hands presets menu');
     await evaluate(`component.applyPreset(component.presetDefaults())`);
     assert.equal(await evaluate(`root.querySelector('[data-mesh-field="detail"]').value`), '0.6');
-    assert.equal(await evaluate(`root.querySelector('[data-mesh-selector]').value`), 'workspace:example/surface');
+    assert.equal(await evaluate(`component.listing().selected`), 'workspace:example/surface');
   });
 });
 
@@ -41,7 +41,7 @@ test('arbitrary declaration defaults, any-step values, escaped metadata and pass
     assert.equal(await evaluate('root.hidden'), true);
     assert.equal(await evaluate('requests.length'), 0);
     await evaluate(`component.refresh({...snapshot,choice:{...snapshot.choice,selected:{owner:'workspace:missing',id:'gone'}}},{discard:true})`);
-    assert.equal(await evaluate(`root.querySelector('[data-mesh-selector]').value`), 'workspace:missing/gone');
+    assert.equal(await evaluate(`component.listing().selected`), 'workspace:missing/gone');
     assert.equal(await evaluate('root.hidden'), false);
     assert.deepEqual(await evaluate(`component.presetDefaults()`), { settings: {} }, 'a missing layer has no declared defaults to apply');
     await evaluate(`const second=document.createElement('div');document.body.append(second);window.secondComponent=mountMesh(second,options)`);
@@ -63,7 +63,7 @@ test('a missing prerequisite shows Prerequisite and leaves only Install and the 
     assert.deepEqual(await state(), { badge: 'Prerequisite', install: 'Install', installEnabled: true, enabled: ['mode'] }, 'the device-like setting can still switch back');
     await remount(`available:false,needsSetup:true,setupNeeded:null`);
     assert.deepEqual(await state(), { badge: 'Prerequisite', install: 'Install', installEnabled: true, enabled: [] });
-    await evaluate(`window.saveGate=()=>new Promise(r=>window.openSave=r);root.querySelector('[data-mesh-selector]').value='';root.querySelector('[data-mesh-selector]').dispatchEvent(new Event('change',{bubbles:true}));root.querySelector('[data-mesh-selector]').value=plugin.owner+'/'+plugin.id;root.querySelector('[data-mesh-selector]').dispatchEvent(new Event('change',{bubbles:true}))`);
+    await evaluate(`window.saveGate=()=>new Promise(r=>window.openSave=r);component.choose('');component.choose(plugin.owner+'/'+plugin.id)`);
     assert.equal((await state() as { badge: string }).badge, 'Prerequisite', 'the badge shows with Install while the layer choice saves');
     await evaluate(`window.saveGate=null;window.openSave?.()`);
     await remount(`setupNeeded:null`);

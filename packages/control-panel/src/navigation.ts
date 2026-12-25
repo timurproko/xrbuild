@@ -1,7 +1,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { resolvePluginCatalog, type PluginCatalog } from './extension-catalog.ts';
-import { isRetiredHandsTool } from '../ui/hands-routes.js';
+import { isRetiredHandsTool } from '../ui/services/hands-routes.js';
 
 export const TOOLS_FILE = 'xrb-tools.json';
 const ID = /^[a-z][a-z0-9-]{0,47}$/;

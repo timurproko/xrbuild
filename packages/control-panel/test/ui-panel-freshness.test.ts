@@ -2,14 +2,14 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { test } from 'node:test';
-import { restartReason, visibleMaintenance } from '../ui/status-bar.js';
+import { restartReason, visibleMaintenance } from '../ui/features/console/status-bar.js';
 import { appCode } from './app-source.ts';
 const ui = path.resolve(import.meta.dirname, '..', 'ui');
 
 test('panel freshness selects Restart alone while outdated, then lets the next needed action appear', async () => {
   const app = await appCode();
-  const index = await fs.readFile(path.join(ui, 'index.html'), 'utf8');
-  const navigation = await fs.readFile(path.join(ui, 'navigation.js'), 'utf8');
+  const index = await fs.readFile(path.join(ui, 'pages/index.html'), 'utf8');
+  const navigation = await fs.readFile(path.join(ui, 'features/shell/navigation.js'), 'utf8');
   assert.doesNotMatch(index, /data-maintenance=/, 'no header maintenance chips');
   assert.doesNotMatch(navigation, /menu-dot/, 'no maintenance dots in the menu');
   assert.match(app, /setInterval\([^\n]*loadPanelFreshness\(\)[^\n]*, 30000\)/, 'refreshed with the host timer');

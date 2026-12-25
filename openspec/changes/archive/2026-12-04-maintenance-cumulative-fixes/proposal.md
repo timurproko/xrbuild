@@ -36,11 +36,11 @@ still being saved redrew the selector from the server's old value, so people cli
 ## Impact
 
 - `packages/control-panel/src/update-checkout.ts`, `packages/control-panel/src/update.ts` and their tests.
-- `packages/control-panel/ui/status-bar.js`, its unit and browser tests and README wording.
+- `packages/control-panel/ui/features/console/status-bar.js`, its unit and browser tests and README wording.
 - `tools/panel-bootstrap/ui/` startup page and its browser test.
-- `packages/control-panel/ui/app.js` and a new platform switch browser test.
-- `packages/control-panel/ui/design-system.css` and a new tab hover browser test.
-- `packages/control-panel/ui/hands-layout.js` and a new tab action browser test.
+- `packages/control-panel/ui/pages/app.js` and a new platform switch browser test.
+- `packages/control-panel/ui/design-system/design-system.css` and a new tab hover browser test.
+- `packages/control-panel/ui/features/hands/hands-layout.js` and a new tab action browser test.
 - `packages/control-panel/src/dev-workspace.ts` and its test.
 - `native/host/CMakeLists.txt`.
 - `control-panel` spec: the Maintenance status bar and startup hint requirements and new Update scaling and pending platform choice requirements.

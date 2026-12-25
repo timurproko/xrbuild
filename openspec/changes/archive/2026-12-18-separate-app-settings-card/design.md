@@ -2,7 +2,7 @@
 
 ## Context
 
-`ui/app.js` currently builds tabs from the lower form's section nodes. Compact mode hides every unselected section. The same form also routes validation, idle edits and live overrides to the Run project, which can differ from the Build target.
+`ui/pages/app.js` currently builds tabs from the lower form's section nodes. Compact mode hides every unselected section. The same form also routes validation, idle edits and live overrides to the Run project, which can differ from the Build target.
 
 ## Goals / Non-Goals
 

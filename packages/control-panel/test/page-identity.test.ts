@@ -13,13 +13,13 @@ const pages = [['hands', 'Hands', 'input-hands'], ['debug', 'Debug', 'debug']] a
 
 test('Hands and Debug shell identities use their existing public plugin glyphs and shared favicon helper', async () => {
   for (const [page, title, plugin] of pages) {
-    const html = await fs.readFile(path.join(PANEL_DIR, 'ui', `${page}.html`), 'utf8');
+    const html = await fs.readFile(path.join(PANEL_DIR, 'ui/pages', `${page}.html`), 'utf8');
     const manifest = JSON.parse(await fs.readFile(path.join(REPO, 'embedded/plugins', plugin, 'xrb-plugin.json'), 'utf8'));
     assert.ok(html.includes(`data-page-product="${title}" data-page-glyph="${manifest.glyph}"`));
-    assert.match(html, /type="module" src="\/page-identity.js"/);
+    assert.match(html, /type="module" src="\/features\/shell\/page-identity.js"/);
   }
-  const client = await fs.readFile(path.join(PANEL_DIR, 'ui/page-identity.js'), 'utf8');
-  assert.match(client, /import \{ setPageIdentity \} from '\.\/design-system.js'/);
+  const client = await fs.readFile(path.join(PANEL_DIR, 'ui/features/shell/page-identity.js'), 'utf8');
+  assert.match(client, /import \{ setPageIdentity \} from '\.\.\/\.\.\/design-system\/design-system.js'/);
 });
 
 test('Hands and Debug browser favicons match their plugin glyphs and track light, dark and system themes', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {

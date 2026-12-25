@@ -12,4 +12,4 @@
 ## 3. Tests and documentation
 
 - [x] 3.1 Re-type the tests that read a provider as a select; add the page-components test.
-- [x] 3.2 Update `docs/ui-components.md`, `ui/DESIGN-SYSTEM.md` and the specs.
+- [x] 3.2 Update `docs/ui-components.md`, `ui/design-system/DESIGN-SYSTEM.md` and the specs.

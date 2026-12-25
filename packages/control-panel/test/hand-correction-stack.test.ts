@@ -162,7 +162,7 @@ test('editing a preset\'s adjustments leaves a format 1 correction in the file u
 
 // Intent: a layer taken out and added again shows its old values, because the card reads the stored ones.
 test('the card of a re-added layer is offered the values that layer had saved', async () => {
-  const { projectSlot } = await import('../ui/hands-layer-slots.js');
+  const { projectSlot } = await import('../ui/features/hands/hands-layer-slots.js');
   const stored = { 'core/experimental-refiner': { version: 2, values: { predictionMs: 20 } } };
   const data = { plugins: [{ owner: 'core', id: 'experimental-refiner' }, { owner: 'core', id: 'constraints' }], choice: { version: 2, layers: [{ key: constraints, enabled: true, settings: { version: 1, values: { spreadLimitDeg: 11 } } }], stored }, delivery: null };
   const smoothingView = projectSlot(data, 'smoothing');

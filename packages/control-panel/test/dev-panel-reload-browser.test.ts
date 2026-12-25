@@ -36,18 +36,18 @@ test('a saved stylesheet applies in the development panel without a page reload 
   const { panel, ui } = await developmentPanel(t, 'dev-reload-css');
   await withBrowser(async b => {
     const { evaluate, navigate } = b;
-    await navigate(new URL('/design', panel.url).href, `!!globalThis.xrbPanelReload && !!document.querySelector('link[href="/design-system.css"]')?.sheet`);
+    await navigate(new URL('/design', panel.url).href, `!!globalThis.xrbPanelReload && !!document.querySelector('link[href="/design-system/design-system.css"]')?.sheet`);
     await evaluate('window.__samePage = true');
     await typeInto(b, 'half typed');
-    const css = await fs.readFile(path.join(ui, 'design-system.css'), 'utf8');
-    await fs.writeFile(path.join(ui, 'design-system.css'), `${css}\nbody{outline:7px solid rgb(1, 2, 3)}\n`);
+    const css = await fs.readFile(path.join(ui, 'design-system/design-system.css'), 'utf8');
+    await fs.writeFile(path.join(ui, 'design-system/design-system.css'), `${css}\nbody{outline:7px solid rgb(1, 2, 3)}\n`);
     await until(evaluate, `getComputedStyle(document.body).outlineColor==='rgb(1, 2, 3)'`);
     assert.equal(await evaluate('window.__samePage === true'), true, 'the page was not reloaded');
     assert.equal(await evaluate('!!document.xrbPanelAssetsChanged'), false, 'a successful stylesheet swap needs no Restart');
     assert.equal(await evaluate(`document.querySelector('#fixture-field').value`), 'half typed', 'the form keeps its input');
     assert.equal(await evaluate(`document.activeElement?.id`), 'fixture-field', 'focus stays in the field');
     await until(evaluate, `document.querySelectorAll('link[rel="stylesheet"]').length===[...document.querySelectorAll('link[rel="stylesheet"]')].filter(link=>!link.dataset.xrbReplacing).length`);
-    assert.equal(await evaluate(`[...document.querySelectorAll('link[rel="stylesheet"]')].filter(link=>new URL(link.href).pathname==='/design-system.css').length`), 1, 'the old stylesheet was removed');
+    assert.equal(await evaluate(`[...document.querySelectorAll('link[rel="stylesheet"]')].filter(link=>new URL(link.href).pathname==='/design-system/design-system.css').length`), 1, 'the old stylesheet was removed');
   });
 });
 
@@ -73,10 +73,10 @@ test('a replacement stylesheet that cannot load leaves the page with the stylesh
 test('a stylesheet saved through an editor temporary file swaps in place and does not refresh the page', browser, async t => {
   const { panel, ui } = await developmentPanel(t, 'dev-reload-css-temp');
   await withBrowser(async ({ evaluate, navigate }) => {
-    await navigate(new URL('/design', panel.url).href, `!!globalThis.xrbPanelReload && !!document.querySelector('link[href="/design-system.css"]')?.sheet`);
+    await navigate(new URL('/design', panel.url).href, `!!globalThis.xrbPanelReload && !!document.querySelector('link[href="/design-system/design-system.css"]')?.sheet`);
     await evaluate('window.__samePage = true');
     // JetBrains safe write, with a vim backup in the same burst: a temporary copy renamed over the stylesheet.
-    const file = path.join(ui, 'design-system.css'), css = await fs.readFile(file, 'utf8');
+    const file = path.join(ui, 'design-system/design-system.css'), css = await fs.readFile(file, 'utf8');
     await fs.writeFile(`${file}___jb_tmp___`, `${css}\nbody{outline:7px solid rgb(11, 12, 13)}\n`);
     await fs.rename(file, `${file}___jb_old___`);
     await fs.rename(`${file}___jb_tmp___`, file);
@@ -91,11 +91,11 @@ test('a stylesheet saved through an editor temporary file swaps in place and doe
 test('a saved Markdown or type declaration file neither swaps, notifies nor refreshes', browser, async t => {
   const { panel, ui } = await developmentPanel(t, 'dev-reload-unloaded');
   await withBrowser(async ({ evaluate, navigate }) => {
-    await navigate(new URL('/design', panel.url).href, `!!globalThis.xrbPanelReload && !!document.querySelector('link[href="/design-system.css"]')?.sheet`);
+    await navigate(new URL('/design', panel.url).href, `!!globalThis.xrbPanelReload && !!document.querySelector('link[href="/design-system/design-system.css"]')?.sheet`);
     await evaluate('window.__samePage = true');
     const links = await evaluate(`[...document.querySelectorAll('link[rel="stylesheet"]')].map(link=>link.href).join(' ')`);
-    await fs.appendFile(path.join(ui, 'DESIGN-SYSTEM.md'), '\nsaved\n');
-    await fs.appendFile(path.join(ui, 'design-system.d.ts'), '\n// saved\n');
+    await fs.appendFile(path.join(ui, 'design-system/DESIGN-SYSTEM.md'), '\nsaved\n');
+    await fs.appendFile(path.join(ui, 'design-system/design-system.d.ts'), '\n// saved\n');
     await sleep(800);
     assert.equal(await evaluate('window.__samePage === true'), true, 'no reload');
     assert.equal(await evaluate(`[...document.querySelectorAll('link[rel="stylesheet"]')].map(link=>link.href).join(' ')`), links, 'no stylesheet swap');
@@ -110,7 +110,7 @@ test('a saved script swaps the idle page without restarting the server and keeps
     const before = await (await fetch(new URL('/api/ping', panel.url))).json() as { instanceId: string };
     await evaluate(`window.__samePage=true;const bar=document.xrbStatusBar, sync=bar.syncBlocked;bar.syncBlocked=(...args)=>{sync(...args);const label=document.querySelector('[data-status-reloading]');if(label && !label.hidden)sessionStorage.setItem('test-reload-label',label.textContent)};document.querySelector('#example-text').focus();document.querySelector('#example-text').select()`);
     await send('Input.insertText', { text: 'unsaved text' });
-    await fs.appendFile(path.join(ui, 'design-system/gallery.js'), `
+    await fs.appendFile(path.join(ui, 'gallery/gallery.js'), `
 globalThis.__panelAssetVersion='new';
 `);
     await until(evaluate, `window.__samePage !== true && window.__panelAssetVersion === 'new' && !!document.xrbStatusBar`, 350);
@@ -132,7 +132,7 @@ test('a script change waits for an open dialog before swapping the page', browse
     await navigate(new URL('/design', panel.url).href, `!!globalThis.xrbPanelReload && !!document.xrbConsole?.events`);
     await until(evaluate, `document.xrbConsole.events.readyState === 1`);
     await evaluate(`window.__samePage=true;const dialog=document.createElement('dialog');dialog.id='fixture-dialog';document.body.append(dialog);dialog.showModal()`);
-    await fs.appendFile(path.join(ui, 'design-system/gallery.js'), `
+    await fs.appendFile(path.join(ui, 'gallery/gallery.js'), `
 globalThis.__panelAssetVersion='dialog-new';
 `);
     await sleep(900);
@@ -167,7 +167,7 @@ test('a stylesheet not loaded by the current page needs Restart instead of being
     await navigate(new URL('/design', panel.url).href, `!!globalThis.xrbPanelReload && !!document.xrbConsole?.events`);
     // The event is sent to open streams only; a page whose stream is still connecting would miss it.
     await until(evaluate, `document.xrbConsole.events.readyState === 1`);
-    panel.hub.send('assets-changed', { paths: ['hands.css'] });
+    panel.hub.send('assets-changed', { paths: ['features/hands/hands.css'] });
     await until(evaluate, `document.xrbPanelAssetsChanged === true`);
     assert.equal(await evaluate(`document.querySelector('[data-status-item="restart"]').hidden`), false);
     assert.equal(await evaluate(`!!document.querySelector('.xrb-toast')`), false);
@@ -183,8 +183,8 @@ test('an ordinary launch neither swaps nor notifies when a panel asset changes',
     await sleep(300);
     await evaluate('window.__samePage = true');
     const links = await evaluate(`[...document.querySelectorAll('link[rel="stylesheet"]')].map(link=>link.href).join(' ')`);
-    await fs.appendFile(path.join(ui, 'style.css'), '\nbody{outline:3px solid rgb(7, 8, 9)}\n');
-    await fs.appendFile(path.join(ui, 'app.js'), '\n// saved\n');
+    await fs.appendFile(path.join(ui, 'pages/style.css'), '\nbody{outline:3px solid rgb(7, 8, 9)}\n');
+    await fs.appendFile(path.join(ui, 'pages/app.js'), '\n// saved\n');
     await sleep(800);
     assert.equal(await evaluate('window.__samePage === true'), true, 'no reload');
     assert.equal(await evaluate(`[...document.querySelectorAll('link[rel="stylesheet"]')].map(link=>link.href).join(' ')`), links, 'no stylesheet swap');
@@ -220,7 +220,7 @@ test('the development reload opens no event stream of its own on any panel page'
       // The reload listens on the page's existing stream: a stylesheet change still reaches this page.
       await until(evaluate, '!!globalThis.xrbPanelReload');
       await evaluate(`window.__swapped=false;new MutationObserver(()=>{if([...document.querySelectorAll('link[rel="stylesheet"]')].some(link=>link.href.includes('xrb-reload=')))__swapped=true;}).observe(document.head,{childList:true})`);
-      development.panel.hub.send('assets-changed', { paths: ['design-system.css'] });
+      development.panel.hub.send('assets-changed', { paths: ['design-system/design-system.css'] });
       await until(evaluate, '__swapped === true');
       await navigate('about:blank', 'true', { loading: true });
     }

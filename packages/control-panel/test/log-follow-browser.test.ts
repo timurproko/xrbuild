@@ -17,7 +17,7 @@ test('a job log shows every line, follows only at its end, and scrolled up offer
     await withBrowser(async ({ navigate, evaluate }) => {
       await navigate(panel.url, `!!document.querySelector('#jobs')`);
       await evaluate(`(async () => {
-        const { rebuildProgressDialog } = await import('/rebuild-dialog.js');
+        const { rebuildProgressDialog } = await import('/features/console/rebuild-dialog.js');
         window.progress = rebuildProgressDialog();
         window.lines = Array.from({ length: 120 }, (_, i) => 'build line ' + i);
         window.render = () => progress.show({ id: 7, kind: 'host-rebuild', state: 'running', lines: [...lines] });
@@ -58,7 +58,7 @@ test('a job log filled while its card or the console is closed opens at its late
       await navigate(panel.url, `!!document.querySelector('#jobs')`);
       // A Jobs card in a hidden console: its log has no height while the job's output arrives, the first time included.
       await evaluate(`(async () => {
-        const { followLog } = await import('/job-log.js');
+        const { followLog } = await import('/design-system/enhancers/job-log.js');
         const console = document.createElement('section');
         console.id = 'hidden-console'; console.hidden = true;
         console.innerHTML = '<details id="closed-job" open><summary>output</summary><div class="xrb-copy-block"><pre class="log" style="height:120px;overflow:auto"></pre></div></details>';

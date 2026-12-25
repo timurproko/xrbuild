@@ -736,7 +736,7 @@ test('lists projects and unregistered apps', async () => {
 });
 
 test('serves the icon preview page with three.js and the SDK icon modules as browser JS', async () => {
-  const page = await request('GET', '/icon-preview.html');
+  const page = await request('GET', '/pages/icon-preview.html');
   assert.equal(page.status, 200);
   assert.match(page.body, /"three": "\/vendor\/three\.module\.js"/);
   const three = await request('GET', '/vendor/three.module.js');
@@ -747,6 +747,23 @@ test('serves the icon preview page with three.js and the SDK icon modules as bro
   assert.match(stage.body, /export class IconStage/);
   assert.doesNotMatch(stage.body, /: THREE\.Object3D\)/, 'types stripped');
   assert.equal((await request('GET', '/sdk/index.js')).status, 404, 'only the icon modules');
+});
+
+// Pages the panel and its tools open by URL are written as root-relative literals; each must still be served after the folders move.
+test('every page URL written in the panel sources is served', async () => {
+  const sources: string[] = [];
+  for (const dir of ['ui', 'src']) {
+    for (const entry of await fs.readdir(path.join(import.meta.dirname, '..', dir), { recursive: true, withFileTypes: true })) {
+      if (entry.isFile() && /\.(?:js|ts|tsx)$/.test(entry.name) && !entry.parentPath.includes('gallery')) sources.push(path.join(entry.parentPath, entry.name));
+    }
+  }
+  const urls = new Set<string>();
+  for (const file of sources) for (const match of (await fs.readFile(file, 'utf8')).matchAll(/['"`](\/[\w/-]+\.html)/g)) urls.add(match[1]!);
+  assert.ok(urls.size >= 5, `found ${[...urls]}`);
+  for (const url of urls) {
+    const { status } = await request('GET', url);
+    assert.ok(status === 200 || status === 301 || status === 302, `${url} answered ${status}`);
+  }
 });
 
 test('reports the 3D icon of a build that has icon.js, served from the preview route', async () => {
@@ -1256,7 +1273,7 @@ test('native Run reaches the host runner, while a WebXR Run must open the browse
       assert.equal(previewed.projectId, 'browser-run');
       assert.equal(previewed.devScript, 'dev');
       assert.equal(previewed.mode, 'dev');
-      assert.equal(new URL(launched.url).pathname, '/fullscreen-preview.html');
+      assert.equal(new URL(launched.url).pathname, '/pages/fullscreen-preview.html');
       assert.equal(new URL(launched.url).searchParams.has('target'), false);
       assert.equal(new URL(launched.url).hash.slice(1), dev.json.url);
     } finally {

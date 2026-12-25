@@ -59,14 +59,14 @@ import { publicationCard } from './publication.ts';
 import { ManagedTools } from './managed-tools.ts';
 import { PLUGINS_WAITING_MESSAGE } from './launch-blockers.ts';
 import { within } from './plugin-reload.ts';
-import { isRetiredHandsPath } from '../ui/hands-routes.js';
+import { isRetiredHandsPath } from '../ui/services/hands-routes.js';
 import { HandsTools } from './hands-tools.ts';
 import { DebugSession } from './debug-session.ts';
 import { CalibrationTools } from './calibration-tools.ts';
 import { readHandPresetsState, appHandPresetsList } from './hands-presets-state.ts';
 import { handPolicyDocument } from './hand-policy-document.ts';
 import { appSettingsDocument, renderingDocument, resolveAppSettings } from '@app/runtime';
-import { renderForRuntime } from '../ui/render-settings.js';
+import { renderForRuntime } from '../ui/shared/models/render-settings.js';
 import { previewNoticesDocument } from './preview-notices-document.ts';
 import { allowAutoFullscreen, autoFullscreenStatus, disallowAutoFullscreen, openChromePolicyPage } from './browser-fullscreen-policy.ts';
 import { applyLayout, readLayout, readPlatformSlots, savePlatformSlots, validateLayout, type Layout } from './layout.ts';
@@ -363,7 +363,7 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
   const panel = opts.panel ?? new Panel(core, workspace, hub, projects, workspaceKind === 'user' || workspaceKind === 'repository');
   panel.panelUrl = url;
   panel.designSetupHelp = opts.developerMode === true ? async () => {
-    const { prerequisiteSetupFixture } = await import('../ui/design-system/prerequisite-setup-fixture.js');
+    const { prerequisiteSetupFixture } = await import('../ui/gallery/prerequisite-setup-fixture.js');
     return { ...prerequisiteSetupFixture.helpLink };
   } : undefined;
   const uiDir = opts.uiDir ?? path.join(PANEL_DIR, 'ui');
@@ -643,29 +643,29 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
       if (url.pathname === '/calibration/') {
         if (!['GET', 'HEAD'].includes(method)) throw new HttpError(405, 'method not allowed');
         if (method === 'HEAD') { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }); res.end(); return; }
-        return serveStatic(res, uiDir, 'calibration.html');
+        return serveStatic(res, uiDir, 'pages/calibration.html');
       }
       if (url.pathname === '/debug/') {
         if (!['GET', 'HEAD'].includes(method)) throw new HttpError(405, 'method not allowed');
         if (method === 'HEAD') { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }); res.end(); return; }
-        return serveStatic(res, uiDir, 'debug.html');
+        return serveStatic(res, uiDir, 'pages/debug.html');
       }
       if (url.pathname === '/hands/') {
         if (!['GET', 'HEAD'].includes(method)) throw new HttpError(405, 'method not allowed');
         if (method === 'HEAD') { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }); res.end(); return; }
-        return serveStatic(res, uiDir, 'hands.html');
+        return serveStatic(res, uiDir, 'pages/hands.html');
       }
       if (['/design', '/design/', '/design-system.html'].includes(url.pathname)) {
         if (!['GET','HEAD'].includes(method)) throw new HttpError(405, 'method not allowed');
         if (url.pathname !== '/design') { res.writeHead(302, {location:`/design${url.search}`, 'cache-control':'no-store'}); res.end(); return; }
         if (method === 'HEAD') { res.writeHead(200, {'content-type':'text/html; charset=utf-8'}); res.end(); return; }
-        return serveStatic(res, uiDir, 'design-system.html');
+        return serveStatic(res, uiDir, 'gallery/design-system.html');
       }
       if (['/', '/plugins', '/plugins/', '/settings', '/settings/'].includes(url.pathname)) {
         if (method !== 'GET') throw new HttpError(405, 'method not allowed');
         // The panel shell doesn't need plugin discovery, including on a reload during a build.
         const page = parts[0] === 'plugins' ? 'plugins' : parts[0] === 'settings' ? 'settings' : 'projects';
-        let html = await fs.readFile(path.join(uiDir, 'index.html'), 'utf8');
+        let html = await fs.readFile(path.join(uiDir, 'pages/index.html'), 'utf8');
         if (page !== 'projects') {
           html = html.replace('class="workspace-pending"', `class="workspace-pending ${page}-page"`)
             .replace('>Apps</button>', `>${page === 'plugins' ? 'Plugins' : 'Settings'}</button>`)
@@ -685,6 +685,9 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
       }
       if (await managedTools.handle(req, res, url.pathname)) return;
       if (method !== 'GET') throw new HttpError(405, 'method not allowed');
+      // The documented page and plugin UI import `/toast.js`; the file now lives with the design-system enhancers. A redirect
+      // (not a copy) makes the module's own relative imports resolve from its real folder.
+      if (url.pathname === '/toast.js') { res.writeHead(302, { location: '/design-system/enhancers/toast.js' }); res.end(); return; }
       if (isUiModule(url.pathname)) return serveUiModule(res, uiDir, url.pathname);
       return serveStatic(res, uiDir, url.pathname);
     }

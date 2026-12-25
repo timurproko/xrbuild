@@ -114,7 +114,7 @@ test('refusals do not repeat supplied values', () => {
 
 // The desktop host reads plugins.desktop.frameGovernor; Browser and Headset have no such switch.
 test('the Sync render with tracking switch is a desktop value that reaches the host config', async () => {
-  const { projectPortableValues } = await import('../ui/portable-run-adapter.js');
+  const { projectPortableValues } = await import('../ui/shared/models/portable-run-adapter.js');
   assert.deepEqual(parsePortableRunValues('desktop', { general: { frameGovernor: false } }), { general: { frameGovernor: false } });
   refused('desktop', { general: { frameGovernor: 'off' } });
   refused('browser', { general: { frameGovernor: false } });
@@ -127,7 +127,7 @@ test('the Sync render with tracking switch is a desktop value that reaches the h
 // Intent: the owner asked for a lowest render rate (for example 45 fps), a "how hard to keep tracking ready" setting and,
 // on the approved mockup, a Rate step.
 test('Sync render with tracking steppers are desktop values in 5-step positions that reach the host config', async () => {
-  const { projectPortableValues } = await import('../ui/portable-run-adapter.js');
+  const { projectPortableValues } = await import('../ui/shared/models/portable-run-adapter.js');
   const general = { frameGovernorMinFps: 45, frameGovernorTargetHz: 35, frameGovernorStepFps: 5 };
   assert.deepEqual(parsePortableRunValues('desktop', { general }), { general });
   for (const bad of [15, 65, 47, 45.5, '45', null]) {

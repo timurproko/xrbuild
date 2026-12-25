@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createHandStream, validHandFrame } from '../ui/hands-stream.js';
+import { createHandStream, validHandFrame } from '../ui/services/hands-stream.js';
 import { HandInput } from '@app/runtime/core';
 import { HandFrameIngress } from '@app/runtime/core';
 import { decodeMessage, type HandsMessage } from '@app/runtime';

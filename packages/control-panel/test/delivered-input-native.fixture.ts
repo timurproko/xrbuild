@@ -342,7 +342,7 @@ test('a retired source still commands the current document: before the first com
 });
 // A same-document URL change, or a navigation that starts and never commits, retires observation only: the document and
 // its frame hook stay, so Pause and Resume keep applying until a new document commits.
-const urlChanges = [['a hash change', 'location.hash="moved"'], ['pushState', 'history.pushState(null,"","/index.html?moved")'], ['a navigation that never commits (download)', 'location.href="download.zip"']] as const;
+const urlChanges = [['a hash change', 'location.hash="moved"'], ['pushState', 'history.pushState(null,"","/pages/index.html?moved")'], ['a navigation that never commits (download)', 'location.href="download.zip"']] as const;
 async function changeUrl(f: Awaited<ReturnType<typeof launch>>) {
   const loads = f.loaded; f.send('key'); await wait(() => f.output.includes('fixture:changed:'), 'No key: ' + f.output);
   await wait(() => f.api.sources().sources.length === 0, 'Observation did not retire: ' + f.output); await sleep(300);

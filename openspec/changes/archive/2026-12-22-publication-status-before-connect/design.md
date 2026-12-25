@@ -1,6 +1,6 @@
 ## Context
 
-`Panel.cachedStatus` answers from its cache and starts a background read for a status older than its maximum age, then sends `publication-status` to every connected page when the result differs. The Apps page (`ui/apps/live-events.js`) calls `connect()` only after its first reads, deliberately, to keep the browser's few connections for those reads. An event sent between a page's project read and its connection is therefore lost to that page.
+`Panel.cachedStatus` answers from its cache and starts a background read for a status older than its maximum age, then sends `publication-status` to every connected page when the result differs. The Apps page (`ui/features/apps/live-events.js`) calls `connect()` only after its first reads, deliberately, to keep the browser's few connections for those reads. An event sent between a page's project read and its connection is therefore lost to that page.
 
 ## Decisions
 

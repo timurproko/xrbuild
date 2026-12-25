@@ -29,11 +29,11 @@ test('maintenance Cancel in Chrome', { skip: !process.env.XRB_TEST_BROWSER }, as
             jobs.cancel(job.id); return json(200, job);
           }
           if (req.url === '/api/restart') { restarts++; return json(200, {}); }
-          if (req.url === '/') { res.setHeader('content-type', 'text/html'); return res.end('<html><head><script type="importmap">{"imports":{"react":"/vendor/react.js","react/jsx-runtime":"/vendor/react-jsx-runtime.js","react-dom":"/vendor/react-dom.js","react-dom/client":"/vendor/react-dom-client.js"}}</script><link rel="stylesheet" href="/design-system.css"></head><body></body></html>'); }
+          if (req.url === '/') { res.setHeader('content-type', 'text/html'); return res.end('<html><head><script type="importmap">{"imports":{"react":"/vendor/react.js","react/jsx-runtime":"/vendor/react-jsx-runtime.js","react-dom":"/vendor/react-dom.js","react-dom/client":"/vendor/react-dom-client.js"}}</script><link rel="stylesheet" href="/design-system/design-system.css"></head><body></body></html>'); }
           // The rebuild dialog's markup is a React module that imports React through the page's import map.
           if (req.url!.startsWith('/vendor/') && await serveVendorModule(res, req.url!.slice('/vendor/'.length))) return;
-          if (req.url!.startsWith('/react/') && isUiModule(req.url!)) return serveUiModule(res, path.join(import.meta.dirname, '../ui'), req.url!);
-          if (!/^\/[a-z-]+\.(js|css)$/.test(req.url!)) { res.writeHead(404); return res.end(); }
+          if (isUiModule(req.url!)) return serveUiModule(res, path.join(import.meta.dirname, '../ui'), req.url!);
+          if (!/^\/[a-z/-]+\.(js|css)$/.test(req.url!) || req.url!.includes('..')) { res.writeHead(404); return res.end(); }
           try { res.setHeader('content-type', req.url!.endsWith('.css') ? 'text/css' : 'text/javascript'); res.end(await fs.readFile(path.join(import.meta.dirname, '../ui', req.url!.slice(1)))); }
           catch { res.writeHead(404); res.end(); }
         });
@@ -41,7 +41,7 @@ test('maintenance Cancel in Chrome', { skip: !process.env.XRB_TEST_BROWSER }, as
         t.after(() => new Promise<void>(resolve => { server.closeAllConnections(); server.close(() => resolve()); }));
         const origin = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
         await browser.navigate(origin, `document.readyState === 'complete'`);
-        await browser.evaluate(`(async()=>{const {followStartedJobInPlace}=await import('/rebuild-dialog.js');window.result=followStartedJobInPlace(location.origin,${JSON.stringify(job)});})()`);
+        await browser.evaluate(`(async()=>{const {followStartedJobInPlace}=await import('/features/console/rebuild-dialog.js');window.result=followStartedJobInPlace(location.origin,${JSON.stringify(job)});})()`);
         for (const [theme, width] of [['light', 1200], ['dark', 1200], ['dark', 360]] as const) {
           await browser.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: theme }] });
           await browser.send('Emulation.setDeviceMetricsOverride', { width, height: 800, deviceScaleFactor: 1, mobile: false });

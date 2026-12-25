@@ -87,7 +87,7 @@ test('installed bundled tools use declared components without user-package insta
     await fs.writeFile(path.join(serviceStateRoot(f.core, f.user), SERVICE_RECEIPT), '{malformed');
     server.panel.discoveryMaxAgeMs = 0;
     const stale = await fetch(server.url + 'service-fixture/', { redirect: 'manual' });
-    assert.equal(stale.status, 303); assert.equal(stale.headers.get('location'), '/tool-recovery.html?tool=service-fixture');
+    assert.equal(stale.status, 303); assert.equal(stale.headers.get('location'), '/pages/tool-recovery.html?tool=service-fixture');
     assert.equal(await stale.text(), '', 'failed snapshots never serve the previously loaded implementation');
     assert.equal((await fetch(server.url + 'api/tools/service-fixture/status').then(response => response.json())).restartRequired, true);
     assert.equal((await fetch(server.url + 'api/ping')).status, 200);

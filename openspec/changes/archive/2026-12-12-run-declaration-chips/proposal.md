@@ -24,4 +24,4 @@ None.
 
 ## Impact
 
-`packages/control-panel/ui/app.js`, Run page/model/summary modules and adjacent declarations as needed; literal, adapter, model/parity and focused browser tests; `docs/development.md` and `docs/embedded-extensions.md`. No public API, dependencies, storage format, packaging policy or CI lane changes. One outcome, one pull request; implementation starts only after plan approval.
+`packages/control-panel/ui/pages/app.js`, Run page/model/summary modules and adjacent declarations as needed; literal, adapter, model/parity and focused browser tests; `docs/development.md` and `docs/embedded-extensions.md`. No public API, dependencies, storage format, packaging policy or CI lane changes. One outcome, one pull request; implementation starts only after plan approval.

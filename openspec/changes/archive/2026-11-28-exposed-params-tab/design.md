@@ -4,7 +4,7 @@
 
 See `proposal.md` for motivation. Relevant existing boundaries:
 
-- `packages/control-panel/ui/app.js` renders Develop, conditional Publish and Build as `xrb-tabs`. Develop uses existing `field`/dropdown helpers and `saveSettings`; `settings-writer.js` serializes project writes and overlays pending changes.
+- `packages/control-panel/ui/pages/app.js` renders Develop, conditional Publish and Build as `xrb-tabs`. Develop uses existing `field`/dropdown helpers and `saveSettings`; `settings-writer.js` serializes project writes and overlays pending changes.
 - `packages/control-panel/src/projects.ts` owns manifest types and structural validation. `server.ts` handles revision-checked saves. Bundled apps use durable user-owned effective sources/settings, not writes to `embedded/` installed sources; see `docs/development.md`.
 - UI Kit and Launcher export plain `uiKitTheme.defaultTheme` declarations and typed scene theme props. Launcher imports UI Kit's public app entry and currently mounts `<LauncherScene/>`. `mount.update` changes the existing React tree without reconstructing the SDK runtime.
 - UI Kit's built-in theme IDs and definitions currently live in `packages/ui-kit/src/visual-theme.ts`. Panel discovery must not import graphics/runtime app code merely to obtain those IDs.

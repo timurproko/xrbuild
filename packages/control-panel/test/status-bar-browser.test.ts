@@ -124,7 +124,7 @@ test('shared maintenance keeps Restart in More and shows only Rebuild or Update 
           if(route==='/api/panel')return Promise.resolve(Response.json({outdated:${outdated}}));
           if(route==='/api/restart'){__restarts.push(JSON.parse(init.body));return Promise.resolve(Response.json({error:'busy'},{status:409}));}
           return original(url,init);};
-        const {rebuildHostInPlace}=await import('/rebuild-dialog.js');await rebuildHostInPlace(location.origin);})()`);
+        const {rebuildHostInPlace}=await import('/features/console/rebuild-dialog.js');await rebuildHostInPlace(location.origin);})()`);
       for (let i = 0; i < 60 && (await evaluate(`__restarts.length`)) < expected; i++) await sleep(50);
       await sleep(200);
       assert.deepEqual(await evaluate(`__restarts`), expected ? [{ confirm: false, ifIdle: true, expectedInstanceId: panel.panel.instanceId }] : [], `rebuild ${JSON.stringify(result)} with the panel ${outdated ? 'outdated' : 'current'}`);
@@ -134,7 +134,7 @@ test('shared maintenance keeps Restart in More and shows only Rebuild or Update 
     }
     await evaluate(`window.fetch=window.__fetch0`);
     // Shared by every mount: releasing one mount keeps the bar for the others.
-    assert.equal(await evaluate(`import('/status-bar.js').then(({mountStatusBar})=>{const extra=mountStatusBar(document);extra.dispose();extra.dispose();return document.querySelectorAll('.xrb-status-bar').length;})`),1,'one bar, still there');
+    assert.equal(await evaluate(`import('/features/console/status-bar.js').then(({mountStatusBar})=>{const extra=mountStatusBar(document);extra.dispose();extra.dispose();return document.querySelectorAll('.xrb-status-bar').length;})`),1,'one bar, still there');
   });
 });
 
@@ -142,7 +142,7 @@ test('shared maintenance keeps Restart in More and shows only Rebuild or Update 
 // ended on the line's top edge, so at fractional scales the row they shared was only partly covered.
 test('the fade above the status bar reaches over its top line and draws that line itself', {skip:!process.env.XRB_TEST_BROWSER,timeout:BROWSER_STARTUP_MS + 60000},async t=>{
   const ui=path.resolve(import.meta.dirname,'../ui');
-  const html=`<!doctype html><html data-theme="dark"><head><link rel="stylesheet" href="/design-system.css"></head><body class="xrb-has-status-bar"><div style="height:200vh;background:#fff"></div><footer class="xrb-status-bar"></footer></body></html>`;
+  const html=`<!doctype html><html data-theme="dark"><head><link rel="stylesheet" href="/design-system/design-system.css"></head><body class="xrb-has-status-bar"><div style="height:200vh;background:#fff"></div><footer class="xrb-status-bar"></footer></body></html>`;
   const server=http.createServer((req,res)=>{if(req.url==='/'){res.setHeader('content-type','text/html');res.end(html);}else {try{serveStatic(res,ui,req.url!);}catch{res.writeHead(404);res.end();}}});
   await new Promise<void>(resolve=>server.listen(0,'127.0.0.1',resolve));const port=(server.address() as {port:number}).port;
   t.after(async()=>{server.closeAllConnections();await new Promise<void>(resolve=>server.close(()=>resolve()));});
@@ -182,7 +182,7 @@ test('the Reloading label takes the Update item\'s place at the right end: spinn
     const place=(mark:string,text:string)=>evaluate(`(()=>{const m=document.querySelector(${JSON.stringify(mark)}).getBoundingClientRect(),l=document.querySelector(${JSON.stringify(text)}).getBoundingClientRect();
       return {markY:(m.top+m.bottom)/2,textRight:l.right,inset:document.documentElement.clientWidth-l.right};})()`);
     const update=await place('[data-status-item="update"] .xrb-status-item-dot','[data-status-item="update"] .xrb-status-item-dot + span');
-    await evaluate(`import('/panel-away.js').then(m=>m.beginAway(document))`);
+    await evaluate(`import('/features/shell/panel-away.js').then(m=>m.beginAway(document))`);
     await until(`(()=>{const r=document.querySelector('[data-status-reloading]');return !r.hidden&&r.textContent==='Reloading'&&document.querySelector('[data-status-item="update"]').hidden;})()`);
     const reloading=await place('[data-status-reloading] .xrb-status-reloading-spinner','[data-status-reloading] .xrb-status-reloading-spinner + span');
     // Within a quarter pixel: layout rounds to its own sub-pixel units.

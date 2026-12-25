@@ -35,7 +35,8 @@ None.
 
 - `packages/control-panel/src/portable-run-values.ts`, `controller-mappings-state.ts`, `panel.ts`,
   `controller-presets-copy.ts`, `run-settings-api.ts` and `server.ts`.
-- `packages/control-panel/ui/controller-mapping.js`, `ui/apps/run-params.js`, `detail.js`, `workflow.js`,
-  `ui/react/sections/controllers.tsx` and `ui/style.css`.
+- `packages/control-panel/ui/features/hands/controller-mapping.js`, `ui/features/apps/run-params.js` and its `run-params/`
+  folder, `features/apps/detail.js` with `detail/run-overrides.js`, `features/apps/workflow/save-settings.js`,
+  `ui/features/settings/sections/controllers.tsx` and `ui/pages/style.css`.
 - The controller schema REST routes stay in place; nothing in the panel writes them now.
 - `docs/controller-mappings.md` and `README.md`.

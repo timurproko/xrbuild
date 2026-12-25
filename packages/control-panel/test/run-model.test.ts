@@ -2,9 +2,9 @@
 // answers are literal base behavior (test/fixtures/run-model-baseline.ts), never computed by the model under test.
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { BUILTIN_RUN_DECLARATIONS } from '../ui/platform-declarations.js';
-import { sameParameterValue, readParameter, runRegistry, sameValues, setPath, writeParameter, defaultValue } from '../ui/run-model.js';
-import { validateRunDeclaration } from '../ui/run-declaration.js';
+import { BUILTIN_RUN_DECLARATIONS } from '../ui/shared/models/platform-declarations.js';
+import { sameParameterValue, readParameter, runRegistry, sameValues, setPath, writeParameter, defaultValue } from '../ui/shared/models/run-model.js';
+import { validateRunDeclaration } from '../ui/shared/models/run-declaration.js';
 import { HEADSET_DECLARATION, headsetRegistry } from './fixtures/headset-run-declaration.ts';
 import { BASELINE_FIELDS, BASELINE_SWITCH_FALLBACK } from './fixtures/run-model-baseline.ts';
 
@@ -72,9 +72,9 @@ test('a plugin parameter is stored in its owner namespace, never a path the requ
 });
 
 // ---- Fields, locks, display options and tab selection (settings-run-lock-, run-field-layout-, live-input-,
-// settings-tabs-browser state cases). Literal base answers from ui/app.js runFields/desktopRunSwitches/
+// settings-tabs-browser state cases). Literal base answers from ui/pages/app.js runFields/desktopRunSwitches/
 // browserRunSwitches/runButtons/displayField/applySettingsView.
-import { displayOptions, runFields, runSnapshot, settingsTabSelection } from '../ui/run-model.js';
+import { displayOptions, runFields, runSnapshot, settingsTabSelection } from '../ui/shared/models/run-model.js';
 const brief = (fields: any[]) => fields.map(f => [f.id, f.group, f.value, f.disabled, f.forced]);
 const PROJECTION_TIP = BASELINE_FIELDS.desktop.switches[1].tip;
 
@@ -176,7 +176,7 @@ test('the settings tab shown: the remembered one while present, else RUN, rememb
 });
 
 // ---- Review fixes (B2, B3, F1) ----
-import { effectiveValues as effective, sameValues as same } from '../ui/run-model.js';
+import { effectiveValues as effective, sameValues as same } from '../ui/shared/models/run-model.js';
 const plugin = (parameters: unknown[]) => validateRunDeclaration({ version: 1, platform: 'visor', presets: { kind: 'visor' }, parameters });
 
 test('admission refuses forced values and default sources its own codec would refuse (B2)', () => {

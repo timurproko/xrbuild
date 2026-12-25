@@ -19,7 +19,7 @@ const VERSION = /^(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})\.(0|[1-9][0-9]{0,8})$
 const SAMPLE_ID = /^[a-z][a-z0-9-]{0,47}$/;
 const SAMPLE_PATH = /^[a-zA-Z0-9_-][a-zA-Z0-9._-]*(?:\/[a-zA-Z0-9_-][a-zA-Z0-9._-]*)*$/;
 const graphemes = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
-import { validShortcut } from '../ui/shortcut.js';
+import { validShortcut } from '../ui/shared/shortcut.js';
 
 export type SettingValue = string | number | boolean;
 export interface PluginSettingOption { value: string; label: string }

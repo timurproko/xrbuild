@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { GOVERNOR_TUNING } from '../ui/frame-governor-tuning.js';
+import { GOVERNOR_TUNING } from '../ui/shared/models/frame-governor-tuning.js';
 
 // Intent: the Render, fps and Tracking, fps steppers say plainly what they do: Render is the lowest page rate Sync may
 // cut to, Tracking is the tracking fps below which Sync acts, and the two are not one 60 fps budget.

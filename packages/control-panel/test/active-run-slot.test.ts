@@ -9,7 +9,7 @@ import { discoverProjectCatalog } from '../src/extension-catalog.ts';
 import { archiveProject, unarchiveProject } from '../src/layout.ts';
 import { checkPortableRunAppScope } from '../src/portable-run-store.ts';
 import { moveProject } from '../src/projects.ts';
-import { runPlatformOn } from '../ui/portable-run-adapter.js';
+import { runPlatformOn } from '../ui/shared/models/portable-run-adapter.js';
 import { readActiveRunSlot, readRunLocalSettings, runSlotSeed, saveActiveRunSlot, saveRunLocalSettings } from '../src/run-local-settings.ts';
 
 const status = (code: number, message?: RegExp) => (error: any) => { assert.equal(error.status, code, error.stack); if (message) assert.match(error.message, message); return true; };

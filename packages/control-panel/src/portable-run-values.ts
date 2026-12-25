@@ -1,7 +1,7 @@
 // The portable Run payload shared by the new preset library and app working copies: what a person chose, per Run platform.
 // Pure storage shape: nothing here reads a manifest, preference, device or library, fills a default or drops a hidden choice.
 import { isCursorScale, isCursorStyle, isQualityPreset, renderingChoiceErrors, schemaBindingsErrors, type CursorStyle, type QualityPreset, type RenderingChoice, type SchemaBindings } from '@app/runtime';
-import { GOVERNOR_TUNING, isGovernorTuning } from '../ui/frame-governor-tuning.js';
+import { GOVERNOR_TUNING, isGovernorTuning } from '../ui/shared/models/frame-governor-tuning.js';
 import { validHandPresetId } from './hand-preset-id.ts';
 import { isRunPlatform, parsePluginBlocks, plainList, plainRecord, PortableRunValueError, type PluginBlock } from './portable-run-plugins.ts';
 

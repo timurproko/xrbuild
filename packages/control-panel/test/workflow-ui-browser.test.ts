@@ -8,7 +8,7 @@ import { copyAppRuntime } from '../src/app-runtime.ts';
 import { REPO } from '../src/env.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
 import { BROWSER_STARTUP_MS } from './browser-launch.ts';
-import { defaultProjectSlug, hasProjectPublishers } from '../ui/project-workflow.js';
+import { defaultProjectSlug, hasProjectPublishers } from '../ui/shared/models/project-workflow.js';
 import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
 
 test('default publication slugs exclude catalog origin and archive prefixes', () => {

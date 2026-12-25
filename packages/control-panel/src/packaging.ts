@@ -6,9 +6,11 @@ export async function coreVersion(core: string): Promise<string> {
   const manifest = JSON.parse(await fs.readFile(path.join(core, 'packages/control-panel/package.json'), 'utf8'));
   return manifest.version;
 }
-export function panelBrowserFile(name: 'dom-controls.js' | 'navigation.d.ts' | 'design-system.d.ts'): string {
-  if (!['dom-controls.js', 'navigation.d.ts', 'design-system.d.ts'].includes(name)) throw new Error('Unknown panel browser asset');
-  return fileURLToPath(new URL(`../ui/${name}`, import.meta.url));
+// The public names stay the same for plugins; the files live in their layer folders.
+const PANEL_BROWSER_FILES = { 'dom-controls.js': 'design-system/enhancers/dom-controls.js', 'navigation.d.ts': 'features/shell/navigation.d.ts', 'design-system.d.ts': 'design-system/design-system.d.ts' } as const;
+export function panelBrowserFile(name: keyof typeof PANEL_BROWSER_FILES): string {
+  if (!Object.hasOwn(PANEL_BROWSER_FILES, name)) throw new Error('Unknown panel browser asset');
+  return fileURLToPath(new URL(`../ui/${PANEL_BROWSER_FILES[name]}`, import.meta.url));
 }
 export type { Packager, PackagerBuildOptions, PackagerBuildResult, TargetBuildOptions, DeliveryTarget, StagedTree } from './packagers.ts';
 export { meshUserRoot, MESH_RUNTIME_RECEIPT, MeshRuntimeStale, meshSourceFingerprint, meshRuntimeReceipt, meshDeclarationFingerprint, resolveMeshRuntime, verifiedMeshGeneration } from './hand-mesh-runtime.ts';
@@ -46,7 +48,7 @@ export { assertRuntimePayloadFile } from './plugin-payload.ts';
 export { createVendorReviewContext } from './vendor-path-reviews.ts';
 export { hostRuntimeDirectory } from './host-artifacts.ts';
 export { discoverPackagers, pluginDirOf } from './packagers.ts';
-export { MAX_JOB_LINES, JOB_LINE_QUIET_MS, keptJobLine, appendJobLine, trimJobLines, pipelineStage, stageProgress, lineProgress, progressText, displayJobLine, activityText, displayJobLines, failureSummary, queuedJobText } from '../ui/job-lines.js';
+export { MAX_JOB_LINES, JOB_LINE_QUIET_MS, keptJobLine, appendJobLine, trimJobLines, pipelineStage, stageProgress, lineProgress, progressText, displayJobLine, activityText, displayJobLines, failureSummary, queuedJobText } from '../ui/shared/job-lines.js';
 // Plugin service factories receive this context; `developmentIdentityStore` is present only in a development launch.
 export type { PluginServiceContext } from './plugin-service.ts';
 export type { DevelopmentIdentityStoreRef } from './dev-identity-store.ts';

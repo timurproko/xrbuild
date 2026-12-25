@@ -25,5 +25,5 @@ People will notice the Advanced disclosure only on a plugin that marks settings 
 
 ## Impact
 
-`src/plugin-manager.ts`, `ui/react/plugin-settings.tsx`, `ui/style.css` and its pin in `src/prerequisite-resources.ts`,
+`src/plugin-manager.ts`, `ui/features/plugins/plugin-settings.tsx`, `ui/pages/style.css` and its pin in `src/prerequisite-resources.ts`,
 their tests and `PLUGIN-MANAGER.md`. A plugin that wants its fields folded changes its own manifest after this merges.

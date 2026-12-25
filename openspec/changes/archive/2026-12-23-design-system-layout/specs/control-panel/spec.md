@@ -34,7 +34,7 @@ The design-system folder SHALL offer `Stack`, `Flex`, `Grid`, `Panel`, `Section`
 
 ### Requirement: One mount helper draws a React root
 
-`createRootMount` in `ui/react/mount.tsx` SHALL make one React root for a host element, keep it while the same host is shown again, draw before it returns and remove it, with its `data-react-root` mark when asked.
+`createRootMount` in `ui/shared/mount.tsx` SHALL make one React root for a host element, keep it while the same host is shown again, draw before it returns and remove it, with its `data-react-root` mark when asked.
 
 #### Scenario: A view is shown again
 - **WHEN** the workflow card, settings card, sidebar recovery, header rates or a page menu is shown again in the same host

@@ -2,7 +2,7 @@
 // them for job admission (the same `matchingPortablePreset`). The page never forces Custom and never matches on availability.
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { matchingPortablePreset, samePortableValues } from '../ui/portable-run-adapter.js';
+import { matchingPortablePreset, samePortableValues } from '../ui/shared/models/portable-run-adapter.js';
 import { parsePortableRunValues } from '../src/portable-run-values.ts';
 
 const preset = (id: string, values: object) => ({ id, name: id.toUpperCase(), values });

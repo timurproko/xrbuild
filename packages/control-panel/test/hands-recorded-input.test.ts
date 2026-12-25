@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { RecordedInputBroker } from '../src/recorded-input.ts';
 import { HandsRecordedInput } from '../src/hands-recorded-input.ts';
-import { createHandsRecordedInput } from '../ui/hands-recorded-input.js';
+import { createHandsRecordedInput } from '../ui/features/hands/hands-recorded-input.js';
 import { RecordedHandSource } from '@app/runtime/recorded-hand-source';
 import { HandInput, HandFrameIngress } from '@app/runtime/core';
 import { recordedInputConformanceV1 } from '@app/runtime/testing';

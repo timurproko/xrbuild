@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { runRegistryOf } from '../src/run-declarations.ts';
-import { platformCapabilities } from '../ui/platform-declarations.js';
+import { platformCapabilities } from '../ui/shared/models/platform-declarations.js';
 import { temporaryDirectory } from '@xr-build/test-runner/temp';
 
 test('Debug overlay support is declared data: a packager declaration wins, else its build target decides', () => {

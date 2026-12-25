@@ -8,9 +8,9 @@
 
 | Files under `packages/control-panel/` unless stated | Named seams / responsibility |
 | --- | --- |
-| `ui/app.js` | First fix `autoCursorFor` and the ownership check in `applyRunValues`; then replace `runValueChips`, `runDisplayLabel` and `runSettingsField`'s legacy-only chip gate. Remove unused chip imports/factories/arrays, not launch guards. |
-| `ui/run-page-model.js`, `ui/run-model.js`, adjacent `.d.ts` | Reuse `runView`, effective snapshots/value facts, `runOptionSources`, `runChipObservations` and `displayChipLabel`; add only missing pure composition/backend-value helpers. |
-| `ui/run-parameter-summary.js`, `ui/run-preset-model.js` | Render observations with `runParameterTags`; reuse `presetValues`/checked entry for pre-read refusal rather than a second owner classifier. |
+| `ui/pages/app.js` | First fix `autoCursorFor` and the ownership check in `applyRunValues`; then replace `runValueChips`, `runDisplayLabel` and `runSettingsField`'s legacy-only chip gate. Remove unused chip imports/factories/arrays, not launch guards. |
+| `ui/shared/models/run-page-model.js`, `ui/shared/models/run-model.js`, adjacent `.d.ts` | Reuse `runView`, effective snapshots/value facts, `runOptionSources`, `runChipObservations` and `displayChipLabel`; add only missing pure composition/backend-value helpers. |
+| `ui/shared/models/run-parameter-summary.js`, `ui/shared/models/run-preset-model.js` | Render observations with `runParameterTags`; reuse `presetValues`/checked entry for pre-read refusal rather than a second owner classifier. |
 | `test/fixtures/run-model-baseline.ts`, `test/run-model-baseline.test.ts`, `test/run-page-adapters.test.ts` | Handwritten expected chips and execution of actual old/new page seams; regressions for both review findings. File-reading adapter tests stay outside the pure timed set. |
 | `test/run-parameter-summary.test.ts`, `test/run-declaration-parity.test.ts`, `test/run-page-model.test.ts`, `test/run-preset-wiring-browser.test.ts` | Pure observation/composition parity and real page chip/label assertions; preserve existing platform and Save preset title/focus coverage. |
 | `docs/development.md`, `docs/embedded-extensions.md`, `.github/workflows/ci.yml` | Update actual summary/preset/default wiring docs; retain Node tests, four control-panel shards, embedded and public-build lanes unchanged. |

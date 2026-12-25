@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { chipsHiddenWhileWorking, maintenanceBlockers, requirePanelAssetsRestart, visibleMaintenance, workingLabel } from '../ui/status-bar.js';
+import { chipsHiddenWhileWorking, maintenanceBlockers, requirePanelAssetsRestart, visibleMaintenance, workingLabel } from '../ui/features/console/status-bar.js';
 
 test('maintenance shows only the first needed action: Restart, Rebuild, then Update', () => {
   assert.deepEqual(visibleMaintenance({ restart: true, rebuild: true, update: true }), ['restart']);

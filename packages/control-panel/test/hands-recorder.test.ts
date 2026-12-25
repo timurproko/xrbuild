@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createProviderRecording, RECORDING_LIMITS } from '../ui/hands-recorder.js';
+import { createProviderRecording, RECORDING_LIMITS } from '../ui/features/hands/hands-recorder.js';
 function producer() {
   let raw: (event: any) => void = () => {}, lifecycle: (event: any) => void = () => {}, live = true;
   const source = { kind: 'xrbuild-hand-session', version: 1, source: { owner: 'workspace:tracker', id: 'tracker', path: 'not portable' }, sessionId: 'session', epoch: 'one', profile: { version: 1, offsetMm: { x: 1, y: 0, z: 0 }, sizeFactor: 1, appearance: {} }, frameSpace: 'panel-metres', processing: 'provider-published', globalAdjustmentsApplied: false, clockDomain: 'windows-qpc-ms', axes: 'x-right,y-up,z-viewer', token: 'not portable' };

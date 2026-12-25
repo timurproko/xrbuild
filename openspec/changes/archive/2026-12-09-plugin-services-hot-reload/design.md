@@ -19,7 +19,7 @@ What the code does today, after a bundled plugin file (for example
 4. **`codeChanged`** compares the files the panel executed with the current discovery snapshot. It only finds
    changes for files at the same path, which happens for workspace-origin plugins (loaded from source) but not for
    bundled ones (the new generation has new paths). So the entry returns no restart for a bundled change.
-5. **The restart.** The Rebuild dialog (`ui/rebuild-dialog.js`, `rebuildRestartsAfter`) restarts when the result
+5. **The restart.** The Rebuild dialog (`ui/features/console/rebuild-dialog.js`, `rebuildRestartsAfter`) restarts when the result
    asks for it *or* `/api/panel` reports `outdated`. `panelFreshness` scans the panel's own `src` folders and the
    `dir` of every found packager and publisher. For a bundled plugin that `dir` is the source folder under
    `embedded/plugins/...`, whose file is newer than the process start, so the page restarts the panel. The restart

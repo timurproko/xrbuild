@@ -47,7 +47,7 @@ The investigation behind the source document inspected this code but ran no live
    Calibration, Design). It does nothing until the first `assets-changed` event, so ordinary launches, where the
    event is never sent, are unaffected.
 6. **Notice component.** Use the existing toast from the panel design system
-   (`packages/control-panel/ui/DESIGN-SYSTEM.md`); no new component.
+   (`packages/control-panel/ui/design-system/DESIGN-SYSTEM.md`); no new component.
 
 ## Risks / Trade-offs
 

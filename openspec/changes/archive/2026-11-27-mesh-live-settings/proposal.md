@@ -24,6 +24,6 @@ None.
 
 ## Impact
 
-Implementation is limited to `packages/control-panel/ui/hands-postprocessing.js`, post-processing-scoped styles in `ui/hands.css`, and corresponding tests/fixtures under `packages/control-panel/test/`. Planning artifacts live in this OpenSpec change. Existing GET/PUT `/api/hands/postprocessing` and POST `/api/hands/postprocessing/retry` remain the API boundary, with no protocol, dependency or stored-profile migration.
+Implementation is limited to `packages/control-panel/ui/features/hands/hands-postprocessing.js`, post-processing-scoped styles in `ui/features/hands/hands.css`, and corresponding tests/fixtures under `packages/control-panel/test/`. Planning artifacts live in this OpenSpec change. Existing GET/PUT `/api/hands/postprocessing` and POST `/api/hands/postprocessing/retry` remain the API boundary, with no protocol, dependency or stored-profile migration.
 
 The parallel Hands mesh-session/viewport work owns acquisition, runtime wiring and consumer status production. This change does not edit session, viewport, SDK, server or rendering code, and does not claim standalone Hands delivery until its owner actually supplies matching evidence. Browser previews, published web builds and offline packages remain excluded. No runtime/model installation, real-camera operation or writes to personal state are included.

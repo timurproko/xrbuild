@@ -6,7 +6,7 @@ import { replaceFile } from './projects.ts';
 import { HttpError } from './http.ts';
 import { HAND_APPEARANCE_DEFAULTS, handProfile, type HandProfile } from '@app/runtime/core';
 import { type HandProvider, type HandProviderKey, type HandRegistry } from './hand-providers.ts';
-import { handAvailability } from '../ui/hand-availability.js';
+import { handAvailability } from '../ui/shared/models/hand-availability.js';
 
 export type HandContext = 'native' | 'webxr';
 export interface HandsState { exists: boolean; provider: HandProviderKey | null; revision: string; raw: Record<string, unknown>; profile: HandProfile }

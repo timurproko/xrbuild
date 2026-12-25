@@ -15,7 +15,7 @@ export { setupEmbeddedServices } from './service-artifacts.ts';
 export { Panel } from './panel.ts';
 export { createProject } from './workspace.ts';
 export { readProject, saveManifest } from './projects.ts';
-export { PREPARATION_STEPS, CHECKING_STEP } from '../ui/preparation-progress.js';
+export { PREPARATION_STEPS, CHECKING_STEP } from '../ui/design-system/enhancers/preparation-progress.js';
 export {
   CLEANUP_RESULTS, CleanupLedgerError, cleanupLedgerFile, originalXrbuildHome, recordCleanupOutcome, recordCleanupOutcomes, readCleanupLedger,
   retryPendingCleanup, acknowledgeCleanupEscalation, pendingCleanupSummary, formatPendingCleanup, cleanupActionCommand,

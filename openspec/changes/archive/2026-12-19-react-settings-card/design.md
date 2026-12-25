@@ -2,7 +2,7 @@
 
 ## Context
 
-`ui/app.js` builds the panel's views from HTML strings and keeps the panel's state. After each redraw the design-system enhancers in `ui/design-system.js`, driven by a MutationObserver, rewrite the new markup: icons, selects, number steppers, tabs, tooltips and help text. The lower Settings card and the App card after it are one string builder each, with DOM code for the tab strip, its saved order and its attention dots. The panel has no build step, and its pages load plain ES modules.
+`ui/pages/app.js` builds the panel's views from HTML strings and keeps the panel's state. After each redraw the design-system enhancers in `ui/design-system/design-system.js`, driven by a MutationObserver, rewrite the new markup: icons, selects, number steppers, tabs, tooltips and help text. The lower Settings card and the App card after it are one string builder each, with DOM code for the tab strip, its saved order and its attention dots. The panel has no build step, and its pages load plain ES modules.
 
 ## Goals / Non-Goals
 

@@ -67,7 +67,7 @@ try {
         }else if(measured)httpRows.push({policy:label,motion:phase,sequence:frame.sequence,headersMs,bodyMs,status:response.status,hands:frame.hands.length,omissions:null});
         return response;
       };
-      window.v=(await import('/hands.js')).handsPage.view;
+      window.v=(await import('/pages/hands.js')).handsPage.view;
       const Before=(await import('data:text/javascript;base64,${Buffer.from(source).toString('base64')}')).HandMeshClient;
       window.clients=[new Before(descriptors[0]),new Before(descriptors[1])];clients[1].setDrawLimits({maxAgeMs:500,maxResidualM:.02,carryMs:250});
       const drawn=new WeakMap(),{HandVisual}=await import('/sdk/hand-visual.js'),draw=HandVisual.prototype.updateMeshes;

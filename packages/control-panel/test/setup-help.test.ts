@@ -4,14 +4,14 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import http from 'node:http';
 import { EventEmitter } from 'node:events';
-import { setupHelpLink } from '../ui/setup-help.js';
+import { setupHelpLink } from '../ui/shared/models/setup-help.js';
 import { userPrerequisite } from '../src/user-prerequisite.ts';
 import { meshSetupPlan } from '../src/hand-mesh-setup.ts';
 import { Panel } from '../src/panel.ts';
 import { openSetupHelp } from '../src/setup-help.ts';
 import { surfacePrerequisite } from './user-prerequisite.fixture.ts';
-import { panelSetupAdapter } from '../ui/hands-mesh-setup.js';
-import { packagedSetupAdapter } from '../ui/packaged-setup.js';
+import { panelSetupAdapter } from '../ui/features/hands/hands-mesh-setup.js';
+import { packagedSetupAdapter } from '../ui/features/console/packaged-setup.js';
 import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
 
 const helpLink = { text: 'Download here', url: 'https://example.org/models?version=1#archive' };

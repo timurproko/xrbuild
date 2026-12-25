@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { commitHandsFields, handsWriteQueue } from '../ui/hands-commits.js';
+import { commitHandsFields, handsWriteQueue } from '../ui/features/hands/hands-commits.js';
 
 const initial = { revision: 'one', selected: 'tracker', x: 0, y: 0 };
 const read = (state: any, field: string) => state[field];

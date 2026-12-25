@@ -1,17 +1,17 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { iconSvg } from '../ui/design-system.js';
-import { navigateTab } from '../ui/tab-reorder.js';
+import { iconSvg } from '../ui/design-system/design-system.js';
+import { navigateTab } from '../ui/design-system/enhancers/tab-reorder.js';
 import { appSourceSync, pluginPagesSourceSync } from './app-source.ts';
 
 const read = (name: string) => readFileSync(new URL(`../ui/${name}`, import.meta.url), 'utf8');
 const app = appSourceSync();
-const css = read('style.css');
-const shared = read('design-system.css');
+const css = read('pages/style.css');
+const shared = read('design-system/design-system.css');
 
 test('console labels and ordering match the visible actions', () => {
-  const html = read('index.html'), consoleSource = read('console.js');
+  const html = read('pages/index.html'), consoleSource = read('features/console/console.js');
   assert.match(consoleSource, /export const CONSOLE_TABS = Object\.freeze\(\['jobs', 'log', 'debug'\]\);/, 'Jobs, Logs, Debug');
   assert.match(consoleSource, /const TAB_LABELS = \{ jobs: 'Jobs', log: 'Logs', debug: 'Debug' \};/);
   assert.doesNotMatch(html, /<h2>Analytics<\/h2>|id="camera-toggle"/);

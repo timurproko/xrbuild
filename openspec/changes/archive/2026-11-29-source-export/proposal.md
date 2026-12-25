@@ -24,4 +24,4 @@ An app cannot be handed to a client as source today: it depends on the core chec
 
 ## Impact
 
-A source target module in `packages/control-panel`, the project header in `ui/app.js` and `ui/index.html`, native host plugin discovery, the README section on packages.
+A source target module in `packages/control-panel`, the project header in `ui/pages/app.js` and `ui/pages/index.html`, native host plugin discovery, the README section on packages.

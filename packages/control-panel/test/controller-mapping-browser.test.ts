@@ -209,7 +209,7 @@ test('App > Controllers: headset apps only; bindings are Headset Run values that
 
       // Exercise the editor's running lock without starting an app or device.
       await evaluate(`(async()=>{
-        const controller=await import('/controller-mapping.js');
+        const controller=await import('/features/hands/controller-mapping.js');
         const p={id:'locked-proof',manifest:{}};
         const locked=document.createElement('section');locked.className='component-settings-card';locked.dataset.lockedProof='';
         locked.innerHTML=controller.controllerSettingsHtml(p,{running:true});
@@ -227,11 +227,11 @@ test('App > Controllers: headset apps only; bindings are Headset Run values that
 test('controller illustration toggles menus and tints linked controls while hovered, focused or open', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async () => {
   const repo = path.resolve(import.meta.dirname, '../../..');
   const files = new Map<string, { bytes: string | Buffer; type: string }>();
-  for (const name of ['controller-map.js', 'design-system.js', 'design-system.css', 'scrollbars.js', 'workspace-layout.js', 'range-control.js', 'tab-reorder.js', 'horizontal-drop.js', 'dom-controls.js', 'react-root.js']) {
+  for (const name of ['features/hands/controller-map.js', 'design-system/design-system.js', 'design-system/design-system.css', 'design-system/enhancers/scrollbars.js', 'design-system/enhancers/workspace-layout.js', 'design-system/enhancers/range-control.js', 'design-system/enhancers/tab-reorder.js', 'design-system/enhancers/dropdown.js', 'design-system/enhancers/icons.js', 'design-system/enhancers/floating.js', 'design-system/enhancers/tooltips.js', 'design-system/enhancers/tabs.js', 'design-system/enhancers/panel-motion.js', 'design-system/enhancers/identity-chips.js', 'design-system/enhancers/field-text.js', 'design-system/enhancers/number-steppers.js', 'design-system/enhancers/color-popover.js', 'design-system/enhancers/run-status.js', 'design-system/enhancers/sidebar-splitter.js', 'design-system/enhancers/horizontal-drop.js', 'design-system/enhancers/dom-controls.js', 'shared/react-root.js']) {
     files.set(`/${name}`, { bytes: await fs.readFile(path.join(repo, 'packages/control-panel/ui', name)), type: name.endsWith('.css') ? 'text/css' : name.endsWith('.svg') ? 'image/svg+xml' : 'text/javascript' });
   }
   // Interaction protocol fixture: abstract hit targets, no dependency on licensed artwork or its publication policy.
-  files.set('/controller-art.js', { type: 'text/javascript', bytes: `
+  files.set('/shared/controller-art.js', { type: 'text/javascript', bytes: `
     export const SLOT_GROUP={trigger:'trigger',squeeze:'grip','stick-vertical':'stick','stick-horizontal':'stick','stick-press':'stick','face-upper':'face','face-lower':'face',menu:'system',system:'system'};
     export const controllerAnchors=()=>({});
     export function controllerArtSvg(hand){
@@ -243,9 +243,9 @@ test('controller illustration toggles menus and tints linked controls while hove
   ` });
   // The runtime modules exactly as the panel serves them at /sdk/.
   for (const name of ['controller-schemas.js', 'controller-mapping.js']) files.set(`/sdk/${name}`, { bytes: await sdkModuleSource(repo, name), type: 'text/javascript' });
-  const html = `<!doctype html><link rel="stylesheet" href="/design-system.css"><main id="map"></main><button id="outside">Outside</button><script type="module">
-    import {controllerMapHtml,mountControllerMap} from '/controller-map.js';
-    import {installDropdowns,closeDropdown} from '/design-system.js';
+  const html = `<!doctype html><link rel="stylesheet" href="/design-system/design-system.css"><main id="map"></main><button id="outside">Outside</button><script type="module">
+    import {controllerMapHtml,mountControllerMap} from '/features/hands/controller-map.js';
+    import {installDropdowns,closeDropdown} from '/design-system/design-system.js';
     const root=document.querySelector('#map');root.innerHTML=controllerMapHtml({bindings:{left:{},right:{}},actions:[{id:'fire',label:'Fire',kind:'button'},{id:'zoom',label:'Zoom',kind:'axis'}]});
     mountControllerMap(root);installDropdowns(document);window.__closeDropdown=closeDropdown;window.__ready=true;
   </script>`;

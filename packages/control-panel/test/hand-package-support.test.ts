@@ -4,7 +4,7 @@ import path from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { handMeshDeclaration } from '../src/hand-mesh-contract.ts';
 import { handPackageSupport, meshPackageReason, CPU_PACKAGE_REASON, portableCorrectionWarning } from '../src/hand-package-support.ts';
-import { handBuildReason } from '../ui/hand-package-support.js';
+import { handBuildReason } from '../ui/shared/models/hand-package-support.js';
 import { meshRuntimeReceipt, MESH_RUNTIME_RECEIPT } from '../src/hand-mesh-runtime.ts';
 import { prepareDelivery } from '../src/build-pipeline.ts';
 import { temporaryDirectory } from '@xr-build/test-runner/temp';

@@ -17,9 +17,9 @@ test('core and plugins raise toasts through one validated path', () => {
 
 test('toasts stay in front of the overlay scrollbars and other top-layer elements', async () => {
   const { readFile } = await import('node:fs/promises');
-  const toastSource = await readFile(new URL('../ui/toast.js', import.meta.url), 'utf8');
-  const scrollbarSource = await readFile(new URL('../ui/scrollbars.js', import.meta.url), 'utf8');
-  const css = await readFile(new URL('../ui/design-system.css', import.meta.url), 'utf8');
+  const toastSource = await readFile(new URL('../ui/design-system/enhancers/toast.js', import.meta.url), 'utf8');
+  const scrollbarSource = await readFile(new URL('../ui/design-system/enhancers/scrollbars.js', import.meta.url), 'utf8');
+  const css = await readFile(new URL('../ui/design-system/design-system.css', import.meta.url), 'utf8');
   assert.match(css, /\.xrb-toasts \{ position: fixed; inset: auto var\(--xrb-space-16\) calc\(var\(--xrb-bottom-reserve, 0px\) \+ 12px\) auto;/, 'toasts sit above the status bar');
   assert.match(scrollbarSource, /showPopover\(\);[^\n]*\n[^\n]*\n\s*doc\.dispatchEvent\(new win\.Event\('xrb-layer-open'\)\)/, 'a new scrollbar layer announces itself');
   assert.match(toastSource, /doc\.addEventListener\('xrb-layer-open', show\)/, 'the toasts move back to the front');
@@ -42,7 +42,7 @@ test('a long toast message scrolls inside a toast of normal height; title, Retry
       const inView = el => { const r = el.getBoundingClientRect(), hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return r.width > 0 && r.top >= 0 && r.bottom <= innerHeight && !!hit && (hit === el || el.contains(hit)); };
       return { height: card.getBoundingClientRect().height, scroll: text?.scrollHeight ?? 0, client: text?.clientHeight ?? 0, overflow: text ? getComputedStyle(text).overflowY : '', wide: text ? text.scrollWidth > text.clientWidth + 1 : false,
         title: inView(title), retry: retry ? inView(retry) : null, close: inView(close) }; })()`;
-    await evaluate(`(async () => { const { toast } = await import('/toast.js'); window.__retried = [];
+    await evaluate(`(async () => { const { toast } = await import('/design-system/enhancers/toast.js'); window.__retried = [];
       toast({ id: 'short', title: 'Not saved', message: 'EPERM: operation not permitted', tone: 'err', actions: [{ label: 'Retry', onClick: () => window.__retried.push('short') }] });
       toast({ id: 'long', title: 'Not saved', message: ${JSON.stringify(message)}, tone: 'err', actions: [{ label: 'Retry', onClick: () => window.__retried.push('long') }] });
       for (const tone of ['info', 'ok', 'warn', 'rebuild']) toast({ id: tone, title: tone, message: ${JSON.stringify(path)}.repeat(3), tone, timeoutMs: 0 });

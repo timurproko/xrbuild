@@ -38,6 +38,6 @@ Rebuild failed on a hand-mesh plugin whose CMake project builds a standalone pro
 ## Impact
 
 - `packages/control-panel/src/host-build.ts`, `hand-mesh-runtime.ts`, `hand-mesh-plugins.ts`, `hand-mesh-setup.ts`, `plugin-manager.ts`, new `python-env.ts`, and the setup routes in `panel.ts`.
-- `packages/control-panel/ui/hands-postprocessing.js`, `hands-mesh-setup.js`, `hands.css`, `design-system.css`.
+- `packages/control-panel/ui/features/hands/hands-postprocessing.js`, `hands-mesh-setup.js`, `hands.css`, `design-system.css`.
 - Plugin manifests may declare `python`; setup modules may return `input`, `python` and export `refresh`. Existing plugins without them are unchanged.
 - Python environments live under the user's `~/.xrbuild/python`; nothing is written to a workspace or repository.

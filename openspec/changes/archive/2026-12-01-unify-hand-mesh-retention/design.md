@@ -2,7 +2,7 @@
 
 ## Context
 
-See `proposal.md` for motivation. `packages/runtime/src/index.ts` constructs `HandMeshClient` with defaults of 100 ms age, 10 mm residual and no carry. `packages/control-panel/ui/hands-view.js` overrides to 500 ms, 20 mm and 250 ms. SDK mesh modules are compatibility reexports of runtime modules, so the shared policy belongs in runtime, not a second SDK copy.
+See `proposal.md` for motivation. `packages/runtime/src/index.ts` constructs `HandMeshClient` with defaults of 100 ms age, 10 mm residual and no carry. `packages/control-panel/ui/features/hands/hands-view.js` overrides to 500 ms, 20 mm and 250 ms. SDK mesh modules are compatibility reexports of runtime modules, so the shared policy belongs in runtime, not a second SDK copy.
 
 The client already retains per-hand source geometry across valid replies that omit a hand. Its optional carry stores the last drawn surface/transform, bypasses subsequent pose checks and is not cleared by every invalidation path. This behavior cannot become the shared safety policy unchanged. The protocol's `meshMaxAge` also gates service responses, so changing only the render gate would still discard useful fits upstream.
 

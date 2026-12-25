@@ -4,7 +4,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import http from 'node:http';
 import { once } from 'node:events';
-import { recoverManagedTool, samePanelIdentity } from '../ui/tool-recovery.js';
+import { recoverManagedTool, samePanelIdentity } from '../ui/pages/tool-recovery.js';
 import { createServer } from '../src/server.ts';
 import { freePort } from '../src/host-runner.ts';
 import { REPO } from '../src/env.ts';
@@ -116,7 +116,7 @@ test('unchanged managed tools survive preference refresh; real code change expos
     const state = await fetch(f.base + '/api/tools/fixture/status').then(response => response.json());
     assert.equal(state.restartRequired, true);
     const response = await fetch(f.base + '/fixture/', { redirect: 'manual' });
-    assert.equal(response.status, 303); assert.equal(response.headers.get('location'), '/tool-recovery.html?tool=fixture');
+    assert.equal(response.status, 303); assert.equal(response.headers.get('location'), '/pages/tool-recovery.html?tool=fixture');
     assert.equal((await fetch(f.base + '/api/tools/fixture/retry', { method: 'POST', headers: { Origin: f.base } }).then(response => response.json())).restartRequired, true);
     assert.equal((await fetch(f.base + '/api/tools/fixture/retry', { method: 'POST', headers: { Origin: 'https://example.test' } })).status, 403);
   } finally { await f.cleanup(); }
@@ -129,7 +129,7 @@ test('restart-required discovery also recovers a tool that has not started yet',
     const state = await fetch(f.base + '/api/tools/fixture/status').then(response => response.json());
     assert.equal(state.state, 'error'); assert.equal(state.restartRequired, true);
     const response = await fetch(f.base + '/fixture/', { redirect: 'manual' });
-    assert.equal(response.status, 303); assert.equal(response.headers.get('location'), '/tool-recovery.html?tool=fixture');
+    assert.equal(response.status, 303); assert.equal(response.headers.get('location'), '/pages/tool-recovery.html?tool=fixture');
     assert.equal(await response.text(), '', 'cold source must not execute in a restart-required process');
   } finally { await f.cleanup(); }
 });

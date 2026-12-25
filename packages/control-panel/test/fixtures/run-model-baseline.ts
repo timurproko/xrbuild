@@ -1,6 +1,6 @@
-// Literal Run behavior of the merged base (main a8d02cf3 with PR #182), captured from ui/app.js (runFields,
+// Literal Run behavior of the merged base (main a8d02cf3 with PR #182), captured from ui/pages/app.js (runFields,
 // headsetRunFields, desktopRunSwitches, browserRunSwitches, runOptionFields, currentRunValues, runPresetOptions().defaults,
-// runPresetKey, appRunOption, runValueChips, runDisplayLabel), ui/headset-inputs.js and ui/run-presets.js
+// runPresetKey, appRunOption, runValueChips, runDisplayLabel), ui/shared/models/headset-inputs.js and ui/features/apps/run-presets.js
 // BEFORE the declaration refactor replaced them. Expected answers are written out here, never
 // computed by the production model under test; the refactored models must reproduce them unchanged.
 

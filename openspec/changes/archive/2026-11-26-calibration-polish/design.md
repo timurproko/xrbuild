@@ -2,7 +2,7 @@
 
 ## Context
 
-See proposal.md for motivation. The supplied screenshots match the static description/loading paragraphs in `ui/calibration.html` and the centered Method/Start button row. `ui/calibration.js` mounts the optional browser contribution before revealing the cards.
+See proposal.md for motivation. The supplied screenshots match the static description/loading paragraphs in `ui/pages/calibration.html` and the centered Method/Start button row. `ui/pages/calibration.js` mounts the optional browser contribution before revealing the cards.
 
 `CalibrationTools` resolves one enabled contribution and checked service output. Its outer unavailable state covers catalog conflicts, absent/disabled owner, failed module resolution, invalid mount and changed contribution identity. Separately, `calibrationCapture.status()` catches every preparation exception and discards it in favor of the reported vague sentence. Default preparation checks bridge provenance/inventory and then resolves the service WebSocket dependency; it never enumerates devices.
 

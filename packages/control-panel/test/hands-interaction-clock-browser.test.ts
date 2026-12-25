@@ -17,7 +17,7 @@ for (const pause of [true, false]) {
     onTeardown(t, async () => { await app.close(); });
     await withBrowser(async ({ navigate, evaluate }) => {
       await navigate(app.url + 'hands/', `document.body?.dataset.handsView==='ready'`);
-      await evaluate(`(async () => { window.view = (await import('/hands.js')).handsPage.view; })()`);
+      await evaluate(`(async () => { window.view = (await import('/pages/hands.js')).handsPage.view; })()`);
       // The view admits a session only after a drawn frame applies the page's hand profile. On a loaded runner that
       // frame comes after the view reports ready, so frames are parked only once the profile is applied.
       const profiled = () => evaluate('view.profile !== null');

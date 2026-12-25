@@ -11,7 +11,7 @@ import { BROWSER_STARTUP_MS } from './browser-launch.ts';
 // tab shows the amber dot exactly while a layer's Prerequisite chip shows, also while another tab is selected.
 test('the Layers tab dot follows the Prerequisite chip on text and icon tabs', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async () => {
   const ui = path.resolve(import.meta.dirname, '../ui');
-  const page = `<!doctype html><meta charset="utf-8">${IMPORT_MAP}<link rel="stylesheet" href="/design-system.css"><link rel="stylesheet" href="/style.css"><link rel="stylesheet" href="/hands.css">
+  const page = `<!doctype html><meta charset="utf-8">${IMPORT_MAP}<link rel="stylesheet" href="/design-system/design-system.css"><link rel="stylesheet" href="/pages/style.css"><link rel="stylesheet" href="/features/hands/hands.css">
 <div class="xrb-tabs" role="tablist" id="text-tabs"><button type="button" class="xrb-tab" role="tab" aria-selected="true">Transform</button><button type="button" class="xrb-tab" role="tab" aria-selected="false">Display</button><button type="button" class="xrb-tab" role="tab" aria-selected="false" id="text-layers">Layers</button></div>
 <div class="xrb-tabs" role="tablist" id="icon-tabs" data-icon-tabs><button type="button" class="xrb-tab" role="tab" aria-selected="true" aria-label="Setup"><span class="xrb-tab-icon" data-xrb-icon="settings"></span><span class="xrb-tab-label">Setup</span></button><button type="button" class="xrb-tab" role="tab" aria-selected="false" aria-label="Layers" id="icon-layers"><span class="xrb-tab-icon" data-xrb-icon="layers"></span><span class="xrb-tab-label">Layers</span></button></div>
 <section style="width:420px"><div id="layers"></div></section>`;
@@ -27,8 +27,8 @@ test('the Layers tab dot follows the Prerequisite chip on text and icon tabs', {
     await withBrowser(async browser => {
       await browser.navigate(`http://127.0.0.1:${(server.address() as import('node:net').AddressInfo).port}/`, "!!document.querySelector('#layers')");
       await browser.evaluate(`(async () => {
-        const { mountHandLayers } = await import('/hands-layers.js');
-        const { installDropdowns, installIcons, setTabDot } = await import('/design-system.js');
+        const { mountHandLayers } = await import('/features/hands/hands-layers.js');
+        const { installDropdowns, installIcons, setTabDot } = await import('/design-system/design-system.js');
         installDropdowns(document); installIcons(document);
         window.setTabDot = setTabDot;
         const soma = { owner: 'workspace:soma', id: 'surface', label: 'SOMA hand mesh', available: false, setup: true, needsSetup: true, setupNeeded: null, reason: 'Install its prerequisites', declaration: { version: 2, settingsVersion: 1, capabilities: [], settings: [] } };

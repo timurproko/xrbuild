@@ -35,7 +35,7 @@ test('review choice stops a live supervised hand session during restart', { skip
   try {
     await withBrowser(async ({ navigate, evaluate }) => {
       await navigate(app.url + 'hands/', `${PROVIDER_CHOICES}.length > 1 && document.body?.dataset.handsView === 'ready'`);
-      await evaluate(`(async()=>{window.livePage = (await import('/hands.js')).handsPage; window.handFrames = 0; livePage.session.subscribeRawFrames(sample => handFrames = sample.frame.hands.length);})()`);
+      await evaluate(`(async()=>{window.livePage = (await import('/pages/hands.js')).handsPage; window.handFrames = 0; livePage.session.subscribeRawFrames(sample => handFrames = sample.frame.hands.length);})()`);
       await evaluate(`livePage.session.start({provider:{owner:'core',id:'simulated'},revision:livePage.snapshot.revision,registryRevision:livePage.snapshot.registryRevision})`);
       for (let i = 0; i < 60 && !await evaluate('handFrames > 0'); i++) await sleep(50);
       assert.equal(await evaluate('handFrames'), 2, 'the supervised session delivered two simulated hands');

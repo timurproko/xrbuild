@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { SettingsWriter } from '../ui/settings-writer.js';
+import { SettingsWriter } from '../ui/services/settings-writer.js';
 
 const clone = <T>(value: T): T => structuredClone(value);
 const equal = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);

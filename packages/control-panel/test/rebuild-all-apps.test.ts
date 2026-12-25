@@ -7,8 +7,8 @@ import { test } from 'node:test';
 import { Panel } from '../src/panel.ts';
 import { EventHub } from '../src/http.ts';
 import type { JobContext } from '../src/jobs.ts';
-import { rebuildNeeded, rebuildReason } from '../ui/status-bar.js';
-import { rebuildPresentation } from '../ui/rebuild-dialog.js';
+import { rebuildNeeded, rebuildReason } from '../ui/features/console/status-bar.js';
+import { rebuildPresentation } from '../ui/features/console/rebuild-dialog.js';
 
 const source = (file: string) => readFileSync(new URL(file, import.meta.url), 'utf8');
 type AppsStep = { rebuilt: string[]; current: string[]; failed: { name: string; error: string }[] };

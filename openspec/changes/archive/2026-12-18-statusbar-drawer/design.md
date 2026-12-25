@@ -2,7 +2,7 @@
 
 ## Context
 
-`ui/console.js` currently creates drawer tabs and separate status buttons, then observes the tablist to copy its order to the bar. Extensions register both controls too. `ui/app.js` paints discovery status from the same paths that poll provisional reads and retry older servers. The existing action-refusal toast and service-error notifications are separate from that background progress indicator.
+`ui/features/console/console.js` currently creates drawer tabs and separate status buttons, then observes the tablist to copy its order to the bar. Extensions register both controls too. `ui/pages/app.js` paints discovery status from the same paths that poll provisional reads and retry older servers. The existing action-refusal toast and service-error notifications are separate from that background progress indicator.
 
 ## Goals / Non-Goals
 

@@ -99,7 +99,7 @@ test('host packages freeze the app preset and ship only the standalone card/clie
     assert.equal(frozen.debug.shortcut, 'Ctrl+KeyD');
     assert.equal(frozen.debug.module, './app-debug/cards.mjs');
     assert.equal(frozen.debug.charts, './app-debug/charts/index.js');
-    for (const [relative, source] of [['cards.mjs', 'embedded/plugins/debug/browser/cards.mjs'], ['client.mjs', 'embedded/plugins/debug/browser/client.mjs'], ['topic-sources.mjs', 'embedded/plugins/debug/browser/topic-sources.mjs'], ['charts/index.js', 'packages/charts/src/index.js'], ['dom-controls.mjs','packages/control-panel/ui/dom-controls.js']])
+    for (const [relative, source] of [['cards.mjs', 'embedded/plugins/debug/browser/cards.mjs'], ['client.mjs', 'embedded/plugins/debug/browser/client.mjs'], ['topic-sources.mjs', 'embedded/plugins/debug/browser/topic-sources.mjs'], ['charts/index.js', 'packages/charts/src/index.js'], ['dom-controls.mjs','packages/control-panel/ui/design-system/enhancers/dom-controls.js']])
       assert.equal(await fs.readFile(path.join(root, 'package/app/app-debug', relative), 'utf8'), await fs.readFile(path.join(REPO, source), 'utf8'));
     assert.deepEqual((await fs.readdir(path.join(root, 'package/app/app-debug'))).sort(), ['cards.mjs', 'charts', 'client.mjs', 'dom-controls.mjs', 'topic-sources.mjs']);
     assert.doesNotMatch(JSON.stringify(frozen.debug), /127\.0\.0\.1|https?:|configDir|workspace|[A-Z]:[\\/]/);

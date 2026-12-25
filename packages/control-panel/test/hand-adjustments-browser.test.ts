@@ -28,10 +28,12 @@ test('finished edits autosave, retain exact colors, reset together from the pres
     await withBrowser(async ({ navigate, evaluate, send }) => {
       await send('Page.addScriptToEvaluateOnNewDocument', { source: `window.captureCalls=0;window.adjustmentWrites=0;const original=fetch;window.fetch=(url,options)=>{if(url==='/api/hands/apply')adjustmentWrites++;return original(url,options)};if(navigator.mediaDevices)navigator.mediaDevices.getUserMedia=()=>{captureCalls++;throw Error('forbidden')};if(navigator.xr)navigator.xr.requestSession=()=>{captureCalls++;throw Error('forbidden')};` });
       await navigate(`http://127.0.0.1:${port}/hands/`, `document.querySelector('[data-field="sizeFactor"]')?.value==='1'`);
-      const input = (field: string, value: unknown, commit = false) => evaluate(`(()=>{const e=document.querySelector('[data-field="${field}"]');${typeof value === 'boolean' ? `e.checked=${value}` : `e.value=${JSON.stringify(String(value))}`};e.dispatchEvent(new Event('${commit ? 'change' : 'input'}',{bubbles:true}));})()`);
+      // A colour is chosen in the shared popover its swatch opens: typing the hex previews it, Enter closes the popover and finishes the edit.
+      const pick = (key: string, value: string, commit: boolean) => evaluate(`(()=>{let p=document.querySelector('.xrb-color-popover');if(!p){document.querySelector('[data-color="${key}"]').click();p=document.querySelector('.xrb-color-popover');}const h=p.querySelector('.xrb-color-hex');h.value=${JSON.stringify(value)};h.dispatchEvent(new Event('input',{bubbles:true}));${commit ? "h.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}));" : ''}})()`);
+      const input = (field: string, value: unknown, commit = false) => field.endsWith('ColorLinear') ? pick(field, String(value), commit) : evaluate(`(()=>{const e=document.querySelector('[data-field="${field}"]');${typeof value === 'boolean' ? `e.checked=${value}` : `e.value=${JSON.stringify(String(value))}`};e.dispatchEvent(new Event('${commit ? 'change' : 'input'}',{bubbles:true}));})()`);
       const settled = () => until(evaluate, `document.querySelector('#hands-adjustments-root').dataset.saving==='false' && document.querySelector('#hands-adjustments-root').dataset.dirty==='false'`);
       const set = async (field: string, value: unknown) => { await input(field, value, true); await settled(); };
-      assert.equal(await evaluate(`document.querySelectorAll('#hands-adjustments-root [data-field]').length`), 18, 'sixteen visible fields plus the preset mesh colour and brightness (edited from the Mesh tab)');
+      assert.equal(await evaluate(`document.querySelectorAll('#hands-adjustments-root [data-field]').length`), 13, 'ten numbers and three Show boxes; the colours are swatches and the mesh colour and brightness are edited from the Layers card');
       assert.equal(await evaluate(`!!document.querySelector('#hands-adjustments-root .card,[data-action="apply"],[data-action="reload"]')`), false);
       await input('offsetMm.x', 40); await sleep(1100);
       assert.equal(await fs.readFile(file, 'utf8'), bytes, 'unfinished fields never persist, even across a poll');
@@ -51,7 +53,7 @@ test('finished edits autosave, retain exact colors, reset together from the pres
       assert.deepEqual(state.profile.appearance.jointColorLinear, [0, .541, 1]); assert.deepEqual(state.profile.appearance.boneColorLinear, [0, .482, 1]);
       assert.equal(state.profile.appearance.opacity, .456); assert.deepEqual(state.provider, { owner: 'core', id: 'simulated' });
       for (const [field, value] of Object.entries({ showJoints: false, jointDiameterMm: 22, boneDiameterMm: 12, showPinchGrabIndicator: false, indicatorDiameterMm: 40, indicatorOpacity: .6 })) await set('appearance.' + field, value);
-      const originalColor = await evaluate(`document.querySelector('[data-field="appearance.jointColorLinear"]').value`);
+      const originalColor = await evaluate(`document.querySelector('[data-color="appearance.jointColorLinear"]').dataset.colorValue`);
       const beforeCancel = await evaluate('adjustmentWrites');
       await input('appearance.jointColorLinear', '#00ff00'); await input('appearance.jointColorLinear', originalColor, true); await settled();
       assert.equal(await evaluate('adjustmentWrites'), beforeCancel, 'returning a preview to its original swatch does not save or quantize defaults');

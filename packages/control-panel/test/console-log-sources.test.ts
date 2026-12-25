@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { logEntries, LOG_SOURCES } from '../ui/console.js';
+import { logEntries, LOG_SOURCES } from '../ui/features/console/console.js';
 
 test('log source chips run App, Hands, Jobs, then Panel', () => {
   assert.deepEqual(LOG_SOURCES.map(([id]) => id), ['app', 'hands', 'jobs', 'panel']);

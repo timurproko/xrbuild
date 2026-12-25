@@ -4,7 +4,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { test } from 'node:test';
 import { createHandoffSupervisor } from '../src/panel-handoff.ts';
-import { waitForRestart } from '../ui/restart-wait.js';
+import { waitForRestart } from '../ui/features/shell/restart-wait.js';
 import { freePort } from '../src/host-runner.ts';
 import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
 

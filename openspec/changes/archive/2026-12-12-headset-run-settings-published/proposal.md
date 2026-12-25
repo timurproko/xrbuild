@@ -23,4 +23,4 @@ None.
 
 ## Impact
 
-Primarily `packages/control-panel/ui/app.js` and `src/panel.ts`, using the existing Run declaration/preset model, platform-settings projection and page-staging helpers. Targeted HTTP, publisher-page and browser regression coverage plus README/controller documentation change. No new dependency, runtime protocol, launcher or plugin API is planned. Desktop/Browser/Station behavior and recorder are out of scope.
+Primarily `packages/control-panel/ui/pages/app.js` and `src/panel.ts`, using the existing Run declaration/preset model, platform-settings projection and page-staging helpers. Targeted HTTP, publisher-page and browser regression coverage plus README/controller documentation change. No new dependency, runtime protocol, launcher or plugin API is planned. Desktop/Browser/Station behavior and recorder are out of scope.

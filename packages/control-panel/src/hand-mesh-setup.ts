@@ -1,6 +1,6 @@
 import fs from 'node:fs/promises';
 import { pluginApiPath } from './plugin-api-location.ts';
-import { setupHelpLink, type SetupHelpLink } from '../ui/setup-help.js';
+import { setupHelpLink, type SetupHelpLink } from '../ui/shared/models/setup-help.js';
 import { createWriteStream } from 'node:fs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';

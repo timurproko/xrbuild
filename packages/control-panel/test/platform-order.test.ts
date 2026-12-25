@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { horizontalDropSlot, unchangedHorizontalDrop } from '../ui/horizontal-drop.js';
-import { platformOrderFor, platformSlotsFor, platformSlotsAfterDrop, orderedPlatformChoices } from '../ui/platform-order.js';
-import { PLATFORM_SLOT_MAPPING } from '../ui/platform-declarations.js';
+import { horizontalDropSlot, unchangedHorizontalDrop } from '../ui/design-system/enhancers/horizontal-drop.js';
+import { platformOrderFor, platformSlotsFor, platformSlotsAfterDrop, orderedPlatformChoices } from '../ui/shared/models/platform-order.js';
+import { PLATFORM_SLOT_MAPPING } from '../ui/shared/models/platform-declarations.js';
 
 test('shared drop geometry accepts gaps, vertical-independent positions and both ends, with no-op neighbours', () => {
   const items = [0, 1, 2].map(index => ({ getBoundingClientRect: () => ({ left: index * 90, right: index * 90 + 80, width: 80 }) }));

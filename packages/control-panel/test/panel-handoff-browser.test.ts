@@ -7,7 +7,7 @@ import { createServer } from '../src/server.ts';
 import { freePort } from '../src/host-runner.ts';
 import { REPO } from '../src/env.ts';
 import { APP_RUNTIME_SOURCE, copyAppRuntime } from '../src/app-runtime.ts';
-import { RELOADING_LABEL } from '../ui/panel-away.js';
+import { RELOADING_LABEL } from '../ui/features/shell/panel-away.js';
 import { withBrowser, sleep } from './browser-fixture.ts';
 import { BROWSER_STARTUP_MS } from './browser-launch.ts';
 import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
@@ -42,7 +42,7 @@ test('approved warm handoff keeps the Apps document and reconnects its event str
       document.xrbPanelResume = async () => { const work = resume(); await new Promise(resolve => { window.__releaseResume = resolve; }); try { return await work; } finally { window.__resumeFinished = true; } };
       const observer = new MutationObserver(() => { const label=document.querySelector('[data-status-reloading]'); if(label && !label.hidden) window.__sawLabel=true; if(document.querySelector('dialog[open]')) window.__sawDialog=true; });
       observer.observe(document.body, {subtree:true,attributes:true,childList:true});
-      window.__handoff = import('/navigation.js').then(m => m.restartPanelInPlace(location.origin)); window.__handoff.then(result => { window.__handoffResult = result; }); 'started';`);
+      window.__handoff = import('/features/shell/navigation.js').then(m => m.restartPanelInPlace(location.origin)); window.__handoff.then(result => { window.__handoffResult = result; }); 'started';`);
     await evaluate(`new Promise((resolve, reject) => { const end=Date.now()+15000; const check=()=>window.__releaseResume ? resolve() : Date.now()>end ? reject(Error('page refresh did not start')) : setTimeout(check, 20); check(); })`);
     assert.equal(await evaluate('!!document.xrbPanelRestarting'), false, 'the ready replacement releases controls while the page refresh continues');
     assert.equal(await evaluate('window.__handoffResult'), 'resumed', 'the restart completes before the background refresh');
@@ -92,7 +92,7 @@ test('approved warm restart keeps the page usable and lets a later Restart confi
     })()` });
     await navigate(origin, `typeof document.xrbPanelResume === 'function' && !!document.xrbStatusBar && window.handoffEvents?.readyState === EventSource.OPEN && !!window.releaseDisplayInventory`);
     assert.equal(await evaluate(`document.body.hasAttribute('data-panel-loaded')`), false, 'display inventory is still pending when Restart is ready');
-    await evaluate(`window.__warmRestart = import('/navigation.js').then(m => m.restartPanelInPlace()); 'started';`);
+    await evaluate(`window.__warmRestart = import('/features/shell/navigation.js').then(m => m.restartPanelInPlace()); 'started';`);
     await preparing;
     const before = await evaluate(`(async () => {
       const response = await fetch('/api/activity', { method:'POST', headers:{'content-type':'application/json'},
@@ -106,7 +106,7 @@ test('approved warm restart keeps the page usable and lets a later Restart confi
     onTeardown(t, () => finishBuild(null));
     panel.panel.jobs.start('web-build', null, 'Build station preview', async () => building);
     assert.equal(panel.panel.canWarmTransfer(), false);
-    await evaluate(`import('/navigation.js').then(m => m.restartPanelInPlace())`);
+    await evaluate(`import('/features/shell/navigation.js').then(m => m.restartPanelInPlace())`);
     // The full launcher journey above owns the replacement; this journey controls exactly when the old worker locks.
     const until = Date.now() + 5000;
     while (!panel.panel.tryWarmTransfer()) {
@@ -135,7 +135,7 @@ test('approved warm handoff ignores a late refresh failure after a newer handoff
   await withBrowser(async ({ navigate, evaluate }) => {
     await navigate(origin, `typeof document.xrbPanelResume === 'function' && !!document.xrbStatusBar && !!document.xrbUiRevision && document.body.hasAttribute('data-panel-loaded')`);
     const result = await evaluate(`(async()=>{
-      const {swapPage}=await import('/panel-swap.js');
+      const {swapPage}=await import('/features/shell/panel-swap.js');
       const originalResume=document.xrbPanelResume, originalFetch=window.fetch;
       const revision=document.xrbUiRevision, ping={uiRevision:revision};
       let rejectOld, reloads=0;
@@ -163,7 +163,7 @@ test('approved warm handoff reloads the page when its current background refresh
   await withBrowser(async ({ navigate, evaluate }) => {
     await navigate(origin, `typeof document.xrbPanelResume === 'function' && !!document.xrbUiRevision && document.body.hasAttribute('data-panel-loaded')`);
     const result = await evaluate(`(async()=>{
-      const {swapPage}=await import('/panel-swap.js');
+      const {swapPage}=await import('/features/shell/panel-swap.js');
       const originalFetch=window.fetch;
       window.__beforeFailureReload=true;sessionStorage.setItem('test-reload-count','0');
       window.fetch=(url,options)=>{if(options?.cache==='reload')sessionStorage.setItem('test-reload-count',String(Number(sessionStorage.getItem('test-reload-count'))+1));return originalFetch(url,options)};
@@ -203,7 +203,7 @@ test('approved warm handoff shows preparation failure while the old panel stays 
     await fs.writeFile(path.join(plugin, 'package.json'), JSON.stringify({ name: 'station-fixture', type: 'module', xrBuild: { packager: './packager.mjs' } }));
     await fs.writeFile(path.join(plugin, 'packager.mjs'), `export function createPackager() { return { name:'station', identityFields:[], validate:()=>[], build:async()=>({}) }; }`);
     await fs.link(path.join(plugin, 'packager.mjs'), path.join(plugin, 'duplicate.mjs'));
-    await evaluate(`window.__failureMarker = true; import('/navigation.js').then(m => m.restartPanelInPlace(location.origin))`);
+    await evaluate(`window.__failureMarker = true; import('/features/shell/navigation.js').then(m => m.restartPanelInPlace(location.origin))`);
     const notice = await evaluate(`(()=>{const n=document.querySelector('[data-toast-id="panel-restart-failed"]');return { text:n?.textContent, label:document.querySelector('[data-status-reloading]')?.hidden, marker:window.__failureMarker, restarting:!!document.xrbPanelRestarting };})()`);
     assert.match(notice.text, /Restart failed/);
     assert.match(notice.text, /hard link/);

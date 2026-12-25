@@ -60,7 +60,7 @@ test('Hands viewport loads the complete SDK mesh graph, samples final pose and c
       await send('Network.enable'); await send('Network.setBlockedURLs', { urls: ['https://*'] });
       await navigate(app.url + 'hands/', `document.querySelector('#hands-view-error') && (!document.querySelector('#hands-view-error').hidden || document.body?.dataset.handsView === 'ready')`);
       assert.equal(await evaluate(`document.querySelector('#hands-view-error').hidden`), true);
-      await evaluate(`(async()=>{window.v=(await import('/hands.js')).handsPage.view;window.meshFrames=[];window.shownPoses=new Map();
+      await evaluate(`(async()=>{window.v=(await import('/pages/hands.js')).handsPage.view;window.meshFrames=[];window.shownPoses=new Map();
         const original=fetch;window.fetch=(url,init)=>{if(String(url).endsWith('/frame'))meshFrames.push(JSON.parse(init.body));return original(url,init)};
         await v.setProfile(${JSON.stringify(profile)});v.beginSession({epoch:'mesh-fixture'});v.setMeshRuntime(${JSON.stringify(descriptor)});
         let active=true;window.stopPoseWatch=()=>{active=false;};
@@ -106,7 +106,7 @@ test('Hands viewport relays a recorded thumb rest frame and keeps fitting after 
       const frame = clips.find(f => f.seq === 3634);
       assert.ok(frame, 'the recorded thumb sample is available');
       await evaluate(`(async()=>{
-        window.v=(await import('/hands.js')).handsPage.view;
+        window.v=(await import('/pages/hands.js')).handsPage.view;
         const {decodeMeshResult}=await import('/sdk/hand-mesh-protocol.js');
         const original=fetch;
         const witnesses=new Map();
@@ -172,7 +172,7 @@ test('Hands viewport sends joint frames to a declaring processor while a layer s
     await withBrowser(async ({ navigate, evaluate, send }) => {
       await send('Network.enable'); await send('Network.setBlockedURLs', { urls: ['https://*'] });
       await navigate(app.url + 'hands/', `document.querySelector('#hands-view-error') && (!document.querySelector('#hands-view-error').hidden || document.body?.dataset.handsView === 'ready')`);
-      await evaluate(`(async()=>{window.v=(await import('/hands.js')).handsPage.view;window.meshFrames=[];const original=fetch;window.fetch=(url,init)=>{if(String(url).endsWith('/frame'))meshFrames.push(JSON.parse(init.body));return original(url,init)};await v.setProfile(${JSON.stringify(profile)},{correction:${JSON.stringify(constraints)}});v.beginSession({epoch:'mesh-frames'});v.setMeshRuntime(${JSON.stringify(descriptor)});})()`);
+      await evaluate(`(async()=>{window.v=(await import('/pages/hands.js')).handsPage.view;window.meshFrames=[];const original=fetch;window.fetch=(url,init)=>{if(String(url).endsWith('/frame'))meshFrames.push(JSON.parse(init.body));return original(url,init)};await v.setProfile(${JSON.stringify(profile)},{correction:${JSON.stringify(constraints)}});v.beginSession({epoch:'mesh-frames'});v.setMeshRuntime(${JSON.stringify(descriptor)});})()`);
       const frame = decodeMessage(handsMessage([{ id: 1, handedness: 1 }], 0));
       await evaluate(`window.inputFrame=${JSON.stringify(frame)};window.sourceSeq=0;window.feed=setInterval(()=>{const f=structuredClone(inputFrame),at=performance.now();f.hostTimeMs=f.captureTimeMs=at;v.pushFrame({epoch:'mesh-frames',sequence:sourceSeq++,capturePageMs:at,frame:f});},16)`);
       for (let i = 0; i < 150 && !await evaluate(`meshFrames.some(f=>f.hands.some(h=>h.jointFrames))`); i++) await sleep(20);

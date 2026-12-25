@@ -8,7 +8,7 @@ Run presets are a shared platform contract, but adding a parameter currently req
 
 ## What Changes
 
-Scope (an approved split): this change delivers the additive foundation only. Page consumers in `ui/app.js` are not migrated, so the visible workflow from PR #182 cannot change. The page-code migration, the generic preset lifecycle and chips, and the declaration-only extensibility test follow in a separate change; design.md "What PR 191 delivered / what remains" hands them over.
+Scope (an approved split): this change delivers the additive foundation only. Page consumers in `ui/pages/app.js` are not migrated, so the visible workflow from PR #182 cannot change. The page-code migration, the generic preset lifecycle and chips, and the declaration-only extensibility test follow in a separate change; design.md "What PR 191 delivered / what remains" hands them over.
 
 - Publish an optional version-one Run declaration through the public plugin API. It carries:
   - ordered parameter IDs and labels;
@@ -41,12 +41,12 @@ None; extend the existing platform and plugin contracts.
 ## Impact
 
 - Core:
-  - `ui/platform-declarations.js`, the new `ui/run-declaration.js`, `ui/run-model.js`, `ui/run-preset-model.js`, `ui/platform-state.js` and `ui/settings-save-state.js`;
-  - `ui/settings-writer.js` (now a thin adapter);
+  - `ui/shared/models/platform-declarations.js`, the new `ui/shared/models/run-declaration.js`, `ui/shared/models/run-model.js`, `ui/shared/models/run-preset-model.js`, `ui/shared/models/platform-state.js` and `ui/shared/models/settings-save-state.js`;
+  - `ui/services/settings-writer.js` (now a thin adapter);
   - `src/run-declarations.ts`, `src/run-presets-state.ts`, `src/packagers.ts` and `/api/plugins` serialization in `src/panel.ts`;
   - the fast `test:run-model` script and its unit suites.
 
-  `ui/app.js` is unchanged.
+  `ui/pages/app.js` is unchanged.
 - Public boundary:
   - `packages/plugin-api` types, the browser-safe validation entry, minor version 1.5.0 and `api-surface.json`;
   - `docs/embedded-extensions.md` and `docs/development.md`.

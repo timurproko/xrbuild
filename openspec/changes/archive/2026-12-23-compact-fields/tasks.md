@@ -15,7 +15,7 @@
 ## 3. Gallery, documents and pins
 
 - [x] 3.1 Show compact fields in the React blocks Controls case and add Camera to the Runtime sample.
-- [x] 3.2 Describe compact fields in `ui/DESIGN-SYSTEM.md` and `README.md`.
+- [x] 3.2 Describe compact fields in `ui/design-system/DESIGN-SYSTEM.md` and `README.md`.
 - [x] 3.3 Re-pin `design-system.css` and `style.css` in `src/prerequisite-resources.ts`.
 
 ## 4. Tests

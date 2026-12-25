@@ -223,8 +223,11 @@ import { digest, plainPath } from './package-content.ts';
 // URL is added, the same 63 markers, shifted. The panel's xrb. storage keys are not in this bundle and are unchanged.
 // Recordings rename buttons: design-system.js adds a pencil icon to the shared icon table that the bundled setup view
 // carries. The setup view draws no pencil. No visible text, import or URL is added; the same 63 markers, shifted.
+// Re-pinned (design-system split): design-system.js keeps its exports and its code now sits in one file per enhancer under
+// design-system/enhancers/, which the bundled setup view carries in the bundler's order. The same 63 markers, shifted by two
+// bytes of module glue; no text, import or URL is added and the stylesheets are unchanged.
 export const AUDITED_SETUP_RESOURCES = Object.freeze({
-  'setup.mjs': ['4827dc3f2f1621653b76d8018a5b0d8d8635ebd3ceda61f165aba498486a5ae2', 63, '90c53af17241cd319db2f38025edb808cb2c8759b91453105fff053e6bab642a'],
+  'setup.mjs': ['bb3d1dc664d10b50c4bf021e61ec734940a12ffe849df91463046a13d9b521cd', 63, 'd4e9279d5e0bc7baee8fed3f828a6b963b9a8913169be763cf83d94468b59684'],
   // Prerequisite buttons already use explicit action or icon sizing; its footer is not a shared dialog action row.
   // The selected-tab indicator rule paints a whole-device-pixel bottom border instead of a 1px fill. Only that rule's
   // declarations changed: the same 1145 marker identities in the same order, no visible text, imports or URLs. Setup draws no tabs.
@@ -286,7 +289,10 @@ export const AUDITED_SETUP_RESOURCES = Object.freeze({
   // A layer card keeps its grip on the header row: only Layers tab rules change (grip position, title style and width,
   // header wrapping order), with one empty-content row break. The same 53 markers in the same order, shifted; no visible
   // text, imports or URLs. The setup view draws no layer cards.
-  'hands.css': ['caabf26182a5d78677d964646e3669a5005d8909149f70c2d03cca8a9d27ae0b', 164, '5864e3839d718800d66b83b32946e1a6ea8831e24af4407d3a357b027bdb2bf2'],
+  // Re-pinned (Hands layer sections on a store): hands.css drops the rule that hid the hidden layer section pickers, which the
+  // setup view never draws. The same 164 markers (no marker sat in the removed rule), shifted;
+  // no visible text, imports or URLs.
+  'hands.css': ['a8bc552816f72773930450601aca378f34443969aca607e007dfbcb04cdc0c7a', 164, '6fd3eaa0a1bb733ce4912b60fef70801cdf3a21b1cea5cbe02ba74c3b08a987b'],
   'host.css': ['7c0e72e0cb59c11331f6d706dc57ff4a5b5d619dc5b8f0013dd5f7fef595a5ab', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
   'index.html': ['d2e37d16a947ee837daeb42a157bafbcae67108daef51ffd826dce20d51044fd', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
 } as const);
@@ -302,13 +308,14 @@ export async function buildPrerequisiteResources(signal?: AbortSignal) {
     if (!file.startsWith(`${ui}${path.sep}`) || (await fs.stat(file)).size > 4 * 2 ** 20 || inputs.size > 512) throw new Error('Invalid core view resource input');
     const bytes = await fs.readFile(file); inputs.set(file, resourceHash(bytes)); return bytes.toString('utf8');
   };
-  const bundled = await build({ entryPoints: [path.join(ui, 'packaged-setup.js')], bundle: true, write: false, format: 'esm', platform: 'browser', target: 'chrome120',
+  const bundled = await build({ entryPoints: [path.join(ui, 'features/console/packaged-setup.js')], bundle: true, write: false, format: 'esm', platform: 'browser', target: 'chrome120',
     minify: true, legalComments: 'none', sourcemap: false, plugins: [{ name: 'checked-core-view', setup(builder) {
       builder.onLoad({ filter: /\.js$/ }, async args => ({ contents: await read(args.path), loader: 'js' }));
     } }] });
   const files: Record<string, string> = { 'setup.mjs': bundled.outputFiles![0].text };
   // These are the existing panel cascade, in its existing order. Only non-rendering comments are removed.
-  for (const name of ['design-system.css', 'style.css', 'hands.css']) files[name] = (await read(path.join(ui, name))).replace(/\r\n/g, '\n').replace(/\/\*[\s\S]*?\*\//g, '');
+  const sources = { 'design-system.css': 'design-system/design-system.css', 'style.css': 'pages/style.css', 'hands.css': 'features/hands/hands.css' };
+  for (const [name, source] of Object.entries(sources)) files[name] = (await read(path.join(ui, source))).replace(/\r\n/g, '\n').replace(/\/\*[\s\S]*?\*\//g, '');
   // Owner-approved package-host backdrop only. The shared card/cascade stays unchanged;
   // a separate inventoried stylesheet also preserves the native no-inline-style CSP.
   files['host.css'] = 'dialog::backdrop{background:var(--bg)}';
