@@ -95,7 +95,7 @@ function PluginDetail() {
   const samples: Array<{ id: string; name: string; description?: string }> = plugin.samples ?? [];
   const { description, originLabels } = pluginDetailView(plugin);
   const settings: ReactNode = model.hasSettings && !plugin.problem
-    ? <PluginSettingsCard plugin={plugin} ctx={ctx} onConfigSubmit={actions.submitConfig} heading={<OwnerHeading id={plugin.id} title="Settings"><UnsavedLabel plugin={plugin} /></OwnerHeading>} /> : null;
+    ? <PluginSettingsCard plugin={plugin} ctx={ctx} onConfigSubmit={actions.submitConfig} heading={action => <OwnerHeading id={plugin.id} title="Settings" action={action}><UnsavedLabel plugin={plugin} /></OwnerHeading>} /> : null;
   return <Fragment key={epoch}>
     <Hero plugin={plugin} actions={actions} />
     {plugin.availableOrigins?.length > 1 || plugin.selected === false ? <form className="card" id="plugin-source-form" onSubmit={actions.changeSource}>

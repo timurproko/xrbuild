@@ -243,7 +243,7 @@ function StorageFields({ state, busy, run, choose }: { state: AgentsState | null
   </>;
 }
 
-export function AgentsSection({ owner, enabled }: { owner: string; enabled: boolean }) {
+export function AgentsSection({ owner, enabled, heading }: { owner: string; enabled: boolean; heading(action?: ReactNode): ReactNode }) {
   const [state, setState] = useState<AgentsState | null>(lastState.get(owner) ?? null);
   const [relayWrite, setRelayWrite] = useState(() => relayWrites.get(owner) ?? null), [relayProblem, setRelayProblem] = useState('');
   const [problem, setProblem] = useState(''), [busy, setBusy] = useState<string | null>(null), [refreshing, setRefreshing] = useState(enabled && !relayWrite);
@@ -324,7 +324,7 @@ export function AgentsSection({ owner, enabled }: { owner: string; enabled: bool
     finally { if (alive.current) setBusy(null); }
   }
 
-  if (!enabled) return <p className="ds-help">Enable the AI plugin to add providers.</p>;
+  if (!enabled) return <>{heading()}<p className="ds-help">Enable the AI plugin to add providers.</p></>;
   // Use one selected-store snapshot for every dependent section and key dialog.
   const catalog = selectedStorage?.catalog ?? [], providers = selectedStorage?.providers ?? [];
   const added = providers.map(provider => provider.id), dialogProvider = providers.find(provider => provider.id === dialog?.id);
@@ -340,9 +340,10 @@ export function AgentsSection({ owner, enabled }: { owner: string; enabled: bool
     }
     await run('storage/select', { id }, 'storage/select');
   };
-  return (
+  return (<>
+    {heading(<IconButton icon="refresh" label="Refresh" tooltip="Refresh" loading={refreshing} disabled={!!operation} onClick={() => void refresh()} />)}
     <div className="settings-config" data-agents-section="">
-      <Section title="Key storage" aside={<Button size="sm" disabled={!!operation} onClick={() => void refresh()}>{refreshing ? 'Refreshing' : 'Refresh'}</Button>}>
+      <Section title="Key storage">
         {problem ? <p className="errors" role="alert">{problem}</p> : null}
         <StorageFields state={state} busy={operation} run={run} choose={id => void chooseStorage(id)} />
         {selectedStorage?.storage.notice ? <p className="ds-help" data-agents-notice="">{selectedStorage.storage.notice}</p> : null}
@@ -364,5 +365,5 @@ export function AgentsSection({ owner, enabled }: { owner: string; enabled: bool
         replacing={replacing ? keyName(dialogProvider, replacing) : undefined} takenNames={takenNames}
         submit={(key, name) => saveKey(dialogProvider.id, key, name, replacing?.id)} onClose={() => setDialog(null)} /> : null}
     </div>
-  );
+  </>);
 }
