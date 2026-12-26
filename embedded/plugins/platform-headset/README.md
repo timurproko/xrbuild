@@ -20,6 +20,8 @@ Also declare absolute `jdkPath`, `sdkPath`, `gradleCommand` paths and explicit s
 
 With an authorized headset connected, the Run tab can install the immersive development runtime as a one-time prerequisite. The panel verifies the pinned upstream APK before sideloading it and does not replace a different installed version. Finish the runtime's terms and privacy setup in the headset. This step uses the existing Android platform-tools; it does not install build tools or need a signing identity.
 
+After setup, select Headset in the Run tab and choose Cable or Wi-Fi. Dev server opens the local app in an immersive session without publishing. The panel waits for the first immersive draw, and starts a fresh session on a full Dev server reload. If a last build lacks the current runtime, rebuild it or use Dev server. Stop closes the managed headset run.
+
 The development runtime is independent of the installed launcher below. It is not bundled into the app and does not change how published packages are built, signed or opened.
 
 ## Local signing identity

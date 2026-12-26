@@ -606,7 +606,7 @@ export class HostRunner extends EventEmitter {
   }
 
   /** Starts and owns one standalone browser preview, including its optional dev server. */
-  async startPreview(req: PreviewRequest, mode: RunMode, launch: (devUrl: string | null, started: (child: ChildProcess) => void) => Promise<ChildProcess>): Promise<void> {
+  async startPreview(req: PreviewRequest, mode: RunMode, launch: (devUrl: string | null, started: (child: ChildProcess) => void, current: () => boolean) => Promise<ChildProcess>): Promise<void> {
     if (this.busy) throw new Error(`${this.s.projectId} is already running; stop it first`);
     // Preview replacement also retires any native startup still awaiting handoff.
     const epoch = ++this.startEpoch, current = () => this.startEpoch === epoch;
@@ -628,7 +628,7 @@ export class HostRunner extends EventEmitter {
     try {
       const devUrl = mode === 'dev' ? await this.startDev(req) : null;
       if (!current()) throw new Error('The preview was stopped');
-      const child = await launch(devUrl, started);
+      const child = await launch(devUrl, started, current);
       started(child);
       if (!current() || this.preview !== child) throw new Error('The preview was stopped');
       if (mode === 'dev') {
@@ -652,6 +652,16 @@ export class HostRunner extends EventEmitter {
       this.set({ phase: 'idle', pid: null, devUrl: null, last: { projectId: req.projectId, exitCode: null, endedMs: Date.now(), lines: this.log.slice(-30), forced: false }, warning: (e as Error).message });
       throw e;
     }
+  }
+
+  previewReadiness(child: ChildProcess, ready: boolean): boolean {
+    if (this.preview !== child || this.previewStopping || this.s.phase === 'stopping') return false;
+    this.set({ phase: ready ? 'running' : 'starting' });
+    return true;
+  }
+
+  previewFailure(child: ChildProcess, message: string): void {
+    if (this.preview === child && this.s.phase !== 'stopping') this.set({ warning: message });
   }
 
   private onPreviewExit(browser: ChildProcess, code: number | null): void {

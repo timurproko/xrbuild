@@ -1,5 +1,5 @@
 // Runs an app on a Meta Quest through adb: finds the one authorized Quest on a USB cable or ADB over Wi-Fi, carries the
-// panel's ports to it with `adb reverse`, and opens Quest Browser on the app straight into XR. The adb is one Headset setup
+// panel's ports to it with `adb reverse`, and opens the immersive development runtime. The adb is one Headset setup
 // installed (its platform-tools step, else its Android SDK's platform-tools); no adb found on PATH or installed with another
 // tool is ever used.
 import { execFile, spawn, type ChildProcess } from 'node:child_process';
@@ -11,7 +11,6 @@ export type HeadsetConnection = 'cable' | 'wifi';
 export const isHeadsetConnection = (value: unknown): value is HeadsetConnection => value === 'cable' || value === 'wifi';
 /** adb's TCP port on the Quest once `adb tcpip` switched it on. */
 export const WIFI_PORT = 5555;
-export const QUEST_BROWSER = 'com.oculus.browser';
 
 export interface AdbResult { code: number; stdout: string; stderr: string }
 /** One adb call. Tests replace it with a stand-in that answers like a Quest. */
@@ -97,8 +96,6 @@ export interface HeadsetLinkOptions {
   run: AdbRun | null;
   /** The Wi-Fi address of the Quest from its last Wi-Fi setup, kept on this PC. */
   wifi: { read(): Promise<string | null>; write(address: string): Promise<void> };
-  /** Waits for Quest Browser after a launch before checking it opened. */
-  settleMs?: number;
   /** A long-lived process that ends when the Quest goes away; it is the run the panel's Stop ends. */
   hold?: (serial: string) => ChildProcess;
 }
@@ -238,36 +235,37 @@ export class HeadsetLink {
 
   /** Makes the PC's ports the Quest's own `127.0.0.1` ports, so the page is a local, secure address there. */
   async reverse(serial: string, ports: readonly number[]): Promise<void> {
-    for (const port of ports) {
-      const done = await this.run(['-s', serial, 'reverse', `tcp:${port}`, `tcp:${port}`]);
-      if (done.code !== 0) throw new HeadsetError(`adb reverse for port ${port} failed: ${said(done)}`);
-    }
+    const owned: number[] = [];
+    try {
+      for (const port of new Set(ports)) {
+        const done = await this.run(['-s', serial, 'reverse', '--no-rebind', `tcp:${port}`, `tcp:${port}`]);
+        if (done.code !== 0) throw new HeadsetError(`adb reverse for port ${port} failed: ${said(done)}`);
+        owned.push(port);
+      }
+    } catch (error) { await this.unreverse(serial, owned); throw error; }
   }
   async unreverse(serial: string, ports: readonly number[]): Promise<void> {
     for (const port of ports) await this.run(['-s', serial, 'reverse', '--remove', `tcp:${port}`]).catch(() => undefined);
   }
 
-  /**
-   * Opens Quest Browser on the page inside XR through the Quest shell's launch link; if Quest Browser does not come up,
-   * opens it with a plain VIEW intent, and the page's Enter button starts XR. Returns which way worked.
-   */
-  async launch(serial: string, address: string, log: (line: string) => void): Promise<'xr' | 'browser'> {
-    const shell = (...args: string[]) => this.run(['-s', serial, 'shell', ...args]);
-    const link = `ovrweb://vr?uri=${encodeURIComponent(address).replaceAll("'", '%27')}`;
-    const broadcast = await shell('am', 'broadcast', '-n', 'com.oculus.vrshell/.ShellControlBroadcastReceiver', '-a', 'com.oculus.vrshell.intent.action.LAUNCH',
-      '-d', 'apk://com.oculus.browser', '-e', 'uri', shellQuote(link));
-    await sleep(this.o.settleMs ?? 2_500);
-    const open = broadcast.code === 0 && !/error|exception|no receiver/i.test(broadcast.stdout + broadcast.stderr) && (await shell('pidof', QUEST_BROWSER)).stdout.trim() !== '';
-    if (open) { log(`Opened ${address} in XR`); return 'xr'; }
-    log(`The Quest shell did not open the page in XR (${said(broadcast)}); opening it in Quest Browser, press Enter in the page`);
-    const view = await shell('am', 'start', '-a', 'android.intent.action.VIEW', '-d', shellQuote(address), QUEST_BROWSER);
-    if (view.code !== 0 || /error|exception/i.test(view.stdout + view.stderr)) throw new HeadsetError(`Quest Browser did not open the page: ${said(view)}`);
-    return 'browser';
+  async launch(serial: string, address: URL, runtime: HeadsetRuntime): Promise<void> {
+    if (address.protocol !== 'http:' || !['127.0.0.1', 'localhost'].includes(address.hostname) || !address.port || address.username || address.password)
+      throw new HeadsetError('The immersive runtime accepts only the panel’s local development address');
+    const extras = Object.entries(runtime.launchOptions).flatMap(([key, value]) => {
+      if (!/^[a-z][a-z0-9_]{0,80}$/.test(key) || typeof value !== 'boolean' && (typeof value !== 'string' || value.length > 200))
+        throw new HeadsetError('Invalid immersive runtime launch option');
+      return typeof value === 'boolean' ? ['--ez', key, String(value)] : ['--es', key, shellQuote(value)];
+    });
+    const result = await this.run(['-s', serial, 'shell', 'am', 'start', '-W', '-a', 'android.intent.action.VIEW',
+      '-n', this.runtimeComponent(runtime), '-d', shellQuote(address.href), ...extras]);
+    // Android echoes the intent (including its per-run receipt) in stdout and in some errors.
+    if (result.code !== 0 || !/^Status:\s*ok\s*$/m.test(result.stdout) || /^(?:Error|Exception|Status:\s*timeout)/mi.test(result.stdout + '\n' + result.stderr))
+      throw new HeadsetError('Android did not start the immersive runtime. Check that the selected headset is ready and the runtime is installed.');
   }
 
-  /** Quest Browser has no per-tab command over adb; ending it closes the page and leaves XR. */
-  async closePage(serial: string): Promise<void> {
-    await this.run(['-s', serial, 'shell', 'am', 'force-stop', QUEST_BROWSER]).catch(() => undefined);
+  async closePage(serial: string, runtime: HeadsetRuntime): Promise<void> {
+    this.runtimeComponent(runtime);
+    await this.run(['-s', serial, 'shell', 'am', 'force-stop', runtime.packageId]).catch(() => undefined);
   }
 }
 

@@ -5,9 +5,9 @@
 
 ## 2. Immersive Headset Run
 
-- [ ] 2.1 Open the current loopback app through the installed runtime's immersive activity on the admitted device. Preserve Run settings, both transports and project routing. Remove the flat fallback.
-- [ ] 2.2 Provide the managed runtime entry and first immersive draw report. Hold starting until current readiness, show bounded failures and stop only the owned run.
-- [ ] 2.3 Re-enter on a full Dev server reload without interrupting in-place updates. Cover invalid, stale and late reports and assert cleanup after cancellation, failure, Stop and disconnect.
+- [x] 2.1 Open the current loopback app through the installed runtime's immersive activity on the admitted device. Preserve Run settings, both transports and project routing. Remove the flat fallback.
+- [x] 2.2 Provide the managed runtime entry and first immersive draw report. Hold starting until current readiness, show bounded failures and stop only the owned run.
+- [x] 2.3 Re-enter on a full Dev server reload without interrupting in-place updates. Cover invalid, stale and late reports and assert cleanup after cancellation, failure, Stop and disconnect.
 
 ## 3. Headset PC capture
 
