@@ -75,7 +75,7 @@ body.plugins-page .run-dock, body.plugins-page .stats-dock, body.settings-page .
 .project-hero .hero-tag { display: flex; align-items: center; gap: var(--ds-space-6); flex-wrap: wrap; }
 .project-workflow-tabs { margin-bottom: var(--ds-space-4); }
 .project-hero .hero-actions { display: flex; align-items: center; gap: var(--ds-space-8); flex: none; }
-.project-workflow-tabs > .hero-actions { align-self: center; margin-inline-end: var(--ds-edge-icon-pull); }
+.project-workflow-tabs > .hero-actions { align-self: center; }
 /* The Hands readiness chips' line: one line in the neighbouring column's width, chips whole (never cut), the rest behind '…'. */
 .field-with-status:has(> .status-chips) { grid-template-columns: 100% 100%; }
 .status-chips { display: flex; flex-wrap: nowrap; align-items: center; gap: var(--ds-space-6); min-width: 0; overflow: hidden; }

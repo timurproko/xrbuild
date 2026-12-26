@@ -137,7 +137,7 @@ export function PluginSettingsCard({ plugin, heading, ctx, onConfigSubmit }: { p
 export function OwnerHeading({ id, title, children, action }: { id: string; title: string; children?: ReactNode; action?: ReactNode }) {
   return <div className="settings-owner-heading ds-card-heading" data-settings-heading={id}>
     <h2>{title}</h2>{children}<SavingSpinner id={id} />
-    {action ? <span className="ds-inline-icons" data-section-heading-action="">{action}</span> : null}
+    {action ? <span className="ds-inline-icons ds-card-edge-actions" data-section-heading-action="">{action}</span> : null}
   </div>;
 }
 

@@ -763,6 +763,25 @@ test('The AI tab shows no controls when the app has a saved provider but no usab
   });
 });
 
+test('Plugins header icons use Apps’ edge inset without moving the card contents', options, async t => {
+  const server = await fixture(t);
+  await withBrowser(async ({ navigate, evaluate, send }) => {
+    await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false });
+    await send('Page.addScriptToEvaluateOnNewDocument', { source: `localStorage.setItem('panel.selected','sample');` + STUB });
+    const measure = `(([button, card]) => { const el = document.querySelector(button), base = el.closest(card).getBoundingClientRect(), r = el.getBoundingClientRect();
+      return [base.right - r.left - r.width / 2, r.top - base.top + r.height / 2, base.right - r.right]; })`;
+    await navigate(server.url, `!!document.querySelector('#project-tools') && !!document.querySelector('.app-settings-card .card-collapse')`);
+    const app = await evaluate(`[['#project-tools','.project-hero'],['.component-settings-card .card-collapse','.component-settings-card'],['.app-settings-card .card-collapse','.app-settings-card']].map(${measure})`);
+    assert.deepEqual(app, [[27,22,13],[27,22,13],[27,22,13]]);
+    await navigate(`${server.url}plugins/?plugin=bundled%3Aagents`, `!!document.querySelector('.settings-plugin-card .ds-card-heading button[aria-label="Refresh"]')`);
+    const buttons = [['#open-plugin-folder','.plugin-hero-card'], ['.settings-plugin-card .ds-card-heading button[aria-label="Refresh"]','.settings-plugin-card'], ['#plugin-sort','.ds-workspace-sidebar']];
+    assert.deepEqual(await evaluate(`${JSON.stringify(buttons)}.map(${measure})`), [[27,31,13],[27,22,13],[27,22,13]]);
+    assert.equal(await evaluate(`(() => { const right = () => document.querySelector('.plugin-roles').getBoundingClientRect().right;
+      const before = right(), action = document.querySelector('.plugin-hero-links'); action.classList.remove('ds-card-edge-actions');
+      const unchanged = right() === before; action.classList.add('ds-card-edge-actions'); return unchanged; })()`), true);
+  });
+});
+
 test('The AI tab limits match the contract', () => {
   assert.deepEqual(PAGE_LIMITS, APP_AI_LIMITS);
   assert.equal(PAGE_DEFAULTS.maxTokens, APP_AI_DEFAULTS.maxTokens);

@@ -74,7 +74,7 @@ function Hero({ plugin, actions }: { plugin: Plugin; actions: PluginDetailModel[
     <div className="card hero plugin-hero-card">
       <div className="hero-top plugin-hero-top"><div className="plugin-hero-icon"><PluginIcon plugin={plugin} /></div>
         <div className="plugin-identity"><h3>{name}</h3></div>
-        <div className="plugin-hero-links">
+        <div className="plugin-hero-links ds-card-edge-actions">
           <IconButton icon="folder" id="open-plugin-folder" className="plugin-hero-folder" tooltip="Open plugin folder" label="Open plugin folder" onClick={(event: MouseEvent<HTMLButtonElement>) => actions.openFolder(event.currentTarget)} /></div>
         <div className="plugin-hero-actions">
           <EnableSwitch plugin={plugin} actions={actions} />
