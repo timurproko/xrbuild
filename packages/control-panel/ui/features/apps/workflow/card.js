@@ -1,5 +1,5 @@
 import { state, $ } from '../core.js';
-import { componentsPending } from '../loading.js';
+import { componentsPending, servicesWait } from '../loading.js';
 import { action, busyFields, activity, statusBar, report, ensureRunSettings, renderSettingsStatus } from '../api.js';
 import { runPin, packageModel, publicationModel, choicesForSurface, publishTabShown, platformModel, isPackagedHeadset, identityModels, liveRows, runProject, projectSurface, selected, lockSavedSettingsWhileRunning, openReleaseMenu, surfaceKey, reanchorProjectTools, syncPlatformSlotWidths, syncPackageId } from '../detail.js';
 import { settingsManifestFor, runRowToggles, wireNumberSlider, appSettingRun, clearAppSettingError, editRunParameter, currentNumberValue, discardNumberEdit, syncNumberSlider, settingsHost, dropSettings, settingsFocus, showSettings } from '../run-params.js';
@@ -38,7 +38,7 @@ export function workflowLock(p, surface) {
  * Publish or Build is shown, not locked by a run, and its action waits for a pending component rebuild: the Rebuild
  * needed notice offers it. The tab itself stays drawn with its last known values (package-setup.js waitingAction).
  */
-const waitsForRebuild = (p, surface) => (surface === 'publish' || surface === 'build') && !workflowLock(p, surface) && componentsPending(p);
+export const waitsForRebuild = (p, surface) => (surface === 'publish' || surface === 'build') && !workflowLock(p, surface) && servicesWait(p) === 'rebuild';
 
 export function buildWorkflowModel(p, rp, surface) {
   const m = p.manifest;
@@ -116,7 +116,11 @@ export function publishWorkflow(p, { remount = false, animateFrom = null } = {})
 /** The state behind the card changed (a job, a check, a field error): drawn again, its fields left as they are. */
 export function refreshWorkflow() {
   const p = selected();
-  if (!p?.manifest || !workflowHost?.isConnected || !workflowStore.getSnapshot().model) return;
+  if (!p?.manifest) return;
+  // A job event only closes a notice that no longer applies. It never opens one: the readiness it reads is the cached one,
+  // which still says Rebuild when a job has just made it current, so a notice waits for the refreshed reads (renderDetail).
+  syncRebuildToast(p, false);
+  if (!workflowHost?.isConnected || !workflowStore.getSnapshot().model) return;
   publishWorkflow(p);
   lockSavedSettingsWhileRunning(p);
 }
@@ -250,7 +254,7 @@ export function syncRebuildToast(p, lockedByRebuild) {
     if (!statusBar.shows('rebuild')) return;
     state.rebuildToastShown = true;
     toast({ id: 'components-rebuild', tone: 'rebuild', title: 'Rebuild needed', message: 'Publish and Build are available after the rebuild.', actions: [{ label: 'Rebuild', onClick: () => rebuildHost().catch(report) }] });
-  } else if (p?.manifest && !componentsPending(p) && state.rebuildToastShown) { state.rebuildToastShown = false; closeToast('components-rebuild'); }
+  } else if (p?.manifest && servicesWait(p) !== 'rebuild' && state.rebuildToastShown) { state.rebuildToastShown = false; closeToast('components-rebuild'); }
 }
 
 document.addEventListener('ds-status-shown', () => {

@@ -38,7 +38,8 @@ import { cleanWorkingCache, reviewWorkingCache } from './cache-maintenance.ts';
 import { requireProjectOutput, projectPreviewRoute } from './project-build.ts';
 import { assertEditableProject, assertUserRoot, assertWritablePath } from './project-access.ts';
 import { copyMissingAppAssets } from './app-assets.ts';
-import { completeCoreCopiesInstall, copyDifference, coreCopiesOutOfDate, refreshCoreCopies } from './core-copies.ts';
+import { completeCoreCopiesInstall, copyDifference, coreCopiesOutOfDate, editedCoreCopies, refreshCoreCopies } from './core-copies.ts';
+import { BackgroundKeeper, backgroundRebuildEnabled, readBackgroundRebuildSetting, writeBackgroundRebuildSetting, type KeeperHost, type Piece, type PieceOutcome, type WatchRoot } from './background-rebuild.ts';
 import { isCoreCopyBackup } from './core-copy-backup.ts';
 import { projectStateKey, readProjectRunSettings, saveProjectRunSettings, withRunSettings } from './project-run-settings.ts';
 import { controllerMappingsPayload, resolveAppControllerMapping, resolveRunControllerMapping, type ResolvedControllerMapping } from './controller-mappings-state.ts';
@@ -672,6 +673,7 @@ export class Panel {
         else void this.refreshEmbeddedWorkingCopies(job.kind === 'update' ? 'after Update' : 'after Rebuild');
       } else if (job.kind !== 'project-refresh') this.retryDeferredWorkingCopyRefresh();
       this.startQueuedUpdate();
+      this.scheduleBackgroundCheck();
     });
     this.packages = new PackageList(path.join(workspace, 'builds'));
     this.jobs.on('change', (j: Job) => {
@@ -694,7 +696,7 @@ export class Panel {
       if (s.phase === 'idle') this.appAi.abort();
       if (s.phase === 'idle') { this.endRun(); void this.stopMesh().catch(() => { this.meshStatus = 'Skeleton fallback: mesh child cleanup failed'; }); }
       this.syncNativeHandObserver(s);
-      if (s.phase === 'idle') { void this.remoteUpdates.checkWhenStarted(); this.startQueuedUpdate(); }
+      if (s.phase === 'idle') { void this.remoteUpdates.checkWhenStarted(); this.startQueuedUpdate(); this.scheduleBackgroundCheck(); }
       // What a run reported it uses belongs to that run: once it ends, the Hands section shows the selected values again.
       if (s.phase === 'idle' && this.settingsInUse.size) {
         this.settingsInUse.clear();
@@ -1509,6 +1511,11 @@ export class Panel {
 
   /** Starts a job that first prepares what `preparation` needs in its own log (startJob uses the kind's usual one). */
   private startPreparedJob(preparation: PanelPreparationRequest | null, ...args: Parameters<JobRunner['start']>): Job {
+    return this.admitJob(preparation, undefined, ...args);
+  }
+
+  /** `only` limits the preparation to those list entries (a background job prepares one piece, not everything stale). */
+  private admitJob(preparation: PanelPreparationRequest | null, only: readonly string[] | undefined, ...args: Parameters<JobRunner['start']>): Job {
     this.refuseCaptureConflict();
     if (this.restartPending) throw new HttpError(409, 'The panel is restarting');
     const [kind, projectId] = args;
@@ -1521,7 +1528,7 @@ export class Panel {
       // A Rebuild collects its step durations and ends with one summary line, also when it fails or is cancelled.
       const steps: StepDuration[] | undefined = kind === 'host-rebuild' ? [] : undefined, start = performance.now();
       try {
-        const restartRequired = !!preparation && await this.prepareFor(ctx, preparation, undefined, steps);
+        const restartRequired = !!preparation && await this.prepareFor(ctx, preparation, only, steps);
         throwIfJobCancelled(ctx);
         const result = await originalWork(ctx);
         // Plugin services this job's preparation swapped in place: the dialog says so instead of restarting.
@@ -2083,8 +2090,16 @@ export class Panel {
    * Why a workspace app needs Rebuild; empty when it is current: core copies that differ from this core (or an install
    * an interrupted Rebuild left), or browser output without a matching build receipt (never built, settings or output changed).
    */
-  private async appRebuildReasons(p: Project): Promise<string[]> {
-    const reasons = await coreCopiesOutOfDate(this.repo, p);
+  private async appRebuildReasons(p: Project, options: { keepEditedCopies?: boolean; edited?: string[] } = {}): Promise<string[]> {
+    let reasons = await coreCopiesOutOfDate(this.repo, p);
+    // An automatic rebuild leaves a copy holding the app's own changes alone, so it is no reason for one. An edited copy
+    // differs from this core, so classifying only when some copy differs reads the copies once and never when all are current.
+    if (options.keepEditedCopies && reasons.length) {
+      const edited = await editedCoreCopies(this.repo, p);
+      options.edited?.push(...edited);
+      const differences = edited.map(copyDifference);
+      reasons = reasons.filter(reason => !differences.includes(reason));
+    }
     try { await verifyBuildReceipt(this.workspace, p.id, p.manifestMtimeMs, this.entryOf(p, p.manifest!), undefined, await this.buildInputsOf(p, p.manifest!)); }
     catch (error) {
       // Files that cannot be read now say nothing about the build: the check fails rather than ask for Rebuild.
@@ -2101,9 +2116,9 @@ export class Panel {
    * Rebuild (core copies, install, browser output), one after another. A current app is skipped with a line; a failing app
    * does not stop the others and is listed in the summary and in the result.
    */
-  private async rebuildStaleApps(ctx: JobContext): Promise<{ rebuilt: string[]; current: string[]; failed: { name: string; error: string }[] }> {
-    const out = { rebuilt: [] as string[], current: [] as string[], failed: [] as { name: string; error: string }[] };
-    const apps = await this.workspaceApps();
+  private async rebuildStaleApps(ctx: JobContext, options: { only?: string; background?: boolean } = {}): Promise<{ rebuilt: string[]; current: string[]; failed: { name: string; error: string }[]; deferred: string[] }> {
+    const out = { rebuilt: [] as string[], current: [] as string[], failed: [] as { name: string; error: string }[], deferred: [] as string[] };
+    const apps = (await this.workspaceApps()).filter(p => !options.only || p.id === options.only);
     if (!apps.length) return out;
     ctx.line(`Rebuild: apps (${apps.length} in the workspace)`);
     for (const p of apps) {
@@ -2113,11 +2128,16 @@ export class Panel {
       try {
         // A static app (no build script) has nothing to rebuild, as the app's own Rebuild refuses it.
         if (!m.scripts?.build) { line('no build script; skipped.'); out.current.push(name); continue; }
-        const reasons = await this.appRebuildReasons(p);
+        let reasons: string[];
+        try { reasons = await this.appRebuildReasons(p, { keepEditedCopies: !!options.background }); } catch (error) {
+          // Only this read is retried: a file error once the build work began stays a failure and is held like one.
+          if (!options.background || !unreadableNow(error)) throw error;
+          line('files cannot be read now; checked again shortly.'); out.deferred.push(name); continue;
+        }
         if (!reasons.length) { line('current; skipped.'); out.current.push(name); continue; }
         line(`rebuilding (${reasons.join('; ')}).`);
         const appCtx: JobContext = { ...(ctx.signal ? { signal: ctx.signal } : {}), line, run: (cmd, args, opts) => ctx.run(cmd, args, opts) };
-        const copies = await this.refreshAppCoreCopies(p, appCtx);
+        const copies = await this.refreshAppCoreCopies(p, appCtx, { keepEdited: !!options.background });
         await this.rebuildBrowserOutput(p, this.editableManifest(p), appCtx, { unfrozen: copies.dependenciesChanged, refresh: copies.refreshed.length > 0 });
         await completeCoreCopiesInstall(this.repo, this.writableRoot(p), p);
         line('rebuilt.');
@@ -2141,7 +2161,7 @@ export class Panel {
    */
   private appStatus = {
     apps: [] as { id: string; name: string; reasons: string[] }[],
-    at: 0, reading: null as Promise<void> | null, stale: false, fresh: false,
+    at: 0, reading: null as Promise<void> | null, stale: false, fresh: false, incomplete: false,
   };
   private async appsNeedingRebuild(): Promise<string[]> {
     const status = this.appStatus;
@@ -2156,30 +2176,226 @@ export class Panel {
     // A fresh read under way (the first, or after a job) answers every caller that comes meanwhile, never the old list.
     if (status.reading && status.fresh) { await status.reading; return names(); }
     if (!status.reading && (status.stale || Date.now() - status.at > 60_000) && !this.jobs.active().length) {
-      const wait = status.stale || status.at === 0;
+      // The retry of a read that missed an app is awaited like one after a job: a poll must not answer with the old reason.
+      const wait = status.stale || status.at === 0 || status.incomplete;
+      let incomplete = false;
       status.stale = false; status.fresh = wait;
       status.reading = (async () => {
         const apps: typeof status.apps = [];
         for (const p of await this.workspaceApps()) if (p.manifest!.scripts?.build) {
-          const reasons = await this.appRebuildReasons(p).catch(() => []);
+          const reasons = await this.appRebuildReasons(p).catch(error => {
+            if (!unreadableNow(error)) return [];
+            incomplete = true;
+            return status.apps.find(app => app.id === p.id)?.reasons ?? [];
+          });
           if (reasons.length) apps.push({ id: p.id, name: p.manifest!.name || p.id, reasons });
         }
         status.apps = apps;
-      })().catch(() => {}).finally(() => { status.at = Date.now(); status.reading = null; status.fresh = false; });
-      // The first list and one marked stale by a finished job are awaited; a periodic re-read answers with the last list.
+      })().catch(() => {}).finally(() => {
+        // A read that missed an app keeps its last reasons and is read again after 5 s, not after the normal minute.
+        status.incomplete = incomplete;
+        status.at = incomplete ? Date.now() - 60_000 + 5_000 : Date.now(); status.reading = null; status.fresh = false;
+      });
+      // The first list, one marked stale by a finished job and the retry of an incomplete read are awaited; an ordinary periodic re-read answers with the last list.
       if (wait) await status.reading;
     }
     return names();
+  }
+
+  // ---- Background rebuilds -------------------------------------------------------------------------------------
+  // While the panel is idle, a keeper rebuilds what its content checks report as not current (background-rebuild.ts).
+  // The keeper reuses the preparation list and rebuildStaleApps; a person's action cancels its job instead of waiting.
+
+  private keeper: BackgroundKeeper | null = null;
+  /** The apps' folders as the last check saw them, so a changed path is credited to its app. */
+  private backgroundAppDirs: string[] = [];
+  private readonly backgroundNoted = new Set<string>();
+  /** Preparation list entries and the watched areas whose change retries them after a failure. */
+  private static readonly BACKGROUND_AREAS: Record<string, readonly string[]> = {
+    'workspace-packages': ['workspace'], services: ['core', 'plugins', 'workspace'], native: ['core', 'plugins'],
+  };
+  /** A restart this recent already loaded the code a piece needs: another would only loop. */
+  private static readonly BACKGROUND_RESTART_GAP_MS = 2 * 60_000;
+
+  private backgroundSettingFile(): string {
+    const testRun = process.env.XRB_TEST_RUN && process.env.XRB_TEST_ROOT;
+    return path.join(testRun ? path.join(process.env.XRB_TEST_ROOT!, 'xrb-home') : originalXrbuildHome(), 'panel-background-rebuild.json');
+  }
+  private backgroundMarkerFile(): string { return `${this.backgroundSettingFile()}.restarted`; }
+
+  /** Whether background rebuilds run, and whether the environment (not the saved setting) decides it. */
+  backgroundRebuildState(): { enabled: boolean; forced: boolean } {
+    const forced = /^(?:0|1|off|on|true|false|yes|no)$/i.test(process.env.XRB_BACKGROUND_REBUILD?.trim() ?? '');
+    return { enabled: backgroundRebuildEnabled(readBackgroundRebuildSetting(this.backgroundSettingFile())), forced };
+  }
+
+  setBackgroundRebuild(enabled: boolean): { enabled: boolean; forced: boolean } {
+    writeBackgroundRebuildSetting(this.backgroundSettingFile(), enabled);
+    const state = this.backgroundRebuildState();
+    if (state.enabled) this.startBackgroundRebuilds(); else this.stopBackgroundRebuilds();
+    return state;
+  }
+
+  /** Starts watching and checks once; nothing happens while the setting (or a test run's default) is off. */
+  startBackgroundRebuilds(): void {
+    if (this.keeper || this.disposing || !this.backgroundRebuildState().enabled) return;
+    const keeper = this.keeper = new BackgroundKeeper(this.keeperHost());
+    keeper.watch(this.backgroundWatchRoots());
+    keeper.schedule();
+  }
+
+  stopBackgroundRebuilds(): void {
+    this.keeper?.close(); this.keeper = null;
+    void this.jobs.cancelBackground();
+  }
+
+  /** Asks the keeper for a content check after its quiet time (a job, a run or an Update ended; a setting was saved). */
+  scheduleBackgroundCheck(): void { this.keeper?.schedule(); }
+
+  private personRequests = 0;
+  /**
+   * A person's request is under way until the returned function runs (once): the panel is not idle meanwhile, since the
+   * request's own busy flag may not be set yet. Its end asks for a new check.
+   */
+  personRequestStarted(): () => void {
+    this.personRequests++;
+    let ended = false;
+    return () => { if (ended) return; ended = true; this.personRequests--; this.scheduleBackgroundCheck(); };
+  }
+
+  /** A person's action starts: background work stops first, so no guard of the action ever sees it. */
+  async yieldBackground(): Promise<void> {
+    if (this.jobs.active().some(job => job.background)) await this.jobs.cancelBackground(15_000);
+  }
+
+  private backgroundWatchRoots(): WatchRoot[] {
+    const core = () => 'core';
+    const apps = (base: string) => (relative: string): string | null => {
+      const file = path.join(base, ...relative.split('/'));
+      const app = this.backgroundAppDirs.find(dir => file === dir || file.startsWith(dir + path.sep));
+      if (app) return this.backgroundAppArea(app);
+      return /^(?:package\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml)$/.test(relative) ? 'workspace' : relative.startsWith('plugins/') ? 'plugins' : 'apps';
+    };
+    return [
+      { dir: path.join(this.repo, 'native'), area: core }, { dir: path.join(this.repo, 'embedded'), area: core }, { dir: path.join(this.repo, 'packages'), area: core },
+      { dir: this.workspace, area: apps(this.workspace) }, ...(this.projects !== this.workspace ? [{ dir: this.projects, area: apps(this.projects) }] : []),
+    ];
+  }
+  private backgroundAppArea(dir: string): string { return `app:${path.relative(this.workspace, dir).split(path.sep).join('/')}`; }
+
+  private async backgroundIdle(): Promise<boolean> {
+    return !this.backgroundBusy() && !await this.desktopSetup.isBusy();
+  }
+
+  /** Every idle condition that reads without waiting, so a job is admitted in the same turn it was last read. */
+  private backgroundBusy(): boolean {
+    if (this.personRequests > 0) return true;
+    if (this.disposing || this.quitPending || this.restartPending || this.restartPreparing || this.pendingUpdateActivation) return true;
+    if (this.appHoldsHost() || this.handSessions.busy || this.handSessions.preparing || this.captureOwner || this.savingHands) return true;
+    if (this.jobs.active().some(job => !job.background) || this.updateQueued) return true;
+    return !!(this.maintainingCache || this.changingPlugins || this.pluginConsumers || this.settingsWrites.size || this.extensions.busy
+      || this.restartActivities().length || this.restartFileWrites.size || this.workspaceInstalls.size || this.pluginDiscoveryRunning());
+  }
+
+  private async backgroundStale(): Promise<Piece[]> {
+    const pieces: Piece[] = [];
+    const request: PanelPreparationRequest = { action: 'rebuild', native: true };
+    const restarted = await fs.stat(this.backgroundMarkerFile()).then(stat => Date.now() - stat.mtimeMs < Panel.BACKGROUND_RESTART_GAP_MS, () => false);
+    for (const item of await this.preparations.pending(request)) {
+      const id = item.entry.id;
+      if (!item.entry.preparedBy(request) || !(id in Panel.BACKGROUND_AREAS)) continue;
+      if (restarted && id !== 'native') continue;
+      // Missing build tools are the person's own action to report; the keeper skips the native step without a message.
+      if (id === 'native' && !(await this.desktopSetup.deps.tools().then(tools => !!tools.cmake, () => false))) continue;
+      pieces.push({ label: item.entry.label, key: id, areas: Panel.BACKGROUND_AREAS[id]! });
+    }
+    const apps = await this.workspaceApps();
+    this.backgroundAppDirs = apps.map(p => p.dir);
+    for (const p of apps) {
+      if (!p.manifest!.scripts?.build) continue;
+      const edited: string[] = [];
+      let unchecked = false;
+      const reasons = await this.appRebuildReasons(p, { keepEditedCopies: true, edited }).catch(error => {
+        // An app that could not be read is neither current nor stale: it keeps its holds and is looked at again, and the other pieces go on.
+        unchecked = unreadableNow(error);
+        return [];
+      });
+      if (reasons.length || unchecked) { const area = this.backgroundAppArea(p.dir); pieces.push({ label: p.manifest!.name || p.id, key: area, areas: [area, 'core', 'workspace'], project: p.id, ...(unchecked ? { unchecked } : {}) }); }
+      this.noteEditedCopies(p, edited);
+    }
+    return pieces;
+  }
+
+  /** One log line per app and edited copy: an automatic rebuild leaves it as it is. */
+  private noteEditedCopies(p: Project, folders: readonly string[]): void {
+    for (const folder of folders) {
+      const key = `${p.id}\0${folder}`;
+      if (this.backgroundNoted.has(key)) continue;
+      this.backgroundNoted.add(key);
+      this.activity.append({ source: 'panel', level: 'info', text: `${p.manifest?.name ?? p.id}: ${folder}/ has changes of its own and was left as it is. Rebuild replaces it and keeps a backup.` });
+    }
+  }
+
+  private async rebuildInBackground(piece: Piece): Promise<PieceOutcome> {
+    let job: Job;
+    // The staleness check took seconds: a person may have started something since idle was read.
+    if (this.backgroundBusy()) return { state: 'refused' };
+    try {
+      const background = { background: true };
+      if (piece.project) {
+        const id = piece.project;
+        job = this.admitJob({ action: 'browser' }, undefined, 'web-build', id, `Background: build ${piece.label}`, async ctx => {
+          const result = await this.rebuildStaleApps(ctx, { only: id, background: true });
+          if (result.failed.length) throw new Error(result.failed.map(item => item.error).join('; '));
+          return result;
+        }, null, null, null, background);
+      } else {
+        job = this.admitJob({ action: 'rebuild', native: true }, [piece.key], 'host-rebuild', null, `Background: ${piece.label}`, async () => ({}), null, null, null, background);
+      }
+    } catch { return { state: 'refused' }; }
+    this.activity.append({ source: 'panel', text: `Background rebuild started: ${piece.label}.` });
+    const done = await this.jobs.wait(job);
+    if (done.state === 'done' && (done.result as { deferred?: string[] } | null)?.deferred?.length) return { state: 'refused' };
+    if (done.state === 'failed') this.activity.append({ source: 'panel', level: 'warn', text: `Background rebuild of ${piece.label} failed: ${done.error ?? 'unknown error'}. It is tried again when its inputs change, or by Rebuild.` });
+    else if (done.state === 'done') this.activity.append({ source: 'panel', text: `Background rebuild finished: ${piece.label}.` });
+    if (done.state === 'done' && (done.result as { restartRequired?: boolean } | null)?.restartRequired) { this.restartOwed = true; await this.startOwedRestart(); }
+    return { state: done.state === 'done' ? 'done' : done.state === 'failed' ? 'failed' : 'cancelled', ...(done.cancelledByPerson ? { held: true } : {}) };
+  }
+
+  /** A background job changed plugin code the running panel has not loaded: the quiet restart is owed until the panel is idle. */
+  private restartOwed = false;
+  private async startOwedRestart(): Promise<void> {
+    if (!this.restartOwed || !await this.backgroundIdle()) return;
+    this.restartOwed = false;
+    await fs.mkdir(path.dirname(this.backgroundMarkerFile()), { recursive: true }).then(() => fs.writeFile(this.backgroundMarkerFile(), String(Date.now()))).catch(() => {});
+    this.activity.append({ source: 'panel', text: 'Background rebuild: the panel restarts to load the changed code.' });
+    this.beginRestart();
+  }
+
+  private keeperHost(): KeeperHost {
+    return {
+      enabled: () => this.backgroundRebuildState().enabled,
+      // The busy retry reaches an owed restart too: a piece the memo settled would otherwise never come back for it.
+      idle: async () => {
+        if (!await this.backgroundIdle()) return false;
+        if (!this.restartOwed) return true;
+        await this.startOwedRestart();
+        return false;
+      },
+      stale: () => this.backgroundStale(),
+      rebuild: piece => this.rebuildInBackground(piece),
+      log: line => log(line),
+    };
   }
 
   /**
    * A workspace app's copies of the core runtime and component libraries (core-copies.ts): Rebuild brings every copy
    * that differs to this core's version; a copy with the app's own changes is kept as a timestamped backup beside it.
    */
-  private async refreshAppCoreCopies(p: Project, ctx: JobContext) {
+  private async refreshAppCoreCopies(p: Project, ctx: JobContext, options: { keepEdited?: boolean } = {}) {
     if (p.workingRoot || p.origin === 'bundled') return { refreshed: [], dependenciesChanged: false, backups: [] };
     assertEditableProject(this.repo, this.projects, p);
-    const result = await refreshCoreCopies(this.repo, this.writableRoot(p), p, (line) => ctx.line(line));
+    const result = await refreshCoreCopies(this.repo, this.writableRoot(p), p, (line) => ctx.line(line), options);
     if (result.dependenciesChanged) ctx.line('The refreshed copies declare different dependencies; the package lock is updated by this install.');
     return result;
   }
@@ -4131,7 +4347,11 @@ ${target.identity.slug}`;
   async route(method: string, api: string[], req: IncomingMessage, res: ServerResponse): Promise<boolean> {
     const key = `${method} ${api.join('/')}`;
     if (method === 'POST' && api.length === 3 && api[0] === 'jobs' && api[2] === 'cancel' && /^[1-9]\d*$/.test(api[1]!)) {
-      try { sendJson(res, 200, this.jobs.cancel(Number(api[1]))); } catch (error) { throw new HttpError(409, (error as Error).message); }
+      try {
+        const job = this.jobs.cancel(Number(api[1]));
+        if (job.background) job.cancelledByPerson = true;
+        sendJson(res, 200, job);
+      } catch (error) { throw new HttpError(409, (error as Error).message); }
       return true;
     }
     if (method === 'GET' && api.length === 2 && api[0] === 'jobs' && /^[1-9]\d*$/.test(api[1]!)) {
@@ -4619,6 +4839,13 @@ ${target.identity.slug}`;
       case 'GET plugins/manage':
         sendJson(res, 200, { plugins: await this.managedPlugins(), services: this.pluginServiceStatus(), problems: (await resolvePluginCatalog(this.workspace, this.repo)).problems });
         return true;
+      case 'GET background-rebuild':
+        sendJson(res, 200, this.backgroundRebuildState()); return true;
+      case 'POST background-rebuild': {
+        const { enabled } = await readJson<{ enabled?: unknown }>(req);
+        if (typeof enabled !== 'boolean') throw new HttpError(400, 'enabled must be true or false');
+        sendJson(res, 200, this.setBackgroundRebuild(enabled)); return true;
+      }
       case 'GET host/setup':
         sendJson(res, 200, await this.desktopSetup.check()); return true;
       case 'POST host/setup':
@@ -4839,6 +5066,7 @@ ${target.identity.slug}`;
 
   beginDisposal(): void {
     this.disposing = true;
+    this.keeper?.close(); this.keeper = null;
     this.appAi.close();
   }
 

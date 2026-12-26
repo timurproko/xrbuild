@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { chipsHiddenWhileWorking, maintenanceBlockers, requirePanelAssetsRestart, visibleMaintenance, workingLabel } from '../ui/features/console/status-bar.js';
+import { activeJobKinds, chipsHiddenWhileWorking, maintenanceBlockers, requirePanelAssetsRestart, visibleMaintenance, workingLabel } from '../ui/features/console/status-bar.js';
 
 test('maintenance shows only the first needed action: Restart, Rebuild, then Update', () => {
   assert.deepEqual(visibleMaintenance({ restart: true, rebuild: true, update: true }), ['restart']);
@@ -63,4 +63,12 @@ test('a running progress job hides the Rebuild and Update chips, and setup keeps
   assert.equal(chipsHiddenWhileWorking(['desktop-setup']), false, 'Rebuild stays clickable during desktop setup');
   assert.equal(chipsHiddenWhileWorking([], ''), false, 'an idle bar shows its chips');
   assert.equal(chipsHiddenWhileWorking(['web-build'], 'Rebuilding'), true, 'Rebuilding hides them');
+});
+
+// XR2-693 part 2: the captain asked not to be bothered with labels and modals while XR Build rebuilds by itself.
+test('a background rebuild is no active job: no Rebuilding label, no blockers, while a person\'s job still counts', () => {
+  const background = { kind: 'host-rebuild', state: 'running', background: true }, person = { kind: 'web-build', state: 'queued' };
+  assert.deepEqual(activeJobKinds([background]), []);
+  assert.deepEqual(activeJobKinds([background, person, { kind: 'run', state: 'done' }]), ['web-build']);
+  assert.equal(workingLabel(activeJobKinds([background])), '');
 });

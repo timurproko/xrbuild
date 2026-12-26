@@ -785,6 +785,20 @@ and the swap cases in `rebuild-components.test.ts`.
 When the host and plugins are current, Rebuild also asks each selected plugin's `native-rebuild` contribution whether
 it is current (its optional `nativeCurrent(context)` export, in a fresh worker; one without it is never current) and
 runs only the contributions when one is not, such as a missing or outdated camera bridge. Run and Build do not ask.
+Background rebuilds (`src/background-rebuild.ts`, wired in `Panel`): a keeper schedules a check 2 s after the last
+watched change (app folders, core sources, plugin sources, components; noise such as `node_modules`, build output and
+backup copies is filtered), at panel start, when a job or run ends and after a request that changes something. Only
+the content checks decide. When the panel is fully idle it starts one job per stale piece in preparation-list order
+(`Background: …`, `Job.background`), refreshing only unedited core copies. A person's job or non-passive request calls
+`cancelBackground()` first (Cancel on a job in Jobs is exempt) and counts as not idle until it is answered; the panel
+re-checks idle right before it admits a job. A cancelled job is not a failure; one a person cancelled in Jobs (`Job.cancelledByPerson`) holds its piece like a failure until a file in its areas changes. A piece whose job failed, or whose job
+finished and left it stale, waits for its areas to change after that job. A check that finds the panel busy looks
+again after 5 s (the Headset frame report is a passive request too, and the Apps page's `servicesWait` ignores a service reload while only background jobs run, so Build and Publish stay pressable: Build does not wait for the setup check then, and the Rebuild needed notice follows the same wait), as does one that could not read an app's files for the moment (EBUSY and similar): that app is
+neither built nor released from its hold, and the other pieces go on. A restart a background job needs stays owed until a check finds the panel idle, then uses the quiet
+restart, at most once in two minutes. It is off in
+managed test runs (`XRB_TEST_RUN` with `XRB_TEST_ROOT`) unless `XRB_BACKGROUND_REBUILD=on`; `GET/POST
+/api/background-rebuild` read and save the setting. Tests: `background-rebuild*.test.ts`.
+
 **Rebuild all** (the last entry of the app menu, `POST /api/host/rebuild` with `{ "all": true }`) is the same job kind,
 dialog, guards and Cancel, with `force`: it rebuilds application components into a new generation and compiles the
 host and plugins even when they are current. A host build whose portable fingerprint equals the published runtime's,

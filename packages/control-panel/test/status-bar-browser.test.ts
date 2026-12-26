@@ -138,6 +138,90 @@ test('shared maintenance keeps Restart in More and shows only Rebuild or Update 
   });
 });
 
+// XR2-693 part 2 (the captain's "not bothered with labels and modals"): a background rebuild shows no label and blocks nothing.
+test('a background rebuild shows no Rebuilding label and blocks no action, while a person\'s rebuild still does', {skip:!process.env.XRB_TEST_BROWSER,timeout:BROWSER_STARTUP_MS + 60000},async t=>{
+  const root=await temporaryDirectory(t,{prefix:'status-bar-background'}),repo=path.join(root,'core'),workspace=path.join(root,'workspace'),project=path.join(workspace,'projects/unsorted/sample');
+  await fs.mkdir(repo);await fs.mkdir(project,{recursive:true});
+  await fs.writeFile(path.join(project,'xrb-project.json'),JSON.stringify({name:'Sample',kind:'app',entry:'dist'}));
+  const port=await freePort(),panel=createServer({repo,workspace,port});
+  await new Promise<void>(resolve=>panel.server.listen(port,'127.0.0.1',resolve));
+  onTeardown(t,()=>panel.close());
+  await withBrowser(async({navigate,evaluate})=>{
+    const until=async(expr:string)=>{for(let i=0;i<100;i++){if(await evaluate(expr))return;await sleep(30);}assert.fail(expr);};
+    await navigate(new URL('/',panel.url).href,`document.querySelectorAll('[data-status-item]').length===3`,{loading:true});
+    await evaluate(`document.xrbStatusBar.set('restart',{needed:true,reason:'Panel code changed'});document.xrbConsole.jobs.set(9996,{id:9996,kind:'host-rebuild',state:'running',title:'Background: native',background:true});document.xrbConsole.jobsChanged()`);
+    await sleep(300);
+    const shown=`[...document.xrbStatusBar.bar.querySelectorAll('*')].some(el=>el.children.length===0&&el.textContent.includes('Rebuilding')&&!el.closest('[hidden]')&&el.getClientRects().length>0)`;
+    assert.equal(await evaluate(shown),false,'no Rebuilding label for a background job');
+    assert.equal(await evaluate(`document.querySelector('[data-status-item="restart"]').getAttribute('aria-disabled')`),'false','a background job blocks no action');
+    await evaluate(`document.xrbConsole.jobs.set(9996,{id:9996,kind:'host-rebuild',state:'running',title:'Rebuild'});document.xrbConsole.jobsChanged()`);
+    await until(shown);
+    // The Apps page reads the same job state: maintenance and the project tools menu ignore a background job.
+    const apps=await evaluate(`(async()=>{
+      const {state}=await import('/features/apps/core.js'),{maintenanceRunning}=await import('/features/apps/live-events.js'),{openProjectTools}=await import('/features/apps/detail/project-tools.js');
+      const project=state.projects?.[0]??{id:'sample',manifest:{kind:'app'},origin:'workspace',dir:'x'},button=document.querySelector('#project-tools'),menu=document.querySelector('#project-tools-menu');
+      const probe=job=>{state.jobs.clear();if(job)state.jobs.set(job.id,job);if(!menu.hidden)menu.hidden=true;openProjectTools(button,project);const disabled=[...menu.querySelectorAll('button,[role=menuitem]')].map(b=>b.disabled||b.getAttribute('aria-disabled')==='true');menu.hidden=true;return {maintenance:maintenanceRunning(),disabled};};
+      return JSON.stringify({background:probe({id:1,kind:'host-rebuild',state:'running',background:true}),person:probe({id:2,kind:'host-rebuild',state:'running'})});
+    })()`);
+    const seen=JSON.parse(apps);
+    assert.equal(seen.background.maintenance,false,'a background job is no maintenance on the Apps page');
+    assert.equal(seen.person.maintenance,true,'a person\'s rebuild is');
+    assert.ok(seen.person.disabled.some(Boolean),'the project tools menu disables its actions while a person\'s job runs: '+apps);
+    assert.ok(seen.background.disabled.length>0&&!seen.background.disabled.some(Boolean),'and keeps them while a background job runs: '+apps);
+    // A project read answered during the background job's service reload says the services are absent or pending: Build and
+    // Publish read that through servicesWait and must stay available, so a press can make the job give way.
+    const waits=JSON.parse(await evaluate(`(async()=>{
+      const {state}=await import('/features/apps/core.js'),{servicesWait}=await import('/features/apps/loading.js');
+      const read={pluginServicesAbsent:true},pending={componentsNeedRebuild:true};
+      const probe=job=>{state.jobs.clear();if(job)state.jobs.set(job.id,job);return [servicesWait(read),servicesWait(pending)];};
+      return JSON.stringify({background:probe({id:1,kind:'host-rebuild',state:'running',background:true}),person:probe({id:2,kind:'host-rebuild',state:'running'}),none:probe(null)});
+    })()`));
+    assert.deepEqual(waits.background,[null,null],'a background service reload locks no action');
+    assert.deepEqual(waits.person,['refreshing','rebuild'],'a person\'s job keeps the ordinary wait');
+    assert.deepEqual(waits.none,['refreshing','rebuild'],'so does a reload with no job');
+    // The rendered side: the Rebuild needed notice follows the action wait, and Build's press reaches its request while the
+    // setup check cannot finish.
+    const felt=JSON.parse(await evaluate(`(async()=>{
+      const {state}=await import('/features/apps/core.js'),{waitsForRebuild}=await import('/features/apps/workflow/card.js');
+      const {workflowActions}=await import('/features/apps/workflow.js'),{setupKey}=await import('/features/apps/detail/package-setup.js');
+      const p={id:'pressed',manifest:{name:'Pressed',kind:'app'},componentsNeedRebuild:true,packaging:{platform:'web',setupSupported:true}};
+      const jobs=job=>{state.jobs.clear();if(job)state.jobs.set(job.id,job);};
+      jobs({id:1,kind:'host-rebuild',state:'running',background:true});
+      const background=waitsForRebuild(p,'build');
+      jobs({id:2,kind:'host-rebuild',state:'running'});
+      const person=waitsForRebuild(p,'build');
+      jobs({id:3,kind:'host-rebuild',state:'running',background:true});
+      Object.assign(state.workflowCtx,{p,surface:'build'});state.packageSetup.set(setupKey(p),{state:'checking'});
+      const seen=[],real=window.fetch;
+      window.fetch=(url,init)=>{seen.push((init?.method??'GET')+' '+String(url));return Promise.resolve(new Response(JSON.stringify({receipt:'r',settings:{},id:9}),{status:200,headers:{'content-type':'application/json'}}));};
+      const pressed=workflowActions.build();
+      await new Promise(r=>setTimeout(r,1500));
+      window.fetch=real;
+      // A notice already on screen when a background rebuild starts goes away with the job event's redraw.
+      const {syncRebuildToast,refreshWorkflow}=await import('/features/apps/workflow/card.js'),{statusBar}=await import('/features/apps/api.js');
+      const sample=state.projects[0];sample.componentsNeedRebuild=true;state.selected=sample.id;jobs(null);const {surfaceKey}=await import('/features/apps/detail.js');localStorage.setItem(surfaceKey(),'build');
+      const shows=statusBar.shows;statusBar.shows=()=>true;
+      syncRebuildToast(sample,true);
+      const opened=!!document.querySelector('[data-toast-id="components-rebuild"]');
+      jobs({id:4,kind:'host-rebuild',state:'running',background:true});refreshWorkflow();
+      await new Promise(r=>setTimeout(r,300));
+      const stays=!!document.querySelector('[data-toast-id="components-rebuild"]');
+      // The job ends while the host and project reads are still pending: the cached facts still say a rebuild is needed.
+      jobs({id:4,kind:'host-rebuild',state:'done',background:true});refreshWorkflow();
+      await new Promise(r=>setTimeout(r,300));
+      const reopened=!!document.querySelector('[data-toast-id="components-rebuild"]');
+      statusBar.shows=shows;
+      return JSON.stringify({background,person,seen,pressed:!!pressed,opened,stays,reopened});
+    })()`));
+    assert.equal(felt.background,false,'no Rebuild needed notice for a background service reload');
+    assert.equal(felt.person,true,'a person\'s rebuild still asks for it');
+    assert.equal(felt.opened,true,'the notice was on screen before the background job');
+    assert.equal(felt.stays,false,'the background job\'s redraw closes it');
+    assert.equal(felt.reopened,false,'its successful end does not reopen it from the cached status')
+    assert.ok(felt.seen.some((line:string)=>/^POST \S*\/projects\/pressed\/package$/.test(line)),'Build sent the request that makes background work give way within 1.5 s, with the setup check pending: '+JSON.stringify(felt.seen))
+  });
+});
+
 // Reported on a display at 187.5%: a part-row of page content showed along the status bar's top line. The fade above the bar
 // ended on the line's top edge, so at fractional scales the row they shared was only partly covered.
 test('the fade above the status bar reaches over its top line and draws that line itself', {skip:!process.env.XRB_TEST_BROWSER,timeout:BROWSER_STARTUP_MS + 60000},async t=>{

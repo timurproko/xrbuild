@@ -296,6 +296,11 @@ export async function coreCopyStatus(core: string, p: Project, copies: CoreCopy[
 
 export const copyDifference = (folder: string) => `${folder}/ differs from this core`;
 
+/** The core copies holding the app's own changes: an automatic Rebuild leaves them as they are. */
+export async function editedCoreCopies(core: string, p: Project): Promise<string[]> {
+  return (await coreCopyStatus(core, p, await appCoreCopies(core, p))).filter(item => item.state === 'edited').map(item => item.copy.folder);
+}
+
 /**
  * Why Rebuild would change an app's core copies, without classifying edits (no history walk): each present copy that
  * differs from what this core supplies, and an install left pending by an interrupted Rebuild. Empty when current.
@@ -330,8 +335,12 @@ async function backupFolder(root: string): Promise<string> {
  * old copy or into node_modules. A copy holding the app's own edits is not discarded: the old folder is kept as a
  * timestamped backup beside it (core-copy-backup.ts), and the log names the edited files and the backup.
  */
-export async function refreshCoreCopies(core: string, owner: string, p: Project, log: (line: string) => void): Promise<RefreshResult> {
-  const copies = await appCoreCopies(core, p), status = await coreCopyStatus(core, p, copies);
+export async function refreshCoreCopies(core: string, owner: string, p: Project, log: (line: string) => void, options: { keepEdited?: boolean } = {}): Promise<RefreshResult> {
+  const copies = await appCoreCopies(core, p), all = await coreCopyStatus(core, p, copies);
+  // An automatic refresh leaves a copy with the app's own changes alone (one line); only a person's Rebuild backs it up and replaces it.
+  const status = options.keepEdited ? all.filter(item => item.state !== 'edited') : all;
+  if (options.keepEdited) for (const item of all) if (item.state === 'edited')
+    log(`${item.copy.folder}/ has changes of its own (${listed(item.edited)}); left as it is. Rebuild replaces it with this core's version and keeps a backup.`);
   const record = await readRecord(p), refreshed: string[] = [], backups: string[] = [];
   let saved = JSON.stringify(record);
   const save = async () => {

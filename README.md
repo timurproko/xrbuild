@@ -198,7 +198,9 @@ uses, and its log names each step it skipped (`Host and plugins are current: ski
 in seconds. **Rebuild all**, the last entry of the app menu, prepares application components and compiles the host and
 plugins from zero; a host build whose output equals the published runtime keeps that runtime. Both then rebuild every
 workspace app whose core copies or build output are out of date, or whose build inputs changed, skipping current apps. An app's build counts as current by a fingerprint of its files, its manifest and the workspace package files, so saving a run setting never brings Rebuild back; the log names what changed. Component installs share
-one package store per lock file and install offline once it is complete. By hand:
+one package store per lock file and install offline once it is complete.
+
+While the panel is idle (no app, Debug scene or Hands session running, no job you started, no Update or desktop setup), it also rebuilds out-of-date parts by itself, about two seconds after the last change to an app, core, plugin or component folder, and again at panel start and when a job or run ends. These jobs are named "Background: …" in Jobs and Logs, are cancelled the moment you start something, are not retried after a failure until the files change, replace only core copies you have not edited, and skip the host build silently when its desktop tools are missing. Set `XRB_BACKGROUND_REBUILD=off`, or `POST /api/background-rebuild` with `{ "enabled": false }`, to turn it off. By hand:
 
 ```text
 cmake -S native/host -B native/host/build -G "Visual Studio 17 2022" -A x64

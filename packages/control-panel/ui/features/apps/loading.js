@@ -316,7 +316,16 @@ export const componentsPending = p => !!(state.host?.componentsNeedRebuild || p?
  * Why Build and Publish wait: a pending component rebuild, or the panel reloading its plugin services. The card stays
  * drawn with the last known values meanwhile; only the actions that need those services are disabled.
  */
-export const servicesWait = p => componentsPending(p) ? 'rebuild' : p?.pluginServicesAbsent ? 'refreshing' : null;
+export const servicesWait = p => backgroundWorkOnly() ? null : componentsPending(p) ? 'rebuild' : p?.pluginServicesAbsent ? 'refreshing' : null;
+
+/**
+ * Only the panel's own background rebuild is working: its service reload must not disable Build and Publish, because a
+ * disabled button cannot be pressed to make the background job give way. A person's job keeps the wait.
+ */
+export const backgroundWorkOnly = () => {
+  const running = [...state.jobs.values()].filter(job => ['queued', 'running'].includes(job.state));
+  return running.length > 0 && running.every(job => job.background);
+};
 
 export const servicesPending = () => state.projects.some(p => componentsPending(p));
 

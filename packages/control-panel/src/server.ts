@@ -81,6 +81,8 @@ import { createProject, createProjectWorkspace, createWorkspace, isWorkspace, Pr
 
 export const APP_NAME = 'ds-control-panel';
 const ICON_LIMIT = 8 * 1024 * 1024;
+/** Writes that are page or app reports, not a person's action: they do not stop background rebuilds. */
+const PASSIVE_REQUESTS: ReadonlySet<string> = new Set(['/api/ping', '/api/activity', '/api/app-rendering', '/api/app-ai', '/api/headset/frame']);
 /**
  * The browser module the panel serves at /sdk/<module>: one of the exact core dependency closure (SDK_MODULES), its types
  * stripped and relative .ts imports pointed at .js. No arbitrary source/package serving or build on navigation.
@@ -564,6 +566,14 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
     if (closing || panel.restartPending && !['/api/ping', '/api/restart'].includes(url.pathname)) {
       res.setHeader('connection', 'close');
       return sendJson(res, 503, { error: 'The panel is restarting' });
+    }
+    // A person's action is never refused or delayed by background rebuilds: they stop first, and the request counts as
+    // not idle until it is answered. Pressing Cancel on a background job in Jobs is that action itself, so it skips the
+    // stop (the route would find the job already gone). Reports from pages and running apps are no action.
+    if (!['GET', 'HEAD', 'OPTIONS'].includes(method) && url.pathname.startsWith('/api/') && !PASSIVE_REQUESTS.has(url.pathname)) {
+      const done = panel.personRequestStarted();
+      res.once('close', done);
+      if (!/^\/api\/jobs\/[1-9]\d*\/cancel$/.test(url.pathname)) await panel.yieldBackground();
     }
 
     if (headsetReport) {
@@ -1300,7 +1310,7 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
   });
   let retirement: Promise<void> | null = null, schemaCopy: Promise<void> | null = null;
   server.once('listening', () => {
-    panel.remoteUpdates.start(); panel.watchPackages();
+    panel.remoteUpdates.start(); panel.watchPackages(); panel.startBackgroundRebuilds();
     retirement = retireOldRunPresets(panel.repo, panel.workspace).then(outcome => { if (outcome.result === 'kept') log(`[panel] config/run/presets.json is no longer used and was left as it is: ${outcome.reason}`); });
     schemaCopy = panel.runSettings.copyControllerSchemas().then(added => { if (added.length) log(`[panel] controller schemas copied into Headset Run presets: ${added.join(', ')}`); },
       (e: Error) => log(`[panel] controller schemas were not copied into Headset Run presets; the next start tries again: ${e.message}`));
