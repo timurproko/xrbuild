@@ -289,7 +289,8 @@ export const AUDITED_SETUP_RESOURCES = Object.freeze({
   // Re-pinned (already chosen): the disabled check uses the usual selection color only for a choice already added elsewhere.
   // Re-pinned (dropdown check alignment): shares the chevron's inset and leaves the text column and multi-select layout alone.
   // Re-pinned (warning message height): the shared small button height and item padding set the warning row's minimum.
-  'design-system.css': ['f1367ce21a64eb165d973b389bd17f8ae80f466dac141fe814bd1df51f8aa995', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
+  // Re-pinned (hidden run caption): overrides the global hidden display rule to reserve header geometry before the first status.
+  'design-system.css': ['1e04c51816b0aa1320da8135283f88eb2117664ff003ff9b8188c148e71e158f', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
   // Settings tab alignment, drag cursors and the first Application heading change only panel rules. Setup has neither card;
   // the two added markers are the existing .xrb-tab-dragging class (89 -> 91), with no visible text, imports or URLs added.
   // The App slider row uses three columns only when a unit readout follows the slider, which drops its number-width minimum.

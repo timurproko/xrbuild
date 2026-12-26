@@ -37,7 +37,7 @@ test('run controls pair Start/Stop with a fixed-width status whose tone follows 
   assert.match(css,/\.ds-run-status::before \{[^}]*visibility: hidden/,'the font-sized reserve is invisible');
   const style=await fs.readFile(path.resolve(import.meta.dirname,'../ui/pages/style.css'),'utf8');
   assert.match(style,/\.run-dot\.launching \{ background: var\(--ds-warning\);[\s\S]*?\.run-dot\.running \{ background: var\(--ds-success\);[\s\S]*?\.run-dot\.stopping \{ background: var\(--ds-warning\);/);
-  assert.match(css,/\.ds-run-status\[hidden\] \{ display: grid; visibility: hidden; \}/,'the control keeps its size before the first state');
+  assert.match(css,/\.ds-run-status\[hidden\] \{ display: grid !important; visibility: hidden; \}/,'the control keeps its size before the first state');
 });
 
 test('network failures do not erase the loaded plugins',async()=>{

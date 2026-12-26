@@ -37,6 +37,7 @@ test('Apps, Hands, Debug and shared active-app headers reserve exactly one capti
         const host=document.querySelector(${JSON.stringify(selector)}),chip=host.querySelector('.ds-run-status');
         const result=[];
         await document.fonts.ready;
+        if (${debug}) chip.hidden = true;
         const initialWidth=chip.getBoundingClientRect().width;
         chip.hidden=false;
         for(const label of ['Ready','Starting','Waiting','Running','No hands','Dropped','Paused','Stalled','Stopping','Stopped','Failed','Cleanup','Busy','Installing','Preparing','Compiling','Plugins','Building','Queued','Recording','Saving','']){
