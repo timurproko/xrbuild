@@ -32,7 +32,7 @@ test('a Headset app whose plugin list is pending keeps the App card\'s saved AI 
     await navigate(`${f.server.url}?project=launcher`, `!!document.querySelector('[data-id="launcher"]')`);
     await until(`!!window.releasePlugins`, 'the plugin list read is held');
     await evaluate(`document.querySelector('[data-id="launcher"]')?.click()`);
-    await until(`!!document.querySelector('#app-section-ai [name="ai-enabled"]')`, 'the AI tab draws while the plugin list is held');
+    await until(`!!document.querySelector('#app-section-ai[data-ai-section]:not([hidden])')`, 'the AI tab draws while the plugin list is held');
     assert.deepEqual(await evaluate(seen), { runtime: [], app: ['library-bundled-ui-kit', 'ai'], shown: ['ai'], saved: 'ai' }, 'the held plugin list leaves the saved AI tab selected and the Runtime card without tabs');
     await evaluate(`window.releasePlugins()`);
     await until(`${tabs('settings-section-tabs')}.includes('controllers')`, 'the platform sections appear');

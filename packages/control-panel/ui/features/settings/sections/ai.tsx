@@ -1,6 +1,6 @@
 import { useEffect, useSyncExternalStore } from 'react';
 import type { AiAvailability, AppAiSettings } from '../../../../src/agents-contract.ts';
-import { Button, CompactFields, Field, Grid, Help, Item, NumberInput, SelectField, Stack, Switch } from '../../../design-system/components/index.ts';
+import { Button, CompactFields, Field, Grid, Help, Item, NumberInput, SelectField, Stack } from '../../../design-system/components/index.ts';
 import { APP_AI_DEFAULTS, APP_AI_LIMITS } from './ai-limits.ts';
 
 /** `servicesAbsent`: the panel answered while its plugin services were away, so the providers and `available` say nothing. */
@@ -73,23 +73,26 @@ async function save(projectId: string, patch: Partial<AppAiSettings>) {
 const clamp = (value: number, { min, max }: { min: number; max: number }) => Math.min(max, Math.max(min, Math.round(value)));
 const SETTINGS_BEFORE_ANSWER: AppAiSettings = { enabled: false, provider: '', key: '', model: '', ...APP_AI_DEFAULTS };
 
-/**
- * The App card's AI tab: whether this app may call an AI provider, and within which limits. It loads and saves on its own, beside
- * the app on this PC: no Run preset holds or applies it. Until the first answer the same controls show, disabled, with
- * Refreshing in the dropdowns. Configure opens the Agents plugin without changing the app's saved settings.
- */
-export function AiSettings({ projectId, onConfigure }: { projectId: string; onConfigure(): void }) {
-  const { answer, problem, saves } = useSyncExternalStore(subscribe, () => knownOf(projectId), () => NOTHING_KNOWN);
-  useEffect(() => { refresh(projectId); }, [projectId]);
-
-  const settings = answer?.settings ?? SETTINGS_BEFORE_ANSWER, providers = answer?.providers ?? [];
+/** The card header and body share the app's AI settings, kept on this PC outside Run presets. */
+export function useAiSettings(projectId: string | undefined) {
+  const known = useSyncExternalStore(subscribe, () => projectId ? knownOf(projectId) : NOTHING_KNOWN, () => NOTHING_KNOWN);
+  useEffect(() => { if (projectId) refresh(projectId); }, [projectId]);
+  const { answer } = known;
   const waiting = !answer || !!answer.servicesAbsent;
+  return { ...known, waiting, busy: (waiting && !known.problem) || known.saves > 0,
+    configured: !waiting && !!answer?.available, enabled: answer?.settings.enabled ?? false,
+    setEnabled: (enabled: boolean) => { if (projectId) void save(projectId, { enabled }); } };
+}
+
+/** Configure opens the Agents plugin without changing the app's saved settings. */
+export function AiSettings({ projectId, state, onConfigure }: { projectId: string; state: ReturnType<typeof useAiSettings>; onConfigure(): void }) {
+  const { answer, problem, waiting, configured, enabled } = state;
+  const settings = answer?.settings ?? SETTINGS_BEFORE_ANSWER, providers = answer?.providers ?? [];
   const refreshing = waiting && !problem ? 'Refreshing' : null;
   const provider = providers.find(entry => entry.id === settings.provider);
   const defaultModel = provider?.defaultModel ?? '';
-  const unconfigured = !!answer && !waiting && !answer.available;
-  // An app with a saved provider can still show its settings when no provider is ready.
-  const showFields = !unconfigured || !!settings.provider;
+  const unconfigured = !waiting && !configured;
+  const showFields = waiting || (configured && enabled);
   const modelIds = provider?.models ?? [];
   // Settings saved before keys had ids name none, which is the provider's default key. A chosen key the provider no longer
   // has stays the value, so the app's calls keep being refused until another key is chosen instead of moving to a key
@@ -99,19 +102,16 @@ export function AiSettings({ projectId, onConfigure }: { projectId: string; onCo
   const number = (key: 'maxTokens' | 'callsPerMinute', label: string, name: string) => (
     <Field label={label}>
       <NumberInput label={label.toLowerCase()} name={name} min={APP_AI_LIMITS[key].min} max={APP_AI_LIMITS[key].max} key={`${key}${settings[key]}`}
-        defaultValue={settings[key] || APP_AI_DEFAULTS[key]} disabled={waiting || unconfigured}
+        defaultValue={settings[key] || APP_AI_DEFAULTS[key]} disabled={waiting}
         onBlur={event => { const value = clamp(Number(event.target.value) || APP_AI_DEFAULTS[key], APP_AI_LIMITS[key]); if (value !== settings[key]) void save(projectId, { [key]: value }); }} />
     </Field>
   );
+  if (!unconfigured && !showFields && !problem) return null;
   return (
-    <Stack data-ai-section="" aria-busy={!!refreshing || saves > 0 || undefined}>
+    <Stack>
       {unconfigured ? <Item tone="accent" className="settings-ai-unconfigured" role="status" title="Not configured" value={<Button size="sm" data-ai-configure="" onClick={onConfigure}>Configure</Button>} /> : null}
       {showFields ? (
         <Grid className="settings-grid">
-          <Field as="div" label={<span id="settings-ai-allow-label">Allow AI</span>}>
-            <Switch name="ai-enabled" aria-labelledby="settings-ai-allow-label" data-no-tooltip="" checked={settings.enabled} disabled={waiting || unconfigured}
-              onChange={event => void save(projectId, { enabled: event.target.checked })} />
-          </Field>
           <SelectField label="Provider" name="ai-provider" value={provider?.id ?? ''} options={['', ...providers.map(entry => entry.id)]} raw busyLabel={refreshing}
             labels={{ '': 'Choose a provider', ...Object.fromEntries(providers.map(entry => [entry.id, entry.label])) }} disabled={!providers.length}
             onChange={id => { if (id !== settings.provider) void save(projectId, { provider: id, key: '', model: '' }); }} />

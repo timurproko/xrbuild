@@ -1,17 +1,17 @@
 import { type ReactNode } from 'react';
-import { Card, CardHeading, FoldingTabControls, Grid, Help, packFields } from '../../../design-system/components/index.ts';
+import { Card, CardHeading, FoldingTabControls, Grid, Help, Section, Switch, packFields } from '../../../design-system/components/index.ts';
 import { PropertyField, type Property } from '../../../design-system/composites/index.ts';
 import { useFoldingTabs } from '../folding-tabs.ts';
 import type { SettingsModel } from '../../../state/types.ts';
 import type { AppControl, LibraryField } from '../../../state/types.ts';
-import { AiSettings } from './ai.tsx';
+import { AiSettings, useAiSettings } from './ai.tsx';
 
 /** An App setting as a property: the script that saves a text input finds it by data-app-setting-text, and a number is always required. */
 const appProperty = (control: AppControl): Property => control.kind === 'text' ? { ...control, attributes: { 'data-app-setting-text': '' } } : control.kind === 'number' ? { ...control, required: true } : control;
 
 type SectionFrame = { id: string; className: string; hidden: boolean; role?: 'tabpanel'; 'aria-labelledby'?: string; 'data-app-section': string };
 
-interface AppSection { key: string; title: string; draw(frame: SectionFrame, first: boolean): ReactNode }
+interface AppSection { key: string; title: string; draw(frame: SectionFrame, first: boolean, headingAction?: ReactNode): ReactNode }
 
 const APP_TITLE = 'App';
 
@@ -26,6 +26,9 @@ const libraryKey = (id: string) => `library-${id.replace(/[^\w-]/g, '-')}`;
  */
 export function AppCard({ model, host }: { model: SettingsModel; host: HTMLElement }) {
   const { own, libraries } = model.app;
+  const ai = useAiSettings(model.ai?.projectId);
+  const aiSwitch = ai.configured ? <Switch bare name="ai-enabled" aria-label="AI access" hint="AI access" checked={ai.enabled}
+    onChange={event => ai.setEnabled(event.currentTarget.checked)} /> : null;
   const sections: AppSection[] = [];
   for (const [index, section] of own.entries()) sections.push({ key: section.key, title: index === 0 ? APP_TITLE : section.title, draw: (frame, first) => (
     <section key={section.key} {...frame} className={`${frame.className} app-own-settings`}>
@@ -43,11 +46,11 @@ export function AppCard({ model, host }: { model: SettingsModel; host: HTMLEleme
   ) });
   if (model.ai) {
     const { projectId } = model.ai;
-    sections.push({ key: 'ai', title: 'AI', draw: (frame, first) => (
-      <section key="ai" {...frame}>
-        {!first ? <h3 className="ds-section-label">AI</h3> : null}
-        <AiSettings projectId={projectId} onConfigure={model.actions.openAgentsPlugin} />
-      </section>
+    sections.push({ key: 'ai', title: 'AI', draw: (frame, first, headingAction) => (
+      <Section key="ai" {...frame} title={!first && frame.role !== 'tabpanel' ? 'AI' : undefined} headingClass="label" headingAction={headingAction}
+        data-ai-section="" aria-busy={ai.busy || undefined}>
+        <AiSettings projectId={projectId} state={ai} onConfigure={model.actions.openAgentsPlugin} />
+      </Section>
     ) });
   }
 
@@ -58,13 +61,16 @@ export function AppCard({ model, host }: { model: SettingsModel; host: HTMLEleme
   });
   const collapsed = folded && sections.length > 0;
   const shown = ordered.map(key => sections.find(section => section.key === key)!);
+  const aiInCardHeading = collapsed ? active === 'ai' : shown[0]?.key === 'ai';
   return (
     <Card className="app-settings-card" data-settings-key="app" aria-labelledby="app-settings-title" collapsible collapsed={collapsed}>
       <CardHeading className="settings-owner-heading">
         <h2 id="app-settings-title" className={collapsed ? 'ds-visually-hidden' : undefined}>{shown[0]?.title ?? APP_TITLE}</h2>
         <FoldingTabControls label="Application sections" stripId="app-sections" className="app-section-tabs" idPrefix="app-tab-"
           tabs={shown.map(section => ({ key: section.key, label: section.title, panelId: `app-section-${section.key}` }))} selected={active} onSelect={select}
-          collapseName="app" collapseLabel="application" collapsed={collapsed} onToggle={toggle} />
+          collapseName="app" collapseLabel="application" collapsed={collapsed} onToggle={toggle}>
+          {aiInCardHeading ? aiSwitch : null}
+        </FoldingTabControls>
       </CardHeading>
       {shown.length ? (
         <div id="app-sections">
@@ -72,7 +78,7 @@ export function AppCard({ model, host }: { model: SettingsModel; host: HTMLEleme
             id: `app-section-${section.key}`, 'data-app-section': section.key, hidden: collapsed && active !== section.key,
             className: `ds-stack settings-subgroup app-settings-group${index > 0 ? ' ds-section-divider' : ''}`,
             ...(collapsed ? { role: 'tabpanel' as const, 'aria-labelledby': `app-tab-${section.key}` } : {}),
-          }, index === 0))}
+          }, index === 0, !collapsed && index > 0 && section.key === 'ai' ? aiSwitch : null))}
         </div>
       ) : <Help as="p" className="settings-empty">No app settings.</Help>}
     </Card>
