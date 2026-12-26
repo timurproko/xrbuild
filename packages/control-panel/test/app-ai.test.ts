@@ -17,12 +17,13 @@ class PluginCallError extends Error {
   constructor(message: string, status: number) { super(message); this.name = 'CallError'; this.status = status; }
 }
 
-const ON = { enabled: true, provider: 'alpha', model: '', maxTokens: 64, callsPerMinute: 2 };
+const ON = { enabled: true, provider: 'alpha', key: '', model: '', maxTokens: 64, callsPerMinute: 2 };
+const SHOWROOM_KEY = 'k1a2b3c4d';
 
-function service(log: { chats: AiChatCall[]; aborted: number; images: number; hang: boolean }): AgentsServiceV1 {
+function service(log: { chats: AiChatCall[]; aborted: number; images: number; hang: boolean; keys?: Array<{ id: string; name: string }>; imageKeys?: Array<string | undefined> }): AgentsServiceV1 {
   return {
     version: 1,
-    async availability() { return { available: true, providers: [{ id: 'alpha', label: 'Alpha', models: ['a-1', 'a-2'], defaultModel: 'a-1', imageModel: 'img-1', canImage: true }] }; },
+    async availability() { return { available: true, providers: [{ id: 'alpha', label: 'Alpha', models: ['a-1', 'a-2'], defaultModel: 'a-1', imageModel: 'img-1', canImage: true, keys: log.keys ?? [{ id: 'default', name: 'ALPHA_STUDIO' }, { id: SHOWROOM_KEY, name: 'SHOWROOM_AI' }] }] }; },
     async chat(call, { signal, onText }) {
       log.chats.push(call);
       if (log.hang) await new Promise<void>(resolve => signal.addEventListener('abort', () => { log.aborted++; resolve(); }, { once: true }));
@@ -32,7 +33,7 @@ function service(log: { chats: AiChatCall[]; aborted: number; images: number; ha
       onText?.('answer-'); onText?.('text');
       return { text: SECRET_ANSWER, usage: { inputTokens: 3, outputTokens: 4 }, model: call.model ?? '' };
     },
-    async image(_call, { signal }) { log.images++; if (signal.aborted) throw new Error('aborted'); return { mime: 'image/png', dataBase64: 'AAAA', usage: { inputTokens: 0, outputTokens: 0 }, model: 'img-1' }; },
+    async image(call, { signal }) { log.images++; log.imageKeys?.push(call.key); if (signal.aborted) throw new Error('aborted'); return { mime: 'image/png', dataBase64: 'AAAA', usage: { inputTokens: 0, outputTokens: 0 }, model: 'img-1' }; },
   };
 }
 
@@ -55,7 +56,7 @@ async function fixture(t: import('node:test').TestContext) {
 test('AI is off by default and the project route offers what the plugin lists', async t => {
   const { f, post } = await fixture(t);
   const view = (await f.request('GET', '/api/projects/launcher/ai')).json;
-  assert.deepEqual(view.settings, { enabled: false, provider: '', model: '', maxTokens: 2048, callsPerMinute: 10 });
+  assert.deepEqual(view.settings, { enabled: false, provider: '', key: '', model: '', maxTokens: 2048, callsPerMinute: 10 });
   assert.equal(view.available, true);
   assert.deepEqual(view.providers.map((p: any) => p.id), ['alpha']);
   const response = await post({ op: 'available' });
@@ -213,7 +214,7 @@ test('a build stamps the relay address and app id only when AI is on and the rel
   await save({ ...ON, callsPerMinute: 7 });
   const on = await stamp('page');
   assert.deepEqual(on.config, { relay: 'https://relay.example.test', app: 'launcher', platform: 'page' });
-  assert.deepEqual(synced, [{ app: 'launcher', config: { enabled: true, provider: 'alpha', model: 'a-1', imageModel: 'img-1', maxTokens: 64, callsPerMinute: 7 } }]);
+  assert.deepEqual(synced, [{ app: 'launcher', config: { enabled: true, provider: 'alpha', key: '', model: 'a-1', imageModel: 'img-1', maxTokens: 64, callsPerMinute: 7 } }]);
 
   setAgents(withRelay(null));
   const missing = await stamp();
@@ -226,8 +227,8 @@ test('Run presets neither keep nor apply the app\'s AI settings', async t => {
   const f = await componentSettingsFixture(t), base = '/api/projects/launcher/';
   const call = async (method: string, route: string, body?: unknown) => { const r = await f.request(method, route, body); assert.equal(r.status, 200, JSON.stringify(r.json)); return r.json; };
   const saveAi = async (settings: object) => call('PUT', `${base}ai`, { settings, revision: (await call('GET', `${base}ai`)).revision });
-  const whenSaved = { enabled: false, provider: '', model: '', maxTokens: 512, callsPerMinute: 3 };
-  const later = { enabled: false, provider: '', model: '', maxTokens: 4096, callsPerMinute: 30 };
+  const whenSaved = { enabled: false, provider: '', key: '', model: '', maxTokens: 512, callsPerMinute: 3 };
+  const later = { enabled: false, provider: '', key: '', model: '', maxTokens: 4096, callsPerMinute: 30 };
   await saveAi(whenSaved);
   const before = await call('GET', `${base}portable-run`);
   const edited = await call('PUT', `${base}portable-run`, { action: 'write', platform: before.platform, revision: before.workingRevision, values: { general: { fullscreen: true } } });
@@ -240,4 +241,54 @@ test('Run presets neither keep nor apply the app\'s AI settings', async t => {
   assert.deepEqual((await call('GET', `${base}ai`)).settings, later, 'applying the preset leaves the AI settings as they are');
   await call('PUT', `${base}portable-run`, { action: 'clear', platform: listed.platform, revision: applied.workingRevision });
   assert.deepEqual((await call('GET', `${base}ai`)).settings, later, 'resetting the Run values leaves the AI settings as they are');
+});
+
+// Intent: "create and use a specific provider key for a specific app" - the app's chosen key goes with its calls and its packages.
+test('an app that chose a key sends it on its calls and to the relay; Provider default sends none', async t => {
+  const { post, save, log, panel, setAgents } = await fixture(t);
+  log.imageKeys = [];
+  await save({ ...ON, key: SHOWROOM_KEY, callsPerMinute: 50 });
+  assert.equal((await post({ op: 'chat', messages: [{ role: 'user', content: 'hi' }] })).status, 200);
+  assert.equal((await post({ op: 'image', prompt: 'a cat' })).status, 200);
+  assert.equal(log.chats[0]!.key, SHOWROOM_KEY);
+  assert.deepEqual(log.imageKeys, [SHOWROOM_KEY]);
+  const synced: unknown[] = [];
+  setAgents({ ...service(log), relay: { address: () => 'https://relay.example.test', syncApp: async (_app, config) => { synced.push(config); } } });
+  await panel.appAi.relayStamp('launcher', 'station');
+  assert.equal((synced[0] as { key: string }).key, SHOWROOM_KEY);
+
+  await save({ ...ON, callsPerMinute: 50 });
+  await post({ op: 'chat', messages: [{ role: 'user', content: 'hi' }] });
+  assert.equal('key' in log.chats[1]!, false, 'the plugin picks the provider\'s default key at the time of the call');
+});
+
+test('a chosen key that is no longer saved is refused before any call and leaves AI out of a package, saying why', async t => {
+  const { post, save, log, panel, setAgents } = await fixture(t);
+  await save({ ...ON, key: SHOWROOM_KEY, callsPerMinute: 50 });
+  log.keys = [{ id: 'default', name: 'ALPHA_STUDIO' }];
+  const reason = 'The key chosen for this app is no longer saved. Choose another key in its AI settings';
+  const chat = await post({ op: 'chat', messages: [{ role: 'user', content: 'hi' }] });
+  assert.equal(chat.status, 409);
+  assert.equal((await chat.json()).error, reason);
+  assert.deepEqual(await (await post({ op: 'available' })).json(), { available: false, reason, images: false });
+  assert.equal(log.chats.length, 0, 'the provider\'s default key was not spent instead');
+
+  const synced: unknown[] = [];
+  setAgents({ ...service(log), relay: { address: () => 'https://relay.example.test', syncApp: async (_app, config) => { synced.push(config); } } });
+  assert.deepEqual(await panel.appAi.relayStamp('launcher', 'station'), { config: null, note: `No AI in this package: ${reason}.` });
+  assert.deepEqual(synced, [], 'the relay was not told to serve the app');
+});
+
+// Intent: the plan's "settings saved before this change read as Provider default".
+test('AI settings saved before keys could be chosen read as Provider default', async t => {
+  const { f, save } = await fixture(t);
+  await save({ ...ON, key: SHOWROOM_KEY });
+  const files: string[] = [];
+  const walk = async (dir: string) => { for (const entry of await fs.readdir(dir, { withFileTypes: true }).catch(() => [])) { const full = path.join(dir, entry.name); if (entry.isDirectory()) await walk(full); else if (entry.name === 'run-ai.json') files.push(full); } };
+  await walk(f.workspace);
+  assert.equal(files.length, 1);
+  const document = JSON.parse(await fs.readFile(files[0]!, 'utf8'));
+  delete document.key;
+  await fs.writeFile(files[0]!, JSON.stringify(document));
+  assert.deepEqual((await f.request('GET', '/api/projects/launcher/ai')).json.settings, { ...ON, key: '' });
 });
