@@ -16,14 +16,14 @@ The maintainer integration decision accepts these scenarios:
   "archive": "openspec/changes/archive/2026-12-25-design-script-drawn-views/",
   "acceptanceManifest": "openspec/changes/archive/2026-12-25-design-script-drawn-views/acceptance.md",
   "finalizedDate": "2026-12-25",
-  "specBaseSha": "033b3f5a06677f1c82fe8e0e4423e273305034e6",
+  "specBaseSha": "b709278736ab013a2da4ee0ee993a711342b781a",
   "acceptanceScenarios": [
     "The toast, preset menu, context menus, loading card, dependency checklist, error dialog and controller map keep their markup, ids and behaviour in the app.",
     "Each moved component appears on the Design page drawn by the same component source the app uses.",
     "A previewed app with its own import map, with no import map or with an unreadable one still loads and shows its runtime notice."
   ],
-  "archiveDigest": "ce279129dd8a042112b570d1eaeb644d1f6e29d9a214ab0745ea62447fd26f63",
-  "specDigest": "d8a84a2835185961a5d3a66f97587c0adbec49ac43f6d5ae66894423b41585b0",
+  "archiveDigest": "01f1fb721b5a9b80a106727c35fae04d0918af1847b8cc82d8816618785fb79b",
+  "specDigest": "e443e69c7126d9e1578956c42c38d4b1e0e9ab79939cb064ea59423ad2309584",
   "tasksDigest": "2a2ba73c063b8dad19c465055cf5bc23d4aa5a2910acd75df71dc40589053c56",
   "evidenceDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
   "knownGaps": []
