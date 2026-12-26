@@ -7,7 +7,8 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import type { PluginServicesAvailability } from './plugin-services-availability.ts';
-import { HEADSET_ANDROID_TOOLS } from '../ui/shared/headset-notices.ts';
+import { HEADSET_ANDROID_TOOLS_SETUP as NO_TOOLS, HEADSET_CABLE_FIRST as PLUG_IN, HEADSET_WIFI_FIRST as WIFI_FIRST,
+  HEADSET_MULTIPLE, HEADSET_RUNTIME_INSTALL, headsetDebugging, headsetRuntimeMismatch } from '../ui/shared/headset-notices.ts';
 
 export type HeadsetConnection = 'cable' | 'wifi';
 export const isHeadsetConnection = (value: unknown): value is HeadsetConnection => value === 'cable' || value === 'wifi';
@@ -61,10 +62,6 @@ const isQuest = (device: AdbDevice) => /^Quest/i.test(device.model) || QUEST_PRO
 const deviceReceipt = (serial: string) => createHash('sha256').update(serial).digest('hex');
 /** `Quest_3` is shown as `Meta Quest 3`. */
 export const questName = (device: AdbDevice) => `Meta ${(/^Quest/i.test(device.model) ? device.model : 'Quest').replaceAll('_', ' ')}`;
-
-const NO_TOOLS = `${HEADSET_ANDROID_TOOLS} On the Build tab, press Setup and install Android platform-tools (adb).`;
-const PLUG_IN = 'Plug in the Quest with a USB cable and turn on Developer Mode';
-const WIFI_FIRST = 'Plug in the Quest with a USB cable once to turn on ADB over Wi-Fi';
 
 /**
  * The adb Headset setup installed, as it recorded it in the plugin's config: its platform-tools step's, else the one in
@@ -138,7 +135,7 @@ export class HeadsetLink {
     const wanted = connection === 'wifi' ? usable.filter(device => device.transport === 'wifi') : usable.filter(device => device.transport === 'usb');
     // Wi-Fi is switched on through the cable once, so a Quest on the cable is already good enough to run.
     const candidates = wanted.length || connection === 'cable' ? wanted : usable.filter(device => device.transport === 'usb');
-    if (candidates.length > 1) return { tools: true, quest: null, reason: 'More than one Quest is connected; unplug the ones you do not want to run on', problem: true };
+    if (candidates.length > 1) return { tools: true, quest: null, reason: HEADSET_MULTIPLE, problem: true };
     if (candidates.length === 1) {
       const device = candidates[0], quest = { name: questName(device), transport: device.transport };
       if (!runtime && !unchecked) return { tools: true, quest, reason: null, problem: false };
@@ -147,14 +144,14 @@ export class HeadsetLink {
       if (!runtime) return { ...found, reason: null, problem: false };
       try {
         const installed = await this.runtimeVersion(device.serial, runtime);
-        if (installed === null) return { ...found, reason: 'Install development runtime to run apps in immersive mode.', problem: true,
+        if (installed === null) return { ...found, reason: HEADSET_RUNTIME_INSTALL, problem: true,
           setup: { label: runtime.label, detail: runtime.detail, deviceRuntime: deviceId } };
-        if (installed !== runtime.version) return { ...found, reason: `This headset has runtime ${installed}; local Run needs ${runtime.version} and will not replace another installation`, problem: true };
+        if (installed !== runtime.version) return { ...found, reason: headsetRuntimeMismatch(installed, runtime.version), problem: true };
         return { ...found, reason: null, problem: false };
       } catch (error) { return { ...found, reason: (error as Error).message, problem: true }; }
     }
     const blocked = quests.find(device => device.state !== 'device');
-    if (blocked) return { tools: true, quest: null, reason: `Put the headset on and allow USB debugging (it shows ${blocked.state})`, problem: true };
+    if (blocked) return { tools: true, quest: null, reason: headsetDebugging(blocked.state), problem: true };
     return { tools: true, quest: null, reason: connection === 'wifi' ? WIFI_FIRST : PLUG_IN, problem: false };
   }
 

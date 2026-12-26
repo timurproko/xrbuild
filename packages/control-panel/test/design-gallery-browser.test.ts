@@ -782,6 +782,45 @@ test('Workflow card fixture draws its sections and states', {skip:!process.env.X
   });
 });
 
+test('Workflow gallery previews each Headset Run state without device or restart requests', {skip:!process.env.XRB_TEST_BROWSER,timeout:90000},async t=>{
+  const f=await fixture(t,true);
+  await withBrowser(async({navigate,evaluate})=>{
+    const states = [
+      ['run-headset', null, 'Connected', 'Meta Quest 3', null, false, 'Cable'],
+      ['run-headset-cable', null, 'Disconnected', 'Plug in the Quest with a USB cable and turn on Developer Mode', null, false, 'Cable'],
+      ['run-headset-wifi', null, 'Disconnected', 'Plug in the Quest with a USB cable once to turn on ADB over Wi-Fi', null, false, 'WiFi'],
+      ['run-headset-adb', 'Install Android tools on this PC to use a headset.', null, null, 'Install', false, null],
+      ['run-headset-adb-unavailable', 'Install Android tools on this PC to use a headset. On the Build tab, press Setup and install Android platform-tools (adb).', null, null, null, false, null],
+      ['run-headset-debugging', 'Put the headset on and allow USB debugging (it shows unauthorized)', 'Disconnected', 'Put the headset on and allow USB debugging (it shows unauthorized)', null, false, 'Cable'],
+      ['run-headset-multiple', 'More than one Quest is connected; unplug the ones you do not want to run on', 'Disconnected', 'More than one Quest is connected; unplug the ones you do not want to run on', null, false, 'Cable'],
+      ['run-headset-runtime', 'Install development runtime to run apps in immersive mode.', 'Connected', 'Meta Quest 3', 'Install', false, 'Cable'],
+      ['run-headset-version', 'This headset has runtime 1.10.0; local Run needs 1.11.1 and will not replace another installation', 'Connected', 'Meta Quest 3', null, false, 'Cable'],
+      ['run-headset-checking', 'Checking the headset runtime', 'Connected', 'Meta Quest 3', null, false, 'Cable'],
+      ['run-headset-away', 'The headset runtime cannot be checked. Restart the panel.', 'Connected', 'Meta Quest 3', 'Restart', false, 'Cable'],
+      ['run-headset-installing', 'Install development runtime to run apps in immersive mode.', 'Connected', 'Meta Quest 3', 'Install', true, 'Cable'],
+    ] as const;
+    await navigate(`${f.url}design?page=workflow-card`, `document.querySelectorAll('iframe[src*="run-headset"]').length === ${states.length}`);
+    for (const [state, copy, badge, hint, action, busy, connection] of states) {
+      await openFixture('workflow-card',`state=${state}`,navigate,f.url);
+      const shown = `(() => {
+        const row = document.querySelector('[data-headset-problem]'), badge = document.querySelector('[data-headset-status]'), button = row?.querySelector('button');
+        const picker = document.querySelector('#act-wifi')?.closest('.dropdown').querySelector('.ds-option-label');
+        return [(row?.querySelector('.item-message') ?? row)?.textContent.trim() ?? null, badge?.textContent ?? null,
+          badge?.dataset.dsTooltipTitle ?? badge?.getAttribute('title') ?? null, button?.textContent ?? null,
+          button?.getAttribute('aria-busy') === 'true' && button.disabled, picker?.textContent.trim() ?? null, !!document.querySelector('#act-dev')];
+      })()`;
+      const want = [copy, badge, hint, action, busy, connection, !!connection];
+      await until(evaluate, `JSON.stringify(${shown}) === ${JSON.stringify(JSON.stringify(want))}`).catch(async () => assert.deepEqual(await evaluate(shown), want, state));
+      assert.deepEqual(await evaluate(shown), want, state);
+      if (action && !busy) {
+        await evaluate(`document.querySelector('[data-headset-problem] button').click()`);
+        assert.equal(await evaluate(`document.documentElement.dataset.pressed`), action === 'Restart' ? 'restartPanel' : 'installHeadsetTools');
+      }
+    }
+    assert.deepEqual(f.apiRequests.filter(request => /\/api\/(headset|restart)/.test(request)), []);
+  });
+});
+
 test('Controller map page draws the app\'s Controllers tab: Left and Right tabs, one field per slot, no leader lines', {skip:!process.env.XRB_TEST_BROWSER,timeout:90000},async t=>{
   const f=await fixture(t,true);
   await withBrowser(async({navigate,evaluate,send})=>{
