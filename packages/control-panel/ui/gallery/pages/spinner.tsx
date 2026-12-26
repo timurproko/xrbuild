@@ -8,12 +8,12 @@ export default definePage({
   variants: [
     { label: 'Accent', node: <Spinner accent label="Loading" /> },
     { label: 'Small', node: <Spinner size="sm" /> },
-    { label: 'Loading card', node: <div className="ds-loading-card" role="status" aria-label="Loading" style={{ position: 'static', transform: 'none', width: '100%' }}><LoadingStatus /></div> },
-    { label: 'Reloading', node: <footer className="ds-status-bar" style={{ position: 'static', width: '100%' }}><ReloadingItems label="Reloading" /></footer> },
+    { label: 'Loading status', node: <LoadingStatus /> },
+    { label: 'Reloading item', node: <ReloadingItems label="Reloading" /> },
   ],
   usage: {
     import: "import { Spinner } from '/design-system/components/index.ts';\nimport { LoadingStatus, ReloadingItems } from '/design-system/composites/index.ts';",
-    code: '<Spinner size="sm" accent label="Saving" />\n// The page Loading card and the status bar\'s Reloading item draw their spinner with <LoadingStatus /> and <ReloadingItems label="Reloading" />',
+    code: '<Spinner size="sm" accent label="Saving" />\n// LoadingStatus and ReloadingItems are the spinner rows inside the page card and status bar; Samples, Loading shows them there',
     live: <Spinner size="sm" accent label="Saving" />,
   },
 });

@@ -51,6 +51,7 @@ export default definePage({
     { label: 'Failed', plain: true, node: job('Failed', { state: 'failed', title: 'Rebuild failed', message: 'Compile failed', output: 'error: compile failed', retry: true }) },
     { label: 'Restart', plain: true, node: job('Restart', { state: 'done', title: 'Updated, restart needed', message: 'Core c2b3e6d → 634d5c1.', output: 'step rebuild', restart: true }) },
     { label: 'Status header', plain: true, node: status },
+    { label: 'Checklist', node: <DependenciesExample /> },
   ],
   usage: {
     import: "import { Dependencies, DialogClose, DialogCornerActions, ProgressDialog, ProgressStatus } from '/design-system/composites/index.ts';",

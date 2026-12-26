@@ -13,9 +13,11 @@ import { rebuildProgressDialog, type RebuildJob } from '/features/console/rebuil
 import { showSessionClosed } from '/features/console/session-closed.js';
 import { KeyDialog } from '/features/plugins/agents/key-dialog.tsx';
 import { mountPresetMenu } from '/features/shell/preset-menu.js';
-import { samplePresets } from './sample-presets.ts';
+import { reachSaveHandler, samplePresets } from './sample-presets.ts';
 import { preparationCard } from '/design-system/enhancers/preparation-progress.js';
 import { showErrorDialog } from '/design-system/enhancers/error-dialog.js';
+
+reachSaveHandler();
 
 const SIMULATED = '[DESIGN SYSTEM — SIMULATED OUTPUT]';
 const $ = (selector: string) => document.querySelector<HTMLElement>(selector);

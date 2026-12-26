@@ -8,7 +8,9 @@ import { createVersionMenu } from '/features/shell/version-menu.js';
 import { mountPresetMenu } from '/features/shell/preset-menu.js';
 import { installFullscreenScreenMenu } from '/features/hands/fullscreen-screens.js';
 import { drawInto } from '/shared/draw.tsx';
-import { samplePresets } from './sample-presets.ts';
+import { reachSaveHandler, samplePresets } from './sample-presets.ts';
+
+reachSaveHandler();
 
 const stage = document.querySelector<HTMLElement>('#menu-case')!;
 const until = async (ready: () => boolean) => { for (let i = 0; i < 100 && !ready(); i++) await new Promise(r => setTimeout(r, 20)); };
