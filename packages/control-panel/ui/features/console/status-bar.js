@@ -81,7 +81,7 @@ export function maintenanceBlockers(activeKinds = [], { appRunning = false, rest
 }
 
 /** Whether each action is needed, from the panel's own status routes. Reasons are short phrases, like the tooltips. */
-export const restartReason = panel => panel?.outdated ? 'Panel code changed' : '';
+export const restartReason = panel => panel?.pluginRestartNeeded ? 'Restart the panel to load plugin services' : panel?.outdated ? 'Panel code changed' : '';
 export function updateReason(status) {
   if (!status?.available) return '';
   const roles = ['core', 'workspace'].filter(role => status[role]?.available);

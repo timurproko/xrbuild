@@ -159,6 +159,31 @@ test('same-origin extension HTTP operations and allowlisted browser files', asyn
   assert.deepEqual((await retired.json()).details, { code: 'panel-extension-unavailable', recovery: 'restart' });
 });
 
+test('managed inventory marks only enabled plugins with a missing service, and makes restart available', async t => {
+  const f = await fixture(t), port = await freePort();
+  for (const [id, source, enabled] of [['broken', 'throw Error("fixture failed")', true], ['passive', '', true], ['off', 'throw Error("fixture off")', false]] as const) {
+    const dir = path.join(f.workspace, 'plugins', id);
+    await fs.mkdir(dir, { recursive: true });
+    await fs.writeFile(path.join(dir, 'xrb-plugin.json'), JSON.stringify({ type: 'plugin', title: id, version: '0.1.0', enabledByDefault: enabled,
+      ...(source ? { exports: { 'panel-extension': './server.mjs' } } : {}) }));
+    if (source) await fs.writeFile(path.join(dir, 'server.mjs'), source);
+  }
+  const server = createServer({ repo: f.core, workspace: f.workspace, port });
+  server.panel.remoteUpdates.git = async () => ({ code: 1, output: '' });
+  await new Promise<void>(r => server.server.listen(port, '127.0.0.1', r));
+  onTeardown(t, () => server.close());
+  const origin = `http://127.0.0.1:${port}`;
+  await fetch(origin + '/api/panel-extensions');
+  const inventory = (await fetch(origin + '/api/plugins/manage').then(r => r.json())).plugins;
+  const find = (id: string) => inventory.find((plugin: any) => plugin.id === id);
+  assert.deepEqual(find('example').availability, { state: 'ready' });
+  assert.deepEqual(find('broken').availability, { state: 'unavailable', recovery: 'restart', reason: 'Restart the panel to use this plugin.' });
+  assert.equal(find('passive').availability, undefined);
+  assert.equal(find('off').enabled, false);
+  assert.equal(find('off').availability, undefined);
+  assert.equal((await fetch(origin + '/api/panel').then(r => r.json())).pluginRestartNeeded, true);
+});
+
 test('completed requests can leave owned background work that blocks idle restart and unconfirmed quit', async t => {
   const f = await fixture(t);
   await fs.writeFile(path.join(f.plugin, 'server.mjs'), `export function createPanelExtension(){let active=false;return {version:1,browser:{entry:'browser.mjs',files:['browser.mjs']},busy(){return active},request(action){if(action==='start')active=true;if(action==='finish')active=false;return {active}}}}`);

@@ -1,9 +1,22 @@
 import { useState } from 'react';
-import { Sidebar } from '/design-system/components/index.ts';
-import { SidebarAdd, SidebarEmpty, SidebarItem, SidebarList, SidebarSection } from '/design-system/composites/sidebar-list.tsx';
+import { Card, Field, Glyph, Input, Sidebar } from '/design-system/components/index.ts';
+import { SidebarAdd, SidebarEmpty, SidebarItem, SidebarList, SidebarRowContent, SidebarSection, SidebarStatusBadge } from '/design-system/composites/sidebar-list.tsx';
 import { definePage } from '../library.ts';
+import { PluginContent } from '../../features/plugins/plugins-page.tsx';
 
 const box = { position: 'static', width: '100%' } as const;
+
+function PluginGap({ long }: { long: boolean }) {
+  const reason = long ? 'Restart the panel to use this plugin.' : 'Reconnecting.';
+  return <>
+    <Sidebar as="nav" style={box} aria-label="Plugins example">
+      <SidebarList><SidebarSection><SidebarItem details className="proj" aria-current="true" aria-label={long ? `Example plugin, Unavailable. ${reason}` : 'Example plugin'}>
+        <SidebarRowContent icon={<Glyph symbol="🧩" />} name="Example plugin with a long name" meta="plugin" pill={long ? <SidebarStatusBadge tone="warn" tooltip={reason}>Unavailable</SidebarStatusBadge> : undefined} />
+      </SidebarItem></SidebarSection></SidebarList>
+    </Sidebar>
+    <PluginContent paused unavailable={long}><Card><h2>Settings</h2><Field label="Name"><Input name="sample-plugin-name" defaultValue="Previously loaded value" /></Field></Card></PluginContent>
+  </>;
+}
 
 function Items({ compact = false, heading = true }: { compact?: boolean; heading?: boolean }) {
   const [selected, setSelected] = useState('Sketch');
@@ -68,6 +81,8 @@ export default definePage({
     { label: 'Compact rows', node: <Items compact /> },
     { label: 'Empty', node: <Empty /> },
     { label: 'Add action', node: <AddAction /> },
+    { label: 'Reconnecting (brief gap, controls paused)', node: <PluginGap long={false} /> },
+    { label: 'Unavailable plugin (restart needed)', node: <PluginGap long /> },
     { label: 'Scrolling', node: <Scrolling /> },
   ],
   usage: {

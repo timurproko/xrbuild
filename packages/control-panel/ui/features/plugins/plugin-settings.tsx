@@ -120,16 +120,16 @@ function ConfigForms({ plugin, onSubmit }: { plugin: Plugin; onSubmit(event: Rea
 }
 
 /** The plugin's settings card; `heading` is the card's first row (title, labels and the saving spinner). */
-export function PluginSettingsCard({ plugin, heading, ctx, onConfigSubmit }: { plugin: Plugin; heading(action?: ReactNode): ReactNode; ctx: PluginContext; onConfigSubmit(event: React.FormEvent<HTMLFormElement>, form: HTMLFormElement): void }) {
+export function PluginSettingsCard({ plugin, heading, ctx, paused, titlesOnly, onConfigSubmit }: { plugin: Plugin; heading(action?: ReactNode): ReactNode; ctx: PluginContext; paused?: boolean; titlesOnly?: boolean; onConfigSubmit(event: React.FormEvent<HTMLFormElement>, form: HTMLFormElement): void }) {
   const runtime: PluginSetting[] = plugin.settings ?? [], panel: PluginSetting[] = plugin.panelSettings ?? [];
   const cardHeading = (action?: ReactNode) => <>{heading(action)}{plugin.settingsDescription ? <p className="ds-supporting-text">{plugin.settingsDescription}</p> : null}</>;
   return (
     <div className={`card settings-plugin-card${plugin.enabled ? '' : ' settings-card-disabled'}`} data-settings-owner={plugin.id}>
-      {isAgentsPlugin(plugin) ? <AgentsSection owner={plugin.key} enabled={plugin.enabled} heading={cardHeading} /> : cardHeading()}
-      <SettingsForm plugin={plugin} scope="settings" fields={runtime} values={plugin.values ?? {}} ctx={ctx} />
+      {titlesOnly ? heading() : isAgentsPlugin(plugin) ? <AgentsSection owner={plugin.key} enabled={plugin.enabled} paused={paused} heading={cardHeading} /> : cardHeading()}
+      {titlesOnly ? null : <><SettingsForm plugin={plugin} scope="settings" fields={runtime} values={plugin.values ?? {}} ctx={ctx} />
       <SettingsForm plugin={plugin} scope="panelSettings" fields={panel} values={plugin.panelValues ?? {}} divided={runtime.length > 0} ctx={ctx} />
       <GeneralConfigBlock plugin={plugin} ctx={ctx} />
-      <ConfigForms plugin={plugin} onSubmit={onConfigSubmit} />
+      <ConfigForms plugin={plugin} onSubmit={onConfigSubmit} /></>}
     </div>
   );
 }

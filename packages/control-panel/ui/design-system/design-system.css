@@ -1151,6 +1151,8 @@ body.ds-has-status-bar { --ds-bottom-reserve: 30px; padding-bottom: var(--ds-bot
 .ds-status-reloading-spinner { width: 1em; height: 1em; margin-inline: calc((var(--ds-status-dot) - 1em) / 2); flex: none; border-radius: var(--ds-radius-round); border: 2px solid var(--ds-border-default); border-top-color: var(--ds-interactive); animation: ds-spin var(--ds-duration-spin) linear infinite; }
 /* Controls that send to the panel wait while it is away (panel-away.js); the tooltip says why. */
 html[data-panel-away] [data-away-disabled] { opacity: var(--ds-opacity-disabled); cursor: default; }
+.ds-plugin-content { display: contents; }
+.ds-plugin-content[data-plugin-content="unavailable"] > * { opacity: var(--ds-opacity-disabled); filter: grayscale(1); }
 .ds-status-item-dot { width: var(--ds-status-dot); height: var(--ds-status-dot); border-radius: var(--ds-radius-round); background: currentColor; opacity: var(--ds-opacity-disabled); }
 .ds-status-item[data-needed="true"] .ds-status-item-dot { opacity: 1; }
 .ds-status-item[data-needed="true"][data-status-item="build-failed"] { color: var(--ds-error); background: var(--ds-error-subtle); }

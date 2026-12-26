@@ -2513,17 +2513,28 @@ export class Panel {
       const native = freshness.filter((p) => p.key === plugin.key);
       problem ??= native.find(p => p.problem)?.problem ?? null;
       if (pluginEnabled(plugin, prefs) && providers.blockedBins?.includes(plugin.binaryRoot)) problem ??= 'Native provider conflict or invalid DLL; see provider diagnostics';
-      const packagerDecls = await Promise.all((await pluginPackageDirs(plugin)).map(async (dir) => {
+      const packages = await Promise.all((await pluginPackageDirs(plugin)).map(async (dir) => {
         const decl = await fs.readFile(path.join(dir, 'package.json'), 'utf8').catch(() => '{}');
-        try {
-          const pkg = JSON.parse(decl);
-          return pkg.xrBuild?.packager ? pkg : null;
-        } catch { return null; }
+        try { return JSON.parse(decl); } catch { return null; }
       }));
-      const packager = packagerDecls.find(Boolean);
+      const packager = packages.find(pkg => pkg?.xrBuild?.packager !== undefined);
       const isPackager = !!packager;
       const publisher = this.publishers.found.find(item => item.plugin?.key === plugin.key)?.publisher;
-      const packagerLabel = this.packagers.found.find(item => item.plugin?.key === plugin.key)?.packager.label;
+      const loadedPackager = this.packagers.found.find(item => item.plugin?.key === plugin.key);
+      const packagerLabel = loadedPackager?.packager.label;
+      const enabled = selected && pluginEnabled(plugin, prefs), built = !native.length || native.every(p => p.built && !p.outdated);
+      const values = effectiveSettings(meta.settings ?? [], pluginPreferenceValues(plugin, prefs));
+      const panelPart = !!meta.exports?.['panel-extension'];
+      const publisherPart = packages.some(pkg => {
+        const config = pkg?.xrBuild;
+        return config?.publisher !== undefined || config?.publishers !== undefined && (!Array.isArray(config.publishers) || !config.publishers.length || config.publishers.some((item: any) => !item?.setting || values[item.setting] !== false));
+      });
+      const needsService = panelPart || isPackager || publisherPart;
+      const unavailable = panelPart && !this.extensions.has(plugin.key) || isPackager && !loadedPackager || publisherPart && !publisher;
+      const restart = unavailable && ((panelPart && this.extensions.needsRestart(plugin.key)) || this.pluginServiceStatus().recovery === 'restart');
+      const availability = enabled && !problem && built && needsService ? unavailable
+        ? { state: 'unavailable' as const, recovery: restart ? 'restart' as const : null, reason: restart ? 'Restart the panel to use this plugin.' : 'Reconnecting.' }
+        : { state: 'ready' as const } : undefined;
       const name = meta.name ?? presentedProviders[0]?.name ?? (isPackager ? plugin.id.replace(/^platform-/, '') : plugin.id);
       const derivedType = publisher ? 'publisher' : ownProviders[0]?.role ?? (isPackager ? 'platform' : meta.handMesh ? 'post-processing' : 'plugin');
       return {
@@ -2534,12 +2545,12 @@ export class Panel {
         description: meta.description ?? ownProviders[0]?.description ?? (typeof packager?.description === 'string' ? packager.description : ''),
         settingsDescription: meta.settingsDescription ?? '',
         version: meta.version ?? null,
-        enabled: selected && pluginEnabled(plugin, prefs), icon: await pluginIcon(plugin.workspaceRoot, plugin.id).catch(() => null) ? `/api/plugins/manage/${encodeURIComponent(id)}/icon` : null,
+        enabled, ...(availability ? { availability } : {}), icon: await pluginIcon(plugin.workspaceRoot, plugin.id).catch(() => null) ? `/api/plugins/manage/${encodeURIComponent(id)}/icon` : null,
         glyph: meta.glyph ?? null, glyphDetail: meta.glyphDetail === true,
         problem, providers: presentedProviders,
         debugTopics: meta.debugTopics, warnings: meta.debugWarnings ?? [],
-        packager: isPackager, built: !native.length || native.every((p) => p.built && !p.outdated),
-        settings: meta.settings?.map(field => field.inUse ? { ...field, inUseText: this.settingsInUse.get(`${plugin.key}\u0000${field.key}`) ?? null } : field), values: effectiveSettings(meta.settings ?? [], pluginPreferenceValues(plugin, prefs)),
+        packager: isPackager, built,
+        settings: meta.settings?.map(field => field.inUse ? { ...field, inUseText: this.settingsInUse.get(`${plugin.key}\u0000${field.key}`) ?? null } : field), values,
         ...await this.pluginConfigView(plugin),
         // Per enabling setting: whether the publisher it turns on still needs configuration.
         // A publisher without an enabling setting is listed under '' (the plugin's general configuration).
@@ -4806,9 +4817,12 @@ ${target.identity.slug}`;
         sendJson(res, 200, { ...await resolvedHostFreshness(this.repo, this.workspace), componentsNeedRebuild: pending.length > 0, rebuildReasons: pending.map(item => item.entry.label), appsNeedRebuild: await this.appsNeedingRebuild(), workspace: this.workspace });
         return true;
       }
-      case 'GET panel':
-        sendJson(res, 200, { ...this.panelFreshness(), instanceId: this.instanceId, updateActivation: this.updateActivation(), updateQueued: this.updateQueued });
+      case 'GET panel': {
+        const freshness = this.panelFreshness();
+        const pluginRestartNeeded = this.extensions.needsRestart() || this.pluginServiceStatus().recovery === 'restart';
+        sendJson(res, 200, { ...freshness, outdated: freshness.outdated || pluginRestartNeeded, pluginRestartNeeded, instanceId: this.instanceId, updateActivation: this.updateActivation(), updateQueued: this.updateQueued });
         return true;
+      }
       case 'GET plugins': {
         // Host providers and packagers are independent; disabled plugins are excluded from both.
         const catalog = await resolvePluginCatalog(this.workspace, this.repo, true), prefs = catalog.prefs;

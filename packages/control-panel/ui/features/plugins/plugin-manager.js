@@ -10,6 +10,8 @@ import { pageLoading } from '../shell/page-loading.js';
 import { choiceDependencies, configControlValue, configDisabled, configValue, hasPluginSettings, isAgentsPlugin, managerName, managerType, settingsFilters, shownConfigFields } from '../../shared/models/plugin-model.js';
 import { pluginConfigDrafts, notifyPluginUi, settingsSaving } from './plugin-ui.ts';
 import { setAgentsStorageView } from './agents/storage-picker.ts';
+import { mergePluginAvailability } from './plugin-availability.ts';
+import { extensionAnswered, extensionGap } from '../../shared/extension-availability.js';
 import { mountPluginsPage, showPluginDetail, showPluginList, showPluginSortMenu } from './plugins-page.tsx';
 import { mountSettingsPage, showSettingsContent, showSettingsFilters } from '../settings/settings-page.tsx';
 import { $, projectUrl, state } from '../apps/core.js';
@@ -113,17 +115,54 @@ export async function openAgentsPlugin(storage = 'this-pc') {
   await showPage('plugins');
 }
 
-export async function loadManagedPlugins(afterDiscovery = false) {
-  const inventory = await api('GET', afterDiscovery ? '/api/plugins/manage?afterDiscovery=1' : '/api/plugins/manage');
-  // A new inventory may follow a sign-in or a saved destination: plugin-supplied options are asked again.
-  configChoiceCache.clear();
-  state.managedPlugins = inventory.plugins;
+let inventoryRevision = 0, refreshingInventory = false, probingInventory = false, inventoryPoll;
+const pluginPaused = plugin => plugin?.availability?.state === 'unavailable' || !!(plugin && extensionGap(plugin.key));
+function rememberInventory(inventory) {
+  const previous = new Map(state.managedPlugins.map(plugin => [plugin.id, plugin]));
+  state.managedPlugins = inventory.plugins.map(plugin => {
+    const before = previous.get(plugin.id);
+    if (before?.availability?.state === 'unavailable' && plugin.availability?.state === 'ready') extensionAnswered(plugin.key);
+    return mergePluginAvailability(plugin, before);
+  });
   state.pluginServices = inventory.services ?? null;
-  if (!state.managedPlugins.some((p) => p.id === state.managedId)) state.managedId = state.managedPlugins[0]?.id ?? null;
+  if (!state.managedPlugins.some(p => p.id === state.managedId)) state.managedId = state.managedPlugins[0]?.id ?? null;
   if (state.managedId) localStorage.setItem('panel.managedPlugin', state.managedId);
   else localStorage.removeItem('panel.managedPlugin');
-  if (state.page === 'plugins') renderManagedPlugins();
-  else if (state.page === 'settings') renderGlobalSettings();
+}
+
+export async function loadManagedPlugins(afterDiscovery = false) {
+  const read = ++inventoryRevision;
+  refreshingInventory = true;
+  try {
+    const inventory = await api('GET', afterDiscovery ? '/api/plugins/manage?afterDiscovery=1' : '/api/plugins/manage');
+    if (read !== inventoryRevision) return;
+    const previous = state.managedPlugins.find(p => p.id === state.managedId);
+    // A real reload of values may follow a sign-in or a saved destination; readiness updates alone don't reset the form.
+    configChoiceCache.clear();
+    rememberInventory(inventory);
+    const current = state.managedPlugins.find(p => p.id === state.managedId);
+    if (state.page === 'plugins') renderManagedPlugins(!(previous && current?.id === previous.id && (pluginPaused(current) || pluginPaused(previous))));
+    else if (state.page === 'settings') renderGlobalSettings();
+  } finally { if (read === inventoryRevision) refreshingInventory = false; }
+}
+
+/** A service can recover without a catalog event. Do not remount controls or re-request choices on every readiness read. */
+async function probePluginInventory() {
+  if (state.page !== 'plugins' || refreshingInventory || probingInventory || !state.managedPlugins.some(plugin => plugin.availability)) return;
+  const read = inventoryRevision;
+  probingInventory = true;
+  try {
+    const response = await fetch('/api/plugins/manage', { cache: 'no-store', signal: AbortSignal.timeout(6000) });
+    if (!response.ok) return;
+    const inventory = await response.json();
+    if (state.page !== 'plugins' || read !== inventoryRevision) return;
+    const status = plugins => JSON.stringify(plugins.map(({ id, availability }) => [id, availability]));
+    if (status(inventory.plugins) === status(state.managedPlugins)) return;
+    const selected = state.managedId;
+    rememberInventory(inventory);
+    renderManagedPlugins(selected !== state.managedId);
+  } catch { /* The panel connection layer handles whole-panel transport gaps. */ }
+  finally { probingInventory = false; }
 }
 
 
@@ -208,6 +247,7 @@ function detailActions(p) {
     }),
     changeSource: action(async (event) => {
       event.preventDefault();
+      if (pluginPaused(state.managedPlugins.find(plugin => plugin.id === p.id))) return;
       const form = event.currentTarget, origin = new FormData(form).get('origin');
       form.querySelector('button[type="submit"]').disabled = true;
       try {
@@ -217,7 +257,7 @@ function detailActions(p) {
         await Promise.all([loadManagedPlugins(), loadPlugins(), loadNavigation(), loadProjects()]);
       } finally { if (form.isConnected) form.querySelector('button[type="submit"]').disabled = false; }
     }),
-    importSample: (sample) => action(() => importPluginSample(p, sample))(),
+    importSample: (sample) => { if (!pluginPaused(state.managedPlugins.find(plugin => plugin.id === p.id))) return action(() => importPluginSample(p, sample))(); },
     submitConfig: submitPluginConfig,
   };
 }
@@ -227,14 +267,13 @@ function submitPluginConfig(event, form) {
   return action(() => whilePluginSaving(form.dataset.pluginConfig, () => savePluginConfig(form)))();
 }
 
-function renderManagedPlugins() {
+function renderManagedPlugins(remount = true) {
   renderPluginList();
   const p = state.managedPlugins.find((item) => item.id === state.managedId);
   if (!p) { showPluginDetail(null); return; }
-  syncPluginServicesToast(state.pluginServices);
   const hasSettings = hasPluginSettings(p);
-  if (hasSettings && !p.problem) prepareChoices([p]);
-  showPluginDetail({ plugin: p, ctx: pluginContext, hasSettings, actions: detailActions(p) });
+  if (hasSettings && !p.problem && !pluginPaused(p)) prepareChoices([p]);
+  showPluginDetail({ plugin: p, ctx: pluginContext, hasSettings, actions: detailActions(p) }, remount);
 }
 
 const APPS_GLYPH = '🎛️';
@@ -303,7 +342,7 @@ export const PUBLISHER_JOB_TEXT = {
 
 /** Install, Sign in or Sign out from a plugin's Settings: a job in the shared progress dialog; the page reloads with its result. */
 async function runPublisherAction(pluginId, kind, publisher, button = null) {
-  if (!PUBLISHER_JOB_TEXT[kind] || !publisher) return;
+  if (!PUBLISHER_JOB_TEXT[kind] || !publisher || pluginPaused(state.managedPlugins.find(p => p.id === pluginId))) return;
   if (button) button.disabled = true;
   try {
     const job = await api('POST', `/api/plugins/manage/${encodeURIComponent(pluginId)}/publishers/${encodeURIComponent(publisher)}/${kind}`, {});
@@ -339,7 +378,7 @@ async function savePluginConfig(form) {
   const plugin = state.managedPlugins.find((candidate) => candidate.id === form.dataset.pluginConfig);
   const group = form.dataset.configGroup ?? '';
   const fields = plugin ? shownConfigFields(plugin).filter((setting) => (setting.shownWhen ?? '') === group) : [];
-  if (!fields.length) return;
+  if (!fields.length || pluginPaused(plugin)) return;
   // Hidden destinations keep their stored values: only shown fields are sent.
   const values = Object.fromEntries(fields.map((setting) => [setting.key, configControlValue(setting, form.elements.namedItem(setting.key))]));
   const status = document.getElementById(`plugin-settings-status-${plugin.id}`);
@@ -399,7 +438,7 @@ async function savePluginSettings(form) {
   const plugin = state.managedPlugins.find((candidate) => candidate.id === form.dataset.pluginSettings);
   const scope = form.dataset.settingsScope;
   const fields = scope === 'panelSettings' ? plugin?.panelSettings : plugin?.settings;
-  if (!plugin || !fields || !['settings', 'panelSettings'].includes(scope)) return;
+  if (!plugin || pluginPaused(plugin) || !fields || !['settings', 'panelSettings'].includes(scope)) return;
   const values = Object.fromEntries(fields.map((setting) => {
     const input = form.elements.namedItem(setting.key);
     return [setting.key, setting.type === 'boolean' ? input.checked : setting.type === 'number' ? Number(input.value) : input.value];
@@ -454,6 +493,8 @@ export async function showPage(page) {
     state.settingsReady = true;
   }
   state.page = page;
+  clearInterval(inventoryPoll);
+  if (page === 'plugins') inventoryPoll = setInterval(probePluginInventory, 2_000);
   $('#dashboard').hidden = page !== 'projects';
   $('#plugins-manager').hidden = page !== 'plugins';
   $('#global-settings').hidden = page !== 'settings';
@@ -464,7 +505,7 @@ export async function showPage(page) {
   $('#panel-menu-button').textContent = title;
   syncPanelIdentity();
   renderPanelNavigation();
-  if (page === 'plugins') { renderManagedPlugins(); scrollTo(0, 0); }
+  if (page === 'plugins') { syncPluginServicesToast(state.pluginServices); renderManagedPlugins(); scrollTo(0, 0); }
   else if (page === 'settings') { renderGlobalSettings(); scrollTo(0, 0); }
   else {
     renderProjects(); renderDetail(true); syncEmptyProjectUi();

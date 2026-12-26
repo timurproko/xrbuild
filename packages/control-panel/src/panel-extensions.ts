@@ -72,6 +72,7 @@ export class PanelExtensions {
   private failed = new Map<string, string>();
   private blocked = false;
   private restartOwners = new Set<string>();
+  private wanted = new Set<string>();
   private core: string;
   private workspace: string;
   private capabilities: (scope: PanelExtensionCapabilityScope) => PanelExtensionCapabilities;
@@ -86,7 +87,7 @@ export class PanelExtensions {
   has(key: string) { return this.loaded.has(key); }
   needsRestart(key?: string) {
     return key ? this.failed.has(key) || this.restartOwners.has(key) || this.blocked && this.executed.has(key)
-      : this.failed.size > 0 || this.restartOwners.size > 0 || this.blocked && this.executed.size > 0;
+      : [...this.wanted].some(owner => this.needsRestart(owner));
   }
   private unavailable(key: string, status = 404) {
     return new HttpError(status, 'Plugin panel extension is unavailable', { code: 'panel-extension-unavailable', recovery: this.needsRestart(key) ? 'restart' : null });
@@ -113,7 +114,7 @@ export class PanelExtensions {
     const catalog = prepared ?? await resolvePluginCatalog(this.workspace, this.core);
     const owners = catalog.selected.filter(p => p.meta.exports?.[EXPORT]);
     this.problems = [...catalog.problems];
-    const wanted = new Set(owners.map(p => p.key));
+    const wanted = this.wanted = new Set(owners.map(p => p.key));
     for (const key of this.restartOwners) if (!wanted.has(key)) this.restartOwners.delete(key);
     for (const entry of [...this.loaded.values()]) if (!wanted.has(entry.key)) await this.retire(entry);
     for (const owner of owners) {

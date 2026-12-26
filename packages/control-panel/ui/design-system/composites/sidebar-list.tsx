@@ -1,7 +1,7 @@
 // The sidebar list every page draws: the Apps list, the installed plugins and the Settings filters share this markup.
 // Callers own selection, ordering, data and events; these components own the structure and its classes.
 import type { ButtonHTMLAttributes, HTMLAttributes, ReactNode } from 'react';
-import { join, ScrollArea } from '../components/index.ts';
+import { Badge, join, ScrollArea, type Tone } from '../components/index.ts';
 import { EmptyState } from './index.ts';
 
 /**
@@ -31,6 +31,10 @@ export function SidebarAdd({ className, children, ...rest }: ButtonHTMLAttribute
 
 export function SidebarEmpty({ children }: { children: ReactNode }) {
   return <EmptyState className="ds-sidebar-list-empty">{children}</EmptyState>;
+}
+
+export function SidebarStatusBadge({ children, tone, tooltip, activity }: { children: ReactNode; tone: Tone; tooltip?: string; activity?: string }) {
+  return <span className="published"><Badge tone={tone} className="pub-mark" data-activity={activity} data-tooltip={tooltip}>{children}</Badge></span>;
 }
 
 /** A plugin's or filter's icon, name and meta line, as the Plugins and Settings rows show them. */

@@ -120,7 +120,7 @@ function connect() {
  */
 export function syncPluginServicesToast(services) {
   const problem = services?.problem;
-  if (!problem || services.recovery !== 'restart' || maintenanceRunning() || document.xrbPanelRestarting) { if (syncPluginServicesToast.shown) closeToast('plugin-services'); syncPluginServicesToast.shown = null; return; }
+  if (state.page === 'plugins' || !problem || services.recovery !== 'restart' || maintenanceRunning() || document.xrbPanelRestarting) { if (syncPluginServicesToast.shown) closeToast('plugin-services'); syncPluginServicesToast.shown = null; return; }
   if (problem === syncPluginServicesToast.shown) return;
   syncPluginServicesToast.shown = problem;
   toast({ id: 'plugin-services', title: 'Restart needed', message: problem, tone: 'err',
