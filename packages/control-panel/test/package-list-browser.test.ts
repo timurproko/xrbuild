@@ -29,9 +29,13 @@ test('builds list below the Build button; a package row is one plain line of fil
       await send('Page.addScriptToEvaluateOnNewDocument', { source: `
         const originalFetch = window.fetch;
         window.__packages = [{ channel: 'desktop', folder: '0.1.0', id: 'DemoList', file: 'DemoList.zip', version: '0.1.0', sizeBytes: 1.75e9 }];
+        window.__packageReads = 0;
         window.fetch = async (...args) => {
           const url = String(args[0]), method = args[1]?.method ?? 'GET';
-          if (url.endsWith('/api/packages') && method === 'GET') return new Response(JSON.stringify({ packages: window.__packages }), { headers: { 'content-type': 'application/json' } });
+          if (url.endsWith('/api/packages') && method === 'GET') {
+            window.__packageReads++;
+            return new Response(JSON.stringify({ packages: window.__packages }), { headers: { 'content-type': 'application/json' } });
+          }
           if (url.includes('/api/packages/desktop/') && method === 'DELETE') {
             await new Promise(r => setTimeout(r, 50));
             const parts = new URL(url, location.href).pathname.split('/').slice(4).map(decodeURIComponent);
@@ -43,7 +47,13 @@ test('builds list below the Build button; a package row is one plain line of fil
           return originalFetch(...args);
         };
       ` });
-      const until = async (expression: string, message: string) => { for (let i = 0; i < 100; i++) { if (await evaluate(expression)) return; await sleep(50); } assert.fail(message); };
+      const until = async (expression: string, message: string) => { for (let i = 0; i < 100; i++) { const result = await evaluate(expression); if (result) return result; await sleep(50); } assert.fail(message); };
+      const connectInventory = async () => {
+        // XR2-739: the initial render does not prove that the browser can receive an inventory event.
+        await until(`document.body.dataset.panelLoaded !== undefined`, 'the initial inventory reads finish');
+        for (let i = 0; i < 100 && !server.hub.size; i++) await sleep(50);
+        assert.ok(server.hub.size, 'the panel’s event stream is connected');
+      };
       await navigate(server.url, `!!document.querySelector('[data-surface="build"]')`);
       await evaluate(`[...document.querySelectorAll('nav button')].find(b => b.textContent.trim() === 'Demo list').click()`);
       await evaluate(`document.querySelector('[data-surface="build"]').click()`);
@@ -54,23 +64,37 @@ test('builds list below the Build button; a package row is one plain line of fil
       const buildTop = () => evaluate(`document.querySelector('#act-package').getBoundingClientRect().top`);
       const before = await buildTop();
       assert.ok(await evaluate(`document.querySelector('#packages').getBoundingClientRect().top > document.querySelector('#act-package').getBoundingClientRect().bottom`), 'the builds list sits below the Build button');
-      await evaluate(`window.__packages = [{ channel: 'desktop', folder: '0.1.1', id: 'DemoList', file: 'DemoList.zip', version: '0.1.1', sizeBytes: 1.75e9 }, ...window.__packages]`);
+      await connectInventory();
+      const readsBeforeChange = await evaluate(`window.__packageReads`);
+      await evaluate(`(() => {
+        const firstDraw = new MutationObserver(() => {
+          const rows = [...document.querySelectorAll('#packages .item')];
+          if (rows.length !== 2) return;
+          window.__newBuilds = rows.map(row => [row.querySelector('.title').textContent, row.classList.contains('package-new'), getComputedStyle(row).animationName]);
+          firstDraw.disconnect();
+        });
+        firstDraw.observe(document.querySelector('#packages'), { childList: true, subtree: true });
+        window.__packages = [{ channel: 'desktop', folder: '0.1.1', id: 'DemoList', file: 'DemoList.zip', version: '0.1.1', sizeBytes: 1.75e9 }, ...window.__packages];
+      })()`);
       server.panel.hub.send('projects-changed', {});
-      await until(`document.querySelectorAll('#packages .item').length === 2`, 'the new build is listed');
+      const added = await until(`window.__packageReads > ${readsBeforeChange} && window.__newBuilds`, 'the new build is listed after the event');
       assert.equal(await buildTop(), before, 'a new build does not move the Build button');
-      assert.deepEqual(await evaluate(`[...document.querySelectorAll('#packages .item')].map(i => [i.querySelector('.title').textContent, i.classList.contains('package-new'), getComputedStyle(i).animationName])`),
-        [['DemoList.zip · 0.1.1 · 1.75 GB', true, 'package-in'], ['DemoList.zip · 0.1.0 · 1.75 GB', false, 'none']], 'only the new build animates in');
-      await sleep(600);
+      assert.deepEqual(added, [['DemoList.zip · 0.1.1 · 1.75 GB', true, 'package-in'], ['DemoList.zip · 0.1.0 · 1.75 GB', false, 'none']], 'only the new build animates in');
+      await until(`!document.querySelector('#packages .package-new')?.getAnimations().some(animation => animation.playState === 'running')`, 'the entrance animation ends');
+      const readsBeforeRedraw = await evaluate(`window.__packageReads`);
       server.panel.hub.send('projects-changed', {});
-      await sleep(400);
-      assert.equal(await evaluate(`document.querySelectorAll('#packages .package-new').length`), 0, 'a later redraw does not animate it again');
-      // The delete icon shows only on the hovered row.
-      const opacity = (i: number) => evaluate(`getComputedStyle(document.querySelectorAll('#packages .package-delete')[${i}]).opacity`);
-      const row: any = await evaluate(`(() => { const r = document.querySelector('#packages .item').getBoundingClientRect(); return { x: r.x + r.width / 2, y: r.y + r.height / 2 }; })()`);
-      await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 1, y: 1 }); await sleep(250);
-      assert.deepEqual([await opacity(0), await opacity(1)], ['0', '0'], 'no delete icon until a row is hovered');
-      await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: row.x, y: row.y }); await sleep(250);
-      assert.deepEqual([await opacity(0), await opacity(1)], ['1', '0'], 'the hovered row shows its delete icon');
+      await until(`window.__packageReads > ${readsBeforeRedraw} && !document.querySelector('#packages .package-new')`, 'a later redraw does not animate it again');
+      const opacity = `[...document.querySelectorAll('#packages .package-delete')].map(icon => getComputedStyle(icon).opacity).join(',')`;
+      await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 1, y: 1 });
+      await until(`${opacity} === '0,0'`, 'no delete icon until a row is hovered');
+      await evaluate(`document.querySelector('#packages .item').scrollIntoView({ block: 'center', behavior: 'instant' })`);
+      const row = await until(`(() => {
+        const item = document.querySelector('#packages .item'), r = item.getBoundingClientRect();
+        const x = r.x + r.width / 2, y = r.y + r.height / 2;
+        return item.contains(document.elementFromPoint(x, y)) && { x, y };
+      })()`, 'the first row is under the pointer');
+      await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: row.x, y: row.y });
+      await until(`document.querySelector('#packages .item').matches(':hover') && ${opacity} === '1,0'`, 'only the hovered row shows its delete icon');
       await evaluate(`document.querySelector('#packages .item .package-delete').click()`);
       await until(`document.querySelector('#ask')?.open`, 'deleting asks first');
       await evaluate(`document.querySelector('#ask-ok').click()`);
@@ -137,6 +161,7 @@ test('builds list below the Build button; a package row is one plain line of fil
         await evaluate(`document.querySelector('[data-surface="build"]').click()`);
         // A reload lists the page's starting package again: one build.
         await until(`document.querySelector('#packages-count')?.textContent === '1'`, 'the list is back after the reload');
+        await connectInventory();
       };
       await openBuildTab();
       assert.deepEqual(await sectionState(), { ...folded, title: 'BUILDS 1' }, 'still folded after a reload');

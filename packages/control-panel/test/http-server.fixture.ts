@@ -20,6 +20,9 @@ process.stdin.once('end', () => void close());
 process.once('SIGTERM', () => void close());
 process.once('SIGINT', () => void close());
 try {
+  // Cold discovery can hold the Hands page's first provider read. Finish the initial scan before publishing the
+  // fixture's address, as a normally started panel does, without preparing tools or starting devices.
+  await app.panel.readPluginServices();
   await new Promise<void>((resolve, reject) => { app.server.once('error', reject); app.server.listen(port, '127.0.0.1', resolve); });
   console.log(`@test-panel http://127.0.0.1:${port}`);
 } catch (error) { await close(); throw error; }

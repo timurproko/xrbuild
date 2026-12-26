@@ -40,7 +40,7 @@ test('real Apps load renders cards and icons, and Open JSON uses each selected m
 });
 
 // Source: the Apps load waited on the console's jobs read while that read waited for the page to be shown, so every load ended only when whenPageReady's 3,000 ms fallback fired.
-test('Apps asks for /api/jobs and shows well before the console startup fallback', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
+test('Apps starts the jobs read before revealing the page and before the deferred console reads', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
   const root = await temporaryDirectory(t, { prefix: 'app-panel-fallback' }), core = path.join(root, 'core'), workspace = path.join(root, 'workspace');
   await fs.mkdir(core);
   const dir = path.join(workspace, 'projects/unsorted', 'modern'); await fs.mkdir(dir, { recursive: true });
@@ -48,12 +48,26 @@ test('Apps asks for /api/jobs and shows well before the console startup fallback
   const server = createServer({ repo: core, workspace, port: await freePort() });
   await new Promise<void>(resolve => server.server.listen(server.port, '127.0.0.1', resolve));
   onTeardown(t, () => server.close());
-  await withBrowser(async ({ navigate, evaluate }) => {
-    await navigate(server.url, `document.querySelectorAll('#projects .proj').length===1`);
-    const { shownAt, jobsAt } = await evaluate(`({ shownAt: performance.now(), jobsAt: performance.getEntriesByType('resource').find(e => new URL(e.name).pathname === '/api/jobs')?.startTime ?? null })`);
-    assert.notEqual(jobsAt, null, '/api/jobs was requested');
-    assert.ok(jobsAt < 2000, `/api/jobs requested at ${Math.round(jobsAt)} ms, not after the 3,000 ms fallback`);
-    assert.ok(shownAt < 2500, `Apps shown at ${Math.round(shownAt)} ms, before the 3,000 ms fallback`);
+  await withBrowser(async ({ navigate, evaluate, send }) => {
+    // Activity waits on the same readiness gate as Jobs used to, so it reveals a fallback release without measuring time.
+    await send('Page.addScriptToEvaluateOnNewDocument', { source: `
+      globalThis.startupReads = [];
+      const realFetch = window.fetch;
+      window.fetch = (input, options) => {
+        const route = new URL(input instanceof Request ? input.url : input, location.href).pathname;
+        const method = options?.method ?? (input instanceof Request ? input.method : 'GET');
+        if (method === 'GET' && ['/api/jobs', '/api/activity'].includes(route) && !startupReads.some(read => read.route === route)) {
+          startupReads.push({ route, pending: document.body.hasAttribute('data-page-shell-pending') });
+        }
+        return realFetch(input, options);
+      };` });
+    await navigate(server.url, `document.querySelectorAll('#projects .proj').length === 1 && startupReads.length === 2`);
+    const reads = await evaluate('startupReads');
+    t.diagnostic(JSON.stringify(reads));
+    assert.deepEqual(reads, [
+      { route: '/api/jobs', pending: true },
+      { route: '/api/activity', pending: false },
+    ], 'Jobs cannot wait for the same page readiness gate as Activity');
   });
 });
 
