@@ -84,6 +84,19 @@ test('programmatic extra configurations share schedules and start with fresh sta
   assert.ok(starts.length >= 28); // one clean + 13 independent fault runs, per configuration
 });
 
+// The Dec 26 2026 nightly stopped the default CLI run at its 60 s limit; the built-in columns now reuse the replays the
+// bench already makes for its reference and SDK comparisons, and must equal the same variants replayed on their own.
+test('built-in columns that reuse replays equal copies of the built-in variants replayed independently', () => {
+  const copies = BUILTIN_VARIANTS.map((v) => ({ ...v, name: `${v.name} copy` }));
+  const { variants } = benchmarkRecording(readHandsRecording(TOUCH), {}, [...BUILTIN_VARIANTS, ...copies]);
+  for (let i = 0; i < BUILTIN_VARIANTS.length; i++) {
+    const reused = variants[i], independent = variants[BUILTIN_VARIANTS.length + i];
+    assert.deepEqual(independent.metrics, reused.metrics, `${reused.name} clean metrics`);
+    assert.deepEqual(independent.faults, reused.faults, `${reused.name} fault scenarios`);
+    assert.ok(reused.faults.some((f) => f.metrics), `${reused.name} ran a fault scenario`);
+  }
+});
+
 test('invalid options, unsafe output and bad modules fail nonzero without JSON contamination', t => scratch(t, (dir) => {
   for (const args of [['--seed', '-1'], ['--lead=NaN'], ['--lead=1001'], ['--drops=0'], ['--drops=1,'],
     ['--unknown=1'], ['--seed'], ['--seed=1', '--seed=2'], [TOUCH, '--json', TOUCH]]) {

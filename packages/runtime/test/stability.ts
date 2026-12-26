@@ -66,6 +66,31 @@ export function errors(xs: number[]) {
     p95: percentile(xs, 0.95), peak: xs.length ? Math.max(...xs) : null };
 }
 
+/**
+ * Deep copy of decoded hand data. structuredClone costs a few microseconds per call, which made up a third of a default
+ * stability bench run, so plain objects and arrays are copied here. Parts shared within the value stay shared in the
+ * copy, as structuredClone keeps them; anything that is not a plain object or array still goes through structuredClone.
+ */
+export function clonePlain<T>(value: T, copies = new Map<object, unknown>()): T {
+  if (value === null || typeof value !== 'object') return value;
+  if (copies.has(value)) return copies.get(value) as T;
+  if (Array.isArray(value)) {
+    const out: unknown[] = new Array(value.length);
+    copies.set(value, out);
+    for (let i = 0; i < value.length; i++) if (i in value) out[i] = clonePlain(value[i], copies);
+    return out as T;
+  }
+  if (Object.getPrototypeOf(value) !== Object.prototype) {
+    const out = structuredClone(value);
+    copies.set(value, out);
+    return out;
+  }
+  const out: Record<string, unknown> = {};
+  copies.set(value, out);
+  for (const key of Object.keys(value)) out[key] = clonePlain((value as Record<string, unknown>)[key], copies);
+  return out as T;
+}
+
 /** Each call is an independent run. Correction state resets on roster/chirality/gap changes. */
 export function replayVariant<S>(frames: HandsMessage[], variant: Variant<S>, leadMs = 30): PoseFrame[] {
   const input = variant.sdk ? new HandInput(variant.options) : null;
@@ -74,7 +99,7 @@ export function replayVariant<S>(frames: HandsMessage[], variant: Variant<S>, le
     const roster = original.hands.map((h) => `${h.id}:${h.handedness}`).sort().join(',');
     if (roster !== previousRoster || original.captureTimeMs - last > 50 || original.captureTimeMs <= last) state = variant.correction?.initialState();
     previousRoster = roster; last = original.captureTimeMs;
-    let frame = structuredClone(original);
+    let frame = clonePlain(original);
     let correctedSupport:Readonly<Record<number,readonly boolean[]>>|undefined;
     let anatomy:Readonly<Record<number,AnatomyEvidence>>|undefined;
     let stabilizer:Readonly<Record<number,StabilizerEvidence>>|undefined;
@@ -88,10 +113,10 @@ export function replayVariant<S>(frames: HandsMessage[], variant: Variant<S>, le
       input.push(frame, original.captureTimeMs);
       hands = input.sample(original.captureTimeMs + leadMs).filter((h) => !h.coasting).map((h) => ({
         id: h.id, handedness: h.handedness === 'left' ? 0 : h.handedness === 'right' ? 1 : -1,
-        anatomy:anatomy?.[h.id], keypoints: structuredClone(h.keypoints), supported: h.observations?.supported.map((s,j) => s === true && (correctedSupport?.[h.id]?.[j] ?? true)) ?? Array(21).fill(false),
+        anatomy:anatomy?.[h.id], keypoints: clonePlain(h.keypoints), supported: h.observations?.supported.map((s,j) => s === true && (correctedSupport?.[h.id]?.[j] ?? true)) ?? Array(21).fill(false),
       }));
     } else hands = (variant.correction?.display?.(state as S, frame, leadMs) ?? frame).hands.map((h) => ({ id: h.id, handedness: h.handedness,
-      anatomy:anatomy?.[h.id], keypoints: structuredClone(h.keypoints), supported: h.scores.map((s,j) => s > 0 && (correctedSupport?.[h.id]?.[j] ?? true)) }));
+      anatomy:anatomy?.[h.id], keypoints: clonePlain(h.keypoints), supported: h.scores.map((s,j) => s > 0 && (correctedSupport?.[h.id]?.[j] ?? true)) }));
     return { t: original.captureTimeMs, hands, ...(stabilizer?{stabilizer}:{}), ...(gate?{gate}:{}) };
   });
 }
@@ -302,24 +327,26 @@ export function fingerFrameMetrics(shown: PoseFrame[], reference?: PoseFrame[]) 
     thumbAxisStepDeg: { samples: thumbStep.length, p95: percentile(thumbStep, 0.95) } };
 }
 
-export function skeletonMetrics(shown: PoseFrame[]) {
-  const tracks = groupTracks(shown);
-  const boneTracks = [];
+/** Split from skeletonMetrics so a caller that reads only bone length spread skips the angle and sideways passes. */
+export function boneTrackMetrics(shown: PoseFrame[], tracks = groupTracks(shown)) {
+  return [...tracks].map(([track, samples]) => ({ track, id: samples[0].hand.id, bones: BONES.map(([parent, child]) => {
+    const lengths: number[] = []; let missing = 0, zero = 0;
+    for (const s of samples) {
+      if (!supported(s.hand, [parent, child])) { missing++; continue; }
+      const d = distance(s.hand.keypoints[parent], s.hand.keypoints[child]);
+      if (d <= 1e-9) { zero++; continue; } lengths.push(d);
+    }
+    const mean = lengths.length ? lengths.reduce((s, x) => s + x, 0) / lengths.length : null;
+    const stddev = mean === null ? null : Math.sqrt(lengths.reduce((s, x) => s + (x - mean) ** 2, 0) / lengths.length);
+    return { parent, child, samples: lengths.length, unsupported: missing, degenerate: zero, mean, stddev, cv: mean === null ? null : stddev! / mean };
+  }) }));
+}
+
+/** Split from skeletonMetrics so a caller that reads only joint angle jumps skips the bone and sideways passes. */
+export function angleJumpMetrics(shown: PoseFrame[], tracks = groupTracks(shown)) {
   const jumps: number[] = [], excess: number[] = [], speeds: number[] = [];
   let eligible = 0, unsupported = 0, degenerate = 0, missingSpeed = 0;
-  for (const [track, samples] of tracks) {
-    const bones = BONES.map(([parent, child]) => {
-      const lengths: number[] = []; let missing = 0, zero = 0;
-      for (const s of samples) {
-        if (!supported(s.hand, [parent, child])) { missing++; continue; }
-        const d = distance(s.hand.keypoints[parent], s.hand.keypoints[child]);
-        if (d <= 1e-9) { zero++; continue; } lengths.push(d);
-      }
-      const mean = lengths.length ? lengths.reduce((s, x) => s + x, 0) / lengths.length : null;
-      const stddev = mean === null ? null : Math.sqrt(lengths.reduce((s, x) => s + (x - mean) ** 2, 0) / lengths.length);
-      return { parent, child, samples: lengths.length, unsupported: missing, degenerate: zero, mean, stddev, cv: mean === null ? null : stddev! / mean };
-    });
-    boneTracks.push({ track, id: samples[0].hand.id, bones });
+  for (const samples of tracks.values()) {
     for (let i = 1; i < samples.length; i++) {
       const a = samples[i - 1], b = samples[i], dt = (b.t - a.t) / 1000;
       const motion = [0, 1, 5, 9, 13, 17].filter((j) => supported(a.hand, [j]) && supported(b.hand, [j]))
@@ -337,10 +364,15 @@ export function skeletonMetrics(shown: PoseFrame[]) {
       }
     }
   }
+  return { count: jumps.length, eligible, unsupported, degenerate, missingSpeed,
+    sizeDeg: errors(jumps), excessDeg: errors(excess), handSpeedMps: errors(speeds) };
+}
+
+export function skeletonMetrics(shown: PoseFrame[]) {
+  const tracks = groupTracks(shown), boneTracks = boneTrackMetrics(shown, tracks);
   const cvs = boneTracks.flatMap((t) => t.bones.flatMap((b) => b.cv === null ? [] : [b.cv]));
   return { sideways: sidewaysBend(shown), boneTracks, boneCv: { median: percentile(cvs, 0.5), worst: cvs.length ? Math.max(...cvs) : null },
-    angleJumps: { count: jumps.length, eligible, unsupported, degenerate, missingSpeed,
-      sizeDeg: errors(jumps), excessDeg: errors(excess), handSpeedMps: errors(speeds) } };
+    angleJumps: angleJumpMetrics(shown, tracks) };
 }
 
 export const JOINT_GROUPS = {wrist:[0],MCP:[5,9,13,17],thumb:[1,2,3,4],PIP:[6,10,14,18],DIP:[7,11,15,19],tips:[8,12,16,20]} as const;

@@ -39,12 +39,15 @@ export function benchmarkRecording(frames: HandsMessage[], options: Partial<Benc
     ...baselineMetrics(reference,shown,settings.leadMs,capture),stabilizer:stabilizerMetrics(reference,capture),gate:jointGateMetrics(input,capture),
     pinch:pinchMetrics(reference,capture),matchedAngles:matchedAngles(sdk,shown)});
   return { frames: frames.length, schedules, variants: variants.map((variant) => {
-    const shown = replayVariant(frames, variant, settings.leadMs), captureShown=replayVariant(frames,variant,0);
+    // A replay depends only on its frames, variant and lead, so the built-in variants reuse the reference and SDK replays above.
+    const reused = (scenario?: number) => variant === BUILTIN_VARIANTS[0] && scenario === undefined ? reference
+      : variant === BUILTIN_VARIANTS[1] ? (scenario === undefined ? sdkShown : sdkFaults[scenario]!) : undefined;
+    const shown = reused() ?? replayVariant(frames, variant, settings.leadMs), captureShown=replayVariant(frames,variant,0);
     return { name: variant.name, sdk: variant.sdk, configuration: variant.configuration ?? null, options: effectiveOptions(variant),
       metrics: metrics(shown,captureShown,sdkShown),
       faults: schedules.map((schedule, scenario) => {
         if(schedule.status!=='scheduled') return {scenario,result:null,metrics:null};
-        const injected=injectFault(frames,schedule),faulted=replayVariant(injected,variant,settings.leadMs),faultCapture=replayVariant(injected,variant,0);
+        const injected=injectFault(frames,schedule),faulted=reused(scenario)??replayVariant(injected,variant,settings.leadMs),faultCapture=replayVariant(injected,variant,0);
         return {scenario,result:faultRecovery(reference,shown,faulted,schedule,settings.leadMs),metrics:metrics(faulted,faultCapture,sdkFaults[scenario]!,injected),
           rigidResponse:schedule.kind==='whole-hand'?rigidFaultResponse(captureShown,faultCapture,schedule.startFrame,schedule.endFrame,schedule.offset,schedule.handId):null};
       }),
