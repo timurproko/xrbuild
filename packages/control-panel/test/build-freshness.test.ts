@@ -2,6 +2,7 @@
 // "saving a setting no longer brings back Rebuild and an edited source no longer leaves an out-of-date build counted as current").
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
+import { closeSync, openSync } from 'node:fs';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { test } from 'node:test';
@@ -144,4 +145,43 @@ test('a file hash is reused while its path, size and time are unchanged', async 
   assert.equal(await hashFile(file), first, 'same path, size and time: not read again');
   await fs.writeFile(file, 'bbbbb'); await fs.utimes(file, old, old);
   assert.notEqual(await hashFile(file), first, 'a changed size is read again');
+});
+
+/** Opens `file` until the process has no file handle left and frees `spare` of them; null where no limit is reachable. */
+function holdFileHandles(file: string, spare: number): (() => void) | null {
+  const held: number[] = [];
+  try { while (held.length < 100_000) held.push(openSync(file, 'r')); }
+  catch (error) { if ((error as NodeJS.ErrnoException).code !== 'EMFILE') { held.forEach(closeSync); throw error; } }
+  if (held.length >= 100_000) { held.forEach(closeSync); return null; }
+  for (const fd of held.splice(0, spare)) closeSync(fd);
+  return () => { for (const fd of held.splice(0)) closeSync(fd); };
+}
+
+// XR2-747: after an Update the panel showed "EMFILE: too many open files" and rebuilt again and again. A file the check
+// could not open counted as a changed or missing build, so an unchanged app looked out of date while handles were short.
+test('while the panel is short of file handles an unchanged app is not reported as needing Rebuild', { timeout: 120000 }, async t => {
+  const { dir, panel, internals, rebuild } = await lab(t);
+  // About as many sources as a real app (some 380 files), all saved a minute ago, so an idle panel knows their hashes.
+  const files = Array.from({ length: 400 }, (_, i) => [path.join(dir, 'src', `part-${i}.js`), `export const part${i} = ${i};\n`] as const);
+  for (const [file, text] of files) await fs.writeFile(file, text);
+  const earlier = new Date(Date.now() - 60_000);
+  for (const entry of await fs.readdir(dir, { recursive: true, withFileTypes: true })) if (entry.isFile()) await fs.utimes(path.join(entry.parentPath, entry.name), earlier, earlier);
+  assert.deepEqual((await rebuild()).rebuilt, ['Demo']);
+  const [app] = await internals.workspaceApps.call(panel);
+  const reasons = () => internals.appRebuildReasons.call(panel, app);
+  assert.deepEqual(await reasons(), []);
+  const holding = async (spare: number, check: () => Promise<void>) => {
+    const release = holdFileHandles(path.join(dir, 'app.json'), spare);
+    if (!release) { t.skip('this system has no reachable file handle limit'); return; }
+    try { await check(); } finally { release(); }
+  };
+  // An Update's checkout writes the same bytes again with a new time, so the next check reads every file once more.
+  const rewrite = async () => { for (const [file, text] of files) await fs.writeFile(file, text); };
+
+  await holding(0, () => assert.rejects(reasons(), { code: 'EMFILE' }, 'an idle panel that cannot open the build receipt does not answer that the app was never built'));
+  await rewrite();
+  await holding(64, async () => assert.deepEqual(await reasons(), [], 'with a few handles to spare the rewritten files are read a few at a time and match'));
+  await rewrite();
+  await holding(0, () => assert.rejects(internals.buildInputsOf.call(panel, app, app.manifest), { code: 'EMFILE' }, 'a file that cannot be opened now is not counted as its content'));
+  assert.deepEqual(await reasons(), [], 'with handles free again the same files count as current');
 });

@@ -100,7 +100,7 @@ import { HandMeshRetirement } from './hand-mesh-retirement.ts';
 import { resolveAppHandPreset, resolveOperationHands, readHandPreset, readSelectedHandPreset, writeHandPresetState, readHandPresetsState, handPresetsList, mutateHandPresets, detachHandPreset, copyIntoAppPreset, presetOwner } from './hands-presets-state.ts';
 import { handAvailabilityByPlatform } from '../ui/shared/models/hand-availability.js';
 import { saveHandsState, saveHandAdjustments, selectedHandProvider, validHandProviderKey, resolveHandInput, resolveHeadsetInput, type HandContext, type HandsState } from './hands-state.ts';
-import { collectBuildInputs, localDependencyFingerprint, type BuildInputs } from './build-inputs.ts';
+import { collectBuildInputs, localDependencyFingerprint, unreadableNow, type BuildInputs } from './build-inputs.ts';
 import { projectManifest, manifestFile, ARCHIVE, buildTargetOf, compareVersions, headsetInputsOf, isHeadsetBuild, defaultEntry, isArchivedId, liveId, MANIFEST, ManifestConflictError, MoveRefused, nextVersion, PROJECTS, UNSORTED, readProject, saveManifest, selectionOf, validateManifest, type FieldError, type Manifest, type Project } from './projects.ts';
 import type { XrInputs } from './hand-policy-document.ts';
 import { archiveProject, readLayout, removeEmptyProjectSection, unarchiveProject } from './layout.ts';
@@ -2077,6 +2077,8 @@ export class Panel {
     const reasons = await coreCopiesOutOfDate(this.repo, p);
     try { await verifyBuildReceipt(this.workspace, p.id, p.manifestMtimeMs, this.entryOf(p, p.manifest!), undefined, await this.buildInputsOf(p, p.manifest!)); }
     catch (error) {
+      // Files that cannot be read now say nothing about the build: the check fails rather than ask for Rebuild.
+      if (unreadableNow(error)) throw error;
       const message = (error as Error).message;
       reasons.push(message.startsWith('run Build successfully') ? 'not built yet' : message.startsWith('build inputs changed') ? message.replace(/: run Build again$/, '')
         : message.startsWith('build output changed') ? 'its build output changed' : 'its build is not current');
