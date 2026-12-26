@@ -64,8 +64,8 @@ test('Settings > Agents adds a provider and saves a key only once the provider a
     await evaluate(`${input}.focus()`);
     assert.deepEqual(await evaluate(`(() => {
       const field = ${input}, eye = ${eye}, a = field.getBoundingClientRect(), b = eye.getBoundingClientRect(), name = document.querySelector('[name="agents-key-name"]').getBoundingClientRect();
-      return [a.width === name.width, b.right < a.right, Math.abs(a.top+a.height/2-b.top-b.height/2) < .1, parseFloat(getComputedStyle(field).paddingRight) > a.right-b.left, getComputedStyle(field.parentElement).outlineWidth];
-    })()`), [true, true, true, true, '2px']);
+      return [a.width === name.width, b.right < a.right, Math.abs(a.top+a.height/2-b.top-b.height/2) < .1, parseFloat(getComputedStyle(field).paddingRight) > a.right-b.left, getComputedStyle(field.parentElement).outlineStyle];
+    })()`), [true, true, true, true, 'none']);
     await send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 });
     await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 });
     assert.equal(await evaluate(`document.activeElement === ${eye} && getComputedStyle(${eye}).outlineWidth === '2px'`), true);

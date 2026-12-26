@@ -423,6 +423,49 @@ test('Button variants keep the shared width, and the busy spinner is centred on 
   });
 });
 
+test('Input with a trailing action shares field focus styling and gives the action its own ring', {skip:!process.env.XRB_TEST_BROWSER,timeout:BROWSER_STARTUP_MS + 60000},async t=>{
+  const f=await fixture(t,true);
+  await withBrowser(async({navigate,evaluate,send})=>{
+    await navigate(`${f.url}design?page=input`,frameReady);
+    const look = (selector: string, focus = false) => evaluate(`(() => {
+      const el = document.querySelector(${JSON.stringify(selector)});
+      if (${focus}) el.focus();
+      const s = getComputedStyle(el);
+      return { focused: document.activeElement === el, outline: s.outline, outlineStyle: s.outlineStyle,
+        offset: s.outlineOffset, border: s.border, radius: s.borderRadius, shadow: s.boxShadow, opacity: s.opacity };
+    })()`);
+    const ink = (selector: string) => evaluate(`(() => {
+      const s = getComputedStyle(document.querySelector(${JSON.stringify(selector)}));
+      return [s.outlineStyle, s.borderStyle, s.boxShadow];
+    })()`);
+    const noInk = ['none', 'none', 'none'];
+    for (const [state, plain, action] of [
+      ['valid', '#example-text', '#sample-input-action'],
+      ['invalid', '[name="sample-input-invalid"]', '#sample-input-action-invalid'],
+      ['disabled', '[name="sample-input-disabled"]', '#sample-input-action-disabled'],
+    ]) {
+      const normal = await look(plain, true);
+      assert.equal(normal.focused, state !== 'disabled', state);
+      assert.deepEqual(await look(action, true), normal, `focus appearance: ${state}`);
+      assert.deepEqual(await ink(`.ds-input-with-action:has(> ${action})`), noInk, `wrapper: ${state}`);
+      if (state === 'valid') assert.ok(normal.outlineStyle === 'none' && normal.shadow !== 'none', 'the shared field ring is visible');
+      if (state === 'invalid') assert.equal(normal.outlineStyle, 'solid', 'the invalid field retains its usual keyboard ring');
+      if (state === 'disabled') assert.ok(await evaluate(`document.querySelector('.ds-input-with-action:has(#sample-input-action-disabled) button').disabled`));
+    }
+    const input = '#sample-input-action', button = `.ds-input-with-action:has(> ${input}) button`;
+    await evaluate(`document.querySelector('${input}').blur()`);
+    const idle = await look(input);
+    await look(input, true);
+    await send('Input.dispatchKeyEvent', {type:'rawKeyDown',key:'Tab',code:'Tab',windowsVirtualKeyCode:9});
+    await send('Input.dispatchKeyEvent', {type:'keyUp',key:'Tab',code:'Tab',windowsVirtualKeyCode:9});
+    const eye = await look(button);
+    assert.equal(eye.focused, true);
+    assert.equal(eye.outlineStyle, 'solid');
+    assert.deepEqual(await look(input), idle, 'the field appears unfocused while its button has keyboard focus');
+    assert.deepEqual(await ink(`.ds-input-with-action:has(> ${input})`), noInk);
+  });
+});
+
 test('every Toast tile keeps its card and close button inside the tile',{skip:!process.env.XRB_TEST_BROWSER,timeout:BROWSER_STARTUP_MS + 60000},async t=>{
   const f=await fixture(t,true);
   await withBrowser(async({navigate,evaluate,send})=>{

@@ -291,7 +291,8 @@ export const AUDITED_SETUP_RESOURCES = Object.freeze({
   // Re-pinned (warning message height): the shared small button height and item padding set the warning row's minimum.
   // Re-pinned (hidden run caption): overrides the global hidden display rule to reserve header geometry before the first status.
   // Re-pinned (plugin availability): only the inert plugin content wrapper and dimmed card rules change. Setup has neither.
-  'design-system.css': ['990a5b68665707469a6b121069466fdac8c25ed8e639818b96c78299cf992cbb', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
+  // Re-pinned (trailing action focus): removes two outline overrides. Setup has no inputs with trailing actions.
+  'design-system.css': ['ed33ba0887f55f140d155f780e0e0850ffc1ee326cc15698888612f3c1fda3f8', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
   // Settings tab alignment, drag cursors and the first Application heading change only panel rules. Setup has neither card;
   // the two added markers are the existing .xrb-tab-dragging class (89 -> 91), with no visible text, imports or URLs added.
   // The App slider row uses three columns only when a unit readout follows the slider, which drops its number-width minimum.
