@@ -22,5 +22,5 @@
 
 ## 5. Choose the key in the app AI tab
 
-- [ ] 5.1 Make Provider key a choice of Provider default and the provider's keys, with Deleted key (not available) and its error for a missing choice.
-- [ ] 5.2 Update the Design section's key dialog sample to the new key shape and the runtime readme's AI settings list.
+- [x] 5.1 Make Provider key a choice of Provider default and the provider's keys, with Deleted key (not available) and its error for a missing choice.
+- [x] 5.2 Update the Design section's key dialog sample to the new key shape and the runtime readme's AI settings list.

@@ -358,6 +358,37 @@ test('The AI tab keeps known providers during reload and shows disabled key choi
   });
 });
 
+// Intent: the captain's ask that a specific provider key serves a specific app, and the approved plan: Provider key offers
+// Provider default, naming the provider's first key, or one named key; a chosen key that was deleted stays shown as not
+// available with an error, so the app's calls are refused instead of moving to a key nobody chose.
+test('The AI tab chooses Provider default or a named key, and shows a deleted choice as not available', options, async t => {
+  const server = await fixture(t);
+  await withBrowser(async ({ navigate, evaluate, send }) => {
+    const wait = async (expression: string) => { for (let i = 0; i < 150; i++) { if (await evaluate(expression)) return; await sleep(30); } assert.fail(expression); };
+    await send('Page.addScriptToEvaluateOnNewDocument', { source: `window.__aiKeys = [{ id: 'k1a2b3c4d', name: 'SHOWROOM_AI' }, { id: 'k5e6f7a8b', name: 'LOBBY_AI' }];
+      window.__aiSettings = { enabled: true, provider: 'example-ai', ...JSON.parse(localStorage.getItem('test.aiSettings') || '{}') };` });
+    await send('Page.addScriptToEvaluateOnNewDocument', { source: STUB });
+    await send('Page.addScriptToEvaluateOnNewDocument', { source: `localStorage.setItem('panel.selected','sample');localStorage.setItem('panel.applicationTab','ai');` });
+    await send('Emulation.setDeviceMetricsOverride', { width: 1000, height: 900, deviceScaleFactor: 1, mobile: false });
+    await navigate(server.url, `!!document.querySelector('[data-ai-section]:not([aria-busy])') && !${dropdown('ai-key')}.disabled`);
+    assert.equal(await evaluate(`${dropdown('ai-key')}.textContent.trim()`), 'Provider default (SHOWROOM_AI)');
+    await evaluate(`${dropdown('ai-key')}.click()`);
+    await wait(`[...document.querySelectorAll('[role=option]')].some(o => o.textContent.includes('LOBBY_AI'))`);
+    assert.deepEqual(await evaluate(`[...document.querySelectorAll('[role=option]')].map(o => o.textContent.trim())`), ['Provider default (SHOWROOM_AI)', 'SHOWROOM_AI', 'LOBBY_AI']);
+    await evaluate(`[...document.querySelectorAll('[role=option]')].find(o => o.textContent.trim() === 'LOBBY_AI').click()`);
+    await wait(`window.__calls.some(c => c.action === 'ai/put')`);
+    assert.equal(await evaluate(`window.__calls.find(c => c.action === 'ai/put').body.settings.key`), 'k5e6f7a8b');
+    assert.equal(await evaluate(`${dropdown('ai-key')}.textContent.trim()`), 'LOBBY_AI');
+    assert.equal(await evaluate(`document.querySelector('#app-section-ai').textContent.includes('was deleted')`), false);
+
+    await evaluate(`localStorage.setItem('test.aiSettings', JSON.stringify({ key: 'k0deleted' }))`);
+    await navigate(server.url, `!!document.querySelector('[data-ai-section]:not([aria-busy])') && !${dropdown('ai-key')}.disabled`);
+    assert.equal(await evaluate(`${dropdown('ai-key')}.textContent.trim()`), 'Deleted key (not available)');
+    assert.match(await evaluate(`document.querySelector('#app-section-ai').textContent`), /This key was deleted\. Choose another key; until then this app’s AI calls are refused\./);
+    assert.equal(await evaluate(`window.__calls.some(c => c.action === 'ai/put')`), false, 'showing a deleted choice saves nothing');
+  });
+});
+
 test('Before its first answer the AI tab shows its controls disabled, with Refreshing in its dropdowns', options, async t => {
   const server = await fixture(t);
   await withBrowser(async ({ navigate, evaluate, send }) => {
