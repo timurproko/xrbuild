@@ -793,7 +793,7 @@ the content checks decide. When the panel is fully idle it starts one job per st
 `cancelBackground()` first (Cancel on a job in Jobs is exempt) and counts as not idle until it is answered; the panel
 re-checks idle right before it admits a job. A cancelled job is not a failure; one a person cancelled in Jobs (`Job.cancelledByPerson`) holds its piece like a failure until a file in its areas changes. A piece whose job failed, or whose job
 finished and left it stale, waits for its areas to change after that job. A check that finds the panel busy looks
-again after 5 s, as does one that could not read an app's files for the moment (EBUSY and similar): that app is
+again after 5 s (the Headset frame report is a passive request too, and the Apps page's `servicesWait` ignores a service reload while only background jobs run, so Build and Publish stay pressable), as does one that could not read an app's files for the moment (EBUSY and similar): that app is
 neither built nor released from its hold, and the other pieces go on. A restart a background job needs stays owed until a check finds the panel idle, then uses the quiet
 restart, at most once in two minutes. It is off in
 managed test runs (`XRB_TEST_RUN` with `XRB_TEST_ROOT`) unless `XRB_BACKGROUND_REBUILD=on`; `GET/POST

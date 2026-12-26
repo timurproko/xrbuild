@@ -82,7 +82,7 @@ import { createProject, createProjectWorkspace, createWorkspace, isWorkspace, Pr
 export const APP_NAME = 'ds-control-panel';
 const ICON_LIMIT = 8 * 1024 * 1024;
 /** Writes that are page or app reports, not a person's action: they do not stop background rebuilds. */
-const PASSIVE_REQUESTS: ReadonlySet<string> = new Set(['/api/ping', '/api/activity', '/api/app-rendering', '/api/app-ai']);
+const PASSIVE_REQUESTS: ReadonlySet<string> = new Set(['/api/ping', '/api/activity', '/api/app-rendering', '/api/app-ai', '/api/headset/frame']);
 /**
  * The browser module the panel serves at /sdk/<module>: one of the exact core dependency closure (SDK_MODULES), its types
  * stripped and relative .ts imports pointed at .js. No arbitrary source/package serving or build on navigation.

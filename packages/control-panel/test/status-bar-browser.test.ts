@@ -168,6 +168,17 @@ test('a background rebuild shows no Rebuilding label and blocks no action, while
     assert.equal(seen.person.maintenance,true,'a person\'s rebuild is');
     assert.ok(seen.person.disabled.some(Boolean),'the project tools menu disables its actions while a person\'s job runs: '+apps);
     assert.ok(seen.background.disabled.length>0&&!seen.background.disabled.some(Boolean),'and keeps them while a background job runs: '+apps);
+    // A project read answered during the background job's service reload says the services are absent or pending: Build and
+    // Publish read that through servicesWait and must stay available, so a press can make the job give way.
+    const waits=JSON.parse(await evaluate(`(async()=>{
+      const {state}=await import('/features/apps/core.js'),{servicesWait}=await import('/features/apps/loading.js');
+      const read={pluginServicesAbsent:true},pending={componentsNeedRebuild:true};
+      const probe=job=>{state.jobs.clear();if(job)state.jobs.set(job.id,job);return [servicesWait(read),servicesWait(pending)];};
+      return JSON.stringify({background:probe({id:1,kind:'host-rebuild',state:'running',background:true}),person:probe({id:2,kind:'host-rebuild',state:'running'}),none:probe(null)});
+    })()`));
+    assert.deepEqual(waits.background,[null,null],'a background service reload locks no action');
+    assert.deepEqual(waits.person,['refreshing','rebuild'],'a person\'s job keeps the ordinary wait');
+    assert.deepEqual(waits.none,['refreshing','rebuild'],'so does a reload with no job')
   });
 });
 
