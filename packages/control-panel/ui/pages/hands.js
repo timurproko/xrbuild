@@ -7,9 +7,9 @@ import { mountToolNavigation, isPanelUnavailable } from '../features/shell/navig
 import { openColorPopover, closeColorPopover, installNumberSteppers } from '../design-system/design-system.js';
 import { mountHandsShell } from '../features/hands/hands-shell.js';
 import { mountProviderRecorder } from '../features/hands/hands-recorder.js';
-import { mountHandLayers, shortLayerName } from '../features/hands/hands-layers.js';
+import { mountHandLayers } from '../features/hands/hands-layers.js';
+import { handMeshDisplayName } from '../shared/hand-mesh-name.js';
 import { LAYER_COLORS, layerColorKey } from '../features/hands/hands-layer-slots.js';
-export { shortLayerName };
 import { handsWriteQueue, commitHandsFields } from '../features/hands/hands-commits.js';
 import { handsRuntimeRequests, movedPreset } from '../features/hands/hands-runtime-target.js';
 import { mountPanelSplitter, mountTabOverflow } from '../features/hands/hands-layout.js';
@@ -328,7 +328,7 @@ const renderDisplayChoices = () => {
   const choice = (key, label, ready, badge, fullName = label) => ({ key, label, ready, fullName, badge });
   const skeletons = displayCorrection ? [choice('raw', skeletonName(), true, tracking), ...(displayFirst ? [choice('layer', displayFirst.label, true, null)] : []), choice('skeleton', displayCorrection.label, true, null)] : [choice('skeleton', skeletonName(), true, tracking)];
   const groups = [{ heading: 'Skeleton', choices: skeletons },
-    ...(displayLayer ? [{ heading: 'Hand mesh', choices: [choice('mesh', shortLayerName(displayLayer.label), displayLayer.ready, displayActivity, displayLayer.label)] }] : [])];
+    ...(displayLayer ? [{ heading: 'Hand mesh', choices: [choice('mesh', handMeshDisplayName(displayLayer.label), displayLayer.ready, displayActivity, handMeshDisplayName(displayLayer.label))] }] : [])];
   publishDisplay({ value, groups, toggle: toggleDisplay, collapsed: displayCollapsed, setCollapsed: setDisplayCollapsed });
   // The skeleton's options apply only while it is displayed.
   adjustments?.setSkeletonOptionsEnabled(value.includes('skeleton'));

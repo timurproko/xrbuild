@@ -2,6 +2,7 @@
 import { openSetupView } from './mesh-setup-view.js';
 import { stepProgress } from '../../design-system/design-system.js';
 import { displayJobLines, failureSummary } from '../../shared/job-lines.js';
+import { handMeshDisplayName } from '../../shared/hand-mesh-name.js';
 const size = bytes => bytes >= 2 ** 30 ? `${(bytes / 2 ** 30).toFixed(2)} GB` : `${(bytes / 2 ** 20).toFixed(1)} MB`;
 function upload(owner, file, onProgress) {
   return new Promise((resolve, reject) => {
@@ -27,7 +28,8 @@ async function post(route, body) {
 }
 /** Owner-bound help operation, also used by the explicitly enabled development gallery. */
 export const openPanelSetupHelp = owner => post('/api/hands/postprocessing/setup-help', { owner });
-export function panelSetupAdapter({ owner, label }) {
+export function panelSetupAdapter({ owner, label: name }) {
+  const label = handMeshDisplayName(name);
   let plan, cancelling = false;
   return {
     cancelling: `Cancelling ${label}…`, installing: `Installing ${label}…`, canCancel: true,

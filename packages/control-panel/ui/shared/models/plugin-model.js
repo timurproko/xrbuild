@@ -1,12 +1,16 @@
 // What the Plugins and Settings pages show of a plugin, worked out from its inventory entry. Pure: no DOM and no page
 // state, so the React components and the tests read the same rules.
 import { publisherAccessShown } from './publisher-account.js';
+import { handMeshDisplayName } from '../hand-mesh-name.js';
 
 export const pluginOriginLabels = { bundled: 'embedded', workspace: 'custom' };
 
 const titleCasePluginName = (value) => String(value).replace(/^publisher-/, '').split(/[-_\s]+/).filter(Boolean).map((word) => word.toLowerCase() === 'webxr' ? 'WebXR' : word[0].toUpperCase() + word.slice(1)).join(' ');
 
-export const managerName = (p) => p.title || titleCasePluginName(p.packager && p.name === p.id ? p.id.replace(/^platform-/, '') : p.name);
+export const managerName = p => {
+  const name = p.title || titleCasePluginName(p.packager && p.name === p.id ? p.id.replace(/^platform-/, '') : p.name);
+  return p.type === 'hand mesh' ? handMeshDisplayName(name) : name;
+};
 
 export const managerType = (p) => p.type || [...new Set([...p.providers.map((v) => v.role), ...(p.packager ? ['platform'] : [])])].join(', ') || 'plugin';
 

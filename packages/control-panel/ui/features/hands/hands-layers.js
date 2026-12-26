@@ -6,9 +6,9 @@ import { drawLayersFrame, publishLayerPicker } from './layers.tsx';
 import { projectSlot, keyOf, slotOf, SLOT_DEFAULT, LAYER_COLORS, layerColorKey } from './hands-layer-slots.js';
 import { isPanelUnavailable } from '../shell/navigation.js';
 import { toast } from '../../design-system/enhancers/toast.js';
+import { handMeshDisplayName } from '../../shared/hand-mesh-name.js';
 export { projectSlot, LAYER_COLORS, layerColorKey };
 
-export const shortLayerName = label => String(label ?? '').replace(/\s*hand\s+mesh$/i, '').trim() || String(label ?? '');
 /** The layer keys of collapsed cards, shared by the Hands page and every app's Hands dialog. */
 export const COLLAPSED_STORAGE_KEY = 'xrb.handsLayersCollapsed';
 function readCollapsed(storage) {
@@ -90,14 +90,14 @@ export function mountHandLayers(container, { correction: correctionOptions = {},
   const constraints = slotEditor('constraints', constraintsRoot, 'hands-constraints-color', { jointAxes });
   // A refresh with the page's own read of the stack goes to a card as the choice it edits.
   const viewOf = (editor, slot) => new Proxy(editor, { get: (target, name) => name === 'refresh' ? (data, options) => { settle(data); return target.refresh(projectSlot(data, slot), options); } : target[name] });
-  const mesh = mountHandsPostprocessing(meshRoot, { ...meshOptions, title: shortLayerName, onState: () => sync(), onCollapse: () => fold('mesh'), onLayer: layer => { cards(); meshOptions.onLayer?.(layer); } });
+  const mesh = mountHandsPostprocessing(meshRoot, { ...meshOptions, onState: () => sync(), onCollapse: () => fold('mesh'), onLayer: layer => { cards(); meshOptions.onLayer?.(layer); } });
   // Each section still owns its layers: a pick goes to the section that lists the layer, which adds it as before.
   // A skeleton layer is added beside the others, so once added it is greyed in the picker (its card removes it); a hand mesh layer replaces the running one.
   const section = (root, editor, extra) => ({ root, editor, ...extra });
   sections = [
     section(smoothingRoot, smoothing, { id: 'smoothing', group: 'Skeleton', name: label => label, skeleton: true }),
     section(constraintsRoot, constraints, { id: 'constraints', group: 'Skeleton', name: label => label, skeleton: true }),
-    section(meshRoot, mesh, { id: 'mesh', group: 'Hand mesh', name: shortLayerName }),
+    section(meshRoot, mesh, { id: 'mesh', group: 'Hand mesh', name: handMeshDisplayName }),
   ];
   // Exactly when a Prerequisite chip shows in a section that shows.
   const needsSetup = () => sections.some(section => section.editor.prerequisite);

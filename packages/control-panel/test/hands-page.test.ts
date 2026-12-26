@@ -11,6 +11,7 @@ import { BROWSER_STARTUP_MS } from './browser-launch.ts';
 import { handsMarkup, renderHands } from './helpers/hands-markup.ts';
 import { temporaryDirectory } from '@xr-build/test-runner/temp';
 import { designSystemSource } from './design-system-source.ts';
+import { handMeshDisplayName } from '../ui/shared/hand-mesh-name.js';
 
 const ui = path.resolve(import.meta.dirname, '../ui');
 test('Hands has minimal persistent panels, stable live mounts and scene-only controls', async () => {
@@ -86,7 +87,7 @@ test('Hands has minimal persistent panels, stable live mounts and scene-only con
   assert.match(page, /let gridOpacity = Number\.isFinite\(savedOpacity\) \? Math\.min\(1, Math\.max\(0, savedOpacity\)\) : \.1;/, 'only an absent or invalid saved opacity uses the 0.1 default');
   assert.match(page, /view\?\.setGrid\(\{ color: gridColor, opacity: gridOpacity \}\)/, 'the viewer and both controls use the same opacity');
   // The Layers tab is one shared module, mounted once; it owns both section editors.
-  assert.match(page, /import \{ mountHandLayers, shortLayerName \} from '\.\.\/features\/hands\/hands-layers\.js'/);
+  assert.match(page, /import \{ mountHandLayers \} from '\.\.\/features\/hands\/hands-layers\.js'/);
   assert.equal((page.match(/mountHandLayers\(\$\('hands-post-panel'\)/g) ?? []).length, 1);
   const layersModule = await fs.readFile(path.resolve(import.meta.dirname, '../ui/features/hands/hands-layers.js'), 'utf8');
   assert.match(layersModule, /import \{ mountHandsPostprocessing \} from '\.\/hands-postprocessing\.js'/);
@@ -230,7 +231,7 @@ test('a post-processing layer at work shows after its name in Display, and Displ
   // Every Display row keeps a badge slot: the mesh row shows the layer's state, the skeleton row the tracking state.
   assert.match(js, /const tracking = snapshot\?\.runtime \? \(snapshot\.handState === 'running' \? \{ text: 'Running', tone: 'ok' \} : null\) : displayTracking;/, 'managed Hands uses native provider status; standalone Hands keeps its acquisition status');
   assert.match(js, /choice\('raw', skeletonName\(\), true, tracking\), \.\.\.\(displayFirst \? \[choice\('layer', displayFirst\.label, true, null\)\] : \[\]\), choice\('skeleton', displayCorrection\.label, true, null\)\] : \[choice\('skeleton', skeletonName\(\), true, tracking\)\]/, 'tracking stays on the provider row, each skeleton layer row is drawing-only, the mesh keeps its own state');
-  assert.match(js, /choice\('mesh', shortLayerName\(displayLayer\.label\), displayLayer\.ready, displayActivity, displayLayer\.label\)/);
+  assert.match(js, /choice\('mesh', handMeshDisplayName\(displayLayer\.label\), displayLayer\.ready, displayActivity, handMeshDisplayName\(displayLayer\.label\)\)/);
   assert.match(await fs.readFile(path.join(ui, 'features/hands/display.tsx'), 'utf8'), /<span className="hands-display-slot">\s*<span className="hands-display-state" data-tone=\{choice\.badge\?\.tone \?\? ''\} data-empty=\{choice\.badge \? undefined : ''\}>/, 'every row holds its badge slot');
   assert.match(post, /const shown = !cardHidden && p && label;\s*onActivity\(shown \? \{ text: label, tone \} : null\);/, 'any layer state, not only work or failure, reaches Display');
   assert.match(post, /: \['Ready', 'neutral'\];/, 'a ready layer is grey, not green');
@@ -246,9 +247,8 @@ test('the Display box groups the skeleton provider and the short mesh layer name
   const js = await fs.readFile(path.resolve(import.meta.dirname, '../ui/pages/hands.js'), 'utf8'), layersJs = await fs.readFile(path.resolve(import.meta.dirname, '../ui/features/hands/hands-layers.js'), 'utf8');
   assert.match(js, /const skeletons = displayCorrection \? \[choice\('raw', skeletonName\(\), true, tracking\), \.\.\.\(displayFirst \? \[choice\('layer', displayFirst\.label, true, null\)\] : \[\]\), choice\('skeleton', displayCorrection\.label, true, null\)/, 'with skeleton layers on, the provider row is the uncorrected skeleton and each enabled layer adds its own row under its name, the last one last');
   assert.match(js, /const groups = \[\{ heading: 'Skeleton', choices: skeletons \},\s*\.\.\.\(displayLayer \? \[\{ heading: 'Hand mesh',/, 'provider and mesh groups are preserved');
-  const short = (label: string) => String(label ?? '').replace(/\s*hand\s+mesh$/i, '').trim() || String(label ?? '');
-  assert.ok(layersJs.includes(String.raw`export const shortLayerName = label => String(label ?? '').replace(/\s*hand\s+mesh$/i, '')`), 'mesh layer names drop their Hand mesh suffix');
-  assert.deepEqual(['SOMA hand mesh', 'MANO hand mesh', 'Surface'].map(short), ['SOMA', 'MANO', 'Surface']);
+  assert.match(layersJs, /name: handMeshDisplayName/, 'the layer picker shares the same presentation');
+  assert.deepEqual(['SOMA hand mesh', 'MANO HAND Mesh', 'SOMA', 'Surface', 'Hand mesh', 'Hand mesh demo'].map(handMeshDisplayName), ['SOMA', 'MANO', 'SOMA', 'Surface', 'Hand mesh', 'Hand mesh demo']);
 });
 
 test('one Add layer picker lists Skeleton, then a line and Hand mesh, and hands each pick to its section', async () => {

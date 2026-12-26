@@ -13,7 +13,7 @@ import { meshRuntimeReceipt, resolveMeshRuntime, MeshRuntimeStale, MESH_RUNTIME_
 import { appendJobLine } from '../ui/shared/job-lines.js';
 
 const core = path.resolve(import.meta.dirname, '../../..');
-const handMesh = { version: 2, id: 'surface', label: 'Fixture mesh', program: 'python/python.exe', args: [], runtime: { id: 'fixture-mesh', generation: 'g1' },
+const handMesh = { version: 2, id: 'surface', label: 'Fixture hand mesh', program: 'python/python.exe', args: [], runtime: { id: 'fixture-mesh', generation: 'g1' },
   capabilities: ['final-pose-observations-v1'], settingsVersion: 1, settings: [{ key: 'quality', label: 'Quality', type: 'number', min: 1, max: 3, default: 2 }] };
 // A stand-in installer: it records the call instead of downloading anything.
 const setupModule = `export const calls = [];
@@ -32,6 +32,8 @@ test('post-processing plugins offer their prerequisite setup and stay selectable
     assert.equal(entry.available, false); assert.equal(entry.needsSetup, true, 'a missing runtime is a setup step, not an unavailable plugin');
     assert.deepEqual([...await meshSetupOwners(core, workspace)], ['workspace:fixture-mesh']);
     const plan = await meshSetupPlan(core, workspace, 'workspace:fixture-mesh');
+    assert.equal(plan.pluginName, 'Fixture');
+    assert.equal(entry.label, 'Fixture hand mesh', 'setup presentation leaves the declaration alone');
     assert.deepEqual({ consent: plan.consent, installed: plan.installed, items: plan.items }, { consent: 'c0ffee', installed: false,
       items: [{ name: 'model', version: '1', publisher: 'Example', licence: 'MIT', bytes: 2097152 }] }, 'the plan exposes sizes and licences, not download URLs');
     assert.equal(plan.steps, null, 'a plan that declares no steps gets no step counter');

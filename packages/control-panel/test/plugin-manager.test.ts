@@ -11,6 +11,7 @@ import { createServer } from '../src/server.ts';
 import { effectiveSettings, pluginFolders, pluginIcon, pluginMeta, readPluginPrefs, savePluginPrefs, validateSettings, storedSettings, settingInUseText, handStatusText, type PluginSetting } from '../src/plugin-manager.ts';
 import { hostSelection } from './host-selection.ts';
 import { appSource, pluginPagesSourceSync } from './app-source.ts';
+import { managerName, sortPlugins } from '../ui/shared/models/plugin-model.js';
 
 test('workspace plugins: preferences, metadata, safe icons and settings', async t => {
   const workspace = await temporaryDirectory(t, { prefix: 'xrb-plugin-manager' });
@@ -153,16 +154,20 @@ test('packager-only plugin uses a short name and package metadata, without a nat
     assert.deepEqual(plugin.providers, []);
 });
 
-test('a hand-mesh plugin is listed as post-processing', async t => {
-  const workspace = await temporaryDirectory(t, { prefix: 'ds-post-processing' });
+test('hand mesh is the manager type, and displayed names are short without changing declarations', async t => {
+  const workspace = await temporaryDirectory(t, { prefix: 'ds-hand-mesh-type' });
     const handMesh = { version: 1, id: 'surface', label: 'Surface', program: 'runtime.exe', args: [], settingsVersion: 1, settings: [{ key: 'quality', label: 'Quality', type: 'number', min: 1, max: 3, default: 2 }] };
-    for (const [id, type] of [['generic-mesh', 'plugin'], ['declared-mesh', 'post-processing']]) {
+    for (const [id, type, title] of [['generic-mesh', 'plugin', 'MANO Hand Mesh'], ['declared-mesh', 'post-processing', 'SOMA hand mesh'], ['smoothing', 'post-processing', 'Other hand mesh']]) {
       const dir = path.join(workspace, 'plugins', id); await fs.mkdir(dir, { recursive: true });
-      await fs.writeFile(path.join(dir, 'xrb-plugin.json'), JSON.stringify({ title: id, type, version: '0.1.0', handMesh }));
+      await fs.writeFile(path.join(dir, 'xrb-plugin.json'), JSON.stringify({ title, type, version: '0.1.0', ...(id !== 'smoothing' ? { handMesh } : {}) }));
     }
     const panel = new Panel(workspace, workspace, { send() {} } as ConstructorParameters<typeof Panel>[2]);
-    const types = Object.fromEntries((await panel.managedPlugins()).map(plugin => [plugin.title, plugin.type]));
-    assert.deepEqual(types, { 'declared-mesh': 'post-processing', 'generic-mesh': 'post-processing' });
+    const presented = await panel.managedPlugins();
+    assert.deepEqual(sortPlugins(presented, 'type').map(plugin => [plugin.id, plugin.title, plugin.type, managerName(plugin)]), [
+      ['generic-mesh', 'MANO Hand Mesh', 'hand mesh', 'MANO'], ['declared-mesh', 'SOMA hand mesh', 'hand mesh', 'SOMA'], ['smoothing', 'Other hand mesh', 'post-processing', 'Other hand mesh'],
+    ]);
+    assert.equal((await pluginMeta(workspace, 'declared-mesh')).type, 'post-processing');
+    assert.equal((await pluginMeta(workspace, 'declared-mesh')).title, 'SOMA hand mesh');
 });
 
 test('a plugin declared off by default stays off until enabled, and is listed off', async t => {

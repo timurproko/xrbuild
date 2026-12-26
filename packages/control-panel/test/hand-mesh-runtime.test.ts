@@ -6,7 +6,9 @@ import os from 'node:os';
 import { handMeshRegistry } from '../src/hand-mesh-plugins.ts';
 import type { PluginCatalog } from '../src/extension-catalog.ts';
 import { handMeshDeclaration } from '../src/hand-mesh-contract.ts';
-import { meshRuntimeReceipt, resolveMeshRuntime, meshUserRoot, MESH_RUNTIME_RECEIPT } from '../src/hand-mesh-runtime.ts';
+import { meshDeclarationFingerprint, meshRuntimeReceipt, meshSourceFingerprint, resolveMeshRuntime, meshUserRoot, MESH_RUNTIME_RECEIPT } from '../src/hand-mesh-runtime.ts';
+import { handMeshDisplayName } from '../ui/shared/hand-mesh-name.js';
+import { managerName } from '../ui/shared/models/plugin-model.js';
 import { MESH_CAPABILITIES } from '@app/runtime/core';
 import { temporaryDirectory } from '@xr-build/test-runner/temp';
 async function fixture(t: any) {
@@ -52,6 +54,27 @@ test('registry retains passive checked launch and refuses post-discovery mutatio
   await fs.writeFile(path.join(f.runtime, 'worker.exe'), 'mutated-after-discovery');
   await assert.rejects(registry.plugins[0].launch!(), /changed/);
 });
+test('presenting short hand mesh names does not invalidate an installed runtime receipt', async t => {
+  const f = await fixture(t);
+  const declaration = { ...f.owner.declaration, label: 'SOMA hand mesh' };
+  const owner = { ...f.owner, declaration };
+  await fs.writeFile(path.join(f.sourceRoot, 'xrb-plugin.json'), JSON.stringify({ title: 'SOMA Hand Mesh', type: 'post-processing', handMesh: declaration }));
+  const receipt = await meshRuntimeReceipt(owner, f.runtime);
+  await fs.writeFile(f.file, JSON.stringify(receipt));
+  const plugin = { key: owner.owner, id: 'surface', sourceRoot: f.sourceRoot, meta: { handMesh: declaration } };
+  const catalog = { plugins: [plugin], selected: [plugin], prefs: { disabled: [] }, problems: [] } as unknown as PluginCatalog;
+  const before = (await handMeshRegistry(catalog, { userRoot: f.userRoot })).plugins[0];
+  assert.equal(before.available, true);
+  assert.equal(handMeshDisplayName(before.label), 'SOMA');
+  assert.equal(managerName({ title: 'SOMA Hand Mesh', type: 'hand mesh' }), 'SOMA');
+  const after = (await handMeshRegistry(catalog, { userRoot: f.userRoot })).plugins[0];
+  assert.deepEqual([after.available, after.label, after.id, after.owner], [true, before.label, before.id, before.owner]);
+  assert.equal(meshDeclarationFingerprint(after.declaration), receipt.declaration);
+  assert.equal(await meshSourceFingerprint(f.sourceRoot), receipt.inputs);
+  assert.deepEqual(JSON.parse(await fs.readFile(f.file, 'utf8')), receipt);
+  assert.equal((await resolveMeshRuntime(owner, { userRoot: f.userRoot, verify: true })).program, await fs.realpath(path.join(f.runtime, 'worker.exe')));
+});
+
 test('linked receipt/program, added output, traversing reference and cancelled validation are refused', async t => {
   const f = await fixture(t);
   await fs.link(path.join(f.runtime, 'worker.exe'), path.join(f.root, 'linked.exe'));

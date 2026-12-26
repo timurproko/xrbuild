@@ -4,6 +4,7 @@ import { drawPostprocessingForm } from './postprocessing.tsx';
 import { createLayerStore } from '../../state/hands-layer-store.ts';
 import { isPanelUnavailable } from '../../shared/panel-availability.js';
 import { openMeshSetup } from './hands-mesh-setup.js';
+import { handMeshDisplayName } from '../../shared/hand-mesh-name.js';
 import { handsActivity } from './hands-activity.js';
 import { toast, closeToast } from '../../design-system/enhancers/toast.js';
 const key = p => p ? `${p.owner}/${p.id}` : '';
@@ -21,7 +22,7 @@ async function request(method, body, suffix = '') {
  * The card is React's: the editor publishes what it shows into a store and takes edits back through the store's callbacks.
  * `onState` hears every change of what the section offers or shows (the layers tab keeps its picker and cards in step with it).
  */
-export function mountHandsPostprocessing(root, { load = presetId => request('GET', null, presetId ? `?presetId=${encodeURIComponent(presetId)}` : ''), save = body => request('PUT', body), retry = body => request('POST', body, '/retry'), pollMs = 1000, onLayer = () => {}, onActivity = () => {}, serialize = operation => operation(), correction = false, swatchId, title = label => label, jointAxes = false, onState = () => {}, onCollapse = () => {} } = {}) {
+export function mountHandsPostprocessing(root, { load = presetId => request('GET', null, presetId ? `?presetId=${encodeURIComponent(presetId)}` : ''), save = body => request('PUT', body), retry = body => request('POST', body, '/retry'), pollMs = 1000, onLayer = () => {}, onActivity = () => {}, serialize = operation => operation(), correction = false, swatchId, title = correction ? label => label : handMeshDisplayName, jointAxes = false, onState = () => {}, onCollapse = () => {} } = {}) {
   root.hidden = true;
   const toastId = correction ? 'hands-correction' : 'hands-postprocessing';
   const layer = createLayerStore(correction ? 'correction' : 'mesh', swatchId, jointAxes);
@@ -113,7 +114,7 @@ export function mountHandsPostprocessing(root, { load = presetId => request('GET
     if (key !== shownProblem) {
       shownProblem = key;
       if (!problem) closeToast(toastId);
-      else toast({ title: plugin()?.label ?? 'Mesh', message: problem, tone: 'err', id: toastId, actions: [
+      else toast({ title: title(plugin()?.label ?? 'Mesh'), message: problem, tone: 'err', id: toastId, actions: [
         { label: 'Retry', sendsToPanel: true, holdWhile: paused, onClick: retrySave }, ...(conflict ? [{ label: 'Use saved', onClick: discardSaved }] : [])] });
     }
     renderRuntime();
@@ -199,7 +200,7 @@ export function mountHandsPostprocessing(root, { load = presetId => request('GET
     onActivity(shown ? { text: label, tone } : null);
     // Details go to the console's Logs (source Hands) under the plugin's name; the card only shows the badge.
     const logged = state === 'preparing' ? 'Preparing' : state === 'applied' ? 'Running' : state === 'applying' ? 'Starting' : ['failed', 'unsupported'].includes(state) ? text : '';
-    if (p && logged && !cardHidden) handsActivity(logged, { subject: p.label.split(/\s+/)[0], level: state === 'failed' ? 'err' : state === 'unsupported' ? 'warn' : 'info' });
+    if (p && logged && !cardHidden) handsActivity(logged, { subject: correction ? p.label.split(/\s+/)[0] : title(p.label), level: state === 'failed' ? 'err' : state === 'unsupported' ? 'warn' : 'info' });
     draft.runtime = text; root.dataset.meshState = state;
     // Install, not Retry, while a runtime is missing
     draft.deliveryRetry = { hidden: !d || state !== 'failed' || prerequisite, disabled: busy || retrying || pending || !!snapshot?.problem };
@@ -332,7 +333,9 @@ export function mountHandsPostprocessing(root, { load = presetId => request('GET
     catch (error) {
       if (disposed || isPanelUnavailable(error)) return;
       conflict = error.current ? error : null;
-      const saved = conflict?.keys.map(name => name === '$selection' ? `Hand mesh: ${key(error.current.choice?.selected) || 'None'}`
+      const savedKey = key(error.current?.choice?.selected);
+      const savedLayer = plugin(snapshot, savedKey);
+      const saved = conflict?.keys.map(name => name === '$selection' ? `Hand mesh: ${savedLayer ? title(savedLayer.label) : savedKey || 'None'}`
         : `${error.sent.get(name).name}: ${JSON.stringify(valueAt(error.current, error.sent.get(name).id, error.sent.get(name).name))}`).join(', ');
       failure = conflict ? `${error.message} Saved ${saved}. Retry your value or use saved.` : `Couldn't save post-processing. ${error.message}`;
     } finally {
