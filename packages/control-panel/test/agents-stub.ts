@@ -6,7 +6,7 @@ export const STUB = `(() => {
     { id: 'other-ai', label: 'Other AI', group: 'API key', keyPrefix: 'sk-ant-', canImage: false },
     { id: 'example-ai', label: 'Example AI', group: 'API key', keyPrefix: 'sk-', canImage: true },
   ];
-  const model = { storage: { selected: 'cloud-store', options: [{ id: 'cloud-store', label: 'Cloud store', note: 'Encrypted in your Cloud store account' }, { id: 'local', label: 'This PC', note: 'Windows credential store' }],
+  const model = { storage: { selected: window.__unselectedStore ? '' : 'cloud-store', options: [{ id: 'cloud-store', label: 'Cloud store', note: 'Encrypted in your Cloud store account' }, { id: 'local', label: 'This PC', note: 'Windows credential store' }],
     state: 'signed-out', signInLabel: 'Sign in to Cloud store' }, providers: [] };
   const ai = { settings: { enabled: false, provider: '', model: '', maxTokens: 2048, callsPerMinute: 10 }, revision: 1 };
   window.__calls = [];
@@ -16,7 +16,7 @@ export const STUB = `(() => {
   const leaving = () => model.storage.state === 'ready' && model.providers.some(p => p.key.state === 'saved')
     ? { removesKeys: true, message: 'Leaving Cloud store removes your saved keys from its account.' }
     : { removesKeys: false, message: 'Your saved keys stay in the Cloud store account.' };
-  const state = () => ({ version: 1, storage: { ...model.storage, leaving: leaving() }, catalog, providers: model.providers });
+  const state = () => ({ version: 1, storage: { ...model.storage, leaving: leaving() }, catalog, providers: model.providers, relay: { state: model.storage.state === 'ready' ? 'not-set-up' : 'needs-cloudflare', price: 'The Workers paid plan starts at $5 a month.', permissions: false, fields: [] } });
   const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
   const real = window.fetch.bind(window);
   window.fetch = async (...args) => {
@@ -27,10 +27,12 @@ export const STUB = `(() => {
       window.__calls.push({ action, body, url: href });
       // A test may hold the first answer back to look at the page while it loads.
       if (action === 'state' && window.__holdState) await window.__holdState;
+      if (action === 'storage/select') model.storage.selected = body.id;
       if (action === 'storage/sign-in') { model.storage = { ...model.storage, state: 'ready', account: 'owner@example.test', signInLabel: undefined }; }
       if (action === 'provider/add') model.providers.push({ id: body.id, label: catalog.find(c => c.id === body.id).label, enabled: true, key: { state: 'none' }, tokensMonth: 0, models: [], imageModels: [], defaultModel: '', imageModel: '', canImage: catalog.find(c => c.id === body.id).canImage, ready: false });
       if (action === 'provider/remove') model.providers = model.providers.filter(p => p.id !== body.id);
       if (action === 'provider/update' && typeof body.enabled === 'boolean') model.providers.find(p => p.id === body.id).enabled = body.enabled;
+      if (action === 'key/remove') { const provider = model.providers.find(p => p.id === body.id); provider.key = { state: 'none' }; provider.ready = false; }
       if (action === 'key/save') {
         if (!body.key.startsWith('sk-good')) return json({ ...state(), result: { ok: false, problem: 'The provider rejected this key (401).' } });
         const provider = model.providers.find(p => p.id === body.id);
@@ -48,7 +50,7 @@ export const STUB = `(() => {
       if (window.__aiReadRefused && init.method !== 'PUT') return json({ error: "The app's AI settings cannot be read; review config/projects/sample/run-ai.json" }, 409);
       if (window.__aiServicesAway && init.method !== 'PUT') { window.__aiAwayAnswers = (window.__aiAwayAnswers || 0) + 1; return json({ ...ai, providers: [], available: false, reason: 'The Agents plugin is off or unavailable.', servicesAbsent: true }); }
       const offer = window.__aiNoKey ? { providers: [], available: false, reason: 'No AI provider is ready; add a key in Settings > Agents.' }
-        : { providers: [{ id: 'example-ai', label: 'Example AI', models: ['model-a', 'model-b'], defaultModel: 'model-a', imageModel: '', canImage: true }], available: true };
+        : { providers: [{ id: 'example-ai', label: 'Example AI', keyName: 'SHOWROOM_AI', models: ['model-a', 'model-b'], defaultModel: 'model-a', imageModel: '', canImage: true }], available: true };
       return json({ ...ai, ...offer });
     }
     return real(...args);

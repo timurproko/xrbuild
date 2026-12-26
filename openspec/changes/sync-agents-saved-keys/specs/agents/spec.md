@@ -26,7 +26,7 @@ While signed in, Agents SHALL reconcile its tracked keys on settings reads and a
 
 ### Requirement: Saved key actions live in the Agents table
 
-Settings > Agents SHALL show one row per saved key in a table immediately below Add provider, without a separate table heading. Rows SHALL show Name, Provider, Date, Tokens and Status in that order, followed by a three-dot menu using shared panel patterns. Status SHALL use plain text. Key values SHALL NOT appear in the table. Provider settings SHALL remain separate from key actions.
+Settings > Agents SHALL show one row per saved key in a table immediately below Add provider, under a counted Saved keys heading. Rows SHALL show Name, Provider, Date, Tokens and Status in that order, followed by a three-dot menu using shared panel patterns. Status SHALL use plain text. Key values SHALL NOT appear in the table. Provider settings SHALL remain separate from key actions.
 
 #### Scenario: Identify a Cloudflare secret in the panel
 - **WHEN** a Cloudflare key appears in the table
@@ -40,12 +40,12 @@ Settings > Agents SHALL show one row per saved key in a table immediately below 
 #### Scenario: Add or replace a provider key
 - **WHEN** the person opens Add key or Replace
 - **THEN** the dialog shows brief instructions, a plain provider link when available and a masked key field with an eye button labelled Show key or Hide key
-- **AND** the buttons are Cancel and Save, with the key still tested before it is saved
+- **AND** Add key requires a name, Replace keeps the existing name, and Save still tests the key before storing it
 
 #### Scenario: Confirm deletion of a Cloudflare secret
 - **WHEN** the person chooses Delete for a Cloudflare key
-- **THEN** XR Build's dialog names the secret, explains that deletion is permanent and affects AI Gateway, and requires the exact secret name before enabling Delete
-- **AND** the person can copy the secret name or cancel without deleting anything
+- **THEN** XR Build's confirmation dialog names the secret and warns that its AI requests will fail and deletion cannot be undone
+- **AND** the person can use Cancel or Delete without retyping the name
 
 #### Scenario: Delete a key without removing its provider
 - **WHEN** the person confirms Delete in the key menu and the selected store confirms removal
@@ -70,6 +70,14 @@ The standalone Cloudflare callback tab SHALL show the result in a centered XR Bu
 #### Scenario: Authorization is refused or cannot finish
 - **WHEN** Cloudflare sign-in fails or is cancelled
 - **THEN** the card shows an error mark, the corresponding title, and guidance to return to XR Build
+
+### Requirement: The app AI tab identifies the provider key
+
+The app AI tab SHALL show Provider, Provider key, Model and token limits in that order. Provider key SHALL identify the provider's only saved key without allowing a different key to be routed.
+
+#### Scenario: An app has no configured provider
+- **WHEN** no provider is configured for the app
+- **THEN** the tab says Not configured and shows empty values for unavailable provider key and model fields
 
 ## MODIFIED Requirements
 
@@ -99,7 +107,7 @@ Settings > Agents SHALL set up a relay in the person's Cloudflare account only a
 
 ### Requirement: Provisioning and limits are visible settings
 
-Settings > Agents SHALL show every relay setting with its current value and what it does, and SHALL show a table with one row per device, its name, state as plain text, last call, monthly tokens and a three-dot menu for its permitted actions. A published page SHALL always wait for approval. The relay SHALL keep no prompt, answer, key or private key.
+Settings > Agents SHALL show every relay setting with its current value and what it does, and SHALL show a counted Devices table with columns Device, Type, Tokens and Status before a three-dot menu for its permitted actions. Rows SHALL keep the last call detail and show tokens for the current month. A published page SHALL always wait for approval. The relay SHALL keep no prompt, answer, key or private key.
 
 #### Scenario: Revoke
 - **WHEN** a device is revoked
@@ -115,11 +123,13 @@ Settings > Agents SHALL show every relay setting with its current value and what
 
 ### Requirement: The Agents page uses the panel's settings fields
 
-Agents SHALL use the panel's settings sections and fields. Key storage, Providers, each added provider and Packaged apps SHALL have headings. Key storage SHALL put the selector and account on one responsive row. Packaged apps SHALL put the relay status and switch in its header. Other fields SHALL keep the two-column layout and keep hints and errors below their controls. Fields SHALL stay drawn while the page loads.
+Agents SHALL use the panel's settings sections and fields. Key storage, Providers, each added provider and Packaged apps SHALL have headings. Key storage SHALL show a standard-sized picker and a responsive row for the selected store. Packaged apps SHALL put relay status and its switch in its header. Other fields SHALL keep the two-column layout with hints and errors below controls. Fields SHALL stay drawn during refresh.
 
 #### Scenario: Choose where keys are stored
-- **WHEN** the person opens Store keys in
-- **THEN** each store shows its name on one line without its note, and the section's short description is above the selector
+- **WHEN** no store is selected
+- **THEN** only Key storage shows, with a standard-size Select storage provider, Not signed in and a disabled Sign in button
+- **WHEN** the person chooses an account-based store
+- **THEN** its name appears on a row below the picker, with a status pill and a small Sign in button on the right, without repeating the store name in the button
 
 #### Scenario: No provider added
 - **WHEN** no provider has been added
@@ -127,11 +137,11 @@ Agents SHALL use the panel's settings sections and fields. Key storage, Provider
 
 #### Scenario: Signed in
 - **WHEN** the cloud key store is signed in
-- **THEN** the storage row shows a green Signed in pill and a three-dot menu with Sign out, without an account name
+- **THEN** the storage row shows a green Signed in pill and a small Sign out button on the right, without an account name
 
 #### Scenario: Provider switched off
 - **WHEN** an added provider's switch is turned off
-- **THEN** its section keeps its name, its switch and Remove, and shows no chip and no fields
+- **THEN** its section keeps only its name and switch; any saved key stays in the table
 
 #### Scenario: No model chosen
 - **WHEN** a provider has a saved key and no default model
@@ -151,7 +161,7 @@ Agents SHALL use the panel's settings sections and fields. Key storage, Provider
 
 #### Scenario: Page loads
 - **WHEN** the page waits for its first answer
-- **THEN** Store keys in and Add provider are drawn, off, and say Refreshing
+- **THEN** the normal storage dropdown is drawn, disabled, and says Refreshing
 
 #### Scenario: Signed out
 - **WHEN** the cloud store is selected and the person is signed out
@@ -159,7 +169,7 @@ Agents SHALL use the panel's settings sections and fields. Key storage, Provider
 
 #### Scenario: Choose a store for the first time
 - **WHEN** no key store has been chosen
-- **THEN** a short description sits below Key storage, followed by Select storage provider on the left and a Not signed in pill and disabled Sign in action on the right
+- **THEN** only Key storage is shown; the normal-size Select storage provider dropdown has no helper text and keeps its selected option checked once chosen
 
 #### Scenario: An existing relay is unreachable
 - **WHEN** an existing relay does not answer

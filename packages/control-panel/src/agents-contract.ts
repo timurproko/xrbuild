@@ -55,7 +55,7 @@ export interface ProviderState {
   id: string;
   label: string;
   enabled: boolean;
-  key: { state: 'none' | 'saved'; hint?: string; testedAt?: string; problem?: string };
+  key: { state: 'none' | 'saved'; name?: string; createdAt?: string; hint?: string; testedAt?: string; problem?: string };
   tokensMonth: number;
   models: string[];
   defaultModel: string;
@@ -80,7 +80,7 @@ export interface AgentsState { version: 1; storage: KeyStorageState; catalog: Pr
  * POST storage/select {id}        POST storage/sign-in {}       POST storage/sign-out {}   POST storage/update {values}
  * POST provider/add {id, values?} POST provider/remove {id}     POST provider/update {id, enabled?, defaultModel?, imageModel?, values?}
  * POST key/test {id, key?}  - tests the typed key, or the saved one when `key` is absent
- * POST key/save {id, key}   - tests first; saves only when the provider accepts it, otherwise the old key stays
+ * POST key/save {id, key, name?}   - tests first; saves only when the provider accepts it, otherwise the old key stays
  * POST key/remove {id}
  * POST relay/authorize {}  - signs in again to Cloudflare with the extra permissions the relay needs
  * POST relay/setup {consent: true}   POST relay/remove {}   POST relay/settings {values}   POST relay/device {id, action: allow|deny|revoke}
@@ -110,7 +110,7 @@ export interface AiUsage { inputTokens: number; outputTokens: number }
 export interface AiChatResult { text: string; json?: unknown; usage: AiUsage; model: string }
 export interface AiImageCall { provider: string; model?: string; prompt: string; size?: '1024x1024' | '1536x1024' | '1024x1536'; usageApp: string }
 export interface AiImageResult { mime: string; dataBase64: string; usage: AiUsage; model: string }
-export interface AiAvailability { available: boolean; reason?: string; providers: Array<{ id: string; label: string; models: string[]; defaultModel: string; imageModel: string; canImage: boolean }> }
+export interface AiAvailability { available: boolean; reason?: string; providers: Array<{ id: string; label: string; models: string[]; defaultModel: string; imageModel: string; canImage: boolean; keyName?: string }> }
 
 export interface AgentsServiceV1 {
   version: 1;

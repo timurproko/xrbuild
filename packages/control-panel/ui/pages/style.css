@@ -511,5 +511,9 @@ dialog.ask .log { max-height: 200px; }
 .headset-prerequisite { display: grid; gap: var(--ds-space-4); min-width: 0; }
 
 /* ---- Settings > Agents: the page is the settings card's own sections and fields and its key dialog is an ask dialog; only the key input's Show button has rules here. */
+.agents-storage-selection { align-items: center; }
+.agents-storage-status { justify-self: end; justify-content: flex-end; flex-wrap: wrap; }
+.agents-storage-row { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: var(--ds-space-8); border-top: 1px solid var(--ds-border-default); padding-top: var(--ds-space-8); }
+.agents-storage-row h3 { margin: 0; color: var(--ds-text-primary); font-size: var(--ds-font-size-base); font-weight: var(--ds-font-weight-medium); }
 .agents-key-input { display: flex; gap: var(--ds-space-8); align-items: center; }
 .agents-key-input > input { flex: 1 1 auto; min-width: 0; }

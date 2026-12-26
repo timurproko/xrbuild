@@ -46,7 +46,7 @@ async function cloudflareServer(gatewayHits) {
         const [{ name, scopes }] = request.body;
         if (seen.failSecretsFor && name.includes(`_${seen.failSecretsFor}_`)) return unavailable(res, 'secrets store unavailable');
         if ([...seen.secrets.values()].some(secret => secret.name === name)) return json(res, 409, { success: false, errors: [{ message: 'A secret with this name already exists' }] });
-        const secret = { id: `secret${++nextSecret}`, name, scopes, status: 'active' };
+        const secret = { id: `secret${++nextSecret}`, name, scopes, status: 'active', created: '2025-12-03T10:52:00Z' };
         seen.secrets.set(secret.id, secret);
         return found(res, [secret]);
       }
@@ -105,6 +105,7 @@ async function setup(t, endpointOverrides = {}) {
   const service = await createAgents({ workspace, credentials, fetch: fetchImpl, timeoutMs: 5000, endpoints });
   t.after(async () => { await service.close(); await provider.close(); await anthropic.close(); await cloudflare.close(); await fs.rm(workspace, { recursive: true, force: true }); });
   const call = (action, body, method = 'POST') => service.request(action, method, body);
+  await call('storage/select', { id: 'cloudflare' });
   await call('provider/add', { id: 'openai' });
   return { service, call, cloudflare, provider, credentials, gatewayCalls, workspace, fetchImpl, endpoints };
 }
@@ -117,7 +118,7 @@ async function signIn({ call }, code = 'code-1') {
   await fetch(url);
   const redirect = new URL(url.searchParams.get('redirect_uri'));
   redirect.searchParams.set('code', code); redirect.searchParams.set('state', url.searchParams.get('state'));
-  return { url, finish: async () => { await fetch(redirect); for (let i = 0; i < 100; i++) { const now = await call('state', undefined, 'GET'); if (now.storage.state !== 'signing-in' && !now.storage.moving && !/move to Cloudflare once you sign in/.test(now.storage.notice ?? '')) return now; await new Promise(r => setTimeout(r, 20)); } throw new Error('sign-in never finished'); } };
+  return { url, redirect, finish: async () => { await fetch(redirect); for (let i = 0; i < 100; i++) { const now = await call('state', undefined, 'GET'); if (now.storage.state !== 'signing-in' && !now.storage.moving && !/move to Cloudflare once you sign in/.test(now.storage.notice ?? '')) return now; await new Promise(r => setTimeout(r, 20)); } throw new Error('sign-in never finished'); } };
 }
 
 // Intent: sign-in works with no client id typed by anyone. Cloudflare knows XR Build by this id, so the request must carry
@@ -172,7 +173,10 @@ test('a refusal from Cloudflare at sign-in says why', async t => {
   const url = new URL(started.storage.signInUrl);
   const redirect = new URL(url.searchParams.get('redirect_uri'));
   redirect.searchParams.set('error', 'invalid_scope'); redirect.searchParams.set('error_description', "The OAuth 2.0 Client is not allowed to request scope 'x'."); redirect.searchParams.set('state', url.searchParams.get('state'));
-  await fetch(redirect);
+  const result = await fetch(redirect);
+  const page = await result.text();
+  assert.match(page, /<h1>Sign-in failed<\/h1>/);
+  assert.doesNotMatch(page, /invalid_scope|not allowed to request scope/);
   const now = await context.call('state', undefined, 'GET');
   assert.equal(now.storage.state, 'signed-out');
   assert.match(now.storage.problem, /did not complete the sign-in: The OAuth 2\.0 Client is not allowed to request scope 'x'\./);
@@ -592,4 +596,50 @@ test('a move interrupted by a restart resumes at load, and a stopped move does n
   assert.equal(shown.storage.moving, undefined);
   assert.equal(context.credentials.map.has('xr-build/agents/key/anthropic'), false);
   assert.equal(secretPosts(context, 'openai').length, 1);
+});
+
+// Intent: the approved sign-in result reflects the completed exchange, not just receipt of a code.
+test('the standalone callback distinguishes completed, rejected and cancelled sign-in', async t => {
+  const context = await setup(t);
+  const rejected = await signIn(context, 'expired-code');
+  context.cloudflare.seen.challenge = rejected.url.searchParams.get('code_challenge');
+  const failure = await fetch(rejected.redirect);
+  assert.match(await failure.text(), /<h1>Sign-in failed<\/h1>/);
+  assert.equal((await context.call('state', undefined, 'GET')).storage.state, 'signed-out');
+
+  const declined = await signIn(context);
+  declined.redirect.searchParams.delete('code');
+  declined.redirect.searchParams.set('error', 'access_denied');
+  const cancelled = await fetch(declined.redirect);
+  assert.match(await cancelled.text(), /<h1>Sign-in cancelled<\/h1>/);
+  assert.equal((await context.call('state', undefined, 'GET')).storage.state, 'signed-out');
+
+  const accepted = await signIn(context);
+  context.cloudflare.seen.challenge = accepted.url.searchParams.get('code_challenge');
+  const success = await fetch(accepted.redirect);
+  assert.equal(success.headers.get('cache-control'), 'no-store');
+  assert.match(await success.text(), /<h1>Signed in<\/h1>[\s\S]*You can close this tab and return to XR Build/);
+  assert.equal((await context.call('state', undefined, 'GET')).storage.state, 'ready');
+});
+
+// Intent: Saved keys shows Cloudflare's name and creation date, including after replacement.
+test('Cloudflare lists the exact secret name and creation date without exposing the key', async t => {
+  const context = await setup(t);
+  const { call, cloudflare } = context;
+  const { url, finish } = await signIn(context);
+  cloudflare.seen.challenge = url.searchParams.get('code_challenge');
+  await finish();
+  const saved = await call('key/save', { id: 'openai', key: GOOD_KEY, name: 'SHOWROOM_AI' });
+  assert.equal([...cloudflare.seen.secrets.values()][0].name, 'SHOWROOM_AI');
+  assert.equal(saved.providers[0].key.name, 'SHOWROOM_AI');
+  assert.equal(saved.providers[0].key.createdAt, '2025-12-03T10:52:00Z');
+  const record = [...cloudflare.seen.secrets.values()][0];
+  record.name = 'SHOWROOM_RELEASE';
+  const refreshed = await call('state', undefined, 'GET');
+  assert.equal(refreshed.providers[0].key.name, 'SHOWROOM_RELEASE');
+  await call('key/save', { id: 'openai', key: OTHER_KEY });
+  assert.equal(cloudflare.seen.secrets.size, 1);
+  assert.equal([...cloudflare.seen.secrets.values()][0].name, 'SHOWROOM_RELEASE');
+  assert.equal((await context.service.agents.availability()).providers[0].keyName, 'SHOWROOM_RELEASE');
+  assert.doesNotMatch(JSON.stringify(refreshed), new RegExp(GOOD_KEY));
 });

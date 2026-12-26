@@ -31,6 +31,26 @@ function defaultListen(port, handler) {
   });
 }
 
+const SIGN_IN_RESULTS = {
+  ok: ['Signed in', 'You can close this tab and return to XR Build.'],
+  failed: ['Sign-in failed', 'You can close this tab and try again in XR Build.'],
+  cancelled: ['Sign-in cancelled', 'You can close this tab and return to XR Build.'],
+};
+
+function signInPage(res, result, status = 200) {
+  const [title, next] = SIGN_IN_RESULTS[result];
+  const mark = result === 'ok' ? '<path d="m7 12 3 3 7-7"/>' : '<path d="m8 8 8 8m0-8-8 8"/>';
+  res.writeHead(status, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'referrer-policy': 'no-referrer' }).end(`<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${title} · XR Build</title>
+<style>
+:root { color-scheme: dark; font-family: system-ui, sans-serif; color: #eef0f5; background: #0e1219 }
+body { margin: 0; min-height: 100vh; display: grid; place-items: center; padding: 1.5rem; box-sizing: border-box }
+main { width: min(100%, 28rem); box-sizing: border-box; text-align: center; border: 1px solid #2d3747; border-radius: 1rem; background: #171d28; padding: 2rem }
+svg { display: block; margin: 0 auto 1rem; padding: .6rem; border-radius: 50%; color: #f08787; background: #462831 }
+[data-ok] svg { color: #78e1ab; background: #203d34 } h1 { font-size: 1.25rem; margin: 0 } p { color: #b7bfcc; margin: .6rem 0 0 }
+</style></head><body><main${result === 'ok' ? ' data-ok' : ''}><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${mark}</svg><h1>${title}</h1><p>${next}</p></main></body></html>`);
+}
+
 /**
  * `persist`: { read(): object, write(object) } for the non-secret facts (account, gateway, secret ids).
  * `endpoints`: addresses, callback port and client id, a test seam the person cannot set.
@@ -41,18 +61,20 @@ export function cloudflareStore({ credentials, fetch: fetchImpl, persist, endpoi
   const setting = key => String(overrides[key] ?? CLOUDFLARE_DEFAULTS[key] ?? '').trim();
   const secretsToHide = () => [access?.token];
 
-  async function endpoints() {
+  async function endpoints(signal) {
     const issuer = setting('issuer').replace(/\/+$/, '');
-    const discovered = await send(fetchImpl, `${issuer}/.well-known/openid-configuration`, {}).then(r => r.ok ? r.json() : null, () => null);
+    const discovered = await send(fetchImpl, `${issuer}/.well-known/openid-configuration`, { signal }).then(r => r.ok ? r.json() : null, () => null);
     return { authorize: discovered?.authorization_endpoint ?? `${issuer}/oauth2/auth`, token: discovered?.token_endpoint ?? `${issuer}/oauth2/token` };
   }
 
-  async function tokenRequest(form) {
-    const { token } = await endpoints();
-    const response = await send(fetchImpl, token, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ client_id: setting('clientId'), ...form }) });
+  async function tokenRequest(form, signal) {
+    const { token } = await endpoints(signal);
+    signal?.throwIfAborted();
+    const response = await send(fetchImpl, token, { method: 'POST', signal, headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ client_id: setting('clientId'), ...form }) });
     if (!response.ok) throw await failure(response);
     const json = await response.json().catch(() => null);
     if (!json?.access_token) throw new CallError('Cloudflare did not return an access token.', 502);
+    signal?.throwIfAborted();
     access = { token: json.access_token, expires: now() + Math.max(30, (json.expires_in ?? 3600) - 60) * 1000 };
     if (json.refresh_token) { await credentials.set(REFRESH_TARGET, json.refresh_token); refreshToken = json.refresh_token; }
     return json;
@@ -86,29 +108,31 @@ export function cloudflareStore({ credentials, fetch: fetchImpl, persist, endpoi
     return json?.result;
   }
 
-  async function provision() {
+  async function provision(signal) {
     const facts = persist.read();
     let { accountId, accountName, gatewayId, secretsStoreId } = facts;
     if (!accountId) {
-      const accounts = await api('GET', '/accounts');
+      const accounts = await api('GET', '/accounts', undefined, signal);
       if (!accounts?.length) throw new CallError('This Cloudflare sign-in has no account.', 409);
       ({ id: accountId, name: accountName } = accounts[0]);
     }
     if (!secretsStoreId) {
-      const stores = await api('GET', `/accounts/${accountId}/secrets_store/stores`);
-      secretsStoreId = stores?.[0]?.id ?? (await api('POST', `/accounts/${accountId}/secrets_store/stores`, { name: 'default_secrets_store' })).id;
+      const stores = await api('GET', `/accounts/${accountId}/secrets_store/stores`, undefined, signal);
+      secretsStoreId = stores?.[0]?.id ?? (await api('POST', `/accounts/${accountId}/secrets_store/stores`, { name: 'default_secrets_store' }, signal)).id;
     }
     if (!gatewayId) {
       gatewayId = `agents-${crypto.randomBytes(3).toString('hex')}`;
-      await api('POST', `/accounts/${accountId}/ai-gateway/gateways`, { id: gatewayId, store_id: secretsStoreId, authentication: true, collect_logs: false, cache_ttl: 0, cache_invalidate_on_update: false, rate_limiting_interval: 0, rate_limiting_limit: 0, rate_limiting_technique: 'fixed' });
+      await api('POST', `/accounts/${accountId}/ai-gateway/gateways`, { id: gatewayId, store_id: secretsStoreId, authentication: true, collect_logs: false, cache_ttl: 0, cache_invalidate_on_update: false, rate_limiting_interval: 0, rate_limiting_limit: 0, rate_limiting_technique: 'fixed' }, signal);
     }
     await persist.write({ ...facts, accountId, accountName, gatewayId, secretsStoreId });
   }
 
-  async function finishSignIn(code, verifier, redirectUri, relayScopes) {
-    await tokenRequest({ grant_type: 'authorization_code', code, redirect_uri: redirectUri, code_verifier: verifier });
-    await provision();
+  async function finishSignIn(code, verifier, redirectUri, relayScopes, signal) {
+    await tokenRequest({ grant_type: 'authorization_code', code, redirect_uri: redirectUri, code_verifier: verifier }, signal);
+    await provision(signal);
+    signal.throwIfAborted();
     await persist.write({ ...persist.read(), relayScopes });
+    signal.throwIfAborted();
     signedIn = true; problem = '';
   }
 
@@ -133,13 +157,16 @@ export function cloudflareStore({ credentials, fetch: fetchImpl, persist, endpoi
     if (!known) return;
     const { secrets, configs } = pathsFor(facts);
     // Only a resource lookup's 404 can remove its local reference. Other failures leave it available for repair or removal.
-    const confirmedMissing = (collection, id) => id
-      ? api('GET', `${collection}/${id}`, undefined, AbortSignal.timeout(5000)).then(() => false, error => error.status === 404)
-      : false;
-    const [secretGone, configGone] = await Promise.all([confirmedMissing(secrets, known.secretId), confirmedMissing(configs, known.configId)]);
+    const inspect = (collection, id) => id
+      ? api('GET', `${collection}/${id}`, undefined, AbortSignal.timeout(5000)).then(metadata => ({ metadata }), error => ({ gone: error.status === 404 }))
+      : {};
+    const [secret, config] = await Promise.all([inspect(secrets, known.secretId), inspect(configs, known.configId)]);
     if (persist.read().secrets?.[providerId] !== known) return persist.read().secrets?.[providerId];
-    if (secretGone || configGone) {
-      await remember(providerId, { ...known, secretId: secretGone ? null : known.secretId, configId: configGone ? null : known.configId });
+    const name = typeof secret.metadata?.name === 'string' ? secret.metadata.name : known.name;
+    const createdAt = typeof secret.metadata?.created === 'string' ? secret.metadata.created : known.createdAt;
+    if (secret.gone || config.gone || name !== known.name || createdAt !== known.createdAt) {
+      await remember(providerId, { ...known, name, createdAt: secret.gone ? undefined : createdAt,
+        secretId: secret.gone ? null : known.secretId, configId: config.gone ? null : known.configId });
     }
     return persist.read().secrets?.[providerId];
   }
@@ -164,30 +191,39 @@ export function cloudflareStore({ credentials, fetch: fetchImpl, persist, endpoi
       const verifier = b64url(crypto.randomBytes(48)), state = b64url(crypto.randomBytes(16));
       const challenge = b64url(crypto.createHash('sha256').update(verifier).digest());
       const { authorize } = await endpoints();
-      let redirectUri = '', done = false, timer;
+      const controller = new AbortController();
+      let redirectUri = '', done = false, timer, exchange;
       const end = () => { done = true; clearTimeout(timer); server?.close(); pending = null; };
+      const cancel = () => { controller.abort(); end(); return exchange; };
       const server = await listen(setting('callbackPort'), (req, res) => {
         const url = new URL(req.url, 'http://127.0.0.1');
         if (url.pathname !== '/callback') { res.writeHead(404).end(); return; }
-        const reply = text => { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }).end(`<!doctype html><title>Cloudflare</title><p>${text}</p>`); };
-        if (done || url.searchParams.get('state') !== state) { res.writeHead(400).end(); return; }
+        if (done || exchange || url.searchParams.get('state') !== state) { signInPage(res, 'failed', 400); return; }
         const code = url.searchParams.get('code');
-        if (!code) { const error = url.searchParams.get('error'); problem = error === 'access_denied' ? 'Cloudflare sign-in was cancelled.' : `Cloudflare did not complete the sign-in${error ? `: ${url.searchParams.get('error_description') ?? error}` : '.'}`.slice(0, 240); reply('Sign-in did not finish. You can close this tab.'); end(); return; }
-        reply('Signed in. You can close this tab and return to XR Build.');
-        finishSignIn(code, verifier, redirectUri, relayScopes).then(() => true, error => { problem = `Cloudflare sign-in failed: ${redact(error.message, secretsToHide())}`.slice(0, 240); return false; })
-          // The sign-in is over (state is `ready`) before the hook runs, because the hook uses the store.
-          .then(async ok => { end(); if (ok) await onSignedIn(); });
+        if (!code) {
+          const error = url.searchParams.get('error');
+          problem = error === 'access_denied' ? 'Cloudflare sign-in was cancelled.' : `Cloudflare did not complete the sign-in${error ? `: ${url.searchParams.get('error_description') ?? error}` : '.'}`.slice(0, 240);
+          end(); signInPage(res, error === 'access_denied' ? 'cancelled' : 'failed'); return;
+        }
+        exchange = finishSignIn(code, verifier, redirectUri, relayScopes, controller.signal).then(() => {
+          end(); signInPage(res, 'ok');
+          // Moving keys must happen after the browser can see the finished sign-in and the store reports ready.
+          void onSignedIn();
+        }, error => {
+          if (!controller.signal.aborted) { problem = `Cloudflare sign-in failed: ${redact(error.message, secretsToHide())}`.slice(0, 240); end(); }
+          signInPage(res, 'failed');
+        });
       });
       redirectUri = `http://127.0.0.1:${server.port}/callback`;
       const url = new URL(authorize);
       for (const [key, value] of Object.entries({ response_type: 'code', client_id: setting('clientId'), redirect_uri: redirectUri, scope: relayScopes ? `${setting('scope')} ${setting('relayScope')}` : setting('scope'), state, code_challenge: challenge, code_challenge_method: 'S256' })) url.searchParams.set(key, value);
       problem = '';
-      timer = setTimeout(() => { if (!done) { problem = 'Cloudflare sign-in timed out.'; end(); } }, timeoutMs);
+      timer = setTimeout(() => { if (!done) { problem = 'Cloudflare sign-in timed out.'; void cancel(); } }, timeoutMs);
       timer.unref?.();
-      pending = { url: url.href, close: end };
+      pending = { url: url.href, close: cancel };
     },
     async signOut() {
-      pending?.close();
+      await pending?.close();
       await credentials.delete(REFRESH_TARGET);
       access = null; refreshToken = null; signedIn = false; problem = '';
       // Keys, secrets, provider configs and the gateway stay recorded and in the account: signing in again uses them.
@@ -202,10 +238,15 @@ export function cloudflareStore({ credentials, fetch: fetchImpl, persist, endpoi
     holdsConfig: providerId => usable(persist.read().secrets?.[providerId]),
     holdsKeys: () => Object.keys(persist.read().secrets ?? {}).length > 0,
     reconcileKey,
+    keyMetadata(providerId) {
+      const record = persist.read().secrets?.[providerId];
+      return usable(record) ? { name: record.name, createdAt: record.createdAt } : null;
+    },
 
-    async saveKey(providerId, key, _entry, adapter) {
+    async saveKey(providerId, key, _entry, adapter, requestedName) {
       const known = await reconcileKey(providerId), facts = ready();
-      const { secrets, configs } = pathsFor(facts), name = `${facts.gatewayId}_${adapter.gatewaySlug}_${ALIAS}`;
+      const { secrets, configs } = pathsFor(facts);
+      let name = known?.name ?? requestedName ?? `${facts.gatewayId}_${adapter.gatewaySlug}_${ALIAS}`, createdAt = known?.createdAt;
       let secretId = known?.secretId, configId = known?.configId;
       if (secretId) {
         try { await api('PATCH', `${secrets}/${secretId}`, { value: key, scopes: ['ai_gateway'] }); }
@@ -222,15 +263,18 @@ export function cloudflareStore({ credentials, fetch: fetchImpl, persist, endpoi
           configId = null;
           await remember(providerId, { secretId, configId, name });
         }
-        secretId = (await api('POST', secrets, [{ name, value: key, scopes: ['ai_gateway'], comment: 'XR Build' }]))?.[0]?.id;
+        name = requestedName ?? name;
+        const made = (await api('POST', secrets, [{ name, value: key, scopes: ['ai_gateway'], comment: 'XR Build' }]))?.[0];
+        secretId = made?.id;
+        name = made?.name ?? name; createdAt = made?.created;
         if (!secretId) throw new CallError('Cloudflare did not confirm the saved key.', 502);
         // Recorded before the gateway call, so a failure there never leaves a secret nobody can find to remove.
-        await remember(providerId, { secretId, configId: null, name });
+        await remember(providerId, { secretId, configId: null, name, createdAt });
       }
       if (!configId) {
         configId = (await api('POST', configs, { provider_slug: adapter.gatewaySlug, alias: ALIAS, secret_id: secretId, default_config: true }))?.id;
         if (!configId) throw new CallError('Cloudflare did not confirm the provider configuration.', 502);
-        await remember(providerId, { secretId, configId, name });
+        await remember(providerId, { secretId, configId, name, createdAt });
       }
     },
     /** The record is kept until the account confirms each delete, so a failure never orphans a secret nobody can find; a 404 means it is already gone. */

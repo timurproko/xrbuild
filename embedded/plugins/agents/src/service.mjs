@@ -11,7 +11,7 @@ import { thisPcStore } from './stores/this-pc.mjs';
 
 export class Refusal extends Error { constructor(message, status = 400) { super(message); this.name = 'Refusal'; this.status = status; } }
 
-const EMPTY = () => ({ version: 1, storage: { selected: 'cloudflare', values: {}, cloudflare: {} }, providers: [], usage: {} });
+const EMPTY = () => ({ version: 1, storage: { selected: '', values: {}, cloudflare: {} }, providers: [], usage: {} });
 const MAX_TOKENS = 32768;
 const cloudflareNote = 'Keys go into your Cloudflare account\'s Secrets Store, where nobody can read them back. Apps call through your AI Gateway.';
 
@@ -69,24 +69,33 @@ export async function createAgents({ workspace, pluginId = 'agents', credentials
   const tokens = id => data.usage[month()]?.providers?.[id] ?? 0;
 
   function storageState() {
+    const options = stores.map(({ id, label, note }) => ({ id, label, note }));
+    if (!data.storage.selected) return { selected: '', options, state: 'signed-out' };
     const store = selectedStore(), view = store.describe(), keys = (store.fields ?? []).map(field => field.key);
     const leaving = leavingView();
-    return { selected: store.id, options: stores.map(({ id, label, note }) => ({ id, label, note })), ...view, ...(data.storage.notice ? { notice: data.storage.notice } : {}), ...(leaving ? { leaving } : {}), ...(data.storage.moveFromThisPc && view.state === 'ready' && moves > 0 ? { moving: true } : {}),
+    return { selected: store.id, options, ...view, ...(data.storage.notice ? { notice: data.storage.notice } : {}), ...(leaving ? { leaving } : {}), ...(data.storage.moveFromThisPc && view.state === 'ready' && moves > 0 ? { moving: true } : {}),
       ...(store.fields?.length ? { fields: store.fields, values: Object.fromEntries(keys.map(key => [key, data.storage.values[key] ?? ''])) } : {}) };
   }
   const usesCloudKey = () => selectedStore() === cloudflare && !data.storage.moveFromThisPc;
-  const keyOf = entry => usesCloudKey() && !cloudflare.holdsConfig(entry.id) ? { state: 'none' } : entry.key;
+  const keyOf = entry => {
+    if (!usesCloudKey()) return entry.key;
+    const cloud = cloudflare.keyMetadata(entry.id);
+    if (!cloud) return { state: 'none' };
+    const { testedAt, problem } = entry.key;
+    return { state: 'saved', testedAt, problem, ...cloud };
+  };
   function providerState(entry) {
     const adapter = adapterOf(entry.id), view = storeFor().describe(), key = keyOf(entry);
     const saved = key.state === 'saved';
     return { id: entry.id, label: adapter.label, enabled: entry.enabled,
-      key: { state: key.state, ...(saved && adapter.keyPrefix ? { hint: `${adapter.keyPrefix}…` } : {}), ...(key.testedAt ? { testedAt: key.testedAt } : {}), ...(key.problem ? { problem: key.problem } : {}) },
+      key: { state: key.state, ...(key.name ? { name: key.name } : {}), ...(key.createdAt ? { createdAt: key.createdAt } : {}), ...(saved && adapter.keyPrefix ? { hint: `${adapter.keyPrefix}…` } : {}), ...(key.testedAt ? { testedAt: key.testedAt } : {}), ...(key.problem ? { problem: key.problem } : {}) },
       tokensMonth: tokens(entry.id), models: entry.models, defaultModel: entry.defaultModel, imageModel: entry.imageModel || adapter.defaultImageModel, canImage: adapter.canImage,
       imageModels: adapter.imageModels(entry.models), ready: entry.enabled && saved && view.state === 'ready' && !data.storage.moveFromThisPc };
   }
   const state = () => ({ version: 1, storage: storageState(), catalog: providerCatalog(), providers: data.providers.map(providerState), relay: relay.describe() });
 
-  const requireStoreReady = adapter => {
+  const requireStoreReady = () => {
+    if (!data.storage.selected) throw new Refusal('Select a key storage provider first.', 409);
     const view = storeFor().describe();
     if (view.state !== 'ready') throw new Refusal(view.state === 'signed-out' || view.state === 'signing-in' ? 'Sign in to Cloudflare first.' : view.problem || 'The key store is not ready.', 409);
   };
@@ -226,7 +235,7 @@ export async function createAgents({ workspace, pluginId = 'agents', credentials
       moves++; try { await moveKeys(); } finally { moves--; }
     },
     'storage/sign-in': async () => {
-      if (!cloudflare || selectedStore() !== cloudflare) throw new Refusal('This key storage has no sign-in.', 409);
+      if (!cloudflare || data.storage.selected !== 'cloudflare') throw new Refusal('This key storage has no sign-in.', 409);
       try { await cloudflare.signIn(); } catch (error) { if (error instanceof CallError) throw new Refusal(error.message, error.status === 502 ? 502 : 409); throw error; }
     },
     // Signing out (or cancelling a sign-in) only stops using the keys: they stay in the account for the next sign-in.
@@ -252,6 +261,7 @@ export async function createAgents({ workspace, pluginId = 'agents', credentials
     }),
     'relay/device': async ({ id, action }) => relayCall(() => relay.device({ id, action })),
     'provider/add': async ({ id }) => {
+      if (!data.storage.selected) throw new Refusal('Select a key storage provider first.', 409);
       const adapter = adapterOf(id);
       if (entryOf(id)) throw new Refusal(`${adapter.label} is already added.`, 409);
       data.providers.push({ id, enabled: true, defaultModel: '', imageModel: '', models: [], values: {}, key: { state: 'none' } });
@@ -278,21 +288,24 @@ export async function createAgents({ workspace, pluginId = 'agents', credentials
       if (key !== undefined) return { result: await testDirect(entry, key.trim()) };
       const result = await testSaved(entry);
       if (keyOf(entry).state === 'none') return { result };
-      entry.key = result.ok ? { state: 'saved', testedAt: new Date(now()).toISOString() } : { state: 'saved', ...(entry.key.testedAt ? { testedAt: entry.key.testedAt } : {}), problem: result.problem };
+      entry.key = { ...entry.key, state: 'saved', ...(result.ok ? { testedAt: new Date(now()).toISOString(), problem: undefined } : { problem: result.problem }) };
       if (result.ok) acceptModels(entry, result.models);
       await save();
       return { result };
     },
-    'key/save': async ({ id, key }) => {
+    'key/save': async ({ id, key, name }) => {
       const entry = entryOf(id); if (!entry) throw new Refusal('That provider is not added.', 404);
       if (typeof key !== 'string' || !key.trim() || key.length > 4096) throw new Refusal('Enter a key.');
       const adapter = adapterOf(id), secret = key.trim();
-      requireStoreReady(adapter);
+      requireStoreReady();
+      if (name !== undefined && (typeof name !== 'string' || !name.trim() || name.trim().length > 100)) throw new Refusal('Enter a key name of up to 100 characters.');
+      const previous = keyOf(entry), keyName = (previous.state === 'saved' ? previous.name : name?.trim()) || entry.key.name;
       // The provider must accept the key before anything is written, so a failed Replace leaves the old key in place.
       const result = await testDirect(entry, secret);
       if (!result.ok) return { result };
-      await storeFor().saveKey(id, secret, entry, adapter);
-      entry.key = { state: 'saved', testedAt: new Date(now()).toISOString() };
+      await storeFor().saveKey(id, secret, entry, adapter, keyName);
+      const testedAt = new Date(now()).toISOString();
+      entry.key = { state: 'saved', testedAt, ...(keyName ? { name: keyName } : {}), ...(storeFor() === thisPc ? { createdAt: previous.createdAt ?? testedAt } : {}) };
       acceptModels(entry, result.models);
       await save();
       return { result };
@@ -347,7 +360,7 @@ export async function createAgents({ workspace, pluginId = 'agents', credentials
     version: 1,
     async availability() {
       const providers = data.providers.map(providerState).filter(entry => entry.ready)
-        .map(({ id, label, models, defaultModel, imageModel, canImage }) => ({ id, label, models, defaultModel, imageModel, canImage }));
+        .map(({ id, label, key, models, defaultModel, imageModel, canImage }) => ({ id, label, models, defaultModel, imageModel, canImage, keyName: key.name || `${label} key` }));
       return providers.length ? { available: true, providers } : { available: false, reason: 'No AI provider is ready; add a key in Settings > Agents.', providers };
     },
     async chat(call, { signal, onText }) {

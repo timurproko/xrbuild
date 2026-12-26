@@ -586,7 +586,7 @@ test('Modals pages open each of the panel\'s dialogs with the code the app runs,
       await openFixture('dialogs',`state=${state}`,navigate,f.url);
       assert.deepEqual(await evaluate(`[document.querySelector('[data-ds-rebuild-dialog]').open,document.querySelector('[data-ds-rebuild-title]').textContent,document.querySelector('[data-ds-rebuild-status]').dataset.state]`),[true,title,icon],state);
     }
-    for(const [state,dialog,title] of [['extension','.ask','Stop the running app?'],['session-closed','.ds-progress-dialog','Session closed'],['agents-key','[data-agents-key-dialog]','Add OpenAI key'],['agents-key-replace','[data-agents-key-dialog]','Replace OpenAI key'],['preset-save','.ds-preset-save','Save preset'],['widget-items','.debug-widget-items-dialog','Hands widget']] as const){
+    for(const [state,dialog,title] of [['extension','.ask','Stop the running app?'],['session-closed','.ds-progress-dialog','Session closed'],['agents-key','[data-agents-key-dialog]','Add OpenAI key'],['agents-key-replace','[data-agents-key-dialog]','Replace “SHOWROOM_AI”'],['preset-save','.ds-preset-save','Save preset'],['widget-items','.debug-widget-items-dialog','Hands widget']] as const){
       await openFixture('dialogs',`state=${state}`,navigate,f.url);
       await until(evaluate,`!!document.querySelector('dialog[open]${dialog}')`);
       assert.deepEqual(await evaluate(`[...document.querySelectorAll('dialog[open]')].map(d=>d.querySelector('h2,h3')?.textContent)`),[title],state);

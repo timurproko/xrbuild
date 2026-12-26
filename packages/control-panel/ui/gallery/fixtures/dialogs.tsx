@@ -68,10 +68,10 @@ function iconStudio() {
 function agentsKey(replace: boolean) {
   const host = document.createElement('div');
   document.body.append(host);
-  const provider = { id: 'openai', label: 'OpenAI', enabled: true, key: { state: replace ? 'saved' : 'none' }, tokensMonth: 0, models: [], defaultModel: '', imageModel: '', imageModels: [], canImage: true, ready: replace } as const;
-  const catalog = { id: 'openai', label: 'OpenAI', group: 'API key', keyUrl: 'platform.openai.com/api-keys', keyPrefix: 'sk-', canImage: true } as const;
+  const provider = { id: 'openai', label: 'OpenAI', enabled: true, key: { state: replace ? 'saved' : 'none', name: replace ? 'SHOWROOM_AI' : undefined }, tokensMonth: 0, models: [], defaultModel: '', imageModel: '', imageModels: [], canImage: true, ready: replace } as const;
+  const catalog = { id: 'openai', label: 'OpenAI', group: 'API key', keyUrl: 'https://platform.openai.com/api-keys', keyPrefix: 'sk-', canImage: true } as const;
   createRoot(host).render(<KeyDialog provider={{ ...provider, key: { ...provider.key }, models: [], imageModels: [] }} catalog={catalog} replace={replace}
-    storage="Windows Credential Manager" submit={async () => ({ ok: true })} onClose={() => {}} />);
+    submit={async () => ({ ok: true })} onClose={() => {}} />);
 }
 
 try {
