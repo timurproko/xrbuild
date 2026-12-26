@@ -70,6 +70,7 @@ import { handTimeline } from './hand-timeline.ts';
 import { disposeObject } from './dispose-object.ts';
 import { ComponentPointer } from './component-pointer.ts';
 export type { ComponentPointerEvent, ComponentPointerHandlers, ComponentPointerType, ComponentPointerOptions } from './component-pointer.ts';
+import { immersivePreview } from './immersive-preview.ts';
 import { detectXrMode, eyesInPanel, headOf, rigMatrix, virtualDisplay, VirtualPanel, wantsAutoEnter, XrControllers, XrHands, type XrControllerState, type XrFrameLike, type XrHandRayState, type XrMode, type XrOptions, type XrSessionLike, type XrSystemLike } from './webxr.ts';
 import { ControllerActions, type ControllerActionListener, type ControllerFrame } from './controller-actions.ts';
 import type { ControllerMapping } from './controller-mapping.ts';
@@ -388,6 +389,7 @@ export class Runtime {
   private readonly xrCamera = new THREE.PerspectiveCamera();
   private xrButton: HTMLButtonElement | null = null;
   private xrFrames = 0;
+  private immersiveRun: ReturnType<typeof immersivePreview> = null;
   private _controllerSchema: BakedControllerSchema | null = null;
 
   constructor(renderer: THREE.WebGLRenderer, options: RuntimeOptions = {}) {
@@ -713,14 +715,20 @@ export class Runtime {
     if (!xr || !this.xrMode || this.presenting) return;
     let session: XrSessionLike;
     try { session = await xr.requestSession(this.xrMode, { optionalFeatures: this.xrInputs.hands ? ['hand-tracking'] : [] }); }
-    catch (error) { this.showHandProblem(`Hand provider failed: ${(error as Error).message}`); throw error; }
+    catch (error) { this.immersiveRun?.report('rejected'); this.showHandProblem(`Hand provider failed: ${(error as Error).message}`); throw error; }
     if (this.disposed) { await session.end(); return; }
     this.handProblemNotice?.remove(); this.handProblemNotice = null;
     this.renderer.xr.enabled = true;
     this.renderer.xr.setReferenceSpaceType('local');
     this.xrPanel.reset();
-    await this.renderer.xr.setSession(session as unknown as XRSession);
+    try { await this.renderer.xr.setSession(session as unknown as XRSession); }
+    catch (error) {
+      this.immersiveRun?.report('renderer');
+      this.renderer.xr.enabled = false;
+      try { await session.end(); } finally { throw error; }
+    }
     if (this.disposed) { await session.end(); this.renderer.xr.enabled = false; return; }
+    this.immersiveRun?.report('session');
     // After the renderer's own end handler, so the page is no longer presenting when the view is reported.
     session.addEventListener('end', () => this.xrEnded());
     if (this.xrInputs.controllers) this.xrControllers.attach(session);
@@ -785,14 +793,17 @@ export class Runtime {
   }
 
   private async detectXr(): Promise<void> {
+    this.immersiveRun = immersivePreview();
     const xr = navigatorXr();
     this.xrMode = await detectXrMode(xr, this.xrOptions.mode);
     if (this.disposed) return;
-    if (!this.xrMode) { this.showHandProblem('Hand unavailable: WebXR is not supported in this browser.'); return; }
+    if (!this.xrMode) { this.immersiveRun?.report('unsupported'); this.showHandProblem('Hand unavailable: WebXR is not supported in this browser.'); return; }
+    const enter = () => void this.enterXR().catch((e) => console.warn('[runtime] could not start the headset session:', e));
+    // The local launcher supplies activation through its dedicated entry; a second page-load request would race it.
+    if (this.immersiveRun) { this.immersiveRun.entry(enter); return; }
     if (this.xrOptions.button !== false && typeof document !== 'undefined') this.addXrButton();
     // An installed immersive app starts without a page to tap: its launch is the gesture. A browser that
     // navigated here from a session grants the next one too ('sessiongranted').
-    const enter = () => void this.enterXR().catch((e) => console.warn('[runtime] could not start the headset session:', e));
     xr?.addEventListener?.('sessiongranted', enter);
     const search = (globalThis as { location?: { search?: string } }).location?.search ?? '';
     if (this.xrOptions.autoEnter ?? wantsAutoEnter(search)) enter();
@@ -1166,7 +1177,7 @@ export class Runtime {
     const now = performance.now();
     const xr = this.presenting;
     const e = this.channel?.eyes;
-    if (xr) this.readXr(now);
+    const trackedXrFrame = xr && this.readXr(now);
     // Headset joints and eyes are already predicted to the frame's display time by the headset.
     const leadMs = xr ? 0 : this.displayLead.ms;
     if (!xr && e) {
@@ -1259,7 +1270,11 @@ export class Runtime {
     try {
       if (xr) this.drawXr(scene, camera);
       else this.view.render(scene, camera, this.currentEyes, drawForeground);
+    } catch (error) {
+      this.immersiveRun?.report('renderer');
+      throw error;
     } finally { restoreUi?.(); endHandCompile?.(); }
+    if (trackedXrFrame) this.immersiveRun?.frame();
     const drawEnd = performance.now();
     this.renderMs = drawEnd - t0;
     if (!xr && this.channel) this.displayLead.drawn(now, drawEnd);
@@ -1483,21 +1498,22 @@ export class Runtime {
   }
 
   /** Headset frame: anchors the virtual panel, then reads the eyes and hands in its frame. */
-  private readXr(now: number): void {
+  private readXr(now: number): boolean {
     this.xrFrames++;
     const frame = this.renderer.xr.getFrame() as unknown as XrFrameLike | null;
     const space = this.renderer.xr.getReferenceSpace();
-    if (!frame || !space) return;
+    if (!frame || !space) return false;
     const pose = frame.getViewerPose(space);
     if (pose && !this.xrPanel.anchored) {
       const head = headOf(pose);
       this.xrPanel.anchor(head.position, head.quaternion);
     }
-    if (!this.xrPanel.anchored) return;
+    if (!this.xrPanel.anchored) return false;
     if (pose) this.currentEyes = eyesInPanel(pose, this.xrPanel);
     if (!this.disposed) this.handIngress.push('webxr', this.xrHands.read(frame, space, this.xrPanel, now), now);
     this.xrControllerStates = this.disposed || !this.xrInputs.controllers ? [] : this.xrControllers.read(frame, space, this.xrPanel);
     this.xrHandRayStates = this.disposed || !this.xrInputs.handRay ? [] : this.xrHands.readRays(frame, space, this.xrPanel);
+    return !!pose?.views.length;
   }
 
   /** A panel-frame ray in world coordinates. */
@@ -1665,6 +1681,7 @@ export class Runtime {
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
+    this.immersiveRun?.dispose(); this.immersiveRun = null;
     this.nativeRecordedInput?.dispose(); this.nativeMouse?.dispose(); this.nativeHands?.dispose();
     this.offIconControls?.(); this.offIconServing?.();
     if (this.iconStage) disposeObject(this.iconStage.scene);
