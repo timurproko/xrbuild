@@ -87,8 +87,7 @@ function ProviderSection({ provider, catalog, state, busy, run, askKey }: {
   const saved = provider.keys.length > 0, storageReady = state.storage.state === 'ready';
   const enabledKeys = provider.keys.filter(key => key.enabled !== false);
   const warning = !storageReady
-    ? (state.storage.selected === 'cloudflare' && state.storage.state !== 'unavailable'
-      ? `Sign in to Cloudflare to use ${provider.label}.` : `Key storage is unavailable. ${provider.label} cannot use its keys.`)
+    ? `Key storage is unavailable. ${provider.label} cannot use its keys.`
     : !saved ? `Add a key to use ${provider.label}.`
     : !enabledKeys.length ? `All ${provider.label} keys are switched off.`
     : enabledKeys.every(key => !!key.problem) ? `${provider.label} refused the saved keys.`
@@ -340,6 +339,8 @@ export function AgentsSection({ owner, enabled, heading }: { owner: string; enab
   }
 
   if (!enabled) return <>{heading()}<p className="ds-help">Enable the AI plugin to add providers.</p></>;
+  // Keep the last signed-in state during refresh, but never render Cloudflare's providers in a known signed-out state.
+  const showProviders = !!state && (state.storage.selected !== 'cloudflare' || state.storage.state === 'ready');
   const catalog = state?.catalog ?? [], providers = state?.providers ?? [];
   const added = providers.map(provider => provider.id), dialogProvider = providers.find(provider => provider.id === dialog?.id);
   const replacing = dialog?.keyId ? dialogProvider?.keys.find(key => key.id === dialog.keyId) : undefined;
@@ -362,6 +363,7 @@ export function AgentsSection({ owner, enabled, heading }: { owner: string; enab
         <StorageFields state={state} busy={operation} run={run} choose={id => void chooseStorage(id)} />
         {state?.storage.notice ? <p className="ds-help" data-agents-notice="">{state.storage.notice}</p> : null}
       </Section>
+      {showProviders && state ? <>
       <Section title="Providers" help="Add the AI providers XR Build and your apps may use. Each provider bills the owner of its key" divided>
         <div className="settings-card-fields">
           <Select name="agents-add" value="" options={catalog.map(entry => entry.id)} labels={Object.fromEntries(catalog.map(entry => [entry.id, entry.label]))}
@@ -370,10 +372,11 @@ export function AgentsSection({ owner, enabled, heading }: { owner: string; enab
         </div>
         <SavedKeys providers={providers} storageReady={state?.storage.state === 'ready'} busy={operation} run={run} replace={(id, keyId) => setDialog({ id, keyId })} />
       </Section>
-      {state && providers.map(provider => <ProviderSection key={provider.id} provider={provider} catalog={catalog.find(entry => entry.id === provider.id)} state={state} busy={operation}
+      {providers.map(provider => <ProviderSection key={provider.id} provider={provider} catalog={catalog.find(entry => entry.id === provider.id)} state={state} busy={operation}
         run={run} askKey={() => setDialog({ id: provider.id })} />)}
+      </> : null}
       {state ? <RelaySection state={state} busy={operation} run={run} saving={relayWrite?.field} writeProblem={relayProblem} saveSettings={saveRelaySettings} /> : null}
-      {dialog && dialogProvider && (!dialog.keyId || replacing) ? <KeyDialog provider={dialogProvider} catalog={catalog.find(entry => entry.id === dialogProvider.id)}
+      {showProviders && dialog && dialogProvider && (!dialog.keyId || replacing) ? <KeyDialog provider={dialogProvider} catalog={catalog.find(entry => entry.id === dialogProvider.id)}
         replacing={replacing ? keyName(dialogProvider, replacing) : undefined} takenNames={takenNames}
         submit={(key, name) => saveKey(dialogProvider.id, key, name, replacing?.id)} onClose={() => setDialog(null)} /> : null}
     </div>

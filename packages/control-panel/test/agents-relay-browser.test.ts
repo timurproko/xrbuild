@@ -211,8 +211,8 @@ test('Selecting Cloudflare before sign-in does not show Packaged apps', options,
     await navigate(`${server.url}settings/?module=bundled%3Aagents`, `!!document.querySelector('[data-agents-section]')`);
     assert.equal(await evaluate(`!!document.querySelector('[data-agents-relay]')`), false);
     await selectCloudflare(evaluate, wait);
-    await wait(`!!document.querySelector('[data-agents-storage="cloudflare"]') && !!document.querySelector('[aria-label="Add provider"]:not(:disabled)')`);
+    await wait(`!!document.querySelector('[data-agents-storage="cloudflare"]')`);
     assert.equal(await evaluate(`!!document.querySelector('[data-agents-relay]')`), false);
-    assert.deepEqual(await evaluate(`[...document.querySelectorAll('[data-agents-section] .ds-section-divider h2')].map(h => h.textContent)`), ['Providers']);
+    assert.deepEqual(await evaluate(`[...document.querySelectorAll('[data-agents-section] .ds-section-divider h2')].map(h => h.textContent)`), []);
   });
 });
