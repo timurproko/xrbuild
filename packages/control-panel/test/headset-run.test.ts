@@ -289,7 +289,9 @@ test('the Run tab uses warning rows for adb and runtime setup and keeps install 
     assert.deepEqual([runtime.gap, runtime.bottomInset], [16, 16], 'the Install row has the same space above as below');
     const installRuntime = async () => {
       await evaluate(`document.querySelector('[data-headset-install]').click()`);
-      await until(seen => seen.asking?.title === 'Install Immersive headset runtime?', 'the runtime confirmation');
+      await until(seen => seen.asking?.title === 'Install headset runtime?', 'the runtime confirmation');
+      assert.deepEqual(await evaluate(`[document.querySelector('#ask-message').textContent, document.querySelector('#ask-ok').textContent]`),
+        ['Installs on the connected headset.', 'Install']);
       await evaluate(`document.querySelector('#ask-ok').click()`);
     };
     try {

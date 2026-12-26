@@ -185,7 +185,7 @@ workflowActions = {
   installHeadsetTools: action(async () => {
     const setup = headsetStatus()?.setup, connection = headsetConnection();
     if (!setup) return;
-    if (setup.deviceRuntime && !(await ask({ title: `Install ${setup.label}?`, message: `${setup.detail}.`, ok: 'Install on headset' }))) return;
+    if (setup.deviceRuntime && !(await ask({ title: 'Install headset runtime?', message: `${setup.detail}.`, ok: 'Install' }))) return;
     if (setup.termsUrl && !(await ask({ title: `Install ${setup.label}?`, message: `${setup.detail ? `${setup.detail}. ` : ''}Read and accept its license before installing.`, link: setup.termsUrl, ok: 'Accept and install' }))) return;
     if (connection !== headsetConnection()) return;
     markHeadsetToolsInstalling(true);
