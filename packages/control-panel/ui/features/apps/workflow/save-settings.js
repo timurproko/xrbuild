@@ -82,7 +82,7 @@ export async function saveSettings(p, form, changedName, field = null) {
   }
   if (changedName?.startsWith('appSettings.')) {
     const setting = m.appSettings?.find(setting => changedName === `appSettings.${setting.id}`);
-    if (p.readOnly || !setting) { renderDetail(true); return; }
+    if (!setting) { renderDetail(true); return; }
     const text = setting.type === 'text' ? String(form.get(changedName) ?? '') : get(changedName);
     const value = setting.type === 'toggle' ? form.has(changedName) : setting.type === 'number' ? (text ? Number(text) : NaN) : text;
     const prior = runOverrides(p)?.appSettings?.[setting.id] ?? m.appSettingValues?.[setting.id] ?? setting.default;

@@ -55,10 +55,10 @@ export interface RenderModel {
 
 export type AppControl =
   | { kind: 'select'; select: SelectModel & { label: string } }
-  | { kind: 'boolean'; label: string; name: string; checked: boolean; disabled: boolean; title: string }
-  | { kind: 'text'; label: string; name: string; value: string; disabled: boolean; title: string; error: string | null; maxLength?: number; url: boolean }
-  | { kind: 'range'; label: string; name: string; value: number | string; min: number; max: number; step: number; unit: string; disabled: boolean; title: string; error: string | null }
-  | { kind: 'number'; label: string; name: string; value: number | string; min: number; max: number; step: number; disabled: boolean; title: string; error: string | null };
+  | { kind: 'boolean'; label: string; name: string; checked: boolean; disabled?: boolean; title?: string }
+  | { kind: 'text'; label: string; name: string; value: string; disabled?: boolean; title?: string; error: string | null; maxLength?: number; url: boolean }
+  | { kind: 'range'; label: string; name: string; value: number | string; min: number; max: number; step: number; unit: string; disabled?: boolean; title?: string; error: string | null }
+  | { kind: 'number'; label: string; name: string; value: number | string; min: number; max: number; step: number; disabled?: boolean; title?: string; error: string | null };
 
 export type LibraryField =
   | { kind: 'color'; label: string; name: string; value: string; error: string | null }

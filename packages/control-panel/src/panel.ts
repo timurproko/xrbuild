@@ -3604,7 +3604,6 @@ ${target.identity.slug}`;
     const after = this.runner.state();
     if (!this.runner.busy || after.projectId !== p.id || after.startedMs !== run) throw new HttpError(409, 'That run has ended; the change was not applied');
     if (body.appSettings !== undefined) {
-      if (p.readOnly) throw new HttpError(409, 'Duplicate this app to change its app settings');
       const settings = p.manifest?.appSettings ?? [];
       if (!settings.length) throw new HttpError(400, 'This app does not declare settings');
       const live = this.runtimeSettings(p.id)?.appSettings;
@@ -4120,7 +4119,6 @@ ${target.identity.slug}`;
 
   /** An idle App settings write keeps launch and other per-project setting operations out until it settles. */
   async withAppSettingsWrite<T>(p: Project, write: () => Promise<T>): Promise<T> {
-    if (p.readOnly) throw new HttpError(409, 'Duplicate this app to change its app settings');
     this.assertProjectIdle(p);
     return this.withSettingsWrite(p.id, write);
   }

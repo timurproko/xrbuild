@@ -174,7 +174,7 @@ export function wireComponentSettings(form) {
     if (input.matches('[data-app-setting-text]')) clearAppSettingError(input);
     if (!input.matches('[data-app-setting-range]') || input.disabled) return;
     const project = rangeProject();
-    if (!project || project.readOnly) return;
+    if (!project) return;
     const number = input.parentElement.querySelector('input[type="number"]');
     clearAppSettingError(number);
     const run = appSettingRun(project);

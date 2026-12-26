@@ -1181,10 +1181,7 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
         body.manifest = panel.withoutObsoleteContentChoices(body.manifest);
         const appSettingsChanged = JSON.stringify(p.manifest?.appSettings) !== JSON.stringify(body.manifest.appSettings)
           || JSON.stringify(p.manifest?.appSettingValues) !== JSON.stringify(body.manifest.appSettingValues);
-        if (appSettingsChanged) {
-          if (p.readOnly) throw new HttpError(409, 'Duplicate this app to change its app settings');
-          panel.assertProjectIdle(p);
-        }
+        if (appSettingsChanged) panel.assertProjectIdle(p);
         const componentErrors = await projectComponentErrors(core, workspace, projects, body.manifest, p.manifest);
         if (componentErrors.length) return sendJson(res, 400, { error: 'invalid component settings', fields: componentErrors });
         const publicationErrors = panel.publicationErrors(body.manifest);
