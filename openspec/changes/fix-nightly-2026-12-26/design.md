@@ -19,9 +19,9 @@ Two jobs failed. One failure is already fixed on the default branch; the other i
   `provider recording rig-2026-10-08.hands: causal clean-still group distances`, a known-gap todo; that suite reported
   `fail 0` and passed.
 - **The cause is CPU time, not a change to the bench.** The bench code has not changed since 2026-12-10, and locally the
-  default run took the same time at the last green night (`82afd61`, 28.9 s) and at the failing commit (30.6 s). On CI the
-  same test took 22.5 s on 2026-12-22, then 41 to 45 s on the next three nights and over 60 s on 2026-12-26, while every
-  suite in the job slowed alike (`packages/runtime` 41 s to 140 s). New CPU-heavy Smoothing and Constraints tests in
+  default run took the same time at the last green night (`82afd61`, 28.9 s) and at the failing commit (30.6 s). On the nightly
+  runs from 2026-12-20 to 2026-12-25 the same test took 22 to 46 s on CI, and over 60 s on 2026-12-26, a night on which
+  every suite in the job was slower (`packages/runtime` took 140 s against 41 to 95 s on those nights). New CPU-heavy Smoothing and Constraints tests in
   `packages/sdk` and `tools/pc-checks` run beside it, so a run that needs half a minute of CPU on its own no longer fits
   its limit on a loaded runner.
 - **The fix removes work the bench repeated, and its output stays byte for byte the same.** The 60 s limit and every
@@ -36,6 +36,18 @@ Two jobs failed. One failure is already fixed on the default branch; the other i
     part they read.
 - **A new test guards the reuse.** It benchmarks the touch recording with the built-in variants and copies of them, which
   the bench replays on their own, and requires equal clean metrics and fault scenarios for each pair.
+
+## Validation
+
+- The default CLI run used 37.0 s of CPU before this change and 15.4 s after it. Its JSON report and table are byte for
+  byte the same; so are the touch recording's reports with the refiner, bone stabilizer, joint gate and correction
+  variant modules.
+- `stability-bench.test.ts` passed 10 rounds in a row with no retries, all 8 tests each round. The default CLI test took
+  11.5 to 15.7 s, against 28.9 to 30.6 s for the same run before this change on the same computer.
+- The new reuse test failed when the SDK column took the next scenario's fault replay, and when the raw column reused its
+  clean replay for a fault scenario.
+- Control-panel tests 5/6 has no change here: `ef826f897` on the default branch fixed it, and its pull request's CI
+  passed the Controllers test.
 
 ## Evidence
 

@@ -11,4 +11,4 @@
 
 ## 3. Prove
 
-- [ ] 3.1 Run the affected validation and record the result in `design.md`; verify every failed nightly job is covered or an explicit gap is documented.
+- [x] 3.1 Run the affected validation and record the result in `design.md`; verify every failed nightly job is covered or an explicit gap is documented.
