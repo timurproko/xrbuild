@@ -132,9 +132,10 @@ test('Dev server keeps the headset generation on a CSS edit and relaunches on a 
     panel.ensureDevInstalled = async () => {};
     panel.runner.startDev = async (request: { devHead: string }) => {
       await writeFile(stamp, request.devHead);
+      const previewEntry = fileURLToPath(import.meta.resolve('@app/runtime/testing/immersive-preview'));
       const signaler = await viteServer({ root: f.local, configFile: false, logLevel: 'error', plugins: [devHead(stamp)],
-        resolve: { alias: { '@immersive-preview': fileURLToPath(new URL('../../runtime/src/immersive-preview.ts', import.meta.url)) } },
-        server: { host: '127.0.0.1', port: 0, fs: { allow: [f.local, fileURLToPath(new URL('../../runtime', import.meta.url))] } } });
+        resolve: { alias: { '@immersive-preview': previewEntry } },
+        server: { host: '127.0.0.1', port: 0, fs: { allow: [f.local, path.dirname(previewEntry)] } } });
       onTeardown(t, () => signaler.close());
       await signaler.listen();
       panel.runner.dev = adb.hold('dev');

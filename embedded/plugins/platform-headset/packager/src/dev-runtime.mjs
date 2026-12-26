@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { download } from './install.mjs';
@@ -24,7 +25,8 @@ export function headsetDevRuntime(context, fetchImpl = globalThis.fetch) {
       const { config } = await contextPaths(context);
       await plain(config, true);
       await fs.mkdir(config, { recursive: true });
-      const scratch = await fs.mkdtemp(path.join(config, '.run-runtime-'));
+      const scratch = path.join(config, `.run-runtime-${randomUUID()}`);
+      await fs.mkdir(scratch);
       try {
         const apk = path.join(scratch, 'runtime.apk');
         await download(release.url, apk, { expected: release.sha256, size: release.size, exactSize: true, log, fetchImpl, signal });

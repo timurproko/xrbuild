@@ -78,29 +78,13 @@ export class StandInAdb {
         : `Unable to find package: ${flags[1]}\r\n`);
       if (program === 'ip') return ok(`4: wlan0: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500\r\n    inet ${this.quest.wifiIp}/24 brd 192.168.1.255 scope global wlan0\r\n`);
       if (program === 'am' && flags[0] === 'start') {
-        if (flags.includes('android.intent.action.MAIN')) return ok('Starting: Intent { act=android.intent.action.MAIN }
-
-');
+        if (flags.includes('android.intent.action.MAIN')) return ok('Starting: Intent { act=android.intent.action.MAIN }\r\n');
         if (!flags.includes('-W') || !flags.includes('launch_immersive')) return fail('Error: missing immersive launch options');
         const address = (flags[flags.indexOf('-d') + 1] ?? '').replace(/^'|'$/g, '');
-        if (this.rejectLaunch) return ok(`Starting: Intent { dat=${address} }
-
-Status: timeout
-
-`);
+        if (this.rejectLaunch) return ok(`Starting: Intent { dat=${address} }\r\nStatus: timeout\r\n`);
         this.activity = new URL(address);
         this.onLaunch?.(this.activity);
-        return ok(`Starting: Intent { dat=${address} }
-
-Status: ok
-
-LaunchState: COLD
-
-WaitTime: 827
-
-Complete
-
-`);
+        return ok(`Starting: Intent { dat=${address} }\r\nStatus: ok\r\nLaunchState: COLD\r\nWaitTime: 827\r\nComplete\r\n`);
       }
       if (program === 'am' && flags[0] === 'force-stop') { this.activity = null; return ok(); }
     }
