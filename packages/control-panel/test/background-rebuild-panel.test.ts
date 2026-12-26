@@ -267,3 +267,35 @@ test('over HTTP: Cancel on a background job in Jobs cancels it without the "not 
   assert.equal(second.state, 'cancelled', 'a person\'s request found no background job still running');
   assert.equal(second.cancelledByPerson, undefined, 'a job another action stopped is not held');
 });
+
+// XR2-704 review: a file that cannot be read for the moment (EBUSY, EMFILE) is not an input change and not a failed build.
+const busyFile = () => Object.assign(new Error('EBUSY: resource busy or locked'), { code: 'EBUSY' });
+
+test('a read error during the staleness check keeps a failed build held and the app comes back without an edit', { timeout: 120000 }, async t => {
+  const { internals, lab, check, jobs } = await workspaceLab(t);
+  lab.behavior = 'fail';
+  await check();
+  assert.equal(lab.builds, 1);
+  const real = internals.appRebuildReasons.bind(internals);
+  let unreadable = true;
+  internals.appRebuildReasons = async p => { if (unreadable) { unreadable = false; throw busyFile(); } return real(p); };
+  await check();
+  assert.equal(unreadable, false, 'the unreadable read happened inside the check');
+  await check();
+  assert.equal(lab.builds, 1, 'the failure is still held: the read error is no input change');
+  assert.equal(jobs().length, 1);
+});
+
+test('a read error during a background job\'s own recheck is no failure: nothing is held and the next check builds', { timeout: 120000 }, async t => {
+  const { internals, lab, check, jobs, panel } = await workspaceLab(t);
+  const real = internals.appRebuildReasons.bind(internals);
+  let calls = 0;
+  internals.appRebuildReasons = async p => { if (++calls === 2) throw busyFile(); return real(p); };
+  await check();
+  assert.equal(calls >= 2, true, 'the second read, inside the job, failed');
+  assert.equal(lab.builds, 0, 'no build ran');
+  assert.doesNotMatch(JSON.stringify((panel as unknown as { activity: { list(): unknown[] } }).activity.list()), /Background rebuild of Demo failed/);
+  await check();
+  assert.equal(lab.builds, 1, 'the unchecked app is built at the next check without an edit');
+  assert.equal(jobs().at(-1)!.state, 'done');
+});

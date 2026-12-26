@@ -90,6 +90,8 @@ export class BackgroundKeeper {
       do { this.again = false; await this.pass(); } while (this.again && !this.closed);
     } catch (error) {
       this.host.log(`[background] check stopped: ${(error as Error).message}`);
+      // Files that cannot be read now say nothing about the pieces, so the holds stay as they are and the check repeats.
+      if ((error as { retry?: boolean }).retry) this.schedule(this.busyRetryMs);
     } finally { this.checking = false; }
   }
 

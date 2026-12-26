@@ -2106,8 +2106,8 @@ export class Panel {
    * Rebuild (core copies, install, browser output), one after another. A current app is skipped with a line; a failing app
    * does not stop the others and is listed in the summary and in the result.
    */
-  private async rebuildStaleApps(ctx: JobContext, options: { only?: string; background?: boolean } = {}): Promise<{ rebuilt: string[]; current: string[]; failed: { name: string; error: string }[] }> {
-    const out = { rebuilt: [] as string[], current: [] as string[], failed: [] as { name: string; error: string }[] };
+  private async rebuildStaleApps(ctx: JobContext, options: { only?: string; background?: boolean } = {}): Promise<{ rebuilt: string[]; current: string[]; failed: { name: string; error: string }[]; deferred: string[] }> {
+    const out = { rebuilt: [] as string[], current: [] as string[], failed: [] as { name: string; error: string }[], deferred: [] as string[] };
     const apps = (await this.workspaceApps()).filter(p => !options.only || p.id === options.only);
     if (!apps.length) return out;
     ctx.line(`Rebuild: apps (${apps.length} in the workspace)`);
@@ -2129,6 +2129,8 @@ export class Panel {
         out.rebuilt.push(name);
       } catch (error) {
         if (ctx.signal?.aborted) throw error;
+        // A background build that could not even read the app's files did not run, so it is no failure to remember.
+        if (options.background && unreadableNow(error)) { line('files cannot be read now; checked again shortly.'); out.deferred.push(name); continue; }
         const message = (error as Error).message;
         line(`Rebuild failed: ${message}`);
         out.failed.push({ name, error: message });
@@ -2166,7 +2168,7 @@ export class Panel {
       status.reading = (async () => {
         const apps: typeof status.apps = [];
         for (const p of await this.workspaceApps()) if (p.manifest!.scripts?.build) {
-          const reasons = await this.appRebuildReasons(p).catch(() => []);
+          const reasons = await this.appRebuildReasons(p).catch(error => unreadableNow(error) ? status.apps.find(app => app.id === p.id)?.reasons ?? [] : []);
           if (reasons.length) apps.push({ id: p.id, name: p.manifest!.name || p.id, reasons });
         }
         status.apps = apps;
@@ -2289,7 +2291,11 @@ export class Panel {
     for (const p of apps) {
       if (!p.manifest!.scripts?.build) continue;
       const edited: string[] = [];
-      const reasons = await this.appRebuildReasons(p, { keepEditedCopies: true, edited }).catch(() => []);
+      const reasons = await this.appRebuildReasons(p, { keepEditedCopies: true, edited }).catch(error => {
+        // An app that could not be read is neither current nor stale: dropping it would end a Cancel's or failure's hold.
+        if (unreadableNow(error)) throw Object.assign(error as Error, { retry: true });
+        return [];
+      });
       if (reasons.length) { const area = this.backgroundAppArea(p.dir); pieces.push({ label: p.manifest!.name || p.id, key: area, areas: [area, 'core', 'workspace'], project: p.id }); }
       this.noteEditedCopies(p, edited);
     }
@@ -2325,6 +2331,7 @@ export class Panel {
     } catch { return { state: 'refused' }; }
     this.activity.append({ source: 'panel', text: `Background rebuild started: ${piece.label}.` });
     const done = await this.jobs.wait(job);
+    if (done.state === 'done' && (done.result as { deferred?: string[] } | null)?.deferred?.length) return { state: 'refused' };
     if (done.state === 'failed') this.activity.append({ source: 'panel', level: 'warn', text: `Background rebuild of ${piece.label} failed: ${done.error ?? 'unknown error'}. It is tried again when its inputs change, or by Rebuild.` });
     else if (done.state === 'done') this.activity.append({ source: 'panel', text: `Background rebuild finished: ${piece.label}.` });
     if (done.state === 'done' && (done.result as { restartRequired?: boolean } | null)?.restartRequired) { this.restartOwed = true; await this.startOwedRestart(); }

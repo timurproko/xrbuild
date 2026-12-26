@@ -157,3 +157,23 @@ test('background rebuilds default on, off in a managed test run, and an environm
   assert.equal(backgroundRebuildEnabled(false, { XRB_BACKGROUND_REBUILD: 'on' }), true);
   assert.equal(backgroundRebuildEnabled(true, { XRB_BACKGROUND_REBUILD: 'off' }), false);
 });
+
+test('a staleness check that could not read the files looks again after the busy wait and keeps every hold (XR2-704 review)', async () => {
+  let unreadable = false, reads = 0;
+  const { state, fake } = host(() => {
+    reads++;
+    if (unreadable) { unreadable = false; throw Object.assign(new Error('EBUSY'), { retry: true }); }
+    return [piece('app:apps/demo', ['app:apps/demo'])];
+  }, () => ({ state: 'cancelled', held: true }));
+  const keeper = new BackgroundKeeper(fake, 10, 20);
+  await keeper.check();
+  unreadable = true;
+  await keeper.check();
+  const before = reads;
+  await until(() => reads > before);
+  await settle(80);
+  assert.equal(reads > before, true, 'the check repeated by itself');
+  assert.deepEqual(state.rebuilt, ['app:apps/demo'], 'the Cancel hold survived the unreadable check and the repeat');
+  assert.equal(state.logs.length, 1);
+  keeper.close();
+});
