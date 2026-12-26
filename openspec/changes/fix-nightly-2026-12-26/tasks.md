@@ -2,12 +2,12 @@
 
 ## 1. Reproduce
 
-- [ ] 1.1 Reproduce the failure from the recorded jobs, steps and logs; verify the exact failing test or command is recorded in `design.md`.
-- [ ] 1.2 Identify the introducing change or record that the cause is environmental; verify the conclusion and evidence are recorded in `design.md`.
+- [x] 1.1 Reproduce the failure from the recorded jobs, steps and logs; verify the exact failing test or command is recorded in `design.md`.
+- [x] 1.2 Identify the introducing change or record that the cause is environmental; verify the conclusion and evidence are recorded in `design.md`.
 
 ## 2. Fix
 
-- [ ] 2.1 Fix the cause without weakening assertions, budgets, timeouts or coverage; verify the focused failing command passes on the fix head.
+- [x] 2.1 Fix the cause without weakening assertions, budgets, timeouts or coverage; verify the focused failing command passes on the fix head.
 
 ## 3. Prove
 

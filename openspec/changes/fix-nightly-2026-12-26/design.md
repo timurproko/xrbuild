@@ -6,7 +6,36 @@ Opened by nightly triage from the completed run. The workflow reran nothing and 
 
 ## Decisions
 
-- To be written once the cause is known: what failed, why, and the smallest safe fix.
+Two jobs failed. One failure is already fixed on the default branch; the other is fixed here.
+
+- **Control-panel tests 5/6 is fixed on the default branch.** `controller-mapping-browser.test.ts` read no binding menus
+  (`+ []`) in its running-lock check because a Headset card redraw could dispose the editor it had just mounted. The
+  default branch fixed that test in `ef826f897` (test(panel): wait for the locked Controllers maps to render, #576), which
+  leaves the Headset card first and waits for both hand maps. The test passed in that pull request's CI and in ten
+  isolated Chrome rounds there, so this change leaves it alone.
+- **Node tests: the only failing test is the stability bench's default CLI run.** `packages/sdk` failed
+  `default CLI writes both fixtures, readable variant columns and parseable matching JSON`: `spawnSync` stopped the CLI at
+  its 60 s limit (`status` null after 60088 ms). The `packages/runtime` block named only
+  `provider recording rig-2026-10-08.hands: causal clean-still group distances`, a known-gap todo; that suite reported
+  `fail 0` and passed.
+- **The cause is CPU time, not a change to the bench.** The bench code has not changed since 2026-12-10, and locally the
+  default run took the same time at the last green night (`82afd61`, 28.9 s) and at the failing commit (30.6 s). On CI the
+  same test took 22.5 s on 2026-12-22, then 41 to 45 s on the next three nights and over 60 s on 2026-12-26, while every
+  suite in the job slowed alike (`packages/runtime` 41 s to 140 s). New CPU-heavy Smoothing and Constraints tests in
+  `packages/sdk` and `tools/pc-checks` run beside it, so a run that needs half a minute of CPU on its own no longer fits
+  its limit on a loaded runner.
+- **The fix removes work the bench repeated, and its output stays byte for byte the same.** The 60 s limit and every
+  assertion stay. Three repeated costs go:
+  - `replayVariant` and `injectFault` copied every frame with `structuredClone`, a third of the run's time. They now use
+    `clonePlain`, which copies plain objects and arrays directly, keeps shared parts shared as `structuredClone` does,
+    and hands anything else to `structuredClone`.
+  - The built-in `provider raw` and `SDK defaults` columns replayed the same frames again although the bench already
+    holds those replays as its reference and SDK comparison; they now reuse them.
+  - `matchedAngles` and `stabilizerMetrics` computed the whole `skeletonMetrics` to read only its angle jumps or bone
+    tracks. `skeletonMetrics` is split into `boneTrackMetrics` and `angleJumpMetrics`, and those callers compute only the
+    part they read.
+- **A new test guards the reuse.** It benchmarks the touch recording with the built-in variants and copies of them, which
+  the bench replays on their own, and requires equal clean metrics and fault scenarios for each pair.
 
 ## Evidence
 
