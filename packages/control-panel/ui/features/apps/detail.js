@@ -40,7 +40,6 @@ import { closeMenu, placeMenu, publishedVersions } from './menus.js';
 import { progressKind, renderProgressDialog, showProgressDialog } from './header.js';
 import { itemTitle, renderJobsSoon } from './debug.js';
 import { renderProjects } from './projects-list.js';
-import { renderHost } from './host-run.js';
 import { selected, field } from './detail/project-basics.js';
 import { projectRunning, runOverrides, applyRuntimeSettings, fitChips, MORE_CHIP, isHeadset } from './detail/run-overrides.js';
 import { openDebugOverlaySettings, openHandsAdjust, refreshHandPresetStatus, appInputs, appHandPresetId } from './detail/hand-adjust.js';

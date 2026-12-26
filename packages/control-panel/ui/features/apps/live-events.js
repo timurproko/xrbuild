@@ -4,13 +4,13 @@ import { listenForToasts, toast, closeToast } from '../../design-system/enhancer
 import { pageLoading } from '../shell/page-loading.js';
 import { activity, api, buildSettings, iconSrc, legacyDiscovery, report, runSettings, statusBar } from './api.js';
 import { $, initialNavigationRequest, state } from './core.js';
-import { renderHost, renderRun } from './host-run.js';
+import { renderRun } from './host-run.js';
 import { activePublicationJob, finishPublicationJob, handPresetStatus, hydrateRunOverrides, lockSavedSettingsWhileRunning, platformFlow, publicationJobTarget, releaseRunSurfacePins, reportPublicationFailure, selected, setPublicationJobView } from './detail.js';
 import { renderDetail } from './workflow.js';
-import { allProjects, loadHost, loadMonitors, loadPackages, loadPanelFreshness, loadPlugins, loadProjects, loadRun, loadWorkspace } from './loading.js';
+import { allProjects, loadHost, loadMonitors, loadPackages, loadPanelFreshness, loadPlugins, loadProjects, loadRun, loadWorkspace, quietJobs } from './loading.js';
 import { renderProjects } from './projects-list.js';
 import { loadManagedPlugins, renderSettingsViews, showPage } from '../plugins/plugin-manager.js';
-import { finishPackageSetup, loadNavigation, openJobInActivity, rebuildHost, restartPanel, updateBoth } from './header.js';
+import { finishPackageSetup, showProgressDialog, loadNavigation, openJobInActivity, rebuildHost, restartPanel, updateBoth } from './header.js';
 import { settleRunValues } from './run-params.js';
 import { loadDebug, renderJobsSoon } from './debug.js';
 import { clearStudioUpload, showStudioUpload, studio, studioMessage } from './icon-studio.js';
@@ -114,18 +114,17 @@ function connect() {
 }
 
 /**
- * A plugin-services problem is a notice with its recovery action, not an inline banner. It is raised once per
- * distinct message (re-renders do not reopen a dismissed one) and closes when the problem clears. The panel names the
- * recovery; a deferred reload (`waiting`) that the panel loads by itself raises nothing, and neither does a restart.
+ * Plugin code the running panel cannot load without a restart is a notice with its recovery action, not an inline banner.
+ * It is raised once per distinct message (re-renders do not reopen a dismissed one) and closes when the problem clears.
+ * Every other plugin-services problem is the panel's to rebuild in the background and raises nothing.
  */
 export function syncPluginServicesToast(services) {
   const problem = services?.problem;
-  if (!problem || !services.recovery || maintenanceRunning() || document.xrbPanelRestarting) { if (syncPluginServicesToast.shown) closeToast('plugin-services'); syncPluginServicesToast.shown = null; return; }
+  if (!problem || services.recovery !== 'restart' || maintenanceRunning() || document.xrbPanelRestarting) { if (syncPluginServicesToast.shown) closeToast('plugin-services'); syncPluginServicesToast.shown = null; return; }
   if (problem === syncPluginServicesToast.shown) return;
   syncPluginServicesToast.shown = problem;
-  const restart = services.recovery === 'restart';
-  toast({ id: 'plugin-services', title: restart ? 'Restart needed' : 'Rebuild needed', message: problem, tone: restart ? 'err' : 'rebuild',
-    actions: [{ label: restart ? 'Restart' : 'Rebuild', onClick: () => void (restart ? restartPanel() : rebuildHost()).catch(report) }] });
+  toast({ id: 'plugin-services', title: 'Restart needed', message: problem, tone: 'err',
+    actions: [{ label: 'Restart', onClick: () => void restartPanel().catch(report) }] });
 }
 
 export let navigationRequest;
@@ -148,9 +147,13 @@ activity.onRunLog((text) => {
 });
 
 activity.onJob((j, prev) => {
+  // A Build or Publish that prepared quietly opens its dialog only now, with the failure and Retry.
+  if (quietJobs.has(j.id) && j.state === 'failed' && !j.cancelled && prev?.state !== 'failed' && !$('#job-progress').open) {
+    showProgressDialog(j.kind === 'package' ? 'package' : 'publish', j);
+  }
   // A Run that waits in the queue shows Queued on the Run button until it starts or is cancelled.
   if (['run', 'preview-run'].includes(j.kind) && j.projectId === selected()?.id && (j.state === 'queued' || prev?.state === 'queued') && prev?.state !== j.state) renderDetail();
-  // Starting a rebuild or update hides its Rebuild needed notices; the end reloads and re-renders below.
+  // Starting a rebuild or update hides the Restart needed notice; the end reloads and re-renders below.
   if (!j.background && (j.kind === 'host-rebuild' || j.kind === 'update') && (j.state === 'queued' || j.state === 'running') && prev?.state !== j.state) { renderDetail(); syncPluginServicesToast(state.pluginServices); }
   if (j.kind === 'publication' && (j.state === 'queued' || j.state === 'running')) {
     const p = allProjects().find((project) => project.id === j.projectId);
@@ -179,8 +182,6 @@ activity.onJob((j, prev) => {
       void finishPackageSetup(j).catch(report);
     }
   }
-  // An app's Rebuild (a web build) can clear "Apps out of date": the status bar's Rebuild is read again when it ends too.
-  if (['done', 'failed', 'cancelled'].includes(j.state) && prev?.state !== j.state && j.kind === 'web-build') loadHost().then(() => renderHost()).catch(report);
   if (['done', 'failed', 'cancelled'].includes(j.state) && (j.kind === 'host-rebuild' || j.kind === 'update')) loadHost().then(() => { renderDetail(); syncPluginServicesToast(state.pluginServices); }).catch(report);
 });
 

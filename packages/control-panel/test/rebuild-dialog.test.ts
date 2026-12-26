@@ -12,7 +12,7 @@ import { appSource } from './app-source.ts';
 
 test('rebuild presentation has stable running, success and failure states',()=>{
   assert.deepEqual(rebuildPresentation(null),{
-    state:'running',title:'Rebuilding',message:'Build app-host…',output:'Waiting for build output…',progress:null,running:true,succeeded:false,
+    state:'running',title:'Rebuilding',message:'Checking what changed…',output:'Waiting for build output…',progress:null,running:true,succeeded:false,
   });
   const lines=Array.from({length:25},(_,index)=>index===22?'plugin stereo-panel':`line ${index}`);
   const running=rebuildPresentation({id:4,state:'running',lines});

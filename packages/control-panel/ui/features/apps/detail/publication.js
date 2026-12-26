@@ -1,6 +1,6 @@
 import { state, projectUrl, $ } from '../core.js';
 import { ask, settingsWriter, api, withRunReceipt, report } from '../api.js';
-import { loadProjects, allProjects, servicesWait } from '../loading.js';
+import { loadProjects, allProjects, servicesWait, componentsPending, quietJobs } from '../loading.js';
 import { renderDetail, saveSettings, showFieldErrors } from '../workflow.js';
 import { versionFieldProblem } from '../../../shared/models/package-version.js';
 import { publishedVersions, closeMenu, placeMenu } from '../menus.js';
@@ -202,9 +202,12 @@ export async function startPublicationJob(p, operation, body) {
     view.jobId = job.id;
     const shown = state.publicationJobViews.get(p.id);
     if (shown && shown !== view && shown.jobId === job.id) shown.releaseId ??= view.releaseId;
-    // Publish and Update follow their job in the job dialog until it ends: never a silent return to the form.
+    // Publish and Update follow their job in the job dialog until it ends, unless components were out of date: that job
+    // shows its step on the button and opens the dialog only if it fails.
+    const quiet = componentsPending(p);
+    if (quiet) quietJobs.add(job.id);
     if (operation === 'publish' || operation === 'update') state.publishRetryOperation = operation;
-    if ((operation === 'publish' || operation === 'update') && !$('#job-progress').open) showProgressDialog('publish', job);
+    if ((operation === 'publish' || operation === 'update') && !$('#job-progress').open && !quiet) showProgressDialog('publish', job);
     else if ($('#job-progress').open && progressKind === 'publish' && state.progressJobId === null) { state.progressJobId = job.id; renderProgressDialog(); }
     // SSE can finish a fast operation before its HTTP start response arrives.
     const streamed = state.jobs.get(job.id);

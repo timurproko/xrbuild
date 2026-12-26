@@ -121,17 +121,17 @@ test('Restart that reaches neither the panel nor a preparation shows Session clo
     await evaluate(`window.__heldMaintenance=new Set();window.__maintenanceGate=new Promise(resolve=>window.__releaseMaintenance=resolve);
       const beforeGate=fetch;window.fetch=async(url,init)=>{
         const response=await beforeGate(url,init),route=new URL(url,location.href).pathname;
-        if(['/api/panel','/api/host','/api/update/available'].includes(route)){__heldMaintenance.add(route);await __maintenanceGate;}
+        if(['/api/panel','/api/update/available'].includes(route)){__heldMaintenance.add(route);await __maintenanceGate;}
         return response;
       };window.__lateMaintenance=document.xrbStatusBar.refresh();void 0;`);
-    await until(evaluate, `__heldMaintenance.size===3`);
+    await until(evaluate, `__heldMaintenance.size===2`);
     // The panel is gone before the page noticed: every read fails, and nothing prepares on the address.
     // Seed, inspect and activate in one browser turn: late live reads may legitimately repaint the bar.
     const action = await evaluate(`(()=>{window.__marker=true;window.__down=true;const actualFetch=fetch;window.fetch=(url,init)=>{
       const route=new URL(url,location.href).pathname;
       if(__down&&route.startsWith('/api/'))return Promise.reject(new TypeError('Failed to fetch'));
       return actualFetch(url,init);
-    };for(const id of ['rebuild','update'])document.xrbStatusBar.set(id,{needed:false});document.xrbStatusBar.set('restart',{needed:true,reason:'Panel code changed'});
+    };for(const id of ['update'])document.xrbStatusBar.set(id,{needed:false});document.xrbStatusBar.set('restart',{needed:true,reason:'Panel code changed'});
       const button=document.querySelector('[data-status-item="restart"]');
       const state={offered:!button.hidden,enabled:button.getAttribute('aria-disabled')!=='true'};
       if(state.offered&&state.enabled){document.querySelector('[data-status-menu="more"]').click();button.click();}

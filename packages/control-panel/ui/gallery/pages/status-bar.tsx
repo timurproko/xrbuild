@@ -6,7 +6,7 @@ import { definePage } from '../library.ts';
 const item = (id: string, label: string, over: object = {}) => ({ id, label, inMenu: id === 'restart', hidden: true, needed: false, disabled: false, tooltip: '', ariaLabel: label, ...over });
 const base: StatusBarModel = {
   moreExpanded: false, moreItems: [],
-  items: [item('restart', 'Restart'), item('rebuild', 'Rebuild'), item('update', 'Update')],
+  items: [item('restart', 'Restart'), item('update', 'Update'), item('build-failed', 'Build failed')],
   reloading: { hidden: true, label: 'Reloading' }, working: { hidden: true, label: 'Rebuilding' },
 };
 const tab = (id: string, label: string, over: Partial<ConsoleTabView> = {}): ConsoleTabView => ({ id, label, shown: true, selected: false, current: false, tooltip: `Open ${label}`, ...over });
@@ -37,7 +37,7 @@ function Sample({ model, consoleTabs, name }: { model: StatusBarModel; consoleTa
 
 const items = (over: Record<string, object>) => base.items.map(entry => ({ ...entry, ...over[entry.id] }));
 const itemsModel: StatusBarModel = { ...base, items: items({
-  rebuild: { hidden: false, needed: true, tooltip: 'Host sources changed' }, update: { hidden: false, needed: true, tooltip: 'Update available' },
+  'build-failed': { hidden: false, needed: true, tooltip: 'Ascendis could not be built. Click to try again; the panel builds it in the background.' }, update: { hidden: false, needed: true, tooltip: 'Update available' },
 }) };
 const jobsModel: StatusBarModel = { ...base, working: { hidden: false, label: 'Rebuilding', tooltip: 'Rebuilding is running: Jobs shows its progress' } };
 const reloadingModel: StatusBarModel = { ...base, reloading: { hidden: false, label: 'Reloading', tooltip: 'The page stays as it is and the panel returns in a moment' } };
@@ -53,7 +53,7 @@ export default definePage({
   ],
   usage: {
     import: "import { mountStatusBar } from '/features/console/status-bar.js';",
-    code: "const bar = mountStatusBar(document, { origin, actions: { rebuild } });\nbar.set('rebuild', { needed: true, reason: 'Host sources changed' });",
+    code: "const bar = mountStatusBar(document, { origin, actions: { update } });\nbar.set('update', { needed: true, reason: 'Update available' });",
     live: <Text variant="help" as="p">The bar at the bottom of this page is the real one.</Text>,
   },
 });

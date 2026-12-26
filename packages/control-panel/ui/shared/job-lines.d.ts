@@ -15,3 +15,4 @@ export function activityText(job: { stage?: string | null; lines?: readonly unkn
 export function displayJobLines(lines?: readonly unknown[]): string[];
 export function failureSummary(error: unknown, fallback?: string): string;
 export function queuedJobText(job: { state?: string; waitingFor?: string } | null | undefined): string | null;
+export function preparationStepText(job: { state?: string; lines?: string[] } | null | undefined): string | null;

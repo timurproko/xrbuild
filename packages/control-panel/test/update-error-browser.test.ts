@@ -196,8 +196,8 @@ for (const outcome of ['job failed', 'start refused', 'dismissed before refusal'
       await evaluate(`document.querySelector('${start}').click()`);
       if (refuseRunStart) await until('!!window.refuseRun', 'the Run POST is held');
       else {
-        await until(`!!window.answerRunStatus && ${progressTitle}==='Preparing to run'`, 'Run progress is visible and its status request is held');
-        await evaluate(`document.querySelector('${progress} [data-ds-rebuild-x]').click()`);
+        await until(`!!window.answerRunStatus`, 'the Run is following its job and its status request is held');
+        assert.equal(await evaluate(`!!document.querySelector('${progress}')`), false, 'a Run preparing opens no progress dialog');
       }
     }
     await evaluate(`void (window.updateWork=import('/features/console/rebuild-dialog.js').then(({updateInPlace})=>updateInPlace(location.origin)))`);
@@ -216,7 +216,8 @@ for (const outcome of ['job failed', 'start refused', 'dismissed before refusal'
       assert.equal(await evaluate(`!!document.querySelector('${progress}')`), false);
       if (runAfterUpdate) {
         await evaluate(`document.querySelector('${start}').click()`);
-        await until(`!!window.answerRunStatus && ${progressTitle}==='Preparing to run'`, 'the real Run opens its own progress');
+        await until(`!!window.answerRunStatus`, 'the real Run follows its own job');
+        assert.equal(await evaluate(`!!document.querySelector('${progress}')`), false, 'the real Run opens no progress dialog');
       }
     }
     if (runBeforeUpdate) {
@@ -237,7 +238,7 @@ for (const outcome of ['job failed', 'start refused', 'dismissed before refusal'
     await evaluate('window.updateWork.then(()=>true)');
     if (dismissed) {
       assert.equal(await evaluate(`!!document.querySelector('${dialog}')`), false, 'a late refusal does not open an error modal');
-      assert.equal(await evaluate(progressTitle), runAfterUpdate ? 'Preparing to run' : undefined, 'the refusal leaves the new owner or dismissed state untouched');
+      assert.equal(await evaluate(progressTitle), undefined, 'the refusal leaves the dismissed state untouched and no Run progress opens');
       assert.match(await evaluate(`document.querySelector('[data-toast-id="maintenance-start-failed"]')?.textContent ?? ''`), /Another job is already running/);
       if (runAfterUpdate) {
         await evaluate('window.answerRunStatus()');

@@ -1,5 +1,7 @@
-// Maintenance priority is Restart, Rebuild, then Update. Restart is a fallback under More, not a status chip.
-// A failed Update does not change this order. A queued or running Update still blocks Restart and Rebuild.
+// Maintenance priority is Restart, then Update. Restart is a fallback under More, not a status chip. XR Build rebuilds
+// what is out of date by itself (the panel's background keeper), so the bar never offers Rebuild: only Rebuild all in More
+// and the app menu's Rebuild do that, on request. A queued or running Update still blocks Restart and Rebuild all.
+// A background job that failed shows one Build failed item, which retries it.
 // The maintenance chips and labels sit at the right end. On the left, after More, Jobs, Logs and Debug open the console
 // drawer on that tab; More's checkboxes choose which of those tabs the bar shows.
 // When the panel stops answering and nothing is restarting or preparing it, the session is closed: the page shows the
@@ -12,15 +14,17 @@ import { hideSessionClosed, showSessionClosed } from './session-closed.js';
 import { observeUpdateActivation } from './update-activation.js';
 import { showCarriedUpdateNotice } from './update-notice.js';
 import { toast } from '../../design-system/enhancers/toast.js';
+import { failedBackgroundJobs, failureMessage, failureTooltip } from './background-failure.js';
 import { RELOADING_LABEL, watchingRestart } from '../shell/panel-away.js';
 import { rememberUiRevision, swapPage } from '../shell/panel-swap.js';
 
 /** In bar order, with the colour each takes when needed. */
 export const STATUS_ITEMS = Object.freeze([
   Object.freeze({ id: 'restart', label: 'Restart', idle: 'Panel is up to date', idleRuns: false }),
-  Object.freeze({ id: 'rebuild', label: 'Rebuild', idle: 'Host is up to date', idleRuns: false }),
   Object.freeze({ id: 'update', label: 'Update', idle: 'Core and workspace are up to date', idleRuns: false }),
 ]);
+/** The item a failed background job leaves; a click retries it. It is no maintenance chip: it never hides behind one. */
+export const BUILD_FAILED_ITEM = Object.freeze({ id: 'build-failed', label: 'Build failed' });
 /** The More menu's advanced actions; each runs `actions[id]` and is unavailable while `blockedBy` is. */
 export const MORE_ITEMS = Object.freeze([
   Object.freeze({ id: 'rebuildAll', label: 'Rebuild all', hint: 'Prepare every host entry from zero, then rebuild the apps that are out of date', blockedBy: 'rebuild' }),
@@ -48,10 +52,10 @@ export const SETUP_KINDS = Object.freeze(['packager-setup', 'tool-setup', 'deskt
 export const activeJobKinds = jobs => [...jobs].filter(j => ['queued', 'running'].includes(j?.state) && !j.background).map(j => j.kind);
 /** Whether the chips (Rebuild, Update) are hidden while work runs: any progress job but setup, or Rebuilding or Updating. */
 export const chipsHiddenWhileWorking = (activeKinds = [], label = '') => activeKinds.some(kind => kind in PROGRESS_LABELS && !SETUP_KINDS.includes(kind)) || [REBUILDING_LABEL, UPDATING_LABEL, UPDATE_WAITING_LABEL].includes(label);
-/** The spinner label for the queued or running job kinds, or '' when none has one; a Rebuild need while a web build runs shows Rebuilding. */
-export function workingLabel(activeKinds = [], rebuildingNeeded = false) {
+/** The spinner label for the queued or running job kinds, or '' when none has one. */
+export function workingLabel(activeKinds = []) {
   const kind = Object.keys(PROGRESS_LABELS).find(key => activeKinds.includes(key));
-  return kind ? PROGRESS_LABELS[kind] : rebuildingNeeded ? REBUILDING_LABEL : '';
+  return kind ? PROGRESS_LABELS[kind] : '';
 }
 const POLL_MS = 30000;
 /** A failed read is confirmed after this pause, so a brief hiccup or the gap before a preparer is not a closed session. */
@@ -75,16 +79,7 @@ export function maintenanceBlockers(activeKinds = [], { appRunning = false, rest
   };
 }
 
-/** Whether each action is needed, from the panel's own status routes (the same rules the Apps page uses). Reasons are short phrases, like the tooltips. */
-export const rebuildNeeded = host => !!host && (!!host.componentsNeedRebuild || !host.exists || !!host.outdated || !!host.appsNeedRebuild?.length);
-export function rebuildReason(host) {
-  if (!host) return '';
-  if (host.componentsNeedRebuild) return host.rebuildReasons?.length ? `Components changed: ${host.rebuildReasons.join(', ')}` : 'Components changed';
-  if (!host.exists) return 'Host not built';
-  if (host.outdated) return 'Host sources changed';
-  if (host.appsNeedRebuild?.length) return `Apps out of date: ${host.appsNeedRebuild.join(', ')}`;
-  return '';
-}
+/** Whether each action is needed, from the panel's own status routes. Reasons are short phrases, like the tooltips. */
 export const restartReason = panel => panel?.outdated ? 'Panel code changed' : '';
 export function updateReason(status) {
   if (!status?.available) return '';
@@ -92,11 +87,10 @@ export function updateReason(status) {
   return `New commits on ${roles.join(' and ') || 'the remote'}`;
 }
 
-/** A failed Rebuild may need an upstream fix. Keep Restart first and never hide Rebuild for a blocked Update. */
-export function visibleMaintenance({ restart = false, rebuild = false, update = false } = {}, { panelAssetsChanged = false, rebuildFailed = false, updateBlocked = false } = {}) {
+/** The one maintenance chip the bar shows: Restart first, then Update. */
+export function visibleMaintenance({ restart = false, update = false } = {}, { panelAssetsChanged = false } = {}) {
   if (restart || panelAssetsChanged) return ['restart'];
-  if (rebuildFailed && update && !updateBlocked) return ['update'];
-  return rebuild ? ['rebuild'] : update ? ['update'] : [];
+  return update ? ['update'] : [];
 }
 
 /** Browser assets stay stale for this document, independent of server freshness polls or Apps state pushes.
@@ -133,11 +127,11 @@ export function mountStatusBar(doc = document, { actions = {}, origin = null, co
   doc.addEventListener('click', outside);
   doc.defaultView?.addEventListener('resize', closeMore);
   moreMenu.addEventListener('keydown', event => { if (event.key === 'Escape') { event.preventDefault(); closeMore(); moreButton()?.focus(); } });
-  for (const item of STATUS_ITEMS) items.set(item.id, { item, inMenu: item.id === 'restart', needed: false, reason: '', blocked: '', forced: null, view: null });
+  for (const item of [...STATUS_ITEMS, BUILD_FAILED_ITEM]) items.set(item.id, { item, inMenu: item.id === 'restart', needed: false, reason: '', blocked: '', forced: null, view: null });
   const moreEntries = new Map(MORE_ITEMS.map(entry => [entry.id, { entry, disabled: false, tooltip: entry.hint }]));
   const reloading = { hidden: true, tooltip: undefined };
   const working = { hidden: true, label: REBUILDING_LABEL, tooltip: undefined };
-  const runAction = id => { const run = current[id]; if (run) void Promise.resolve(run()).catch(() => {}); };
+  const runAction = id => { const run = id === BUILD_FAILED_ITEM.id ? retryBackground : current[id]; if (run) void Promise.resolve(run()).catch(() => {}); };
   const barView = requireConsoleViews().drawStatusBar(bar, moreMenu, {
     more() {
       if (!moreMenu.hidden) { closeMore(); return; }
@@ -180,34 +174,31 @@ export function mountStatusBar(doc = document, { actions = {}, origin = null, co
   const clearConnectionNotice = () => { reconnecting?.close(true); reconnecting = null; };
   /** Counts failed page requests, so a status read can tell whether one failed after it began. */
   let connectionLosses = 0;
-  /** A Rebuild, Rebuild all or app Rebuild is queued or running: it answers the need, so Rebuild hides until it ends. */
-  let rebuilding = false;
   /** The kinds of the running jobs, as syncBlocked last read them. */
   let activeKinds = [];
   /** The panel holds an accepted Update until the running app stops. */
   let updateQueued = false;
-  /** One just ended: Rebuild stays hidden until the status routes are read again, so the old need never flashes back. */
-  let settling = false;
+  /** What the maintenance actions wait for, as syncBlocked last read it (Rebuild all waits as Rebuild does). */
+  let blockers = {};
+  /** The newest failed background job the person already answered with a click: it shows no item, and a newer failure does. */
+  let answeredFailure = 0;
+  /** Failed background jobs nothing has superseded since, as syncBlocked last read them. */
+  let failures = [];
   /** Shows only the highest needed action. */
   const syncVisible = () => {
     const needed = Object.fromEntries([...items].map(([id, entry]) => [id, entry.needed]));
-    const shared = doc.xrbConsole, last = shared?.latestMaintenance;
-    const updateBlocked = !!shared?.appRunning || !!doc.xrbPanelRestarting || items.get('update').view.disabled;
     // A closed session offers no maintenance: the stopped server could not run it.
-    // The bar stays the default one (More only) while closed. A running rebuild hides Rebuild (Rebuilding shows); the
-    // refresh when its job ends shows it again only if the need remains.
-    const visible = closed ? [] : visibleMaintenance(needed, { panelAssetsChanged: !!doc.xrbPanelAssetsChanged,
-      rebuildFailed: last?.state === 'failed' && last.kind !== 'update', updateBlocked })
-      .filter(id => !((rebuilding || settling) && id === 'rebuild'));
+    // The bar stays the default one (More only) while closed.
+    const visible = closed ? [] : visibleMaintenance(needed, { panelAssetsChanged: !!doc.xrbPanelAssetsChanged });
     // The reloaded page keeps the label until it is ready (page-loading.js sets the mark before this bar exists).
     const away = !!doc.xrbPanelRestarting || doc.documentElement.hasAttribute('data-restart-handoff');
     // Running maintenance takes the bar's item place, so the bar never offers a greyed Rebuild or Update beside it. An
     // app's own build is maintenance only while Rebuild is needed: a Run builds its app too.
-    const label = closed || away ? '' : workingLabel(activeKinds, rebuilding && needed.rebuild) || (updateQueued ? UPDATE_WAITING_LABEL : '');
+    const label = closed || away ? '' : workingLabel(activeKinds) || (updateQueued ? UPDATE_WAITING_LABEL : '');
     // While a progress job runs, the bar shows only its spinner and label: the chips (Rebuild, Update) wait until it ends.
     // Setup jobs keep the chips, so Rebuild stays available while desktop setup runs.
     const hidesChips = chipsHiddenWhileWorking(activeKinds, label);
-    for (const [id, entry] of items) entry.view.hidden = away || (hidesChips && !entry.inMenu) || !visible.includes(id);
+    for (const [id, entry] of items) entry.view.hidden = id === BUILD_FAILED_ITEM.id ? away || closed || !failures.length : away || (hidesChips && !entry.inMenu) || !visible.includes(id);
     working.hidden = !label;
     if (label) Object.assign(working, { label, tooltip: label === UPDATE_WAITING_LABEL ? 'Update starts by itself when the running app stops' : `${label} is running: Jobs shows its progress` });
     reloading.hidden = !away || closed;
@@ -216,27 +207,25 @@ export function mountStatusBar(doc = document, { actions = {}, origin = null, co
   /** More's actions are unavailable for the reason their step is (Rebuild all waits as Rebuild does). */
   const paintMore = () => {
     for (const record of moreEntries.values()) {
-      const step = items.get(record.entry.blockedBy);
-      const blocked = closed ? 'The panel stopped' : step ? (step.forced ? (step.forced.disabled ? step.forced.reason || 'Not available now' : '') : step.blocked) : '';
+      const blocked = closed ? 'The panel stopped' : blockers[record.entry.blockedBy] ?? '';
       record.disabled = !!blocked;
       record.tooltip = blocked || record.entry.hint;
     }
   };
   /** Every part follows the same inputs, so any change repaints them all. */
-  const repaint = () => { for (const entry of items.values()) paint(entry); syncVisible(); paintMore(); flush(); announceShown(); };
-  /** Whether the bar shows this item now (drawn already: the bar draws synchronously). */
-  const shows = id => !!items.get(id) && !items.get(id).view.hidden;
-  /**
-   * After the bar starts or stops showing an item, the document hears `ds-status-shown`, so a notice that must not come
-   * before its label (the Rebuild needed toast) can wait for it.
-   */
-  let shown = '';
-  function announceShown() {
-    const now = [...items.keys()].filter(shows).join();
-    if (now === shown) return;
-    shown = now;
-    doc.dispatchEvent(new Event('ds-status-shown'));
-  }
+  const repaint = () => { for (const entry of items.values()) paint(entry); syncVisible(); paintMore(); flush(); };
+  /** One toast for the newest failed background job, however many fail: Show log opens that job's output in Jobs. */
+  const announceFailure = job => toast({ id: 'background-failed', title: BUILD_FAILED_ITEM.label, message: failureMessage(job), tone: 'err',
+    actions: [{ label: 'Show log', onClick: () => doc.xrbConsole?.showJob(job.id) }] }, doc);
+  /** The item's click: the panel tries the failed pieces again in the background, and the item waits for a newer failure. */
+  const retryBackground = () => {
+    const newest = Math.max(0, ...failures.map(job => job.id));
+    answeredFailure = Math.max(answeredFailure, newest); syncBlocked();
+    void fetch(new URL('/api/background-rebuild/retry', source), { method: 'POST' }).then(response => { if (!response.ok) throw new Error(String(response.status)); }).catch(() => {
+      answeredFailure = 0; syncBlocked();
+      toast({ id: 'background-retry-failed', title: 'Could not retry the build', message: 'The panel did not accept the retry. Rebuild from the app menu.', tone: 'warn' }, doc);
+    });
+  };
   /** A page pushes what it knows first: `needed` with its `reason`, and optionally `disabled` with `disabledReason`. */
   const set = (id, { needed = false, reason = '', disabled, disabledReason = '' } = {}) => {
     const entry = items.get(id);
@@ -253,14 +242,11 @@ export function mountStatusBar(doc = document, { actions = {}, origin = null, co
     if (doc.xrbPanelRestarting) clearConnectionNotice();
     const shared = doc.xrbConsole;
     const kinds = activeJobKinds(shared?.jobs.values() ?? []);
-    const blockers = maintenanceBlockers(kinds, { appRunning: !!shared?.appRunning, restarting: !!doc.xrbPanelRestarting });
-    const now = kinds.some(kind => kind === 'host-rebuild' || kind === 'web-build');
-    const ended = rebuilding && !now;
-    rebuilding = now;
+    blockers = maintenanceBlockers(kinds, { appRunning: !!shared?.appRunning, restarting: !!doc.xrbPanelRestarting });
     activeKinds = kinds;
-    // The read that settles it starts here, after the end is seen (a job-end refresh may have begun just before).
-    if (ended) { settling = true; queueMicrotask(() => void refresh()); }
     for (const [id, entry] of items) entry.blocked = blockers[id] ?? '';
+    failures = failedBackgroundJobs(shared?.jobs.values() ?? []).filter(job => job.id > answeredFailure);
+    Object.assign(items.get(BUILD_FAILED_ITEM.id), { needed: failures.length > 0, reason: failureTooltip(failures) });
     repaint();
   };
   repaint();
@@ -362,9 +348,8 @@ export function mountStatusBar(doc = document, { actions = {}, origin = null, co
   doc.addEventListener('ds-events', watchStream);
   const refresh = async () => {
     if (!source || closed) return;
-    const wasSettling = settling, readingUpdate = ++updateRead, lossesBefore = connectionLosses;
-    const [panel, host, update] = await Promise.all([read('/api/panel'), read('/api/host'), read('/api/update/available')]);
-    // A read begun before the rebuild ended cannot settle it; one begun after (the job-end refresh) does.
+    const readingUpdate = ++updateRead, lossesBefore = connectionLosses;
+    const [panel, update] = await Promise.all([read('/api/panel'), read('/api/update/available')]);
     if (!panel) void checkLost();
     if (panel) {
       // A page request failed after this read began, so its answer may predate the failure: Reconnecting stays until a
@@ -374,10 +359,8 @@ export function mountStatusBar(doc = document, { actions = {}, origin = null, co
       updateQueued = !!panel.updateQueued; repaint();
       set('restart', { needed: !!panel.outdated, reason: restartReason(panel) });
     }
-    if (host) set('rebuild', { needed: rebuildNeeded(host), reason: rebuildReason(host) });
     // A reply captured before a live availability event must not bring back its old offer.
     if (update && (update.devSnapshot || readingUpdate === updateRead)) showUpdate(update);
-    if (wasSettling) { settling = false; repaint(); }
   };
   let drawer = null, stopExtensions = null;
   const configure = ({ actions: next = {}, origin: nextOrigin = null, console: options = {} } = {}) => {
@@ -386,8 +369,11 @@ export function mountStatusBar(doc = document, { actions = {}, origin = null, co
     if (nextOrigin && !drawer) {
       drawer = mountConsole(doc, { ...options, barView, origin: nextOrigin });
       stopExtensions = mountPanelExtensions(doc, drawer, nextOrigin);
-      // A finished Rebuild, app Rebuild (a web build) or Update changes what is needed: read the status routes again at once.
-      drawer.onJob((job, previous) => { if (['host-rebuild', 'web-build', 'update'].includes(job.kind) && ['done', 'failed', 'cancelled'].includes(job.state) && previous?.state !== job.state) void refresh(); });
+      // A finished Update changes what is needed: read the status routes again at once.
+      drawer.onJob((job, previous) => {
+        if (job.kind === 'update' && ['done', 'failed', 'cancelled'].includes(job.state) && previous?.state !== job.state) void refresh();
+        if (job.background && job.state === 'failed' && !job.cancelled && previous?.state !== 'failed') announceFailure(job);
+      });
     }
     if (nextOrigin && nextOrigin !== source) {
       source = nextOrigin; clearInterval(timer);
@@ -405,7 +391,7 @@ export function mountStatusBar(doc = document, { actions = {}, origin = null, co
   };
   let mounts = 0;
   const remove = () => { clearConnectionNotice(); clearInterval(timer); clearInterval(recoverTimer); activation?.dispose(); doc.removeEventListener('ds-events', watchStream); stopExtensions?.(); drawer?.dispose(); drawer = null; doc.removeEventListener('click', outside); doc.defaultView?.removeEventListener('resize', closeMore); barView.dispose(); moreMenu.remove(); bar.remove(); doc.body.classList.remove('ds-has-status-bar'); delete doc.xrbStatusBar; };
-  const api = { bar, set, shows, refresh, configure, syncBlocked, closeSession, connectionLost,
+  const api = { bar, set, refresh, configure, syncBlocked, closeSession, connectionLost,
     /** Whether the panel stopped and the page shows Session closed. */
     get sessionClosed() { return closed; },
     /** The console mounted with this bar (null until the bar knows the panel's origin). */

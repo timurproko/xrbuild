@@ -129,7 +129,7 @@ test('an Update that changes plugin files shows no Rebuild in the status bar or 
     const buildShown = `document.querySelector('[data-surface="build"]')?.getAttribute('aria-selected') === 'true' && document.body.dataset.panelLoaded !== undefined`;
     // Build waiting for plugin services: its button disabled, with why on hover.
     const locked = `!!document.querySelector('[data-services-wait]')`;
-    const barTooltip = `document.querySelector('[data-status-item="rebuild"]')?.dataset.tooltip`;
+    const barTooltip = `([...(document.xrbConsole?.jobs.values() ?? [])].some(job => job.kind === 'update' && ['queued', 'running'].includes(job.state)) ? 'Update in progress' : '')`;
     await send('Page.addScriptToEvaluateOnNewDocument', { source: pageScript });
     await navigate(app.url + '?project=demo', `!!document.querySelector('[data-surface="build"]') && document.body.dataset.panelLoaded !== undefined`);
     await evaluate(`document.querySelector('[data-surface="build"]').click()`);
@@ -148,12 +148,11 @@ test('an Update that changes plugin files shows no Rebuild in the status bar or 
     assert.equal(await evaluate(locked), false, 'Build does not wait for a rebuild while the Update runs');
 
     // The Update ends and the embedded project refresh runs: the page reads the host again while the change still waits.
-    const hostReads = await evaluate('window.__hostReads') as number;
     finish.resolve(); await app.panel.jobs.wait(finishJob);
     const refresh = Promise.withResolvers<void>();
     const refreshJob = app.panel.jobs.start('project-refresh', null, 'update embedded projects (after Update)', () => refresh.promise);
     onTeardown(t, () => { refresh.resolve(); });
-    await until(`window.__hostReads > ${hostReads} && ${barTooltip} !== 'Update in progress'`, 'the status bar reads the host after the Update');
+    await until(`${barTooltip} !== 'Update in progress'`, 'the status bar drops the Update after it ends');
     assert.equal(app.panel.pluginServiceStatus().waiting, true, 'the change still waits for the refresh');
     assert.equal(await evaluate(locked), false, 'Build does not wait for a rebuild after the Update');
     refresh.resolve(); await app.panel.jobs.wait(refreshJob);

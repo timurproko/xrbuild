@@ -2244,6 +2244,13 @@ export class Panel {
     keeper.schedule();
   }
 
+  /** Tries again the pieces a background job failed on (the status bar's failed item); false while the setting is off. */
+  retryBackgroundRebuild(): boolean {
+    if (!this.backgroundRebuildState().enabled) return false;
+    if (this.keeper) this.keeper.retry(); else this.startBackgroundRebuilds();
+    return true;
+  }
+
   stopBackgroundRebuilds(): void {
     this.keeper?.close(); this.keeper = null;
     void this.jobs.cancelBackground();
@@ -4846,6 +4853,9 @@ ${target.identity.slug}`;
         if (typeof enabled !== 'boolean') throw new HttpError(400, 'enabled must be true or false');
         sendJson(res, 200, this.setBackgroundRebuild(enabled)); return true;
       }
+      case 'POST background-rebuild/retry':
+        if (!this.retryBackgroundRebuild()) throw new HttpError(409, 'Background rebuilds are off');
+        sendJson(res, 200, this.backgroundRebuildState()); return true;
       case 'GET host/setup':
         sendJson(res, 200, await this.desktopSetup.check()); return true;
       case 'POST host/setup':

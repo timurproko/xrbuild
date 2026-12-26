@@ -106,24 +106,23 @@ test('the app card keeps its platforms, package fields, Builds and Publish while
     await until(`${BUILD_WAIT}[0] === false`, 'Build can start again once the services are back');
     assert.deepEqual(await evaluate(SHOWN), STATION_BUILD, 'Build once the services are back');
 
-    // Discovery failed: only a rebuild loads the services again. Nothing is locked; Build and Publish wait for it.
+    // Discovery failed: a rebuild loads the services again, and Build and Publish prepare it in their own job. Nothing is locked.
     const rebuildNeeded = () => Object.assign(panel, { packagers: { found: [], problems: ['Plugin discovery unavailable'] }, publishers: { found: [], problems: ['Plugin discovery unavailable'] },
       servicesPending: true, servicesProblem: 'Plugin discovery unavailable: plugins/station/xrb-plugin.json is not valid JSON' });
     rebuildNeeded(); announce();
-    await until(`${BUILD_WAIT}[1] === 'Build is available after the rebuild.'`, 'Build waits for the rebuild');
+    await until(`${BUILD_WAIT}[0] === false`, 'Build stays usable while a rebuild is pending');
     assert.deepEqual(await evaluate(SHOWN), STATION_BUILD, 'Build while a rebuild is pending');
-    assert.equal(await buildHint(), 'Build is available after the rebuild.');
+    assert.equal(await evaluate(`${BUILD_WAIT}[1]`), null, 'Build does not wait for the rebuild');
     await surface('publish');
     await until(`!!document.querySelector('#act-publish')`, 'Publish keeps its form');
     assert.deepEqual(await evaluate(`[document.querySelector('[name="publication.publisher"]')?.value, document.querySelector('[name="publication.slug"]')?.value,
-      document.querySelector('#act-publish').disabled, document.querySelector('[data-services-wait]')?.dataset.tooltip]`), ['fixture', 'launcher', true, 'Publish is available after the rebuild.']);
+      document.querySelector('[data-services-wait]')?.dataset.tooltip ?? null]`), ['fixture', 'launcher', null]);
 
     // A page opened while the rebuild is still pending draws the card this browser last saw.
     await open();
     await until(`document.querySelectorAll('#packages .item').length === 2`, 'the reopened page lists the builds');
     assert.deepEqual(await evaluate(SHOWN), STATION_BUILD, 'Build on a page opened while a rebuild is pending');
-    assert.equal(await evaluate(`document.querySelector('#act-package').disabled`), true, 'Build is disabled on the reopened page');
-    // A freshly opened page checks the hand preset first, and Build names that check until it ends.
-    await until(`${BUILD_WAIT}[1] === 'Build is available after the rebuild.'`, 'the reopened page waits for the rebuild');
+    // The services are absent, so Build says Refreshing while the background rebuild loads them; it never says to rebuild.
+    assert.equal(await evaluate(`${BUILD_WAIT}[1]`), 'Refreshing', 'the reopened page names no rebuild');
   });
 });

@@ -183,11 +183,6 @@ export function report(e) {
   console.error(e);
   const rawMessage = String(e?.message ?? e ?? 'Unknown error');
   const blocked = e?.data?.details && typeof e.data.details.reason === 'string' ? e.data.details : null;
-  if (e?.data?.details?.needsRebuild) {
-    void ask({ title: 'Rebuild needed', message: rawMessage, ok: 'Rebuild', cancel: 'Close' })
-      .then(yes => { if (yes) return rebuildHost(); }).catch(report);
-    return;
-  }
   if (blocked?.restart) {
     // Waiting cannot clear this cause; offer the one action that does.
     void ask({ title: 'Restart needed', message: rawMessage, ok: 'Restart', cancel: 'Close' })
@@ -261,7 +256,7 @@ export function init() {
 // jobs appear in Jobs here; the bar also refreshes itself from the status routes.
 // The console (Jobs, Logs, Debug) comes with the bar. It shares this page's jobs store and listens to this page's event
 // stream (connect), so the page and the console never disagree about a job.
-statusBar = mountStatusBar(document, { origin: location.origin, actions: { restart: () => restartPanel(), rebuild: () => rebuildHost(), rebuildAll: () => rebuildHost(true), update: () => updateBoth() },
+statusBar = mountStatusBar(document, { origin: location.origin, actions: { restart: () => restartPanel(), rebuildAll: () => rebuildHost(true), update: () => updateBoth() },
   console: { jobs: state.jobs, events: false } });
 
 activity = statusBar.console;

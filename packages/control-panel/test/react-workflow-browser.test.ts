@@ -88,11 +88,12 @@ test('a card locked by a running app keeps its content visible but unusable, one
     assert.equal(await evaluate(`document.querySelector('.project-surface-content').getAttribute('data-ds-tooltip-title')`), 'Stop the running app to publish or build');
     assert.equal(await evaluate(`!!document.querySelector('#act-package')`), true, 'the content stays visible');
 
-    // A pending rebuild never replaces the tab with a lock: the fields and the Builds list stay usable, only Build waits.
-    await open(browser, base, 'build-rebuild');
+    // A Build preparing its components never replaces the tab with a lock: the fields and the Builds list stay usable and the step shows after the button.
+    await open(browser, base, 'build-preparing');
     assert.equal(await evaluate(`document.querySelector('.project-surface-content').inert`), false);
     assert.deepEqual(await evaluate(`[document.querySelector('#act-version').disabled, !!document.querySelector('#packages .item'), document.querySelector('#act-package').disabled]`), [false, true, true]);
-    assert.equal(await evaluate(`document.querySelector('[data-services-wait]').dataset.tooltip`), 'Build is available after the rebuild.');
+    assert.equal(await evaluate(`document.querySelector('#act-package').nextElementSibling?.textContent.trim()`), 'Building');
+    assert.equal(await evaluate(`!!document.querySelector('[data-services-wait]')`), false);
 
     // The publish notice is a Builds row in the warning tone holding only its sentence, in regular weight.
     await open(browser, base, 'build-unpublished');

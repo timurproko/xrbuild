@@ -67,6 +67,20 @@ test('a failed piece is not retried until a watched area of its inputs changes',
   keeper.close();
 });
 
+test('retry tries a failed piece again with no change to a watched area (the status bar\'s failed item, XR2-705)', async () => {
+  let failing = true;
+  const { state, fake } = host(() => [piece('app:apps/demo')], () => failing ? { state: 'failed' } : { state: 'done' });
+  const keeper = new BackgroundKeeper(fake, 10);
+  await keeper.check();
+  await keeper.check();
+  assert.equal(state.rebuilt.length, 1, 'the failure stands until a person retries');
+  failing = false;
+  keeper.retry();
+  await until(() => state.rebuilt.length === 2);
+  assert.deepEqual(state.rebuilt, ['app:apps/demo', 'app:apps/demo']);
+  keeper.close();
+});
+
 test('a piece still stale after its own job finished is not started again by later checks, until its area changes', async () => {
   const { state, fake } = host(() => [piece('native')]);
   const keeper = new BackgroundKeeper(fake, 10);

@@ -179,7 +179,24 @@ function rebuildStepText(line) {
   if (!line) return '';
   const text = line.slice('Rebuild:'.length).trim().replace(/…$/u, '');
   if (!text) return '';
+  if (/^apps\b/u.test(text)) return 'Rebuild apps…';
   return /\s/u.test(text) ? `${text[0].toUpperCase()}${text.slice(1)}…` : `Rebuild ${text}…`;
+}
+
+/**
+ * What a running Rebuild is doing now, named by its newest step: an app's build ("Build Ascendis…"), one of the
+ * Rebuild's own steps, or a plugin; "Checking what changed…" while it has reported none. Never the host's name when only an
+ * app builds.
+ */
+function runningStepText(lines = []) {
+  for (let i = lines.length - 1; i >= 0; i--) {
+    const line = String(lines[i]);
+    const app = /^(.+?): rebuilding \(/u.exec(line);
+    if (app) return `Build ${app[1]}…`;
+    if (line.startsWith('Rebuild:')) return rebuildStepText(line);
+    if (line.startsWith('plugin ')) return `Build ${line.slice('plugin '.length)}…`;
+  }
+  return 'Checking what changed…';
 }
 
 const PIPELINE_STAGES = ['resolve', 'stage', 'verify', 'target'];
@@ -228,7 +245,6 @@ export function rebuildPresentation(job, error = '') {
   const restart = setup && job?.result?.restartRequired === true;
   const panelRestart = !setup && (job?.result?.restart || job?.result?.restartRequired);
   const run = job?.kind === 'run' || job?.kind === 'preview-run';
-  const phase = [...(job?.lines ?? [])].reverse().find((line) => line.startsWith('plugin '));
   // Rebuild's apps step: an app that failed does not fail the Rebuild, but the dialog names it and stays open.
   const appsFailed = !running && !failed && job?.kind === 'host-rebuild' ? job?.result?.apps?.failed?.map(item => item.name) ?? [] : [];
   const appsRebuilt = job?.kind === 'host-rebuild' ? job?.result?.apps?.rebuilt?.length ?? 0 : 0;
@@ -236,7 +252,7 @@ export function rebuildPresentation(job, error = '') {
     state: running ? 'running' : failed ? 'failed' : 'done',
     title: appsFailed.length && !panelRestart ? 'Rebuilt, apps need attention' : panelRestart ? 'Restart needed' : run ? running ? 'Preparing to run' : failed ? 'Run needs attention' : 'Running' : setup ? running ? 'Installing desktop prerequisites' : failed ? 'Setup failed' : restart ? 'Restart required' : 'Setup complete' : running ? 'Rebuilding' : failed ? 'Rebuild failed' : 'Rebuilt',
     message: error || (setup ? running ? sentenceText(job.title || 'Installing desktop prerequisites').replace(/\.$/u, '…') : failed ? failureSummary(job.error, 'Review setup output and retry explicitly.') : restart ? 'Restart Windows when convenient, then refresh Desktop setup.' : 'Setup completed and readiness checks passed.' : running
-      ? rebuildStepText([...(job?.lines ?? [])].reverse().find(line => line.startsWith('Rebuild:'))) || `Build ${phase ? phase.slice('plugin '.length) : 'app-host'}…`
+      ? runningStepText(job?.lines)
       : failed ? failureSummary(job?.error, 'See build output below.')
       : appsFailed.length ? `The host is ready; ${appsFailed.join(', ')} could not be rebuilt. See the output below.`
       // A Rebuild that swapped plugin services in place (plugin-services-hot-reload) says so instead of restarting.
@@ -470,7 +486,8 @@ export async function followStartedJobInPlace(origin, started, options = {}) {
   if (options.onRetry) progress.setRecovery({ retry: options.onRetry, restart: async () => (await import('../shell/navigation.js')).restartPanelInPlace(safe) });
   // Keep Cancel when following a job the panel started itself (the Rebuild chip, a Run's rebuild steps).
   progress.addRecovery({ cancel: cancelJob(safe) });
-  progress.show(started);
+  // A quiet follow shows its steps in the caller's own control and opens the dialog only when the job fails.
+  if (!options.quiet) progress.show(started);
   return followJobStatus(safe, started, options, progress);
 }
 
@@ -485,7 +502,8 @@ async function followJobStatus(safe, started, options, progress) {
       if (!response.ok) throw new Error(body.error || `${label} status failed (${response.status})`);
       const job = body.jobs?.find((candidate) => candidate.id === started.id);
       if (!job) continue;
-      if (job.state === 'failed' && !job.cancelled && !progress.open) progressNotice(`${label} needs attention`, job.error || `See Jobs for ${label.toLowerCase()} output.`);
+      if (options.quiet && job.state === 'failed' && !job.cancelled && !progress.open) progress.show(job);
+      else if (job.state === 'failed' && !job.cancelled && !progress.open) progressNotice(`${label} needs attention`, job.error || `See Jobs for ${label.toLowerCase()} output.`);
       else progress.render(job);
       options.onJob?.(job);
       if (['done', 'failed', 'cancelled'].includes(job.state)) {

@@ -31,7 +31,7 @@ test('the console opens from the status bar on every page, resizes, closes with 
     await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false });
     for (const page of ['/', '/hands/', '/plugins/', '/calibration/']) {
       await navigate(new URL(page, panel.url).href, ready, { loading: true });
-      assert.deepEqual(await evaluate(items), ['more', 'jobs', 'log', 'debug', 'rebuild', 'update'], `${page}: console left after More, maintenance right`);
+      assert.deepEqual(await evaluate(items), ['more', 'jobs', 'log', 'debug', 'update', 'build-failed'], `${page}: console left after More, maintenance right`);
       assert.ok(await evaluate(`(()=>{const box=s=>document.querySelector(s).getBoundingClientRect(),b=box('.ds-status-bar'),more=box('[data-status-menu="more"]'),jobs=box('[data-console-item="jobs"]'),debug=box('[data-console-item="debug"]');return jobs.left-more.right<12&&debug.right<b.left+b.width/2})()`), `${page}: console items sit on the left, right after More`);
       assert.deepEqual(await evaluate(`[...document.querySelectorAll('[data-console-item]')].map(b=>b.dataset.tooltip)`), ['Show jobs', 'Show logs', 'Show debug']);
       assert.equal(await evaluate(`document.querySelector('#ds-console').hidden`), true, `${page}: closed until asked`);
@@ -101,28 +101,28 @@ test('the console opens from the status bar on every page, resizes, closes with 
     await evaluate(`(()=>{const dt=new DataTransfer(),from=document.querySelector('#activity-jobs-tab'),to=document.querySelector('#activity-debug-tab'),r=to.getBoundingClientRect(),at={bubbles:true,cancelable:true,dataTransfer:dt,clientX:r.right-2,clientY:r.top+4};
       from.dispatchEvent(new DragEvent('dragstart',{bubbles:true,dataTransfer:dt}));to.dispatchEvent(new DragEvent('dragover',at));to.dispatchEvent(new DragEvent('drop',at));from.dispatchEvent(new DragEvent('dragend',{bubbles:true,dataTransfer:dt}));})()`);
     assert.equal(await evaluate(`document.xrbConsole.open && document.querySelector('.ds-console-title').textContent`), 'Debug');
-    await until(`${items}.join()==='more,log,debug,jobs,rebuild,update'`);
+    await until(`${items}.join()==='more,log,debug,jobs,update,build-failed'`);
     for (const page of ['/', '/hands/']) {
       await navigate(new URL(page, panel.url).href, ready, { loading: true });
-      await until(`${items}.join()==='more,log,debug,jobs,rebuild,update'`);
+      await until(`${items}.join()==='more,log,debug,jobs,update,build-failed'`);
       assert.equal(await evaluate(`document.querySelector('.ds-status-bar [aria-selected=true]').dataset.tab`), 'debug', `${page}: saved selection survives reorder`);
     }
 
-    // Install the status fixture before startup so an earlier live response cannot overwrite Rebuild.
+    // Install the status fixture before startup so an earlier live response cannot overwrite Update.
     await send('Page.addScriptToEvaluateOnNewDocument', { source: `{
-      const original=fetch;window.fetch=(url,init)=>{const route=new URL(url,location.href).pathname;return route==='/api/panel'?Promise.resolve(Response.json({outdated:false})):route==='/api/host'?Promise.resolve(Response.json({exists:true,outdated:true})):original(url,init)};
+      const original=fetch;window.fetch=(url,init)=>{const route=new URL(url,location.href).pathname;return route==='/api/panel'?Promise.resolve(Response.json({outdated:false})):route==='/api/update/available'?Promise.resolve(Response.json({available:true,core:{available:true,branch:'main'}})):original(url,init)};
     }` });
     await navigate(new URL('/calibration/', panel.url).href, ready, { loading: true });
     await evaluate(`document.xrbStatusBar.refresh()`);
-    await until(`document.querySelector('[data-status-item="rebuild"]').dataset.needed==='true'`);
+    await until(`document.querySelector('[data-status-item="update"]').dataset.needed==='true'`);
     const look = (selector: string) => evaluate(`(()=>{const s=getComputedStyle(document.querySelector('${selector}'));return s.backgroundColor+'|'+s.boxShadow})()`);
-    const idle = await look('[data-status-item="rebuild"]');
-    const point = await evaluate(`(()=>{const r=document.querySelector('[data-status-item="rebuild"]').getBoundingClientRect();return {x:r.left+r.width/2,y:r.top+r.height/2}})()`);
+    const idle = await look('[data-status-item="update"]');
+    const point = await evaluate(`(()=>{const r=document.querySelector('[data-status-item="update"]').getBoundingClientRect();return {x:r.left+r.width/2,y:r.top+r.height/2}})()`);
     await send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...point });
-    const hovered = await look('[data-status-item="rebuild"]');
+    const hovered = await look('[data-status-item="update"]');
     assert.notEqual(hovered, idle, 'a coloured item changes on hover');
     assert.doesNotMatch(hovered, /inset|px solid/, 'a soft fill in its own colour, never a ring');
-    assert.equal(await evaluate(`getComputedStyle(document.querySelector('[data-status-item="rebuild"]')).outlineStyle`), 'none');
+    assert.equal(await evaluate(`getComputedStyle(document.querySelector('[data-status-item="update"]')).outlineStyle`), 'none');
     await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 5, y: 5 });
   });
 });
@@ -358,13 +358,13 @@ test('with the console open on Apps, the status bar keeps the standard page inse
     for (const width of [1500, 2200, 1000]) {
       await send('Emulation.setDeviceMetricsOverride', { width, height: 1000, deviceScaleFactor: 1, mobile: false });
       await navigate(panel.url, `${ready} && !!document.querySelector('.component-settings-card .card-collapse') && !!document.querySelector('#projects .nav-tabs [role="tab"], #projects .nav-tabs .ds-tab')`);
-      // A needed Rebuild is the bar's last item, at its right end.
+      // A needed Update is the bar's last item, at its right end.
       const x = await evaluate(`(()=>{const box=s=>document.querySelector(s).getBoundingClientRect();
-        document.xrbStatusBar.set('restart',{needed:false});document.xrbStatusBar.set('rebuild',{needed:true,reason:'Host sources changed'});
+        document.xrbStatusBar.set('restart',{needed:false});document.xrbStatusBar.set('update',{needed:true,reason:'New commits on core'});
         const panel=document.querySelector('#activity-jobs'),s=getComputedStyle(panel),p=panel.getBoundingClientRect();
         const header=getComputedStyle(document.querySelector('.ds-app-bar'));
         return {sidebar:box('#projects').left,card:box('.component-settings-card').right,title:box('.ds-console-title').left,chevron:box('.ds-console-close').right,
-          moreInset:box('[data-status-menu="more"]').left,endInset:document.documentElement.clientWidth-box('[data-status-item="rebuild"]').right,
+          moreInset:box('[data-status-menu="more"]').left,endInset:document.documentElement.clientWidth-box('[data-status-item="update"]').right,
           pageInset:{left:parseFloat(header.paddingLeft),right:parseFloat(header.paddingRight)},
           line:{left:p.left+parseFloat(s.paddingLeft),right:p.right-parseFloat(s.paddingRight)}}})()`);
       const near = (a: number, b: number, what: string) => assert.ok(Math.abs(a - b) <= 2, `${width}px: ${what} ${JSON.stringify(x)}`);

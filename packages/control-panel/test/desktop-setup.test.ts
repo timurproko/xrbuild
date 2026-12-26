@@ -247,7 +247,8 @@ test('checklist uses one Install/Repair flow without library descriptions, outpu
 const until = async (evaluate: (expression: string) => Promise<any>, expression: string) => {
   for (let i = 0; i < 100; i++) { if (await evaluate(expression)) return; await sleep(50); } assert.fail(expression);
 };
-const neededRebuild = `document.querySelector('.ds-status-bar [data-status-item="rebuild"][data-needed="true"]:not([hidden],[aria-disabled="true"])')`;
+// The status bar has no Rebuild item; Rebuild all in the More menu opens the same dialog and desktop setup flow.
+const neededRebuild = `(document.body.dataset.panelLoaded!==undefined&&document.querySelector('.ds-status-bar [data-status-menu="more"]')?{click(){const bar=document.querySelector('.ds-status-bar');bar.querySelector('[data-status-menu="more"]').click();const press=()=>{const item=document.querySelector('[data-status-more="rebuildAll"]');item?item.click():setTimeout(press,20);};press();}}:null)`;
 const injectSetupNetworkFaults = async (evaluate: (expression: string) => Promise<any>) => evaluate(`
   window.__setupNetwork = {dropJobs:0,drops:0,posts:0,losePostResponse:false};
   const originalFetch = window.fetch.bind(window);

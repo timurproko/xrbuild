@@ -7,7 +7,6 @@ import { test } from 'node:test';
 import { Panel } from '../src/panel.ts';
 import { EventHub } from '../src/http.ts';
 import type { JobContext } from '../src/jobs.ts';
-import { rebuildNeeded, rebuildReason } from '../ui/features/console/status-bar.js';
 import { rebuildPresentation } from '../ui/features/console/rebuild-dialog.js';
 
 const source = (file: string) => readFileSync(new URL(file, import.meta.url), 'utf8');
@@ -62,13 +61,10 @@ test('the apps step of Rebuild rebuilds every workspace app that needs it, skips
   assert.match(await fs.readFile(path.join(stale, 'dist/index.html'), 'utf8'), /stale/);
 });
 
-test('Rebuild and Rebuild all run the apps step after the host steps and return it; the status bar shows apps that need it', () => {
+test('Rebuild and Rebuild all run the apps step after the host steps and return it; GET host lists the apps that need it', () => {
   const panel = source('../src/panel.ts');
   assert.match(panel, /'rebuild all' : 'rebuild app-host', async ctx => \{[\s\S]*?const apps = await this\.rebuildStaleApps\(ctx\);[\s\S]*?return \{ \.\.\.await resolvedHostFreshness\(this\.repo, this\.workspace\), apps \};/);
   assert.match(panel, /appsNeedRebuild: await this\.appsNeedingRebuild\(\)/, 'GET host waits for the apps that need Rebuild');
-  assert.ok(rebuildNeeded({ exists: true, appsNeedRebuild: ['Ascendis'] }));
-  assert.equal(rebuildReason({ exists: true, appsNeedRebuild: ['Ascendis', 'Demo'] }), 'Apps out of date: Ascendis, Demo');
-  assert.equal(rebuildNeeded({ exists: true, appsNeedRebuild: [] }), false);
 });
 
 test('the Rebuild dialog names apps that could not be rebuilt and counts the rebuilt ones', () => {
