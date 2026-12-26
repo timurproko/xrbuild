@@ -319,7 +319,8 @@ export const AUDITED_SETUP_RESOURCES = Object.freeze({
   // .headset-status rules go, and the WiFi checkbox sits right as Dev server does (#act-wifi joins that selector); the notice
   // under Build is a Builds row (.package-publication-needed). No markers, visible text, imports or URLs; setup draws no Run
   // or Build tab.
-  'style.css': ['973666b74df53bcfe1b22d8ffd30dbab018188a0081cbc2a97cddc7ffdcda028', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
+  // Re-pinned (Headset Run install notice): removes the obsolete prerequisite grid; setup does not draw the Run card.
+  'style.css': ['efce68e9ab1683c6f5aa0c3af6323aad703ae555e70d3626a7f25191903df345', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
   // A layer card keeps its grip on the header row: only Layers tab rules change (grip position, title style and width,
   // header wrapping order), with one empty-content row break. The same 53 markers in the same order, shifted; no visible
   // text, imports or URLs. The setup view draws no layer cards.

@@ -89,13 +89,8 @@ function HeadsetProblem({ actions }: { actions: WorkflowActions }) {
   const { status, installing } = useHeadset();
   if (!status?.problem || !status.reason) return null;
   if (status.setup) return (
-    <div className="headset-problem headset-prerequisite settings-prerequisite" role="status" data-headset-problem="" data-headset-setup="">
-      <div className="settings-prerequisite-head">
-        <Button className="ds-setup-install" data-headset-install="" aria-busy={installing ? true : undefined} disabled={installing} onClick={() => actions.installHeadsetTools()}><span>Install</span></Button>
-        <Badge tone="warn">Prerequisite</Badge>
-      </div>
-      <Help as="p">{status.reason}</Help>
-    </div>
+    <Item tone="warn" className="headset-problem" role="status" data-headset-problem="" data-headset-setup="" title={status.reason}
+      value={<Button size="sm" data-headset-install="" aria-busy={installing || undefined} disabled={installing} onClick={() => actions.installHeadsetTools()}>Install</Button>} />
   );
   return <Alert className="headset-problem" role="status" data-headset-problem="">{status.reason}</Alert>;
 }

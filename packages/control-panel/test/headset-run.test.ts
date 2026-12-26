@@ -233,18 +233,21 @@ test('with no adb installed the device route offers Headset setup\'s platform-to
   assert.equal((await f.request('POST', '/api/headset/tools', { acceptTerms: true })).status, 409, 'an installed step is not installed again');
 });
 
-test('the Run tab offers Install for a missing adb, shows other problems in a warning under Platform, and nothing for a Quest left unplugged', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60_000 }, async t => {
+test('the Run tab uses warning rows for adb and runtime setup and keeps install progress, failures and disconnects', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60_000 }, async t => {
   const { f, adb, panel } = await headsetFixture(t);
   const tools = withoutAdb(panel);
   await withBrowser(async ({ navigate, evaluate, send }) => {
     await send('Emulation.setDeviceMetricsOverride', { width: 1200, height: 900, deviceScaleFactor: 1, mobile: false });
     const shown = `(() => { const box = document.querySelector('#settings [data-headset-problem]'), row = document.querySelector('#settings .settings-toolbar');
-      return { text: box?.querySelector('.ds-help')?.textContent ?? box?.textContent ?? null, warning: !!box?.classList.contains('warning'),
-        install: box?.querySelector('[data-headset-install]')?.textContent ?? null, chip: box?.querySelector('.state')?.textContent ?? null,
+      const install = box?.querySelector('[data-headset-install]');
+      return { text: box?.querySelector('.title')?.textContent ?? box?.textContent ?? null, warning: !!box?.classList.contains('warning'),
+        install: install?.textContent ?? null, busy: install?.disabled && install.getAttribute('aria-busy') === 'true',
+        row: !!box?.matches('.item.tone-warn'), action: !!install?.matches('.aside .value .small'), chip: box?.querySelector('.state')?.textContent ?? null,
         below: !!box && box.getBoundingClientRect().top >= row.getBoundingClientRect().bottom,
         platform: row?.querySelector('[aria-label="Platform"] [aria-pressed="true"]')?.textContent ?? null,
         asking: document.querySelector('#ask')?.open ? { title: document.querySelector('#ask-title').textContent, terms: document.querySelector('#ask-link').hidden ? null : document.querySelector('#ask-link').href } : null,
-        progress: !!document.querySelector('#job-progress')?.open }; })()`;
+        progress: !!document.querySelector('#job-progress')?.open,
+        failure: document.querySelector('#job-progress')?.open && document.querySelector('#job-progress')?.textContent.includes('Fixture install refused') }; })()`;
     // The page asks for the Quest every 3 s and the panel keeps an answer for 1 s.
     const until = async (want: (seen: any) => boolean, what: string) => {
       let seen;
@@ -254,7 +257,8 @@ test('the Run tab offers Install for a missing adb, shows other problems in a wa
     await navigate(`${f.server.url}?project=launcher`, `!!document.querySelector('#component-settings')`);
     await evaluate(`document.querySelector('button.proj[data-id="launcher"]').click()`);
     const none = await until(seen => seen.install !== null, 'Install for the missing adb');
-    assert.deepEqual({ install: none.install, chip: none.chip, warning: none.warning, below: none.below, platform: none.platform }, { install: 'Install', chip: 'Prerequisite', warning: false, below: true, platform: 'Headset' });
+    assert.deepEqual({ install: none.install, chip: none.chip, row: none.row, action: none.action, below: none.below, platform: none.platform },
+      { install: 'Install', chip: null, row: true, action: true, below: true, platform: 'Headset' });
     assert.match(none.text, /its own adb, not Meta Quest Developer Hub's/);
     await evaluate(`document.querySelector('[data-headset-install]').click()`);
     const license = await until(seen => seen.asking !== null, 'the license question');
@@ -263,6 +267,32 @@ test('the Run tab offers Install for a missing adb, shows other problems in a wa
     await evaluate(`document.querySelector('#ask-ok').click()`);
     const ready = await until(seen => seen.text === null && !seen.progress, 'the Quest found once the step is installed');
     assert.deepEqual(tools.accepted, [true]); assert.equal(ready.platform, 'Headset');
+
+    adb.runtimeVersion = null;
+    const gate = Promise.withResolvers<void>(), runAdb = adb.run;
+    let fail = true;
+    adb.run = async (args, opts) => {
+      if (fail && args[2] === 'install') { await gate.promise; return { code: 1, stdout: 'Fixture install refused', stderr: '' }; }
+      return runAdb(args, opts);
+    };
+    const runtime = await until(seen => seen.install !== null, 'Install for a missing immersive runtime');
+    assert.deepEqual([runtime.text, runtime.row, runtime.action, runtime.chip], ['Install the immersive development runtime on this headset once.', true, true, null]);
+    const installRuntime = async () => {
+      await evaluate(`document.querySelector('[data-headset-install]').click()`);
+      await until(seen => seen.asking?.title === 'Install Immersive headset runtime?', 'the runtime confirmation');
+      await evaluate(`document.querySelector('#ask-ok').click()`);
+    };
+    try {
+      await installRuntime();
+      await until(seen => seen.busy && seen.progress, 'the disabled busy Install action and progress dialog');
+    } finally { gate.resolve(); }
+    await until(seen => seen.failure && !seen.busy, 'failure remains in the dialog while Install becomes available again');
+    await evaluate(`document.querySelector('#job-progress-close').click()`);
+    fail = false;
+    await installRuntime();
+    await until(seen => seen.text === null && !seen.progress, 'successful retry removes the prerequisite row');
+    assert.equal(adb.runtimeVersion, QUEST_RUNTIME.version);
+
     adb.quest.state = 'unauthorized';
     const asking = await until(seen => /allow USB debugging/.test(seen.text ?? ''), 'a Quest asking to allow USB debugging in the warning');
     assert.deepEqual({ warning: asking.warning, install: asking.install, below: asking.below }, { warning: true, install: null, below: true });
