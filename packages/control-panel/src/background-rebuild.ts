@@ -18,6 +18,8 @@ export interface Piece {
   areas: readonly string[];
   /** The app it builds, for an app's piece. */
   project?: string;
+  /** Its files could not be read for now: it is neither rebuilt nor released from a hold. */
+  unchecked?: boolean;
 }
 
 /** `held`: a person pressed Cancel on the job, so the piece waits for a change like a failed one. */
@@ -90,8 +92,6 @@ export class BackgroundKeeper {
       do { this.again = false; await this.pass(); } while (this.again && !this.closed);
     } catch (error) {
       this.host.log(`[background] check stopped: ${(error as Error).message}`);
-      // Files that cannot be read now say nothing about the pieces, so the holds stay as they are and the check repeats.
-      if ((error as { retry?: boolean }).retry) this.schedule(this.busyRetryMs);
     } finally { this.checking = false; }
   }
 
@@ -103,8 +103,9 @@ export class BackgroundKeeper {
       if (!await this.host.idle()) { this.schedule(this.busyRetryMs); return; }
       const stale = await this.host.stale();
       for (const key of [...this.settled.keys()]) if (!stale.some(item => item.key === key)) this.settled.delete(key);
-      const piece = stale.find(item => !this.settledUnchanged(item));
-      if (!piece) return;
+      const piece = stale.find(item => !item.unchecked && !this.settledUnchanged(item));
+      // A piece whose files could not be read now is neither built nor released: it keeps its hold and is looked at again.
+      if (!piece) { if (stale.some(item => item.unchecked)) this.schedule(this.busyRetryMs); return; }
       const outcome = await this.host.rebuild(piece);
       // Cancelled: a person's action came first and its end schedules the next check.
       if (outcome.state === 'cancelled') { if (outcome.held) this.settled.set(piece.key, this.signature(piece)); return; }

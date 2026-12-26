@@ -158,22 +158,25 @@ test('background rebuilds default on, off in a managed test run, and an environm
   assert.equal(backgroundRebuildEnabled(true, { XRB_BACKGROUND_REBUILD: 'off' }), false);
 });
 
-test('a staleness check that could not read the files looks again after the busy wait and keeps every hold (XR2-704 review)', async () => {
-  let unreadable = false, reads = 0;
+test('an app whose files cannot be read is not built and keeps its hold, is looked at again, and the other pieces are built (XR2-704 review)', async () => {
+  let unreadable = true, reads = 0;
   const { state, fake } = host(() => {
     reads++;
-    if (unreadable) { unreadable = false; throw Object.assign(new Error('EBUSY'), { retry: true }); }
-    return [piece('app:apps/demo', ['app:apps/demo'])];
-  }, () => ({ state: 'cancelled', held: true }));
+    return [{ ...piece('app:apps/demo', ['app:apps/demo']), ...(unreadable ? { unchecked: true } : {}) }, piece('app:apps/other', ['app:apps/other'])];
+  }, item => item.key === 'app:apps/demo' ? { state: 'failed' } : { state: 'done' });
   const keeper = new BackgroundKeeper(fake, 10, 20);
   await keeper.check();
-  unreadable = true;
-  await keeper.check();
+  assert.deepEqual(state.rebuilt, ['app:apps/other'], 'the readable app was built; the unreadable one was not');
   const before = reads;
   await until(() => reads > before);
-  await settle(80);
-  assert.equal(reads > before, true, 'the check repeated by itself');
-  assert.deepEqual(state.rebuilt, ['app:apps/demo'], 'the Cancel hold survived the unreadable check and the repeat');
-  assert.equal(state.logs.length, 1);
+  assert.equal(reads > before, true, 'the unreadable app is looked at again by itself');
+  unreadable = false;
+  await keeper.check();
+  assert.deepEqual(state.rebuilt, ['app:apps/other', 'app:apps/demo'], 'once readable, it is built');
+  unreadable = true;
+  await keeper.check();
+  unreadable = false;
+  await keeper.check();
+  assert.deepEqual(state.rebuilt, ['app:apps/other', 'app:apps/demo'], 'its failure hold survived the unreadable check');
   keeper.close();
 });

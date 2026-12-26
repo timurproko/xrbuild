@@ -43,10 +43,11 @@ async function workspaceLab(t: import('node:test').TestContext) {
   const internals = panel as unknown as Internals;
   // The apps step is under test: the host, plugin and component entries have their own tests.
   Object.defineProperty(panel, 'preparations', { configurable: true, get: () => new PreparationList([]) });
-  const state = { builds: 0, behavior: 'build' as 'build' | 'fail' | 'wait', entered: null as null | (() => void) };
+  const state = { builds: 0, behavior: 'build' as 'build' | 'fail' | 'busy' | 'wait', entered: null as null | (() => void) };
   internals.executeBrowserBuild = async (p, _m, job) => {
     state.builds++;
     if (state.behavior === 'fail') throw new Error('the bundler failed');
+    if (state.behavior === 'busy') throw Object.assign(new Error('EBUSY: resource busy or locked'), { code: 'EBUSY' });
     if (state.behavior === 'wait') { state.entered?.(); await new Promise((_, reject) => job.signal!.addEventListener('abort', () => reject(new Error('cancelled')), { once: true })); }
     execFileSync(process.execPath, ['build.mjs'], { cwd: p.dir, stdio: 'pipe' });
   };
@@ -298,4 +299,31 @@ test('a read error during a background job\'s own recheck is no failure: nothing
   await check();
   assert.equal(lab.builds, 1, 'the unchecked app is built at the next check without an edit');
   assert.equal(jobs().at(-1)!.state, 'done');
+});
+
+test('a file error after the build began is a failure like any other: it is held until an input changes (XR2-704 review)', { timeout: 120000 }, async t => {
+  const { lab, check, jobs } = await workspaceLab(t);
+  lab.behavior = 'busy';
+  await check();
+  await check();
+  assert.equal(lab.builds, 1, 'the failed build is not repeated');
+  assert.equal(jobs().at(-1)!.state, 'failed');
+});
+
+test('a status read that could not read an app keeps its last reasons for seconds, not for the cached minute (XR2-704 review)', { timeout: 120000 }, async t => {
+  const { internals, check } = await workspaceLab(t);
+  const status = (internals as unknown as { appStatus: { at: number; stale: boolean; reading: Promise<void> | null } }).appStatus;
+  assert.deepEqual(await internals.appsNeedingRebuild(), ['Demo']);
+  await check();
+  const real = internals.appRebuildReasons.bind(internals);
+  let unreadable = true;
+  internals.appRebuildReasons = async p => { if (unreadable) throw busyFile(); return real(p); };
+  status.stale = true;
+  assert.deepEqual(await internals.appsNeedingRebuild(), ['Demo'], 'the last reasons stay while the read fails');
+  unreadable = false;
+  status.at -= 6000;
+  // A periodic read answers with the last list and refreshes behind it.
+  await internals.appsNeedingRebuild();
+  await status.reading;
+  assert.deepEqual(await internals.appsNeedingRebuild(), [], 'the next read, a few seconds on, sees the finished build');
 });

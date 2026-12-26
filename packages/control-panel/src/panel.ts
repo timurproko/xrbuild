@@ -2118,7 +2118,12 @@ export class Panel {
       try {
         // A static app (no build script) has nothing to rebuild, as the app's own Rebuild refuses it.
         if (!m.scripts?.build) { line('no build script; skipped.'); out.current.push(name); continue; }
-        const reasons = await this.appRebuildReasons(p, { keepEditedCopies: !!options.background });
+        let reasons: string[];
+        try { reasons = await this.appRebuildReasons(p, { keepEditedCopies: !!options.background }); } catch (error) {
+          // Only this read is retried: a file error once the build work began stays a failure and is held like one.
+          if (!options.background || !unreadableNow(error)) throw error;
+          line('files cannot be read now; checked again shortly.'); out.deferred.push(name); continue;
+        }
         if (!reasons.length) { line('current; skipped.'); out.current.push(name); continue; }
         line(`rebuilding (${reasons.join('; ')}).`);
         const appCtx: JobContext = { ...(ctx.signal ? { signal: ctx.signal } : {}), line, run: (cmd, args, opts) => ctx.run(cmd, args, opts) };
@@ -2129,8 +2134,6 @@ export class Panel {
         out.rebuilt.push(name);
       } catch (error) {
         if (ctx.signal?.aborted) throw error;
-        // A background build that could not even read the app's files did not run, so it is no failure to remember.
-        if (options.background && unreadableNow(error)) { line('files cannot be read now; checked again shortly.'); out.deferred.push(name); continue; }
         const message = (error as Error).message;
         line(`Rebuild failed: ${message}`);
         out.failed.push({ name, error: message });
@@ -2164,15 +2167,23 @@ export class Panel {
     if (status.reading && status.fresh) { await status.reading; return names(); }
     if (!status.reading && (status.stale || Date.now() - status.at > 60_000) && !this.jobs.active().length) {
       const wait = status.stale || status.at === 0;
+      let incomplete = false;
       status.stale = false; status.fresh = wait;
       status.reading = (async () => {
         const apps: typeof status.apps = [];
         for (const p of await this.workspaceApps()) if (p.manifest!.scripts?.build) {
-          const reasons = await this.appRebuildReasons(p).catch(error => unreadableNow(error) ? status.apps.find(app => app.id === p.id)?.reasons ?? [] : []);
+          const reasons = await this.appRebuildReasons(p).catch(error => {
+            if (!unreadableNow(error)) return [];
+            incomplete = true;
+            return status.apps.find(app => app.id === p.id)?.reasons ?? [];
+          });
           if (reasons.length) apps.push({ id: p.id, name: p.manifest!.name || p.id, reasons });
         }
         status.apps = apps;
-      })().catch(() => {}).finally(() => { status.at = Date.now(); status.reading = null; status.fresh = false; });
+      })().catch(() => {}).finally(() => {
+        // A read that missed an app keeps its last reasons for a short time only, not for the normal minute.
+        status.at = incomplete ? Date.now() - 60_000 + 5_000 : Date.now(); status.reading = null; status.fresh = false;
+      });
       // The first list and one marked stale by a finished job are awaited; a periodic re-read answers with the last list.
       if (wait) await status.reading;
     }
@@ -2291,12 +2302,13 @@ export class Panel {
     for (const p of apps) {
       if (!p.manifest!.scripts?.build) continue;
       const edited: string[] = [];
+      let unchecked = false;
       const reasons = await this.appRebuildReasons(p, { keepEditedCopies: true, edited }).catch(error => {
-        // An app that could not be read is neither current nor stale: dropping it would end a Cancel's or failure's hold.
-        if (unreadableNow(error)) throw Object.assign(error as Error, { retry: true });
+        // An app that could not be read is neither current nor stale: it keeps its holds and is looked at again, and the other pieces go on.
+        unchecked = unreadableNow(error);
         return [];
       });
-      if (reasons.length) { const area = this.backgroundAppArea(p.dir); pieces.push({ label: p.manifest!.name || p.id, key: area, areas: [area, 'core', 'workspace'], project: p.id }); }
+      if (reasons.length || unchecked) { const area = this.backgroundAppArea(p.dir); pieces.push({ label: p.manifest!.name || p.id, key: area, areas: [area, 'core', 'workspace'], project: p.id, ...(unchecked ? { unchecked } : {}) }); }
       this.noteEditedCopies(p, edited);
     }
     return pieces;
