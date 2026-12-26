@@ -9,6 +9,7 @@ export { Checkbox, Radio } from './check.tsx';
 export { CodeBlock, type CodeBlockProps } from './code-block.tsx';
 export { ColorField } from './color-field.tsx';
 export { CompactFields, packFields, type GridField } from './compact-fields.tsx';
+export { DataTable } from './data-table.tsx';
 export { Disclosure, type DisclosureProps } from './disclosure.tsx';
 export { Field } from './field.tsx';
 export { FilterChip, type FilterChipProps } from './filter-chip.tsx';

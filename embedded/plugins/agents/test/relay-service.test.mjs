@@ -44,6 +44,7 @@ async function setup(t, { signedIn = true, link } = {}) {
   const service = await createAgents({ workspace, credentials, fetch, timeoutMs: 5000, endpoints, relayLink: link });
   t.after(async () => { await service.close(); await cloudflare.close(); await fs.rm(workspace, { recursive: true, force: true }); });
   const call = (action, body, method = 'POST') => service.request(action, method, body);
+  await call('storage/select', { id: 'cloudflare' });
   if (signedIn) {
     const started = await call('storage/sign-in', {}), url = new URL(started.storage.signInUrl);
     await fetch(url);

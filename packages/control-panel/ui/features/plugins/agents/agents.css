@@ -1,0 +1,4 @@
+.agents-storage-selection { align-items: center; }
+.agents-storage-status { justify-self: end; justify-content: flex-end; flex-wrap: wrap; }
+.agents-storage-row { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: var(--ds-space-8); border-top: 1px solid var(--ds-border-default); padding-top: var(--ds-space-8); }
+.agents-storage-row h3 { margin: 0; color: var(--ds-text-primary); font-size: var(--ds-font-size-base); font-weight: var(--ds-font-weight-medium); }

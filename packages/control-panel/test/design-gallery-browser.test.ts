@@ -252,7 +252,7 @@ async function openPage(evaluate:(expression:string)=>Promise<any>,id:string){
   await evaluate(`document.querySelector('#design-nav [data-page="${id}"]').click()`);
 }
 
-test('Design is one component library: Components and Samples tabs with the search button in their row, over 80 one- or two-word pages in groups, no tags, no "React"', {skip:!process.env.XRB_TEST_BROWSER,timeout:BROWSER_STARTUP_MS + 60000},async t=>{
+test('Design groups its pages under Components and Samples with short, unique names', {skip:!process.env.XRB_TEST_BROWSER,timeout:BROWSER_STARTUP_MS + 60000},async t=>{
   const f=await fixture(t,true);
   await withBrowser(async({navigate,evaluate})=>{
     await navigate(`${f.url}design`,frameReady);
@@ -273,8 +273,7 @@ test('Design is one component library: Components and Samples tabs with the sear
       assert.equal(await evaluate(`[...document.querySelectorAll('#design-nav [data-page]')].some(item=>item.querySelector('.ds-badge,.chip,.state,[data-plan]'))`),false,'rows carry names only, no status or plan tags');
       names.push(...shown);
     }
-    assert.equal(names.length,80);
-    assert.equal(new Set(names).size,80,'every page has its own name');
+    assert.equal(new Set(names).size,names.length,'every page has its own name');
     for(const name of names){assert.ok(name.split(/\s+/).length<=2,`${name} is one or two words`);assert.doesNotMatch(name,/react/i,name);}
     assert.equal(await evaluate(`/react/i.test(document.body.innerText)`),false,'no visible label or heading says React');
   });
@@ -586,12 +585,12 @@ test('Modals pages open each of the panel\'s dialogs with the code the app runs,
       await openFixture('dialogs',`state=${state}`,navigate,f.url);
       assert.deepEqual(await evaluate(`[document.querySelector('[data-ds-rebuild-dialog]').open,document.querySelector('[data-ds-rebuild-title]').textContent,document.querySelector('[data-ds-rebuild-status]').dataset.state]`),[true,title,icon],state);
     }
-    for(const [state,dialog,title] of [['extension','.ask','Stop the running app?'],['session-closed','.ds-progress-dialog','Session closed'],['agents-key','[data-agents-key-dialog]','Add OpenAI key'],['agents-key-replace','[data-agents-key-dialog]','Replace OpenAI key'],['preset-save','.ds-preset-save','Save preset'],['widget-items','.debug-widget-items-dialog','Hands widget']] as const){
+    for(const [state,dialog,title] of [['extension','.ask','Stop the running app?'],['session-closed','.ds-progress-dialog','Session closed'],['agents-key','[data-agents-key-dialog]','Add OpenAI key'],['agents-key-replace','[data-agents-key-dialog]','Replace “SHOWROOM_AI”'],['preset-save','.ds-preset-save','Save preset'],['widget-items','.debug-widget-items-dialog','Hands widget']] as const){
       await openFixture('dialogs',`state=${state}`,navigate,f.url);
       await until(evaluate,`!!document.querySelector('dialog[open]${dialog}')`);
       assert.deepEqual(await evaluate(`[...document.querySelectorAll('dialog[open]')].map(d=>d.querySelector('h2,h3')?.textContent)`),[title],state);
       if(state==='agents-key'||state==='agents-key-replace'){
-        assert.match(await evaluate(`document.querySelector('dialog[open]${dialog} p').textContent`),/saves it with Windows Credential Manager\./,`${state} names the sample key store`);
+        assert.equal(await evaluate(`document.querySelector('dialog[open]${dialog} a').href`),'https://platform.openai.com/api-keys',`${state} points to the provider's key page`);
       }
     }
     await openFixture('dialogs','state=icon-studio',navigate,f.url);

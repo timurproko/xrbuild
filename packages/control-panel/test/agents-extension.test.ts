@@ -56,7 +56,6 @@ test('through the panel server, a key the provider rejects is refused, not saved
   const post = (action: string, body: object) => fetch(origin + descriptor.api + action, { method: 'POST', headers: { origin, 'content-type': 'application/json' }, body: JSON.stringify(body) });
   const start = await fetch(origin + descriptor.api + 'state').then(r => r.json());
   assert.deepEqual(start.providers, []);
-  assert.equal(start.storage.selected, start.storage.options[0].id, 'the recommended first store is the one selected');
   const id = start.catalog[0].id;
   assert.equal((await post('storage/select', { id: 'this-pc' })).status, 200);
   assert.equal((await post('provider/add', { id })).status, 200);

@@ -53,38 +53,58 @@ async function panel(t: TestContext, service: Record<string, unknown>) {
   return server;
 }
 
-async function fixture(t: TestContext) {
+async function fixture(t: TestContext, { refuseSettings = false } = {}) {
   const adminToken = crypto.randomBytes(16).toString('hex');
   const relay = await startRelay(adminToken);
   onTeardown(t, () => relay.close());
   const authorized = (method: string, route: string, body?: unknown) => fetch(`${relay.address}/admin${route}`, { method, headers: { authorization: `Bearer ${adminToken}`, 'content-type': 'application/json' }, ...(body ? { body: JSON.stringify(body) } : {}) });
   await authorized('PUT', '/apps/shop', { enabled: true, provider: 'openai', model: 'gpt-4o-mini', imageModel: '', maxTokens: 512, callsPerMinute: 5 });
   // The plugin manages the local relay instead of a Cloudflare one.
-  const server = await panel(t, { relayLink: { address: relay.address, adminToken } });
-  return { server, relay, authorized };
+  const server = await panel(t, { relayLink: { address: relay.address, adminToken }, ...(refuseSettings ? {
+    fetch: (url: string, init?: RequestInit) => {
+      if (url !== `${relay.address}/admin/settings` || init?.method !== 'PUT') return fetch(url, init);
+      const headers = new Headers(init.headers);
+      headers.delete('authorization');
+      return fetch(url, { ...init, headers });
+    },
+  } : {}) });
+  return { server, relay };
 }
 
-/** What the Relay field shows: its pill, its buttons and the lines under them. */
-const RELAY_FIELD = `(() => {
-  const field = [...document.querySelectorAll('[data-agents-relay] .ds-field-label')].find(label => label.firstChild.textContent === 'Relay');
-  return { pill: field.querySelector('.state').textContent, buttons: [...field.querySelectorAll('button')].map(b => ({ text: b.textContent.trim(), off: b.disabled, primary: b.classList.contains('primary') })),
-    hints: [...field.querySelectorAll(':scope > .ds-help')].map(h => h.textContent.trim()) };
+const header = `(() => {
+  const relay = document.querySelector('[data-agents-relay]'), toggle = relay.querySelector('[role="switch"]');
+  return [relay.querySelector('.state').textContent, toggle.checked, toggle.disabled];
 })()`;
+
+async function selectCloudflare(evaluate: (expression: string) => Promise<any>, wait: (expression: string) => Promise<void>) {
+  await wait(`!!document.querySelector('[aria-label="Select storage provider"]:not(:disabled)')`);
+  await evaluate(`document.querySelector('[aria-label="Select storage provider"]').click()`);
+  await evaluate(`[...document.querySelectorAll('[role="option"]')].find(o => o.textContent.trim() === 'Cloudflare').click()`);
+}
 
 test('Settings > Agents lists devices a stand-in registers and lets the person Allow, Deny and Revoke them', options, async t => {
   const { server, relay } = await fixture(t);
   await withBrowser(async ({ navigate, evaluate, send }) => {
     const wait = async (expression: string) => { for (let i = 0; i < 200; i++) { if (await evaluate(expression)) return; await sleep(30); } assert.fail(expression); };
-    const click = (label: string, scope = '[data-agents-relay]') => evaluate(`[...document.querySelectorAll('${scope} button')].find(b => b.textContent.trim() === ${JSON.stringify(label)}).click()`);
+    const click = async (label: string, state: string) => {
+      await evaluate(`document.querySelector('[data-device-state="${state}"] button[aria-haspopup="menu"]').click()`);
+      await evaluate(`[...document.querySelectorAll('[role="menuitem"]')].find(b => b.textContent.trim() === ${JSON.stringify(label)}).click()`);
+    };
     await send('Emulation.setDeviceMetricsOverride', { width: 1000, height: 1100, deviceScaleFactor: 1, mobile: false });
-    await navigate(`${server.url}settings/`, `!!document.querySelector('[data-agents-relay="ready"]')`);
+    await navigate(`${server.url}settings/?module=bundled%3Aagents`, `!!document.querySelector('[data-agents-section]')`);
+    await selectCloudflare(evaluate, wait);
+    await wait(`!!document.querySelector('[data-agents-relay="ready"]')`);
     const text = await evaluate(`document.querySelector('[data-agents-relay]').textContent`) as string;
     // Intent: the ruling that text under a control is help, never an empty state - with no device yet, no row and no line stands in for the list.
     assert.equal(await evaluate(`document.querySelectorAll('[data-agents-device]').length`), 0, 'no device yet');
     assert.doesNotMatch(text, /No device/, 'and no line stands in for the empty list');
     assert.equal(await evaluate(`!!document.querySelector('[data-agents-relay] [role=list]') || [...document.querySelectorAll('[data-agents-relay] .label')].some(h => /^Devices/.test(h.textContent))`), false, 'nor a heading or an empty list');
-    // Intent: the standing direction on panel patterns - the relay's state is a status pill beside one normal button, its address the hint below.
-    assert.deepEqual(await evaluate(RELAY_FIELD), { pill: 'Ready', buttons: [{ text: 'Remove relay', off: false, primary: false }], hints: [relay.address] });
+    assert.deepEqual(await evaluate(header), ['Ready', true, false]);
+    assert.ok(!text.includes(relay.address), 'the relay address is not shown');
+    await evaluate(`document.querySelector('[aria-label="Packaged apps relay"]').click()`);
+    await wait(`!!document.querySelector('dialog[open]')`);
+    await evaluate(`[...document.querySelectorAll('dialog[open] button')].find(b => b.textContent === 'Cancel').click()`);
+    assert.deepEqual(await evaluate(header), ['Ready', true, false]);
     assert.match(text, /New devices/, 'the setting is labelled');
     assert.match(text, /Anyone holding a copy of a package/, 'and says what it does, including the risk');
     assert.doesNotMatch(text, /24 hours|monthly budget/i, 'nothing is shown that the relay does not enforce');
@@ -95,11 +115,13 @@ test('Settings > Agents lists devices a stand-in registers and lets the person A
     await navigate(`${server.url}settings/`, `!!document.querySelector('[data-agents-device]')`);
     const row = `document.querySelector('[data-agents-device]')`;
     assert.equal(await evaluate(`${row}.dataset.deviceState`), 'approved');
-    assert.match(await evaluate(`${row}.textContent`) as string, /shop · headset · last call Never · 0 tokens this month/);
-    await click('Revoke');
+    assert.match(await evaluate(`${row}.textContent`), /shop · Last call: Never/);
+    assert.deepEqual(await evaluate(`[...document.querySelectorAll('table[aria-label="Devices"] thead th')].map(th => th.textContent.trim())`), ['Device', 'Type', 'Tokens', 'Status', 'Actions']);
+    assert.deepEqual(await evaluate(`Array.from(${row}.cells).slice(1, 4).map(cell => cell.textContent.trim())`), ['Headset', '0', 'Allowed']);
+    await click('Revoke', 'approved');
     await wait(`${row}.dataset.deviceState === 'revoked'`);
     assert.equal((await quest.call({ op: 'available' })).status, 403, 'a revoked device is refused by the relay');
-    await click('Allow');
+    await click('Allow', 'revoked');
     await wait(`${row}.dataset.deviceState === 'approved'`);
     assert.equal((await quest.call({ op: 'available' })).status, 200, 'allowed again, the same device is answered');
 
@@ -110,40 +132,88 @@ test('Settings > Agents lists devices a stand-in registers and lets the person A
     await navigate(`${server.url}settings/`, `document.querySelectorAll('[data-agents-device]').length === 2`);
     assert.equal(await evaluate(`document.querySelector('[data-device-state="waiting"] [data-agents-code]').textContent`), registered.code, 'the page shows the code the page shows');
     assert.equal((await page.call({ op: 'chat', messages: [{ role: 'user', content: 'hi' }] })).status, 403, 'a waiting device is refused');
-    await evaluate(`[...document.querySelectorAll('[data-device-state="waiting"] button')].find(b => b.textContent.trim() === 'Deny').click()`);
+    await click('Deny', 'waiting');
     await wait(`!document.querySelector('[data-device-state="waiting"]')`);
     assert.equal((await page.call({ op: 'chat', messages: [{ role: 'user', content: 'hi' }] })).status, 403, 'a denied device is refused');
-    await evaluate(`[...document.querySelectorAll('[data-device-state="denied"] button')].find(b => b.textContent.trim() === 'Allow').click()`);
+    await click('Allow', 'denied');
     await wait(`!!document.querySelector('[data-device-state="approved"][data-agents-device]') && document.querySelectorAll('[data-device-state="approved"]').length === 2`);
     assert.equal((await page.call({ op: 'available' })).status, 200);
   });
 });
 
-test('the New devices setting is edited on the page and the relay follows it', options, async t => {
-  const { server, relay, authorized } = await fixture(t);
-  await withBrowser(async ({ navigate, evaluate, send }) => {
-    const wait = async (expression: string) => { for (let i = 0; i < 200; i++) { if (await evaluate(expression)) return; await sleep(30); } assert.fail(expression); };
-    await send('Emulation.setDeviceMetricsOverride', { width: 1000, height: 1100, deviceScaleFactor: 1, mobile: false });
-    await navigate(`${server.url}settings/`, `!!document.querySelector('[data-agents-relay="ready"]')`);
-    await evaluate(`document.querySelector('[data-agents-relay] .dropdown-btn').click()`);
-    await wait(`[...document.querySelectorAll('[role=option]')].some(o => o.textContent.includes('Wait for my approval'))`);
-    await evaluate(`[...document.querySelectorAll('[role=option]')].find(o => o.textContent.includes('Wait for my approval')).click()`);
-    await wait(`/Wait for my approval/.test(document.querySelector('[data-agents-relay] .dropdown-btn').textContent)`);
-    assert.equal(((await (await authorized('GET', '/state')).json()) as { settings: { newDevices: string } }).settings.newDevices, 'wait');
+const newDevices = `document.querySelector('[data-agents-relay] .dropdown-btn')`;
+
+async function redrawDuringPolicyWrite(browser: Parameters<Parameters<typeof withBrowser>[0]>[0], url: string) {
+  const { navigate, evaluate, send } = browser;
+  const wait = async (expression: string) => { for (let i = 0; i < 200; i++) { if (await evaluate(expression)) return; await sleep(30); } assert.fail(expression); };
+  await send('Emulation.setDeviceMetricsOverride', { width: 1000, height: 1100, deviceScaleFactor: 1, mobile: false });
+  // CI saw Settings remount after the person chose a policy, but before the panel received the write.
+  await send('Page.addScriptToEvaluateOnNewDocument', { source: `(() => {
+    const real = window.fetch.bind(window);
+    window.fetch = async (input, init) => {
+      if (String(input).endsWith('/relay/settings') && init?.method === 'POST') {
+        await new Promise(resolve => { window.releaseRelaySettings = resolve; });
+      }
+      return real(input, init);
+    };
+  })()` });
+  await navigate(`${url}settings/?module=bundled%3Aagents`, `!!document.querySelector('[data-agents-section]')`);
+  await selectCloudflare(evaluate, wait);
+  await wait(`!!document.querySelector('[data-agents-relay="ready"]')`);
+  await evaluate(`${newDevices}.click()`);
+  await wait(`[...document.querySelectorAll('[role=option]')].some(o => o.textContent.includes('Wait for my approval'))`);
+  await evaluate(`[...document.querySelectorAll('[role=option]')].find(o => o.textContent.includes('Wait for my approval')).click()`);
+  await wait(`typeof window.releaseRelaySettings === 'function'`);
+  await evaluate(`(() => {
+    window.previousRelaySection = document.querySelector('[data-agents-relay]');
+    document.querySelector('#settings-nav [aria-current="true"]').click();
+  })()`);
+  await wait(`document.querySelector('[data-agents-relay="ready"]') && !window.previousRelaySection.isConnected`);
+  return { wait, release: () => evaluate(`window.releaseRelaySettings()`) };
+}
+
+// Intent: the follow-up to the CI remount failure asks to disable only the pending setting, and keep its last saved value visible.
+test('a New devices change survives a Settings redraw and the relay follows it', options, async t => {
+  const { server, relay } = await fixture(t);
+  await withBrowser(async browser => {
+    const { evaluate } = browser, { wait, release } = await redrawDuringPolicyWrite(browser, server.url);
+    const controls = await evaluate(`({ policyDisabled: ${newDevices}.disabled, policy: ${newDevices}.innerText.trim(), relayDisabled: document.querySelector('[aria-label="Packaged apps relay"]').disabled, storageDisabled: document.querySelector('[aria-label="Select storage provider"]').disabled })`);
+    assert.deepEqual(controls, { policyDisabled: true, policy: 'Approve automatically', relayDisabled: false, storageDisabled: false });
+    t.diagnostic(JSON.stringify(controls));
+    await release();
+    await wait(`!${newDevices}.disabled && /Wait for my approval/.test(${newDevices}.textContent)`);
     const station = (await standInDevice({ app: 'shop', name: 'Station', platform: 'station' }))(relay.address);
     assert.equal((await station.register()).state, 'waiting', 'an installed app now waits too');
   });
 });
 
-// Intent: the standing direction that controls stay drawn with only the affected one disabled - before the relay can be
-// set up its field keeps the pill and the button, off, and the hint names the step that comes first.
-test('before Cloudflare is signed in the Relay field keeps its button, disabled, with the next step as its hint', options, async t => {
+// Intent: the follow-up asks that a write refused after the original Settings view is gone still shows its failure.
+test('a refused New devices change reports the failure after a Settings redraw', options, async t => {
+  const { server, relay } = await fixture(t, { refuseSettings: true });
+  await withBrowser(async browser => {
+    const { evaluate } = browser, { wait, release } = await redrawDuringPolicyWrite(browser, server.url);
+    await release();
+    const alert = `document.querySelector('[data-agents-relay] [role="alert"]')`;
+    await wait(`${alert}?.textContent.includes('Not allowed.')`);
+    const controls = await evaluate(`({ policyDisabled: ${newDevices}.disabled, policy: ${newDevices}.innerText.trim(), alert: ${alert}.textContent })`);
+    assert.deepEqual(controls, { policyDisabled: false, policy: 'Approve automatically', alert: 'Could not save relay settings: Not allowed.' });
+    t.diagnostic(JSON.stringify(controls));
+    const station = (await standInDevice({ app: 'shop', name: 'Station', platform: 'station' }))(relay.address);
+    assert.equal((await station.register()).state, 'approved', 'the failed change did not change relay policy');
+  });
+});
+
+// Intent: the approved Packaged apps header shows a disabled switch before Cloudflare sign-in, without another sign-in prompt.
+test('Selecting Cloudflare before sign-in shows a disabled Packaged apps switch', options, async t => {
   const server = await panel(t, { fetch: async () => { throw new Error('this test reaches no service'); } });
   await withBrowser(async ({ navigate, evaluate, send }) => {
+    const wait = async (expression: string) => { for (let i = 0; i < 200; i++) { if (await evaluate(expression)) return; await sleep(30); } assert.fail(expression); };
     await send('Emulation.setDeviceMetricsOverride', { width: 1000, height: 1100, deviceScaleFactor: 1, mobile: false });
-    await navigate(`${server.url}settings/`, `!!document.querySelector('[data-agents-relay]')`);
-    assert.equal(await evaluate(`document.querySelector('[data-agents-relay]').dataset.agentsRelay`), 'needs-cloudflare');
-    assert.deepEqual(await evaluate(RELAY_FIELD), { pill: 'Not set up', buttons: [{ text: 'Set up relay', off: true, primary: false }], hints: ['Sign in to Cloudflare first.'] });
-    assert.equal(await evaluate(`document.querySelectorAll('[data-agents-relay] .dropdown').length`), 0, 'a relay that does not exist shows no settings');
+    await navigate(`${server.url}settings/?module=bundled%3Aagents`, `!!document.querySelector('[data-agents-section]')`);
+    assert.equal(await evaluate(`!!document.querySelector('[data-agents-relay]')`), false);
+    await selectCloudflare(evaluate, wait);
+    await wait(`!!document.querySelector('[data-agents-relay="needs-cloudflare"]')`);
+    assert.deepEqual(await evaluate(header), ['Not set up', false, true]);
+    assert.doesNotMatch(await evaluate(`document.querySelector('[data-agents-relay]').textContent`), /Sign in/i);
   });
 });

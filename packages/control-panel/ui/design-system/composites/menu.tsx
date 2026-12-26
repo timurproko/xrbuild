@@ -29,7 +29,7 @@ export function Menu({ label, onClose, className, children, ref, ...rest }: Menu
 
 /** An icon button that opens a menu below it, aligned to its right edge, and closes it on a choice, Escape or a press outside. */
 export function Popover({ icon, label, className, wrapperClassName, menuLabel = label, hiddenAtFirst, watch, children }:
-  { icon: XrbIconName; label: string; className?: string; wrapperClassName?: string; menuLabel?: string; hiddenAtFirst?: boolean; watch?: unknown; children: (close: () => void) => ReactNode }) {
+  { icon: XrbIconName; label: string; className?: string; wrapperClassName?: string; menuLabel?: string; hiddenAtFirst?: boolean; watch?: unknown; children: (close: (focus?: boolean) => void) => ReactNode }) {
   const popover = useFloatingMenu<HTMLSpanElement>();
   // The menu follows its button again when what it lists changes (a tab moved in or out).
   useEffect(popover.place, [watch]);

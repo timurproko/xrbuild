@@ -5693,7 +5693,7 @@ A native plugin SHALL count as current when the content fingerprint of its sourc
 
 ### Requirement: The AI tab stays drawn while it reads
 
-An app's AI tab SHALL keep its controls and last known values when the Apps page redraws its settings cards, and SHALL change only when a read answers differently. Before its first answer it SHALL show the same controls disabled, with Provider and Model reading Refreshing, and never a placeholder line.
+An app's AI tab SHALL keep its controls and last known values when the Apps page redraws its settings cards, and SHALL change only when a read answers differently. Before its first answer it SHALL show the same controls disabled, with Provider, Provider key and Model reading Refreshing, and never a placeholder line.
 
 #### Scenario: Apps page redraws
 
@@ -5703,7 +5703,7 @@ An app's AI tab SHALL keep its controls and last known values when the Apps page
 #### Scenario: A provider stops being ready
 
 - **WHEN** the Apps page redraws after the last ready AI provider loses its key
-- **THEN** the AI tab shows the Not configured row in place of its controls
+- **THEN** the AI tab shows the Not configured row above its disabled controls
 
 #### Scenario: Plugin services are away
 
@@ -5713,11 +5713,11 @@ An app's AI tab SHALL keep its controls and last known values when the Apps page
 #### Scenario: First read
 
 - **WHEN** an app's AI tab opens before its first read answers
-- **THEN** Allow AI, Provider, Model, Tokens per call and Calls per minute show disabled, with Provider and Model reading Refreshing
+- **THEN** Allow AI, Provider, Provider key, Model, Tokens per call and Calls per minute show disabled, with Provider, Provider key and Model reading Refreshing
 
 ### Requirement: AI tab layout and note
 
-Tokens per call and Calls per minute SHALL share one settings column as compact number fields. While an AI provider is ready the AI tab SHALL show no note under its fields. While none is ready it SHALL show, in place of its controls, one row reading Not configured with a small Configure button that opens the Plugins page with the Agents plugin selected. A problem reading or saving the AI settings SHALL sit under the fields, as wide as them.
+Tokens per call and Calls per minute SHALL share one settings column as compact number fields. While an AI provider is ready the AI tab SHALL show no note under its fields. While none is ready it SHALL show a Not configured row above the disabled controls, with a small Configure button that opens the Plugins page with the Agents plugin selected. A problem reading or saving the AI settings SHALL sit under the fields, as wide as them.
 
 #### Scenario: A provider is ready
 
@@ -5728,7 +5728,7 @@ Tokens per call and Calls per minute SHALL share one settings column as compact 
 
 - **WHEN** an app's AI tab is shown and no AI provider is ready
 - **THEN** the tab shows one row reading Not configured with a small Configure button
-- **AND** it shows no Allow AI, Provider, Model, Tokens per call or Calls per minute control, and the app's saved AI settings stay as they are
+- **AND** it leaves the unavailable Provider, Provider key and Model choices empty and keeps the app's saved AI settings
 
 #### Scenario: Configure
 
@@ -5747,7 +5747,7 @@ The Application card SHALL hold the app's AI tab after its own and library secti
 
 #### Scenario: AI tab in the Application card
 - **WHEN** an app's settings cards are shown
-- **THEN** the Application card has an AI tab with Allow AI off, a Provider choice that starts at Choose, a Model, Tokens per call and Calls per minute
+- **THEN** the Application card has an AI tab with Allow AI off, a Provider choice, a read-only Provider key, a Model, Tokens per call and Calls per minute
 - **AND** changes are saved on this PC and apply to the app's next AI call
 
 #### Scenario: Headset app before the plugin list answers

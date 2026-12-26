@@ -27,7 +27,9 @@ export async function failure(response, secrets = []) {
   } catch { /* body unreadable */ }
   detail = redact(typeof detail === 'string' ? detail : '', secrets).replace(/\s+/g, ' ').slice(0, 200);
   const base = statusProblem(response.status);
-  return new CallError(detail && ![401, 403].includes(response.status) ? `${base} ${detail}` : base, [401, 403, 429].includes(response.status) ? response.status : 502, base);
+  const error = new CallError(detail && ![401, 403].includes(response.status) ? `${base} ${detail}` : base, [401, 403, 429].includes(response.status) ? response.status : 502, base);
+  error.upstreamStatus = response.status;
+  return error;
 }
 
 /** fetch that turns network failures into a key-free CallError and keeps abort as an abort. */
