@@ -192,17 +192,20 @@ test('left list sidebars share Apps geometry without sharing selection or search
     assert.deepEqual(await measure('#settings-nav'), grouped);
     await evaluate(`document.querySelector('#settings-nav [data-settings-filter="bundled:tester"]').click()`);
     assert.equal(await evaluate(`new URLSearchParams(location.search).get('module')`), 'bundled:tester');
-    // The library's sidebar is the compact variant: the same outer padding and label inset, plain rows closer together.
-    await navigate(`${panel.url}design`, `!!document.querySelector('#design-nav [data-page="colors"]')`);
-    // Tokens is one group with no heading, so the label inset is measured on Components, whose groups carry headings.
-    await evaluate(`document.querySelector('#design-nav [data-section="Components"]').click()`);
-    await until(`!!document.querySelector('#design-nav .ds-sidebar-list-label')`);
+    // The library's sidebar is the compact variant: the same outer padding, plain rows closer together.
+    await navigate(`${panel.url}design`, `!!document.querySelector('#design-nav [data-page="colors"]') && !!document.querySelector('#design-nav .ds-sidebar-list-label')`);
     const compact = await measure('#design-nav') as Record<string, unknown>;
     // The library list scrolls inside its card, so its last row sits past the card's bottom edge and `bottom` is not comparable.
-    for (const key of ['top', 'left', 'right', 'labelInset', 'emptyWidth']) assert.equal(compact[key], (grouped as Record<string, unknown>)[key], key);
+    for (const key of ['top', 'right', 'emptyWidth']) assert.equal(compact[key], (grouped as Record<string, unknown>)[key], key);
     assert.ok((compact.itemGap as number) < grouped.itemGap, 'compact rows sit closer together than the item cards');
-    await evaluate(`document.querySelector('#design-nav [data-section="Tokens"]').click()`);
-    await until(`!!document.querySelector('#design-nav [data-page="radius"]')`);
+    // Asked later by the owner: a compact row's name starts at its group heading's left edge, with no indentation; the
+    // heading's own text style alone sets it apart. Both start where the other sidebars' cards do.
+    assert.deepEqual(await evaluate(`(() => {
+      const nav = document.querySelector('#design-nav'), section = nav.querySelector('.ds-sidebar-list-section');
+      const edge = nav.getBoundingClientRect().left + parseFloat(getComputedStyle(nav).borderLeftWidth);
+      const textLeft = element => { const range = document.createRange(); range.selectNodeContents(element); return Math.round(range.getBoundingClientRect().left - edge); };
+      return { heading: textLeft(section.querySelector('.ds-sidebar-list-label-text')), names: [...new Set([...section.querySelectorAll('.ds-sidebar-list-item')].map(textLeft))] };
+    })()`), { heading: grouped.left, names: [grouped.left] });
     await evaluate(`document.querySelector('#design-nav [data-page="radius"]').click()`);
     await until(`document.querySelector('#design-nav [data-page="radius"]').getAttribute('aria-current')==='true' && new URLSearchParams(location.search).get('page')==='radius'`);
   });

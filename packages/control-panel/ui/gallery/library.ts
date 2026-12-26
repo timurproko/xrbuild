@@ -22,6 +22,8 @@ export interface PageContent {
   /** Where the app draws it, in a few words. */
   usedIn: string;
   variants: Variant[];
+  /** The tables of the tokens the page lists, a tile each; a Tokens page has them, a component page none. */
+  tokens?: Variant[];
   usage: {
     /** The import line, as written in the panel's code. */
     import: string;

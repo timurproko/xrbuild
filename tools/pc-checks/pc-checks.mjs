@@ -9,6 +9,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import readline from 'node:readline/promises';
+import { randomUUID } from 'node:crypto';
 import { execFileSync, spawn } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { ENGINE_NAMES, parseTable, sweepRows, tuneVerdicts } from './tune.mjs';
@@ -42,7 +43,7 @@ export const CHECKS = [
   { id: 'scene', title: 'Scene detail High, Medium and Low', about: () => `${SCENE_S} s at each level while you move a hand; the app restarts for each level`, minutes: 6 },
   { id: 'cameraview', title: 'Camera view off and on', about: () => `the hands check with the camera view off, then on, ${CAMERA_VIEW_S} s each; records tracking fps and each camera's frames a second`, minutes: 4 },
   { id: 'present', title: 'Present at the next refresh', about: () => 'Sync off with the option off, then on, 60 s each, with the hand timeline; compares the present path and the delay to the display', minutes: 4 },
-  { id: 'headset', title: 'Headset by cable and Wi-Fi', seconds: 20, about: s => `runs the app on a Quest over the cable for ${s} s, asks you to unplug it, then runs it over Wi-Fi for ${s} s`, minutes: 5 },
+  { id: 'headset', title: 'Headset by cable and Wi-Fi', seconds: 20, about: s => `starts a disposable Dev server copy on the Quest over cable and Wi-Fi, checking a reload and holding each run for ${s} s`, minutes: 5 },
   { id: 'shake', title: 'Hand shake by speed', about: () => '5 variants of the hand\'s path to the screen, 60 s each with the hand timeline: no layer with Sync off and on, and Smoothing at Prediction 0%, 50% and 100%', minutes: 8 },
 ];
 const secondsOf = (id, options) => options.seconds ?? CHECKS.find(c => c.id === id).seconds;
@@ -198,7 +199,7 @@ async function scanPanels(ports, app, needApp) {
     try {
       const ping = await api(port, 'GET', '/api/ping', undefined, 3000);
       if (ping?.app !== 'ds-control-panel') continue;
-      const where = { port, core: typeof ping.repo === 'string' ? ping.repo : null, workspace: typeof ping.workspace === 'string' ? ping.workspace : null };
+      const where = { port, core: typeof ping.repo === 'string' ? ping.repo : null, workspace: typeof ping.workspace === 'string' ? ping.workspace : null, projectsRoot: typeof ping.projects === 'string' ? ping.projects : null };
       if (!needApp) return { ...where, project: null, label: null, projects: [] };
       const projects = (await api(port, 'GET', '/api/projects')).projects ?? [];
       if (app === null) return { ...where, projects, ...await currentApp(port, projects) };
@@ -355,44 +356,58 @@ export class AppRun {
       throw new Error(`${this.label}'s Run platform is ${from}, and XR Build did not let the check switch it to ${to} (${error.message}). Set it to ${to} in the panel, then run this again.`);
     }
     this.platformSwitch = { platform: view.platform, revision: saved.revision };
-    this.note(`${this.label}'s Run platform is ${from}. The check runs it on ${to} and puts ${from} back when it ends.`);
+    this.note(target === 'headset' ? `Switched the disposable app from ${from} to ${to}.` : `${this.label}'s Run platform is ${from}. The check runs it on ${to} and puts ${from} back when it ends.`);
     const now = await api(this.port, 'GET', `/api/projects/${this.id}/portable-run`);
     if (now.platform !== target) throw new Error(`${this.label}'s Run platform is ${platformName(now.platform)} after the check switched it to ${to}. Set it to ${to} in the panel, then run this again.`);
     return now;
   }
 
-  /**
-   * Runs the app on the Quest over `connection` ('cable' or 'wifi') from its last build, holds `seconds`, and stops it.
-   * Returns the Quest the panel read, and the run's lines reach the log with the rest of the panel's.
-   */
-  async runOnHeadset(connection, seconds) {
+  async runOnHeadset(connection, seconds, source, afterStart = () => {}) {
     await this.stopAny();
     let view = await api(this.port, 'GET', `/api/projects/${this.id}/portable-run`);
     if (view.platform !== 'headset') view = await this.runOnDesktop(view, 'headset');
     const device = await api(this.port, 'GET', `/api/headset/device?connection=${connection}`);
-    this.note(`Quest over ${connection}: ${device.quest ? `${device.quest.name} (${device.quest.transport})` : device.reason}`);
-    if (!device.quest) throw new Error(`No Quest is ready over ${connection}: ${device.reason}`);
-    const started = await api(this.port, 'POST', `/api/projects/${this.id}/headset-run`, { receipt: view.receipt, mode: 'built', connection }, 600000);
+    if (device.problem || device.setup || !device.quest) throw new Error(device.reason ?? `No Quest is ready over ${connection}`);
+    this.note(`Quest for ${connection}: ${device.quest.name} (${device.quest.transport}). Starting Dev server.`);
     this.started = true;
-    const jobId = started && typeof started.id === 'number' && started.kind ? started.id : null;
-    const begun = Date.now();
-    for (;;) {
-      const state = await this.state();
-      if (state.phase === 'running' && state.projectId === this.project.id) break;
-      if (jobId && state.phase === 'idle') {
-        const job = await api(this.port, 'GET', `/api/jobs/${jobId}`).catch(() => null);
-        if (job && ['failed', 'cancelled'].includes(job.state)) throw new Error(`The panel could not start ${this.label} on the Quest: ${job.error ?? job.state}`);
-      }
-      if (Date.now() - begun > 10 * 60000) throw new Error(`${this.label} did not start on the Quest within 10 minutes.`);
-      await sleep(1000);
+    try {
+      const started = await api(this.port, 'POST', `/api/projects/${this.id}/headset-run`, { receipt: view.receipt, mode: 'dev', connection }, 600000);
+      const jobId = started && typeof started.id === 'number' && started.kind ? started.id : null;
+      const waitForDraw = async (minimum, duration) => {
+        const deadline = Date.now() + duration;
+        do {
+          const { state, log } = await api(this.port, 'GET', '/api/run');
+          const draws = log.filter(line => line.endsWith('Headset app drew its first immersive frame')).length;
+          if (state.projectId === this.project.id && state.phase === 'running' && draws >= minimum) return;
+          if (state.phase === 'idle' && jobId) {
+            const job = await api(this.port, 'GET', `/api/jobs/${jobId}`);
+            if (['failed', 'cancelled'].includes(job.state)) throw new Error(job.error ?? job.state);
+          } else if (state.phase === 'idle') break;
+          await sleep(250);
+        } while (Date.now() < deadline);
+        throw new Error(`Dev server did not confirm immersive draw ${minimum} over ${connection}.`);
+      };
+      await waitForDraw(1, 600000);
+      this.note(`Panel confirmed the first immersive draw over ${connection}. Look for the app, not a browser window or an Allow prompt.`);
+      await afterStart();
+      fs.appendFileSync(source, `
+<!-- PC check ${connection} full reload -->
+`);
+      await waitForDraw(2, 45000);
+      this.note(`Panel confirmed a fresh immersive draw after the source edit over ${connection}. Check that the app is visible again.`);
+      await sleep(seconds * 1000);
+      const after = await this.state();
+      if (after.phase !== 'running' || after.projectId !== this.project.id) throw new Error(`The Quest run ended over ${connection} (${after.phase}).`);
+      return { connection, quest: device.quest };
+    } finally {
+      const active = await this.state();
+      if (active.projectId === this.project.id && active.phase !== 'idle') await this.stopRun();
+      const { state, log } = await api(this.port, 'GET', '/api/run');
+      for (const line of log.filter(line => line.startsWith('[panel]'))) this.log.record(`${connection}: ${line}`);
+      if (state.phase !== 'idle') throw new Error(`The ${connection} check did not leave the panel idle.`);
+      this.started = false;
+      this.note(`Stop left the panel idle after ${connection}. Check that the headset left XR.`);
     }
-    this.note(`${this.label} is running on the Quest over ${connection}. Put the headset on: the app should be open in XR. Holding ${seconds} s.`);
-    await sleep(seconds * 1000);
-    const after = await this.state();
-    if (after.phase !== 'running') throw new Error(`${this.label} stopped on the Quest by itself (${after.phase}).`);
-    await this.stopRun();
-    this.note(`Stopped ${this.label} on the Quest.`);
-    return { connection, quest: device.quest };
   }
 
   /**
@@ -1177,24 +1192,25 @@ const UNPLUG_WAIT_S = 120, UNPLUG_ASKED_S = 30;
 const RUNNERS = {
   async headset(run, options, step) {
     const seconds = secondsOf('headset', options), results = [];
-    step(`running ${run.label} on the Quest over the cable for ${seconds} seconds, from its last build.`);
-    const cable = await run.runOnHeadset('cable', seconds);
-    results.push(`Cable: ${cable.quest.name} ran the app for ${seconds} s.`);
-    step('unplug the USB cable from the Quest. Leave the headset on the same Wi-Fi as this PC.');
-    if (interactive()) {
-      const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
-      try { await rl.question('Press Enter once the cable is unplugged> '); } finally { rl.close(); }
-    } else run.note(`Unattended run: waiting up to ${UNPLUG_WAIT_S} s for the cable to be unplugged.`);
-    const waited = Date.now(), limit = (interactive() ? UNPLUG_ASKED_S : UNPLUG_WAIT_S) * 1000;
-    for (;;) {
-      const usb = await api(run.port, 'GET', '/api/headset/device?connection=cable');
-      if (!usb.quest || usb.quest.transport !== 'usb') break;
-      if (Date.now() - waited > limit) throw new Error('The Quest is still on the cable. Unplug it, then run this again.');
-      await sleep(2000);
-    }
-    step(`switching to Wi-Fi by itself and running ${run.label} for ${seconds} seconds with no cable.`);
-    const wifi = await run.runOnHeadset('wifi', seconds);
-    results.push(`Wi-Fi: ${wifi.quest.name} ran the app for ${seconds} s with the cable unplugged.`);
+    const cable = await run.runOnHeadset('cable', seconds, run.headsetSource, () => step('checking immersive entry and a full reload over the cable.'));
+    results.push(`Cable: ${cable.quest.name} confirmed startup, reload and Stop.`);
+    step('starting Dev server on the Wi-Fi link while the USB cable is still connected.');
+    const wifi = await run.runOnHeadset('wifi', seconds, run.headsetSource, async () => {
+      step('unplug the USB cable from the Quest. Leave the headset on the same Wi-Fi as this PC.');
+      if (interactive()) {
+        const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
+        try { await rl.question('Press Enter once the cable is unplugged> '); } finally { rl.close(); }
+      } else run.note(`Unattended run: waiting up to ${UNPLUG_WAIT_S} s for the cable to be unplugged.`);
+      const waited = Date.now(), limit = (interactive() ? UNPLUG_ASKED_S : UNPLUG_WAIT_S) * 1000;
+      for (;;) {
+        const usb = await api(run.port, 'GET', '/api/headset/device?connection=cable');
+        if (!usb.quest || usb.quest.transport !== 'usb') break;
+        if (Date.now() - waited > limit) throw new Error('The Quest is still on the cable. Unplug it, then run this again.');
+        await sleep(2000);
+      }
+      step('checking a full immersive reload over Wi-Fi with the cable unplugged.');
+    });
+    results.push(`Wi-Fi: ${wifi.quest.name} confirmed startup, reload without the cable and Stop.`);
     return { phases: [], results };
   },
 
@@ -1947,7 +1963,7 @@ function folderSize(folder) {
 }
 
 const INTERRUPTS = ['SIGINT', 'SIGHUP', 'SIGBREAK'];
-const STEP_COUNTS = { hands: 5, delay: 5, sync: 6, record: 5, eyewidth: 7, turn: 7, tune: 7, scene: 6, cameraview: 6, present: 7, headset: 6, shake: 13 };
+const STEP_COUNTS = { hands: 5, delay: 5, sync: 6, record: 5, eyewidth: 7, turn: 7, tune: 7, scene: 6, cameraview: 6, present: 7, headset: 7, shake: 13 };
 const LINE = '-'.repeat(72);
 
 /** Runs one check and writes its log. Resolves to the files to send back, or throws after logging why it stopped. */
@@ -1968,13 +1984,19 @@ export async function runCheck(options) {
   log.say(`Log file: ${options.logFile}`);
   log.say('The check leaves your saved settings as it found them.');
 
-  let run = null, outcome = null, failure = null;
+  let run = null, outcome = null, failure = null, sample = null;
   // Ctrl+C or closing the window ends the check where it is, but a Run platform the check switched is put back first.
   // Windows ends the process about 10 s after its window closes, so the panel gets 5 s to answer, and the window, which
   // may be gone, is not written to before that.
+  const deleteSample = async timeout => {
+    if (!sample) return;
+    await api(sample.port, 'POST', `/api/projects/${sample.id}/delete`, {}, timeout);
+    sample = null;
+  };
   const interrupted = signal => {
     log.record(`\n[${clock()}] The check was interrupted (${signal}).`);
-    (run?.restorePlatform(5000) ?? Promise.resolve(null)).finally(() => process.exit(1));
+    const cleanup = sample && run?.started ? run.stopRun() : Promise.resolve();
+    cleanup.then(() => sample ? deleteSample(5000) : run?.restorePlatform(5000)).catch(error => log.record(error.message)).finally(() => process.exit(1));
   };
   for (const signal of INTERRUPTS) process.on(signal, interrupted);
   try {
@@ -1986,14 +2008,27 @@ export async function runCheck(options) {
     log.say(`[${clock()}] Found the panel on port ${panel.port}; its workspace is ${panel.workspace ?? 'unknown'}.`);
     if (panel.project) log.say(`[${clock()}] The app: ${panel.label}${panel.why ? `, ${panel.why}. Add --app <name> to run another` : ''}.`);
     log.say(`[${clock()}] XR Build core: ${coreVersion(panel.core)}`);
-    run = new AppRun(panel, log);
+    if (check.id === 'headset') {
+      if (!panel.projectsRoot || !panel.project?.manifest?.scripts?.dev) throw new Error('Choose a Vite app with a Dev server script for the headset check.');
+      const id = panel.project.id.split('/').map(encodeURIComponent).join('/');
+      const folder = `pc-headset-${randomUUID().slice(0, 8)}`, name = `${panel.label} (headset check)`;
+      const project = await api(panel.port, 'POST', `/api/projects/${id}/duplicate`, { folder, name });
+      sample = { port: panel.port, id: project.id.split('/').map(encodeURIComponent).join('/') };
+      const root = fs.realpathSync(panel.projectsRoot), source = fs.realpathSync(path.resolve(root, project.dir, 'index.html'));
+      const relative = path.relative(root, source);
+      if (relative.startsWith('..') || path.isAbsolute(relative) || path.basename(path.dirname(source)) !== folder || fs.statSync(source).nlink !== 1)
+        throw new Error('The headset check’s disposable Vite index is not inside the new project.');
+      run = new AppRun({ ...panel, project, label: name }, log);
+      run.headsetSource = source;
+    } else run = new AppRun(panel, log);
     outcome = await RUNNERS[check.id](run, options, step);
   } catch (error) {
     failure = error;
   }
   step(run?.started ? `closing ${run.label} and reading its logs. You can stop moving.` : 'reading the logs');
   const logs = run ? await run.close() : { panelLines: [], hostLines: null };
-  const putBack = run ? await run.restorePlatform() : null;
+  const putBack = check.id !== 'headset' && run ? await run.restorePlatform() : null;
+  try { await deleteSample(); } catch (error) { failure ??= error; log.record(`Could not remove the disposable headset project: ${error.message}`); }
   for (const signal of INTERRUPTS) process.off(signal, interrupted);
   step('results');
   log.say(LINE);

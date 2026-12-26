@@ -29,7 +29,7 @@ test('pending plugin services show Rebuild in the status bar, so closing the toa
   try {
     pending(true);
     const host = await fetch(new URL('/api/host', server.url)).then(r => r.json());
-    assert.equal(host.componentsNeedRebuild, true, 'the host route reports what locks Publish and Build');
+    assert.equal(host.componentsNeedRebuild, true, 'the host route reports what Publish and Build wait for');
     pending(false);
     const settled = await fetch(new URL('/api/host', server.url)).then(r => r.json());
     pending(true);
@@ -38,10 +38,10 @@ test('pending plugin services show Rebuild in the status bar, so closing the toa
       await navigate(server.url, `!!document.querySelector('[data-surface="build"]')`);
       await evaluate(`[...document.querySelectorAll('nav button')].find(b => b.textContent.trim() === 'Pending').click()`);
       await evaluate(`document.querySelector('[data-surface="build"]').click()`);
-      await until(`!!document.querySelector('[data-locked-by-rebuild]')`, 'Build is locked until rebuild');
+      await until(`document.querySelector('[data-services-wait]')?.dataset.tooltip === 'Build is available after the rebuild.'`, 'Build waits for the rebuild');
       // A rebuild in progress already answers the notice: it hides while the job runs and returns if still needed.
       const toastShown = `!!document.querySelector('[data-toast-id="components-rebuild"]')`;
-      await until(toastShown, 'the notice shows on the locked surface');
+      await until(toastShown, 'the notice shows on the waiting surface');
       let finish!: () => void;
       const rebuild = server.panel.jobs.start('host-rebuild', null, 'Rebuild', () => new Promise<void>(r => { finish = r; }));
       await until(`!${toastShown}`, 'the notice hides while the rebuild runs');

@@ -165,6 +165,18 @@ test('without the plugin the call says why', async t => {
   assert.match(view.reason, /Agents plugin/);
 });
 
+// Intent, the owner's ask that the panel keeps its UI whole while it reloads: the AI tab has to tell "no provider is ready"
+// from "the plugin cannot be asked now", so the project route marks the second.
+test('the project route marks an answer given while plugin services are away, and no other', async t => {
+  const { f, panel, setAgents } = await fixture(t);
+  setAgents(null);
+  const off = (await f.request('GET', '/api/projects/launcher/ai')).json;
+  assert.deepEqual([off.available, off.reason, 'servicesAbsent' in off], [false, 'The Agents plugin is off or unavailable.', false], 'a plugin that is off is not a reload');
+  panel.reloadingServices = true;
+  const away = (await f.request('GET', '/api/projects/launcher/ai')).json;
+  assert.deepEqual([away.available, away.servicesAbsent, away.settings.maxTokens], [false, true, 2048], 'the answer says the services are away and still carries the app\'s settings');
+});
+
 test('a refusal thrown by the plugin\'s own error class keeps its status and message', async t => {
   // Intent: the real plugin's refusals (rejected key, no model, rate limit) must reach the app, not "The AI call failed".
   const { post, save } = await fixture(t);

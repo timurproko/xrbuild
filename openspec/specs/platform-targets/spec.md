@@ -451,11 +451,11 @@ Headset SHALL package only the app's canonical published HTTPS page using the ex
 
 ### Requirement: Headset Build requires a live publication
 
-Headset Build SHALL require a live canonical HTTPS publication of the app, read from the publication status the panel already shows for Publish. Without one, Build SHALL be disabled with a short message and an existing-style Go to Publish action, and the server SHALL refuse a direct Build request before any job starts, without publishing automatically or accepting a caller-provided launch URL. With one, Build SHALL package the launcher for that URL.
+Headset Build SHALL require a live canonical HTTPS publication of the app, read from the publication status the panel already shows for Publish. Without one, Build SHALL be disabled with a short message in a warning-tone row in the Builds row style, with no button of its own, and the server SHALL refuse a direct Build request before any job starts, without publishing automatically or accepting a caller-provided launch URL. With one, Build SHALL package the launcher for that URL.
 
 #### Scenario: Not published
 - **WHEN** the app has no live publication at its selected route
-- **THEN** Build is disabled and shows "Publish this app before building for Headset." with Go to Publish, which opens the app's Publish tab and starts no job
+- **THEN** Build is disabled and a yellow warning row reads "Publish this app before building for Headset." with no Go to Publish button, and no job starts
 
 #### Scenario: Published
 - **WHEN** the app's selected HTTPS route is live
@@ -636,23 +636,35 @@ Choosing a non-default screen in the existing Desktop or Browser picker SHALL bi
 
 ### Requirement: Headset Run starts the app on a connected Quest
 
-With Headset as the Run platform, Run SHALL open the app in XR on one authorized Meta Quest, over a USB cable or ADB over Wi-Fi, with no Publish or Build. The page SHALL reach the PC through `adb reverse` and carry the Headset Run values and controller bindings. Stop SHALL close the page and remove the routes.
+With Headset selected, Run SHALL open the local app in an immersive runtime on one authorized headset over USB or ADB over Wi-Fi, without Publish or Build. The app SHALL reach the PC through `adb reverse` and use the admitted Headset Run values and controller bindings. Stop SHALL close the owned launch and remove its routes.
 
 #### Scenario: Run by cable
-- **WHEN** a Quest is on the cable and the person presses Run on a Headset app
-- **THEN** the app opens in XR on the Quest from its last build, with no package built or published
+- **WHEN** a headset is on the cable, its immersive runtime is ready, and the person presses Run with Dev server off
+- **THEN** the app's last build opens in XR with no browser window, permission or Enter click, package build, or publication
+
+#### Scenario: Run with the dev server
+- **WHEN** the person presses Run with Dev server on and an authorized headset with its immersive runtime ready
+- **THEN** the app opens in XR from source without a browser window or permission or Enter click
+
+#### Scenario: Android starts the activity but the app does not draw
+- **WHEN** the Android activity starts but the admitted app does not complete an immersive draw before the deadline
+- **THEN** Run does not report running, reports the startup failure, and releases the activity and routes without opening a flat window
+
+#### Scenario: Stale status report
+- **WHEN** a page from a cancelled or replaced launch reports an immersive frame
+- **THEN** the report cannot make the current launch running or revive the cancelled launch
 
 #### Scenario: Stop
 - **WHEN** the person presses Stop
-- **THEN** the page closes on the Quest, the reversed ports are removed and a dev server stops
+- **THEN** the owned headset launch closes, its reversed ports are removed and its dev server stops
 
 ### Requirement: Headset Run offers Dev server and a connection choice
 
-The Run tab SHALL show the Quest's name or "No Quest connected" after the Headset tab, then a Cable / Wi-Fi switch saved on this PC, and Dev server as on Desktop. Run SHALL stay off, with the reason in its tooltip, while no Quest is ready. A reason that blocks finding or using any Quest SHALL also show under the Platform row. With Dev server on, the app SHALL run from source and a full reload SHALL open it in XR again.
+The Run tab SHALL show a status badge after the Headset tab, grey Disconnected or green Connected with the Quest's name in its tooltip, then Dev server as on Desktop and a WiFi checkbox on the right, saved on this PC, where off means cable. Run SHALL stay off, with the reason in its tooltip, while no Quest is ready. A reason that blocks finding or using any Quest SHALL also show under the Platform row. With Dev server on, the app SHALL run from source and a full reload SHALL open it in XR again.
 
 #### Scenario: No Quest
 - **WHEN** no authorized Quest is connected over the chosen connection
-- **THEN** the status reads No Quest connected and Run is off with the reason in its tooltip
+- **THEN** the status reads Disconnected and Run is off with the reason in its tooltip
 
 #### Scenario: Quest not plugged in
 - **WHEN** adb is installed and no Quest is plugged in
@@ -679,7 +691,7 @@ The Run tab SHALL show the Quest's name or "No Quest connected" after the Headse
 - **THEN** the Quest shows the change live, and a full reload opens the page in XR again
 
 #### Scenario: Wi-Fi
-- **WHEN** the person chooses Wi-Fi with a Quest on the cable and presses Run
+- **WHEN** the person checks WiFi with a Quest on the cable and presses Run
 - **THEN** the panel switches the Quest to Wi-Fi, saves its address, and later runs reconnect without the cable
 
 ### Requirement: Headset setup pins Android platform-tools
@@ -697,3 +709,35 @@ Headset setup SHALL include a step that installs a pinned Android platform-tools
 #### Scenario: Android SDK adb
 - **WHEN** Headset setup installed its Android SDK but not the platform-tools step
 - **THEN** the panel finds the Quest with the SDK's platform-tools adb, and uses the platform-tools step's adb once that is installed
+
+### Requirement: Headset Run prepares a local immersive runtime explicitly
+
+Headset Run SHALL offer one-time setup for a missing supported runtime on an authorized headset. Setup SHALL verify the pinned release before install and honour the runtime's onboarding. Run SHALL NOT install dependencies implicitly, modify browser permission state or replace an unrelated installed package.
+
+#### Scenario: Runtime missing on an authorized headset
+- **WHEN** the panel can use the headset but its immersive development runtime is missing
+- **THEN** the Run tab preserves the headset's status and offers the existing prerequisite install pattern before pressing Run can start an app
+
+#### Scenario: Install fails verification
+- **WHEN** the prerequisite download does not match the pinned release
+- **THEN** setup reports the verification failure and installs nothing on the headset
+
+#### Scenario: Runtime ready
+- **WHEN** an authorized headset already has the supported runtime and its onboarding is complete
+- **THEN** pressing Run reuses that runtime without setup, an app package build or a prompt from the development workflow
+
+### Requirement: Headset Dev server reloads return to immersive rendering
+
+A supported in-place development update SHALL leave the current immersive session running. A full reload SHALL re-enter immersive mode and only report readiness for the current reload after a new immersive draw. Pending reopen work SHALL NOT restart a stopped run.
+
+#### Scenario: In-place update
+- **WHEN** the dev server updates the app in place
+- **THEN** the app displays the update in its current session without launching the runtime again
+
+#### Scenario: Full reload
+- **WHEN** a dev server change requires a full page reload
+- **THEN** the immersive runtime opens the updated document without a browser window or a headset click and records a fresh immersive draw
+
+#### Scenario: Stop during reload
+- **WHEN** the person presses Stop while a reload is pending
+- **THEN** the pending reload cannot reopen the app and its routes are removed

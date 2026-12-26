@@ -6,6 +6,7 @@ import {pathToFileURL} from 'node:url';
 import {contextPaths,inside,locked,read,writable} from './ownership.mjs';
 import {identityErrors,versionCode} from './identity.mjs';
 import {RUN_DECLARATION} from './run-declaration.mjs';
+import {headsetDevRuntime} from './dev-runtime.mjs';
 import {signingDir,signingKey,signingStep,signingGuidance,redacting} from './signing.mjs';
 import {loadToolchain,toolchainDescriptor,toolchainSteps} from './toolchain.mjs';
 import {installAndroidSdk,installGradle,installJdk,installLibrary,installPlatformTools} from './install.mjs';
@@ -28,6 +29,7 @@ export async function createPackager(context,dependencies={}){
  const paths=await contextPaths(context),load=dependencies.loadToolchain??loadToolchain,build=dependencies.buildApk??buildApk;
  return{
   name:'headset',label:'Headset',target:'webxr',content:'published',needs:{built:true,source:true},run:RUN_DECLARATION,
+  deviceRuntime:headsetDevRuntime(context),
   identityFields:[{key:'id',label:'Package ID',kind:'text',required:true,fixed:true,hidden:true,deriveStyle:'package',prefix:'com.xrbuild.',hint:'Updates require the same package ID and signing key'},{key:'title',label:'Title',kind:'text',required:true},{key:'version',label:'Version',kind:'version',required:true}],
   validate:identityErrors,
   async setupStatus(o){

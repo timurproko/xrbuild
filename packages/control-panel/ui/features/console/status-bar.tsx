@@ -103,6 +103,7 @@ function MoreMenu({ stores, handlers }: { stores: Stores; handlers: StatusBarHan
         </button>
       ))}
     </> : null}
+    {tabs?.length && model.moreItems.length ? <hr /> : null}
     {model.moreItems.map(entry => (
       <MenuItem key={entry.id} data-status-more={entry.id} aria-disabled={entry.disabled} data-tooltip={entry.tooltip} onClick={() => handlers.moreItem(entry.id)}>{entry.label}</MenuItem>
     ))}

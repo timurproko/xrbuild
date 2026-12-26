@@ -6,10 +6,10 @@ import path from 'node:path';
 import test from 'node:test';
 import { temporaryDirectory } from '@xr-build/test-runner/temp';
 import { HeadsetLink, parseDevices, pinnedAdb } from '../src/headset-adb.ts';
-import { StandInAdb } from './fixtures/stand-in-adb.ts';
+import { QUEST_RUNTIME, StandInAdb } from './fixtures/stand-in-adb.ts';
 
 const link = (adb: StandInAdb | null, saved: { value: string | null } = { value: null }) => new HeadsetLink({
-  run: adb?.run ?? null, hold: adb?.hold, settleMs: 0,
+  run: adb?.run ?? null, hold: adb?.hold,
   wifi: { read: async () => saved.value, write: async address => { saved.value = address; } },
 });
 const SERIAL = '2G0YC1ZF8K03EY';
@@ -79,18 +79,24 @@ test('Cable mode runs on the cable Quest and refuses when only Wi-Fi is left', a
   await assert.rejects(link(adb).connect('cable', () => {}), /Plug in the Quest/);
 });
 
-test('ports are reversed to the Quest and removed again; the launch opens XR, or falls back to Quest Browser', async () => {
-  const adb = new StandInAdb(), headset = link(adb), page = 'http://127.0.0.1:5181/preview/app/?app-xr=enter&a=1';
-  await headset.reverse(SERIAL, [5181, 5300]);
-  assert.deepEqual([...adb.reversed], [5181, 5300]);
-  assert.equal(await headset.launch(SERIAL, page, () => {}), 'xr');
-  assert.deepEqual(adb.browser, { url: page, xr: true });
-  const broadcast = adb.calls.find(call => call.includes('broadcast'))!;
-  assert.deepEqual(broadcast.slice(3, 11), ['am', 'broadcast', '-n', 'com.oculus.vrshell/.ShellControlBroadcastReceiver', '-a', 'com.oculus.vrshell.intent.action.LAUNCH', '-d', 'apk://com.oculus.browser']);
-  assert.equal(broadcast.at(-1), `'ovrweb://vr?uri=${encodeURIComponent(page)}'`);
-  await headset.closePage(SERIAL); await headset.unreverse(SERIAL, [5181, 5300]);
-  assert.equal(adb.browser, null); assert.equal(adb.reversed.size, 0);
-  adb.quest.shellLink = false;
-  assert.equal(await headset.launch(SERIAL, page, () => {}), 'browser');
-  assert.deepEqual(adb.browser, { url: page, xr: false });
+// The approved Headset Run design replaces the broadcast and never falls back to a flat window.
+test('the admitted loopback app goes to the explicit immersive activity and Android refusal opens no fallback', async () => {
+  const adb = new StandInAdb(), headset = link(adb), page = new URL('http://127.0.0.1:5181/preview/app/?app-immersive-run=private');
+  await headset.launch(SERIAL, page, QUEST_RUNTIME);
+  assert.deepEqual(adb.calls[0], ['-s', SERIAL, 'shell', 'am', 'start', '-W', '-a', 'android.intent.action.VIEW',
+    '-n', 'com.igalia.wolvic/com.igalia.wolvic.VRBrowserActivity', '-d', `'${page.href}'`, '--ez', 'launch_immersive', 'true',
+    '--ez', 'hide_webxr_interstitial', 'true', '--ez', 'hide_whats_new', 'true', '--es', 'launch_immersive_element_xpath', `'//*[@data-app-immersive-entry]'`]);
+  await headset.closePage(SERIAL, QUEST_RUNTIME);
+  adb.rejectLaunch = true;
+  await assert.rejects(headset.launch(SERIAL, page, QUEST_RUNTIME), error => error instanceof Error && /Android did not start/.test(error.message) && !error.message.includes('private'));
+  await assert.rejects(headset.launch(SERIAL, new URL('http://192.168.1.42:5181/'), QUEST_RUNTIME), /only the panel’s local/);
+  assert.equal(adb.calls.length, 3);
+  assert.equal(adb.activity, null);
+});
+
+test('the approved owned-route cleanup leaves an existing reverse on the Quest intact', async () => {
+  const adb = new StandInAdb(), headset = link(adb);
+  await headset.reverse(SERIAL, [5300]);
+  await assert.rejects(headset.reverse(SERIAL, [5181, 5300]), /cannot rebind/);
+  assert.deepEqual([...adb.reversed], [5300]);
 });

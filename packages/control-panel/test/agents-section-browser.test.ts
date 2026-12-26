@@ -235,9 +235,13 @@ test('Each app\'s App card has an AI tab, outside the Runtime card, that saves o
 // Loading line until its own read answered. It keeps its controls and values through redraws and changes only when its
 // answer does; before its first answer it shows the same controls, disabled, with Refreshing in its dropdowns. Asked with
 // the fix: Tokens per call and Calls per minute form one compact group, and the note is one sentence without a link.
+// Asked later: with a provider ready the tab shows no note; the sentence about using your own key is gone.
+// Asked later: with no provider ready the tab is one Not configured row with a small Configure button that opens the Agents
+// plugin, and none of its controls. The panel keeps its UI whole while it reloads: an answer read while its plugin services
+// are away says nothing of the providers, and the tab keeps what it knew.
 const dropdown = (name: string) => `document.querySelector('[name="${name}"]').closest('.dropdown').querySelector('.dropdown-btn')`;
 
-test('The AI tab keeps its controls through Apps page redraws and changes only when its answer does', options, async t => {
+test('The AI tab keeps its controls through Apps page redraws, also ones read while plugin services are away, and changes only when its answer does: with no provider ready it is the Not configured row alone', options, async t => {
   const server = await fixture(t);
   await withBrowser(async ({ navigate, evaluate, send }) => {
     const wait = async (expression: string) => { for (let i = 0; i < 150; i++) { if (await evaluate(expression)) return; await sleep(30); } assert.fail(expression); };
@@ -257,16 +261,18 @@ test('The AI tab keeps its controls through Apps page redraws and changes only w
       server.hub.send('hands-in-use', { handsInUse: [] });
       await wait(`!document.querySelector('#component-settings').hasAttribute('data-drawn-before')`);
     };
-    for (let count = 0; count < 5; count++) await redraw();
+    // Two of the redraws read while the panel's plugin services are away.
+    for (let count = 0; count < 5; count++) { await evaluate(`window.__aiServicesAway = ${count === 2 || count === 3}`); await redraw(); }
+    assert.ok(await evaluate(`window.__aiAwayAnswers`) >= 1, 'a redraw read its answer while plugin services were away');
     // The last redraw reads an answer that did change. Reads answer in order, so once it shows, every earlier read has too.
     await evaluate(`window.__aiNoKey = true`);
     await redraw();
-    await wait(`document.querySelector('.settings-ai-note').textContent === 'No AI provider is ready; add a key in Settings > Agents.'`);
+    await wait(`!!document.querySelector('#app-section-ai .settings-ai-unconfigured')`);
     const changed = await evaluate(`document.querySelector('#app-section-ai').textContent`);
     const seen: string[] = await evaluate(`window.__aiSeen`);
     assert.deepEqual([...new Set(seen)], [steady, changed], 'the AI controls showed nothing else before the answer changed');
     assert.ok(seen.filter(text => text === steady).length >= 6, 'each redraw made the card again and drew the same AI controls');
-    assert.equal(await evaluate(`document.querySelector('[name="ai-enabled"]').disabled`), true, 'with no provider ready, AI cannot be switched on');
+    assert.equal(changed, 'Not configuredConfigure', 'with no provider ready the tab is the Not configured row and its Configure button, and nothing else');
   });
 });
 
@@ -286,24 +292,24 @@ test('Before its first answer the AI tab shows its controls disabled, with Refre
       model: [${dropdown('ai-model')}.textContent, ${dropdown('ai-model')}.disabled],
       numbers: [...document.querySelectorAll('#app-section-ai input[type=number]')].map(input => [input.name, input.value, input.disabled]),
       oneGroup: new Set([...document.querySelectorAll('#app-section-ai input[type=number]')].map(input => input.closest('.ds-compact-fields'))).size === 1 && !!document.querySelector('#app-section-ai .ds-compact-fields input[type=number]'),
-      note: document.querySelector('.settings-ai-note')?.innerHTML ?? null,
+      row: !!document.querySelector('#app-section-ai .settings-ai-unconfigured'),
     })`;
     assert.deepEqual(await evaluate(shown), {
       loading: false, allow: true, provider: ['Refreshing', true], model: ['Refreshing', true],
-      numbers: [['ai-max-tokens', '2048', true], ['ai-calls-per-minute', '10', true]], oneGroup: true, note: null,
+      numbers: [['ai-max-tokens', '2048', true], ['ai-calls-per-minute', '10', true]], oneGroup: true, row: false,
     });
     await evaluate(`window.releaseAiReads()`);
     await wait(`!document.querySelector('[name="ai-enabled"]').disabled`);
     assert.deepEqual(await evaluate(shown), {
       loading: false, allow: false, provider: ['Choose', false], model: ['Provider default (model-a)', true],
-      numbers: [['ai-max-tokens', '2048', false], ['ai-calls-per-minute', '10', false]], oneGroup: true, note: 'Calls use your own key through the provider you chose.',
+      numbers: [['ai-max-tokens', '2048', false], ['ai-calls-per-minute', '10', false]], oneGroup: true, row: false,
     });
   });
 });
 
 // Intent: the panel never replaces its controls while something is wrong, and the AI tab's messages line up with its fields
 // (they sat in one column of the field grid, the error indented by the card's padding).
-test('A refused read keeps the AI controls and shows the reason under them, as wide as the fields, until a read succeeds', options, async t => {
+test('A refused read keeps the AI controls and shows the reason under them, as wide as the fields, until a read succeeds; then no note follows the fields while a provider is ready, and with no provider ready the tab is one Not configured row with a small Configure button and none of the AI controls', options, async t => {
   const server = await fixture(t);
   await withBrowser(async ({ navigate, evaluate, send }) => {
     const wait = async (expression: string) => { for (let i = 0; i < 150; i++) { if (await evaluate(expression)) return; await sleep(30); } assert.fail(expression); };
@@ -316,22 +322,51 @@ test('A refused read keeps the AI controls and shows the reason under them, as w
     const placed = (selector: string) => `(() => { const grid = document.querySelector('#app-section-ai .settings-grid').getBoundingClientRect(), box = document.querySelector('#app-section-ai ${selector}')?.getBoundingClientRect();
       return box ? [Math.round(box.left - grid.left), Math.round(box.width - grid.width)] : null; })()`;
     const shown = `({ alert: document.querySelector('#app-section-ai [role="alert"]')?.textContent ?? null, alertPlace: ${placed('[role="alert"]')},
-      note: document.querySelector('.settings-ai-note')?.textContent ?? null, notePlace: ${placed('.settings-ai-note')},
+      row: !!document.querySelector('#app-section-ai .settings-ai-unconfigured'),
       controls: ['ai-enabled', 'ai-provider', 'ai-model', 'ai-max-tokens', 'ai-calls-per-minute'].map(name => document.querySelector('#app-section-ai [name="' + name + '"]') ? name : null),
       allowDisabled: document.querySelector('[name="ai-enabled"]').disabled })`;
     assert.deepEqual(await evaluate(shown), {
-      alert: 'The app\'s AI settings cannot be read; review config/projects/sample/run-ai.json.', alertPlace: [0, 0], note: null, notePlace: null,
+      alert: 'The app\'s AI settings cannot be read; review config/projects/sample/run-ai.json.', alertPlace: [0, 0], row: false,
       controls: ['ai-enabled', 'ai-provider', 'ai-model', 'ai-max-tokens', 'ai-calls-per-minute'], allowDisabled: true,
     });
     // The next redraw reads again; this time the read succeeds. A redraw sent before the page's event stream opens never reaches it.
     await evaluate(`window.__aiReadRefused = false`);
     for (let i = 0; i < 100 && !server.hub.size; i++) await sleep(20);
     server.hub.send('hands-in-use', { handsInUse: [] });
-    await wait(`!!document.querySelector('.settings-ai-note')`);
+    await wait(`!document.querySelector('#app-section-ai [role="alert"]')`);
     assert.deepEqual(await evaluate(shown), {
-      alert: null, alertPlace: null, note: 'Calls use your own key through the provider you chose.', notePlace: [0, 0],
+      alert: null, alertPlace: null, row: false,
       controls: ['ai-enabled', 'ai-provider', 'ai-model', 'ai-max-tokens', 'ai-calls-per-minute'], allowDisabled: false,
     });
+    // With no provider ready the tab is one row: its words, its one small button, and none of the AI controls.
+    await evaluate(`window.__aiNoKey = true`);
+    server.hub.send('hands-in-use', { handsInUse: [] });
+    await wait(`!!document.querySelector('#app-section-ai .settings-ai-unconfigured')`);
+    assert.deepEqual(await evaluate(`({
+      rows: [...document.querySelectorAll('#app-section-ai .item')].map(row => [row.querySelector('.title').textContent, [...row.querySelectorAll('button')].map(button => [button.textContent, button.classList.contains('small')])]),
+      controls: document.querySelectorAll('#app-section-ai input, #app-section-ai select, #app-section-ai .dropdown-btn').length,
+      alert: document.querySelector('#app-section-ai [role="alert"]')?.textContent ?? null,
+      text: document.querySelector('#app-section-ai').textContent,
+    })`), { rows: [['Not configured', [['Configure', true]]]], controls: 0, alert: null, text: 'Not configuredConfigure' });
+  });
+});
+
+// Intent, the owner's ask: with no provider ready, Configure takes the person to the Agents plugin.
+test('Configure on the Not configured row opens the Plugins page with the Agents plugin selected', options, async t => {
+  const server = await fixture(t);
+  const plugins: Array<{ id: string; key: string }> = (await (await fetch(new URL('/api/plugins/manage', server.url))).json()).plugins;
+  const agents = plugins.find(plugin => plugin.key === 'bundled:agents')!.id, other = plugins.find(plugin => plugin.key !== 'bundled:agents')!.id;
+  await withBrowser(async ({ navigate, evaluate, send }) => {
+    const wait = async (expression: string) => { for (let i = 0; i < 150; i++) { if (await evaluate(expression)) return; await sleep(30); } assert.fail(expression); };
+    await send('Page.addScriptToEvaluateOnNewDocument', { source: `window.__aiNoKey = true;` });
+    await send('Page.addScriptToEvaluateOnNewDocument', { source: STUB });
+    // Another plugin is the one last opened on the Plugins page, so only Configure can select Agents.
+    await send('Page.addScriptToEvaluateOnNewDocument', { source: `localStorage.setItem('panel.selected','sample');localStorage.setItem('panel.applicationTab','ai');localStorage.setItem('panel.managedPlugin',${JSON.stringify(other)});` });
+    await send('Emulation.setDeviceMetricsOverride', { width: 1000, height: 900, deviceScaleFactor: 1, mobile: false });
+    await navigate(server.url, `!!document.querySelector('#app-section-ai [data-ai-configure]')`);
+    await evaluate(`document.querySelector('#app-section-ai [data-ai-configure]').click()`);
+    await wait(`!document.querySelector('#plugins-manager').hidden && !!document.querySelector('#plugin-detail [data-agents-section]')`);
+    assert.deepEqual(await evaluate(`[location.pathname, document.querySelector('#plugins-manager [aria-current="true"]').dataset.plugin, document.querySelector('#dashboard').hidden]`), ['/plugins/', agents, true]);
   });
 });
 

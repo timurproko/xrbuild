@@ -127,7 +127,6 @@ export interface WorkflowActions {
   installHeadsetTools(): void;
   publish(operation: 'publish' | 'update'): void;
   activate(): void;
-  goPublish(): void;
   unpublish(publisher: string): void;
   /** Runs `render` between measuring the card's height and animating to its new one (the Builds and Live chevrons). */
   animateHeights(render: () => void): void;
@@ -157,7 +156,7 @@ export interface WorkflowModel {
   showBuilds: boolean;
   /** Publish's Live section: where the app is published now; null when nowhere. */
   live: LiveRowModel[] | null;
-  lock: null | 'run' | 'rebuild';
+  lock: null | 'run';
   /** A redraw that eases the card from `before` pixels to its new height; each request is a new object. */
   heightFrom: { before: number } | null;
   actions: WorkflowActions;

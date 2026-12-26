@@ -467,18 +467,16 @@ test('empty Debug surfaces share styling and palette rows align with shared sect
     assert.equal(style.shared, true); assert.equal(style.border, 'dashed'); assert.equal(style.align, 'center');
     assert.ok(await evaluate(`Array.from(document.querySelectorAll('.debug-widget-item')).every(e=>{const a=e.children[0].getBoundingClientRect(),b=e.children[1].getBoundingClientRect();return Math.abs((a.top+a.height/2)-(b.top+b.height/2))<1})`),'grips and labels share a vertical center');
     assert.ok(await evaluate(`Array.from(document.querySelectorAll('.debug-library-group>h2')).every(e=>getComputedStyle(e).textTransform==='uppercase')`),'palette uses shared uppercase section headings');
-    const paletteSpacing = await evaluate(`(()=>{const groups=Array.from(document.querySelectorAll('.debug-library-group')),first=groups[0].querySelector('h2'),next=groups[1].querySelector('h2');return {first:first.getBoundingClientRect().top-document.querySelector('.debug-panel-tabs').getBoundingClientRect().bottom,next:next.getBoundingClientRect().top-groups[0].getBoundingClientRect().bottom,height:first.getBoundingClientRect().height,sidebarTop:parseFloat(getComputedStyle(document.querySelector('#debug-sidebar')).paddingTop)}})()`);
+    const paletteSpacing = await evaluate(`(()=>{const groups=Array.from(document.querySelectorAll('.debug-library-group')),first=groups[0].querySelector('h2');return {first:first.getBoundingClientRect().top-document.querySelector('.debug-panel-tabs').getBoundingClientRect().bottom,height:first.getBoundingClientRect().height,sidebarTop:parseFloat(getComputedStyle(document.querySelector('#debug-sidebar')).paddingTop)}})()`);
     await send('Page.addScriptToEvaluateOnNewDocument', { source: `localStorage.setItem('panel.selected','sample');` });
     fakeRun(server, 'sample', `ws://127.0.0.1:${await freePort()}/`);
     const hands = '#settings-sections [data-settings-section="hands"]';
     await navigate(server.url, `document.querySelector('#run-debug-empty')?.textContent==='No widgets added.' && !!document.querySelector('${hands} h2')`);
     // In the console the same note is plain centred text on the drawer surface (no dashed box), at the shared size.
     assert.deepEqual(await evaluate(`(()=>{const e=document.querySelector('#run-debug-empty'),s=getComputedStyle(e);return {border:s.borderStyle,align:s.textAlign,font:s.fontSize,padding:s.padding}})()`), { border:'none',align:style.align,font:style.font,padding:style.padding });
-    // Compare the space inside the Hands divider; intervening Runtime controls do not contribute to heading spacing.
-    const handsSpacing = await evaluate(`(()=>{const section=document.querySelector('${hands}'),h=section.querySelector('h2').getBoundingClientRect();return {gap:h.top-section.getBoundingClientRect().top-section.clientTop,height:h.height}})()`);
+    const handsSpacing = await evaluate(`({height:document.querySelector('${hands} h2').getBoundingClientRect().height})`);
     // Widgets starts at the sidebar's shared top padding, the same as the Overlay tab, not at the section gap.
     assert.ok(Math.abs(paletteSpacing.first-paletteSpacing.sidebarTop)<1, JSON.stringify({paletteSpacing,handsSpacing}));
-    assert.ok(Math.abs(paletteSpacing.next-handsSpacing.gap)<1, 'Capture has the same section spacing as Hands');
     assert.equal(paletteSpacing.height,handsSpacing.height);
   });
 });
@@ -1145,5 +1143,28 @@ test('Settings Debug layouts: the first choice stores the shown built-in layouts
     await savedDebug(server, false, [cameras], 'the app names the stored layout');
     await navigate(server.url + 'debug/', `document.querySelectorAll('#debug-board .app-debug-card').length>0`);
     assert.equal((await debugLibrary(server)).revision, stored.revision, 'the Debug page shows the same library');
+  });
+});
+
+// Intent, the owner's ask: the Widgets tab's section headers keep the space the left sidebar's section headers have,
+// above and below. The sidebar list owns that space, so it is read from the Apps sidebar, not typed here.
+test('Widgets section headers keep the space above and below that the Apps sidebar\'s section headers have', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
+  const server = await fixture(t, 'enabled', true);
+  await withBrowser(async ({ navigate, evaluate, send }) => {
+    await send('Emulation.setDeviceMetricsOverride', { width: 1600, height: 1400, deviceScaleFactor: 1, mobile: false });
+    // The space from the last row of the section before to a header's own box (its padding left out), and from that box
+    // to the header's first row.
+    const spaces = (sections: string, header: string, rows: string) => `(() => {
+      const shown = [...document.querySelectorAll(${JSON.stringify(sections)})].filter(section => section.getBoundingClientRect().height > 0 && section.querySelector(${JSON.stringify(rows)}));
+      if (shown.length < 2) return 'sections: ' + shown.length;
+      const head = shown[1].querySelector(${JSON.stringify(header)}), box = head.getBoundingClientRect(), style = getComputedStyle(head);
+      const before = [...shown[0].querySelectorAll(${JSON.stringify(rows)})].at(-1).getBoundingClientRect(), after = shown[1].querySelector(${JSON.stringify(rows)}).getBoundingClientRect();
+      return { above: Math.round(box.top + parseFloat(style.paddingTop) - before.bottom), below: Math.round(after.top - (box.bottom - parseFloat(style.paddingBottom))) };
+    })()`;
+    await navigate(server.url, `document.body?.hasAttribute('data-panel-loaded') && document.querySelectorAll('#projects .ds-sidebar-list-section').length > 1`);
+    const sidebar = await evaluate(spaces('#projects .ds-sidebar-list-section', '.ds-sidebar-list-label', '.ds-sidebar-list-items > *'));
+    assert.equal(typeof sidebar, 'object', `the Apps sidebar shows two sections: ${JSON.stringify(sidebar)}`);
+    await navigate(server.url + 'debug/', `document.querySelectorAll('#debug-library .debug-library-group').length > 1`);
+    assert.deepEqual(await evaluate(spaces('#debug-library .debug-library-group', 'h2', '.debug-library-row')), sidebar);
   });
 });

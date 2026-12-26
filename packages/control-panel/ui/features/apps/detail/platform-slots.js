@@ -101,7 +101,7 @@ export function dropdownModel(label, name, value, opts) {
   const locked = !!(opts.disabled || opts.readonly);
   return {
     label, name, value: value ?? '', options: opts.options, labels: { ...opts.labels, ...opts.optionLabels }, raw: !!opts.raw,
-    defaultLabel: opts.defaultLabel ?? '', marks: opts.marks, details: opts.optionDetails, disabled: !!opts.disabled,
+    defaultLabel: opts.defaultLabel ?? '', marks: opts.marks, details: opts.optionDetails, disabled: !!opts.disabled, busyLabel: opts.busyLabel ?? null,
     error: locked ? null : state.fieldErrors[name] ?? null, busy: busyFields.has(name),
   };
 }

@@ -253,6 +253,8 @@ export interface PackagerMetadata {
    * Checked at discovery; an invalid one is reported and ignored, and absence keeps the target's behavior.
    */
   run?: PlatformRunDeclarationV1;
+  /** Optional separately provisioned native runtime for local device development, not used by Build. */
+  deviceRuntime?: import('./headset-adb.ts').HeadsetRuntime;
   identityFields: IdentityField[];
   validate(identity: Record<string, unknown>): IdentityError[];
   /** Job-only machine preparation before content staging. Never runs from status/discovery or accepts target paths. */
