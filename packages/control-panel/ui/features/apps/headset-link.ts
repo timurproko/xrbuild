@@ -9,7 +9,7 @@ export type HeadsetConnection = 'cable' | 'wifi';
  * `setup`: Headset setup's platform-tools step, which the Run tab offers to install while no adb is installed.
  */
 export interface HeadsetStatus { tools: boolean; quest: { name: string; transport: 'usb' | 'wifi' } | null; reason: string | null; problem: boolean; setup?: HeadsetToolsSetup }
-export interface HeadsetToolsSetup { label: string; detail?: string; termsUrl?: string }
+export interface HeadsetToolsSetup { label: string; detail?: string; termsUrl?: string; deviceRuntime?: string }
 
 export const CONNECTION_KEY = 'xrb.headset.connection';
 const POLL_MS = 3_000;
@@ -70,5 +70,5 @@ export function useHeadset(): { status: HeadsetStatus | null; connection: Headse
 /** Why Run cannot start on the headset right now, or null. Unread counts as not ready, so Run never starts on a guess. */
 export function headsetBlocker(): string | null {
   if (!status) return 'Looking for a Quest…';
-  return status.quest ? null : status.reason ?? 'No Quest connected';
+  return status.reason ?? (status.quest ? null : 'No Quest connected');
 }
