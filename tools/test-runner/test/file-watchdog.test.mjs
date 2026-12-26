@@ -38,8 +38,12 @@ test('a blocked worker and a leaked listener fail by file; a queued file still r
       assert.equal(JSON.parse(await readFile('inventory.json', 'utf8'))[0].version, '0.2.1');
     });`);
   const artifact = path.join(dir, 'records.ndjson');
+  const env = { ...process.env, XRB_TEST_ROOT: dir, XRB_TEST_RUN: '', XRB_TEST_FILE_LIMIT_MS: '1800', XRB_FAILED_TESTS_FILE: artifact };
+  // Node refuses to start another test coordinator inside an inherited test worker context.
+  delete env.NODE_TEST_CONTEXT;
+  delete env.NODE_TEST_WORKER_ID;
   const result = spawnSync(process.execPath, [runner, '--path-tail=0', '--', '--test-concurrency=1', '--test-reporter=spec', ...files], {
-    cwd: dir, env: { ...process.env, XRB_TEST_ROOT: dir, XRB_TEST_RUN: '', XRB_TEST_FILE_LIMIT_MS: '1800', XRB_FAILED_TESTS_FILE: artifact },
+    cwd: dir, env,
     encoding: 'utf8', windowsHide: true, timeout: 15000,
   });
   const log = `${result.stdout}\n${result.stderr}`;
