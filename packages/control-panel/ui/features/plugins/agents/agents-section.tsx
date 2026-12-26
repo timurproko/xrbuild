@@ -186,7 +186,12 @@ function RelaySection({ state, busy, run, saving, writeProblem, saveSettings }: 
   const relay = state.relay;
   if (!relay) return null;
   const { permissions, price } = relay;
-  const made = relay.state === 'ready' || relay.state === 'unreachable', devices = relay.state === 'ready' ? relay.devices ?? [] : [];
+  const made = relay.state === 'ready' || relay.state === 'unreachable';
+  const canSetUp = relay.state === 'not-set-up' && state.storage.selected === 'cloudflare' && state.storage.state === 'ready'
+    && state.providers.some(provider => provider.keys.length > 0);
+  // An existing relay belongs to the account, even after switching stores or deleting the last key.
+  if (!made && !canSetUp) return null;
+  const devices = relay.state === 'ready' ? relay.devices ?? [] : [];
   async function setUp() {
     if (!permissions) {
       const allowed = await confirmPanelAction(document, { title: 'Allow relay permissions?',
@@ -204,7 +209,7 @@ function RelaySection({ state, busy, run, saving, writeProblem, saveSettings }: 
   }
   return <Section title="Packaged apps" help="Apps you package and pages you publish reach AI through a relay in your Cloudflare account. No key is inside a package" divided data-agents-relay={relay.state} aside={<>
     <Badge tone={relay.state === 'ready' ? 'ok' : made ? 'err' : 'neutral'}>{relay.state === 'ready' ? 'Ready' : made ? 'Not answering' : 'Not set up'}</Badge>
-    <Switch bare aria-label="Packaged apps relay" checked={made} disabled={!!busy || (!made && relay.state !== 'not-set-up')} onChange={() => void (made ? remove() : setUp())} />
+    <Switch bare aria-label="Packaged apps relay" checked={made} disabled={!!busy} onChange={() => void (made ? remove() : setUp())} />
   </>}>
     {made && relay.problem ? <Help error role="alert">{relay.problem}</Help> : null}
     {relay.state === 'ready' && relay.fields.length ? <Fields fields={relay.fields} values={relay.values ?? {}} disabled={!!busy} saving={saving} retainSelection onCommit={saveSettings} /> : null}
@@ -302,7 +307,7 @@ export function AgentsSection({ owner, enabled, heading }: { owner: string; enab
     if (!signingIn) opened.current = '';
   }, [signingIn, signInUrl]);
   // A new device shows up (waiting or allowed) without a reload while the relay is ready.
-  const relayReady = selectedStorage?.relay?.state === 'ready';
+  const relayReady = state?.relay?.state === 'ready';
   useEffect(() => {
     if (!relayReady) return;
     const timer = setInterval(() => { readAgents(owner, signal.current.signal).then(accept, () => {}); }, 5000);
@@ -358,8 +363,8 @@ export function AgentsSection({ owner, enabled, heading }: { owner: string; enab
       </Section>
       {providers.map(provider => <ProviderSection key={provider.id} provider={provider} catalog={catalog.find(entry => entry.id === provider.id)} state={selectedStorage} busy={operation}
         run={run} askKey={() => setDialog({ id: provider.id })} />)}
-      <RelaySection state={selectedStorage} busy={operation} run={run} saving={relayWrite?.field} writeProblem={relayProblem} saveSettings={saveRelaySettings} />
       </> : null}
+      {state ? <RelaySection state={state} busy={operation} run={run} saving={relayWrite?.field} writeProblem={relayProblem} saveSettings={saveRelaySettings} /> : null}
       {dialog && dialogProvider && (!dialog.keyId || replacing) ? <KeyDialog provider={dialogProvider} catalog={catalog.find(entry => entry.id === dialogProvider.id)}
         replacing={replacing ? keyName(dialogProvider, replacing) : undefined} takenNames={takenNames}
         submit={(key, name) => saveKey(dialogProvider.id, key, name, replacing?.id)} onClose={() => setDialog(null)} /> : null}

@@ -20,7 +20,7 @@ export const STUB = `(() => {
   const leaving = () => model.storage.state === 'ready' && model.providers.some(p => p.keys.length > 0)
     ? { removesKeys: true, message: 'Leaving Cloud store removes your saved keys from its account.' }
     : { removesKeys: false, message: 'Your saved keys stay in the Cloud store account.' };
-  const state = () => ({ version: 1, storage: { ...model.storage, leaving: leaving() }, catalog, providers: model.providers, relay: { state: model.storage.state === 'ready' ? 'not-set-up' : 'needs-cloudflare', price: 'The Workers paid plan starts at $5 a month.', permissions: false, fields: [] } });
+  const state = () => ({ version: 1, storage: { ...model.storage, leaving: leaving() }, catalog, providers: model.providers, relay: { state: model.storage.selected !== 'cloudflare' ? 'waiting-storage' : model.storage.state === 'ready' ? 'not-set-up' : 'needs-cloudflare', price: 'The Workers paid plan starts at $5 a month.', permissions: false, fields: [], ...window.__relayView } });
   const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
   const real = window.fetch.bind(window);
   window.fetch = async (...args) => {

@@ -267,7 +267,7 @@ test('Storage-dependent sections stay absent while opening, refreshing or choosi
     assert.equal(await absent(), true, 'storage choice pending');
     await evaluate(`window.__releaseStore()`);
     await wait(`!!document.querySelector('[data-agents-key]')`);
-    assert.deepEqual(await evaluate(`[...document.querySelectorAll('[data-agents-section] h2')].map(h => h.textContent)`), ['Key storage', 'Providers', 'Example AI', 'Packaged apps']);
+    assert.deepEqual(await evaluate(`[...document.querySelectorAll('[data-agents-section] h2')].map(h => h.textContent)`), ['Key storage', 'Providers', 'Example AI']);
     assert.equal(await evaluate(`${picker}.textContent.trim()`), store);
     assert.equal(await evaluate(`document.querySelector('.agents-storage-status')?.textContent.trim() ?? ''`), store === 'This PC' ? '' : 'Sign in');
   });
@@ -292,6 +292,51 @@ test('manual AI Refresh keeps only the icon busy after the answer, and reduced m
     await evaluate(`window.__finishFeedback()`);
     for (let i = 0; i < 80 && await evaluate(`${refresh}.disabled`); i++) await sleep(20);
     assert.equal(await evaluate(`${refresh}.disabled`), false);
+  });
+});
+
+test('Packaged apps needs Cloudflare, sign-in and a saved key unless its relay already exists', options, async t => {
+  const server = await fixture(t);
+  await withBrowser(async ({ navigate, evaluate, send }) => {
+    const cases = [
+      { storage: { selected: 'this-pc', state: 'ready' }, key: true },
+      { storage: { selected: 'cloudflare', state: 'signed-out' }, key: true },
+      { storage: { selected: 'cloudflare', state: 'ready' }, key: false },
+      { storage: { selected: 'cloudflare', state: 'ready' }, key: true, badge: 'Not set up' },
+      { storage: { selected: '', state: 'signed-out' }, key: false, relay: 'ready', badge: 'Ready' },
+      { storage: { selected: 'this-pc', state: 'ready' }, key: false, relay: 'unreachable', badge: 'Not answering' },
+    ];
+    await send('Page.addScriptToEvaluateOnNewDocument', { source: `const testCase = ${JSON.stringify(cases)}[Number(new URL(location.href).searchParams.get('fixture'))];
+      window.__storageState = testCase.storage; window.__seedSavedKey = testCase.key;
+      if (testCase.relay) window.__relayView = { state: testCase.relay };
+      window.__holdState = new Promise(resolve => { window.__releaseState = resolve; });` + STUB });
+    const section = `document.querySelector('[data-agents-relay]')`;
+    const picker = `document.querySelector('[name="agents-storage"]').closest('.dropdown').querySelector('.dropdown-btn')`;
+    const refresh = `document.querySelector('.settings-owner-heading [aria-label="Refresh"]')`;
+    const wait = async (js: string) => { for (let i = 0; i < 160; i++) { if (await evaluate(js)) return; await sleep(20); } assert.fail(js); };
+    for (const [id, sample] of cases.entries()) {
+      await navigate(`${server.url}plugins/?plugin=bundled%3Aagents&fixture=${id}`, `!!document.querySelector('[data-agents-section]')`);
+      assert.equal(await evaluate(`!!${section}`), false, 'no first-paint relay guess');
+      await evaluate(`window.__releaseState()`);
+      await wait(`!${picker}.disabled`);
+      const shape = `[${section}?.querySelector('.state')?.textContent ?? null, ${section}?.querySelector('[role=switch]')?.disabled ?? null, ${section}?.classList.contains('ds-section-divider') ?? false]`;
+      const expected = sample.badge ? [sample.badge, false, true] : [null, null, false];
+      assert.deepEqual(await evaluate(shape), expected, JSON.stringify(sample));
+      await evaluate(`window.__holdState = new Promise(resolve => { window.__releaseState = resolve; }); ${refresh}.click()`);
+      await wait(`${picker}.disabled`);
+      assert.equal(await evaluate(`${section}?.querySelector('.state')?.textContent ?? null`), sample.badge ?? null, 'held refresh keeps the last known state');
+      await evaluate(`window.__releaseState()`);
+      await wait(`!${picker}.disabled`);
+      assert.deepEqual(await evaluate(shape), expected);
+      if (sample.badge === 'Not set up') {
+        await evaluate(`document.querySelector('[data-agents-key] button').click()`);
+        await evaluate(`[...document.querySelectorAll('[role=menuitem]')].find(button => button.textContent === 'Delete')?.click()`);
+        await wait(`!!document.querySelector('dialog.ask[open]')`);
+        await evaluate(`document.querySelector('dialog.ask[open] .danger-solid').click()`);
+        await wait(`!${section}`);
+      }
+      assert.equal(await evaluate(`window.__calls.some(c => c.action === 'relay/remove')`), false);
+    }
   });
 });
 

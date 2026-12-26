@@ -93,7 +93,7 @@ test('Settings > Agents lists devices a stand-in registers and lets the person A
     await send('Emulation.setDeviceMetricsOverride', { width: 1000, height: 1100, deviceScaleFactor: 1, mobile: false });
     await navigate(`${server.url}settings/?module=bundled%3Aagents`, `!!document.querySelector('[data-agents-section]')`);
     await selectCloudflare(evaluate, wait);
-    await wait(`!!document.querySelector('[data-agents-relay="ready"]')`);
+    await wait(`!!document.querySelector('[data-agents-relay="ready"]') && !!document.querySelector('[aria-label="Add storage"]:not(:disabled)')`);
     const text = await evaluate(`document.querySelector('[data-agents-relay]').textContent`) as string;
     // Intent: the ruling that text under a control is help, never an empty state - with no device yet, no row and no line stands in for the list.
     assert.equal(await evaluate(`document.querySelectorAll('[data-agents-device]').length`), 0, 'no device yet');
@@ -159,7 +159,7 @@ async function redrawDuringPolicyWrite(browser: Parameters<Parameters<typeof wit
   })()` });
   await navigate(`${url}settings/?module=bundled%3Aagents`, `!!document.querySelector('[data-agents-section]')`);
   await selectCloudflare(evaluate, wait);
-  await wait(`!!document.querySelector('[data-agents-relay="ready"]')`);
+  await wait(`!!document.querySelector('[data-agents-relay="ready"]') && !!document.querySelector('[aria-label="Add storage"]:not(:disabled)')`);
   await evaluate(`${newDevices}.click()`);
   await wait(`[...document.querySelectorAll('[role=option]')].some(o => o.textContent.includes('Wait for my approval'))`);
   await evaluate(`[...document.querySelectorAll('[role=option]')].find(o => o.textContent.includes('Wait for my approval')).click()`);
@@ -203,8 +203,7 @@ test('a refused New devices change reports the failure after a Settings redraw',
   });
 });
 
-// Intent: the approved Packaged apps header shows a disabled switch before Cloudflare sign-in, without another sign-in prompt.
-test('Selecting Cloudflare before sign-in shows a disabled Packaged apps switch', options, async t => {
+test('Selecting Cloudflare before sign-in does not show Packaged apps', options, async t => {
   const server = await panel(t, { fetch: async () => { throw new Error('this test reaches no service'); } });
   await withBrowser(async ({ navigate, evaluate, send }) => {
     const wait = async (expression: string) => { for (let i = 0; i < 200; i++) { if (await evaluate(expression)) return; await sleep(30); } assert.fail(expression); };
@@ -212,8 +211,8 @@ test('Selecting Cloudflare before sign-in shows a disabled Packaged apps switch'
     await navigate(`${server.url}settings/?module=bundled%3Aagents`, `!!document.querySelector('[data-agents-section]')`);
     assert.equal(await evaluate(`!!document.querySelector('[data-agents-relay]')`), false);
     await selectCloudflare(evaluate, wait);
-    await wait(`!!document.querySelector('[data-agents-relay="needs-cloudflare"]')`);
-    assert.deepEqual(await evaluate(header), ['Not set up', false, true]);
-    assert.doesNotMatch(await evaluate(`document.querySelector('[data-agents-relay]').textContent`), /Sign in/i);
+    await wait(`!!document.querySelector('[data-agents-storage="cloudflare"]') && !!document.querySelector('[aria-label="Add provider"]:not(:disabled)')`);
+    assert.equal(await evaluate(`!!document.querySelector('[data-agents-relay]')`), false);
+    assert.deepEqual(await evaluate(`[...document.querySelectorAll('[data-agents-section] .ds-section-divider h2')].map(h => h.textContent)`), ['Providers']);
   });
 });
