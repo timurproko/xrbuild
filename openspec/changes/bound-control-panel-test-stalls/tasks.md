@@ -1,8 +1,8 @@
 ## 1. Bound stalled test worker execution
 
-- [ ] Enforce the control-panel file deadline from outside the test event loop.
-- [ ] Name the timed-out file and retain it in the regular failed-file record.
-- [ ] Cover running stalls, leaked handles and healthy completion through the test runner; update CI documentation.
+- [x] Enforce the control-panel file deadline from outside the test event loop.
+- [x] Name the timed-out file and retain it in the regular failed-file record.
+- [x] Cover running stalls, leaked handles and healthy completion through the test runner; update CI documentation.
 
 ## 2. Repair fixture teardown at the owner
 

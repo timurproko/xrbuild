@@ -5,6 +5,7 @@ import path from 'node:path';
 import { spawn } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { recordRunProcess, withScratchRun } from './scratch.mjs';
+import { withFileWatchdog } from './file-watchdog.mjs';
 
 export const USAGE = 'Usage: pnpm test:focus [--keep] [--path-tail=<characters>] -- <node --test arguments and test files>\n' +
   '       node tools/test-runner/run.mjs --exec [--keep] [--path-tail=<characters>] -- <command> [arguments]\n' +
@@ -80,8 +81,8 @@ export function execCommand(command, args, platform = process.platform) {
 }
 
 /** Appends each failing test of this child's output to the NDJSON file a CI job named (XRB_FAILED_TESTS_FILE). */
-export function recordFailedTests(output) {
-  const file = process.env.XRB_FAILED_TESTS_FILE;
+export function recordFailedTests(output, env = process.env) {
+  const file = env.XRB_FAILED_TESTS_FILE;
   if (!file) return;
   // One record per `✖ failing tests:` block; tools/pr-automation/failing-tests.mjs parses the names out of it.
   const blocks = output.split('✖ failing tests:').slice(1);
@@ -101,7 +102,20 @@ export async function runFocusedTests(args = process.argv.slice(2), options = {}
   }
   // `-- ` with nothing after it is node --test's own discovery in the current folder (package scripts).
   if (!parsed.forwarded.length && !parsed.passthrough) throw new Error('Name the tests to run. Use --help.');
-  return runInScratch(process.execPath, ['--test', ...parsed.forwarded], { ...options, keep: parsed.keep, tail: parsed.tail, onOutput: recordFailedTests });
+  const { cwd = process.cwd(), env = process.env } = options;
+  const launch = (nodeArgs, childEnv) => runInScratch(process.execPath, [...nodeArgs, '--test', ...parsed.forwarded], {
+    ...options, cwd, env: childEnv, keep: parsed.keep, tail: parsed.tail, onOutput: output => recordFailedTests(output, env),
+  });
+  if (!env.XRB_TEST_FILE_LIMIT_MS) return launch([], env);
+  if (parsed.forwarded.some(arg => arg.endsWith('isolation=none'))) throw new Error('The file deadline requires Node test process isolation');
+  return withFileWatchdog(Number(env.XRB_TEST_FILE_LIMIT_MS), {
+    cwd, env,
+    onTimeout(file, active, limit) {
+      const message = `Test file exceeded ${limit} ms: ${file}${active.length ? ` (active: ${active.join(', ')})` : ' (no active test reported)'}`;
+      console.error(`[test-runner] ${message}`);
+      recordFailedTests(`✖ failing tests:\n\ntest at ${file}:1:1\n✖ ${message}\n`, env);
+    },
+  }, (preload, childEnv) => launch([`--import=${preload}`], childEnv));
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

@@ -204,6 +204,7 @@ jobs:
           # stalled for seconds while the runner image installed Windows and Defender updates a few minutes into each
           # job, so Chrome's first page or module requests waited past the tests' limits.
           XRB_TEST_ROOT: ${{ runner.temp }}/control-panel
+          XRB_TEST_FILE_LIMIT_MS: '480000'
           XRB_PROOF_DIR: ${{ runner.temp }}/panel-ui-proof
         with:
           job: control-panel
