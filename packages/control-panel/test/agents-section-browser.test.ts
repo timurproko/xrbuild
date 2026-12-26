@@ -44,6 +44,7 @@ test('Settings > Agents adds a provider and saves a key only once the provider a
     await evaluate(`document.querySelector('[aria-label="Add provider"]').click()`);
     const exampleAi = `[...document.querySelectorAll('[role=option]')].find(o => o.textContent.includes('Example AI'))`;
     await wait(`!!${exampleAi}`);
+    assert.deepEqual(await evaluate(`(() => { const option = ${exampleAi}; return [option.getAttribute('aria-label') ?? option.textContent.trim(), option.parentElement.querySelectorAll('.ds-option-group, [role=separator]').length]; })()`), ['Example AI', 0]);
     await evaluate(`${exampleAi}.click()`);
     await wait(`!!document.querySelector('[data-agents-provider="example-ai"]')`);
     assert.equal(await evaluate(`document.querySelector('[data-agents-add-key="example-ai"]').dataset.keyCount`), '0');
