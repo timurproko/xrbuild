@@ -91,8 +91,8 @@ export function KeyDialog({ provider, catalog, keyNameRule, replacing, takenName
       onClick={event => { if ((event.target as HTMLElement).closest('[data-agents-close]')) close(); }}>
       <Dialog title={replace ? `Replace “${replacing}”` : `Add ${provider.label} key`} titleId="agents-key-title" close={{ attributes: { 'data-agents-close': '' } }}
         form={{ onSubmit: event => { event.preventDefault(); void save(); } }}>
-        <p className="muted">{catalog?.keyUrl ? <><a href={catalog.keyUrl} target="_blank" rel="noopener noreferrer"
-          aria-label={`Create a key at ${provider.label}`} {...tip(catalog.keyUrl)}>Create a key</a>, then paste it here.</> : 'Paste your key here.'}</p>
+        <p className="muted">Paste your {provider.label} key below.{catalog?.keyUrl ? <> <a href={catalog.keyUrl} target="_blank" rel="noopener noreferrer"
+          aria-label={`Get a key at ${provider.label}`} {...tip(catalog.keyUrl)}>Get a key</a></> : null}</p>
         {!replace ? <Field label="Key name" error={nameError}>
           <Input ref={nameInput} name="agents-key-name" value={name} disabled={busy} maxLength={keyNameRule?.maxLength} required autoFocus invalid={!!nameError}
             onChange={event => {

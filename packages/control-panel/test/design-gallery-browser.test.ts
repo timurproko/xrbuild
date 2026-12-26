@@ -722,8 +722,8 @@ test('Add and Replace key show the provider link and keep its address in the too
         return { copy: p?.textContent, link: a ? [a.textContent, a.getAttribute('aria-label'), a.href, a.target, a.rel] : null };
       })()`);
       assert.deepEqual(description, hasKeyPage
-        ? {copy:'Create a key, then paste it here.',link:['Create a key','Create a key at OpenAI',url,'_blank','noopener noreferrer']}
-        : {copy:'Paste your key here.',link:null}, state);
+        ? {copy:'Paste your OpenAI key below. Get a key',link:['Get a key','Get a key at OpenAI',url,'_blank','noopener noreferrer']}
+        : {copy:'Paste your OpenAI key below.',link:null}, state);
       if (hasKeyPage) {
         await evaluate(`document.querySelector('${dialog} p.muted a').dispatchEvent(new PointerEvent('pointerover', {bubbles:true,pointerType:'mouse'}))`);
         await until(evaluate,`document.querySelector('${dialog} [role="tooltip"]:popover-open')?.textContent === ${JSON.stringify(url)}`);
