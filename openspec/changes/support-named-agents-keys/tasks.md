@@ -16,8 +16,8 @@
 
 ## 4. Show every key in Settings > Agents
 
-- [ ] 4.1 Show one Saved keys row per key with its own tokens, status and Test, Replace and Delete, mark the provider default, and keep Add key on providers with keys.
-- [ ] 4.2 Cover adding a second key, the duplicate name refusal and deleting one of two keys in the panel's browser fixture.
+- [x] 4.1 Show one Saved keys row per key with its own tokens, status and Test, Replace and Delete, mark the provider default, and keep Add key on providers with keys.
+- [x] 4.2 Cover adding a second key, the duplicate name refusal and deleting one of two keys in the panel's browser fixture.
 - [ ] 4.3 Keep a popover menu open on the click that opens it: the page-wide menu close skips the design system's popover menus, which close themselves.
 
 ## 5. Choose the key in the app AI tab

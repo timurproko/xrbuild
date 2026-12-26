@@ -9,13 +9,17 @@ import type { KeyResult, ProviderCatalogEntry, ProviderState } from '../../../..
 export interface KeyDialogProps {
   provider: ProviderState;
   catalog: ProviderCatalogEntry | undefined;
-  replace: boolean;
+  /** The name of the key being replaced; absent when a key is added. */
+  replacing?: string;
+  /** Every saved key's name: a new key needs a name none of them has. */
+  takenNames: string[];
   /** Tests the key and saves it only when the provider accepts it. */
   submit(key: string, name?: string): Promise<KeyResult | undefined>;
   onClose(): void;
 }
 
-export function KeyDialog({ provider, catalog, replace, submit, onClose }: KeyDialogProps) {
+export function KeyDialog({ provider, catalog, replacing, takenNames, submit, onClose }: KeyDialogProps) {
+  const replace = replacing !== undefined;
   const dialog = useRef<HTMLDialogElement>(null);
   const [key, setKey] = useState(''), [show, setShow] = useState(false), [busy, setBusy] = useState(false), [error, setError] = useState('');
   const [name, setName] = useState('');
@@ -26,9 +30,10 @@ export function KeyDialog({ provider, catalog, replace, submit, onClose }: KeyDi
     return () => { if (element.open) element.close(); };
   }, []);
   const prefix = catalog?.keyPrefix, mismatch = !!prefix && !!key.trim() && !key.trim().startsWith(prefix);
+  const taken = !replace && takenNames.some(other => other.toLowerCase() === name.trim().toLowerCase());
   async function save() {
     const typed = key.trim();
-    if (!typed || (!replace && !name.trim()) || busyRef.current) return;
+    if (!typed || (!replace && (!name.trim() || taken)) || busyRef.current) return;
     busyRef.current = true; setBusy(true); setError('');
     const pending = submit(typed, replace ? undefined : name.trim());
     setKey('');
@@ -45,10 +50,12 @@ export function KeyDialog({ provider, catalog, replace, submit, onClose }: KeyDi
     <dialog ref={dialog} className="ds-dialog ask" aria-labelledby="agents-key-title" data-agents-key-dialog={provider.id}
       onCancel={event => { event.preventDefault(); close(); }}
       onClick={event => { if ((event.target as HTMLElement).closest('[data-agents-close]')) close(); }}>
-      <Dialog title={replace ? `Replace “${provider.key.name || `${provider.label} key`}”` : `Add ${provider.label} key`} titleId="agents-key-title" close={{ attributes: { 'data-agents-close': '' } }}
+      <Dialog title={replace ? `Replace “${replacing}”` : `Add ${provider.label} key`} titleId="agents-key-title" close={{ attributes: { 'data-agents-close': '' } }}
         form={{ onSubmit: event => { event.preventDefault(); void save(); } }}>
         {catalog?.keyUrl ? <p className="muted">Create a key at <a href={catalog.keyUrl} target="_blank" rel="noopener noreferrer">{catalog.keyUrl}</a>, then paste it here.</p> : null}
-        {!replace ? <Field label="Key name"><Input name="agents-key-name" value={name} onChange={event => setName(event.target.value)} disabled={busy} maxLength={100} required autoFocus /></Field> : null}
+        {!replace ? <Field label="Key name" error={taken ? `Another saved key is named “${name.trim()}”.` : null}>
+          <Input name="agents-key-name" value={name} onChange={event => setName(event.target.value)} disabled={busy} maxLength={100} required autoFocus aria-invalid={taken || undefined} />
+        </Field> : null}
         <Field as="div" label={<label htmlFor="agents-api-key">API key</label>}>
           <span className="agents-key-input">
             <Input id="agents-api-key" type={show ? 'text' : 'password'} name="agents-key" autoComplete="off" spellCheck={false} autoFocus={replace} disabled={busy} value={key}
@@ -60,7 +67,7 @@ export function KeyDialog({ provider, catalog, replace, submit, onClose }: KeyDi
         </Field>
         <div className="row ask-buttons"><span className="spacer" />
           <Button data-agents-close="" disabled={busy}>Cancel</Button>
-          <Button type="submit" variant="primary" loading={busy} disabled={!key.trim() || (!replace && !name.trim())}>{busy ? 'Testing…' : 'Save'}</Button>
+          <Button type="submit" variant="primary" loading={busy} disabled={!key.trim() || (!replace && (!name.trim() || taken))}>{busy ? 'Testing…' : 'Save'}</Button>
         </div>
       </Dialog>
     </dialog>, document.body);
