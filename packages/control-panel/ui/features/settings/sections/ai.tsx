@@ -84,7 +84,7 @@ export function AiSettings({ projectId }: { projectId: string }) {
         onBlur={event => { const value = clamp(Number(event.target.value) || APP_AI_DEFAULTS[key], APP_AI_LIMITS[key]); if (value !== settings[key]) void save(projectId, { [key]: value }); }} />
     </Field>
   );
-  const note = !answer ? null : answer.available ? 'Calls use your own key through the provider you chose.' : answer.reason ?? 'No AI provider is ready; add a key in Settings > Agents.';
+  const note = !answer || answer.available ? null : answer.reason ?? 'No AI provider is ready; add a key in Settings > Agents.';
   return (
     <Stack data-ai-section="" aria-busy={!!refreshing || saves > 0 || undefined}>
       <Grid className="settings-grid">{packFields([

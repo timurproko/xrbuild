@@ -235,6 +235,7 @@ test('Each app\'s App card has an AI tab, outside the Runtime card, that saves o
 // Loading line until its own read answered. It keeps its controls and values through redraws and changes only when its
 // answer does; before its first answer it shows the same controls, disabled, with Refreshing in its dropdowns. Asked with
 // the fix: Tokens per call and Calls per minute form one compact group, and the note is one sentence without a link.
+// Asked later: with a provider ready the tab shows no note; the sentence about using your own key is gone.
 const dropdown = (name: string) => `document.querySelector('[name="${name}"]').closest('.dropdown').querySelector('.dropdown-btn')`;
 
 test('The AI tab keeps its controls through Apps page redraws and changes only when its answer does', options, async t => {
@@ -296,14 +297,14 @@ test('Before its first answer the AI tab shows its controls disabled, with Refre
     await wait(`!document.querySelector('[name="ai-enabled"]').disabled`);
     assert.deepEqual(await evaluate(shown), {
       loading: false, allow: false, provider: ['Choose', false], model: ['Provider default (model-a)', true],
-      numbers: [['ai-max-tokens', '2048', false], ['ai-calls-per-minute', '10', false]], oneGroup: true, note: 'Calls use your own key through the provider you chose.',
+      numbers: [['ai-max-tokens', '2048', false], ['ai-calls-per-minute', '10', false]], oneGroup: true, note: null,
     });
   });
 });
 
 // Intent: the panel never replaces its controls while something is wrong, and the AI tab's messages line up with its fields
 // (they sat in one column of the field grid, the error indented by the card's padding).
-test('A refused read keeps the AI controls and shows the reason under them, as wide as the fields, until a read succeeds', options, async t => {
+test('A refused read keeps the AI controls and shows the reason under them, as wide as the fields, until a read succeeds; then no note follows the fields while a provider is ready, and the no-provider reason lines up as the error did', options, async t => {
   const server = await fixture(t);
   await withBrowser(async ({ navigate, evaluate, send }) => {
     const wait = async (expression: string) => { for (let i = 0; i < 150; i++) { if (await evaluate(expression)) return; await sleep(30); } assert.fail(expression); };
@@ -327,10 +328,18 @@ test('A refused read keeps the AI controls and shows the reason under them, as w
     await evaluate(`window.__aiReadRefused = false`);
     for (let i = 0; i < 100 && !server.hub.size; i++) await sleep(20);
     server.hub.send('hands-in-use', { handsInUse: [] });
+    await wait(`!document.querySelector('#app-section-ai [role="alert"]')`);
+    assert.deepEqual(await evaluate(shown), {
+      alert: null, alertPlace: null, note: null, notePlace: null,
+      controls: ['ai-enabled', 'ai-provider', 'ai-model', 'ai-max-tokens', 'ai-calls-per-minute'], allowDisabled: false,
+    });
+    // The one note left, the reason no provider is ready, lines up with the fields as the error did.
+    await evaluate(`window.__aiNoKey = true`);
+    server.hub.send('hands-in-use', { handsInUse: [] });
     await wait(`!!document.querySelector('.settings-ai-note')`);
     assert.deepEqual(await evaluate(shown), {
-      alert: null, alertPlace: null, note: 'Calls use your own key through the provider you chose.', notePlace: [0, 0],
-      controls: ['ai-enabled', 'ai-provider', 'ai-model', 'ai-max-tokens', 'ai-calls-per-minute'], allowDisabled: false,
+      alert: null, alertPlace: null, note: 'No AI provider is ready; add a key in Settings > Agents.', notePlace: [0, 0],
+      controls: ['ai-enabled', 'ai-provider', 'ai-model', 'ai-max-tokens', 'ai-calls-per-minute'], allowDisabled: true,
     });
   });
 });
