@@ -196,11 +196,15 @@ test('the device route answers the Run tab with the Quest or the reason', async 
 // (no adb installed by Headset setup) sat in a hover tooltip, and they asked for a prerequisite install so a person on a
 // fresh PC sees that adb is needed and gets it working (Dec 25).
 test('Headset Run offers explicit runtime setup and installs only on the confirmed headset without replacement', async t => {
-  const { f, adb, panel } = await headsetFixture(t);
+  const fixture = await headsetFixture(t), { f, adb, panel } = fixture;
   adb.runtimeVersion = null;
   const offered = (await f.request('GET', '/api/headset/device?connection=cable')).json;
   assert.equal(offered.quest?.name, 'Meta Quest 3');
   assert.equal(offered.setup.label, 'Immersive headset runtime');
+  assert.equal(offered.reason, 'Install development runtime to run apps in immersive mode.');
+  const blockedRun = await startHeadset(fixture);
+  assert.equal(blockedRun.status, 409);
+  assert.equal(blockedRun.json.error, 'Install the supported immersive runtime from the Headset Run tab first');
   const body = { connection: 'cable', receipt: offered.setup.deviceRuntime };
   assert.equal((await f.request('POST', '/api/headset/runtime', body)).status, 409);
   adb.runtimeVersion = '0.9.0';
@@ -279,7 +283,8 @@ test('the Run tab uses warning rows for adb and runtime setup and keeps install 
       return runAdb(args, opts);
     };
     const runtime = await until(seen => seen.install !== null, 'Install for a missing immersive runtime');
-    assert.deepEqual([runtime.text, runtime.weight, runtime.row, runtime.action, runtime.chip], ['Install the immersive development runtime on this headset once.', '400', true, true, null]);
+    assert.deepEqual([runtime.text, runtime.weight, runtime.row, runtime.action, runtime.chip], ['Install development runtime to run apps in immersive mode.', '400', true, true, null]);
+    assert.equal(await evaluate(`document.querySelector('#run-dock .ds-run-button').dataset.tooltip`), runtime.text, 'Run uses the unchanged reason, including its single full stop');
     t.diagnostic(`Run warning inset (CSS px above/below): ${JSON.stringify([runtime.gap, runtime.bottomInset])}`);
     assert.deepEqual([runtime.gap, runtime.bottomInset], [16, 16], 'the Install row has the same space above as below');
     const installRuntime = async () => {

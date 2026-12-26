@@ -138,7 +138,7 @@ export class HeadsetLink {
       if (!runtime) return { tools: true, quest, reason: null, problem: false };
       try {
         const installed = await this.runtimeVersion(device.serial, runtime);
-        if (installed === null) return { tools: true, quest, reason: 'Install the immersive development runtime on this headset once.', problem: true,
+        if (installed === null) return { tools: true, quest, reason: 'Install development runtime to run apps in immersive mode.', problem: true,
           setup: { label: runtime.label, detail: runtime.detail, deviceRuntime: deviceReceipt(device.serial) } };
         if (installed !== runtime.version) return { tools: true, quest, reason: `This headset has runtime ${installed}; local Run needs ${runtime.version} and will not replace another installation`, problem: true };
         return { tools: true, quest, reason: null, problem: false };
