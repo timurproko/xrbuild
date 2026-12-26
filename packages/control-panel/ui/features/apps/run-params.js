@@ -24,6 +24,7 @@ import { $, state } from './core.js';
 import { activity, api, busyFields, renderSettingsStatus, report, runSettingsRecovery, settingsOfShownTab, settingsWriter, shownSettings } from './api.js';
 import { animateDetailHeights, cursorScaleDraftBase, editedFields, renderDetail, settingsRefreshPending } from './workflow.js';
 import { renderRun } from './host-run.js';
+import { restartPanel } from './header.js';
 import { renderJobsSoon } from './debug.js';
 import { ANTIALIAS_CHOICES, antialiasOrder } from './run-params/rendering-model.js';
 import { presetsSlot, syncRunPresets } from './run-params/presets.js';
@@ -82,6 +83,7 @@ settingsActions = {
   },
   afterRender: (card) => watchStatusFields(card),
   openAgentsPlugin: () => { void openAgentsPlugin().catch(report); },
+  restartPanel: () => { void restartPanel().catch(report); },
 };
 
 previewProjectionChannel = typeof BroadcastChannel === 'undefined' ? null : new BroadcastChannel('app-preview-projection');

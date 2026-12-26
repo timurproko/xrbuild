@@ -13,6 +13,7 @@ import type { MonitorChoice, PortableRunValues, RunPlatform } from './portable-r
 import { liveId, type Manifest, type Project } from './projects.ts';
 import { readAppAiSettings, saveAppAiSettings } from './app-ai-settings.ts';
 import type { AiAvailability, AppAiSettings } from './agents-contract.ts';
+import type { PluginServicesAvailability } from './plugin-services-availability.ts';
 import type { RunRegistry } from './run-declarations.ts';
 import { bindMonitor, MonitorHandles, readMonitorBindings, type MonitorOption } from './run-local-bindings.ts';
 import { readActiveRunSlot, readRunLocalSettings, RUN_LOCAL_COMPANIONS, runSlotSeed, saveActiveRunSlot, saveRunLocalSettings, type ActiveRunSlot } from './run-local-settings.ts';
@@ -67,9 +68,9 @@ export class RunSettings {
   private readonly running: (projectId: string) => boolean;
   private readonly aiAvailability: () => Promise<AiAvailability> | null;
   /** Whether the panel's plugin services are away (a reload, or a rebuild they wait for): the AI plugin then cannot be asked. */
-  private readonly servicesAbsent: () => boolean;
-  constructor(options: { core: string; workspace: string; projects: string; hub: Pick<EventHub, 'send'>; machine: RunCapabilitySources; running: (projectId: string) => boolean; aiAvailability: () => Promise<AiAvailability> | null; servicesAbsent: () => boolean }) {
-    ({ core: this.core, workspace: this.workspace, projects: this.projects, hub: this.hub, machine: this.machine, running: this.running, aiAvailability: this.aiAvailability, servicesAbsent: this.servicesAbsent } = options);
+  private readonly pluginServicesAvailability: () => PluginServicesAvailability;
+  constructor(options: { core: string; workspace: string; projects: string; hub: Pick<EventHub, 'send'>; machine: RunCapabilitySources; running: (projectId: string) => boolean; aiAvailability: () => Promise<AiAvailability> | null; pluginServicesAvailability: () => PluginServicesAvailability }) {
+    ({ core: this.core, workspace: this.workspace, projects: this.projects, hub: this.hub, machine: this.machine, running: this.running, aiAvailability: this.aiAvailability, pluginServicesAvailability: this.pluginServicesAvailability } = options);
   }
   private async app(id: string) {
     const catalog = await discoverProjectCatalog(this.core, this.workspace, this.projects), selected = catalog.projects.find(entry => entry.key === id || entry.project.id === id);
@@ -174,8 +175,10 @@ export class RunSettings {
    */
   async aiView(p: Project, saved?: { settings: AppAiSettings; revision: string }) {
     const view = saved ?? await readAppAiSettings(this.workspace, (await this.app(p.key ?? p.id)).scope);
+    const services = this.pluginServicesAvailability();
+    if (services.servicesAbsent) return { ...view, providers: [], available: false, reason: 'The AI plugin is off or unavailable.', ...services };
     const offered = await this.aiAvailability();
-    if (!offered) return { ...view, providers: [], available: false, reason: 'The AI plugin is off or unavailable.', ...(this.servicesAbsent() ? { servicesAbsent: true } : {}) };
+    if (!offered) return { ...view, providers: [], available: false, reason: 'The AI plugin is off or unavailable.', ...this.pluginServicesAvailability() };
     return { ...view, providers: offered.providers, available: offered.available, ...(offered.reason ? { reason: offered.reason } : {}) };
   }
   async saveAi(p: Project, body: unknown) {

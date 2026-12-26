@@ -625,7 +625,7 @@ export class Panel {
     this.runSettings = new RunSettings({ core: repo, workspace, projects, hub, running: id => this.runner.busy && this.runner.projectId === id, machine: {
       owners: () => this.runRegistry(), hands: () => discoverHandProviders(this.repo, this.workspace, this.nativeProviders), displays: () => this.runDisplays(),
       monitors: () => this.monitors(), debug: () => this.debugTools.operationState() },
-      aiAvailability: () => this.extensions.agents()?.availability() ?? null, servicesAbsent: () => this.pluginServicesAbsent() });
+      aiAvailability: () => this.extensions.agents()?.availability() ?? null, pluginServicesAvailability: () => this.pluginServicesAvailability() });
     this.appAi = new AppAi({ agents: () => this.extensions.agents(), settings: id => this.runSettings.appAiSettings(id) });
     this.activity = new ActivityLog(entry => hub.send('activity', entry));
     // Core and plugin code raise toasts on every open page through this one path.
@@ -1182,6 +1182,10 @@ export class Panel {
   pluginServicesAbsent(): boolean { return this.reloadingServices || this.servicesProblem !== null; }
   private reloadingServices = false;
 
+  pluginServicesAvailability(): import('./plugin-services-availability.ts').PluginServicesAvailability {
+    return this.pluginServicesAbsent() ? { servicesAbsent: true, servicesRecovery: this.pluginServiceStatus().recovery } : {};
+  }
+
   /** `recovery` names the action that clears a real `problem`; the page must not guess it from the message. */
   pluginServiceStatus() {
     return {
@@ -1419,7 +1423,12 @@ export class Panel {
     const [packagers, publishers] = await Promise.all([discoverPackagersWithCatalog(this.repo, this.workspace, prepared?.catalog), discoverPublishersWithCatalog(this.workspace, this.repo, prepared?.catalog)]);
     if (!prepared && before !== await this.catalogFingerprint(await resolvePluginCatalog(this.workspace, this.repo, true))) throw new HttpError(409, 'Plugin sources changed during refresh; reload and select the source again');
     const after = prepared ?? await this.discoverPluginServices(this.repo, this.workspace);
-    if (after.revision !== snapshot.revision) { this.servicesPending = true; this.servicesProblem = 'Plugin sources changed during refresh; restart or set up services again'; throw new HttpError(409, this.servicesProblem); }
+    if (after.revision !== snapshot.revision) {
+      // Code from the old snapshot has already been loaded. The panel cannot retry this refresh in place safely.
+      this.servicesPending = true; this.servicesNeedRestart = true;
+      this.servicesProblem = 'Plugin sources changed during refresh; restart or set up services again';
+      throw new HttpError(409, this.servicesProblem);
+    }
     if (swap) {
       // Every service the previous generation offered must load again from the new one; otherwise only a restart
       // shows the person a clean state (and the same problem lines when the new code is broken).

@@ -49,7 +49,7 @@ export function AppCard({ model, host }: { model: SettingsModel; host: HTMLEleme
     sections.push({ key: 'ai', title: 'AI', draw: (frame, first, headingAction) => (
       <Section key="ai" {...frame} title={!first && frame.role !== 'tabpanel' ? 'AI' : undefined} headingClass="label" headingAction={headingAction}
         data-ai-section="" aria-busy={ai.busy || undefined}>
-        <AiSettings projectId={projectId} state={ai} onConfigure={model.actions.openAgentsPlugin} />
+        <AiSettings projectId={projectId} state={ai} onConfigure={model.actions.openAgentsPlugin} onRestart={model.actions.restartPanel} />
       </Section>
     ) });
   }

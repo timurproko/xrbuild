@@ -493,7 +493,7 @@ test('The AI tab chooses Provider default or a named key, and shows a deleted ch
   });
 });
 
-test('Before its first answer the AI tab shows its controls disabled, with Refreshing in its dropdowns', options, async t => {
+test('Before its first answer the AI tab shows one neutral Checking AI notice and no fields', options, async t => {
   const server = await fixture(t);
   await withBrowser(async ({ navigate, evaluate, send }) => {
     const wait = async (expression: string) => { for (let i = 0; i < 150; i++) { if (await evaluate(expression)) return; await sleep(30); } assert.fail(expression); };
@@ -512,10 +512,7 @@ test('Before its first answer the AI tab shows its controls disabled, with Refre
       oneGroup: new Set([...document.querySelectorAll('#app-section-ai input[type=number]')].map(input => input.closest('.ds-compact-fields'))).size === 1 && !!document.querySelector('#app-section-ai .ds-compact-fields input[type=number]'),
       row: !!document.querySelector('#app-section-ai .settings-ai-unconfigured'),
     })`;
-    assert.deepEqual(await evaluate(shown), {
-      loading: false, access: null, provider: ['Refreshing', true], key: ['Refreshing', true], model: ['Refreshing', true],
-      numbers: [['ai-max-tokens', '2048', true], ['ai-calls-per-minute', '10', true]], oneGroup: true, row: false,
-    });
+    assert.deepEqual(await evaluate(`(() => { const row = document.querySelector('[data-ai-services]'); return [row.textContent, row.classList.contains('tone-neutral'), row.querySelectorAll('button').length, ${aiFields}, !!${aiSwitch}]; })()`), ['Checking AI', true, 0, [], false]);
     await evaluate(`window.releaseAiReads()`);
     await wait(`!!${aiSwitch}`);
     assert.deepEqual(await evaluate(shown), {
@@ -525,9 +522,7 @@ test('Before its first answer the AI tab shows its controls disabled, with Refre
   });
 });
 
-// Intent: the panel never replaces its controls while something is wrong, and the AI tab's messages line up with its fields
-// (they sat in one column of the field grid, the error indented by the card's padding).
-test('A refused AI read keeps the controls and aligns the error underneath until the next successful read', options, async t => {
+test('An AI read refusal does not guess the provider state, and the next successful read clears the error', options, async t => {
   const server = await fixture(t);
   await withBrowser(async ({ navigate, evaluate, send }) => {
     const wait = async (expression: string) => { for (let i = 0; i < 150; i++) { if (await evaluate(expression)) return; await sleep(30); } assert.fail(expression); };
@@ -536,15 +531,12 @@ test('A refused AI read keeps the controls and aligns the error underneath until
     await send('Page.addScriptToEvaluateOnNewDocument', { source: `localStorage.setItem('panel.selected','sample');localStorage.setItem('panel.applicationTab','ai');` });
     await send('Emulation.setDeviceMetricsOverride', { width: 1000, height: 900, deviceScaleFactor: 1, mobile: false });
     await navigate(server.url, `!!document.querySelector('#app-section-ai [role="alert"]')`);
-    // Each message's left edge and width against the field grid's, in whole pixels.
-    const placed = (selector: string) => `(() => { const grid = document.querySelector('#app-section-ai .settings-grid').getBoundingClientRect(), box = document.querySelector('#app-section-ai ${selector}')?.getBoundingClientRect();
-      return box ? [Math.round(box.left - grid.left), Math.round(box.width - grid.width)] : null; })()`;
-    const shown = `({ alert: document.querySelector('#app-section-ai [role="alert"]')?.textContent ?? null, alertPlace: ${placed('[role="alert"]')},
+    const shown = `({ alert: document.querySelector('#app-section-ai [role="alert"]')?.textContent ?? null,
       row: !!document.querySelector('#app-section-ai .settings-ai-unconfigured'),
       controls: ${aiFields}, access: ${aiSwitch}?.checked ?? null })`;
     assert.deepEqual(await evaluate(shown), {
-      alert: 'The app\'s AI settings cannot be read; review config/projects/sample/run-ai.json.', alertPlace: [0, 0], row: false,
-      controls: aiFieldNames, access: null,
+      alert: 'The app\'s AI settings cannot be read; review config/projects/sample/run-ai.json.', row: false,
+      controls: [], access: null,
     });
     // The next redraw reads again; this time the read succeeds. A redraw sent before the page's event stream opens never reaches it.
     await evaluate(`window.__aiReadRefused = false`);
@@ -552,10 +544,40 @@ test('A refused AI read keeps the controls and aligns the error underneath until
     server.hub.send('hands-in-use', { handsInUse: [] });
     await wait(`!document.querySelector('#app-section-ai [role="alert"]')`);
     assert.deepEqual(await evaluate(shown), {
-      alert: null, alertPlace: null, row: false,
+      alert: null, row: false,
       controls: aiFieldNames, access: true,
     });
 
+  });
+});
+
+test('AI keeps a known unconfigured state during reload, offers restart after failure, and recovers live', options, async t => {
+  const server = await fixture(t);
+  await withBrowser(async ({ navigate, evaluate, send }) => {
+    const until = async (js: string) => { for (let i = 0; i < 250; i++) { if (await evaluate(js)) return; await sleep(30); } assert.fail(js); };
+    await send('Page.addScriptToEvaluateOnNewDocument', { source: `window.__aiServicesAway = true; window.__aiNoKey = true;
+      localStorage.setItem('panel.selected','sample'); localStorage.setItem('panel.applicationTab','ai');` + STUB + `
+      const stashedFetch = window.fetch;
+      window.fetch = (input, init) => { if (String(input).endsWith('/api/restart')) { window.__restart = JSON.parse(init.body); return Promise.resolve(new Response(JSON.stringify({error:'Fixture refuses restart'}), {status:409})); } return stashedFetch(input, init); };` });
+    const notice = `document.querySelector('[data-ai-services]')`, configure = `document.querySelector('[data-ai-configure]')`;
+    await navigate(server.url, `window.__aiAwayAnswers >= 1 && !!${notice}`);
+    assert.deepEqual(await evaluate(`[${notice}.textContent, !!${configure}, ${aiFields}]`), ['Checking AI', false, []]);
+    await evaluate(`window.__aiServicesAway = false`);
+    await until(`!!${configure}`);
+    const known = await evaluate(`document.querySelector('[data-ai-section]').textContent`);
+    await evaluate(`window.__aiServicesAway = true; window.__aiAwayAnswers = 0`);
+    await until(`!!document.xrbConsole`);
+    for (let i = 0; i < 100 && !server.hub.size; i++) await sleep(20);
+    server.hub.send('hands-in-use', { handsInUse: [] });
+    await until(`window.__aiAwayAnswers >= 1`);
+    assert.equal(await evaluate(`document.querySelector('[data-ai-section]').textContent`), known, 'an unavailable read keeps the known prompt');
+    await evaluate(`window.__aiServicesRecovery = 'restart'`);
+    await until(`!!${notice}?.querySelector('button')`);
+    assert.deepEqual(await evaluate(`[${notice}.querySelector('.item-message').textContent, ${notice}.classList.contains('tone-warn'), ${notice}.querySelector('button').textContent, !!${configure}, ${aiFields}]`), ['AI is not loaded. Restart the panel to use it.', true, 'Restart', false, []]);
+    await evaluate(`${notice}.querySelector('button').click()`);
+    await until(`window.__restart?.confirm === true`);
+    await evaluate(`window.__aiServicesAway = false`);
+    await until(`!${notice} && !!${configure}`);
   });
 });
 

@@ -91,6 +91,7 @@ export interface SettingsActions {
   afterRender(card: HTMLElement): void;
   /** Shows the Plugins page with the Agents plugin selected. */
   openAgentsPlugin(): void;
+  restartPanel(): void;
 }
 
 export interface SettingsModel {

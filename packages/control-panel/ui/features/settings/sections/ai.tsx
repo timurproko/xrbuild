@@ -1,18 +1,20 @@
 import { useEffect, useSyncExternalStore } from 'react';
 import type { AiAvailability, AppAiSettings } from '../../../../src/agents-contract.ts';
+import type { PluginServicesAvailability } from '../../../../src/plugin-services-availability.ts';
 import { Button, CompactFields, Field, Grid, Help, Item, NumberInput, SelectField, Stack } from '../../../design-system/components/index.ts';
+import { ServicesNotice, servicesNeedRestart } from '../../shell/services-notice.tsx';
 import { APP_AI_DEFAULTS, APP_AI_LIMITS } from './ai-limits.ts';
 
 /** `servicesAbsent`: the panel answered while its plugin services were away, so the providers and `available` say nothing. */
-interface AiAnswer { settings: AppAiSettings; revision: number; providers: AiAvailability['providers']; available: boolean; servicesAbsent?: boolean }
+interface AiAnswer extends PluginServicesAvailability { settings: AppAiSettings; revision: number; providers: AiAvailability['providers']; available: boolean }
 
 /**
  * What the AI tab knows of one app. It lives outside the tab because the Apps page makes the settings cards again on every
  * redraw: a tab made again draws this at once instead of waiting for a read. `saves` counts saves under way and `writes`
  * every save begun, so a read that overlapped a save is dropped: the save's own answer is newer.
  */
-interface Known { answer: AiAnswer | null; problem: string | null; saves: number; writes: number }
-const NOTHING_KNOWN: Known = { answer: null, problem: null, saves: 0, writes: 0 };
+interface Known { answer: AiAnswer | null; services: PluginServicesAvailability; problem: string | null; saves: number; writes: number }
+const NOTHING_KNOWN: Known = { answer: null, services: {}, problem: null, saves: 0, writes: 0 };
 const known = new Map<string, Known>();
 const reading = new Map<string, Promise<void>>();
 const listeners = new Set<() => void>();
@@ -29,11 +31,16 @@ function update(projectId: string, change: (current: Known) => Known) {
 
 /**
  * An answer given while the panel's plugin services are away keeps the providers the tab knew: drawn as it came, a reload
- * would show the provider-key prompt until the Agents plugin is back. With nothing known yet, the controls wait.
+ * would show the provider-key prompt until the AI plugin is back. Track service availability separately from this offer.
  */
 function withKnownOffer(answer: AiAnswer, before: AiAnswer | null): AiAnswer {
   if (!answer.servicesAbsent || !before || before.servicesAbsent) return answer;
   return { settings: answer.settings, revision: answer.revision, providers: before.providers, available: before.available };
+}
+
+function received(current: Known, answer: AiAnswer): Known {
+  const { servicesAbsent, servicesRecovery } = answer;
+  return { ...current, answer: withKnownOffer(answer, current.answer), services: { servicesAbsent, servicesRecovery }, problem: null };
 }
 
 const route = (projectId: string) => `/api/projects/${encodeURIComponent(projectId)}/ai`;
@@ -51,7 +58,7 @@ function refresh(projectId: string): void {
   const writes = knownOf(projectId).writes;
   const overlapped = (current: Known) => current.saves > 0 || current.writes !== writes;
   reading.set(projectId, request(projectId).then(
-    answer => update(projectId, current => overlapped(current) ? current : { ...current, answer: withKnownOffer(answer, current.answer), problem: null }),
+    answer => update(projectId, current => overlapped(current) ? current : received(current, answer)),
     error => update(projectId, current => overlapped(current) ? current : { ...current, problem: message(error) }),
   ).finally(() => reading.delete(projectId)));
 }
@@ -64,7 +71,7 @@ async function save(projectId: string, patch: Partial<AppAiSettings>) {
   update(projectId, current => ({ ...current, answer: { ...before, settings }, saves: current.saves + 1, writes: current.writes + 1 }));
   try {
     const answer = await request(projectId, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ settings, revision: before.revision }) });
-    update(projectId, current => ({ ...current, answer: withKnownOffer(answer, before), problem: null, saves: current.saves - 1 }));
+    update(projectId, current => ({ ...received(current, answer), saves: current.saves - 1 }));
   } catch (error) {
     update(projectId, current => ({ ...current, answer: before, problem: message(error), saves: current.saves - 1 }));
   }
@@ -79,20 +86,27 @@ export function useAiSettings(projectId: string | undefined) {
   useEffect(() => { if (projectId) refresh(projectId); }, [projectId]);
   const { answer } = known;
   const waiting = !answer || !!answer.servicesAbsent;
-  return { ...known, waiting, busy: (waiting && !known.problem) || known.saves > 0,
-    configured: !waiting && !!answer?.available, enabled: answer?.settings.enabled ?? false,
+  const restart = servicesNeedRestart(known.services);
+  useEffect(() => {
+    if (!projectId || !known.services.servicesAbsent) return;
+    const timer = setInterval(() => refresh(projectId), 3_000);
+    return () => clearInterval(timer);
+  }, [projectId, known.services.servicesAbsent]);
+  return { ...known, waiting, restart, busy: (!restart && waiting && !known.problem) || known.saves > 0,
+    configured: !restart && !waiting && !!answer?.available, enabled: answer?.settings.enabled ?? false,
     setEnabled: (enabled: boolean) => { if (projectId) void save(projectId, { enabled }); } };
 }
 
 /** Configure opens the Agents plugin without changing the app's saved settings. */
-export function AiSettings({ projectId, state, onConfigure }: { projectId: string; state: ReturnType<typeof useAiSettings>; onConfigure(): void }) {
-  const { answer, problem, waiting, configured, enabled } = state;
+export function AiSettings({ projectId, state, onConfigure, onRestart }: { projectId: string; state: ReturnType<typeof useAiSettings>; onConfigure(): void; onRestart(): void }) {
+  const { answer, problem, waiting, restart, configured, enabled } = state;
+  if (restart || (waiting && !problem)) return <ServicesNotice data-ai-services="" restart={restart} checking="Checking AI"
+    unavailable="AI is not loaded. Restart the panel to use it." onRestart={onRestart} />;
   const settings = answer?.settings ?? SETTINGS_BEFORE_ANSWER, providers = answer?.providers ?? [];
-  const refreshing = waiting && !problem ? 'Refreshing' : null;
   const provider = providers.find(entry => entry.id === settings.provider);
   const defaultModel = provider?.defaultModel ?? '';
   const unconfigured = !waiting && !configured;
-  const showFields = waiting || (configured && enabled);
+  const showFields = configured && enabled;
   const modelIds = provider?.models ?? [];
   // Settings saved before keys had ids name none, which is the provider's default key. A chosen key the provider no longer
   // has stays the value, so the app's calls keep being refused until another key is chosen instead of moving to a key
@@ -102,7 +116,7 @@ export function AiSettings({ projectId, state, onConfigure }: { projectId: strin
   const number = (key: 'maxTokens' | 'callsPerMinute', label: string, name: string) => (
     <Field label={label}>
       <NumberInput label={label.toLowerCase()} name={name} min={APP_AI_LIMITS[key].min} max={APP_AI_LIMITS[key].max} key={`${key}${settings[key]}`}
-        defaultValue={settings[key] || APP_AI_DEFAULTS[key]} disabled={waiting}
+        defaultValue={settings[key] || APP_AI_DEFAULTS[key]}
         onBlur={event => { const value = clamp(Number(event.target.value) || APP_AI_DEFAULTS[key], APP_AI_LIMITS[key]); if (value !== settings[key]) void save(projectId, { [key]: value }); }} />
     </Field>
   );
@@ -112,16 +126,16 @@ export function AiSettings({ projectId, state, onConfigure }: { projectId: strin
       {unconfigured ? <Item tone="warn" className="settings-ai-unconfigured" role="status" message="Add a provider key to use AI in this app." value={<Button size="sm" data-ai-configure="" onClick={onConfigure}>Configure</Button>} /> : null}
       {showFields ? (
         <Grid className="settings-grid">
-          <SelectField label="Provider" name="ai-provider" value={provider?.id ?? ''} options={['', ...providers.map(entry => entry.id)]} raw busyLabel={refreshing}
+          <SelectField label="Provider" name="ai-provider" value={provider?.id ?? ''} options={['', ...providers.map(entry => entry.id)]} raw
             labels={{ '': 'Choose a provider', ...Object.fromEntries(providers.map(entry => [entry.id, entry.label])) }} disabled={!providers.length}
             onChange={id => { if (id !== settings.provider) void save(projectId, { provider: id, key: '', model: '' }); }} />
-          <SelectField label="Provider key" name="ai-key" value={provider ? chosenKey : ''} raw busyLabel={refreshing}
+          <SelectField label="Provider key" name="ai-key" value={provider ? chosenKey : ''} raw
             options={provider ? ['', ...keys.map(key => key.id)] : ['']}
             labels={provider ? { '': keys[0] ? `Provider default (${keys[0].name})` : 'Provider default', ...Object.fromEntries(keys.map(key => [key.id, key.name])), ...(keyGone ? { [chosenKey]: 'Deleted key (not available)' } : {}) } : {}}
             defaultLabel={provider ? undefined : 'No keys available'} disabled={!provider}
             error={keyGone ? 'This key was deleted. Choose another key; until then this app’s AI calls are refused.' : null}
             onChange={id => { if (id !== chosenKey) void save(projectId, { key: id }); }} />
-          <SelectField label="Model" name="ai-model" value={modelIds.includes(settings.model) ? settings.model : ''} options={['', ...modelIds]} raw busyLabel={refreshing}
+          <SelectField label="Model" name="ai-model" value={modelIds.includes(settings.model) ? settings.model : ''} options={['', ...modelIds]} raw
             labels={{ '': defaultModel ? `Provider default (${defaultModel})` : 'Choose a model' }}
             disabled={!modelIds.length} onChange={id => { if (id !== settings.model) void save(projectId, { model: id }); }} />
           <CompactFields>

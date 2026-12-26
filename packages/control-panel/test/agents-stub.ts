@@ -66,7 +66,7 @@ export const STUB = `(() => {
       // list other saved keys (window.__aiKeys). A test may also start from saved settings (window.__aiSettings).
       else if (window.__holdAiReads) await window.__holdAiReads;
       if (window.__aiReadRefused && init.method !== 'PUT') return json({ error: "The app's AI settings cannot be read; review config/projects/sample/run-ai.json" }, 409);
-      if (window.__aiServicesAway && init.method !== 'PUT') { window.__aiAwayAnswers = (window.__aiAwayAnswers || 0) + 1; return json({ ...ai, providers: [], available: false, reason: 'The AI plugin is off or unavailable.', servicesAbsent: true }); }
+      if (window.__aiServicesAway && init.method !== 'PUT') { window.__aiAwayAnswers = (window.__aiAwayAnswers || 0) + 1; return json({ ...ai, providers: [], available: false, reason: 'The AI plugin is off or unavailable.', servicesAbsent: true, servicesRecovery: window.__aiServicesRecovery ?? null }); }
       const offer = window.__aiNoKey ? { providers: [], available: false, reason: 'No AI provider is ready; add a key in Plugins > AI.' }
         : { providers: [{ id: 'example-ai', label: 'Example AI', keys: window.__aiKeys ?? [{ id: 'k1a2b3c4d', name: 'SHOWROOM_AI' }], models: ['model-a', 'model-b'], defaultModel: 'model-a', imageModel: '', canImage: true }], available: true };
       return json({ ...ai, ...offer });
