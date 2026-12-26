@@ -508,7 +508,7 @@ test('A provider without keys has a shared warning and Add key, with only trash 
     const shape = await evaluate(`(() => {
       const box = element => { const r = element.getBoundingClientRect(), s = getComputedStyle(element); return { left: Math.round(r.left), width: Math.round(r.width), sides: [s.borderLeftWidth, s.borderRightWidth, s.borderBottomWidth], top: s.borderTopWidth, inset: s.paddingLeft }; };
       const provider = document.querySelector('[data-agents-provider="example-ai"]'), storage = document.querySelector('[name="agents-storage"]').closest('section');
-      const item = provider.querySelector('[data-agents-add-key] .item'), text = item.querySelector('.item-message');
+      const item = provider.querySelector('[data-agents-add-key].item'), text = item.querySelector('.item-message');
       return { provider: box(provider), storage: box(storage), heading: provider.querySelector('h2').textContent, message: text.textContent,
         remove: [...provider.querySelectorAll('.settings-destination-head button[aria-label]')].map(b => b.getAttribute('aria-label')),
         toggle: !!provider.querySelector('input[role=switch]'), tone: item.classList.contains('tone-warn'), color: getComputedStyle(text).color,
@@ -587,6 +587,13 @@ test('An off provider without keys stays manageable and a saved but unusable key
     assert.deepEqual(await evaluate(`[${provider}.querySelector('.item-message').textContent, ${provider}.querySelector('[data-agents-add-key] button')?.textContent ?? null,
       !!${provider}.querySelector('[aria-label="Remove Example AI"]'), !!${provider}.querySelector('[name="agents-field:address"]'), ${provider}.querySelectorAll('.item').length]`),
       [sample.notice, sample.action, true, true, 1]);
+    const spacing = await evaluate(`(() => {
+      const section = ${provider}, row = section.querySelector('.item'), head = section.querySelector('.settings-destination-head');
+      const after = row.nextElementSibling;
+      return [row.getBoundingClientRect().top - head.getBoundingClientRect().bottom, after.getBoundingClientRect().top - row.getBoundingClientRect().bottom];
+    })()`);
+    t.diagnostic(`AI provider (${sample.notice}): ${JSON.stringify(spacing)} CSS px`);
+    assert.deepEqual(spacing, [16, 16]);
     assert.deepEqual(await evaluate(`window.__calls.filter(c => c.action === 'provider/update')`), []);
   });
 });
@@ -876,6 +883,14 @@ test('AI keeps a known unconfigured state during reload, offers restart after fa
     const notice = `document.querySelector('[data-ai-services]')`, configure = `document.querySelector('[data-ai-configure]')`;
     await navigate(server.url, `window.__aiAwayAnswers >= 1 && !!${notice}`);
     assert.deepEqual(await evaluate(`[${notice}.textContent, !!${configure}, ${aiFields}]`), ['Checking AI', false, []]);
+    const serviceSpacing = () => evaluate(`(() => {
+      const row = ${notice}, card = row.closest('.app-settings-card'), header = row.previousElementSibling ?? card.querySelector('.settings-owner-heading');
+      const r = row.getBoundingClientRect(), c = card.getBoundingClientRect();
+      return [r.top - header.getBoundingClientRect().bottom, c.bottom - r.bottom - parseFloat(getComputedStyle(card).borderBottomWidth)];
+    })()`);
+    const checking = await serviceSpacing();
+    t.diagnostic(`App AI service (checking): ${JSON.stringify(checking)} CSS px`);
+    assert.deepEqual(checking, [16, 16]);
     await evaluate(`window.__aiServicesAway = false`);
     await until(`!!${configure}`);
     const known = await evaluate(`document.querySelector('[data-ai-section]').textContent`);
@@ -888,6 +903,9 @@ test('AI keeps a known unconfigured state during reload, offers restart after fa
     await evaluate(`window.__aiServicesRecovery = 'restart'`);
     await until(`!!${notice}?.querySelector('button')`);
     assert.deepEqual(await evaluate(`[${notice}.querySelector('.item-message').textContent, ${notice}.classList.contains('tone-warn'), ${notice}.querySelector('button').textContent, !!${configure}, ${aiFields}]`), ['AI is not loaded. Restart the panel to use it.', true, 'Restart', false, []]);
+    const restart = await serviceSpacing();
+    t.diagnostic(`App AI service (restart): ${JSON.stringify(restart)} CSS px`);
+    assert.deepEqual(restart, [16, 16]);
     await evaluate(`${notice}.querySelector('button').click()`);
     await until(`window.__restart?.confirm === true`);
     await evaluate(`window.__aiServicesAway = false`);
@@ -919,7 +937,7 @@ test('Configure on the provider-key warning opens Plugins > AI without changing 
       const n = notice.getBoundingClientRect(), c = card.getBoundingClientRect(), h = document.querySelector('#app-section-ai .settings-grid').getBoundingClientRect();
       return [n.top - h.bottom, c.bottom - n.bottom - parseFloat(getComputedStyle(card).borderBottomWidth)]; })()`);
     t.diagnostic(`AI warning inset (CSS px above/below): ${JSON.stringify(spacing)}`);
-    assert.deepEqual(spacing, [12, 16], 'standard Stack gap after the storage field, standard card inset below');
+    assert.deepEqual(spacing, [16, 16], 'notice inset after the storage field matches the card inset below');
     await evaluate(`document.querySelector('#app-section-ai [data-ai-configure]').click()`);
     await wait(`!document.querySelector('#plugins-manager').hidden && !!document.querySelector('#plugin-detail [data-agents-section]')`);
     assert.deepEqual(await evaluate(`[location.pathname, document.querySelector('#plugins-manager [aria-current="true"]').dataset.plugin, document.querySelector('#dashboard').hidden]`), ['/plugins/', agents, true]);

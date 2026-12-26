@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
-import { Badge, Button, DataTable, Help, IconButton, Item, Select, Switch, Text } from '../../../design-system/components/index.ts';
+import { Badge, Button, DataTable, Help, IconButton, Notice, Select, Switch, Text } from '../../../design-system/components/index.ts';
 import { MenuItem, Popover, PropertyField, type Property } from '../../../design-system/composites/index.ts';
 import { createRefreshFeedback } from '../../../design-system/enhancers/refresh-feedback.ts';
 import { confirmPanelAction } from '../../console/panel-extension-confirm.js';
@@ -148,13 +148,12 @@ function ProviderSection({ provider, catalog, state, busy, run, askKey }: {
     <Section title={provider.label} divided data-agents-provider={provider.id} aside={<>
       <IconButton icon="trash" tone="danger" label={`Remove ${provider.label}`} disabled={!!busy} onClick={() => void remove()} />
     </>}>
-      <div ref={modelHost} className="settings-card-fields">
-        <div className="agents-add-key" data-agents-add-key={provider.id} data-key-count={String(provider.keys.length)}>
-          {warning ? <Item tone="warn" role="status" message={warning} value={addKey} /> : addKey}
-        </div>
+      {warning ? <Notice data-agents-add-key={provider.id} data-key-count={String(provider.keys.length)} message={warning} value={addKey} /> : null}
+      {!warning || saved || provider.defaultModel ? <div ref={modelHost} className="settings-card-fields">
+        {!warning ? <div className="agents-add-key" data-agents-add-key={provider.id} data-key-count={String(provider.keys.length)}>{addKey}</div> : null}
         {saved || provider.defaultModel ? <PropertyField key={`default:${provider.defaultModel}:${provider.models.join()}`} property={defaultModel} /> : null}
         {saved && provider.canImage ? <PropertyField key={`image:${provider.imageModel}:${imageChoices.join()}`} property={imageModel} /> : null}
-      </div>
+      </div> : null}
       {provider.fields?.length ? <Fields fields={provider.fields} values={provider.values ?? {}} disabled={busy === `update:${provider.id}`} onCommit={values => void update({ values })} /> : null}
     </Section>
   );

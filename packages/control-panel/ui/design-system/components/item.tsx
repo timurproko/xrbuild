@@ -29,6 +29,11 @@ export function Item({ tone, className, title, message, detail, value, note, bod
   );
 }
 
+/** A message in a controls stack, with the shared notice spacing rather than ordinary list spacing. */
+export function Notice({ className, tone = 'warn', ...props }: Omit<ItemProps, 'tone' | 'title' | 'message'> & { tone?: 'warn' | 'neutral'; message: ReactNode }) {
+  return <Item role="status" tone={tone} {...props} className={join('ds-notice-row', className)} />;
+}
+
 /** The column that stacks Item rows one under another. */
 export function ItemList({ className, ...rest }: HTMLAttributes<HTMLDivElement> & { ref?: Ref<HTMLDivElement> }) {
   return <div {...rest} className={join('list', className)} />;

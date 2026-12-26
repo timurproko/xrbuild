@@ -1,4 +1,4 @@
-import { Badge, Button, CodeBlock, IconButton, Item } from '/design-system/components/index.ts';
+import { Badge, Button, CodeBlock, IconButton, Item, Notice, Stack } from '/design-system/components/index.ts';
 import { definePage } from '../library.ts';
 
 export default definePage({
@@ -10,11 +10,12 @@ export default definePage({
     { label: 'Error', node: <Item tone="err" title="Failed" note="Exit code 1" value={<Badge tone="err">Failed</Badge>} /> },
     { label: 'With action', node: <Item tone="ok" title="Ready" detail="build-1.2.0.zip" value={<IconButton icon="trash" tone="danger" label="Delete package" tooltip="Delete package" />} /> },
     { label: 'Message with action', node: <Item tone="warn" message="Install development runtime to run apps in immersive mode." value={<Button size="sm">Install</Button>} /> },
-    { label: 'Provider needs a key', node: <Item tone="warn" message="Add a key to use Anthropic." value={<Button size="sm">Add key</Button>} /> },
+    { label: 'Notice between controls (16 px on both sides)', node: <Stack><div><Button size="sm">Key storage</Button></div>
+      <Notice message="Add a key to use Anthropic." value={<Button size="sm">Add key</Button>} /><div><Button size="sm">Default model</Button></div></Stack> },
     { label: 'With body', node: <Item tone="err" title="Failed" value={<Badge tone="err">Failed</Badge>} body={<details><summary>output</summary><CodeBlock variant="log">Build failed.</CodeBlock></details>} /> },
   ],
   usage: {
-    import: "import { Button, Item } from '/design-system/components/index.ts';",
-    code: '<Item tone="warn" message="Install the runtime once." value={<Button size="sm">Install</Button>} />',
+    import: "import { Button, Notice } from '/design-system/components/index.ts';",
+    code: '<Notice message="Install the runtime once." value={<Button size="sm">Install</Button>} />',
   },
 });

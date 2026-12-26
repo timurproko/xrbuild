@@ -6,7 +6,7 @@
 import { useCallback, useLayoutEffect, useRef, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import { resumeAnimations, transitionPanelHeight } from '../../design-system/design-system.js';
-import { Badge, BusyMark, Button, Collapsible, Field, Flex, Help, IconButton, Item, ItemList, Segmented, SegmentedButton, Select, SelectField, Section, Stack, Tabs, tip, Toggle as TogglePill, type TabModel } from '../../design-system/components/index.ts';
+import { Badge, BusyMark, Button, Collapsible, Field, Flex, Help, IconButton, Item, ItemList, Notice, Segmented, SegmentedButton, Select, SelectField, Section, Stack, Tabs, tip, Toggle as TogglePill, type TabModel } from '../../design-system/components/index.ts';
 import { setHeadsetConnection, useHeadset, useHeadsetToolsAvailable } from './headset-link.ts';
 import { ServicesNotice, servicesNeedRestart } from '../shell/services-notice.tsx';
 import { HEADSET_RUNTIME_CHECKING, HEADSET_RUNTIME_RESTART } from '../../shared/headset-notices.ts';
@@ -97,10 +97,10 @@ function HeadsetProblem({ actions }: { actions: WorkflowActions }) {
   const shown = status.servicesAbsent ? lastRuntime : status;
   if (!shown?.problem || !shown.reason) return null;
   if (shown.setup) return (
-    <Item tone="warn" role="status" data-headset-problem="" data-headset-setup="" message={shown.reason}
+    <Notice data-headset-problem="" data-headset-setup="" message={shown.reason}
       value={<Button size="sm" data-headset-install="" aria-busy={installing || undefined} disabled={installing || status.servicesAbsent} onClick={() => actions.installHeadsetTools()}>Install</Button>} />
   );
-  return <Item tone="warn" role="status" data-headset-problem="" message={shown.reason} />;
+  return <Notice data-headset-problem="" message={shown.reason} />;
 }
 
 function PlatformField({ platform, actions, showHeadsetStatus }: { platform: PlatformModel; actions: WorkflowActions; showHeadsetStatus: boolean }) {
@@ -332,7 +332,7 @@ function WorkflowCard({ hostRoot }: { hostRoot: () => HTMLElement | null }) {
   const lockedByRun = model.lock === 'run';
   const publicationText = model.buildPublicationText;
   const publicationNotice = publicationText ? (
-    <Item tone="warn" role="status" data-package-publication-text="" message={publicationText} value={model.tabs?.publish ? (
+    <Notice data-package-publication-text="" message={publicationText} value={model.tabs?.publish ? (
       <Button size="sm" data-open-publish-tab="" {...tip('Open the Publish tab')} onClick={event => {
         const tab = event.currentTarget.closest('.project-hero')?.querySelector<HTMLButtonElement>('[data-surface="publish"]');
         tab?.focus({ preventScroll: true });

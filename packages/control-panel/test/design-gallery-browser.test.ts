@@ -923,6 +923,27 @@ test('warning messages stay the height of a small action and grow when wrapping,
   });
 });
 
+test('Workflow notice spacing uses the same gaps around Run, Build and service rows', {skip:!process.env.XRB_TEST_BROWSER,timeout:90000}, async t => {
+  const f = await fixture(t, true);
+  await withBrowser(async ({ navigate, evaluate }) => {
+    for (const [state, selector, build] of [
+      ['run-headset-runtime', '[data-headset-setup]', false], ['build-unpublished', '[data-package-publication-text]', true],
+      ['run-headset-checking', '[data-headset-services].tone-neutral', false], ['run-headset-away', '[data-headset-services].tone-warn', false],
+    ] as const) {
+      await openFixture('workflow-card', `state=${state}`, navigate, f.url);
+      await until(evaluate, `!!document.querySelector(${JSON.stringify(selector)})`);
+      const spacing = await evaluate(`(() => {
+        const row = document.querySelector(${JSON.stringify(selector)}), card = row.closest('.project-hero'), toolbar = card.querySelector('.settings-toolbar');
+        const next = ${build} ? card.querySelector('.package-history') : card;
+        return [row.getBoundingClientRect().top - toolbar.getBoundingClientRect().bottom,
+          next.getBoundingClientRect()[${build} ? 'top' : 'bottom'] - row.getBoundingClientRect().bottom - (${build} ? 0 : parseFloat(getComputedStyle(card).borderBottomWidth))];
+      })()`);
+      t.diagnostic(`${state}: ${JSON.stringify(spacing)} CSS px`);
+      assert.deepEqual(spacing, [16, 16], state);
+    }
+  });
+});
+
 test('Workflow gallery previews each Headset Run state without device or restart requests', {skip:!process.env.XRB_TEST_BROWSER,timeout:90000},async t=>{
   const f=await fixture(t,true);
   await withBrowser(async({navigate,evaluate})=>{

@@ -28,7 +28,7 @@ export { Swatch, type SwatchProps } from './swatch.tsx';
 export { Toggle, type ToggleProps } from './toggle.tsx';
 export { Switch, type SwitchProps, type SwitchSides } from './switch.tsx';
 export { Card, CardHeading, CollapseButton, Collapsible, type CardProps, type CollapseButtonProps, type CollapsibleProps } from './card.tsx';
-export { Item, ItemList, type ItemProps } from './item.tsx';
+export { Item, ItemList, Notice, type ItemProps } from './item.tsx';
 export { Brand, Flex, Grid, Header, Panel, ResizablePanel, ResizeHandle, ScrollArea, Section, Sidebar, Spacer, SplitPane, Stack, Toolbar, type FlexProps, type ResizablePanelProps, type ResizeHandleProps } from './layout.tsx';
 export { FoldingTabControls, SecondaryTabs, Tabs, type SecondaryTabsProps, type TabModel, type TabsProps } from './tabs.tsx';
 export { Text, Help, type TextTone, type TextVariant } from './text.tsx';

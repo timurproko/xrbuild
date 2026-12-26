@@ -1,7 +1,7 @@
 import { useEffect, useSyncExternalStore } from 'react';
 import type { AiAvailability, AppAiSettings, AppAiStorage } from '../../../../src/agents-contract.ts';
 import type { PluginServicesAvailability } from '../../../../src/plugin-services-availability.ts';
-import { Button, CompactFields, Field, Grid, Help, Item, NumberInput, SelectField, Stack } from '../../../design-system/components/index.ts';
+import { Button, CompactFields, Field, Grid, Help, Notice, NumberInput, SelectField, Stack } from '../../../design-system/components/index.ts';
 import { ServicesNotice, servicesNeedRestart } from '../../shell/services-notice.tsx';
 import { AI_KEY_OFF } from '../../../shared/ai-notices.ts';
 import { isAiStorage, storagePicker } from '../../plugins/agents/storage-picker.ts';
@@ -140,7 +140,7 @@ export function AiSettings({ projectId, state, onConfigure, onRestart }: { proje
       {answer ? <Grid className="settings-grid"><SelectField label="Key storage" name="ai-storage" value={storage} raw
         {...storagePicker(answer.storageOptions, storage)} disabled={state.busy}
         onChange={id => { if (isAiStorage(id) && id !== storage) void save(projectId, { storage: id, provider: '', key: '', model: '' }); }} /></Grid> : null}
-      {unconfigured && !state.saves ? <Item tone="warn" className="settings-ai-unconfigured" role="status" message={needsSignIn ? 'Sign in to Cloudflare to use AI in this app.' : 'Add a provider key to use AI in this app.'}
+      {unconfigured && !state.saves ? <Notice className="settings-ai-unconfigured" message={needsSignIn ? 'Sign in to Cloudflare to use AI in this app.' : 'Add a provider key to use AI in this app.'}
         value={<Button size="sm" data-ai-configure="" onClick={() => onConfigure(storage)}>Configure</Button>} /> : null}
       {showFields ? (
         <Grid className="settings-grid">
