@@ -37,12 +37,13 @@ export function parseFocusArgs(args) {
  * Runs one child in a run and resolves its exit status after it exited. The run is removed only after the child
  * (and everything it awaited) is gone; the child's status is preserved, a cleanup failure turns success into 1.
  */
-export async function runInScratch(command, args, { env = process.env, keep = false, tail, cwd = process.cwd(), spawnImpl = spawn, spawnOptions = {}, log, onOutput } = {}) {
+export async function runInScratch(command, args, { env = process.env, keep = false, tail, cwd = process.cwd(), spawnImpl = spawn, spawnOptions = {}, log, onOutput, onSpawn } = {}) {
   let cleanup;
   const status = await withScratchRun(async context => {
     cleanup = context;
     // With onOutput the child's output is passed through unchanged and also handed over once it has been written.
     const child = spawnImpl(command, args, { ...spawnOptions, cwd, env: context.env, stdio: onOutput ? ['inherit', 'pipe', 'pipe'] : 'inherit', windowsHide: true });
+    onSpawn?.(child);
     if (onOutput) {
       const chunks = [];
       for (const [stream, target] of [[child.stdout, process.stdout], [child.stderr, process.stderr]]) {
@@ -103,8 +104,8 @@ export async function runFocusedTests(args = process.argv.slice(2), options = {}
   // `-- ` with nothing after it is node --test's own discovery in the current folder (package scripts).
   if (!parsed.forwarded.length && !parsed.passthrough) throw new Error('Name the tests to run. Use --help.');
   const { cwd = process.cwd(), env = process.env } = options;
-  const launch = (nodeArgs, childEnv) => runInScratch(process.execPath, [...nodeArgs, '--test', ...parsed.forwarded], {
-    ...options, cwd, env: childEnv, keep: parsed.keep, tail: parsed.tail, onOutput: output => recordFailedTests(output, env),
+  const launch = (nodeArgs, childEnv, onSpawn) => runInScratch(process.execPath, [...nodeArgs, '--test', ...parsed.forwarded], {
+    ...options, cwd, env: childEnv, keep: parsed.keep, tail: parsed.tail, onSpawn, onOutput: output => recordFailedTests(output, env),
   });
   if (!env.XRB_TEST_FILE_LIMIT_MS) return launch([], env);
   if (parsed.forwarded.some(arg => arg.endsWith('isolation=none'))) throw new Error('The file deadline requires Node test process isolation');
@@ -115,7 +116,7 @@ export async function runFocusedTests(args = process.argv.slice(2), options = {}
       console.error(`[test-runner] ${message}`);
       recordFailedTests(`✖ failing tests:\n\ntest at ${file}:1:1\n✖ ${message}\n`, env);
     },
-  }, (preload, childEnv) => launch([`--import=${preload}`], childEnv));
+  }, (preload, childEnv, onSpawn) => launch([`--import=${preload}`], childEnv, onSpawn));
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

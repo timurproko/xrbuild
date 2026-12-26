@@ -20,7 +20,7 @@ async function stopWorker(pid) {
 export async function withFileWatchdog(limit, { cwd, env, onTimeout }, run) {
   if (!Number.isSafeInteger(limit) || limit <= 0 || limit > 2 ** 31 - 1) throw new Error('XRB_TEST_FILE_LIMIT_MS must be a positive Node timer interval in milliseconds');
   const key = randomUUID(), sockets = new Set(), stopping = [];
-  let expired = false;
+  let expired = false, coordinator;
   const server = createServer(socket => {
     sockets.add(socket);
     let buffer = '', timer, worker, active = [];
@@ -35,7 +35,7 @@ export async function withFileWatchdog(limit, { cwd, env, onTimeout }, run) {
         let event;
         try { event = JSON.parse(line); } catch { socket.destroy(); return; }
         if (!worker) {
-          if (event?.key !== key || !Number.isSafeInteger(event.pid) || event.pid <= 0 || typeof event.file !== 'string') { socket.destroy(); return; }
+          if (event?.key !== key || !coordinator || event.parent !== coordinator || !Number.isSafeInteger(event.pid) || event.pid <= 0 || typeof event.file !== 'string') { socket.destroy(); return; }
           worker = event;
           // The preload registers from the worker process, not from Node's queue or ordered reporter.
           timer = setTimeout(() => {
@@ -52,7 +52,7 @@ export async function withFileWatchdog(limit, { cwd, env, onTimeout }, run) {
   server.listen(0, '127.0.0.1');
   await once(server, 'listening');
   try {
-    const status = await run(preload, { ...env, XRB_TEST_WATCHDOG: `${server.address().port}:${key}`, XRB_TEST_WATCHDOG_PARENT: String(process.pid) });
+    const status = await run(preload, { ...env, XRB_TEST_WATCHDOG: `${server.address().port}:${key}` }, child => { coordinator = child.pid; });
     return expired && status === 0 ? 1 : status;
   } finally {
     for (const socket of sockets) socket.destroy();

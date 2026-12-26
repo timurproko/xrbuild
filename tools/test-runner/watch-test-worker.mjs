@@ -2,16 +2,17 @@ import { tracingChannel } from 'node:diagnostics_channel';
 import { once } from 'node:events';
 import { createConnection } from 'node:net';
 
-// Node forwards --import to its test workers. Use ancestry to exclude the coordinator and fixture grandchildren.
-if (process.ppid === Number(process.env.XRB_TEST_WATCHDOG_PARENT)) {
-  process.env.XRB_TEST_WATCHDOG_COORDINATOR = String(process.pid);
-} else if (process.ppid === Number(process.env.XRB_TEST_WATCHDOG_COORDINATOR) && process.argv[1]) {
-  const [port, key] = process.env.XRB_TEST_WATCHDOG.split(':');
+// Node's process-isolated workers run the preload, but its test coordinator does not.
+const watchdog = process.env.XRB_TEST_WATCHDOG;
+if (watchdog && process.env.NODE_TEST_CONTEXT === 'child-v8' && process.argv[1]) {
+  const [port, key] = watchdog.split(':');
+  // Forked fixtures can inherit the preload, but must not join their parent's watch.
+  delete process.env.XRB_TEST_WATCHDOG;
   const socket = createConnection({ port: Number(port), host: '127.0.0.1' });
   await once(socket, 'connect');
   socket.on('error', () => socket.destroy());
   socket.setNoDelay(true);
-  socket.write(`${JSON.stringify({ key, file: process.argv[1], pid: process.pid })}\n`);
+  socket.write(`${JSON.stringify({ key, file: process.argv[1], pid: process.pid, parent: process.ppid })}\n`);
   // An otherwise healthy test process must be able to exit while still registered.
   socket.unref();
   const active = new Set();
