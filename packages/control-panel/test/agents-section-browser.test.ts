@@ -316,18 +316,21 @@ test('Each app\'s App card has an AI tab, outside the Runtime card, that saves o
   });
 });
 
-// A read while the plugin services are away says nothing about whether the key still exists. Once the last key is gone,
-// the approved single-key layout keeps the disabled choices below Not configured.
 const dropdown = (name: string) => `document.querySelector('[name="${name}"]').closest('.dropdown').querySelector('.dropdown-btn')`;
+const aiControls = `Array.from(document.querySelectorAll('[data-ai-section] [name^="ai-"]'), el => el.name)`;
+const aiControlNames = ['ai-enabled', 'ai-provider', 'ai-key', 'ai-model', 'ai-max-tokens', 'ai-calls-per-minute'];
 
-test('The AI tab keeps known providers during reload and shows disabled key choices after the last key is gone', options, async t => {
+// A read while the plugin services are away says nothing about whether the key still exists.
+test('The AI tab keeps known providers during reload, then hides and restores unconfigured app fields live', options, async t => {
   const server = await fixture(t);
   await withBrowser(async ({ navigate, evaluate, send }) => {
     const wait = async (expression: string) => { for (let i = 0; i < 150; i++) { if (await evaluate(expression)) return; await sleep(30); } assert.fail(expression); };
+    await send('Page.addScriptToEvaluateOnNewDocument', { source: `window.__aiSettings = { maxTokens: 4096, callsPerMinute: 25 };` });
     await send('Page.addScriptToEvaluateOnNewDocument', { source: STUB });
     await send('Page.addScriptToEvaluateOnNewDocument', { source: `localStorage.setItem('panel.selected','sample');localStorage.setItem('panel.applicationTab','ai');` });
     await send('Emulation.setDeviceMetricsOverride', { width: 1000, height: 900, deviceScaleFactor: 1, mobile: false });
     await navigate(server.url, `!!document.querySelector('[data-ai-section]:not([aria-busy])')`);
+    assert.deepEqual(await evaluate(aiControls), aiControlNames);
     const steady = await evaluate(`document.querySelector('#app-section-ai').textContent`);
     // The host outlives every redraw: each change under it records what the AI panel showed then.
     await evaluate(`(() => {
@@ -351,10 +354,16 @@ test('The AI tab keeps known providers during reload and shows disabled key choi
     const seen: string[] = await evaluate(`window.__aiSeen`);
     assert.deepEqual([...new Set(seen)], [steady, changed], 'the AI controls showed nothing else before the answer changed');
     assert.ok(seen.filter(text => text === steady).length >= 6, 'each redraw made the card again and drew the same AI controls');
-    assert.equal(await evaluate(`document.querySelector('[name="ai-enabled"]').disabled`), true, 'with no provider ready, AI cannot be switched on');
-    assert.match(changed, /Not configured.*No keys available/i);
-    assert.deepEqual(await evaluate(`Array.from(document.querySelectorAll('[data-ai-section] [name^="ai-"]'), el => el.name)`),
-      ['ai-enabled', 'ai-provider', 'ai-key', 'ai-model', 'ai-max-tokens', 'ai-calls-per-minute']);
+    assert.match(changed, /Not configured.*Configure/);
+    assert.deepEqual(await evaluate(aiControls), [], 'unconfigured fields are not rendered');
+
+    await evaluate(`window.__aiNoKey = false`);
+    await redraw();
+    await wait(`!document.querySelector('#app-section-ai .settings-ai-unconfigured')`);
+    assert.deepEqual(await evaluate(aiControls), aiControlNames);
+    assert.equal(await evaluate(`document.querySelector('#app-section-ai').textContent`), steady, 'fields return on the same page');
+    assert.deepEqual(await evaluate(`Array.from(document.querySelectorAll('[data-ai-section] input[type="number"]'), el => el.value)`), ['4096', '25']);
+    assert.equal(await evaluate(`window.__calls.some(c => c.action === 'ai/put')`), false, 'hiding and restoring the fields writes nothing');
   });
 });
 
@@ -469,9 +478,25 @@ test('Configure on the Not configured row opens the Plugins page with the Agents
     await send('Page.addScriptToEvaluateOnNewDocument', { source: `localStorage.setItem('panel.selected','sample');localStorage.setItem('panel.applicationTab','ai');localStorage.setItem('panel.managedPlugin',${JSON.stringify(other)});` });
     await send('Emulation.setDeviceMetricsOverride', { width: 1000, height: 900, deviceScaleFactor: 1, mobile: false });
     await navigate(server.url, `!!document.querySelector('#app-section-ai [data-ai-configure]')`);
+    assert.deepEqual(await evaluate(aiControls), []);
     await evaluate(`document.querySelector('#app-section-ai [data-ai-configure]').click()`);
     await wait(`!document.querySelector('#plugins-manager').hidden && !!document.querySelector('#plugin-detail [data-agents-section]')`);
     assert.deepEqual(await evaluate(`[location.pathname, document.querySelector('#plugins-manager [aria-current="true"]').dataset.plugin, document.querySelector('#dashboard').hidden]`), ['/plugins/', agents, true]);
+  });
+});
+
+test('The AI tab keeps the fields with Not configured when the app has a saved provider but no usable key', options, async t => {
+  const server = await fixture(t);
+  await withBrowser(async ({ navigate, evaluate, send }) => {
+    await send('Page.addScriptToEvaluateOnNewDocument', { source: `window.__aiNoKey = true;
+      window.__aiSettings = { enabled: true, provider: 'example-ai', key: 'k1a2b3c4d', model: 'model-b' };
+      localStorage.setItem('panel.selected','sample');localStorage.setItem('panel.applicationTab','ai');` });
+    await send('Page.addScriptToEvaluateOnNewDocument', { source: STUB });
+    await navigate(server.url, `!!document.querySelector('#app-section-ai [data-ai-configure]')`);
+    assert.deepEqual(await evaluate(aiControls), aiControlNames);
+    assert.equal(await evaluate(`document.querySelector('[name="ai-enabled"]').checked && document.querySelector('[name="ai-enabled"]').disabled`), true);
+    assert.equal(await evaluate(`${dropdown('ai-key')}.textContent.trim()`), 'No keys available');
+    assert.equal(await evaluate(`window.__calls.some(c => c.action === 'ai/put')`), false);
   });
 });
 

@@ -88,6 +88,8 @@ export function AiSettings({ projectId, onConfigure }: { projectId: string; onCo
   const provider = providers.find(entry => entry.id === settings.provider);
   const defaultModel = provider?.defaultModel ?? '';
   const unconfigured = !!answer && !waiting && !answer.available;
+  // An app with a saved provider can still show its settings when no provider is ready.
+  const showFields = !unconfigured || !!settings.provider;
   const modelIds = provider?.models ?? [];
   // Settings saved before keys had ids name none, which is the provider's default key. A chosen key the provider no longer
   // has stays the value, so the app's calls keep being refused until another key is chosen instead of moving to a key
@@ -104,28 +106,30 @@ export function AiSettings({ projectId, onConfigure }: { projectId: string; onCo
   return (
     <Stack data-ai-section="" aria-busy={!!refreshing || saves > 0 || undefined}>
       {unconfigured ? <Item tone="accent" className="settings-ai-unconfigured" role="status" title="Not configured" value={<Button size="sm" data-ai-configure="" onClick={onConfigure}>Configure</Button>} /> : null}
-      <Grid className="settings-grid">
-        <Field as="div" label={<span id="settings-ai-allow-label">Allow AI</span>}>
-          <Switch name="ai-enabled" aria-labelledby="settings-ai-allow-label" data-no-tooltip="" checked={settings.enabled} disabled={waiting || unconfigured}
-            onChange={event => void save(projectId, { enabled: event.target.checked })} />
-        </Field>
-        <SelectField label="Provider" name="ai-provider" value={provider?.id ?? ''} options={['', ...providers.map(entry => entry.id)]} raw busyLabel={refreshing}
-          labels={{ '': 'Choose a provider', ...Object.fromEntries(providers.map(entry => [entry.id, entry.label])) }} disabled={!providers.length}
-          onChange={id => { if (id !== settings.provider) void save(projectId, { provider: id, key: '', model: '' }); }} />
-        <SelectField label="Provider key" name="ai-key" value={provider ? chosenKey : ''} raw busyLabel={refreshing}
-          options={provider ? ['', ...keys.map(key => key.id)] : ['']}
-          labels={provider ? { '': keys[0] ? `Provider default (${keys[0].name})` : 'Provider default', ...Object.fromEntries(keys.map(key => [key.id, key.name])), ...(keyGone ? { [chosenKey]: 'Deleted key (not available)' } : {}) } : {}}
-          defaultLabel={provider ? undefined : 'No keys available'} disabled={!provider}
-          error={keyGone ? 'This key was deleted. Choose another key; until then this app’s AI calls are refused.' : null}
-          onChange={id => { if (id !== chosenKey) void save(projectId, { key: id }); }} />
-        <SelectField label="Model" name="ai-model" value={modelIds.includes(settings.model) ? settings.model : ''} options={['', ...modelIds]} raw busyLabel={refreshing}
-          labels={{ '': defaultModel ? `Provider default (${defaultModel})` : 'Choose a model' }}
-          disabled={!modelIds.length} onChange={id => { if (id !== settings.model) void save(projectId, { model: id }); }} />
-        <CompactFields>
-          {number('maxTokens', 'Tokens per call', 'ai-max-tokens')}
-          {number('callsPerMinute', 'Calls per minute', 'ai-calls-per-minute')}
-        </CompactFields>
-      </Grid>
+      {showFields ? (
+        <Grid className="settings-grid">
+          <Field as="div" label={<span id="settings-ai-allow-label">Allow AI</span>}>
+            <Switch name="ai-enabled" aria-labelledby="settings-ai-allow-label" data-no-tooltip="" checked={settings.enabled} disabled={waiting || unconfigured}
+              onChange={event => void save(projectId, { enabled: event.target.checked })} />
+          </Field>
+          <SelectField label="Provider" name="ai-provider" value={provider?.id ?? ''} options={['', ...providers.map(entry => entry.id)]} raw busyLabel={refreshing}
+            labels={{ '': 'Choose a provider', ...Object.fromEntries(providers.map(entry => [entry.id, entry.label])) }} disabled={!providers.length}
+            onChange={id => { if (id !== settings.provider) void save(projectId, { provider: id, key: '', model: '' }); }} />
+          <SelectField label="Provider key" name="ai-key" value={provider ? chosenKey : ''} raw busyLabel={refreshing}
+            options={provider ? ['', ...keys.map(key => key.id)] : ['']}
+            labels={provider ? { '': keys[0] ? `Provider default (${keys[0].name})` : 'Provider default', ...Object.fromEntries(keys.map(key => [key.id, key.name])), ...(keyGone ? { [chosenKey]: 'Deleted key (not available)' } : {}) } : {}}
+            defaultLabel={provider ? undefined : 'No keys available'} disabled={!provider}
+            error={keyGone ? 'This key was deleted. Choose another key; until then this app’s AI calls are refused.' : null}
+            onChange={id => { if (id !== chosenKey) void save(projectId, { key: id }); }} />
+          <SelectField label="Model" name="ai-model" value={modelIds.includes(settings.model) ? settings.model : ''} options={['', ...modelIds]} raw busyLabel={refreshing}
+            labels={{ '': defaultModel ? `Provider default (${defaultModel})` : 'Choose a model' }}
+            disabled={!modelIds.length} onChange={id => { if (id !== settings.model) void save(projectId, { model: id }); }} />
+          <CompactFields>
+            {number('maxTokens', 'Tokens per call', 'ai-max-tokens')}
+            {number('callsPerMinute', 'Calls per minute', 'ai-calls-per-minute')}
+          </CompactFields>
+        </Grid>
+      ) : null}
       {problem ? <Help as="p" error role="alert">{problem}</Help> : null}
     </Stack>
   );
