@@ -398,6 +398,13 @@ test('A provider without keys has a shared warning and Add key, with only trash 
     await wait(`!!${exampleAi}`);
     await evaluate(`${exampleAi}.click()`);
     await wait(`!!document.querySelector('[data-agents-add-key="example-ai"]')`);
+    await evaluate(`document.querySelector('[aria-label="Add provider"]').click()`);
+    const added = `[...document.querySelectorAll('[role=option]')].find(o => o.textContent.trim() === 'Example AI')`;
+    assert.deepEqual(await evaluate(`(() => { const node = ${added}, probe = document.createElement('span'); probe.style.color = 'var(--ds-interactive)'; node.append(probe);
+      const shape = [node.disabled, node.getAttribute('aria-selected'), getComputedStyle(node).color === getComputedStyle(probe).color,
+        getComputedStyle(node,'::after').borderLeftColor === getComputedStyle(probe).color, getComputedStyle(node).opacity, getComputedStyle(node).cursor]; probe.remove(); return shape; })()`), [true, 'true', true, true, '1', 'default']);
+    await evaluate(`${added}.dispatchEvent(new MouseEvent('click',{bubbles:true})); document.body.click()`);
+    assert.equal(await evaluate(`window.__calls.filter(c => c.action === 'provider/add').length`), 1, 'an already-added provider cannot be added twice');
     const shape = await evaluate(`(() => {
       const box = element => { const r = element.getBoundingClientRect(), s = getComputedStyle(element); return { left: Math.round(r.left), width: Math.round(r.width), sides: [s.borderLeftWidth, s.borderRightWidth, s.borderBottomWidth], top: s.borderTopWidth, inset: s.paddingLeft }; };
       const provider = document.querySelector('[data-agents-provider="example-ai"]'), storage = document.querySelector('[name="agents-storage"]').closest('section');

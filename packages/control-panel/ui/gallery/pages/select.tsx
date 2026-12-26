@@ -19,6 +19,8 @@ export default definePage({
     { label: 'Marked', node: <SelectField label="Marked options" {...pick('sample-marked', 'ready', ['ready', 'warning', 'failed'], { marks: { ready: 'ok', warning: 'warn', failed: 'err' }, details: { ready: 'Verified', warning: 'Needs review', failed: 'Retry' } })} /> },
     { label: 'Marked with a spoken status', node: <Select name="sample-signed-in" value="cloud" options={['local', 'cloud']} raw labels={{ local: 'This PC', cloud: 'Cloudflare (sample)' }}
       marks={{ cloud: 'ok' }} markLabels={{ cloud: 'Signed in' }} buttonAttributes={{ 'aria-label': 'Key storage', 'aria-description': 'Cloudflare (sample), Signed in' }} /> },
+    { label: 'Already added', node: <Select name="sample-already-added" value="" options={['anthropic', 'openai']} raw labels={{ anthropic: 'Anthropic', openai: 'OpenAI' }}
+      checked={['anthropic']} disabledOptions={['anthropic']} momentary placeholder="Add provider" buttonAttributes={{ 'aria-label': 'Add provider' }} /> },
     { label: 'Error', node: <SelectField label="With an error" error="Choose another one." {...pick('sample-error', 'one', ['one', 'two'])} /> },
     { label: 'Loading', node: <SelectField label="Loading" {...pick('sample-busy', 'one', ['one'], { busyLabel: 'Checking…' })} /> },
     { label: 'Disabled', node: <Field label="Disabled"><Select {...pick('sample-alone', 'one', ['one', 'two'], { disabled: true })} /></Field> },

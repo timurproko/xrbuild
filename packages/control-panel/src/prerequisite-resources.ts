@@ -232,7 +232,8 @@ import { digest, plainPath } from './package-content.ts';
 export const AUDITED_SETUP_RESOURCES = Object.freeze({
   // Re-pinned (Refresh glyph): only the shared icon path changes; no identifiers, imports or URLs change.
   // Re-pinned (dropdown status names): optional spoken names for marked choices; setup draws no marked options.
-  'setup.mjs': ['bbfadfd6d2a630ba65010256f7a2cdc336b5dcc22a5ed4919ee9b0f9bceafc4c', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
+  // Re-pinned (already chosen): single-choice menus can distinguish a checked, non-actionable choice from an unavailable one.
+  'setup.mjs': ['d4c40c1cfad17fbe0411d9f8db43b09d731778e22794487c2353f258d59da45c', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
   // Prerequisite buttons already use explicit action or icon sizing; its footer is not a shared dialog action row.
   // The selected-tab indicator rule paints a whole-device-pixel bottom border instead of a 1px fill. Only that rule's
   // declarations changed: the same 1145 marker identities in the same order, no visible text, imports or URLs. Setup draws no tabs.
@@ -284,7 +285,8 @@ export const AUDITED_SETUP_RESOURCES = Object.freeze({
   // Re-pinned (header run status): adds an invisible caption sizer and uses the run icon size token. Setup has no run control.
   // Re-pinned (Input trailing action): the shared field can contain a small action; setup draws no such input.
   // Re-pinned (card edge actions): shares the existing toolbar end offset; setup has no card header actions.
-  'design-system.css': ['f2ba76554934ac0fcc2356896342b3b9ab5d792c8be13c44396cc650bbd276e1', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
+  // Re-pinned (already chosen): the disabled check uses the usual selection color only for a choice already added elsewhere.
+  'design-system.css': ['a76bb3c7fc2de1bf8f9fe3c149f7a1c32db649028404fd6e03671e576a30a2b9', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
   // Settings tab alignment, drag cursors and the first Application heading change only panel rules. Setup has neither card;
   // the two added markers are the existing .xrb-tab-dragging class (89 -> 91), with no visible text, imports or URLs added.
   // The App slider row uses three columns only when a unit readout follows the slider, which drops its number-width minimum.

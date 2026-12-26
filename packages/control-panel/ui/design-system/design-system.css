@@ -745,6 +745,7 @@ input.ds-color-hex { flex: 1; min-width: 0; font-family: var(--font-mono); text-
 .dropdown-list [role="option"]:focus-visible { background: var(--ds-interactive-subtle); color: var(--ds-interactive); outline: none; }
 /* Unavailable options (label ending in "(unavailable)" or listed as disabled) keep their state but cannot change. */
 .dropdown-list [role="option"]:disabled, .dropdown-list [role="option"]:disabled:hover { background: transparent; color: var(--ds-text-secondary); opacity: var(--ds-opacity-muted); cursor: default; }
+.dropdown-list:not(.multi) [role="option"][data-already-chosen]:disabled { color: var(--ds-interactive); opacity: 1; }
 .dropdown-list.multi [role="option"]:disabled[aria-selected="true"]::before { background: var(--ds-text-secondary); border-color: var(--ds-text-secondary); }
 .dropdown-list.multi [role="option"] { position: relative; justify-content: flex-start; gap: var(--ds-space-10); }
 .dropdown-list.multi [role="option"]::before { content: ""; box-sizing: border-box; flex: none; width: 16px; height: 16px; border: 1px solid color-mix(in srgb, var(--ds-text-secondary) 45%, var(--ds-border-default)); border-radius: var(--ds-radius-sm); background: var(--ds-surface-raised); }
