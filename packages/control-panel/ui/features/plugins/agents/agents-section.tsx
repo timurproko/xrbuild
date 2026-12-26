@@ -339,7 +339,7 @@ export function AgentsSection({ owner, enabled, heading }: { owner: string; enab
   return (<>
     {heading(<IconButton icon="refresh" label="Refresh" tooltip="Refresh" loading={refreshing} disabled={!!operation} onClick={() => void refresh()} />)}
     <div className="settings-config" data-agents-section="">
-      <Section title="Key storage" help="Choose where your provider keys are saved. Built and published apps need Cloudflare.">
+      <Section title="Key storage" help="Choose where your provider keys are saved. This PC is for local testing; built apps can’t use it.">
         {problem ? <p className="errors" role="alert">{problem}</p> : null}
         <StorageFields state={state} busy={operation} run={run} choose={id => void chooseStorage(id)} />
         {selectedStorage?.storage.notice ? <p className="ds-help" data-agents-notice="">{selectedStorage.storage.notice}</p> : null}
