@@ -108,8 +108,10 @@ test('Settings > Agents lists devices a stand-in registers and lets the person A
     await navigate(`${server.url}settings/`, `!!document.querySelector('[data-agents-device]')`);
     const row = `document.querySelector('[data-agents-device]')`;
     assert.equal(await evaluate(`${row}.dataset.deviceState`), 'approved');
-    assert.match(await evaluate(`${row}.textContent`) as string, /shop · headset · last call Never · 0 tokens this month/);
-    await click('Revoke');
+    assert.match(await evaluate(`${row}.textContent`), /shop · Last call: Never/);
+    assert.deepEqual(await evaluate(`[...document.querySelectorAll('table[aria-label="Devices"] thead th')].map(th => th.textContent.trim())`), ['Device', 'Type', 'Tokens', 'Status', 'Actions']);
+    assert.deepEqual(await evaluate(`Array.from(${row}.cells).slice(1, 4).map(cell => cell.textContent.trim())`), ['Headset', '0', 'Allowed']);
+    await click('Revoke', 'approved');
     await wait(`${row}.dataset.deviceState === 'revoked'`);
     assert.equal((await quest.call({ op: 'available' })).status, 403, 'a revoked device is refused by the relay');
     await click('Allow', 'revoked');

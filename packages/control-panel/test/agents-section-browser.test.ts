@@ -99,8 +99,7 @@ test('Settings > Agents adds a provider and saves a key only once the provider a
 test('Only Key storage appears until a normal-size store dropdown is used', options, async t => {
   const server = await fixture(t);
   await withBrowser(async ({ navigate, evaluate, send }) => {
-    await send('Page.addScriptToEvaluateOnNewDocument', { source: 'window.__unselectedStore = true;
-' + STUB });
+    await send('Page.addScriptToEvaluateOnNewDocument', { source: 'window.__unselectedStore = true;' + STUB });
     await send('Emulation.setDeviceMetricsOverride', { width: 1000, height: 900, deviceScaleFactor: 1, mobile: false });
     await navigate(`${server.url}settings/?module=bundled%3Aagents`, `!!document.querySelector('[aria-label="Select storage provider"]:not(:disabled)')`);
     assert.deepEqual(await evaluate(`[...document.querySelectorAll('[data-agents-section] h2')].map(h => h.textContent)`), ['Key storage']);

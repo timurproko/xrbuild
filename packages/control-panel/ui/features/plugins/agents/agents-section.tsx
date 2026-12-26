@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { Badge, Button, DataTable, Help, IconButton, Select, Switch } from '../../../design-system/components/index.ts';
+import { Badge, Button, DataTable, Help, IconButton, Select, Switch, Text } from '../../../design-system/components/index.ts';
 import { MenuItem, Popover, PropertyField, type Property } from '../../../design-system/composites/index.ts';
 import { confirmPanelAction } from '../../console/panel-extension-confirm.js';
 import type { AgentsAnswer, AgentsFieldDecl, AgentsState, KeyResult, ProviderCatalogEntry, ProviderState, RelayDevice } from '../../../../src/agents-contract.ts';
@@ -122,7 +122,7 @@ function SavedKeys({ providers, storageReady, busy, run, replace }: {
     const { id, key } = provider, tested = testedAt(key.testedAt);
     const created = key.createdAt && new Date(key.createdAt);
     return <tr key={id} data-agents-key={id} data-key-state={key.state}>
-      <th scope="row">{keyName(provider)}{tested ? <Help>Last tested {tested}</Help> : null}</th>
+      <th scope="row">{keyName(provider)}{tested ? <Help>{`Last tested ${tested}`}</Help> : null}</th>
       <td>{provider.label}</td><td>{created && Number.isFinite(+created) ? created.toLocaleDateString([], { dateStyle: 'medium' }) : '—'}</td>
       <td data-numeric="">{provider.tokensMonth.toLocaleString()}</td><td>{busy === `test:${id}` ? 'Testing…' : key.problem ? <span title={key.problem}>Test failed</span> : 'Saved'}</td>
       <td><Popover icon="more" label={`Actions for ${keyName(provider)}`}>{close => <>
@@ -140,7 +140,7 @@ const deviceType = (platform: string) => ({ station: 'Station', desktop: 'Deskto
 function DeviceRow({ device, busy, act }: { device: RelayDevice; busy: boolean; act(action: 'allow' | 'deny' | 'revoke'): void }) {
   const last = device.lastCallAt ? new Date(device.lastCallAt).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }) : 'Never';
   return <tr data-agents-device={device.id} data-device-state={device.state}>
-    <th scope="row">{device.name}<Help>{device.app} · Last call: {last}{device.code ? <> · Code <strong data-agents-code="">{device.code}</strong></> : null}</Help></th>
+    <th scope="row">{device.name}<Text variant="help">{device.app} · Last call: {last}{device.code ? <> · Code <strong data-agents-code="">{device.code}</strong></> : null}</Text></th>
     <td>{deviceType(device.platform)}</td><td data-numeric="">{device.tokensMonth.toLocaleString()}</td><td>{DEVICE_STATE[device.state]}</td>
     <td><Popover icon="more" label={`Actions for ${device.name}`}>{close => {
       const item = (action: 'allow' | 'deny' | 'revoke', label: string) => <MenuItem disabled={busy} onClick={() => { close(true); act(action); }}>{label}</MenuItem>;
@@ -203,7 +203,7 @@ function StorageFields({ state, busy, run, choose }: { state: AgentsState | null
             : <Button size="sm" disabled={!!busy || storage?.state === 'unavailable'} onClick={() => void run('storage/sign-in', {}, 'storage/sign-in')}>Sign in</Button>}
       </div> : null}
     </div> : null}
-    {signingIn ? <Help as="p">Finish in your browser.{storage?.signInUrl ? <> <a href={storage.signInUrl} target="_blank" rel="noopener noreferrer">Open the sign-in page again</a></> : null}</Help> : null}
+    {signingIn ? <Text as="p" variant="help">Finish in your browser.{storage?.signInUrl ? <> <a href={storage.signInUrl} target="_blank" rel="noopener noreferrer">Open the sign-in page again</a></> : null}</Text> : null}
     {option && storage?.problem ? <Help as="p" error role="alert">{storage.problem}</Help> : null}
     {option && storage?.fields?.length ? <Fields fields={storage.fields} values={storage.values ?? {}} disabled={!!busy} onCommit={values => void run('storage/update', { values }, 'storage/update')} /> : null}
   </>;

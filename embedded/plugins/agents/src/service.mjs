@@ -78,7 +78,7 @@ export async function createAgents({ workspace, pluginId = 'agents', credentials
   }
   const usesCloudKey = () => selectedStore() === cloudflare && !data.storage.moveFromThisPc;
   const keyOf = entry => {
-    if (!usesCloudKey()) return entry.key;
+    if (!usesCloudKey() || entry.key.state !== 'saved') return entry.key;
     const cloud = cloudflare.keyMetadata(entry.id);
     if (!cloud) return { state: 'none' };
     const { testedAt, problem } = entry.key;
