@@ -22,6 +22,8 @@ async function fixture(t: TestContext) {
   const server = createServer({ repo: REPO, workspace, port: await freePort() });
   server.panel.nativeProviders = async () => ({ providers: [], error: null, rejected: [] });
   server.panel.remoteUpdates.git = async () => ({ code: 1, output: '' });
+  const runState = server.panel.runner.state.bind(server.panel.runner);
+  server.panel.runner.state = () => ({ ...runState(), phase: 'starting', projectId: 'bundled:launcher', startedMs: 1 });
   await new Promise<void>(resolve => server.server.listen(server.port, '127.0.0.1', resolve));
   onTeardown(t, () => server.close());
   return server;
@@ -39,11 +41,19 @@ const script = `(() => {
     const inventory = await answer.json();
     const plugin = inventory.plugins.find(p => p.id === 'sample-service');
     plugin.availability = window.__availability ?? { state: 'ready' };
+    inventory.plugins.find(p => p.id === 'passive').built = false;
     return new Response(JSON.stringify(inventory), { status: answer.status, headers: { 'content-type': 'application/json' } });
   };
 })()`;
 const pluginRow = `document.querySelector('[data-plugin="sample-service"]')`;
-const badge = `${pluginRow}?.querySelector('.published')`;
+const dot = `${pluginRow}?.querySelector('.run-dot.plugin-issue.warn')`;
+const header = `document.querySelector('.plugin-hero-card')`;
+const badge = `${header}?.querySelector('[data-plugin-unavailable]:not([aria-hidden])')`;
+const geometry = (selector: string) => `(() => {
+  const dot = ${selector}, rect = dot.getBoundingClientRect(), row = dot.closest('button').getBoundingClientRect(), css = getComputedStyle(dot);
+  return { size: [rect.width, rect.height], offset: [rect.top - row.top, row.right - rect.right], color: css.backgroundColor, halo: css.boxShadow, animation: css.animationName, opacity: css.opacity };
+})()`;
+const headerGeometry = `(() => [${header}, ${header}.querySelector('.plugin-roles .state.ok')].map(e => { const r = e.getBoundingClientRect(); return [r.left, r.top, r.width, r.height]; }))()`;
 const field = `document.querySelector('#plugin-detail input[name="name"]')`;
 const content = `document.querySelector('#plugin-detail [data-plugin-content]')`;
 const unavailable = { state: 'unavailable', recovery: null, reason: 'Reconnecting.' };
@@ -53,26 +63,58 @@ async function waitFor(evaluate: (js: string) => Promise<any>, js: string) {
   assert.fail(js);
 }
 
-test('Plugins pauses immediately, then shows one sidebar badge and greys the same form until recovery', options, async t => {
+test('Plugins pauses immediately, then shows a shared sidebar dot and a soft header badge until recovery', options, async t => {
   const server = await fixture(t);
   await withBrowser(async ({ navigate, evaluate, send }) => {
     await send('Page.addScriptToEvaluateOnNewDocument', { source: script });
+    const launcher = `document.querySelector('#projects [data-id="bundled:launcher"] .run-dot.launching')`;
+    await navigate(server.url, '!!document.xrbConsole');
+    await waitFor(evaluate, `!!${launcher}`);
+    const starting = await evaluate(geometry(launcher));
+    assert.notEqual(starting.animation, 'none');
     await navigate(`${server.url}plugins/?plugin=sample-service`, `!!${field}`);
+    const initialHeader = await evaluate(headerGeometry);
+    const issue = await evaluate(geometry(`document.querySelector('[data-plugin="passive"] .run-dot.plugin-issue')`));
+    assert.deepEqual([issue.size, issue.offset], [starting.size, starting.offset]);
     await evaluate(`${field}.value = 'Uncommitted text'; window.__beforeField = ${field}; window.__availability = ${JSON.stringify(unavailable)};`);
     await waitFor(evaluate, `${content}?.inert`);
-    assert.deepEqual(await evaluate(`[${content}.dataset.pluginContent, !!${badge}, ${field}.value, ${field} === window.__beforeField]`), ['paused', false, 'Uncommitted text', true]);
+    assert.deepEqual(await evaluate(`[${content}.dataset.pluginContent, !!${dot}, !!${badge}, ${field}.value, ${field} === window.__beforeField]`), ['paused', false, false, 'Uncommitted text', true]);
     await evaluate(`${field}.focus(); ${field}.form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))`);
     assert.deepEqual(await evaluate(`[document.activeElement === ${field}, window.__pluginOps]`), [false, 0]);
-    await waitFor(evaluate, `!!${badge}`);
-    assert.deepEqual(await evaluate(`[${badge}.textContent.trim(), ${badge}.firstElementChild.dataset.tooltip, ${content}.dataset.pluginContent, !!document.querySelector('[data-plugin="passive"] .published')]`), ['Unavailable', 'Reconnecting.', 'unavailable', false]);
-    assert.equal(await evaluate(`(() => { const name = ${pluginRow}.querySelector('.name').getBoundingClientRect(); return name.right <= ${badge}.getBoundingClientRect().left; })()`), true);
+    await waitFor(evaluate, `!!${dot} && !!${badge}`);
+    assert.deepEqual(await evaluate(`[${badge}.textContent, ${badge}.dataset.dsTooltipTitle, ${dot}.dataset.tooltip, ${content}.dataset.pluginContent, ${pluginRow}.textContent.includes('Unavailable')]`), ['Unavailable', 'Reconnecting.', 'Unavailable. Reconnecting.', 'unavailable', false]);
+    assert.deepEqual(await evaluate(geometry(dot)), { ...starting, animation: 'none', opacity: '1' });
+    assert.deepEqual(await evaluate(headerGeometry), initialHeader);
+    assert.deepEqual(await evaluate(`(() => {
+      const a = ${badge}, v = a.nextElementSibling, ar = a.getBoundingClientRect(), vr = v.getBoundingClientRect();
+      return [v.textContent, ar.top === vr.top, ar.height === vr.height, getComputedStyle(a).borderRadius === getComputedStyle(v).borderRadius, vr.left - ar.right];
+    })()`), ['1.0.0', true, true, true, 6]);
+    const colors = await evaluate(`(() => {
+      const badge = ${badge}, clone = badge.cloneNode(true), row = ${pluginRow}, original = document.documentElement.dataset.theme;
+      const canvas = document.createElement('canvas'), ctx = canvas.getContext('2d'); canvas.width = canvas.height = 1;
+      const pixel = (...fills) => { ctx.clearRect(0,0,1,1); for (const fill of fills) { ctx.fillStyle = fill; ctx.fillRect(0,0,1,1); } return [...ctx.getImageData(0,0,1,1).data]; };
+      const contrast = (a,b) => { const l = p => p.slice(0,3).map(v => (v /= 255) <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4).reduce((s,v,i) => s + v * [0.2126,0.7152,0.0722][i],0); return (Math.max(l(a),l(b)) + .05) / (Math.min(l(a),l(b)) + .05); };
+      row.append(clone); row.style.transition = 'none'; const out = [];
+      for (const theme of ['dark','light']) {
+        document.documentElement.dataset.theme = theme;
+        for (const selected of [false,true]) {
+          row.setAttribute('aria-current', selected);
+          const paint = getComputedStyle(clone), bg = getComputedStyle(row).backgroundColor;
+          out.push({theme,selected,alpha:pixel(paint.backgroundColor)[3],contrast:contrast(pixel(paint.color),pixel(bg,paint.backgroundColor))});
+        }
+      }
+      clone.remove(); if (original) document.documentElement.dataset.theme = original; else delete document.documentElement.dataset.theme;
+      return out;
+    })()`);
+    for (const color of colors) { assert.ok(color.alpha > 0 && color.alpha < 64); assert.ok(color.contrast >= 4.5, JSON.stringify(color)); }
     assert.match(await evaluate(`${pluginRow}.getAttribute('aria-label')`), /Unavailable\. Reconnecting\./);
     assert.equal(await evaluate(`!document.querySelector('.plugin-enable').disabled && /Description stays visible/.test(document.querySelector('#plugin-detail').textContent)`), true);
     assert.doesNotMatch(await evaluate(`document.querySelector('#plugin-detail').textContent`), /Reconnecting|Checking|Extension unavailable|Restart the panel to use this plugin/);
     await evaluate(`window.__availability = { state: 'unavailable', recovery: 'restart', reason: 'Restart the panel to use this plugin.' };`);
-    await waitFor(evaluate, `${badge}?.firstElementChild.dataset.tooltip === 'Restart the panel to use this plugin.'`);
+    await waitFor(evaluate, `${badge}?.dataset.dsTooltipTitle === 'Restart the panel to use this plugin.' && ${dot}?.dataset.tooltip === 'Unavailable. Restart the panel to use this plugin.'`);
     await evaluate(`window.__availability = { state: 'ready' };`);
-    await waitFor(evaluate, `!${badge} && !${content}.inert`);
+    await waitFor(evaluate, `!${dot} && !${badge} && !${content}.inert`);
+    assert.deepEqual(await evaluate(headerGeometry), initialHeader);
     assert.deepEqual(await evaluate(`[${field}.value, ${field} === window.__beforeField, window.__pluginOps]`), ['Uncommitted text', true, 0]);
   });
 });
@@ -85,6 +127,6 @@ test('When plugin content has never loaded, its cards contain only their titles'
     assert.deepEqual(await evaluate(`[${content}.innerText.trim().toLowerCase(), !!${field}, !!${badge}]`), ['settings', false, false]);
     await evaluate(`window.__availability = { state: 'ready' };`);
     await waitFor(evaluate, `!!${field} && !${content}.inert`);
-    assert.equal(await evaluate(`!!${badge}`), false, 'short gap does not flash Unavailable');
+    assert.deepEqual(await evaluate(`[!!${dot}, !!${badge}]`), [false, false], 'short gap does not flash Unavailable');
   });
 });

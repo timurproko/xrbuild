@@ -51,10 +51,8 @@ body.plugins-page .run-dock, body.plugins-page .stats-dock, body.settings-page .
 /* Steady while running like the header status; only starting and stopping blink. */
 .run-dot { display: block; width: 9px; height: 9px; border-radius: var(--ds-radius-round); }
 .run-dot:is(.launching, .stopping) { animation: blink var(--ds-duration-pulse) ease-in-out infinite; }
-.run-dot.launching { background: var(--ds-warning); box-shadow: var(--ds-shadow-halo-warning); }  /* the header run status colours: starting yellow, */
-.run-dot.running { background: var(--ds-success); box-shadow: var(--ds-shadow-halo-success); }  /* running green, */
-.run-dot.stopping { background: var(--ds-warning); box-shadow: var(--ds-shadow-halo-warning); }  /* stopping yellow, */
-.run-dot.paused { background: var(--ds-warning); box-shadow: var(--ds-shadow-halo-warning); }  /* paused steady yellow */
+.run-dot:is(.launching, .stopping, .paused, .plugin-issue.warn) { background: var(--ds-warning); box-shadow: var(--ds-shadow-halo-warning); }
+.run-dot.running { background: var(--ds-success); box-shadow: var(--ds-shadow-halo-success); }
 /* A plugin with a badge (not compiled, invalid) carries the same corner bulb in its badge colour, steady. */
 .run-dot.plugin-issue { animation: none; }
 .run-dot.plugin-issue.rebuild { background: var(--ds-rebuild); box-shadow: var(--ds-shadow-halo-rebuild); }
@@ -259,6 +257,7 @@ dialog.ask .log { max-height: 200px; }
 .plugin-hero-actions .plugin-roles { margin-left: auto; justify-content: flex-end; }
 .plugin-toggle-action { height: 34px; }
 .plugin-roles { display: flex; flex-wrap: wrap; gap: var(--ds-space-6); }
+.plugin-roles [data-plugin-unavailable][aria-hidden="true"] { visibility: hidden; }
 .plugin-settings { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: var(--ds-space-20) var(--ds-space-24); width: 100%; }
 .plugin-setting { display: grid; min-width: 0; gap: var(--ds-space-6); margin: 0; }
 .plugin-setting-text, .plugin-setting-boolean { grid-column: 1 / -1; }

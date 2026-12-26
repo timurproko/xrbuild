@@ -10,7 +10,7 @@ import { Badge, Glyph, Help, IconButton, SelectField, Switch, tip } from '../../
 import { drawInto } from '../../shared/draw.tsx';
 import { panelStore } from '../../state/panel-store.ts';
 import { OwnerHeading, PluginSettingsCard, UnsavedLabel } from './plugin-settings.tsx';
-import { SidebarEmpty, SidebarItem, SidebarList, SidebarRowContent, SidebarSection, SidebarStatusBadge } from '../../design-system/composites/sidebar-list.tsx';
+import { SidebarEmpty, SidebarItem, SidebarList, SidebarRowContent, SidebarSection, SidebarStatusDot } from '../../design-system/composites/sidebar-list.tsx';
 import { useStore } from '../../state/store.ts';
 import { MenuItem } from '../../design-system/composites/index.ts';
 import type { PluginListModel, PluginSortMenuModel, PluginDetailModel } from '../../state/models/plugin-view-models.ts';
@@ -23,8 +23,8 @@ export const PluginIcon = ({ plugin }: { plugin: Plugin }) => plugin.icon ? <img
 function PluginRow({ plugin, selected, onSelect }: { plugin: Plugin; selected: boolean; onSelect(id: string): void }) {
   const { issue, name, type } = pluginRowView(plugin);
   const { show, reason } = usePluginAvailability(plugin);
-  const pill = issue ? <span className="pill"><span className={`run-dot plugin-issue ${issue.tone}`} data-tooltip={issue.label} aria-label={issue.label} /></span>
-    : show ? <SidebarStatusBadge tone="warn" tooltip={reason}>Unavailable</SidebarStatusBadge> : null;
+  const pill = issue ? <SidebarStatusDot plugin phase={issue.tone} label={issue.label} />
+    : show ? <SidebarStatusDot plugin phase="warn" label={`Unavailable. ${reason}`} /> : null;
   return (
     <SidebarItem details className={`proj ${selected ? 'selected' : ''} ${plugin.enabled ? '' : 'plugin-disabled'}`} data-plugin={plugin.id} aria-current={selected}
       aria-label={show ? `${name}, ${type}, Unavailable. ${reason}` : plugin.enabled ? undefined : `${name}, disabled`} onClick={() => onSelect(plugin.id)}>
@@ -72,7 +72,7 @@ function EnableSwitch({ plugin, actions }: { plugin: Plugin; actions: PluginDeta
 
 const sentenceCase = (text: string) => String(text).replace(/^./, c => c.toUpperCase()).replace(/[.]*$/, '.');
 
-function Hero({ plugin, actions }: { plugin: Plugin; actions: PluginDetailModel['actions'] }) {
+function Hero({ plugin, actions, availability }: { plugin: Plugin; actions: PluginDetailModel['actions']; availability: ReturnType<typeof usePluginAvailability> }) {
   const { name, buildProblem, version } = pluginHeroView(plugin);
   return (
     <div className="card hero plugin-hero-card">
@@ -85,6 +85,8 @@ function Hero({ plugin, actions }: { plugin: Plugin; actions: PluginDetailModel[
           <div className="plugin-roles">
             {plugin.built ? null : <Badge tone="rebuild" data-tooltip={buildProblem ? sentenceCase(buildProblem) : undefined}>Not compiled</Badge>}
             {plugin.problem && !buildProblem ? <Badge tone="err" data-tooltip={sentenceCase(plugin.problem)}>{plugin.selected === false ? 'Source not selected' : 'Invalid'}</Badge> : null}
+            {availability.canBeUnavailable ? <Badge tone="warn" variant="soft" data-plugin-unavailable="" aria-hidden={!availability.show || undefined}
+              {...tip(availability.show ? availability.reason : undefined)}>Unavailable</Badge> : null}
             {version ? <Badge tone="ok">{version}</Badge> : null}</div>
         </div>
       </div>
@@ -103,13 +105,14 @@ function PluginDetail() {
 
 function SelectedPlugin({ model }: { model: PluginDetailModel }) {
   const { plugin, ctx, actions } = model;
-  const { paused, show, titlesOnly } = usePluginAvailability(plugin);
+  const availability = usePluginAvailability(plugin);
+  const { paused, show, titlesOnly } = availability;
   const samples: Array<{ id: string; name: string; description?: string }> = plugin.samples ?? [];
   const { description, originLabels } = pluginDetailView(plugin);
   const settings: ReactNode = model.hasSettings && !plugin.problem
     ? <PluginSettingsCard plugin={plugin} ctx={ctx} paused={paused} titlesOnly={titlesOnly} onConfigSubmit={actions.submitConfig} heading={action => <OwnerHeading id={plugin.id} title="Settings" action={action}>{titlesOnly ? null : <UnsavedLabel plugin={plugin} />}</OwnerHeading>} /> : null;
   return <>
-    <Hero plugin={plugin} actions={actions} />
+    <Hero plugin={plugin} actions={actions} availability={availability} />
     {plugin.availableOrigins?.length > 1 || plugin.selected === false ? <PluginContent paused={paused} unavailable={show}>
       {titlesOnly ? <div className="card"><h2>Plugin source</h2></div> : <form className="card" id="plugin-source-form" onSubmit={actions.changeSource}>
         <SelectField label="Plugin source" name="origin" value={plugin.selectedOrigin ?? (plugin.selected ? plugin.origin : '')} options={plugin.availableOrigins ?? []} labels={originLabels} defaultLabel="Choose a source" raw />

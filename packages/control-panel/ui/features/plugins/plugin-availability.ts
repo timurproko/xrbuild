@@ -32,7 +32,7 @@ export function usePluginAvailability(plugin: Plugin) {
     return () => clearTimeout(timer);
   }, [since, paused]);
   const restart = inventory?.recovery === 'restart' || transport?.recovery === 'restart';
-  return { paused, show: paused && (shownSince === since || Date.now() >= since + SHOW_AFTER),
+  return { canBeUnavailable, paused, show: paused && (shownSince === since || Date.now() >= since + SHOW_AFTER),
     reason: restart ? 'Restart the panel to use this plugin.' : inventory?.reason ?? 'Reconnecting.',
     titlesOnly: paused && plugin.hasKnownContent === false };
 }
