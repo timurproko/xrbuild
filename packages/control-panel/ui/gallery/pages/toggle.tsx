@@ -3,7 +3,7 @@ import { definePage } from '../library.ts';
 
 export default definePage({
   description: 'A pill with a checkbox for a yes or no that sits in a row of actions.',
-  usedIn: 'Workflow card (Dev server)',
+  usedIn: 'Workflow card (Dev server, WiFi)',
   variants: [
     { label: 'On', node: <Toggle defaultChecked>Dev server</Toggle> },
     { label: 'Off', node: <Toggle>Dev server</Toggle> },

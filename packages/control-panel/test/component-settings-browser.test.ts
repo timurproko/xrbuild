@@ -18,7 +18,9 @@ test('Runtime is its own card under Run on every tab, with shared dividers and n
     assert.deepEqual(await evaluate(`Array.from(document.querySelectorAll('#settings-sections > .component-settings-group')).map(g=>g.querySelector('h2')?.textContent ?? null)`), [null, 'Mouse', 'Hands', 'Render'], 'Runtime starts with an unheaded section; Application is separate');
     assert.ok(await evaluate(`(()=>{const groups=Array.from(document.querySelectorAll('#settings-sections > .component-settings-group'));return groups.length===4&&!groups[0].classList.contains('ds-section-divider')&&groups.slice(1).every(g=>g.classList.contains('ds-section-divider')&&getComputedStyle(g).borderTopStyle==='solid')})()`));
     assert.deepEqual(await evaluate(`Object.fromEntries(Array.from(document.querySelectorAll('#component-settings [data-settings-key]')).map(g=>[g.dataset.settingsKey, Array.from(g.querySelectorAll('.dropdown input[name]')).map(i=>i.name).filter(n=>!n.startsWith('rendering'))]))`),
-      { general: ['display', 'inputs'], mouse: ['cursor'], hands: ['handPreset'], render: [], app: ['componentSettings.bundled:ui-kit.theme', 'ai-provider', 'ai-model'] });
+      // This fixture has no AI provider ready, and the AI tab was asked to be one Not configured row then: the app section's
+      // only dropdown is the UI kit theme.
+      { general: ['display', 'inputs'], mouse: ['cursor'], hands: ['handPreset'], render: [], app: ['componentSettings.bundled:ui-kit.theme'] });
     assert.equal(await evaluate(`!!document.querySelector('#component-settings .ds-help:not(.settings-empty):not([data-app-section="ai"] .ds-help)')`), false);
     await evaluate(`document.querySelector('[name="componentSettings.bundled:ui-kit.theme"]').parentElement.querySelector('.dropdown-btn').click()`);
     await until(`!!document.querySelector('[role="option"]')`);

@@ -412,7 +412,8 @@ test('the Logs dot clears when a new run empties the log list while Logs is not 
 });
 
 // Asked for: the console tabs sit beside More, and More lists a checkbox for each under a separator that shows or hides it
-// in the status bar; every tab starts shown and the choice is kept across reloads.
+// in the status bar; every tab starts shown and the choice is kept across reloads. Asked later: a separator also sits
+// between the last checkbox and Rebuild all.
 test('More\'s checkboxes show or hide each console tab in the status bar, kept across reloads and pages', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
   const panel = await fixture(t);
   await withBrowser(async ({ navigate, evaluate }) => {
@@ -426,7 +427,7 @@ test('More\'s checkboxes show or hide each console tab in the status bar, kept a
     await contribute();
     assert.equal(await evaluate(bar), 'jobs,log,debug,recordings', 'every tab starts shown, a contributed one too');
     await openMore();
-    assert.deepEqual(await evaluate(menu), ['---', 'Jobs:true', 'Logs:true', 'Debug:true', 'Recordings:true', 'Rebuild all']);
+    assert.deepEqual(await evaluate(menu), ['---', 'Jobs:true', 'Logs:true', 'Debug:true', 'Recordings:true', '---', 'Rebuild all']);
     await tick('debug');
     assert.equal(await evaluate(bar), 'jobs,log,recordings', 'an unticked tab leaves the bar');
     assert.deepEqual(await evaluate(`[document.querySelector('.ds-status-more-menu').hidden,document.querySelector('[data-status-show="debug"]').getAttribute('aria-checked')]`), [false, 'false'], 'More stays open with Debug unticked');
@@ -445,7 +446,7 @@ test('More\'s checkboxes show or hide each console tab in the status bar, kept a
       await contribute();
       assert.equal(await evaluate(bar), 'log,recordings', `${page}: the choice is kept`);
       await openMore();
-      assert.deepEqual(await evaluate(menu), ['---', 'Jobs:false', 'Logs:true', 'Debug:false', 'Recordings:true', 'Rebuild all'], `${page}: More shows the kept choice`);
+      assert.deepEqual(await evaluate(menu), ['---', 'Jobs:false', 'Logs:true', 'Debug:false', 'Recordings:true', '---', 'Rebuild all'], `${page}: More shows the kept choice`);
       await evaluate(`document.body.click()`);
     }
     // A tab ticked again returns to its place in the dragged order, and More lists the tabs in that order.
@@ -457,7 +458,7 @@ test('More\'s checkboxes show or hide each console tab in the status bar, kept a
     assert.equal(await evaluate(bar), 'log,debug,jobs');
     await evaluate(`document.body.click()`);
     await openMore();
-    assert.deepEqual(await evaluate(menu), ['---', 'Logs:true', 'Debug:true', 'Jobs:true', 'Rebuild all']);
+    assert.deepEqual(await evaluate(menu), ['---', 'Logs:true', 'Debug:true', 'Jobs:true', '---', 'Rebuild all']);
     await tick('debug');
     assert.equal(await evaluate(bar), 'log,jobs');
     await tick('debug');

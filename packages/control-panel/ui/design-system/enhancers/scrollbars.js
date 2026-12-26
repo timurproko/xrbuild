@@ -21,7 +21,7 @@ export function installOverlayScrollbars(doc = document) {
     if (records.some(record => !own(record.target) && (record.type === 'attributes'
       || [...record.addedNodes, ...record.removedNodes].some(node => !own(node))))) schedule(true);
   });
-  mutations.observe(doc.documentElement, {subtree:true, childList:true, attributes:true, attributeFilter:['class','style','hidden','open','data-ds-scrollbar','data-ds-height-animating']});
+  mutations.observe(doc.documentElement, {subtree:true, childList:true, attributes:true, attributeFilter:['class','style','hidden','open','data-ds-scrollbar','data-ds-height-animating','data-page-shell-pending']});
   const setStyle = (element, key, value) => {if (element.style[key] !== value) element.style[key] = value;};
   const idFor = element => {
     if (element.id) return element.id;
@@ -192,7 +192,9 @@ export function installOverlayScrollbars(doc = document) {
     const minimum = parseFloat(tokens.getPropertyValue('--ds-scrollbar-min')) || 24;
     for (const [element,bars] of regions) {
       const isPage = element === doc.scrollingElement,style = win.getComputedStyle(element),box = viewport(element,isPage,inset);
-      const hidden = forced.matches || !visible(element) || (isPage && doc.body.closest('[data-ds-scrollbar="none"]')) || (modal && !modal.contains(element)) || (doc.fullscreenElement && !doc.fullscreenElement.contains(element)) || box.right <= box.left || box.bottom <= box.top;
+      // A page still drawing keeps its layout out of sight behind Loading (page-loading.js): its bar would scroll nothing a
+      // person can see, so it waits for the page.
+      const hidden = forced.matches || !visible(element) || (isPage && doc.body.closest('[data-ds-scrollbar="none"], [data-page-shell-pending]')) || (modal && !modal.contains(element)) || (doc.fullscreenElement && !doc.fullscreenElement.contains(element)) || box.right <= box.left || box.bottom <= box.top;
       const axes = {y:!hidden && (isPage || /auto|scroll|overlay/.test(style.overflowY)) && !/hidden|clip/.test(style.overflowY) && element.scrollHeight > element.clientHeight + 1,
         x:!hidden && (isPage || /auto|scroll|overlay/.test(style.overflowX)) && !/hidden|clip/.test(style.overflowX) && element.scrollWidth > element.clientWidth + 1};
       for (const axis of ['y','x']) {

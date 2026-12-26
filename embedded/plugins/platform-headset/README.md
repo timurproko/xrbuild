@@ -16,6 +16,14 @@ The bounded descriptor has `version: 1`, `reviewed: true`, `source` (`url`: clea
 
 Also declare absolute `jdkPath`, `sdkPath`, `gradleCommand` paths and explicit scalar `manifestOptions` for the reviewed target runtime. Core route, identity, icon and signing fields cannot be overridden by runtime options. The library provides the standard `JdkHelper`, `AndroidSdkTools`, `TwaManifest`, `TwaGenerator` and `KeyTool` build interfaces. No ambient package/global config fallback exists. Required mobile build tools must already be installed; the build system runs `assembleRelease --offline --no-daemon --stacktrace` with a child-only environment/cache. A supplied toolchain is trusted executable code, not sandboxed by file checks.
 
+## Local Headset Run
+
+With an authorized headset connected, the Run tab can install the immersive development runtime as a one-time prerequisite. The panel verifies the pinned upstream APK before sideloading it and does not replace a different installed version. Finish the runtime's terms and privacy setup in the headset. This step uses the existing Android platform-tools; it does not install build tools or need a signing identity.
+
+After setup, select Headset in the Run tab and choose Cable or Wi-Fi. Dev server opens the local app in an immersive session without publishing. The panel waits for the first immersive draw, and starts a fresh session on a full Dev server reload. If a last build lacks the current runtime, rebuild it or use Dev server. Stop closes the managed headset run.
+
+The development runtime is independent of the installed launcher below. It is not bundled into the app and does not change how published packages are built, signed or opened.
+
 ## Local signing identity
 
 With the tools ready, press **Build**: if the app's signing directory is wholly absent, Build creates a private local-development identity automatically and continues. No prompt, Provision action or manual files. The existing build log names the package ID, location and backup advice; the Setup signing row simply shows Ready even before the first identity exists. Status checks and tool setup never create keys.

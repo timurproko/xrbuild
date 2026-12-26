@@ -58,6 +58,3 @@ body.ds-has-status-bar.ds-console-open:not(.hands-page) { padding-bottom: calc(v
 .ds-console .empty-note { border: 0; border-radius: 0; background: transparent; }
 .ds-console .ds-console-debug-card:has(> #run-debug:empty):not(:has(> #run-warning:not([hidden]))):not(:has(> #run-note:not([hidden]))) { flex: 1 1 auto; }
 .ds-console .ds-console-debug-card:has(> #run-debug:empty) > #run-debug-empty { flex: 1 1 auto; }
-/* The publish callout under Build sits in this panel-only sheet, not pages/style.css, which the packaged setup audits byte for byte. */
-.package-publication-needed { display: flex; align-items: center; gap: var(--ds-space-12); margin-top: var(--ds-space-12); padding: var(--ds-space-8) var(--ds-space-12); border-radius: var(--ds-radius-lg); background: var(--bg-2); border-left: 3px solid var(--warn); color: var(--fg-2); }
-.package-publication-needed button.ghost { display: inline-block; width: auto; margin-left: auto; white-space: nowrap; }

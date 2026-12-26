@@ -1,12 +1,10 @@
-// The library's sidebar and the page beside it. The sidebar is the Apps one: a tab per section (Tokens, Components,
-// Samples) in place of Active and Archive, names grouped by kind, and the Apps search bar (a search button opens it in
-// place of the tabs, X or Esc closes it, Enter opens the first match), which searches every section. Three section tabs
-// fill the strip at the sidebar's compact width, so the search button sits between the tabs and the list, outside the
-// list's scroll so it stays in view, as the Apps New project button does below its list.
+// The library's sidebar and the page beside it. The sidebar is the Apps one: a tab per section (Components, Samples) in
+// place of Active and Archive, names grouped by kind, and the Apps search (the search button at the end of the tab strip
+// opens its bar in place of the tabs, X or Esc closes it, Enter opens the first match), which searches every section.
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Icon, Tabs } from '/design-system/components/index.ts';
+import { IconButton, Tabs } from '/design-system/components/index.ts';
 import { SearchBar } from '/design-system/composites/index.ts';
-import { SidebarAdd, SidebarEmpty, SidebarItem, SidebarList, SidebarSection } from '/design-system/composites/sidebar-list.tsx';
+import { SidebarEmpty, SidebarItem, SidebarList, SidebarSection } from '/design-system/composites/sidebar-list.tsx';
 import { LoadedPage } from './page-view.tsx';
 import { GROUPS, PAGES, SECTIONS, groupsOf, pageById, type PageEntry, type Section } from './pages.ts';
 
@@ -15,13 +13,15 @@ export const matching = (query: string): PageEntry[] => {
   return PAGES.filter(entry => words.every(word => `${entry.name} ${entry.group} ${entry.section}`.toLowerCase().includes(word)));
 };
 
-function SidebarHead({ search, section, onSection, onClose, onSearch, onSubmit }: {
-  search: string | null; section: Section; onSection(section: Section): void; onClose(): void; onSearch(value: string): void; onSubmit(): void;
+function SidebarHead({ search, section, onSection, onOpen, onClose, onSearch, onSubmit }: {
+  search: string | null; section: Section; onSection(section: Section): void; onOpen(): void; onClose(): void; onSearch(value: string): void; onSubmit(): void;
 }) {
   if (search !== null) return <SearchBar label="Search components" placeholder="Search components" value={search} onSearch={onSearch} onClose={onClose} onSubmit={onSubmit} />;
   return (
     <Tabs label="Design sections" className="nav-tabs ds-tabs-compact" idPrefix="design-section-" selected={section} onSelect={key => onSection(key as Section)}
-      tabs={SECTIONS.map(key => ({ key, label: key, props: { 'data-section': key } }))} />
+      tabs={SECTIONS.map(key => ({ key, label: key, props: { 'data-section': key } }))}>
+      <IconButton icon="search" label="Search" id="search-open" tooltip="Search components" onClick={onOpen} />
+    </Tabs>
   );
 }
 
@@ -53,16 +53,13 @@ export function LibraryShell({ initial, onSelect }: { initial: string; onSelect(
   return (
     <>
       <nav id="design-nav" className="ds-workspace-sidebar" aria-label="Components">
-        <SidebarHead search={search} section={section} onSection={setSection} onClose={() => setSearch(null)} onSearch={setSearch}
+        <SidebarHead search={search} section={section} onSection={setSection} onOpen={() => setSearch('')} onClose={() => setSearch(null)} onSearch={setSearch}
           onSubmit={() => { const first = visible[0]; if (first) { choose(first.id); setSearch(null); } }} />
-        {searching ? null : <SidebarAdd id="search-open" className="design-search-open" onClick={() => setSearch('')}><Icon name="search" /><span>Search components</span></SidebarAdd>}
         <SidebarList ref={list} compact>
           {(search ? GROUPS : groupsOf(section)).map(group => {
             const entries = visible.filter(item => item.group === group);
-            // A section of one group (Tokens) needs no heading repeating the tab's name.
-            const heading = search || groupsOf(section).length > 1 ? group : undefined;
             return entries.length ? (
-              <SidebarSection key={group} heading={heading}>
+              <SidebarSection key={group} heading={group}>
                 {entries.map(item => <SidebarItem key={item.id} data-page={item.id} aria-current={item.id === selected ? 'true' : undefined} onClick={() => choose(item.id)}>{item.name}</SidebarItem>)}
               </SidebarSection>
             ) : null;

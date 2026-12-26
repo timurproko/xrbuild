@@ -147,6 +147,10 @@ body.plugins-page .run-dock, body.plugins-page .stats-dock, body.settings-page .
 .package-history .item.package-out { animation: package-out var(--ds-duration-slow) cubic-bezier(.4, 0, 1, 1) both; pointer-events: none; }
 @media (prefers-reduced-motion: reduce) { .package-history .item.package-new { animation: none; } .package-history .item.package-out { animation: none; opacity: 0; } }
 .package-history .item .title { font-weight: var(--ds-font-weight-regular); font-family: var(--font-mono); font-size: var(--ds-font-size-md); }
+/* The publish notice under Build is a Builds row in the warning tone: as tall as one (a row is as tall as its 28px delete
+   button), its sentence in regular weight and free to wrap. */
+.package-publication-needed .main { display: grid; align-items: center; min-height: 28px; }
+.package-publication-needed .title { font-weight: var(--ds-font-weight-regular); white-space: normal; }
 /* The builds list's header reads like the Settings card's: uppercase muted title, count badge, chevron at the right edge. */
 .package-history > .collapse-heading { display: flex; align-items: center; gap: var(--ds-space-8); min-height: 28px; font-size: var(--ds-font-size-xs); font-weight: var(--ds-font-weight-semibold); letter-spacing: .08em; text-transform: uppercase; color: var(--ds-text-secondary); }
 .package-history > .collapse-heading > h2 { display: flex; align-items: center; gap: var(--ds-space-8); margin: 0; color: inherit; font: inherit; letter-spacing: inherit; text-transform: inherit; }
@@ -180,7 +184,7 @@ body.plugins-page .run-dock, body.plugins-page .stats-dock, body.settings-page .
 .platform-switch .platform-title { font-size: var(--ds-font-size-sm); color: var(--ds-text-secondary); font-weight: var(--ds-font-weight-medium); }
 .platform-switch .state { justify-self: start; }
 .settings-tools { grid-column: 2; grid-row: 1; justify-self: start; display: flex; align-items: center; gap: var(--ds-space-8); min-height: 36px; }
-.settings-tools:has(:is(#act-dev, #act-embed)) { grid-column-end: -1; justify-self: end; }
+.settings-tools:has(:is(#act-dev, #act-embed, #act-wifi)) { grid-column-end: -1; justify-self: end; }
 .settings-tools:empty { display: none; }
 .settings-toolbar #open-manifest { grid-column: 3; grid-row: 1; }
 @container (max-width: 430px) {
@@ -500,11 +504,9 @@ dialog.ask .log { max-height: 200px; }
 
 /* These rules name the Settings and Apps pages' own classes. */
 .empty-note.app-error { color: var(--ds-error); background: var(--ds-error-subtle); border-color: var(--ds-error); }
-/* Headset Run: the Quest's name and the Cable / Wi-Fi switch follow the Headset tab on its line; what blocks finding a
-   Quest shows under that line, a missing adb as a prerequisite laid out like a publisher's (Install, the chip, its reason). */
-.platform-line { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ds-space-field); min-width: 0; }
-.headset-status { color: var(--fg-3); white-space: nowrap; padding: 0 var(--ds-space-field); }
-.headset-status[data-connected] { color: var(--fg-1); }
+/* Headset Run: whether the Quest is connected follows the Headset tab on its line; what blocks finding a Quest shows
+   under that line, a missing adb as a prerequisite laid out like a publisher's (Install, the chip, its reason). */
+.platform-line { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ds-space-8); min-width: 0; }
 .headset-problem { margin-top: var(--ds-space-8); }
 .headset-prerequisite { display: grid; gap: var(--ds-space-4); min-width: 0; }
 

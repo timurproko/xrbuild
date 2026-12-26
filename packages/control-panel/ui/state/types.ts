@@ -89,6 +89,8 @@ export interface SettingsActions {
   mountControllers(island: HTMLElement, hand?: 'left' | 'right'): (() => void) | void;
   /** Work that reads the finished card: status chips fitted to their line, and the like. */
   afterRender(card: HTMLElement): void;
+  /** Shows the Plugins page with the Agents plugin selected. */
+  openAgentsPlugin(): void;
 }
 
 export interface SettingsModel {

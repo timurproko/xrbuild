@@ -5,7 +5,7 @@ const tone = (label: string, value: Tone) => ({ label, node: <Badge tone={value}
 
 export default definePage({
   description: 'A small pill that names the state of one thing.',
-  usedIn: 'Plugins, Builds, Jobs, Hands',
+  usedIn: 'Plugins, Builds, Jobs, Hands, Headset Run status',
   variants: [
     tone('Neutral', 'neutral'), tone('None', 'none'), tone('Ok', 'ok'), tone('Warn', 'warn'), tone('Error', 'err'), tone('Rebuild', 'rebuild'), tone('Live', 'live'), tone('Run', 'run'),
   ],

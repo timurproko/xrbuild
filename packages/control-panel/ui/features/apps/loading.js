@@ -10,6 +10,7 @@ import { renderDetail } from './workflow.js';
 import { renderHost, renderPanelFreshness, renderRun } from './host-run.js';
 import { hydrateRunOverrides, platformFlow, presentProject, publicationJobTarget, representProject, selected, setPublicationJobView } from './detail.js';
 import { STATS_SETTLE_MS, refreshBuilds } from './debug.js';
+import { servicesOf, withKnownServices } from '../../shared/models/known-services.js';
 import { redrawSettingsCard } from './run-params.js';
 
 
@@ -193,8 +194,9 @@ async function loadProjectsOnce(afterDiscovery) {
     setPublicationJobView(project.id, job.id, publication, status, target);
     restoredProjects.add(project.id);
   }
-  state.projects = r.projects.map((project) => presentProject(project));
-  state.archived = (r.archived ?? []).map((project) => presentProject(project));
+  const served = keepKnownServices([...r.projects, ...(r.archived ?? [])], { whole: true });
+  state.projects = served.slice(0, r.projects.length).map((project) => presentProject(project));
+  state.archived = served.slice(r.projects.length).map((project) => presentProject(project));
   state.projectProblems = r.problems ?? [];
   state.publicationStatusRevision = r.publicationStatusRevision ?? null;
   // An order saved or dropped since this load began keeps its slots and revision (platform-state.js).
@@ -283,8 +285,38 @@ function readServicesCache() { try { return JSON.parse(localStorage.getItem(SERV
 
 function writeServicesCache(cache) { try { localStorage.setItem(SERVICES_CACHE, JSON.stringify(cache)); } catch {} }
 
+/**
+ * Each app's packaging and publication from the last answer that carried them (known-services.js), kept in this browser
+ * too: a page opened while a rebuild is pending draws the card it drew before.
+ */
+const PROJECT_SERVICES_CACHE = 'panel.lastProjectServices';
+let knownProjectServices = null;
+
+function projectServicesCache() {
+  if (!knownProjectServices) try { knownProjectServices = JSON.parse(localStorage.getItem(PROJECT_SERVICES_CACHE) ?? 'null'); } catch {}
+  return knownProjectServices ??= {};
+}
+
+/**
+ * What the panel served for these apps, each with its last known plugin service facts where it came without them; the
+ * facts of the others are kept for next time. `whole` is the full list of apps: the facts of apps no longer in it go.
+ */
+export function keepKnownServices(served, { whole = false } = {}) {
+  const kept = projectServicesCache();
+  knownProjectServices = whole ? Object.fromEntries(served.flatMap(({ id }) => kept[id] ? [[id, kept[id]]] : [])) : kept;
+  for (const project of served) { const own = servicesOf(project); if (own) knownProjectServices[project.id] = own; }
+  try { localStorage.setItem(PROJECT_SERVICES_CACHE, JSON.stringify(knownProjectServices)); } catch {}
+  return served.map((project) => withKnownServices(project, knownProjectServices[project.id]));
+}
+
 /** A pending component rebuild, as the header's Rebuild chip reports it (host status) or as a project's data reports it. */
 export const componentsPending = p => !!(state.host?.componentsNeedRebuild || p?.componentsNeedRebuild);
+
+/**
+ * Why Build and Publish wait: a pending component rebuild, or the panel reloading its plugin services. The card stays
+ * drawn with the last known values meanwhile; only the actions that need those services are disabled.
+ */
+export const servicesWait = p => componentsPending(p) ? 'rebuild' : p?.pluginServicesAbsent ? 'refreshing' : null;
 
 export const servicesPending = () => state.projects.some(p => componentsPending(p));
 
@@ -294,7 +326,7 @@ export const servicesPending = () => state.projects.some(p => componentsPending(
  * Settings card then shows the Run platform's sections from its first frame instead of the app's own target's.
  */
 export function pluginsView() {
-  if (state.pluginsLoaded && state.plugins && !servicesPending()) return state.plugins;
+  if (state.pluginsLoaded && state.plugins && !state.plugins.servicesAbsent && !servicesPending()) return state.plugins;
   return readServicesCache().plugins ?? state.plugins;
 }
 
@@ -306,9 +338,12 @@ export const loadPlugins = async ({ quiet = false } = {}) => {
   if (state.pluginsLoaded && !quiet) redrawSettingsCard();
   try {
     // A refused read (the panel restarting) keeps the last known plugins instead of erasing them mid-render.
+    const shown = state.plugins;
     state.plugins = await api('GET', '/api/plugins').catch(() => state.plugins ?? null);
+    // So does an answer made while the panel reloads its plugin services, which lists none of their platforms.
+    if (state.plugins?.servicesAbsent) state.plugins = (shown && !shown.servicesAbsent ? shown : readServicesCache().plugins) ?? state.plugins;
     state.pluginsLoaded = true;
-    if (state.plugins && !servicesPending()) writeServicesCache({ plugins: state.plugins });
+    if (state.plugins && !state.plugins.servicesAbsent && !servicesPending()) writeServicesCache({ plugins: state.plugins });
     for (const { id } of allProjects()) representProject(id);
     renderDetail();
     renderHost();

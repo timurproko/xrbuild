@@ -28,12 +28,17 @@ export let settingsRefreshPending = false;
 /** The field whose value was refused: it keeps the draft on screen, and with it the redraws wait, until a redraw is forced. */
 export let invalidDraft = null;
 
-/** Publish and Build are locked while an app runs, and until a pending component rebuild loads publishers and packagers. */
+/** Publish and Build are locked while an app runs. */
 export function workflowLock(p, surface) {
   if (surface !== 'publish' && surface !== 'build') return null;
-  if (state.run && state.run.phase !== 'idle') return 'run';
-  return componentsPending(p) ? 'rebuild' : null;
+  return state.run && state.run.phase !== 'idle' ? 'run' : null;
 }
+
+/**
+ * Publish or Build is shown, not locked by a run, and its action waits for a pending component rebuild: the Rebuild
+ * needed notice offers it. The tab itself stays drawn with its last known values (package-setup.js waitingAction).
+ */
+const waitsForRebuild = (p, surface) => (surface === 'publish' || surface === 'build') && !workflowLock(p, surface) && componentsPending(p);
 
 export function buildWorkflowModel(p, rp, surface) {
   const m = p.manifest;
@@ -244,13 +249,14 @@ export function syncRebuildToast(p, lockedByRebuild) {
   else if (lockedByRebuild && !state.rebuildToastShown) {
     if (!statusBar.shows('rebuild')) return;
     state.rebuildToastShown = true;
-    toast({ id: 'components-rebuild', tone: 'rebuild', title: 'Rebuild needed', message: 'Publish and Build unlock after the rebuild.', actions: [{ label: 'Rebuild', onClick: () => rebuildHost().catch(report) }] });
+    toast({ id: 'components-rebuild', tone: 'rebuild', title: 'Rebuild needed', message: 'Publish and Build are available after the rebuild.', actions: [{ label: 'Rebuild', onClick: () => rebuildHost().catch(report) }] });
   } else if (p?.manifest && !componentsPending(p) && state.rebuildToastShown) { state.rebuildToastShown = false; closeToast('components-rebuild'); }
 }
 
 document.addEventListener('ds-status-shown', () => {
   const p = selected();
-  syncRebuildToast(p, !!p?.manifest && workflowLock(p, projectSurface(p)) === 'rebuild');
+  // An app whose app.json does not read has no tabs: its surface is not asked for.
+  syncRebuildToast(p, !!p?.manifest && waitsForRebuild(p, projectSurface(p)));
 });
 
 /**
@@ -296,7 +302,7 @@ export function renderDetail(force = false, { animate = false } = {}) {
   const surface = m ? projectSurface(p) : 'display';
   if (m) localStorage.setItem(surfaceKey(), surface);
   workflowGeneralError = null;
-  syncRebuildToast(p, m && workflowLock(p, surface) === 'rebuild');
+  syncRebuildToast(p, waitsForRebuild(p, surface));
   workflowHost ??= Object.assign(document.createElement('div'), { className: 'workflow-host' });
   if (el.firstElementChild !== workflowHost) el.prepend(workflowHost);
   // A redraw makes the Settings controls again: read the focus before anything changes and give it back after.

@@ -25,10 +25,12 @@ export default definePage({
   description: 'How long changes take, how they ease, and what a page does when the system asks for less motion.',
   usedIn: 'Tabs, cards, reveals',
   variants: [
-    { label: 'Durations', wide: true, node: <TokenTable match={name => tokenPage(name) === 'motion' && /^--ds-duration-/.test(name)} /> },
-    { label: 'Easing', wide: true, node: <TokenTable match={name => tokenPage(name) === 'motion' && !/^--ds-duration-/.test(name)} /> },
     { label: 'Reveal', node: <Reveal /> },
     { label: 'Reduced motion', node: <Preference /> },
+  ],
+  tokens: [
+    { label: 'Durations', wide: true, node: <TokenTable match={name => tokenPage(name) === 'motion' && /^--ds-duration-/.test(name)} /> },
+    { label: 'Easing', wide: true, node: <TokenTable match={name => tokenPage(name) === 'motion' && !/^--ds-duration-/.test(name)} /> },
   ],
   usage: {
     import: "import { setRevealed } from '/design-system/design-system.js';",
