@@ -2,7 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import type { PublicationCard } from './publishers.ts';
-import { describeInputChange, type BuildInputs } from './build-inputs.ts';
+import { describeInputChange, unreadableNow, type BuildInputs } from './build-inputs.ts';
 
 export interface PublicationConfig {
   enabled: boolean;
@@ -140,7 +140,8 @@ export async function receiptMatchesOutput(workspace: string, projectId: string,
  */
 export async function verifyBuildReceipt(workspace: string, projectId: string, manifestMtimeMs: number, entry: string, context?: Record<string, string>, inputs?: BuildInputs): Promise<BuildReceipt> {
   let receipt: BuildReceipt;
-  try { receipt = JSON.parse(await fs.readFile(receiptFile(workspace, projectId), 'utf8')); } catch { throw new Error('run Build successfully before publishing'); }
+  try { receipt = JSON.parse(await fs.readFile(receiptFile(workspace, projectId), 'utf8')); }
+  catch (error) { if (unreadableNow(error)) throw error; throw new Error('run Build successfully before publishing'); }
   const adopting = !!inputs && !receipt.inputs;
   if (path.resolve(receipt.entry) !== path.resolve(entry)) throw new Error('project settings changed after Build: run Build again');
   if (inputs && receipt.inputs) { if (receipt.inputs.digest !== inputs.digest) throw new Error(`build inputs changed (${describeInputChange(receipt.inputs, inputs)}): run Build again`); }

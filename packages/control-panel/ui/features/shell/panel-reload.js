@@ -4,6 +4,8 @@ import { replacePanelDocument } from './page-loading.js';
 import { pressing, swapInBackground } from './background-swap.js';
 
 const idleStates = new WeakMap();
+/** An Update replaces the panel's files step by step and restarts the panel when it ends. */
+const updating = doc => [...(doc.xrbConsole?.jobs?.values() ?? [])].some(job => job.kind === 'update' && ['queued', 'running'].includes(job.state));
 function idleState(doc) {
   let state = idleStates.get(doc);
   if (!state) {
@@ -26,7 +28,7 @@ function schedulePageSwap(doc) {
   // Files changed again while the updated page loads out of sight: load it again with them.
   if (state.background) { state.background.refresh(); return; }
   if (state.timer || state.preparing) return;
-  const busy = () => pressing(doc) || state.writes || doc.xrbPanelRestarting ||
+  const busy = () => pressing(doc) || state.writes || doc.xrbPanelRestarting || updating(doc) ||
     [...doc.querySelectorAll('dialog[open], .dropdown-list:not([hidden]), [role="menu"]:not([hidden])')].some(el => el.getClientRects().length) ||
     [...(doc.xrbConsole?.jobs?.values() ?? [])].some(job => ['queued', 'starting'].includes(job.state));
   const attempt = async () => {
@@ -86,13 +88,19 @@ function swap(link) {
   link.after(copy);
 }
 
-/** Swap loaded stylesheets; page assets wait for interaction to become idle. */
+/**
+ * Swap loaded stylesheets; page assets wait for interaction to become idle. A stylesheet that changed with scripts, as a
+ * pull renaming classes in both does, comes in with the page swap: swapped alone it styles the old markup by the new names
+ * while the scripts wait for an open dialog, Update's progress among them. One that changes while a page swap waits or an
+ * Update runs waits with it for the same reason.
+ */
 export function assetsChanged(paths, doc = document) {
-  for (const rel of paths) {
-    const links = rel.endsWith('.css') ? linksFor(rel, doc) : [];
+  const styles = paths.filter(rel => rel.endsWith('.css'));
+  if (styles.length < paths.length || idleState(doc).pending || updating(doc)) { schedulePageSwap(doc); return; }
+  for (const rel of styles) {
+    const links = linksFor(rel, doc);
     if (links.length) links.forEach(swap);
-    else if (rel.endsWith('.css')) requirePanelAssetsRestart(doc);
-    else schedulePageSwap(doc);
+    else requirePanelAssetsRestart(doc);
   }
 }
 

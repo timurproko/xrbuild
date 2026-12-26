@@ -31,11 +31,39 @@ export const LAUNCH_ONLY_FIELDS: readonly string[] = ['display', 'inputs', 'inpu
 
 const FILE_LIST_LIMIT = 4000;
 const WALK_LIMIT = 50_000;
+/** Files read at once. Each holds one of the process's file handles while it is read, and an app can have thousands of files. */
+const READ_LIMIT = 32;
 const SKIPPED_FOLDERS = new Set(['node_modules', '.git']);
 const sha = (value: string | Buffer) => createHash('sha256').update(value).digest('hex');
 const stable = (value: unknown): string => Array.isArray(value) ? `[${value.map(stable).join(',')}]`
   : value && typeof value === 'object' ? `{${Object.keys(value).sort().map(key => `${JSON.stringify(key)}:${stable((value as Record<string, unknown>)[key])}`).join(',')}}`
   : JSON.stringify(value) ?? 'null';
+
+/**
+ * A read that failed for the moment, not for what the file holds: the process is out of file handles (EMFILE, ENFILE) or
+ * another program holds the file (EBUSY, EAGAIN). Counted as the file's content, it would give unchanged files another
+ * fingerprint on each check and ask for Rebuild after every Rebuild, so the check fails instead and is asked again later.
+ */
+export function unreadableNow(error: unknown): boolean {
+  return ['EMFILE', 'ENFILE', 'EBUSY', 'EAGAIN'].includes((error as NodeJS.ErrnoException | null)?.code ?? '');
+}
+/** What a failed read contributes when the failure lasts (a missing or forbidden file): `value`, the same on every check. */
+const lasting = <T>(value: T) => (error: unknown): T => { if (unreadableNow(error)) throw error; return value; };
+
+/** `map` over `items` with at most `limit` running at once, in the items' order; the first failure stops the rest. */
+async function mapLimited<T, R>(items: readonly T[], limit: number, map: (item: T) => Promise<R>): Promise<R[]> {
+  const out: R[] = new Array(items.length);
+  let next = 0;
+  const worker = async () => {
+    while (next < items.length) {
+      const index = next++;
+      try { out[index] = await map(items[index]); }
+      catch (error) { next = items.length; throw error; }
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
+  return out;
+}
 
 interface IgnoreRule { base: string; regex: RegExp; negate: boolean; directoryOnly: boolean }
 function ignoreRules(base: string, text: string): IgnoreRule[] {
@@ -87,7 +115,7 @@ export interface BuildInputsRequest {
 export async function collectBuildInputs(request: BuildInputsRequest): Promise<BuildInputs> {
   const dir = path.resolve(request.dir), entry = path.resolve(request.entry);
   const rules: IgnoreRule[] = [];
-  for (const folder of request.ignoreFrom) rules.push(...ignoreRules(path.resolve(folder), await fs.readFile(path.join(folder, '.gitignore'), 'utf8').catch(() => '')));
+  for (const folder of request.ignoreFrom) rules.push(...ignoreRules(path.resolve(folder), await fs.readFile(path.join(folder, '.gitignore'), 'utf8').catch(lasting(''))));
   const found: Array<[string, string]> = [];
   const walk = async (folder: string): Promise<void> => {
     for (const item of await fs.readdir(folder, { withFileTypes: true }).catch((error: NodeJS.ErrnoException) => { if (error.code === 'ENOENT') return []; throw error; })) {
@@ -105,11 +133,11 @@ export async function collectBuildInputs(request: BuildInputsRequest): Promise<B
   };
   await walk(dir);
   found.sort((a, b) => a[0] < b[0] ? -1 : 1);
-  const hashes = await Promise.all(found.map(async ([rel, file]) => [rel, await hashFile(file).catch(() => 'unreadable')] as const));
+  const hashes = await mapLimited(found, READ_LIMIT, async ([rel, file]) => [rel, await hashFile(file).catch(lasting('unreadable'))] as const);
   const manifest: Record<string, string> = {};
   for (const key of Object.keys(request.manifest).sort()) if (!LAUNCH_ONLY_FIELDS.includes(key)) manifest[key] = sha(stable(request.manifest[key]));
   const packageHash = createHash('sha256');
-  for (const file of request.packageFiles) packageHash.update(path.basename(file)).update('\0').update(await fs.readFile(file).catch(() => '')).update('\0');
+  for (const file of request.packageFiles) packageHash.update(path.basename(file)).update('\0').update(await fs.readFile(file).catch(lasting(''))).update('\0');
   const packages = packageHash.digest('hex');
   const filesHash = createHash('sha256');
   for (const [rel, hash] of hashes) filesHash.update(rel).update('\0').update(hash).update('\0');
@@ -135,17 +163,17 @@ export function describeInputChange(was: BuildInputs, now: BuildInputs): string 
 
 /** A hash of the folders an app's package.json takes with `file:` (its runtime and component library copies), which pnpm copies at install time. */
 export async function localDependencyFingerprint(dir: string): Promise<string> {
-  const pkg: Record<string, Record<string, unknown> | undefined> = await fs.readFile(path.join(dir, 'package.json'), 'utf8').then(text => JSON.parse(text), () => ({}));
+  const pkg: Record<string, Record<string, unknown> | undefined> = await fs.readFile(path.join(dir, 'package.json'), 'utf8').then(text => JSON.parse(text), lasting({}));
   const folders = new Set<string>();
   for (const group of ['dependencies', 'devDependencies', 'optionalDependencies'] as const)
     for (const locator of Object.values(pkg[group] ?? {})) if (typeof locator === 'string' && locator.startsWith('file:')) folders.add(path.resolve(dir, locator.slice(5)));
   const hash = createHash('sha256');
   const walk = async (folder: string): Promise<void> => {
-    for (const item of (await fs.readdir(folder, { withFileTypes: true }).catch(() => [])).sort((a, b) => a.name < b.name ? -1 : 1)) {
+    for (const item of (await fs.readdir(folder, { withFileTypes: true }).catch(lasting([]))).sort((a, b) => a.name < b.name ? -1 : 1)) {
       const file = path.join(folder, item.name);
       if (item.isSymbolicLink() || item.name === 'node_modules') continue;
       if (item.isDirectory()) await walk(file);
-      else if (item.isFile()) hash.update(file).update('\0').update(await hashFile(file).catch(() => 'unreadable')).update('\0');
+      else if (item.isFile()) hash.update(file).update('\0').update(await hashFile(file).catch(lasting('unreadable'))).update('\0');
     }
   };
   for (const folder of [...folders].sort()) await walk(folder);
