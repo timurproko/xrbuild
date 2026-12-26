@@ -123,7 +123,7 @@ test('Settings > Agents keeps several named keys for one provider, refuses a rep
     await wait(`!document.querySelector('dialog[open]')`);
 
     await addKey('showroom_ai', 'sk-good-2222');
-    await wait(`/Another saved key is named “showroom_ai”/.test(document.querySelector('dialog[open]').textContent)`);
+    await wait(`/Another saved key is named “SHOWROOM_AI”/.test(document.querySelector('dialog[open]').textContent)`);
     assert.equal(await evaluate(`${save}.disabled`), true, 'a repeated name, in any case, cannot be saved');
     await type('[name="agents-key-name"]', 'LOBBY_AI');
     assert.equal(await evaluate(`${save}.disabled`), false);

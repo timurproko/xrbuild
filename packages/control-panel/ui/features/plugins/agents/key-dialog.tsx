@@ -30,10 +30,11 @@ export function KeyDialog({ provider, catalog, replacing, takenNames, submit, on
     return () => { if (element.open) element.close(); };
   }, []);
   const prefix = catalog?.keyPrefix, mismatch = !!prefix && !!key.trim() && !key.trim().startsWith(prefix);
-  const taken = !replace && takenNames.some(other => other.toLowerCase() === name.trim().toLowerCase());
+  const typedName = name.trim().toLowerCase();
+  const taken = !replace && typedName ? takenNames.find(other => other.toLowerCase() === typedName) : undefined;
   async function save() {
     const typed = key.trim();
-    if (!typed || (!replace && (!name.trim() || taken)) || busyRef.current) return;
+    if (!typed || (!replace && (!name.trim() || taken !== undefined)) || busyRef.current) return;
     busyRef.current = true; setBusy(true); setError('');
     const pending = submit(typed, replace ? undefined : name.trim());
     setKey('');
@@ -53,8 +54,8 @@ export function KeyDialog({ provider, catalog, replacing, takenNames, submit, on
       <Dialog title={replace ? `Replace “${replacing}”` : `Add ${provider.label} key`} titleId="agents-key-title" close={{ attributes: { 'data-agents-close': '' } }}
         form={{ onSubmit: event => { event.preventDefault(); void save(); } }}>
         {catalog?.keyUrl ? <p className="muted">Create a key at <a href={catalog.keyUrl} target="_blank" rel="noopener noreferrer">{catalog.keyUrl}</a>, then paste it here.</p> : null}
-        {!replace ? <Field label="Key name" error={taken ? `Another saved key is named “${name.trim()}”.` : null}>
-          <Input name="agents-key-name" value={name} onChange={event => setName(event.target.value)} disabled={busy} maxLength={100} required autoFocus aria-invalid={taken || undefined} />
+        {!replace ? <Field label="Key name" error={taken !== undefined ? `Another saved key is named “${taken}”.` : null}>
+          <Input name="agents-key-name" value={name} onChange={event => setName(event.target.value)} disabled={busy} maxLength={100} required autoFocus aria-invalid={taken !== undefined || undefined} />
         </Field> : null}
         <Field as="div" label={<label htmlFor="agents-api-key">API key</label>}>
           <span className="agents-key-input">
@@ -67,7 +68,7 @@ export function KeyDialog({ provider, catalog, replacing, takenNames, submit, on
         </Field>
         <div className="row ask-buttons"><span className="spacer" />
           <Button data-agents-close="" disabled={busy}>Cancel</Button>
-          <Button type="submit" variant="primary" loading={busy} disabled={!key.trim() || (!replace && (!name.trim() || taken))}>{busy ? 'Testing…' : 'Save'}</Button>
+          <Button type="submit" variant="primary" loading={busy} disabled={!key.trim() || (!replace && (!name.trim() || taken !== undefined))}>{busy ? 'Testing…' : 'Save'}</Button>
         </div>
       </Dialog>
     </dialog>, document.body);
