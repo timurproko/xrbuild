@@ -95,6 +95,31 @@ test('the device route answers the Run tab with the Quest or the reason', async 
 // The captain's Quest, connected in Meta Quest Developer Hub, read only "No Quest connected" on the Run tab while the reason
 // (no adb installed by Headset setup) sat in a hover tooltip, and they asked for a prerequisite install so a person on a
 // fresh PC sees that adb is needed and gets it working (Dec 25).
+test('Headset Run offers explicit runtime setup and installs only on the confirmed headset without replacement', async t => {
+  const { f, adb, panel } = await headsetFixture(t);
+  const pack = panel.packagers.found.find((item: any) => item.packager.name === 'headset').packager;
+  pack.deviceRuntime = { label: 'Immersive headset runtime', detail: 'Installs on the connected headset', version: '1.0.0',
+    packageId: 'com.example.immersive', activity: 'com.example.immersive.MainActivity', launchOptions: {},
+    async withInstaller({ install }: { install(file: string): Promise<void> }) { await install('runtime.apk'); } };
+  const offered = (await f.request('GET', '/api/headset/device?connection=cable')).json;
+  assert.equal(offered.quest?.name, 'Meta Quest 3');
+  assert.equal(offered.setup.label, 'Immersive headset runtime');
+  const body = { connection: 'cable', receipt: offered.setup.deviceRuntime };
+  assert.equal((await f.request('POST', '/api/headset/runtime', body)).status, 409);
+  adb.runtimeVersion = '0.9.0';
+  assert.equal((await f.request('POST', '/api/headset/runtime', { ...body, confirmed: true })).status, 409);
+  assert.equal(adb.runtimeVersion, '0.9.0');
+  adb.runtimeVersion = null;
+  assert.equal((await f.request('POST', '/api/headset/runtime', { ...body, receipt: '0'.repeat(64), confirmed: true })).status, 409);
+  assert.ok(!adb.calls.some(call => call[2] === 'install'));
+  const accepted = await f.request('POST', '/api/headset/runtime', { ...body, confirmed: true });
+  assert.equal(accepted.status, 202, JSON.stringify(accepted.json));
+  const result = await panel.jobs.wait(panel.jobs.get(accepted.json.id));
+  assert.equal(result.state, 'done', result.error);
+  assert.deepEqual(adb.calls.filter(call => call[2] === 'install'), [['-s', '2G0YC1ZF8K03EY', 'install', '-R', 'runtime.apk']]);
+  assert.equal((await f.request('GET', '/api/headset/device?connection=cable')).json.setup, undefined);
+});
+
 test('with no adb installed the device route offers Headset setup\'s platform-tools step, and installing it after its license finds the Quest', async t => {
   const { f, panel } = await headsetFixture(t);
   const tools = withoutAdb(panel);

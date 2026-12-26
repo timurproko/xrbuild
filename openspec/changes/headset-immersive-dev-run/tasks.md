@@ -1,7 +1,7 @@
 ## 1. Immersive runtime setup
 
-- [ ] 1.1 Resolve and verify the supported release in the Headset integration and expose its separate, explicit one-time prerequisite using existing setup components.
-- [ ] 1.2 Cover status, install admission, exact integrity checking and preservation of foreign installs; document one-time setup and unchanged production packaging.
+- [x] 1.1 Resolve and verify the supported release in the Headset integration and expose its separate, explicit one-time prerequisite using existing setup components.
+- [x] 1.2 Cover status, install admission, exact integrity checking and preservation of foreign installs; document one-time setup and unchanged production packaging.
 
 ## 2. Immersive Headset Run
 

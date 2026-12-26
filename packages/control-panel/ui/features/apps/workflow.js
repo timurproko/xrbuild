@@ -18,7 +18,7 @@ import { FOLLOW_RENDERING, appSettingRun, clearAppSettingError, currentNumberVal
 import { action, activity, api, ask, busyFields, confirmable, ensureRunSettings, renderSettingsStatus, report, buildSettings, settingsWriter, shownSettings, statusBar, withRunReceipt } from './api.js';
 import { closeMenu, placeMenu, publishedVersions, versionInputProblem, wireVersionField } from './menus.js';
 import { finishPackageSetup, finishedSetups, rebuildHost, renderProgressDialog, showProgressDialog } from './header.js';
-import { headsetStatus, markHeadsetToolsInstalling, refreshHeadsetStatus } from './headset-link.ts';
+import { headsetConnection, headsetStatus, markHeadsetToolsInstalling, refreshHeadsetStatus } from './headset-link.ts';
 import { installPackageStep, openPackagerSettings } from '../plugins/plugin-manager.js';
 import { syncRunDock } from './run-dock.js';
 import { maintenanceRunning } from './live-events.js';
@@ -177,15 +177,17 @@ workflowActions = {
     showProgressDialog('setup', job);
     if (['done', 'failed'].includes(job.state) || finishedSetups.has(job.id)) void finishPackageSetup(state.jobs.get(job.id) ?? job);
   }),
-  // The Run tab's Install for a missing adb: the license first, then Headset setup's platform-tools step in the shared
-  // progress dialog, as the Build tab's checklist installs it. The Quest shows on the next read once the job is done.
   installHeadsetTools: action(async () => {
-    const setup = headsetStatus()?.setup;
+    const setup = headsetStatus()?.setup, connection = headsetConnection();
     if (!setup) return;
+    if (setup.deviceRuntime && !(await ask({ title: `Install ${setup.label}?`, message: `${setup.detail}.`, ok: 'Install on headset' }))) return;
     if (setup.termsUrl && !(await ask({ title: `Install ${setup.label}?`, message: `${setup.detail ? `${setup.detail}. ` : ''}Read and accept its license before installing.`, link: setup.termsUrl, ok: 'Accept and install' }))) return;
+    if (connection !== headsetConnection()) return;
     markHeadsetToolsInstalling(true);
     try {
-      const job = await api('POST', '/api/headset/tools', { acceptTerms: !!setup.termsUrl });
+      const job = setup.deviceRuntime
+        ? await api('POST', '/api/headset/runtime', { connection, receipt: setup.deviceRuntime, confirmed: true })
+        : await api('POST', '/api/headset/tools', { acceptTerms: !!setup.termsUrl });
       showProgressDialog('setup', job);
       // A quick install can finish before the dialog holds its id; its done event then closed nothing, so this closes it.
       if (['done', 'failed'].includes(job.state) || finishedSetups.has(job.id)) void finishPackageSetup(state.jobs.get(job.id) ?? job);

@@ -3491,7 +3491,7 @@ ${target.identity.slug}`;
   headsetStatus(connection: HeadsetConnection): Promise<HeadsetStatus> {
     const read = this.headsetStatusRead;
     if (read && read.connection === connection && Date.now() - read.at < 1_000) return read.status;
-    const status = this.headsetAdb().then(link => link.status(connection)).then(async found => {
+    const status = this.headsetAdb().then(link => link.status(connection, packagerFor(this.packagers, 'headset')?.packager.deviceRuntime)).then(async found => {
       if (found.tools) return found;
       const step = await this.headsetToolsStep().catch(() => undefined);
       if (step?.state !== 'missing' || !step.installable) return found;
@@ -3508,6 +3508,23 @@ ${target.identity.slug}`;
       const packager = packagerFor(this.packagers, 'headset')?.packager;
       const status = await packager?.setupStatus?.();
       return validSetupStatus(status) ? status.steps?.find(step => step.id === HEADSET_TOOLS_STEP) : undefined;
+    });
+  }
+
+  async headsetRuntimeSetup(connection: HeadsetConnection, receipt: string, confirmed: boolean) {
+    if (!confirmed) throw new HttpError(409, 'Confirm the runtime download and headset installation first');
+    return this.withPluginServices(async () => {
+      const runtime = packagerFor(this.packagers, 'headset')?.packager.deviceRuntime;
+      if (!runtime) throw new HttpError(409, 'Headset setup does not provide an immersive development runtime');
+      const link = await this.headsetAdb(), status = await link.status(connection, runtime);
+      if (!status.setup?.deviceRuntime || status.setup.deviceRuntime !== receipt) throw new HttpError(409, 'The headset chosen for setup is no longer ready to install');
+      if (this.runner.busy || this.jobs.active().some(job => job.kind === 'packager-setup')) throw new HttpError(409, 'Stop the running app or wait for setup to finish');
+      return jobSummary(this.startJob('packager-setup', null, `install ${runtime.label}`, async ctx => {
+        try { await link.installRuntime(receipt, runtime, ctx.line, ctx.signal); }
+        catch (error) { throwIfJobCancelled(ctx); throw error; }
+        finally { this.headsetStatusRead = null; }
+        return { platform: 'headset', step: 'device-runtime' };
+      }));
     });
   }
 

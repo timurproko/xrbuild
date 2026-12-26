@@ -6,6 +6,7 @@ import {createRequire} from 'node:module';
 import {pathToFileURL} from 'node:url';
 import {ANDROID_SDK,GRADLE,JDK,LIBRARY,PLATFORM_TOOLS,installAndroidSdk,installGradle,installJdk,installLibrary,installPlatformTools,installedAndroidSdk,installedGradle,installedJdk,installedPlatformTools} from '../src/install.mjs';
 import {createPackager} from '../src/packager.mjs';
+import {headsetDevRuntime} from '../src/dev-runtime.mjs';
 if(!process.env.XRB_PLUGIN_API)throw new Error('Tests require XRB_PLUGIN_API');
 const {temporaryDirectory}=await import(pathToFileURL(createRequire(process.env.XRB_PLUGIN_API).resolve('@xr-build/plugin-api/testing-temp')).href);
 
@@ -26,6 +27,15 @@ test('a download that does not match the pinned SHA-256 installs nothing',async 
  await assert.rejects(installJdk(f.context,{log:l=>lines.push(l),fetchImpl:async()=>body(Buffer.from('not the jdk')),extract:fakeExtract}),/does not match the pinned SHA-256/);
  assert.equal(await installedJdk(f.context),null);
  assert.deepEqual((await fs.readdir(path.join(f.config,'tools'))),[],'no partial download or unpacked folder is left behind');
+});
+
+test('Headset Run setup refuses a truncated release before handing it to the device installer', async t => {
+ const f=await fixture(t), before=await fs.readdir(f.config);
+ const runtime=headsetDevRuntime(f.context,async()=>body(Buffer.from('PK\x03\x04')));
+ let installs=0;
+ await assert.rejects(runtime.withInstaller({log(){},async install(){installs++;}}),/does not match the pinned release size/);
+ assert.equal(installs,0);
+ assert.deepEqual(await fs.readdir(f.config),before);
 });
 
 test('the checklist offers the JDK with its license and reports it ready once installed',async t=>{

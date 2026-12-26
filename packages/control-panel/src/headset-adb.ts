@@ -3,6 +3,7 @@
 // installed (its platform-tools step, else its Android SDK's platform-tools); no adb found on PATH or installed with another
 // tool is ever used.
 import { execFile, spawn, type ChildProcess } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 
@@ -24,8 +25,17 @@ export interface Quest { serial: string; name: string; transport: 'usb' | 'wifi'
  * the open; a Quest that is simply not plugged in is not one.
  */
 export interface HeadsetStatus { tools: boolean; quest: { name: string; transport: 'usb' | 'wifi' } | null; reason: string | null; problem: boolean; setup?: HeadsetToolsSetup }
-/** Headset setup's platform-tools step, offered on the Run tab while no adb is installed and the step can install here. */
-export interface HeadsetToolsSetup { label: string; detail?: string; termsUrl?: string }
+export interface HeadsetToolsSetup { label: string; detail?: string; termsUrl?: string; deviceRuntime?: string }
+
+export interface HeadsetRuntime {
+  label: string;
+  detail: string;
+  version: string;
+  packageId: string;
+  activity: string;
+  launchOptions: Readonly<Record<string, string | boolean>>;
+  withInstaller(options: { log(line: string): void; signal?: AbortSignal; install(apk: string): Promise<void> }): Promise<void>;
+}
 
 const WIFI_SERIAL = /^\d{1,3}(?:\.\d{1,3}){3}:\d+$/;
 // Codenames of the Quest line, for a headset whose model field is not in the usual `Quest_3` form.
@@ -43,6 +53,7 @@ export function parseDevices(output: string): AdbDevice[] {
   return devices;
 }
 const isQuest = (device: AdbDevice) => /^Quest/i.test(device.model) || QUEST_PRODUCTS.has(device.product);
+const deviceReceipt = (serial: string) => createHash('sha256').update(serial).digest('hex');
 /** `Quest_3` is shown as `Meta Quest 3`. */
 export const questName = (device: AdbDevice) => `Meta ${(/^Quest/i.test(device.model) ? device.model : 'Quest').replaceAll('_', ' ')}`;
 
@@ -110,7 +121,7 @@ export class HeadsetLink {
   }
 
   /** The one Quest the chosen connection can use, with the reason it cannot be used when there is none. */
-  async status(connection: HeadsetConnection): Promise<HeadsetStatus> {
+  async status(connection: HeadsetConnection, runtime?: HeadsetRuntime): Promise<HeadsetStatus> {
     if (!this.o.run) return { tools: false, quest: null, reason: NO_TOOLS, problem: true };
     let quests: AdbDevice[];
     try {
@@ -125,7 +136,17 @@ export class HeadsetLink {
     // Wi-Fi is switched on through the cable once, so a Quest on the cable is already good enough to run.
     const candidates = wanted.length || connection === 'cable' ? wanted : usable.filter(device => device.transport === 'usb');
     if (candidates.length > 1) return { tools: true, quest: null, reason: 'More than one Quest is connected; unplug the ones you do not want to run on', problem: true };
-    if (candidates.length === 1) return { tools: true, quest: { name: questName(candidates[0]), transport: candidates[0].transport }, reason: null, problem: false };
+    if (candidates.length === 1) {
+      const device = candidates[0], quest = { name: questName(device), transport: device.transport };
+      if (!runtime) return { tools: true, quest, reason: null, problem: false };
+      try {
+        const installed = await this.runtimeVersion(device.serial, runtime);
+        if (installed === null) return { tools: true, quest, reason: 'Install the immersive development runtime on this headset once', problem: true,
+          setup: { label: runtime.label, detail: runtime.detail, deviceRuntime: deviceReceipt(device.serial) } };
+        if (installed !== runtime.version) return { tools: true, quest, reason: `This headset has runtime ${installed}; local Run needs ${runtime.version} and will not replace another installation`, problem: true };
+        return { tools: true, quest, reason: null, problem: false };
+      } catch (error) { return { tools: true, quest, reason: (error as Error).message, problem: true }; }
+    }
     const blocked = quests.find(device => device.state !== 'device');
     if (blocked) return { tools: true, quest: null, reason: `Put the headset on and allow USB debugging (it shows ${blocked.state})`, problem: true };
     return { tools: true, quest: null, reason: connection === 'wifi' ? WIFI_FIRST : PLUG_IN, problem: false };
@@ -173,6 +194,40 @@ export class HeadsetLink {
   private async wifiAddress(serial: string): Promise<string | null> {
     const result = await this.run(['-s', serial, 'shell', 'ip', '-f', 'inet', 'addr', 'show', 'wlan0']);
     return /inet (\d{1,3}(?:\.\d{1,3}){3})\//.exec(result.stdout)?.[1] ?? null;
+  }
+
+  private runtimeComponent(runtime: HeadsetRuntime): string {
+    const name = /^[a-zA-Z0-9_]+(?:\.[a-zA-Z0-9_]+)+$/;
+    if (!name.test(runtime.packageId) || !name.test(runtime.activity)) throw new HeadsetError('Invalid headset runtime activity');
+    return `${runtime.packageId}/${runtime.activity}`;
+  }
+
+  async runtimeVersion(serial: string, runtime: HeadsetRuntime): Promise<string | null> {
+    this.runtimeComponent(runtime);
+    const result = await this.run(['-s', serial, 'shell', 'dumpsys', 'package', runtime.packageId]);
+    if (result.code !== 0 || result.stderr.trim()) throw new HeadsetError(`Could not check the immersive headset runtime: ${said(result)}`);
+    if (/^Unable to find package(?=[: \t])/m.test(result.stdout)) return null;
+    const version = /^\s*versionName=([^\s]+)\s*$/m.exec(result.stdout)?.[1];
+    if (!version) throw new HeadsetError('The headset did not report an immersive runtime version');
+    return version;
+  }
+
+  async installRuntime(receipt: string, runtime: HeadsetRuntime, log: (line: string) => void, signal?: AbortSignal): Promise<void> {
+    const device = (await this.devices()).find(item => item.state === 'device' && deviceReceipt(item.serial) === receipt);
+    if (!device) throw new HeadsetError('The headset chosen for setup is no longer connected');
+    const serial = device.serial;
+    if (await this.runtimeVersion(serial, runtime) !== null) throw new HeadsetError('The headset already has an immersive runtime; it was not replaced');
+    await runtime.withInstaller({ log, signal, install: async apk => {
+      signal?.throwIfAborted();
+      // Android replaces by default, even without -r. -R preserves an install that appeared during the download.
+      const result = await this.run(['-s', serial, 'install', '-R', apk], { timeoutMs: 180_000 });
+      if (result.code !== 0 || !/^Success\s*$/m.test(result.stdout)) throw new HeadsetError(`The immersive runtime was not installed: ${said(result)}`);
+    } });
+    if (await this.runtimeVersion(serial, runtime) !== runtime.version) throw new HeadsetError('The headset did not report the installed runtime version');
+    signal?.throwIfAborted();
+    const open = await this.run(['-s', serial, 'shell', 'am', 'start', '-a', 'android.intent.action.MAIN', '-n', this.runtimeComponent(runtime)]);
+    if (open.code !== 0 || /error|exception/i.test(open.stdout + open.stderr)) throw new HeadsetError('The runtime installed, but Android could not open its one-time setup');
+    log('Finish the runtime’s terms and privacy setup once on the headset before using Run.');
   }
 
   /** The process that stands for the running app: adb's log stream for the Quest, which ends when the Quest is unplugged. */

@@ -22,6 +22,8 @@ export class StandInAdb {
   wifiLink: string | null = null;
   readonly reversed = new Set<number>();
   browser: { url: string; xr: boolean } | null = null;
+  runtimeVersion: string | null = null;
+  runtimeInstallVersion = '1.0.0';
   readonly calls: string[][] = [];
 
   run: AdbRun = async args => { this.calls.push(args); return this.answer(args); };
@@ -49,6 +51,11 @@ export class StandInAdb {
       if (this.quest.listening && tail[0] === `${this.quest.wifiIp}:5555`) { this.wifiLink = tail[0]; return ok(`connected to ${tail[0]}\r\n`); }
       return fail(`cannot connect to ${tail[0]}: No connection could be made because the target machine actively refused it. (10061)\r\n`);
     }
+    if (verb === 'install') {
+      if (tail[0] !== '-R' || this.runtimeVersion) return fail('Failure [INSTALL_FAILED_ALREADY_EXISTS]');
+      this.runtimeVersion = this.runtimeInstallVersion;
+      return ok('Performing Streamed Install\r\nSuccess\r\n');
+    }
     if (verb === 'reverse') {
       const port = Number(/tcp:(\d+)/.exec(tail.join(' '))?.[1]);
       if (tail[0] === '--remove') this.reversed.delete(port); else this.reversed.add(port);
@@ -56,6 +63,9 @@ export class StandInAdb {
     }
     if (verb === 'shell') {
       const [program, ...flags] = tail;
+      if (program === 'dumpsys' && flags[0] === 'package') return ok(this.runtimeVersion
+        ? `Packages:\r\n  Package [${flags[1]}] (fd32ab):\r\n    versionCode=10000 minSdk=26 targetSdk=34\r\n    versionName=${this.runtimeVersion}\r\n`
+        : `Unable to find package: ${flags[1]}\r\n`);
       if (program === 'ip') return ok(`4: wlan0: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500\r\n    inet ${this.quest.wifiIp}/24 brd 192.168.1.255 scope global wlan0\r\n`);
       if (program === 'am' && flags[0] === 'broadcast') {
         const uri = flags[flags.indexOf('uri') + 1] ?? '';
