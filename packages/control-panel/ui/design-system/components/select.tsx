@@ -30,7 +30,7 @@ export interface SelectModel {
   labelledBy?: string;
   /** The design system's select variants: 28px control, stable width for the longest option, popup aligned to the right edge. */
   compact?: boolean;
-  /** Neutral pill matching the compact Toggle, for a choice beside actions rather than a form field. */
+  /** Pill matching the compact Toggle, accented while a valid choice is active. */
   pill?: boolean;
   fitOptions?: boolean;
   alignEnd?: boolean;

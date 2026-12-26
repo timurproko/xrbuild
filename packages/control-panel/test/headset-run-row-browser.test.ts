@@ -1,4 +1,4 @@
-// The Headset Run row keeps its Quest status badge and uses a neutral connection dropdown beside Dev server.
+// The Headset Run row keeps its Quest status badge and uses a connection dropdown beside Dev server.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { componentSettingsFixture } from './component-settings.fixture.ts';
@@ -16,7 +16,7 @@ const STATUS = `(() => { const badge = document.querySelector('[data-headset-sta
   text: badge.textContent, tone: ['neutral', 'ok'].filter(tone => badge.classList.contains('state') && badge.classList.contains(tone)).join(),
   hint: badge.getAttribute('data-ds-tooltip-title') }; })()`;
 
-test('Headset Run shows the connection as a neutral dropdown beside Dev server and keeps its Quest status badge', { skip: !process.env.XRB_TEST_BROWSER, timeout: 120000 }, async t => {
+test('Headset Run accents either connection choice and keeps its Quest status badge', { skip: !process.env.XRB_TEST_BROWSER, timeout: 120000 }, async t => {
   const f = await componentSettingsFixture(t), panel = f.server.panel as any;
   panel.packagers = { found: [packager('headset', 'Headset', true), packager('station', 'Station')].map(p => ({ dir: f.core, packager: p as any, ...(p.name === 'headset' ? { run: HEADSET_DECLARATION } : {}) })), problems: [] };
   panel.publishers = { found: [], problems: [] };
@@ -51,14 +51,18 @@ test('Headset Run shows the connection as a neutral dropdown beside Dev server a
     assert.deepEqual(await evaluate(geometry), { sameSizeAndType: true, sameLine: true, beforeDev: true, endsAtRowEnd: true, chevron: true });
     assert.deepEqual(await evaluate(`[${label}, ${trigger}.getAttribute('aria-haspopup'), ${trigger}.getAttribute('aria-label'),
       ${trigger}.parentElement.getAttribute('data-ds-tooltip-title')]`), ['Cable', 'listbox', 'Quest connection: Cable', 'How to reach the Quest']);
-    const cableAppearance = await evaluate(appearance);
+    const cableAppearance = await evaluate(appearance) as string[];
+    await evaluate(`document.querySelector('#act-dev').checked = true`);
+    assert.deepEqual(cableAppearance.slice(0, 3), await evaluate(`(() => { const s = getComputedStyle(document.querySelector('#act-dev').closest('label')); return [s.backgroundColor, s.color, s.borderColor]; })()`), 'Cable matches the checked Dev server pill');
+    assert.equal(await evaluate(`getComputedStyle(${trigger}, '::after').borderRightColor`), cableAppearance[1], 'Chevron uses the same accent as the label');
     const options = `[...document.querySelectorAll('.dropdown-list [role="option"]')].map(e => [e.textContent.trim(), e.getAttribute('aria-selected')])`;
     await evaluate(`${trigger}.click()`);
     assert.deepEqual(await evaluate(options), [['WiFi', 'false'], ['Cable', 'true']]);
     await evaluate(`document.querySelector('.dropdown-list [role="option"]').click()`);
     await until(`${STATUS}?.hint === 'Plug in the Quest with a USB cable once to turn on ADB over Wi-Fi'`, 'the status answers for Wi-Fi');
     assert.deepEqual(await evaluate(`[${label}, localStorage.getItem('xrb.headset.connection'), ${STATUS}.text]`), ['WiFi', 'wifi', 'Disconnected']);
-    assert.deepEqual(await evaluate(appearance), cableAppearance, 'neither connection is styled as an on/off state');
+    await evaluate(`${trigger}.blur()`);
+    await until(`JSON.stringify(${appearance}) === ${JSON.stringify(JSON.stringify(cableAppearance))}`, 'WiFi and Cable are equally accented at rest');
 
     // It uses the shared Select keyboard navigation and returns focus to the unchanged trigger.
     const press = async (key: string) => {

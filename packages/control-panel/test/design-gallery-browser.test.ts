@@ -458,6 +458,22 @@ test('Field titles stay aligned with their controls with a hint or an error, and
     assert.deepEqual(await evaluate(`[...document.querySelectorAll('.dropdown-list [role=option]')].map(o=>o.textContent.trim())`),['One','Two','Three']);
     await evaluate(`[...document.querySelectorAll('.dropdown-list [role=option]')].find(o=>o.textContent.trim()==='Three').click()`);
     assert.equal(await evaluate(`document.querySelector('[name="sample-select"]').value`),'three');
+    const pill = (name:string) => `document.querySelector('[name="sample-pill${name}"]').closest('.dropdown').querySelector('.dropdown-btn')`;
+    const look = (name:string) => evaluate(`(() => { const button = ${pill(name)}, css = getComputedStyle(button); return [button.hasAttribute('data-has-choice'), css.backgroundColor, css.color, getComputedStyle(button, '::after').borderRightColor]; })()`) as Promise<[boolean, string, string, string]>;
+    const [active, accentFill, accentText, accentChevron] = await look('');
+    assert.equal(active, true);
+    assert.equal(accentChevron, accentText);
+    for (const suffix of ['-unset', '-disabled', '-loading']) {
+      const [hasChoice, fill, text, chevron] = await look(suffix);
+      assert.equal(hasChoice, false, suffix);
+      assert.notEqual(fill, accentFill, suffix);
+      assert.notEqual(text, accentText, suffix);
+      assert.notEqual(chevron, accentChevron, suffix);
+    }
+    await evaluate(`${pill('-unset')}.click()`);
+    await evaluate(`document.querySelector('.dropdown-list [role=option]').click()`);
+    const [chosen, , chosenText, chosenChevron] = await look('-unset');
+    assert.deepEqual([chosen, chosenText, chosenChevron], [true, accentText, accentChevron], 'the pill accents as soon as a choice is made');
     await navigate(`${f.url}design?page=number`,frameReady);
     assert.equal(await evaluate(`(()=>{const input=document.querySelector('[name="sample-number"]');input.closest('.ds-number-control').querySelector('[data-number-step=up]').click();return input.value;})()`),'5');
   });

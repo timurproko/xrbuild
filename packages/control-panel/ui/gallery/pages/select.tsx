@@ -4,12 +4,15 @@ import { definePage } from '../library.ts';
 const pick = (name: string, value: string, options: string[], extra: object = {}) => ({ name, value, options, labels: Object.fromEntries(options.map(option => [option, option[0]!.toUpperCase() + option.slice(1)])), ...extra });
 
 export default definePage({
-  description: 'A dropdown list with a label, status marks and compact sizes, or a neutral pill beside actions.',
+  description: 'A dropdown list with a label, status marks and compact sizes, or a pill beside actions. A usable choice accents the pill.',
   usedIn: 'Every settings form, Debug, Headset Run connection',
   variants: [
     { label: 'Default', node: <SelectField label="Dropdown" hint="A dropdown with its label and a hint." {...pick('sample-select', 'two', ['one', 'two', 'three'])} /> },
     { label: 'Compact', node: <SelectField label="Compact" {...pick('sample-compact', 'one', ['one', 'two'], { compact: true })} /> },
     { label: 'Pill', node: <Select pill fitOptions name="sample-pill" value="cable" options={['wifi', 'cable']} labels={{ wifi: 'WiFi', cable: 'Cable' }} title="How to reach the Quest" /> },
+    { label: 'Pill without a choice', node: <Select pill name="sample-pill-unset" value="" options={['cable', 'wifi']} placeholder="Connection" /> },
+    { label: 'Disabled pill', node: <Select pill disabled name="sample-pill-disabled" value="cable" options={['cable']} /> },
+    { label: 'Loading pill', node: <Select pill name="sample-pill-loading" value="cable" options={['cable']} busyLabel="Checking…" /> },
     { label: 'Fit options', node: <SelectField label="Fit options" {...pick('sample-fit', 'one', ['one', 'a much longer option'], { fitOptions: true })} /> },
     { label: 'Align end', node: <SelectField label="Align end" {...pick('sample-end', 'one', ['one', 'two'], { compact: true, alignEnd: true })} /> },
     { label: 'Multiple', node: <SelectField label="Multiple" {...pick('sample-multi', ['one', 'three'] as unknown as string, ['one', 'two', 'three'], { multiple: true })} /> },

@@ -546,14 +546,15 @@ button[data-loading]::before { content: ""; box-sizing: border-box; width: 12px;
    keeps it visible on the pill's field fill. */
 .ds-toggle-pill input { width: 13px; height: 13px; border-radius: var(--ds-radius-sm); }
 .ds-toggle-pill input[type="checkbox"]:not(:checked) { border-color: transparent; background: var(--ds-surface-raised); }
-.ds-toggle-pill:has(input:checked) { background: var(--ds-interactive-subtle); border-color: transparent; color: var(--ds-interactive); }
+.ds-toggle-pill:has(input:checked), .ds-select-pill > .dropdown-btn[data-has-choice]:not(:disabled) { background: var(--ds-interactive-subtle); border-color: transparent; color: var(--ds-interactive); }
 .ds-toggle-pill:hover:not(:has(input:disabled)) { border-color: var(--ds-hover-line); }
 /* A pill whose choice is saving spins in place of its box and takes no press until it is saved. */
 .ds-toggle-pill[aria-busy="true"] { position: relative; pointer-events: none; }
 .ds-toggle-pill[aria-busy="true"] input { visibility: hidden; }
 .ds-toggle-pill[aria-busy="true"]::before { content: ""; position: absolute; left: 7px; top: 0; bottom: 0; margin: auto 0; box-sizing: border-box; width: 13px; height: 13px; border: 2px solid color-mix(in srgb, var(--ds-text-secondary) 45%, transparent); border-top-color: var(--ds-interactive); border-radius: var(--ds-radius-round); animation: ds-spin var(--ds-duration-spin) linear infinite; }
 /* A checked pill answers hover as a chosen platform segment and the selected app do. */
-.ds-toggle-pill:has(input:checked):hover:not(:has(input:disabled)) { background: color-mix(in srgb, var(--ds-interactive) 12%, var(--ds-surface-subtle)); border-color: var(--ds-hover-line); }
+.ds-toggle-pill:has(input:checked):hover:not(:has(input:disabled)),
+.ds-select-pill > .dropdown-btn[data-has-choice]:not(:disabled):is(:hover, :focus-visible, [aria-expanded="true"]) { background: color-mix(in srgb, var(--ds-interactive) 12%, var(--ds-surface-subtle)); border-color: var(--ds-hover-line); }
 .ds-toggle-pill:has(input:disabled) { color: var(--ds-text-secondary); background: var(--ds-surface-subtle); border-color: var(--ds-border-default); opacity: var(--ds-opacity-disabled); cursor: default; }
 input.ds-range { --range-fill-color: color-mix(in srgb, var(--ds-interactive) 35%, var(--ds-surface-subtle)); min-width: 0; width: 100%; height: 16px; margin: 0; padding: 0; appearance: none; border: 0; background: transparent; }
 input.ds-range:hover { border-color: transparent; }
@@ -743,7 +744,10 @@ input.ds-color-hex { flex: 1; min-width: 0; font-family: var(--font-mono); text-
 .ds-select-compact > .dropdown-btn::after { right: var(--ds-space-10); }
 .ds-select-pill { width: max-content; max-width: 100%; align-self: center; }
 .ds-select-pill > .dropdown-btn { padding-inline-end: calc(var(--ds-space-10) + var(--ds-space-8) + var(--ds-space-6)); }
-.ds-select-pill > .dropdown-btn::after { right: var(--ds-space-10); }
+.ds-select-pill > .dropdown-btn:disabled { -webkit-text-fill-color: currentColor; }
+.ds-select-pill > .dropdown-btn::after { right: var(--ds-space-10); border-color: currentColor; }
+.ds-select-pill > .dropdown-btn:not(:disabled):is(:hover, [aria-expanded="true"])::after { border-color: currentColor; }
+.ds-select-pill > .dropdown-btn[data-has-choice]:not(:disabled):is(:focus-visible, [aria-expanded="true"]) { border-color: var(--ds-interactive); }
 .ds-select-fit-options { width: max-content; max-width: 100%; }
 .ds-select-fit-options > .dropdown-btn { display: grid; align-items: center; grid-template-areas: "value"; grid-template-columns: minmax(0, 1fr); }
 .ds-select-fit-options > .dropdown-btn > :is(.ds-option-label, .ds-select-sizer) { grid-area: value; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
