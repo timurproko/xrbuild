@@ -116,7 +116,10 @@ export function publishWorkflow(p, { remount = false, animateFrom = null } = {})
 /** The state behind the card changed (a job, a check, a field error): drawn again, its fields left as they are. */
 export function refreshWorkflow() {
   const p = selected();
-  if (!p?.manifest || !workflowHost?.isConnected || !workflowStore.getSnapshot().model) return;
+  if (!p?.manifest) return;
+  // A job that starts or ends changes whether the card waits for a rebuild: the notice follows, as nothing else wakes it.
+  syncRebuildToast(p, waitsForRebuild(p, projectSurface(p)));
+  if (!workflowHost?.isConnected || !workflowStore.getSnapshot().model) return;
   publishWorkflow(p);
   lockSavedSettingsWhileRunning(p);
 }

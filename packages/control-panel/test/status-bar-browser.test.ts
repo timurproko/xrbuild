@@ -193,15 +193,27 @@ test('a background rebuild shows no Rebuilding label and blocks no action, while
       jobs({id:3,kind:'host-rebuild',state:'running',background:true});
       Object.assign(state.workflowCtx,{p,surface:'build'});state.packageSetup.set(setupKey(p),{state:'checking'});
       const seen=[],real=window.fetch;
-      window.fetch=(url,init)=>{seen.push((init?.method??'GET')+' '+String(url));return Promise.resolve(new Response('{}',{status:409,headers:{'content-type':'application/json'}}));};
+      window.fetch=(url,init)=>{seen.push((init?.method??'GET')+' '+String(url));return Promise.resolve(new Response(JSON.stringify({receipt:'r',settings:{},id:9}),{status:200,headers:{'content-type':'application/json'}}));};
       const pressed=workflowActions.build();
       await new Promise(r=>setTimeout(r,1500));
       window.fetch=real;
-      return JSON.stringify({background,person,seen,pressed:!!pressed});
+      // A notice already on screen when a background rebuild starts goes away with the job event's redraw.
+      const {syncRebuildToast,refreshWorkflow}=await import('/features/apps/workflow/card.js'),{statusBar}=await import('/features/apps/api.js');
+      const sample=state.projects[0];sample.componentsNeedRebuild=true;state.selected=sample.id;jobs(null);
+      const shows=statusBar.shows;statusBar.shows=()=>true;
+      syncRebuildToast(sample,true);
+      const opened=!!document.querySelector('[data-toast-id="components-rebuild"]');
+      jobs({id:4,kind:'host-rebuild',state:'running',background:true});refreshWorkflow();
+      await new Promise(r=>setTimeout(r,300));
+      const stays=!!document.querySelector('[data-toast-id="components-rebuild"]');
+      statusBar.shows=shows;
+      return JSON.stringify({background,person,seen,pressed:!!pressed,opened,stays});
     })()`));
     assert.equal(felt.background,false,'no Rebuild needed notice for a background service reload');
     assert.equal(felt.person,true,'a person\'s rebuild still asks for it');
-    assert.ok(felt.seen.some((line:string)=>line.includes('/portable-run/build')),'Build went on to its requests within 1.5 s with the setup check pending (the check itself is passive and waits for services): '+JSON.stringify(felt.seen))
+    assert.equal(felt.opened,true,'the notice was on screen before the background job');
+    assert.equal(felt.stays,false,'the background job\'s redraw closes it')
+    assert.ok(felt.seen.some((line:string)=>/^POST \S*\/projects\/pressed\/package$/.test(line)),'Build sent the request that makes background work give way within 1.5 s, with the setup check pending: '+JSON.stringify(felt.seen))
   });
 });
 
