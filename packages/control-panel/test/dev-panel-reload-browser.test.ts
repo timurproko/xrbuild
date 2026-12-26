@@ -142,6 +142,57 @@ globalThis.__panelAssetVersion='dialog-new';
   });
 });
 
+const stylesheetLinks = `[...document.querySelectorAll('link[rel="stylesheet"]')].map(link=>link.href).join(' ')`;
+
+// XR2-747: an Update's pull renames classes in the stylesheets and the scripts at once. Swapped alone while Update's progress
+// dialog held the scripts back, the new stylesheet left the old markup without its layout until the dialog closed.
+test('a stylesheet saved with a script waits with it for an open dialog, so the page keeps its styles', browser, async t => {
+  const { panel, ui } = await developmentPanel(t, 'dev-reload-css-js');
+  await withBrowser(async ({ navigate, evaluate }) => {
+    await navigate(new URL('/design', panel.url).href, `!!globalThis.xrbPanelReload && !!document.xrbConsole?.events && !!document.querySelector('link[href="/design-system/design-system.css"]')?.sheet`);
+    await until(evaluate, `document.xrbConsole.events.readyState === 1`);
+    const before = await evaluate(stylesheetLinks);
+    await evaluate(`window.__samePage=true;const dialog=document.createElement('dialog');dialog.id='fixture-dialog';document.body.append(dialog);dialog.showModal()`);
+    await fs.appendFile(path.join(ui, 'gallery/gallery.tsx'), `
+globalThis.__panelAssetVersion='styles-new';
+`);
+    await fs.appendFile(path.join(ui, 'design-system/design-system.css'), '\nbody{outline:7px solid rgb(21, 22, 23)}\n');
+    await sleep(900);
+    assert.equal(await evaluate(`window.__samePage === true && document.querySelector('#fixture-dialog').open`), true, 'the dialog is not interrupted');
+    assert.equal(await evaluate(stylesheetLinks), before, 'no stylesheet was swapped under the old page');
+    assert.notEqual(await evaluate(`getComputedStyle(document.body).outlineColor`), 'rgb(21, 22, 23)', 'the old page keeps the styles it was drawn with');
+    // The pull's next step brings a stylesheet alone while the page still waits.
+    await fs.appendFile(path.join(ui, 'design-system/design-system.css'), '\nbody{outline:7px solid rgb(24, 25, 26)}\n');
+    await sleep(900);
+    assert.equal(await evaluate(`window.__samePage === true && document.querySelector('#fixture-dialog').open`), true, 'the dialog is still not interrupted');
+    assert.equal(await evaluate(stylesheetLinks), before, 'a stylesheet saved alone while the page waits is not swapped either');
+    await evaluate(`document.querySelector('#fixture-dialog').close()`);
+    await until(evaluate, `window.__samePage !== true && window.__panelAssetVersion === 'styles-new' && !!document.body && getComputedStyle(document.body).outlineColor === 'rgb(24, 25, 26)'`, 350);
+  });
+});
+
+// XR2-747: an Update replaces the panel's files over several steps, and a step can bring a stylesheet alone.
+test('a stylesheet saved while an Update runs waits for the Update to end', browser, async t => {
+  const { panel, ui } = await developmentPanel(t, 'dev-reload-css-update');
+  await withBrowser(async ({ navigate, evaluate }) => {
+    await navigate(new URL('/design', panel.url).href, `!!globalThis.xrbPanelReload && !!document.xrbConsole?.events && !!document.querySelector('link[href="/design-system/design-system.css"]')?.sheet`);
+    await until(evaluate, `document.xrbConsole.events.readyState === 1`);
+    let finish!: () => void;
+    const pulled = new Promise<void>(resolve => { finish = resolve; });
+    (panel.panel as unknown as { startJob(kind: string, id: null, title: string, run: () => Promise<void>): unknown })
+      .startJob('update', null, 'update', () => pulled);
+    await until(evaluate, `[...document.xrbConsole.jobs.values()].some(job => job.kind === 'update' && job.state === 'running')`);
+    const before = await evaluate(stylesheetLinks);
+    await evaluate('window.__samePage = true');
+    await fs.appendFile(path.join(ui, 'design-system/design-system.css'), '\nbody{outline:7px solid rgb(31, 32, 33)}\n');
+    await sleep(900);
+    assert.equal(await evaluate('window.__samePage === true'), true, 'the page is not swapped while Update runs');
+    assert.equal(await evaluate(stylesheetLinks), before, 'no stylesheet was swapped while Update runs');
+    finish();
+    await until(evaluate, `window.__samePage !== true && !!document.body && getComputedStyle(document.body).outlineColor === 'rgb(31, 32, 33)'`, 350);
+  });
+});
+
 test('a changed server source offers manual Restart only under More', browser, async t => {
   const { panel, ui } = await developmentPanel(t, 'dev-reload-server');
   panel.panel.freshnessMaxAgeMs = 0;

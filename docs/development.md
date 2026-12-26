@@ -856,9 +856,11 @@ dotfiles, editor temporary names (`*___jb_tmp___`, `*.swp`, `*~`) and files no p
 fixtures) are ignored, so an editor's safe write of a stylesheet still swaps it in place.
 A saved stylesheet is swapped in place once the new copy has loaded: no page reload, open dialogs and form input stay;
 if the new copy fails to load, the page keeps the old one and marks **Restart** in the existing bottom-left status
-bar. A stylesheet not loaded by the current page also marks Restart. Page, script and data changes instead swap the
-page automatically after dialogs, menus, job starts and pointer drags finish, through the same document handoff as
-Restart: on Apps, Plugins and Settings the new page loads out of sight and replaces the old one once ready, with no
+bar. A stylesheet not loaded by the current page also marks Restart. A stylesheet saved together with page files, while
+a page swap waits, or while an Update runs is not swapped on its own: it comes in with the page swap, so the old page
+never meets class names its markup does not use, as after a pull that renames classes. Page, script and data changes
+swap the page automatically after dialogs, menus, job starts, pointer drags and a running Update finish, through the
+same document handoff as Restart: on Apps, Plugins and Settings the new page loads out of sight and replaces the old one once ready, with no
 label, and a further change while it loads starts that load again. Elsewhere, or where the browser cannot load it out of
 sight, the status bar shows **Reloading** and the outgoing frame is held until the replacement is ready. Either way
 the saved view is restored, including typed text and scroll. The server continues running; each open tab swaps independently.
