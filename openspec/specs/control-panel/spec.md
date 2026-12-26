@@ -1905,7 +1905,7 @@ While a package build, source export, package setup, rebuild or prerequisite ins
 
 ### Requirement: Development panel reloads its browser assets
 
-In developer mode only, the panel SHALL watch its browser assets and retain the shared asset-change signal. A changed loaded stylesheet SHALL replace the loaded one without reloading the page once its replacement loads. Changed page files SHALL swap the page once idle, preserving its view, without restarting the server. A failed stylesheet swap SHALL retain the existing Restart fallback. An ordinary launch SHALL NOT watch files.
+In developer mode only, the panel SHALL watch its browser assets and retain the shared asset-change signal. A changed loaded stylesheet SHALL replace the loaded one without a page reload, unless page files changed with it, a page swap waits or an Update runs: it then comes with the page swap. Changed page files SHALL swap the page once idle, preserving its view, without restarting the server. A failed stylesheet swap SHALL keep the Restart fallback. An ordinary launch SHALL NOT watch files.
 
 #### Scenario: Stylesheet saved in the development panel
 - **WHEN** a panel stylesheet is saved while the development panel is open with a partly filled form
@@ -1950,6 +1950,16 @@ In developer mode only, the panel SHALL watch its browser assets and retain the 
 #### Scenario: Ordinary launch
 - **WHEN** the panel starts without developer mode and a panel asset changes on disk
 - **THEN** no watcher exists and the open page is not changed or notified
+
+#### Scenario: Stylesheet saved with scripts while a dialog is open
+- **GIVEN** a dialog is open in the development panel
+- **WHEN** a pull changes a stylesheet and a script in the same save, or a stylesheet alone while that page swap waits
+- **THEN** the page keeps the stylesheets it was drawn with until the dialog closes, and the swapped page loads the newest of both
+
+#### Scenario: Stylesheet saved while an Update runs
+- **GIVEN** an Update runs
+- **WHEN** a panel stylesheet changes on disk
+- **THEN** the page keeps the stylesheets it was drawn with and takes the new one with the page swap after the Update ends
 
 ### Requirement: One preparation list decides readiness
 
@@ -5629,6 +5639,10 @@ An app's browser build SHALL count as current by a content fingerprint of its bu
 - **WHEN** a receipt records no fingerprint and its entry and output digest still match
 - **THEN** the build counts as current and the receipt is rewritten with the fingerprint, so no app rebuilds only because of the upgrade
 
+#### Scenario: Files cannot be opened for now
+- **WHEN** the panel cannot open an app's files for the moment, because it is short of file handles or another program holds them
+- **THEN** the build check fails and is made again later, and the app is not reported out of date for those files
+
 ### Requirement: Launch-only manifest fields
 
 A manifest field SHALL be left out of an app's build inputs only when the code shows it reaches the app at launch, packaging or publication and never the bundler. A field not known to be launch-only SHALL stay an input.
@@ -5800,3 +5814,11 @@ The panel SHALL draw its toasts, context menus, preset menu, page Loading card, 
 #### Scenario: Library page for each component
 - **WHEN** the person opens the Toast, Context menu, Preset menu, Loading, Dependencies or Controller map page, or the Error dialog page
 - **THEN** the page draws the component the panel uses, not a copy of its markup
+
+### Requirement: Served files close when the page leaves
+
+The panel SHALL close a file it serves when the page that asked for it goes away before the file is sent, so a page replaced or closed while it loads does not keep one of the panel's file handles open.
+
+#### Scenario: Page leaves while a file is sent
+- **WHEN** a page goes away while the panel is still sending it a large file
+- **THEN** the panel closes that file without reading the rest of it

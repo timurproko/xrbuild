@@ -3,6 +3,7 @@
 import fs from 'node:fs';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import path from 'node:path';
+import { pipeline } from 'node:stream';
 import { isInside } from './projects.ts';
 
 /**
@@ -123,7 +124,10 @@ export function serveStatic(res: ServerResponse, root: string, urlPath: string, 
     'content-length': stat.size,
     'cache-control': cacheControl,
   });
-  fs.createReadStream(file).pipe(res);
+  // Not pipe(): it leaves the file open when the page goes away mid-response, as a replaced prerendered page does, and each
+  // such file holds one of the process's file handles until every open fails with EMFILE. pipeline closes the file and ends
+  // the response on any failure; with the headers already sent, nothing more can be told to the page.
+  pipeline(fs.createReadStream(file), res, () => {});
 }
 
 const eventMessage = (type: string, data: unknown) => `event: ${type}\ndata: ${JSON.stringify(data)}\n\n`;
