@@ -8,8 +8,8 @@ export default definePage({
   description: "The dialog that tests and saves a provider's API key.",
   usedIn: "Agents settings",
   variants: [
-    { label: 'Add', frame: frame('agents-key') },
-    { label: 'Replace', frame: frame('agents-key-replace') },
+    { label: 'Add', wide: true, frame: frame('agents-key') },
+    { label: 'Replace', wide: true, frame: frame('agents-key-replace') },
   ],
   usage: {
     import: "import { KeyDialog } from '/features/plugins/agents/key-dialog.tsx';",
