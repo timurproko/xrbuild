@@ -393,7 +393,10 @@ export async function createAgents({ workspace, pluginId = 'agents', credentials
     if (typeof call.usageApp !== 'string' || !call.usageApp) throw new CallError('A call needs a usage name.', 400);
     const adapter = adapterOf(call.provider), store = storeFor();
     if (!entry.enabled) throw new CallError(`${adapter.label} is switched off.`, 409);
-    const key = findKey(entry);
+    if (call.key !== undefined && typeof call.key !== 'string') throw new CallError('key must be a saved key\'s id.', 400);
+    // A key the caller chose is used or the call is refused: spending another key would bill the wrong account or budget.
+    const key = findKey(entry, call.key);
+    if (call.key && !key) throw new CallError(`The chosen ${adapter.label} key is no longer saved.`, 409);
     if (!key || store.describe().state !== 'ready') throw new CallError(`${adapter.label} has no usable key.`, 409);
     const route = await store.route(adapter, entry.id, key.id);
     if (!route) throw new CallError(`${adapter.label} has no usable key.`, 409);
@@ -408,7 +411,7 @@ export async function createAgents({ workspace, pluginId = 'agents', credentials
     version: 1,
     async availability() {
       const providers = data.providers.map(providerState).filter(entry => entry.ready)
-        .map(({ id, label, keys, models, defaultModel, imageModel, canImage }) => ({ id, label, models, defaultModel, imageModel, canImage, keyName: keys[0].name || `${label} key` }));
+        .map(({ id, label, keys, models, defaultModel, imageModel, canImage }) => ({ id, label, models, defaultModel, imageModel, canImage, keys: keys.map(key => ({ id: key.id, name: key.name || `${label} key` })) }));
       return providers.length ? { available: true, providers } : { available: false, reason: 'No AI provider is ready; add a key in Settings > Agents.', providers };
     },
     async chat(call, { signal, onText }) {

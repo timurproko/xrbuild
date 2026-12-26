@@ -100,6 +100,7 @@ async function setup(t, endpointOverrides = {}) {
     const provider = new URL(request.path, 'http://x').pathname.split('/')[4], alias = request.headers['cf-aig-byok-alias'];
     const config = [...configs.values()].find(record => record.provider_slug === provider && (alias ? record.alias === alias : record.default_config));
     if (!config || !secrets.has(config.secret_id)) return json(res, 404, { errors: [{ message: 'Provider API key not found' }] });
+    if (request.path.endsWith('/chat/completions')) return json(res, 200, { id: 'chatcmpl-1', object: 'chat.completion', model: 'gpt-4o-mini', choices: [{ index: 0, message: { role: 'assistant', content: 'Hello' }, finish_reason: 'stop' }], usage: { prompt_tokens: 11, completion_tokens: 2, total_tokens: 13 } });
     return json(res, 200, { object: 'list', data: [{ id: 'gpt-4o-mini' }] });
   });
   // The typed key is tested against the provider directly, so the provider's real address is steered to its stand-in.
@@ -646,7 +647,7 @@ test('Cloudflare lists the exact secret name and creation date without exposing 
   await call('key/save', { id: 'openai', key: OTHER_KEY, keyId: saved.providers[0].keys[0].id });
   assert.equal(cloudflare.seen.secrets.size, 1);
   assert.equal([...cloudflare.seen.secrets.values()][0].name, 'SHOWROOM_RELEASE');
-  assert.equal((await context.service.agents.availability()).providers[0].keyName, 'SHOWROOM_RELEASE');
+  assert.deepEqual((await context.service.agents.availability()).providers[0].keys, [{ id: saved.providers[0].keys[0].id, name: 'SHOWROOM_RELEASE' }]);
   assert.doesNotMatch(JSON.stringify(refreshed), new RegExp(GOOD_KEY));
 });
 
@@ -704,4 +705,20 @@ test('a key saved in Cloudflare by the single-key version reads as the default k
   await reopened.request('key/test', 'POST', { id: 'openai' });
   assert.equal(context.gatewayCalls.at(-1).headers['cf-aig-byok-alias'], 'default', 'calls name the alias the single-key version registered');
   assert.equal(accountWrites(), writesBefore, 'nothing in the account was written');
+});
+
+test('a chat that names a key sends that key\'s alias to the gateway, and one naming a deleted key is refused before any request', async t => {
+  const context = await signedInContext(t);
+  await context.call('key/save', { id: 'openai', key: GOOD_KEY, name: 'SHOWROOM_AI' });
+  const [showroom, lobby] = (await context.call('key/save', { id: 'openai', key: OTHER_KEY, name: 'LOBBY_AI' })).providers[0].keys;
+  const chat = key => context.service.agents.chat({ provider: 'openai', key, model: 'gpt-4o-mini', usageApp: 'showroom', maxTokens: 32, messages: [{ role: 'user', content: 'Name this display' }] }, { signal: new AbortController().signal });
+  assert.equal((await chat(lobby.id)).text, 'Hello');
+  assert.equal(context.gatewayCalls.at(-1).headers['cf-aig-byok-alias'], lobby.id);
+  await chat(undefined);
+  assert.equal(context.gatewayCalls.at(-1).headers['cf-aig-byok-alias'], showroom.id, 'a call that names no key uses the provider\'s default key');
+
+  await context.call('key/remove', { id: 'openai', keyId: lobby.id });
+  const sent = context.gatewayCalls.length;
+  await assert.rejects(chat(lobby.id), error => error.status === 409 && error.message === 'The chosen OpenAI key is no longer saved.');
+  assert.equal(context.gatewayCalls.length, sent, 'nothing reached the gateway, so no other key was spent');
 });

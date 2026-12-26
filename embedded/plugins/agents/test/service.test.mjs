@@ -303,3 +303,20 @@ test('settings saved by the single-key version read as the provider\'s default k
   assert.equal(server.requests.findLast(request => request.path.endsWith('/chat/completions')).bearer, GOOD_KEY, 'the call reads the credential the single-key version saved');
   assert.deepEqual([...credentials.map.keys()], ['xr-build/agents/key/openai'], 'the credential keeps its name');
 });
+
+test('a call that names a key uses that key and counts its tokens there; a key that is not saved is refused, never replaced', async t => {
+  const { call, agents, server } = await setup(t);
+  await call('key/save', { id: 'openai', key: GOOD_KEY, name: 'SHOWROOM_AI' });
+  const [showroom, lobby] = provider(await call('key/save', { id: 'openai', key: OTHER_KEY, name: 'LOBBY_AI' })).keys;
+  const chat = key => agents.agents.chat({ provider: 'openai', key, model: 'gpt-4o-mini', maxTokens: 10, usageApp: 'lobby', messages: [{ role: 'user', content: 'Hi' }] }, { signal: new AbortController().signal });
+  await chat(lobby.id);
+  assert.equal(server.requests.findLast(request => request.path.endsWith('/chat/completions')).bearer, OTHER_KEY);
+  assert.deepEqual(provider(await call('state', undefined, 'GET')).keys.map(key => key.tokensMonth), [0, 13]);
+  assert.deepEqual((await agents.agents.availability()).providers[0].keys, [{ id: showroom.id, name: 'SHOWROOM_AI' }, { id: lobby.id, name: 'LOBBY_AI' }]);
+
+  await call('key/remove', { id: 'openai', keyId: lobby.id });
+  const sent = server.requests.length;
+  await assert.rejects(chat(lobby.id), error => error.name === 'CallError' && error.status === 409 && /no longer saved/.test(error.message));
+  await assert.rejects(chat('k00000000'), error => error.status === 409);
+  assert.equal(server.requests.length, sent, 'the provider was never asked, so the remaining key was not spent');
+});

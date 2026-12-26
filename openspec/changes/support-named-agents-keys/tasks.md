@@ -6,7 +6,7 @@
 
 ## 2. Send each call with its chosen key
 
-- [ ] 2.1 Accept an optional key on chat and image calls, send its alias, use the default key when none is named, and refuse a key that is not saved before any provider request.
+- [x] 2.1 Accept an optional key on chat and image calls, send its alias, use the default key when none is named, and refuse a key that is not saved before any provider request.
 - [ ] 2.2 Save the app's key choice in its AI settings, pass it on calls from panel runs, and refuse a missing choice in the app route and at Build or Publish.
 
 ## 3. Route the app's key through the relay
