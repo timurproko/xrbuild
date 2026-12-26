@@ -120,7 +120,7 @@ Pages may draw parts of the panel with React (see `docs/ui-components.md`, "Reac
 | Primitive | Variants and sizes | States |
 | --- | --- | --- |
 | `Button` | `variant` default, primary, danger, ghost; `size` md, sm | hover, active, focus, disabled, `loading` (spinner, `aria-busy`) |
-| `IconButton`, `Icon` | `size` md, sm; one icon set (`iconSvg`) | `pressed` (`aria-pressed`), disabled, `loading` (spinning icon); `label` is the accessible name |
+| `IconButton`, `Icon` | `size` md, sm; one icon set (`iconSvg`) | `pressed` (`aria-pressed`), disabled, `loading` (spinning icon unless reduced motion); `label` is the accessible name. `createRefreshFeedback` keeps a manually triggered refresh icon busy for at least 600 ms without holding back results. |
 | `Input` | `size` md, sm | `invalid`, disabled; controlled (`value`, `onChange`) or uncontrolled (`defaultValue`) |
 | `Select`, `SelectField` | `compact`, `pill`, `fitOptions`, `alignEnd`, `multiple` | `disabled`, `busy`, `busyLabel`, `error` |
 | `Checkbox`, `Radio` | | checked, unchecked, disabled; the whole row is the target |

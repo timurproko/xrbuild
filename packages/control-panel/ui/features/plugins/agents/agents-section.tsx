@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { Badge, Button, DataTable, Help, IconButton, Select, Switch, Text } from '../../../design-system/components/index.ts';
 import { MenuItem, Popover, PropertyField, type Property } from '../../../design-system/composites/index.ts';
+import { createRefreshFeedback } from '../../../design-system/enhancers/refresh-feedback.ts';
 import { confirmPanelAction } from '../../console/panel-extension-confirm.js';
 import type { AgentsAnswer, AgentsFieldDecl, AgentsState, KeyResult, ProviderCatalogEntry, ProviderKey, ProviderState, RelayDevice } from '../../../../src/agents-contract.ts';
 import { agentsRequest } from './agents-api.ts';
@@ -245,6 +246,8 @@ export function AgentsSection({ owner, enabled, heading }: { owner: string; enab
   const [problem, setProblem] = useState(''), [busy, setBusy] = useState<string | null>(null), [refreshing, setRefreshing] = useState(enabled && !relayWrite);
   const [dialog, setDialog] = useState<{ id: string; keyId?: string } | null>(null);
   const opened = useRef(''), alive = useRef(true), signal = useRef(new AbortController());
+  const [manualRefreshing, setManualRefreshing] = useState(false);
+  const [onManualRefresh] = useState(() => createRefreshFeedback(loading => { if (alive.current) setManualRefreshing(loading); }));
   useEffect(() => { alive.current = true; return () => { alive.current = false; signal.current.abort(); }; }, []);
   const accept = useCallback((answer: AgentsAnswer) => {
     const { result: _result, ...next } = answer;
@@ -337,7 +340,7 @@ export function AgentsSection({ owner, enabled, heading }: { owner: string; enab
     await run('storage/select', { id }, 'storage/select');
   };
   return (<>
-    {heading(<IconButton icon="refresh" label="Refresh" tooltip="Refresh" loading={refreshing} disabled={!!operation} onClick={() => void refresh()} />)}
+    {heading(<IconButton icon="refresh" label="Refresh" tooltip="Refresh" loading={refreshing || manualRefreshing} disabled={!!operation} onClick={() => { if (!operation) void onManualRefresh(refresh); }} />)}
     <div className="settings-config" data-agents-section="">
       <Section title="Key storage" help="Choose where your provider keys are saved. This PC is for local testing; built apps can’t use it.">
         {problem ? <p className="errors" role="alert">{problem}</p> : null}

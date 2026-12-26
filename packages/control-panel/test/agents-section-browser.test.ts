@@ -260,7 +260,7 @@ test('Storage-dependent sections stay absent while opening, refreshing or choosi
     await evaluate(`window.__releaseState()`);
     await wait(`!${picker}.disabled`);
     assert.equal(await absent(), true, 'refresh complete');
-    assert.equal(await evaluate(`${refresh}.disabled`), false, 'Refresh remains available with Add storage selected');
+    await wait(`!${refresh}.disabled`);
     await evaluate(`window.__holdStore = new Promise(resolve => { window.__releaseStore = resolve; }); ${picker}.click();
       [...document.querySelectorAll('[role=option]')].find(option => option.textContent === ${JSON.stringify(store)}).click()`);
     await wait(`${picker}.disabled`);
@@ -270,6 +270,28 @@ test('Storage-dependent sections stay absent while opening, refreshing or choosi
     assert.deepEqual(await evaluate(`[...document.querySelectorAll('[data-agents-section] h2')].map(h => h.textContent)`), ['Key storage', 'Providers', 'Example AI', 'Packaged apps']);
     assert.equal(await evaluate(`${picker}.textContent.trim()`), store);
     assert.equal(await evaluate(`document.querySelector('.agents-storage-status')?.textContent.trim() ?? ''`), store === 'This PC' ? '' : 'Sign in');
+  });
+});
+
+test('manual AI Refresh keeps only the icon busy after the answer, and reduced motion does not spin', options, async t => {
+  const server = await fixture(t);
+  await withBrowser(async ({ navigate, evaluate, send }) => {
+    await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
+    await send('Page.addScriptToEvaluateOnNewDocument', { source: 'window.__unselectedStore = true;' + STUB });
+    const refresh = `document.querySelector('.settings-owner-heading [aria-label="Refresh"]')`, picker = `document.querySelector('[aria-label="Add storage"]')`;
+    await navigate(`${server.url}plugins/?plugin=bundled%3Aagents`, `!!${refresh} && !${refresh}.disabled`);
+    await evaluate(`(() => {
+      const real = window.setTimeout;
+      window.setTimeout = (fn, delay, ...args) => delay === 600 ? (window.__finishFeedback = () => fn(...args), 0) : real(fn, delay, ...args);
+      window.__calls.length = 0;
+      ${refresh}.click(); ${refresh}.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    })()`);
+    for (let i = 0; i < 80 && await evaluate(`${picker}.disabled`); i++) await sleep(20);
+    assert.deepEqual(await evaluate(`[${refresh}.disabled, ${refresh}.getAttribute('aria-busy'), ${picker}.disabled,
+      getComputedStyle(${refresh}.querySelector('svg')).animationName, getComputedStyle(${refresh}).opacity, window.__calls.filter(c => c.action === 'state').length]`), [true, 'true', false, 'none', '0.45', 1]);
+    await evaluate(`window.__finishFeedback()`);
+    for (let i = 0; i < 80 && await evaluate(`${refresh}.disabled`); i++) await sleep(20);
+    assert.equal(await evaluate(`${refresh}.disabled`), false);
   });
 });
 
