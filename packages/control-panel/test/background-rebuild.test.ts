@@ -111,6 +111,22 @@ test('a cancelled or refused piece ends the pass: the person\'s action came firs
   keeper.close();
 });
 
+test('a piece whose background job a person cancelled is held until a file in its area changes; a job stopped by another action is not', async () => {
+  let held = true;
+  const { state, fake } = host(() => [piece('app:apps/demo', ['app:apps/demo'])], () => ({ state: 'cancelled', held }));
+  const keeper = new BackgroundKeeper(fake, 10);
+  await keeper.check();
+  await keeper.check();
+  assert.deepEqual(state.rebuilt, ['app:apps/demo'], 'Cancel in Jobs holds: the next checks start nothing');
+  keeper.touch('app:apps/demo'); await until(() => state.rebuilt.length >= 2);
+  assert.equal(state.rebuilt.length, 2, 'a change in its area releases the hold');
+  held = false;
+  keeper.touch('app:apps/demo'); await until(() => state.rebuilt.length >= 3);
+  await keeper.check();
+  assert.equal(state.rebuilt.length, 4, 'a job a person\'s other action stopped is tried again at once');
+  keeper.close();
+});
+
 test('the watcher schedules from source changes and ignores build output and editor temporaries', async () => {
   const emitter = new EventEmitter() as EventEmitter & fs.FSWatcher;
   (emitter as unknown as { close(): void }).close = () => {};

@@ -791,7 +791,7 @@ backup copies is filtered), at panel start, when a job or run ends and after a r
 the content checks decide. When the panel is fully idle it starts one job per stale piece in preparation-list order
 (`Background: …`, `Job.background`), refreshing only unedited core copies. A person's job or non-passive request calls
 `cancelBackground()` first (Cancel on a job in Jobs is exempt) and counts as not idle until it is answered; the panel
-re-checks idle right before it admits a job. A cancelled job is not a failure. A piece whose job failed, or whose job
+re-checks idle right before it admits a job. A cancelled job is not a failure; one a person cancelled in Jobs (`Job.cancelledByPerson`) holds its piece like a failure until a file in its areas changes. A piece whose job failed, or whose job
 finished and left it stale, waits for its areas to change after that job. A check that finds the panel busy looks
 again after 5 s. A restart a background job needs stays owed until a check finds the panel idle, then uses the quiet
 restart, at most once in two minutes. It is off in

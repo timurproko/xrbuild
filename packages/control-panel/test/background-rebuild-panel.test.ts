@@ -260,8 +260,10 @@ test('over HTTP: Cancel on a background job in Jobs cancels it without the "not 
   assert.equal(cancelled.status, 200, JSON.stringify(cancelled.json));
   await panel.jobs.wait(first);
   assert.equal(first.state, 'cancelled');
+  assert.equal(first.cancelledByPerson, true, 'Cancel in Jobs is marked, so the keeper holds the piece');
   const second = hold();
   const saved = await f.request('POST', '/api/background-rebuild', { enabled: true });
   assert.equal(saved.status, 200, JSON.stringify(saved.json));
   assert.equal(second.state, 'cancelled', 'a person\'s request found no background job still running');
+  assert.equal(second.cancelledByPerson, undefined, 'a job another action stopped is not held');
 });

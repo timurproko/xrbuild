@@ -20,7 +20,8 @@ export interface Piece {
   project?: string;
 }
 
-export interface PieceOutcome { state: 'done' | 'failed' | 'cancelled' | 'refused' }
+/** `held`: a person pressed Cancel on the job, so the piece waits for a change like a failed one. */
+export interface PieceOutcome { state: 'done' | 'failed' | 'cancelled' | 'refused'; held?: boolean }
 
 /** What the keeper needs from the panel. */
 export interface KeeperHost {
@@ -104,7 +105,7 @@ export class BackgroundKeeper {
       if (!piece) return;
       const outcome = await this.host.rebuild(piece);
       // Cancelled: a person's action came first and its end schedules the next check.
-      if (outcome.state === 'cancelled') return;
+      if (outcome.state === 'cancelled') { if (outcome.held) this.settled.set(piece.key, this.signature(piece)); return; }
       if (outcome.state === 'refused') { this.schedule(this.busyRetryMs); return; }
       this.settled.set(piece.key, this.signature(piece));
     }

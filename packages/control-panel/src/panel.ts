@@ -2326,7 +2326,7 @@ export class Panel {
     if (done.state === 'failed') this.activity.append({ source: 'panel', level: 'warn', text: `Background rebuild of ${piece.label} failed: ${done.error ?? 'unknown error'}. It is tried again when its inputs change, or by Rebuild.` });
     else if (done.state === 'done') this.activity.append({ source: 'panel', text: `Background rebuild finished: ${piece.label}.` });
     if (done.state === 'done' && (done.result as { restartRequired?: boolean } | null)?.restartRequired) { this.restartOwed = true; await this.startOwedRestart(); }
-    return { state: done.state === 'done' ? 'done' : done.state === 'failed' ? 'failed' : 'cancelled' };
+    return { state: done.state === 'done' ? 'done' : done.state === 'failed' ? 'failed' : 'cancelled', ...(done.cancelledByPerson ? { held: true } : {}) };
   }
 
   /** A background job changed plugin code the running panel has not loaded: the quiet restart is owed until the panel is idle. */
@@ -4264,7 +4264,11 @@ ${target.identity.slug}`;
   async route(method: string, api: string[], req: IncomingMessage, res: ServerResponse): Promise<boolean> {
     const key = `${method} ${api.join('/')}`;
     if (method === 'POST' && api.length === 3 && api[0] === 'jobs' && api[2] === 'cancel' && /^[1-9]\d*$/.test(api[1]!)) {
-      try { sendJson(res, 200, this.jobs.cancel(Number(api[1]))); } catch (error) { throw new HttpError(409, (error as Error).message); }
+      try {
+        const job = this.jobs.cancel(Number(api[1]));
+        if (job.background) job.cancelledByPerson = true;
+        sendJson(res, 200, job);
+      } catch (error) { throw new HttpError(409, (error as Error).message); }
       return true;
     }
     if (method === 'GET' && api.length === 2 && api[0] === 'jobs' && /^[1-9]\d*$/.test(api[1]!)) {

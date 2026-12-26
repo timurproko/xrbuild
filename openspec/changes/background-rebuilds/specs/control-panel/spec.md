@@ -83,3 +83,11 @@ When a background job changes code the running panel has not loaded, the panel S
 #### Scenario: Busy when the job ends
 - **WHEN** a person's request or plugin discovery is under way as a background job ends needing a restart
 - **THEN** no restart starts yet, and the quiet restart starts at the next check that finds the panel idle
+
+### Requirement: A cancelled background job stays cancelled
+
+A background job a person cancels in Jobs SHALL NOT start again until a watched input of its piece changes. A background job stopped by another action of the person SHALL be tried again at the next check.
+
+#### Scenario: Cancel in Jobs
+- **WHEN** a person cancels a background build in Jobs
+- **THEN** later checks start no new job for that piece until a file in its area changes

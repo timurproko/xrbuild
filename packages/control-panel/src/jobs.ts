@@ -61,6 +61,8 @@ export interface Job {
   waitingFor?: string | null;
   /** Started by the panel's own background keeper, not by a person: it gives way to every person's job. */
   background?: boolean;
+  /** A person pressed Cancel on this background job: the keeper leaves its piece alone until a file in it changes. */
+  cancelledByPerson?: boolean;
   lines: string[];
 }
 
