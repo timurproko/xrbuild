@@ -508,24 +508,6 @@ dialog.ask .log { max-height: 200px; }
 .headset-problem { margin-top: var(--ds-space-8); }
 .headset-prerequisite { display: grid; gap: var(--ds-space-4); min-width: 0; }
 
-/* ---- Settings > Agents: Key storage and provider cards, shaped like a Hands layer card. */
-.agents-section { display: grid; gap: var(--ds-space-stack); min-width: 0; }
-.agents-section > .agents-group-title { margin: var(--ds-space-6) 0 calc(-1 * var(--ds-space-2)); }
-.agents-layer { display: grid; gap: var(--ds-space-12); padding: var(--ds-space-12); border: 1px solid var(--ds-border-default); border-radius: var(--ds-radius-lg); min-width: 0; }
-.agents-layer-header { display: flex; align-items: center; gap: var(--ds-space-8) var(--ds-space-12); min-width: 0; }
-.agents-layer-header > strong { flex: 1 1 0; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: var(--ds-font-size-sm); font-weight: var(--ds-font-weight-semibold); text-transform: uppercase; letter-spacing: .06em; color: var(--ds-text-secondary); }
-.agents-layer-header > .spacer { display: none; }
-.agents-layer-header > :not(strong) { flex: none; }
-.agents-layer-header > button.agents-layer-collapse { margin: calc(-1 * var(--ds-space-4)) calc(-1 * var(--ds-space-8)) calc(-1 * var(--ds-space-4)) calc(-1 * var(--ds-space-6)); }
-.agents-layer[data-collapsed] .agents-layer-collapse .card-chevron::after { transform: translateY(1px) rotate(-135deg); }
-.agents-layer-switch { margin: 0; gap: 0; }
-.agents-layer-body { display: grid; gap: var(--ds-space-stack); min-width: 0; }
-.agents-buttons { display: flex; gap: var(--ds-space-8); flex-wrap: wrap; }
-.agents-fields { min-width: 0; }
-.agents-devices { display: grid; gap: var(--ds-space-8); margin: 0; padding: 0; list-style: none; }
-.agents-device { display: flex; align-items: center; gap: var(--ds-space-8) var(--ds-space-12); flex-wrap: wrap; padding: var(--ds-space-8) 0; border-top: 1px solid var(--ds-border-default); }
-.agents-device > .settings-account-text { flex: 1 1 14rem; min-width: 0; }
-.agents-key-dialog { width: min(520px, calc(100vw - 32px)); }
-.agents-key-form { display: grid; gap: var(--ds-space-stack); }
+/* ---- Settings > Agents: the page is the settings card's own sections and fields and its key dialog is an ask dialog; only the key input's Show button has rules here. */
 .agents-key-input { display: flex; gap: var(--ds-space-8); align-items: center; }
 .agents-key-input > input { flex: 1 1 auto; min-width: 0; }

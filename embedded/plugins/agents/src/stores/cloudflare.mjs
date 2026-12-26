@@ -13,7 +13,7 @@ import { CallError, failure, redact, send } from '../http.mjs';
 const REFRESH_TARGET = 'xr-build/agents/cloudflare-refresh-token';
 const ALIAS = 'default';
 // XR Build's own public OAuth client id (not a secret), registered in the captain's Cloudflare account as a private client.
-// A saved client id still overrides it; an empty id leaves sign-in off.
+// Nobody types a client id, so it is the only client sign-in uses; an empty id leaves sign-in off.
 export const BUILT_IN_CLIENT_ID = 'e0c4faea6df07ddd4a4623cbf54c92ec';
 export const CLOUDFLARE_DEFAULTS = {
   issuer: 'https://dash.cloudflare.com', apiBase: 'https://api.cloudflare.com/client/v4', gatewayBase: 'https://gateway.ai.cloudflare.com/v1',
@@ -33,16 +33,12 @@ function defaultListen(port, handler) {
 
 /**
  * `persist`: { read(): object, write(object) } for the non-secret facts (account, gateway, secret ids).
- * `values()`: the person's settings for this store (the client id only).
- * `endpoints`: addresses and callback port, a test seam the person cannot set.
+ * `endpoints`: addresses, callback port and client id, a test seam the person cannot set.
  * `onSignedIn()`: runs once a sign-in has finished.
  */
-export function cloudflareStore({ credentials, fetch: fetchImpl, persist, values, endpoints: overrides = {}, onSignedIn = () => {}, listen = defaultListen, now = Date.now, timeoutMs = 5 * 60_000 }) {
+export function cloudflareStore({ credentials, fetch: fetchImpl, persist, endpoints: overrides = {}, onSignedIn = () => {}, listen = defaultListen, now = Date.now, timeoutMs = 5 * 60_000 }) {
   let pending = null, signedIn = false, problem = '', access = null, booting = null, refreshToken = null;
-  // A saved client id wins over the built-in one; a blank saved value falls back to it.
-  const setting = key => key === 'clientId'
-    ? String((values().clientId ?? '').trim() || overrides.clientId || CLOUDFLARE_DEFAULTS.clientId).trim()
-    : String(overrides[key] ?? CLOUDFLARE_DEFAULTS[key] ?? '').trim();
+  const setting = key => String(overrides[key] ?? CLOUDFLARE_DEFAULTS[key] ?? '').trim();
   const secretsToHide = () => [access?.token];
 
   async function endpoints() {
@@ -113,20 +109,20 @@ export function cloudflareStore({ credentials, fetch: fetchImpl, persist, values
 
   return {
     id: 'cloudflare', label: 'Cloudflare', note: 'Keys go into your Cloudflare account\'s Secrets Store, where nobody can read them back. Apps call through your AI Gateway.',
-    fields: [{ key: 'clientId', label: 'OAuth client id', type: 'text', hint: 'Optional. Leave it empty to use XR Build\'s own Cloudflare client. Enter another public OAuth client id only to sign in with your own.' }],
+    fields: [],
     /** Reads whether a refresh token is already saved, so a restart stays signed in. */
     init() { return booting ??= credentials.get(REFRESH_TARGET).then(token => { signedIn = !!token; refreshToken = token; }, () => {}); },
     describe() {
       const facts = persist.read();
       if (pending) return { state: 'signing-in', signInUrl: pending.url, signInLabel: 'Sign in to Cloudflare' };
       if (signedIn && facts.gatewayId) return { state: 'ready', account: facts.accountName ?? 'Cloudflare account' };
-      if (!setting('clientId')) return { state: 'unavailable', problem: 'Sign-in to Cloudflare is not set up in this build yet.', signInLabel: 'Sign in to Cloudflare' };
+      if (!setting('clientId')) return { state: 'unavailable', problem: 'Cloudflare sign-in is not set up in this version of XR Build.', signInLabel: 'Sign in to Cloudflare' };
       return { state: 'signed-out', signInLabel: 'Sign in to Cloudflare', ...(problem ? { problem } : {}) };
     },
 
     /** `relayScopes`: also ask for what setting up the relay needs; the answer is remembered with the account. */
     async signIn({ relayScopes = false } = {}) {
-      if (!setting('clientId')) throw new CallError('Sign-in to Cloudflare is not set up in this build yet.', 409);
+      if (!setting('clientId')) throw new CallError('Cloudflare sign-in is not set up in this version of XR Build.', 409);
       if (pending) return;
       const verifier = b64url(crypto.randomBytes(48)), state = b64url(crypto.randomBytes(16));
       const challenge = b64url(crypto.createHash('sha256').update(verifier).digest());

@@ -303,7 +303,10 @@ export const AUDITED_SETUP_RESOURCES = Object.freeze({
   // Re-pinned (Headset Run reason): style.css spaces the warning or prerequisite under the Headset line and lays the
   // prerequisite out (.headset-problem, .headset-prerequisite, with the --ds-space-8 and --ds-space-4 tokens; still no
   // markers). No visible text, imports or URLs; setup draws no Run tab.
-  'style.css': ['14232306133d4b94ae59d0e007c3f516e9d84e7f4f6026a44c7316783dd21a00', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
+  // Re-pinned (Agents page on the settings patterns): the Agents page is drawn with the settings card's own sections, fields
+  // and list rows, so its layout rules go (.agents-section, -layer, -fields, -buttons, -devices, -device, -key-dialog,
+  // -key-form); the key input's Show button row stays. No visible text, imports or URLs; setup draws no Agents settings.
+  'style.css': ['479693fa2abb3d5f02bd1799ac4fe5be7e3c4dd3e3a1f40c3ee6ca8dd682a412', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
   // A layer card keeps its grip on the header row: only Layers tab rules change (grip position, title style and width,
   // header wrapping order), with one empty-content row break. The same 53 markers in the same order, shifted; no visible
   // text, imports or URLs. The setup view draws no layer cards.

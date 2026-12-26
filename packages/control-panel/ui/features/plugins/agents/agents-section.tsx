@@ -1,8 +1,10 @@
-// Settings > Agents: Key storage, the Add provider picker and one card per added provider. Everything the page shows comes
-// from the Agents plugin's state (agents-contract.ts); core names no provider. The pieces are the panel's own patterns: the
-// Hands page's Add layer picker and layer card, the publisher account row, and the shared property renderer for fields.
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { Badge, Button, CollapseButton, IconButton, Select, SelectField, Switch } from '../../../design-system/components/index.ts';
+// Settings > Agents: Key storage, the providers and the relay of packaged apps. Everything the page shows comes from the
+// Agents plugin's state (agents-contract.ts); core names no provider. Each piece is a pattern the settings cards already
+// have: a section heading with one line of help and a divider between sections, a provider drawn as a destination section
+// (name, Ready chip, switch), fields two to a row with their hint underneath, a status pill with normal buttons for an
+// account, a key or the relay, and the list row of Builds and Jobs for a device.
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { Badge, Button, Field, Help, IconButton, Item, Select, SelectField, Switch } from '../../../design-system/components/index.ts';
 import { PropertyField, type Property } from '../../../design-system/composites/index.ts';
 import { confirmPanelAction } from '../../console/panel-extension-confirm.js';
 import type { AgentsAnswer, AgentsFieldDecl, AgentsState, KeyResult, ProviderCatalogEntry, ProviderState, RelayDevice } from '../../../../src/agents-contract.ts';
@@ -17,8 +19,8 @@ const testedAt = (iso?: string) => {
   return date && !Number.isNaN(+date) ? date.toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }) : '';
 };
 
-/** Fields an adapter declares, drawn by the shared renderer; a committed edit reports `{ [key]: value }`. */
-function Fields({ fields, values, disabled, onCommit }: { fields: AgentsFieldDecl[]; values: Record<string, string>; disabled?: boolean; onCommit(patch: Record<string, string>): void }) {
+/** Fields an adapter declares, drawn by the shared renderer after `lead` in one grid; a committed edit reports `{ [key]: value }`. */
+function Fields({ fields, values, disabled, lead, onCommit }: { fields: AgentsFieldDecl[]; values: Record<string, string>; disabled?: boolean; lead?: ReactNode; onCommit(patch: Record<string, string>): void }) {
   const host = useRef<HTMLDivElement>(null), commit = useRef(onCommit);
   commit.current = onCommit;
   // A native change bubbles from text and number inputs and from the dropdown's hidden input alike; React hears only some of them.
@@ -40,22 +42,42 @@ function Fields({ fields, values, disabled, onCommit }: { fields: AgentsFieldDec
     if (field.type === 'number') return { kind: 'number', label: field.label, name, hint: field.hint, value, disabled };
     return { kind: 'text', label: field.label, name, hint: field.hint, value, disabled };
   };
-  return <div ref={host} className="settings-card-fields agents-fields">{fields.map(field => <PropertyField key={`${field.key}:${values[field.key] ?? ''}`} property={property(field)} />)}</div>;
+  return <div ref={host} className="settings-card-fields">{lead}{fields.map(field => <PropertyField key={`${field.key}:${values[field.key] ?? ''}`} property={property(field)} />)}</div>;
 }
 
-function Dot({ tone }: { tone: 'ok' | 'warn' | 'err' | 'idle' }) {
-  return <span className={`ds-status-dot${tone === 'ok' ? '' : ` ${tone === 'idle' ? 'warn' : tone}`}`} aria-hidden="true" />;
+/** A settings section as the destination sections draw one: heading, one line of help, what sits right of them, then its fields. */
+function Section({ title, help, divided, aside, children, ...rest }: { title: string; help?: string; divided?: boolean; aside?: ReactNode; children?: ReactNode } & Record<`data-${string}`, string | undefined>) {
+  return (
+    <section className={`settings-destination${divided ? ' ds-section-divider' : ''}`} {...rest}>
+      <div className="settings-destination-head">
+        <div className="settings-destination-title"><h2 className="settings-section">{title}</h2>{help ? <Help>{help}</Help> : null}</div>
+        {aside}
+      </div>
+      {children}
+    </section>
+  );
 }
 
+/** A status pill and its buttons on one line, under the field's label and above its hint. */
+function StatusField({ label, pill, tone, buttons, hint, error, ...rest }: { label: string; pill: string; tone: 'ok' | 'neutral' | 'err'; buttons: ReactNode; hint?: ReactNode; error?: string } & Record<`data-${string}`, string | undefined>) {
+  return (
+    <Field as="div" label={label}>
+      <span className="ds-button-row" {...rest}><Badge tone={tone} role="status">{pill}</Badge>{buttons}</span>
+      {typeof hint === 'string' ? <Help>{hint}</Help> : hint}
+      {error ? <Help error role="alert">{error}</Help> : null}
+    </Field>
+  );
+}
 
-function ProviderCard({ provider, catalog, state, busy, collapsed, onToggle, run, askKey }: {
-  provider: ProviderState; catalog: ProviderCatalogEntry | undefined; state: AgentsState; busy: string | null; collapsed: boolean; onToggle(): void;
-  run(action: string, body: unknown, label: string): Promise<AgentsAnswer | undefined>; askKey(replace: boolean): void;
+type Run = (action: string, body: unknown, label: string) => Promise<AgentsAnswer | undefined>;
+
+/** One added provider as a settings section: its name, the Ready chip, the switch that lets apps use it and Remove; its key and models show while it is on. */
+function ProviderSection({ provider, catalog, state, busy, run, askKey }: {
+  provider: ProviderState; catalog: ProviderCatalogEntry | undefined; state: AgentsState; busy: string | null; run: Run; askKey(replace: boolean): void;
 }) {
-  const bodyId = `agents-provider-${provider.id}-body`, saved = provider.key.state === 'saved', storageReady = state.storage.state === 'ready';
+  const saved = provider.key.state === 'saved', storageReady = state.storage.state === 'ready';
   const working = busy === `test:${provider.id}`;
   const imageChoices = provider.imageModels ?? [];
-  const models = (name: string, label: string, value: string, options: string[], defaultLabel: string): Property => ({ kind: 'select', select: { label, name, value, options, raw: true, defaultLabel, hint: name === 'defaultModel' ? 'Choose one: a call with no model is refused.' : undefined } });
   const update = (patch: Record<string, unknown>) => run('provider/update', { id: provider.id, ...patch }, `update:${provider.id}`);
   const modelHost = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -72,71 +94,67 @@ function ProviderCard({ provider, catalog, state, busy, collapsed, onToggle, run
     const ok = await confirmPanelAction(document, { title: `Remove ${provider.label}?`, message: `Its saved key is deleted from ${state.storage.options.find(option => option.id === state.storage.selected)?.label ?? 'the key store'}, and apps set to ${provider.label} stop getting answers.`, ok: 'Remove', danger: true });
     if (ok) await run('provider/remove', { id: provider.id }, `remove:${provider.id}`);
   }
-  const keyHelp = saved
-    ? (working ? 'Testing…' : `${testedAt(provider.key.testedAt) ? `Tested ${testedAt(provider.key.testedAt)} · ` : ''}${provider.tokensMonth.toLocaleString()} tokens by apps this month`)
-    : (!storageReady ? (state.storage.problem || `${state.storage.options.find(option => option.id === state.storage.selected)?.label ?? 'The key store'} is not ready`) : catalog?.keyUrl ? `Create one at ${catalog.keyUrl}` : 'Add a key to use this provider');
+  const keyHelp: ReactNode = saved
+    ? `${testedAt(provider.key.testedAt) ? `Tested ${testedAt(provider.key.testedAt)} · ` : ''}${provider.tokensMonth.toLocaleString()} tokens by apps this month`
+    : !storageReady ? (state.storage.problem || `${state.storage.options.find(option => option.id === state.storage.selected)?.label ?? 'The key store'} is not ready`)
+      // An address is shown as written: the hint style would end it with a full stop that a copy picks up.
+      : catalog?.keyUrl ? <span className="ds-help">Create one at {catalog.keyUrl}</span> : 'Add a key to use this provider';
+  // With no model chosen the button says so in both cases: the placeholder covers a list of models, where the empty value
+  // is not a choice, and the default label covers an empty list, which the dropdown reads as one empty choice.
+  const defaultModel: Property = { kind: 'select', select: { label: 'Default model', name: 'defaultModel', value: provider.defaultModel, options: provider.models, raw: true, placeholder: 'Choose a model', defaultLabel: 'Choose a model', hint: 'Used by calls that name no model. With none, they are refused.' } };
+  // The empty value is the first choice, so the provider's own default can be chosen again.
+  const imageModel: Property = imageChoices.length
+    ? { kind: 'select', select: { label: 'Image model', name: 'imageModel', value: provider.imageModel, options: ['', ...imageChoices], raw: true, defaultLabel: 'Provider default' } }
+    : { kind: 'text', label: 'Image model', name: 'imageModel', value: provider.imageModel, hint: 'Leave empty for the provider default.' };
   return (
-    <section className="agents-layer" data-agents-provider={provider.id} data-collapsed={collapsed ? '' : undefined}>
-      <div className="agents-layer-header">
-        <CollapseButton name="agents-provider" className="agents-layer-collapse" controls={bodyId} collapsed={collapsed} onToggle={onToggle} label={provider.label} />
-        <strong>{provider.label}</strong><span className="spacer" />
-        <Badge tone={provider.ready ? 'ok' : 'warn'} data-agents-ready={provider.ready ? '' : undefined}>{provider.ready ? 'Ready' : 'Not configured'}</Badge>
-        <Switch bare wrapperClassName="agents-layer-switch" aria-label={`Use ${provider.label}`} checked={provider.enabled} disabled={busy === `update:${provider.id}`} onChange={event => void update({ enabled: event.target.checked })} />
-        <IconButton icon="close" label={`Remove ${provider.label}`} data-no-tooltip="" onClick={() => void remove()} />
-      </div>
-      {collapsed ? null : <div id={bodyId} className="agents-layer-body">
+    <Section title={provider.label} divided data-agents-provider={provider.id} aside={<>
+      {provider.enabled ? <Badge tone={provider.ready ? 'ok' : 'warn'} data-agents-ready={provider.ready ? '' : undefined}>{provider.ready ? 'Ready' : 'Not configured'}</Badge> : null}
+      <Switch bare aria-label={`Use ${provider.label}`} checked={provider.enabled} disabled={busy === `update:${provider.id}`} onChange={event => void update({ enabled: event.target.checked })} />
+      <IconButton icon="trash" label={`Remove ${provider.label}`} onClick={() => void remove()} />
+    </>}>
+      {provider.enabled ? <>
         {provider.fields?.length ? <Fields fields={provider.fields} values={provider.values ?? {}} disabled={busy === `update:${provider.id}`} onCommit={values => void update({ values })} /> : null}
-        <div className="settings-publisher-access settings-account" data-agents-key={provider.id} data-key-state={provider.key.state}>
-          <span className="settings-account-label">API key</span>
-          <div className="settings-account-row">
-            <div className="settings-account-who" role="status">
-              <Dot tone={saved ? (provider.key.problem ? 'err' : 'ok') : 'idle'} />
-              <span className="settings-account-text"><strong>{saved ? 'Key saved' : 'No key'}</strong><span className="ds-help">{keyHelp}</span></span>
-            </div>
-            {saved
-              ? <span className="agents-buttons"><Button disabled={working} onClick={() => void run('key/test', { id: provider.id }, `test:${provider.id}`)}>Test</Button><Button onClick={() => askKey(true)}>Replace key</Button></span>
-              : <Button disabled={!storageReady} onClick={() => askKey(false)}>Add key</Button>}
-          </div>
-          {provider.key.problem ? <p className="errors" role="alert">{provider.key.problem}</p> : null}
+        <div ref={modelHost} className="settings-card-fields">
+          <StatusField label="API key" data-agents-key={provider.id} data-key-state={provider.key.state} pill={saved ? 'Saved' : 'No key'}
+            tone={saved ? (provider.key.problem ? 'err' : 'ok') : 'neutral'} hint={keyHelp} error={provider.key.problem}
+            buttons={saved
+              ? <><Button loading={working} onClick={() => void run('key/test', { id: provider.id }, `test:${provider.id}`)}>Test</Button><Button onClick={() => askKey(true)}>Replace key</Button></>
+              : <Button disabled={!storageReady} onClick={() => askKey(false)}>Add key</Button>} />
+          {saved ? <PropertyField key={`default:${provider.defaultModel}:${provider.models.join()}`} property={defaultModel} /> : null}
+          {saved && provider.canImage ? <PropertyField key={`image:${provider.imageModel}:${imageChoices.join()}`} property={imageModel} /> : null}
         </div>
-        {saved ? <div ref={modelHost} className="settings-card-fields agents-fields">
-          <PropertyField key={`default:${provider.defaultModel}:${provider.models.join()}`} property={models('defaultModel', 'Default model', provider.defaultModel, provider.models, 'Choose a model')} />
-          {provider.canImage
-            ? <PropertyField key={`image:${provider.imageModel}:${provider.models.join()}`} property={imageChoices.length
-              ? models('imageModel', 'Image model', provider.imageModel, imageChoices, 'Provider default')
-              : { kind: 'text', label: 'Image model', name: 'imageModel', value: provider.imageModel, hint: 'Leave empty for the provider default.' }} />
-            : null}
-        </div> : null}
-      </div>}
-    </section>
+      </> : null}
+    </Section>
   );
 }
 
 const sinceText = (at?: number) => at ? new Date(at).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }) : 'Never';
 
+// A refused device is quiet, not an error: a grey stripe and the outlined pill, which the row's own grey would hide a filled one of.
+const DEVICE_STATE = { approved: ['Allowed', 'ok', 'ok'], waiting: ['Waiting', 'warn', 'warn'], denied: ['Denied', 'neutral', 'none'], revoked: ['Revoked', 'neutral', 'none'] } as const;
+
 function DeviceRow({ device, busy, act }: { device: RelayDevice; busy: boolean; act(action: 'allow' | 'deny' | 'revoke'): void }) {
-  const tone = device.state === 'approved' ? 'ok' : device.state === 'waiting' ? 'warn' : 'err';
+  const [label, tone, pill] = DEVICE_STATE[device.state];
   return (
-    <li className="agents-device" data-agents-device={device.id} data-device-state={device.state}>
-      <span className="settings-account-text"><strong>{device.name}</strong>
-        <span className="ds-help">{device.app} · {device.platform} · last call {sinceText(device.lastCallAt)} · {device.tokensMonth.toLocaleString()} tokens this month{device.code ? <> · code <strong data-agents-code="">{device.code}</strong></> : null}</span></span>
-      <Badge tone={tone}>{device.state === 'approved' ? 'Allowed' : device.state === 'waiting' ? 'Waiting' : device.state === 'denied' ? 'Denied' : 'Revoked'}</Badge>
-      <span className="agents-buttons">
-        {device.state === 'waiting' ? <><Button disabled={busy} onClick={() => act('allow')}>Allow</Button><Button disabled={busy} onClick={() => act('deny')}>Deny</Button></> : null}
-        {device.state === 'approved' ? <Button disabled={busy} onClick={() => act('revoke')}>Revoke</Button> : null}
-        {device.state === 'denied' || device.state === 'revoked' ? <Button disabled={busy} onClick={() => act('allow')}>Allow</Button> : null}
-      </span>
-    </li>
+    <Item role="listitem" tone={tone} data-agents-device={device.id} data-device-state={device.state} title={device.name}
+      detail={<>{device.app} · {device.platform} · last call {sinceText(device.lastCallAt)} · {device.tokensMonth.toLocaleString()} tokens this month{device.code ? <> · code <strong data-agents-code="">{device.code}</strong></> : null}</>}
+      value={<span className="ds-button-row">
+        <Badge tone={pill}>{label}</Badge>
+        {device.state === 'waiting' ? <><Button size="sm" disabled={busy} onClick={() => act('allow')}>Allow</Button><Button size="sm" disabled={busy} onClick={() => act('deny')}>Deny</Button></> : null}
+        {device.state === 'approved' ? <Button size="sm" disabled={busy} onClick={() => act('revoke')}>Revoke</Button> : null}
+        {device.state === 'denied' || device.state === 'revoked' ? <Button size="sm" disabled={busy} onClick={() => act('allow')}>Allow</Button> : null}
+      </span>} />
   );
 }
 
-/** Packaged apps and published pages reach AI through the person's own relay; every value it follows is listed here with what it does. */
-function RelayCard({ state, busy, run }: { state: AgentsState; busy: string | null; run(action: string, body: unknown, label: string): Promise<AgentsAnswer | undefined> }) {
+/**
+ * Packaged apps and published pages reach AI through the person's own relay. Its state and its one button are a status
+ * field beside the values it follows, each with what it does; the devices that opened an app are listed under them.
+ */
+function RelaySection({ state, busy, run }: { state: AgentsState; busy: string | null; run: Run }) {
   const relay = state.relay;
   if (!relay) return null;
-  const price = relay.price;
-  const tone = relay.state === 'ready' ? 'ok' : relay.state === 'unreachable' ? 'err' : 'warn';
-  const badge = { ready: 'Ready', unreachable: 'Not answering', 'not-set-up': 'Not set up', 'needs-cloudflare': 'Waiting', 'waiting-storage': 'Waiting' }[relay.state];
+  const price = relay.price, made = relay.state === 'ready' || relay.state === 'unreachable', devices = relay.state === 'ready' ? relay.devices ?? [] : [];
   async function setUp() {
     const ok = await confirmPanelAction(document, { title: 'Set up the relay in your Cloudflare account?',
       message: `This adds a small Worker to your Cloudflare account, so apps you package can use AI without a key inside them. ${price}`, ok: 'Set up relay', cancel: 'Not now' });
@@ -147,72 +165,71 @@ function RelayCard({ state, busy, run }: { state: AgentsState; busy: string | nu
     if (ok) await run('relay/remove', {}, 'relay/remove');
   }
   const act = (id: string) => (action: 'allow' | 'deny' | 'revoke') => void run('relay/device', { id, action }, `relay/device:${id}`);
+  // Before the relay can be set up its button stays in place, off, and the hint says what comes first.
+  const buttons = made ? <Button loading={busy === 'relay/remove'} onClick={() => void remove()}>Remove relay</Button>
+    : relay.state === 'not-set-up' && !relay.permissions ? <Button loading={busy === 'relay/authorize'} onClick={() => void run('relay/authorize', {}, 'relay/authorize')}>Allow relay permissions</Button>
+      : <Button disabled={relay.state !== 'not-set-up'} loading={busy === 'relay/setup'} onClick={() => void setUp()}>Set up relay</Button>;
+  // An address is shown as written: the hint style would end it with a full stop that a copy picks up.
+  const hint: ReactNode = made ? <span className="ds-help"><code data-agents-relay-address="">{relay.address}</code></span>
+    : relay.state !== 'not-set-up' ? relay.problem
+      : relay.permissions ? price : 'Setting up needs a few more Cloudflare permissions, asked once in your browser.';
   return (
-    <section className="agents-layer" data-agents-relay={relay.state}>
-      <div className="agents-layer-header"><strong>Relay in your Cloudflare account</strong><span className="spacer" /><Badge tone={tone}>{badge}</Badge></div>
-      <div className="agents-layer-body">
-        <p className="ds-help">Station, desktop and headset apps, and published pages, use AI through a relay in your Cloudflare account. No key is inside any package. {relay.price}</p>
-        {relay.problem ? <p className="ds-help" data-agents-relay-problem="">{relay.problem}</p> : null}
-        {relay.address ? <p className="ds-help">Relay address: <code data-agents-relay-address="">{relay.address}</code></p> : null}
-        {relay.state === 'not-set-up'
-          ? <div className="settings-account-row"><span className="ds-help">{relay.permissions ? 'Cloudflare is signed in with the permissions the relay needs.' : 'Setting up needs a few more Cloudflare permissions, asked once in your browser.'}</span>
-            {relay.permissions
-              ? <Button variant="primary" disabled={busy === 'relay/setup'} onClick={() => void setUp()}>Set up relay</Button>
-              : <Button variant="primary" disabled={busy === 'relay/authorize'} onClick={() => void run('relay/authorize', {}, 'relay/authorize')}>Allow relay permissions</Button>}</div>
-          : null}
-        {relay.state === 'ready' || relay.state === 'unreachable' ? <div className="settings-account-row"><span className="ds-help">Removing deletes the Worker from your account.</span><Button disabled={busy === 'relay/remove'} onClick={() => void remove()}>Remove relay</Button></div> : null}
-        {relay.state === 'ready' ? <>
-          <Fields fields={relay.fields} values={relay.values ?? {}} disabled={busy === 'relay/settings'} onCommit={values => void run('relay/settings', { values }, 'relay/settings')} />
-          <h4 className="label">Devices</h4>
-          {relay.devices?.length
-            ? <ul className="agents-devices">{relay.devices.map(device => <DeviceRow key={device.id} device={device} busy={busy === `relay/device:${device.id}`} act={act(device.id)} />)}</ul>
-            : <p className="ds-help" data-agents-no-devices="">No device has opened a packaged app yet.</p>}
-        </> : null}
-      </div>
-    </section>
+    <Section title="Packaged apps" help="Apps you package and pages you publish reach AI through a relay in your Cloudflare account. No key is inside a package" divided data-agents-relay={relay.state}>
+      <Fields fields={relay.state === 'ready' ? relay.fields : []} values={relay.values ?? {}} disabled={busy === 'relay/settings'} onCommit={values => void run('relay/settings', { values }, 'relay/settings')}
+        lead={<StatusField label="Relay" pill={relay.state === 'ready' ? 'Ready' : relay.state === 'unreachable' ? 'Not answering' : 'Not set up'}
+          tone={relay.state === 'ready' ? 'ok' : relay.state === 'unreachable' ? 'err' : 'neutral'} buttons={buttons} hint={hint} error={relay.state === 'unreachable' ? relay.problem : undefined} />} />
+      {devices.length ? <>
+        <h3 className="label">Devices <span className="ds-tab-count">{devices.length}</span></h3>
+        <div className="list" role="list">{devices.map(device => <DeviceRow key={device.id} device={device} busy={busy === `relay/device:${device.id}`} act={act(device.id)} />)}</div>
+      </> : null}
+    </Section>
   );
 }
 
-function StorageCard({ state, busy, run }: { state: AgentsState; busy: string | null; run(action: string, body: unknown, label: string): Promise<AgentsAnswer | undefined> }) {
-  const { storage } = state, option = storage.options.find(item => item.id === storage.selected);
+/**
+ * The store dropdown with the chosen store's note as its hint and, beside it, the store's account when it has one. Before
+ * the first answer, and while a switch is sent, the dropdown keeps its place and says Refreshing.
+ */
+function StorageFields({ state, busy, run, choose }: { state: AgentsState | null; busy: string | null; run: Run; choose(id: string): void }) {
+  const storage = state?.storage, option = storage?.options.find(item => item.id === storage.selected);
   // A ready account store names its account but no longer offers a sign-in label; a store that keeps keys with no account has nothing to sign out of.
-  const accountStore = !!storage.signInLabel || (storage.state === 'ready' && !!storage.account), signedIn = storage.state === 'ready' && accountStore, signingIn = storage.state === 'signing-in';
-  const tone = storage.state === 'ready' ? 'ok' : storage.state === 'unavailable' ? 'err' : 'warn';
-  const badge = storage.state === 'ready' ? (accountStore ? 'Signed in' : 'Ready') : storage.state === 'signing-in' ? 'Signing in' : storage.state === 'signed-out' ? 'Signed out' : 'Unavailable';
-  const who = storage.state === 'ready'
-    ? <><strong>{storage.account ?? option?.label}</strong><span className="ds-help">{option?.note}</span></>
-    : signingIn
-      ? <><strong><span className="ds-spinner ds-spinner-small" role="status" aria-label="Waiting" /> Finish in your browser…</strong>
-        <span className="ds-help">{storage.signInUrl ? <>The sign-in page did not open? <a href={storage.signInUrl} target="_blank" rel="noopener noreferrer">Open it again</a></> : option?.note}</span></>
-      : storage.state === 'signed-out'
-        ? <><strong>Not signed in</strong><span className="ds-help">{storage.problem || option?.note}</span></>
-        : <><strong>Unavailable</strong><span className="ds-help">{storage.problem || option?.note}</span></>;
+  const accountStore = !!storage && (!!storage.signInLabel || (storage.state === 'ready' && !!storage.account));
+  const signingIn = storage?.state === 'signing-in';
+  const select = (
+    <SelectField label="Store keys in" name="agents-storage" value={storage?.selected ?? ''} options={storage?.options.map(item => item.id) ?? []} raw
+      labels={Object.fromEntries((storage?.options ?? []).map(item => [item.id, item.label]))} hint={option?.note}
+      error={storage && !accountStore && storage.state === 'unavailable' ? storage.problem : undefined}
+      busyLabel={!storage || busy === 'storage/select' ? 'Refreshing' : null} disabled={signingIn}
+      onChange={id => { if (storage && id !== storage.selected) choose(id); }} />
+  );
+  const signedIn = storage?.state === 'ready';
+  const pill = signedIn ? 'Signed in' : signingIn ? 'Signing in' : storage?.state === 'signed-out' ? 'Not signed in' : 'Unavailable';
+  // An account name is shown as written: the hint style would capitalise an address and end it with a full stop.
+  const hint = signedIn ? <span className="ds-help">{storage?.account}</span>
+    : signingIn ? <span className="ds-help">Finish in your browser.{storage?.signInUrl ? <> <a href={storage.signInUrl} target="_blank" rel="noopener noreferrer">Open the sign-in page again</a></> : null}</span>
+      : storage?.state === 'unavailable' ? storage.problem : undefined;
   return (
-    <section className="agents-layer" data-agents-storage={storage.selected} data-storage-state={storage.state}>
-      <div className="agents-layer-header"><strong>{option?.label ?? storage.selected}</strong><span className="spacer" /><Badge tone={tone}>{badge}</Badge></div>
-      <div className="agents-layer-body">
-        <div className="settings-publisher-access settings-account">
-          <span className="settings-account-label">{accountStore ? 'Account' : 'Stored in'}</span>
-          <div className="settings-account-row">
-            <div className="settings-account-who" role="status"><Dot tone={tone} /><span className="settings-account-text">{who}</span></div>
-            {accountStore
-              ? signedIn
-                ? <Button disabled={busy === 'storage/sign-out'} onClick={() => void run('storage/sign-out', {}, 'storage/sign-out')}>Sign out</Button>
-                : signingIn
-                  ? <Button onClick={() => void run('storage/sign-out', {}, 'storage/sign-out')}>Cancel</Button>
-                  : <Button variant="primary" disabled={storage.state === 'unavailable' || busy === 'storage/sign-in'} onClick={() => void run('storage/sign-in', {}, 'storage/sign-in')}>{storage.signInLabel ?? 'Sign in'}</Button>
-              : null}
-          </div>
-        </div>
-        {storage.fields?.length ? <Fields fields={storage.fields} values={storage.values ?? {}} onCommit={values => void run('storage/update', { values }, 'storage/update')} /> : null}
+    <>
+      <div className="settings-card-fields">
+        {select}
+        {storage && accountStore
+          ? <StatusField label="Account" data-agents-storage={storage.selected} data-storage-state={storage.state} pill={pill} tone={signedIn ? 'ok' : 'neutral'} hint={hint}
+            error={storage.state === 'signed-out' ? storage.problem : undefined}
+            buttons={signedIn
+              ? <Button loading={busy === 'storage/sign-out'} onClick={() => void run('storage/sign-out', {}, 'storage/sign-out')}>Sign out</Button>
+              : signingIn
+                ? <Button onClick={() => void run('storage/sign-out', {}, 'storage/sign-out')}>Cancel</Button>
+                : <Button disabled={storage.state === 'unavailable'} loading={busy === 'storage/sign-in'} onClick={() => void run('storage/sign-in', {}, 'storage/sign-in')}>{storage.signInLabel ?? 'Sign in'}</Button>} />
+          : null}
       </div>
-    </section>
+      {storage?.fields?.length ? <Fields fields={storage.fields} values={storage.values ?? {}} onCommit={values => void run('storage/update', { values }, 'storage/update')} /> : null}
+    </>
   );
 }
 
 export function AgentsSection({ owner, enabled }: { owner: string; enabled: boolean }) {
   const [state, setState] = useState<AgentsState | null>(lastState.get(owner) ?? null);
-  const [problem, setProblem] = useState(''), [busy, setBusy] = useState<string | null>(null), [collapsed, setCollapsed] = useState<Set<string>>(new Set());
+  const [problem, setProblem] = useState(''), [busy, setBusy] = useState<string | null>(null);
   const [dialog, setDialog] = useState<{ id: string; replace: boolean } | null>(null);
   const opened = useRef(''), alive = useRef(true), signal = useRef(new AbortController());
   useEffect(() => { alive.current = true; return () => { alive.current = false; signal.current.abort(); }; }, []);
@@ -260,40 +277,37 @@ export function AgentsSection({ owner, enabled }: { owner: string; enabled: bool
   }
 
   if (!enabled) return <p className="ds-help">Enable the Agents plugin to add providers.</p>;
-  if (!state) return <p className="ds-help" role="status">{problem || 'Loading…'}</p>;
-  const added = state.providers.map(provider => provider.id), dialogProvider = state.providers.find(provider => provider.id === dialog?.id);
-  const storageOption = state.storage.options.find(option => option.id === state.storage.selected);
-  const leaving = state.storage.leaving;
+  const catalog = state?.catalog ?? [], providers = state?.providers ?? [];
+  const added = providers.map(provider => provider.id), dialogProvider = providers.find(provider => provider.id === dialog?.id);
+  const storageOption = state?.storage.options.find(option => option.id === state.storage.selected);
   const chooseStorage = async (id: string) => {
+    const leaving = state?.storage.leaving;
     if (leaving?.removesKeys) {
-      const ok = await confirmPanelAction(document, { title: `Switch to ${state.storage.options.find(option => option.id === id)?.label ?? id}?`,
+      const ok = await confirmPanelAction(document, { title: `Switch to ${state?.storage.options.find(option => option.id === id)?.label ?? id}?`,
         message: leaving.message, ok: 'Switch and remove keys', cancel: 'Keep', danger: true });
       if (!ok) return;
     }
     await run('storage/select', { id }, 'storage/select');
   };
-  const toggle = (id: string) => setCollapsed(current => { const next = new Set(current); if (!next.delete(id)) next.add(id); return next; });
   return (
-    <div className="agents-section" data-agents-section="">
-      <p className="ds-help">Choose where API keys are kept, then add the AI providers XR Build and your apps may use. Each provider bills the owner of its key.</p>
-      {problem ? <p className="errors" role="alert">{problem}</p> : null}
-      <h3 className="label agents-group-title">Key storage</h3>
-      <SelectField label="Key storage" name="agents-storage" value={state.storage.selected} options={state.storage.options.map(option => option.id)} raw
-        labels={Object.fromEntries(state.storage.options.map(option => [option.id, option.label]))} details={Object.fromEntries(state.storage.options.map(option => [option.id, option.note]))}
-        disabled={busy === 'storage/select' || signingIn} onChange={id => { if (id !== state.storage.selected) void chooseStorage(id); }} />
-      <StorageCard state={state} busy={busy} run={run} />
-      {state.storage.notice ? <p className="ds-help" data-agents-notice="">{state.storage.notice}</p> : null}
-      <h3 className="label agents-group-title">Packaged apps</h3>
-      <RelayCard state={state} busy={busy} run={run} />
-      <h3 className="label agents-group-title">Providers</h3>
-      <Select name="agents-add" value="" options={state.catalog.map(entry => entry.id)} labels={Object.fromEntries(state.catalog.map(entry => [entry.id, entry.label]))}
-        groups={Object.fromEntries(state.catalog.map(entry => [entry.id, entry.group]))} checked={added} disabledOptions={added} raw momentary placeholder="Add provider" defaultLabel="Add provider"
-        onChange={id => { if (id && !added.includes(id)) void run('provider/add', { id }, `add:${id}`); }} buttonAttributes={{ 'aria-label': 'Add provider' }} />
-      {state.providers.length ? null : <p className="ds-help" data-agents-empty="">No providers yet.</p>}
-      {state.providers.map(provider => <ProviderCard key={provider.id} provider={provider} catalog={state.catalog.find(entry => entry.id === provider.id)} state={state} busy={busy}
-        collapsed={collapsed.has(provider.id)} onToggle={() => toggle(provider.id)} run={run} askKey={replace => setDialog({ id: provider.id, replace })} />)}
-      {dialog && dialogProvider ? <KeyDialog provider={dialogProvider} catalog={state.catalog.find(entry => entry.id === dialogProvider.id)} replace={dialog.replace}
-        storage={{ label: storageOption?.label ?? 'the key store', note: storageOption?.note ?? '' }}
+    <div className="settings-config" data-agents-section="">
+      <Section title="Key storage">
+        {problem ? <p className="errors" role="alert">{problem}</p> : null}
+        <StorageFields state={state} busy={busy} run={run} choose={id => void chooseStorage(id)} />
+        {state?.storage.notice ? <p className="ds-help" data-agents-notice="">{state.storage.notice}</p> : null}
+      </Section>
+      <Section title="Providers" help="Add the AI providers XR Build and your apps may use. Each provider bills the owner of its key" divided>
+        <div className="settings-card-fields">
+          <Select name="agents-add" value="" options={catalog.map(entry => entry.id)} labels={Object.fromEntries(catalog.map(entry => [entry.id, entry.label]))}
+            groups={Object.fromEntries(catalog.map(entry => [entry.id, entry.group]))} checked={added} disabledOptions={added} raw momentary placeholder="Add provider" defaultLabel="Add provider"
+            busyLabel={state ? null : 'Refreshing'} onChange={id => { if (id && !added.includes(id)) void run('provider/add', { id }, `add:${id}`); }} buttonAttributes={{ 'aria-label': 'Add provider' }} />
+        </div>
+      </Section>
+      {state ? providers.map(provider => <ProviderSection key={provider.id} provider={provider} catalog={catalog.find(entry => entry.id === provider.id)} state={state} busy={busy}
+        run={run} askKey={replace => setDialog({ id: provider.id, replace })} />) : null}
+      {state ? <RelaySection state={state} busy={busy} run={run} /> : null}
+      {dialog && dialogProvider ? <KeyDialog provider={dialogProvider} catalog={catalog.find(entry => entry.id === dialogProvider.id)} replace={dialog.replace}
+        storage={storageOption?.label ?? 'the key store'}
         submit={key => saveKey(dialogProvider.id, key)} onClose={() => setDialog(null)} /> : null}
     </div>
   );

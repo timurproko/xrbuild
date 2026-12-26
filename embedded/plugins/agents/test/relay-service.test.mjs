@@ -40,11 +40,10 @@ async function fakeCloudflare() {
 async function setup(t, { signedIn = true, link } = {}) {
   const workspace = await tempFolder(t, 'agents-relay');
   const cloudflare = await fakeCloudflare(), credentials = fakeCredentials();
-  const endpoints = { issuer: cloudflare.origin, apiBase: `${cloudflare.origin}/client/v4`, gatewayBase: `${cloudflare.origin}/v1`, callbackPort: '0' };
+  const endpoints = { issuer: cloudflare.origin, apiBase: `${cloudflare.origin}/client/v4`, gatewayBase: `${cloudflare.origin}/v1`, callbackPort: '0', clientId: 'client-xrb' };
   const service = await createAgents({ workspace, credentials, fetch, timeoutMs: 5000, endpoints, relayLink: link });
   t.after(async () => { await service.close(); await cloudflare.close(); await fs.rm(workspace, { recursive: true, force: true }); });
   const call = (action, body, method = 'POST') => service.request(action, method, body);
-  await call('storage/update', { values: { clientId: 'client-xrb' } });
   if (signedIn) {
     const started = await call('storage/sign-in', {}), url = new URL(started.storage.signInUrl);
     await fetch(url);
