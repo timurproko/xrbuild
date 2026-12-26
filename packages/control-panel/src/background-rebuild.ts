@@ -30,7 +30,10 @@ export interface KeeperHost {
   enabled(): boolean;
   /** Nothing a person started or runs: no app, Debug scene, Hands session, person's job, Update or desktop setup. */
   idle(): Promise<boolean>;
-  /** The pieces that are not current now, in the preparation list's order. */
+  /**
+   * The pieces that are not current now, in the preparation list's order, and the pieces whose files could not be read for
+   * the moment (`unchecked`): the keeper never builds those and never clears their hold, and looks again after the busy wait.
+   */
   stale(): Promise<Piece[]>;
   /** Rebuilds one piece as a background job; resolves when that job has ended. */
   rebuild(piece: Piece): Promise<PieceOutcome>;

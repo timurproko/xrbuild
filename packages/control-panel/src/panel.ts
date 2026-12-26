@@ -2151,7 +2151,7 @@ export class Panel {
    */
   private appStatus = {
     apps: [] as { id: string; name: string; reasons: string[] }[],
-    at: 0, reading: null as Promise<void> | null, stale: false, fresh: false,
+    at: 0, reading: null as Promise<void> | null, stale: false, fresh: false, incomplete: false,
   };
   private async appsNeedingRebuild(): Promise<string[]> {
     const status = this.appStatus;
@@ -2166,7 +2166,8 @@ export class Panel {
     // A fresh read under way (the first, or after a job) answers every caller that comes meanwhile, never the old list.
     if (status.reading && status.fresh) { await status.reading; return names(); }
     if (!status.reading && (status.stale || Date.now() - status.at > 60_000) && !this.jobs.active().length) {
-      const wait = status.stale || status.at === 0;
+      // The retry of a read that missed an app is awaited like one after a job: a poll must not answer with the old reason.
+      const wait = status.stale || status.at === 0 || status.incomplete;
       let incomplete = false;
       status.stale = false; status.fresh = wait;
       status.reading = (async () => {
@@ -2181,10 +2182,11 @@ export class Panel {
         }
         status.apps = apps;
       })().catch(() => {}).finally(() => {
-        // A read that missed an app keeps its last reasons for a short time only, not for the normal minute.
+        // A read that missed an app keeps its last reasons and is read again after 5 s, not after the normal minute.
+        status.incomplete = incomplete;
         status.at = incomplete ? Date.now() - 60_000 + 5_000 : Date.now(); status.reading = null; status.fresh = false;
       });
-      // The first list and one marked stale by a finished job are awaited; a periodic re-read answers with the last list.
+      // The first list, one marked stale by a finished job and the retry of an incomplete read are awaited; an ordinary periodic re-read answers with the last list.
       if (wait) await status.reading;
     }
     return names();

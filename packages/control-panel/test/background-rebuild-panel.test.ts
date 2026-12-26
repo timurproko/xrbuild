@@ -322,8 +322,5 @@ test('a status read that could not read an app keeps its last reasons for second
   assert.deepEqual(await internals.appsNeedingRebuild(), ['Demo'], 'the last reasons stay while the read fails');
   unreadable = false;
   status.at -= 6000;
-  // A periodic read answers with the last list and refreshes behind it.
-  await internals.appsNeedingRebuild();
-  await status.reading;
-  assert.deepEqual(await internals.appsNeedingRebuild(), [], 'the next read, a few seconds on, sees the finished build');
+  assert.deepEqual(await internals.appsNeedingRebuild(), [], 'the first poll after the retry interval already answers with the fresh result');
 });
