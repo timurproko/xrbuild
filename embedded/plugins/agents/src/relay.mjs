@@ -18,7 +18,7 @@ export const RELAY_PRICE = 'Cloudflare\'s free plan covers light use; heavier us
 /** Every value the relay enforces or follows, drawn on the page with its meaning, so none is a hidden default. */
 export const RELAY_FIELDS = [
   { key: 'newDevices', label: 'New devices', type: 'select', options: [{ value: 'automatic', label: 'Approve automatically' }, { value: 'wait', label: 'Wait for my approval' }],
-    hint: 'What happens when an installed app opens for the first time on a new device. Automatic: it can use AI at once and you can revoke it below. Wait: it gets a 4-character code and stays blocked until you press Allow. Published pages always wait. Anyone holding a copy of a package can register as a device, so choose Wait if the package leaves your hands.' },
+    hint: 'An app opened on a new device uses AI at once, or shows a 4-character code and waits for Allow. Published pages always wait. Anyone holding a copy of a package can register as a device, so choose Wait if the package leaves your hands.' },
 ];
 
 export function createRelay({ credentials, fetch: fetchImpl, cloudflare, selectedIsCloudflare, data, save, now, link, timeoutMs = 8000 }) {

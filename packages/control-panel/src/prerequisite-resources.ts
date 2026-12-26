@@ -303,11 +303,14 @@ export const AUDITED_SETUP_RESOURCES = Object.freeze({
   // Re-pinned (Headset Run reason): style.css spaces the warning or prerequisite under the Headset line and lays the
   // prerequisite out (.headset-problem, .headset-prerequisite, with the --ds-space-8 and --ds-space-4 tokens; still no
   // markers). No visible text, imports or URLs; setup draws no Run tab.
+  // Re-pinned (Agents page on the settings patterns): the Agents page is drawn with the settings card's own sections, fields
+  // and list rows, so its layout rules go (.agents-section, -layer, -fields, -buttons, -devices, -device, -key-dialog,
+  // -key-form); the key input's Show button row stays. No visible text, imports or URLs; setup draws no Agents settings.
   // Re-pinned (Headset Run status and WiFi, Build publish notice): the Quest status is the shared state badge, so its two
   // .headset-status rules go, and the WiFi checkbox sits right as Dev server does (#act-wifi joins that selector); the notice
   // under Build is a Builds row (.package-publication-needed). No markers, visible text, imports or URLs; setup draws no Run
   // or Build tab.
-  'style.css': ['9396d5b1625c4bd0482e8fb5df4fd9ca0804cc9757a6c29b737686031f245548', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
+  'style.css': ['973666b74df53bcfe1b22d8ffd30dbab018188a0081cbc2a97cddc7ffdcda028', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
   // A layer card keeps its grip on the header row: only Layers tab rules change (grip position, title style and width,
   // header wrapping order), with one empty-content row break. The same 53 markers in the same order, shifted; no visible
   // text, imports or URLs. The setup view draws no layer cards.

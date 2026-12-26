@@ -23,6 +23,15 @@ async function setup(t) {
   await call('provider/add', { id: 'openai' });
   return { agents, call, server, credentials, revoked, workspace, stateFile: path.join(workspace, 'config', 'plugins', 'agents', 'state.json') };
 }
+
+// A build with no OAuth client of its own, where Cloudflare sign-in cannot start.
+async function withoutClient(t) {
+  const workspace = await tempFolder(t, 'agents-no-client');
+  const agents = await createAgents({ workspace, credentials: fakeCredentials(), fetch: () => { throw new Error('no request expected'); }, endpoints: { clientId: '' } });
+  t.after(async () => { await agents.close(); await fs.rm(workspace, { recursive: true, force: true }); });
+  return async (action, body, method = 'POST') => agents.request(action, method, body);
+}
+
 const provider = answer => answer.providers.find(entry => entry.id === 'openai');
 
 test('Add key: a rejected key is not saved, an accepted one is, with its models and test time', async t => {
@@ -132,12 +141,23 @@ test('stopping the caller aborts the provider request and frees the service', as
   assert.equal(service.busy(), false);
 });
 
-test('Cloudflare is signed out until the person signs in, and Add key waits for the store', async t => {
+// Intent: nobody types an OAuth client id; XR Build brings its own, so Cloudflare starts signed out with no field to fill in.
+test('Cloudflare is signed out until the person signs in, with no client id field, and Add key waits for the store', async t => {
   const { call } = await setup(t);
   const shown = await call('storage/select', { id: 'cloudflare' });
   assert.equal(shown.storage.state, 'signed-out');
+  assert.equal(shown.storage.fields, undefined, 'there is no client id field to fill in');
   assert.equal(shown.storage.leaving.removesKeys, false, 'the leave answer also works while signed out of Cloudflare');
   await assert.rejects(call('key/save', { id: 'openai', key: GOOD_KEY }), /Sign in to Cloudflare first/);
+});
+
+// Intent: a build without an OAuth client says so in one line instead of offering a sign-in that cannot work.
+test('a build without an OAuth client shows Cloudflare as unavailable and refuses sign-in', async t => {
+  const call = await withoutClient(t);
+  const shown = await call('storage/select', { id: 'cloudflare' });
+  assert.equal(shown.storage.state, 'unavailable');
+  assert.equal(shown.storage.problem, 'Cloudflare sign-in is not set up in this version of XR Build.');
+  await assert.rejects(call('storage/sign-in', {}), /not set up/);
 });
 
 test('moving from This PC to Cloudflare keeps the keys on this PC until the sign-in, and removing one then clears it from this PC', async t => {
@@ -177,13 +197,16 @@ test('the catalog offers OpenAI, Anthropic and Gemini and lists each one\'s pict
   assert.deepEqual(shown.providers.find(entry => entry.id === 'gemini').imageModels, []);
 });
 
-test('the only store setting a request can change is the OAuth client id', async t => {
-  const { call } = await setup(t);
+// Intent: a request cannot steer the sign-in to another issuer, port or OAuth client; those come with XR Build.
+test('no request can change where Cloudflare sign-in goes or which OAuth client it uses', async t => {
+  const call = await withoutClient(t);
   await call('storage/select', { id: 'cloudflare' });
   await assert.rejects(call('storage/update', { values: { issuer: 'https://evil.example' } }), /not accepted/);
   await assert.rejects(call('storage/update', { values: { callbackPort: '80' } }), /not accepted/);
-  const shown = await call('storage/update', { values: { clientId: 'client-1' } });
-  assert.equal(shown.storage.values.clientId, 'client-1');
+  await assert.rejects(call('storage/update', { values: { clientId: 'client-1' } }), /not accepted/);
+  const shown = await call('state', undefined, 'GET');
+  assert.equal(shown.storage.values, undefined);
+  assert.equal(shown.storage.state, 'unavailable', 'the refused client id did not enable sign-in');
 });
 
 test('a saved key is read from Credential Manager once, not for every call', async t => {

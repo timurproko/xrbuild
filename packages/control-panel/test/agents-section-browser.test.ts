@@ -35,7 +35,6 @@ test('Settings > Agents adds a provider and saves a key only once the provider a
     await send('Page.addScriptToEvaluateOnNewDocument', { source: STUB });
     await send('Emulation.setDeviceMetricsOverride', { width: 1000, height: 900, deviceScaleFactor: 1, mobile: false });
     await navigate(`${server.url}settings/`, `!!document.querySelector('[data-agents-section]')`);
-    assert.equal(await evaluate(`!!document.querySelector('[data-agents-empty]')`), true, 'no provider yet');
     assert.equal(await evaluate(`document.querySelector('[data-storage-state]').dataset.storageState`), 'signed-out');
     assert.equal(await evaluate(`!!document.querySelector('.plugin-symbol-emoji.ds-glyph-detail')`), true, 'the Agents row draws its glyph with detail');
 
@@ -62,7 +61,7 @@ test('Settings > Agents adds a provider and saves a key only once the provider a
     assert.equal(await evaluate(`document.querySelector('[data-agents-key="example-ai"]').dataset.keyState`), 'saved');
     assert.equal(await evaluate(`document.documentElement.outerHTML.includes('sk-good-1234') || JSON.stringify(localStorage).includes('sk-good') || [...document.querySelectorAll('input')].some(i => i.value.includes('sk-good'))`), false, 'the typed key is not left in the page or storage');
     // Leaving a store that cannot hand keys back asks first and sends nothing until confirmed.
-    await evaluate(`document.querySelector('[name="agents-storage"], [data-agents-storage-select] button, .agents-section .ds-select button')?.click()`);
+    await evaluate(`document.querySelector('[name="agents-storage"]').closest('.dropdown').querySelector('.dropdown-btn').click()`);
     await wait(`[...document.querySelectorAll('[role=option]')].some(o => o.textContent.includes('This PC'))`);
     await evaluate(`[...document.querySelectorAll('[role=option]')].find(o => o.textContent.includes('This PC')).click()`);
     await wait(`!!document.querySelector('dialog.ask[open]')`);
@@ -75,6 +74,127 @@ test('Settings > Agents adds a provider and saves a key only once the provider a
   });
 });
 
+// Intent: the Agents page follows the panel's settings fields - a dropdown one column wide that names each store in a word
+// with its note as the hint below, the account as a status pill beside a normal button, and Add provider one column wide
+// with no empty-state line under it.
+test('Settings > Agents draws one-column fields, notes as hints and the account as a status pill', options, async t => {
+  const server = await fixture(t);
+  await withBrowser(async ({ navigate, evaluate, send }) => {
+    const wait = async (expression: string) => { for (let i = 0; i < 150; i++) { if (await evaluate(expression)) return; await sleep(30); } assert.fail(expression); };
+    await send('Page.addScriptToEvaluateOnNewDocument', { source: STUB });
+    await send('Emulation.setDeviceMetricsOverride', { width: 1000, height: 900, deviceScaleFactor: 1, mobile: false });
+    await navigate(`${server.url}settings/`, `!!document.querySelector('[data-storage-state]')`);
+    const storageField = `document.querySelector('[name="agents-storage"]').closest('.ds-field-label')`;
+    const account = () => evaluate(`(() => {
+      const row = document.querySelector('[data-storage-state]'), pill = row.querySelector('.state'), field = row.closest('.ds-field-label');
+      return { pill: pill.textContent.trim(), tone: pill.classList.contains('ok') ? 'ok' : pill.classList.contains('neutral') ? 'neutral' : [...pill.classList].join(' '),
+        buttons: [...row.querySelectorAll('button')].map(b => ({ text: b.textContent.trim(), width: b.getBoundingClientRect().width })),
+        hints: [...field.querySelectorAll(':scope > .ds-help')].map(h => h.textContent.trim()) };
+    })()`);
+    const layout = await evaluate(`(() => {
+      const field = ${storageField}, grid = field.parentElement.getBoundingClientRect().width;
+      return { grid, storage: field.getBoundingClientRect().width, button: field.querySelector('.dropdown-btn').textContent.trim(),
+        hints: [...field.querySelectorAll(':scope > .ds-help')].map(h => h.textContent.trim()),
+        add: document.querySelector('[name="agents-add"]').closest('.dropdown').getBoundingClientRect().width,
+        text: document.querySelector('[data-agents-section]').textContent };
+    })()`);
+    assert.ok(layout.storage <= layout.grid / 2, `Store keys in is one column wide (${layout.storage} of ${layout.grid})`);
+    assert.equal(layout.button, 'Cloud store', 'the closed dropdown shows the store\'s name only');
+    assert.deepEqual(layout.hints, ['Encrypted in your Cloud store account.'], 'the store\'s note is the hint under the dropdown');
+    assert.ok(layout.add <= layout.grid / 2, `Add provider is one column wide (${layout.add} of ${layout.grid})`);
+    assert.equal(layout.text.includes('No providers yet'), false, 'no empty-state line under Add provider');
+    const signedOut = await account();
+    assert.deepEqual([signedOut.pill, signedOut.tone, signedOut.hints], ['Not signed in', 'neutral', []]);
+    assert.deepEqual(signedOut.buttons.map(b => b.text), ['Sign in to Cloud store']);
+    assert.ok(signedOut.buttons[0].width < layout.grid / 2, 'the sign-in button is a normal button, not a full-width bar');
+
+    await evaluate(`${storageField}.querySelector('.dropdown-btn').click()`);
+    await wait(`document.querySelectorAll('[role=option]').length === 2`);
+    // A label that wraps one letter per line lays its text out on as many lines as it has letters; each text piece is
+    // measured alone because an option's icon and label sit at different heights.
+    const choices = await evaluate(`[...document.querySelectorAll('[role=option]')].map(o => {
+      const walker = document.createTreeWalker(o, NodeFilter.SHOW_TEXT), lines = [];
+      for (let node = walker.nextNode(); node; node = walker.nextNode()) { if (!node.textContent.trim()) continue; const r = document.createRange(); r.selectNodeContents(node);
+        lines.push(new Set([...r.getClientRects()].filter(x => x.width > 0).map(x => Math.round(x.top))).size); }
+      return { text: o.textContent.trim(), lines: Math.max(...lines) }; })`);
+    assert.deepEqual(choices, [{ text: 'Cloud store', lines: 1 }, { text: 'This PC', lines: 1 }], 'the open list names each store on one line, without its note');
+    await evaluate(`${storageField}.querySelector('.dropdown-btn').click()`);
+    await wait(`!document.querySelector('[role=option]')`);
+
+    await evaluate(`[...document.querySelectorAll('[data-agents-storage] button')].find(b => b.textContent.trim() === 'Sign in to Cloud store').click()`);
+    await wait(`document.querySelector('[data-storage-state]').dataset.storageState === 'ready'`);
+    const signedIn = await account();
+    assert.deepEqual([signedIn.pill, signedIn.tone, signedIn.hints, signedIn.buttons.map(b => b.text)], ['Signed in', 'ok', ['owner@example.test'], ['Sign out']]);
+  });
+});
+
+// Intent: the standing direction to build panel UI from the patterns it already has, and the ask to go over the whole
+// Agents page against them. A provider is a settings section like a publish destination: flush with the card's other
+// sections under a divider, with no box of its own, and its fields show while its switch is on.
+test('An added provider is a settings section whose fields show while its switch is on', options, async t => {
+  const server = await fixture(t);
+  await withBrowser(async ({ navigate, evaluate, send }) => {
+    const wait = async (expression: string) => { for (let i = 0; i < 150; i++) { if (await evaluate(expression)) return; await sleep(30); } assert.fail(expression); };
+    await send('Page.addScriptToEvaluateOnNewDocument', { source: STUB });
+    await send('Emulation.setDeviceMetricsOverride', { width: 1000, height: 900, deviceScaleFactor: 1, mobile: false });
+    await navigate(`${server.url}settings/`, `!!document.querySelector('[data-storage-state]')`);
+    await evaluate(`document.querySelector('[aria-label="Add provider"]').click()`);
+    const exampleAi = `[...document.querySelectorAll('[role=option]')].find(o => o.textContent.includes('Example AI'))`;
+    await wait(`!!${exampleAi}`);
+    await evaluate(`${exampleAi}.click()`);
+    await wait(`!!document.querySelector('[data-agents-key="example-ai"]')`);
+    const shape = await evaluate(`(() => {
+      const box = element => { const r = element.getBoundingClientRect(), s = getComputedStyle(element); return { left: Math.round(r.left), width: Math.round(r.width), sides: [s.borderLeftWidth, s.borderRightWidth, s.borderBottomWidth], top: s.borderTopWidth, inset: s.paddingLeft }; };
+      const provider = document.querySelector('[data-agents-provider="example-ai"]'), storage = document.querySelector('[name="agents-storage"]').closest('section');
+      return { provider: box(provider), storage: box(storage), heading: provider.querySelector('h2').textContent, chip: provider.querySelector('.state').textContent,
+        remove: [...provider.querySelectorAll('button[aria-label]')].map(b => b.getAttribute('aria-label')) };
+    })()`);
+    assert.deepEqual([shape.provider.left, shape.provider.width], [shape.storage.left, shape.storage.width], 'the provider section is as wide as Key storage and starts at the same edge');
+    assert.deepEqual([shape.provider.sides, shape.provider.inset], [['0px', '0px', '0px'], '0px'], 'it has no box of its own');
+    assert.equal(shape.provider.top, '1px', 'a divider separates it from the section above');
+    assert.deepEqual([shape.heading, shape.chip, shape.remove], ['Example AI', 'Not configured', ['Remove Example AI']]);
+
+    await evaluate(`document.querySelector('[data-agents-provider="example-ai"] input[role=switch]').click()`);
+    await wait(`!document.querySelector('[data-agents-key="example-ai"]')`);
+    assert.deepEqual(await evaluate(`window.__calls.filter(c => c.action === 'provider/update').map(c => c.body)`), [{ id: 'example-ai', enabled: false }]);
+    assert.deepEqual(await evaluate(`(() => { const provider = document.querySelector('[data-agents-provider="example-ai"]'); return [provider.querySelector('h2').textContent, !!provider.querySelector('.state')]; })()`),
+      ['Example AI', false], 'switched off, the section keeps its name and drops its chip and fields');
+  });
+});
+
+// Intent: the task's direction on stable UI - while data loads the normal controls stay drawn, only the affected ones are
+// disabled and say Refreshing; no loading text or placeholder stands in for them.
+test('While its first answer is on the way the page draws its dropdowns, disabled, saying Refreshing', options, async t => {
+  const server = await fixture(t);
+  await withBrowser(async ({ navigate, evaluate, send }) => {
+    const wait = async (expression: string) => { for (let i = 0; i < 100; i++) { if (await evaluate(expression)) return; await sleep(50); } assert.fail(expression); };
+    await send('Page.addScriptToEvaluateOnNewDocument', { source: 'window.__holdState = new Promise(resolve => { window.__releaseState = resolve; });' });
+    await send('Page.addScriptToEvaluateOnNewDocument', { source: STUB });
+    await send('Emulation.setDeviceMetricsOverride', { width: 1000, height: 900, deviceScaleFactor: 1, mobile: false });
+    await navigate(`${server.url}settings/`, `!!document.querySelector('[data-agents-section]') && window.__calls.some(c => c.action === 'state')`);
+    const dropdowns = `['agents-storage', 'agents-add'].map(name => { const button = document.querySelector('[data-agents-section] [name="' + name + '"]').closest('.dropdown').querySelector('.dropdown-btn'); return [button.textContent.trim(), button.disabled]; })`;
+    assert.deepEqual(await evaluate(dropdowns), [['Refreshing', true], ['Refreshing', true]]);
+    assert.deepEqual(await evaluate(`[...document.querySelectorAll('[data-agents-section] h2')].map(h => h.textContent)`), ['Key storage', 'Providers'], 'the sections are in place');
+    assert.equal(await evaluate(`/Loading|Reading/i.test(document.querySelector('[data-agents-section]').textContent)`), false, 'no loading line stands in for the fields');
+    await evaluate(`window.__releaseState()`);
+    await wait(`!document.querySelector('[data-agents-section] .dropdown-btn[disabled]')`);
+    assert.deepEqual(await evaluate(dropdowns), [['Cloud store', false], ['Add provider', false]], 'the answer fills the same controls in');
+  });
+});
+
+// Intent: a bug this change fixes - with a key saved, several models listed and none chosen, the Default model dropdown
+// drew an empty button. A provider that listed no model keeps the same words.
+test('A provider with a saved key and no model chosen says Choose a model', options, async t => {
+  const server = await fixture(t);
+  for (const listed of [['model-a', 'model-b'], []]) await withBrowser(async ({ navigate, evaluate, send }) => {
+    await send('Page.addScriptToEvaluateOnNewDocument', { source: `window.__seedSavedKey = true; window.__seedModels = ${JSON.stringify(listed)};` });
+    await send('Page.addScriptToEvaluateOnNewDocument', { source: STUB });
+    await send('Emulation.setDeviceMetricsOverride', { width: 1000, height: 900, deviceScaleFactor: 1, mobile: false });
+    await navigate(`${server.url}settings/`, `!!document.querySelector('[data-agents-provider="example-ai"] [name="defaultModel"]')`);
+    assert.equal(await evaluate(`document.querySelector('[name="defaultModel"]').closest('.dropdown').querySelector('.dropdown-btn').textContent.trim()`), 'Choose a model', `with ${listed.length} models listed`);
+  });
+});
+
 test('Leaving a signed-out store that holds keys removes nothing, so it switches without asking', options, async t => {
   // Intent: the confirm comes from the plugin's `leaving` answer, not from guessing at the sign-in button.
   const server = await fixture(t);
@@ -84,7 +204,7 @@ test('Leaving a signed-out store that holds keys removes nothing, so it switches
     await send('Page.addScriptToEvaluateOnNewDocument', { source: STUB });
     await send('Emulation.setDeviceMetricsOverride', { width: 1000, height: 900, deviceScaleFactor: 1, mobile: false });
     await navigate(`${server.url}settings/`, `!!document.querySelector('[data-agents-key="example-ai"]')`);
-    await evaluate(`document.querySelector('[name="agents-storage"], [data-agents-storage-select] button, .agents-section .ds-select button')?.click()`);
+    await evaluate(`document.querySelector('[name="agents-storage"]').closest('.dropdown').querySelector('.dropdown-btn').click()`);
     await wait(`[...document.querySelectorAll('[role=option]')].some(o => o.textContent.includes('This PC'))`);
     await evaluate(`[...document.querySelectorAll('[role=option]')].find(o => o.textContent.includes('This PC')).click()`);
     await wait(`window.__calls.some(c => c.action === 'storage/select')`);
