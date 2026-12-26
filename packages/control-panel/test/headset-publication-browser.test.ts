@@ -12,13 +12,14 @@ import { writeBuildReceipt } from '../src/publication.ts';
 import { HEADSET_DECLARATION } from './fixtures/headset-run-declaration.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
 import { runSettingsClient } from './run-settings.client.ts';
+import { copyPanelRuntimeModules } from './component-settings.fixture.ts';
 
 const UNPUBLISHED = 'Publish this app before building for Headset.';
 
 test('Build > Headset is refused until the app is published, says so in one warning line, and proceeds once it is', { skip: !process.env.XRB_TEST_BROWSER, timeout: 90000 }, async t => {
   const root = await fs.realpath(await temporaryDirectory(t, { prefix: 'headset-pub-browser' }));
   const repo = path.join(root, 'core'), workspace = path.join(root, 'workspace');
-  await fs.mkdir(repo);
+  await copyPanelRuntimeModules(repo);
   const dir = path.join(workspace, 'projects/Apps/glasses');
   const write = async (file: string, value: string) => { await fs.mkdir(path.dirname(file), { recursive: true }); await fs.writeFile(file, value); };
   await write(path.join(dir, 'app.json'), JSON.stringify({ name: 'Glasses', kind: 'app', entry: 'dist', target: 'webxr', platform: 'headset',
@@ -73,7 +74,7 @@ test('Build > Headset is refused until the app is published, says so in one warn
       await until(`!!document.querySelector('#act-version') && !!document.querySelector('#act-package:disabled')`);
       assert.equal(await evaluate(`!!document.querySelector('[data-package-publication-text]')`), false, 'the form does not hide while publication is still unknown');
       initialCheck.resolve();
-      await until(`document.querySelector('[data-package-publication-text]')?.textContent === ${JSON.stringify(UNPUBLISHED)}`);
+      await until(`document.querySelector('[data-package-publication-text] .item-message')?.textContent === ${JSON.stringify(UNPUBLISHED)}`);
       assert.equal(await evaluate(`!!document.querySelector('#build-settings, #act-package, #act-embed')`), false, 'known unpublished retains only the platform and notice');
 
       // The server refuses on its own when the page is bypassed, before any job.
@@ -81,6 +82,12 @@ test('Build > Headset is refused until the app is published, says so in one warn
       const direct = await evaluate(`fetch('/api/projects/glasses/portable-run/build').then(r => r.json()).then(({ receipt }) => fetch('/api/projects/glasses/package', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ receipt, version: '0.2.1' }) })).then(async r => r.status + ' ' + await r.text())`);
       assert.match(String(direct), /^409 .*Publish the app first/);
       assert.equal(server.panel.jobs.list().length, jobsBefore, 'a refused Build starts no job');
+
+      await evaluate(`document.querySelector('[data-open-publish-tab]').click()`);
+      await until(`document.querySelector('[data-surface="publish"]')?.getAttribute('aria-selected') === 'true' && !!document.querySelector('[name="publication.publisher"]')`);
+      assert.deepEqual(await evaluate(`[document.querySelector('.project-hero').dataset.projectId, document.activeElement?.dataset.surface, window.__publishRequests.length]`),
+        ['glasses', 'publish', 0], 'the warning only opens and focuses the Publish tab for the same app');
+      assert.equal(server.panel.jobs.list().length, jobsBefore);
 
       // Published (from the Publish tab, where the app sits on its Run platform): Build > Headset proceeds.
       const done = await server.panel.jobs.wait(await server.panel.publish((await readProject(dir, 'glasses', 'Apps'))!));

@@ -341,7 +341,15 @@ function WorkflowCard({ hostRoot }: { hostRoot: () => HTMLElement | null }) {
       ) : null}
       {model.build ? <BuildForm model={model} form={model.build} remount={epoch} /> : null}
       {model.action ? <div className="project-actions"><ActionRow action={model.action} actions={actions} /></div> : null}
-      {publicationText ? <Item tone="warn" className="package-publication-needed" role="status" data-package-publication-text="" title={publicationText} /> : null}
+      {publicationText ? (
+        <Item tone="warn" role="status" data-package-publication-text="" message={publicationText} value={model.tabs?.publish ? (
+          <Button size="sm" data-open-publish-tab="" {...tip('Open the Publish tab')} onClick={event => {
+            const tab = event.currentTarget.closest('.project-hero')?.querySelector<HTMLButtonElement>('[data-surface="publish"]');
+            tab?.focus({ preventScroll: true });
+            tab?.click();
+          }}>Publish</Button>
+        ) : null} />
+      ) : null}
       {model.showBuilds ? <BuildsSection actions={actions} /> : null}
       {model.live ? <LiveSection rows={model.live} actions={actions} /> : null}
     </>
