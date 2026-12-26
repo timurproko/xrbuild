@@ -15,6 +15,7 @@ Agents shows a saved key as usable after its secret or gateway configuration is 
 ### Modified Capabilities
 
 - `agents`: Reconcile saved keys, streamline Key storage and Packaged apps, and present key and device actions in tables.
+- `control-panel`: keep the app AI readout visible when unconfigured, with the existing Configure action and reload behavior.
 
 ## Impact
 

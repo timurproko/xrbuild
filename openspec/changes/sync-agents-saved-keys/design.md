@@ -30,6 +30,8 @@ Keep the Devices heading, count and the existing identifying and usage details. 
 
 Order the app AI controls Provider, Provider key, Model and token limits. The key field identifies the chosen provider's only key. Show Not configured when no offered provider is selected, with unavailable fields left unselected. Several named keys per provider and per-app routing remain separate work.
 
+When no provider is ready, keep the existing Not configured row and Configure link above the disabled fields. Retain the last known provider offer through plugin reloads; an intermediate answer does not imply a deleted cloud key.
+
 ## Verification
 
 Use disposable account responses, the local relay fixture and the existing Chrome launcher. Record a focused red run with the new regression and unchanged product code. Verify external secret and config removal, the gateway failure path, accepted replacement and deletion back to the cloud. Exercise the key and device menus, storage sign-in/out layout, relay setup price, cancellation and confirmed removal. Keep whole-page before and after pictures at matching viewport, theme and data, plus captures of the open menus, missing-key and relay consent states. Use hosted CI first, then the focused repeat lane, and retain the results and reviewed artifacts.
