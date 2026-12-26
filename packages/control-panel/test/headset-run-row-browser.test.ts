@@ -39,6 +39,8 @@ test('Headset Run accents either connection choice and keeps its Quest status ba
 
     await until(`${STATUS}?.hint === 'Plug in the Quest with a USB cable and turn on Developer Mode'`, 'the status names the missing Quest');
     assert.deepEqual(await evaluate(STATUS), { text: 'Disconnected', tone: 'neutral', hint: 'Plug in the Quest with a USB cable and turn on Developer Mode' });
+    const badgeGap = `document.querySelector('[data-headset-status]').getBoundingClientRect().left - document.querySelector('.platform-options').getBoundingClientRect().right`;
+    assert.equal(await evaluate(badgeGap), 16, 'the disconnected badge uses the same horizontal gap as a field with status');
 
     const trigger = `document.querySelector('#act-wifi').closest('.dropdown').querySelector('.dropdown-btn')`;
     const label = `${trigger}.querySelector('.ds-option-label').textContent.trim()`;
@@ -81,5 +83,15 @@ test('Headset Run accents either connection choice and keeps its Quest status ba
     adb.quest.cable = '2G0YC1ZF8K03EY';
     await until(`${STATUS}?.text === 'Connected'`, 'the status sees the Quest');
     assert.deepEqual(await evaluate(STATUS), { text: 'Connected', tone: 'ok', hint: 'Meta Quest 3' });
+    assert.equal(await evaluate(badgeGap), 16);
+    await send('Emulation.setDeviceMetricsOverride', { width: 500, height: 860, deviceScaleFactor: 1, mobile: false });
+    await until(`innerWidth === 500`);
+    // The full page has a minimum width; also constrain the card to exercise the row's wrap below that limit.
+    await evaluate(`document.querySelector('.project-hero').style.maxWidth = '240px'`);
+    const narrow = await evaluate(`(() => { const line = document.querySelector('.platform-line'), badge = line.querySelector('[data-headset-status]').getBoundingClientRect();
+      const buttons = line.querySelector('.platform-options').getBoundingClientRect();
+      return { wrap: badge.top >= buttons.bottom, inBounds: badge.right <= line.getBoundingClientRect().right,
+        line: line.getBoundingClientRect().width, buttons: buttons.width, badge: badge.width }; })()`) as { wrap:boolean; inBounds:boolean; line:number; buttons:number; badge:number };
+    assert.ok(narrow.wrap && narrow.inBounds, `the badge wraps inside the platform row: ${JSON.stringify(narrow)}`);
   });
 });

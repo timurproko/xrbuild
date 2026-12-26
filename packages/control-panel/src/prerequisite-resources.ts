@@ -324,7 +324,8 @@ export const AUDITED_SETUP_RESOURCES = Object.freeze({
   // Re-pinned (Headset Run install notice): removes the obsolete prerequisite grid; setup does not draw the Run card.
   // Re-pinned (Build publish notice): removes local row styling now handled by the shared Item message and action.
   // Re-pinned (Apps action notice spacing): shares the card's vertical padding token between warning rows.
-  'style.css': ['27a32ed0fd3a236ff7eb665bbb129aae0b425fa7d1ac3a32dd9c2b2489d38517', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
+  // Re-pinned (Headset status spacing): matches the inline status gap of other fields; setup shows no Platform controls.
+  'style.css': ['d06719b04a91c8ba15ef5080db3c8fbc6bd7c04f3d613c2d8faa03bb4c3e47ee', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
   // A layer card keeps its grip on the header row: only Layers tab rules change (grip position, title style and width,
   // header wrapping order), with one empty-content row break. The same 53 markers in the same order, shifted; no visible
   // text, imports or URLs. The setup view draws no layer cards.
