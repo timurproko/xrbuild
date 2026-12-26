@@ -38,3 +38,10 @@
 - [x] 7.3 Configure opens the Plugins page with the Agents plugin selected
 - [x] 7.4 Mark the AI answer given while plugin services are absent, and keep the providers the tab knew
 - [x] 7.5 Browser and server tests for the row, Configure and the marked answer
+
+## 8. Small panel tweaks
+
+- [x] 8.1 Separate Rebuild all from the tab checkboxes in the status bar's More menu with the menu separator
+- [x] 8.2 Draw no page scrollbar while the page's content is pending behind Loading
+- [x] 8.3 Space the Widgets tab's group headings as the left sidebar's section headings are, from the shared spacing tokens
+- [x] 8.4 Browser tests for the separator, the scrollbar and the heading space

@@ -15,6 +15,9 @@ While the panel reloaded its plugin services, the Apps page redrew the app's Run
 - A Design page has no group row and shows its variants, tokens and usage as tabs of one card, leaving out a tab it has nothing for.
 - The app's AI tab shows no note while a provider is ready. While none is ready it is one Not configured row with a small Configure button that opens the Plugins page with the Agents plugin selected; the app's saved AI settings stay.
 - The panel marks an AI answer given while plugin services are absent, and the AI tab keeps the providers it knew until the Agents plugin answers again.
+- The status bar's More menu has a separator line between the last tab checkbox and Rebuild all.
+- A page shows no scrollbar while its Loading card shows.
+- On the Debug page's Widgets tab, a group heading keeps the space above and below that the left sidebar's section headings have.
 
 ## Capabilities
 
@@ -26,7 +29,8 @@ None.
 
 - `control-panel`: the app card keeps its last known values while plugin services reload or wait for a rebuild.
 - `platform-targets`: Headset Build's publication notice and Headset Run's status and connection controls.
-- `control-panel`: the Design section's sidebar tabs and page card, and the AI tab's note and Not configured row.
+- `control-panel`: the Design section's sidebar tabs and page card, the AI tab's note and Not configured row, the More menu's second separator and the page scrollbar while Loading shows.
+- `debug-module`: the space around the Widgets tab's group headings.
 
 ## Impact
 

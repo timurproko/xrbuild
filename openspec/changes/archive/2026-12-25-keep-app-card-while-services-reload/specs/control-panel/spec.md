@@ -157,6 +157,54 @@ An app's AI tab SHALL keep its controls and last known values when the Apps page
 - **WHEN** an app's AI tab opens before its first read answers
 - **THEN** Allow AI, Provider, Model, Tokens per call and Calls per minute show disabled, with Provider and Model reading Refreshing
 
+### Requirement: Advanced actions in the status bar More menu
+
+The status bar SHALL always show a More button with vertical dots at its far left, followed by the console tabs, with the maintenance chips and labels at its right end. More SHALL open a menu containing, only when needed, Restart, then a separator, a checkbox per console tab, a second separator and last Rebuild all, so Rebuild all stays in the same place as the list of tabs grows. An unavailable action SHALL be disabled with its reason. The header menu SHALL NOT offer Rebuild all.
+
+#### Scenario: Rebuilding everything
+- **WHEN** the person opens More and chooses Rebuild all
+- **THEN** a full rebuild starts as it did from the header menu
+
+#### Scenario: Rebuild all below the tabs
+- **WHEN** the person opens More
+- **THEN** a separator line sits between the last tab checkbox and Rebuild all
+
+#### Scenario: Restart needed
+- **WHEN** a restart, update or rebuild is needed
+- **THEN** More stays in place; Restart is offered inside it or the highest-priority needed Rebuild or Update label appears at the bar's right end
+
+#### Scenario: Sides of the bar
+- **WHEN** a page shows the status bar with Rebuild needed
+- **THEN** it reads More, Jobs, Logs, Debug and any contributed tab from the left, and Rebuild ends at the standard right page inset
+
+### Requirement: Module navigation paints its shell independently
+
+Apps, Plugins, Settings, Hands, Debug, Calibration and Design SHALL share Loading feedback delayed by 400ms until critical content and required resources settle. Pending content SHALL retain layout while hidden and inert, and the page SHALL show no scrollbar meanwhile. Only title and usable page menu SHALL remain in pending headers. Independent background scans SHALL not gate Apps. Errors, overlapping views and page exit SHALL clean up loading state.
+
+#### Scenario: Delayed module data
+- **WHEN** a person follows a module menu link while its content request is delayed
+- **THEN** the header remains visible and usable, Loading appears only after the shared delay, and other header controls return after readiness
+
+#### Scenario: Font service unavailable
+- **WHEN** remote fonts are slow or unavailable during module navigation
+- **THEN** the header paints with fallback fonts while Loading waits for required resources, including non-lazy images and fonts, and settled failures do not leave it stuck
+
+#### Scenario: Fast content
+- **WHEN** content and resources become ready before the threshold
+- **THEN** Loading never appears
+
+#### Scenario: Slow content or resources
+- **WHEN** either content initialization or required resources remain pending beyond the threshold
+- **THEN** Loading appears and remains until both are ready, rather than using a fixed display timeout
+
+#### Scenario: Hidden content taller than the window
+- **WHEN** Loading shows over pending content that is taller than the window
+- **THEN** the page shows no scrollbar, and its scrollbar returns when the page shows
+
+#### Scenario: Overlapping views and exit
+- **WHEN** a newer view begins before an older one settles, or the page exits
+- **THEN** older completion cannot clear newer loading and exit cancels delayed feedback
+
 ## ADDED Requirements
 
 ### Requirement: The app card keeps its last known values while plugin services reload

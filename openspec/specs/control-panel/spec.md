@@ -292,7 +292,7 @@ The Apps Input dropdown SHALL display Hands for the existing hand-input option w
 
 ### Requirement: Module navigation paints its shell independently
 
-Apps, Plugins, Settings, Hands, Debug, Calibration and Design SHALL share Loading feedback delayed by 400ms until critical content and required resources settle. Pending content SHALL retain layout while hidden and inert. Only title and usable page menu SHALL remain in pending headers. Independent background scans SHALL not gate Apps. Errors, overlapping views and page exit SHALL clean up loading state.
+Apps, Plugins, Settings, Hands, Debug, Calibration and Design SHALL share Loading feedback delayed by 400ms until critical content and required resources settle. Pending content SHALL retain layout while hidden and inert, and the page SHALL show no scrollbar meanwhile. Only title and usable page menu SHALL remain in pending headers. Independent background scans SHALL not gate Apps. Errors, overlapping views and page exit SHALL clean up loading state.
 
 #### Scenario: Delayed module data
 - **WHEN** a person follows a module menu link while its content request is delayed
@@ -309,6 +309,10 @@ Apps, Plugins, Settings, Hands, Debug, Calibration and Design SHALL share Loadin
 #### Scenario: Slow content or resources
 - **WHEN** either content initialization or required resources remain pending beyond the threshold
 - **THEN** Loading appears and remains until both are ready, rather than using a fixed display timeout
+
+#### Scenario: Hidden content taller than the window
+- **WHEN** Loading shows over pending content that is taller than the window
+- **THEN** the page shows no scrollbar, and its scrollbar returns when the page shows
 
 #### Scenario: Overlapping views and exit
 - **WHEN** a newer view begins before an older one settles, or the page exits
@@ -2802,11 +2806,15 @@ A run SHALL report the same app version the Build tab shows for the selected pla
 
 ### Requirement: Advanced actions in the status bar More menu
 
-The status bar SHALL always show a More button with vertical dots at its far left, followed by the console tabs, with the maintenance chips and labels at its right end. More SHALL open a menu containing, only when needed, Restart, then a separator, a checkbox per console tab, and last Rebuild all, so Rebuild all stays in the same place as the list of tabs grows. An unavailable action SHALL be disabled with its reason. The header menu SHALL NOT offer Rebuild all.
+The status bar SHALL always show a More button with vertical dots at its far left, followed by the console tabs, with the maintenance chips and labels at its right end. More SHALL open a menu containing, only when needed, Restart, then a separator, a checkbox per console tab, a second separator and last Rebuild all, so Rebuild all stays in the same place as the list of tabs grows. An unavailable action SHALL be disabled with its reason. The header menu SHALL NOT offer Rebuild all.
 
 #### Scenario: Rebuilding everything
 - **WHEN** the person opens More and chooses Rebuild all
 - **THEN** a full rebuild starts as it did from the header menu
+
+#### Scenario: Rebuild all below the tabs
+- **WHEN** the person opens More
+- **THEN** a separator line sits between the last tab checkbox and Rebuild all
 
 #### Scenario: Restart needed
 - **WHEN** a restart, update or rebuild is needed
