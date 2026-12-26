@@ -437,26 +437,42 @@ test('a half-saved record with no gateway config is not restored as a working ke
   assert.deepEqual(back.providers[0].keys, []);
 });
 
-test('the standalone callback distinguishes completed, rejected and cancelled sign-in', async t => {
+test('the standalone callback uses exact design-system icons and colors for all results', async t => {
   const context = await setup(t);
+  const design = new URL('../../../../packages/control-panel/ui/design-system/', import.meta.url);
+  const icons = await fs.readFile(new URL('enhancers/icons.js', design), 'utf8');
+  const css = await fs.readFile(new URL('design-system.css', design), 'utf8');
+  async function check(response, icon, tone) {
+    assert.equal(response.headers.get('cache-control'), 'no-store');
+    assert.equal(response.headers.get('referrer-policy'), 'no-referrer');
+    const html = await response.text();
+    assert.equal(html.match(/<svg[\s\S]*?<\/svg>/)?.[0], icons.match(new RegExp(`'${icon}':'([^']+)'`))?.[1]);
+    const token = css.match(new RegExp(`--ds-${tone}: var\\(--ds-(palette-[a-z]+-300)\\)`))?.[1];
+    assert.ok(token, 'dark semantic color is defined');
+    const color = css.match(new RegExp(`--ds-${token}: (#[a-f0-9]+)`))?.[1];
+    const markStyles = html.match(tone === 'success' ? /\[data-ok\] svg \{([^}]+)\}/ : /\nsvg \{([^}]+)\}/)?.[1];
+    assert.ok(color && markStyles?.includes(`color: ${color}`));
+    assert.doesNotMatch(markStyles, /background/);
+    assert.doesNotMatch(html, /<(link|script|img)\b|url\(/i);
+    return html;
+  }
   const rejected = await signIn(context, 'expired-code');
   context.cloudflare.seen.challenge = rejected.url.searchParams.get('code_challenge');
   const failure = await fetch(rejected.redirect);
-  assert.match(await failure.text(), /<h1>Sign-in failed<\/h1>/);
+  assert.match(await check(failure, 'error-circle', 'error'), /<h1>Sign-in failed<\/h1>/);
   assert.equal((await context.call('state', undefined, 'GET')).storage.state, 'signed-out');
 
   const declined = await signIn(context);
   declined.redirect.searchParams.delete('code');
   declined.redirect.searchParams.set('error', 'access_denied');
   const cancelled = await fetch(declined.redirect);
-  assert.match(await cancelled.text(), /<h1>Sign-in cancelled<\/h1>/);
+  assert.match(await check(cancelled, 'error-circle', 'error'), /<h1>Sign-in cancelled<\/h1>/);
   assert.equal((await context.call('state', undefined, 'GET')).storage.state, 'signed-out');
 
   const accepted = await signIn(context);
   context.cloudflare.seen.challenge = accepted.url.searchParams.get('code_challenge');
   const success = await fetch(accepted.redirect);
-  assert.equal(success.headers.get('cache-control'), 'no-store');
-  assert.match(await success.text(), /<h1>Signed in<\/h1>[\s\S]*You can close this tab and return to XR Build/);
+  assert.match(await check(success, 'check-circle', 'success'), /<h1>Signed in<\/h1>[\s\S]*You can close this tab and return to XR Build/);
   assert.equal((await context.call('state', undefined, 'GET')).storage.state, 'ready');
 });
 

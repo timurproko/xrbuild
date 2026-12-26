@@ -37,18 +37,24 @@ const SIGN_IN_RESULTS = {
   cancelled: ['Sign-in cancelled', 'You can close this tab and return to XR Build.'],
 };
 
+// Exact check-circle / error-circle marks and dark semantic colors from the panel design system.
+const SIGN_IN_ICONS = {
+  ok: '<svg viewBox="0 0 28 28" width="28" height="28" aria-hidden="true"><circle cx="14" cy="14" r="13" fill="none" stroke="currentColor" stroke-width="2"/><path d="m8.5 14 4 4 7-8" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  error: '<svg viewBox="0 0 28 28" width="28" height="28" aria-hidden="true"><circle cx="14" cy="14" r="13" fill="none" stroke="currentColor" stroke-width="2"/><path d="m9.5 9.5 9 9m0-9-9 9" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>',
+};
+
 function signInPage(res, result, status = 200) {
   const [title, next] = SIGN_IN_RESULTS[result];
-  const mark = result === 'ok' ? '<path d="m7 12 3 3 7-7"/>' : '<path d="m8 8 8 8m0-8-8 8"/>';
+  const mark = result === 'ok' ? SIGN_IN_ICONS.ok : SIGN_IN_ICONS.error;
   res.writeHead(status, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'referrer-policy': 'no-referrer' }).end(`<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${title} · XR Build</title>
 <style>
 :root { color-scheme: dark; font-family: system-ui, sans-serif; color: #eef0f5; background: #0e1219 }
 body { margin: 0; min-height: 100vh; display: grid; place-items: center; padding: 1.5rem; box-sizing: border-box }
 main { width: min(100%, 28rem); box-sizing: border-box; text-align: center; border: 1px solid #2d3747; border-radius: 1rem; background: #171d28; padding: 2rem }
-svg { display: block; margin: 0 auto 1rem; padding: .6rem; border-radius: 50%; color: #f08787; background: #462831 }
-[data-ok] svg { color: #78e1ab; background: #203d34 } h1 { font-size: 1.25rem; margin: 0 } p { color: #b7bfcc; margin: .6rem 0 0 }
-</style></head><body><main${result === 'ok' ? ' data-ok' : ''}><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${mark}</svg><h1>${title}</h1><p>${next}</p></main></body></html>`);
+svg { display: block; margin: 0 auto 1rem; color: #ff8f85 }
+[data-ok] svg { color: #71c995 } h1 { font-size: 1.25rem; margin: 0 } p { color: #b7bfcc; margin: .6rem 0 0 }
+</style></head><body><main${result === 'ok' ? ' data-ok' : ''}>${mark}<h1>${title}</h1><p>${next}</p></main></body></html>`);
 }
 
 /**
