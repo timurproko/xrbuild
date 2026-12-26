@@ -2,7 +2,7 @@
 
 ### Requirement: Stale parts rebuild in the background while the panel is idle
 
-The control panel SHALL rebuild stale apps, core, native plugins, components and workspace packages by itself while it is idle, one background job per piece in the preparation list's order, so the work is done before a person presses Run, Build or Publish. Background jobs SHALL carry a background mark and SHALL appear in Jobs and Logs. The panel SHALL check about 2 s after the last watched file change, at panel start, when a job, run or Update ends and after a settings save.
+The control panel SHALL rebuild stale apps, core, native plugins, components and workspace packages by itself while idle, one background job per piece in preparation order, so finished work is ready at Run, Build or Publish; their own preparation covers the rest. Background jobs SHALL carry a background mark and appear in Jobs and Logs. The panel SHALL check about 2 s after the last watched file change, at panel start, when a job, run or Update ends and after a settings save.
 
 #### Scenario: Idle panel with a stale app
 - **WHEN** an app's build inputs change and nothing is running
@@ -18,7 +18,7 @@ The control panel SHALL rebuild stale apps, core, native plugins, components and
 
 ### Requirement: Background work never blocks a person
 
-A person's action SHALL NOT be refused or delayed by background work. The panel SHALL cancel a running background job when a person starts a job or sends a non-passive request, and SHALL reschedule the check afterwards. A cancelled background job SHALL NOT count as a failure.
+A person's action SHALL NOT be refused or delayed by background work. The panel SHALL cancel a running background job when a person starts a job or sends a non-passive request, and SHALL reschedule the check afterwards; passive requests SHALL leave it running, and Cancel in Jobs SHALL cancel and hold only its own job. A cancelled background job SHALL NOT count as a failure.
 
 #### Scenario: Person acts during a background build
 - **WHEN** a person starts a job while a background job runs
@@ -62,7 +62,7 @@ A background job SHALL NOT show Rebuilding in the status bar, replace its items,
 
 ### Requirement: A piece still stale is not rebuilt in a loop
 
-A piece that is still out of date after its own background job ended SHALL NOT be started again until a watched input of that piece changes after that job.
+A piece that is still out of date after its own background job ended successfully SHALL NOT be started again until a watched input of that piece changes after that job. A job that only yielded to a person's action is not held this way.
 
 #### Scenario: Never current after its job
 - **WHEN** a background job for a piece finishes and the piece still reads as stale
