@@ -61,6 +61,7 @@ test('Settings > Agents adds a provider and saves a key only once the provider a
     await submit('sk-good-1234');
     await wait(`!document.querySelector('dialog[open]')`);
     assert.equal(await evaluate(`document.querySelector('tr[data-agents-key="example-ai"]').dataset.keyState`), 'saved');
+    assert.deepEqual(await evaluate(`(() => { const provider = document.querySelector('[data-agents-provider="example-ai"]'); return [!!provider.querySelector('input[role=switch]:checked'), !!provider.querySelector('.state'), provider.querySelector('[data-agents-add-key] button').textContent]; })()`), [true, false, 'Add key']);
     assert.equal(await evaluate(`document.documentElement.outerHTML.includes('sk-good-1234') || JSON.stringify(localStorage).includes('sk-good') || [...document.querySelectorAll('input')].some(i => i.value.includes('sk-good'))`), false, 'the typed key is not left in the page or storage');
     assert.deepEqual(await evaluate(`[...document.querySelectorAll('table[aria-label="Saved keys"] thead th')].map(th => th.textContent.trim())`), ['Name', 'Provider', 'Date', 'Tokens', 'Status', 'Actions']);
     assert.match(await evaluate(`document.querySelector('table[aria-label="Saved keys"] tbody').textContent`), /SHOWROOM_AI.*Last tested/);
@@ -358,7 +359,7 @@ test('Cloudflare signing-in and unavailable actions stay beside the storage pick
 // Intent: the standing direction to build panel UI from the patterns it already has, and the ask to go over the whole
 // Agents page against them. A provider is a settings section like a publish destination: flush with the card's other
 // sections under a divider, with no box of its own, and its fields show while its switch is on.
-test('An added provider is a settings section whose fields show while its switch is on', options, async t => {
+test('A provider without keys has a compact setup row under the heading, with only trash in the heading', options, async t => {
   const server = await fixture(t);
   await withBrowser(async ({ navigate, evaluate, send }) => {
     const wait = async (expression: string) => { for (let i = 0; i < 150; i++) { if (await evaluate(expression)) return; await sleep(30); } assert.fail(expression); };
@@ -373,19 +374,36 @@ test('An added provider is a settings section whose fields show while its switch
     const shape = await evaluate(`(() => {
       const box = element => { const r = element.getBoundingClientRect(), s = getComputedStyle(element); return { left: Math.round(r.left), width: Math.round(r.width), sides: [s.borderLeftWidth, s.borderRightWidth, s.borderBottomWidth], top: s.borderTopWidth, inset: s.paddingLeft }; };
       const provider = document.querySelector('[data-agents-provider="example-ai"]'), storage = document.querySelector('[name="agents-storage"]').closest('section');
-      return { provider: box(provider), storage: box(storage), heading: provider.querySelector('h2').textContent, chip: provider.querySelector('.state').textContent,
-        remove: [...provider.querySelectorAll('button[aria-label]')].map(b => b.getAttribute('aria-label')) };
+      const chip = provider.querySelector('[data-agents-add-key] .state'), add = chip.nextElementSibling;
+      return { provider: box(provider), storage: box(storage), heading: provider.querySelector('h2').textContent, chip: chip.textContent,
+        remove: [...provider.querySelectorAll('.settings-destination-head button[aria-label]')].map(b => b.getAttribute('aria-label')),
+        toggle: !!provider.querySelector('input[role=switch]'), gap: add.getBoundingClientRect().left - chip.getBoundingClientRect().right, setupStyle: add.classList.contains('ds-setup-install') };
     })()`);
     assert.deepEqual([shape.provider.left, shape.provider.width], [shape.storage.left, shape.storage.width], 'the provider section is as wide as Key storage and starts at the same edge');
     assert.deepEqual([shape.provider.sides, shape.provider.inset], [['0px', '0px', '0px'], '0px'], 'it has no box of its own');
     assert.equal(shape.provider.top, '1px', 'a divider separates it from the section above');
     assert.deepEqual([shape.heading, shape.chip, shape.remove], ['Example AI', 'Not configured', ['Remove Example AI']]);
 
-    await evaluate(`document.querySelector('[data-agents-provider="example-ai"] input[role=switch]').click()`);
-    await wait(`!document.querySelector('[data-agents-add-key="example-ai"]')`);
-    assert.deepEqual(await evaluate(`window.__calls.filter(c => c.action === 'provider/update').map(c => c.body)`), [{ id: 'example-ai', enabled: false }]);
-    assert.deepEqual(await evaluate(`(() => { const provider = document.querySelector('[data-agents-provider="example-ai"]'); return [provider.querySelector('h2').textContent, provider.querySelectorAll('button,.state').length]; })()`),
-      ['Example AI', 0], 'switched off, the section keeps its name and drops its chip and fields');
+    assert.deepEqual([shape.toggle, shape.gap, shape.setupStyle], [false, 12, true]);
+    assert.deepEqual(await evaluate(`window.__calls.filter(c => c.action === 'provider/update')`), []);
+  });
+});
+
+test('An off provider without keys stays manageable and a saved but unusable key shows a reason', options, async t => {
+  const server = await fixture(t);
+  const cases = [
+    { __seedProviderOff: true, __storageState: { state: 'ready' }, badge: 'Not configured', disabled: false },
+    { __seedSavedKey: true, __storageState: { state: 'signed-out' }, badge: 'Storage not signed in', disabled: true },
+    { __seedSavedKey: true, __seedKeyProblem: 'Fixture test failed', __storageState: { state: 'ready' }, badge: 'Key test failed', disabled: false },
+  ];
+  for (const sample of cases) await withBrowser(async ({ navigate, evaluate, send }) => {
+    await send('Page.addScriptToEvaluateOnNewDocument', { source: `Object.assign(window, ${JSON.stringify(sample)}); window.__seedProviderFields = [{ key: 'address', type: 'text', label: 'Address' }];` + STUB });
+    const provider = `document.querySelector('[data-agents-provider="example-ai"]')`;
+    await navigate(`${server.url}settings/`, `!!${provider}`);
+    assert.deepEqual(await evaluate(`[${provider}.querySelector('[data-agents-add-key] .state').textContent, ${provider}.querySelector('[data-agents-add-key] button').disabled,
+      !!${provider}.querySelector('[aria-label="Remove Example AI"]'), !!${provider}.querySelector('[name="agents-field:address"]'), !!${provider}.querySelector('[role=switch]')]`),
+      [sample.badge, sample.disabled, true, true, !sample.__seedProviderOff]);
+    assert.deepEqual(await evaluate(`window.__calls.filter(c => c.action === 'provider/update')`), []);
   });
 });
 

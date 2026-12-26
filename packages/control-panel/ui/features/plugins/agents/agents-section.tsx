@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { Badge, Button, DataTable, Help, IconButton, Select, Switch, Text } from '../../../design-system/components/index.ts';
+import { Badge, Button, DataTable, Flex, Help, IconButton, Select, Switch, Text } from '../../../design-system/components/index.ts';
 import { MenuItem, Popover, PropertyField, type Property } from '../../../design-system/composites/index.ts';
 import { createRefreshFeedback } from '../../../design-system/enhancers/refresh-feedback.ts';
 import { confirmPanelAction } from '../../console/panel-extension-confirm.js';
@@ -85,6 +85,8 @@ function ProviderSection({ provider, catalog, state, busy, run, askKey }: {
   provider: ProviderState; catalog: ProviderCatalogEntry | undefined; state: AgentsState; busy: string | null; run: Run; askKey(): void;
 }) {
   const saved = provider.keys.length > 0, storageReady = state.storage.state === 'ready';
+  const warning = !saved ? 'Not configured' : !storageReady ? (state.storage.state === 'unavailable' ? 'Storage unavailable' : 'Storage not signed in')
+    : provider.keys.every(key => !!key.problem) ? 'Key test failed' : provider.enabled && !provider.ready ? 'Keys not ready' : null;
   const imageChoices = provider.imageModels ?? [];
   const update = (patch: Record<string, unknown>) => run('provider/update', { id: provider.id, ...patch }, `update:${provider.id}`);
   const modelHost = useRef<HTMLDivElement>(null);
@@ -99,8 +101,11 @@ function ProviderSection({ provider, catalog, state, busy, run, askKey }: {
     return () => element.removeEventListener('change', heard);
   });
   async function remove() {
+    const store = state.storage.options.find(option => option.id === state.storage.selected)?.label ?? 'the key store';
     const keys = provider.keys.length > 1 ? `Its ${provider.keys.length} saved keys are` : 'Its saved key is';
-    const ok = await confirmPanelAction(document, { title: `Remove ${provider.label}?`, message: `${keys} deleted from ${state.storage.options.find(option => option.id === state.storage.selected)?.label ?? 'the key store'}, and apps set to ${provider.label} stop getting answers.`, ok: 'Remove', danger: true });
+    const apps = `Apps set to ${provider.label} stop getting answers.`;
+    const message = saved ? `${keys} deleted from ${store}. ${apps}` : apps;
+    const ok = await confirmPanelAction(document, { title: `Remove ${provider.label}?`, message, ok: 'Remove', danger: true });
     if (ok) await run('provider/remove', { id: provider.id }, `remove:${provider.id}`);
   }
   // With no model chosen the button says so in both cases: the placeholder covers a list of models, where the empty value
@@ -112,20 +117,18 @@ function ProviderSection({ provider, catalog, state, busy, run, askKey }: {
     : { kind: 'text', label: 'Image model', name: 'imageModel', value: provider.imageModel, disabled: !!busy, hint: 'Leave empty for the provider default.' };
   return (
     <Section title={provider.label} divided data-agents-provider={provider.id} aside={<>
-      {provider.enabled ? <Badge tone={provider.ready ? 'ok' : 'warn'} data-agents-ready={provider.ready ? '' : undefined}>{provider.ready ? 'Ready' : 'Not configured'}</Badge> : null}
-      <Switch bare aria-label={`Use ${provider.label}`} checked={provider.enabled} disabled={!!busy} onChange={event => void update({ enabled: event.target.checked })} />
-      {provider.enabled ? <IconButton icon="trash" label={`Remove ${provider.label}`} disabled={!!busy} onClick={() => void remove()} /> : null}
+      {saved ? <Switch bare aria-label={`Use ${provider.label}`} checked={provider.enabled} disabled={!!busy} onChange={event => void update({ enabled: event.target.checked })} /> : null}
+      <IconButton icon="trash" label={`Remove ${provider.label}`} disabled={!!busy} onClick={() => void remove()} />
     </>}>
-      {provider.enabled ? <>
-        {provider.fields?.length ? <Fields fields={provider.fields} values={provider.values ?? {}} disabled={busy === `update:${provider.id}`} onCommit={values => void update({ values })} /> : null}
-        <div ref={modelHost} className="settings-card-fields">
-          <div className="agents-add-key" data-agents-add-key={provider.id} data-key-count={String(provider.keys.length)}>
-            <Button size="sm" disabled={!storageReady || !!busy} onClick={askKey}>Add key</Button>
-          </div>
-          {saved || provider.defaultModel ? <PropertyField key={`default:${provider.defaultModel}:${provider.models.join()}`} property={defaultModel} /> : null}
-          {saved && provider.canImage ? <PropertyField key={`image:${provider.imageModel}:${imageChoices.join()}`} property={imageModel} /> : null}
-        </div>
-      </> : null}
+      <div ref={modelHost} className="settings-card-fields">
+        <Flex align="center" gap={12} className="agents-add-key" data-agents-add-key={provider.id} data-key-count={String(provider.keys.length)}>
+          {warning ? <Badge tone="warn" role="status">{warning}</Badge> : null}
+          <Button className="ds-setup-install" disabled={!storageReady || !!busy} onClick={askKey}><span>Add key</span></Button>
+        </Flex>
+        {saved || provider.defaultModel ? <PropertyField key={`default:${provider.defaultModel}:${provider.models.join()}`} property={defaultModel} /> : null}
+        {saved && provider.canImage ? <PropertyField key={`image:${provider.imageModel}:${imageChoices.join()}`} property={imageModel} /> : null}
+      </div>
+      {provider.fields?.length ? <Fields fields={provider.fields} values={provider.values ?? {}} disabled={busy === `update:${provider.id}`} onCommit={values => void update({ values })} /> : null}
     </Section>
   );
 }

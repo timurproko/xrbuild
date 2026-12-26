@@ -12,7 +12,9 @@ export const STUB = `(() => {
   const ai = { settings: { enabled: false, provider: '', key: '', model: '', maxTokens: 2048, callsPerMinute: 10, ...window.__aiSettings }, revision: 1 };
   window.__calls = [];
   // A test may seed a saved key before the page loads, to start from a signed-out store that already holds one.
-  if (window.__seedSavedKey) model.providers.push({ id: 'example-ai', label: 'Example AI', enabled: true, keys: [{ id: 'default', name: '', hint: 'sk-…', tokensMonth: 0 }], tokensMonth: 0, models: window.__seedModels ?? [], imageModels: [], defaultModel: '', imageModel: '', canImage: true, ready: false });
+  if (window.__seedSavedKey || window.__seedProviderOff) model.providers.push({ id: 'example-ai', label: 'Example AI', enabled: !window.__seedProviderOff,
+    keys: window.__seedSavedKey ? [{ id: 'default', name: '', hint: 'sk-…', tokensMonth: 0, problem: window.__seedKeyProblem }] : [],
+    fields: window.__seedProviderFields, tokensMonth: 0, models: window.__seedModels ?? [], imageModels: [], defaultModel: '', imageModel: '', canImage: true, ready: false });
   // Ids the plugin gives new keys: never reused, so an app's choice cannot pass to another key.
   let keysMade = 0;
   const keyNamed = name => model.providers.flatMap(p => p.keys).find(k => k.name.toLowerCase() === name.toLowerCase());
