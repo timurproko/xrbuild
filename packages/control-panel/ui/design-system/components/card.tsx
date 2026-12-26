@@ -61,16 +61,19 @@ export interface CollapsibleProps {
   collapsed: boolean;
   onToggle(): void;
   heading: ReactNode;
+  /** How many rows the body holds, drawn after the heading; `countId` names it for a script that updates it. */
+  count?: ReactNode;
+  countId?: string;
   /** The body, drawn by the owner: a folded section hides it. */
   children: ReactNode;
 }
 
 /** A section with a heading and a chevron that folds the body under it. The owner keeps whether it is folded. */
-export function Collapsible({ name, label, headingId, bodyId, className, hidden, collapsed, onToggle, heading, children }: CollapsibleProps) {
+export function Collapsible({ name, label, headingId, bodyId, className, hidden, collapsed, onToggle, heading, count, countId, children }: CollapsibleProps) {
   return (
     <section className={className} aria-labelledby={headingId} data-collapsible="" data-collapsed={collapsed ? '' : undefined} hidden={hidden}>
       <div className="collapse-heading" data-collapse-heading="">
-        <h2 id={headingId}>{heading}</h2>
+        <h2 id={headingId}>{heading}{count === undefined ? null : <>{' '}<span className="ds-tab-count" id={countId}>{count}</span></>}</h2>
         <CollapseButton name={name} controls={bodyId} collapsed={collapsed} onToggle={onToggle} label={label} />
       </div>
       {children}

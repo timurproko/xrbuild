@@ -1,5 +1,6 @@
 // The Runtime and Application cards with sample data: every section, the compact tab view, a tab that needs
 // attention, and the fewest sections an app shows. Nothing is saved; the controller map is replaced by a stand-in island.
+import './memory-storage.ts';
 import { installDropdowns, installIcons, installNumberSteppers, installRanges, installTabs, installTooltips } from '/design-system/design-system.js';
 import { showSettingsCard } from '/features/settings/settings-card.tsx';
 import { GOVERNOR_TUNING } from '/shared/models/frame-governor-tuning.js';

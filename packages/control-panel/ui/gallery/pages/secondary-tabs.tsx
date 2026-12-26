@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { SecondaryTabs } from '/design-system/components/index.ts';
+import { SecondaryTabs, Text } from '/design-system/components/index.ts';
 import { definePage } from '../library.ts';
 
 function Sides({ idPrefix, off }: { idPrefix: string; off?: boolean }) {
@@ -7,7 +7,7 @@ function Sides({ idPrefix, off }: { idPrefix: string; off?: boolean }) {
   return <>
     <SecondaryTabs label="Sides" idPrefix={idPrefix} selected={selected} onSelect={setSelected}
       tabs={[{ key: 'left', label: 'Left', panelId: `${idPrefix}panel` }, { key: 'right', label: 'Right', panelId: `${idPrefix}panel` }, ...(off ? [{ key: 'off', label: 'Off', disabled: true }] : [])]} />
-    <p id={`${idPrefix}panel`} role="tabpanel" aria-labelledby={`${idPrefix}${selected}`} className="ds-help">Shown: {selected}</p>
+    <Text variant="help" as="p" id={`${idPrefix}panel`} role="tabpanel" aria-labelledby={`${idPrefix}${selected}`}>Shown: {selected}</Text>
   </>;
 }
 

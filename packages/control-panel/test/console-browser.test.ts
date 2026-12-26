@@ -216,6 +216,9 @@ test('opening the console on Hands preselects Hands for that opening and shows h
     await evaluate(`document.querySelector('[data-console-item="log"]').click()`);
     assert.deepEqual(await evaluate(`[...document.querySelectorAll('#log-sources [aria-pressed="true"]')].map(b=>b.dataset.source)`), ['app'], 'Apps keeps the saved selection');
     await evaluate(`document.querySelector('#log-sources [data-source="app"]').click()`);
+    // On this page the hand event exists only through the console's history read, which starts once the page is ready
+    // and can still be in flight here; it draws the log before resolving.
+    await evaluate(`document.xrbConsole.activityReady.then(()=>true)`);
     assert.ok(await evaluate(`[...document.querySelectorAll('#run-log .entry')].some(e=>e.dataset.source==='hands'&&e.textContent.includes('Mesh: fixture failure'))`), 'hand events show on every page');
   });
 });

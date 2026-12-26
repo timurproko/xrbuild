@@ -5,6 +5,7 @@ import path from 'node:path';
 import { temporaryDirectory } from '@xr-build/test-runner/temp';
 import { test } from 'node:test';
 import { createServer, sdkModuleSource } from '../src/server.ts';
+import { isUiModule, serveUiModule, serveVendorModule } from '../src/ui-modules.ts';
 import { packager } from '@xr-build/desktop-package/testing';
 import { withBrowser, sleep } from './browser-fixture.ts';
 import { BROWSER_STARTUP_MS } from './browser-launch.ts';
@@ -118,13 +119,13 @@ test('App > Controllers: headset apps only; bindings are Headset Run values that
       assert.deepEqual(await evaluate(handsShown), ['left'], 'only the chosen hand\'s bindings show');
       assert.equal(await evaluate(`${card}.querySelector('.controller-side-label')`), null, 'the tab names the hand, so its list has no heading of its own');
       assert.equal(await evaluate(`${card}.querySelector('[data-settings-section="controllers"] > h2').textContent.trim()`), 'Controllers');
+      const handSlots = (hand: string) => ['stick-vertical', 'stick-horizontal', 'stick-press', 'face-upper', 'face-lower', hand === 'left' ? 'menu' : 'system', 'trigger', 'squeeze'].map(slot => `${hand}.${slot}`);
       for (const hand of ['left', 'right']) {
         if (hand === 'right') {
           await evaluate(`[...${card}.querySelectorAll('.ds-secondary-tabs [role=tab]')].find(e=>e.textContent==='Right').click()`);
           await until(`${card}.querySelector('.ds-secondary-tabs [aria-selected="true"]')?.textContent === 'Right' && ${handsShown}.join() === 'right'`);
         }
-        const order = ['stick-vertical', 'stick-horizontal', 'stick-press', 'face-upper', 'face-lower', hand === 'left' ? 'menu' : 'system', 'trigger', 'squeeze'].map(slot => `${hand}.${slot}`);
-        assert.deepEqual(await evaluate(`[...${card}.querySelectorAll('[data-controller-hand="${hand}"] .ds-controller-callout')].map(e=>e.dataset.slot)`), order, 'same-colour inputs stay together in the requested order');
+        assert.deepEqual(await evaluate(`[...${card}.querySelectorAll('[data-controller-hand="${hand}"] .ds-controller-callout')].map(e=>e.dataset.slot)`), handSlots(hand), 'same-colour inputs stay together in the requested order');
       }
       assert.equal(await evaluate(`${card}.querySelector('.ds-controller-half .ds-section-label')`), null, 'no dark controller header bands inside the settings sections');
       // Arrow keys move between the hand tabs as in any tab strip.
@@ -258,11 +259,13 @@ test('App > Controllers: headset apps only; bindings are Headset Run values that
       assert.deepEqual(await evaluate(`window.__otherWrites`), [], 'nothing wrote the controller store or the app');
       assert.equal(await fs.readFile(path.join(headset, 'app.json'), 'utf8'), manifestBytes);
 
-      // Exercise the editor's running lock without starting an app or device.
+      // Exercise the editor's running lock without starting an app or device: one editor, drawn and wired once in a section
+      // of its own that the app's card never redraws, and read back from that same section. Each input of both hands must
+      // show a disabled menu: a check over only the menus drawn would pass an editor that draws none.
       await evaluate(`(async()=>{
         const controller=await import('/features/hands/controller-mapping.js');
         const p={id:'locked-proof',manifest:{}};
-        const locked=document.createElement('section');locked.className='component-settings-card';locked.dataset.lockedProof='';
+        const locked=window.__lockedEditor=document.createElement('section');
         locked.innerHTML=controller.controllerSettingsHtml(p,{running:true});
         document.body.append(locked);
         await controller.mountControllerSettings(locked.querySelector('[data-controller-settings]'),p,{
@@ -270,17 +273,16 @@ test('App > Controllers: headset apps only; bindings are Headset Run values that
           running:true,edit:()=>{throw Error('Editing is locked');}
         });
       })()`);
-      assert.equal(await evaluate(`[...document.querySelectorAll('[data-locked-proof] .ds-controller-menu .dropdown-btn')].every(b=>b.disabled)`), true, 'running sessions lock the bindings');
+      const lockedBindings = await evaluate(`window.__lockedEditor.isConnected && [...window.__lockedEditor.querySelectorAll('.ds-controller-menu .dropdown-btn')].map(b=>[b.closest('[data-slot]')?.dataset.slot, b.disabled]).sort(([a],[b])=>a<b?-1:a>b?1:0)`);
+      assert.deepEqual(lockedBindings, [...handSlots('left'), ...handSlots('right')].sort().map(slot => [slot, true]), 'running sessions lock every binding of both hands');
     });
   } finally { await server.close(); }
 });
 
 test('controller illustration toggles menus and tints linked controls while hovered, focused or open', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async () => {
   const repo = path.resolve(import.meta.dirname, '../../..');
+  const uiDir = path.join(repo, 'packages/control-panel/ui');
   const files = new Map<string, { bytes: string | Buffer; type: string }>();
-  for (const name of ['features/hands/controller-map.js', 'design-system/design-system.js', 'design-system/design-system.css', 'design-system/enhancers/scrollbars.js', 'design-system/enhancers/workspace-layout.js', 'design-system/enhancers/range-control.js', 'design-system/enhancers/tab-reorder.js', 'design-system/enhancers/dropdown.js', 'design-system/enhancers/icons.js', 'design-system/enhancers/floating.js', 'design-system/enhancers/tooltips.js', 'design-system/enhancers/tabs.js', 'design-system/enhancers/panel-motion.js', 'design-system/enhancers/identity-chips.js', 'design-system/enhancers/field-text.js', 'design-system/enhancers/number-steppers.js', 'design-system/enhancers/color-popover.js', 'design-system/enhancers/run-status.js', 'design-system/enhancers/sidebar-splitter.js', 'design-system/enhancers/horizontal-drop.js', 'design-system/enhancers/dom-controls.js', 'shared/react-root.js']) {
-    files.set(`/${name}`, { bytes: await fs.readFile(path.join(repo, 'packages/control-panel/ui', name)), type: name.endsWith('.css') ? 'text/css' : name.endsWith('.svg') ? 'image/svg+xml' : 'text/javascript' });
-  }
   // Interaction protocol fixture: abstract hit targets, no dependency on licensed artwork or its publication policy.
   files.set('/shared/controller-art.js', { type: 'text/javascript', bytes: `
     export const SLOT_GROUP={trigger:'trigger',squeeze:'grip','stick-vertical':'stick','stick-horizontal':'stick','stick-press':'stick','face-upper':'face','face-lower':'face',menu:'system',system:'system'};
@@ -294,15 +296,21 @@ test('controller illustration toggles menus and tints linked controls while hove
   ` });
   // The runtime modules exactly as the panel serves them at /sdk/.
   for (const name of ['controller-schemas.js', 'controller-mapping.js']) files.set(`/sdk/${name}`, { bytes: await sdkModuleSource(repo, name), type: 'text/javascript' });
-  const html = `<!doctype html><link rel="stylesheet" href="/design-system/design-system.css"><main id="map"></main><button id="outside">Outside</button><script type="module">
-    import {controllerMapHtml,mountControllerMap} from '/features/hands/controller-map.js';
+  const html = `<!doctype html><script type="importmap">{"imports":{"react":"/vendor/react.js","react/jsx-runtime":"/vendor/react-jsx-runtime.js","react-dom":"/vendor/react-dom.js","react-dom/client":"/vendor/react-dom-client.js"}}</script><link rel="stylesheet" href="/design-system/design-system.css"><main id="map"></main><button id="outside">Outside</button><script type="module">
+    import {mountControllerMap} from '/features/hands/controller-map.js';
     import {installDropdowns,closeDropdown} from '/design-system/design-system.js';
-    const root=document.querySelector('#map');root.innerHTML=controllerMapHtml({bindings:{left:{},right:{}},actions:[{id:'fire',label:'Fire',kind:'button'},{id:'zoom',label:'Zoom',kind:'axis'}]});
-    mountControllerMap(root);installDropdowns(document);window.__closeDropdown=closeDropdown;window.__ready=true;
+    const root=document.querySelector('#map');
+    mountControllerMap(root,{bindings:{left:{},right:{}},actions:[{id:'fire',label:'Fire',kind:'button'},{id:'zoom',label:'Zoom',kind:'axis'}]});installDropdowns(document);window.__closeDropdown=closeDropdown;window.__ready=true;
   </script>`;
-  const server = http.createServer((request, response) => {
-    if (request.url === '/') { response.writeHead(200, { 'content-type': 'text/html' }); response.end(html); return; }
-    const file = files.get(request.url ?? '');
+  // The map is a React module, so the fixture serves the bundled React and the panel's own sources beside the two stand-ins.
+  const server = http.createServer(async (request, response) => {
+    const url = request.url ?? '';
+    if (url === '/') { response.writeHead(200, { 'content-type': 'text/html' }); response.end(html); return; }
+    if (url.startsWith('/vendor/') && await serveVendorModule(response, url.slice('/vendor/'.length))) return;
+    const stub = files.get(url);
+    if (!stub && isUiModule(url)) return serveUiModule(response, uiDir, url);
+    const file = stub ?? (/^\/(design-system|features|shared)\/[\w./-]+$/.test(url) && !url.includes('..')
+      ? await fs.readFile(path.join(uiDir, url)).then(bytes => ({ bytes, type: url.endsWith('.css') ? 'text/css' : url.endsWith('.svg') ? 'image/svg+xml' : 'text/javascript' }), () => undefined) : undefined);
     response.writeHead(file ? 200 : 404, { 'content-type': file?.type ?? 'text/plain' }); response.end(file?.bytes ?? 'Not found');
   });
   await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));

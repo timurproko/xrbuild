@@ -1,11 +1,11 @@
 // The old Design address was /design?case=<case>&state=<state>. A saved link opens the page that now shows that case.
 const CASES: Record<string, string | Record<string, string>> = {
   main: { typography: 'typography', actions: 'button', fields: 'field', navigation: 'tabs', status: 'badge', layout: 'stack', media: 'code-block', '': 'colors' },
-  dialogs: { loading: 'loading', progress: 'progress-dialog', success: 'progress-dialog', failure: 'progress-dialog', '': 'dialog' },
+  dialogs: { loading: 'job-progress', progress: 'job-progress', success: 'job-progress', failure: 'job-progress', confirmation: 'ask-dialog', question: 'ask-dialog', message: 'ask-dialog', error: 'error-dialog', '': 'dialog' },
   'prerequisite-setup': 'prerequisites',
   'publisher-account': 'publisher',
   'controller-map': 'controller-map',
-  tokens: { scales: 'spacing', '': 'tokens' },
+  tokens: { scales: 'spacing', '': 'colors' },
   'install-dependencies': 'dependencies',
   'react-blocks': { buttons: 'button', text: 'badge', fields: 'select', choices: 'input', controls: 'switch', navigation: 'tabs', tabs: 'tabs', cards: 'card', layout: 'stack', panes: 'split-pane', '': 'select' },
   'react-composites': { dialogs: 'dialog', progress: 'progress-dialog', fields: 'setting-field', drawn: 'setting-field', menus: 'menu', empty: 'empty', names: 'name-editor', '': 'dialog' },

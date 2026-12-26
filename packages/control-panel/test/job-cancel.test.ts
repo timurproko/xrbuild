@@ -34,7 +34,7 @@ test('only cancellable jobs accept Cancel, and the rebuild dialog offers it whil
   release(); await jobs.wait(job);
   const ui = path.resolve(import.meta.dirname, '../ui');
   const dialog = await fs.readFile(path.join(ui, 'features/console/rebuild-dialog.js'), 'utf8');
-  const markup = await fs.readFile(path.join(ui, 'features/console/rebuild-dialog.tsx'), 'utf8');
+  const markup = await fs.readFile(path.join(ui, 'features/console/rebuild-dialog-view.tsx'), 'utf8');
   const progress = await fs.readFile(path.join(ui, 'design-system/composites/progress.tsx'), 'utf8');
   assert.match(markup, /cancel: part\('cancel'\)/);
   assert.match(progress, /<Button className="action-button" disabled hidden=\{state !== 'running'\} \{\.\.\.\(parts\.cancel as object\)\}>Cancel</);

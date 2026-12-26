@@ -7,7 +7,7 @@ import { BROWSER_STARTUP_MS } from './browser-launch.ts';
 test('publisher dropdown aligns marked and unmarked destinations and retains their status', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
   const fixture = await componentSettingsFixture(t);
   await withBrowser(async ({ navigate, evaluate }) => {
-    await navigate(`${fixture.server.url}gallery/fixtures/publisher.html?state=dropdown`, `document.documentElement.dataset.fixtureReady === 'true'`);
+    await navigate(`${fixture.server.url}gallery/fixtures/workflow-card.html?state=publish-marks`, `document.documentElement.dataset.fixtureReady === 'true'`);
     const options = await evaluate(`(() => {
       const tokenColor = token => { const probe = document.createElement('span'); probe.style.color = 'var(' + token + ')'; document.body.append(probe); const result = getComputedStyle(probe).color; probe.remove(); return result; };
       return [...document.querySelectorAll('[role="option"]')].map(option => {
@@ -26,7 +26,7 @@ test('publisher dropdown aligns marked and unmarked destinations and retains the
     assert.equal(options[0].background, options[0].expectedOk);
     assert.equal(options[2].background, options[2].expectedWarn);
     await evaluate(`document.querySelectorAll('[role="option"]')[0].click()`);
-    assert.deepEqual(await evaluate(`(() => { const button = document.querySelector('.dropdown-btn'); return [button.querySelector('.ds-option-label').textContent, button.querySelector('.ds-status-dot').classList.contains('ok')]; })()`), ['127.0.0.1', true]);
+    assert.deepEqual(await evaluate(`(() => { const button = document.querySelector('[name="publication.publisher"]').closest('.dropdown').querySelector('.dropdown-btn'); return [button.querySelector('.ds-option-label').textContent, button.querySelector('.ds-status-dot').classList.contains('ok')]; })()`), ['127.0.0.1', true]);
     await navigate(`${fixture.server.url}design?page=select`, `!!document.querySelector('[name="sample-select"]')?.closest('.dropdown')?.querySelector('.dropdown-btn')`);
     await evaluate(`document.querySelector('[name="sample-select"]').closest('.dropdown').querySelector('.dropdown-btn').click()`);
     const plain = await evaluate(`(() => { const option = document.querySelector('[role="option"]'); const label = option.querySelector('.ds-option-label'); return { inset: label.getBoundingClientRect().left - option.getBoundingClientRect().left, dots: document.querySelectorAll('[role="option"] .ds-status-dot').length }; })()`);

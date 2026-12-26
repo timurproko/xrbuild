@@ -55,6 +55,16 @@ export function Section({ title, level = 3, headingClass = 'ds-section-label', c
   );
 }
 
+/** The product name at the start of an app bar; `children` follow it, such as the page menu's button. */
+export function Brand({ className, children, ...rest }: HTMLAttributes<HTMLHeadingElement>) {
+  return <h1 {...rest} className={join('ds-brand', className)}>XR Build{children ? <> {children}</> : null}</h1>;
+}
+
+/** Takes the free space in a row, pushing what follows it to the far end. */
+export function Spacer() {
+  return <span className="spacer" />;
+}
+
 /** The app bar along the top of a page; `wrap` lets its controls wrap onto a second line on a narrow window. */
 export function Header({ wrap, className, children, ...rest }: HTMLAttributes<HTMLElement> & { wrap?: boolean }) {
   return <header {...rest} className={join('ds-app-bar', wrap && 'ds-app-bar--wrap', className)}>{children}</header>;
@@ -65,11 +75,11 @@ export function Sidebar({ as = 'aside', heading, className, children, ...rest }:
   return box(as, join('ds-workspace-sidebar', className), rest, <>{heading ? <div className="ds-workspace-sidebar-heading">{heading}</div> : null}{children}</>);
 }
 
-/** One heading row: `start` on the left, `center` in the middle and `end` on the right. */
-export function Toolbar({ start, center, end, className, ...rest }: Omit<HTMLAttributes<HTMLDivElement>, 'children'> & { start?: ReactNode; center?: ReactNode; end?: ReactNode }) {
+/** One heading row: `start` (or a plain `title`) on the left, `center` in the middle and `end` on the right. */
+export function Toolbar({ title, start, center, end, className, ...rest }: Omit<HTMLAttributes<HTMLDivElement>, 'children' | 'title'> & { title?: string; start?: ReactNode; center?: ReactNode; end?: ReactNode }) {
   return (
     <div {...rest} className={join('ds-tab-toolbar', className)}>
-      {start}
+      {start ?? (title ? <span className="ds-console-title">{title}</span> : null)}
       <div className="ds-tab-toolbar-center">{center}</div>
       <div className="ds-tab-toolbar-end">{end}</div>
     </div>

@@ -34,7 +34,7 @@ test('the Run, Build and Publish tabs draw their fields, action row and lists wi
     await open(browser, base, 'run');
     assert.deepEqual(await evaluate(`[...document.querySelectorAll('.project-workflow-tabs [role=tab]')].map(tab => [tab.dataset.surface, tab.getAttribute('aria-selected')])`),
       [['display', 'true'], ['publish', 'false'], ['build', 'false']]);
-    assert.deepEqual(await evaluate(`[...document.querySelectorAll('#settings .platform-options button')].map(button => [button.dataset.choice, button.getAttribute('aria-pressed')])`), [['desktop', 'true'], ['station', 'false']]);
+    assert.deepEqual(await evaluate(`[...document.querySelectorAll('#settings .platform-options button')].map(button => [button.dataset.choice, button.getAttribute('aria-pressed')])`), [['host:', 'true'], ['webxr:', 'false'], ['webxr:headset', 'false']], 'the platforms a panel with the Headset plugin offers');
     assert.equal(await evaluate(`document.querySelector('#settings .dev-server-toggle input').dataset.runParam`), 'dev');
     assert.equal(await evaluate(`!!document.querySelector('#build-settings, .project-actions, .package-history')`), false, 'Run has no form, action row or lists');
 

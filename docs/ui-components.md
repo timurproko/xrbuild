@@ -1,7 +1,17 @@
 # Shared UI components
 
-The Design page (`/design`) is the component library: one sidebar of pages in nine groups, each page showing one component's variants and how to use it. Reuse
+The Design page (`/design`) is the component library. Its sidebar has three tabs: **Tokens** (the stylesheet's colours,
+type, spacing, radius, shadows, sizes, motion and icons), **Components** (each design-system part with its variants and
+how to use it, grouped by kind) and **Samples** (the app's own views and each distinct modal, drawn by the code the app
+runs). Every page renders the same source the app is built on, never a copy, so changing a component changes both. Reuse
 `/design-system/design-system.css` and `/design-system/design-system.js` rather than copying product-specific styles.
+
+## Build UI from the design system
+
+New UI, such as a plugin's settings, an AI tab or a headset view, is built only from the components, tokens and samples
+the Design page shows: no class names, colours, sizes or copied markup of its own. The project skill
+[`build-ui`](../.delivery/skills/build-ui/SKILL.md) holds the table of which component answers which need. When nothing
+fits, extend or add a component and its Design page in the same change (see [Add a component](#add-a-component)).
 
 ## Compact dropdown
 
@@ -51,18 +61,21 @@ Icon tabs use shared `ds-tab-icon`, `ds-tab-label`, `ds-tab-action` and `data-ic
 
 ## Controller map
 
-`ui/features/hands/controller-map.js` draws both controllers from an owner-approved adaptation of public controller reference art
+`ui/features/hands/controller-map.tsx` (the `ControllerMap` component) draws both controllers from an owner-approved adaptation of public controller reference art
 (`ui/shared/controller-reference-derived.svg`, loaded by `ui/shared/controller-art.js`; provenance and the source's restricted terms
 are in `ui/shared/controller-reference-attribution.txt`). It is source-derived, not an independently drawn original. Each
 input has one field, grouped by input colour (thumbstick axes/press, face buttons, system/menu, trigger, grip) and
-ordered by drawing height within a group; there are no leader lines. `controllerMapHtml({ slots, bindings, actions, readOnly, hand, showHeading })` renders it; omit `hand` for both
+ordered by drawing height within a group; there are no leader lines. `mountControllerMap(host, { slots, bindings, actions, readOnly, hand, showHeading, onChange })` in `controller-map.js` draws it into `host`; omit `hand` for both
 controllers or pass `left` / `right` for one, and use `showHeading: false` when the owning Settings section supplies
 its title. Each callout is a shared dropdown that
 offers only the choices that fit the input and the app's own actions under **App actions**, with a warning mark for an
-action the app does not declare or of the wrong kind. `mountControllerMap(root, { slots, onChange })`
+action the app does not declare or of the wrong kind. The component
 highlights an input on hover and focus, opens its menu when the drawn input is clicked, and stacks the controllers below
 720 px. The right system button is a disabled field marked Reserved by the system. It is used by App → Controllers
-([controller mappings](controller-mappings.md)) and shown on the library's **Controller map** page.
+([controller mappings](controller-mappings.md)): the Display card's Controllers section has Left and Right tabs, and
+`mountControllerIsland(island, app, { hands, heading, running, saved, edit, api, report })` in
+`ui/features/hands/controller-mapping.js` fills and wires one tab's island. The library's **Controller map** page draws the
+same Display card through `showSettingsCard` and that call, with a sample headset app.
 
 `mountPresetMenu()` also takes `readOnlyIds` (presets that cannot be renamed, deleted or moved), `customValues: false`
 (no Custom row, Save preset or Reset) and `confirmText(id)` for the delete confirmation; the controller presets use only `confirmText`, since every preset is
@@ -101,7 +114,7 @@ of the same name (`features/apps/detail/`); the entry file re-exports what other
 Naming rule for new files and components: a file is lower-case with hyphens and named for what it holds
 (`sidebar-project-list.tsx`); a component file exports one component named after it in PascalCase (`SidebarProjectList`);
 a hook file is `use-<thing>.ts` and its hook `use<Thing>`; a store is `<thing>-store.ts`; a view model is in
-`state/models/<thing>.ts`; a test is `test/<name>.test.ts`; a design-system class starts with `xrb-`. Existing CSS class
+`state/models/<thing>.ts`; a test is `test/<name>.test.ts`; a design-system class starts with `ds-`. Existing CSS class
 names stay as they are: they are the DOM contract that scripts and tests read.
 
 ## React components
@@ -115,7 +128,7 @@ How React and the existing scripts share a page:
 
 - A React root is an element marked `data-react-root`. The design-system enhancers (icons, selects, number steppers, tabs, tooltips,
   help text) skip everything inside it, so a block draws the finished markup itself. An element marked `data-react-island` inside a
-  root is plain DOM code's: the enhancers apply there (the controller map, the Run presets menu).
+  root is plain DOM code's: the enhancers apply there (the Run presets menu's slot). The controller map is drawn by `mountControllerMap()` into its own root with the enhancers kept active, and its dropdowns are finished by `drawDropdown`.
 - One enhancer still touches a React strip: `data-react-enhance` on a tab strip opts back into `installTabs`, which sets `draggable`
   on the tabs, moves them when a person reorders them and fires `ds-tabs-reordered`. A component that draws such a strip (`Tabs`)
   must redraw on that event so React's order follows the DOM's.
@@ -169,9 +182,16 @@ before `hands.js` runs. `#hands-app` is `display: contents`, so the header and w
 - `Dialog`, `DialogHeader`, `DialogClose`: the titled header with the corner close button the ask, Hands adjust, Debug overlay, icon studio and progress dialogs share. The `<dialog>` element belongs to the page.
 - `ProgressDialog` and `ProgressStatus`: the Rebuild/Update dialog and the job progress dialog, and the status header of the setup checklists and Session closed. Buttons are always Cancel, Retry, Restart, Close. Autoclose on finish is `panel.progressAutoclose`; an older `panel.rebuildAutoclose` value is carried over once. `preparation-progress.js` and `mesh-setup-view.js` keep their own header markup (the first is served without React, the second has pinned bytes).
 - `PropertyField` and `FormField`: one renderer for a declared setting (`boolean`, `select`, `text`, `number`, `range`, `color`). A boolean is a switch that names On and Off. `surface="drawn"` is for plain markup that design-system.js finishes after it is drawn; only the design gallery's sample uses it now. A number with `rangeAttributes` draws a `NumberSlider`.
-- `Menu`, `MenuItem`, `MenuLink`, `Popover`, `SearchField`, `EmptyState` and `NameEditor`.
+- `Menu`, `MenuItem`, `MenuLink`, `Popover`, `SearchField` and `SearchBar` (the Apps sidebar's search strip), `EmptyState` and `NameEditor`.
 
-The panel has no React notification or context menu yet (`toast.js` and the context-menu handlers are scripts), so the composites have none. Each composite has its own library page (Dialog, Progress dialog, Setting field, Menu, Empty, Name editor).
+- `Toast`: one notice (`div.ds-toast`, tone, title, message, up to two actions, Dismiss). `enhancers/toast.js` keeps the layer, the timers, de-duplication by `id` and the `toast()`, `closeToast()` and `listenForToasts()` calls the panel's scripts use, and draws each notice with `Toast`.
+- `ContextMenu`: a floating `Menu` placed at a point, closed by an outside press or Escape, in the host a modal dialog or fullscreen element needs (the Hands view display menu). The Apps version menu and the preset row actions are `Menu` and `PresetActions`, placed by the same floating code.
+- `PresetMenu`, `PresetList`, `PresetNotice`, `PresetActions`, `PresetSave`: the Presets button, its rows, the loading or failure notice with Retry, the Rename, Duplicate and Delete actions, and the Save preset form. `mountPresetMenu()` keeps the state and persistence and draws a snapshot with them, so Run presets, Hands, Debug and Controllers share one menu.
+- `LoadingStatus` and `ReloadingItems`: the content of the page Loading card (shown only for a load that outlasts the shared delay) and of the status bar's Reloading label. The page HTML declares both so they paint before React loads, and React takes them over afterwards.
+- `Dependencies`: the Desktop setup checklist of steps and one build-tools group with a single Install or Repair button; `desktopChecklistRows(status)` in `desktop-setup.js` turns the host's status into its rows.
+- `ErrorDialog`: the body of the shared error dialog (title, message, bounded copyable details, Close, Retry, Restart); `error-dialog.js` keeps the queue and the `<dialog>`.
+
+Scripts that Node tests import load these `.tsx` files only where a document exists or through a dynamic `import()`, because Node cannot read `.tsx`. A script that a React effect starts draws after the commit (`queueMicrotask`), because React refuses a nested `flushSync`. Each composite has its own library page (Dialog, Progress dialog, Setting field, Menu, Search, Empty, Name editor, Toast, Preset menu, Spinner, Progress dialog and Dialog name the composites they draw; Samples shows the panel's own views: Context menu, Preset save, Loading, Dependencies, Controller map, Error dialog, each opened by the code the app runs). The prerequisite setup view (`mesh-setup-view.js`, pinned bytes) and the preparation card (`preparation-progress.js`, served before React loads) stay as scripts.
 
 ### Add a component
 
@@ -180,7 +200,15 @@ The panel has no React notification or context menu yet (`toast.js` and the cont
    (`design-system.js`) and write its result: a select is `.dropdown` with a hidden input and a button the design system's
    `drawDropdown` fills (call it from `useLayoutEffect`; give the button no React children), a number field is
    `.ds-number-control` with its steppers, a tooltip is `data-ds-tooltip-title`.
-3. Add a library page for it: a file `ui/gallery/pages/<id>.tsx` that default-exports `definePage({ description, usedIn, variants, usage })` with one tile per variant, size and state, registered by one line in `ui/gallery/pages.ts` (name it in one or two words and place it in a group).
+3. Add a library page for it: a file `ui/gallery/pages/<id>.tsx` that default-exports `definePage({ description, usedIn, variants, usage })` with one tile per variant, size and state, registered by one line in `ui/gallery/pages.ts` (name it in one or two words and place it in a Components group). Its Usage `import` names every part the page shows. `test/design-gallery-browser.test.ts` fails when an exported component has no page whose Usage imports it, or when a token the stylesheet declares is missing from the Tokens pages, and `npm run check:types` type-checks every page against the components it draws.
+
+A Samples page shows a whole view or a distinct modal of the app. Its frame loads a fixture in `ui/gallery/fixtures/` that
+draws the view with the call the app makes (`showWorkflowCard`, `showSettingsContent`, `showSettingsCard` with
+`mountControllerIsland`, the Hands panel's own tab and preset mounts, the real menus, `askIn`, `showErrorDialog`,
+`rebuildProgressDialog`, `KeyDialog`, `mountIconStudioDialog`) and sample data, never a copy of its markup. Each fixture
+imports `memory-storage.ts` first, so the frame keeps its tabs and folds to itself instead of the panel's saved choices.
+Add a sample only for UI that differs from every other sample; a modal that is the ask dialog with other words is a tile
+of Ask dialog, not a page.
 
 ### The workflow card
 

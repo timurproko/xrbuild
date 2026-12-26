@@ -111,7 +111,7 @@ test('New project and Duplicate show progress on the dialog button and no longer
     assert.match(body, /showCreatedProject\(project\);/, fn);
     assert.doesNotMatch(body, /await loadProjects\(\)/, fn);
   }
-  const ask = app.slice(app.indexOf('function ask('), app.indexOf('const action = (fn)'));
+  const askStart = app.indexOf('function askIn('), ask = app.slice(askStart, app.indexOf('\n}\n', askStart));
   assert.match(ask, /if \(busyLabel\) \{ okBtn\.textContent = busyLabel; okBtn\.setAttribute\('aria-busy', 'true'\); \}/);
   assert.match(ask, /okBtn\.textContent = ok; okBtn\.removeAttribute\('aria-busy'\);/);
 });

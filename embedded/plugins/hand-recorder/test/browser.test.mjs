@@ -256,14 +256,14 @@ test('real library UI: empty/list, singular selection, actual name editor, persi
     await evaluate('window.__storageError=true');
     await wait('!!document.querySelector(".ds-toast[data-toast-id=hand-recorder-error]")');
     assert.match(await evaluate('document.querySelector(".ds-toast[data-toast-id=hand-recorder-error]").textContent'), /Example library error/, 'real library failures are still reported');
-    await evaluate('window.__errorCard=document.querySelector(".ds-toast[data-toast-id=hand-recorder-error]")');
+    await evaluate('void(window.__errorCard=document.querySelector(".ds-toast[data-toast-id=hand-recorder-error]"))');
     await pause(2400);
     assert.equal(await evaluate('document.querySelector(".ds-toast[data-toast-id=hand-recorder-error]")===window.__errorCard'), true, 'a persistent poll error is reported once, not once per poll');
     const recoveredAt = await evaluate('window.__storageError=false;window.__recorderPolls');
     await wait(`window.__recorderPolls>${recoveredAt}`);
     await evaluate('window.__errorCard.querySelector(".ds-toast-close").click();window.__actionError=true;const i=document.querySelector(".recorder-in");i.value="3";i.dispatchEvent(new Event("change"))');
     await wait('document.querySelector(".ds-toast[data-toast-id=hand-recorder-error]")?.textContent.includes("Example range conflict")');
-    await evaluate('window.__actionCard=document.querySelector(".ds-toast[data-toast-id=hand-recorder-error]")');
+    await evaluate('void(window.__actionCard=document.querySelector(".ds-toast[data-toast-id=hand-recorder-error]"))');
     await pause(2400);
     assert.equal(await evaluate('document.querySelector(".ds-toast[data-toast-id=hand-recorder-error]")===window.__actionCard'), true, 'a failed reachable user action still reports once');
     assert.equal(await evaluate('window.__actionCalls'), 1);

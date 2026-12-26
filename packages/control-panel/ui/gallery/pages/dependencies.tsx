@@ -1,3 +1,4 @@
+import { Text } from '/design-system/components/index.ts';
 import { definePage } from '../library.ts';
 
 const frame = (state: string, height = 560) => ({ src: `/gallery/fixtures/install-dependencies.html?state=${state}`, height });
@@ -19,7 +20,7 @@ export default definePage({
   ],
   usage: {
     import: "import { desktopSetupBeforeRebuild } from '/features/console/desktop-setup.js';",
-    code: 'await desktopSetupBeforeRebuild({ origin });',
-    live: <p className="ds-help">A script draws this checklist today; each tile shows its output with simulated installs.</p>,
+    code: 'await desktopSetupBeforeRebuild({ origin }); // draws <Dependencies rows={desktopChecklistRows(status)} />',
+    live: <Text variant="help" as="p">The tiles run the setup with simulated installs; nothing is installed.</Text>,
   },
 });

@@ -16,6 +16,8 @@ export interface NameEditorProps {
   anchorLeft: number;
   alignText?: boolean;
   rowStyle?: CSSProperties;
+  /** Extra attributes for the field and its Apply and Cancel buttons, for a script that finds them by its own names. */
+  attributes?: { input?: Record<string, string>; apply?: Record<string, string>; cancel?: Record<string, string> };
   /** Called once: Apply, Enter and leaving the field save; Cancel and Escape do not. */
   onFinish: (save: boolean, value: string) => void;
 }
@@ -65,13 +67,13 @@ export function useNameEditor({ anchorLeft, alignText, onFinish }: Pick<NameEdit
   };
 }
 
-export function NameEditor({ value, label, maxLength = 100, placeholder, inputClassName, type, anchorLeft, alignText = true, rowStyle, onFinish }: NameEditorProps) {
+export function NameEditor({ value, label, maxLength = 100, placeholder, inputClassName, type, anchorLeft, alignText = true, rowStyle, attributes, onFinish }: NameEditorProps) {
   const editor = useNameEditor({ anchorLeft, alignText, onFinish });
   return <span ref={editor.row} className="ds-name-editor" style={rowStyle} {...editor.rowProps}>
-    <input ref={editor.input} type="text" className={inputClassName} defaultValue={value} maxLength={maxLength} placeholder={placeholder} data-name-input="" aria-label={label} style={type} />
+    <input ref={editor.input} type="text" className={inputClassName} defaultValue={value} maxLength={maxLength} placeholder={placeholder} data-name-input="" aria-label={label} style={type} {...attributes?.input} />
     <span className="ds-name-editor-actions" {...editor.actionsProps}>
-      <IconButton icon="check" data-no-tooltip="" data-name-apply="" label={`Apply ${label.toLowerCase()}`} onClick={() => editor.finish(true)} />
-      <IconButton icon="close" data-no-tooltip="" data-name-cancel="" label={`Cancel ${label.toLowerCase()}`} onClick={() => editor.finish(false)} />
+      <IconButton icon="check" data-no-tooltip="" data-name-apply="" {...attributes?.apply} label={`Apply ${label.toLowerCase()}`} onClick={() => editor.finish(true)} />
+      <IconButton icon="close" data-no-tooltip="" data-name-cancel="" {...attributes?.cancel} label={`Cancel ${label.toLowerCase()}`} onClick={() => editor.finish(false)} />
     </span>
   </span>;
 }

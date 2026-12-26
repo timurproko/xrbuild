@@ -1,38 +1,25 @@
-// The right-click menus are drawn by scripts today (version-menu.js, preset-menu.js, fullscreen-screens.js); each tile draws the
-// markup the script draws, with the same menu classes.
-import { Menu, MenuItem } from '/design-system/composites/index.ts';
+// Each tile opens one of the app's right-click menus with the right-click it answers, drawn by its own code: the
+// version menu (version-menu.js and page-menus.tsx), a preset row's actions (preset-menu.js) and the Hands view's display
+// menu (fullscreen-screens.js). The reusable ContextMenu is on the Menu page.
+import { Text } from '/design-system/components/index.ts';
 import { definePage } from '../library.ts';
 
-const still = { position: 'static' } as const;
-const bump = { display: 'flex', justifyContent: 'space-between', gap: 16 } as const;
-
-const version = <Menu label="Version" style={still}>
-  <MenuItem style={bump}><span>Patch</span><span className="version-next" aria-hidden="true">1.2.4</span></MenuItem>
-  <MenuItem style={bump}><span>Minor</span><span className="version-next" aria-hidden="true">1.3.0</span></MenuItem>
-  <MenuItem style={bump}><span>Major</span><span className="version-next" aria-hidden="true">2.0.0</span></MenuItem>
-</Menu>;
-
-const preset = <Menu label="Preset actions" style={still}>
-  <MenuItem>Rename</MenuItem><MenuItem>Duplicate</MenuItem><MenuItem tone="danger">Delete</MenuItem>
-</Menu>;
-
-const view = <Menu label="Choose a display" className="ds-choice-menu" style={still}>
-  <MenuItem checked>Built-in display</MenuItem><MenuItem checked={false}>Second display</MenuItem>
-  <hr />
-  <MenuItem checked={false}>Keep the panel on top</MenuItem>
-</Menu>;
+const frame = (state: string, height = 300) => ({ src: `/gallery/fixtures/context-menu.html?state=${state}`, height });
 
 export default definePage({
   description: 'A short menu that opens where you right-click.',
   usedIn: 'Version fields, preset rows, Hands view',
   variants: [
-    { label: 'Version', node: version },
-    { label: 'Preset row', node: preset },
-    { label: 'Hands view', node: view },
+    { label: 'Version', frame: frame('version') },
+    { label: 'Preset row', frame: frame('preset') },
+    { label: 'Preset row, delete asked', frame: frame('preset-delete') },
+    { label: 'Preset row, locked', frame: frame('preset-locked') },
+    { label: 'Hands view', frame: frame('display') },
+    { label: 'Hands view, no choice', frame: frame('display-unsupported') },
   ],
   usage: {
-    import: "import { Menu, MenuItem } from '/design-system/composites/index.ts';",
-    code: '<Menu label="Preset actions"><MenuItem>Rename</MenuItem><MenuItem tone="danger">Delete</MenuItem></Menu>',
-    live: <Menu label="Example actions" style={still}><MenuItem>Rename</MenuItem><MenuItem tone="danger">Delete</MenuItem></Menu>,
+    import: "import { createVersionMenu } from '/features/shell/version-menu.js';\nimport { installFullscreenScreenMenu } from '/features/hands/fullscreen-screens.js';",
+    code: "createVersionMenu(menu, { closeMenu, placeMenu, selectedId })(input); // a preset row's menu is part of mountPresetMenu",
+    live: <Text variant="help" as="p">Right-click inside a tile to open its menu.</Text>,
   },
 });

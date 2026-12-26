@@ -2,6 +2,8 @@
 
 - FROM: `### Requirement: Locked surfaces while components are pending`
 - TO: `### Requirement: Publish and Build stay drawn while components are pending`
+- FROM: `### Requirement: Publish and Build lock while an app runs or a rebuild is pending`
+- TO: `### Requirement: Publish and Build lock while an app runs`
 
 ## MODIFIED Requirements
 
@@ -54,6 +56,20 @@ The Rebuild needed toast of a Publish or Build waiting for a rebuild SHALL appea
 - **GIVEN** Build waits for a rebuild while the status bar shows Restart instead of Rebuild
 - **WHEN** Restart is no longer needed and the bar shows Rebuild
 - **THEN** the Rebuild needed toast appears after the bar shows Rebuild
+
+### Requirement: Publish and Build lock while an app runs
+
+The workflow card SHALL show the content of Publish and Build disabled and unreachable while an app runs. A pending component rebuild SHALL NOT replace that content with a notice.
+
+#### Scenario: An app is running
+
+- **WHEN** an app runs and the Publish or Build tab is shown
+- **THEN** its content stays visible, its fields and actions cannot be used, and its tooltip says to stop the running app
+
+#### Scenario: A rebuild is pending
+
+- **WHEN** components need a rebuild and the Publish or Build tab is shown
+- **THEN** the tab shows its fields as otherwise, and only its actions wait for the rebuild
 
 ## ADDED Requirements
 

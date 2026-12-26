@@ -17,8 +17,8 @@ export default definePage({
     ) },
   ],
   usage: {
-    import: "import { Field, Input } from '/design-system/components/index.ts';",
-    code: '<Field label="Name" hint="Shown in the list."><Input name="name" /></Field>',
+    import: "import { CompactFields, Field, Help, Input, Text } from '/design-system/components/index.ts';",
+    code: '<Field label="Name" hint="Shown in the list."><Input name="name" /></Field>\n// Text and Help set the words around a field: <Text variant="help">…</Text>, <Help>…</Help>',
     live: <Field label="Name" hint="Shown in the list."><Input name="usage-name" defaultValue="Studio" /></Field>,
   },
 });

@@ -48,9 +48,8 @@ export function controllerSettingsHtml(p, { running = false, hands = ['left', 'r
   const chosen = saved();
   const note = !chosen && !ownSchema(m) ? `<p class="ds-help">This app's own mapping was deleted. Builds use Default until you change a binding or choose a Run preset.</p>` : '';
   const storeProblem = store.problem ? `<p class="ds-help field-error" role="alert">${esc(store.problem)}</p>` : '';
-  const bindings = chosen ?? ownBindings(m);
   return hands.map(hand => `${head(hand)}${hand === first ? `${note}${storeProblem}` : ''}
-    ${map.controllerMapHtml({ slots: store.slots, bindings, actions: appActionsOf(m), readOnly: running, hand, showHeading: false, fieldGrid: true, appId: p.id })}</div>`).join('');
+    <div data-controller-map-host style="display: contents"></div></div>`).join('');
 }
 
 /** Draws the controller sections in the island, which the Controllers tab owns, in place of what it showed. */
@@ -88,8 +87,9 @@ export async function mountControllerSettings(section, p, { api, edit, saved = (
   };
   const wire = () => {
     for (const part of sections) {
-      disposers.push(map.mountControllerMap(part, {
-        slots: store.slots,
+      const hand = part.dataset.controllerHand;
+      disposers.push(map.mountControllerMap(part.querySelector('[data-controller-map-host]'), {
+        slots: store.slots, bindings: saved() ?? ownBindings(p.manifest), actions: appActionsOf(p.manifest), readOnly: running, hand, showHeading: false, fieldGrid: true, appId: p.id,
         onChange: (slot, value) => {
           if (running) return;
           // From the saved bindings at the moment the edit is written, so quick edits in a row build on one another.
@@ -100,4 +100,15 @@ export async function mountControllerSettings(section, p, { api, edit, saved = (
   };
   wire();
   mounted = { redraw: draw, dispose };
+}
+
+/**
+ * Fills a Controllers tab island (fillControllerSettings) and wires it (mountControllerSettings); the returned function
+ * unwires it. The app's Settings card and the Design library's Controller map page both draw the island through this one
+ * call, so the page shows what the app draws.
+ */
+export function mountControllerIsland(island, p, { hands, api, edit, saved = () => null, report = () => {}, running = false, heading = true }) {
+  fillControllerSettings(island, p, { running, hands, saved, heading });
+  void mountControllerSettings(island.querySelector('[data-controller-settings]'), p, { api, report, running, saved, edit, heading });
+  return () => { void mountControllerSettings(null, null, { api, report }); };
 }

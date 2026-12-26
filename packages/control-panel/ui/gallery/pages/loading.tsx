@@ -1,26 +1,21 @@
-// Both are drawn by scripts today: page-loading.js draws the card and the status bar's Reloading label. Each tile draws the
-// markup the script draws.
+// The card a page shows while it loads and the status bar's Reloading item. The panel's own pages carry the card in their
+// HTML so it paints before React loads; here the same LoadingStatus and ReloadingItems draw inside the library's root.
+import { LoadingStatus, ReloadingItems } from '/design-system/composites/index.ts';
 import { definePage } from '../library.ts';
 
-const card = <div className="ds-loading-card" role="status" aria-label="Loading" style={{ position: 'static', transform: 'none', width: '100%' }}>
-  <div className="ds-progress-status"><span className="ds-progress-spinner" aria-hidden="true" /><div><h3>Loading</h3><p className="muted">The page will show when it is ready.</p></div></div>
-</div>;
-
-const reloading = <footer className="ds-status-bar" style={{ position: 'static', width: '100%' }}>
-  <span className="ds-status-spacer" aria-hidden="true" />
-  <span className="ds-status-item ds-status-reloading" role="status"><span className="ds-status-reloading-spinner" aria-hidden="true" /><span>Reloading</span></span>
-</footer>;
+const card = <div className="ds-loading-card" role="status" aria-label="Loading" style={{ position: 'static', transform: 'none', width: '100%' }}><LoadingStatus /></div>;
+const reloading = <footer className="ds-status-bar" style={{ position: 'static', width: '100%' }}><ReloadingItems label="Reloading" /></footer>;
 
 export default definePage({
-  description: 'What a page shows while it loads, or while the panel restarts.',
+  description: 'The card a page shows while it loads.',
   usedIn: 'Every page switch',
   variants: [
     { label: 'Page', plain: true, node: card },
-    { label: 'Reloading', plain: true, node: reloading },
+    { label: 'Reloading', node: reloading },
   ],
   usage: {
-    import: "import { pageLoading } from '/features/shell/page-loading.js';",
-    code: 'await pageLoading.track(async () => { /* draw the page */ });',
+    import: "import { LoadingStatus, ReloadingItems } from '/design-system/composites/index.ts';\nimport { pageLoading } from '/features/shell/page-loading.js';",
+    code: "await pageLoading.track(async () => { /* draw the page */ }); // the card holds <LoadingStatus />\n// While the panel restarts the status bar shows <ReloadingItems label=\"Reloading\" />",
     live: card,
   },
 });

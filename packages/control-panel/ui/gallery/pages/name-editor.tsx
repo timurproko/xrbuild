@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { NameEditor } from '/design-system/composites/index.ts';
+import { Text } from '/design-system/components/index.ts';
 import { definePage } from '../library.ts';
 
 const type = { fontSize: '14px', fontFamily: 'inherit', lineHeight: '20px', letterSpacing: 'normal', fontWeight: '400' };
@@ -9,7 +10,7 @@ function Demo({ label, note }: { label: string; note: (save: boolean, value: str
   const [done, setDone] = useState<string | null>(null);
   return done === null
     ? <NameEditor value="Studio" label={label} type={type} anchorLeft={0} alignText={false} onFinish={(save, value) => setDone(note(save, value))} />
-    : <p className="ds-help">{done}</p>;
+    : <Text variant="help" as="p">{done}</Text>;
 }
 
 export default definePage({
@@ -23,6 +24,6 @@ export default definePage({
   usage: {
     import: "import { NameEditor } from '/design-system/composites/index.ts';",
     code: '<NameEditor value="Studio" label="App name" type={type} anchorLeft={left} onFinish={(save, value) => save && rename(value)} />',
-    live: <p className="ds-help">Press Enter or Apply to save and Esc or Cancel to keep the name.</p>,
+    live: <Text variant="help" as="p">Press Enter or Apply to save and Esc or Cancel to keep the name.</Text>,
   },
 });
