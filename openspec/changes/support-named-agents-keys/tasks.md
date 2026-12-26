@@ -1,8 +1,8 @@
 ## 1. Save several named keys for one provider
 
-- [ ] 1.1 Keep `providers[].keys` with stable ids, unique names and the first key as default, and read the single-key settings as the `default` key with no cloud request.
-- [ ] 1.2 Give each key its own secret and gateway provider configuration in the cloud key store, and its own credential on This PC, with reconcile, repair, delete, move and leave working per key.
-- [ ] 1.3 Count tokens per key each month and report them with each key in the plugin state.
+- [x] 1.1 Keep `providers[].keys` with stable ids, unique names and the first key as default, and read the single-key settings as the `default` key with no cloud request.
+- [x] 1.2 Give each key its own secret and gateway provider configuration in the cloud key store, and its own credential on This PC, with reconcile, repair, delete, move and leave working per key.
+- [x] 1.3 Count tokens per key each month and report them with each key in the plugin state.
 
 ## 2. Send each call with its chosen key
 
