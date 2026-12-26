@@ -90,23 +90,25 @@ test('Plugins pauses immediately, then shows a shared sidebar dot and a soft hea
       return [v.textContent, ar.top === vr.top, ar.height === vr.height, getComputedStyle(a).borderRadius === getComputedStyle(v).borderRadius, vr.left - ar.right];
     })()`), ['1.0.0', true, true, true, 6]);
     const colors = await evaluate(`(() => {
-      const badge = ${badge}, clone = badge.cloneNode(true), row = ${pluginRow}, original = document.documentElement.dataset.theme;
+      const badge = ${badge}, dot = ${dot}, card = ${header}, original = document.documentElement.dataset.theme;
       const canvas = document.createElement('canvas'), ctx = canvas.getContext('2d'); canvas.width = canvas.height = 1;
       const pixel = (...fills) => { ctx.clearRect(0,0,1,1); for (const fill of fills) { ctx.fillStyle = fill; ctx.fillRect(0,0,1,1); } return [...ctx.getImageData(0,0,1,1).data]; };
       const contrast = (a,b) => { const l = p => p.slice(0,3).map(v => (v /= 255) <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4).reduce((s,v,i) => s + v * [0.2126,0.7152,0.0722][i],0); return (Math.max(l(a),l(b)) + .05) / (Math.min(l(a),l(b)) + .05); };
-      row.append(clone); row.style.transition = 'none'; const out = [];
+      const out = [];
       for (const theme of ['dark','light']) {
         document.documentElement.dataset.theme = theme;
-        for (const selected of [false,true]) {
-          row.setAttribute('aria-current', selected);
-          const paint = getComputedStyle(clone), bg = getComputedStyle(row).backgroundColor;
-          out.push({theme,selected,alpha:pixel(paint.backgroundColor)[3],contrast:contrast(pixel(paint.color),pixel(bg,paint.backgroundColor))});
-        }
+        const paint = getComputedStyle(badge), bg = getComputedStyle(card).backgroundColor, ink = getComputedStyle(dot).backgroundColor;
+        out.push({theme, sameInk: paint.color === ink, alpha: pixel(paint.backgroundColor)[3], contrast: contrast(pixel(paint.color),pixel(bg,paint.backgroundColor))});
       }
-      clone.remove(); if (original) document.documentElement.dataset.theme = original; else delete document.documentElement.dataset.theme;
+      if (original) document.documentElement.dataset.theme = original; else delete document.documentElement.dataset.theme;
       return out;
     })()`);
-    for (const color of colors) { assert.ok(color.alpha > 0 && color.alpha < 64); assert.ok(color.contrast >= 4.5, JSON.stringify(color)); }
+    for (const color of colors) {
+      t.diagnostic(`${color.theme}: warning text contrast ${color.contrast.toFixed(2)}:1`);
+      assert.equal(color.sameInk, true, 'the badge and sidebar dot use exactly the same warning color');
+      assert.ok(color.alpha > 0 && color.alpha < 64);
+      assert.ok(color.contrast >= 4.5, JSON.stringify(color));
+    }
     assert.match(await evaluate(`${pluginRow}.getAttribute('aria-label')`), /Unavailable\. Reconnecting\./);
     assert.equal(await evaluate(`!document.querySelector('.plugin-enable').disabled && /Description stays visible/.test(document.querySelector('#plugin-detail').textContent)`), true);
     assert.doesNotMatch(await evaluate(`document.querySelector('#plugin-detail').textContent`), /Reconnecting|Checking|Extension unavailable|Restart the panel to use this plugin/);

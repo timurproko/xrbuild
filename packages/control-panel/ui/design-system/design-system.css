@@ -637,7 +637,7 @@ button.ds-tool-button svg { display: block; flex: none; }
 .state.none, .chip { color: var(--ds-text-secondary); border: 1px dashed var(--ds-border-default); }
 .state.neutral { background: var(--ds-surface-subtle); color: var(--ds-text-secondary); }
 .state.busy, .chip.warn { background: var(--ds-warning-subtle); color: var(--ds-warning); border: 0; }
-.state.busy.state--soft { background: color-mix(in srgb, var(--ds-warning) 12%, transparent); color: color-mix(in srgb, var(--ds-warning) 68%, var(--ds-text-primary)); }
+.state.busy.state--soft { background: color-mix(in srgb, var(--ds-warning) 6%, transparent); }
 .state.rebuild, .chip.rebuild { background: var(--ds-rebuild-subtle); color: var(--ds-rebuild); border: 0; }
 .chip.update { background: var(--ds-info-subtle); color: var(--ds-info); border: 0; }
 .state.ok, .chip.good { background: var(--ds-success-subtle); color: var(--ds-success); border: 0; }

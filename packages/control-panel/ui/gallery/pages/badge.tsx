@@ -8,7 +8,7 @@ export default definePage({
   usedIn: 'Plugins, Builds, Jobs, Hands, Headset Run status',
   variants: [
     tone('Neutral', 'neutral'), tone('None', 'none'), tone('Ok', 'ok'), tone('Warn', 'warn'),
-    { label: 'Soft warning', node: <Badge tone="warn" variant="soft">Unavailable</Badge> },
+    { label: 'Soft warning (standard yellow on a light tint)', node: <Badge tone="warn" variant="soft">Unavailable</Badge> },
     tone('Error', 'err'), tone('Rebuild', 'rebuild'), tone('Live', 'live'), tone('Run', 'run'),
   ],
   usage: {
