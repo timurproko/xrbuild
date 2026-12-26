@@ -1144,9 +1144,8 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
         const saved = await panel.saveAppCursor(p, await readJson<{ cursor?: unknown; cursorScale?: unknown }>(req));
         return sendJson(res, 200, saved);
       }
-      // The app's Render settings: saved when idle; while the app runs, temporary for that run (read live).
+      // A direct manifest edit; ordinary Render UI edits save in Run settings or change only the active run.
       if (method === 'PUT' && rest.length === 1 && rest[0] === 'app-rendering') {
-        if (!p.readOnly) assertWritablePath(core, projectWritableRoot(projects, p), path.join(p.dir, projectManifest(p)));
         const saved = await panel.saveAppRendering(p, await readJson<unknown>(req));
         return sendJson(res, 200, saved);
       }

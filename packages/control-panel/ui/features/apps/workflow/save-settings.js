@@ -17,7 +17,6 @@ import { rebasePublicationSettings } from './platform-package.js';
 
 
 export async function saveRenderEdit(p, patch) {
-  if (p.readOnly) { renderDetail(true); return; }
   if (projectRunning(p)) return applyRunOverride(p, 'rendering', patch);
   // A Quality preset replaces every Render choice; an individual edit changes only that field.
   await saveRunChoice(p.id, () => shownSettings(p.id).edit(p.id, ({ values }) => {

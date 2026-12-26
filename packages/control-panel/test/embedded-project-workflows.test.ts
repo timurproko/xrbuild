@@ -622,6 +622,49 @@ test('native runs use immutable effective output and retain their project operat
   }
 });
 
+test('a read-only embedded app launches built and dev with saved Render settings and untouched product sources', async t => {
+  const f = await fixture(t), panel = f.server.panel, client = runSettingsClient(f.server.url), id = 'bundled:sample';
+  const file = path.join(f.source, 'xrb-project.json');
+  await f.write(file, { name: 'Native sample', kind: 'app', entry: 'dist', scripts: { dev: 'dev' }, renderingDefaults: { antialias: 'msaa-2' } });
+  await f.write(path.join(f.source, 'package.json'), { name: 'sample', private: true, scripts: { dev: 'node dev.mjs' } });
+  await f.write(path.join(f.core, 'embedded/package.json'), { name: 'public-fixture', private: true, packageManager: 'pnpm@9.15.9' });
+  await f.write(path.join(f.core, 'embedded/pnpm-workspace.yaml'), "packages:\n  - 'projects/*/*'\n");
+  await f.write(path.join(f.core, 'embedded/pnpm-lock.yaml'), "lockfileVersion: '9.0'\nsettings:\n  autoInstallPeers: true\n  excludeLinksFromLockfile: false\nimporters:\n  .: {}\n  projects/core/sample: {}\n");
+  await f.write(path.join(f.core, 'native/host/build/Release/app-host.exe'), 'synthetic host; launch is intercepted');
+  const original = await fs.readFile(file, 'utf8'), raw = await f.bundled();
+  const personal = await readProjectRunSettings(f.core, f.workspace, raw);
+  await saveProjectRunSettings(f.core, f.workspace, raw, { ...personal.overrides, closeButton: true }, personal.revision);
+  await client.choose(id, { render: { antialias: 'smaa', renderScale: .75 } });
+  assert.equal((await f.bundled()).readOnly, true);
+  const launches: Parameters<typeof panel.runner.start>[0][] = [];
+  panel.runner.start = async request => { launches.push(request); };
+  // The process itself is intercepted; no dev dependencies are needed for its captured launch request.
+  Object.assign(panel, { ensureEffectiveDevInstalled: async () => {} });
+  for (const mode of ['built', 'dev'] as const) {
+    const started = await client.act(id, 'run', { mode });
+    assert.equal(started.status, 200, started.text);
+    const launch = launches.at(-1)!;
+    assert.equal(launch.mode, mode);
+    assert.deepEqual(launch.rendering, { antialias: 'smaa', renderScale: .75 });
+    assert.equal(launch.closeButton, true, 'the personal choice does not override admitted Render settings');
+    if (mode === 'built') assert.equal((await f.bundled()).readOnly, true, 'a shipped build did not need a working copy');
+    else assert.equal(launch.devEnvIsolated, true, 'dev launches from a working copy');
+  }
+  assert.equal(await fs.readFile(file, 'utf8'), original);
+});
+
+test('direct manifest Render edits prepare an embedded working copy without writing installed files', async t => {
+  const f = await fixture(t), file = path.join(f.source, 'xrb-project.json'), original = await fs.readFile(file, 'utf8');
+  assert.equal((await f.bundled()).readOnly, true);
+  const saved = await f.request('PUT', '/api/projects/bundled%3Asample/app-rendering', { renderScale: 1.5 });
+  assert.equal(saved.status, 200, saved.text);
+  assert.deepEqual(saved.json, { renderScale: 1.5 });
+  const working = await f.bundled();
+  assert.equal(working.readOnly, false);
+  assert.equal(working.manifest?.rendering?.renderScale, 1.5);
+  assert.equal(await fs.readFile(file, 'utf8'), original);
+});
+
 test('normal scripted builds keep editable inputs, frozen installation and pinned output across rebuild failure', { timeout: 60000 }, async t => {
   const f = await fixture(t);
   await f.write(path.join(f.source, 'xrb-project.json'), { name: 'sample', kind: 'app', target: 'webxr', entry: 'dist', scripts: { build: 'build', dev: 'dev' } });

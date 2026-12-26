@@ -47,7 +47,6 @@ export const scaleLabel = (value) => `${Number((value * 100).toFixed(4))}%`;
 export function renderModel(p) {
   const m = p.manifest;
   if (m?.kind !== 'app' || isHeadset(m)) return null;
-  const locked = !!p.readOnly, title = locked ? 'Duplicate this app to change its rendering' : undefined;
   noticePresetRetuned(p);
   const live = runOverrides(p);
   const intent = live?.rendering ?? renderIntent(m);
@@ -71,7 +70,7 @@ export function renderModel(p) {
       options: options.map(([id]) => id), optionLabels: {
         ...Object.fromEntries(options), ...(key === 'quality' && matchLabel ? { [selectedQuality]: matchLabel } : {}),
       }, ...(key === 'quality' ? { defaultLabel: 'Custom', placeholder: matchLabel ?? 'Custom' } : {}),
-      disabledOptions, raw: true, disabled: locked || unavailable, title: title ?? tooltip,
+      disabledOptions, raw: true, disabled: unavailable, title: tooltip,
     }) };
   };
   const quality = choose('Quality', 'quality', selectedQuality, QUALITY_CHOICES,

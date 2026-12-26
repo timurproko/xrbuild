@@ -124,6 +124,42 @@ test('Render shows actual inherited values, matches presets, restores sparse set
   assert.deepEqual((await client.view('launcher')).values, browserValues, 'the other platform retains its own choices');
 });
 
+test('a read-only embedded app saves idle Render choices and can edit only its active run while playing', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 45_000 }, async t => {
+  const id = 'bundled:launcher', f = await componentSettingsFixture(t, { bundled: { renderingDefaults: { antialias: 'msaa-2' } } });
+  const client = runSettingsClient(f.server.url), panel = f.server.panel as any, idle = panel.runner.state();
+  const manifest = path.join(f.source, 'xrb-project.json'), original = await fs.readFile(manifest, 'utf8');
+  assert.equal((await f.get(id)).readOnly, true);
+  await withBrowser(async ({ navigate, evaluate }) => {
+    const until = async (check: () => Promise<boolean>) => {
+      for (let i = 0; i < 100; i++) { if (await check()) return; await sleep(50); } assert.fail('Render selection did not settle');
+    };
+    await navigate(f.server.url, `!!document.querySelector('[data-id="bundled:launcher"]')`);
+    await evaluate(`document.querySelector('[data-id="bundled:launcher"]').click(); document.querySelector('#settings-tab-render').click()`);
+    const control = (key: string) => `document.querySelector('[name="rendering.${key}"]')?.closest('.dropdown').querySelector('.dropdown-btn')`;
+    const pick = async (value: string) => {
+      await until(() => evaluate(`${control('antialias')}?.disabled === false`));
+      await evaluate(`${control('antialias')}.click()`);
+      await evaluate(`[...document.querySelectorAll('.dropdown-list [role="option"]')].find(o => o.textContent.trim() === ${JSON.stringify(value)}).click()`);
+    };
+    assert.equal(await evaluate(`${control('upscaler')}.disabled`), true, 'resolution Off still disables upscaler Type');
+    await pick('SMAA');
+    await until(async () => (await client.view(id)).values.render?.antialias === 'smaa');
+    assert.equal((await f.get(id)).readOnly, true, 'idle Render does not create a working copy');
+
+    const running = { ...idle, projectId: id, phase: 'running', startedMs: Date.now() };
+    panel.runner.s = running; f.server.hub.send('run', running);
+    try {
+      await until(() => evaluate(`${control('eyeWidth')}?.disabled === true`));
+      await pick('FXAA');
+      await until(async () => panel.runtimeSettings(id)?.rendering?.antialias === 'fxaa');
+      assert.deepEqual((await client.view(id)).values.render, { antialias: 'smaa' });
+      assert.equal((await f.get(id)).readOnly, true, 'live Render also leaves the app unmaterialized');
+    } finally { panel.runner.s = idle; f.server.hub.send('run', idle); }
+    await until(() => evaluate(`${control('antialias')}?.textContent.trim() === 'SMAA'`));
+  });
+  assert.equal(await fs.readFile(manifest, 'utf8'), original);
+});
+
 test('a report does not replace a text draft, and one field can follow an unknown or nonstandard app value', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 45_000 }, async t => {
   const f = await componentSettingsFixture(t, { launcher: {
     rendering: { antialias: 'fxaa' }, appSettings: [{ id: 'caption', label: 'Caption', type: 'text', default: '', maxLength: 40 }],

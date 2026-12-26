@@ -3454,23 +3454,26 @@ ${target.identity.slug}`;
 
   /**
    * Saves an app's Render settings: a save, whenever it arrives. A change while the app runs is temporary and goes
-   * through `setRunSettings` instead. Only the provided Render fields change. Bundled apps keep theirs locked.
+   * through `setRunSettings` instead. A manifest edit to a bundled app goes into its working copy, never installed sources.
    */
   async saveAppRendering(p: Project, body: unknown): Promise<RenderIntent> {
     const patch = this.renderEdit(body);
     if (!p.manifest) throw new HttpError(409, 'Project manifest unavailable');
-    if (p.readOnly) throw new HttpError(409, 'Duplicate this app to change its rendering');
+    if (p.readOnly) this.assertProjectIdle(p);
     if (this.jobs.active().some(job => job.kind === 'update')) throw new HttpError(409, 'wait for the update to finish before changing projects');
     const job = this.jobs.active().find(j => j.projectId === p.id);
     if (job) throw new HttpError(409, `${job.title} is ${job.state} for this project`);
     if (this.settingsWrites.has(p.id)) throw new HttpError(409, 'Settings are being saved; retry');
     return this.withSettingsWrite(p.id, async () => {
       const write = async () => {
-        const fresh = await readProject(p.dir, p.id, p.section);
+        const project = p.readOnly ? await this.prepareProject(p) : p;
+        assertEditableProject(this.repo, this.projects, project);
+        const fresh = await readProject(project.dir, project.id, project.section);
         if (!fresh?.manifest) throw new HttpError(409, 'Project manifest unavailable');
+        assertWritablePath(this.repo, this.writableRoot(project), path.join(project.dir, projectManifest(fresh)));
         const rendering = patchRenderIntent(fresh.manifest, renderIntent(fresh.manifest), patch);
         const manifest = withRenderIntent(fresh.manifest, rendering);
-        const r = await saveManifest(p.dir, manifest, fresh.manifestMtimeMs).catch(e => {
+        const r = await saveManifest(project.dir, manifest, fresh.manifestMtimeMs).catch(e => {
           if (e instanceof ManifestConflictError) throw new HttpError(409, e.message, { stale: 'manifest' });
           throw e;
         });
@@ -3585,7 +3588,6 @@ ${target.identity.slug}`;
       throw new HttpError(409, 'That run has ended; the change was not applied');
     const current = this.runtimeSettings(p.id) ?? {}, next: RuntimeSettings = {};
     if (body.rendering !== undefined) {
-      if (p.readOnly) throw new HttpError(409, 'Duplicate this app to change its rendering');
       const manifest = this.runningManifest(p);
       next.rendering = patchRenderIntent(manifest, current.rendering ?? renderIntent(manifest), this.renderEdit(body.rendering), current.renderingBaseline);
     }
