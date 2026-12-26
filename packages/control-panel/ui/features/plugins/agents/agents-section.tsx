@@ -234,13 +234,21 @@ function StorageFields({ selected, state, options, busy, run, choose }: { select
   const storage = state?.storage;
   const signingIn = storage?.state === 'signing-in', signedIn = storage?.state === 'ready';
   const unavailable = storage?.state === 'unavailable';
+  async function signOut() {
+    if (!signingIn) {
+      const hasKeys = state?.providers.some(provider => provider.keys.length);
+      if (!await confirmPanelAction(document, { title: 'Sign out of Cloudflare?', ok: 'Sign out', danger: true,
+        message: hasKeys ? 'Your keys stay in your Cloudflare account. Apps on this PC that use them stop working until you sign in again.' : 'You can sign in again at any time.' })) return;
+    }
+    await run('storage/sign-out', {}, 'storage/sign-out');
+  }
   return <>
     <div className="ds-button-row agents-storage-selection" data-agents-storage={selected} data-storage-state={storage?.state}>
       <Select name="agents-storage" value={selected} {...storagePicker(options, selected)} raw momentary disabled={!!busy}
         onChange={id => { if (isAiStorage(id) && id !== selected) choose(id); }} />
       {selected === 'cloudflare' && storage ? <div className="ds-button-row agents-storage-status">
         {unavailable ? <Badge tone="neutral" role="status">Unavailable</Badge> : null}
-        {signedIn || signingIn ? <Button size="sm" disabled={!!busy} onClick={() => void run('storage/sign-out', {}, 'storage/sign-out')}>{signedIn ? 'Sign out' : 'Cancel'}</Button>
+        {signedIn || signingIn ? <Button size="sm" disabled={!!busy} onClick={() => void signOut()}>{signedIn ? 'Sign out' : 'Cancel'}</Button>
           : <Button size="sm" disabled={!!busy || unavailable} onClick={() => void run('storage/sign-in', {}, 'storage/sign-in')}>Sign in</Button>}
       </div> : null}
     </div>

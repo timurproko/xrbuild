@@ -525,6 +525,34 @@ test('The Cloudflare view hides signed-out keys and storage selection never prom
   });
 });
 
+test('Cloudflare sign-out requires red confirmation with copy for saved keys and an empty account', options, async t => {
+  const server = await fixture(t);
+  for (const saved of [false, true]) await withBrowser(async ({ navigate, evaluate, send }) => {
+    const wait = async (js: string) => { for (let i = 0; i < 150; i++) { if (await evaluate(js)) return; await sleep(20); } assert.fail(js); };
+    await send('Page.addScriptToEvaluateOnNewDocument', { source: `window.__storageState = { state: 'ready' }; window.__seedSavedKey = ${saved};` + STUB });
+    await navigate(`${server.url}plugins/?plugin=bundled%3Aagents`, `!!document.querySelector('[data-agents-section]')`);
+    await chooseStore(evaluate, 'cloudflare');
+    const signOut = `document.querySelector('.agents-storage-status button')`, dialog = `document.querySelector('dialog.ask[open]')`;
+    await evaluate(`${signOut}.click()`);
+    await wait(`!!${dialog}`);
+    assert.deepEqual(await evaluate(`[${dialog}.querySelector('h3').textContent, ${dialog}.querySelector('p').textContent, [...${dialog}.querySelectorAll('button')].map(b => [b.textContent, b.classList.contains('danger-solid')])]`),
+      ['Sign out of Cloudflare?', saved ? 'Your keys stay in your Cloudflare account. Apps on this PC that use them stop working until you sign in again.' : 'You can sign in again at any time.', [['Cancel', false], ['Sign out', true]]]);
+    await evaluate(`${dialog}.click(); ${dialog}.querySelector('button').click()`);
+    await wait(`!${dialog}`);
+    await evaluate(`${signOut}.click()`);
+    await wait(`!!${dialog}`);
+    await send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+    await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+    await wait(`!${dialog}`);
+    assert.equal(await evaluate(`window.__calls.filter(c => c.action === 'storage/sign-out').length`), 0);
+    await evaluate(`${signOut}.click()`);
+    await wait(`!!${dialog}`);
+    await evaluate(`${dialog}.querySelector('.danger-solid').click()`);
+    await wait(`${signOut}.textContent === 'Sign in'`);
+    assert.equal(await evaluate(`window.__calls.filter(c => c.action === 'storage/sign-out').length`), 1);
+  });
+});
+
 const aiSwitch = `document.querySelector('[name="ai-enabled"]')`;
 const aiFields = `Array.from(document.querySelectorAll('[data-ai-section] .settings-grid [name^="ai-"]:not([name="ai-storage"])'), el => el.name)`;
 const aiFieldNames = ['ai-provider', 'ai-key', 'ai-model', 'ai-max-tokens', 'ai-calls-per-minute'];
