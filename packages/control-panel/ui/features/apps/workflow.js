@@ -17,7 +17,7 @@ import { RENDER_FIELD, adoptServedProject, applyAppRunSetting, applyRunOverride,
 import { FOLLOW_RENDERING, appSettingRun, clearAppSettingError, currentNumberValue, cursorScaleRange, discardNumberEdit, dropSettings, editRunParameter, hasAppSettingSlider, redrawSettingsCard, rememberCursorDot, rememberedCursorDot, runRowToggles, saveRunChoice, setGovernorTuningLive, settingsFocus, settingsHost, settingsManifestFor, showSettings, syncNumberSlider, wireNumberSlider } from './run-params.js';
 import { action, activity, api, ask, busyFields, confirmable, ensureRunSettings, renderSettingsStatus, report, buildSettings, settingsWriter, shownSettings, statusBar, withRunReceipt } from './api.js';
 import { closeMenu, placeMenu, publishedVersions, versionInputProblem, wireVersionField } from './menus.js';
-import { finishPackageSetup, finishedSetups, rebuildHost, renderProgressDialog, showProgressDialog } from './header.js';
+import { finishPackageSetup, finishedSetups, rebuildHost, renderProgressDialog, restartPanel, showProgressDialog } from './header.js';
 import { headsetConnection, headsetStatus, markHeadsetToolsInstalling, refreshHeadsetStatus } from './headset-link.ts';
 import { installPackageStep, openPackagerSettings } from '../plugins/plugin-manager.js';
 import { syncRunDock } from './run-dock.js';
@@ -182,6 +182,7 @@ workflowActions = {
     showProgressDialog('setup', job);
     if (['done', 'failed'].includes(job.state) || finishedSetups.has(job.id)) void finishPackageSetup(state.jobs.get(job.id) ?? job);
   }),
+  restartPanel: action(restartPanel),
   installHeadsetTools: action(async () => {
     const setup = headsetStatus()?.setup, connection = headsetConnection();
     if (!setup) return;

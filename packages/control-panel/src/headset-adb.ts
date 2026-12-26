@@ -6,6 +6,7 @@ import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import type { PluginServicesAvailability } from './plugin-services-availability.ts';
 
 export type HeadsetConnection = 'cable' | 'wifi';
 export const isHeadsetConnection = (value: unknown): value is HeadsetConnection => value === 'cable' || value === 'wifi';
@@ -23,7 +24,11 @@ export interface Quest { serial: string; name: string; transport: 'usb' | 'wifi'
  * Quest can be found or used (no adb, adb failing, USB debugging not allowed, several Quests), which the Run tab shows in
  * the open; a Quest that is simply not plugged in is not one.
  */
-export interface HeadsetStatus { tools: boolean; quest: { name: string; transport: 'usb' | 'wifi' } | null; reason: string | null; problem: boolean; setup?: HeadsetToolsSetup }
+export interface HeadsetStatus extends PluginServicesAvailability {
+  tools: boolean; quest: { name: string; transport: 'usb' | 'wifi' } | null; reason: string | null; problem: boolean; setup?: HeadsetToolsSetup;
+  /** Opaque identity for preserving a runtime row only for the same headset and connection. */
+  deviceId?: string;
+}
 export interface HeadsetToolsSetup { label: string; detail?: string; termsUrl?: string; deviceRuntime?: string }
 
 export interface HeadsetRuntime {
@@ -118,7 +123,7 @@ export class HeadsetLink {
   }
 
   /** The one Quest the chosen connection can use, with the reason it cannot be used when there is none. */
-  async status(connection: HeadsetConnection, runtime?: HeadsetRuntime): Promise<HeadsetStatus> {
+  async status(connection: HeadsetConnection, runtime?: HeadsetRuntime, unchecked?: PluginServicesAvailability & { reason: string }): Promise<HeadsetStatus> {
     if (!this.o.run) return { tools: false, quest: null, reason: NO_TOOLS, problem: true };
     let quests: AdbDevice[];
     try {
@@ -135,14 +140,17 @@ export class HeadsetLink {
     if (candidates.length > 1) return { tools: true, quest: null, reason: 'More than one Quest is connected; unplug the ones you do not want to run on', problem: true };
     if (candidates.length === 1) {
       const device = candidates[0], quest = { name: questName(device), transport: device.transport };
-      if (!runtime) return { tools: true, quest, reason: null, problem: false };
+      if (!runtime && !unchecked) return { tools: true, quest, reason: null, problem: false };
+      const deviceId = deviceReceipt(device.serial), found = { tools: true, quest, deviceId };
+      if (unchecked) return { ...found, ...unchecked, problem: true };
+      if (!runtime) return { ...found, reason: null, problem: false };
       try {
         const installed = await this.runtimeVersion(device.serial, runtime);
-        if (installed === null) return { tools: true, quest, reason: 'Install development runtime to run apps in immersive mode.', problem: true,
-          setup: { label: runtime.label, detail: runtime.detail, deviceRuntime: deviceReceipt(device.serial) } };
-        if (installed !== runtime.version) return { tools: true, quest, reason: `This headset has runtime ${installed}; local Run needs ${runtime.version} and will not replace another installation`, problem: true };
-        return { tools: true, quest, reason: null, problem: false };
-      } catch (error) { return { tools: true, quest, reason: (error as Error).message, problem: true }; }
+        if (installed === null) return { ...found, reason: 'Install development runtime to run apps in immersive mode.', problem: true,
+          setup: { label: runtime.label, detail: runtime.detail, deviceRuntime: deviceId } };
+        if (installed !== runtime.version) return { ...found, reason: `This headset has runtime ${installed}; local Run needs ${runtime.version} and will not replace another installation`, problem: true };
+        return { ...found, reason: null, problem: false };
+      } catch (error) { return { ...found, reason: (error as Error).message, problem: true }; }
     }
     const blocked = quests.find(device => device.state !== 'device');
     if (blocked) return { tools: true, quest: null, reason: `Put the headset on and allow USB debugging (it shows ${blocked.state})`, problem: true };

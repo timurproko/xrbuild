@@ -2,7 +2,7 @@
 // the PC's ports are reversed for the run only, and Stop closes the page. Source: the captain's ask to run on a Quest
 // connected by cable without publishing.
 import assert from 'node:assert/strict';
-import { writeFile } from 'node:fs/promises';
+import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createServer as viteServer } from 'vite';
@@ -17,6 +17,8 @@ import { HEADSET_DECLARATION } from './fixtures/headset-run-declaration.ts';
 import { QUEST_RUNTIME, StandInAdb } from './fixtures/stand-in-adb.ts';
 import { HeadsetStartup } from '../src/headset-startup.ts';
 import { HeadsetLink } from '../src/headset-adb.ts';
+import { HEADSET_RUNTIME_CHECKING, HEADSET_RUNTIME_RESTART, HEADSET_RUNTIME_UNCHECKED } from '../ui/shared/headset-notices.ts';
+import { updatePluginPrefs } from '../src/plugin-manager.ts';
 
 const packager = (name: string, label: string, webxr = false) => ({ name, label, ...(webxr ? { target: 'webxr', deviceRuntime: QUEST_RUNTIME } : {}), standalone: false,
   needs: { built: true }, identityFields: [], validate: () => [], build: async () => { throw new Error('No builds in this fixture'); } });
@@ -183,13 +185,90 @@ test('a Headset run with no Quest is refused with the reason and opens nothing',
   assert.equal(adb.reversed.size, 0); assert.equal(adb.activity, null);
 });
 
+async function expectReadyHeadset({ f }: HeadsetFixture) {
+  const { deviceId, ...status } = (await f.request('GET', '/api/headset/device?connection=cable')).json;
+  assert.match(deviceId, /^[0-9a-f]{64}$/);
+  assert.deepEqual(status, { tools: true, quest: { name: 'Meta Quest 3', transport: 'usb' }, reason: null, problem: false });
+}
+
 test('the device route answers the Run tab with the Quest or the reason', async t => {
-  const { f, adb } = await headsetFixture(t);
-  assert.deepEqual((await f.request('GET', '/api/headset/device?connection=cable')).json, { tools: true, quest: { name: 'Meta Quest 3', transport: 'usb' }, reason: null, problem: false });
+  const fixture = await headsetFixture(t), { f, adb } = fixture;
+  await expectReadyHeadset(fixture);
   adb.quest.cable = null;
   await new Promise(resolve => setTimeout(resolve, 1_100));
   assert.equal((await f.request('GET', '/api/headset/device?connection=cable')).json.quest, null);
   assert.equal((await f.request('GET', '/api/headset/device?connection=usb')).status, 400);
+});
+
+test('the device route and Run refuse an unchecked runtime only when headset services are unavailable', async t => {
+  const fixture = await headsetFixture(t), { f, panel, client, adb } = fixture;
+  const packagers = panel.packagers, device = async () => (await f.request('GET', '/api/headset/device?connection=cable')).json;
+  const { deviceId } = await device(), view = await client.view('launcher');
+  const body = { receipt: view.receipt, mode: 'built', connection: 'cable' };
+  const runtimeReads = () => adb.calls.filter(call => call.includes('dumpsys')).length;
+  const reads = runtimeReads();
+  panel.reloadingServices = true; panel.packagers = { found: [], problems: [] };
+  assert.deepEqual(await device(), { tools: true, quest: { name: 'Meta Quest 3', transport: 'usb' }, deviceId, problem: true,
+    reason: HEADSET_RUNTIME_UNCHECKED, servicesAbsent: true, servicesRecovery: null });
+  let blocked = await f.request('POST', '/api/projects/launcher/headset-run', body);
+  assert.equal(blocked.status, 409); assert.equal(blocked.json.error, HEADSET_RUNTIME_UNCHECKED);
+  panel.reloadingServices = false; panel.servicesProblem = 'Fixture refresh failure'; panel.servicesNeedRestart = true;
+  assert.equal((await device()).reason, HEADSET_RUNTIME_RESTART);
+  blocked = await f.request('POST', '/api/projects/launcher/headset-run', body);
+  assert.equal(blocked.status, 409); assert.equal(blocked.json.error, HEADSET_RUNTIME_RESTART);
+  assert.equal(runtimeReads(), reads, 'a stale packager is not used to inspect or launch the runtime');
+  // Disabling the owner is distinct from a service failure.
+  const dir = path.join(f.core, 'embedded/plugins/platform-headset');
+  await mkdir(dir, { recursive: true });
+  await writeFile(path.join(dir, 'xrb-plugin.json'), JSON.stringify({ title: 'Headset', type: 'platform', version: '0.1.0' }));
+  await updatePluginPrefs(f.workspace, prefs => { prefs.disabled.push('bundled:platform-headset'); }, f.core);
+  panel.headsetStatusRead = null;
+  assert.equal((await device()).reason, null);
+  assert.equal((await device()).servicesAbsent, undefined);
+  // A loaded packager that doesn't declare a runtime keeps the old physical-connection status, even during another plugin's outage.
+  await updatePluginPrefs(f.workspace, prefs => { prefs.disabled = []; }, f.core);
+  panel.packagers = { ...packagers, found: packagers.found.map((entry: any) => ({ ...entry, packager: { ...entry.packager, deviceRuntime: undefined } })) };
+  assert.equal((await device()).reason, null);
+  assert.equal((await device()).servicesAbsent, undefined);
+  panel.servicesProblem = null; panel.packagers = packagers;
+  await expectReadyHeadset(fixture);
+});
+
+test('the Headset card keeps the same device’s last runtime row but blocks Run until a check succeeds', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 50_000 }, async t => {
+  const { f, panel, adb } = await headsetFixture(t);
+  const packagers = panel.packagers;
+  await withBrowser(async ({ navigate, evaluate, send }) => {
+    const notice = `document.querySelector('[data-headset-services]')`, install = `document.querySelector('[data-headset-install]')`, run = `document.querySelector('#run-dock button')`;
+    const until = async (js: string) => { for (let i = 0; i < 250; i++) { if (await evaluate(js)) return; await sleep(30); } assert.fail(js); };
+    await send('Page.addScriptToEvaluateOnNewDocument', { source: `const originalFetch = window.fetch;
+      localStorage.setItem('panel.selected', 'launcher');
+      const holdDevice = new Promise(resolve => { window.releaseDevice = resolve; });
+      window.fetch = async (input, init) => {
+        if (String(input).includes('/api/headset/device')) await holdDevice;
+        if (String(input).endsWith('/api/restart')) { window.__restart = JSON.parse(init.body); return new Response(JSON.stringify({error:'Fixture refuses restart'}), {status:409}); }
+        return originalFetch(input, init);
+      };` });
+    await navigate(`${f.server.url}?project=launcher`, `!!document.querySelector('[data-headset-status]')`);
+    panel.reloadingServices = true;
+    await evaluate(`window.releaseDevice()`);
+    await until(`${notice}?.textContent === ${JSON.stringify(HEADSET_RUNTIME_CHECKING)} && ${run}.dataset.tooltip === ${JSON.stringify(HEADSET_RUNTIME_UNCHECKED)}`);
+    assert.deepEqual(await evaluate(`[${notice}.classList.contains('tone-neutral'), ${notice}.querySelectorAll('button').length, ${run}.disabled]`), [true, 0, true]);
+    adb.runtimeVersion = null; panel.reloadingServices = false;
+    await until(`!!${install} && !${install}.disabled`);
+    panel.reloadingServices = true; panel.packagers = { found: [], problems: [] };
+    await until(`!!${install} && ${install}.disabled`);
+    assert.equal(await evaluate(`!!${notice}`), false, 'the same Quest keeps its last runtime install row without allowing a stale install');
+    adb.quest.cable = 'ANOTHER-QUEST';
+    await until(`!!${notice} && !${install}`);
+    panel.reloadingServices = false; panel.servicesProblem = 'Fixture refresh failure'; panel.servicesNeedRestart = true;
+    await until(`!!${notice}?.querySelector('button')`);
+    assert.deepEqual(await evaluate(`[${notice}.querySelector('.item-message').textContent, ${notice}.classList.contains('tone-warn'), ${notice}.querySelector('button').textContent, ${run}.disabled, ${run}.dataset.tooltip]`),
+      [HEADSET_RUNTIME_RESTART, true, 'Restart', true, HEADSET_RUNTIME_RESTART]);
+    await evaluate(`${notice}.querySelector('button').click()`);
+    await until(`window.__restart?.confirm === true`);
+    adb.runtimeVersion = QUEST_RUNTIME.version; panel.servicesProblem = null; panel.packagers = packagers;
+    await until(`!${notice} && !${install} && !${run}.disabled`);
+  });
 });
 
 // The captain's Quest, connected in Meta Quest Developer Hub, read only "No Quest connected" on the Run tab while the reason
@@ -222,7 +301,7 @@ test('Headset Run offers explicit runtime setup and installs only on the confirm
 });
 
 test('with no adb installed the device route offers Headset setup\'s platform-tools step, and installing it after its license finds the Quest', async t => {
-  const { f, panel } = await headsetFixture(t);
+  const fixture = await headsetFixture(t), { f, panel } = fixture;
   const tools = withoutAdb(panel);
   const missing = (await f.request('GET', '/api/headset/device?connection=cable')).json;
   assert.deepEqual(missing.setup, { label: PLATFORM_TOOLS_STEP.label, detail: PLATFORM_TOOLS_STEP.detail, termsUrl: PLATFORM_TOOLS_STEP.termsUrl });
@@ -233,7 +312,7 @@ test('with no adb installed the device route offers Headset setup\'s platform-to
   assert.equal(started.status, 202, JSON.stringify(started.json));
   assert.equal((await panel.jobs.wait(panel.jobs.get(started.json.id))).state, 'done');
   assert.deepEqual(tools.accepted, [true]);
-  assert.deepEqual((await f.request('GET', '/api/headset/device?connection=cable')).json, { tools: true, quest: { name: 'Meta Quest 3', transport: 'usb' }, reason: null, problem: false });
+  await expectReadyHeadset(fixture);
   assert.equal((await f.request('POST', '/api/headset/tools', { acceptTerms: true })).status, 409, 'an installed step is not installed again');
 });
 

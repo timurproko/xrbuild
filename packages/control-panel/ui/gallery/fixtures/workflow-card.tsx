@@ -16,7 +16,7 @@ const note = (name: string) => () => { pressed.push(name); document.documentElem
 const actions = {
   selectSurface: note('selectSurface'), choosePlatform: note('choosePlatform'), openTools: note('openTools'), wirePlatform: () => {}, wireForm: () => {},
   embed: note('embed'), build: note('build'), setup: note('setup'), publish: note('publish'), activate: note('activate'),
-  unpublish: note('unpublish'), animateHeights: (render: () => void) => render(), animating: () => {},
+  unpublish: note('unpublish'), restartPanel: note('restartPanel'), animateHeights: (render: () => void) => render(), animating: () => {},
 };
 const text = (label: string, name: string, value: string, extra: object = {}) => ({ label, name, value, ...extra });
 const dropdown = (label: string, name: string, value: string, options: string[], labels: Record<string, string>, extra: object = {}) => ({ label, name, value, options, labels, raw: true, ...extra });

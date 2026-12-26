@@ -123,6 +123,7 @@ export interface WorkflowActions {
   setup(): void;
   /** Installs Headset setup's platform-tools step for a Headset Run, after its license. */
   installHeadsetTools(): void;
+  restartPanel(): void;
   publish(operation: 'publish' | 'update'): void;
   activate(): void;
   unpublish(publisher: string): void;

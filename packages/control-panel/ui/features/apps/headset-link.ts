@@ -2,14 +2,10 @@
 // The connection is saved in this browser like Dev server, never in a preset or the app.
 import { useSyncExternalStore } from 'react';
 import { readStored, writeStored } from '../../shared/storage.ts';
+import type { HeadsetStatus } from '../../../src/headset-adb.ts';
 
 export type HeadsetConnection = 'cable' | 'wifi';
-/**
- * `problem`: the reason is something to fix before any Quest can be found or used, shown in the open under Platform.
- * `setup`: Headset setup's platform-tools step, which the Run tab offers to install while no adb is installed.
- */
-export interface HeadsetStatus { tools: boolean; quest: { name: string; transport: 'usb' | 'wifi' } | null; reason: string | null; problem: boolean; setup?: HeadsetToolsSetup }
-export interface HeadsetToolsSetup { label: string; detail?: string; termsUrl?: string; deviceRuntime?: string }
+export type { HeadsetStatus } from '../../../src/headset-adb.ts';
 
 export const CONNECTION_KEY = 'xrb.headset.connection';
 const POLL_MS = 3_000;
@@ -18,6 +14,7 @@ export const headsetConnection = (): HeadsetConnection => (readStored(CONNECTION
 
 let status: HeadsetStatus | null = null, reading: Promise<void> | null = null, timer: ReturnType<typeof setInterval> | undefined;
 let installing = false;
+let lastRuntime: HeadsetStatus | null = null;
 const listeners = new Set<() => void>();
 const notify = () => { for (const listener of [...listeners]) listener(); };
 
@@ -32,7 +29,10 @@ export function refreshHeadsetStatus(): Promise<void> {
     if (!response.ok) throw new Error(((await response.json().catch(() => null)) as { error?: string } | null)?.error ?? `The panel answered ${response.status}`);
     return await response.json() as HeadsetStatus;
   }).then((next: HeadsetStatus) => {
-    if (connection === headsetConnection()) status = next;
+    if (connection !== headsetConnection()) return;
+    if (!next.servicesAbsent) lastRuntime = next.deviceId ? next : null;
+    else if (next.deviceId !== lastRuntime?.deviceId) lastRuntime = null;
+    status = next;
   }, (error: Error) => {
     if (connection === headsetConnection()) status = { tools: true, quest: null, reason: error.message, problem: false };
   }).finally(() => { reading = null; notify(); });
@@ -40,7 +40,7 @@ export function refreshHeadsetStatus(): Promise<void> {
 
 export function setHeadsetConnection(connection: HeadsetConnection): void {
   writeStored(CONNECTION_KEY, connection);
-  status = null; notify();
+  status = lastRuntime = null; notify();
   void refreshHeadsetStatus();
 }
 
@@ -61,10 +61,10 @@ export function watchHeadset(onChange: () => void): () => void {
 }
 
 const subscribe = (listener: () => void) => watchHeadset(listener);
-export function useHeadset(): { status: HeadsetStatus | null; connection: HeadsetConnection; installing: boolean } {
+export function useHeadset(): { status: HeadsetStatus | null; lastRuntime: HeadsetStatus | null; connection: HeadsetConnection; installing: boolean } {
   const current = useSyncExternalStore(subscribe, headsetStatus, () => null);
   useSyncExternalStore(subscribe, () => readStored(CONNECTION_KEY), () => null);
-  return { status: current, connection: headsetConnection(), installing: useSyncExternalStore(subscribe, headsetToolsInstalling, () => false) };
+  return { status: current, lastRuntime, connection: headsetConnection(), installing: useSyncExternalStore(subscribe, headsetToolsInstalling, () => false) };
 }
 
 /** Why Run cannot start on the headset right now, or null. Unread counts as not ready, so Run never starts on a guess. */

@@ -111,6 +111,8 @@ import { appVersionDocument, compareVersions as compareReleaseVersions, highestV
 import { listMonitors } from './monitors.ts';
 import { RunSettings } from './run-settings-api.ts';
 import { AppAi } from './app-ai.ts';
+import type { PluginServicesAvailability } from './plugin-services-availability.ts';
+import { HEADSET_RUNTIME_RESTART, HEADSET_RUNTIME_UNCHECKED } from '../ui/shared/headset-notices.ts';
 import { launchPreviewBrowser } from './preview-browser.ts';
 import type { MonitorPlacement } from './run-local-bindings.ts';
 import type { PortableRunValuesByPlatform } from './portable-run-values.ts';
@@ -528,7 +530,13 @@ export class Panel {
   private publisherState: PublisherDiscovery = { found: [], problems: [] };
   /** packager plugins found in the workspace (loadPackagers) */
   get packagers(): PackagerDiscovery { return this.packagerState; }
-  set packagers(value: PackagerDiscovery) { this.packagerState = value; this.retainServices('packager', value.found.map(f => ({ name: f.packager?.name, owner: f.plugin?.meta?.title ?? f.plugin?.key ?? f.dir, loaded: f.loaded, service: f.packager, entry: f }))); }
+  set packagers(value: PackagerDiscovery) {
+    this.packagerState = value;
+    this.headsetStatusRead = null;
+    const headset = packagerFor(value, 'headset');
+    if (headset) this.lastHeadsetDeclaration = { owner: headset.plugin?.key, runtime: !!headset.packager.deviceRuntime };
+    this.retainServices('packager', value.found.map(f => ({ name: f.packager?.name, owner: f.plugin?.meta?.title ?? f.plugin?.key ?? f.dir, loaded: f.loaded, service: f.packager, entry: f })));
+  }
   /** publisher plugins found in the workspace (loadPublishers) */
   get publishers(): PublisherDiscovery { return this.publisherState; }
   set publishers(value: PublisherDiscovery) { this.publisherState = value; this.retainServices('publisher', value.found.map(f => ({ name: f.publisher?.name, owner: f.plugin?.meta?.title ?? f.plugin?.key ?? f.dir, loaded: f.loaded, service: f.publisher, entry: f }))); }
@@ -1182,7 +1190,7 @@ export class Panel {
   pluginServicesAbsent(): boolean { return this.reloadingServices || this.servicesProblem !== null; }
   private reloadingServices = false;
 
-  pluginServicesAvailability(): import('./plugin-services-availability.ts').PluginServicesAvailability {
+  pluginServicesAvailability(): PluginServicesAvailability {
     return this.pluginServicesAbsent() ? { servicesAbsent: true, servicesRecovery: this.pluginServiceStatus().recovery } : {};
   }
 
@@ -3728,19 +3736,29 @@ ${target.identity.slug}`;
     const exe = await pinnedAdb(this.workspace);
     return new HeadsetLink({ run: exe ? execAdb(exe) : null, hold: exe ? adbHolder(exe) : undefined, wifi: wifiAddressFile(path.join(dataDir(), 'headset-wifi.json')) });
   };
-  private headsetStatusRead: { connection: HeadsetConnection; at: number; status: Promise<HeadsetStatus> } | null = null;
+  private lastHeadsetDeclaration?: { owner?: string; runtime: boolean };
+  private async headsetRuntimeUnchecked(services = this.pluginServicesAvailability()) {
+    if (!services.servicesAbsent || this.lastHeadsetDeclaration?.runtime === false) return undefined;
+    // During a refresh the service list is empty. A disabled owner is not a failed runtime check.
+    const catalog = await resolvePluginCatalog(this.workspace, this.repo, true);
+    const owner = pluginByReference(catalog, this.lastHeadsetDeclaration?.owner ?? 'bundled:platform-headset');
+    if (owner && !pluginEnabled(owner, catalog.prefs)) return undefined;
+    return { ...services, reason: services.servicesRecovery === 'restart' ? HEADSET_RUNTIME_RESTART : HEADSET_RUNTIME_UNCHECKED };
+  }
+  private headsetStatusRead: { connection: HeadsetConnection; availability: string; at: number; status: Promise<HeadsetStatus> } | null = null;
   /** Pages ask every few seconds, so one `adb devices` reading serves them all for a second. */
   headsetStatus(connection: HeadsetConnection): Promise<HeadsetStatus> {
-    const read = this.headsetStatusRead;
-    if (read && read.connection === connection && Date.now() - read.at < 1_000) return read.status;
-    const status = this.headsetAdb().then(link => link.status(connection, packagerFor(this.packagers, 'headset')?.packager.deviceRuntime)).then(async found => {
+    const services = this.pluginServicesAvailability(), availability = JSON.stringify(services), read = this.headsetStatusRead;
+    if (read && read.connection === connection && read.availability === availability && Date.now() - read.at < 1_000) return read.status;
+    const status = Promise.all([this.headsetAdb(), this.headsetRuntimeUnchecked(services)]).then(([link, unchecked]) =>
+      link.status(connection, packagerFor(this.packagers, 'headset')?.packager.deviceRuntime, unchecked)).then(async found => {
       if (found.tools) return found;
       const step = await this.headsetToolsStep().catch(() => undefined);
       if (step?.state !== 'missing' || !step.installable) return found;
       const setup: HeadsetToolsSetup = { label: step.label, ...(step.detail ? { detail: step.detail } : {}), ...(step.termsUrl ? { termsUrl: step.termsUrl } : {}) };
       return { ...found, reason: 'XR Build finds a Quest with its own adb, not Meta Quest Developer Hub\'s, and needs it installed once', setup };
     });
-    this.headsetStatusRead = { connection, at: Date.now(), status };
+    this.headsetStatusRead = { connection, availability, at: Date.now(), status };
     return status;
   }
 
@@ -3801,6 +3819,8 @@ ${target.identity.slug}`;
     const stopped = () => new HeadsetError('Headset Run stopped');
     if (!current()) throw stopped();
     if (this.jobs.active().some(job => job.kind === 'packager-setup')) throw new HeadsetError('Wait for headset setup to finish before running');
+    const unchecked = await this.headsetRuntimeUnchecked();
+    if (unchecked) throw new HeadsetError(unchecked.reason);
     const runtime = packagerFor(this.packagers, 'headset')?.packager.deviceRuntime;
     if (!runtime) throw new HeadsetError('Headset setup does not provide an immersive development runtime');
     const link = await this.headsetAdb(), note = (text: string) => this.runner.note(text);
@@ -4297,6 +4317,10 @@ ${target.identity.slug}`;
         const { receipt, mode, token, connection } = actionBody<{ mode?: RunMode; token?: string; connection?: string }>(await readJson(req), headsetRun ? ['mode', 'token', 'connection'] : ['mode', 'token']);
         if (headsetRun && !isHeadsetConnection(connection)) throw new HttpError(400, 'connection must be cable or wifi');
         if (mode !== 'dev' && mode !== 'built') throw new HttpError(400, 'standalone preview mode must be built or dev');
+        if (headsetRun) {
+          const unchecked = await this.headsetRuntimeUnchecked();
+          if (unchecked) throw new HttpError(409, unchecked.reason);
+        }
         const runMode: RunMode = mode;
         const previewToken = typeof token === 'string' && /^[a-zA-Z0-9-]{16,80}$/.test(token) ? token : randomUUID();
         const admitted = { settings: await this.admitLaunch(p, headsetRun ? 'headset-run' : 'browser-preview', { receipt }), clientPort: req.socket.remotePort ?? 0, ...(headsetRun ? { connection: connection as HeadsetConnection } : {}) };
