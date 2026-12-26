@@ -74,11 +74,13 @@ export async function createAgents({ workspace, pluginId = 'agents', credentials
     return { selected: store.id, options: stores.map(({ id, label, note }) => ({ id, label, note })), ...view, ...(data.storage.notice ? { notice: data.storage.notice } : {}), ...(leaving ? { leaving } : {}), ...(data.storage.moveFromThisPc && view.state === 'ready' && moves > 0 ? { moving: true } : {}),
       ...(store.fields?.length ? { fields: store.fields, values: Object.fromEntries(keys.map(key => [key, data.storage.values[key] ?? ''])) } : {}) };
   }
+  const usesCloudKey = () => selectedStore() === cloudflare && !data.storage.moveFromThisPc;
+  const keyOf = entry => usesCloudKey() && !cloudflare.holdsConfig(entry.id) ? { state: 'none' } : entry.key;
   function providerState(entry) {
-    const adapter = adapterOf(entry.id), view = storeFor().describe();
-    const saved = entry.key.state === 'saved';
+    const adapter = adapterOf(entry.id), view = storeFor().describe(), key = keyOf(entry);
+    const saved = key.state === 'saved';
     return { id: entry.id, label: adapter.label, enabled: entry.enabled,
-      key: { state: entry.key.state, ...(saved && adapter.keyPrefix ? { hint: `${adapter.keyPrefix}…` } : {}), ...(entry.key.testedAt ? { testedAt: entry.key.testedAt } : {}), ...(entry.key.problem ? { problem: entry.key.problem } : {}) },
+      key: { state: key.state, ...(saved && adapter.keyPrefix ? { hint: `${adapter.keyPrefix}…` } : {}), ...(key.testedAt ? { testedAt: key.testedAt } : {}), ...(key.problem ? { problem: key.problem } : {}) },
       tokensMonth: tokens(entry.id), models: entry.models, defaultModel: entry.defaultModel, imageModel: entry.imageModel || adapter.defaultImageModel, canImage: adapter.canImage,
       imageModels: adapter.imageModels(entry.models), ready: entry.enabled && saved && view.state === 'ready' && !data.storage.moveFromThisPc };
   }
@@ -103,7 +105,11 @@ export async function createAgents({ workspace, pluginId = 'agents', credentials
     try { route = await store.route(adapter, entry.id, entry); } catch (error) { if (error instanceof CallError) return failureOf(error); throw error; }
     if (!route) return { ok: false, problem: 'No key is saved.' };
     try { return { ok: true, models: await adapter.listModels(route, entry.values, callOptions(AbortSignal.timeout(20_000))) }; }
-    catch (error) { if (error instanceof CallError) return failureOf(error); throw error; }
+    catch (error) {
+      if (!(error instanceof CallError)) throw error;
+      await checkFailedCloudCall(store, entry, error, true);
+      return failureOf(error);
+    }
   }
   function acceptModels(entry, models) {
     entry.models = models;
@@ -122,6 +128,27 @@ export async function createAgents({ workspace, pluginId = 'agents', credentials
   }
   const holdsKeys = () => !!cloudflare?.holdsKeys();
   const cloudflareReady = () => !!cloudflare && cloudflare.describe().state === 'ready';
+  const canReconcile = () => usesCloudKey() && cloudflareReady();
+  async function refreshCloudKeys(entries = data.providers) {
+    if (!canReconcile()) return;
+    const changed = await Promise.all(entries.map(async entry => {
+      if (entryOf(entry.id) !== entry) return false;
+      await cloudflare.reconcileKey(entry.id);
+      if (entry.key.state !== 'saved' || cloudflare.holdsConfig(entry.id)) return false;
+      entry.key = { state: 'none' };
+      return true;
+    }));
+    if (changed.some(Boolean)) await save();
+  }
+  async function checkFailedCloudCall(store, entry, error, locked = false) {
+    if (store !== cloudflare || !canReconcile() || !(error instanceof CallError)) return;
+    const possibleMissing = [401, 403, 404].includes(error.upstreamStatus) ||
+      /\b(secret|key|provider config(?:uration)?)\b/i.test(error.message) && /\b(not found|missing|deleted|does not exist|not configured)\b/i.test(error.message);
+    if (!possibleMissing) return;
+    const refresh = () => refreshCloudKeys([entry]);
+    // A check failure must not replace the error from a call that may already have incurred usage.
+    await (locked ? refresh() : exclusive(refresh)).catch(() => {});
+  }
   /** What leaving the selected store would do, worked out from the same facts the leave itself uses. */
   function leavingView() {
     if (selectedStore().id !== 'cloudflare') return undefined;
@@ -175,13 +202,20 @@ export async function createAgents({ workspace, pluginId = 'agents', credentials
   }
 
   const operations = {
-    state: async () => { await booted; await relay.refresh(); return state(); },
+    state: async () => {
+      await booted;
+      await Promise.all([relay.refresh(), canReconcile() && exclusive(() => refreshCloudKeys())]);
+      return state();
+    },
     'storage/select': async ({ id }) => {
       if (!stores.some(store => store.id === id)) throw new Refusal('Unknown key storage', 404);
       if (id === data.storage.selected) return;
       const leaving = data.storage.selected;
       delete data.storage.notice;
-      if (leaving === 'cloudflare' && holdsKeys()) await leaveCloudflare();
+      if (leaving === 'cloudflare') {
+        if (holdsKeys()) await leaveCloudflare();
+        for (const entry of data.providers) entry.key = keyOf(entry);
+      }
       thisPc.forget();
       data.storage.selected = id;
       data.storage.moveFromThisPc = id === 'cloudflare' && data.providers.some(entry => entry.key.state === 'saved');
@@ -243,6 +277,7 @@ export async function createAgents({ workspace, pluginId = 'agents', credentials
       if (key !== undefined && (typeof key !== 'string' || !key.trim())) throw new Refusal('Enter a key.');
       if (key !== undefined) return { result: await testDirect(entry, key.trim()) };
       const result = await testSaved(entry);
+      if (keyOf(entry).state === 'none') return { result };
       entry.key = result.ok ? { state: 'saved', testedAt: new Date(now()).toISOString() } : { state: 'saved', ...(entry.key.testedAt ? { testedAt: entry.key.testedAt } : {}), problem: result.problem };
       if (result.ok) acceptModels(entry, result.models);
       await save();
@@ -298,13 +333,13 @@ export async function createAgents({ workspace, pluginId = 'agents', credentials
     if (typeof call.usageApp !== 'string' || !call.usageApp) throw new CallError('A call needs a usage name.', 400);
     const adapter = adapterOf(call.provider), store = storeFor();
     if (!entry.enabled) throw new CallError(`${adapter.label} is switched off.`, 409);
-    if (entry.key.state !== 'saved' || store.describe().state !== 'ready') throw new CallError(`${adapter.label} has no usable key.`, 409);
+    if (keyOf(entry).state !== 'saved' || store.describe().state !== 'ready') throw new CallError(`${adapter.label} has no usable key.`, 409);
     const route = await store.route(adapter, entry.id, entry);
     if (!route) throw new CallError(`${adapter.label} has no usable key.`, 409);
     const controller = new AbortController(), stop = () => controller.abort(), done = () => { inflight.delete(controller); signal.removeEventListener('abort', stop); };
     inflight.add(controller); signal.addEventListener('abort', stop, { once: true });
     if (signal.aborted) controller.abort();
-    return { entry, adapter, route, controller, done };
+    return { entry, adapter, store, route, controller, done };
   }
   const checkTokens = maxTokens => { if (!Number.isInteger(maxTokens) || maxTokens < 1 || maxTokens > MAX_TOKENS) throw new CallError('maxTokens is out of range.', 400); };
 
@@ -325,6 +360,9 @@ export async function createAgents({ workspace, pluginId = 'agents', credentials
         const result = await run.adapter.chat(run.route, run.entry.values, { ...call, model }, { fetch: fetchImpl, signal: run.controller.signal, onText });
         await recordUsage(call, run.entry.id, result.usage);
         return result;
+      } catch (error) {
+        await checkFailedCloudCall(run.store, run.entry, error);
+        throw error;
       } finally { run.done(); }
     },
     async image(call, { signal }) {
@@ -336,6 +374,9 @@ export async function createAgents({ workspace, pluginId = 'agents', credentials
         const result = await run.adapter.image(run.route, run.entry.values, { ...call, model }, { fetch: fetchImpl, signal: run.controller.signal });
         await recordUsage(call, run.entry.id, result.usage);
         return result;
+      } catch (error) {
+        await checkFailedCloudCall(run.store, run.entry, error);
+        throw error;
       } finally { run.done(); }
     },
   };

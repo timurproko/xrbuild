@@ -37,7 +37,7 @@ function defaultListen(port, handler) {
  * `onSignedIn()`: runs once a sign-in has finished.
  */
 export function cloudflareStore({ credentials, fetch: fetchImpl, persist, endpoints: overrides = {}, onSignedIn = () => {}, listen = defaultListen, now = Date.now, timeoutMs = 5 * 60_000 }) {
-  let pending = null, signedIn = false, problem = '', access = null, booting = null, refreshToken = null;
+  let pending = null, signedIn = false, problem = '', access = null, booting = null, refreshToken = null, refreshing = null;
   const setting = key => String(overrides[key] ?? CLOUDFLARE_DEFAULTS[key] ?? '').trim();
   const secretsToHide = () => [access?.token];
 
@@ -59,7 +59,14 @@ export function cloudflareStore({ credentials, fetch: fetchImpl, persist, endpoi
   }
 
   async function accessToken() {
+    if (refreshing) return refreshing;
     if (access && access.expires > now()) return access.token;
+    // Parallel resource lookups must not exchange the same rotating refresh token twice.
+    refreshing = refreshAccess().finally(() => { refreshing = null; });
+    return refreshing;
+  }
+
+  async function refreshAccess() {
     const refresh = refreshToken ?? await credentials.get(REFRESH_TARGET);
     if (!refresh) { signedIn = false; throw new CallError('Sign in to Cloudflare again.', 401); }
     try { await tokenRequest({ grant_type: 'refresh_token', refresh_token: refresh }); }
@@ -68,9 +75,9 @@ export function cloudflareStore({ credentials, fetch: fetchImpl, persist, endpoi
   }
 
   /** `body` is JSON, or a FormData sent as multipart (its content type, with the boundary, is the runtime's to set). */
-  async function api(method, path, body) {
+  async function api(method, path, body, signal) {
     const token = await accessToken(), form = typeof FormData !== 'undefined' && body instanceof FormData;
-    const response = await send(fetchImpl, `${setting('apiBase').replace(/\/+$/, '')}${path}`, { method, headers: { authorization: `Bearer ${token}`, ...(form ? {} : { 'content-type': 'application/json' }) }, ...(body === undefined ? {} : { body: form ? body : JSON.stringify(body) }) }, [token]);
+    const response = await send(fetchImpl, `${setting('apiBase').replace(/\/+$/, '')}${path}`, { method, signal, headers: { authorization: `Bearer ${token}`, ...(form ? {} : { 'content-type': 'application/json' }) }, ...(body === undefined ? {} : { body: form ? body : JSON.stringify(body) }) }, [token]);
     const json = await response.json().catch(() => null);
     if (!response.ok || json?.success === false) {
       const reason = json?.errors?.[0]?.message ?? `${response.status}`;
@@ -106,6 +113,36 @@ export function cloudflareStore({ credentials, fetch: fetchImpl, persist, endpoi
   }
 
   const ready = () => { const facts = persist.read(); if (!signedIn || !facts.gatewayId) throw new CallError('Sign in to Cloudflare first.', 409); return facts; };
+
+  const pathsFor = facts => ({
+    secrets: `/accounts/${facts.accountId}/secrets_store/stores/${facts.secretsStoreId}/secrets`,
+    configs: `/accounts/${facts.accountId}/ai-gateway/gateways/${facts.gatewayId}/provider_configs`,
+  });
+  const usable = record => !!(record?.secretId && record.configId);
+  const ignoreMissing = request => request.catch(error => { if (error.status !== 404) throw error; });
+
+  function remember(providerId, record) {
+    const facts = persist.read(), secrets = { ...facts.secrets };
+    if (record.secretId || record.configId) secrets[providerId] = record;
+    else delete secrets[providerId];
+    return persist.write({ ...facts, secrets });
+  }
+
+  async function reconcileKey(providerId) {
+    const facts = ready(), known = facts.secrets?.[providerId];
+    if (!known) return;
+    const { secrets, configs } = pathsFor(facts);
+    // Only a resource lookup's 404 can remove its local reference. Other failures leave it available for repair or removal.
+    const confirmedMissing = (collection, id) => id
+      ? api('GET', `${collection}/${id}`, undefined, AbortSignal.timeout(5000)).then(() => false, error => error.status === 404)
+      : false;
+    const [secretGone, configGone] = await Promise.all([confirmedMissing(secrets, known.secretId), confirmedMissing(configs, known.configId)]);
+    if (persist.read().secrets?.[providerId] !== known) return persist.read().secrets?.[providerId];
+    if (secretGone || configGone) {
+      await remember(providerId, { ...known, secretId: secretGone ? null : known.secretId, configId: configGone ? null : known.configId });
+    }
+    return persist.read().secrets?.[providerId];
+  }
 
   return {
     id: 'cloudflare', label: 'Cloudflare', note: 'Keys go into your Cloudflare account\'s Secrets Store, where nobody can read them back. Apps call through your AI Gateway.',
@@ -162,26 +199,38 @@ export function cloudflareStore({ credentials, fetch: fetchImpl, persist, endpoi
     gatewayBase: () => `${setting('gatewayBase').replace(/\/+$/, '')}/${ready().accountId}/${ready().gatewayId}`,
     /** Whether the account holds a key (or a half-saved one) for this provider. */
     holds: providerId => !!persist.read().secrets?.[providerId],
-    /** A usable key: the secret and its gateway config both exist; a half-saved record has no config and every call would fail. */
-    holdsConfig: providerId => !!persist.read().secrets?.[providerId]?.configId,
+    holdsConfig: providerId => usable(persist.read().secrets?.[providerId]),
     holdsKeys: () => Object.keys(persist.read().secrets ?? {}).length > 0,
+    reconcileKey,
 
     async saveKey(providerId, key, _entry, adapter) {
-      const facts = ready(), name = `${facts.gatewayId}_${adapter.gatewaySlug}_${ALIAS}`, known = facts.secrets?.[providerId];
-      const base = `/accounts/${facts.accountId}`;
-      let secretId = known?.secretId;
-      const remember = record => persist.write({ ...persist.read(), secrets: { ...persist.read().secrets, [providerId]: record } });
-      if (secretId) await api('PATCH', `${base}/secrets_store/stores/${facts.secretsStoreId}/secrets/${secretId}`, { value: key, scopes: ['ai_gateway'] });
-      else {
-        secretId = (await api('POST', `${base}/secrets_store/stores/${facts.secretsStoreId}/secrets`, [{ name, value: key, scopes: ['ai_gateway'], comment: 'XR Build provider key' }]))?.[0]?.id;
+      const known = await reconcileKey(providerId), facts = ready();
+      const { secrets, configs } = pathsFor(facts), name = `${facts.gatewayId}_${adapter.gatewaySlug}_${ALIAS}`;
+      let secretId = known?.secretId, configId = known?.configId;
+      if (secretId) {
+        try { await api('PATCH', `${secrets}/${secretId}`, { value: key, scopes: ['ai_gateway'] }); }
+        catch (error) {
+          if (error.status !== 404) throw error;
+          secretId = null;
+          await remember(providerId, { secretId, configId, name });
+        }
+      }
+      if (!secretId) {
+        if (configId) {
+          // A dangling config still owns the provider alias. Only a save may replace it, never a metadata refresh.
+          await ignoreMissing(api('DELETE', `${configs}/${configId}`));
+          configId = null;
+          await remember(providerId, { secretId, configId, name });
+        }
+        secretId = (await api('POST', secrets, [{ name, value: key, scopes: ['ai_gateway'], comment: 'XR Build' }]))?.[0]?.id;
         if (!secretId) throw new CallError('Cloudflare did not confirm the saved key.', 502);
         // Recorded before the gateway call, so a failure there never leaves a secret nobody can find to remove.
-        await remember({ secretId, configId: null, name });
+        await remember(providerId, { secretId, configId: null, name });
       }
-      let configId = known?.configId;
       if (!configId) {
-        configId = (await api('POST', `${base}/ai-gateway/gateways/${facts.gatewayId}/provider_configs`, { provider_slug: adapter.gatewaySlug, alias: ALIAS, secret_id: secretId, default_config: true }))?.id ?? null;
-        await remember({ secretId, configId, name });
+        configId = (await api('POST', configs, { provider_slug: adapter.gatewaySlug, alias: ALIAS, secret_id: secretId, default_config: true }))?.id;
+        if (!configId) throw new CallError('Cloudflare did not confirm the provider configuration.', 502);
+        await remember(providerId, { secretId, configId, name });
       }
     },
     /** The record is kept until the account confirms each delete, so a failure never orphans a secret nobody can find; a 404 means it is already gone. */
@@ -189,20 +238,19 @@ export function cloudflareStore({ credentials, fetch: fetchImpl, persist, endpoi
       const facts = persist.read(), known = facts.secrets?.[providerId];
       if (!known) return;
       if (!signedIn) throw new CallError('Sign in to Cloudflare first.', 409);
-      const base = `/accounts/${facts.accountId}`;
-      const gone = request => request.catch(error => { if (error.status !== 404) throw error; });
-      const record = secrets => persist.write({ ...persist.read(), secrets });
+      const { secrets, configs } = pathsFor(facts);
       if (known.configId) {
-        await gone(api('DELETE', `${base}/ai-gateway/gateways/${facts.gatewayId}/provider_configs/${known.configId}`));
-        await record({ ...persist.read().secrets, [providerId]: { ...known, configId: null } });
+        await ignoreMissing(api('DELETE', `${configs}/${known.configId}`));
+        await remember(providerId, { ...known, configId: null });
       }
-      await gone(api('DELETE', `${base}/secrets_store/stores/${facts.secretsStoreId}/secrets/${known.secretId}`));
-      const rest = { ...persist.read().secrets }; delete rest[providerId];
-      await record(rest);
+      if (known.secretId) {
+        await ignoreMissing(api('DELETE', `${secrets}/${known.secretId}`));
+        await remember(providerId, { ...known, secretId: null, configId: null });
+      }
     },
     async route(adapter, providerId) {
       const facts = ready();
-      if (!facts.secrets?.[providerId]) return null;
+      if (!usable(facts.secrets?.[providerId])) return null;
       const token = await accessToken();
       return { baseUrl: `${setting('gatewayBase').replace(/\/+$/, '')}/${facts.accountId}/${facts.gatewayId}/${adapter.gatewayPath}`, headers: { 'cf-aig-authorization': `Bearer ${token}` } };
     },
