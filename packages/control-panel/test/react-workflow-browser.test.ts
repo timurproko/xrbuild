@@ -97,6 +97,7 @@ test('a card locked by a running app keeps its content visible but unusable, one
 
     // The publish notice is a Builds row in the warning tone holding only its sentence, in regular weight.
     await open(browser, base, 'build-unpublished');
+    assert.deepEqual(await evaluate(`[!!document.querySelector('#build-settings, #act-package'), !!document.querySelector('#packages .item')]`), [false, true], 'the package form and action are gone, not the Builds list');
     assert.deepEqual(await evaluate(`(() => { const notice = document.querySelector('[data-package-publication-text]'), title = notice.querySelector('.title');
       return [notice.classList.contains('item'), notice.classList.contains('tone-warn'), title.textContent, getComputedStyle(title).fontWeight, notice.querySelectorAll('button').length]; })()`),
       [true, true, 'Publish this app before building for Headset.', '400', 0]);

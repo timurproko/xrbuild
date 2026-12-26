@@ -10,8 +10,9 @@ import { BROWSER_STARTUP_MS } from './browser-launch.ts';
 import { temporaryDirectory } from '@xr-build/test-runner/temp';
 
 test('Build preserves Embed across overlapping platform/settings writes, blocks unpublished packages and offers no Headset Embed', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
-  const repo = path.resolve(import.meta.dirname, '../../..');
-  const workspace = await temporaryDirectory(t, { prefix: 'embed-browser' });
+  const root = await temporaryDirectory(t, { prefix: 'embed-browser' });
+  const repo = path.join(root, 'core'), workspace = path.join(root, 'workspace');
+  await fs.mkdir(repo);
   const project = path.join(workspace, 'projects/Apps/embed-proof');
   await fs.mkdir(path.join(project, 'dist'), { recursive: true });
   await fs.writeFile(path.join(project, 'app.json'), JSON.stringify({ name: 'Embed proof', kind: 'app', entry: 'dist', display: 'desktop', inputs: [], plugins: { headset: { embed: 'false', keep: 'yes' } } }));
@@ -65,6 +66,7 @@ test('Build preserves Embed across overlapping platform/settings writes, blocks 
           await evaluate(`document.querySelector('#act-embed').click()`);
         }
         await until(`!!document.querySelector('[data-package-publication]') && document.querySelector('#act-package').disabled`);
+        assert.equal(await evaluate(`!!document.querySelector('#build-settings .package-inline #act-version')`), true, 'optional Embedded does not hide package fields');
         await until(`fetch('/api/projects').then(r=>r.json()).then(data=>data.projects.find(p=>p.id==='embed-proof')?.manifest.plugins?.['${platform}']?.embed === 'false')`);
         // The page's own save ends after the server write (it reloads the projects): a press during it is undone by
         // design, so the next platform's Embed press waits until the toggle is no longer busy.
@@ -73,13 +75,12 @@ test('Build preserves Embed across overlapping platform/settings writes, blocks 
       // Headset is published-only: no Embedded pill, Build waits for a publication, and the platform save (an explicit
       // save) drops only the obsolete stored Headset choice while every other platform keeps its own.
       await evaluate(`document.querySelector('[data-choice="webxr:headset"]').click()`);
-      await until(`!!document.querySelector('[data-choice="webxr:headset"][aria-pressed="true"]') && !!document.querySelector('[data-package-publication]')`);
-      assert.equal(await evaluate(`!!document.querySelector('#act-embed')`), false, 'Headset offers no Embedded choice');
-      assert.equal(await evaluate(`document.querySelector('[data-package-publication]').dataset.tooltip`), 'Publish this app before building for Headset.');
-      assert.equal(await evaluate(`document.querySelector('#act-package').disabled`), true);
+      await until(`!!document.querySelector('[data-choice="webxr:headset"][aria-pressed="true"]') && !!document.querySelector('[data-package-publication-text]')`);
+      assert.equal(await evaluate(`!!document.querySelector('#act-embed, #act-package, #act-version, #build-settings input')`), false, 'unpublished Headset shows neither package fields nor actions');
+      assert.equal(await evaluate(`document.querySelector('[data-package-publication-text]').textContent`), 'Publish this app before building for Headset.');
       await until(`fetch('/api/projects').then(r=>r.json()).then(data=>{ const m=data.projects.find(p=>p.id==='embed-proof').manifest; return m.platform==='headset' && !Object.hasOwn(m.plugins.headset,'embed') && m.plugins.headset.keep==='yes' && m.plugins.station.embed==='false' && m.plugins['desktop-package'].embed==='false'; })`);
-      await navigate(server.url, `!!document.querySelector('[data-package-publication]')`);
-      assert.equal(await evaluate(`!!document.querySelector('#act-embed')`), false, 'no Headset Embedded choice after reload');
+      await navigate(server.url, `!!document.querySelector('[data-package-publication-text]')`);
+      assert.equal(await evaluate(`!!document.querySelector('#act-embed, #act-package, #act-version')`), false, 'the Headset form stays hidden after reload');
       await evaluate(`document.querySelector('[data-choice="host:station"]').click()`);
       await until(`!!document.querySelector('[data-choice="host:station"][aria-pressed="true"]') && !!document.querySelector('#act-embed')`);
       await until(`fetch('/api/projects').then(r=>r.json()).then(data=>data.projects.find(p=>p.id==='embed-proof').manifest.platform === 'station')`);

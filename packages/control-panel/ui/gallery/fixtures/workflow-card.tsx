@@ -33,7 +33,7 @@ const buildForm = {
     title: [text('Package title', 'plugins.desktop.title', 'Sample')],
     version: { name: 'plugins.desktop.version', value: '0.1.0', busy: false, error: state === 'build-error' ? 'version must be a number like 1.2.3' : null },
     extra: [text('Id', 'plugins.desktop.id', 'com.example.sample', { readOnly: true, title: 'Id is fixed after the first package' })],
-    details: { errors: [], publicationText: null },
+    details: { errors: [] },
     hint: { text: 'App settings take effect after re-publishing; rebuilding this package alone does not apply them.', headset: false, appSettings: true },
   },
   publication: null,
@@ -54,7 +54,7 @@ const publishForm = {
 const base = {
   projectId: 'sample/app', manifest: true, surface, tabs: { display: { disabled: false }, publish: true, build: { disabled: false } },
   notices: { tags: [], errors: [] }, platform: null, toggles: [] as object[], scope: 'sample/app:desktop', generalError: state === 'publish-warning' ? 'The server refused a field this page does not draw.' : '', settingsForm: false,
-  build: null, action: null, showBuilds: false, live: null, lock: null, heightFrom: null, actions,
+  build: null, action: null, buildPublicationText: null, showBuilds: false, live: null, lock: null, heightFrom: null, actions,
 };
 const run = { ...base, platform, settingsForm: true, toggles: [{ id: 'dev-server', label: 'Dev server', checked: true, runParam: 'dev', tooltip: 'Run the app from its dev server.' }] };
 const runHeadset = { ...run, platform: { ...platform, selected: 'webxr:headset' }, scope: 'sample/app:webxr:headset', toggles: [] };
@@ -86,10 +86,8 @@ const models: Record<string, object> = {
   'locked-run': { ...build, lock: 'run' },
   // A Build started over out-of-date components prepares in its own job: no dialog, the step shows after the button.
   'build-preparing': { ...build, action: { button: { id: 'act-package', label: 'Build', disabled: true, busy: true }, spinner: 'Building' } },
-  'build-unpublished': { ...build, toggles: [], showBuilds: false,
-    build: { ...buildForm, package: { ...buildForm.package, hint: null, details: { errors: [], publicationText: 'Publish this app before building for Headset.' } } },
-    action: { guard: { attribute: 'data-package-publication', tooltip: 'Publish this app before building for Headset.', ariaLabel: 'Build unavailable: Publish this app before building for Headset.' },
-      button: { id: 'act-package', label: 'Build', disabled: true, ariaLabel: 'Build: Publish this app before building for Headset.' } } },
+  'build-unpublished': { ...build, platform: { ...platform, selected: 'webxr:headset' }, toggles: [], build: null, action: null,
+    buildPublicationText: 'Publish this app before building for Headset.' },
   'manifest-errors': { ...base, manifest: false, tabs: null, notices: { tags: [], errors: [{ field: 'name', message: 'is required' }] } },
 };
 

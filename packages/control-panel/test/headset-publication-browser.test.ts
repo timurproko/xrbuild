@@ -16,15 +16,15 @@ import { runSettingsClient } from './run-settings.client.ts';
 const UNPUBLISHED = 'Publish this app before building for Headset.';
 
 test('Build > Headset is refused until the app is published, says so in one warning line, and proceeds once it is', { skip: !process.env.XRB_TEST_BROWSER, timeout: 90000 }, async t => {
-  const repo = path.resolve(import.meta.dirname, '../../..');
-  // Registered before any write: an early failure still removes it, and keep (--keep) retains it for debugging.
-  const workspace = await fs.realpath(await temporaryDirectory(t, { prefix: 'headset-pub-browser' }));
+  const root = await fs.realpath(await temporaryDirectory(t, { prefix: 'headset-pub-browser' }));
+  const repo = path.join(root, 'core'), workspace = path.join(root, 'workspace');
+  await fs.mkdir(repo);
   const dir = path.join(workspace, 'projects/Apps/glasses');
   const write = async (file: string, value: string) => { await fs.mkdir(path.dirname(file), { recursive: true }); await fs.writeFile(file, value); };
   await write(path.join(dir, 'app.json'), JSON.stringify({ name: 'Glasses', kind: 'app', entry: 'dist', target: 'webxr', platform: 'headset',
     headset: { hands: true, controllers: false, handRay: true, controllerModels: 'simple' },
     appSettings: [{ id: 'music', label: 'Music', type: 'toggle', default: true }],
-    plugins: { headset: { id: 'com.example.glasses', version: '0.2.0' } }, publication: { enabled: true, publisher: 'fixture', id: '11111111-1111-4111-8111-111111111111', slug: 'glasses' } }));
+    plugins: { headset: { id: 'com.example.glasses', version: '0.2.0', title: 'Saved package title' } }, publication: { enabled: true, publisher: 'fixture', id: '11111111-1111-4111-8111-111111111111', slug: 'glasses' } }));
   await write(path.join(dir, 'dist/index.html'), '<html><head></head><body>glasses</body></html>');
   const project = (await readProject(dir, 'glasses', 'Apps'))!;
   await writeBuildReceipt(workspace, 'glasses', project.manifestMtimeMs, path.join(dir, 'dist'));
@@ -32,14 +32,12 @@ test('Build > Headset is refused until the app is published, says so in one warn
   const port = (reserve.address() as { port: number }).port; await new Promise<void>(r => reserve.close(() => r()));
   const server = createServer({ repo, workspace, port });
   onTeardown(t, () => server.close());
-  // A page opens its event stream only after its first reads. Opened as a publication ends, its first read starts the
-  // status refresh and gets the old status; the refresh is announced before the stream connects and the page keeps the
-  // old status. Reads wait for the refresh instead.
-  server.panel.awaitPublicationStatus = true;
+  const initialCheck = Promise.withResolvers<void>();
+  onTeardown(t, () => initialCheck.resolve());
   let status: any = { state: 'unpublished', selectedUrl: '' };
   const publishedPages: string[] = [];
   let failNext = false;
-  const publisher: any = { name: 'fixture', origin: 'https://example.test', routePrefix: 'apps', validate: () => [], status: async () => status,
+  const publisher: any = { name: 'fixture', origin: 'https://example.test', routePrefix: 'apps', validate: () => [], status: async () => { await initialCheck.promise; return status; },
     publish: async (options: any) => { if (failNext) { failNext = false; throw new Error('Temporary fixture failure'); } publishedPages.push(await fs.readFile(path.join(options.app, 'index.html'), 'utf8')); status = { state: 'published', selectedUrl: 'https://example.test/apps/glasses/', deployedSlug: 'glasses', publishedMs: 1000 }; return {}; }, unpublish: async () => ({}) };
   server.panel.publishers = { found: [{ dir: workspace, publisher }], problems: [] };
   server.panel.packagers = { found: [{ dir: workspace, run: HEADSET_DECLARATION, plugin: { key: 'bundled:platform-headset' }, packager: { name: 'headset', label: 'Headset', target: 'webxr', content: 'published',
@@ -62,22 +60,21 @@ test('Build > Headset is refused until the app is published, says so in one warn
       const open = async () => {
         // Build choices come from plugin discovery, not from the presence of the tab button.
         await navigate(server.url, `!!document.querySelector('body[data-panel-loaded] [data-surface="build"]:enabled')`);
-        if (!await evaluate(`document.querySelector('[data-surface="build"]').getAttribute('aria-selected') === 'true' && !!document.querySelector('#act-package')`)) {
+        if (!await evaluate(`document.querySelector('[data-surface="build"]').getAttribute('aria-selected') === 'true'`)) {
           await evaluate(`document.querySelector('[data-surface="build"]').click()`);
         }
         await until(`document.querySelector('[data-surface="build"]')?.getAttribute('aria-selected') === 'true' && !!document.querySelector('[data-choice="webxr:headset"]')`);
         if (!await evaluate(`!!document.querySelector('[data-choice="webxr:headset"][aria-pressed="true"]')`)) await evaluate(`document.querySelector('[data-choice="webxr:headset"]').click()`);
-        await until(`!!document.querySelector('[data-choice="webxr:headset"][aria-pressed="true"]') && !!document.querySelector('#act-package')`);
+        await until(`!!document.querySelector('[data-choice="webxr:headset"][aria-pressed="true"]')`);
       };
       const jobsBefore = server.panel.jobs.list().length;
 
-      // Not published: Build is refused with one warning line and no button of its own (react-workflow-browser owns its look).
       await open();
-      await until(`!!document.querySelector('[data-package-publication]')`);
-      await until(`document.querySelector('[data-package-publication-text]')?.textContent === ${JSON.stringify(UNPUBLISHED)}`); // the platform's own name, once the plugins are read
-      assert.equal(await evaluate(`document.querySelector('[data-package-publication]').dataset.tooltip`), UNPUBLISHED);
-      assert.equal(await evaluate(`document.querySelector('#act-package').disabled`), true);
-      assert.equal(await evaluate(`!!document.querySelector('#act-embed')`), false, 'no Embedded choice');
+      await until(`!!document.querySelector('#act-version') && !!document.querySelector('#act-package:disabled')`);
+      assert.equal(await evaluate(`!!document.querySelector('[data-package-publication-text]')`), false, 'the form does not hide while publication is still unknown');
+      initialCheck.resolve();
+      await until(`document.querySelector('[data-package-publication-text]')?.textContent === ${JSON.stringify(UNPUBLISHED)}`);
+      assert.equal(await evaluate(`!!document.querySelector('#build-settings, #act-package, #act-embed')`), false, 'known unpublished retains only the platform and notice');
 
       // The server refuses on its own when the page is bypassed, before any job.
       for (let i = 0; i < 100 && JSON.parse(await fs.readFile(path.join(dir, 'app.json'), 'utf8')).platform !== 'headset'; i++) await sleep(100);
@@ -89,7 +86,8 @@ test('Build > Headset is refused until the app is published, says so in one warn
       const done = await server.panel.jobs.wait(await server.panel.publish((await readProject(dir, 'glasses', 'Apps'))!));
       assert.equal(done.state, 'done', done.error ?? '');
       await open();
-      await until(`!document.querySelector('[data-package-publication]') && !document.querySelector('#act-package').disabled`);
+      await until(`!!document.querySelector('#act-package:not(:disabled)')`);
+      assert.deepEqual(await evaluate(`[document.querySelector('#build-settings input[name="plugins.headset.title"]').value, document.querySelector('#act-version').value]`), ['Saved package title', '0.2.0']);
       assert.equal(await evaluate(`!!document.querySelector('[data-package-publication-text]')`), false);
       assert.match(await evaluate(`document.querySelector('[data-headset-publication-hint][data-app-publication-hint]').textContent`), /App settings take effect after re-publishing; rebuilding the launcher alone does not apply/);
       assert.equal(await evaluate(`document.querySelectorAll('[data-app-publication-hint]').length`), 1, 'combine App and Headset guidance');

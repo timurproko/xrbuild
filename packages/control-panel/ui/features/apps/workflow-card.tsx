@@ -196,7 +196,7 @@ function BuildForm({ model, form, remount }: { model: WorkflowModel; form: Build
           </div>
           <div className="package-extra-fields">{pkg.extra.map(field => <TextField key={field.name} {...field} />)}</div>
           {pkg.details.errors.map(message => <span key={message} className="field-error">{message}</span>)}
-          {pkg.hint && !pkg.details.publicationText ? <Help data-headset-publication-hint={pkg.hint.headset ? '' : undefined} data-app-publication-hint={pkg.hint.appSettings ? '' : undefined}>{pkg.hint.text}</Help> : null}
+          {pkg.hint ? <Help data-headset-publication-hint={pkg.hint.headset ? '' : undefined} data-app-publication-hint={pkg.hint.appSettings ? '' : undefined}>{pkg.hint.text}</Help> : null}
         </>
       ) : null}
       {form.publication ? <PublicationFields publication={form.publication} /> : null}
@@ -321,7 +321,7 @@ function WorkflowCard({ hostRoot }: { hostRoot: () => HTMLElement | null }) {
   }
   const lockedByRun = model.lock === 'run';
   const headset = model.surface === 'display' && !!model.platform?.selected.startsWith('webxr:') && model.platform.selected !== 'webxr:';
-  const publicationText = model.build?.package?.details.publicationText;
+  const publicationText = model.buildPublicationText;
   const body = (
     <>
       {model.settingsForm ? (
@@ -336,7 +336,7 @@ function WorkflowCard({ hostRoot }: { hostRoot: () => HTMLElement | null }) {
             ) : null}
           </Flex>
           {headset ? <HeadsetProblem actions={actions} /> : null}
-          <span className="field-error">{model.generalError}</span>
+          {publicationText ? null : <span className="field-error">{model.generalError}</span>}
         </form>
       ) : null}
       {model.build ? <BuildForm model={model} form={model.build} remount={epoch} /> : null}
