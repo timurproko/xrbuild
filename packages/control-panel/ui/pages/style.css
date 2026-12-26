@@ -140,8 +140,6 @@ body.plugins-page .run-dock, body.plugins-page .stats-dock, body.settings-page .
 /* A row's delete icon shows while the row is hovered or holds focus; without hover (touch) it always shows. */
 .package-history .item .package-delete { opacity: 0; transition: opacity var(--ds-duration-fast); }
 .package-history .item:is(:hover, :focus-within) .package-delete { opacity: 1; }
-/* A row's delete (a build, or unpublishing from a publisher) takes the danger tone when pointed at or focused. */
-.package-history .item .package-delete:is(:hover, :focus-visible):not(:disabled) { color: var(--ds-error); background: var(--ds-error-subtle); }
 @media (hover: none) { .package-history .item .package-delete { opacity: 1; } }
 @keyframes package-out { to { opacity: 0; transform: translateY(-8px); } }
 .package-history .item.package-out { animation: package-out var(--ds-duration-slow) cubic-bezier(.4, 0, 1, 1) both; pointer-events: none; }

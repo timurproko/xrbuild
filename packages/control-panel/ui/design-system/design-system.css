@@ -431,6 +431,7 @@ button.ds-icon-button, a.ds-icon-button, button.app-debug-widget-settings-button
 .ds-inline-icons > .ds-icon-button { margin-left: 0; }
 button.ds-icon-button:hover:not(:disabled), a.ds-icon-button:hover, button.app-debug-widget-settings-button:hover:not(:disabled) { background: var(--ds-surface-subtle); border-color: transparent; color: var(--ds-text-primary); }
 .ds-icon-button:focus-visible, .app-debug-widget-settings-button:focus-visible { outline: 2px solid var(--ds-interactive); outline-offset: 1px; }
+.ds-icon-button.ds-icon-button-danger:is(:hover, :focus-visible):not(:disabled, [aria-disabled="true"]) { color: var(--ds-error); background: var(--ds-error-subtle); }
 .ds-icon-button svg, .app-debug-widget-settings-button svg { display: block; }
 .ds-tooltip { position: fixed; inset: auto; margin: 0; z-index: var(--ds-z-tooltip); width: max-content; white-space: pre-line; overflow-wrap: anywhere; max-width: min(260px, calc(100vw - 16px)); padding: var(--ds-space-6) var(--ds-space-8); border: 1px solid var(--ds-border-default); border-radius: var(--ds-radius-sm); background: var(--ds-surface-subtle); color: var(--ds-text-primary); box-shadow: var(--ds-shadow-popover); font-size: var(--ds-font-size-xs); font-weight: var(--ds-font-weight-regular); line-height: var(--ds-line-height-tight); pointer-events: none; }
 /* A tooltip of chips (data-tooltip-chips): the page's own chips, wrapping with the chip gap, on the card surface they sit on. */
@@ -1002,7 +1003,8 @@ button.ds-add-action:focus-visible { background: var(--ds-surface-subtle); }
 /* A job's status pill and its Cancel X share one line; the X sits right of the pill instead of on a row of its own. */
 .item .value:has(.job-cancel) { display: flex; align-items: center; gap: var(--ds-space-4); }
 .item .value .job-cancel { width: 24px; height: 24px; min-width: 24px; margin-right: calc(-1 * var(--ds-space-6)); }
-.item .ds-icon-button:hover:not(:disabled), .item .ds-icon-button:focus-visible { background: var(--ds-surface-raised); color: var(--ds-text-primary); outline: none; }
+.item .ds-icon-button:where(:not(.ds-icon-button-danger)):hover:not(:disabled),
+.item .ds-icon-button:where(:not(.ds-icon-button-danger)):focus-visible { background: var(--ds-surface-raised); color: var(--ds-text-primary); outline: none; }
 .item .body { grid-column: 2 / -1; margin-top: var(--ds-space-6); min-width: 0; }
 .item details { position: relative; }
 .item details summary { cursor: pointer; font-size: var(--ds-font-size-sm); color: var(--ds-text-secondary); padding-right: var(--ds-space-32); }

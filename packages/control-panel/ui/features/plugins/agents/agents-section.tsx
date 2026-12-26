@@ -146,7 +146,7 @@ function ProviderSection({ provider, catalog, state, busy, run, askKey }: {
     : { kind: 'text', label: 'Image model', name: 'imageModel', value: provider.imageModel, disabled: !!busy, hint: 'Leave empty for the provider default.' };
   return (
     <Section title={provider.label} divided data-agents-provider={provider.id} aside={<>
-      <IconButton icon="trash" label={`Remove ${provider.label}`} disabled={!!busy} onClick={() => void remove()} />
+      <IconButton icon="trash" tone="danger" label={`Remove ${provider.label}`} disabled={!!busy} onClick={() => void remove()} />
     </>}>
       <div ref={modelHost} className="settings-card-fields">
         <div className="agents-add-key" data-agents-add-key={provider.id} data-key-count={String(provider.keys.length)}>

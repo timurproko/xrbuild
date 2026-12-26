@@ -238,7 +238,7 @@ function BuildsSection({ actions }: { actions: WorkflowActions }) {
         <ItemList ref={list} id="packages" hidden={collapsed}>
           {rows.map((row: BuildRowModel) => (
             <Item key={row.key} tone={row.tone} className={row.className} elapsed={row.animationElapsed} title={row.title} detail={row.detail}
-              value={<IconButton icon="trash" label="Delete package" className="package-delete" data-file={row.file} data-folder={row.folder} {...tip('Delete package')}
+              value={<IconButton icon="trash" tone="danger" label="Delete package" className="package-delete" data-file={row.file} data-folder={row.folder} {...tip('Delete package')}
                 onClick={() => model!.onDelete(row)} />} />
           ))}
         </ItemList>
@@ -258,7 +258,7 @@ function LiveSection({ rows, actions }: { rows: LiveRowModel[]; actions: Workflo
               <a className="publication-live-link" href={row.url} target="_blank" rel="noopener" data-publisher={row.publisher} data-tooltip={row.linkTooltip}>{row.host}</a>
               {row.tail ? <span className="publication-live-tail"> · {row.tail}</span> : null}
             </>} value={<>
-              <IconButton icon="trash" label={`Unpublish from ${row.label}`} tooltip="Unpublish" className="package-delete publication-live-unpublish" data-publisher={row.publisher}
+              <IconButton icon="trash" tone="danger" label={`Unpublish from ${row.label}`} tooltip="Unpublish" className="package-delete publication-live-unpublish" data-publisher={row.publisher}
                 aria-busy={row.busy ? true : undefined} disabled={row.locked} onClick={() => actions.unpublish(row.publisher)} />
             </>} />
           ))}

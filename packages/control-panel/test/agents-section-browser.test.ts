@@ -457,6 +457,53 @@ test('A provider without keys has a shared warning and Add key, with only trash 
   });
 });
 
+test('Builds delete, Unpublish and provider removal use the same danger colors', options, async t => {
+  const server = await fixture(t);
+  await withBrowser(async ({ navigate, evaluate, send }) => {
+    await send('Emulation.setDeviceMetricsOverride', { width: 1100, height: 900, deviceScaleFactor: 1, mobile: false });
+    const wait = async (js: string) => { for (let i = 0; i < 150; i++) { if (await evaluate(js)) return; await sleep(20); } assert.fail(js); };
+    const move = (x: number, y: number) => send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y });
+    const element = (selector: string) => `document.querySelector(${JSON.stringify(selector)})`;
+    const color = (selector: string) => `(e => { const s = getComputedStyle(e); return [s.color, s.backgroundColor, getComputedStyle(e.querySelector('svg')).color]; })(${element(selector)})`;
+    const danger = `(() => { const e = document.createElement('span'); e.style.color = 'var(--ds-error)'; e.style.backgroundColor = 'var(--ds-error-subtle)';
+      document.body.append(e); const { color, backgroundColor } = getComputedStyle(e); e.remove(); return [color, backgroundColor, color]; })()`;
+    async function hover(selector: string) {
+      const button = element(selector);
+      await evaluate(`${button}.scrollIntoView({ block: 'center', behavior: 'instant' })`);
+      const { x, y } = await evaluate(`(r => ({ x: r.x + r.width / 2, y: r.y + r.height / 2 }))(${button}.getBoundingClientRect())`);
+      await move(x, y);
+      await wait(`${button}.matches(':hover')`);
+    }
+    const results = [];
+    for (const [state, selector] of [['build', '[aria-label="Delete package"]'], ['publish', '.publication-live-unpublish']]) {
+      await navigate(`${server.url}gallery/fixtures/workflow-card.html?state=${state}`, `!!${element(selector)}`);
+      await move(1, 1);
+      assert.notDeepEqual(await evaluate(color(selector)), await evaluate(danger), `${state} is neutral at rest`);
+      await hover(selector);
+      await sleep(220); // Let the shared button transition settle.
+      const hovered = await evaluate(color(selector));
+      assert.deepEqual(hovered, await evaluate(danger), `${state} shows the danger colors`);
+      results.push(hovered);
+    }
+    await send('Page.addScriptToEvaluateOnNewDocument', { source: `window.__storageState = { selected: 'this-pc', state: 'ready' }; window.__seedProviderOff = true;` + STUB });
+    const selector = '[aria-label="Remove Example AI"]';
+    await navigate(`${server.url}settings/?module=bundled%3Aagents`, `!!${element(selector)}`);
+    await move(1, 1);
+    const idle = await evaluate(color(selector));
+    await hover(selector);
+    await wait(`JSON.stringify(${color(selector)}) === JSON.stringify(${danger})`);
+    assert.deepEqual(results, [await evaluate(color(selector)), await evaluate(color(selector))]);
+    await move(1, 1);
+    await evaluate(`document.querySelector('[aria-label="Add provider"]').focus()`);
+    await send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 });
+    await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 });
+    await wait(`${element(selector)}.matches(':focus-visible') && JSON.stringify(${color(selector)}) === JSON.stringify(${danger})`);
+    await evaluate(`${element(selector)}.disabled = true`);
+    await hover(selector);
+    await wait(`JSON.stringify(${color(selector)}) === ${JSON.stringify(JSON.stringify(idle))}`);
+  });
+});
+
 test('An off provider without keys stays manageable and a saved but unusable key shows a reason', options, async t => {
   const server = await fixture(t);
   const cases = [

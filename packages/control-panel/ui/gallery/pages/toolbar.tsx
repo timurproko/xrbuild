@@ -1,7 +1,7 @@
 import { Badge, IconButton, Toolbar } from '/design-system/components/index.ts';
 import { definePage } from '../library.ts';
 
-const clear = <IconButton icon="close" label="Clear" tooltip="Clear" />;
+const clear = <IconButton icon="close" tone="danger" label="Clear" tooltip="Clear" />;
 
 export default definePage({
   description: 'One heading row with a title or start, a center and an end.',
