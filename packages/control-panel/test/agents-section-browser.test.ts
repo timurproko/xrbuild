@@ -875,6 +875,34 @@ test('App AI picks a store independently, resets its choices and Configure opens
   });
 });
 
+test('An extension gap pauses known AI controls and retries only reads', options, async t => {
+  const server = await fixture(t);
+  await withBrowser(async ({ navigate, evaluate, send }) => {
+    const wait = async (js: string) => { for (let i = 0; i < 250; i++) { if (await evaluate(js)) return; await sleep(30); } assert.fail(js); };
+    await send('Page.addScriptToEvaluateOnNewDocument', { source: `window.__storageState = { state: 'ready' }; window.__seedSavedKey = true;` + STUB });
+    const view = `document.querySelector('[data-agents-section]')`, picker = `document.querySelector('${pluginStorage}')`, refresh = `document.querySelector('.settings-owner-heading [aria-label="Refresh"]')`;
+    await send('Page.addScriptToEvaluateOnNewDocument', { source: `window.addEventListener('error', event => { window.__viewException = event.error?.message; });` });
+    try { await navigate(`${server.url}plugins/?plugin=bundled%3Aagents`, `!!${view}`); }
+    catch (error) { assert.fail(await evaluate('window.__viewException') ?? String(error)); }
+    await chooseStore(evaluate, 'cloudflare');
+    await evaluate(`window.__pluginGap = true; window.__pluginGapRecovery = 'restart'; ${refresh}.click()`);
+    await wait(`${picker}.disabled && window.__calls.filter(c => c.action === 'state').length >= 5`);
+    assert.deepEqual(await evaluate(`[!!${view}.querySelector('[data-agents-key]'), /Extension unavailable|Checking AI|Restart the panel/.test(${view}.textContent)]`), [true, false]);
+    await evaluate(`window.__pluginGap = false; window.__pluginGapRecovery = null`);
+    await wait(`!${picker}.disabled`);
+    const signOut = `document.querySelector('.agents-storage-status button')`;
+    await evaluate(`window.__gapOnAction = 'storage/sign-out'; ${signOut}.click(); document.querySelector('dialog.ask[open] .danger-solid').click()`);
+    await wait(`${picker}.disabled`);
+    assert.doesNotMatch(await evaluate(`${view}.textContent`), /Extension unavailable|Not saved/);
+    await evaluate(`window.__pluginGap = false`);
+    await wait(`!${picker}.disabled && ${view}.textContent.includes('Not saved. Try again.')`);
+    assert.deepEqual(await evaluate(`[${signOut}.textContent, window.__calls.filter(c => c.action === 'storage/sign-out').length]`), ['Sign out', 1]);
+    await evaluate(`window.__pluginRefusal = 'state'; ${refresh}.click()`);
+    await wait(`${view}.textContent.includes('The provider was not found.')`);
+    assert.equal(await evaluate(`${picker}.disabled`), false, 'a real operation error is not an extension gap');
+  });
+});
+
 test('The AI tab limits match the contract', () => {
   assert.deepEqual(PAGE_LIMITS, APP_AI_LIMITS);
   assert.equal(PAGE_DEFAULTS.maxTokens, APP_AI_DEFAULTS.maxTokens);

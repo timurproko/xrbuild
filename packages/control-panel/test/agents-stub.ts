@@ -33,6 +33,11 @@ export const STUB = `(() => {
       const route = agents[1] || agents[2], action = route.startsWith('state/') ? 'state' : route;
       const model = stores[action === 'state' ? route.split('/')[1] ?? 'this-pc' : body.storage ?? 'this-pc'];
       window.__calls.push({ action, body, url: href });
+      if (window.__pluginGap || window.__gapOnAction === action) {
+        if (window.__gapOnAction === action) { window.__gapOnAction = null; window.__pluginGap = true; }
+        return json({ error: 'Extension unavailable', details: { code: 'panel-extension-unavailable', recovery: window.__pluginGapRecovery ?? null } }, 404);
+      }
+      if (window.__pluginRefusal === action) return json({ error: 'The provider was not found.', details: { code: 'panel-extension-operation' } }, 404);
       const keyNamed = name => model.providers.flatMap(p => p.keys).find(k => k.name.toLowerCase() === name.toLowerCase());
       // A test may hold a read back while the page loads or selects a view.
       if (action === 'state' && window.__holdState) await window.__holdState;

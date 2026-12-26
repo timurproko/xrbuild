@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { Badge, Button, DataTable, Help, IconButton, Item, Select, Switch, Text } from '../../../design-system/components/index.ts';
 import { MenuItem, Popover, PropertyField, type Property } from '../../../design-system/composites/index.ts';
 import { createRefreshFeedback } from '../../../design-system/enhancers/refresh-feedback.ts';
@@ -6,6 +6,7 @@ import { confirmPanelAction } from '../../console/panel-extension-confirm.js';
 import type { AgentsAnswer, AgentsFieldDecl, AgentsState, AppAiStorage, KeyResult, KeyStorageOption, ProviderCatalogEntry, ProviderKey, ProviderState, RelayDevice } from '../../../../src/agents-contract.ts';
 import { agentsRequest } from './agents-api.ts';
 import { KeyDialog } from './key-dialog.tsx';
+import { ExtensionGap, extensionGap, watchExtensionGaps } from '../../../shared/extension-availability.js';
 import { agentsStorageView, isAiStorage, setAgentsStorageView, storagePicker } from './storage-picker.ts';
 
 /** What the last answer was, so a redraw of the page (the Settings page remounts its content) starts from it, not from blank. */
@@ -13,7 +14,27 @@ const lastState = new Map<string, AgentsState>();
 const lastOptions = new Map<string, KeyStorageOption[]>();
 type Write = Promise<AgentsAnswer>;
 const writes = new Map<string, Set<Write>>();
-const relayWrites = new Map<string, { field: string; request: Write }>();
+const relayWrites = new Map<string, { field: string; request: Write; applied(state: AgentsState): boolean }>();
+const interrupted = new Map<string, (state: AgentsState) => boolean>();
+
+// A lost response does not say whether the write reached the server. Compare metadata on the next read, never resend it.
+function mutationApplied(action: string, input: { id?: string; keyId?: string; enabled?: boolean; values?: Record<string, string>; defaultModel?: string; imageModel?: string }, state: AgentsState) {
+  const provider = state.providers.find(item => item.id === input.id);
+  const key = provider?.keys.find(item => item.id === input.keyId);
+  switch (action) {
+    case 'storage/sign-out': return !['ready', 'signing-in'].includes(state.storage.state);
+    case 'storage/sign-in': case 'relay/authorize': return ['ready', 'signing-in'].includes(state.storage.state);
+    case 'provider/add': return !!provider;
+    case 'provider/remove': return !provider;
+    case 'provider/update': return !!provider && (input.defaultModel === undefined || input.defaultModel === provider.defaultModel) && (input.imageModel === undefined || input.imageModel === provider.imageModel);
+    case 'key/remove': return !key;
+    case 'key/update': return !!key && (key.enabled !== false) === input.enabled;
+    case 'storage/update': return Object.entries(input.values ?? {}).every(([key, value]) => state.storage.values?.[key] === value);
+    case 'relay/remove': return !state.relay?.address;
+    case 'relay/setup': return !!state.relay?.address;
+    default: return false;
+  }
+}
 
 function writeAgents(owner: string, storage: AppAiStorage, action: string, body: object) {
   // Settings can remount while a choice is saving. Only reads belong to the lifetime of the view.
@@ -266,6 +287,7 @@ export function AgentsSection(props: SectionProps) {
 
 function AgentsStorageView({ owner, enabled, heading, storage, choose }: SectionProps & { storage: AppAiStorage; choose(id: AppAiStorage): void }) {
   const cacheKey = `${owner}/${storage}`;
+  const gap = useSyncExternalStore(watchExtensionGaps, () => extensionGap(owner));
   const [state, setState] = useState<AgentsState | null>(lastState.get(cacheKey) ?? null);
   const [relayWrite, setRelayWrite] = useState(() => relayWrites.get(owner) ?? null), [relayProblem, setRelayProblem] = useState('');
   const [problem, setProblem] = useState(''), [busy, setBusy] = useState<string | null>(null), [refreshing, setRefreshing] = useState(enabled && !relayWrite);
@@ -280,28 +302,46 @@ function AgentsStorageView({ owner, enabled, heading, storage, choose }: Section
     lastOptions.set(owner, next.storage.options);
     lastState.set(cacheKey, next);
     setState(next);
+    const check = interrupted.get(cacheKey);
+    if (check) { interrupted.delete(cacheKey); if (!check(next)) setProblem('Not saved. Try again.'); }
   }, [owner, cacheKey]);
   const run = useCallback(async (action: string, body: object, label: string) => {
     setBusy(label); setProblem('');
     try { const answer = await writeAgents(owner, storage, action, body); accept(answer); return answer; }
-    catch (error) { if (alive.current && (error as Error).name !== 'AbortError') setProblem((error as Error).message); return undefined; }
+    catch (error) {
+      if (error instanceof ExtensionGap) interrupted.set(cacheKey, next => mutationApplied(action, body, next));
+      else if (alive.current && (error as Error).name !== 'AbortError') setProblem((error as Error).message);
+      return undefined;
+    }
     finally { if (alive.current) setBusy(current => current === label ? null : current); }
-  }, [owner, storage, accept]);
+  }, [owner, storage, cacheKey, accept]);
   const refresh = useCallback(async () => {
     const showProgress = !relayWrites.has(owner);
     if (showProgress) setRefreshing(true);
     setProblem('');
     try { accept(await readAgents(owner, storage, signal.current.signal)); }
-    catch (error) { if (alive.current && (error as Error).name !== 'AbortError') setProblem((error as Error).message); }
+    catch (error) { if (alive.current && !(error instanceof ExtensionGap) && (error as Error).name !== 'AbortError') setProblem((error as Error).message); }
     finally { if (alive.current && showProgress) setRefreshing(false); }
   }, [owner, storage, accept]);
   useEffect(() => { if (enabled) void refresh(); }, [enabled, refresh]);
+  useEffect(() => {
+    if (!enabled || !gap) return;
+    let reading = false;
+    const timer = setInterval(async () => {
+      if (reading) return;
+      reading = true;
+      try { accept(await readAgents(owner, storage, signal.current.signal)); }
+      catch (error) { if (alive.current && !(error instanceof ExtensionGap) && (error as Error).name !== 'AbortError') setProblem((error as Error).message); }
+      finally { reading = false; }
+    }, 2_000);
+    return () => clearInterval(timer);
+  }, [enabled, gap, owner, storage, accept]);
 
   function saveRelaySettings(values: Record<string, string>) {
     const [field] = Object.keys(values);
     if (!field || relayWrites.has(owner)) return;
     setRelayProblem('');
-    const write = { field, request: writeAgents(owner, storage, 'relay/settings', { values }) };
+    const write = { field, request: writeAgents(owner, storage, 'relay/settings', { values }), applied: (next: AgentsState) => next.relay?.values?.[field] === values[field] };
     relayWrites.set(owner, write);
     setRelayWrite(write);
     const clear = () => relayWrites.delete(owner);
@@ -316,11 +356,14 @@ function AgentsStorageView({ owner, enabled, heading, storage, choose }: Section
       if (watching) accept(answer);
       settle();
     }, error => {
-      if (watching) setRelayProblem(`Could not save relay settings: ${(error as Error).message}`);
+      if (watching) {
+        if (error instanceof ExtensionGap) interrupted.set(cacheKey, relayWrite.applied);
+        else setRelayProblem(`Could not save relay settings: ${(error as Error).message}`);
+      }
       settle();
     });
     return () => { watching = false; };
-  }, [relayWrite, accept]);
+  }, [relayWrite, cacheKey, accept]);
   const signingIn = state?.storage.state === 'signing-in', signInUrl = state?.storage.signInUrl;
   // The page opens the sign-in once per address; a blocked popup leaves the Open it again link.
   useLayoutEffect(() => {
@@ -330,21 +373,30 @@ function AgentsStorageView({ owner, enabled, heading, storage, choose }: Section
   // A new device shows up (waiting or allowed) without a reload while the relay is ready.
   const relayReady = state?.relay?.state === 'ready';
   useEffect(() => {
-    if (!relayReady) return;
+    if (!relayReady || gap) return;
     const timer = setInterval(() => { readAgents(owner, storage, signal.current.signal).then(accept, () => {}); }, 5000);
     return () => clearInterval(timer);
-  }, [relayReady, owner, storage, accept]);
+  }, [relayReady, gap, owner, storage, accept]);
   useEffect(() => {
-    if (!signingIn) return;
+    if (!signingIn || gap) return;
     const timer = setInterval(() => { readAgents(owner, storage, signal.current.signal).then(accept, () => {}); }, 1500);
     return () => clearInterval(timer);
-  }, [signingIn, owner, storage, accept]);
+  }, [signingIn, gap, owner, storage, accept]);
 
   // A rejected key is the dialog's to show, so this one keeps its failure out of the page's error line.
   async function saveKey(id: string, key: string, name?: string, keyId?: string): Promise<KeyResult> {
     setBusy(`key:${id}`);
     try { const answer = await writeAgents(owner, storage, 'key/save', { id, key, name, keyId }); accept(answer); return answer.result ?? { ok: false, problem: 'The AI plugin gave no answer for this key.' }; }
-    catch (error) { return { ok: false, problem: (error as Error).message }; }
+    catch (error) {
+      if (error instanceof ExtensionGap) {
+        const before = state?.providers.find(provider => provider.id === id)?.keys;
+        interrupted.set(cacheKey, next => !!next.providers.find(provider => provider.id === id)?.keys.some(key => keyId
+          ? key.id === keyId && key.testedAt !== before?.find(item => item.id === keyId)?.testedAt
+          : key.name === name && !before?.some(item => item.id === key.id)));
+        if (alive.current) setDialog(null);
+      }
+      return { ok: false, problem: (error as Error).message };
+    }
     finally { if (alive.current) setBusy(null); }
   }
 
@@ -356,7 +408,7 @@ function AgentsStorageView({ owner, enabled, heading, storage, choose }: Section
   const added = providers.map(provider => provider.id), dialogProvider = providers.find(provider => provider.id === dialog?.id);
   const replacing = dialog?.keyId ? dialogProvider?.keys.find(key => key.id === dialog.keyId) : undefined;
   const takenNames = providers.flatMap(provider => provider.keys.map(key => key.name));
-  const operation = refreshing ? 'refresh' : busy;
+  const operation = gap ? 'reconnecting' : refreshing ? 'refresh' : busy;
   return (<>
     {heading(<IconButton icon="refresh" label="Refresh" tooltip="Refresh" loading={refreshing || manualRefreshing} disabled={!!operation} onClick={() => { if (!operation) void onManualRefresh(refresh); }} />)}
     <div className="settings-config" data-agents-section="">
@@ -377,7 +429,7 @@ function AgentsStorageView({ owner, enabled, heading, storage, choose }: Section
         run={run} askKey={() => setDialog({ id: provider.id })} />)}
       </> : null}
       {storage === 'cloudflare' && state ? <RelaySection state={state} busy={operation} run={run} saving={relayWrite?.field} writeProblem={relayProblem} saveSettings={saveRelaySettings} /> : null}
-      {showProviders && dialog && dialogProvider && (!dialog.keyId || replacing) ? <KeyDialog provider={dialogProvider} catalog={catalog.find(entry => entry.id === dialogProvider.id)}
+      {!gap && showProviders && dialog && dialogProvider && (!dialog.keyId || replacing) ? <KeyDialog provider={dialogProvider} catalog={catalog.find(entry => entry.id === dialogProvider.id)}
         replacing={replacing ? keyName(dialogProvider, replacing) : undefined} takenNames={takenNames}
         submit={(key, name) => saveKey(dialogProvider.id, key, name, replacing?.id)} onClose={() => setDialog(null)} /> : null}
     </div>

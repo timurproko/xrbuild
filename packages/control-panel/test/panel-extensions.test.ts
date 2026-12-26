@@ -150,6 +150,13 @@ test('same-origin extension HTTP operations and allowlisted browser files', asyn
   assert.equal((await fetch(origin + descriptor.api + 'state', { method: 'POST', headers: { origin: 'https://foreign.invalid', 'content-type': 'application/json' }, body: '{}' })).status, 403);
   const accepted = await fetch(origin + descriptor.api + 'state', { method: 'POST', headers: { origin, 'content-type': 'application/json' }, body: '{"value":3}' }).then(r => r.json());
   assert.deepEqual(accepted.body, { value: 3 });
+  const missing = await fetch(origin + '/api/panel-extensions/workspace%3Amissing/state');
+  assert.equal(missing.status, 404);
+  assert.deepEqual((await missing.json()).details, { code: 'panel-extension-unavailable', recovery: null });
+  await server.panel.extensions.invalidate();
+  const retired = await fetch(origin + descriptor.api + 'state');
+  assert.equal(retired.status, 404);
+  assert.deepEqual((await retired.json()).details, { code: 'panel-extension-unavailable', recovery: 'restart' });
 });
 
 test('completed requests can leave owned background work that blocks idle restart and unconfirmed quit', async t => {
