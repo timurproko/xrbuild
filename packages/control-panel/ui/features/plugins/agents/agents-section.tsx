@@ -224,8 +224,6 @@ function RelaySection({ state, busy, run, saving, writeProblem, saveSettings }: 
   </Section>;
 }
 
-const ADD_STORAGE = 'add-storage';
-
 function StorageFields({ state, busy, run, choose }: { state: AgentsState | null; busy: string | null; run: Run; choose(id: string): void }) {
   const storage = state?.storage, option = storage?.options.find(item => item.id === storage.selected);
   const accountStore = !!option && !!storage && (!!storage.signInLabel || !!storage.account || option.id === 'cloudflare');
@@ -236,12 +234,12 @@ function StorageFields({ state, busy, run, choose }: { state: AgentsState | null
   const storeLabel = account && option ? `${option.label} (${account})` : option?.label;
   return <>
     <div className="ds-button-row agents-storage-selection" data-agents-storage={option?.id} data-storage-state={option ? storage?.state : undefined}>
-      <Select key={storage?.selected ?? ''} name="agents-storage" value={storage?.selected || ADD_STORAGE} options={[ADD_STORAGE, ...(storage?.options.map(item => item.id) ?? [])]} raw momentary
-        labels={{ [ADD_STORAGE]: 'Add storage', ...Object.fromEntries((storage?.options ?? []).map(item => [item.id, item.id === option?.id ? storeLabel ?? item.label : item.label])) }}
+      <Select key={storage?.selected ?? ''} name="agents-storage" value={storage?.selected ?? ''} options={storage?.options.map(item => item.id) ?? []} raw momentary
+        labels={Object.fromEntries((storage?.options ?? []).map(item => [item.id, item.id === option?.id ? storeLabel ?? item.label : item.label]))}
         marks={cloudSignedIn ? { cloudflare: 'ok' } : undefined} markLabels={cloudSignedIn ? { cloudflare: 'Signed in' } : undefined}
-        disabledOptions={storage?.selected ? [ADD_STORAGE] : undefined} title={account ? storeLabel : undefined}
-        buttonAttributes={{ 'aria-label': 'Add storage', 'aria-description': cloudSignedIn ? `${storeLabel}, Signed in` : undefined }} busyLabel={!storage && busy === 'refresh' ? 'Refreshing' : null} disabled={!storage || signingIn || !!busy}
-        onChange={id => { if (id !== ADD_STORAGE && storage?.options.some(option => option.id === id) && id !== storage.selected) choose(id); }} />
+        title={account ? storeLabel : undefined}
+        buttonAttributes={{ 'aria-label': 'Key storage', 'aria-description': cloudSignedIn ? `${storeLabel}, Signed in` : undefined }} busyLabel={!storage && busy === 'refresh' ? 'Refreshing' : null} disabled={!storage || signingIn || !!busy}
+        onChange={id => { if (storage?.options.some(option => option.id === id) && id !== storage.selected) choose(id); }} />
       {accountStore ? <div className="ds-button-row agents-storage-status">
         {unavailable ? <Badge tone="neutral" role="status">Unavailable</Badge> : null}
         {signedIn || signingIn ? <Button size="sm" disabled={!!busy} onClick={() => void run('storage/sign-out', {}, 'storage/sign-out')}>{signedIn ? 'Sign out' : 'Cancel'}</Button>
@@ -308,8 +306,7 @@ export function AgentsSection({ owner, enabled, heading }: { owner: string; enab
     });
     return () => { watching = false; };
   }, [relayWrite, accept]);
-  const selectedStorage = state?.storage.selected ? state : null;
-  const signingIn = selectedStorage?.storage.state === 'signing-in', signInUrl = selectedStorage?.storage.signInUrl;
+  const signingIn = state?.storage.state === 'signing-in', signInUrl = state?.storage.signInUrl;
   // The page opens the sign-in once per address; a blocked popup leaves the Open it again link.
   useLayoutEffect(() => {
     if (signingIn && signInUrl && opened.current !== signInUrl) { opened.current = signInUrl; window.open(signInUrl, '_blank', 'noopener,noreferrer'); }
@@ -322,7 +319,7 @@ export function AgentsSection({ owner, enabled, heading }: { owner: string; enab
     const timer = setInterval(() => { readAgents(owner, signal.current.signal).then(accept, () => {}); }, 5000);
     return () => clearInterval(timer);
   }, [relayReady, owner, accept]);
-  const moving = !!selectedStorage?.storage.moving;
+  const moving = !!state?.storage.moving;
   useEffect(() => {
     if (!signingIn && !moving) return;
     const timer = setInterval(() => { readAgents(owner, signal.current.signal).then(accept, () => {}); }, 1500);
@@ -338,17 +335,16 @@ export function AgentsSection({ owner, enabled, heading }: { owner: string; enab
   }
 
   if (!enabled) return <>{heading()}<p className="ds-help">Enable the AI plugin to add providers.</p></>;
-  // Use one selected-store snapshot for every dependent section and key dialog.
-  const catalog = selectedStorage?.catalog ?? [], providers = selectedStorage?.providers ?? [];
+  const catalog = state?.catalog ?? [], providers = state?.providers ?? [];
   const added = providers.map(provider => provider.id), dialogProvider = providers.find(provider => provider.id === dialog?.id);
   const replacing = dialog?.keyId ? dialogProvider?.keys.find(key => key.id === dialog.keyId) : undefined;
   const takenNames = providers.flatMap(provider => provider.keys.map(key => key.name));
   const operation = refreshing ? 'refresh' : busy;
   const chooseStorage = async (id: string) => {
     const leaving = state?.storage.leaving;
-    if (leaving?.removesKeys) {
+    if (leaving) {
       const ok = await confirmPanelAction(document, { title: `Switch to ${state?.storage.options.find(option => option.id === id)?.label ?? id}?`,
-        message: leaving.message, ok: 'Switch and remove keys', cancel: 'Keep', danger: true });
+        message: leaving.message, ok: leaving.removesKeys ? 'Switch and remove keys' : 'Switch', cancel: 'Keep', danger: leaving.removesKeys });
       if (!ok) return;
     }
     await run('storage/select', { id }, 'storage/select');
@@ -359,20 +355,18 @@ export function AgentsSection({ owner, enabled, heading }: { owner: string; enab
       <Section title="Key storage" help="Choose where your provider keys are saved. This PC is for local testing; built apps can’t use it.">
         {problem ? <p className="errors" role="alert">{problem}</p> : null}
         <StorageFields state={state} busy={operation} run={run} choose={id => void chooseStorage(id)} />
-        {selectedStorage?.storage.notice ? <p className="ds-help" data-agents-notice="">{selectedStorage.storage.notice}</p> : null}
+        {state?.storage.notice ? <p className="ds-help" data-agents-notice="">{state.storage.notice}</p> : null}
       </Section>
-      {selectedStorage ? <>
       <Section title="Providers" help="Add the AI providers XR Build and your apps may use. Each provider bills the owner of its key" divided>
         <div className="settings-card-fields">
           <Select name="agents-add" value="" options={catalog.map(entry => entry.id)} labels={Object.fromEntries(catalog.map(entry => [entry.id, entry.label]))}
             groups={Object.fromEntries(catalog.map(entry => [entry.id, entry.group]))} checked={added} disabledOptions={added} raw momentary placeholder="Add provider" defaultLabel="Add provider"
-            disabled={!!operation} onChange={id => { if (id && !added.includes(id)) void run('provider/add', { id }, `add:${id}`); }} buttonAttributes={{ 'aria-label': 'Add provider' }} />
+            disabled={!state || !!operation} onChange={id => { if (id && !added.includes(id)) void run('provider/add', { id }, `add:${id}`); }} buttonAttributes={{ 'aria-label': 'Add provider' }} />
         </div>
-        <SavedKeys providers={providers} storageReady={selectedStorage.storage.state === 'ready'} busy={operation} run={run} replace={(id, keyId) => setDialog({ id, keyId })} />
+        <SavedKeys providers={providers} storageReady={state?.storage.state === 'ready'} busy={operation} run={run} replace={(id, keyId) => setDialog({ id, keyId })} />
       </Section>
-      {providers.map(provider => <ProviderSection key={provider.id} provider={provider} catalog={catalog.find(entry => entry.id === provider.id)} state={selectedStorage} busy={operation}
+      {state && providers.map(provider => <ProviderSection key={provider.id} provider={provider} catalog={catalog.find(entry => entry.id === provider.id)} state={state} busy={operation}
         run={run} askKey={() => setDialog({ id: provider.id })} />)}
-      </> : null}
       {state ? <RelaySection state={state} busy={operation} run={run} saving={relayWrite?.field} writeProblem={relayProblem} saveSettings={saveRelaySettings} /> : null}
       {dialog && dialogProvider && (!dialog.keyId || replacing) ? <KeyDialog provider={dialogProvider} catalog={catalog.find(entry => entry.id === dialogProvider.id)}
         replacing={replacing ? keyName(dialogProvider, replacing) : undefined} takenNames={takenNames}

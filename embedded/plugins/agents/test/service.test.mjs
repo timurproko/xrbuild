@@ -322,10 +322,38 @@ test('the extension hosts the contract: browser entry, request, agents service a
   assert.deepEqual(extension.browser, { entry: 'browser.mjs', files: ['browser.mjs'] });
   assert.equal(extension.agents.version, 1);
   const shown = await extension.request('state', 'GET', null);
-  assert.equal(shown.storage.selected, '');
+  assert.equal(shown.storage.selected, 'this-pc');
   assert.deepEqual(shown.storage.options.map(({ id, label }) => [id, label]), [['this-pc', 'This PC'], ['cloudflare', 'Cloudflare']]);
-  await assert.rejects(extension.request('provider/add', 'POST', { id: 'openai' }), error => error.status === 409 && error.message === 'Add a key storage first.');
+  assert.equal(provider(await extension.request('provider/add', 'POST', { id: 'openai' })).id, 'openai');
+  await extension.request('provider/remove', 'POST', { id: 'openai' });
   await assert.rejects(extension.request('provider/remove', 'POST', { id: 'openai' }), error => error.status === 404 && /not added/.test(error.message));
+});
+
+test('storage defaults on fresh and old empty files without changing a saved choice or moving keys', async t => {
+  const cases = [
+    { storage: null, want: 'this-pc' },
+    { storage: { selected: '' }, want: 'this-pc' },
+    { storage: { selected: '' , cloudflare: { secrets: { 'openai:default': { name: 'Existing key', id: 'existing', config: 'cfg' } } } }, want: 'cloudflare' },
+    { storage: { selected: '', cloudflare: { accountId: 'existing-account' } }, want: 'cloudflare' },
+    { storage: { selected: '' }, relay: { address: 'http://fixture.test' }, want: 'cloudflare' },
+    { storage: { selected: 'this-pc', cloudflare: { accountId: 'existing-account' } }, want: 'this-pc' },
+    { storage: { selected: 'cloudflare' }, want: 'cloudflare' },
+  ];
+  for (const [index, sample] of cases.entries()) {
+    const workspace = await tempFolder(t, `agents-storage-default-${index}`);
+    const file = path.join(workspace, 'config', 'plugins', 'agents', 'state.json');
+    const seed = sample.storage ? JSON.stringify({ version: 1, storage: sample.storage, ...(sample.relay ? { relay: sample.relay } : {}), providers: [{ id: 'openai', keys: [{ id: 'default' }], models: [] }], usage: {} }) : null;
+    if (seed) { await fs.mkdir(path.dirname(file), { recursive: true }); await fs.writeFile(file, seed); }
+    let externalCalls = 0;
+    const agents = await createAgents({ workspace, credentialsProblem: 'Fixture credential store unavailable.', fetch: () => { externalCalls += 1; throw new Error('not expected'); } });
+    try {
+      const answer = await agents.request('state', 'GET');
+      assert.equal(answer.storage.selected, sample.want);
+      if (sample.want === 'this-pc') assert.equal(answer.storage.problem, 'Fixture credential store unavailable.');
+      if (seed) assert.equal(await fs.readFile(file, 'utf8'), seed, 'reading a migration does not rewrite, move or remove credentials');
+      assert.equal(externalCalls, 0);
+    } finally { await agents.close(); }
+  }
 });
 
 test('a provider holds several named keys: each gets its own credential and row, and the first one is the default', async t => {

@@ -11,7 +11,8 @@ import { thisPcStore } from './stores/this-pc.mjs';
 
 export class Refusal extends Error { constructor(message, status = 400) { super(message); this.name = 'Refusal'; this.status = status; } }
 
-const EMPTY = () => ({ version: 1, storage: { selected: '', values: {}, cloudflare: {} }, providers: [], usage: {} });
+const THIS_PC = 'this-pc';
+const EMPTY = () => ({ version: 1, storage: { selected: THIS_PC, values: {}, cloudflare: {} }, providers: [], usage: {} });
 const MAX_TOKENS = 32768;
 const KEY_OFF = 'The key chosen for this app is switched off.';
 /** Operations that can change the relay's list of usable key ids. */
@@ -45,6 +46,7 @@ const cloudflareNote = 'Keys go into your Cloudflare account\'s Secrets Store, w
 /** `endpoints` (Cloudflare's addresses and callback port) is a test seam: no setting or request can change where sign-in and keys are sent. */
 export async function createAgents({ workspace, pluginId = 'agents', credentials = null, credentialsProblem = '', fetch: fetchImpl = globalThis.fetch, listen, now = Date.now, timeoutMs, endpoints, relayLink = null }) {
   const file = path.join(workspace, 'config', 'plugins', pluginId, 'state.json');
+  let storageDefaulted = false;
   let data = await load();
   let saving = Promise.resolve(), lock = Promise.resolve(), closed = false, moves = 0;
   const inflight = new Map();
@@ -52,7 +54,16 @@ export async function createAgents({ workspace, pluginId = 'agents', credentials
   async function load() {
     try {
       const json = JSON.parse(await fs.readFile(file, 'utf8'));
-      return json?.version === 1 ? migrate({ ...EMPTY(), ...json, storage: { ...EMPTY().storage, ...json.storage } }) : EMPTY();
+      if (json?.version !== 1) return EMPTY();
+      const state = migrate({ ...EMPTY(), ...json, storage: { ...EMPTY().storage, ...json.storage, selected: json.storage?.selected || '' } });
+      if (!state.storage.selected) {
+        const cloud = state.storage.cloudflare;
+        const hasCloudFacts = cloud?.accountId || cloud?.accountName || cloud?.gatewayId || cloud?.secretsStoreId
+          || Object.keys(cloud?.secrets ?? {}).length > 0 || state.relay?.address || state.relay?.script;
+        state.storage.selected = hasCloudFacts ? 'cloudflare' : THIS_PC;
+        storageDefaulted = true;
+      }
+      return state;
     } catch (error) {
       if (error.code === 'ENOENT') return EMPTY();
       throw new Refusal('The AI plugin’s settings file is unreadable. Fix or delete it, then reload.', 409);
@@ -84,7 +95,7 @@ export async function createAgents({ workspace, pluginId = 'agents', credentials
   const cloudStoreOption = cloudflare ?? unavailableCloudflare(credentialsProblem);
   const stores = [thisPc, cloudStoreOption];
   // Reading the saved sign-in starts PowerShell; the plugin must not wait for it to load, so each operation waits instead.
-  const booted = (cloudflare?.init() ?? Promise.resolve()).then(() => { if (data.storage.moveFromThisPc) scheduleMove(); });
+  const booted = (cloudflare?.init() ?? Promise.resolve()).then(() => { if (!storageDefaulted && data.storage.moveFromThisPc) scheduleMove(); });
   const selectedStore = () => stores.find(store => store.id === data.storage.selected) ?? cloudStoreOption;
   const storeFor = () => selectedStore();
 
@@ -100,7 +111,6 @@ export async function createAgents({ workspace, pluginId = 'agents', credentials
 
   function storageState() {
     const options = stores.map(({ id, label, note }) => ({ id, label, note }));
-    if (!data.storage.selected) return { selected: '', options, state: 'signed-out' };
     const store = selectedStore(), view = store.describe(), keys = (store.fields ?? []).map(field => field.key);
     const leaving = leavingView();
     return { selected: store.id, options, ...view, ...(data.storage.notice ? { notice: data.storage.notice } : {}), ...(leaving ? { leaving } : {}), ...(data.storage.moveFromThisPc && view.state === 'ready' && moves > 0 ? { moving: true } : {}),
@@ -139,7 +149,6 @@ export async function createAgents({ workspace, pluginId = 'agents', credentials
   const state = () => ({ version: 1, storage: storageState(), catalog: providerCatalog(), providers: data.providers.map(providerState), relay: relay.describe() });
 
   const requireStoreReady = () => {
-    if (!data.storage.selected) throw new Refusal('Add a key storage first.', 409);
     const view = storeFor().describe();
     if (view.state !== 'ready') throw new Refusal(view.state === 'signed-out' || view.state === 'signing-in' ? 'Sign in to Cloudflare first.' : view.problem || 'The key store is not ready.', 409);
   };
@@ -318,7 +327,6 @@ export async function createAgents({ workspace, pluginId = 'agents', credentials
     }),
     'relay/device': async ({ id, action }) => relayCall(() => relay.device({ id, action })),
     'provider/add': async ({ id }) => {
-      if (!data.storage.selected) throw new Refusal('Add a key storage first.', 409);
       const adapter = adapterOf(id);
       if (entryOf(id)) throw new Refusal(`${adapter.label} is already added.`, 409);
       data.providers.push({ id, defaultModel: '', imageModel: '', models: [], values: {}, keys: [] });

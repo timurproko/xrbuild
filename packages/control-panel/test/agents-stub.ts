@@ -7,7 +7,7 @@ export const STUB = `(() => {
     { id: 'other-ai', label: 'Other AI', group: 'API key', keyPrefix: 'sk-ant-', canImage: false },
     { id: 'example-ai', label: 'Example AI', group: 'API key', keyPrefix: 'sk-', canImage: true },
   ];
-  const model = { storage: { selected: window.__unselectedStore ? '' : 'cloudflare', options: [{ id: 'this-pc', label: 'This PC', note: 'Windows credential store' }, { id: 'cloudflare', label: 'Cloudflare', note: 'Encrypted in your Cloudflare account' }],
+  const model = { storage: { selected: 'cloudflare', options: [{ id: 'this-pc', label: 'This PC', note: 'Windows credential store' }, { id: 'cloudflare', label: 'Cloudflare', note: 'Encrypted in your Cloudflare account' }],
     state: 'signed-out', signInLabel: 'Sign in to Cloudflare', ...window.__storageState }, providers: [] };
   const ai = { settings: { enabled: false, provider: '', key: '', model: '', maxTokens: 2048, callsPerMinute: 10, ...window.__aiSettings }, revision: 1 };
   window.__calls = [];
@@ -19,7 +19,7 @@ export const STUB = `(() => {
   let keysMade = 0;
   const keyNamed = name => model.providers.flatMap(p => p.keys).find(k => k.name.toLowerCase() === name.toLowerCase());
   // The plugin decides what leaving does; the stub mirrors its rule: only a signed-in store holding keys removes them.
-  const leaving = () => model.storage.state === 'ready' && model.providers.some(p => p.keys.length > 0)
+  const leaving = () => model.storage.selected !== 'cloudflare' ? undefined : model.storage.state === 'ready' && model.providers.some(p => p.keys.length > 0)
     ? { removesKeys: true, message: 'Leaving Cloud store removes your saved keys from its account.' }
     : { removesKeys: false, message: 'Your saved keys stay in the Cloud store account.' };
   const state = () => ({ version: 1, storage: { ...model.storage, leaving: leaving() }, catalog, providers: model.providers, relay: { state: model.storage.selected !== 'cloudflare' ? 'waiting-storage' : model.storage.state === 'ready' ? 'not-set-up' : 'needs-cloudflare', price: 'The Workers paid plan starts at $5 a month.', permissions: false, fields: [], ...window.__relayView } });

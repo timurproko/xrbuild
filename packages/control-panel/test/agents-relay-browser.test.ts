@@ -77,8 +77,8 @@ const header = `(() => {
 })()`;
 
 async function selectCloudflare(evaluate: (expression: string) => Promise<any>, wait: (expression: string) => Promise<void>) {
-  await wait(`!!document.querySelector('[aria-label="Add storage"]:not(:disabled)')`);
-  await evaluate(`document.querySelector('[aria-label="Add storage"]').click()`);
+  await wait(`!!document.querySelector('[aria-label="Key storage"]:not(:disabled)')`);
+  await evaluate(`document.querySelector('[aria-label="Key storage"]').click()`);
   await evaluate(`[...document.querySelectorAll('[role="option"]')].find(o => o.textContent.trim() === 'Cloudflare').click()`);
 }
 
@@ -93,7 +93,7 @@ test('Settings > Agents lists devices a stand-in registers and lets the person A
     await send('Emulation.setDeviceMetricsOverride', { width: 1000, height: 1100, deviceScaleFactor: 1, mobile: false });
     await navigate(`${server.url}settings/?module=bundled%3Aagents`, `!!document.querySelector('[data-agents-section]')`);
     await selectCloudflare(evaluate, wait);
-    await wait(`!!document.querySelector('[data-agents-relay="ready"]') && !!document.querySelector('[aria-label="Add storage"]:not(:disabled)')`);
+    await wait(`!!document.querySelector('[data-agents-relay="ready"]') && !!document.querySelector('[aria-label="Key storage"]:not(:disabled)')`);
     const text = await evaluate(`document.querySelector('[data-agents-relay]').textContent`) as string;
     // Intent: the ruling that text under a control is help, never an empty state - with no device yet, no row and no line stands in for the list.
     assert.equal(await evaluate(`document.querySelectorAll('[data-agents-device]').length`), 0, 'no device yet');
@@ -159,7 +159,7 @@ async function redrawDuringPolicyWrite(browser: Parameters<Parameters<typeof wit
   })()` });
   await navigate(`${url}settings/?module=bundled%3Aagents`, `!!document.querySelector('[data-agents-section]')`);
   await selectCloudflare(evaluate, wait);
-  await wait(`!!document.querySelector('[data-agents-relay="ready"]') && !!document.querySelector('[aria-label="Add storage"]:not(:disabled)')`);
+  await wait(`!!document.querySelector('[data-agents-relay="ready"]') && !!document.querySelector('[aria-label="Key storage"]:not(:disabled)')`);
   await evaluate(`${newDevices}.click()`);
   await wait(`[...document.querySelectorAll('[role=option]')].some(o => o.textContent.includes('Wait for my approval'))`);
   await evaluate(`[...document.querySelectorAll('[role=option]')].find(o => o.textContent.includes('Wait for my approval')).click()`);
@@ -177,7 +177,7 @@ test('a New devices change survives a Settings redraw and the relay follows it',
   const { server, relay } = await fixture(t);
   await withBrowser(async browser => {
     const { evaluate } = browser, { wait, release } = await redrawDuringPolicyWrite(browser, server.url);
-    const controls = await evaluate(`({ policyDisabled: ${newDevices}.disabled, policy: ${newDevices}.innerText.trim(), relayDisabled: document.querySelector('[aria-label="Packaged apps relay"]').disabled, storageDisabled: document.querySelector('[aria-label="Add storage"]').disabled })`);
+    const controls = await evaluate(`({ policyDisabled: ${newDevices}.disabled, policy: ${newDevices}.innerText.trim(), relayDisabled: document.querySelector('[aria-label="Packaged apps relay"]').disabled, storageDisabled: document.querySelector('[aria-label="Key storage"]').disabled })`);
     assert.deepEqual(controls, { policyDisabled: true, policy: 'Approve automatically', relayDisabled: false, storageDisabled: false });
     t.diagnostic(JSON.stringify(controls));
     await release();
