@@ -53,15 +53,22 @@ async function panel(t: TestContext, service: Record<string, unknown>) {
   return server;
 }
 
-async function fixture(t: TestContext) {
+async function fixture(t: TestContext, { refuseSettings = false } = {}) {
   const adminToken = crypto.randomBytes(16).toString('hex');
   const relay = await startRelay(adminToken);
   onTeardown(t, () => relay.close());
   const authorized = (method: string, route: string, body?: unknown) => fetch(`${relay.address}/admin${route}`, { method, headers: { authorization: `Bearer ${adminToken}`, 'content-type': 'application/json' }, ...(body ? { body: JSON.stringify(body) } : {}) });
   await authorized('PUT', '/apps/shop', { enabled: true, provider: 'openai', model: 'gpt-4o-mini', imageModel: '', maxTokens: 512, callsPerMinute: 5 });
   // The plugin manages the local relay instead of a Cloudflare one.
-  const server = await panel(t, { relayLink: { address: relay.address, adminToken } });
-  return { server, relay, authorized };
+  const server = await panel(t, { relayLink: { address: relay.address, adminToken }, ...(refuseSettings ? {
+    fetch: (url: string, init?: RequestInit) => {
+      if (url !== `${relay.address}/admin/settings` || init?.method !== 'PUT') return fetch(url, init);
+      const headers = new Headers(init.headers);
+      headers.delete('authorization');
+      return fetch(url, { ...init, headers });
+    },
+  } : {}) });
+  return { server, relay };
 }
 
 const header = `(() => {
@@ -134,38 +141,65 @@ test('Settings > Agents lists devices a stand-in registers and lets the person A
   });
 });
 
+const newDevices = `document.querySelector('[data-agents-relay] .dropdown-btn')`;
+
+async function redrawDuringPolicyWrite(browser: Parameters<Parameters<typeof withBrowser>[0]>[0], url: string) {
+  const { navigate, evaluate, send } = browser;
+  const wait = async (expression: string) => { for (let i = 0; i < 200; i++) { if (await evaluate(expression)) return; await sleep(30); } assert.fail(expression); };
+  await send('Emulation.setDeviceMetricsOverride', { width: 1000, height: 1100, deviceScaleFactor: 1, mobile: false });
+  // CI saw Settings remount after the person chose a policy, but before the panel received the write.
+  await send('Page.addScriptToEvaluateOnNewDocument', { source: `(() => {
+    const real = window.fetch.bind(window);
+    window.fetch = async (input, init) => {
+      if (String(input).endsWith('/relay/settings') && init?.method === 'POST') {
+        await new Promise(resolve => { window.releaseRelaySettings = resolve; });
+      }
+      return real(input, init);
+    };
+  })()` });
+  await navigate(`${url}settings/?module=bundled%3Aagents`, `!!document.querySelector('[data-agents-section]')`);
+  await selectCloudflare(evaluate, wait);
+  await wait(`!!document.querySelector('[data-agents-relay="ready"]')`);
+  await evaluate(`${newDevices}.click()`);
+  await wait(`[...document.querySelectorAll('[role=option]')].some(o => o.textContent.includes('Wait for my approval'))`);
+  await evaluate(`[...document.querySelectorAll('[role=option]')].find(o => o.textContent.includes('Wait for my approval')).click()`);
+  await wait(`typeof window.releaseRelaySettings === 'function'`);
+  await evaluate(`(() => {
+    window.previousRelaySection = document.querySelector('[data-agents-relay]');
+    document.querySelector('#settings-nav [aria-current="true"]').click();
+  })()`);
+  await wait(`document.querySelector('[data-agents-relay="ready"]') && !window.previousRelaySection.isConnected`);
+  return { wait, release: () => evaluate(`window.releaseRelaySettings()`) };
+}
+
+// Intent: the follow-up to the CI remount failure asks to disable only the pending setting, and keep its last saved value visible.
 test('a New devices change survives a Settings redraw and the relay follows it', options, async t => {
-  const { server, relay, authorized } = await fixture(t);
-  await withBrowser(async ({ navigate, evaluate, send }) => {
-    const wait = async (expression: string) => { for (let i = 0; i < 200; i++) { if (await evaluate(expression)) return; await sleep(30); } assert.fail(expression); };
-    await send('Emulation.setDeviceMetricsOverride', { width: 1000, height: 1100, deviceScaleFactor: 1, mobile: false });
-    // CI saw Settings remount after the person chose a policy, but before the panel received the write.
-    await send('Page.addScriptToEvaluateOnNewDocument', { source: `(() => {
-      const real = window.fetch.bind(window);
-      window.fetch = async (input, init) => {
-        if (String(input).endsWith('/relay/settings') && init?.method === 'POST') {
-          await new Promise(resolve => { window.releaseRelaySettings = resolve; });
-        }
-        return real(input, init);
-      };
-    })()` });
-    await navigate(`${server.url}settings/?module=bundled%3Aagents`, `!!document.querySelector('[data-agents-section]')`);
-    await selectCloudflare(evaluate, wait);
-    await wait(`!!document.querySelector('[data-agents-relay="ready"]')`);
-    await evaluate(`document.querySelector('[data-agents-relay] .dropdown-btn').click()`);
-    await wait(`[...document.querySelectorAll('[role=option]')].some(o => o.textContent.includes('Wait for my approval'))`);
-    await evaluate(`[...document.querySelectorAll('[role=option]')].find(o => o.textContent.includes('Wait for my approval')).click()`);
-    await wait(`typeof window.releaseRelaySettings === 'function'`);
-    await evaluate(`(() => {
-      window.previousRelaySection = document.querySelector('[data-agents-relay]');
-      document.querySelector('#settings-nav [aria-current="true"]').click();
-    })()`);
-    await wait(`document.querySelector('[data-agents-relay="ready"]') && !window.previousRelaySection.isConnected`);
-    await evaluate(`window.releaseRelaySettings()`);
-    await wait(`/Wait for my approval/.test(document.querySelector('[data-agents-relay] .dropdown-btn').textContent)`);
-    assert.equal(((await (await authorized('GET', '/state')).json()) as { settings: { newDevices: string } }).settings.newDevices, 'wait');
+  const { server, relay } = await fixture(t);
+  await withBrowser(async browser => {
+    const { evaluate } = browser, { wait, release } = await redrawDuringPolicyWrite(browser, server.url);
+    const controls = await evaluate(`({ policyDisabled: ${newDevices}.disabled, policy: ${newDevices}.innerText.trim(), relayDisabled: document.querySelector('[aria-label="Packaged apps relay"]').disabled, storageDisabled: document.querySelector('[aria-label="Select storage provider"]').disabled })`);
+    assert.deepEqual(controls, { policyDisabled: true, policy: 'Approve automatically', relayDisabled: false, storageDisabled: false });
+    t.diagnostic(JSON.stringify(controls));
+    await release();
+    await wait(`!${newDevices}.disabled && /Wait for my approval/.test(${newDevices}.textContent)`);
     const station = (await standInDevice({ app: 'shop', name: 'Station', platform: 'station' }))(relay.address);
     assert.equal((await station.register()).state, 'waiting', 'an installed app now waits too');
+  });
+});
+
+// Intent: the follow-up asks that a write refused after the original Settings view is gone still shows its failure.
+test('a refused New devices change reports the failure after a Settings redraw', options, async t => {
+  const { server, relay } = await fixture(t, { refuseSettings: true });
+  await withBrowser(async browser => {
+    const { evaluate } = browser, { wait, release } = await redrawDuringPolicyWrite(browser, server.url);
+    await release();
+    const alert = `document.querySelector('[data-agents-relay] [role="alert"]')`;
+    await wait(`${alert}?.textContent.includes('Not allowed.')`);
+    const controls = await evaluate(`({ policyDisabled: ${newDevices}.disabled, policy: ${newDevices}.innerText.trim(), alert: ${alert}.textContent })`);
+    assert.deepEqual(controls, { policyDisabled: false, policy: 'Approve automatically', alert: 'Could not save relay settings: Not allowed.' });
+    t.diagnostic(JSON.stringify(controls));
+    const station = (await standInDevice({ app: 'shop', name: 'Station', platform: 'station' }))(relay.address);
+    assert.equal((await station.register()).state, 'approved', 'the failed change did not change relay policy');
   });
 });
 

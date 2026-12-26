@@ -8,20 +8,26 @@ import { KeyDialog } from './key-dialog.tsx';
 
 /** What the last answer was, so a redraw of the page (the Settings page remounts its content) starts from it, not from blank. */
 const lastState = new Map<string, AgentsState>();
-const writes = new Map<string, Promise<AgentsAnswer>>();
+type Write = Promise<AgentsAnswer>;
+const writes = new Map<string, Set<Write>>();
+const relayWrites = new Map<string, { field: string; request: Write }>();
 
 function writeAgents(owner: string, action: string, body: unknown) {
   // Settings can remount while a choice is saving. Only reads belong to the lifetime of the view.
   const write = agentsRequest(owner, action, 'POST', body);
-  writes.set(owner, write);
-  const clear = () => { if (writes.get(owner) === write) writes.delete(owner); };
+  const pending = writes.get(owner) ?? new Set<Write>();
+  pending.add(write);
+  writes.set(owner, pending);
+  const clear = () => { pending.delete(write); if (!pending.size) writes.delete(owner); };
   void write.then(clear, clear);
   return write;
 }
 
 async function readAgents(owner: string, signal: AbortSignal) {
-  const write = writes.get(owner);
-  if (write) await Promise.allSettled([write]);
+  for (let pending = writes.get(owner); pending; pending = writes.get(owner)) {
+    await Promise.allSettled(pending);
+    signal.throwIfAborted();
+  }
   return agentsRequest(owner, 'state', 'GET', undefined, signal);
 }
 
@@ -31,27 +37,30 @@ const testedAt = (iso?: string) => {
 };
 
 /** Fields an adapter declares, drawn by the shared renderer in one grid; a committed edit reports `{ [key]: value }`. */
-function Fields({ fields, values, disabled, onCommit }: { fields: AgentsFieldDecl[]; values: Record<string, string>; disabled?: boolean; onCommit(patch: Record<string, string>): void }) {
+function Fields({ fields, values, disabled, saving, retainSelection, onCommit }: { fields: AgentsFieldDecl[]; values: Record<string, string>; disabled?: boolean; saving?: string; retainSelection?: boolean; onCommit(patch: Record<string, string>): void }) {
   const host = useRef<HTMLDivElement>(null), commit = useRef(onCommit);
   commit.current = onCommit;
-  // A native change bubbles from text and number inputs and from the dropdown's hidden input alike; React hears only some of them.
+  // A momentary dropdown restores the saved value before its change bubbles, so it reports the choice directly.
   useEffect(() => {
     const element = host.current!;
     const heard = (event: Event) => {
       const input = event.target as HTMLInputElement;
+      if (retainSelection && input?.type === 'hidden') return;
       if (input?.name?.startsWith('agents-field:')) commit.current({ [input.name.slice('agents-field:'.length)]: input.value.trim() });
     };
     element.addEventListener('change', heard);
     return () => element.removeEventListener('change', heard);
-  }, []);
+  }, [retainSelection]);
   const property = (field: AgentsFieldDecl): Property => {
-    const name = `agents-field:${field.key}`, value = values[field.key] ?? '';
+    const name = `agents-field:${field.key}`, value = values[field.key] ?? '', busy = saving === field.key, locked = disabled || busy;
     if (field.type === 'select') {
       const options = (field.options ?? []).map(option => option.value);
-      return { kind: 'select', select: { label: field.label, hint: field.hint, name, value, options, labels: Object.fromEntries((field.options ?? []).map(option => [option.value, option.label])), raw: true, disabled, defaultLabel: 'Choose…' } };
+      return { kind: 'select', select: { label: field.label, hint: field.hint, name, value, options,
+        labels: Object.fromEntries((field.options ?? []).map(option => [option.value, option.label])), raw: true, disabled: locked, busy,
+        momentary: retainSelection, defaultLabel: 'Choose…', onChange: retainSelection ? chosen => onCommit({ [field.key]: chosen.trim() }) : undefined } };
     }
-    if (field.type === 'number') return { kind: 'number', label: field.label, name, hint: field.hint, value, disabled };
-    return { kind: 'text', label: field.label, name, hint: field.hint, value, disabled };
+    if (field.type === 'number') return { kind: 'number', label: field.label, name, hint: field.hint, value, disabled: locked };
+    return { kind: 'text', label: field.label, name, hint: field.hint, value, disabled: locked };
   };
   return <div ref={host} className="settings-card-fields">{fields.map(field => <PropertyField key={`${field.key}:${values[field.key] ?? ''}`} property={property(field)} />)}</div>;
 }
@@ -165,7 +174,9 @@ function DeviceRow({ device, busy, act }: { device: RelayDevice; busy: boolean; 
   </tr>;
 }
 
-function RelaySection({ state, busy, run }: { state: AgentsState; busy: string | null; run: Run }) {
+function RelaySection({ state, busy, run, saving, writeProblem, saveSettings }: {
+  state: AgentsState; busy: string | null; run: Run; saving?: string; writeProblem: string; saveSettings(values: Record<string, string>): void;
+}) {
   const relay = state.relay;
   if (!relay) return null;
   const { permissions, price } = relay;
@@ -190,7 +201,8 @@ function RelaySection({ state, busy, run }: { state: AgentsState; busy: string |
     <Switch bare aria-label="Packaged apps relay" checked={made} disabled={!!busy || (!made && relay.state !== 'not-set-up')} onChange={() => void (made ? remove() : setUp())} />
   </>}>
     {made && relay.problem ? <Help error role="alert">{relay.problem}</Help> : null}
-    {relay.state === 'ready' && relay.fields.length ? <Fields fields={relay.fields} values={relay.values ?? {}} disabled={!!busy} onCommit={values => void run('relay/settings', { values }, 'relay/settings')} /> : null}
+    {relay.state === 'ready' && relay.fields.length ? <Fields fields={relay.fields} values={relay.values ?? {}} disabled={!!busy} saving={saving} retainSelection onCommit={saveSettings} /> : null}
+    {writeProblem ? <Help error role="alert">{writeProblem}</Help> : null}
     {devices.length ? <DataTable label="Devices" columns={deviceColumns} count={devices.length} actions>{devices.map(device => <DeviceRow key={device.id} device={device} busy={!!busy}
       act={action => void run('relay/device', { id: device.id, action }, `relay/device:${device.id}`)} />)}</DataTable> : null}
   </Section>;
@@ -227,7 +239,8 @@ function StorageFields({ state, busy, run, choose }: { state: AgentsState | null
 
 export function AgentsSection({ owner, enabled }: { owner: string; enabled: boolean }) {
   const [state, setState] = useState<AgentsState | null>(lastState.get(owner) ?? null);
-  const [problem, setProblem] = useState(''), [busy, setBusy] = useState<string | null>(null), [refreshing, setRefreshing] = useState(enabled);
+  const [relayWrite, setRelayWrite] = useState(() => relayWrites.get(owner) ?? null), [relayProblem, setRelayProblem] = useState('');
+  const [problem, setProblem] = useState(''), [busy, setBusy] = useState<string | null>(null), [refreshing, setRefreshing] = useState(enabled && !relayWrite);
   const [dialog, setDialog] = useState<{ id: string; replace: boolean } | null>(null);
   const opened = useRef(''), alive = useRef(true), signal = useRef(new AbortController());
   useEffect(() => { alive.current = true; return () => { alive.current = false; signal.current.abort(); }; }, []);
@@ -243,12 +256,39 @@ export function AgentsSection({ owner, enabled }: { owner: string; enabled: bool
     finally { if (alive.current) setBusy(current => current === label ? null : current); }
   }, [owner, accept]);
   const refresh = useCallback(async () => {
-    setRefreshing(true); setProblem('');
+    const showProgress = !relayWrites.has(owner);
+    if (showProgress) setRefreshing(true);
+    setProblem('');
     try { accept(await readAgents(owner, signal.current.signal)); }
     catch (error) { if (alive.current && (error as Error).name !== 'AbortError') setProblem((error as Error).message); }
-    finally { if (alive.current) setRefreshing(false); }
+    finally { if (alive.current && showProgress) setRefreshing(false); }
   }, [owner, accept]);
   useEffect(() => { if (enabled) void refresh(); }, [enabled, refresh]);
+
+  function saveRelaySettings(values: Record<string, string>) {
+    const [field] = Object.keys(values);
+    if (!field || relayWrites.has(owner)) return;
+    setRelayProblem('');
+    const write = { field, request: writeAgents(owner, 'relay/settings', { values }) };
+    relayWrites.set(owner, write);
+    setRelayWrite(write);
+    const clear = () => relayWrites.delete(owner);
+    void write.request.then(clear, clear);
+  }
+  useEffect(() => {
+    if (!relayWrite) return;
+    // The current view observes the request, even when the previous view sent it.
+    let watching = true;
+    const settle = () => { if (watching) setRelayWrite(current => current === relayWrite ? null : current); };
+    void relayWrite.request.then(answer => {
+      if (watching) accept(answer);
+      settle();
+    }, error => {
+      if (watching) setRelayProblem(`Could not save relay settings: ${(error as Error).message}`);
+      settle();
+    });
+    return () => { watching = false; };
+  }, [relayWrite, accept]);
   const signingIn = state?.storage.state === 'signing-in', signInUrl = state?.storage.signInUrl;
   // The page opens the sign-in once per address; a blocked popup leaves the Open it again link.
   useLayoutEffect(() => {
@@ -308,7 +348,7 @@ export function AgentsSection({ owner, enabled }: { owner: string; enabled: bool
       </Section>
       {providers.map(provider => <ProviderSection key={provider.id} provider={provider} catalog={catalog.find(entry => entry.id === provider.id)} state={state} busy={operation}
         run={run} askKey={() => setDialog({ id: provider.id, replace: false })} />)}
-      <RelaySection state={state} busy={operation} run={run} />
+      <RelaySection state={state} busy={operation} run={run} saving={relayWrite?.field} writeProblem={relayProblem} saveSettings={saveRelaySettings} />
       </> : null}
       {dialog && dialogProvider ? <KeyDialog provider={dialogProvider} catalog={catalog.find(entry => entry.id === dialogProvider.id)} replace={dialog.replace}
         submit={(key, name) => saveKey(dialogProvider.id, key, name)} onClose={() => setDialog(null)} /> : null}
