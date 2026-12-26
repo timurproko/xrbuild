@@ -483,8 +483,10 @@ input[type="radio"]:disabled { opacity: var(--ds-opacity-disabled); }
 .ds-icon > svg { display: block; }
 .ds-icon[data-size="sm"] svg { width: 14px; height: 14px; }
 button.ds-icon-button[data-size="sm"] { width: 24px; height: 24px; min-width: 24px; }
-button[data-loading] { position: relative; cursor: progress; }
-button[data-loading]::before { content: ""; box-sizing: border-box; width: 12px; height: 12px; margin-right: var(--ds-space-6); display: inline-block; vertical-align: -1px; border: 2px solid color-mix(in srgb, currentColor 35%, transparent); border-top-color: currentColor; border-radius: var(--ds-radius-round); animation: ds-spin var(--ds-duration-spin) linear infinite; }
+/* Loading never changes the button's dimensions or shifts its label. */
+button[data-loadable] { position: relative; padding-inline: var(--ds-space-24); }
+button[data-loading] { cursor: progress; }
+button[data-loadable][data-loading]::before { content: ""; position: absolute; inset-inline-start: var(--ds-space-8); inset-block: 0; margin-block: auto; box-sizing: border-box; width: 12px; height: 12px; border: 2px solid color-mix(in srgb, currentColor 35%, transparent); border-top-color: currentColor; border-radius: var(--ds-radius-round); animation: ds-spin var(--ds-duration-spin) linear infinite; }
 .ds-separator { display: block; flex: none; background: var(--ds-border-default); }
 .ds-separator[data-orientation="horizontal"] { width: 100%; height: 1px; }
 .ds-separator[data-orientation="vertical"] { align-self: stretch; width: 1px; min-height: 16px; }

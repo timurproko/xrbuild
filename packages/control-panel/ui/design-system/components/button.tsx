@@ -9,7 +9,7 @@ export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   size?: Size;
   /** A dialog's or card's main action: the shared width and height that keep a row of actions even. */
   action?: boolean;
-  /** Work is under way: the button is unavailable and says so to assistive technology (aria-busy). */
+  /** Pass false while idle to reserve the spinner's space; true disables the button and marks it busy. */
   loading?: boolean;
   children?: ReactNode;
 }
@@ -17,5 +17,5 @@ export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
 /** The panel's text button. Hover, active, focus and disabled come from the stylesheet's button rules. */
 export function Button({ variant = 'default', size = 'md', action, loading, className, disabled, type = 'button', ...rest }: ButtonProps) {
   // aria-busy comes before the caller's, so one passed straight through is kept when `loading` is not used.
-  return <button aria-busy={loading || undefined} {...rest} type={type} className={join(action && 'action-button', variant === 'tool' ? 'ds-tool-button' : variant !== 'default' && variant, size === 'sm' && 'small', className)} data-loading={loading ? '' : undefined} disabled={disabled || loading} />;
+  return <button aria-busy={loading || undefined} {...rest} type={type} className={join(action && 'action-button', variant === 'tool' ? 'ds-tool-button' : variant !== 'default' && variant, size === 'sm' && 'small', className)} data-loadable={loading !== undefined ? '' : undefined} data-loading={loading ? '' : undefined} disabled={disabled || loading} />;
 }

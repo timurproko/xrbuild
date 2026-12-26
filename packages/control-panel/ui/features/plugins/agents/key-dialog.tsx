@@ -127,7 +127,8 @@ export function KeyDialog({ provider, catalog, keyNameRule, replacing, takenName
         {generalError ? <Help as="p" error role="alert">{generalError}</Help> : null}
         <div className="row ask-buttons"><span className="spacer" />
           <Button data-agents-close="" disabled={busy}>Cancel</Button>
-          <Button type="submit" variant="primary" loading={busy} disabled={!key.trim() || (!replace && (!nameToSave || !!nameError))}>{busy ? 'Testing…' : 'Save'}</Button>
+          <Button type="submit" variant="primary" loading={busy} disabled={!key.trim() || (!replace && (!nameToSave || !!nameError))}>Save</Button>
+          <span className="ds-visually-hidden" role="status">{busy ? 'Saving' : ''}</span>
         </div>
       </Dialog>
     </dialog>, document.body);

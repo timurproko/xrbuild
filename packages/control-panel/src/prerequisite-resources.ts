@@ -296,7 +296,8 @@ export const AUDITED_SETUP_RESOURCES = Object.freeze({
   // Shared soft warning only: an amber tint with legible ink, leaving existing setup badges unchanged.
   // The shared Notice class compensates the existing stack gap without changing list rows or setup fields.
   // Soft warning uses only the standard warning hue; ordinary setup badges are unchanged.
-  'design-system.css': ['8dbed1b7d2d4549b31f9ea86316dec13121c3f4bfdd1a86be3b42439cc790c14', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
+  // Loadable buttons reserve their spinner space without changing the existing setup buttons.
+  'design-system.css': ['b7103467b7d626225a85a5e36b4049c2424e875d22625056d2c9bcdd35c4d280', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
   // Settings tab alignment, drag cursors and the first Application heading change only panel rules. Setup has neither card;
   // the two added markers are the existing .xrb-tab-dragging class (89 -> 91), with no visible text, imports or URLs added.
   // The App slider row uses three columns only when a unit readout follows the slider, which drops its number-width minimum.

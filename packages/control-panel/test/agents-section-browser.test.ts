@@ -261,7 +261,7 @@ test('Key dialog normalizes whitespace, masks a pending key and routes errors to
     assert.equal(await evaluate(`${key}.type`), 'text');
     await evaluate(`window.__holdKeySave = new Promise(resolve => { window.__releaseKeySave = resolve; });
       window.__keySaveError = { field: 'name', problem: 'Cloudflare already has a secret with this name.' }; ${submit}.click();`);
-    await wait(`${key}.disabled && ${submit}.textContent.includes('Testing')`);
+    await wait(`${key}.disabled && ${submit}.getAttribute('aria-busy') === 'true'`);
     assert.equal(await evaluate(`window.__calls.findLast(call => call.action === 'key/save').body.name`), 'xr-build_tests', 'trim only whitespace-derived end dashes on save');
     assert.deepEqual(await evaluate(`[${key}.type, ${key}.value === 'sk-good-fixture']`), ['password', true]);
     await evaluate(`window.__releaseKeySave()`);
@@ -290,6 +290,45 @@ test('Key dialog normalizes whitespace, masks a pending key and routes errors to
     await wait(`!${dialog}`);
     await open();
     assert.ok(await evaluate(`${key}.value === ''`));
+  });
+});
+
+test('Add and Replace keep the Save label and button positions while loading', options, async t => {
+  const server = await fixture(t);
+  for (const replace of [false, true]) await withBrowser(async ({ navigate, evaluate, send }) => {
+    const wait = async (js: string) => { for (let i = 0; i < 150; i++) { if (await evaluate(js)) return; await sleep(20); } assert.fail(js); };
+    await send('Page.addScriptToEvaluateOnNewDocument', { source: `window.__storageState = { selected: 'this-pc', state: 'ready' }; window.__seedSavedKey = ${replace}; window.__seedProviderOff = true;` + STUB });
+    const dialog = `document.querySelector('[data-agents-key-dialog][open]')`;
+    const submit = `${dialog}.querySelector('[type=submit]')`;
+    await navigate(`${server.url}settings/?module=bundled%3Aagents`, `!!document.querySelector('[data-agents-add-key] button')`);
+    if (replace) {
+      await evaluate(`document.querySelector('[aria-label="Actions for Example AI key"]').click()`);
+      await wait(`[...document.querySelectorAll('[role=menuitem]')].some(item=>item.textContent==='Replace')`);
+      await evaluate(`[...document.querySelectorAll('[role=menuitem]')].find(item=>item.textContent==='Replace').click()`);
+    } else await evaluate(`document.querySelector('[data-agents-add-key] button').click()`);
+    await wait(`!!${dialog}`);
+    if (!replace) {
+      await evaluate(`${dialog}.querySelector('[name="agents-key-name"]').focus()`);
+      await send('Input.insertText', { text: 'SHOWROOM_AI' });
+    }
+    await evaluate(`${dialog}.querySelector('[name="agents-key"]').focus()`);
+    await send('Input.insertText', { text: 'sk-good-fixture' });
+    const measure = () => evaluate(`(async () => {
+      await document.fonts.ready;
+      const save = ${submit}, cancel = [...${dialog}.querySelectorAll('button')].find(b => b.textContent === 'Cancel');
+      const r = document.createRange(); r.selectNodeContents(save);
+      return { label: save.textContent, width: save.getBoundingClientRect().width, cancel: cancel.getBoundingClientRect().left,
+        position: r.getBoundingClientRect().left - save.getBoundingClientRect().left };
+    })()`);
+    const before = await measure();
+    await evaluate(`window.__holdKeySave = new Promise(resolve => { window.__releaseKeySave = resolve; }); window.__keySaveError = { problem:'Try again.' }; ${submit}.click();`);
+    await wait(`${submit}.getAttribute('aria-busy') === 'true'`);
+    assert.deepEqual(await measure(), before);
+    assert.deepEqual(await evaluate(`[${submit}.disabled, getComputedStyle(${submit}, '::before').animationName, ${dialog}.querySelector('.ds-visually-hidden[role=status]').textContent]`), [true, 'ds-spin', 'Saving']);
+    await evaluate('window.__releaseKeySave()');
+    await wait(`!${submit}.disabled`);
+    assert.deepEqual(await measure(), before);
+    assert.equal(before.label, 'Save');
   });
 });
 
