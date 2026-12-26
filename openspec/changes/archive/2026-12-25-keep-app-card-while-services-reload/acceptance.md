@@ -19,7 +19,7 @@ The maintainer integration decision accepts these scenarios:
   "archive": "openspec/changes/archive/2026-12-25-keep-app-card-while-services-reload/",
   "acceptanceManifest": "openspec/changes/archive/2026-12-25-keep-app-card-while-services-reload/acceptance.md",
   "finalizedDate": "2026-12-25",
-  "specBaseSha": "7e78124db26adcd24bccd2b076ca2a1a662c70a1",
+  "specBaseSha": "91934d6a48b3b6c3d7dece94f9d99b10fa75dbe4",
   "acceptanceScenarios": [
     "While plugin services reload, the card keeps every platform, Embedded, the package title and version, the Builds list and the Publish tab.",
     "Build and Publish are disabled and say Refreshing until the services return, then work again without a page reload.",
@@ -28,8 +28,8 @@ The maintainer integration decision accepts these scenarios:
     "Headset Build without a live publication shows the sentence in a yellow warning row and no button.",
     "Headset Run shows grey Disconnected or green Connected, and a WiFi checkbox on the right chooses the connection."
   ],
-  "archiveDigest": "39debdf97a2065a957e83f2bcfb2fb60db3817d88790b121d850ae5a239cf48d",
-  "specDigest": "a54fdbf307a2f49d94d1f424390827d9f52d3711b14b86ed5c94b6aab649eb81",
+  "archiveDigest": "fbba813e2c13bb3138be7bbb6b18b1f6911404a7840a8e64284b50ffe042073b",
+  "specDigest": "97abb7a9c534d7d322902f7503c72b6baa0dc9347b4215a5c1fa1dad033b89c9",
   "tasksDigest": "a8d10a68a10921ee18391c90bb1ee63de7965326501017c489cebf50affe1c14",
   "evidenceDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
   "knownGaps": []
