@@ -14,7 +14,8 @@ test('browser teardown releases an inherited diagnostic pipe at its limit', { ti
   await once(server.listen(0, '127.0.0.1'), 'listening');
   const barrier = once(server, 'connection', { signal: AbortSignal.timeout(6000) });
   const helper = `require('node:net').connect(${(server.address() as AddressInfo).port}, '127.0.0.1').resume()`;
-  const child = spawn(process.execPath, ['-e', `require('node:child_process').spawn(process.execPath, ['-e', ${JSON.stringify(helper)}], { stdio: ['ignore', 'ignore', 'inherit'], windowsHide: true }).unref()`],
+  // Unref lets the parent exit, but Windows still kills a non-detached child when the parent's job closes.
+  const child = spawn(process.execPath, ['-e', `require('node:child_process').spawn(process.execPath, ['-e', ${JSON.stringify(helper)}], { stdio: ['ignore', 'ignore', 'inherit'], detached: true, windowsHide: true }).unref()`],
     { stdio: ['ignore', 'ignore', 'pipe'], windowsHide: true });
   const closed = once(child, 'close').then(() => {});
   t.after(() => { child.stderr.destroy(); if (child.exitCode === null && child.signalCode === null) child.kill(); });
