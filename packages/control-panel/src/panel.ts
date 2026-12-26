@@ -1878,7 +1878,6 @@ export class Panel {
     const h = m.host ?? {};
     if (h.args?.some(arg => /^--plugin\.desktop\.managedMonitor/.test(arg))) throw new HttpError(409, 'Choose the monitor in Run, not in the host arguments');
     if (h.args?.some(arg => /^--(?:input|config)=/.test(arg))) throw new HttpError(409, 'Choose the hand provider in Hands, not host input/config arguments');
-    if (p.readOnly && h.args?.length) throw new HttpError(409, 'Prepare embedded working state before using custom host arguments');
     const key = projectStateKey(this.repo, p);
     const state = path.join(this.workspace, 'build', 'project-state', key);
     const config = path.join(state, `${this.instanceId}.json`);
@@ -3865,14 +3864,16 @@ ${target.identity.slug}`;
     this.markWarmActivity('native-prepare'); this.preparingNativeRun = true;
     try {
       await withEmbeddedProjectLock(this.repo, this.projects, p, async () => {
-        if (mode === 'built' && p.readOnly && p.manifest?.host?.args?.length) {
-          p = await this.prepareProject(p);
+        // Custom arguments run from editable sources, even when starting from a shipped build. Dev already needs those sources.
+        const useWorkingSources = p.readOnly && !!p.manifest?.host?.args?.length;
+        if (mode === 'dev' || p.workingRoot || useWorkingSources) p = await this.prepareProject(p);
+        if (mode === 'built' && useWorkingSources) {
           if (prepared) await this.ensureBrowserBuild(p, this.editableManifest(p), prepared);
           else {
             const done = await this.jobs.wait(this.webBuild(p));
             if (done.state === 'failed') throw new HttpError(409, done.error ?? 'Project build failed');
           }
-        } else if (mode === 'dev' || p.workingRoot) p = await this.prepareProject(p);
+        }
         await this.prepareCatalogIcons(p, prepared);
         await this.runNative(p, mode, launch);
       }, release => this.holdProjectRun(release));

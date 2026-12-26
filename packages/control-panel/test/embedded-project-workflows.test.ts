@@ -590,9 +590,11 @@ test('embedded publication and web packaging refresh installed sources and use n
   assert.equal((await buildInventory(f.core)).fingerprint, before);
 });
 
-test('native runs use immutable effective output and retain their project operation lease until idle', async t => {
+test('native runs with custom host arguments prepare embedded sources, use immutable output and keep the operation lease', async t => {
   const f = await fixture(t);
-  await f.write(path.join(f.source, 'xrb-project.json'), { name: 'Native sample', kind: 'app', entry: 'dist', host: { args: ['--fixture-option=on'] } });
+  await f.write(path.join(f.source, 'xrb-project.json'), { name: 'Native sample', kind: 'app', entry: 'dist',
+    host: { args: ['--fixture-option=on'], recordHands: 'recordings/hands.jsonl' } });
+  assert.equal((await f.bundled()).readOnly, true);
   await f.write(path.join(f.core, 'native/host/build/Release/app-host.exe'), 'synthetic host; launch is intercepted');
   const before = (await buildInventory(f.core)).fingerprint;
   let launched: any;
@@ -606,7 +608,13 @@ test('native runs use immutable effective output and retain their project operat
     const started = await runSettingsClient(f.server.url).act('bundled:sample', 'run', { mode: 'built' });
     assert.equal(started.status, 200, started.text);
     const p = await f.bundled(), output = await effectiveProjectOutput(f.core, f.workspace, p);
+    assert.equal(p.readOnly, false);
+    assert.equal(launched.projectDir, p.dir);
     assert.equal(launched.entryDir, output.entry); assert.ok(launched.hostArgs.includes('--fixture-option=on'));
+    assert.ok(launched.hostArgs.includes(`--record-hands=${path.join(p.dir, 'recordings/hands.jsonl')}`));
+    await assert.rejects(fs.access(path.join(f.source, 'recordings')), 'the recording directory is only created in the working copy');
+    await assert.rejects(f.server.panel.hostArgs(p, { ...p.manifest!, host: { recordHands: path.join(f.source, 'unsafe.jsonl') } }, undefined,
+      { input: 'none', inputs: [], display: 'desktop', platform: '' }), /Writable path escapes|Cannot write embedded/);
     await assert.rejects(prepareEmbeddedProject(f.core, f.workspace, f.projects, p), /busy|operation lock/);
     Reflect.deleteProperty(runner, 'busy'); Reflect.deleteProperty(runner, 'projectId'); runner.emit('state', { phase: 'idle' });
     const lock = path.join(f.projects, '.xrb/embedded-locks', `${path.basename(embeddedProjectRoot(f.core, f.workspace, f.projects, p))}.lock`);
