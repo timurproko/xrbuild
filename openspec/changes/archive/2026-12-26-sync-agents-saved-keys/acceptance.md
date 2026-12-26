@@ -8,6 +8,7 @@ The maintainer integration decision accepts these scenarios:
 - Key storage keeps its selection visible and hides dependent sections until a store is chosen.
 - The sign-in result reflects the completed authorization without showing OAuth details in its page.
 - The app AI tab identifies the single key and has an explicit unconfigured state without changing routing.
+- Redrawing Settings during a New devices write leaves other controls available. The dropdown reflects a successful save or re-enables unchanged with an error on failure.
 
 ```openspec-delivery
 {
@@ -24,7 +25,8 @@ The maintainer integration decision accepts these scenarios:
     "The saved-key and device tables show monthly usage and retain their distinct row actions.",
     "Key storage keeps its selection visible and hides dependent sections until a store is chosen.",
     "The sign-in result reflects the completed authorization without showing OAuth details in its page.",
-    "The app AI tab identifies the single key and has an explicit unconfigured state without changing routing."
+    "The app AI tab identifies the single key and has an explicit unconfigured state without changing routing.",
+    "Redrawing Settings during a New devices write leaves other controls available. The dropdown reflects a successful save or re-enables unchanged with an error on failure."
   ],
   "archiveDigest": "6344198526673f586fd4de73cc70e2bf677705764587b3d4c3cd42a37ea80a9e",
   "specDigest": "b1d065d18dec5eb348782cb8668f36fba49f57ac9518082f226a3a13d1db57b2",
