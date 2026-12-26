@@ -271,12 +271,13 @@ export async function createAgents({ workspace, pluginId = 'agents', credentials
   }
 
   const operations = {
-    state: () => exclusive(async () => {
-      await Promise.all([relay.refresh(), canReconcile() && refreshCloudKeys()]);
+    state: async () => {
+      // A move can hold the write lock while the UI reads its progress. Only reconciliation, which can mutate keys, waits for it.
+      await Promise.all([relay.refresh(), canReconcile() && exclusive(() => refreshCloudKeys())]);
       // A key found deleted in the account must also leave the relay's list, or the gateway could answer its alias with another key.
       await relay.syncKeys();
       return state();
-    }),
+    },
     'storage/select': async ({ id }) => {
       if (!stores.some(store => store.id === id)) throw new Refusal('Unknown key storage', 404);
       if (id === data.storage.selected) return;
