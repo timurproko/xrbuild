@@ -1260,25 +1260,21 @@ When a packager reports its prerequisites as a list of steps, Setup SHALL open a
 - **WHEN** every step of the packager's checklist is ready
 - **THEN** the Build tab shows Build instead of Setup
 
-### Requirement: Publish and Build stay drawn while components are pending
+### Requirement: Locked surfaces while components are pending
 
-While components need a rebuild, Publish and Build SHALL keep their content drawn with the last known values, and earlier builds SHALL stay usable. Only Build, Publish, Activate, the Live version and Unpublish SHALL be disabled until the rebuild, with a tooltip saying so, and a Rebuild toast SHALL offer it. Lower Settings SHALL keep the current Run platform's sections. The toast SHALL hide while rebuild or update is queued or running and return only if rebuild is still needed.
+While components need a rebuild, Publish and Build SHALL show “Locked until rebuild.” and a Rebuild toast in place of their own content. Lower Settings SHALL continue to show sections for the current Run platform. The toast SHALL hide while rebuild or update is queued or running and return only if rebuild is still needed.
 
 #### Scenario: Plugin changed
 - **WHEN** application components need a rebuild and Build is selected
-- **THEN** Build keeps its platforms, package title, version and Builds list, Build is disabled with the tooltip "Build is available after the rebuild.", and a toast offers Rebuild
+- **THEN** Build shows “Locked until rebuild.” and a toast offers Rebuild
 
 #### Scenario: Rebuild already running
-- **WHEN** a rebuild starts while Build waits for it
+- **WHEN** a rebuild starts while Build shows “Locked until rebuild.”
 - **THEN** the toast closes and only returns if the rebuild ends with components still unready
 
 #### Scenario: Locked Build on a Headset choice
-- **WHEN** Build waits for a rebuild with Headset as the Build target while Browser is the Run platform
+- **WHEN** Build is locked with Headset as the Build target while Browser is the Run platform
 - **THEN** Build keeps its choice and the lower Settings card continues to show applicable Browser settings
-
-#### Scenario: Publish while a rebuild is pending
-- **WHEN** application components need a rebuild and Publish is selected
-- **THEN** Publish keeps its publisher, address and Live list, and Publish is disabled with the tooltip "Publish is available after the rebuild."
 
 ### Requirement: Interrupted component rebuild recovers
 
@@ -1785,10 +1781,10 @@ Build SHALL package the version the person set, also when it is lower than an ea
 
 ### Requirement: Rebuild stays in the status bar
 
-While Publish and Build wait for a rebuild, Rebuild SHALL remain needed in the status bar after the rebuild toast is closed, subject to the maintenance priority.
+While Publish and Build are locked until a rebuild, Rebuild SHALL remain needed in the status bar after the rebuild toast is closed, subject to the maintenance priority.
 
 #### Scenario: Closing the Rebuild toast
-- **GIVEN** plugin services changed and Build waits for a rebuild, with no Restart needed
+- **GIVEN** plugin services changed and Build shows Locked until rebuild, with no Restart needed
 - **WHEN** the person closes the Rebuild toast
 - **THEN** the status bar still shows Rebuild, and pressing it starts the rebuild
 
@@ -4448,9 +4444,9 @@ A redraw of the workflow card that does not come from a change of the panel's sa
 - **WHEN** the card is redrawn because the project's saved state changed
 - **THEN** the fields show the saved values
 
-### Requirement: Publish and Build lock while an app runs
+### Requirement: Publish and Build lock while an app runs or a rebuild is pending
 
-The workflow card SHALL show the content of Publish and Build disabled and unreachable while an app runs. A pending component rebuild SHALL NOT replace that content with a notice.
+The workflow card SHALL show the content of Publish and Build disabled and unreachable while an app runs, and SHALL replace it with one notice until a pending component rebuild finishes.
 
 #### Scenario: An app is running
 
@@ -4460,7 +4456,7 @@ The workflow card SHALL show the content of Publish and Build disabled and unrea
 #### Scenario: A rebuild is pending
 
 - **WHEN** components need a rebuild and the Publish or Build tab is shown
-- **THEN** the tab shows its fields as otherwise, and only its actions wait for the rebuild
+- **THEN** the tab shows one locked notice instead of its fields
 
 ### Requirement: Page edges on wide windows
 
@@ -4883,7 +4879,7 @@ A modal dialog and its scrim SHALL always be drawn in front of toasts, whether a
 
 ### Requirement: The Rebuild needed toast follows the status bar's Rebuild
 
-The Rebuild needed toast of a Publish or Build waiting for a rebuild SHALL appear only once the status bar shows Rebuild, never before it. When the bar starts showing Rebuild while the selected app waits for a rebuild, the toast SHALL appear then.
+The Rebuild needed toast of a Publish or Build locked until a rebuild SHALL appear only once the status bar shows Rebuild, never before it. When the bar starts showing Rebuild while the selected app is locked, the toast SHALL appear then.
 
 #### Scenario: Saving a plugin setting that needs a rebuild
 
@@ -4893,7 +4889,7 @@ The Rebuild needed toast of a Publish or Build waiting for a rebuild SHALL appea
 
 #### Scenario: Rebuild hidden by a higher priority
 
-- **GIVEN** Build waits for a rebuild while the status bar shows Restart instead of Rebuild
+- **GIVEN** Build is locked until a rebuild while the status bar shows Restart instead of Rebuild
 - **WHEN** Restart is no longer needed and the bar shows Rebuild
 - **THEN** the Rebuild needed toast appears after the bar shows Rebuild
 
@@ -5507,23 +5503,19 @@ When a published app is not live because the site's `assetlinks.json` differs fr
 
 ### Requirement: Design is a component library
 
-`/design` SHALL be one component library of 80 pages with a sidebar tab per section: Components (Tokens, Actions, Forms, Navigation, Overlays, Feedback, Layout, Data) and Samples (Modals, Settings, Apps, Hands, Shell). Page names SHALL be one or two words, and no file, label or heading SHALL contain the word "React". Rows SHALL be compact, show the name only and start at their group heading's left edge. Every page SHALL be one file registered in one list that the sidebar and the tests read.
+`/design` SHALL be one component library of 80 pages with a sidebar tab per section: Tokens (one group, no heading), Components (Actions, Forms, Navigation, Overlays, Feedback, Layout, Data) and Samples (Modals, Settings, Apps, Hands, Shell). Each page SHALL be named in one or two words, and no file, label or heading SHALL contain the word "React". Rows SHALL be compact and show the name only. Every page SHALL be one file registered in one list that the sidebar and the tests read.
 
 #### Scenario: Names only
 - **WHEN** the sidebar is displayed
-- **THEN** its Components and Samples tabs each list only their own pages under their groups, the tokens first under Components, with names of one or two words and no tag
-
-#### Scenario: Rows line up with their heading
-- **WHEN** a group of pages is displayed
-- **THEN** each row's name starts at the same left edge as the group's heading, with no indentation
+- **THEN** its Tokens, Components and Samples tabs each list only their own pages under their groups, with names of one or two words and no tag
 
 ### Requirement: A library page shows one component and is addressed by its id
 
-Each library page SHALL show its name, a one-line description and where it is used, and SHALL NOT repeat its group above its name. Its variants and its Usage example SHALL be drawn by the component itself. A page SHALL be addressed as `/design?page=<id>` and open on its section's tab, and an old `/design?case=<case>` link SHALL open the nearest page.
+Each library page SHALL show its group, its name, a one-line description, where it is used, one tile with a short label for each variant, and a Usage block with the component's import drawn by the component itself. A page SHALL be addressed as `/design?page=<id>` and open on its section's tab, and an old `/design?case=<case>` link SHALL open the nearest page.
 
 #### Scenario: Open a page
 - **WHEN** the person opens `/design?page=tabs`
-- **THEN** the Tabs page is shown on the Components tab, selected in the sidebar, starting at its name, with a tile for each tab variant
+- **THEN** the Tabs page is shown on the Components tab, selected in the sidebar, with a tile for each tab variant and its Usage block
 
 #### Scenario: Old case link
 - **WHEN** the person opens `/design?case=dialogs&state=progress`
@@ -5531,7 +5523,7 @@ Each library page SHALL show its name, a one-line description and where it is us
 
 ### Requirement: The library search is the Apps search bar
 
-The library sidebar's search SHALL behave as the Apps search: a search button at the end of the tab row opens the field in place of the tabs, the close button or Escape closes it, and Enter opens the first match and closes it. While a query is set, the sidebar SHALL list only the matching pages of every section under their groups, and say so when none match.
+The library sidebar's search SHALL behave as the Apps search: a search button opens the field, the close button or Escape closes it, and Enter opens the first match and closes it. While a query is set, the sidebar SHALL list only the matching pages of every section under their groups, and say so when none match.
 
 #### Scenario: Search and open
 - **WHEN** the person opens the search, types `slider` and presses Enter
@@ -5681,12 +5673,7 @@ An app's AI tab SHALL keep its controls and last known values when the Apps page
 #### Scenario: A provider stops being ready
 
 - **WHEN** the Apps page redraws after the last ready AI provider loses its key
-- **THEN** the AI tab shows the Not configured row in place of its controls
-
-#### Scenario: Plugin services are away
-
-- **WHEN** the Apps page redraws while the panel reloads its plugin services or waits for a rebuild to load them
-- **THEN** the AI tab keeps the controls, values and providers it showed before, and does not show the Not configured row
+- **THEN** the AI tab's note reads "No AI provider is ready; add a key in Settings > Agents." and Allow AI cannot be switched on
 
 #### Scenario: First read
 
@@ -5695,29 +5682,18 @@ An app's AI tab SHALL keep its controls and last known values when the Apps page
 
 ### Requirement: AI tab layout and note
 
-Tokens per call and Calls per minute SHALL share one settings column as compact number fields. While an AI provider is ready the AI tab SHALL show no note under its fields. While none is ready it SHALL show, in place of its controls, one row reading Not configured with a small Configure button that opens the Plugins page with the Agents plugin selected. A problem reading or saving the AI settings SHALL sit under the fields, as wide as them.
+Tokens per call and Calls per minute SHALL share one settings column as compact number fields. The note under the AI fields SHALL be one sentence without a link: the reason no provider is ready, or "Calls use your own key through the provider you chose." when one is. The note and any problem reading or saving the AI settings SHALL sit under the fields, as wide as them.
 
 #### Scenario: A provider is ready
 
 - **WHEN** an app's AI tab is shown and an AI provider is ready
-- **THEN** Tokens per call and Calls per minute sit side by side in one column and no note follows the fields
-
-#### Scenario: No provider is ready
-
-- **WHEN** an app's AI tab is shown and no AI provider is ready
-- **THEN** the tab shows one row reading Not configured with a small Configure button
-- **AND** it shows no Allow AI, Provider, Model, Tokens per call or Calls per minute control, and the app's saved AI settings stay as they are
-
-#### Scenario: Configure
-
-- **WHEN** a person presses Configure on the Not configured row
-- **THEN** the Plugins page opens with the Agents plugin selected
+- **THEN** Tokens per call and Calls per minute sit side by side in one column and the note reads "Calls use your own key through the provider you chose."
 
 #### Scenario: A read is refused
 
 - **WHEN** the panel refuses to read an app's AI settings
 - **THEN** the AI tab keeps its controls, disabled, and shows the panel's reason under them, as wide as the fields
-- **AND** the next read that succeeds removes the reason and enables the controls
+- **AND** the next read that succeeds replaces the reason with the note and enables the controls
 
 ### Requirement: AI settings sit in the Application card
 
@@ -5824,33 +5800,3 @@ The panel SHALL draw its toasts, context menus, preset menu, page Loading card, 
 #### Scenario: Library page for each component
 - **WHEN** the person opens the Toast, Context menu, Preset menu, Loading, Dependencies or Controller map page, or the Error dialog page
 - **THEN** the page draws the component the panel uses, not a copy of its markup
-
-### Requirement: The app card keeps its last known values while plugin services reload
-
-While the panel reloads its plugin services, or a problem leaves them empty, the Apps page SHALL keep each app's last complete packaging and publication facts, including after the page reloads, and SHALL change them only when a complete answer differs. Only Build and Publish SHALL wait, disabled and saying Refreshing, until the services return.
-
-#### Scenario: Plugin services reload
-- **GIVEN** a Station app shows Build with Station, Desktop and Headset, Embedded, its package title and version, and two builds
-- **WHEN** the panel reloads its plugin services and announces the change
-- **THEN** the card keeps the Publish tab, the three platforms, Embedded, the title, version and both builds, and Build is disabled with the tooltip Refreshing until the services return
-
-#### Scenario: Page reopened during a reload
-- **GIVEN** the page has shown the app's card once
-- **WHEN** the page is reopened while the plugin services are still absent
-- **THEN** it shows the same tabs, platforms, title, version and builds as before
-
-### Requirement: A library page holds its blocks in one card of tabs
-
-Under its description a library page SHALL hold its blocks in one card as tabs: Variants, one tile with a short label for each variant; Tokens, the tables of the tokens the page lists; and Usage, the component's import and smallest use. The card SHALL show one block at a time, open on its first tab and leave out a tab the page has no content for.
-
-#### Scenario: Show how to use it
-- **WHEN** the person chooses the Usage tab of a page's card
-- **THEN** the card shows the import, the code and the live example in place of the tiles
-
-#### Scenario: A page of tokens
-- **WHEN** the person opens the Spacing page
-- **THEN** its card has Tokens and Usage tabs, with no Variants tab, and shows the token tables
-
-#### Scenario: A page with variants and tokens
-- **WHEN** the person opens the Typography page
-- **THEN** its card has Variants, Tokens and Usage tabs and shows the variant tiles
