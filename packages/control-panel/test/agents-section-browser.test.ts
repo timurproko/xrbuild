@@ -73,10 +73,18 @@ test('Settings > Agents adds a provider and saves a key only once the provider a
     await submit('sk-good-1234');
     await wait(`!document.querySelector('dialog[open]')`);
     assert.equal(await evaluate(`document.querySelector('tr[data-agents-key="example-ai"]').dataset.keyState`), 'saved');
-    assert.deepEqual(await evaluate(`(() => { const provider = document.querySelector('[data-agents-provider="example-ai"]'); return [!!provider.querySelector('input[role=switch]:checked'), !!provider.querySelector('.state'), provider.querySelector('[data-agents-add-key] button').textContent]; })()`), [true, false, 'Add key']);
+    assert.deepEqual(await evaluate(`(() => { const provider = document.querySelector('[data-agents-provider="example-ai"]'); return [!!provider.querySelector('input[role=switch]:checked'), !!provider.querySelector('.state'), provider.querySelector('[data-agents-add-key] button').textContent]; })()`), [false, false, 'Add key']);
     assert.equal(await evaluate(`document.documentElement.outerHTML.includes('sk-good-1234') || JSON.stringify(localStorage).includes('sk-good') || [...document.querySelectorAll('input')].some(i => i.value.includes('sk-good'))`), false, 'the typed key is not left in the page or storage');
-    assert.deepEqual(await evaluate(`[...document.querySelectorAll('table[aria-label="Saved keys"] thead th')].map(th => th.textContent.trim())`), ['Name', 'Provider', 'Date', 'Tokens', 'Status', 'Actions']);
+    assert.deepEqual(await evaluate(`[...document.querySelectorAll('table[aria-label="Saved keys"] thead th')].map(th => th.textContent.trim())`), ['Name', 'Provider', 'Date', 'Tokens', 'Status', 'Use', 'Actions']);
     assert.match(await evaluate(`document.querySelector('table[aria-label="Saved keys"] tbody').textContent`), /SHOWROOM_AI.*Last tested/);
+    const useKey = `document.querySelector('[aria-label="Use SHOWROOM_AI"]')`;
+    assert.deepEqual(await evaluate(`[${useKey}.checked, ${useKey}.closest('td').nextElementSibling.querySelector('button').getAttribute('aria-label')]`), [true, 'Actions for SHOWROOM_AI']);
+    await evaluate(`${useKey}.click()`);
+    await wait(`document.querySelector('[data-agents-key]').dataset.keyState === 'off'`);
+    assert.deepEqual(await evaluate(`[${useKey}.checked, ${useKey}.closest('td').previousElementSibling.textContent]`), [false, 'Off']);
+    assert.deepEqual(await evaluate(`window.__calls.find(c => c.action === 'key/update').body`), { id: 'example-ai', keyId: 'k00000001', enabled: false });
+    await evaluate(`${useKey}.click()`);
+    await wait(`document.querySelector('[data-agents-key]').dataset.keyState === 'saved'`);
     const action = async (label: string) => {
       await evaluate(`document.querySelector('[aria-label="Actions for SHOWROOM_AI"]').click()`);
       await evaluate(`[...document.querySelectorAll('[role="menuitem"]')].find(item => item.textContent.trim() === ${JSON.stringify(label)}).click()`);
@@ -424,7 +432,7 @@ test('An off provider without keys stays manageable and a saved but unusable key
     await navigate(`${server.url}settings/`, `!!${provider}`);
     assert.deepEqual(await evaluate(`[${provider}.querySelector('[data-agents-add-key] .state').textContent, ${provider}.querySelector('[data-agents-add-key] button').disabled,
       !!${provider}.querySelector('[aria-label="Remove Example AI"]'), !!${provider}.querySelector('[name="agents-field:address"]'), !!${provider}.querySelector('[role=switch]')]`),
-      [sample.badge, sample.disabled, true, true, !sample.__seedProviderOff]);
+      [sample.badge, sample.disabled, true, true, false]);
     assert.deepEqual(await evaluate(`window.__calls.filter(c => c.action === 'provider/update')`), []);
   });
 });
@@ -598,6 +606,24 @@ test('The AI tab chooses Provider default or a named key, and shows a deleted ch
     assert.equal(await evaluate(`${dropdown('ai-key')}.textContent.trim()`), 'Deleted key (not available)');
     assert.match(await evaluate(`document.querySelector('#app-section-ai').textContent`), /This key was deleted\. Choose another key; until then this app’s AI calls are refused\./);
     assert.equal(await evaluate(`window.__calls.some(c => c.action === 'ai/put')`), false, 'showing a deleted choice saves nothing');
+  });
+});
+
+test('The AI key field names the saved switched-off choice without offering it as an option', options, async t => {
+  const server = await fixture(t);
+  for (const allOff of [false, true]) await withBrowser(async ({ navigate, evaluate, send }) => {
+    await send('Page.addScriptToEvaluateOnNewDocument', { source: `window.__aiSettings = { enabled: true, provider: 'example-ai', key: 'off-key' };
+      window.__aiDisabledKeys = [{ provider: 'example-ai', id: 'off-key', name: 'Muted studio' }]; window.__aiNoKey=${allOff};
+      localStorage.setItem('panel.selected','sample');localStorage.setItem('panel.applicationTab','ai');` + STUB });
+    await navigate(server.url, `!!document.querySelector('[name="ai-key"]')`);
+    assert.equal(await evaluate(`${dropdown('ai-key')}.textContent.trim()`), 'Muted studio (off)');
+    assert.match(await evaluate(`document.querySelector('[data-ai-section]').textContent`), /The key chosen for this app is switched off\./);
+    assert.equal(await evaluate(`${dropdown('ai-key')}.disabled`), allOff);
+    if (!allOff) {
+      await evaluate(`${dropdown('ai-key')}.click()`);
+      assert.deepEqual(await evaluate(`[...document.querySelectorAll('[role=option]')].map(button => button.textContent.trim())`), ['Provider default (SHOWROOM_AI)', 'SHOWROOM_AI']);
+    }
+    assert.equal(await evaluate(`window.__calls.some(c => c.action === 'ai/put')`), false);
   });
 });
 

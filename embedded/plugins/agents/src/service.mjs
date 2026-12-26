@@ -13,20 +13,30 @@ export class Refusal extends Error { constructor(message, status = 400) { super(
 
 const EMPTY = () => ({ version: 1, storage: { selected: '', values: {}, cloudflare: {} }, providers: [], usage: {} });
 const MAX_TOKENS = 32768;
-/** Operations that can add or drop a saved key, after which the relay's list of key ids is brought up to date. */
-const KEY_CHANGES = new Set(['key/save', 'key/remove', 'provider/remove', 'storage/select']);
+const KEY_OFF = 'The key chosen for this app is switched off.';
+/** Operations that can change the relay's list of usable key ids. */
+const KEY_CHANGES = new Set(['key/save', 'key/update', 'key/remove', 'provider/remove', 'storage/select']);
 
 /** Reads the single-key state as each provider's `default` key, which is already that key's gateway alias and credential
  * name, so nothing in the account or Credential Manager changes. Earlier months' tokens were all that key's. */
 function migrate(state) {
-  for (const entry of state.providers) {
-    if (Array.isArray(entry.keys)) continue;
-    const { state: saved, ...fields } = entry.key ?? {};
-    entry.keys = saved === 'saved' ? [{ id: 'default', ...fields }] : [];
-    delete entry.key;
-  }
   const secrets = state.storage.cloudflare?.secrets;
   if (secrets) state.storage.cloudflare.secrets = Object.fromEntries(Object.entries(secrets).map(([name, record]) => [name.includes(':') ? name : `${name}:default`, record]));
+  for (const entry of state.providers) {
+    if (!Array.isArray(entry.keys)) {
+      const { state: saved, ...fields } = entry.key ?? {};
+      entry.keys = saved === 'saved' ? [{ id: 'default', ...fields }] : [];
+      delete entry.key;
+    }
+    if (entry.enabled === false) {
+      // Cloud keys left behind while signed out can be reattached when Cloudflare is selected again.
+      const prefix = `${entry.id}:`;
+      const retained = Object.keys(state.storage.cloudflare?.secrets ?? {}).filter(id => id.startsWith(prefix)).map(id => id.slice(prefix.length));
+      if (retained.length) entry.offCloudKeys = [...new Set([...(entry.offCloudKeys ?? []), ...retained])];
+    }
+    for (const key of entry.keys) key.enabled = entry.enabled !== false && key.enabled !== false;
+    delete entry.enabled;
+  }
   for (const bucket of Object.values(state.usage)) bucket.keys ??= Object.fromEntries(Object.entries(bucket.providers ?? {}).map(([provider, total]) => [`${provider}:default`, total]));
   return state;
 }
@@ -37,7 +47,7 @@ export async function createAgents({ workspace, pluginId = 'agents', credentials
   const file = path.join(workspace, 'config', 'plugins', pluginId, 'state.json');
   let data = await load();
   let saving = Promise.resolve(), lock = Promise.resolve(), closed = false, moves = 0;
-  const inflight = new Set();
+  const inflight = new Map();
 
   async function load() {
     try {
@@ -70,7 +80,7 @@ export async function createAgents({ workspace, pluginId = 'agents', credentials
   const thisPc = thisPcStore({ credentials, problem: credentials ? '' : credentialsProblem });
   const cloudflare = credentials ? cloudflareStore({ credentials, fetch: fetchImpl, persist, endpoints, listen, now, timeoutMs, onSignedIn: () => scheduleMove() }) : null;
   const relay = createRelay({ credentials, fetch: fetchImpl, cloudflare, selectedIsCloudflare: () => data.storage.selected === 'cloudflare', data, save, now, link: relayLink,
-    keyIds: () => Object.fromEntries(data.providers.map(entry => [entry.id, savedKeys(entry).map(key => key.id)])) });
+    keyIds: () => Object.fromEntries(data.providers.map(entry => [entry.id, activeKeys(entry).map(key => key.id)])) });
   const cloudStoreOption = cloudflare ?? unavailableCloudflare(credentialsProblem);
   const stores = [thisPc, cloudStoreOption];
   // Reading the saved sign-in starts PowerShell; the plugin must not wait for it to load, so each operation waits instead.
@@ -104,8 +114,9 @@ export async function createAgents({ workspace, pluginId = 'agents', credentials
     return cloud ? { ...key, ...cloud } : null;
   };
   const savedKeys = entry => entry.keys.map(key => viewOf(entry, key)).filter(Boolean);
-  /** With no `keyId`, the provider's default key, which is its first. */
-  const findKey = (entry, keyId) => { const keys = savedKeys(entry); return keyId ? keys.find(key => key.id === keyId) : keys[0]; };
+  const activeKeys = entry => savedKeys(entry).filter(key => key.enabled !== false);
+  /** With no `keyId`, the provider's default key is the first enabled one. */
+  const findKey = (entry, keyId) => keyId ? savedKeys(entry).find(key => key.id === keyId) : activeKeys(entry)[0];
   const dropKey = (entry, keyId) => { entry.keys = entry.keys.filter(key => key.id !== keyId); if (!entry.keys.length) entry.models = []; };
   const keyNames = () => data.providers.flatMap(entry => savedKeys(entry).map(key => key.name)).filter(Boolean);
   /** An app keeps a key's id as its choice, so an id is never given to a second key of the provider. */
@@ -119,11 +130,11 @@ export async function createAgents({ workspace, pluginId = 'agents', credentials
     ? cloudflare.keysOf(entry.id).find(keyId => !entry.keys.some(key => key.id === keyId) && cloudflare.reusable(entry.id, keyId, name)) : undefined;
   function providerState(entry) {
     const adapter = adapterOf(entry.id), view = storeFor().describe(), keys = savedKeys(entry);
-    return { id: entry.id, label: adapter.label, enabled: entry.enabled,
-      keys: keys.map(key => ({ id: key.id, name: key.name ?? '', ...(key.createdAt ? { createdAt: key.createdAt } : {}), ...(adapter.keyPrefix ? { hint: `${adapter.keyPrefix}…` } : {}),
+    return { id: entry.id, label: adapter.label,
+      keys: keys.map(key => ({ id: key.id, name: key.name ?? '', enabled: key.enabled !== false, ...(key.createdAt ? { createdAt: key.createdAt } : {}), ...(adapter.keyPrefix ? { hint: `${adapter.keyPrefix}…` } : {}),
         ...(key.testedAt ? { testedAt: key.testedAt } : {}), ...(key.problem ? { problem: key.problem } : {}), tokensMonth: keyTokens(entry.id, key.id) })),
       tokensMonth: tokens(entry.id), models: entry.models, defaultModel: entry.defaultModel, imageModel: entry.imageModel || adapter.defaultImageModel, canImage: adapter.canImage,
-      imageModels: adapter.imageModels(entry.models), ready: entry.enabled && keys.length > 0 && view.state === 'ready' && !data.storage.moveFromThisPc };
+      imageModels: adapter.imageModels(entry.models), ready: keys.some(key => key.enabled !== false) && view.state === 'ready' && !data.storage.moveFromThisPc };
   }
   const state = () => ({ version: 1, storage: storageState(), catalog: providerCatalog(), providers: data.providers.map(providerState), relay: relay.describe() });
 
@@ -208,7 +219,10 @@ export async function createAgents({ workspace, pluginId = 'agents', credentials
         for (const keyId of cloudflare.keysOf(entry.id)) {
           if (remove) await cloudflare.removeKey(entry.id, keyId).catch(error => { if (error instanceof CallError) throw new Refusal(error.message, error.status === 409 ? 409 : 503); throw error; });
           const onThisPc = await thisPc.route(adapterOf(entry.id), entry.id, keyId).catch(() => null);
-          if (!onThisPc) dropKey(entry, keyId);
+          if (!onThisPc) {
+            if (!remove && entry.keys.some(key => key.id === keyId && key.enabled === false)) entry.offCloudKeys = [...new Set([...(entry.offCloudKeys ?? []), keyId])];
+            dropKey(entry, keyId);
+          }
         }
       }
     } finally { await save(); }
@@ -248,13 +262,12 @@ export async function createAgents({ workspace, pluginId = 'agents', credentials
   }
 
   const operations = {
-    state: async () => {
-      await booted;
-      await Promise.all([relay.refresh(), canReconcile() && exclusive(() => refreshCloudKeys())]);
+    state: () => exclusive(async () => {
+      await Promise.all([relay.refresh(), canReconcile() && refreshCloudKeys()]);
       // A key found deleted in the account must also leave the relay's list, or the gateway could answer its alias with another key.
       await relay.syncKeys();
       return state();
-    },
+    }),
     'storage/select': async ({ id }) => {
       if (!stores.some(store => store.id === id)) throw new Refusal('Unknown key storage', 404);
       if (id === data.storage.selected) return;
@@ -269,7 +282,10 @@ export async function createAgents({ workspace, pluginId = 'agents', credentials
       data.storage.moveFromThisPc = id === 'cloudflare' && data.providers.some(entry => entry.keys.length > 0);
       // Keys left in the account while signed out are usable again once the person signs in.
       if (id === 'cloudflare' && cloudflare) for (const entry of data.providers) {
-        for (const keyId of cloudflare.keysOf(entry.id)) if (cloudflare.holdsConfig(entry.id, keyId) && !entry.keys.some(key => key.id === keyId)) entry.keys.push({ id: keyId });
+        for (const keyId of cloudflare.keysOf(entry.id)) if (cloudflare.holdsConfig(entry.id, keyId) && !entry.keys.some(key => key.id === keyId)) {
+          entry.keys.push({ id: keyId, enabled: !entry.offCloudKeys?.includes(keyId) });
+        }
+        delete entry.offCloudKeys;
       }
       if (data.storage.moveFromThisPc) data.storage.notice = 'Keys on this PC move to Cloudflare once you sign in.';
       await save();
@@ -305,7 +321,7 @@ export async function createAgents({ workspace, pluginId = 'agents', credentials
       if (!data.storage.selected) throw new Refusal('Add a key storage first.', 409);
       const adapter = adapterOf(id);
       if (entryOf(id)) throw new Refusal(`${adapter.label} is already added.`, 409);
-      data.providers.push({ id, enabled: true, defaultModel: '', imageModel: '', models: [], values: {}, keys: [] });
+      data.providers.push({ id, defaultModel: '', imageModel: '', models: [], values: {}, keys: [] });
       await save();
     },
     'provider/remove': async ({ id }) => {
@@ -313,9 +329,8 @@ export async function createAgents({ workspace, pluginId = 'agents', credentials
       for (const keyId of keyIdsOf(entry)) await forget(entry, keyId);
       data.providers = data.providers.filter(item => item !== entry); await save();
     },
-    'provider/update': async ({ id, enabled, defaultModel, imageModel }) => {
+    'provider/update': async ({ id, defaultModel, imageModel }) => {
       const entry = entryOf(id); if (!entry) throw new Refusal('That provider is not added.', 404);
-      if (enabled !== undefined) { if (typeof enabled !== 'boolean') throw new Refusal('enabled must be true or false.'); entry.enabled = enabled; }
       for (const [name, value] of [['defaultModel', defaultModel], ['imageModel', imageModel]]) {
         if (value === undefined) continue;
         if (typeof value !== 'string' || value.length > 200) throw new Refusal(`${name} must be a model id.`);
@@ -328,7 +343,9 @@ export async function createAgents({ workspace, pluginId = 'agents', credentials
       if (key !== undefined && (typeof key !== 'string' || !key.trim())) throw new Refusal('Enter a key.');
       if (keyId !== undefined && typeof keyId !== 'string') throw new Refusal('keyId must be a key id.');
       if (key !== undefined) return { result: await testDirect(entry, key.trim()) };
-      const target = findKey(entry, keyId), result = await testSaved(entry, target);
+      const target = findKey(entry, keyId);
+      if (target?.enabled === false) return { result: { ok: false, status: 409, problem: KEY_OFF } };
+      const result = await testSaved(entry, target);
       // A failed test through Cloudflare may have found the key deleted there, which leaves nothing to record it on.
       const stored = target && entry.keys.find(item => item.id === target.id);
       if (!stored || !viewOf(entry, stored)) return { result };
@@ -355,11 +372,23 @@ export async function createAgents({ workspace, pluginId = 'agents', credentials
       const store = storeFor(), savedId = replacing?.id ?? reusableRecord(entry, keyName) ?? newKeyId(entry);
       await store.saveKey(id, savedId, secret, entry, adapter, keyName);
       const testedAt = new Date(now()).toISOString();
-      const saved = { id: savedId, testedAt, ...(keyName ? { name: keyName } : {}), ...(store === thisPc ? { createdAt: replacing?.createdAt ?? testedAt } : {}) };
+      const saved = { id: savedId, enabled: replacing?.enabled !== false, testedAt, ...(keyName ? { name: keyName } : {}), ...(store === thisPc ? { createdAt: replacing?.createdAt ?? testedAt } : {}) };
       entry.keys = replacing ? entry.keys.map(item => item.id === savedId ? saved : item) : [...entry.keys, saved];
       acceptModels(entry, result.models);
       await save();
       return { result };
+    },
+    'key/update': async ({ id, keyId, enabled }) => {
+      if (typeof enabled !== 'boolean') throw new Refusal('enabled must be true or false.');
+      const key = entryOf(id)?.keys.find(key => key.id === keyId);
+      if (!key) throw new Refusal('That key is not saved.', 404);
+      if (key.enabled === enabled) return;
+      const before = key.enabled;
+      key.enabled = enabled;
+      if (!enabled) for (const [controller, scope] of inflight) {
+        if (scope.provider === id && scope.keyId === keyId) controller.abort(new CallError(KEY_OFF, 409));
+      }
+      try { await save(); } catch (error) { key.enabled = before; throw error; }
     },
     'key/remove': async ({ id, keyId }) => {
       const entry = entryOf(id); if (!entry) throw new Refusal('That provider is not added.', 404);
@@ -377,9 +406,11 @@ export async function createAgents({ workspace, pluginId = 'agents', credentials
     if (get !== (method === 'GET')) throw new Refusal('Method not allowed', 405);
     const input = body && typeof body === 'object' && !Array.isArray(body) ? body : {};
     if (get) return operations.state();
-    const out = await exclusive(() => operations[action](input));
-    if (KEY_CHANGES.has(action)) await relay.syncKeys();
-    return { ...state(), ...(out?.result ? { result: out.result } : {}) };
+    return exclusive(async () => {
+      const out = await operations[action](input);
+      if (KEY_CHANGES.has(action)) await relay.syncKeys();
+      return { ...state(), ...(out?.result ? { result: out.result } : {}) };
+    });
   }
 
   // ---- in-process calls ----
@@ -399,27 +430,34 @@ export async function createAgents({ workspace, pluginId = 'agents', credentials
     if (!entry || !providerAdapters.has(call.provider)) throw new CallError('That provider is not added.', 404);
     if (typeof call.usageApp !== 'string' || !call.usageApp) throw new CallError('A call needs a usage name.', 400);
     const adapter = adapterOf(call.provider), store = storeFor();
-    if (!entry.enabled) throw new CallError(`${adapter.label} is switched off.`, 409);
     if (call.key !== undefined && typeof call.key !== 'string') throw new CallError('key must be a saved key\'s id.', 400);
     // A key the caller chose is used or the call is refused: spending another key would bill the wrong account or budget.
+    if (call.key && entry.keys.some(key => key.id === call.key && key.enabled === false)) throw new CallError(KEY_OFF, 409);
     const key = findKey(entry, call.key);
     if (call.key && !key) throw new CallError(`The chosen ${adapter.label} key is no longer saved.`, 409);
     if (!key || store.describe().state !== 'ready') throw new CallError(`${adapter.label} has no usable key.`, 409);
-    const route = await store.route(adapter, entry.id, key.id);
-    if (!route) throw new CallError(`${adapter.label} has no usable key.`, 409);
     const controller = new AbortController(), stop = () => controller.abort(), done = () => { inflight.delete(controller); signal.removeEventListener('abort', stop); };
-    inflight.add(controller); signal.addEventListener('abort', stop, { once: true });
-    if (signal.aborted) controller.abort();
-    return { entry, key, adapter, store, route, controller, done };
+    inflight.set(controller, { provider: entry.id, keyId: key.id }); signal.addEventListener('abort', stop, { once: true });
+    if (signal.aborted) stop();
+    try {
+      controller.signal.throwIfAborted();
+      const route = await store.route(adapter, entry.id, key.id);
+      controller.signal.throwIfAborted();
+      if (!route) throw new CallError(`${adapter.label} has no usable key.`, 409);
+      return { entry, key, adapter, store, route, controller, done };
+    } catch (error) { done(); throw error; }
   }
   const checkTokens = maxTokens => { if (!Number.isInteger(maxTokens) || maxTokens < 1 || maxTokens > MAX_TOKENS) throw new CallError('maxTokens is out of range.', 400); };
 
   const agents = {
     version: 1,
     async availability() {
-      const providers = data.providers.map(providerState).filter(entry => entry.ready)
-        .map(({ id, label, keys, models, defaultModel, imageModel, canImage }) => ({ id, label, models, defaultModel, imageModel, canImage, keys: keys.map(key => ({ id: key.id, name: key.name || `${label} key` })) }));
-      return providers.length ? { available: true, providers } : { available: false, reason: 'No AI provider is ready; add a key in Plugins > AI.', providers };
+      const names = data.providers.map(providerState);
+      const providers = names.filter(entry => entry.ready)
+        .map(({ id, label, keys, models, defaultModel, imageModel, canImage }) => ({ id, label, models, defaultModel, imageModel, canImage, keys: keys.filter(key => key.enabled).map(key => ({ id: key.id, name: key.name || `${label} key` })) }));
+      const disabledKeys = names.flatMap(({ id, label, keys }) => keys.filter(key => !key.enabled).map(key => ({ provider: id, id: key.id, name: key.name || `${label} key` })));
+      const available = providers.length > 0;
+      return { available, providers, ...(disabledKeys.length ? { disabledKeys } : {}), ...(!available ? { reason: 'No AI provider is ready; add a key in Plugins > AI.' } : {}) };
     },
     async chat(call, { signal, onText }) {
       checkTokens(call.maxTokens);
@@ -428,10 +466,13 @@ export async function createAgents({ workspace, pluginId = 'agents', credentials
       try {
         const model = call.model || run.entry.defaultModel;
         if (!model) throw new CallError('Choose a model for this provider in Plugins > AI.', 409);
-        const result = await run.adapter.chat(run.route, run.entry.values, { ...call, model }, { fetch: fetchImpl, signal: run.controller.signal, onText });
+        const result = await run.adapter.chat(run.route, run.entry.values, { ...call, model }, { fetch: fetchImpl, signal: run.controller.signal,
+          onText: onText ? text => { if (!run.controller.signal.aborted) onText(text); } : undefined });
         await recordUsage(call, run.entry.id, run.key.id, result.usage);
+        run.controller.signal.throwIfAborted();
         return result;
       } catch (error) {
+        if (run.controller.signal.aborted) throw run.controller.signal.reason;
         await checkFailedCloudCall(run.store, run.entry, error);
         throw error;
       } finally { run.done(); }
@@ -444,8 +485,10 @@ export async function createAgents({ workspace, pluginId = 'agents', credentials
         const model = call.model || run.entry.imageModel || run.adapter.defaultImageModel;
         const result = await run.adapter.image(run.route, run.entry.values, { ...call, model }, { fetch: fetchImpl, signal: run.controller.signal });
         await recordUsage(call, run.entry.id, run.key.id, result.usage);
+        run.controller.signal.throwIfAborted();
         return result;
       } catch (error) {
+        if (run.controller.signal.aborted) throw run.controller.signal.reason;
         await checkFailedCloudCall(run.store, run.entry, error);
         throw error;
       } finally { run.done(); }
@@ -455,6 +498,6 @@ export async function createAgents({ workspace, pluginId = 'agents', credentials
   return {
     request, agents: { ...agents, relay: { address: relay.address, syncApp: (appId, config) => relay.syncApp(appId, config) } },
     busy: () => inflight.size > 0,
-    async close() { closed = true; thisPc.forget(); for (const controller of inflight) controller.abort(); await saving.catch(() => {}); },
+    async close() { closed = true; thisPc.forget(); for (const controller of inflight.keys()) controller.abort(); await saving.catch(() => {}); },
   };
 }

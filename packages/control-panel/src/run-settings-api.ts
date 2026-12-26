@@ -179,7 +179,7 @@ export class RunSettings {
     if (services.servicesAbsent) return { ...view, providers: [], available: false, reason: 'The AI plugin is off or unavailable.', ...services };
     const offered = await this.aiAvailability();
     if (!offered) return { ...view, providers: [], available: false, reason: 'The AI plugin is off or unavailable.', ...this.pluginServicesAvailability() };
-    return { ...view, providers: offered.providers, available: offered.available, ...(offered.reason ? { reason: offered.reason } : {}) };
+    return { ...view, providers: offered.providers, available: offered.available, ...(offered.disabledKeys?.length ? { disabledKeys: offered.disabledKeys } : {}), ...(offered.reason ? { reason: offered.reason } : {}) };
   }
   async saveAi(p: Project, body: unknown) {
     const { settings, revision } = fields(body, ['settings', 'revision']);

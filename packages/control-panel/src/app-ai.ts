@@ -2,6 +2,7 @@
 // provider, key, model, limits) decide every call; the plugin never learns which app asked beyond the id it counts tokens for.
 // Prompts and answers pass through memory only: nothing here writes, logs or keeps them.
 import type { IncomingMessage, ServerResponse } from 'node:http';
+import { AI_KEY_OFF } from '../ui/shared/ai-notices.ts';
 import { AgentsCallError, type AgentsServiceV1, type AiAvailability, type AiContentPart, type AiMessage, type AppAiAvailable, type AppAiSettings } from './agents-contract.ts';
 import type { AppAiConfig } from '@app/runtime';
 import { HttpError, readBody } from './http.ts';
@@ -58,6 +59,7 @@ export class AppAi {
     if (!service) return { reason: 'The AI plugin is off or unavailable.' };
     const availability = await service.availability();
     if (!settings.provider) return { reason: 'Choose a provider in this app\'s AI settings' };
+    if (settings.key && availability.disabledKeys?.some(key => key.provider === settings.provider && key.id === settings.key)) return { reason: AI_KEY_OFF };
     const provider = availability.providers.find(item => item.id === settings.provider);
     if (!provider) return { reason: availability.reason ?? 'The chosen provider has no working key' };
     // A chosen key that is gone is refused here, before any call: the provider's other keys may belong to other apps.
@@ -77,7 +79,7 @@ export class AppAi {
    */
   async relayStamp(projectId: string, platform: AppAiConfig['platform']): Promise<{ config: AppAiConfig | null; note: string }> {
     const found = await this.resolve(projectId);
-    if ('reason' in found) return { config: null, note: found.reason === OFF ? '' : `No AI in this package: ${found.reason}.` };
+    if ('reason' in found) return { config: null, note: found.reason === OFF ? '' : `No AI in this package: ${found.reason.replace(/\.$/, '')}.` };
     const address = found.service.relay?.address();
     if (!found.service.relay || !address) return { config: null, note: 'AI is on for this app, but the relay is not set up (Plugins > AI), so this package has no AI.' };
     const app = projectId.toLowerCase().replace(/[^a-z0-9-]+/g, '-').replace(/^-+/, '').slice(0, 63) || 'app';

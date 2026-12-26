@@ -53,6 +53,24 @@ async function fixture(t: import('node:test').TestContext) {
   return { f, panel, log, route, post, save, setAgents: (next: AgentsServiceV1 | null) => { agents = next; } };
 }
 
+test('an explicitly selected off key is refused before a request or package stamp, even if other keys are ready', async t => {
+  const { f, panel, log, post, save, setAgents } = await fixture(t);
+  const stub = service(log), availability = await stub.availability();
+  setAgents({ ...stub, availability: async () => ({ ...availability, providers: availability.providers.map(provider => ({ ...provider, keys: provider.keys.filter(key => key.id !== SHOWROOM_KEY) })),
+    disabledKeys: [{ provider: 'alpha', id: SHOWROOM_KEY, name: 'SHOWROOM_AI' }] }) });
+  assert.equal((await save({ ...ON, key: SHOWROOM_KEY })).status, 200);
+  const view = (await f.request('GET', '/api/projects/launcher/ai')).json;
+  assert.equal(view.disabledKeys[0].id, SHOWROOM_KEY);
+  const refused = await post({ op: 'chat', messages: [{ role: 'user', content: 'hello' }] });
+  assert.equal(refused.status, 409);
+  assert.equal((await refused.json()).error, 'The key chosen for this app is switched off.');
+  assert.equal(log.chats.length, 0);
+  const stamp = await panel.appAi.relayStamp('launcher', 'page');
+  assert.equal(stamp.config, null);
+  assert.match(stamp.note, /The key chosen for this app is switched off\.?/);
+  assert.equal((await f.request('GET', '/api/projects/launcher/ai')).json.settings.key, SHOWROOM_KEY);
+});
+
 test('AI is off by default and the project route offers what the plugin lists', async t => {
   const { f, post } = await fixture(t);
   const view = (await f.request('GET', '/api/projects/launcher/ai')).json;

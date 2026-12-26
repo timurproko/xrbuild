@@ -85,8 +85,9 @@ function ProviderSection({ provider, catalog, state, busy, run, askKey }: {
   provider: ProviderState; catalog: ProviderCatalogEntry | undefined; state: AgentsState; busy: string | null; run: Run; askKey(): void;
 }) {
   const saved = provider.keys.length > 0, storageReady = state.storage.state === 'ready';
+  const enabledKeys = provider.keys.filter(key => key.enabled !== false);
   const warning = !saved ? 'Not configured' : !storageReady ? (state.storage.state === 'unavailable' ? 'Storage unavailable' : 'Storage not signed in')
-    : provider.keys.every(key => !!key.problem) ? 'Key test failed' : provider.enabled && !provider.ready ? 'Keys not ready' : null;
+    : !enabledKeys.length ? 'All keys off' : enabledKeys.every(key => !!key.problem) ? 'Key test failed' : !provider.ready ? 'Keys not ready' : null;
   const imageChoices = provider.imageModels ?? [];
   const update = (patch: Record<string, unknown>) => run('provider/update', { id: provider.id, ...patch }, `update:${provider.id}`);
   const modelHost = useRef<HTMLDivElement>(null);
@@ -117,7 +118,6 @@ function ProviderSection({ provider, catalog, state, busy, run, askKey }: {
     : { kind: 'text', label: 'Image model', name: 'imageModel', value: provider.imageModel, disabled: !!busy, hint: 'Leave empty for the provider default.' };
   return (
     <Section title={provider.label} divided data-agents-provider={provider.id} aside={<>
-      {saved ? <Switch bare aria-label={`Use ${provider.label}`} checked={provider.enabled} disabled={!!busy} onChange={event => void update({ enabled: event.target.checked })} /> : null}
       <IconButton icon="trash" label={`Remove ${provider.label}`} disabled={!!busy} onClick={() => void remove()} />
     </>}>
       <div ref={modelHost} className="settings-card-fields">
@@ -135,34 +135,36 @@ function ProviderSection({ provider, catalog, state, busy, run, askKey }: {
 
 const keyName = (provider: ProviderState, key: ProviderKey) => key.name || `${provider.label} key`;
 
-const keyColumns = ['Name', 'Provider', { label: 'Date', title: 'Date created' }, { label: 'Tokens', title: 'Tokens this month', numeric: true }, 'Status'];
+const keyColumns = ['Name', 'Provider', { label: 'Date', title: 'Date created' }, { label: 'Tokens', title: 'Tokens this month', numeric: true }, 'Status', 'Use'];
 const deviceColumns = ['Device', 'Type', { label: 'Tokens', title: 'Tokens this month', numeric: true }, 'Status'];
 
 function SavedKeys({ providers, storageReady, busy, run, replace }: {
   providers: ProviderState[]; storageReady: boolean; busy: string | null; run: Run; replace(id: string, keyId: string): void;
 }) {
-  const rows = providers.flatMap(provider => provider.keys.map((key, index) => ({ provider, key, index })));
+  const rows = providers.flatMap(provider => provider.keys.map(key => ({ provider, key, defaultKey: provider.keys.find(entry => entry.enabled !== false) === key })));
   if (!rows.length) return null;
-  async function remove(provider: ProviderState, key: ProviderKey, index: number) {
-    // Apps on Provider default follow the provider's first key, so deleting it moves them to the next one.
-    const next = index === 0 ? provider.keys[1] : undefined;
+  async function remove(provider: ProviderState, key: ProviderKey, defaultKey: boolean) {
+    // Only the first enabled key can be the default; deleting it advances to the next enabled key.
+    const next = defaultKey ? provider.keys.find(entry => entry.id !== key.id && entry.enabled !== false) : undefined;
     const message = next ? `Apps that chose this key will fail, and apps on Provider default move to “${keyName(provider, next)}”. This can’t be undone.`
       : 'AI requests using this key will fail. This can’t be undone.';
     const confirmed = await confirmPanelAction(document, { title: `Delete “${keyName(provider, key)}”`, message, ok: 'Delete', danger: true });
     if (confirmed) await run('key/remove', { id: provider.id, keyId: key.id }, `remove-key:${provider.id}:${key.id}`);
   }
-  return <DataTable label="Saved keys" columns={keyColumns} count={rows.length} actions>{rows.map(({ provider, key, index }) => {
-    const { id } = provider, tested = testedAt(key.testedAt), name = keyName(provider, key);
+  return <DataTable label="Saved keys" columns={keyColumns} count={rows.length} actions>{rows.map(({ provider, key, defaultKey }) => {
+    const { id } = provider, tested = testedAt(key.testedAt), name = keyName(provider, key), enabled = key.enabled !== false;
     const created = key.createdAt && new Date(key.createdAt);
-    const notes = [index === 0 && provider.keys.length > 1 ? 'Provider default' : '', tested ? `Last tested ${tested}` : ''].filter(Boolean).join(' · ');
-    return <tr key={`${id}:${key.id}`} data-agents-key={id} data-agents-key-id={key.id} data-key-state="saved">
+    const notes = [defaultKey && provider.keys.length > 1 ? 'Provider default' : '', tested ? `Last tested ${tested}` : ''].filter(Boolean).join(' · ');
+    return <tr key={`${id}:${key.id}`} data-agents-key={id} data-agents-key-id={key.id} data-key-state={enabled ? 'saved' : 'off'}>
       <th scope="row">{name}{notes ? <Help>{notes}</Help> : null}</th>
       <td>{provider.label}</td><td>{created && Number.isFinite(+created) ? created.toLocaleDateString([], { dateStyle: 'medium' }) : '—'}</td>
-      <td data-numeric="">{key.tokensMonth.toLocaleString()}</td><td>{busy === `test:${id}:${key.id}` ? 'Testing…' : key.problem ? <span title={key.problem}>Test failed</span> : 'Saved'}</td>
+      <td data-numeric="">{key.tokensMonth.toLocaleString()}</td><td>{!enabled ? 'Off' : busy === `test:${id}:${key.id}` ? 'Testing…' : key.problem ? <span title={key.problem}>Test failed</span> : 'Saved'}</td>
+      <td><Switch bare aria-label={`Use ${name}`} checked={enabled} disabled={!!busy}
+        onChange={event => { void run('key/update', { id, keyId: key.id, enabled: event.currentTarget.checked }, `use:${id}:${key.id}`); }} /></td>
       <td><Popover icon="more" label={`Actions for ${name}`}>{close => <>
-        <MenuItem disabled={!!busy || !storageReady} onClick={() => { close(true); void run('key/test', { id, keyId: key.id }, `test:${id}:${key.id}`); }}>Test</MenuItem>
+        <MenuItem disabled={!enabled || !!busy || !storageReady} onClick={() => { close(true); void run('key/test', { id, keyId: key.id }, `test:${id}:${key.id}`); }}>Test</MenuItem>
         <MenuItem disabled={!!busy || !storageReady} onClick={() => { close(true); replace(id, key.id); }}>Replace</MenuItem>
-        <MenuItem disabled={!!busy || !storageReady} tone="danger" onClick={() => { close(true); void remove(provider, key, index); }}>Delete</MenuItem>
+        <MenuItem disabled={!!busy || !storageReady} tone="danger" onClick={() => { close(true); void remove(provider, key, defaultKey); }}>Delete</MenuItem>
       </>}</Popover></td>
     </tr>;
   })}</DataTable>;

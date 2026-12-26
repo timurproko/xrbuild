@@ -120,11 +120,95 @@ test('availability lists only providers that are on and have a key; a call witho
   await assert.rejects(agents.agents.chat({ provider: 'openai', maxTokens: 10, usageApp: 'a', messages: [{ role: 'user', content: 'x' }] }, { signal: new AbortController().signal }), /no usable key/);
   // The control panel recognises the plugin's refusals by this name and an integer status (see its app AI route).
   await assert.rejects(agents.agents.chat({ provider: 'openai', maxTokens: 10, usageApp: 'a', messages: [{ role: 'user', content: 'x' }] }, { signal: new AbortController().signal }), error => error.name === 'CallError' && Number.isInteger(error.status));
-  await call('key/save', { id: 'openai', key: GOOD_KEY });
+  const saved = await call('key/save', { id: 'openai', key: GOOD_KEY });
   const open = await agents.agents.availability();
   assert.deepEqual(open.providers.map(entry => [entry.id, entry.canImage]), [['openai', true]]);
-  await call('provider/update', { id: 'openai', enabled: false });
+  await call('key/update', { id: 'openai', keyId: provider(saved).keys[0].id, enabled: false });
   assert.equal((await agents.agents.availability()).available, false);
+});
+
+test('switches persist per key, change the default and refuse a specifically chosen off key', async t => {
+  const { call, agents, server, stateFile, credentials, workspace } = await setup(t);
+  await call('key/save', { id: 'openai', name: 'First', key: GOOD_KEY });
+  const saved = await call('key/save', { id: 'openai', name: 'Second', key: OTHER_KEY });
+  const [first, second] = provider(saved).keys.map(key => key.id);
+  const flip = (keyId, enabled) => call('key/update', { id: 'openai', keyId, enabled });
+  const chat = key => agents.agents.chat({ provider: 'openai', key, model: 'gpt-4o-mini', maxTokens: 10, usageApp: 'a', messages: [{ role: 'user', content: 'Hi' }] }, { signal: new AbortController().signal });
+  const changed = await flip(first, false);
+  assert.deepEqual(provider(changed).keys.map(({ enabled }) => enabled), [false, true]);
+  assert.equal(onThisPc(credentials).length, 2, 'switching off does not delete a credential');
+  const shown = await agents.agents.availability();
+  assert.deepEqual(shown.providers[0].keys.map(({ id }) => id), [second]);
+  assert.deepEqual(shown.disabledKeys, [{ provider: 'openai', id: first, name: 'First' }]);
+  await assert.rejects(chat(first), /^CallError: The key chosen for this app is switched off\.$/);
+  assert.equal((await call('key/test', { id: 'openai', keyId: first })).result.status, 409);
+  await chat();
+  assert.ok(server.requests.findLast(request => request.path.endsWith('/chat/completions')).bearer === OTHER_KEY, 'the default uses only the first enabled key');
+  await flip(second, false);
+  assert.equal((await agents.agents.availability()).available, false);
+  await assert.rejects(chat(), /no usable key/);
+  assert.deepEqual(JSON.parse(await fs.readFile(stateFile, 'utf8')).providers[0].keys.map(key => key.enabled), [false, false]);
+  const reopened = await createAgents({ workspace, credentials });
+  try { assert.equal((await reopened.agents.availability()).available, false); } finally { await reopened.close(); }
+  await flip(first, true);
+  assert.deepEqual((await agents.agents.availability()).providers[0].keys.map(({ id }) => id), [first]);
+});
+
+test('an old off provider migrates all saved keys off, with credential names, display names and ids intact', async t => {
+  const { call, server, stateFile, workspace, credentials } = await setup(t);
+  await call('key/save', { id: 'openai', name: 'First', key: GOOD_KEY });
+  await call('key/save', { id: 'openai', name: 'Second', key: OTHER_KEY });
+  const state = JSON.parse(await fs.readFile(stateFile, 'utf8')), entry = state.providers[0];
+  const names = entry.keys.map(key => [key.id, key.name]);
+  entry.enabled = false; for (const key of entry.keys) delete key.enabled;
+  await fs.writeFile(stateFile, JSON.stringify(state));
+  const reopened = await createAgents({ workspace, credentials, fetch: rewrite(server) });
+  try {
+    const shown = provider(await reopened.request('state', 'GET'));
+    assert.deepEqual(shown.keys.map(key => [key.id, key.name]), names);
+    assert.deepEqual(shown.keys.map(key => key.enabled), [false, false]);
+    assert.equal((await reopened.agents.availability()).available, false);
+    await reopened.request('key/update', 'POST', { id: 'openai', keyId: shown.keys[0].id, enabled: true });
+    const migrated = JSON.parse(await fs.readFile(stateFile, 'utf8')).providers[0];
+    assert.equal(Object.hasOwn(migrated, 'enabled'), false);
+    assert.deepEqual(migrated.keys.map(key => key.enabled), [true, false]);
+    assert.equal(onThisPc(credentials).length, 2);
+  } finally { await reopened.close(); }
+});
+
+test('disabling a key aborts its in-flight call and updates the relay list, retrying a refused sync', async t => {
+  const workspace = await tempFolder(t, 'agents-key-disable');
+  const upstream = await openAiServer((request, res) => request.path.endsWith('/chat/completions') ? (res.writeHead(200, { 'content-type': 'text/event-stream' }), res.write('data: {"choices":[{"delta":{"content":"a"}}]}\n\n'), true) : false);
+  let keys = {}, failSync = false;
+  const relayLink = { address: 'http://relay.test', adminToken: 'fixture' }, providerFetch = rewrite(upstream);
+  const agents = await createAgents({ workspace, credentials: fakeCredentials(), relayLink, fetch: (url, init) => {
+    if (!String(url).startsWith(relayLink.address)) return providerFetch(url, init);
+    if (init.method === 'PUT') {
+      if (failSync) return Response.json({ error: 'Offline in fixture' }, { status: 503 });
+      keys = JSON.parse(init.body).providers;
+    }
+    return Response.json({ version: 2, keys, settings: { newDevices: 'wait' }, devices: [] });
+  } });
+  t.after(async () => { await agents.close(); await upstream.close(); });
+  const call = (action, body) => agents.request(action, 'POST', body);
+  await agents.request('state', 'GET');
+  await call('storage/select', { id: 'this-pc' }); await call('provider/add', { id: 'openai' });
+  await call('key/save', { id: 'openai', name: 'First', key: GOOD_KEY });
+  const [first, second] = provider(await call('key/save', { id: 'openai', name: 'Second', key: OTHER_KEY })).keys.map(key => key.id);
+  assert.deepEqual(keys.openai, [first, second]);
+  const started = Promise.withResolvers();
+  const pending = agents.agents.chat({ provider: 'openai', key: first, model: 'gpt-4o-mini', maxTokens: 10, usageApp: 'local', messages: [{ role: 'user', content: 'x' }] }, { signal: new AbortController().signal, onText: started.resolve });
+  const refused = assert.rejects(pending, /The key chosen for this app is switched off\./);
+  await started.promise;
+  failSync = true;
+  const switched = await call('key/update', { id: 'openai', keyId: first, enabled: false });
+  await refused;
+  assert.equal(agents.busy(), false);
+  assert.match(switched.relay.problem, /could not be told which keys are saved/);
+  assert.deepEqual(keys.openai, [first, second]);
+  failSync = false;
+  assert.equal((await agents.request('state', 'GET')).relay.problem, undefined);
+  assert.deepEqual(keys.openai, [second]);
 });
 
 test('a call without a chosen model asks for one instead of guessing', async t => {
@@ -299,7 +383,7 @@ test('settings saved by the single-key version read as the provider\'s default k
   t.after(() => agents.close());
 
   const shown = await agents.request('state', 'GET');
-  assert.deepEqual(provider(shown).keys, [{ id: 'default', name: 'SHOWROOM_AI', createdAt: '2026-12-01T09:00:00.000Z', hint: 'sk-…', testedAt: '2026-12-01T09:00:00.000Z', tokensMonth: 40 }]);
+  assert.deepEqual(provider(shown).keys, [{ id: 'default', name: 'SHOWROOM_AI', enabled: true, createdAt: '2026-12-01T09:00:00.000Z', hint: 'sk-…', testedAt: '2026-12-01T09:00:00.000Z', tokensMonth: 40 }]);
   assert.equal(provider(shown).ready, true);
   await agents.agents.chat({ provider: 'openai', maxTokens: 10, usageApp: 'planet', messages: [{ role: 'user', content: 'Hi' }] }, { signal: new AbortController().signal });
   assert.equal(server.requests.findLast(request => request.path.endsWith('/chat/completions')).bearer, GOOD_KEY, 'the call reads the credential the single-key version saved');

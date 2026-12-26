@@ -3,10 +3,11 @@ import type { AiAvailability, AppAiSettings } from '../../../../src/agents-contr
 import type { PluginServicesAvailability } from '../../../../src/plugin-services-availability.ts';
 import { Button, CompactFields, Field, Grid, Help, Item, NumberInput, SelectField, Stack } from '../../../design-system/components/index.ts';
 import { ServicesNotice, servicesNeedRestart } from '../../shell/services-notice.tsx';
+import { AI_KEY_OFF } from '../../../shared/ai-notices.ts';
 import { APP_AI_DEFAULTS, APP_AI_LIMITS } from './ai-limits.ts';
 
 /** `servicesAbsent`: the panel answered while its plugin services were away, so the providers and `available` say nothing. */
-interface AiAnswer extends PluginServicesAvailability { settings: AppAiSettings; revision: number; providers: AiAvailability['providers']; available: boolean }
+interface AiAnswer extends PluginServicesAvailability { settings: AppAiSettings; revision: number; providers: AiAvailability['providers']; disabledKeys?: AiAvailability['disabledKeys']; available: boolean }
 
 /**
  * What the AI tab knows of one app. It lives outside the tab because the Apps page makes the settings cards again on every
@@ -35,7 +36,7 @@ function update(projectId: string, change: (current: Known) => Known) {
  */
 function withKnownOffer(answer: AiAnswer, before: AiAnswer | null): AiAnswer {
   if (!answer.servicesAbsent || !before || before.servicesAbsent) return answer;
-  return { settings: answer.settings, revision: answer.revision, providers: before.providers, available: before.available };
+  return { settings: answer.settings, revision: answer.revision, providers: before.providers, disabledKeys: before.disabledKeys, available: before.available };
 }
 
 function received(current: Known, answer: AiAnswer): Known {
@@ -105,14 +106,22 @@ export function AiSettings({ projectId, state, onConfigure, onRestart }: { proje
   const settings = answer?.settings ?? SETTINGS_BEFORE_ANSWER, providers = answer?.providers ?? [];
   const provider = providers.find(entry => entry.id === settings.provider);
   const defaultModel = provider?.defaultModel ?? '';
-  const unconfigured = !waiting && !configured;
   const showFields = configured && enabled;
   const modelIds = provider?.models ?? [];
   // Settings saved before keys had ids name none, which is the provider's default key. A chosen key the provider no longer
   // has stays the value, so the app's calls keep being refused until another key is chosen instead of moving to a key
   // nobody chose.
   const keys = provider?.keys ?? [], chosenKey = settings.key ?? '';
-  const keyGone = !!provider && !!chosenKey && !keys.some(key => key.id === chosenKey);
+  const keyOff = !waiting && chosenKey ? answer?.disabledKeys?.find(key => key.provider === settings.provider && key.id === chosenKey) : undefined;
+  const keyGone = !keyOff && !!provider && !!chosenKey && !keys.some(key => key.id === chosenKey);
+  const keyField = <SelectField label="Provider key" name="ai-key" value={provider || keyOff ? chosenKey : ''} raw
+    options={provider ? ['', ...keys.map(key => key.id)] : ['']}
+    labels={{ ...(provider ? { '': keys[0] ? `Provider default (${keys[0].name})` : 'Provider default', ...Object.fromEntries(keys.map(key => [key.id, key.name])) } : {}),
+      ...(keyOff ? { [chosenKey]: `${keyOff.name} (off)` } : keyGone ? { [chosenKey]: 'Deleted key (not available)' } : {}) }}
+    defaultLabel={provider ? undefined : 'No keys available'} disabled={!provider}
+    error={keyOff ? AI_KEY_OFF : keyGone ? 'This key was deleted. Choose another key; until then this app’s AI calls are refused.' : null}
+    onChange={id => { if (id !== chosenKey) void save(projectId, { key: id }); }} />;
+  const unconfigured = !waiting && !configured && !keyOff;
   const number = (key: 'maxTokens' | 'callsPerMinute', label: string, name: string) => (
     <Field label={label}>
       <NumberInput label={label.toLowerCase()} name={name} min={APP_AI_LIMITS[key].min} max={APP_AI_LIMITS[key].max} key={`${key}${settings[key]}`}
@@ -120,7 +129,7 @@ export function AiSettings({ projectId, state, onConfigure, onRestart }: { proje
         onBlur={event => { const value = clamp(Number(event.target.value) || APP_AI_DEFAULTS[key], APP_AI_LIMITS[key]); if (value !== settings[key]) void save(projectId, { [key]: value }); }} />
     </Field>
   );
-  if (!unconfigured && !showFields && !problem) return null;
+  if (!unconfigured && !showFields && !(enabled && keyOff) && !problem) return null;
   return (
     <Stack>
       {unconfigured ? <Item tone="warn" className="settings-ai-unconfigured" role="status" message="Add a provider key to use AI in this app." value={<Button size="sm" data-ai-configure="" onClick={onConfigure}>Configure</Button>} /> : null}
@@ -129,12 +138,7 @@ export function AiSettings({ projectId, state, onConfigure, onRestart }: { proje
           <SelectField label="Provider" name="ai-provider" value={provider?.id ?? ''} options={['', ...providers.map(entry => entry.id)]} raw
             labels={{ '': 'Choose a provider', ...Object.fromEntries(providers.map(entry => [entry.id, entry.label])) }} disabled={!providers.length}
             onChange={id => { if (id !== settings.provider) void save(projectId, { provider: id, key: '', model: '' }); }} />
-          <SelectField label="Provider key" name="ai-key" value={provider ? chosenKey : ''} raw
-            options={provider ? ['', ...keys.map(key => key.id)] : ['']}
-            labels={provider ? { '': keys[0] ? `Provider default (${keys[0].name})` : 'Provider default', ...Object.fromEntries(keys.map(key => [key.id, key.name])), ...(keyGone ? { [chosenKey]: 'Deleted key (not available)' } : {}) } : {}}
-            defaultLabel={provider ? undefined : 'No keys available'} disabled={!provider}
-            error={keyGone ? 'This key was deleted. Choose another key; until then this app’s AI calls are refused.' : null}
-            onChange={id => { if (id !== chosenKey) void save(projectId, { key: id }); }} />
+          {keyField}
           <SelectField label="Model" name="ai-model" value={modelIds.includes(settings.model) ? settings.model : ''} options={['', ...modelIds]} raw
             labels={{ '': defaultModel ? `Provider default (${defaultModel})` : 'Choose a model' }}
             disabled={!modelIds.length} onChange={id => { if (id !== settings.model) void save(projectId, { model: id }); }} />
@@ -143,7 +147,7 @@ export function AiSettings({ projectId, state, onConfigure, onRestart }: { proje
             {number('callsPerMinute', 'Calls per minute', 'ai-calls-per-minute')}
           </CompactFields>
         </Grid>
-      ) : null}
+      ) : enabled && keyOff ? <Grid className="settings-grid">{keyField}</Grid> : null}
       {problem ? <Help as="p" error role="alert">{problem}</Help> : null}
     </Stack>
   );

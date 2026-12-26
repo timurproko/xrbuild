@@ -41,7 +41,7 @@ export const STUB = `(() => {
       if (action === 'storage/sign-out') { model.storage = { ...model.storage, state: 'signed-out', account: undefined, signInUrl: undefined, signInLabel: 'Sign in to Cloudflare' }; }
       if (action === 'provider/add') model.providers.push({ id: body.id, label: catalog.find(c => c.id === body.id).label, enabled: true, keys: [], tokensMonth: 0, models: [], imageModels: [], defaultModel: '', imageModel: '', canImage: catalog.find(c => c.id === body.id).canImage, ready: false });
       if (action === 'provider/remove') model.providers = model.providers.filter(p => p.id !== body.id);
-      if (action === 'provider/update' && typeof body.enabled === 'boolean') model.providers.find(p => p.id === body.id).enabled = body.enabled;
+      if (action === 'key/update') model.providers.find(p => p.id === body.id).keys.find(key => key.id === body.keyId).enabled = body.enabled;
       if (action === 'key/remove') {
         const provider = model.providers.find(p => p.id === body.id);
         provider.keys = provider.keys.filter(k => k.id !== body.keyId);
@@ -71,7 +71,7 @@ export const STUB = `(() => {
       if (window.__aiServicesAway && init.method !== 'PUT') { window.__aiAwayAnswers = (window.__aiAwayAnswers || 0) + 1; return json({ ...ai, providers: [], available: false, reason: 'The AI plugin is off or unavailable.', servicesAbsent: true, servicesRecovery: window.__aiServicesRecovery ?? null }); }
       const offer = window.__aiNoKey ? { providers: [], available: false, reason: 'No AI provider is ready; add a key in Plugins > AI.' }
         : { providers: [{ id: 'example-ai', label: 'Example AI', keys: window.__aiKeys ?? [{ id: 'k1a2b3c4d', name: 'SHOWROOM_AI' }], models: ['model-a', 'model-b'], defaultModel: 'model-a', imageModel: '', canImage: true }], available: true };
-      return json({ ...ai, ...offer });
+      return json({ ...ai, ...offer, disabledKeys: window.__aiDisabledKeys });
     }
     return real(...args);
   };
