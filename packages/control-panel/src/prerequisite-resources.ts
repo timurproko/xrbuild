@@ -226,8 +226,11 @@ import { digest, plainPath } from './package-content.ts';
 // Re-pinned (design-system split): design-system.js keeps its exports and its code now sits in one file per enhancer under
 // design-system/enhancers/, which the bundled setup view carries in the bundler's order. The same 63 markers, shifted by two
 // bytes of module glue; no text, import or URL is added and the stylesheets are unchanged.
+// Re-pinned (no page scrollbar while Loading): scrollbars.js, which the bundled setup view carries, also watches the
+// data-page-shell-pending attribute and draws no page bar under it. The 53 added bytes are that attribute's name, twice;
+// the setup view never sets it. No visible text, import or URL is added; still no markers.
 export const AUDITED_SETUP_RESOURCES = Object.freeze({
-  'setup.mjs': ['7f91933b361911b9b59528729c046844c062c2fd82e36b82bc3be454a5a89bb6', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
+  'setup.mjs': ['91b2064b67da95a86b7155461eda7ca17855a056e27b56574fcc442e29f25e05', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
   // Prerequisite buttons already use explicit action or icon sizing; its footer is not a shared dialog action row.
   // The selected-tab indicator rule paints a whole-device-pixel bottom border instead of a 1px fill. Only that rule's
   // declarations changed: the same 1145 marker identities in the same order, no visible text, imports or URLs. Setup draws no tabs.
