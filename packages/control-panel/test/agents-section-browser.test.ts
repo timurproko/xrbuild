@@ -332,6 +332,68 @@ test('Add and Replace keep the Save label and button positions while loading', o
   });
 });
 
+test('AI remembers only the storage view by workspace without a default flash or app change', options, async t => {
+  const server = await fixture(t);
+  const ping = await (await fetch(new URL('/api/ping', server.url))).json();
+  const key = `panel.agents.storage:${encodeURIComponent(ping.workspace)}:bundled:agents`;
+  await withBrowser(async ({ navigate, evaluate, send }) => {
+    const wait = async (js: string) => { for (let i = 0; i < 150; i++) { if (await evaluate(js)) return; await sleep(20); } assert.fail(js); };
+    await send('Page.addScriptToEvaluateOnNewDocument', { source: STUB + `;(() => {
+      window.__views = [];
+      new MutationObserver(() => { const choice = document.querySelector('[data-agents-storage]')?.dataset.agentsStorage;
+        if (choice && choice !== window.__views.at(-1)) window.__views.push(choice); }).observe(document, {subtree:true, childList:true, attributes:true});
+      const blocked = sessionStorage.getItem('block-agent-storage');
+      if (blocked) for (const name of ['getItem','setItem']) { const original = Storage.prototype[name]; Storage.prototype[name] = function(key, ...args) {
+        if (key.startsWith('panel.agents.storage:')) throw new DOMException('Blocked', 'SecurityError'); return original.call(this,key,...args);
+      }; }
+      const fetchBefore = window.fetch;
+      window.fetch = async (...args) => {
+        const route = new URL(String(args[0]?.url ?? args[0]), location.href).pathname;
+        if (route === '/api/ping' && sessionStorage.getItem('fake-workspace')) {
+          const response = await fetchBefore(...args), ping = await response.json();
+          return Response.json({ ...ping, workspace: sessionStorage.getItem('fake-workspace') });
+        }
+        return fetchBefore(...args);
+      };
+    })();` });
+    const url = `${server.url}plugins/?plugin=bundled%3Aagents`, store = `document.querySelector('[data-agents-storage]')`;
+    const opened = `${store}?.hasAttribute('data-storage-state')`;
+    await navigate(url, opened);
+    assert.deepEqual(await evaluate('window.__views'), ['this-pc']);
+    await chooseStore(evaluate, 'cloudflare');
+    assert.equal(await evaluate(`localStorage.getItem(${JSON.stringify(key)})`), 'cloudflare');
+    assert.equal(await evaluate(`fetch('/api/projects/sample/ai').then(answer => answer.json()).then(app => app.settings.storage)`), 'this-pc');
+    assert.deepEqual(await evaluate(`window.__calls.filter(call => call.action === 'ai/put' || call.action === 'storage/select')`), []);
+    const signedOut = `${store}?.dataset.storageState === 'signed-out' && !![...${store}.querySelectorAll('button')].find(b => b.textContent.trim() === 'Sign in')`;
+    await wait(signedOut);
+    await navigate(url, opened);
+    assert.deepEqual(await evaluate('window.__views'), ['cloudflare']);
+    assert.ok(await evaluate(signedOut));
+    await evaluate(`document.querySelector('#plugin-nav [data-plugin]:not([data-plugin="bundled:agents"])').click()`);
+    await wait(`!${store}`);
+    await evaluate(`document.querySelector('#plugin-nav [data-plugin="bundled:agents"]').click()`);
+    await wait(signedOut);
+    assert.deepEqual(await evaluate('window.__views'), ['cloudflare']);
+    await navigate(`${server.url}settings/?module=control-panel`, '!!document.querySelector("#panel-appearance")');
+    await navigate(url, opened);
+    assert.deepEqual(await evaluate('window.__views'), ['cloudflare']);
+    assert.deepEqual(await evaluate(`window.__calls.filter(call => call.action === 'ai/put' || call.action === 'storage/select')`), []);
+    // The same browser origin can later point at a different workspace; don't reuse its preference.
+    await evaluate(`sessionStorage.setItem('fake-workspace','another workspace')`);
+    await navigate(url, opened);
+    assert.deepEqual(await evaluate('window.__views'), ['this-pc']);
+    await evaluate(`sessionStorage.removeItem('fake-workspace'); localStorage.setItem(${JSON.stringify(key)},'unknown')`);
+    await navigate(url, opened);
+    assert.deepEqual(await evaluate('window.__views'), ['this-pc']);
+    await evaluate(`sessionStorage.setItem('block-agent-storage','yes')`);
+    await navigate(url, opened);
+    assert.deepEqual(await evaluate('window.__views'), ['this-pc']);
+    await chooseStore(evaluate, 'cloudflare');
+    assert.ok(await evaluate(signedOut));
+    assert.deepEqual(await evaluate(`window.__calls.filter(call => call.action === 'ai/put' || call.action === 'storage/select')`), []);
+  });
+});
+
 test('This PC is picked by default, Providers is available and the picker has only the two real stores', options, async t => {
   const server = await fixture(t);
   await withBrowser(async ({ navigate, evaluate, send }) => {

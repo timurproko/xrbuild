@@ -7,7 +7,7 @@ import type { AgentsAnswer, AgentsFieldDecl, AgentsState, AppAiStorage, KeyResul
 import { agentsRequest } from './agents-api.ts';
 import { KeyDialog } from './key-dialog.tsx';
 import { ExtensionGap, extensionGap, watchExtensionGaps } from '../../../shared/extension-availability.js';
-import { agentsStorageView, isAiStorage, setAgentsStorageView, storagePicker } from './storage-picker.ts';
+import { agentsStorageView, isAiStorage, knownAgentsWorkspace, readAgentsWorkspace, setAgentsStorageView, storagePicker } from './storage-picker.ts';
 
 /** What the last answer was, so a redraw of the page (the Settings page remounts its content) starts from it, not from blank. */
 const lastState = new Map<string, AgentsState>();
@@ -280,8 +280,20 @@ function StorageFields({ selected, state, options, busy, run, choose }: { select
 
 interface SectionProps { owner: string; enabled: boolean; paused?: boolean; heading(action?: ReactNode): ReactNode }
 export function AgentsSection(props: SectionProps) {
-  const [storage, setStorage] = useState(() => agentsStorageView(props.owner));
-  return <AgentsStorageView key={`${props.owner}/${storage}`} {...props} storage={storage} choose={id => { setAgentsStorageView(props.owner, id); setStorage(id); }} />;
+  const [workspace, setWorkspace] = useState<string | null | undefined>(knownAgentsWorkspace);
+  useEffect(() => {
+    if (workspace !== undefined) return;
+    let mounted = true;
+    void readAgentsWorkspace().then(found => { if (mounted) setWorkspace(found); });
+    return () => { mounted = false; };
+  }, [workspace]);
+  // Wait for identity, not for the store's state: the first picker already shows the remembered view.
+  return workspace === undefined ? props.heading() : <AgentsStoragePreference key={props.owner} {...props} workspace={workspace} />;
+}
+
+function AgentsStoragePreference({ workspace, ...props }: SectionProps & { workspace: string | null }) {
+  const [storage, setStorage] = useState(() => agentsStorageView(workspace, props.owner));
+  return <AgentsStorageView key={`${props.owner}/${storage}`} {...props} storage={storage} choose={id => { setAgentsStorageView(workspace, props.owner, id); setStorage(id); }} />;
 }
 
 function AgentsStorageView({ owner, enabled, paused, heading, storage, choose }: SectionProps & { storage: AppAiStorage; choose(id: AppAiStorage): void }) {

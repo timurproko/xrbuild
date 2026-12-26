@@ -1,10 +1,34 @@
 import type { AppAiStorage, KeyStorageOption } from '../../../../src/agents-contract.ts';
+import { readStored, writeStored } from '../../../shared/storage.ts';
 
-// A page preference only, never persisted with keys or app settings.
+export const isAiStorage = (id: unknown): id is AppAiStorage => id === 'this-pc' || id === 'cloudflare';
+
+// Browser view only, never persisted with keys or app settings. If storage is blocked, keep the choice in this document.
 const views = new Map<string, AppAiStorage>();
-export const agentsStorageView = (owner: string) => views.get(owner) ?? 'this-pc';
-export const setAgentsStorageView = (owner: string, storage: AppAiStorage) => { views.set(owner, storage); };
-export const isAiStorage = (id: string): id is AppAiStorage => id === 'this-pc' || id === 'cloudflare';
+const viewKey = (workspace: string | null, owner: string) => `panel.agents.storage:${encodeURIComponent(workspace ?? '')}:${owner}`;
+export function agentsStorageView(workspace: string | null, owner: string): AppAiStorage {
+  const key = viewKey(workspace, owner), value = views.get(key) ?? (workspace ? readStored(key) : null);
+  return isAiStorage(value) ? value : 'this-pc';
+}
+export function setAgentsStorageView(workspace: string | null, owner: string, storage: AppAiStorage) {
+  const key = viewKey(workspace, owner);
+  views.set(key, storage);
+  if (workspace) writeStored(key, storage);
+}
+
+// Resolve the live workspace before reading any preference, including after a fresh document or a panel restart.
+let workspace: string | undefined, pending: Promise<string | null> | null = null;
+export const knownAgentsWorkspace = () => workspace;
+export function readAgentsWorkspace(): Promise<string | null> {
+  if (workspace) return Promise.resolve(workspace);
+  return pending ??= fetch('/api/ping', { cache: 'no-store', signal: AbortSignal.timeout(2000) })
+    .then(async answer => {
+      if (!answer.ok) return null;
+      const ping = await answer.json();
+      if (typeof ping.workspace === 'string' && ping.workspace) return workspace = ping.workspace;
+      return null;
+    }).catch(() => null).finally(() => { pending = null; });
+}
 const defaults = [{ id: 'this-pc', label: 'This PC', note: '' }, { id: 'cloudflare', label: 'Cloudflare', note: '' }];
 
 /** Keep mark space in the open list even when signed out. The shared Select never reserves it in the closed field. */
