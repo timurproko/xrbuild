@@ -67,7 +67,7 @@ function HeadsetStatus() {
   );
 }
 
-const HEADSET_CONNECTION_LABELS = { wifi: 'WiFi', cable: 'Cable' };
+const HEADSET_CONNECTION_LABELS = { cable: 'Cable', wifi: 'WiFi' };
 
 /** A browser-local choice, before Dev server so it keeps its place at the row's end. */
 function HeadsetConnectionSelect() {
@@ -89,7 +89,7 @@ function HeadsetProblem({ actions }: { actions: WorkflowActions }) {
   const { status, installing } = useHeadset();
   if (!status?.problem || !status.reason) return null;
   if (status.setup) return (
-    <Item tone="warn" className="headset-problem" role="status" data-headset-problem="" data-headset-setup="" message={status.reason}
+    <Item tone="warn" role="status" data-headset-problem="" data-headset-setup="" message={status.reason}
       value={<Button size="sm" data-headset-install="" aria-busy={installing || undefined} disabled={installing} onClick={() => actions.installHeadsetTools()}>Install</Button>} />
   );
   return <Alert className="headset-problem" role="status" data-headset-problem="">{status.reason}</Alert>;
@@ -302,7 +302,7 @@ function WorkflowCard({ hostRoot }: { hostRoot: () => HTMLElement | null }) {
     if (duration) model!.actions.animating(duration);
   }, [heightFrom]);
   const actions = model?.actions;
-  const wireRun = useCallback((element: HTMLFormElement | null) => (element && actions ? actions.wireForm(element) : undefined), [actions]);
+  const wireRun = useCallback((element: HTMLElement | null) => (element && actions ? actions.wireForm(element as HTMLFormElement) : undefined), [actions]);
   if (!model || !actions) return null;
   const tools = (
     <IconButton icon="more-vertical" label="Project tools" tooltip="Project tools" id="project-tools" aria-haspopup="menu" aria-expanded="false"
@@ -322,10 +322,19 @@ function WorkflowCard({ hostRoot }: { hostRoot: () => HTMLElement | null }) {
   const lockedByRun = model.lock === 'run';
   const headset = model.surface === 'display' && !!model.platform?.selected.startsWith('webxr:') && model.platform.selected !== 'webxr:';
   const publicationText = model.buildPublicationText;
+  const publicationNotice = publicationText ? (
+    <Item tone="warn" role="status" data-package-publication-text="" message={publicationText} value={model.tabs?.publish ? (
+      <Button size="sm" data-open-publish-tab="" {...tip('Open the Publish tab')} onClick={event => {
+        const tab = event.currentTarget.closest('.project-hero')?.querySelector<HTMLButtonElement>('[data-surface="publish"]');
+        tab?.focus({ preventScroll: true });
+        tab?.click();
+      }}>Publish</Button>
+    ) : null} />
+  ) : null;
   const body = (
     <>
       {model.settingsForm ? (
-        <form key={`settings-${epoch}`} ref={wireRun} id="settings" data-dropdown-scope={model.scope}>
+        <Flex as="form" direction="column" key={`settings-${epoch}`} ref={wireRun} id="settings" data-dropdown-scope={model.scope}>
           <Flex className="settings-toolbar">
             {model.platform ? <PlatformField platform={model.platform} actions={actions} headset={headset} /> : null}
             {model.toggles.length || headset ? (
@@ -336,20 +345,12 @@ function WorkflowCard({ hostRoot }: { hostRoot: () => HTMLElement | null }) {
             ) : null}
           </Flex>
           {headset ? <HeadsetProblem actions={actions} /> : null}
+          {publicationNotice}
           {publicationText ? null : <span className="field-error">{model.generalError}</span>}
-        </form>
+        </Flex>
       ) : null}
       {model.build ? <BuildForm model={model} form={model.build} remount={epoch} /> : null}
       {model.action ? <div className="project-actions"><ActionRow action={model.action} actions={actions} /></div> : null}
-      {publicationText ? (
-        <Item tone="warn" role="status" data-package-publication-text="" message={publicationText} value={model.tabs?.publish ? (
-          <Button size="sm" data-open-publish-tab="" {...tip('Open the Publish tab')} onClick={event => {
-            const tab = event.currentTarget.closest('.project-hero')?.querySelector<HTMLButtonElement>('[data-surface="publish"]');
-            tab?.focus({ preventScroll: true });
-            tab?.click();
-          }}>Publish</Button>
-        ) : null} />
-      ) : null}
       {model.showBuilds ? <BuildsSection actions={actions} /> : null}
       {model.live ? <LiveSection rows={model.live} actions={actions} /> : null}
     </>

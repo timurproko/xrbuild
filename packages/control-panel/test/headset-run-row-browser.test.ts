@@ -57,8 +57,8 @@ test('Headset Run accents either connection choice and keeps its Quest status ba
     assert.equal(await evaluate(`getComputedStyle(${trigger}, '::after').borderRightColor`), cableAppearance[1], 'Chevron uses the same accent as the label');
     const options = `[...document.querySelectorAll('.dropdown-list [role="option"]')].map(e => [e.textContent.trim(), e.getAttribute('aria-selected')])`;
     await evaluate(`${trigger}.click()`);
-    assert.deepEqual(await evaluate(options), [['WiFi', 'false'], ['Cable', 'true']]);
-    await evaluate(`document.querySelector('.dropdown-list [role="option"]').click()`);
+    assert.deepEqual(await evaluate(options), [['Cable', 'true'], ['WiFi', 'false']]);
+    await evaluate(`document.querySelector('.dropdown-list [role="option"]:last-child').click()`);
     await until(`${STATUS}?.hint === 'Plug in the Quest with a USB cable once to turn on ADB over Wi-Fi'`, 'the status answers for Wi-Fi');
     assert.deepEqual(await evaluate(`[${label}, localStorage.getItem('xrb.headset.connection'), ${STATUS}.text]`), ['WiFi', 'wifi', 'Disconnected']);
     await evaluate(`${trigger}.blur()`);
@@ -71,8 +71,8 @@ test('Headset Run accents either connection choice and keeps its Quest status ba
     };
     await evaluate(`${trigger}.focus()`);
     await press('ArrowDown');
-    assert.deepEqual(await evaluate(options), [['WiFi', 'true'], ['Cable', 'false']]);
-    await press('End');
+    assert.deepEqual(await evaluate(options), [['Cable', 'false'], ['WiFi', 'true']]);
+    await press('Home');
     await press('Enter');
     await until(`${STATUS}?.hint === 'Plug in the Quest with a USB cable and turn on Developer Mode'`, 'the status answers for the cable again');
     assert.deepEqual(await evaluate(`[${label}, localStorage.getItem('xrb.headset.connection'), document.activeElement === ${trigger}]`), ['Cable', 'cable', true]);

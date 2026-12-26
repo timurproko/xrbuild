@@ -76,6 +76,11 @@ test('Build > Headset is refused until the app is published, says so in one warn
       initialCheck.resolve();
       await until(`document.querySelector('[data-package-publication-text] .item-message')?.textContent === ${JSON.stringify(UNPUBLISHED)}`);
       assert.equal(await evaluate(`!!document.querySelector('#build-settings, #act-package, #act-embed')`), false, 'known unpublished retains only the platform and notice');
+      const spacing = await evaluate(`(() => { const notice = document.querySelector('[data-package-publication-text]'), toolbar = document.querySelector('#settings .settings-toolbar'), card = toolbar.closest('.project-hero');
+        const n = notice.getBoundingClientRect(), c = card.getBoundingClientRect();
+        return [n.top - toolbar.getBoundingClientRect().bottom, c.bottom - n.bottom - parseFloat(getComputedStyle(card).borderBottomWidth)]; })()`);
+      t.diagnostic(`Build warning inset (CSS px above/below): ${JSON.stringify(spacing)}`);
+      assert.deepEqual(spacing, [16, 16], 'the Build row uses the same spacing as the Run warning');
 
       // The server refuses on its own when the page is bypassed, before any job.
       for (let i = 0; i < 100 && JSON.parse(await fs.readFile(path.join(dir, 'app.json'), 'utf8')).platform !== 'headset'; i++) await sleep(100);

@@ -240,8 +240,10 @@ test('the Run tab uses warning rows for adb and runtime setup and keeps install 
     await send('Emulation.setDeviceMetricsOverride', { width: 1200, height: 900, deviceScaleFactor: 1, mobile: false });
     const shown = `(() => { const box = document.querySelector('#settings [data-headset-problem]'), row = document.querySelector('#settings .settings-toolbar');
       const install = box?.querySelector('[data-headset-install]');
-      const message = box?.querySelector('.item-message');
-      return { text: message?.textContent ?? box?.textContent ?? null, weight: message ? getComputedStyle(message).fontWeight : null, warning: !!box?.classList.contains('warning'),
+      const message = box?.querySelector('.item-message'), card = row?.closest('.project-hero');
+      const gap = box ? box.getBoundingClientRect().top - row.getBoundingClientRect().bottom : null;
+      const bottomInset = box ? card.getBoundingClientRect().bottom - box.getBoundingClientRect().bottom - parseFloat(getComputedStyle(card).borderBottomWidth) : null;
+      return { gap, bottomInset, text: message?.textContent ?? box?.textContent ?? null, weight: message ? getComputedStyle(message).fontWeight : null, warning: !!box?.classList.contains('warning'),
         install: install?.textContent ?? null, busy: install?.disabled && install.getAttribute('aria-busy') === 'true',
         row: !!box?.matches('.item.tone-warn'), action: !!install?.matches('.aside .value .small'), chip: box?.querySelector('.state')?.textContent ?? null,
         below: !!box && box.getBoundingClientRect().top >= row.getBoundingClientRect().bottom,
@@ -278,6 +280,8 @@ test('the Run tab uses warning rows for adb and runtime setup and keeps install 
     };
     const runtime = await until(seen => seen.install !== null, 'Install for a missing immersive runtime');
     assert.deepEqual([runtime.text, runtime.weight, runtime.row, runtime.action, runtime.chip], ['Install the immersive development runtime on this headset once.', '400', true, true, null]);
+    t.diagnostic(`Run warning inset (CSS px above/below): ${JSON.stringify([runtime.gap, runtime.bottomInset])}`);
+    assert.deepEqual([runtime.gap, runtime.bottomInset], [16, 16], 'the Install row has the same space above as below');
     const installRuntime = async () => {
       await evaluate(`document.querySelector('[data-headset-install]').click()`);
       await until(seen => seen.asking?.title === 'Install Immersive headset runtime?', 'the runtime confirmation');
