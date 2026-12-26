@@ -440,7 +440,8 @@ input[aria-invalid="true"], select[aria-invalid="true"] { border-color: var(--ds
 select:focus-visible { outline: none; border-color: var(--ds-interactive); box-shadow: var(--ds-shadow-selected); }
 select option { background: var(--ds-surface-raised); color: var(--ds-text-primary); }
 label, .ds-field-label { display: grid; align-content: start; gap: var(--ds-space-field); font-size: var(--ds-font-size-sm); color: var(--ds-text-secondary); font-weight: var(--ds-font-weight-medium); }
-.ds-help { display: block; margin: 0; color: color-mix(in srgb, var(--ds-text-secondary) 58%, transparent); font-size: var(--ds-font-size-xs); font-weight: var(--ds-font-weight-regular); line-height: var(--ds-line-height-snug); letter-spacing: 0; text-transform: none; }
+.ds-help { display: block; margin: 0; font-size: var(--ds-font-size-xs); font-weight: var(--ds-font-weight-regular); line-height: var(--ds-line-height-snug); letter-spacing: 0; text-transform: none; }
+.ds-help, .item.tone-warn .item-message { color: color-mix(in srgb, var(--ds-text-secondary) 58%, transparent); }
 .field-error { color: var(--ds-error); font-size: var(--ds-font-size-sm); }
 .ds-help.field-error { color: var(--ds-error); }
 .ds-help.field-error, .ds-dialog-caption { font-size: var(--ds-font-size-xs); font-weight: var(--ds-font-weight-regular); line-height: var(--ds-line-height-snug); }

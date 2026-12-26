@@ -502,7 +502,10 @@ test('Configure on the provider-key warning opens the Plugins page with the Agen
     assert.deepEqual(await evaluate(aiFields), []);
     assert.equal(await evaluate(`!!${aiSwitch}`), false);
     assert.equal(await evaluate(`!!document.querySelector('#app-section-ai .settings-ai-unconfigured.tone-warn[role="status"]')`), true, 'the notice uses the shared warning stripe');
-    assert.equal(await evaluate(`getComputedStyle(document.querySelector('#app-section-ai .item-message')).fontWeight`), '400', 'the warning sentence is regular weight');
+    assert.deepEqual(await evaluate(`(() => { const message = document.querySelector('#app-section-ai .item-message'), help = document.createElement('span');
+      help.className = 'ds-help'; message.after(help);
+      const result = [getComputedStyle(message).fontWeight, getComputedStyle(message).color === getComputedStyle(help).color];
+      help.remove(); return result; })()`), ['400', true], 'the warning sentence uses regular weight and the Help text color');
     const spacing = await evaluate(`(() => { const notice = document.querySelector('.settings-ai-unconfigured'), card = notice.closest('.app-settings-card');
       const n = notice.getBoundingClientRect(), c = card.getBoundingClientRect(), h = document.querySelector('#app-section-ai h3').getBoundingClientRect();
       return [n.top - h.bottom, c.bottom - n.bottom - parseFloat(getComputedStyle(card).borderBottomWidth)]; })()`);
