@@ -156,6 +156,18 @@ test('a background rebuild shows no Rebuilding label and blocks no action, while
     assert.equal(await evaluate(`document.querySelector('[data-status-item="restart"]').getAttribute('aria-disabled')`),'false','a background job blocks no action');
     await evaluate(`document.xrbConsole.jobs.set(9996,{id:9996,kind:'host-rebuild',state:'running',title:'Rebuild'});document.xrbConsole.jobsChanged()`);
     await until(shown);
+    // The Apps page reads the same job state: maintenance and the project tools menu ignore a background job.
+    const apps=await evaluate(`(async()=>{
+      const {state}=await import('/features/apps/core.js'),{maintenanceRunning}=await import('/features/apps/live-events.js'),{openProjectTools}=await import('/features/apps/detail/project-tools.js');
+      const project=state.projects?.[0]??{id:'sample',manifest:{kind:'app'},origin:'workspace',dir:'x'},button=document.querySelector('#project-tools'),menu=document.querySelector('#project-tools-menu');
+      const probe=job=>{state.jobs.clear();if(job)state.jobs.set(job.id,job);if(!menu.hidden)menu.hidden=true;openProjectTools(button,project);const disabled=[...menu.querySelectorAll('button,[role=menuitem]')].map(b=>b.disabled||b.getAttribute('aria-disabled')==='true');menu.hidden=true;return {maintenance:maintenanceRunning(),disabled};};
+      return JSON.stringify({background:probe({id:1,kind:'host-rebuild',state:'running',background:true}),person:probe({id:2,kind:'host-rebuild',state:'running'})});
+    })()`);
+    const seen=JSON.parse(apps);
+    assert.equal(seen.background.maintenance,false,'a background job is no maintenance on the Apps page');
+    assert.equal(seen.person.maintenance,true,'a person\'s rebuild is');
+    assert.ok(seen.person.disabled.some(Boolean),'the project tools menu disables its actions while a person\'s job runs: '+apps);
+    assert.ok(seen.background.disabled.length>0&&!seen.background.disabled.some(Boolean),'and keeps them while a background job runs: '+apps);
   });
 });
 
