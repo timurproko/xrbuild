@@ -1,6 +1,6 @@
 // Deterministic, independent corruption scenarios; untouched recordings remain the reference.
 import type { HandsMessage, Vec3 } from '../src/protocol.ts';
-import { BUILTIN_VARIANTS, distance, errors, finitePoint, groupTracks, pointAt, replayVariant, type PoseFrame } from './stability.ts';
+import { BUILTIN_VARIANTS, clonePlain, distance, errors, finitePoint, groupTracks, pointAt, replayVariant, type PoseFrame } from './stability.ts';
 
 export const FAULT_SETTINGS = { offsetM: 0.08, garbageM: 2, preRollMs: 100, recoveryToleranceM: 0.002, recoverySamples: 3, recoveryWindowMs: 500 };
 export type FaultKind = 'fingertip' | 'joint-drop' | 'zero-score-garbage' | 'whole-finger' | 'whole-hand';
@@ -55,7 +55,7 @@ export function faultSchedules(frames: HandsMessage[], seed = 12345, dropDuratio
 }
 
 export function injectFault(frames: HandsMessage[], event: ScheduledFault): HandsMessage[] {
-  const out = structuredClone(frames);
+  const out = clonePlain(frames);
   for (let i = event.startFrame; i <= event.endFrame; i++) {
     const h = out[i].hands.find((h) => h.id === event.handId);
     if (!h) throw new Error('fault schedule no longer matches recording');

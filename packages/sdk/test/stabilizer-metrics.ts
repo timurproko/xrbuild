@@ -1,5 +1,5 @@
 /** Additive test-side diagnostics; original stability and fault definitions are unchanged. */
-import { BONES, errors, finitePoint, groupTracks, percentile, skeletonMetrics, distance, type PoseFrame } from './stability.ts';
+import { angleJumpMetrics, BONES, boneTrackMetrics, errors, finitePoint, groupTracks, percentile, distance, type PoseFrame } from './stability.ts';
 const cv=(xs:number[])=>{const mean=xs.reduce((s,n)=>s+n,0)/xs.length;return mean>0?Math.sqrt(xs.reduce((s,n)=>s+(n-mean)**2,0)/xs.length)/mean:null;};
 const cvSummary=(xs:number[])=>({samples:xs.length,median:percentile(xs,.5),worst:xs.length?Math.max(...xs):null});
 export function pinchMetrics(reference:PoseFrame[],shown:PoseFrame[]) {
@@ -31,7 +31,7 @@ export function matchedAngles(sdk:PoseFrame[],shown:PoseFrame[]) {
     const other=b[i]?.hands.find(o=>o.id===h.id && o.handedness===h.handedness);
     return {...h,supported:h.supported.map((s,j)=>s && !!other?.supported[j])};
   })}));
-  return {sdk:skeletonMetrics(intersect(sdk,shown)).angleJumps,variant:skeletonMetrics(intersect(shown,sdk)).angleJumps};
+  return {sdk:angleJumpMetrics(intersect(sdk,shown)),variant:angleJumpMetrics(intersect(shown,sdk))};
 }
 export function stabilizerMetrics(reference:PoseFrame[],captureShown:PoseFrame[]) {
   let attempts=0,available=0,accepted=0,dependent=0,held=0,observed=0,corrected=0,maxLengthResidualM=0,lengthSamples=0;
@@ -56,7 +56,7 @@ export function stabilizerMetrics(reference:PoseFrame[],captureShown:PoseFrame[]
     });
   }
   const perBoneRevisionCv=[...revisions].map(([key,xs])=>({key,samples:xs.length,cv:xs.length>=2?cv(xs):null}));
-  const tracks=skeletonMetrics(captureShown).boneTracks;
+  const tracks=boneTrackMetrics(captureShown);
   const subset=(segment:boolean)=>cvSummary(tracks.flatMap(t=>t.bones.flatMap((b,i)=>(i%4!==0)===segment && b.cv!==null?[b.cv]:[])));
   return {attempts,available,missing:attempts-available,rejections,phases,acceptedJointSamples:accepted,heldJointSamples:held,observedJointSamples:observed,
     correctedJointSamples:corrected,dependentJointSamples:dependent,reasonCounts,lengthReasonCounts,events,
