@@ -16,8 +16,8 @@ export default definePage({
     { label: 'With action', node: card({ title: 'Update ready', message: 'Restart to finish.', tone: 'rebuild', actions: [{ label: 'Restart' }] }) },
   ],
   usage: {
-    import: "import { toast } from '/design-system/enhancers/toast.js';",
-    code: "toast({ title: 'Saved', message: 'Your changes are kept.', tone: 'ok' });",
+    import: "import { toast } from '/design-system/enhancers/toast.js';\nimport { Toast } from '/design-system/composites/index.ts';",
+    code: "// toast() draws each notice with <Toast />\ntoast({ title: 'Saved', message: 'Your changes are kept.', tone: 'ok' });",
     live: card({ title: 'Saved', message: 'Your changes are kept.', tone: 'ok' }),
   },
 });

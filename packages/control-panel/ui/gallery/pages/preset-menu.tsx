@@ -3,10 +3,14 @@
 import { useEffect, useRef } from 'react';
 import { mountPresetMenu } from '/features/shell/preset-menu.js';
 import { Flex, Text } from '/design-system/components/index.ts';
+import { Menu, PresetList, PresetNotice } from '/design-system/composites/index.ts';
 import { definePage } from '../library.ts';
 
 type Preset = { id: string; name: string };
 const initial = (): Preset[] => [{ id: 'default', name: 'Default' }, { id: 'studio', name: 'Studio' }, { id: 'lab', name: 'Lab' }];
+
+const still = { position: 'static' } as const;
+const rows = [{ id: 'default', name: 'Default', draggable: false }, { id: 'studio', name: 'Studio', draggable: true }, { id: 'lab', name: 'Lab', draggable: true }];
 
 function Presets({ selected, readOnly = false, hint }: { selected: string; readOnly?: boolean; hint?: string }) {
   const slot = useRef<HTMLSpanElement>(null);
@@ -43,10 +47,14 @@ export default definePage({
     { label: 'Default', plain: true, node: <Presets selected="default" /> },
     { label: 'Custom', plain: true, node: <Presets selected="custom" hint="The dot shows values that match no preset." /> },
     { label: 'Read only', plain: true, node: <Presets selected="studio" readOnly hint="Every preset is locked." /> },
+    { label: 'Open', node: <Menu label="Run presets" style={still}><PresetList presets={rows} selected="studio" custom={false} classPrefix="design" withActions /></Menu> },
+    { label: 'Open, custom values', node: <Menu label="Run presets" style={still}><PresetList presets={rows} selected="default" custom classPrefix="design" withActions /></Menu> },
+    { label: 'Loading', node: <Menu label="Run presets" style={still}><PresetNotice kind="loading" /></Menu> },
+    { label: 'Could not load', node: <Menu label="Run presets" style={still}><PresetNotice kind="error" /></Menu> },
   ],
   usage: {
-    import: "import { mountPresetMenu } from '/features/shell/preset-menu.js';",
-    code: "mountPresetMenu(slot, { load, mutate, reset, protectedId: 'default', label: 'Run presets' });",
+    import: "import { mountPresetMenu } from '/features/shell/preset-menu.js';\nimport { PresetList, PresetMenu, PresetNotice } from '/design-system/composites/index.ts';",
+    code: "// mountPresetMenu draws <PresetMenu> with <PresetList> or <PresetNotice> for its rows\nmountPresetMenu(slot, { load, mutate, reset, protectedId: 'default', label: 'Run presets' });",
     live: <Presets selected="default" />,
   },
 });

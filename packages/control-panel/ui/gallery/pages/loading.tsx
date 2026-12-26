@@ -13,8 +13,8 @@ export default definePage({
     { label: 'Reloading', node: reloading },
   ],
   usage: {
-    import: "import { pageLoading } from '/features/shell/page-loading.js';",
-    code: 'await pageLoading.track(async () => { /* draw the page */ });',
+    import: "import { Loading, LoadingStatus, ReloadingBar, ReloadingItems } from '/design-system/composites/index.ts';\nimport { pageLoading } from '/features/shell/page-loading.js';",
+    code: "await pageLoading.track(async () => { /* draw the page */ }); // shows <Loading />, whose content is <LoadingStatus />\n// The status bar's label while the panel reloads: <ReloadingBar label=\"Reloading\" /> holding <ReloadingItems label=\"Reloading\" />",
     live: card,
   },
 });
