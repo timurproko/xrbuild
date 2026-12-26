@@ -5681,7 +5681,12 @@ An app's AI tab SHALL keep its controls and last known values when the Apps page
 #### Scenario: A provider stops being ready
 
 - **WHEN** the Apps page redraws after the last ready AI provider loses its key
-- **THEN** the AI tab's note reads "No AI provider is ready; add a key in Settings > Agents." and Allow AI cannot be switched on
+- **THEN** the AI tab shows the Not configured row in place of its controls
+
+#### Scenario: Plugin services are away
+
+- **WHEN** the Apps page redraws while the panel reloads its plugin services or waits for a rebuild to load them
+- **THEN** the AI tab keeps the controls, values and providers it showed before, and does not show the Not configured row
 
 #### Scenario: First read
 
@@ -5690,7 +5695,7 @@ An app's AI tab SHALL keep its controls and last known values when the Apps page
 
 ### Requirement: AI tab layout and note
 
-Tokens per call and Calls per minute SHALL share one settings column as compact number fields. While an AI provider is ready the AI tab SHALL show no note under its fields. While none is ready it SHALL show the reason as one sentence without a link. The note and any problem reading or saving the AI settings SHALL sit under the fields, as wide as them.
+Tokens per call and Calls per minute SHALL share one settings column as compact number fields. While an AI provider is ready the AI tab SHALL show no note under its fields. While none is ready it SHALL show, in place of its controls, one row reading Not configured with a small Configure button that opens the Plugins page with the Agents plugin selected. A problem reading or saving the AI settings SHALL sit under the fields, as wide as them.
 
 #### Scenario: A provider is ready
 
@@ -5700,7 +5705,13 @@ Tokens per call and Calls per minute SHALL share one settings column as compact 
 #### Scenario: No provider is ready
 
 - **WHEN** an app's AI tab is shown and no AI provider is ready
-- **THEN** one sentence under the fields, as wide as them, gives the reason
+- **THEN** the tab shows one row reading Not configured with a small Configure button
+- **AND** it shows no Allow AI, Provider, Model, Tokens per call or Calls per minute control, and the app's saved AI settings stay as they are
+
+#### Scenario: Configure
+
+- **WHEN** a person presses Configure on the Not configured row
+- **THEN** the Plugins page opens with the Agents plugin selected
 
 #### Scenario: A read is refused
 

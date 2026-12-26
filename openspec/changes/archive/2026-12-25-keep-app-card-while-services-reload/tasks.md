@@ -19,3 +19,22 @@
 
 - [x] 4.1 Show the Quest as a Disconnected or Connected `Badge` with its name in the tooltip
 - [x] 4.2 Replace the Cable / Wi-Fi switch with a right-aligned WiFi checkbox in the Dev server pill style
+
+## 5. Design section sidebar
+
+- [x] 5.1 Show Components and Samples as two tabs, with Tokens as a section of Components
+- [x] 5.2 Put search behind an icon at the right of the tab row
+- [x] 5.3 Set items at their section header's left edge
+
+## 6. Design page card
+
+- [x] 6.1 Remove the group row above the page title
+- [x] 6.2 Show Variants, Tokens and Usage as tabs of one card, leaving out a tab the page has nothing for
+
+## 7. AI tab note and Not configured row
+
+- [x] 7.1 Remove the sentence about calls using your own key
+- [x] 7.2 With no provider ready, show one Not configured row with a small Configure button in place of the controls
+- [x] 7.3 Configure opens the Plugins page with the Agents plugin selected
+- [x] 7.4 Mark the AI answer given while plugin services are absent, and keep the providers the tab knew
+- [x] 7.5 Browser and server tests for the row, Configure and the marked answer

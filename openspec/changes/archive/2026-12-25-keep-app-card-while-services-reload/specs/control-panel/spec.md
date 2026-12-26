@@ -109,7 +109,7 @@ The library sidebar's search SHALL behave as the Apps search: a search button at
 
 ### Requirement: AI tab layout and note
 
-Tokens per call and Calls per minute SHALL share one settings column as compact number fields. While an AI provider is ready the AI tab SHALL show no note under its fields. While none is ready it SHALL show the reason as one sentence without a link. The note and any problem reading or saving the AI settings SHALL sit under the fields, as wide as them.
+Tokens per call and Calls per minute SHALL share one settings column as compact number fields. While an AI provider is ready the AI tab SHALL show no note under its fields. While none is ready it SHALL show, in place of its controls, one row reading Not configured with a small Configure button that opens the Plugins page with the Agents plugin selected. A problem reading or saving the AI settings SHALL sit under the fields, as wide as them.
 
 #### Scenario: A provider is ready
 
@@ -119,13 +119,43 @@ Tokens per call and Calls per minute SHALL share one settings column as compact 
 #### Scenario: No provider is ready
 
 - **WHEN** an app's AI tab is shown and no AI provider is ready
-- **THEN** one sentence under the fields, as wide as them, gives the reason
+- **THEN** the tab shows one row reading Not configured with a small Configure button
+- **AND** it shows no Allow AI, Provider, Model, Tokens per call or Calls per minute control, and the app's saved AI settings stay as they are
+
+#### Scenario: Configure
+
+- **WHEN** a person presses Configure on the Not configured row
+- **THEN** the Plugins page opens with the Agents plugin selected
 
 #### Scenario: A read is refused
 
 - **WHEN** the panel refuses to read an app's AI settings
 - **THEN** the AI tab keeps its controls, disabled, and shows the panel's reason under them, as wide as the fields
 - **AND** the next read that succeeds removes the reason and enables the controls
+
+### Requirement: The AI tab stays drawn while it reads
+
+An app's AI tab SHALL keep its controls and last known values when the Apps page redraws its settings cards, and SHALL change only when a read answers differently. Before its first answer it SHALL show the same controls disabled, with Provider and Model reading Refreshing, and never a placeholder line.
+
+#### Scenario: Apps page redraws
+
+- **WHEN** the Apps page redraws while an app's AI tab is shown and the AI settings and providers are unchanged
+- **THEN** the AI tab shows the same controls and values throughout, with no loading state
+
+#### Scenario: A provider stops being ready
+
+- **WHEN** the Apps page redraws after the last ready AI provider loses its key
+- **THEN** the AI tab shows the Not configured row in place of its controls
+
+#### Scenario: Plugin services are away
+
+- **WHEN** the Apps page redraws while the panel reloads its plugin services or waits for a rebuild to load them
+- **THEN** the AI tab keeps the controls, values and providers it showed before, and does not show the Not configured row
+
+#### Scenario: First read
+
+- **WHEN** an app's AI tab opens before its first read answers
+- **THEN** Allow AI, Provider, Model, Tokens per call and Calls per minute show disabled, with Provider and Model reading Refreshing
 
 ## ADDED Requirements
 
