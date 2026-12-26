@@ -194,7 +194,7 @@ test('Only Key storage appears until a normal-size store dropdown is used', opti
     await send('Emulation.setDeviceMetricsOverride', { width: 1000, height: 900, deviceScaleFactor: 1, mobile: false });
     await navigate(`${server.url}settings/?module=bundled%3Aagents`, `!!document.querySelector('[aria-label="Add storage"]:not(:disabled)')`);
     assert.deepEqual(await evaluate(`[...document.querySelectorAll('[data-agents-section] h2')].map(h => h.textContent)`), ['Key storage']);
-    assert.equal(await evaluate(`document.querySelector('[data-agents-section] .agents-storage-status button').disabled`), true);
+    assert.equal(await evaluate(`document.querySelector('[data-agents-section] .agents-storage-selection').children.length`), 1, 'Add storage shows only the picker');
     const storage = '[aria-label="Add storage"]';
     const open = () => evaluate(`document.querySelector('${storage}').click()`);
     const choices = () => evaluate(`[...document.querySelectorAll('[role="option"]')].map(o => [o.textContent.trim(), o.getAttribute('aria-selected'), o.disabled])`);
@@ -217,9 +217,18 @@ test('Only Key storage appears until a normal-size store dropdown is used', opti
     await choose('Cloudflare');
     assert.deepEqual(await requests(), [{ id: 'cloudflare' }]);
     assert.doesNotMatch(await evaluate(`document.querySelector('[data-agents-section]').textContent`), /Encrypted in your|Choose where to store provider keys/);
-    await evaluate(`document.querySelector('[data-storage-state] button').click()`);
+    const controls = `document.querySelector('.agents-storage-status')`;
+    assert.equal(await evaluate(`${controls}.textContent.trim()`), 'Sign in', 'no signed-out pill or duplicate name');
+    const rowGeometry = `(() => { const s = document.querySelector('${storage}').getBoundingClientRect(); const a = ${controls}.getBoundingClientRect();return [Math.round(a.x - s.right), a.y < s.bottom && a.bottom > s.top]; })()`;
+    assert.deepEqual(await evaluate(rowGeometry), [8, true], 'actions sit directly after the picker');
+    await evaluate(`${controls}.querySelector('button').click()`);
     for (let turn = 0; turn < 100 && !await evaluate(`!!document.querySelector('[data-storage-state="ready"]')`); turn++) await sleep(20);
-    assert.equal(await evaluate(`document.querySelector('[data-storage-state="ready"]').textContent.trim()`), 'CloudflareSigned inSign out');
+    assert.equal(await evaluate(`${controls}.textContent.trim()`), 'Signed inSign out');
+    assert.deepEqual(await evaluate(rowGeometry), [8, true]);
+    assert.equal(await evaluate(`document.querySelector('[data-storage-state]').nextElementSibling.textContent`), 'owner@example.test');
+    await send('Emulation.setDeviceMetricsOverride', { width: 360, height: 900, deviceScaleFactor: 1, mobile: false });
+    await sleep(100);
+    assert.equal(await evaluate(`(() => {const a = ${controls}.getBoundingClientRect(); const s = document.querySelector('.agents-storage-selection').getBoundingClientRect(); return a.left >= s.left && a.right <= s.right;})()`), true, 'compound actions fit the narrow row');
   });
 });
 
@@ -256,6 +265,22 @@ test('Storage-dependent sections stay absent while opening, refreshing or choosi
     await wait(`!!document.querySelector('[data-agents-key]')`);
     assert.deepEqual(await evaluate(`[...document.querySelectorAll('[data-agents-section] h2')].map(h => h.textContent)`), ['Key storage', 'Providers', 'Example AI', 'Packaged apps']);
     assert.equal(await evaluate(`${picker}.textContent.trim()`), store);
+    assert.equal(await evaluate(`document.querySelector('.agents-storage-status')?.textContent.trim() ?? ''`), store === 'This PC' ? '' : 'Sign in');
+  });
+});
+
+test('Cloudflare signing-in and unavailable actions stay beside the storage picker with details below', options, async t => {
+  const server = await fixture(t);
+  for (const storage of [{ state: 'signing-in', signInUrl: 'https://example.test/sign-in' }, { state: 'unavailable', problem: 'Storage fixture unavailable.' }]) await withBrowser(async ({ navigate, evaluate, send }) => {
+    await send('Page.addScriptToEvaluateOnNewDocument', { source: `window.open = () => null; window.__storageState = ${JSON.stringify(storage)};` + STUB });
+    const row = `document.querySelector('.agents-storage-selection')`;
+    await navigate(`${server.url}plugins/?plugin=bundled%3Aagents`, `${row}?.dataset.storageState === '${storage.state}'`);
+    const contents = await evaluate(`[${row}.querySelector('.agents-storage-status').textContent.trim(), ${row}.querySelector('.agents-storage-status button').disabled, ${row}.nextElementSibling.textContent, ${row}.nextElementSibling.querySelector('a')?.href ?? null]`);
+    if (storage.state === 'signing-in') {
+      assert.deepEqual(contents, ['Cancel', false, 'Finish in your browser. Open the sign-in page again', storage.signInUrl]);
+      await evaluate(`${row}.querySelector('.agents-storage-status button').click()`);
+      assert.equal(await evaluate(`window.__calls.some(c => c.action === 'storage/sign-out')`), true);
+    } else assert.deepEqual(contents, ['UnavailableSign in', true, storage.problem, null]);
   });
 });
 

@@ -1,6 +1,4 @@
-.agents-storage-selection { align-items: center; }
-.agents-storage-status { justify-self: end; justify-content: flex-end; flex-wrap: wrap; }
-.agents-storage-row { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: var(--ds-space-8); border-top: 1px solid var(--ds-border-default); padding-top: var(--ds-space-8); }
-.agents-storage-row h3 { margin: 0; color: var(--ds-text-primary); font-size: var(--ds-font-size-base); font-weight: var(--ds-font-weight-medium); }
+/* Match one column of the adjoining settings fields, with a readable width when the row wraps. */
+.agents-storage-selection > .dropdown { flex: 0 0 calc((100% - var(--ds-space-stack)) / 2); min-width: min(100%, 10rem); }
 /* Add key keeps one place in a provider's fields, its own line above the models, whether the provider has keys or not. */
 .agents-add-key { grid-column: 1 / -1; }

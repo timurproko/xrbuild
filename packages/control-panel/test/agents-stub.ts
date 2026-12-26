@@ -8,7 +8,7 @@ export const STUB = `(() => {
     { id: 'example-ai', label: 'Example AI', group: 'API key', keyPrefix: 'sk-', canImage: true },
   ];
   const model = { storage: { selected: window.__unselectedStore ? '' : 'cloudflare', options: [{ id: 'this-pc', label: 'This PC', note: 'Windows credential store' }, { id: 'cloudflare', label: 'Cloudflare', note: 'Encrypted in your Cloudflare account' }],
-    state: 'signed-out', signInLabel: 'Sign in to Cloudflare' }, providers: [] };
+    state: 'signed-out', signInLabel: 'Sign in to Cloudflare', ...window.__storageState }, providers: [] };
   const ai = { settings: { enabled: false, provider: '', key: '', model: '', maxTokens: 2048, callsPerMinute: 10, ...window.__aiSettings }, revision: 1 };
   window.__calls = [];
   // A test may seed a saved key before the page loads, to start from a signed-out store that already holds one.
@@ -33,9 +33,10 @@ export const STUB = `(() => {
       if (action === 'state' && window.__holdState) await window.__holdState;
       if (action === 'storage/select') {
         if (window.__holdStore) await window.__holdStore;
-        model.storage.selected = body.id;
+        Object.assign(model.storage, { selected: body.id, state: body.id === 'this-pc' ? 'ready' : 'signed-out', account: undefined, signInLabel: body.id === 'cloudflare' ? 'Sign in to Cloudflare' : undefined });
       }
       if (action === 'storage/sign-in') { model.storage = { ...model.storage, state: 'ready', account: 'owner@example.test', signInLabel: undefined }; }
+      if (action === 'storage/sign-out') { model.storage = { ...model.storage, state: 'signed-out', account: undefined, signInUrl: undefined, signInLabel: 'Sign in to Cloudflare' }; }
       if (action === 'provider/add') model.providers.push({ id: body.id, label: catalog.find(c => c.id === body.id).label, enabled: true, keys: [], tokensMonth: 0, models: [], imageModels: [], defaultModel: '', imageModel: '', canImage: catalog.find(c => c.id === body.id).canImage, ready: false });
       if (action === 'provider/remove') model.providers = model.providers.filter(p => p.id !== body.id);
       if (action === 'provider/update' && typeof body.enabled === 'boolean') model.providers.find(p => p.id === body.id).enabled = body.enabled;
