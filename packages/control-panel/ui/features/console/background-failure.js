@@ -26,9 +26,5 @@ export const backgroundPiece = job => String(job?.title ?? '').replace(/^Backgro
 /** The toast's sentence for one failed job. */
 export const failureMessage = job => `${backgroundPiece(job)} could not be built: ${failureSummary(job?.error, 'See the job output in Jobs.')}`;
 
-/** The item's tooltip: every failed piece, then what a click does. */
-export function failureTooltip(failures) {
-  if (!failures.length) return '';
-  const names = [...new Set(failures.map(backgroundPiece))].join(', ');
-  return `${names} could not be built. Click to try again; the panel builds it in the background.`;
-}
+/** The button explains the retry; the failure details stay in Jobs, Logs and the toast. */
+export const failureTooltip = failures => failures.length ? 'Click to try again. The build runs in the background.' : '';

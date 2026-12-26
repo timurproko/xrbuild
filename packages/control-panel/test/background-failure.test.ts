@@ -19,13 +19,13 @@ test('a person\'s finished Rebuild answers every earlier failure, a cancelled jo
   assert.deepEqual(failedBackgroundJobs([failed(4, { cancelled: true }), failed(5, { background: false })]), []);
 });
 
-test('the toast and the item name the piece and the reason', () => {
+test('the toast explains the failure and the tooltip only explains retry', () => {
   assert.equal(backgroundPiece(failed(4)), 'Ascendis');
   assert.equal(backgroundPiece({ title: 'Background: Native host' }), 'Native host');
   assert.match(failureMessage(failed(4)), /^Ascendis could not be built: /);
   assert.match(failureMessage(failed(4)), /Vite build failed/);
   assert.equal(failureTooltip([]), '');
-  assert.match(failureTooltip([failed(4), failed(5)]), /^Ascendis could not be built\. Click to try again/);
+  assert.equal(failureTooltip([failed(4), failed(5, { title: 'Background: Native host' })]), 'Click to try again. The build runs in the background.');
 });
 
 // XR2-693 part 3: Run, Build and Publish name their preparation step in their own control instead of a dialog.

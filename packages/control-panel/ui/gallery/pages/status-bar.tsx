@@ -37,7 +37,7 @@ function Sample({ model, consoleTabs, name }: { model: StatusBarModel; consoleTa
 
 const items = (over: Record<string, object>) => base.items.map(entry => ({ ...entry, ...over[entry.id] }));
 const itemsModel: StatusBarModel = { ...base, items: items({
-  'build-failed': { hidden: false, needed: true, tooltip: 'Ascendis could not be built. Click to try again; the panel builds it in the background.' }, update: { hidden: false, needed: true, tooltip: 'Update available' },
+  'build-failed': { hidden: false, needed: true, tooltip: 'Click to try again. The build runs in the background.' }, update: { hidden: false, needed: true, tooltip: 'Update available' },
 }) };
 const jobsModel: StatusBarModel = { ...base, working: { hidden: false, label: 'Rebuilding', tooltip: 'Rebuilding is running: Jobs shows its progress' } };
 const reloadingModel: StatusBarModel = { ...base, reloading: { hidden: false, label: 'Reloading', tooltip: 'The page stays as it is and the panel returns in a moment' } };
