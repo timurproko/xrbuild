@@ -50,7 +50,8 @@ test('shared maintenance keeps Restart in More and shows only Update inline and 
     // More stays first on the left even with nothing needed: its menu offers Rebuild all, greyed while Rebuild is blocked.
     assert.equal(await evaluate(`(()=>{const more=document.querySelector('.ds-status-bar > :first-child');return more.dataset.statusMenu+':'+more.hidden+':'+more.getAttribute('aria-label')})()`), 'more:false:More actions');
     await evaluate(`window.ran=[];document.xrbStatusBar.configure({actions:{rebuildAll:()=>ran.push('rebuild-all')}});document.querySelector('[data-status-menu="more"]').click()`);
-    assert.deepEqual(await evaluate(`[document.querySelector('.ds-status-more-menu').hidden,[...document.querySelectorAll('.ds-status-more-menu [role=menuitem]:not([hidden])')].map(i=>i.textContent)]`), [false, ['Rebuild all', 'Restart']]);
+    assert.deepEqual(await evaluate(`[document.querySelector('.ds-status-more-menu').hidden,[...document.querySelectorAll('.ds-status-more-menu [role=menuitem]:not([hidden])')].map(i=>i.textContent)]`), [false, ['Rebuild', 'Restart']]);
+    assert.equal(await evaluate(`document.querySelector('[data-status-more="rebuildAll"]').dataset.tooltip`), 'Rebuild everything from zero');
     await evaluate(`(() => { const restart = document.querySelector('[data-status-item="restart"]'); restart.click(); restart.focus(); })()`);
     await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
     await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
@@ -73,7 +74,7 @@ test('shared maintenance keeps Restart in More and shows only Update inline and 
     await evaluate(`if(document.querySelector('.ds-status-more-menu').hidden)document.querySelector('[data-status-menu="more"]').click();document.querySelector('[data-status-item="restart"]').click()`);
     assert.deepEqual(await evaluate('ran.splice(0)'), ['restart'], 'Restart does not invoke Update');
     await evaluate(`document.querySelector('[data-status-menu="more"]').click()`);
-    assert.deepEqual(await evaluate(`[...document.querySelectorAll('.ds-status-more-menu [role=menuitem]:not([hidden])')].map(i=>i.textContent)`), ['Rebuild all', 'Restart'], 'manual Restart is last in More');
+    assert.deepEqual(await evaluate(`[...document.querySelectorAll('.ds-status-more-menu [role=menuitem]:not([hidden])')].map(i=>i.textContent)`), ['Rebuild', 'Restart'], 'manual Restart is last in More');
     for (const [kind, reason] of [['publication', 'Publication in progress'], ['packager-setup', 'Install in progress']]) {
       await evaluate(`document.xrbConsole.jobs.set(9992,{id:9992,kind:${JSON.stringify(kind)},state:'running',title:'Fixture job'});document.xrbConsole.jobsChanged()`);
       await until(`document.querySelector('[data-status-item="restart"]').dataset.tooltip === ${JSON.stringify(reason)}`);

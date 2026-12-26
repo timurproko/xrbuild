@@ -164,7 +164,7 @@ test('registered tool navigation discovers the full Dev menu and retains links w
     })()`);
     await until(evaluate,`!!document.querySelector('#discovery-menu [data-navigation="design-system"]')`);
     assert.equal(await evaluate(`document.querySelector('#discovery-menu [data-navigation="design-system"]').previousElementSibling.dataset.navigation`),'calibration');
-    assert.equal(await evaluate(`document.querySelector('#discovery-menu').lastElementChild.dataset.navigation`),'design-system','Design ends the menu: Rebuild all is in the status bar\'s More menu, with Rebuild and Update beside it');
+    assert.equal(await evaluate(`document.querySelector('#discovery-menu').lastElementChild.dataset.navigation`),'design-system','Design ends the menu: Rebuild is in the status bar\'s More menu');
     assert.equal(await evaluate(`!!document.querySelector('#discovery-menu [role=separator],#discovery-menu [data-navigation="rebuild-all"]')`),false);
     assert.equal(await evaluate(`!!document.querySelector('#discovery-menu [data-navigation="restart"],#discovery-menu [data-navigation="rebuild"],#discovery-menu [data-navigation="update"]')`),false);
     assert.deepEqual(await evaluate(`[...document.querySelectorAll('.ds-status-bar [data-status-item]')].map(item=>item.dataset.statusItem)`),['update','build-failed'],'maintenance lives in the status bar');
@@ -490,7 +490,7 @@ test('Design offers the shell menu and status bar, keeps maintenance explicit an
   await withBrowser(async({navigate,evaluate,send})=>{
     await navigate(f.url,`!!document.querySelector('#panel-menu [data-navigation="design-system"]')`);
     assert.equal(await evaluate(`document.querySelector('#design-system-open').previousElementSibling.dataset.navigation`),'calibration');
-    assert.equal(await evaluate(`document.querySelector('#panel-menu').lastElementChild.id`),'design-system-open','the Dev entry ends the menu; Rebuild all is in the status bar\'s More menu');
+    assert.equal(await evaluate(`document.querySelector('#panel-menu').lastElementChild.id`),'design-system-open','the Dev entry ends the menu; Rebuild is in the status bar\'s More menu');
     await evaluate(`document.querySelector('#panel-menu-button').click();document.querySelector('#panel-menu [data-navigation="design-system"]').click()`);
     await until(evaluate,frameReady);
     f.apiRequests.length=0;
@@ -527,7 +527,7 @@ test('Design offers the shell menu and status bar, keeps maintenance explicit an
       items.find(item => item.textContent === 'Restart')?.click();
       return result;
     })()`);
-    assert.deepEqual(maintenance, { inline: [], more: ['Rebuild all', 'Restart'] });
+    assert.deepEqual(maintenance, { inline: [], more: ['Rebuild', 'Restart'] });
     await until(evaluate,`document.querySelector('[data-toast-id="panel-restart-failed"]')?.textContent.includes('Synthetic maintenance refusal')&&!document.querySelector('dialog[open]')`);
     assert.equal(await evaluate(`[...document.querySelectorAll('[data-toast-id="panel-restart-failed"] button')].map(b=>b.textContent).join()`),'Restart,Close');
     const nextMaintenance = await evaluate(`(() => {

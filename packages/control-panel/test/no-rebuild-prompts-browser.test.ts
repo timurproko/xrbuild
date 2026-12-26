@@ -194,8 +194,8 @@ test('item 25: Rebuilding or Updating stands in the needed item\'s place while i
     assert.equal(await evaluate(`!!document.querySelector('[data-status-item="rebuild"]')`), false, 'the bar has no Rebuild item');
     assert.deepEqual(await evaluate(working), [], 'no label while nothing runs');
 
-    // A Rebuild all the person started keeps its label; nothing else about it changed.
-    let finish = held('host-rebuild', 'Rebuild all');
+    // A full Rebuild the person started keeps its label.
+    let finish = held('host-rebuild', 'Rebuild');
     await until(`${working}.length === 3`.replace('${working}', working), 'Rebuilding shows while the rebuild runs');
     assert.deepEqual((await evaluate(working)).slice(0, 2), ['Rebuilding', true]);
     await finish();

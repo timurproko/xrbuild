@@ -28,7 +28,7 @@ export const STATUS_ITEMS = Object.freeze([
 export const BUILD_FAILED_ITEM = Object.freeze({ id: 'build-failed', label: 'Build failed' });
 /** The More menu's advanced actions; each runs `actions[id]` and is unavailable while `blockedBy` is. */
 export const MORE_ITEMS = Object.freeze([
-  Object.freeze({ id: 'rebuildAll', label: 'Rebuild all', hint: 'Prepare every host entry from zero, then rebuild the apps that are out of date', blockedBy: 'rebuild' }),
+  Object.freeze({ id: 'rebuildAll', label: 'Rebuild', hint: 'Rebuild everything from zero', blockedBy: 'rebuild' }),
 ]);
 /** Labels the bar shows with a spinner in the maintenance item's place while that work runs, as it shows Reloading for a restart. */
 export const REBUILDING_LABEL = 'Rebuilding';

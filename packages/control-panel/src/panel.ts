@@ -880,7 +880,7 @@ export class Panel {
           if (services instanceof Error) return { ready: false, reason: `Application components need Rebuild: ${services.message}` };
           if (services.needsBuild) return { ready: false, reason: 'Application components changed; Rebuild prepares them.' };
           if ((request.action === 'rebuild' || request.action === 'startup') && !services.installed && await this.embeddedServicesDeclared()) return { ready: false, reason: 'Application components are not installed yet.' };
-          if (request.force && await this.embeddedServicesDeclared()) return { ready: false, reason: 'Rebuild all prepares application components again.' };
+          if (request.force && await this.embeddedServicesDeclared()) return { ready: false, reason: 'Rebuild prepares application components again.' };
           // Plugin code left pending also locks Publish and Build until a rebuild; actions refuse it themselves. A deferred
           // reload loads by itself once running work ends, so the notice does not ask for Rebuild; a Rebuild still loads it.
           const pendingCounts = request.action === 'notice' ? !this.servicesWaiting() : ['startup', 'rebuild'].includes(request.action);
@@ -927,7 +927,7 @@ export class Panel {
         // recovery points at Rebuild. Only Rebuild asks them; Run and Build keep the host and plugin check alone.
         check: async (request, signal) => {
           if (!request.native || request.action === 'notice') return READY;
-          if (request.force) return { ready: false, reason: 'Rebuild all compiles the host and selected plugins.' };
+          if (request.force) return { ready: false, reason: 'Rebuild compiles the host and selected plugins.' };
           if (await this.nativeRebuildNeeded()) return { ready: false, reason: 'The host or a selected plugin is missing or outdated; Rebuild compiles them.' };
           if (request.action !== 'rebuild') return READY;
           const stale = await this.rebuildDeps.staleContributions(this.repo, this.workspace, signal);
@@ -4901,7 +4901,7 @@ ${target.identity.slug}`;
         const { all = false } = await readJson<{ all?: unknown }>(req);
         if (typeof all !== 'boolean') throw new HttpError(400, 'all must be true or false');
         // Rebuild prepares only what is missing or outdated; Rebuild all prepares every entry, as one job of the same kind.
-        sendJson(res, 202, jobSummary(this.startPreparedJob(jobPreparation('host-rebuild', all), 'host-rebuild', null, all ? 'rebuild all' : 'rebuild app-host', async ctx => {
+        sendJson(res, 202, jobSummary(this.startPreparedJob(jobPreparation('host-rebuild', all), 'host-rebuild', null, all ? 'rebuild' : 'rebuild app-host', async ctx => {
           // After the host steps, the workspace apps that need it (core copies or build output out of date).
           const apps = await this.rebuildStaleApps(ctx);
           this.appStatus.stale = true;
