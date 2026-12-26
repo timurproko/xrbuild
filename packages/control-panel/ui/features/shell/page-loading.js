@@ -52,6 +52,8 @@ export function createPageLoading({ doc = document, delayMs = PAGE_LOADING_DELAY
     bar.className = 'ds-status-bar'; bar.dataset.statusBarHandoff = '';
     bar.innerHTML = `<span class="ds-status-spacer" aria-hidden="true"></span><span class="ds-status-item ds-status-reloading" data-status-reloading role="status"><span class="ds-status-reloading-spinner" aria-hidden="true"></span><span>${RELOADING_LABEL}</span></span>`;
     doc.body.append(bar);
+    // The bar and its label are drawn here so they show before React loads; the Reloading component then draws the same label.
+    if (typeof view.HTMLElement === 'function' && bar instanceof view.HTMLElement) void import('./page-loading-view.tsx').then(({ drawReloadingBar }) => { if (bar.isConnected) drawReloadingBar(bar, RELOADING_LABEL); }).catch(() => {});
   }
   const dropHandoff = () => {
     doc.querySelector('[data-status-bar-handoff]')?.remove();
@@ -71,6 +73,12 @@ export function createPageLoading({ doc = document, delayMs = PAGE_LOADING_DELAY
   const resources = resourcesReady ?? documentReady;
   indicator ??= doc.querySelector('[data-page-loading]');
   if (!indicator) { indicator = loadingCard(doc); doc.body.append(indicator); }
+  // The pages carry the card's markup in their HTML so it can show before any script loads; once React is ready the Loading
+  // component draws the same content. A stand-in indicator (a Node test's) is not an element and stays as it is.
+  if (typeof view.HTMLElement === 'function' && indicator instanceof view.HTMLElement) {
+    const card = indicator;
+    void import('./page-loading-view.tsx').then(({ drawLoadingCard }) => { if (!disposed) drawLoadingCard(card); }).catch(() => {});
+  }
   const reveal = () => {
     dropHandoff();
     doc.body?.removeAttribute('data-page-shell-pending');

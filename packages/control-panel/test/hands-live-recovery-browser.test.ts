@@ -2,14 +2,19 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import http from 'node:http';
 import fs from 'node:fs/promises';
+import path from 'node:path';
+import { isUiModule, serveUiModule, serveVendorModule } from '../src/ui-modules.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
 import { BROWSER_STARTUP_MS } from './browser-launch.ts';
 
 test('mounted controls follow healthy and terminal states without a page-level log', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 30000 }, async () => {
   const server = http.createServer((req, res) => { void (async () => {
     // Serve the controls and the UI modules they import.
+    // The controls raise toasts, which are React components: the page maps React and the server serves its bundle and the .tsx sources.
+    if (req.url!.startsWith('/vendor/') && await serveVendorModule(res, req.url!.slice('/vendor/'.length))) return;
+    if (isUiModule(req.url!)) return serveUiModule(res, path.resolve(import.meta.dirname, '../ui'), req.url!);
     if (/^\/[\w/-]+\.js$/.test(req.url ?? '')) { res.setHeader('content-type', 'text/javascript'); res.end(await fs.readFile(new URL(`../ui${req.url}`, import.meta.url))); return; }
-    res.setHeader('content-type', 'text/html'); res.end(`<label><select id="hands-provider"><option value="core/fixture">Fixture</option></select></label><b id="hands-tracking-fps"></b><div id="hands-view-empty"><span></span></div><script type="module">
+    res.setHeader('content-type', 'text/html'); res.end(`<script type="importmap">{"imports":{"react":"/vendor/react.js","react/jsx-runtime":"/vendor/react-jsx-runtime.js","react-dom":"/vendor/react-dom.js","react-dom/client":"/vendor/react-dom-client.js"}}</script><label><select id="hands-provider"><option value="core/fixture">Fixture</option></select></label><b id="hands-tracking-fps"></b><div id="hands-view-empty"><span></span></div><script type="module">
       import {mountHandsLiveControls} from '/features/hands/hands-live-controls.js';
       window.session={active:false,stopping:false,subscribeLifecycle(fn){window.update=fn;return()=>{}},async status(){return {supported:true,owns:false,busy:false}}};
       window.controls=mountHandsLiveControls({session,view:{profile:{}},load:async()=>({selected:{owner:'core',id:'fixture'},revision:'r',registryRevision:'g',providers:[{owner:'core',id:'fixture',available:true,transport:'native'}]})});window.ready=true;

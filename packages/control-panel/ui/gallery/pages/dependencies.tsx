@@ -20,7 +20,7 @@ export default definePage({
   ],
   usage: {
     import: "import { desktopSetupBeforeRebuild } from '/features/console/desktop-setup.js';",
-    code: 'await desktopSetupBeforeRebuild({ origin });',
-    live: <Text variant="help" as="p">A script draws this checklist today; each tile shows its output with simulated installs.</Text>,
+    code: 'await desktopSetupBeforeRebuild({ origin }); // draws <Dependencies rows={desktopChecklistRows(status)} />',
+    live: <Text variant="help" as="p">The tiles run the setup with simulated installs; nothing is installed.</Text>,
   },
 });

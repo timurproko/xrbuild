@@ -20,8 +20,8 @@ export default definePage({
     { label: 'Drawn page', plain: true, node: field({ kind: 'text', label: 'Name', name: 'gallery-drawn', value: 'Studio', hint: 'Drawn on a page a script builds.' }, 'drawn') },
   ],
   usage: {
-    import: "import { PropertyField } from '/design-system/composites/index.ts';",
-    code: "<PropertyField property={{ kind: 'text', label: 'Name', name: 'name', value: 'Studio' }} />",
+    import: "import { FormField, PropertyField } from '/design-system/composites/index.ts';",
+    code: "// FormField is the same renderer for a declared setting in a form\n<PropertyField property={{ kind: 'text', label: 'Name', name: 'name', value: 'Studio' }} />",
     live: field({ kind: 'text', label: 'Name', name: 'usage-name', value: 'Studio' }),
   },
 });

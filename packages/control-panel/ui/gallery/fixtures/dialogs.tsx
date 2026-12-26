@@ -12,9 +12,12 @@ import { confirmPanelAction } from '/features/console/panel-extension-confirm.js
 import { rebuildProgressDialog, type RebuildJob } from '/features/console/rebuild-dialog.js';
 import { showSessionClosed } from '/features/console/session-closed.js';
 import { KeyDialog } from '/features/plugins/agents/key-dialog.tsx';
-import { mountPresetMenu, type PresetView } from '/features/shell/preset-menu.js';
+import { mountPresetMenu } from '/features/shell/preset-menu.js';
+import { reachSaveHandler, samplePresets } from './sample-presets.ts';
 import { preparationCard } from '/design-system/enhancers/preparation-progress.js';
 import { showErrorDialog } from '/design-system/enhancers/error-dialog.js';
+
+reachSaveHandler();
 
 const SIMULATED = '[DESIGN SYSTEM — SIMULATED OUTPUT]';
 const $ = (selector: string) => document.querySelector<HTMLElement>(selector);
@@ -35,11 +38,10 @@ const JOBS: Record<string, RebuildJob> = {
   failure: { state: 'failed', error: 'Example operation could not complete.', lines: [SIMULATED, 'error: example step failed', 'Command exited with 1'] },
 };
 
-async function presetSave() {
+async function presetSave(selected = 'custom') {
   const slot = document.createElement('span');
   document.body.append(slot);
-  const view: PresetView = { presets: [{ id: 'default', name: 'Default' }, { id: 'studio', name: 'Studio' }], selected: 'custom' };
-  mountPresetMenu(slot, { protectedId: 'default', label: 'Run presets', load: async () => view, mutate: async () => view, reset: async () => {} });
+  mountPresetMenu(slot, { protectedId: 'default', label: 'Run presets', ...samplePresets(selected) });
   await until(() => !!slot.querySelector('[data-presets-button]'));
   slot.querySelector<HTMLElement>('[data-presets-button]')!.click();
   await until(() => !!document.querySelector('[data-preset-store]'));
@@ -82,11 +84,12 @@ try {
     void askIn($, ASKS[state as keyof typeof ASKS]);
   } else if (state === 'extension') {
     void confirmPanelAction(document, { title: 'Stop the running app?', message: 'Sketch is running on the headset. Stop it to rebuild.', ok: 'Stop', danger: true });
-  } else if (state === 'error') {
+  } else if (state === 'error' || state === 'error-plain' || state === 'error-restart') {
     const notice = { title: 'Update needs attention', message: 'Local changes in the core would be overwritten. Reconcile them, then retry.',
       details: `${SIMULATED}\nCore: local changes would be overwritten\n  "src/panel.ts"\n  "ui/app.js"\nWorkspace: already up to date\nPending: Rebuild host` };
-    const retry = () => showErrorDialog({ ...notice, retry });
-    retry();
+    if (state === 'error-plain') showErrorDialog({ title: notice.title, message: notice.message });
+    else if (state === 'error-restart') showErrorDialog({ ...notice, restart: () => {} });
+    else { const retry = () => showErrorDialog({ ...notice, retry }); retry(); }
   } else if (state === 'loading') {
     // The progress the development command shows while it prepares a workspace.
     const card = preparationCard(document);
@@ -99,8 +102,8 @@ try {
     showSessionClosed(document, 'http://127.0.0.1:5173');
   } else if (state === 'agents-key' || state === 'agents-key-replace') {
     agentsKey(state === 'agents-key-replace');
-  } else if (state === 'preset-save') {
-    await presetSave();
+  } else if (state === 'preset-save' || state === 'preset-save-overwrite') {
+    await presetSave(state === 'preset-save' ? 'custom' : 'studio');
   } else if (state === 'icon-studio') {
     iconStudio();
   } else if (state === 'widget-items') {

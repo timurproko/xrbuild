@@ -141,4 +141,4 @@ the Headset inputs; folded, it is one of the block's tabs:
 - Binding edits are locked while the app runs. When nothing is saved and the app's own schema was deleted, a note says
   builds use Default until a binding changes or a Run preset is chosen.
 
-The drawing and callouts are the shared `controller-map.js` component; see [UI components](ui-components.md#controller-map).
+The drawing and callouts are the shared `ControllerMap` component, mounted by `mountControllerMap()` in `controller-map.js`; see [UI components](ui-components.md#controller-map).

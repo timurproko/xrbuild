@@ -61,15 +61,15 @@ Icon tabs use shared `ds-tab-icon`, `ds-tab-label`, `ds-tab-action` and `data-ic
 
 ## Controller map
 
-`ui/features/hands/controller-map.js` draws both controllers from an owner-approved adaptation of public controller reference art
+`ui/features/hands/controller-map.tsx` (the `ControllerMap` component) draws both controllers from an owner-approved adaptation of public controller reference art
 (`ui/shared/controller-reference-derived.svg`, loaded by `ui/shared/controller-art.js`; provenance and the source's restricted terms
 are in `ui/shared/controller-reference-attribution.txt`). It is source-derived, not an independently drawn original. Each
 input has one field, grouped by input colour (thumbstick axes/press, face buttons, system/menu, trigger, grip) and
-ordered by drawing height within a group; there are no leader lines. `controllerMapHtml({ slots, bindings, actions, readOnly, hand, showHeading })` renders it; omit `hand` for both
+ordered by drawing height within a group; there are no leader lines. `mountControllerMap(host, { slots, bindings, actions, readOnly, hand, showHeading, onChange })` in `controller-map.js` draws it into `host`; omit `hand` for both
 controllers or pass `left` / `right` for one, and use `showHeading: false` when the owning Settings section supplies
 its title. Each callout is a shared dropdown that
 offers only the choices that fit the input and the app's own actions under **App actions**, with a warning mark for an
-action the app does not declare or of the wrong kind. `mountControllerMap(root, { slots, onChange })`
+action the app does not declare or of the wrong kind. The component
 highlights an input on hover and focus, opens its menu when the drawn input is clicked, and stacks the controllers below
 720 px. The right system button is a disabled field marked Reserved by the system. It is used by App → Controllers
 ([controller mappings](controller-mappings.md)): the Display card's Controllers section has Left and Right tabs, and
@@ -128,7 +128,7 @@ How React and the existing scripts share a page:
 
 - A React root is an element marked `data-react-root`. The design-system enhancers (icons, selects, number steppers, tabs, tooltips,
   help text) skip everything inside it, so a block draws the finished markup itself. An element marked `data-react-island` inside a
-  root is plain DOM code's: the enhancers apply there (the controller map, the Run presets menu).
+  root is plain DOM code's: the enhancers apply there (the Run presets menu's slot). The controller map is drawn by `mountControllerMap()` into its own root with the enhancers kept active, and its dropdowns are finished by `drawDropdown`.
 - One enhancer still touches a React strip: `data-react-enhance` on a tab strip opts back into `installTabs`, which sets `draggable`
   on the tabs, moves them when a person reorders them and fires `ds-tabs-reordered`. A component that draws such a strip (`Tabs`)
   must redraw on that event so React's order follows the DOM's.
@@ -184,7 +184,14 @@ before `hands.js` runs. `#hands-app` is `display: contents`, so the header and w
 - `PropertyField` and `FormField`: one renderer for a declared setting (`boolean`, `select`, `text`, `number`, `range`, `color`). A boolean is a switch that names On and Off. `surface="drawn"` is for plain markup that design-system.js finishes after it is drawn; only the design gallery's sample uses it now. A number with `rangeAttributes` draws a `NumberSlider`.
 - `Menu`, `MenuItem`, `MenuLink`, `Popover`, `SearchField` and `SearchBar` (the Apps sidebar's search strip), `EmptyState` and `NameEditor`.
 
-The panel has no React notification or context menu yet (`toast.js` and the context-menu handlers are scripts), so the composites have none. Each composite has its own library page (Dialog, Progress dialog, Setting field, Menu, Search, Empty, Name editor).
+- `Toast`: one notice (`div.ds-toast`, tone, title, message, up to two actions, Dismiss). `enhancers/toast.js` keeps the layer, the timers, de-duplication by `id` and the `toast()`, `closeToast()` and `listenForToasts()` calls the panel's scripts use, and draws each notice with `Toast`.
+- `ContextMenu`: a floating `Menu` placed at a point, closed by an outside press or Escape, in the host a modal dialog or fullscreen element needs (the Hands view display menu). The Apps version menu and the preset row actions are `Menu` and `PresetActions`, placed by the same floating code.
+- `PresetMenu`, `PresetList`, `PresetNotice`, `PresetActions`, `PresetSave`: the Presets button, its rows, the loading or failure notice with Retry, the Rename, Duplicate and Delete actions, and the Save preset form. `mountPresetMenu()` keeps the state and persistence and draws a snapshot with them, so Run presets, Hands, Debug and Controllers share one menu.
+- `LoadingStatus` and `ReloadingItems`: the content of the page Loading card (shown only for a load that outlasts the shared delay) and of the status bar's Reloading label. The page HTML declares both so they paint before React loads, and React takes them over afterwards.
+- `Dependencies`: the Desktop setup checklist of steps and one build-tools group with a single Install or Repair button; `desktopChecklistRows(status)` in `desktop-setup.js` turns the host's status into its rows.
+- `ErrorDialog`: the body of the shared error dialog (title, message, bounded copyable details, Close, Retry, Restart); `error-dialog.js` keeps the queue and the `<dialog>`.
+
+Scripts that Node tests import load these `.tsx` files only where a document exists or through a dynamic `import()`, because Node cannot read `.tsx`. A script that a React effect starts draws after the commit (`queueMicrotask`), because React refuses a nested `flushSync`. Each composite has its own library page (Dialog, Progress dialog, Setting field, Menu, Search, Empty, Name editor, Toast, Preset menu, Spinner, Progress dialog and Dialog name the composites they draw; Samples shows the panel's own views: Context menu, Preset save, Loading, Dependencies, Controller map, Error dialog, each opened by the code the app runs). The prerequisite setup view (`mesh-setup-view.js`, pinned bytes) and the preparation card (`preparation-progress.js`, served before React loads) stay as scripts.
 
 ### Add a component
 

@@ -77,7 +77,8 @@ function SettingsCard({ host }: { host: HTMLElement }) {
     if (!model) return;
     const slot = model.presetsMenu ? model.actions.presetsSlot() : null;
     if (slot && anchor.current && anchor.current.nextSibling !== slot) anchor.current.after(slot);
-    model.actions.syncRunPresets(slot);
+    // The presets menu is drawn by a script that renders with flushSync, which React refuses inside its own effect.
+    queueMicrotask(() => model.actions.syncRunPresets(slot));
     model.actions.afterRender(host);
   });
 

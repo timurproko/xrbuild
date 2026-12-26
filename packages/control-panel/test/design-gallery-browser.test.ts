@@ -344,14 +344,14 @@ test('every library page names its group, describes itself, draws labelled varia
       assert.ok(page.tiles>=1,`${id}: at least one variant tile`);
       assert.equal(page.labels,true,`${id}: short tile labels`);
       assert.match(page.usage,/\bimport\b/,`${id}: usage import`);
-      usages.push(page.usage);tokens.push(...page.tokens);
+      if(pageById(id)!.section==='Components')usages.push(page.usage);tokens.push(...page.tokens);
       assert.deepEqual(page.duplicate,[],`${id}: unique ids`);
     }
-    // Each component the design system exports (an alias counts with the name it repeats) is imported by some page's Usage.
+    // Each component the design system exports (an alias counts with the name it repeats) is imported by the Usage of a Components page; a Samples page does not document it.
     const components=await evaluate(`(async()=>{const names=new Map();for(const path of ['/design-system/components/index.ts','/design-system/composites/index.ts'])for(const [name,value] of Object.entries(await import(path)))if(/^[A-Z]/.test(name))names.set(value,[...(names.get(value)??[]),name]);return [...names.values()];})()`) as string[][];
     const imported=new Set(usages.flatMap(code=>[...code.matchAll(/import \{([^}]*)\} from '\/design-system\/(?:components|composites)\/index\.ts'/g)].flatMap(match=>match[1]!.split(',').map(name=>name.trim()))));
     assert.ok(components.length>=60,`read ${components.length} components`);
-    for(const names of components)assert.ok(names.some(name=>imported.has(name)),`${names.join(' = ')} has a page whose Usage imports it`);
+    for(const names of components)assert.ok(names.some(name=>imported.has(name)),`${names.join(' = ')} has a Components page whose Usage imports it`);
     // Each custom property a :root rule of the stylesheets declares is listed on exactly one Tokens page.
     const declared=await evaluate(`(()=>{const names=new Set(),walk=rules=>{for(const rule of rules){if(rule.styleSheet)walk(rule.styleSheet.cssRules);else if(rule instanceof CSSStyleRule){if(/:(root|host)\\b/.test(rule.selectorText))for(const name of rule.style)if(name.startsWith('--'))names.add(name);}else if(rule.cssRules)walk(rule.cssRules);}};for(const sheet of document.styleSheets){try{walk(sheet.cssRules);}catch{}}return [...names].sort();})()`) as string[];
     assert.ok(declared.length>=150,`read ${declared.length} tokens`);
@@ -377,6 +377,17 @@ test('Button variants keep the shared width, and the busy spinner is centred on 
     const spin=await evaluate(`(()=>{const example=${tile('Busy')},spinner=example.querySelector('.ds-busy-after'),b=example.querySelector('button').getBoundingClientRect(),s=spinner.getBoundingClientRect(),row=spinner.parentElement;return {gap:s.left-b.right,rowGap:parseFloat(getComputedStyle(row).columnGap),offset:Math.abs((s.top+s.height/2)-(b.top+b.height/2))};})()`) as {gap:number,rowGap:number,offset:number};
     assert.ok(spin.gap>0&&Math.abs(spin.gap-spin.rowGap)<0.5,`the spinner keeps the row gap (${spin.gap} vs ${spin.rowGap})`);
     assert.ok(spin.offset<0.5,`the spinner is centred on the button (${spin.offset}px off)`);
+  });
+});
+
+test('every Toast tile keeps its card and close button inside the tile',{skip:!process.env.XRB_TEST_BROWSER,timeout:BROWSER_STARTUP_MS + 60000},async t=>{
+  const f=await fixture(t,true);
+  await withBrowser(async({navigate,evaluate,send})=>{
+    await send('Emulation.setDeviceMetricsOverride',{width:1280,height:800,deviceScaleFactor:1,mobile:false});
+    await navigate(`${f.url}design?page=toast`,frameReady);
+    const out=await evaluate(`[...document.querySelectorAll('.design-tile')].map(tile=>{const body=tile.querySelector('.design-tile-body').getBoundingClientRect(),close=tile.querySelector('.ds-toast-close')?.getBoundingClientRect();return {label:tile.querySelector('.design-tile-label').textContent,hasClose:!!close,inside:!!close&&close.right<=body.right+0.5&&close.left>=body.left};})`) as {label:string,hasClose:boolean,inside:boolean}[];
+    assert.equal(out.length,5);
+    for(const tile of out)assert.ok(tile.hasClose&&tile.inside,`${tile.label}: the close button lies inside its tile`);
   });
 });
 
@@ -540,6 +551,69 @@ test('Modals pages open each of the panel\'s dialogs with the code the app runs,
     assert.deepEqual(await evaluate(`[document.querySelector('#studio').open,document.querySelector('#studio-title').textContent,document.querySelector('#studio-pick').hidden,document.querySelector('#studio-take').hidden]`),[true,'Upload image',false,true],'the studio opens in its upload mode');
   });
   assert.deepEqual(f.apiRequests.filter(request=>!SHELL_READS.includes(request)),[],'the fixture sends nothing');
+});
+
+test('the Error dialog, Preset save, Preset menu and Context menu tiles are the app\'s own views in each state, and their controls answer',{skip:!process.env.XRB_TEST_BROWSER,timeout:BROWSER_STARTUP_MS + 90000},async t=>{
+  const f=await fixture(t,true);
+  await withBrowser(async({navigate,evaluate})=>{
+    const read=(expression:string)=>evaluate(expression) as Promise<any>;
+    const tile=(label:string)=>`[...document.querySelectorAll('figure.design-tile')].find(figure=>figure.querySelector('figcaption').textContent==='${label}').querySelector('iframe').contentDocument`;
+    const inTile=async(page:string,label:string,ready:string)=>{
+      await navigate(`${f.url}design?page=${page}`,frameReady);
+      await until(evaluate,`(()=>{const d=${tile(label)};return d?.documentElement?.dataset.fixtureReady==='true'&&!!(${ready.replace(/\bdoc\b/g,'d')})})()`);
+    };
+    const inside=(label:string,expression:string)=>read(`(d=>${expression})(${tile(label)})`);
+    await inTile('error-dialog','Restart',`d.querySelector('[data-ds-error-dialog][open]')`);
+    assert.deepEqual(await inside('Restart',`[d.querySelector('[data-error-retry]').hidden,d.querySelector('[data-error-restart]').hidden]`),[true,false],'Restart is offered, Retry is not');
+    await inTile('error-dialog','Message only',`d.querySelector('[data-ds-error-dialog][open]')`);
+    assert.deepEqual(await inside('Message only',`[d.querySelector('[data-error-block]').hidden,d.querySelector('[data-error-retry]').hidden,d.querySelector('[data-error-restart]').hidden]`),[true,true,true],'a message-only notice has no details and no recovery button');
+    await read(`${tile('Message only')}.querySelector('[data-error-close]').click()`);
+    assert.equal(await inside('Message only',`!!d.querySelector('[data-ds-error-dialog][open]')`),false,'Close ends the notice');
+
+    await inTile('preset-save','New preset',`d.querySelector('dialog[open] [data-preset-save-target]')`);
+    assert.deepEqual(await inside('New preset',`[d.querySelector('[data-preset-save-target]').value,d.querySelector('[data-preset-save-name-field]').hidden,d.querySelector('[data-preset-save-ok]').disabled]`),['',false,true],'New preset asks for a name and cannot save without one');
+    await read(`(d=>{const n=d.querySelector('[data-preset-save-name]');n.value='Mine';n.dispatchEvent(new Event('input',{bubbles:true}));})(${tile('New preset')})`);
+    assert.equal(await inside('New preset',`d.querySelector('[data-preset-save-ok]').disabled`),false,'a typed name enables Save');
+    await read(`${tile('New preset')}.querySelector('[data-preset-save-ok]').click()`);
+    await until(evaluate,`!${tile('New preset')}.querySelector('dialog[open]')`);
+    await read(`${tile('New preset')}.querySelector('[data-presets-button]').click()`);
+    await until(evaluate,`${tile('New preset')}.querySelector('.ds-preset-menu:not([hidden])')?.textContent.includes('Mine')`);
+    await inTile('preset-save','Overwrite',`d.querySelector('dialog[open] [data-preset-save-target]')`);
+    assert.deepEqual(await inside('Overwrite',`[d.querySelector('[data-preset-save-target]').value,d.querySelector('[data-preset-save-name-field]').hidden,d.querySelector('[data-preset-save-ok]').disabled]`),['studio',true,false],'Overwrite names the preset and asks for no name');
+
+    await read(`${tile('Overwrite')}.querySelector('[data-preset-save-ok]').click()`);
+    await until(evaluate,`!${tile('Overwrite')}.querySelector('dialog[open]')`);
+    const rows=`[...d.querySelectorAll('.ds-preset-menu:not([hidden]) [data-preset-id]')].map(e=>e.dataset.presetId)`;
+    await inTile('preset-menu','Open',`d.querySelector('.ds-preset-menu:not([hidden]) [data-preset-id]')`);
+    assert.deepEqual(await inside('Open',rows),['default','studio','lab']);
+    await read(`${tile('Open')}.querySelector('.ds-preset-menu [data-preset-id="lab"]').click()`);
+    await until(evaluate,`${tile('Open')}.querySelector('.ds-preset-menu').hidden`);
+    await read(`${tile('Open')}.querySelector('[data-presets-button]').click()`);
+    await until(evaluate,`${tile('Open')}.querySelector('.ds-preset-menu [data-preset-id="lab"]')?.getAttribute('aria-checked')==='true'`);
+    await inTile('preset-menu','Open, custom values',`d.querySelector('.ds-preset-menu:not([hidden]) [data-preset-custom]')`);
+    await inTile('preset-menu','Loading',`d.querySelector('.ds-preset-menu:not([hidden]) [role="status"]')`);
+    assert.equal(await inside('Loading',`d.querySelector('.ds-preset-menu:not([hidden]) [role="status"]').textContent`),'Loading presets…');
+    await inTile('preset-menu','Could not load',`d.querySelector('.ds-preset-menu:not([hidden]) [data-preset-retry]')`);
+    await read(`${tile('Could not load')}.querySelector('[data-preset-retry]').click()`);
+    await until(evaluate,`${tile('Could not load')}.querySelectorAll('.ds-preset-menu:not([hidden]) [data-preset-id]').length===3`);
+
+    const checklist=`[...document.querySelectorAll('figure.design-tile')].find(figure=>figure.querySelector('figcaption').textContent==='Checklist').querySelector('.design-tile-body')`;
+    await navigate(`${f.url}design?page=progress-dialog`,frameReady);
+    await until(evaluate,`!!${checklist}.querySelector('[data-desktop-install="native-deps"]')`);
+    await read(`${checklist}.querySelector('[data-desktop-install="native-deps"]').click()`);
+    await until(evaluate,`${checklist}.textContent.includes('Installing native-deps')&&[...${checklist}.querySelectorAll('[data-desktop-install]')].every(b=>b.disabled)`);
+
+    await inTile('context-menu','Preset row, locked',`d.querySelector('.ds-preset-context:not([hidden])')`);
+    assert.deepEqual(await inside('Preset row, locked',`['rename','duplicate','delete'].map(a=>d.querySelector('.ds-preset-context [data-preset-action="'+a+'"]').hidden)`),[true,false,true],'a read-only preset can only be duplicated');
+    await inTile('context-menu','Preset row, delete asked',`d.querySelector('.ds-preset-context [data-confirmed]')`);
+    await read(`${tile('Preset row, delete asked')}.querySelector('.ds-preset-context [data-preset-action="delete"]').click()`);
+    await until(evaluate,`${tile('Preset row, delete asked')}.querySelector('.ds-preset-context').hidden&&${tile('Preset row, delete asked')}.querySelector('.ds-preset-menu').hidden`);
+    await read(`${tile('Preset row, delete asked')}.querySelector('[data-presets-button]').click()`);
+    await until(evaluate,`(d=>d.querySelectorAll('.ds-preset-menu:not([hidden]) [data-preset-id]').length===2&&!d.querySelector('[data-preset-id="studio"]'))(${tile('Preset row, delete asked')})`);
+    await inTile('context-menu','Hands view, no choice',`d.querySelector('.ds-fullscreen-screens:not([hidden])')`);
+    assert.match(await inside('Hands view, no choice',`d.querySelector('.ds-fullscreen-screens:not([hidden])').textContent`),/This browser cannot choose a display/);
+  });
+  assert.deepEqual(f.apiRequests.filter(request=>!SHELL_READS.includes(request)),[],'the tiles send nothing');
 });
 
 test('Prerequisites fixture registers five actual shared-view states with isolated local preview data', {skip:!process.env.XRB_TEST_BROWSER,timeout:BROWSER_STARTUP_MS + 60000},async t=>{

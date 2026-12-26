@@ -29,11 +29,16 @@ export function mountDisplayMenu(menu: HTMLElement, onRefresh: () => void) {
   return drawInto(menu, <MenuItem data-act="refresh-displays" onClick={onRefresh}>Refresh displays</MenuItem>);
 }
 
+/** The Patch, Minor and Major rows with the version each would give; the Design library draws these same rows. */
+export function VersionRows({ next, onBump }: { next?: Partial<Record<'patch' | 'minor' | 'major', string>>; onBump?: (kind: 'patch' | 'minor' | 'major') => void }) {
+  return <>
+    {(['patch', 'minor', 'major'] as const).map(kind => <MenuItem key={kind} data-version-bump={kind} onClick={() => onBump?.(kind)}><span>{kind[0].toUpperCase() + kind.slice(1)}</span><span className="version-next" aria-hidden="true">{next?.[kind] ?? ''}</span></MenuItem>)}
+  </>;
+}
+
 function VersionMenu({ onBump }: { onBump: (kind: 'patch' | 'minor' | 'major') => void }) {
   const { model } = useStore(panelStore.versionMenu);
-  return <>
-    {(['patch', 'minor', 'major'] as const).map(kind => <MenuItem key={kind} data-version-bump={kind} onClick={() => onBump(kind)}><span>{kind[0].toUpperCase() + kind.slice(1)}</span><span className="version-next" aria-hidden="true">{model?.[kind] ?? ''}</span></MenuItem>)}
-  </>;
+  return <VersionRows next={model ?? undefined} onBump={onBump} />;
 }
 
 export function mountVersionMenu(menu: HTMLElement, onBump: (kind: 'patch' | 'minor' | 'major') => void) {

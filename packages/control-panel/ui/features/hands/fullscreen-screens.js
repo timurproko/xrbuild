@@ -1,7 +1,8 @@
-import { floatingHost, openFloating } from '../../design-system/design-system.js';
+import { floatingHost } from '../../design-system/design-system.js';
+// Node unit tests load this script without a DOM and cannot read .tsx; the browser always has a document.
+const { drawScreenMenu } = typeof document === 'undefined' ? {} : await import('./fullscreen-screens-view.tsx');
 
 const STORAGE_KEY = 'xrb.fullscreenScreen', KEEP_KEY = 'xrb.fullscreenKeepPanel';
-const escapeHtml = text => String(text).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 
 /** Stable key for a screen across page loads: its label when the browser gives one, else its position and size. */
 export const screenKey = screen => screen.label || `${screen.left},${screen.top},${screen.width}x${screen.height}`;
@@ -38,45 +39,36 @@ export function installFullscreenScreenMenu(button, { enter, signal, keepPanel =
   /** The screen the next left click opens on, or null when the browser cannot target displays. */
   const target = () => details ? pickScreen(details.screens, stored()) : null;
 
-  const menu = doc.createElement('div');
-  menu.className = 'menu ds-fullscreen-screens'; menu.setAttribute('role', 'menu'); menu.setAttribute('aria-label', 'Fullscreen display'); menu.hidden = true;
-  const close = () => { if (menu.hidden) return; menu.hidden = true; menu.remove(); };
-  const render = message => {
-    if (message) { menu.innerHTML = `<button type="button" role="menuitem" disabled>${escapeHtml(message)}</button>`; return; }
+  const drawMenu = drawScreenMenu();
+  let view = { at: null, host: doc.body };
+  const draw = () => drawMenu({ ...view, onChoose: choose, onKeepPanel: toggleKeep, onAutoFullscreen: toggleAuto, onClose: close });
+  const close = ({ escape = false } = {}) => { if (!view.at) return; view = { ...view, at: null }; draw(); if (escape) button.focus(); };
+  const rows = message => {
+    if (message) return { message, choices: undefined, keepPanel: undefined, autoFullscreen: undefined };
     const current = target();
-    menu.innerHTML = screenChoices(details.screens).map(choice => {
-      const checked = current && choice.key === screenKey(current);
-      return `<button type="button" role="menuitemradio" aria-checked="${!!checked}" data-screen-key="${escapeHtml(choice.key)}"><span class="ds-screen-text"><span class="ds-screen-name">${escapeHtml(choice.name)}</span><span class="ds-screen-size">${escapeHtml(choice.size)}</span></span></button>`;
-    }).join('') + (keepPanel ? `<hr><button type="button" role="menuitemcheckbox" aria-checked="${keeping()}" data-keep-panel><span class="ds-screen-text"><span class="ds-screen-name">${escapeHtml(keepPanel)}</span></span></button>` : '')
-      + (keepPanel && auto?.supported ? `<button type="button" role="menuitemcheckbox" aria-checked="${!!auto.allowed}" data-auto-fullscreen><span class="ds-screen-text"><span class="ds-screen-name">${escapeHtml(autoFullscreen.label)}</span></span></button>` : '');
+    return { message: undefined, choices: screenChoices(details.screens).map(choice => ({ key: choice.key, name: choice.name, size: choice.size, checked: !!current && choice.key === screenKey(current) })),
+      keepPanel: keepPanel ? { label: keepPanel, checked: keeping() } : undefined,
+      autoFullscreen: keepPanel && auto?.supported ? { label: autoFullscreen.label, checked: !!auto.allowed } : undefined };
   };
-  const show = (x, y) => { floatingHost(button).append(menu); openFloating(menu, { x, y }); };
+  const show = (x, y, message) => { view = { ...rows(message), at: { x, y }, host: floatingHost(button) }; draw(); };
+  // The keep-panel choice only switches the mode; the menu stays open to pick the display next.
+  const toggleKeep = () => { store(KEEP_KEY, keeping() ? '0' : '1'); view = { ...view, keepPanel: { ...view.keepPanel, checked: keeping() } }; draw(); };
+  const toggleAuto = () => { close(); void (auto?.allowed ? autoFullscreen.disallow() : autoFullscreen.allow()).then(state => { auto = state; }, () => {}); };
+  const choose = key => {
+    const screen = details?.screens.find(s => screenKey(s) === key); if (!screen) return;
+    store(STORAGE_KEY, key); close(); enter(screen, { keepPanel: keeping() });
+  };
 
   button.addEventListener('contextmenu', async event => {
     event.preventDefault();
     const { clientX: x, clientY: y } = event;
-    if (!supported) { render('This browser cannot choose a display'); show(x, y); return; }
+    if (!supported) { show(x, y, 'This browser cannot choose a display'); return; }
     auto = autoFullscreen ? await autoFullscreen.status().catch(() => null) : null;
-    try { await load(); render(); } catch { render('Allow window management to choose a display'); }
-    show(x, y);
+    let message;
+    try { await load(); } catch { message = 'Allow window management to choose a display'; }
+    show(x, y, message);
   }, { signal });
-  menu.addEventListener('click', event => {
-    // The keep-panel choice only switches the mode; the menu stays open to pick the display next.
-    const keep = event.target.closest('[data-keep-panel]');
-    if (keep) { store(KEEP_KEY, keeping() ? '0' : '1'); keep.setAttribute('aria-checked', String(keeping())); return; }
-    const allow = event.target.closest('[data-auto-fullscreen]');
-    if (allow) { close(); void (auto?.allowed ? autoFullscreen.disallow() : autoFullscreen.allow()).then(state => { auto = state; }, () => {}); return; }
-    const item = event.target.closest('[data-screen-key]'); if (!item) return;
-    const screen = details?.screens.find(s => screenKey(s) === item.dataset.screenKey); if (!screen) return;
-    store(STORAGE_KEY, item.dataset.screenKey); close(); enter(screen, { keepPanel: keeping() });
-  }, { signal });
-  menu.addEventListener('keydown', event => {
-    const items = [...menu.querySelectorAll('[role^="menuitem"]:not(:disabled)')], index = items.indexOf(doc.activeElement);
-    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') { event.preventDefault(); items[(index + (event.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length]?.focus(); }
-  }, { signal });
-  doc.addEventListener('pointerdown', event => { if (!menu.contains(event.target)) close(); }, { capture: true, signal });
-  doc.addEventListener('keydown', event => { if (event.key === 'Escape' && !menu.hidden) { event.preventDefault(); close(); button.focus(); } }, { signal });
-  doc.addEventListener('fullscreenchange', close, { signal });
-  signal.addEventListener('abort', () => menu.remove());
+  doc.addEventListener('fullscreenchange', () => close(), { signal });
+  signal.addEventListener('abort', () => drawMenu.dispose());
   return { target, get keepPanel() { return keeping(); } };
 }
