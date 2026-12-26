@@ -260,8 +260,6 @@ export async function createAgents({ workspace, pluginId = 'agents', credentials
           // Do not surface raw storage errors to the dialog or log an exception/body that may contain credentials.
           const detail = secret.length < 6 ? 'Details omitted' : redact(error?.message ?? 'Storage error', [secret]).replace(/\s+/g, ' ').slice(0, 200);
           console.warn(`[AI] ${store.label} key save failed: ${detail}`);
-          if (!replacing && error?.keyName === 'duplicate') return keyRefused('Cloudflare already has a secret with this name.', 409, 'name');
-          if (!replacing && error?.keyName === 'invalid') return keyRefused('Cloudflare did not accept this key name. Try another name.', 400, 'name');
           return keyRefused(`The key works, but ${store.label} could not save it. Try again.`, 503);
         }
       },

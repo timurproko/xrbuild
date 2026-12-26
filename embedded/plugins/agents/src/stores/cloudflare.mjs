@@ -110,14 +110,7 @@ export function cloudflareStore({ credentials, fetch: fetchImpl, persist, endpoi
     const json = await response.json().catch(() => null);
     if (!response.ok || json?.success === false) {
       const reported = json?.errors?.[0], reason = String(reported?.message ?? response.status);
-      const error = new CallError(`Cloudflare refused the request: ${redact(reason, hidden).slice(0, 200)}`, [401, 403, 404].includes(response.status) ? response.status : 502);
-      // Classify only the naming step, not a conflict when setting up the gateway or PATCHing an existing secret.
-      if (method === 'POST' && path.includes('/secrets_store/') && path.endsWith('/secrets')) {
-        const code = String(reported?.code ?? '').toLowerCase();
-        if (code === 'invalid_secret_name' || /^invalid_secret_name\.?$/i.test(reason.trim())) error.keyName = 'invalid';
-        else if (response.status === 409 || /^(duplicate_secret_name|secret_already_exists)$/.test(code) || /secret.*(?:name.*)?already exists/i.test(reason)) error.keyName = 'duplicate';
-      }
-      throw error;
+      throw new CallError(`Cloudflare refused the request: ${redact(reason, hidden).slice(0, 200)}`, [401, 403, 404].includes(response.status) ? response.status : 502);
     }
     return json?.result;
   }
@@ -165,7 +158,7 @@ export function cloudflareStore({ credentials, fetch: fetchImpl, persist, endpoi
 
   function remember(providerId, keyId, record) {
     const facts = persist.read(), secrets = { ...facts.secrets };
-    if (record.secretId || record.configId) secrets[recordOf(providerId, keyId)] = record;
+    if (record.secretId || record.configId || record.retiredSecretIds?.length) secrets[recordOf(providerId, keyId)] = record;
     else delete secrets[recordOf(providerId, keyId)];
     return persist.write({ ...facts, secrets });
   }
@@ -180,13 +173,30 @@ export function cloudflareStore({ credentials, fetch: fetchImpl, persist, endpoi
       : {};
     const [secret, config] = await Promise.all([inspect(secrets, before.secretId), inspect(configs, before.configId)]);
     if (known(providerId, keyId) !== before) return known(providerId, keyId);
-    const name = typeof secret.metadata?.name === 'string' ? secret.metadata.name : before.name;
+    const secretName = typeof secret.metadata?.name === 'string' ? secret.metadata.name : before.secretName;
     const createdAt = typeof secret.metadata?.created === 'string' ? secret.metadata.created : before.createdAt;
-    if (secret.gone || config.gone || name !== before.name || createdAt !== before.createdAt) {
-      await remember(providerId, keyId, { ...before, name, createdAt: secret.gone ? undefined : createdAt,
+    if (secret.gone || config.gone || secretName !== before.secretName || createdAt !== before.createdAt) {
+      await remember(providerId, keyId, { ...before, secretName, createdAt: secret.gone ? undefined : createdAt,
         secretId: secret.gone ? null : before.secretId, configId: config.gone ? null : before.configId });
     }
     return known(providerId, keyId);
+  }
+
+  /** A failed cleanup stays recorded. Never look up or adopt similarly named secrets that we don't own. */
+  async function removeRetiredSecrets(providerId, keyId, record, secrets, bestEffort) {
+    for (const id of record.retiredSecretIds ?? []) {
+      if (id === record.secretId) continue;
+      try { await ignoreMissing(api('DELETE', `${secrets}/${encodeURIComponent(id)}`)); }
+      catch (error) {
+        if (!bestEffort) throw error;
+        console.warn('[AI] Cloudflare could not remove a retired key secret; it is still recorded.');
+        continue;
+      }
+      const remaining = record.retiredSecretIds.filter(item => item !== id);
+      record = { ...record, retiredSecretIds: remaining.length ? remaining : undefined };
+      await remember(providerId, keyId, record);
+    }
+    return record;
   }
 
   return {
@@ -255,9 +265,8 @@ export function cloudflareStore({ credentials, fetch: fetchImpl, persist, endpoi
     holdsKeys: () => Object.keys(persist.read().secrets ?? {}).length > 0,
     /** Every key id the account holds something for, in the order first saved. */
     keysOf,
-    /** Whether adding a key named `name` (none: any name) may pick up this record, which no listed key owns: a save that stopped
-     * partway, or a key dropped after its secret was deleted in the account. A secret that still exists keeps its own name. */
-    reusable(providerId, keyId, name) { const record = known(providerId, keyId); return !!record && (!record.secretId || !name || record.name === name); },
+    /** An interrupted save can be retried under the same display name (omitted for older callers). */
+    reusable(providerId, keyId, name) { const record = known(providerId, keyId); return !!record && (!name || record.name === name); },
     reconcileKey,
     keyMetadata(providerId, keyId) {
       const record = known(providerId, keyId);
@@ -267,39 +276,42 @@ export function cloudflareStore({ credentials, fetch: fetchImpl, persist, endpoi
     async saveKey(providerId, keyId, key, _entry, adapter, requestedName) {
       const before = await reconcileKey(providerId, keyId), facts = ready();
       const { secrets, configs } = pathsFor(facts);
-      let name = before?.name ?? requestedName ?? `${facts.gatewayId}_${adapter.gatewaySlug}_${keyId}`, createdAt = before?.createdAt;
-      let secretId = before?.secretId, configId = before?.configId;
-      if (secretId) {
-        try { await api('PATCH', `${secrets}/${secretId}`, { value: key, scopes: ['ai_gateway'] }, undefined, [key]); }
+      // BYOK resolves the secret by this name, even if provider_configs gets an explicit secret_id.
+      const requiredName = `${facts.gatewayId}_${adapter.gatewaySlug}_${keyId}`;
+      const name = before?.name ?? requestedName ?? requiredName;
+      let record = { ...before, name };
+      const wrongName = record.secretId && !record.configId && (record.secretName ?? before?.name) !== requiredName;
+      if (record.secretId && !wrongName) {
+        try { await api('PATCH', `${secrets}/${record.secretId}`, { value: key, scopes: ['ai_gateway'] }, undefined, [key]); }
         catch (error) {
           if (error.status !== 404) throw error;
-          secretId = null;
-          await remember(providerId, keyId, { secretId, configId, name });
+          record = { ...record, secretId: null };
+          await remember(providerId, keyId, record);
         }
       }
-      if (!secretId) {
-        if (configId) {
-          // A dangling config still owns the key's alias. Only a save may replace it, never a metadata refresh.
-          await ignoreMissing(api('DELETE', `${configs}/${configId}`));
-          configId = null;
-          await remember(providerId, keyId, { secretId, configId, name });
+      if (!record.secretId || wrongName) {
+        if (record.configId) {
+          // A dangling config still owns the alias. Only an explicit save may replace it.
+          await ignoreMissing(api('DELETE', `${configs}/${record.configId}`));
+          record = { ...record, configId: null };
+          await remember(providerId, keyId, record);
         }
-        name = requestedName ?? name;
-        const made = (await api('POST', secrets, [{ name, value: key, scopes: ['ai_gateway'], comment: 'XR Build' }], undefined, [key]))?.[0];
-        secretId = made?.id;
-        name = made?.name ?? name; createdAt = made?.created;
-        if (!secretId) throw new CallError('Cloudflare did not confirm the saved key.', 502);
-        // Recorded before the gateway call, so a failure there never leaves a secret nobody can find to remove.
-        await remember(providerId, keyId, { secretId, configId: null, name, createdAt });
+        const comment = name === requiredName ? 'XR Build' : `XR Build: ${name}`;
+        const made = (await api('POST', secrets, [{ name: requiredName, value: key, scopes: ['ai_gateway'], comment }], undefined, [key]))?.[0];
+        if (!made?.id) throw new CallError('Cloudflare did not confirm the saved key.', 502);
+        const retired = wrongName ? [...new Set([...(record.retiredSecretIds ?? []), record.secretId])] : record.retiredSecretIds;
+        record = { ...record, secretId: made.id, secretName: requiredName, createdAt: made.created, retiredSecretIds: retired };
+        // Save both references before creating the config. A retry patches the new secret and never creates another.
+        await remember(providerId, keyId, record);
       }
-      if (!configId) {
-        // Only the provider's first configuration is its default, so a request without the alias header still reaches the
-        // provider's first key; every call this plugin and the relay make names its alias.
+      if (!record.configId) {
         const first = !keysOf(providerId).some(other => other !== keyId && known(providerId, other)?.configId);
-        configId = (await api('POST', configs, { provider_slug: adapter.gatewaySlug, alias: keyId, secret_id: secretId, default_config: first }))?.id;
+        const configId = (await api('POST', configs, { provider_slug: adapter.gatewaySlug, alias: keyId, secret_id: record.secretId, default_config: first }))?.id;
         if (!configId) throw new CallError('Cloudflare did not confirm the provider configuration.', 502);
-        await remember(providerId, keyId, { secretId, configId, name, createdAt });
+        record = { ...record, configId };
+        await remember(providerId, keyId, record);
       }
+      await removeRetiredSecrets(providerId, keyId, record, secrets, true);
     },
     /** The record is kept until the account confirms each delete, so a failure never orphans a secret nobody can find; a 404 means it is already gone. */
     async removeKey(providerId, keyId) {
@@ -307,13 +319,14 @@ export function cloudflareStore({ credentials, fetch: fetchImpl, persist, endpoi
       if (!before) return;
       if (!signedIn) throw new CallError('Sign in to Cloudflare first.', 409);
       const { secrets, configs } = pathsFor(facts);
-      if (before.configId) {
-        await ignoreMissing(api('DELETE', `${configs}/${before.configId}`));
-        await remember(providerId, keyId, { ...before, configId: null });
+      const record = await removeRetiredSecrets(providerId, keyId, before, secrets, false);
+      if (record.configId) {
+        await ignoreMissing(api('DELETE', `${configs}/${record.configId}`));
+        await remember(providerId, keyId, { ...record, configId: null });
       }
-      if (before.secretId) {
-        await ignoreMissing(api('DELETE', `${secrets}/${before.secretId}`));
-        await remember(providerId, keyId, { ...before, secretId: null, configId: null });
+      if (record.secretId) {
+        await ignoreMissing(api('DELETE', `${secrets}/${record.secretId}`));
+        await remember(providerId, keyId, { ...record, secretId: null, configId: null });
       }
     },
     async route(adapter, providerId, keyId) {
