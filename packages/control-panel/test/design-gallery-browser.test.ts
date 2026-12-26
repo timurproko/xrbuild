@@ -591,7 +591,7 @@ test('Modals pages open each of the panel\'s dialogs with the code the app runs,
       await until(evaluate,`!!document.querySelector('dialog[open]${dialog}')`);
       assert.deepEqual(await evaluate(`[...document.querySelectorAll('dialog[open]')].map(d=>d.querySelector('h2,h3')?.textContent)`),[title],state);
       if(state==='agents-key'||state==='agents-key-replace'){
-        assert.match(await evaluate(`document.querySelector('dialog[open]${dialog} p').textContent`),/saves it with Windows Credential Manager\./,`${state} names the sample key store`);
+        assert.equal(await evaluate(`document.querySelector('dialog[open]${dialog} a').href`),'https://platform.openai.com/api-keys',`${state} points to the provider's key page`);
       }
     }
     await openFixture('dialogs','state=icon-studio',navigate,f.url);
