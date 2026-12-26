@@ -1159,3 +1159,69 @@ test('the cameraview check stops with plain words for an app that has no camera 
   assert.match(log, /Stopped: Ascendis runs with no camera input, so it has no camera view to switch\. Run this check with an app whose hands come from the hand tracker: add --app <name>\./);
   assert.deepEqual(posts(panel.requests), ['POST /api/projects/apps/ascendis/run', 'POST /api/run/cameras', 'POST /api/run/stop']);
 });
+
+// The approved headset capture must exercise Dev server on both transports without editing the selected app.
+test('headset capture starts Wi-Fi before unplugging and edits and removes only its disposable copy', async t => {
+  const root = await temporaryDirectory(t, { prefix: 'pc-headset' });
+  const original = '<!doctype html><title>Launcher</title>';
+  const source = path.join(root, 'projects', 'unsorted', 'launcher', 'index.html');
+  fs.mkdirSync(path.dirname(source), { recursive: true });
+  fs.writeFileSync(source, original);
+  const project = { id: 'launcher', manifest: { name: 'Launcher', scripts: { dev: 'dev' } } };
+  let phase = 'idle', connection, copy, id, baseline, unplugged = false;
+  const receipt = { platform: 'headset', revision: 'r'.repeat(64) }, requests = [];
+  const server = http.createServer(async (req, res) => {
+    const send = (payload, status = 200) => res.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(payload));
+    const chunks = [];
+    for await (const chunk of req) chunks.push(chunk);
+    const body = chunks.length ? JSON.parse(Buffer.concat(chunks).toString()) : null;
+    const route = req.url;
+    if (route === '/api/ping') return send({ app: 'ds-control-panel', workspace: root, projects: root });
+    if (route === '/api/projects') return send({ projects: [project] });
+    if (route === '/api/projects/launcher/duplicate' && req.method === 'POST') {
+      id = body.folder;
+      const dir = `projects/unsorted/${id}`;
+      copy = path.join(root, dir, 'index.html');
+      fs.mkdirSync(path.dirname(copy)); fs.copyFileSync(source, copy);
+      requests.push('duplicate launcher');
+      return send({ ...project, id, dir, canDelete: true }, 201);
+    }
+    if (route === `/api/projects/${id}/portable-run`) return send({ platform: 'headset', receipt });
+    if (route?.startsWith('/api/headset/device')) {
+      if (connection === 'wifi' && route.endsWith('cable')) { unplugged = true; requests.push('read unplugged cable'); }
+      return send({ quest: unplugged ? null : { name: 'Meta Quest 3', transport: 'usb' }, reason: null });
+    }
+    if (route === `/api/projects/${id}/headset-run` && req.method === 'POST') {
+      if (body.mode !== 'dev' || body.receipt?.revision !== receipt.revision) return send({ error: 'Dev server receipt required' }, 409);
+      requests.push(`start ${body.connection} with cable ${unplugged ? 'unplugged' : 'connected'}`);
+      connection = body.connection; phase = 'running'; baseline = fs.readFileSync(copy, 'utf8');
+      return send({ url: 'http://127.0.0.1:5321/' });
+    }
+    const state = { phase, projectId: id };
+    if (route === '/api/run/state') return send(state);
+    if (route === '/api/run') {
+      const log = ['[panel] Headset app drew its first immersive frame'];
+      if (connection && fs.readFileSync(copy, 'utf8') !== baseline) {
+        log.push('[panel] Headset Dev server requested a full reload', log[0]);
+        if (phase === 'running') requests.push(`read ${connection} reload`);
+      }
+      return send({ state, log });
+    }
+    if (route === '/api/run/stop') { requests.push(`stop ${connection}`); phase = 'idle'; return send({ phase }); }
+    if (route === `/api/projects/${id}/delete` && req.method === 'POST') {
+      requests.push('delete copy'); fs.rmSync(path.dirname(copy), { recursive: true }); return send({ deleted: id });
+    }
+    return send({ error: `Unexpected ${req.method} ${route}` }, 404);
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  const out = await temporaryDirectory(t, { prefix: 'pc-headset-log' });
+  const [file] = await runCheck({ ...parseCommand(['headset', '--app', 'Launcher', '--port', String(server.address().port), '--out', out]), seconds: 0 });
+  assert.deepEqual(requests, ['duplicate launcher', 'start cable with cable connected', 'read cable reload', 'stop cable',
+    'start wifi with cable connected', 'read unplugged cable', 'read wifi reload', 'stop wifi', 'delete copy']);
+  assert.equal(fs.readFileSync(source, 'utf8'), original);
+  assert.equal(fs.existsSync(copy), false);
+  const log = fs.readFileSync(file, 'utf8');
+  assert.match(log, /first immersive draw over cable[\s\S]*fresh immersive draw after the source edit over cable[\s\S]*idle after cable/);
+  assert.match(log, /first immersive draw over wifi[\s\S]*fresh immersive draw after the source edit over wifi[\s\S]*idle after wifi/);
+});

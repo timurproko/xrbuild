@@ -11,5 +11,5 @@
 
 ## 3. Headset PC capture
 
-- [ ] 3.1 Update the existing headset check to run Dev server over cable and Wi-Fi, exercise source changes in a disposable sample and record startup, reload and Stop.
-- [ ] 3.2 Cover the capture's API sequence and update its documentation. Leave the headset visual and compositor check after merge.
+- [x] 3.1 Update the existing headset check to run Dev server over cable and Wi-Fi, exercise source changes in a disposable sample and record startup, reload and Stop.
+- [x] 3.2 Cover the capture's API sequence and update its documentation. Leave the headset visual and compositor check after merge.
