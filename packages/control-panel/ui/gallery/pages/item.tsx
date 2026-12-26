@@ -3,7 +3,7 @@ import { definePage } from '../library.ts';
 
 export default definePage({
   description: 'A list row with a coloured stripe, a title, a detail line and a value.',
-  usedIn: 'Builds, Jobs',
+  usedIn: 'Builds, Jobs, Build publish notice',
   variants: [
     { label: 'Ok', node: <Item tone="ok" title="Ready" detail="build-1.2.0.zip" /> },
     { label: 'Warn', node: <Item tone="warn" title="Needs attention" detail="build-1.1.0.zip" /> },

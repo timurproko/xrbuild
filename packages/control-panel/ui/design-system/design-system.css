@@ -358,7 +358,9 @@ button.ds-sidebar-list-item:is([aria-current="true"], [aria-pressed="true"]) {
 .ds-sidebar-list--compact { --ds-sidebar-list-gap: var(--ds-space-4); scroll-padding-block: calc(var(--ds-space-16) * 2); }
 .ds-sidebar-list--compact .ds-sidebar-list-section > .ds-sidebar-list-label { background: var(--ds-surface-raised); }
 .ds-sidebar-list--compact .ds-sidebar-list-items { gap: var(--ds-space-2); }
-.ds-sidebar-list--compact button.ds-sidebar-list-item { padding: var(--ds-space-6) var(--ds-space-10); background: transparent; border-color: transparent; border-radius: var(--ds-radius-md); font-size: var(--ds-font-size-base); }
+/* A compact row's name starts at its group heading's left edge: the row reaches into the list's side padding by its own
+   inline padding and border, so its hover and current fill still surround the name. */
+.ds-sidebar-list--compact button.ds-sidebar-list-item { width: calc(100% + var(--ds-space-10) + 1px); margin-inline-start: calc(-1 * var(--ds-space-10) - 1px); padding: var(--ds-space-6) var(--ds-space-10); background: transparent; border-color: transparent; border-radius: var(--ds-radius-md); font-size: var(--ds-font-size-base); }
 .ds-sidebar-list--compact button.ds-sidebar-list-item:hover:not(:disabled) { background: var(--ds-surface-subtle); border-color: transparent; }
 .ds-sidebar-list--compact button.ds-sidebar-list-item:is([aria-current="true"], [aria-pressed="true"]) { border-color: transparent; background: var(--ds-interactive-subtle); }
 .ds-card-stack { display: flex; flex-direction: column; min-width: 0; gap: var(--ds-card-gap); }

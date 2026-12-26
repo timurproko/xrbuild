@@ -9,11 +9,11 @@ const packager = (name: string, label: string, target?: 'webxr') => ({ name, lab
   identityFields: [{ key: 'title', label: 'Title', kind: 'text', required: true }, { key: 'version', label: 'Version', kind: 'version', required: true }],
   validate: () => [], build: async () => { throw new Error('fixture: no build'); } });
 
-// While Publish or Build is locked until a rebuild, the Settings card below shows exactly the sections it shows unlocked:
+// While Publish or Build waits for a rebuild, the Settings card below shows exactly the sections it shows otherwise:
 // the Run platform's on Run and Publish and the Build platform's on Build, never every section; the open section stays when switching tabs.
 const HEADSET_TABS = ['display', 'controllers'], STATION_TABS = ['display', 'mouse', 'hands', 'render'], UNKNOWN_TABS: string[] = [];
 
-test('a tab locked until rebuild shows the same Settings sections as unlocked', { skip: !process.env.XRB_TEST_BROWSER, timeout: 180000 }, async t => {
+test('a tab waiting for a rebuild shows the same Settings sections as otherwise', { skip: !process.env.XRB_TEST_BROWSER, timeout: 180000 }, async t => {
   const f = await componentSettingsFixture(t);
   const packagers = { found: [
     { dir: f.core, packager: packager('headset', 'Headset', 'webxr') as any, run: HEADSET_DECLARATION, plugin: { key: 'bundled:platform-headset' } },
@@ -23,8 +23,8 @@ test('a tab locked until rebuild shows the same Settings sections as unlocked', 
   const publishers = { found: [{ dir: f.workspace, publisher: { name: 'fixture', origin: 'https://example.test', routePrefix: 'apps', validate: () => [],
     status: async () => ({ state: 'unpublished', selectedUrl: '', deployedSlug: 'launcher' }), publish: async () => ({}) } as any }], problems: [] } as any;
   f.server.panel.publishers = publishers;
-  // Locked until rebuild: plugin services pending with a problem only a rebuild clears (pending alone is a reload the panel
-  // finishes by itself, which locks nothing).
+  // Waiting for a rebuild: plugin services pending with a problem only a rebuild clears (pending alone is a reload the panel
+  // finishes by itself).
   const lockUntilRebuild = (locked: boolean) => Object.assign(f.server.panel as unknown as { servicesPending: boolean; servicesProblem: string | null },
     { servicesPending: locked, servicesProblem: locked ? 'Plugin discovery unavailable: plugins/station/xrb-plugin.json is not valid JSON' : null });
   const p = await f.get();
@@ -49,7 +49,8 @@ test('a tab locked until rebuild shows the same Settings sections as unlocked', 
     const show = async (surface: 'display' | 'publish' | 'build', locked = false, scope?: string) => {
       await evaluate(`document.querySelector('[data-surface="${surface}"]').click()`);
       await until(`document.querySelector('[data-surface="${surface}"]')?.getAttribute('aria-selected') === 'true'`, `the ${surface} tab is shown`);
-      if (surface !== 'display') await until(`${locked ? '!!' : '!'}document.querySelector('[data-locked-by-rebuild]')`, `${surface} is ${locked ? '' : 'not '}locked`);
+      // Waiting, the tab's action is disabled and says why; the tab itself is drawn as otherwise.
+      if (surface !== 'display') await until(`${locked ? '!!' : '!'}document.querySelector('[data-services-wait]')`, `${surface} ${locked ? 'waits' : 'does not wait'} for the rebuild`);
       await until(`!!document.querySelector('#component-settings > .app-settings-card')?.getClientRects().length`, 'App is drawn even without a platform declaration');
       await settingsOn(surface === 'build' ? scope : await runScope());
       return sections();
@@ -85,7 +86,7 @@ test('a tab locked until rebuild shows the same Settings sections as unlocked', 
       const run = await show('display');
 
       await until(headsetCached, 'the checked Headset declaration is cached before services are locked');
-      // Locked until rebuild: no packagers or publishers loaded yet.
+      // Waiting for a rebuild: no packagers or publishers loaded yet.
       lockUntilRebuild(true); f.server.panel.packagers = { found: [], problems: [] }; f.server.panel.publishers = { found: [], problems: [] } as any;
       if (forgetPlugins) await evaluate(`localStorage.removeItem('panel.lastServices')`);
       await navigate(`${f.server.url}?project=launcher`, `!!document.querySelector('[data-id="launcher"]')`);

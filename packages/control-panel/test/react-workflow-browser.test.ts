@@ -77,7 +77,7 @@ test('the Run, Build and Publish tabs draw their fields, action row and lists wi
   });
 });
 
-test('a card locked by a running app or a pending rebuild keeps its content visible but unusable, and a manifest with errors has no tabs', { skip, timeout: 90000 }, async t => {
+test('a card locked by a running app keeps its content visible but unusable, one waiting for a rebuild or a publication keeps it usable, and a manifest with errors has no tabs', { skip, timeout: 90000 }, async t => {
   const base = await panelUrl(t);
   await withBrowser(async browser => {
     const { evaluate } = browser;
@@ -88,9 +88,17 @@ test('a card locked by a running app or a pending rebuild keeps its content visi
     assert.equal(await evaluate(`document.querySelector('.project-surface-content').getAttribute('data-ds-tooltip-title')`), 'Stop the running app to publish or build');
     assert.equal(await evaluate(`!!document.querySelector('#act-package')`), true, 'the content stays visible');
 
-    await open(browser, base, 'locked-rebuild');
-    assert.equal(await evaluate(`document.querySelector('[data-locked-by-rebuild]').textContent`), 'Locked until rebuild.');
-    assert.equal(await evaluate(`!!document.querySelector('#build-settings, #act-package')`), false);
+    // A pending rebuild never replaces the tab with a lock: the fields and the Builds list stay usable, only Build waits.
+    await open(browser, base, 'build-rebuild');
+    assert.equal(await evaluate(`document.querySelector('.project-surface-content').inert`), false);
+    assert.deepEqual(await evaluate(`[document.querySelector('#act-version').disabled, !!document.querySelector('#packages .item'), document.querySelector('#act-package').disabled]`), [false, true, true]);
+    assert.equal(await evaluate(`document.querySelector('[data-services-wait]').dataset.tooltip`), 'Build is available after the rebuild.');
+
+    // The publish notice is a Builds row in the warning tone holding only its sentence, in regular weight.
+    await open(browser, base, 'build-unpublished');
+    assert.deepEqual(await evaluate(`(() => { const notice = document.querySelector('[data-package-publication-text]'), title = notice.querySelector('.title');
+      return [notice.classList.contains('item'), notice.classList.contains('tone-warn'), title.textContent, getComputedStyle(title).fontWeight, notice.querySelectorAll('button').length]; })()`),
+      [true, true, 'Publish this app before building for Headset.', '400', 0]);
 
     await open(browser, base, 'manifest-errors');
     assert.equal(await evaluate(`!!document.querySelector('[role=tablist]')`), false);

@@ -9,7 +9,7 @@ import { BROWSER_STARTUP_MS } from './browser-launch.ts';
 import {onTeardown, temporaryDirectory} from '@xr-build/test-runner/temp';
 import {navigationItems} from '../ui/features/shell/navigation.js';
 import {prerequisiteSetupFixture} from '../ui/gallery/fixtures/prerequisite-setup-fixture.js';
-import {GROUPS, PAGES, SECTIONS, groupsOf, pageById} from '../ui/gallery/pages.ts';
+import {PAGES, SECTIONS, groupsOf, pageById} from '../ui/gallery/pages.ts';
 
 async function fixture(t: {after: (fn: () => Promise<void>) => void}, developerMode=false) {
   const repo=path.resolve(import.meta.dirname,'../../..'),artifacts=process.env.XRB_TEST_ROOT??path.join(repo,'.artifacts');
@@ -233,9 +233,12 @@ test('Design keeps its status bar and Restart when navigation discovery answers 
   });
 });
 
-// Intent: the Design page is one component library (the task's brief): a sidebar with a tab per section (Tokens,
-// Components, Samples) listing that section's pages by group, each drawn by the code it documents, addressed by
-// /design?page=<id>.
+// Intent: the Design page is one component library (the task's brief): a sidebar with a tab per section listing that
+// section's pages by group, each drawn by the code it documents, addressed by /design?page=<id>.
+// Asked later by the owner: two tabs, Components and Samples, with the tokens as the first group of Components; the search
+// is a button at the end of the tab row, as in the Apps sidebar, not a box under it; a page starts at its title, with no
+// group line above it, and holds its blocks in one card of tabs (Variants, Tokens, Usage), leaving out a tab it has
+// nothing for.
 const sidebarNames=`[...document.querySelectorAll('#design-nav [data-page]')].map(item=>item.textContent.trim())`;
 const groupLabels=`[...document.querySelectorAll('#design-nav .ds-sidebar-list-label')].map(e=>e.textContent.trim())`;
 const sectionPages=(section:string)=>PAGES.filter(page=>page.section===section);
@@ -249,19 +252,22 @@ async function openPage(evaluate:(expression:string)=>Promise<any>,id:string){
   await evaluate(`document.querySelector('#design-nav [data-page="${id}"]').click()`);
 }
 
-test('Design is one component library: Tokens, Components and Samples tabs over 80 one- or two-word pages in groups, no tags, no "React"', {skip:!process.env.XRB_TEST_BROWSER,timeout:BROWSER_STARTUP_MS + 60000},async t=>{
+test('Design is one component library: Components and Samples tabs with the search button in their row, over 80 one- or two-word pages in groups, no tags, no "React"', {skip:!process.env.XRB_TEST_BROWSER,timeout:BROWSER_STARTUP_MS + 60000},async t=>{
   const f=await fixture(t,true);
   await withBrowser(async({navigate,evaluate})=>{
     await navigate(`${f.url}design`,frameReady);
     assert.equal(await evaluate(`document.querySelector('#case,#states,#preview,#design-main,.design-toolbar select')`),null,'the case picker and its states are gone');
-    assert.deepEqual(await evaluate(`[...document.querySelectorAll('#design-nav [role=tab]')].map(tab=>[tab.textContent.trim(),tab.getAttribute('aria-selected')])`),[['Tokens','true'],['Components','false'],['Samples','false']]);
+    assert.deepEqual(await evaluate(`[...document.querySelectorAll('#design-nav [role=tab]')].map(tab=>[tab.textContent.trim(),tab.getAttribute('aria-selected')])`),[['Components','true'],['Samples','false']]);
+    assert.deepEqual(await evaluate(`[...document.querySelector('#design-nav [role=tablist]').children].filter(e=>e.tagName==='BUTTON').map(b=>b.getAttribute('aria-label')??b.textContent.trim())`),['Components','Samples','Search'],'the search button closes the tab row');
+    assert.deepEqual(await evaluate(`(()=>{const nav=document.querySelector('#design-nav'),row=nav.querySelector('[role=tablist]');return {first:nav.firstElementChild===row,next:row.nextElementSibling.classList.contains('ds-sidebar-list')};})()`),{first:true,next:true},'the list follows the tab row, with no search box between them');
     assert.equal(await evaluate(`document.querySelector('#design-nav [data-page="colors"]').getAttribute('aria-current')`),'true','Colors is the first page');
     assert.equal(await evaluate(`!!document.querySelector('#design-nav .ds-sidebar-list--compact')`),true,'sidebar rows are the compact rows');
     const names:string[]=[];
     for(const section of SECTIONS){
       await openSection(evaluate,section);
       const groups=groupsOf(section);
-      assert.deepEqual(await evaluate(groupLabels),groups.length>1?groups:[],`${section}: its groups, and no heading repeating the tab`);
+      assert.deepEqual(await evaluate(groupLabels),groups,`${section}: its groups`);
+      if(section==='Components')assert.deepEqual(groups.slice(0,2),['Tokens','Actions'],'the tokens are the first group of Components');
       const shown=await evaluate(sidebarNames) as string[];
       assert.deepEqual(shown,sectionPages(section).map(page=>page.name),`${section}: only its own pages`);
       assert.equal(await evaluate(`[...document.querySelectorAll('#design-nav [data-page]')].some(item=>item.querySelector('.ds-badge,.chip,.state,[data-plan]'))`),false,'rows carry names only, no status or plan tags');
@@ -318,8 +324,8 @@ test('a page opens from /design?page=<id> on its section\'s tab, a sidebar click
     assert.equal(await title(),'Tabs');
     assert.equal(await evaluate(`document.querySelector('#design-nav [aria-current="true"]').dataset.page`),'tabs');
     assert.equal(await evaluate(`document.querySelector('#design-nav [data-section="Components"]').getAttribute('aria-selected')`),'true','the page opens on its own section');
-    await openPage(evaluate,'radius');
-    await until(evaluate,`location.search==='?page=radius'&&document.querySelector('#design-page-title')?.textContent==='Radius'`);
+    await openPage(evaluate,'ask-dialog');
+    await until(evaluate,`location.search==='?page=ask-dialog'&&document.querySelector('#design-page-title')?.textContent==='Ask dialog'&&document.querySelector('#design-nav [data-section="Samples"]').getAttribute('aria-selected')==='true'`);
     await evaluate(`history.back()`);
     await until(evaluate,`document.querySelector('#design-page-title')?.textContent==='Tabs'&&document.querySelector('#design-nav [data-section="Components"]').getAttribute('aria-selected')==='true'`);
     for(const [legacy,page] of [['dialogs&state=progress','job-progress'],['dialogs&state=confirmation','ask-dialog'],['install-dependencies','dependencies'],['prerequisite-setup&state=done','prerequisites'],['publisher-account','publisher'],['controller-map','controller-map'],['react-settings','tabs'],['react-workflow','workflow-card'],['tokens','colors'],['main&state=fields','field']]){
@@ -329,7 +335,10 @@ test('a page opens from /design?page=<id> on its section\'s tab, a sidebar click
   });
 });
 
-test('every library page names its group, describes itself, draws labelled variants and a Usage block with unique ids; together they show every component and every token once', {skip:!process.env.XRB_TEST_BROWSER,timeout:BROWSER_STARTUP_MS + 240000},async t=>{
+// The tabs each page of the Tokens group shows; every other page has Variants and Usage.
+const TOKEN_PAGE_TABS:Record<string,string[]>={colors:['Tokens','Usage'],typography:['Variants','Tokens','Usage'],spacing:['Tokens','Usage'],radius:['Tokens','Usage'],shadows:['Tokens','Usage'],sizes:['Tokens','Usage'],motion:['Variants','Tokens','Usage']};
+
+test('every library page starts at its title, describes itself and holds labelled tiles and a Usage block in one card of tabs, only the tabs it has content for, with unique ids; together they show every component and every token once', {skip:!process.env.XRB_TEST_BROWSER,timeout:BROWSER_STARTUP_MS + 240000},async t=>{
   const f=await fixture(t,true);
   await withBrowser(async({navigate,evaluate})=>{
     await navigate(`${f.url}design`,frameReady);
@@ -337,11 +346,18 @@ test('every library page names its group, describes itself, draws labelled varia
     for(const {id,name} of PAGES){
       await openPage(evaluate,id);
       await until(evaluate,`document.querySelector('#design-page-title')?.textContent===${JSON.stringify(name)}&&!document.querySelector('[data-page-pending]')&&!document.querySelector('[data-page-error]')`);
-      const page=await evaluate(`(()=>{const view=document.querySelector('.design-page'),ids=[...document.querySelectorAll('[id]')].map(e=>e.id);return {group:view.querySelector('.design-page-group')?.textContent,description:view.querySelector('.design-page-description')?.textContent.trim().length>0,tiles:view.querySelectorAll('.design-tile').length,labels:[...view.querySelectorAll('.design-tile-label')].every(l=>l.textContent.trim()&&l.textContent.trim().length<=24),usage:view.querySelector('.design-usage-code')?.textContent??'',tokens:[...view.querySelectorAll('.design-tile [data-token]')].map(row=>row.dataset.token),duplicate:ids.filter((id,i)=>ids.indexOf(id)!==i)};})()`) as any;
-      assert.equal(page.group,pageById(id)!.group,`${id}: group ${page.group}`);
-      assert.ok(GROUPS.includes(page.group),`${id}: group ${page.group}`);
+      const page=await evaluate(`(()=>{const view=document.querySelector('.design-page'),ids=[...document.querySelectorAll('[id]')].map(e=>e.id);const card=view.querySelector(':scope > .card'),block=name=>card.querySelector(':scope > [role=tabpanel][data-block="'+name+'"]'),tiles=name=>block(name)?.querySelectorAll('.design-tile').length??0;return {head:[...view.querySelector('.design-page-head').children].map(e=>e.tagName),parts:[...view.children].map(e=>e.tagName),tabs:[...card.querySelectorAll(':scope > [role=tablist] > [role=tab]')].map(tab=>tab.textContent.trim()),shown:[...card.querySelectorAll(':scope > [role=tabpanel]')].filter(panel=>panel.getBoundingClientRect().height>0).map(panel=>panel.dataset.block),selected:card.querySelector(':scope > [role=tablist] > [role=tab][aria-selected="true"]').dataset.tab,description:view.querySelector('.design-page-description')?.textContent.trim().length>0,variants:tiles('variants'),tables:tiles('tokens'),loose:view.querySelectorAll('.design-tile').length-tiles('variants')-tiles('tokens'),labels:[...view.querySelectorAll('.design-tile-label')].every(l=>l.textContent.trim()&&l.textContent.trim().length<=24),usage:block('usage').querySelector('.design-usage-code')?.textContent??'',tokens:[...(block('tokens')?.querySelectorAll('.design-tile [data-token]')??[])].map(row=>row.dataset.token),strayTables:(block('variants')?.querySelectorAll('[data-token]').length??0),duplicate:ids.filter((id,i)=>ids.indexOf(id)!==i)};})()`) as any;
+      assert.deepEqual(page.head,['H1','P','P'],`${id}: the title, the description and where it is used, with no group line`);
+      assert.deepEqual(page.parts,['HEADER','SECTION'],`${id}: one card under the header`);
+      const tabs=TOKEN_PAGE_TABS[id]??['Variants','Usage'];
+      assert.deepEqual(page.tabs,tabs,`${id}: its tabs`);
+      assert.equal(page.selected,tabs[0]!.toLowerCase(),`${id}: opens on its first tab`);
+      assert.deepEqual(page.shown,[tabs[0]!.toLowerCase()],`${id}: only the first tab's block shows`);
       assert.equal(page.description,true,`${id}: description`);
-      assert.ok(page.tiles>=1,`${id}: at least one variant tile`);
+      assert.equal(page.variants>=1,tabs.includes('Variants'),`${id}: a Variants tab holds at least one tile, and is left out with none`);
+      assert.equal(page.tables>=1,tabs.includes('Tokens'),`${id}: a Tokens tab holds at least one table, and is left out with none`);
+      assert.equal(page.loose,0,`${id}: every tile sits in the Variants or the Tokens block`);
+      assert.equal(page.strayTables,0,`${id}: token tables sit in the Tokens block`);
       assert.equal(page.labels,true,`${id}: short tile labels`);
       assert.match(page.usage,/\bimport\b/,`${id}: usage import`);
       if(pageById(id)!.section==='Components')usages.push(page.usage);tokens.push(...page.tokens);
@@ -359,6 +375,34 @@ test('every library page names its group, describes itself, draws labelled varia
     assert.deepEqual(tokens.filter((name,i)=>tokens.indexOf(name)!==i),[],'no token is listed twice');
   });
   assert.deepEqual(f.apiRequests.filter(request=>!SHELL_READS.includes(request)),[],'pages send nothing but the shell reads');
+});
+
+test('a page\'s card shows one block at a time: a click on Tokens or Usage swaps the block under the tab row, and the next page opens on its own first tab', {skip:!process.env.XRB_TEST_BROWSER,timeout:BROWSER_STARTUP_MS + 60000},async t=>{
+  const f=await fixture(t,true);
+  await withBrowser(async({navigate,evaluate})=>{
+    const card=()=>evaluate(`(()=>{const card=document.querySelector('.design-page > .card'),tabs=card.querySelector(':scope > [role=tablist]').getBoundingClientRect();return {selected:[...card.querySelectorAll(':scope > [role=tablist] > [role=tab]')].filter(tab=>tab.getAttribute('aria-selected')==='true').map(tab=>tab.textContent.trim()),shown:[...card.querySelectorAll(':scope > [role=tabpanel]')].filter(panel=>panel.getBoundingClientRect().height>0).map(panel=>[panel.dataset.block,panel.getAttribute('aria-labelledby')===card.querySelector(':scope > [role=tablist] > [role=tab][data-tab="'+panel.dataset.block+'"]').id,panel.getBoundingClientRect().top>=tabs.bottom]),cards:document.querySelectorAll('.design-page > .card').length};})()`);
+    const own=(tab:string)=>`document.querySelector('.design-page > .card > [role=tablist] > [role=tab][data-tab="${tab}"]')`;
+    const pick=async(tab:string)=>{await evaluate(`${own(tab)}.click()`);await until(evaluate,`${own(tab)}.getAttribute('aria-selected')==='true'`);};
+    await navigate(`${f.url}design?page=typography`,frameReady);
+    assert.deepEqual(await card(),{selected:['Variants'],shown:[['variants',true,true]],cards:1});
+    assert.equal(await evaluate(`document.querySelector('[data-block="variants"] .design-tile[data-variant="Body"]').getBoundingClientRect().height>0`),true,'the Body tile shows on Variants');
+    await pick('tokens');
+    assert.deepEqual(await card(),{selected:['Tokens'],shown:[['tokens',true,true]],cards:1});
+    assert.equal(await evaluate(`document.querySelector('[data-block="tokens"] [data-token="--ds-font-size-base"] code').getBoundingClientRect().height>0`),true,'the font size token shows on Tokens');
+    assert.equal(await evaluate(`document.querySelector('[data-block="variants"] .design-tile[data-variant="Body"]').getBoundingClientRect().height`),0,'the Body tile is out of sight on Tokens');
+    await pick('usage');
+    assert.deepEqual(await card(),{selected:['Usage'],shown:[['usage',true,true]],cards:1});
+    assert.match(await evaluate(`document.querySelector('[data-block="usage"] .design-usage-code').innerText`),/import \{ Text, Help \}/,'the code shows on Usage');
+    await openPage(evaluate,'spacing');
+    await until(evaluate,`document.querySelector('#design-page-title')?.textContent==='Spacing'&&!document.querySelector('[data-page-pending]')`);
+    assert.deepEqual(await card(),{selected:['Tokens'],shown:[['tokens',true,true]],cards:1},'a page with no variants opens on Tokens, whatever tab the page before showed');
+    await openPage(evaluate,'field');
+    await until(evaluate,`document.querySelector('#design-page-title')?.textContent==='Field'&&!document.querySelector('[data-page-pending]')`);
+    assert.deepEqual(await card(),{selected:['Variants'],shown:[['variants',true,true]],cards:1});
+    await pick('usage');
+    assert.deepEqual(await card(),{selected:['Usage'],shown:[['usage',true,true]],cards:1});
+    assert.equal(await evaluate(`document.querySelector('[data-block="usage"] .design-usage-live input').getBoundingClientRect().height>0`),true,'the live example shows on Usage');
+  });
 });
 
 test('Button variants keep the shared width, and the busy spinner is centred on the button with the row gap after it', {skip:!process.env.XRB_TEST_BROWSER,timeout:BROWSER_STARTUP_MS + 60000},async t=>{
@@ -714,8 +758,8 @@ test('Workflow card fixture draws its sections and states', {skip:!process.env.X
     assert.deepEqual(await evaluate(`[...document.querySelectorAll('.project-workflow-tabs [role=tab]')].map(tab=>tab.textContent.trim())`),['Run','Publish','Build']);
     await open('workflow-card','locked-run');
     assert.equal(await evaluate(`!!document.querySelector('[data-locked-by-run]')`),true,'a running app locks the card');
-    await open('workflow-card','locked-rebuild');
-    assert.equal(await evaluate(`!!document.querySelector('[data-locked-by-rebuild]')`),true,'a pending rebuild replaces the fields');
+    await open('workflow-card','build-rebuild');
+    assert.equal(await evaluate(`!!document.querySelector('[data-services-wait] #act-package')`),true,'a Build waiting for a rebuild');
     await open('workflow-card','publish-warning');
     assert.equal(await evaluate(`document.querySelector('.publication-result.warn .publication-result-head').textContent.trim()`),'Publisher not configured');
     await open('workflow-card','build-error');

@@ -14,7 +14,8 @@ export default definePage({
     { label: 'Publish', wide: true, frame: frame('publish', 380) },
     { label: 'Publish warning', wide: true, frame: frame('publish-warning', 380) },
     { label: 'Locked by run', wide: true, frame: frame('locked-run', 420) },
-    { label: 'Locked until rebuild', wide: true, frame: frame('locked-rebuild', 260) },
+    { label: 'Waiting for rebuild', wide: true, frame: frame('build-rebuild', 420) },
+    { label: 'Not published', wide: true, frame: frame('build-unpublished', 300) },
     { label: 'Manifest errors', wide: true, frame: frame('manifest-errors', 200) },
   ],
   usage: {

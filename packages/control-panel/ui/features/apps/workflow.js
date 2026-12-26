@@ -215,8 +215,6 @@ workflowActions = {
     if (!yes) return;
     await startPublicationJob(q, 'activate', { releaseId, expectedRevision: catalog?.revision ?? null, confirm: true });
   }),
-  // The publication line's action opens this app's Publish tab, as its tab does.
-  goPublish: () => document.querySelector('#detail [data-surface="publish"]')?.click(),
   // Unpublishing is a Live row's delete button, for that row's publisher, whatever the form selects.
   unpublish: action(async (publisher) => {
     const p = workflowCtx.p;

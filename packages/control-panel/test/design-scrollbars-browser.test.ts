@@ -9,6 +9,8 @@ import { withBrowser, sleep } from './browser-fixture.ts';
 import { BROWSER_STARTUP_MS } from './browser-launch.ts';
 import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
 
+// Intent (the Design page is built from the panel's own layout): Design uses the workspace templates, sidebar and page
+// scrollbar the Apps page uses, so the two pages share their paddings, edges, sidebar width and scrollbar track.
 test('Apps and Design Main use the same layout templates, card rhythm and document scrollbar track', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
   const root = await temporaryDirectory(t, { prefix: 'design-layout' });
   await fs.mkdir(path.join(root, 'projects/unsorted/demo'), { recursive: true });
@@ -33,6 +35,8 @@ test('Apps and Design Main use the same layout templates, card rhythm and docume
       await until(`!!document.querySelector('${pageBar}')`);
       const apps = await measure(false);
       await navigate(`${panel.url}design?page=button`, `!!document.querySelector('.design-page')&&!document.querySelector('[data-page-pending]')`);
+      // The Button page fits a wide window, so the same filler as on Apps gives it a page scrollbar to measure.
+      await evaluate(`const filler=document.createElement('div');filler.style.height='1200px';document.body.append(filler);scrollTo(0,0)`);
       await until(`!!document.querySelector('${pageBar}')`);
       const design = await measure(true);
       assert.equal(design.shared, true);assert.equal(apps.shared, true);

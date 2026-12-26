@@ -451,11 +451,11 @@ Headset SHALL package only the app's canonical published HTTPS page using the ex
 
 ### Requirement: Headset Build requires a live publication
 
-Headset Build SHALL require a live canonical HTTPS publication of the app, read from the publication status the panel already shows for Publish. Without one, Build SHALL be disabled with a short message and an existing-style Go to Publish action, and the server SHALL refuse a direct Build request before any job starts, without publishing automatically or accepting a caller-provided launch URL. With one, Build SHALL package the launcher for that URL.
+Headset Build SHALL require a live canonical HTTPS publication of the app, read from the publication status the panel already shows for Publish. Without one, Build SHALL be disabled with a short message in a warning-tone row in the Builds row style, with no button of its own, and the server SHALL refuse a direct Build request before any job starts, without publishing automatically or accepting a caller-provided launch URL. With one, Build SHALL package the launcher for that URL.
 
 #### Scenario: Not published
 - **WHEN** the app has no live publication at its selected route
-- **THEN** Build is disabled and shows "Publish this app before building for Headset." with Go to Publish, which opens the app's Publish tab and starts no job
+- **THEN** Build is disabled and a yellow warning row reads "Publish this app before building for Headset." with no Go to Publish button, and no job starts
 
 #### Scenario: Published
 - **WHEN** the app's selected HTTPS route is live
@@ -660,11 +660,11 @@ With Headset selected, Run SHALL open the local app in an immersive runtime on o
 
 ### Requirement: Headset Run offers Dev server and a connection choice
 
-The Run tab SHALL show the Quest's name or "No Quest connected" after the Headset tab, then a Cable / Wi-Fi switch saved on this PC, and Dev server as on Desktop. Run SHALL stay off, with the reason in its tooltip, while no Quest is ready. A reason that blocks finding or using any Quest SHALL also show under the Platform row. With Dev server on, the app SHALL run from source and a full reload SHALL open it in XR again.
+The Run tab SHALL show a status badge after the Headset tab, grey Disconnected or green Connected with the Quest's name in its tooltip, then Dev server as on Desktop and a WiFi checkbox on the right, saved on this PC, where off means cable. Run SHALL stay off, with the reason in its tooltip, while no Quest is ready. A reason that blocks finding or using any Quest SHALL also show under the Platform row. With Dev server on, the app SHALL run from source and a full reload SHALL open it in XR again.
 
 #### Scenario: No Quest
 - **WHEN** no authorized Quest is connected over the chosen connection
-- **THEN** the status reads No Quest connected and Run is off with the reason in its tooltip
+- **THEN** the status reads Disconnected and Run is off with the reason in its tooltip
 
 #### Scenario: Quest not plugged in
 - **WHEN** adb is installed and no Quest is plugged in
@@ -691,7 +691,7 @@ The Run tab SHALL show the Quest's name or "No Quest connected" after the Headse
 - **THEN** the Quest shows the change live, and a full reload opens the page in XR again
 
 #### Scenario: Wi-Fi
-- **WHEN** the person chooses Wi-Fi with a Quest on the cable and presses Run
+- **WHEN** the person checks WiFi with a Quest on the cable and presses Run
 - **THEN** the panel switches the Quest to Wi-Fi, saves its address, and later runs reconnect without the cable
 
 ### Requirement: Headset setup pins Android platform-tools

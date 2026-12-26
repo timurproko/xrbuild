@@ -226,8 +226,11 @@ import { digest, plainPath } from './package-content.ts';
 // Re-pinned (design-system split): design-system.js keeps its exports and its code now sits in one file per enhancer under
 // design-system/enhancers/, which the bundled setup view carries in the bundler's order. The same 63 markers, shifted by two
 // bytes of module glue; no text, import or URL is added and the stylesheets are unchanged.
+// Re-pinned (no page scrollbar while Loading): scrollbars.js, which the bundled setup view carries, also watches the
+// data-page-shell-pending attribute and draws no page bar under it. The 53 added bytes are that attribute's name, twice;
+// the setup view never sets it. No visible text, import or URL is added; still no markers.
 export const AUDITED_SETUP_RESOURCES = Object.freeze({
-  'setup.mjs': ['7f91933b361911b9b59528729c046844c062c2fd82e36b82bc3be454a5a89bb6', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
+  'setup.mjs': ['91b2064b67da95a86b7155461eda7ca17855a056e27b56574fcc442e29f25e05', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
   // Prerequisite buttons already use explicit action or icon sizing; its footer is not a shared dialog action row.
   // The selected-tab indicator rule paints a whole-device-pixel bottom border instead of a 1px fill. Only that rule's
   // declarations changed: the same 1145 marker identities in the same order, no visible text, imports or URLs. Setup draws no tabs.
@@ -267,7 +270,9 @@ export const AUDITED_SETUP_RESOURCES = Object.freeze({
   // tokens). No visible text, imports or URLs; setup draws no secondary tabs or preset menu.
   // Re-pinned (design component library): design-system.css adds the compact sidebar list rules and drops the rules of five unused
   // patterns (on top of the secondary tabs above: 2758 -> 2733 markers, --xrb-* custom properties and .xrb-* classes only); no visible text, imports or URLs.
-  'design-system.css': ['6d0abc43d1187f7162bfb4b970f67f627a865fa6ef8cb5f62619a736c1722ab5', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
+  // Re-pinned (compact rows at their heading's edge): design-system.css changes only the width and start margin of a compact
+  // sidebar row, which setup does not draw; no markers, visible text, imports or URLs.
+  'design-system.css': ['92286e9d3bd052e6a36d7786d8c9446cb9a4866b66b3102ed59a9ef9e2720667', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
   // Settings tab alignment, drag cursors and the first Application heading change only panel rules. Setup has neither card;
   // the two added markers are the existing .xrb-tab-dragging class (89 -> 91), with no visible text, imports or URLs added.
   // The App slider row uses three columns only when a unit readout follows the slider, which drops its number-width minimum.
@@ -306,7 +311,11 @@ export const AUDITED_SETUP_RESOURCES = Object.freeze({
   // Re-pinned (Agents page on the settings patterns): the Agents page is drawn with the settings card's own sections, fields
   // and list rows, so its layout rules go (.agents-section, -layer, -fields, -buttons, -devices, -device, -key-dialog,
   // -key-form); the key input's Show button row stays. No visible text, imports or URLs; setup draws no Agents settings.
-  'style.css': ['479693fa2abb3d5f02bd1799ac4fe5be7e3c4dd3e3a1f40c3ee6ca8dd682a412', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
+  // Re-pinned (Headset Run status and WiFi, Build publish notice): the Quest status is the shared state badge, so its two
+  // .headset-status rules go, and the WiFi checkbox sits right as Dev server does (#act-wifi joins that selector); the notice
+  // under Build is a Builds row (.package-publication-needed). No markers, visible text, imports or URLs; setup draws no Run
+  // or Build tab.
+  'style.css': ['973666b74df53bcfe1b22d8ffd30dbab018188a0081cbc2a97cddc7ffdcda028', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
   // A layer card keeps its grip on the header row: only Layers tab rules change (grip position, title style and width,
   // header wrapping order), with one empty-content row break. The same 53 markers in the same order, shifted; no visible
   // text, imports or URLs. The setup view draws no layer cards.

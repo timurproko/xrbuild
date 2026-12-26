@@ -366,6 +366,8 @@ export async function describeProject(projects: string, p: Project, panel: Panel
     archived: isArchivedId(p.id),
     // A deferred plugin reload loads by itself once running work ends: not a rebuild need, though actions wait for it.
     componentsNeedRebuild: (status => status.pending && !status.waiting)(panel.pluginServiceStatus()),
+    // Packaging and publication below are empty then, not the app's: the page keeps the last ones it was given.
+    pluginServicesAbsent: panel.pluginServicesAbsent(),
     packaging: panel.packagingOf(m, discoveryPending),
     packagingChoices: panel.packagingChoicesOf(m, discoveryPending),
     publication,

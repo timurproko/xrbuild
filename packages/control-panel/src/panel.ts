@@ -624,7 +624,7 @@ export class Panel {
     this.runSettings = new RunSettings({ core: repo, workspace, projects, hub, running: id => this.runner.busy && this.runner.projectId === id, machine: {
       owners: () => this.runRegistry(), hands: () => discoverHandProviders(this.repo, this.workspace, this.nativeProviders), displays: () => this.runDisplays(),
       monitors: () => this.monitors(), debug: () => this.debugTools.operationState() },
-      aiAvailability: () => this.extensions.agents()?.availability() ?? null });
+      aiAvailability: () => this.extensions.agents()?.availability() ?? null, servicesAbsent: () => this.pluginServicesAbsent() });
     this.appAi = new AppAi({ agents: () => this.extensions.agents(), settings: id => this.runSettings.appAiSettings(id) });
     this.activity = new ActivityLog(entry => hub.send('activity', entry));
     // Core and plugin code raise toasts on every open page through this one path.
@@ -1176,6 +1176,10 @@ export class Panel {
   /** Changed plugin files that the panel loads by itself once running work ends: a deferred reload, not a problem. */
   private servicesWaiting(): boolean { return this.servicesPending && !this.servicesProblem; }
 
+  /** True while the packager and publisher lists are empty for a reload, or for a problem only a rebuild or restart clears. */
+  pluginServicesAbsent(): boolean { return this.reloadingServices || this.servicesProblem !== null; }
+  private reloadingServices = false;
+
   /** `recovery` names the action that clears a real `problem`; the page must not guess it from the message. */
   pluginServiceStatus() {
     return {
@@ -1375,6 +1379,11 @@ export class Panel {
   }
 
   private async loadPluginServices(expected?: string, prepared?: DiscoverySnapshot): Promise<void> {
+    this.reloadingServices = true;
+    try { await this.replacePluginServices(expected, prepared); } finally { this.reloadingServices = false; }
+  }
+
+  private async replacePluginServices(expected?: string, prepared?: DiscoverySnapshot): Promise<void> {
     this.reloadFallback = null;
     // Services of a previous generation are released before the new generation's are created (plugin-reload.ts).
     const retiring = prepared ? [] : await this.retiringServices(), swap = retiring.length > 0 && pluginReloadMode() === 'in-place';
@@ -4576,7 +4585,7 @@ ${target.identity.slug}`;
         }))).flat());
         // What the last run reported its enabled plugins actually use (`inUse`), shown in the app's Hands section.
         const handsInUse = this.handsInUse(catalog);
-        sendJson(res, 200, { ...available, providers, handProviders, handAvailability, handsInUse,
+        sendJson(res, 200, { ...available, providers, handProviders, handAvailability, handsInUse, servicesAbsent: this.pluginServicesAbsent(),
           disabled: [...new Map([...disabled.map(({ name, role }) => ({ name, role })), ...disabledNames]
             .map((provider) => [`${provider.role}:${provider.name}`, provider])).values()],
           packagers: platformsFor(this.packagers, 'host'), headsetPlatforms: platformsFor(this.packagers, 'webxr'), standaloneTargets,

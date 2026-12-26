@@ -42,10 +42,11 @@ export const STUB = `(() => {
     if (/\\/api\\/projects\\/sample\\/ai$/.test(href)) {
       if (init.method === 'PUT') { window.__calls.push({ action: 'ai/put', body }); ai.settings = body.settings; ai.revision++; }
       // A test may hold the reads (window.__holdAiReads, a promise), refuse them as the panel does an unreadable file
-      // (window.__aiReadRefused) or take the provider's key away (window.__aiNoKey);
-      // the reason is the Agents plugin's own.
+      // (window.__aiReadRefused), take the provider's key away (window.__aiNoKey; the reason is the Agents plugin's own) or
+      // answer as the panel does while its plugin services are away (window.__aiServicesAway), counting those answers.
       else if (window.__holdAiReads) await window.__holdAiReads;
       if (window.__aiReadRefused && init.method !== 'PUT') return json({ error: "The app's AI settings cannot be read; review config/projects/sample/run-ai.json" }, 409);
+      if (window.__aiServicesAway && init.method !== 'PUT') { window.__aiAwayAnswers = (window.__aiAwayAnswers || 0) + 1; return json({ ...ai, providers: [], available: false, reason: 'The Agents plugin is off or unavailable.', servicesAbsent: true }); }
       const offer = window.__aiNoKey ? { providers: [], available: false, reason: 'No AI provider is ready; add a key in Settings > Agents.' }
         : { providers: [{ id: 'example-ai', label: 'Example AI', models: ['model-a', 'model-b'], defaultModel: 'model-a', imageModel: '', canImage: true }], available: true };
       return json({ ...ai, ...offer });

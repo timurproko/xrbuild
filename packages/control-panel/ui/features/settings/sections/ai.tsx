@@ -1,9 +1,10 @@
 import { useEffect, useSyncExternalStore } from 'react';
 import type { AiAvailability, AppAiSettings } from '../../../../src/agents-contract.ts';
-import { Field, Grid, Help, NumberInput, SelectField, Stack, Switch, packFields } from '../../../design-system/components/index.ts';
+import { Button, Field, Grid, Help, Item, NumberInput, SelectField, Stack, Switch, packFields } from '../../../design-system/components/index.ts';
 import { APP_AI_DEFAULTS, APP_AI_LIMITS } from './ai-limits.ts';
 
-interface AiAnswer { settings: AppAiSettings; revision: number; providers: AiAvailability['providers']; available: boolean; reason?: string }
+/** `servicesAbsent`: the panel answered while its plugin services were away, so the providers and `available` say nothing. */
+interface AiAnswer { settings: AppAiSettings; revision: number; providers: AiAvailability['providers']; available: boolean; servicesAbsent?: boolean }
 
 /**
  * What the AI tab knows of one app. It lives outside the tab because the Apps page makes the settings cards again on every
@@ -26,6 +27,15 @@ function update(projectId: string, change: (current: Known) => Known) {
   for (const listener of [...listeners]) listener();
 }
 
+/**
+ * An answer given while the panel's plugin services are away keeps the providers the tab knew: drawn as it came, a reload
+ * would show Not configured until the Agents plugin is back. With nothing known yet it stays marked, and the controls wait.
+ */
+function withKnownOffer(answer: AiAnswer, before: AiAnswer | null): AiAnswer {
+  if (!answer.servicesAbsent || !before || before.servicesAbsent) return answer;
+  return { settings: answer.settings, revision: answer.revision, providers: before.providers, available: before.available };
+}
+
 const route = (projectId: string) => `/api/projects/${encodeURIComponent(projectId)}/ai`;
 const message = (error: unknown) => error instanceof Error ? error.message : String(error);
 async function request(projectId: string, init?: RequestInit): Promise<AiAnswer> {
@@ -41,7 +51,7 @@ function refresh(projectId: string): void {
   const writes = knownOf(projectId).writes;
   const overlapped = (current: Known) => current.saves > 0 || current.writes !== writes;
   reading.set(projectId, request(projectId).then(
-    answer => update(projectId, current => overlapped(current) ? current : { ...current, answer, problem: null }),
+    answer => update(projectId, current => overlapped(current) ? current : { ...current, answer: withKnownOffer(answer, current.answer), problem: null }),
     error => update(projectId, current => overlapped(current) ? current : { ...current, problem: message(error) }),
   ).finally(() => reading.delete(projectId)));
 }
@@ -54,7 +64,7 @@ async function save(projectId: string, patch: Partial<AppAiSettings>) {
   update(projectId, current => ({ ...current, answer: { ...before, settings }, saves: current.saves + 1, writes: current.writes + 1 }));
   try {
     const answer = await request(projectId, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ settings, revision: before.revision }) });
-    update(projectId, current => ({ ...current, answer, problem: null, saves: current.saves - 1 }));
+    update(projectId, current => ({ ...current, answer: withKnownOffer(answer, before), problem: null, saves: current.saves - 1 }));
   } catch (error) {
     update(projectId, current => ({ ...current, answer: before, problem: message(error), saves: current.saves - 1 }));
   }
@@ -66,31 +76,38 @@ const SETTINGS_BEFORE_ANSWER: AppAiSettings = { enabled: false, provider: '', mo
 /**
  * The App card's AI tab: whether this app may call an AI provider, and within which limits. It loads and saves on its own, beside
  * the app on this PC: no Run preset holds or applies it. Until the first answer the same controls show, disabled, with
- * Refreshing in the dropdowns.
+ * Refreshing in the dropdowns. While no provider is ready the tab is one Not configured row whose Configure opens the Agents
+ * plugin: the app's saved settings stay as they are and show again once a provider is ready.
  */
-export function AiSettings({ projectId }: { projectId: string }) {
+export function AiSettings({ projectId, onConfigure }: { projectId: string; onConfigure(): void }) {
   const { answer, problem, saves } = useSyncExternalStore(subscribe, () => knownOf(projectId), () => NOTHING_KNOWN);
   useEffect(() => { refresh(projectId); }, [projectId]);
 
   const settings = answer?.settings ?? SETTINGS_BEFORE_ANSWER, providers = answer?.providers ?? [];
-  const refreshing = !answer && !problem ? 'Refreshing' : null;
+  const waiting = !answer || !!answer.servicesAbsent;
+  const refreshing = waiting && !problem ? 'Refreshing' : null;
   const provider = providers.find(entry => entry.id === settings.provider);
   const defaultModel = provider?.defaultModel ?? providers[0]?.defaultModel ?? '';
   const modelIds = provider?.models ?? [];
   const number = (key: 'maxTokens' | 'callsPerMinute', label: string, name: string) => (
     <Field label={label}>
       <NumberInput label={label.toLowerCase()} name={name} min={APP_AI_LIMITS[key].min} max={APP_AI_LIMITS[key].max} key={`${key}${settings[key]}`}
-        defaultValue={settings[key] || APP_AI_DEFAULTS[key]} disabled={!answer}
+        defaultValue={settings[key] || APP_AI_DEFAULTS[key]} disabled={waiting}
         onBlur={event => { const value = clamp(Number(event.target.value) || APP_AI_DEFAULTS[key], APP_AI_LIMITS[key]); if (value !== settings[key]) void save(projectId, { [key]: value }); }} />
     </Field>
   );
-  const note = !answer ? null : answer.available ? 'Calls use your own key through the provider you chose.' : answer.reason ?? 'No AI provider is ready; add a key in Settings > Agents.';
+  if (answer && !waiting && !answer.available) return (
+    <Stack data-ai-section="">
+      <Item tone="accent" className="settings-ai-unconfigured" role="status" title="Not configured" value={<Button size="sm" data-ai-configure="" onClick={onConfigure}>Configure</Button>} />
+      {problem ? <Help as="p" error role="alert">{problem}</Help> : null}
+    </Stack>
+  );
   return (
     <Stack data-ai-section="" aria-busy={!!refreshing || saves > 0 || undefined}>
       <Grid className="settings-grid">{packFields([
         { key: 'enabled', compact: true, node: (
           <Field as="div" label={<span id="settings-ai-allow-label">Allow AI</span>}>
-            <Switch name="ai-enabled" aria-labelledby="settings-ai-allow-label" data-no-tooltip="" checked={settings.enabled} disabled={!answer || (!answer.available && !settings.enabled)}
+            <Switch name="ai-enabled" aria-labelledby="settings-ai-allow-label" data-no-tooltip="" checked={settings.enabled} disabled={waiting}
               onChange={event => void save(projectId, { enabled: event.target.checked })} />
           </Field>
         ) },
@@ -107,7 +124,6 @@ export function AiSettings({ projectId }: { projectId: string }) {
         { key: 'maxTokens', compact: true, node: number('maxTokens', 'Tokens per call', 'ai-max-tokens') },
         { key: 'callsPerMinute', compact: true, node: number('callsPerMinute', 'Calls per minute', 'ai-calls-per-minute') },
       ])}</Grid>
-      {note ? <Help as="p" className="settings-ai-note">{note}</Help> : null}
       {problem ? <Help as="p" error role="alert">{problem}</Help> : null}
     </Stack>
   );

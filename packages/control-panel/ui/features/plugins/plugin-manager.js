@@ -7,7 +7,7 @@ import { menuKeyboard } from '../shell/navigation.js';
 import { toast } from '../../design-system/enhancers/toast.js';
 import { installShortcutCapture } from '../../shared/shortcut.js';
 import { pageLoading } from '../shell/page-loading.js';
-import { choiceDependencies, configControlValue, configDisabled, configValue, hasPluginSettings, managerName, managerType, settingsFilters, shownConfigFields } from '../../shared/models/plugin-model.js';
+import { choiceDependencies, configControlValue, configDisabled, configValue, hasPluginSettings, isAgentsPlugin, managerName, managerType, settingsFilters, shownConfigFields } from '../../shared/models/plugin-model.js';
 import { pluginConfigDrafts, notifyPluginUi, settingsSaving } from './plugin-ui.ts';
 import { mountPluginsPage, showPluginDetail, showPluginList, showPluginSortMenu } from './plugins-page.tsx';
 import { mountSettingsPage, showSettingsContent, showSettingsFilters } from '../settings/settings-page.tsx';
@@ -100,6 +100,15 @@ export async function openPackagerSettings(packager) {
   await loadManagedPlugins();
   const plugin = state.managedPlugins.find(item => item.packager && (item.name === packager || item.id.endsWith(`platform-${packager}`)));
   if (plugin) { state.managedId = plugin.id; localStorage.setItem('panel.managedPlugin', plugin.id); }
+  await showPage('plugins');
+}
+
+/** Plugins page with the Agents plugin selected, at the Plugins address so Back returns to the app. */
+export async function openAgentsPlugin() {
+  await loadManagedPlugins();
+  const plugin = state.managedPlugins.find(isAgentsPlugin);
+  if (plugin) { state.managedId = plugin.id; localStorage.setItem('panel.managedPlugin', plugin.id); }
+  history.pushState(null, '', '/plugins/');
   await showPage('plugins');
 }
 

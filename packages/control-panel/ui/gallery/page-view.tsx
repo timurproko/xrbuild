@@ -1,6 +1,7 @@
-// One library page: where it sits, what it is for, a tile per variant and how to use it.
+// One library page: what it is for, then one card whose tabs hold the page's blocks: a tile per variant, the tokens it
+// lists and how to use it. A page shows only the tabs it has content for.
 import { Fragment, useEffect, useState } from 'react';
-import { CodeBlock } from '/design-system/components/index.ts';
+import { Card, CodeBlock, Tabs } from '/design-system/components/index.ts';
 import { Frame } from './frame.tsx';
 import type { PageContent, Variant } from './library.ts';
 import type { PageEntry } from './pages.ts';
@@ -16,29 +17,35 @@ function Tile({ variant, page }: { variant: Variant; page: PageEntry }) {
   );
 }
 
+type Block = 'variants' | 'tokens' | 'usage';
+const BLOCK_LABEL: Record<Block, string> = { variants: 'Variants', tokens: 'Tokens', usage: 'Usage' };
+
 export function PageView({ page, content }: { page: PageEntry; content: PageContent }) {
-  const { usage } = content;
+  const { usage, variants, tokens = [] } = content;
+  const blocks: Block[] = [...(variants.length ? ['variants' as const] : []), ...(tokens.length ? ['tokens' as const] : []), 'usage'];
+  const [shown, setShown] = useState<Block>(blocks[0]!);
+  // Every block stays drawn and only the chosen one shows, so a tile keeps what a person did in it across a tab change.
+  const panel = (block: Block) => ({ id: `design-block-${block}`, className: 'design-block', role: 'tabpanel', 'aria-labelledby': `design-block-tab-${block}`, 'data-block': block, hidden: shown !== block });
+  const tiles = (list: Variant[]) => <div className="design-tiles">{list.map(variant => <Tile key={variant.label} variant={variant} page={page} />)}</div>;
   return (
     <article className="design-page" data-page={page.id} aria-labelledby="design-page-title">
       <header className="design-page-head">
-        <p className="ds-section-label design-page-group">{page.group}</p>
         <h1 id="design-page-title" className="design-page-title">{page.name}</h1>
         <p className="design-page-description">{content.description}</p>
         <p className="ds-help design-page-used"><strong>Used in</strong> {content.usedIn}</p>
       </header>
-      <section className="design-section" aria-label="Variants">
-        <h2 className="ds-section-label">Variants</h2>
-        <div className="design-tiles">
-          {content.variants.map(variant => <Tile key={variant.label} variant={variant} page={page} />)}
+      <Card className="design-blocks" aria-label={`${page.name} blocks`}>
+        <Tabs label="Page blocks" idPrefix="design-block-tab-" selected={shown} onSelect={key => setShown(key as Block)}
+          tabs={blocks.map(key => ({ key, label: BLOCK_LABEL[key], panelId: `design-block-${key}` }))} />
+        {variants.length ? <div {...panel('variants')}>{tiles(variants)}</div> : null}
+        {tokens.length ? <div {...panel('tokens')}>{tiles(tokens)}</div> : null}
+        <div {...panel('usage')}>
+          <CodeBlock className="design-usage-code"><code>{usage.import}{'\n\n'}{usage.code}</code></CodeBlock>
+          <div className="design-usage-live" {...(variants[0]?.plain && !usage.live ? {} : { 'data-react-root': '' })}>
+            {usage.live ?? variants[0]?.node ?? null}
+          </div>
         </div>
-      </section>
-      <section className="design-section design-usage" aria-label="Usage">
-        <h2 className="ds-section-label">Usage</h2>
-        <CodeBlock className="design-usage-code"><code>{usage.import}{'\n\n'}{usage.code}</code></CodeBlock>
-        <div className="design-usage-live" {...(content.variants[0]?.plain && !usage.live ? {} : { 'data-react-root': '' })}>
-          {usage.live ?? content.variants[0]?.node ?? null}
-        </div>
-      </section>
+      </Card>
     </article>
   );
 }

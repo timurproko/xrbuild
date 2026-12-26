@@ -1,5 +1,5 @@
-// Build > Headset has two states: the app has no live publication (Build refused, one line and Go to Publish) or it
-// has one (Build proceeds). The state is the publication status the Publish tab shows; the server refuses on its own.
+// Build > Headset has two states: the app has no live publication (Build refused, with one warning line) or it has one
+// (Build proceeds). The state is the publication status the Publish tab shows; the server refuses on its own.
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
 import http from 'node:http';
@@ -15,7 +15,7 @@ import { runSettingsClient } from './run-settings.client.ts';
 
 const UNPUBLISHED = 'Publish this app before building for Headset.';
 
-test('Build > Headset is refused until the app is published, says so with Go to Publish, and proceeds once it is', { skip: !process.env.XRB_TEST_BROWSER, timeout: 90000 }, async t => {
+test('Build > Headset is refused until the app is published, says so in one warning line, and proceeds once it is', { skip: !process.env.XRB_TEST_BROWSER, timeout: 90000 }, async t => {
   const repo = path.resolve(import.meta.dirname, '../../..');
   // Registered before any write: an early failure still removes it, and keep (--keep) retains it for debugging.
   const workspace = await fs.realpath(await temporaryDirectory(t, { prefix: 'headset-pub-browser' }));
@@ -57,7 +57,6 @@ test('Build > Headset is refused until the app is published, says so with Go to 
           if (args[1]?.method === 'POST' && String(args[0]).endsWith('/publish')) window.__publishRequests.push(JSON.parse(args[1].body));
           return originalFetch(...args);
         };
-        window.__dialogs = 0; for (const name of ['alert', 'confirm', 'prompt']) window[name] = () => { window.__dialogs++; };
       ` });
       const until = async (expression: string, tries = 150) => { for (let i = 0; i < tries; i++) { if (await evaluate(expression)) return; await sleep(100); } assert.fail(`${expression}: ${await evaluate(`document.querySelector('#detail')?.innerText`)}`); };
       const open = async () => {
@@ -72,14 +71,12 @@ test('Build > Headset is refused until the app is published, says so with Go to 
       };
       const jobsBefore = server.panel.jobs.list().length;
 
-      // Not published: Build is refused with one line and Go to Publish, in the existing styles.
+      // Not published: Build is refused with one warning line and no button of its own (react-workflow-browser owns its look).
       await open();
       await until(`!!document.querySelector('[data-package-publication]')`);
       await until(`document.querySelector('[data-package-publication-text]')?.textContent === ${JSON.stringify(UNPUBLISHED)}`); // the platform's own name, once the plugins are read
       assert.equal(await evaluate(`document.querySelector('[data-package-publication]').dataset.tooltip`), UNPUBLISHED);
       assert.equal(await evaluate(`document.querySelector('#act-package').disabled`), true);
-      assert.equal(await evaluate(`document.querySelector('[data-go-publish]').textContent.trim()`), 'Go to Publish');
-      assert.equal(await evaluate(`document.querySelector('[data-package-publication-text]').classList.contains('ds-help') && document.querySelector('[data-go-publish]').classList.contains('ghost')`), true, 'existing help and text-button styles');
       assert.equal(await evaluate(`!!document.querySelector('#act-embed')`), false, 'no Embedded choice');
 
       // The server refuses on its own when the page is bypassed, before any job.
@@ -88,19 +85,12 @@ test('Build > Headset is refused until the app is published, says so with Go to 
       assert.match(String(direct), /^409 .*Publish the app first/);
       assert.equal(server.panel.jobs.list().length, jobsBefore, 'a refused Build starts no job');
 
-      // Go to Publish opens this app's Publish tab and starts nothing.
-      await evaluate(`document.querySelector('[data-go-publish]').click()`);
-      await until(`document.querySelector('[data-surface="publish"]')?.getAttribute('aria-selected') === 'true'`);
-      assert.equal(server.panel.jobs.list().length, jobsBefore, 'Go to Publish starts no job');
-      assert.equal((await client.view('glasses')).platform, 'headset', 'showing Publish does not change the Run platform');
-      assert.equal(await evaluate(`window.__dialogs + document.querySelectorAll('dialog[open]').length`), 0, 'no new dialog');
-
       // Published (from the Publish tab, where the app sits on its Run platform): Build > Headset proceeds.
       const done = await server.panel.jobs.wait(await server.panel.publish((await readProject(dir, 'glasses', 'Apps'))!));
       assert.equal(done.state, 'done', done.error ?? '');
       await open();
       await until(`!document.querySelector('[data-package-publication]') && !document.querySelector('#act-package').disabled`);
-      assert.equal(await evaluate(`!!document.querySelector('[data-package-publication-text], [data-go-publish]')`), false);
+      assert.equal(await evaluate(`!!document.querySelector('[data-package-publication-text]')`), false);
       assert.match(await evaluate(`document.querySelector('[data-headset-publication-hint][data-app-publication-hint]').textContent`), /App settings take effect after re-publishing; rebuilding the launcher alone does not apply/);
       assert.equal(await evaluate(`document.querySelectorAll('[data-app-publication-hint]').length`), 1, 'combine App and Headset guidance');
 
