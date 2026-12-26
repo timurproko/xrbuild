@@ -55,37 +55,51 @@ test('Input updates General and the separate App card immediately; a failed writ
       card.querySelector('[data-tab="general"]').click();
     })()`);
     const snapshot = `(() => {
-      const input = document.querySelector('[name="headsetInputs"]'), owner = input.closest('.dropdown').getBoundingClientRect();
-      const list = document.querySelector('.dropdown-list')?.getBoundingClientRect();
+      const input = document.querySelector('[name="headsetInputs"]');
       const app = document.querySelector('.component-settings-card + .app-settings-card');
       return { inputs: JSON.parse(input.value), models: document.querySelector('[name="headsetControllerModels"]')?.value ?? null,
         app: !!app?.getClientRects().length, controllers: !!document.querySelector('.settings-section-tabs [data-tab="controllers"]'),
         tabs: [...document.querySelectorAll('.settings-section-tabs [data-tab]')].map(e=>e.dataset.tab),
-        active: document.querySelector('.settings-section-tabs [aria-selected="true"]')?.dataset.tab,
-        anchored: !!list && Math.abs(list.left-owner.left)<2 && Math.abs(list.top-owner.bottom-4)<2 };
+        active: document.querySelector('.settings-section-tabs [aria-selected="true"]')?.dataset.tab };
     })()`;
-    const expectInputs = (state: unknown, inputs: string[], anchored = true) => {
+    const owner = `document.querySelector('[name="headsetInputs"]').closest('.dropdown')`;
+    const anchored = `(() => {
+      const owner = ${owner}.getBoundingClientRect(), list = document.querySelector('.dropdown-list')?.getBoundingClientRect();
+      return !!list && Math.abs(list.left-owner.left)<2 && Math.abs(list.top-owner.bottom-4)<2;
+    })()`;
+    const expectInputs = (state: unknown, inputs: string[]) => {
       const controllers = inputs.includes('controller');
-      assert.deepEqual(state, { inputs, models: controllers ? 'realistic' : null, app: true, controllers, tabs: controllers ? ['general', 'controllers'] : ['general'], active: 'general', anchored });
+      assert.deepEqual(state, { inputs, models: controllers ? 'realistic' : null, app: true, controllers, tabs: controllers ? ['general', 'controllers'] : ['general'], active: 'general' });
     };
     const toggle = (label = 'Controllers') => evaluate(`(() => { ${option(label)}; return ${snapshot}; })()`);
+    const toggleAndCheck = async (inputs: string[], label?: string) => {
+      expectInputs(await toggle(label), inputs);
+      await until(anchored);
+    };
     const release = async () => {
       await until(`typeof window.__release === 'function'`);
       await evaluate(`window.__hold=false; window.__release(); window.__release=null`);
     };
     await open('headsetInputs');
     expectInputs(await evaluate(snapshot), both);
-    expectInputs(await toggle(), ['hand']);
+    await until(anchored);
+    // XR2-739: the open menu follows layout on a frame, unlike the controls that change in the click's own turn.
+    assert.equal(await evaluate(`(() => { ${owner}.style.translate = '0 12px'; return ${anchored}; })()`), false);
+    await until(anchored);
+    await evaluate(`${owner}.style.translate = ''`);
+    await until(anchored);
+    await toggleAndCheck(['hand']);
     assert.equal(await evaluate(`window.__done`), 0);
     await release(); await until(`window.__done===1`);
-    expectInputs(await toggle(), both);
+    await toggleAndCheck(both);
     await until(`window.__done===2`);
     await evaluate(`window.__fail=true; window.__hold=true`);
-    expectInputs(await toggle(), ['hand']);
+    await toggleAndCheck(['hand']);
     await release();
     await until(`document.body.textContent.includes('input write refused')`);
     await until(`${snapshot}.controllers`);
     expectInputs(await evaluate(snapshot), both);
+    await until(anchored);
     assert.deepEqual((await client.view('launcher')).values.general.inputs, both);
 
     // Escape cancels the last toggle even after its background write completed.
@@ -93,13 +107,13 @@ test('Input updates General and the separate App card immediately; a failed writ
     for (const type of ['keyDown', 'keyUp']) await send('Input.dispatchKeyEvent', { type, key: 'Escape', code: 'Escape' });
     await until(`window.__done===5`);
     await until(`${snapshot}.controllers`);
-    expectInputs(await evaluate(snapshot), both, false);
+    expectInputs(await evaluate(snapshot), both);
     assert.equal(await evaluate(`!!document.querySelector('.dropdown-list')`), false);
 
     // Two accepted edits may clear both inputs; no controller subgroup or extra tabs remain.
     await open('headsetInputs');
-    expectInputs(await toggle(), ['hand']);
-    expectInputs(await toggle('Hands'), []);
+    await toggleAndCheck(['hand']);
+    await toggleAndCheck([], 'Hands');
     await saved(`v.values.general.inputs.length===0`);
     await evaluate(`document.body.click()`);
 
@@ -119,7 +133,8 @@ test('Input updates General and the separate App card immediately; a failed writ
       await until(`!!${menu}.querySelector('[data-presets-button][aria-expanded="false"]:not(:disabled)')`);
       await saved(`v.choice.id==='${id}' && v.values.general.inputs.join()==='${inputs.join()}'`);
       await until(`${snapshot}.inputs.join()==='${inputs.join()}'`);
-      expectInputs(await evaluate(snapshot), inputs, false);
+      expectInputs(await evaluate(snapshot), inputs);
+      assert.equal(await evaluate(anchored), false);
     }
     await evaluate(`document.querySelector('[data-surface="display"]').click()`);
     for (const [choice, platform] of [['host:', 'desktop'], ['webxr:', 'browser']]) {
@@ -143,6 +158,7 @@ test('Input updates General and the separate App card immediately; a failed writ
     await saved(`!v.values.general.inputs.includes('controller')`);
     await navigate(f.server.url, `!!document.querySelector('[name="headsetInputs"]')`);
     await until(`${snapshot}.inputs.join()==='hand'`);
-    expectInputs(await evaluate(snapshot), ['hand'], false);
+    expectInputs(await evaluate(snapshot), ['hand']);
+    assert.equal(await evaluate(anchored), false);
   });
 });

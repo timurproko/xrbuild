@@ -23,6 +23,6 @@
 
 ## 5. Stabilize the package-list and live-input browser checks
 
-- [ ] Synchronize the package-list event with its listener and the hover assertion with the actual row and opacity transition.
-- [ ] Verify the open live-input dropdown anchor without postponing the immediate input and rollback checks.
-- [ ] Retain both files' behavior assertions and repeat the previously flaky tests in the isolated browser launcher.
+- [x] Synchronize the package-list event with its listener and the hover assertion with the actual row and opacity transition.
+- [x] Verify the open live-input dropdown anchor without postponing the immediate input and rollback checks.
+- [x] Retain both files' behavior assertions and repeat the previously flaky tests in the isolated browser launcher.
