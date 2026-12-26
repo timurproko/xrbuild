@@ -7,6 +7,7 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import type { PluginServicesAvailability } from './plugin-services-availability.ts';
+import { HEADSET_ANDROID_TOOLS } from '../ui/shared/headset-notices.ts';
 
 export type HeadsetConnection = 'cable' | 'wifi';
 export const isHeadsetConnection = (value: unknown): value is HeadsetConnection => value === 'cable' || value === 'wifi';
@@ -61,7 +62,7 @@ const deviceReceipt = (serial: string) => createHash('sha256').update(serial).di
 /** `Quest_3` is shown as `Meta Quest 3`. */
 export const questName = (device: AdbDevice) => `Meta ${(/^Quest/i.test(device.model) ? device.model : 'Quest').replaceAll('_', ' ')}`;
 
-const NO_TOOLS = 'XR Build finds a Quest with its own adb, which is not installed yet: on the Build tab, press Setup and install Android platform-tools (adb)';
+const NO_TOOLS = `${HEADSET_ANDROID_TOOLS} On the Build tab, press Setup and install Android platform-tools (adb).`;
 const PLUG_IN = 'Plug in the Quest with a USB cable and turn on Developer Mode';
 const WIFI_FIRST = 'Plug in the Quest with a USB cable once to turn on ADB over Wi-Fi';
 

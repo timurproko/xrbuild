@@ -32,7 +32,7 @@ test('the status names the one Quest, or says why none can run and whether that 
   const none = await link(adb).status('cable');
   assert.equal(none.quest, null); assert.match(none.reason!, /Plug in the Quest/); assert.equal(none.problem, false);
   const noAdb = await link(null).status('cable');
-  assert.equal(noAdb.tools, false); assert.match(noAdb.reason!, /install Android platform-tools \(adb\)/); assert.equal(noAdb.problem, true);
+  assert.equal(noAdb.tools, false); assert.equal(noAdb.reason, 'Install Android tools on this PC to use a headset. On the Build tab, press Setup and install Android platform-tools (adb).'); assert.equal(noAdb.problem, true);
 });
 
 test('a Quest still asking to allow USB debugging blocks a cable run with that reason, not a plug-in hint', async () => {

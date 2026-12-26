@@ -17,7 +17,7 @@ import { HEADSET_DECLARATION } from './fixtures/headset-run-declaration.ts';
 import { QUEST_RUNTIME, StandInAdb } from './fixtures/stand-in-adb.ts';
 import { HeadsetStartup } from '../src/headset-startup.ts';
 import { HeadsetLink } from '../src/headset-adb.ts';
-import { HEADSET_RUNTIME_CHECKING, HEADSET_RUNTIME_RESTART, HEADSET_RUNTIME_UNCHECKED } from '../ui/shared/headset-notices.ts';
+import { HEADSET_ANDROID_TOOLS, HEADSET_RUNTIME_CHECKING, HEADSET_RUNTIME_RESTART, HEADSET_RUNTIME_UNCHECKED } from '../ui/shared/headset-notices.ts';
 import { updatePluginPrefs } from '../src/plugin-manager.ts';
 
 const packager = (name: string, label: string, webxr = false) => ({ name, label, ...(webxr ? { target: 'webxr', deviceRuntime: QUEST_RUNTIME } : {}), standalone: false,
@@ -305,7 +305,7 @@ test('with no adb installed the device route offers Headset setup\'s platform-to
   const tools = withoutAdb(panel);
   const missing = (await f.request('GET', '/api/headset/device?connection=cable')).json;
   assert.deepEqual(missing.setup, { label: PLATFORM_TOOLS_STEP.label, detail: PLATFORM_TOOLS_STEP.detail, termsUrl: PLATFORM_TOOLS_STEP.termsUrl });
-  assert.equal(missing.tools, false); assert.equal(missing.problem, true); assert.match(missing.reason, /its own adb, not Meta Quest Developer Hub's/);
+  assert.equal(missing.tools, false); assert.equal(missing.problem, true); assert.equal(missing.reason, HEADSET_ANDROID_TOOLS);
   const refused = await f.request('POST', '/api/headset/tools', {});
   assert.equal(refused.status, 409); assert.match(refused.json.error, /accept the license/); assert.equal(tools.installed, false);
   const started = await f.request('POST', '/api/headset/tools', { acceptTerms: true });
@@ -321,6 +321,9 @@ test('the Run tab uses warning rows for adb and runtime setup and keeps install 
   const tools = withoutAdb(panel);
   await withBrowser(async ({ navigate, evaluate, send }) => {
     await send('Emulation.setDeviceMetricsOverride', { width: 1200, height: 900, deviceScaleFactor: 1, mobile: false });
+    await send('Page.addScriptToEvaluateOnNewDocument', { source: `localStorage.setItem('xrb.headset.connection','wifi'); localStorage.setItem('panel.dev.launcher','1');
+      const originalFetch = window.fetch;
+      window.fetch = async (input, init) => { if (window.holdDevice && String(input).includes('/api/headset/device')) { window.holdingDevice = true; await window.holdDevice; } return originalFetch(input, init); };` });
     const shown = `(() => { const box = document.querySelector('#settings [data-headset-problem]'), row = document.querySelector('#settings .settings-toolbar');
       const install = box?.querySelector('[data-headset-install]');
       const message = box?.querySelector('.item-message'), card = row?.closest('.project-hero');
@@ -331,6 +334,7 @@ test('the Run tab uses warning rows for adb and runtime setup and keeps install 
         row: !!box?.matches('.item.tone-warn'), action: !!install?.matches('.aside .value .small'), chip: box?.querySelector('.state')?.textContent ?? null,
         below: !!box && box.getBoundingClientRect().top >= row.getBoundingClientRect().bottom,
         platform: row?.querySelector('[aria-label="Platform"] [aria-pressed="true"]')?.textContent ?? null,
+        controls: [!!row?.querySelector('[data-headset-status]'), row?.querySelector('#act-wifi')?.value ?? null, row?.querySelector('#act-dev')?.checked ?? null],
         asking: document.querySelector('#ask')?.open ? { title: document.querySelector('#ask-title').textContent, terms: document.querySelector('#ask-link').hidden ? null : document.querySelector('#ask-link').href } : null,
         progress: !!document.querySelector('#job-progress')?.open,
         failure: document.querySelector('#job-progress')?.open && document.querySelector('#job-progress')?.textContent.includes('Fixture install refused') }; })()`;
@@ -345,14 +349,21 @@ test('the Run tab uses warning rows for adb and runtime setup and keeps install 
     const none = await until(seen => seen.install !== null, 'Install for the missing adb');
     assert.deepEqual({ install: none.install, chip: none.chip, row: none.row, action: none.action, below: none.below, platform: none.platform },
       { install: 'Install', chip: null, row: true, action: true, below: true, platform: 'Headset' });
-    assert.match(none.text, /its own adb, not Meta Quest Developer Hub's/);
+    assert.equal(none.text, HEADSET_ANDROID_TOOLS);
+    assert.deepEqual(none.controls, [false, null, null]);
     await evaluate(`document.querySelector('[data-headset-install]').click()`);
     const license = await until(seen => seen.asking !== null, 'the license question');
     assert.deepEqual(license.asking, { title: 'Install Android platform-tools (adb)?', terms: PLATFORM_TOOLS_STEP.termsUrl });
     assert.equal(tools.installed, false, 'nothing installs before the license is accepted');
-    await evaluate(`document.querySelector('#ask-ok').click()`);
+    await evaluate(`window.holdDevice = new Promise(resolve => { window.releaseDevice = resolve; }); document.querySelector('#ask-ok').click()`);
+    try {
+      for (let i = 0; i < 80 && !await evaluate(`!!window.holdingDevice`); i++) await sleep(50);
+      assert.equal(await evaluate(`!!window.holdingDevice`), true, 'the device read is pending');
+      assert.deepEqual((await evaluate(shown)).controls, [false, null, null], 'the hidden controls do not flash while the next status is pending');
+    } finally { await evaluate(`window.releaseDevice()`); }
     const ready = await until(seen => seen.text === null && !seen.progress, 'the Quest found once the step is installed');
     assert.deepEqual(tools.accepted, [true]); assert.equal(ready.platform, 'Headset');
+    assert.deepEqual(ready.controls, [true, 'wifi', true], 'both saved choices return');
 
     adb.runtimeVersion = null;
     const gate = Promise.withResolvers<void>(), runAdb = adb.run;
@@ -363,6 +374,7 @@ test('the Run tab uses warning rows for adb and runtime setup and keeps install 
     };
     const runtime = await until(seen => seen.install !== null, 'Install for a missing immersive runtime');
     assert.deepEqual([runtime.text, runtime.weight, runtime.row, runtime.action, runtime.chip], ['Install development runtime to run apps in immersive mode.', '400', true, true, null]);
+    assert.deepEqual(runtime.controls, [true, 'wifi', true], 'missing runtime is not missing adb');
     assert.equal(await evaluate(`document.querySelector('#run-dock .ds-run-button').dataset.tooltip`), runtime.text, 'Run uses the unchanged reason, including its single full stop');
     t.diagnostic(`Run warning inset (CSS px above/below): ${JSON.stringify([runtime.gap, runtime.bottomInset])}`);
     assert.deepEqual([runtime.gap, runtime.bottomInset], [16, 16], 'the Install row has the same space above as below');
@@ -390,5 +402,6 @@ test('the Run tab uses warning rows for adb and runtime setup and keeps install 
     adb.quest.cable = null;
     const unplugged = await until(seen => seen.text === null, 'no warning for a Quest left unplugged');
     assert.equal(unplugged.platform, 'Headset');
+    assert.deepEqual(unplugged.controls, [true, 'wifi', true], 'the disconnected state keeps the controls');
   });
 });

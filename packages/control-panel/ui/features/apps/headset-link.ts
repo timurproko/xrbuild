@@ -14,6 +14,7 @@ export const headsetConnection = (): HeadsetConnection => (readStored(CONNECTION
 
 let status: HeadsetStatus | null = null, reading: Promise<void> | null = null, timer: ReturnType<typeof setInterval> | undefined;
 let installing = false;
+let toolsAvailable = true;
 let lastRuntime: HeadsetStatus | null = null;
 const listeners = new Set<() => void>();
 const notify = () => { for (const listener of [...listeners]) listener(); };
@@ -32,6 +33,7 @@ export function refreshHeadsetStatus(): Promise<void> {
     if (connection !== headsetConnection()) return;
     if (!next.servicesAbsent) lastRuntime = next.deviceId ? next : null;
     else if (next.deviceId !== lastRuntime?.deviceId) lastRuntime = null;
+    toolsAvailable = next.tools;
     status = next;
   }, (error: Error) => {
     if (connection === headsetConnection()) status = { tools: true, quest: null, reason: error.message, problem: false };
@@ -61,6 +63,9 @@ export function watchHeadset(onChange: () => void): () => void {
 }
 
 const subscribe = (listener: () => void) => watchHeadset(listener);
+const noHeadset = () => () => {};
+/** Keep the last toolbar shape during a new connection read or a failed poll. */
+export const useHeadsetToolsAvailable = (headset: boolean) => useSyncExternalStore(headset ? subscribe : noHeadset, () => !headset || toolsAvailable, () => true);
 export function useHeadset(): { status: HeadsetStatus | null; lastRuntime: HeadsetStatus | null; connection: HeadsetConnection; installing: boolean } {
   const current = useSyncExternalStore(subscribe, headsetStatus, () => null);
   useSyncExternalStore(subscribe, () => readStored(CONNECTION_KEY), () => null);
