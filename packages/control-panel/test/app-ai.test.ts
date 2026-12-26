@@ -163,7 +163,7 @@ test('without the plugin the call says why', async t => {
   setAgents(null);
   const view = await (await post({ op: 'available' })).json();
   assert.equal(view.available, false);
-  assert.match(view.reason, /Agents plugin/);
+  assert.equal(view.reason, 'The AI plugin is off or unavailable.');
 });
 
 // Intent, the owner's ask that the panel keeps its UI whole while it reloads: the AI tab has to tell "no provider is ready"
@@ -172,7 +172,7 @@ test('the project route marks an answer given while plugin services are away, an
   const { f, panel, setAgents } = await fixture(t);
   setAgents(null);
   const off = (await f.request('GET', '/api/projects/launcher/ai')).json;
-  assert.deepEqual([off.available, off.reason, 'servicesAbsent' in off], [false, 'The Agents plugin is off or unavailable.', false], 'a plugin that is off is not a reload');
+  assert.deepEqual([off.available, off.reason, 'servicesAbsent' in off], [false, 'The AI plugin is off or unavailable.', false], 'a plugin that is off is not a reload');
   panel.reloadingServices = true;
   const away = (await f.request('GET', '/api/projects/launcher/ai')).json;
   assert.deepEqual([away.available, away.servicesAbsent, away.settings.maxTokens], [false, true, 2048], 'the answer says the services are away and still carries the app\'s settings');

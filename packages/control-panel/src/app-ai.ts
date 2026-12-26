@@ -1,4 +1,4 @@
-// The app route for AI: what a run started from the panel may ask of the Agents plugin. The app's own settings (switch,
+// The app route for AI: what a run started from the panel may ask of the AI plugin. The app's own settings (switch,
 // provider, key, model, limits) decide every call; the plugin never learns which app asked beyond the id it counts tokens for.
 // Prompts and answers pass through memory only: nothing here writes, logs or keeps them.
 import type { IncomingMessage, ServerResponse } from 'node:http';
@@ -55,7 +55,7 @@ export class AppAi {
     const settings = await this.options.settings(projectId);
     if (!settings.enabled) return { reason: OFF };
     const service = this.options.agents();
-    if (!service) return { reason: 'The Agents plugin is off or unavailable' };
+    if (!service) return { reason: 'The AI plugin is off or unavailable.' };
     const availability = await service.availability();
     if (!settings.provider) return { reason: 'Choose a provider in this app\'s AI settings' };
     const provider = availability.providers.find(item => item.id === settings.provider);
@@ -79,7 +79,7 @@ export class AppAi {
     const found = await this.resolve(projectId);
     if ('reason' in found) return { config: null, note: found.reason === OFF ? '' : `No AI in this package: ${found.reason}.` };
     const address = found.service.relay?.address();
-    if (!found.service.relay || !address) return { config: null, note: 'AI is on for this app, but the relay is not set up (Settings > Agents), so this package has no AI.' };
+    if (!found.service.relay || !address) return { config: null, note: 'AI is on for this app, but the relay is not set up (Plugins > AI), so this package has no AI.' };
     const app = projectId.toLowerCase().replace(/[^a-z0-9-]+/g, '-').replace(/^-+/, '').slice(0, 63) || 'app';
     try {
       await found.service.relay.syncApp(app, { enabled: true, provider: found.provider.id, key: found.settings.key, model: found.model, imageModel: found.provider.imageModel, maxTokens: found.settings.maxTokens, callsPerMinute: found.settings.callsPerMinute });

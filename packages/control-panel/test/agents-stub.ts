@@ -1,4 +1,4 @@
-// Intent: Settings > Agents manages key storage and providers, a key is saved only once its provider accepts it and is
+// Intent: Plugins > AI manages key storage and providers, a key is saved only once its provider accepts it and is
 // never kept in the page, and each app's App card has an AI tab that saves on change. The captain's ask for several named
 // keys per provider, so an app can use a specific key: a provider lists each key and an app chooses one. The Agents plugin
 // and the app's AI route are stood in for by a page-level stub that answers the contract's shapes; the keys below are fixtures.
@@ -62,8 +62,8 @@ export const STUB = `(() => {
       // list other saved keys (window.__aiKeys). A test may also start from saved settings (window.__aiSettings).
       else if (window.__holdAiReads) await window.__holdAiReads;
       if (window.__aiReadRefused && init.method !== 'PUT') return json({ error: "The app's AI settings cannot be read; review config/projects/sample/run-ai.json" }, 409);
-      if (window.__aiServicesAway && init.method !== 'PUT') { window.__aiAwayAnswers = (window.__aiAwayAnswers || 0) + 1; return json({ ...ai, providers: [], available: false, reason: 'The Agents plugin is off or unavailable.', servicesAbsent: true }); }
-      const offer = window.__aiNoKey ? { providers: [], available: false, reason: 'No AI provider is ready; add a key in Settings > Agents.' }
+      if (window.__aiServicesAway && init.method !== 'PUT') { window.__aiAwayAnswers = (window.__aiAwayAnswers || 0) + 1; return json({ ...ai, providers: [], available: false, reason: 'The AI plugin is off or unavailable.', servicesAbsent: true }); }
+      const offer = window.__aiNoKey ? { providers: [], available: false, reason: 'No AI provider is ready; add a key in Plugins > AI.' }
         : { providers: [{ id: 'example-ai', label: 'Example AI', keys: window.__aiKeys ?? [{ id: 'k1a2b3c4d', name: 'SHOWROOM_AI' }], models: ['model-a', 'model-b'], defaultModel: 'model-a', imageModel: '', canImage: true }], available: true };
       return json({ ...ai, ...offer });
     }

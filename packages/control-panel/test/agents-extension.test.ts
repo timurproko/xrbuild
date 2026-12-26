@@ -24,6 +24,7 @@ test('the embedded Agents plugin loads in an empty workspace and offers the cont
   assert.equal(agents?.version, AGENTS_CONTRACT_VERSION);
   const availability = await agents!.availability();
   assert.equal(availability.available, false);
+  assert.equal(availability.reason, 'No AI provider is ready; add a key in Plugins > AI.');
   assert.deepEqual(availability.providers, []);
 });
 

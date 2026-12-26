@@ -487,7 +487,7 @@ test('A refused AI read keeps the controls and aligns the error underneath until
 });
 
 // Intent, the owner's ask: with no provider ready, Configure takes the person to the Agents plugin.
-test('Configure on the provider-key warning opens the Plugins page with the Agents plugin selected', options, async t => {
+test('Configure on the provider-key warning opens Plugins > AI without changing the plugin identity', options, async t => {
   const server = await fixture(t);
   const plugins: Array<{ id: string; key: string }> = (await (await fetch(new URL('/api/plugins/manage', server.url))).json()).plugins;
   const agents = plugins.find(plugin => plugin.key === 'bundled:agents')!.id, other = plugins.find(plugin => plugin.key !== 'bundled:agents')!.id;
@@ -514,6 +514,7 @@ test('Configure on the provider-key warning opens the Plugins page with the Agen
     await evaluate(`document.querySelector('#app-section-ai [data-ai-configure]').click()`);
     await wait(`!document.querySelector('#plugins-manager').hidden && !!document.querySelector('#plugin-detail [data-agents-section]')`);
     assert.deepEqual(await evaluate(`[location.pathname, document.querySelector('#plugins-manager [aria-current="true"]').dataset.plugin, document.querySelector('#dashboard').hidden]`), ['/plugins/', agents, true]);
+    assert.deepEqual(await evaluate(`[document.querySelector('#plugins-manager [aria-current="true"] .name')?.textContent, document.querySelector('#plugin-detail .plugin-identity h3')?.textContent]`), ['AI', 'AI']);
   });
 });
 

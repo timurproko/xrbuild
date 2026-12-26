@@ -317,12 +317,12 @@ export function AgentsSection({ owner, enabled }: { owner: string; enabled: bool
   // A rejected key is the dialog's to show, so this one keeps its failure out of the page's error line.
   async function saveKey(id: string, key: string, name?: string, keyId?: string): Promise<KeyResult> {
     setBusy(`key:${id}`);
-    try { const answer = await writeAgents(owner, 'key/save', { id, key, name, keyId }); accept(answer); return answer.result ?? { ok: false, problem: 'The Agents plugin gave no answer for this key.' }; }
+    try { const answer = await writeAgents(owner, 'key/save', { id, key, name, keyId }); accept(answer); return answer.result ?? { ok: false, problem: 'The AI plugin gave no answer for this key.' }; }
     catch (error) { return { ok: false, problem: (error as Error).message }; }
     finally { if (alive.current) setBusy(null); }
   }
 
-  if (!enabled) return <p className="ds-help">Enable the Agents plugin to add providers.</p>;
+  if (!enabled) return <p className="ds-help">Enable the AI plugin to add providers.</p>;
   const catalog = state?.catalog ?? [], providers = state?.providers ?? [];
   const added = providers.map(provider => provider.id), dialogProvider = providers.find(provider => provider.id === dialog?.id);
   const replacing = dialog?.keyId ? dialogProvider?.keys.find(key => key.id === dialog.keyId) : undefined;

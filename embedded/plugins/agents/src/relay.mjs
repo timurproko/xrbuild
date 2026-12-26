@@ -22,7 +22,7 @@ export const RELAY_FIELDS = [
     hint: 'An app opened on a new device uses AI at once, or shows a 4-character code and waits for Allow. Published pages always wait. Anyone holding a copy of a package can register as a device, so choose Wait if the package leaves your hands.' },
 ];
 
-const OUTDATED_KEY = 'The relay runs older code that cannot use a chosen key. Open Settings > Agents to update it, then build again.';
+const OUTDATED_KEY = 'The relay runs older code that cannot use a chosen key. Open Plugins > AI to update it, then build again.';
 
 /** `keyIds()`: the saved key ids per provider, the default first, which the relay checks every app's key against. */
 export function createRelay({ credentials, fetch: fetchImpl, cloudflare, selectedIsCloudflare, data, save, now, link, keyIds = () => ({}), timeoutMs = 8000 }) {

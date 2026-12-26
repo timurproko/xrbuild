@@ -45,7 +45,7 @@ export async function createAgents({ workspace, pluginId = 'agents', credentials
       return json?.version === 1 ? migrate({ ...EMPTY(), ...json, storage: { ...EMPTY().storage, ...json.storage } }) : EMPTY();
     } catch (error) {
       if (error.code === 'ENOENT') return EMPTY();
-      throw new Refusal('The Agents settings file is unreadable. Fix or delete it, then reload.', 409);
+      throw new Refusal('The AI plugin’s settings file is unreadable. Fix or delete it, then reload.', 409);
     }
   }
   /** Atomic: a crash leaves the old file or the new one, never half of it. */
@@ -370,9 +370,9 @@ export async function createAgents({ workspace, pluginId = 'agents', credentials
 
   async function request(action, method, body) {
     await booted;
-    if (closed) throw new Refusal('Agents is closed', 409);
+    if (closed) throw new Refusal('The AI plugin is closed', 409);
     const get = action === 'state';
-    if (!Object.hasOwn(operations, action)) throw new Refusal('Agents operation is unavailable', 404);
+    if (!Object.hasOwn(operations, action)) throw new Refusal('This AI plugin operation is unavailable', 404);
     if (get !== (method === 'GET')) throw new Refusal('Method not allowed', 405);
     const input = body && typeof body === 'object' && !Array.isArray(body) ? body : {};
     if (get) return operations.state();
@@ -393,7 +393,7 @@ export async function createAgents({ workspace, pluginId = 'agents', credentials
   }
   async function begin(call, signal) {
     await booted;
-    if (closed) throw new CallError('Agents is closed', 409);
+    if (closed) throw new CallError('The AI plugin is closed', 409);
     const entry = entryOf(call.provider);
     if (!entry || !providerAdapters.has(call.provider)) throw new CallError('That provider is not added.', 404);
     if (typeof call.usageApp !== 'string' || !call.usageApp) throw new CallError('A call needs a usage name.', 400);
@@ -418,7 +418,7 @@ export async function createAgents({ workspace, pluginId = 'agents', credentials
     async availability() {
       const providers = data.providers.map(providerState).filter(entry => entry.ready)
         .map(({ id, label, keys, models, defaultModel, imageModel, canImage }) => ({ id, label, models, defaultModel, imageModel, canImage, keys: keys.map(key => ({ id: key.id, name: key.name || `${label} key` })) }));
-      return providers.length ? { available: true, providers } : { available: false, reason: 'No AI provider is ready; add a key in Settings > Agents.', providers };
+      return providers.length ? { available: true, providers } : { available: false, reason: 'No AI provider is ready; add a key in Plugins > AI.', providers };
     },
     async chat(call, { signal, onText }) {
       checkTokens(call.maxTokens);
@@ -426,7 +426,7 @@ export async function createAgents({ workspace, pluginId = 'agents', credentials
       const run = await begin(call, signal);
       try {
         const model = call.model || run.entry.defaultModel;
-        if (!model) throw new CallError('Choose a model for this provider in Settings > Agents.', 409);
+        if (!model) throw new CallError('Choose a model for this provider in Plugins > AI.', 409);
         const result = await run.adapter.chat(run.route, run.entry.values, { ...call, model }, { fetch: fetchImpl, signal: run.controller.signal, onText });
         await recordUsage(call, run.entry.id, run.key.id, result.usage);
         return result;
