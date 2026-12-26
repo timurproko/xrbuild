@@ -19,7 +19,10 @@ export interface KeyDialogProps {
   onClose(): void;
 }
 
-const underscored = (text: string) => text.replace(/\s+/gu, '_');
+// Keep an auto-inserted dash as one space in the draft. It can absorb further whitespace and be trimmed
+// on save without touching a dash or underscore the person explicitly entered.
+const compactWhitespace = (text: string) => text.replace(/\s+/gu, ' ');
+const showName = (draft: string) => draft.replaceAll(' ', '-');
 
 export function KeyDialog({ provider, catalog, keyNameRule, replacing, takenNames, submit, onClose }: KeyDialogProps) {
   const replace = replacing !== undefined;
@@ -28,7 +31,8 @@ export function KeyDialog({ provider, catalog, keyNameRule, replacing, takenName
   const nameCaret = useRef<{ start: number; end: number } | null>(null);
   const [key, setKey] = useState(''), [show, setShow] = useState(false), [busy, setBusy] = useState(false);
   const [error, setError] = useState<Pick<KeyResult, 'field' | 'problem'> | null>(null);
-  const [name, setName] = useState('');
+  const [draft, setDraft] = useState('');
+  const name = showName(draft), nameToSave = showName(draft.trim());
   const busyRef = useRef(false);
   useEffect(() => {
     const element = dialog.current!;
@@ -36,7 +40,7 @@ export function KeyDialog({ provider, catalog, keyNameRule, replacing, takenName
     return () => { if (element.open) element.close(); };
   }, []);
   const prefix = catalog?.keyPrefix, mismatch = !!prefix && !!key.trim() && !key.trim().startsWith(prefix);
-  const taken = !replace && !!name && takenNames.some(other => other.toLowerCase() === name.toLowerCase());
+  const taken = !replace && !!nameToSave && takenNames.some(other => other.toLowerCase() === nameToSave.toLowerCase());
   const invalid = !replace && name && keyNameRule
     ? name.length > keyNameRule.maxLength ? keyNameRule.length : new RegExp(keyNameRule.pattern).test(name) ? null : keyNameRule.characters
     : null;
@@ -44,16 +48,18 @@ export function KeyDialog({ provider, catalog, keyNameRule, replacing, takenName
   const keyError = error?.field === 'key' ? error.problem : null;
   const generalError = error && !error.field ? error.problem : null;
   const clearError = (field: 'name' | 'key') => setError(before => before?.field === field ? null : before);
-  const updateName = (input: HTMLInputElement, value: string, start: number, end = start) => {
+  const updateName = (input: HTMLInputElement, raw: string, start: number, end = start) => {
     clearError('name');
-    if (value === name) { input.value = value; input.setSelectionRange(start, end); }
-    else { nameCaret.current = { start, end }; setName(value); }
+    const next = compactWhitespace(raw);
+    const selection = { start: compactWhitespace(raw.slice(0, start)).length, end: compactWhitespace(raw.slice(0, end)).length };
+    if (next === draft) { input.value = showName(next); input.setSelectionRange(selection.start, selection.end); }
+    else { nameCaret.current = selection; setDraft(next); }
   };
   useLayoutEffect(() => {
     const selection = nameCaret.current;
     nameCaret.current = null;
     if (selection) nameInput.current?.setSelectionRange(selection.start, selection.end);
-  }, [name]);
+  }, [draft]);
   useLayoutEffect(() => {
     if (busy) return;
     if (error?.field === 'name') nameInput.current?.focus();
@@ -61,10 +67,10 @@ export function KeyDialog({ provider, catalog, keyNameRule, replacing, takenName
   }, [busy, error]);
   async function save() {
     const typed = key.trim();
-    if (!typed || (!replace && (!name || nameError)) || busyRef.current) return;
+    if (!typed || (!replace && (!nameToSave || nameError)) || busyRef.current) return;
     busyRef.current = true; setBusy(true); setShow(false); setError(null);
     try {
-      const result = await submit(typed, replace ? undefined : name);
+      const result = await submit(typed, replace ? undefined : nameToSave);
       if (result?.ok) { setKey(''); onClose(); return; }
       const field = replace && result?.field === 'name' ? undefined : result?.field;
       setError({ field, problem: result?.problem || 'The key could not be saved. Try again.' });
@@ -96,13 +102,18 @@ export function KeyDialog({ provider, catalog, keyNameRule, replacing, takenName
         {!replace ? <Field label="Key name" error={nameError}>
           <Input ref={nameInput} name="agents-key-name" value={name} disabled={busy} maxLength={keyNameRule?.maxLength} required autoFocus invalid={!!nameError}
             onChange={event => {
-              const input = event.currentTarget, { value, selectionStart, selectionEnd } = input;
-              updateName(input, underscored(value), underscored(value.slice(0, selectionStart ?? value.length)).length, underscored(value.slice(0, selectionEnd ?? value.length)).length);
+              const input = event.currentTarget, value = input.value;
+              const start = input.selectionStart ?? value.length, end = input.selectionEnd ?? start;
+              // Reuse draft characters outside the edit, anchoring the unchanged suffix after the caret.
+              let suffix = 0, prefix = 0;
+              while (suffix < Math.min(name.length, value.length - end) && name.at(-suffix - 1) === value.at(-suffix - 1)) suffix++;
+              while (prefix < Math.min(name.length - suffix, start) && name[prefix] === value[prefix]) prefix++;
+              updateName(input, draft.slice(0, prefix) + value.slice(prefix, value.length - suffix) + draft.slice(draft.length - suffix), start, end);
             }} onPaste={event => {
               event.preventDefault();
               const input = event.currentTarget, start = input.selectionStart ?? name.length, end = input.selectionEnd ?? start;
-              const pasted = underscored(event.clipboardData.getData('text').trim());
-              updateName(input, name.slice(0, start) + pasted + name.slice(end), start + pasted.length);
+              const pasted = event.clipboardData.getData('text').trim();
+              updateName(input, draft.slice(0, start) + pasted + draft.slice(end), start + pasted.length);
             }} />
         </Field> : null}
         <Field as="div" label={<label htmlFor="agents-api-key">API key</label>}>
@@ -116,7 +127,7 @@ export function KeyDialog({ provider, catalog, keyNameRule, replacing, takenName
         {generalError ? <Help as="p" error role="alert">{generalError}</Help> : null}
         <div className="row ask-buttons"><span className="spacer" />
           <Button data-agents-close="" disabled={busy}>Cancel</Button>
-          <Button type="submit" variant="primary" loading={busy} disabled={!key.trim() || (!replace && (!name || !!nameError))}>{busy ? 'Testing…' : 'Save'}</Button>
+          <Button type="submit" variant="primary" loading={busy} disabled={!key.trim() || (!replace && (!nameToSave || !!nameError))}>{busy ? 'Testing…' : 'Save'}</Button>
         </div>
       </Dialog>
     </dialog>, document.body);
