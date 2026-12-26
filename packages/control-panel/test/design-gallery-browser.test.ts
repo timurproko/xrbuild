@@ -546,6 +546,9 @@ test('Modals pages open each of the panel\'s dialogs with the code the app runs,
       await openFixture('dialogs',`state=${state}`,navigate,f.url);
       await until(evaluate,`!!document.querySelector('dialog[open]${dialog}')`);
       assert.deepEqual(await evaluate(`[...document.querySelectorAll('dialog[open]')].map(d=>d.querySelector('h2,h3')?.textContent)`),[title],state);
+      if(state==='agents-key'||state==='agents-key-replace'){
+        assert.match(await evaluate(`document.querySelector('dialog[open]${dialog} p').textContent`),/saves it with Windows Credential Manager\./,`${state} names the sample key store`);
+      }
     }
     await openFixture('dialogs','state=icon-studio',navigate,f.url);
     assert.deepEqual(await evaluate(`[document.querySelector('#studio').open,document.querySelector('#studio-title').textContent,document.querySelector('#studio-pick').hidden,document.querySelector('#studio-take').hidden]`),[true,'Upload image',false,true],'the studio opens in its upload mode');
