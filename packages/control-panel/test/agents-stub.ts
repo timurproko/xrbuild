@@ -31,7 +31,10 @@ export const STUB = `(() => {
       window.__calls.push({ action, body, url: href });
       // A test may hold the first answer back to look at the page while it loads.
       if (action === 'state' && window.__holdState) await window.__holdState;
-      if (action === 'storage/select') model.storage.selected = body.id;
+      if (action === 'storage/select') {
+        if (window.__holdStore) await window.__holdStore;
+        model.storage.selected = body.id;
+      }
       if (action === 'storage/sign-in') { model.storage = { ...model.storage, state: 'ready', account: 'owner@example.test', signInLabel: undefined }; }
       if (action === 'provider/add') model.providers.push({ id: body.id, label: catalog.find(c => c.id === body.id).label, enabled: true, keys: [], tokensMonth: 0, models: [], imageModels: [], defaultModel: '', imageModel: '', canImage: catalog.find(c => c.id === body.id).canImage, ready: false });
       if (action === 'provider/remove') model.providers = model.providers.filter(p => p.id !== body.id);

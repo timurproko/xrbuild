@@ -223,6 +223,38 @@ test('Only Key storage appears until a normal-size store dropdown is used', opti
   });
 });
 
+test('Storage-dependent sections stay absent while opening, refreshing or choosing the first storage', options, async t => {
+  const server = await fixture(t);
+  for (const store of ['This PC', 'Cloudflare']) await withBrowser(async ({ navigate, evaluate, send }) => {
+    const wait = async (js: string) => { for (let i = 0; i < 150; i++) { if (await evaluate(js)) return; await sleep(20); } assert.fail(js); };
+    await send('Page.addScriptToEvaluateOnNewDocument', { source: `window.__unselectedStore = true; window.__seedSavedKey = true;
+      window.__holdState = new Promise(resolve => { window.__releaseState = resolve; });` + STUB });
+    const dependent = `[data-agents-section] :is([data-agents-storage], [data-agents-provider], [data-agents-key], [data-agents-relay], .ds-section-divider, hr)`;
+    const absent = () => evaluate(`!document.querySelector(${JSON.stringify(dependent)})`);
+    const picker = `document.querySelector('[name="agents-storage"]').closest('.dropdown').querySelector('.dropdown-btn')`;
+    await navigate(`${server.url}plugins/?plugin=bundled%3Aagents`, `!!document.querySelector('[data-agents-section]')`);
+    assert.equal(await absent(), true, 'first request pending');
+    await evaluate(`window.__releaseState()`);
+    await wait(`!${picker}.disabled`);
+    assert.equal(await absent(), true, 'unselected reply (even with provider data)');
+    await evaluate(`window.__holdState = new Promise(resolve => { window.__releaseState = resolve; });
+      [...document.querySelectorAll('[data-agents-section] button')].find(button => button.textContent === 'Refresh').click()`);
+    await wait(`${picker}.disabled`);
+    assert.equal(await absent(), true, 'refresh pending');
+    await evaluate(`window.__releaseState()`);
+    await wait(`!${picker}.disabled`);
+    assert.equal(await absent(), true, 'refresh complete');
+    await evaluate(`window.__holdStore = new Promise(resolve => { window.__releaseStore = resolve; }); ${picker}.click();
+      [...document.querySelectorAll('[role=option]')].find(option => option.textContent === ${JSON.stringify(store)}).click()`);
+    await wait(`${picker}.disabled`);
+    assert.equal(await absent(), true, 'storage choice pending');
+    await evaluate(`window.__releaseStore()`);
+    await wait(`!!document.querySelector('[data-agents-key]')`);
+    assert.deepEqual(await evaluate(`[...document.querySelectorAll('[data-agents-section] h2')].map(h => h.textContent)`), ['Key storage', 'Providers', 'Example AI', 'Packaged apps']);
+    assert.equal(await evaluate(`${picker}.textContent.trim()`), store);
+  });
+});
+
 // Intent: the standing direction to build panel UI from the patterns it already has, and the ask to go over the whole
 // Agents page against them. A provider is a settings section like a publish destination: flush with the card's other
 // sections under a divider, with no box of its own, and its fields show while its switch is on.
