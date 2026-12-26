@@ -4,7 +4,6 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { readRunnerTests } from '../../pr-automation/failing-tests.mjs';
 import { temporaryDirectory } from '../temp.mjs';
 
 const runner = fileURLToPath(new URL('../run.mjs', import.meta.url));
@@ -47,12 +46,18 @@ test('a blocked worker and a leaked listener fail by file; a queued file still r
     encoding: 'utf8', windowsHide: true, timeout: 15000,
   });
   const log = `${result.stdout}\n${result.stderr}`;
-  t.diagnostic(log.trim());
   assert.ifError(result.error);
   assert.equal(result.status, 1, 'a stalled worker fails the run');
-  assert.match(log, /Test file exceeded 1800 ms: 01-rebuild\.test\.mjs \(active: rebuild waits for a service response\)/);
-  assert.match(log, /✔ panel opened its listener/);
-  assert.match(log, /Test file exceeded 1800 ms: 02-panel\.test\.mjs \(no active test reported\)/);
-  assert.match(log, /✔ build inventory is readable/, 'the file queued through both deadlines completes');
-  assert.deepEqual([...new Set(readRunnerTests(artifact).map(test => test.file))].sort(), files.slice(0, 2));
+  const blocked = 'Test file exceeded 1800 ms: 01-rebuild.test.mjs (active: rebuild waits for a service response)';
+  const leaked = 'Test file exceeded 1800 ms: 02-panel.test.mjs (no active test reported)';
+  // Printing the nested Node failure block would make the outer CI recorder rerun these disposable fixtures.
+  assert.ok(log.includes(blocked), blocked);
+  assert.ok(log.includes('✔ panel opened its listener'), 'the listener assertion passes before the worker leaks');
+  assert.ok(log.includes(leaked), leaked);
+  assert.ok(log.includes('✔ build inventory is readable'), 'the file queued through both deadlines completes');
+  const records = (await fs.readFile(artifact, 'utf8')).trimEnd().split('\n').map(line => JSON.parse(line).block);
+  assert.deepEqual(records.slice(0, 2), [
+    `✖ failing tests:\n\ntest at 01-rebuild.test.mjs:1:1\n✖ ${blocked}\n`,
+    `✖ failing tests:\n\ntest at 02-panel.test.mjs:1:1\n✖ ${leaked}\n`,
+  ]);
 });
