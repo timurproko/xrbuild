@@ -36,7 +36,7 @@ export const STUB = `(() => {
       if (action === 'key/save') {
         if (!body.key.startsWith('sk-good')) return json({ ...state(), result: { ok: false, problem: 'The provider rejected this key (401).' } });
         const provider = model.providers.find(p => p.id === body.id);
-        Object.assign(provider, { key: { state: 'saved', hint: '…' + body.key.slice(-4), testedAt: Date.now() }, models: ['model-a', 'model-b'], imageModels: ['model-img'], defaultModel: 'model-a', ready: true });
+        Object.assign(provider, { key: { state: 'saved', name: body.name ?? provider.key.name, testedAt: '2025-12-03T11:02:00Z', createdAt: '2025-12-03T10:52:00Z' }, models: ['model-a', 'model-b'], imageModels: ['model-img'], defaultModel: 'model-a', ready: true });
         return json({ ...state(), result: { ok: true, models: provider.models } });
       }
       return json(state());
