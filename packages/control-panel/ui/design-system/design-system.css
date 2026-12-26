@@ -683,6 +683,7 @@ input.ds-color-hex { flex: 1; min-width: 0; font-family: var(--font-mono); text-
 .menu a[role="menuitem"] { display: block; color: var(--ds-text-primary); font: inherit; font-weight: var(--ds-font-weight-medium); text-decoration: none; }
 .menu [role="group"] { display: flex; }
 .menu [role="group"]:not(.ds-swatch-group) { flex-direction: column; }
+.menu [role="group"] > .label { padding: var(--ds-space-6) var(--ds-space-12) var(--ds-space-2); }
 .menu hr { flex: none; width: 100%; height: 1px; border: 0; background: var(--ds-border-default); margin: var(--ds-space-6) 0; }
 /* A group title inside a dropdown list (data-groups): the same small caps as the Display box headings. */
 .dropdown-list .ds-option-group { padding: var(--ds-space-6) var(--ds-space-12) var(--ds-space-2); font-size: var(--ds-font-size-2xs); font-weight: var(--ds-font-weight-semibold); letter-spacing: .06em; text-transform: uppercase; color: var(--ds-text-secondary); cursor: default; }

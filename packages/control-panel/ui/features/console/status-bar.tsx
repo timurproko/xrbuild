@@ -95,13 +95,16 @@ function MoreMenu({ stores, handlers }: { stores: Stores; handlers: StatusBarHan
         onClick={() => handlers.item(item.id)}>{item.label}</MenuItem>
     ))}
     {tabs?.length ? <>
-      <hr />
-      {inSavedOrder(tabs).map(tab => (
-        <button key={tab.id} type="button" role="menuitemcheckbox" className="ds-status-show" aria-checked={tab.shown} data-status-show={tab.id}
-          onClick={() => handlers.showTab(tab.id, !tab.shown)}>
-          <span className="ds-status-show-box" aria-hidden="true"></span><span>{tab.label}</span>
-        </button>
-      ))}
+      {model.items.some(item => item.inMenu && !item.hidden) ? <hr /> : null}
+      <div role="group" aria-labelledby="status-panels-label">
+        <span className="label" id="status-panels-label">Panels</span>
+        {inSavedOrder(tabs).map(tab => (
+          <button key={tab.id} type="button" role="menuitemcheckbox" className="ds-status-show" aria-checked={tab.shown} data-status-show={tab.id}
+            onClick={() => handlers.showTab(tab.id, !tab.shown)}>
+            <span className="ds-status-show-box" aria-hidden="true"></span><span>{tab.label}</span>
+          </button>
+        ))}
+      </div>
     </> : null}
     {tabs?.length && model.moreItems.length ? <hr /> : null}
     {model.moreItems.map(entry => (
