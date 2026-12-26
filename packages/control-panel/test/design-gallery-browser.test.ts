@@ -836,6 +836,29 @@ test('Workflow card fixture draws its sections and states', {skip:!process.env.X
   });
 });
 
+test('warning messages stay the height of a small action and grow when wrapping, without changing ordinary items', {skip:!process.env.XRB_TEST_BROWSER,timeout:60000},async t=>{
+  const f=await fixture(t,true);
+  await withBrowser(async({navigate,evaluate})=>{
+    await openFixture('workflow-card','state=run-headset-runtime',navigate,f.url);
+    await until(evaluate,`!!document.querySelector('[data-headset-install]')`);
+    const measurements=await evaluate(`(() => {
+      const sample=document.querySelector('[data-headset-setup]'); const box=document.createElement('div'); document.body.append(box);
+      const rows=width=>{ box.style.width=width+'px';return ['action','notice','wrapped','ordinary'].map(mode=>{
+        const row=sample.cloneNode(true),copy=row.querySelector('.item-message');
+        copy.textContent=mode==='wrapped'?'An intentionally long warning message that wraps onto multiple lines on a narrow panel.':'Set up to continue.';
+        if(mode!=='action')row.querySelector('button').remove();if(mode==='ordinary')copy.className='title';box.replaceChildren(row);
+        const r=row.getBoundingClientRect(),line=copy.getBoundingClientRect();return [r.height,Math.abs((r.top+r.bottom-line.top-line.bottom)/2)];
+      });};const result=[rows(600),rows(240)];box.remove();return result;
+    })()`);
+    for (const [action, notice, wrapped, ordinary] of measurements) {
+      assert.equal(action[0],46); assert.equal(notice[0],action[0]);
+      assert.ok(action[1] < .1 && notice[1] < .1 && wrapped[1] < .1);
+      assert.ok(ordinary[0] < notice[0]);
+    }
+    assert.ok(measurements[1][2][0] > 46, 'the narrow wrapped row can grow');
+  });
+});
+
 test('Workflow gallery previews each Headset Run state without device or restart requests', {skip:!process.env.XRB_TEST_BROWSER,timeout:90000},async t=>{
   const f=await fixture(t,true);
   await withBrowser(async({navigate,evaluate})=>{

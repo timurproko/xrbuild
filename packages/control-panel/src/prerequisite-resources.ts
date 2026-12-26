@@ -288,7 +288,8 @@ export const AUDITED_SETUP_RESOURCES = Object.freeze({
   // Re-pinned (card edge actions): shares the existing toolbar end offset; setup has no card header actions.
   // Re-pinned (already chosen): the disabled check uses the usual selection color only for a choice already added elsewhere.
   // Re-pinned (dropdown check alignment): shares the chevron's inset and leaves the text column and multi-select layout alone.
-  'design-system.css': ['1466fd2221b0bf165fd72135f1c16e52d120209a2d3be3decb405f621113d872', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
+  // Re-pinned (warning message height): the shared small button height and item padding set the warning row's minimum.
+  'design-system.css': ['f1367ce21a64eb165d973b389bd17f8ae80f466dac141fe814bd1df51f8aa995', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
   // Settings tab alignment, drag cursors and the first Application heading change only panel rules. Setup has neither card;
   // the two added markers are the existing .xrb-tab-dragging class (89 -> 91), with no visible text, imports or URLs added.
   // The App slider row uses three columns only when a unit readout follows the slider, which drops its number-width minimum.
@@ -337,7 +338,8 @@ export const AUDITED_SETUP_RESOURCES = Object.freeze({
   // Re-pinned (Headset status spacing): matches the inline status gap of other fields; setup shows no Platform controls.
   // Re-pinned (AI key input): removes the dedicated row now handled by the shared Input.
   // Re-pinned (card edge actions): Apps now uses the shared edge utility instead of the local end margin.
-  'style.css': ['52966230fbcb41a7c3669f2c0413396c137fb96a604c326881774cddcde4b8e7', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
+  // Re-pinned (Headset warnings): the standalone alert margin is replaced by the shared Item message layout.
+  'style.css': ['b46f9e6199ef21406f38f9bbd17f4659290d103b8771963b542688b07ff5190b', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
   // A layer card keeps its grip on the header row: only Layers tab rules change (grip position, title style and width,
   // header wrapping order), with one empty-content row break. The same 53 markers in the same order, shifted; no visible
   // text, imports or URLs. The setup view draws no layer cards.

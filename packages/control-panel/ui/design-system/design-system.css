@@ -179,6 +179,7 @@
   --ds-edge-icon-pull: calc(-1 * var(--ds-space-6));
   --ds-dropdown-mark-inset: calc(var(--ds-space-12) + var(--ds-space-2));
   --ds-dropdown-chevron-size: 5px; --ds-dropdown-mark-stroke: 2px;
+  --ds-small-button-min-h: 30px;
   --ds-workspace-sticky-top: calc(var(--ds-app-bar-height, var(--top-h)) + var(--ds-workspace-block-start));
   --ds-sticky-mask-gap: var(--ds-space-10);
   /* The strip that hides content scrolling under a sticky heading: the page colour above and below it. */
@@ -425,7 +426,7 @@ button.primary, button.danger, button.danger-solid { --ink: var(--ds-text-on-int
 button.primary { --fill: var(--ds-interactive); --edge: var(--ds-interactive); }
 button.danger, button.danger-solid { --fill: var(--ds-error); --edge: var(--ds-error); }
 button.ghost { --fill: transparent; }
-button.small, :is(.ds-controls-small, .ds-controls-compact) button:not(.dropdown-btn) { min-height: 30px; padding: var(--ds-space-4) var(--ds-space-10); font-size: var(--ds-font-size-sm); }
+button.small, :is(.ds-controls-small, .ds-controls-compact) button:not(.dropdown-btn) { min-height: var(--ds-small-button-min-h); padding: var(--ds-space-4) var(--ds-space-10); font-size: var(--ds-font-size-sm); }
 /* Icon buttons keep their icon centred inside small toolbars. */
 :is(.ds-controls-small, .ds-controls-compact) button.ds-icon-button { padding: 0; }
 button.ds-icon-button, a.ds-icon-button, button.app-debug-widget-settings-button { align-self: center; flex: none; margin-left: auto; width: 28px; height: 28px; min-width: 28px; padding: 0; display: grid; place-items: center; box-sizing: border-box; border: 0; border-radius: var(--ds-radius-md); background: transparent; color: color-mix(in srgb, var(--ds-text-secondary) 78%, transparent); text-decoration: none; }
@@ -987,8 +988,10 @@ button.ds-add-action:focus-visible { background: var(--ds-surface-subtle); }
 .console .entry.warn { border-left-color: var(--ds-warning); } .console .entry.warn .msg { color: var(--ds-warning); }
 .console .entry.err { border-left-color: var(--ds-error); background: var(--ds-error-subtle); } .console .entry.err .msg { color: var(--ds-error); }
 .list { display: flex; flex-direction: column; gap: var(--ds-space-8); }
-.item { display: grid; grid-template-columns: 4px minmax(0, 1fr) auto; column-gap: var(--ds-space-12); align-items: center; padding: var(--ds-space-8) var(--ds-space-12) var(--ds-space-8) 0; border-radius: var(--ds-radius-md); background: var(--ds-surface-subtle); }
-.item .stripe { align-self: stretch; margin: calc(-1 * var(--ds-space-8)) 0; border-radius: var(--ds-radius-md) 0 0 var(--ds-radius-md); background: var(--ds-interactive); }
+.item { --ds-item-block-padding: var(--ds-space-8); display: grid; grid-template-columns: 4px minmax(0, 1fr) auto; column-gap: var(--ds-space-12); align-items: center; padding: var(--ds-item-block-padding) var(--ds-space-12) var(--ds-item-block-padding) 0; border-radius: var(--ds-radius-md); background: var(--ds-surface-subtle); }
+/* A warning message holds the button's place when it has no action; ordinary titled rows keep their natural height. */
+.item.tone-warn:has(> .main > .item-message) { min-block-size: calc(var(--ds-small-button-min-h) + 2 * var(--ds-item-block-padding)); }
+.item .stripe { align-self: stretch; margin: calc(-1 * var(--ds-item-block-padding)) 0; border-radius: var(--ds-radius-md) 0 0 var(--ds-radius-md); background: var(--ds-interactive); }
 .item.tone-neutral .stripe { background: var(--ds-text-secondary); }
 .item.tone-ok .stripe { background: var(--ds-success); } .item.tone-warn .stripe { background: var(--ds-warning); } .item.tone-err .stripe { background: var(--ds-error); } .item.tone-test .stripe { background: var(--ds-test); }
 .item .main { min-width: 0; }

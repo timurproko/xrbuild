@@ -329,7 +329,7 @@ test('the Run tab uses warning rows for adb and runtime setup and keeps install 
       const message = box?.querySelector('.item-message'), card = row?.closest('.project-hero');
       const gap = box ? box.getBoundingClientRect().top - row.getBoundingClientRect().bottom : null;
       const bottomInset = box ? card.getBoundingClientRect().bottom - box.getBoundingClientRect().bottom - parseFloat(getComputedStyle(card).borderBottomWidth) : null;
-      return { gap, bottomInset, text: message?.textContent ?? box?.textContent ?? null, weight: message ? getComputedStyle(message).fontWeight : null, warning: !!box?.classList.contains('warning'),
+      return { gap, bottomInset, text: message?.textContent ?? box?.textContent ?? null, weight: message ? getComputedStyle(message).fontWeight : null, warning: !!box?.classList.contains('tone-warn'),
         install: install?.textContent ?? null, busy: install?.disabled && install.getAttribute('aria-busy') === 'true',
         row: !!box?.matches('.item.tone-warn'), action: !!install?.matches('.aside .value .small'), chip: box?.querySelector('.state')?.textContent ?? null,
         below: !!box && box.getBoundingClientRect().top >= row.getBoundingClientRect().bottom,

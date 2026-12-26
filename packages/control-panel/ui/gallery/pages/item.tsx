@@ -2,7 +2,7 @@ import { Badge, Button, CodeBlock, IconButton, Item } from '/design-system/compo
 import { definePage } from '../library.ts';
 
 export default definePage({
-  description: 'A list row with a coloured stripe, a title or a regular-weight message, a detail line and a value.',
+  description: 'A list row with a coloured stripe, a title or a regular-weight message, a detail line and a value. Warning messages reserve the same height with or without a small action and grow when the text wraps.',
   usedIn: 'Builds, Jobs, AI and Headset setup notices',
   variants: [
     { label: 'Ok', node: <Item tone="ok" title="Ready" detail="build-1.2.0.zip" /> },

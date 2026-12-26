@@ -503,7 +503,6 @@ dialog.ask .log { max-height: 200px; }
 /* Headset Run: whether the Quest is connected follows the Headset tab on its line; what blocks finding a Quest shows
    under that line, a missing adb as a prerequisite laid out like a publisher's (Install, the chip, its reason). */
 .platform-line { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ds-space-8) var(--ds-space-16); min-width: 0; }
-.headset-problem { margin-top: var(--ds-space-8); }
 /* Action notices in the Apps card stack use the same inset as the card's vertical padding. */
 #settings:has(> .item.tone-warn), #app-section-ai:has(.item.tone-warn) { gap: var(--ds-space-16); }
 

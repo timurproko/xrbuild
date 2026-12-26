@@ -6,7 +6,7 @@
 import { useCallback, useLayoutEffect, useRef, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import { resumeAnimations, transitionPanelHeight } from '../../design-system/design-system.js';
-import { Alert, Badge, BusyMark, Button, Collapsible, Field, Flex, Help, IconButton, Item, ItemList, Segmented, SegmentedButton, Select, SelectField, Section, Stack, Tabs, tip, Toggle as TogglePill, type TabModel } from '../../design-system/components/index.ts';
+import { Badge, BusyMark, Button, Collapsible, Field, Flex, Help, IconButton, Item, ItemList, Segmented, SegmentedButton, Select, SelectField, Section, Stack, Tabs, tip, Toggle as TogglePill, type TabModel } from '../../design-system/components/index.ts';
 import { setHeadsetConnection, useHeadset, useHeadsetToolsAvailable } from './headset-link.ts';
 import { ServicesNotice, servicesNeedRestart } from '../shell/services-notice.tsx';
 import { HEADSET_RUNTIME_CHECKING, HEADSET_RUNTIME_RESTART } from '../../shared/headset-notices.ts';
@@ -100,7 +100,7 @@ function HeadsetProblem({ actions }: { actions: WorkflowActions }) {
     <Item tone="warn" role="status" data-headset-problem="" data-headset-setup="" message={shown.reason}
       value={<Button size="sm" data-headset-install="" aria-busy={installing || undefined} disabled={installing || status.servicesAbsent} onClick={() => actions.installHeadsetTools()}>Install</Button>} />
   );
-  return <Alert className="headset-problem" role="status" data-headset-problem="">{shown.reason}</Alert>;
+  return <Item tone="warn" role="status" data-headset-problem="" message={shown.reason} />;
 }
 
 function PlatformField({ platform, actions, showHeadsetStatus }: { platform: PlatformModel; actions: WorkflowActions; showHeadsetStatus: boolean }) {
