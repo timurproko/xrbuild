@@ -18,6 +18,10 @@ test('real library UI: empty/list, singular selection, actual name editor, persi
   const home = await temporaryDirectory(t, { prefix: 'recorder-ui' });
   const library = new RecordingLibrary(home), server = await panelFixture(home);
   onTeardown(t, () => server.close());
+  // XR2-739: the owner fixture must be discovery-ready before Chrome starts its first Hands reads.
+  const ping = await fetch(`${server.base}/api/ping`);
+  assert.equal(ping.status, 200);
+  assert.equal((await ping.json()).ready, true, 'the first discovery finished before the fixture opened the panel');
   const { withBrowser } = await import(pathToFileURL(createRequire(process.env.XRB_PLUGIN_API).resolve('@xr-build/plugin-api/testing')).href);
   await withBrowser(async ({ navigate, evaluate, send }) => {
     const wait = async expression => { for (let i = 0; i < 200; i++) { if (await evaluate(expression)) return; await pause(40); } assert.fail(`Timed out: ${expression}`); };

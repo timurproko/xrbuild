@@ -17,9 +17,9 @@
 
 ## 4. Stabilize the embedded recorder library browser test
 
-- [ ] Preserve the embedded owner step's browser failure traces in the existing diagnostics upload.
-- [ ] Diagnose the recorder's Hands page startup and fix the cause at its owner.
-- [ ] Exercise the real Hands page and library, and repeat the previously flaky test in the isolated browser launcher.
+- [x] Preserve the embedded owner step's browser failure traces in the existing diagnostics upload.
+- [x] Diagnose the recorder's Hands page startup and fix the cause at its owner.
+- [x] Exercise the real Hands page and library, and repeat the previously flaky test in the isolated browser launcher.
 
 ## 5. Stabilize the package-list and live-input browser checks
 
