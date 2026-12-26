@@ -2,7 +2,7 @@
 // closes, and the request body is the only place it travels.
 import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent } from 'react';
 import { createPortal } from 'react-dom';
-import { Button, Field, Help, IconButton, Input } from '../../../design-system/components/index.ts';
+import { Button, Field, Help, IconButton, Input, tip } from '../../../design-system/components/index.ts';
 import { Dialog } from '../../../design-system/composites/index.ts';
 import type { KeyResult, ProviderCatalogEntry, ProviderState } from '../../../../src/agents-contract.ts';
 
@@ -66,7 +66,8 @@ export function KeyDialog({ provider, catalog, replacing, takenNames, submit, on
       onClick={event => { if ((event.target as HTMLElement).closest('[data-agents-close]')) close(); }}>
       <Dialog title={replace ? `Replace “${replacing}”` : `Add ${provider.label} key`} titleId="agents-key-title" close={{ attributes: { 'data-agents-close': '' } }}
         form={{ onSubmit: event => { event.preventDefault(); void save(); } }}>
-        {catalog?.keyUrl ? <p className="muted">Create a key at <a href={catalog.keyUrl} target="_blank" rel="noopener noreferrer">{catalog.keyUrl}</a>, then paste it here.</p> : null}
+        <p className="muted">{catalog?.keyUrl ? <><a href={catalog.keyUrl} target="_blank" rel="noopener noreferrer"
+          aria-label={`Create a key at ${provider.label}`} {...tip(catalog.keyUrl)}>Create a key</a>, then paste it here.</> : 'Paste your key here.'}</p>
         {!replace ? <Field label="Key name" error={taken !== undefined ? `Another saved key is named “${taken}”.` : null}>
           <Input name="agents-key-name" value={name} onChange={event => setName(event.target.value)} disabled={busy} maxLength={100} required autoFocus aria-invalid={taken !== undefined || undefined} />
         </Field> : null}

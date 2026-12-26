@@ -10,10 +10,11 @@ export default definePage({
   variants: [
     { label: 'Add', wide: true, frame: frame('agents-key') },
     { label: 'Replace', wide: true, frame: frame('agents-key-replace') },
+    { label: 'No provider key page', wide: true, frame: frame('agents-key-no-page') },
   ],
   usage: {
     import: "import { KeyDialog } from '/features/plugins/agents/key-dialog.tsx';",
-    code: '<KeyDialog provider={provider} catalog={entry} replace={false} submit={testAndSave} onClose={close} />',
+    code: '<KeyDialog provider={provider} catalog={entry} takenNames={names} submit={testAndSave} onClose={close} />',
     live: <Text variant="help" as="p">Each tile draws the dialog with a sample provider; no key is kept.</Text>,
   },
 });

@@ -702,12 +702,33 @@ test('Modals pages open each of the panel\'s dialogs with the code the app runs,
       await openFixture('dialogs',`state=${state}`,navigate,f.url);
       await until(evaluate,`!!document.querySelector('dialog[open]${dialog}')`);
       assert.deepEqual(await evaluate(`[...document.querySelectorAll('dialog[open]')].map(d=>d.querySelector('h2,h3')?.textContent)`),[title],state);
-      if(state==='agents-key'||state==='agents-key-replace'){
-        assert.equal(await evaluate(`document.querySelector('dialog[open]${dialog} a').href`),'https://platform.openai.com/api-keys',`${state} points to the provider's key page`);
-      }
+
     }
     await openFixture('dialogs','state=icon-studio',navigate,f.url);
     assert.deepEqual(await evaluate(`[document.querySelector('#studio').open,document.querySelector('#studio-title').textContent,document.querySelector('#studio-pick').hidden,document.querySelector('#studio-take').hidden]`),[true,'Upload image',false,true],'the studio opens in its upload mode');
+  });
+  assert.deepEqual(f.apiRequests.filter(request=>!SHELL_READS.includes(request)),[],'the fixture sends nothing');
+});
+
+test('Add and Replace key show the provider link and keep its address in the tooltip only', {skip:!process.env.XRB_TEST_BROWSER,timeout:BROWSER_STARTUP_MS + 60000},async t=>{
+  const f=await fixture(t,true);
+  await withBrowser(async({navigate,evaluate})=>{
+    const dialog = "dialog[open][data-agents-key-dialog]", url = 'https://platform.openai.com/api-keys';
+    for (const [state, hasKeyPage] of [['agents-key', true], ['agents-key-replace', true], ['agents-key-no-page', false], ['agents-key-replace-no-page', false]] as const) {
+      await openFixture('dialogs',`state=${state}`,navigate,f.url);
+      await until(evaluate,`!!document.querySelector('${dialog}')`);
+      const description = await evaluate(`(() => {
+        const p = document.querySelector('${dialog} p.muted'), a = p?.querySelector('a');
+        return { copy: p?.textContent, link: a ? [a.textContent, a.getAttribute('aria-label'), a.href, a.target, a.rel] : null };
+      })()`);
+      assert.deepEqual(description, hasKeyPage
+        ? {copy:'Create a key, then paste it here.',link:['Create a key','Create a key at OpenAI',url,'_blank','noopener noreferrer']}
+        : {copy:'Paste your key here.',link:null}, state);
+      if (hasKeyPage) {
+        await evaluate(`document.querySelector('${dialog} p.muted a').dispatchEvent(new PointerEvent('pointerover', {bubbles:true,pointerType:'mouse'}))`);
+        await until(evaluate,`document.querySelector('${dialog} [role="tooltip"]:popover-open')?.textContent === ${JSON.stringify(url)}`);
+      }
+    }
   });
   assert.deepEqual(f.apiRequests.filter(request=>!SHELL_READS.includes(request)),[],'the fixture sends nothing');
 });

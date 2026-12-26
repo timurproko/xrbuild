@@ -3,7 +3,7 @@
 // items dialog. Every state is local: nothing is sent anywhere and no job runs.
 import './memory-storage.ts';
 import { createRoot } from 'react-dom/client';
-import { installIcons } from '/design-system/design-system.js';
+import { installIcons, installTooltips } from '/design-system/design-system.js';
 import { askIn } from '/features/apps/ask-dialog-controller.js';
 import { mountAskDialog } from '/features/apps/ask-dialog.tsx';
 import { openWidgetItemsDialog } from '/features/apps/debug-widget-items-dialog.tsx';
@@ -65,12 +65,13 @@ function iconStudio() {
   (dialog as HTMLDialogElement).showModal();
 }
 
-function agentsKey(replace: boolean) {
+function agentsKey(replace: boolean, hasKeyPage: boolean) {
+  installTooltips(document);
   const host = document.createElement('div');
   document.body.append(host);
   const keys = replace ? [{ id: 'k3f9a12bc', name: 'SHOWROOM_AI', tokensMonth: 0 }] : [];
   const provider = { id: 'openai', label: 'OpenAI', enabled: true, keys, tokensMonth: 0, models: [], defaultModel: '', imageModel: '', imageModels: [], canImage: true, ready: replace };
-  const catalog = { id: 'openai', label: 'OpenAI', group: 'API key', keyUrl: 'https://platform.openai.com/api-keys', keyPrefix: 'sk-', canImage: true } as const;
+  const catalog = { id: 'openai', label: 'OpenAI', group: 'API key', keyUrl: hasKeyPage ? 'https://platform.openai.com/api-keys' : undefined, keyPrefix: 'sk-', canImage: true } as const;
   createRoot(host).render(<KeyDialog provider={provider} catalog={catalog} replacing={replace ? 'SHOWROOM_AI' : undefined} takenNames={keys.map(key => key.name)}
     submit={async () => ({ ok: true })} onClose={() => {}} />);
 }
@@ -101,8 +102,8 @@ try {
     progress.show({ id: 1, kind: 'desktop-setup', title: 'install example components', error: null, ...JOBS[state] });
   } else if (state === 'session-closed') {
     showSessionClosed(document, 'http://127.0.0.1:5173');
-  } else if (state === 'agents-key' || state === 'agents-key-replace') {
-    agentsKey(state === 'agents-key-replace');
+  } else if (['agents-key', 'agents-key-replace', 'agents-key-no-page', 'agents-key-replace-no-page'].includes(state)) {
+    agentsKey(state.includes('-replace'), !state.endsWith('-no-page'));
   } else if (state === 'preset-save' || state === 'preset-save-overwrite') {
     await presetSave(state === 'preset-save' ? 'custom' : 'studio');
   } else if (state === 'icon-studio') {
