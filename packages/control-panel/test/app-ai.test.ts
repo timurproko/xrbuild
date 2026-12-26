@@ -17,7 +17,7 @@ class PluginCallError extends Error {
   constructor(message: string, status: number) { super(message); this.name = 'CallError'; this.status = status; }
 }
 
-const ON = { enabled: true, provider: 'alpha', key: '', model: '', maxTokens: 64, callsPerMinute: 2 };
+const ON = { enabled: true, storage: 'this-pc' as const, provider: 'alpha', key: '', model: '', maxTokens: 64, callsPerMinute: 2 };
 const SHOWROOM_KEY = 'k1a2b3c4d';
 
 function service(log: { chats: AiChatCall[]; aborted: number; images: number; hang: boolean; keys?: Array<{ id: string; name: string }>; imageKeys?: Array<string | undefined> }): AgentsServiceV1 {
@@ -50,15 +50,19 @@ async function fixture(t: import('node:test').TestContext) {
     const view = (await f.request('GET', '/api/projects/launcher/ai')).json;
     return f.request('PUT', '/api/projects/launcher/ai', { settings, revision: view.revision });
   };
-  return { f, panel, log, route, post, save, setAgents: (next: AgentsServiceV1 | null) => { agents = next; } };
+  const saveCloud = async (settings: object) => {
+    if ((await f.request('GET', '/api/projects/launcher/ai')).json.settings.storage !== 'cloudflare') await save({ ...ON, storage: 'cloudflare' });
+    return save({ ...ON, ...settings, storage: 'cloudflare' });
+  };
+  return { f, panel, log, route, post, save, saveCloud, setAgents: (next: AgentsServiceV1 | null) => { agents = next; } };
 }
 
 test('an explicitly selected off key is refused before a request or package stamp, even if other keys are ready', async t => {
-  const { f, panel, log, post, save, setAgents } = await fixture(t);
+  const { f, panel, log, post, saveCloud, setAgents } = await fixture(t);
   const stub = service(log), availability = await stub.availability();
   setAgents({ ...stub, availability: async () => ({ ...availability, providers: availability.providers.map(provider => ({ ...provider, keys: provider.keys.filter(key => key.id !== SHOWROOM_KEY) })),
     disabledKeys: [{ provider: 'alpha', id: SHOWROOM_KEY, name: 'SHOWROOM_AI' }] }) });
-  assert.equal((await save({ ...ON, key: SHOWROOM_KEY })).status, 200);
+  assert.equal((await saveCloud({ key: SHOWROOM_KEY })).status, 200);
   const view = (await f.request('GET', '/api/projects/launcher/ai')).json;
   assert.equal(view.disabledKeys[0].id, SHOWROOM_KEY);
   const refused = await post({ op: 'chat', messages: [{ role: 'user', content: 'hello' }] });
@@ -74,7 +78,7 @@ test('an explicitly selected off key is refused before a request or package stam
 test('AI is off by default and the project route offers what the plugin lists', async t => {
   const { f, post } = await fixture(t);
   const view = (await f.request('GET', '/api/projects/launcher/ai')).json;
-  assert.deepEqual(view.settings, { enabled: false, provider: '', key: '', model: '', maxTokens: 2048, callsPerMinute: 10 });
+  assert.deepEqual(view.settings, { enabled: false, storage: 'this-pc', provider: '', key: '', model: '', maxTokens: 2048, callsPerMinute: 10 });
   assert.equal(view.available, true);
   assert.deepEqual(view.providers.map((p: any) => p.id), ['alpha']);
   const response = await post({ op: 'available' });
@@ -227,7 +231,7 @@ test('Allow AI on with no provider chosen is refused with a reason that says to 
 
 test('a build stamps the relay address and app id only when AI is on and the relay is set up, after telling the relay what the app may do', async t => {
   // Intent: the brief - packages carry only the relay address and app id; the relay learns the app's provider, model and limits first.
-  const { panel, save, setAgents } = await fixture(t);
+  const { panel, save, saveCloud, setAgents } = await fixture(t);
   const synced: Array<{ app: string; config: unknown }> = [];
   const base = service({ chats: [], aborted: 0, images: 0, hang: false });
   const withRelay = (address: string | null): AgentsServiceV1 => ({ ...base, relay: { address: () => address, syncApp: async (app, config) => { synced.push({ app, config }); } } });
@@ -237,7 +241,7 @@ test('a build stamps the relay address and app id only when AI is on and the rel
   assert.deepEqual(await stamp(), { config: null, note: '' }, 'AI off: no stamp and nothing to say');
   assert.deepEqual(synced, []);
 
-  await save({ ...ON, callsPerMinute: 7 });
+  await saveCloud({ callsPerMinute: 7 });
   const on = await stamp('page');
   assert.deepEqual(on.config, { relay: 'https://relay.example.test', app: 'launcher', platform: 'page' });
   assert.deepEqual(synced, [{ app: 'launcher', config: { enabled: true, provider: 'alpha', key: '', model: 'a-1', imageModel: 'img-1', maxTokens: 64, callsPerMinute: 7 } }]);
@@ -246,6 +250,14 @@ test('a build stamps the relay address and app id only when AI is on and the rel
   const missing = await stamp();
   assert.equal(missing.config, null);
   assert.match(missing.note, /relay is not set up/);
+
+  // A local switch is never a remote revocation, even when the relay is offline.
+  const fail = () => { throw new Error('must not contact the relay'); };
+  setAgents({ ...base, relay: { address: fail, syncApp: fail } });
+  const changed = await save({ ...ON, key: SHOWROOM_KEY, model: 'a-2', callsPerMinute: 7 });
+  assert.deepEqual(changed.json.settings, { ...ON, provider: '', callsPerMinute: 7 });
+  for (const platform of ['station', 'page'] as const) assert.deepEqual(await stamp(platform), { config: null, note: 'This app uses keys on this PC. Choose Cloudflare in its AI tab to use AI in built apps.' });
+  assert.equal(synced.length, 1);
 });
 
 test('Run presets neither keep nor apply the app\'s AI settings', async t => {
@@ -253,8 +265,8 @@ test('Run presets neither keep nor apply the app\'s AI settings', async t => {
   const f = await componentSettingsFixture(t), base = '/api/projects/launcher/';
   const call = async (method: string, route: string, body?: unknown) => { const r = await f.request(method, route, body); assert.equal(r.status, 200, JSON.stringify(r.json)); return r.json; };
   const saveAi = async (settings: object) => call('PUT', `${base}ai`, { settings, revision: (await call('GET', `${base}ai`)).revision });
-  const whenSaved = { enabled: false, provider: '', key: '', model: '', maxTokens: 512, callsPerMinute: 3 };
-  const later = { enabled: false, provider: '', key: '', model: '', maxTokens: 4096, callsPerMinute: 30 };
+  const whenSaved = { enabled: false, storage: 'this-pc', provider: '', key: '', model: '', maxTokens: 512, callsPerMinute: 3 };
+  const later = { enabled: false, storage: 'this-pc', provider: '', key: '', model: '', maxTokens: 4096, callsPerMinute: 30 };
   await saveAi(whenSaved);
   const before = await call('GET', `${base}portable-run`);
   const edited = await call('PUT', `${base}portable-run`, { action: 'write', platform: before.platform, revision: before.workingRevision, values: { general: { fullscreen: true } } });
@@ -271,26 +283,27 @@ test('Run presets neither keep nor apply the app\'s AI settings', async t => {
 
 // Intent: "create and use a specific provider key for a specific app" - the app's chosen key goes with its calls and its packages.
 test('an app that chose a key sends it on its calls and to the relay; Provider default sends none', async t => {
-  const { post, save, log, panel, setAgents } = await fixture(t);
+  const { post, saveCloud, log, panel, setAgents } = await fixture(t);
   log.imageKeys = [];
-  await save({ ...ON, key: SHOWROOM_KEY, callsPerMinute: 50 });
+  await saveCloud({ key: SHOWROOM_KEY, callsPerMinute: 50 });
   assert.equal((await post({ op: 'chat', messages: [{ role: 'user', content: 'hi' }] })).status, 200);
   assert.equal((await post({ op: 'image', prompt: 'a cat' })).status, 200);
   assert.equal(log.chats[0]!.key, SHOWROOM_KEY);
+  assert.equal(log.chats[0]!.storage, 'cloudflare');
   assert.deepEqual(log.imageKeys, [SHOWROOM_KEY]);
   const synced: unknown[] = [];
   setAgents({ ...service(log), relay: { address: () => 'https://relay.example.test', syncApp: async (_app, config) => { synced.push(config); } } });
   await panel.appAi.relayStamp('launcher', 'station');
   assert.equal((synced[0] as { key: string }).key, SHOWROOM_KEY);
 
-  await save({ ...ON, callsPerMinute: 50 });
+  await saveCloud({ callsPerMinute: 50 });
   await post({ op: 'chat', messages: [{ role: 'user', content: 'hi' }] });
   assert.equal('key' in log.chats[1]!, false, 'the plugin picks the provider\'s default key at the time of the call');
 });
 
 test('a chosen key that is no longer saved is refused before any call and leaves AI out of a package, saying why', async t => {
-  const { post, save, log, panel, setAgents } = await fixture(t);
-  await save({ ...ON, key: SHOWROOM_KEY, callsPerMinute: 50 });
+  const { post, saveCloud, log, panel, setAgents } = await fixture(t);
+  await saveCloud({ key: SHOWROOM_KEY, callsPerMinute: 50 });
   log.keys = [{ id: 'default', name: 'ALPHA_STUDIO' }];
   const reason = 'The key chosen for this app is no longer saved. Choose another key in its AI settings';
   const chat = await post({ op: 'chat', messages: [{ role: 'user', content: 'hi' }] });
@@ -306,8 +319,10 @@ test('a chosen key that is no longer saved is refused before any call and leaves
 });
 
 // Intent: the plan's "settings saved before this change read as Provider default".
-test('AI settings saved before keys could be chosen read as Provider default', async t => {
-  const { f, save } = await fixture(t);
+test('AI settings without storage use the migrated choice until the next save; an old missing key means Provider default', async t => {
+  const { f, save, setAgents, log } = await fixture(t);
+  let picks = 0;
+  setAgents({ ...service(log), legacyChoice: async (_provider, key) => { picks++; return { storage: 'cloudflare', key }; } });
   await save({ ...ON, key: SHOWROOM_KEY });
   const files: string[] = [];
   const walk = async (dir: string) => { for (const entry of await fs.readdir(dir, { withFileTypes: true }).catch(() => [])) { const full = path.join(dir, entry.name); if (entry.isDirectory()) await walk(full); else if (entry.name === 'run-ai.json') files.push(full); } };
@@ -315,6 +330,13 @@ test('AI settings saved before keys could be chosen read as Provider default', a
   assert.equal(files.length, 1);
   const document = JSON.parse(await fs.readFile(files[0]!, 'utf8'));
   delete document.key;
+  delete document.storage;
   await fs.writeFile(files[0]!, JSON.stringify(document));
-  assert.deepEqual((await f.request('GET', '/api/projects/launcher/ai')).json.settings, { ...ON, key: '' });
+  assert.deepEqual((await f.request('GET', '/api/projects/launcher/ai')).json.settings, { ...ON, storage: 'cloudflare', key: '' });
+  assert.equal(JSON.parse(await fs.readFile(files[0]!, 'utf8')).storage, undefined, 'old document is not rewritten just by reading');
+  const chosen = await save({ ...ON, storage: 'cloudflare' });
+  assert.equal(chosen.json.settings.provider, ON.provider, 'saving the inferred storage keeps the provider');
+  const before = picks;
+  await f.request('GET', '/api/projects/launcher/ai');
+  assert.equal(picks, before, 'explicitly saved storage no longer consults migration');
 });

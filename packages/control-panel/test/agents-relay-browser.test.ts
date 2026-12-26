@@ -112,7 +112,9 @@ test('Settings > Agents lists devices a stand-in registers and lets the person A
     // An installed app opens for the first time: approved at once, listed with its name, platform and no tokens yet.
     const quest = (await standInDevice({ app: 'shop', name: 'Quest 3', platform: 'headset' }))(relay.address);
     assert.equal((await quest.register()).state, 'approved');
-    await navigate(`${server.url}settings/`, `!!document.querySelector('[data-agents-device]')`);
+    await navigate(`${server.url}settings/`, `!!document.querySelector('[data-agents-section]')`);
+    await selectCloudflare(evaluate, wait);
+    await wait(`!!document.querySelector('[data-agents-device]')`);
     const row = `document.querySelector('[data-agents-device]')`;
     assert.equal(await evaluate(`${row}.dataset.deviceState`), 'approved');
     assert.match(await evaluate(`${row}.textContent`), /shop · Last call: Never/);
@@ -129,7 +131,7 @@ test('Settings > Agents lists devices a stand-in registers and lets the person A
     const page = (await standInDevice({ app: 'shop', name: 'Published page', platform: 'page' }))(relay.address);
     const registered = await page.register();
     assert.equal(registered.state, 'waiting');
-    await navigate(`${server.url}settings/`, `document.querySelectorAll('[data-agents-device]').length === 2`);
+    await wait(`document.querySelectorAll('[data-agents-device]').length === 2`);
     assert.equal(await evaluate(`document.querySelector('[data-device-state="waiting"] [data-agents-code]').textContent`), registered.code, 'the page shows the code the page shows');
     assert.equal((await page.call({ op: 'chat', messages: [{ role: 'user', content: 'hi' }] })).status, 403, 'a waiting device is refused');
     await click('Deny', 'waiting');

@@ -9,6 +9,7 @@ import { installShortcutCapture } from '../../shared/shortcut.js';
 import { pageLoading } from '../shell/page-loading.js';
 import { choiceDependencies, configControlValue, configDisabled, configValue, hasPluginSettings, isAgentsPlugin, managerName, managerType, settingsFilters, shownConfigFields } from '../../shared/models/plugin-model.js';
 import { pluginConfigDrafts, notifyPluginUi, settingsSaving } from './plugin-ui.ts';
+import { setAgentsStorageView } from './agents/storage-picker.ts';
 import { mountPluginsPage, showPluginDetail, showPluginList, showPluginSortMenu } from './plugins-page.tsx';
 import { mountSettingsPage, showSettingsContent, showSettingsFilters } from '../settings/settings-page.tsx';
 import { $, projectUrl, state } from '../apps/core.js';
@@ -104,10 +105,10 @@ export async function openPackagerSettings(packager) {
 }
 
 /** Plugins page with the Agents plugin selected, at the Plugins address so Back returns to the app. */
-export async function openAgentsPlugin() {
+export async function openAgentsPlugin(storage = 'this-pc') {
   await loadManagedPlugins();
   const plugin = state.managedPlugins.find(isAgentsPlugin);
-  if (plugin) { state.managedId = plugin.id; localStorage.setItem('panel.managedPlugin', plugin.id); }
+  if (plugin) { setAgentsStorageView(plugin.key, storage); state.managedId = plugin.id; localStorage.setItem('panel.managedPlugin', plugin.id); }
   history.pushState(null, '', '/plugins/');
   await showPage('plugins');
 }

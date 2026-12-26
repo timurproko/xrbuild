@@ -1,13 +1,14 @@
 import { useEffect, useSyncExternalStore } from 'react';
-import type { AiAvailability, AppAiSettings } from '../../../../src/agents-contract.ts';
+import type { AiAvailability, AppAiSettings, AppAiStorage } from '../../../../src/agents-contract.ts';
 import type { PluginServicesAvailability } from '../../../../src/plugin-services-availability.ts';
 import { Button, CompactFields, Field, Grid, Help, Item, NumberInput, SelectField, Stack } from '../../../design-system/components/index.ts';
 import { ServicesNotice, servicesNeedRestart } from '../../shell/services-notice.tsx';
 import { AI_KEY_OFF } from '../../../shared/ai-notices.ts';
+import { isAiStorage, storagePicker } from '../../plugins/agents/storage-picker.ts';
 import { APP_AI_DEFAULTS, APP_AI_LIMITS } from './ai-limits.ts';
 
 /** `servicesAbsent`: the panel answered while its plugin services were away, so the providers and `available` say nothing. */
-interface AiAnswer extends PluginServicesAvailability { settings: AppAiSettings; revision: number; providers: AiAvailability['providers']; disabledKeys?: AiAvailability['disabledKeys']; available: boolean }
+interface AiAnswer extends AiAvailability, PluginServicesAvailability { settings: AppAiSettings; revision: string }
 
 /**
  * What the AI tab knows of one app. It lives outside the tab because the Apps page makes the settings cards again on every
@@ -36,7 +37,8 @@ function update(projectId: string, change: (current: Known) => Known) {
  */
 function withKnownOffer(answer: AiAnswer, before: AiAnswer | null): AiAnswer {
   if (!answer.servicesAbsent || !before || before.servicesAbsent) return answer;
-  return { settings: answer.settings, revision: answer.revision, providers: before.providers, disabledKeys: before.disabledKeys, available: before.available };
+  if ((answer.settings.storage ?? before.settings.storage) !== before.settings.storage) return answer;
+  return { ...before, settings: { ...answer.settings, storage: answer.settings.storage ?? before.settings.storage }, revision: answer.revision };
 }
 
 function received(current: Known, answer: AiAnswer): Known {
@@ -69,7 +71,8 @@ async function save(projectId: string, patch: Partial<AppAiSettings>) {
   const before = knownOf(projectId).answer;
   if (!before) return;
   const settings = { ...before.settings, ...patch };
-  update(projectId, current => ({ ...current, answer: { ...before, settings }, saves: current.saves + 1, writes: current.writes + 1 }));
+  const changedStorage = settings.storage !== before.settings.storage;
+  update(projectId, current => ({ ...current, answer: { ...before, settings, ...(changedStorage ? { providers: [], disabledKeys: [], available: false } : {}) }, saves: current.saves + 1, writes: current.writes + 1 }));
   try {
     const answer = await request(projectId, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ settings, revision: before.revision }) });
     update(projectId, current => ({ ...received(current, answer), saves: current.saves - 1 }));
@@ -99,11 +102,14 @@ export function useAiSettings(projectId: string | undefined) {
 }
 
 /** Configure opens the Agents plugin without changing the app's saved settings. */
-export function AiSettings({ projectId, state, onConfigure, onRestart }: { projectId: string; state: ReturnType<typeof useAiSettings>; onConfigure(): void; onRestart(): void }) {
+export function AiSettings({ projectId, state, onConfigure, onRestart }: { projectId: string; state: ReturnType<typeof useAiSettings>; onConfigure(storage: AppAiStorage): void; onRestart(): void }) {
   const { answer, problem, waiting, restart, configured, enabled } = state;
   if (restart || (waiting && !problem)) return <ServicesNotice data-ai-services="" restart={restart} checking="Checking AI"
     unavailable="AI is not loaded. Restart the panel to use it." onRestart={onRestart} />;
   const settings = answer?.settings ?? SETTINGS_BEFORE_ANSWER, providers = answer?.providers ?? [];
+  const storage = settings.storage ?? 'this-pc';
+  const cloud = answer?.storageOptions?.find(option => option.id === 'cloudflare');
+  const needsSignIn = storage === 'cloudflare' && !!cloud?.state && cloud.state !== 'ready';
   const provider = providers.find(entry => entry.id === settings.provider);
   const defaultModel = provider?.defaultModel ?? '';
   const showFields = configured && enabled;
@@ -129,10 +135,13 @@ export function AiSettings({ projectId, state, onConfigure, onRestart }: { proje
         onBlur={event => { const value = clamp(Number(event.target.value) || APP_AI_DEFAULTS[key], APP_AI_LIMITS[key]); if (value !== settings[key]) void save(projectId, { [key]: value }); }} />
     </Field>
   );
-  if (!unconfigured && !showFields && !(enabled && keyOff) && !problem) return null;
   return (
     <Stack>
-      {unconfigured ? <Item tone="warn" className="settings-ai-unconfigured" role="status" message="Add a provider key to use AI in this app." value={<Button size="sm" data-ai-configure="" onClick={onConfigure}>Configure</Button>} /> : null}
+      {answer ? <Grid className="settings-grid"><SelectField label="Key storage" name="ai-storage" value={storage} raw
+        {...storagePicker(answer.storageOptions, storage)} disabled={state.busy}
+        onChange={id => { if (isAiStorage(id) && id !== storage) void save(projectId, { storage: id, provider: '', key: '', model: '' }); }} /></Grid> : null}
+      {unconfigured && !state.saves ? <Item tone="warn" className="settings-ai-unconfigured" role="status" message={needsSignIn ? 'Sign in to Cloudflare to use AI in this app.' : 'Add a provider key to use AI in this app.'}
+        value={<Button size="sm" data-ai-configure="" onClick={() => onConfigure(storage)}>Configure</Button>} /> : null}
       {showFields ? (
         <Grid className="settings-grid">
           <SelectField label="Provider" name="ai-provider" value={provider?.id ?? ''} options={['', ...providers.map(entry => entry.id)]} raw

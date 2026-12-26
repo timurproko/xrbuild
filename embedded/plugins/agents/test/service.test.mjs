@@ -31,7 +31,7 @@ async function withoutClient(t) {
   const workspace = await tempFolder(t, 'agents-no-client');
   const agents = await createAgents({ workspace, credentials: fakeCredentials(), fetch: () => { throw new Error('no request expected'); }, endpoints: { clientId: '' } });
   t.after(async () => { await agents.close(); await fs.rm(workspace, { recursive: true, force: true }); });
-  return async (action, body, method = 'POST') => agents.request(action, method, body);
+  return (action, body, method = 'POST') => method === 'GET' ? agents.request('state/cloudflare', method) : agents.request(action, method, { ...body, storage: 'cloudflare' });
 }
 
 const provider = answer => answer.providers.find(entry => entry.id === 'openai');
@@ -110,7 +110,7 @@ test('calls count tokens per provider, per key and per app each month, and keep 
   assert.equal(provider(shown).tokensMonth, 13 + 1005);
   assert.equal(provider(shown).keys[0].tokensMonth, 13 + 1005);
   const saved = JSON.parse(await fs.readFile(stateFile, 'utf8'));
-  assert.deepEqual(saved.usage['2026-12'], { providers: { openai: 1018 }, apps: { planet: 1018 }, keys: { [`openai:${keyId}`]: 1018 } });
+  assert.deepEqual(saved.stores['this-pc'].usage['2026-12'], { providers: { openai: 1018 }, apps: { planet: 1018 }, keys: { [`openai:${keyId}`]: 1018 } });
   assert.ok(!(await fs.readFile(stateFile, 'utf8')).includes('Hello'));
 });
 
@@ -147,7 +147,7 @@ test('switches persist per key, change the default and refuse a specifically cho
   await flip(second, false);
   assert.equal((await agents.agents.availability()).available, false);
   await assert.rejects(chat(), /no usable key/);
-  assert.deepEqual(JSON.parse(await fs.readFile(stateFile, 'utf8')).providers[0].keys.map(key => key.enabled), [false, false]);
+  assert.deepEqual(JSON.parse(await fs.readFile(stateFile, 'utf8')).stores['this-pc'].providers[0].keys.map(key => key.enabled), [false, false]);
   const reopened = await createAgents({ workspace, credentials });
   try { assert.equal((await reopened.agents.availability()).available, false); } finally { await reopened.close(); }
   await flip(first, true);
@@ -158,10 +158,10 @@ test('an old off provider migrates all saved keys off, with credential names, di
   const { call, server, stateFile, workspace, credentials } = await setup(t);
   await call('key/save', { id: 'openai', name: 'First', key: GOOD_KEY });
   await call('key/save', { id: 'openai', name: 'Second', key: OTHER_KEY });
-  const state = JSON.parse(await fs.readFile(stateFile, 'utf8')), entry = state.providers[0];
+  const state = JSON.parse(await fs.readFile(stateFile, 'utf8')), entry = state.stores['this-pc'].providers[0];
   const names = entry.keys.map(key => [key.id, key.name]);
   entry.enabled = false; for (const key of entry.keys) delete key.enabled;
-  await fs.writeFile(stateFile, JSON.stringify(state));
+  await fs.writeFile(stateFile, JSON.stringify({ version: 1, storage: { selected: 'this-pc' }, providers: [entry] }));
   const reopened = await createAgents({ workspace, credentials, fetch: rewrite(server) });
   try {
     const shown = provider(await reopened.request('state', 'GET'));
@@ -169,46 +169,36 @@ test('an old off provider migrates all saved keys off, with credential names, di
     assert.deepEqual(shown.keys.map(key => key.enabled), [false, false]);
     assert.equal((await reopened.agents.availability()).available, false);
     await reopened.request('key/update', 'POST', { id: 'openai', keyId: shown.keys[0].id, enabled: true });
-    const migrated = JSON.parse(await fs.readFile(stateFile, 'utf8')).providers[0];
+    const migrated = JSON.parse(await fs.readFile(stateFile, 'utf8')).stores['this-pc'].providers[0];
     assert.equal(Object.hasOwn(migrated, 'enabled'), false);
     assert.deepEqual(migrated.keys.map(key => key.enabled), [true, false]);
     assert.equal(onThisPc(credentials).length, 2);
   } finally { await reopened.close(); }
 });
 
-test('disabling a key aborts its in-flight call and updates the relay list, retrying a refused sync', async t => {
+test('disabling a local key aborts its in-flight call without sending keys to the relay', async t => {
   const workspace = await tempFolder(t, 'agents-key-disable');
   const upstream = await openAiServer((request, res) => request.path.endsWith('/chat/completions') ? (res.writeHead(200, { 'content-type': 'text/event-stream' }), res.write('data: {"choices":[{"delta":{"content":"a"}}]}\n\n'), true) : false);
-  let keys = {}, failSync = false;
+  let relayWrites = 0;
   const relayLink = { address: 'http://relay.test', adminToken: 'fixture' }, providerFetch = rewrite(upstream);
   const agents = await createAgents({ workspace, credentials: fakeCredentials(), relayLink, fetch: (url, init) => {
     if (!String(url).startsWith(relayLink.address)) return providerFetch(url, init);
-    if (init.method === 'PUT') {
-      if (failSync) return Response.json({ error: 'Offline in fixture' }, { status: 503 });
-      keys = JSON.parse(init.body).providers;
-    }
-    return Response.json({ version: 2, keys, settings: { newDevices: 'wait' }, devices: [] });
+    if (init.method === 'PUT') relayWrites++;
+    return Response.json({ version: 2, keys: {}, settings: { newDevices: 'wait' }, devices: [] });
   } });
   t.after(async () => { await agents.close(); await upstream.close(); });
   const call = (action, body) => agents.request(action, 'POST', body);
   await agents.request('state', 'GET');
   await call('storage/select', { id: 'this-pc' }); await call('provider/add', { id: 'openai' });
-  await call('key/save', { id: 'openai', name: 'First', key: GOOD_KEY });
-  const [first, second] = provider(await call('key/save', { id: 'openai', name: 'Second', key: OTHER_KEY })).keys.map(key => key.id);
-  assert.deepEqual(keys.openai, [first, second]);
+  const first = provider(await call('key/save', { id: 'openai', name: 'First', key: GOOD_KEY })).keys[0].id;
   const started = Promise.withResolvers();
   const pending = agents.agents.chat({ provider: 'openai', key: first, model: 'gpt-4o-mini', maxTokens: 10, usageApp: 'local', messages: [{ role: 'user', content: 'x' }] }, { signal: new AbortController().signal, onText: started.resolve });
   const refused = assert.rejects(pending, /The key chosen for this app is switched off\./);
   await started.promise;
-  failSync = true;
-  const switched = await call('key/update', { id: 'openai', keyId: first, enabled: false });
+  await call('key/update', { id: 'openai', keyId: first, enabled: false });
   await refused;
   assert.equal(agents.busy(), false);
-  assert.match(switched.relay.problem, /could not be told which keys are saved/);
-  assert.deepEqual(keys.openai, [first, second]);
-  failSync = false;
-  assert.equal((await agents.request('state', 'GET')).relay.problem, undefined);
-  assert.deepEqual(keys.openai, [second]);
+  assert.equal(relayWrites, 0);
 });
 
 test('a call without a chosen model asks for one instead of guessing', async t => {
@@ -235,8 +225,9 @@ test('Cloudflare is signed out until the person signs in, with no client id fiel
   const shown = await call('storage/select', { id: 'cloudflare' });
   assert.equal(shown.storage.state, 'signed-out');
   assert.equal(shown.storage.fields, undefined, 'there is no client id field to fill in');
-  assert.equal(shown.storage.leaving.removesKeys, false, 'the leave answer also works while signed out of Cloudflare');
-  await assert.rejects(call('key/save', { id: 'openai', key: GOOD_KEY }), /Sign in to Cloudflare first/);
+  assert.deepEqual(shown.providers, [], 'adding a provider locally does not add it in Cloudflare');
+  await call('provider/add', { id: 'openai', storage: 'cloudflare' });
+  await assert.rejects(call('key/save', { id: 'openai', key: GOOD_KEY, storage: 'cloudflare' }), /Sign in to Cloudflare first/);
 });
 
 // Intent: a build without an OAuth client says so in one line instead of offering a sign-in that cannot work.
@@ -248,29 +239,16 @@ test('a build without an OAuth client shows Cloudflare as unavailable and refuse
   await assert.rejects(call('storage/sign-in', {}), /not set up/);
 });
 
-test('moving from This PC to Cloudflare keeps the keys on this PC until the sign-in, and removing one then clears it from this PC', async t => {
-  const { call, credentials } = await setup(t);
-  const keyId = provider(await call('key/save', { id: 'openai', key: GOOD_KEY })).keys[0].id;
-  const switched = await call('storage/select', { id: 'cloudflare' });
-  assert.equal(switched.storage.selected, 'cloudflare');
-  assert.deepEqual(provider(switched).keys.map(key => key.id), [keyId]);
-  assert.equal(provider(switched).ready, false);
-  assert.match(switched.storage.notice, /move to Cloudflare once you sign in/);
-  assert.deepEqual(onThisPc(credentials), [GOOD_KEY]);
-  await call('key/remove', { id: 'openai', keyId });
-  assert.deepEqual(onThisPc(credentials), []);
-});
-
-test('leaving Cloudflare with nothing saved there removes nothing, and keys waiting on This PC stay', async t => {
-  const { call, credentials } = await setup(t);
-  await call('storage/select', { id: 'cloudflare' });
-  const idle = await call('storage/select', { id: 'this-pc' });
-  assert.equal(idle.storage.notice, undefined, 'nothing was saved, so nothing was removed');
-  await call('key/save', { id: 'openai', key: GOOD_KEY });
-  await call('storage/select', { id: 'cloudflare' });
-  const back = await call('storage/select', { id: 'this-pc' });
-  assert.equal(provider(back).keys.length, 1, 'keys still waiting on this PC were never in Cloudflare');
-  assert.deepEqual(onThisPc(credentials), [GOOD_KEY]);
+test('selecting a compatibility view does not change settings, keys or provider availability', async t => {
+  const { call, agents, stateFile } = await setup(t);
+  const saved = await call('key/save', { id: 'openai', key: GOOD_KEY });
+  const before = await fs.readFile(stateFile, 'utf8');
+  const cloud = await call('storage/select', { id: 'cloudflare' });
+  assert.equal(cloud.storage.selected, 'cloudflare');
+  assert.deepEqual(cloud.providers, []);
+  assert.equal((await call('state', undefined, 'GET')).storage.selected, 'this-pc');
+  assert.equal((await agents.agents.availability()).providers[0].keys[0].id, provider(saved).keys[0].id);
+  assert.equal(await fs.readFile(stateFile, 'utf8') === before, true, 'view switch does not rewrite state');
 });
 
 test('the catalog offers OpenAI, Anthropic and Gemini and lists each one\'s picture models', async t => {
@@ -317,7 +295,9 @@ test('the extension hosts the contract: browser entry, request, agents service a
   t.after(() => fs.rm(workspace, { recursive: true, force: true }));
   const pluginApi = process.env.XRB_PLUGIN_API;
   const { createPanelExtension } = await import(pathToFileURL(path.resolve(import.meta.dirname, '../server.mjs')).href);
-  const extension = await createPanelExtension({ version: 1, pluginApi, workspace, plugin: { id: 'agents' }, signal: new AbortController().signal, agentsTesting: { credentials: fakeCredentials() } });
+  const context = { version: 1, pluginApi, workspace, plugin: { id: 'agents' }, signal: new AbortController().signal };
+  await assert.rejects(createPanelExtension(context), /Restart the panel to load the updated AI storage service/);
+  const extension = await createPanelExtension({ ...context, agentsTesting: { credentials: fakeCredentials() } });
   t.after(() => extension.close());
   assert.deepEqual(extension.browser, { entry: 'browser.mjs', files: ['browser.mjs'] });
   assert.equal(extension.agents.version, 1);
@@ -329,7 +309,7 @@ test('the extension hosts the contract: browser entry, request, agents service a
   await assert.rejects(extension.request('provider/remove', 'POST', { id: 'openai' }), error => error.status === 404 && /not added/.test(error.message));
 });
 
-test('storage defaults on fresh and old empty files without changing a saved choice or moving keys', async t => {
+test('the view defaults to This PC while legacy app settings retain the old selected store', async t => {
   const cases = [
     { storage: null, want: 'this-pc' },
     { storage: { selected: '' }, want: 'this-pc' },
@@ -345,12 +325,12 @@ test('storage defaults on fresh and old empty files without changing a saved cho
     const seed = sample.storage ? JSON.stringify({ version: 1, storage: sample.storage, ...(sample.relay ? { relay: sample.relay } : {}), providers: [{ id: 'openai', keys: [{ id: 'default' }], models: [] }], usage: {} }) : null;
     if (seed) { await fs.mkdir(path.dirname(file), { recursive: true }); await fs.writeFile(file, seed); }
     let externalCalls = 0;
-    const agents = await createAgents({ workspace, credentialsProblem: 'Fixture credential store unavailable.', fetch: () => { externalCalls += 1; throw new Error('not expected'); } });
+    const agents = await createAgents({ workspace, credentials: fakeCredentials(), fetch: () => { externalCalls += 1; throw new Error('not expected'); } });
     try {
       const answer = await agents.request('state', 'GET');
-      assert.equal(answer.storage.selected, sample.want);
-      if (sample.want === 'this-pc') assert.equal(answer.storage.problem, 'Fixture credential store unavailable.');
-      if (seed) assert.equal(await fs.readFile(file, 'utf8'), seed, 'reading a migration does not rewrite, move or remove credentials');
+      assert.equal(answer.storage.selected, 'this-pc');
+      assert.deepEqual(await agents.agents.legacyChoice('', ''), { storage: sample.want, key: '' });
+      if (seed) assert.equal(JSON.parse(await fs.readFile(file, 'utf8')).version, 2);
       assert.equal(externalCalls, 0);
     } finally { await agents.close(); }
   }
@@ -363,7 +343,7 @@ test('a provider holds several named keys: each gets its own credential and row,
   assert.equal(both.result.ok, true);
   const keys = provider(both).keys;
   assert.deepEqual(keys.map(key => key.name), ['SHOWROOM_AI', 'LOBBY_AI']);
-  assert.ok(keys.every(key => /^k[0-9a-f]{8}$/.test(key.id)), 'a new key gets an id of its own');
+  assert.ok(keys.every(key => /^k[0-9a-f]{12}$/.test(key.id)), 'a new key gets an id of its own');
   assert.notEqual(keys[0].id, keys[1].id);
   assert.deepEqual(onThisPc(credentials).sort(), [GOOD_KEY, OTHER_KEY].sort(), 'one credential per key');
 

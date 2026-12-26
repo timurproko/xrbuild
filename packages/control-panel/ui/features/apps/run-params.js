@@ -82,7 +82,7 @@ settingsActions = {
     return mountControllerIsland(island, rp, { hands, api, report, running, saved, edit, heading: !hand });
   },
   afterRender: (card) => watchStatusFields(card),
-  openAgentsPlugin: () => { void openAgentsPlugin().catch(report); },
+  openAgentsPlugin: storage => { void openAgentsPlugin(storage).catch(report); },
   restartPanel: () => { void restartPanel().catch(report); },
 };
 

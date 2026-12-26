@@ -19,6 +19,9 @@ export default definePage({
     { label: 'Marked', node: <SelectField label="Marked options" {...pick('sample-marked', 'ready', ['ready', 'warning', 'failed'], { marks: { ready: 'ok', warning: 'warn', failed: 'err' }, details: { ready: 'Verified', warning: 'Needs review', failed: 'Retry' } })} /> },
     { label: 'Marked with a spoken status', node: <Select name="sample-signed-in" value="cloud" options={['local', 'cloud']} raw labels={{ local: 'This PC', cloud: 'Cloudflare (sample)' }}
       marks={{ cloud: 'ok' }} markLabels={{ cloud: 'Signed in' }} buttonAttributes={{ 'aria-label': 'Key storage', 'aria-description': 'Cloudflare (sample), Signed in' }} /> },
+    { label: 'Cloudflare signed in, This PC selected', node: <Select name="sample-signed-in-on-pc" value="local" options={['local', 'cloud']} raw labels={{ local: 'This PC', cloud: 'Cloudflare (sample)' }}
+      marks={{ cloud: 'ok' }} markLabels={{ cloud: 'Signed in' }} /> },
+    { label: 'Both options reserve status space while signed out', node: <Select name="sample-signed-out" value="cloud" options={['local', 'cloud']} raw labels={{ local: 'This PC', cloud: 'Cloudflare' }} marks={{}} /> },
     { label: 'Already added', node: <Select name="sample-already-added" value="" options={['anthropic', 'openai']} raw labels={{ anthropic: 'Anthropic', openai: 'OpenAI' }}
       checked={['anthropic']} disabledOptions={['anthropic']} momentary placeholder="Add provider" buttonAttributes={{ 'aria-label': 'Add provider' }} /> },
     { label: 'Error', node: <SelectField label="With an error" error="Choose another one." {...pick('sample-error', 'one', ['one', 'two'])} /> },

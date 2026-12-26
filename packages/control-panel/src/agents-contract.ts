@@ -12,7 +12,10 @@ export const AGENTS_PLUGIN_ID = 'agents';
 // ---- Settings page operations: GET/POST /api/panel-extensions/<owner>/<action> ----
 
 export type KeyStorageId = string;
+export const APP_AI_STORAGES = ['this-pc', 'cloudflare'] as const;
+export type AppAiStorage = typeof APP_AI_STORAGES[number];
 export type StorageStateName = 'ready' | 'signed-out' | 'signing-in' | 'unavailable';
+export interface KeyStorageOption { id: KeyStorageId; label: string; note: string; state?: StorageStateName; account?: string }
 
 /** A setting an adapter (provider or key store) declares; the page draws it with the shared property renderer. */
 export interface AgentsFieldDecl { key: string; label: string; type: 'text' | 'select' | 'number'; hint?: string; options?: Array<{ value: string; label: string }>; placeholder?: string; required?: boolean }
@@ -20,7 +23,7 @@ export interface AgentsFieldDecl { key: string; label: string; type: 'text' | 's
 export interface KeyStorageState {
   selected: KeyStorageId;
   /** Every store the plugin supports, the first being the recommended one. */
-  options: Array<{ id: KeyStorageId; label: string; note: string }>;
+  options: KeyStorageOption[];
   state: StorageStateName;
   /** Present when signed in, for example "Studio account". */
   account?: string;
@@ -30,12 +33,6 @@ export interface KeyStorageState {
   signInUrl?: string;
   /** What the sign-in button says, when the store has one (absent: nothing to sign in to). */
   signInLabel?: string;
-  /** A one-line fact the page shows under the store, for example that keys were moved. */
-  notice?: string;
-  /** True while keys on This PC are being moved into this store; the page keeps refreshing until it clears. */
-  moving?: boolean;
-  /** What switching away from this store does to saved keys; the plugin works it out, the page only shows it. Sent for Cloudflare (even with no keys saved, then removing nothing); absent for This PC, which has nothing to leave. */
-  leaving?: { removesKeys: boolean; message: string };
   fields?: AgentsFieldDecl[];
   values?: Record<string, string>;
 }
@@ -82,8 +79,9 @@ export interface RelayView { state: RelayStateName; problem?: string; address?: 
 export interface AgentsState { version: 1; storage: KeyStorageState; catalog: ProviderCatalogEntry[]; providers: ProviderState[]; relay?: RelayView }
 
 /**
- * GET  state
- * POST storage/select {id}        POST storage/sign-in {}       POST storage/sign-out {}   POST storage/update {values}
+ * GET state (This PC) or state/<storage>. POST operations take a `storage` field (default This PC).
+ * POST storage/select {id} is a compatibility read of a view; it never changes a setting.
+ * POST storage/sign-in {}       POST storage/sign-out {}   POST storage/update {values}
  * POST provider/add {id, values?} POST provider/remove {id}     POST provider/update {id, defaultModel?, imageModel?, values?}
  * POST key/test {id, keyId?, key?}  - tests the typed key, or the saved key `keyId` (the default key when absent)
  * POST key/save {id, key, name?, keyId?}  - tests first and saves only when the provider accepts it: with `keyId` it
@@ -103,6 +101,8 @@ export type AiContentPart = { type: 'text'; text: string } | { type: 'image'; mi
 export interface AiMessage { role: 'user' | 'assistant'; content: string | AiContentPart[] }
 export interface AiChatCall {
   provider: string;
+  /** Omit to use the calling app’s storage, or This PC for a non-app caller. */
+  storage?: AppAiStorage;
   /** A saved key's id; absent or empty: the provider's default key. A key that is not saved is refused, never replaced. */
   key?: string;
   /** Empty: the provider's default model. */
@@ -117,14 +117,16 @@ export interface AiChatCall {
 }
 export interface AiUsage { inputTokens: number; outputTokens: number }
 export interface AiChatResult { text: string; json?: unknown; usage: AiUsage; model: string }
-export interface AiImageCall { provider: string; key?: string; model?: string; prompt: string; size?: '1024x1024' | '1536x1024' | '1024x1536'; usageApp: string }
+export interface AiImageCall { provider: string; storage?: AppAiStorage; key?: string; model?: string; prompt: string; size?: '1024x1024' | '1536x1024' | '1024x1536'; usageApp: string }
 export interface AiImageResult { mime: string; dataBase64: string; usage: AiUsage; model: string }
 export interface DisabledAiKey { provider: string; id: string; name: string }
-export interface AiAvailability { available: boolean; reason?: string; /** Not offered as choices; reported only to diagnose an app's saved choice. */ disabledKeys?: DisabledAiKey[]; providers: Array<{ id: string; label: string; models: string[]; defaultModel: string; imageModel: string; canImage: boolean; /** The first is the default key. */ keys: Array<{ id: string; name: string }> }> }
+export interface AiAvailability { available: boolean; reason?: string; storageOptions?: KeyStorageOption[]; /** Not offered as choices; reported only to diagnose an app's saved choice. */ disabledKeys?: DisabledAiKey[]; providers: Array<{ id: string; label: string; models: string[]; defaultModel: string; imageModel: string; canImage: boolean; /** The first is the default key. */ keys: Array<{ id: string; name: string }> }> }
 
 export interface AgentsServiceV1 {
   version: 1;
-  availability(): Promise<AiAvailability>;
+  availability(storage?: AppAiStorage): Promise<AiAvailability>;
+  /** The fixed migration choice for a setting that predates per-app storage; never checks remote services. */
+  legacyChoice?(provider: string, key: string): Promise<{ storage: AppAiStorage; key: string }>;
   /** `onText` receives answer text as it streams; the promise resolves with the whole answer. Rejects with AgentsCallError. */
   chat(call: AiChatCall, options: { signal: AbortSignal; onText?: (text: string) => void }): Promise<AiChatResult>;
   image(call: AiImageCall, options: { signal: AbortSignal }): Promise<AiImageResult>;
@@ -151,6 +153,6 @@ export interface AppAiAvailable { available: boolean; reason?: string; provider?
 
 /** The per-app AI settings, kept beside the app's working copy on this PC (never in a preset, manifest or package). */
 /** `key`: a saved key's id, or empty for the provider's default key. */
-export interface AppAiSettings { enabled: boolean; provider: string; key: string; model: string; maxTokens: number; callsPerMinute: number }
-export const APP_AI_DEFAULTS: AppAiSettings = { enabled: false, provider: '', key: '', model: '', maxTokens: 2048, callsPerMinute: 10 };
+export interface AppAiSettings { enabled: boolean; storage?: AppAiStorage; provider: string; key: string; model: string; maxTokens: number; callsPerMinute: number }
+export const APP_AI_DEFAULTS: AppAiSettings = { enabled: false, storage: 'this-pc', provider: '', key: '', model: '', maxTokens: 2048, callsPerMinute: 10 };
 export const APP_AI_LIMITS = { maxTokens: { min: 16, max: 32768 }, callsPerMinute: { min: 1, max: 600 } } as const;

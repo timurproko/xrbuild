@@ -3,19 +3,21 @@ import { Badge, Button, DataTable, Help, IconButton, Item, Select, Switch, Text 
 import { MenuItem, Popover, PropertyField, type Property } from '../../../design-system/composites/index.ts';
 import { createRefreshFeedback } from '../../../design-system/enhancers/refresh-feedback.ts';
 import { confirmPanelAction } from '../../console/panel-extension-confirm.js';
-import type { AgentsAnswer, AgentsFieldDecl, AgentsState, KeyResult, ProviderCatalogEntry, ProviderKey, ProviderState, RelayDevice } from '../../../../src/agents-contract.ts';
+import type { AgentsAnswer, AgentsFieldDecl, AgentsState, AppAiStorage, KeyResult, KeyStorageOption, ProviderCatalogEntry, ProviderKey, ProviderState, RelayDevice } from '../../../../src/agents-contract.ts';
 import { agentsRequest } from './agents-api.ts';
 import { KeyDialog } from './key-dialog.tsx';
+import { agentsStorageView, isAiStorage, setAgentsStorageView, storagePicker } from './storage-picker.ts';
 
 /** What the last answer was, so a redraw of the page (the Settings page remounts its content) starts from it, not from blank. */
 const lastState = new Map<string, AgentsState>();
+const lastOptions = new Map<string, KeyStorageOption[]>();
 type Write = Promise<AgentsAnswer>;
 const writes = new Map<string, Set<Write>>();
 const relayWrites = new Map<string, { field: string; request: Write }>();
 
-function writeAgents(owner: string, action: string, body: unknown) {
+function writeAgents(owner: string, storage: AppAiStorage, action: string, body: object) {
   // Settings can remount while a choice is saving. Only reads belong to the lifetime of the view.
-  const write = agentsRequest(owner, action, 'POST', body);
+  const write = agentsRequest(owner, action, 'POST', { ...body, storage });
   const pending = writes.get(owner) ?? new Set<Write>();
   pending.add(write);
   writes.set(owner, pending);
@@ -24,12 +26,12 @@ function writeAgents(owner: string, action: string, body: unknown) {
   return write;
 }
 
-async function readAgents(owner: string, signal: AbortSignal) {
+async function readAgents(owner: string, storage: AppAiStorage, signal: AbortSignal) {
   for (let pending = writes.get(owner); pending; pending = writes.get(owner)) {
     await Promise.allSettled(pending);
     signal.throwIfAborted();
   }
-  return agentsRequest(owner, 'state', 'GET', undefined, signal);
+  return agentsRequest(owner, `state/${storage}`, 'GET', undefined, signal);
 }
 
 const testedAt = (iso?: string) => {
@@ -79,7 +81,7 @@ function Section({ title, help, divided, aside, children, ...rest }: { title: st
   );
 }
 
-type Run = (action: string, body: unknown, label: string) => Promise<AgentsAnswer | undefined>;
+type Run = (action: string, body: object, label: string) => Promise<AgentsAnswer | undefined>;
 
 function ProviderSection({ provider, catalog, state, busy, run, askKey }: {
   provider: ProviderState; catalog: ProviderCatalogEntry | undefined; state: AgentsState; busy: string | null; run: Run; askKey(): void;
@@ -228,36 +230,35 @@ function RelaySection({ state, busy, run, saving, writeProblem, saveSettings }: 
   </Section>;
 }
 
-function StorageFields({ state, busy, run, choose }: { state: AgentsState | null; busy: string | null; run: Run; choose(id: string): void }) {
-  const storage = state?.storage, option = storage?.options.find(item => item.id === storage.selected);
-  const accountStore = !!option && !!storage && (!!storage.signInLabel || !!storage.account || option.id === 'cloudflare');
-  const signingIn = !!option && storage?.state === 'signing-in', signedIn = storage?.state === 'ready';
+function StorageFields({ selected, state, options, busy, run, choose }: { selected: AppAiStorage; state: AgentsState | null; options?: KeyStorageOption[]; busy: string | null; run: Run; choose(id: AppAiStorage): void }) {
+  const storage = state?.storage;
+  const signingIn = storage?.state === 'signing-in', signedIn = storage?.state === 'ready';
   const unavailable = storage?.state === 'unavailable';
-  const cloudSignedIn = option?.id === 'cloudflare' && signedIn;
-  const account = cloudSignedIn ? storage?.account : undefined;
-  const storeLabel = account && option ? `${option.label} (${account})` : option?.label;
   return <>
-    <div className="ds-button-row agents-storage-selection" data-agents-storage={option?.id} data-storage-state={option ? storage?.state : undefined}>
-      <Select key={storage?.selected ?? ''} name="agents-storage" value={storage?.selected ?? ''} options={storage?.options.map(item => item.id) ?? []} raw momentary
-        labels={Object.fromEntries((storage?.options ?? []).map(item => [item.id, item.id === option?.id ? storeLabel ?? item.label : item.label]))}
-        marks={cloudSignedIn ? { cloudflare: 'ok' } : undefined} markLabels={cloudSignedIn ? { cloudflare: 'Signed in' } : undefined}
-        title={account ? storeLabel : undefined}
-        buttonAttributes={{ 'aria-label': 'Key storage', 'aria-description': cloudSignedIn ? `${storeLabel}, Signed in` : undefined }} busyLabel={!storage && busy === 'refresh' ? 'Refreshing' : null} disabled={!storage || signingIn || !!busy}
-        onChange={id => { if (storage?.options.some(option => option.id === id) && id !== storage.selected) choose(id); }} />
-      {accountStore ? <div className="ds-button-row agents-storage-status">
+    <div className="ds-button-row agents-storage-selection" data-agents-storage={selected} data-storage-state={storage?.state}>
+      <Select name="agents-storage" value={selected} {...storagePicker(options, selected)} raw momentary disabled={!!busy}
+        onChange={id => { if (isAiStorage(id) && id !== selected) choose(id); }} />
+      {selected === 'cloudflare' && storage ? <div className="ds-button-row agents-storage-status">
         {unavailable ? <Badge tone="neutral" role="status">Unavailable</Badge> : null}
         {signedIn || signingIn ? <Button size="sm" disabled={!!busy} onClick={() => void run('storage/sign-out', {}, 'storage/sign-out')}>{signedIn ? 'Sign out' : 'Cancel'}</Button>
           : <Button size="sm" disabled={!!busy || unavailable} onClick={() => void run('storage/sign-in', {}, 'storage/sign-in')}>Sign in</Button>}
       </div> : null}
     </div>
     {signingIn ? <Text as="p" variant="help">Finish in your browser.{storage?.signInUrl ? <> <a href={storage.signInUrl} target="_blank" rel="noopener noreferrer">Open the sign-in page again</a></> : null}</Text> : null}
-    {option && storage?.problem ? <Help as="p" error role="alert">{storage.problem}</Help> : null}
-    {option && storage?.fields?.length ? <Fields fields={storage.fields} values={storage.values ?? {}} disabled={!!busy} onCommit={values => void run('storage/update', { values }, 'storage/update')} /> : null}
+    {storage?.problem ? <Help as="p" error role="alert">{storage.problem}</Help> : null}
+    {storage?.fields?.length ? <Fields fields={storage.fields} values={storage.values ?? {}} disabled={!!busy} onCommit={values => void run('storage/update', { values }, 'storage/update')} /> : null}
   </>;
 }
 
-export function AgentsSection({ owner, enabled, heading }: { owner: string; enabled: boolean; heading(action?: ReactNode): ReactNode }) {
-  const [state, setState] = useState<AgentsState | null>(lastState.get(owner) ?? null);
+interface SectionProps { owner: string; enabled: boolean; heading(action?: ReactNode): ReactNode }
+export function AgentsSection(props: SectionProps) {
+  const [storage, setStorage] = useState(() => agentsStorageView(props.owner));
+  return <AgentsStorageView key={`${props.owner}/${storage}`} {...props} storage={storage} choose={id => { setAgentsStorageView(props.owner, id); setStorage(id); }} />;
+}
+
+function AgentsStorageView({ owner, enabled, heading, storage, choose }: SectionProps & { storage: AppAiStorage; choose(id: AppAiStorage): void }) {
+  const cacheKey = `${owner}/${storage}`;
+  const [state, setState] = useState<AgentsState | null>(lastState.get(cacheKey) ?? null);
   const [relayWrite, setRelayWrite] = useState(() => relayWrites.get(owner) ?? null), [relayProblem, setRelayProblem] = useState('');
   const [problem, setProblem] = useState(''), [busy, setBusy] = useState<string | null>(null), [refreshing, setRefreshing] = useState(enabled && !relayWrite);
   const [dialog, setDialog] = useState<{ id: string; keyId?: string } | null>(null);
@@ -267,30 +268,32 @@ export function AgentsSection({ owner, enabled, heading }: { owner: string; enab
   useEffect(() => { alive.current = true; return () => { alive.current = false; signal.current.abort(); }; }, []);
   const accept = useCallback((answer: AgentsAnswer) => {
     const { result: _result, ...next } = answer;
-    lastState.set(owner, next as AgentsState);
-    if (alive.current) setState(next as AgentsState);
-  }, [owner]);
-  const run = useCallback(async (action: string, body: unknown, label: string) => {
+    if (!alive.current) return;
+    lastOptions.set(owner, next.storage.options);
+    lastState.set(cacheKey, next);
+    setState(next);
+  }, [owner, cacheKey]);
+  const run = useCallback(async (action: string, body: object, label: string) => {
     setBusy(label); setProblem('');
-    try { const answer = await writeAgents(owner, action, body); accept(answer); return answer; }
+    try { const answer = await writeAgents(owner, storage, action, body); accept(answer); return answer; }
     catch (error) { if (alive.current && (error as Error).name !== 'AbortError') setProblem((error as Error).message); return undefined; }
     finally { if (alive.current) setBusy(current => current === label ? null : current); }
-  }, [owner, accept]);
+  }, [owner, storage, accept]);
   const refresh = useCallback(async () => {
     const showProgress = !relayWrites.has(owner);
     if (showProgress) setRefreshing(true);
     setProblem('');
-    try { accept(await readAgents(owner, signal.current.signal)); }
+    try { accept(await readAgents(owner, storage, signal.current.signal)); }
     catch (error) { if (alive.current && (error as Error).name !== 'AbortError') setProblem((error as Error).message); }
     finally { if (alive.current && showProgress) setRefreshing(false); }
-  }, [owner, accept]);
+  }, [owner, storage, accept]);
   useEffect(() => { if (enabled) void refresh(); }, [enabled, refresh]);
 
   function saveRelaySettings(values: Record<string, string>) {
     const [field] = Object.keys(values);
     if (!field || relayWrites.has(owner)) return;
     setRelayProblem('');
-    const write = { field, request: writeAgents(owner, 'relay/settings', { values }) };
+    const write = { field, request: writeAgents(owner, storage, 'relay/settings', { values }) };
     relayWrites.set(owner, write);
     setRelayWrite(write);
     const clear = () => relayWrites.delete(owner);
@@ -320,20 +323,19 @@ export function AgentsSection({ owner, enabled, heading }: { owner: string; enab
   const relayReady = state?.relay?.state === 'ready';
   useEffect(() => {
     if (!relayReady) return;
-    const timer = setInterval(() => { readAgents(owner, signal.current.signal).then(accept, () => {}); }, 5000);
+    const timer = setInterval(() => { readAgents(owner, storage, signal.current.signal).then(accept, () => {}); }, 5000);
     return () => clearInterval(timer);
-  }, [relayReady, owner, accept]);
-  const moving = !!state?.storage.moving;
+  }, [relayReady, owner, storage, accept]);
   useEffect(() => {
-    if (!signingIn && !moving) return;
-    const timer = setInterval(() => { readAgents(owner, signal.current.signal).then(accept, () => {}); }, 1500);
+    if (!signingIn) return;
+    const timer = setInterval(() => { readAgents(owner, storage, signal.current.signal).then(accept, () => {}); }, 1500);
     return () => clearInterval(timer);
-  }, [signingIn, moving, owner, accept]);
+  }, [signingIn, owner, storage, accept]);
 
   // A rejected key is the dialog's to show, so this one keeps its failure out of the page's error line.
   async function saveKey(id: string, key: string, name?: string, keyId?: string): Promise<KeyResult> {
     setBusy(`key:${id}`);
-    try { const answer = await writeAgents(owner, 'key/save', { id, key, name, keyId }); accept(answer); return answer.result ?? { ok: false, problem: 'The AI plugin gave no answer for this key.' }; }
+    try { const answer = await writeAgents(owner, storage, 'key/save', { id, key, name, keyId }); accept(answer); return answer.result ?? { ok: false, problem: 'The AI plugin gave no answer for this key.' }; }
     catch (error) { return { ok: false, problem: (error as Error).message }; }
     finally { if (alive.current) setBusy(null); }
   }
@@ -347,22 +349,12 @@ export function AgentsSection({ owner, enabled, heading }: { owner: string; enab
   const replacing = dialog?.keyId ? dialogProvider?.keys.find(key => key.id === dialog.keyId) : undefined;
   const takenNames = providers.flatMap(provider => provider.keys.map(key => key.name));
   const operation = refreshing ? 'refresh' : busy;
-  const chooseStorage = async (id: string) => {
-    const leaving = state?.storage.leaving;
-    if (leaving) {
-      const ok = await confirmPanelAction(document, { title: `Switch to ${state?.storage.options.find(option => option.id === id)?.label ?? id}?`,
-        message: leaving.message, ok: leaving.removesKeys ? 'Switch and remove keys' : 'Switch', cancel: 'Keep', danger: leaving.removesKeys });
-      if (!ok) return;
-    }
-    await run('storage/select', { id }, 'storage/select');
-  };
   return (<>
     {heading(<IconButton icon="refresh" label="Refresh" tooltip="Refresh" loading={refreshing || manualRefreshing} disabled={!!operation} onClick={() => { if (!operation) void onManualRefresh(refresh); }} />)}
     <div className="settings-config" data-agents-section="">
       <Section title="Key storage" help="Choose where your provider keys are saved. This PC is for local testing; built apps can’t use it.">
         {problem ? <p className="errors" role="alert">{problem}</p> : null}
-        <StorageFields state={state} busy={operation} run={run} choose={id => void chooseStorage(id)} />
-        {state?.storage.notice ? <p className="ds-help" data-agents-notice="">{state.storage.notice}</p> : null}
+        <StorageFields selected={storage} state={state} options={lastOptions.get(owner)} busy={operation} run={run} choose={choose} />
       </Section>
       {showProviders && state ? <>
       <Section title="Providers" help="Add the AI providers XR Build and your apps may use. Each provider bills the owner of its key" divided>
@@ -376,7 +368,7 @@ export function AgentsSection({ owner, enabled, heading }: { owner: string; enab
       {providers.map(provider => <ProviderSection key={provider.id} provider={provider} catalog={catalog.find(entry => entry.id === provider.id)} state={state} busy={operation}
         run={run} askKey={() => setDialog({ id: provider.id })} />)}
       </> : null}
-      {state ? <RelaySection state={state} busy={operation} run={run} saving={relayWrite?.field} writeProblem={relayProblem} saveSettings={saveRelaySettings} /> : null}
+      {storage === 'cloudflare' && state ? <RelaySection state={state} busy={operation} run={run} saving={relayWrite?.field} writeProblem={relayProblem} saveSettings={saveRelaySettings} /> : null}
       {showProviders && dialog && dialogProvider && (!dialog.keyId || replacing) ? <KeyDialog provider={dialogProvider} catalog={catalog.find(entry => entry.id === dialogProvider.id)}
         replacing={replacing ? keyName(dialogProvider, replacing) : undefined} takenNames={takenNames}
         submit={(key, name) => saveKey(dialogProvider.id, key, name, replacing?.id)} onClose={() => setDialog(null)} /> : null}

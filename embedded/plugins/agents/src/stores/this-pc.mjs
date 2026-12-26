@@ -3,13 +3,14 @@
 const target = (providerId, keyId) => keyId === 'default' ? `xr-build/agents/key/${providerId}` : `xr-build/agents/key/${providerId}/${keyId}`;
 
 export function thisPcStore({ credentials, problem = '' }) {
-  /** A key read once stays in this process's memory, so a call does not start PowerShell. Dropped on replace, remove, store switch and close. */
+  /** A key read once stays in this process's memory, so a call does not start PowerShell. Dropped on replace, remove and close. */
   const cache = new Map();
   return {
     forget: () => cache.clear(),
     id: 'this-pc', label: 'This PC', note: 'Keys stay in Windows Credential Manager for this user. Packaged apps cannot use them.',
     fields: [],
     describe: () => credentials && !problem ? { state: 'ready' } : { state: 'unavailable', problem: problem || 'Windows Credential Manager is not available here.' },
+    async hasKey(providerId, keyId) { return !!await credentials.get(target(providerId, keyId)); },
     async saveKey(providerId, keyId, key) { await credentials.set(target(providerId, keyId), key); cache.set(target(providerId, keyId), key); },
     async removeKey(providerId, keyId) { cache.delete(target(providerId, keyId)); await credentials.delete(target(providerId, keyId)); },
     async route(_adapter, providerId, keyId) {

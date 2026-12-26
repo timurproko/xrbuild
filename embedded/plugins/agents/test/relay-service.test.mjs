@@ -51,8 +51,7 @@ async function setup(t, { signedIn = true, link, uploadRefused, prepare } = {}) 
   await prepare?.({ cloudflare, credentials, file: path.join(workspace, 'config', 'plugins', 'agents', 'state.json') });
   const service = await createAgents({ workspace, credentials, fetch, timeoutMs: 5000, endpoints, relayLink: link });
   t.after(async () => { await service.close(); await cloudflare.close(); await fs.rm(workspace, { recursive: true, force: true }); });
-  const call = (action, body, method = 'POST') => service.request(action, method, body);
-  await call('storage/select', { id: 'cloudflare' });
+  const call = (action, body, method = 'POST') => method === 'GET' ? service.request('state/cloudflare', method) : service.request(action, method, { storage: 'cloudflare', ...body });
   if (signedIn) {
     const started = await call('storage/sign-in', {}), url = new URL(started.storage.signInUrl);
     await fetch(url);
@@ -97,15 +96,12 @@ test('removing the relay deletes the worker and the gateway token and forgets th
   assert.equal(gone.relay.state, 'not-set-up');
 });
 
-test('the relay waits while Key storage is This PC, and for the Cloudflare sign-in', async t => {
-  const signedOut = await setup(t, { signedIn: false });
-  assert.equal((await signedOut.call('state', undefined, 'GET')).relay.state, 'needs-cloudflare');
-  await assert.rejects(() => signedOut.call('relay/setup', { consent: true }), /Sign in to Cloudflare/);
-  const { call } = await setup(t);
-  await call('storage/select', { id: 'this-pc' });
-  const waiting = await call('state', undefined, 'GET');
-  assert.equal(waiting.relay.state, 'waiting-storage');
-  await assert.rejects(() => call('relay/setup', { consent: true }), /Key storage to Cloudflare/);
+test('the relay is offered only in the Cloudflare view, and setup requires sign-in', async t => {
+  const { call, service } = await setup(t, { signedIn: false });
+  assert.equal((await call('state', undefined, 'GET')).relay.state, 'needs-cloudflare');
+  await assert.rejects(() => call('relay/setup', { consent: true }), /Sign in to Cloudflare/);
+  assert.equal((await service.request('state', 'GET')).relay, undefined);
+  await assert.rejects(() => call('relay/setup', { consent: true, storage: 'this-pc' }), /Open the Cloudflare storage view/);
 });
 
 test('settings and devices are read from the relay and changed from the page', async t => {

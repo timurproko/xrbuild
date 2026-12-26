@@ -7,36 +7,36 @@ export const STUB = `(() => {
     { id: 'other-ai', label: 'Other AI', group: 'API key', keyPrefix: 'sk-ant-', canImage: false },
     { id: 'example-ai', label: 'Example AI', group: 'API key', keyPrefix: 'sk-', canImage: true },
   ];
-  const model = { storage: { selected: 'cloudflare', options: [{ id: 'this-pc', label: 'This PC', note: 'Windows credential store' }, { id: 'cloudflare', label: 'Cloudflare', note: 'Encrypted in your Cloudflare account' }],
-    state: 'signed-out', signInLabel: 'Sign in to Cloudflare', ...window.__storageState }, providers: [] };
-  const ai = { settings: { enabled: false, provider: '', key: '', model: '', maxTokens: 2048, callsPerMinute: 10, ...window.__aiSettings }, revision: 1 };
+  const stores = {
+    'this-pc': { storage: { selected: 'this-pc', state: 'ready' }, providers: [] },
+    cloudflare: { storage: { selected: 'cloudflare', state: 'signed-out', signInLabel: 'Sign in to Cloudflare' }, providers: [] },
+  };
+  const seed = stores[window.__storageState?.selected ?? 'cloudflare'];
+  Object.assign(seed.storage, window.__storageState);
+  const ai = { settings: { enabled: false, storage: 'this-pc', provider: '', key: '', model: '', maxTokens: 2048, callsPerMinute: 10, ...window.__aiSettings }, revision: 1 };
   window.__calls = [];
   // A test may seed a saved key before the page loads, to start from a signed-out store that already holds one.
-  if (window.__seedSavedKey || window.__seedProviderOff) model.providers.push({ id: 'example-ai', label: 'Example AI', enabled: !window.__seedProviderOff,
+  if (window.__seedSavedKey || window.__seedProviderOff) seed.providers.push({ id: 'example-ai', label: 'Example AI', enabled: !window.__seedProviderOff,
     keys: window.__seedSavedKey ? [{ id: 'default', name: '', hint: 'sk-…', tokensMonth: 0, problem: window.__seedKeyProblem }] : [],
     fields: window.__seedProviderFields, tokensMonth: 0, models: window.__seedModels ?? [], imageModels: [], defaultModel: '', imageModel: '', canImage: true, ready: false });
   // Ids the plugin gives new keys: never reused, so an app's choice cannot pass to another key.
   let keysMade = 0;
-  const keyNamed = name => model.providers.flatMap(p => p.keys).find(k => k.name.toLowerCase() === name.toLowerCase());
-  // The plugin decides what leaving does; the stub mirrors its rule: only a signed-in store holding keys removes them.
-  const leaving = () => model.storage.selected !== 'cloudflare' ? undefined : model.storage.state === 'ready' && model.providers.some(p => p.keys.length > 0)
-    ? { removesKeys: true, message: 'Leaving Cloud store removes your saved keys from its account.' }
-    : { removesKeys: false, message: 'Your saved keys stay in the Cloud store account.' };
-  const state = () => ({ version: 1, storage: { ...model.storage, leaving: leaving() }, catalog, providers: model.providers, relay: { state: model.storage.selected !== 'cloudflare' ? 'waiting-storage' : model.storage.state === 'ready' ? 'not-set-up' : 'needs-cloudflare', price: 'The Workers paid plan starts at $5 a month.', permissions: false, fields: [], ...window.__relayView } });
+  const storageOptions = () => [{ id: 'this-pc', label: 'This PC', state: 'ready' }, { id: 'cloudflare', label: 'Cloudflare', state: stores.cloudflare.storage.state, account: stores.cloudflare.storage.account }];
+  const state = model => ({ version: 1, storage: { ...model.storage, options: storageOptions() }, catalog, providers: model.providers,
+    ...(model === stores.cloudflare ? { relay: { state: model.storage.state === 'ready' ? 'not-set-up' : 'needs-cloudflare', price: 'The Workers paid plan starts at $5 a month.', permissions: false, fields: [], ...window.__relayView } } : {}) });
   const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
   const real = window.fetch.bind(window);
   window.fetch = async (...args) => {
     const [url, options] = args, init = options || {}, href = String(url?.url ?? url), body = typeof init.body === 'string' ? JSON.parse(init.body) : {};
     const agents = href.match(/\\/api\\/panel-extensions\\/bundled%3Aagents\\/(.+)$|\\/api\\/panel-extensions\\/bundled:agents\\/(.+)$/);
     if (agents) {
-      const action = agents[1] || agents[2];
+      const route = agents[1] || agents[2], action = route.startsWith('state/') ? 'state' : route;
+      const model = stores[action === 'state' ? route.split('/')[1] ?? 'this-pc' : body.storage ?? 'this-pc'];
       window.__calls.push({ action, body, url: href });
-      // A test may hold the first answer back to look at the page while it loads.
+      const keyNamed = name => model.providers.flatMap(p => p.keys).find(k => k.name.toLowerCase() === name.toLowerCase());
+      // A test may hold a read back while the page loads or selects a view.
       if (action === 'state' && window.__holdState) await window.__holdState;
-      if (action === 'storage/select') {
-        if (window.__holdStore) await window.__holdStore;
-        Object.assign(model.storage, { selected: body.id, state: body.id === 'this-pc' ? 'ready' : 'signed-out', account: undefined, signInLabel: body.id === 'cloudflare' ? 'Sign in to Cloudflare' : undefined });
-      }
+      if (action === 'state' && model === stores.cloudflare && window.__holdStore) await window.__holdStore;
       if (action === 'storage/sign-in') { model.storage = { ...model.storage, state: 'ready', account: window.__signedInAccount ?? 'owner@example.test', signInLabel: undefined }; }
       if (action === 'storage/sign-out') { model.storage = { ...model.storage, state: 'signed-out', account: undefined, signInUrl: undefined, signInLabel: 'Sign in to Cloudflare' }; }
       if (action === 'provider/add') model.providers.push({ id: body.id, label: catalog.find(c => c.id === body.id).label, enabled: true, keys: [], tokensMonth: 0, models: [], imageModels: [], defaultModel: '', imageModel: '', canImage: catalog.find(c => c.id === body.id).canImage, ready: false });
@@ -51,14 +51,14 @@ export const STUB = `(() => {
         const provider = model.providers.find(p => p.id === body.id), replaced = body.keyId && provider.keys.find(k => k.id === body.keyId);
         if (body.keyId && !replaced) return json({ error: 'That key is not saved.' }, 404);
         if (!replaced && keyNamed(body.name)) return json({ error: 'Another saved key is named “' + body.name + '”.' }, 409);
-        if (!body.key.startsWith('sk-good')) return json({ ...state(), result: { ok: false, problem: 'The provider rejected this key (401).' } });
+        if (!body.key.startsWith('sk-good')) return json({ ...state(model), result: { ok: false, problem: 'The provider rejected this key (401).' } });
         const tested = { testedAt: '2025-12-03T11:02:00Z' };
         if (replaced) Object.assign(replaced, tested);
         else provider.keys.push({ id: 'k' + String(++keysMade).padStart(8, '0'), name: body.name, createdAt: '2025-12-03T10:52:00Z', tokensMonth: 0, ...tested });
         Object.assign(provider, { models: ['model-a', 'model-b'], imageModels: ['model-img'], defaultModel: 'model-a', ready: true });
-        return json({ ...state(), result: { ok: true, models: provider.models } });
+        return json({ ...state(model), result: { ok: true, models: provider.models } });
       }
-      return json(state());
+      return json(state(model));
     }
     if (/\\/api\\/projects\\/sample\\/ai$/.test(href)) {
       if (init.method === 'PUT') { window.__calls.push({ action: 'ai/put', body }); ai.settings = body.settings; ai.revision++; }
@@ -69,9 +69,9 @@ export const STUB = `(() => {
       else if (window.__holdAiReads) await window.__holdAiReads;
       if (window.__aiReadRefused && init.method !== 'PUT') return json({ error: "The app's AI settings cannot be read; review config/projects/sample/run-ai.json" }, 409);
       if (window.__aiServicesAway && init.method !== 'PUT') { window.__aiAwayAnswers = (window.__aiAwayAnswers || 0) + 1; return json({ ...ai, providers: [], available: false, reason: 'The AI plugin is off or unavailable.', servicesAbsent: true, servicesRecovery: window.__aiServicesRecovery ?? null }); }
-      const offer = window.__aiNoKey ? { providers: [], available: false, reason: 'No AI provider is ready; add a key in Plugins > AI.' }
+      const offer = window.__aiNoKey || (ai.settings.storage === 'cloudflare' && stores.cloudflare.storage.state !== 'ready') ? { providers: [], available: false, reason: 'No AI provider is ready; add a key in Plugins > AI.' }
         : { providers: [{ id: 'example-ai', label: 'Example AI', keys: window.__aiKeys ?? [{ id: 'k1a2b3c4d', name: 'SHOWROOM_AI' }], models: ['model-a', 'model-b'], defaultModel: 'model-a', imageModel: '', canImage: true }], available: true };
-      return json({ ...ai, ...offer, disabledKeys: window.__aiDisabledKeys });
+      return json({ ...ai, ...offer, storageOptions: storageOptions(), disabledKeys: window.__aiDisabledKeys });
     }
     return real(...args);
   };

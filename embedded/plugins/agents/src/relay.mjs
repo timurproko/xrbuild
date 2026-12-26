@@ -25,7 +25,7 @@ export const RELAY_FIELDS = [
 const OUTDATED_KEY = 'The relay runs older code that cannot use a chosen key. Open Plugins > AI to update it, then build again.';
 
 /** `keyIds()`: the saved key ids per provider, the default first, which the relay checks every app's key against. */
-export function createRelay({ credentials, fetch: fetchImpl, cloudflare, selectedIsCloudflare, data, save, now, link, keyIds = () => ({}), timeoutMs = 8000 }) {
+export function createRelay({ credentials, fetch: fetchImpl, cloudflare, data, save, now, link, keyIds = () => ({}), timeoutMs = 8000 }) {
   let view = null, problem = '', updateTried = false, updateProblem = '', keysProblem = '';
   const record = () => data.relay ?? null;
   const outdated = () => !!view && view.version !== RELAY_VERSION;
@@ -82,7 +82,6 @@ export function createRelay({ credentials, fetch: fetchImpl, cloudflare, selecte
     const base = { price: RELAY_PRICE, fields: RELAY_FIELDS, permissions: !!cloudflare?.facts?.().relayScopes };
     if (!address()) {
       const store = cloudflare?.describe?.();
-      if (!selectedIsCloudflare()) return { ...base, state: 'waiting-storage', problem: 'Set Key storage to Cloudflare first. The relay keeps no keys on this PC.' };
       if (!store || store.state !== 'ready') return { ...base, state: 'needs-cloudflare', problem: 'Sign in to Cloudflare first.' };
       return { ...base, state: 'not-set-up' };
     }
@@ -112,7 +111,6 @@ export function createRelay({ credentials, fetch: fetchImpl, cloudflare, selecte
   async function setup({ consent }) {
     if (consent !== true) throw new CallError('Confirm the price before the relay is set up.', 400);
     if (address()) throw new CallError('The relay is already set up.', 409);
-    if (!selectedIsCloudflare()) throw new CallError('Set Key storage to Cloudflare first.', 409);
     if (!cloudflare || cloudflare.describe().state !== 'ready') throw new CallError('Sign in to Cloudflare first.', 409);
     const { accountId } = cloudflare.ready();
     const api = (method, route, body) => cloudflare.request(method, `/accounts/${accountId}${route}`, body);

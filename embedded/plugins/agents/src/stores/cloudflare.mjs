@@ -54,9 +54,8 @@ svg { display: block; margin: 0 auto 1rem; padding: .6rem; border-radius: 50%; c
 /**
  * `persist`: { read(): object, write(object) } for the non-secret facts (account, gateway, secret ids).
  * `endpoints`: addresses, callback port and client id, a test seam the person cannot set.
- * `onSignedIn()`: runs once a sign-in has finished.
  */
-export function cloudflareStore({ credentials, fetch: fetchImpl, persist, endpoints: overrides = {}, onSignedIn = () => {}, listen = defaultListen, now = Date.now, timeoutMs = 5 * 60_000 }) {
+export function cloudflareStore({ credentials, fetch: fetchImpl, persist, endpoints: overrides = {}, listen = defaultListen, now = Date.now, timeoutMs = 5 * 60_000 }) {
   let pending = null, signedIn = false, problem = '', access = null, booting = null, refreshToken = null, refreshing = null;
   const setting = key => String(overrides[key] ?? CLOUDFLARE_DEFAULTS[key] ?? '').trim();
   const secretsToHide = () => [access?.token];
@@ -211,8 +210,6 @@ export function cloudflareStore({ credentials, fetch: fetchImpl, persist, endpoi
         }
         exchange = finishSignIn(code, verifier, redirectUri, relayScopes, controller.signal).then(() => {
           end(); signInPage(res, 'ok');
-          // Moving keys must happen after the browser can see the finished sign-in and the store reports ready.
-          void onSignedIn();
         }, error => {
           if (!controller.signal.aborted) { problem = `Cloudflare sign-in failed: ${redact(error.message, secretsToHide())}`.slice(0, 240); end(); }
           signInPage(res, 'failed');

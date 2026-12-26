@@ -15,7 +15,7 @@ const core = path.resolve(import.meta.dirname, '../../..');
 
 test('the embedded Agents plugin loads in an empty workspace and offers the contract service with no provider', async t => {
   const workspace = await temporaryDirectory(t, { prefix: 'agents-extension' });
-  const service = new PanelExtensions(core, workspace);
+  const service = new PanelExtensions(core, workspace, () => ({ appAiStorageV1: async () => undefined }));
   onTeardown(t, () => service.close());
   const status = await service.status();
   assert.deepEqual(status.problems, []);

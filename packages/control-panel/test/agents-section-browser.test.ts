@@ -28,6 +28,14 @@ async function fixture(t: TestContext) {
 
 // Intent: Settings > Agents saves a key only once its provider accepts it and never keeps it in the page; each app's AI tab saves on change.
 const options = { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 90000 };
+const pluginStorage = '[aria-label="Key storage"]';
+async function chooseStore(evaluate: (js: string) => Promise<any>, id: 'this-pc' | 'cloudflare', waitForAnswer = true) {
+  const wait = async (js: string) => { for (let i = 0; i < 150; i++) { if (await evaluate(js)) return; await sleep(20); } assert.fail(js); };
+  await wait(`!!document.querySelector('${pluginStorage}:not(:disabled)')`);
+  await evaluate(`document.querySelector('${pluginStorage}').click()`);
+  await evaluate(`[...document.querySelectorAll('[role=option]')].find(o => o.textContent.trim().startsWith(${JSON.stringify(id === 'this-pc' ? 'This PC' : 'Cloudflare')})).click()`);
+  if (waitForAnswer) await wait(`!!document.querySelector('[data-agents-storage="${id}"][data-storage-state] ${pluginStorage}:not(:disabled)')`);
+}
 
 test('Settings > Agents adds a provider and saves a key only once the provider accepts it', options, async t => {
   const server = await fixture(t);
@@ -36,6 +44,7 @@ test('Settings > Agents adds a provider and saves a key only once the provider a
     await send('Page.addScriptToEvaluateOnNewDocument', { source: STUB });
     await send('Emulation.setDeviceMetricsOverride', { width: 1000, height: 900, deviceScaleFactor: 1, mobile: false });
     await navigate(`${server.url}settings/`, `!!document.querySelector('[data-agents-section]')`);
+    await chooseStore(evaluate, 'cloudflare');
     assert.equal(await evaluate(`document.querySelector('[data-storage-state]').dataset.storageState`), 'signed-out');
     assert.equal(await evaluate(`!!document.querySelector('.plugin-symbol-emoji.ds-glyph-detail')`), true, 'the Agents row draws its glyph with detail');
 
@@ -83,7 +92,7 @@ test('Settings > Agents adds a provider and saves a key only once the provider a
     await evaluate(`${useKey}.click()`);
     await wait(`document.querySelector('[data-agents-key]').dataset.keyState === 'off'`);
     assert.deepEqual(await evaluate(`[${useKey}.checked, ${useKey}.closest('td').previousElementSibling.textContent]`), [false, 'Off']);
-    assert.deepEqual(await evaluate(`window.__calls.find(c => c.action === 'key/update').body`), { id: 'example-ai', keyId: 'k00000001', enabled: false });
+    assert.deepEqual(await evaluate(`window.__calls.find(c => c.action === 'key/update').body`), { id: 'example-ai', keyId: 'k00000001', enabled: false, storage: 'cloudflare' });
     await evaluate(`${useKey}.click()`);
     await wait(`document.querySelector('[data-agents-key]').dataset.keyState === 'saved'`);
     const action = async (label: string) => {
@@ -100,14 +109,11 @@ test('Settings > Agents adds a provider and saves a key only once the provider a
     assert.equal(await evaluate(`!!document.querySelector('dialog[open] input')`), false);
     await evaluate(`[...document.querySelectorAll('dialog[open] button')].find(b => b.textContent === 'Cancel').click()`);
     assert.equal(await evaluate(`window.__calls.some(c => c.action === 'key/remove')`), false);
-    // Leaving a store that cannot hand keys back asks first and sends nothing until confirmed.
-    await evaluate(`document.querySelector('[name="agents-storage"]').closest('.dropdown').querySelector('.dropdown-btn').click()`);
-    await wait(`[...document.querySelectorAll('[role=option]')].some(o => o.textContent.includes('This PC'))`);
-    await evaluate(`[...document.querySelectorAll('[role=option]')].find(o => o.textContent.includes('This PC')).click()`);
-    await wait(`!!document.querySelector('dialog.ask[open]')`);
-    assert.equal(await evaluate(`window.__calls.some(c => c.action === 'storage/select')`), false, 'nothing is sent before the person confirms');
-    assert.equal(await evaluate(`document.querySelector('dialog.ask[open]').textContent.includes('Leaving Cloud store removes your saved keys from its account.')`), true, 'the confirm shows the plugin\'s own words');
-    await evaluate(`[...document.querySelectorAll('dialog.ask button')].find(b => b.textContent === 'Keep').click()`);
+    await chooseStore(evaluate, 'this-pc');
+    assert.equal(await evaluate(`!!document.querySelector('dialog.ask[open], [data-agents-key]')`), false);
+    assert.equal(await evaluate(`window.__calls.some(c => c.action === 'storage/select')`), false, 'the picker sends no write');
+    await chooseStore(evaluate, 'cloudflare');
+    assert.equal(await evaluate(`!!document.querySelector('[data-agents-key]')`), true, 'switching does not remove a key or sign out');
     const calls = await evaluate(`window.__calls.filter(c => c.action === 'key/save')`);
     assert.equal(calls.length, 2);
     assert.ok(calls.every((call: { url: string }) => !call.url.includes('sk-')), 'a key travels in a body, never a URL');
@@ -125,7 +131,8 @@ test('Settings > Agents keeps several named keys for one provider, refuses a rep
     const wait = async (expression: string) => { for (let i = 0; i < 150; i++) { if (await evaluate(expression)) return; await sleep(30); } assert.fail(expression); };
     await send('Page.addScriptToEvaluateOnNewDocument', { source: STUB });
     await send('Emulation.setDeviceMetricsOverride', { width: 1000, height: 900, deviceScaleFactor: 1, mobile: false });
-    await navigate(`${server.url}settings/`, `!!document.querySelector('[data-agents-storage="cloudflare"] .agents-storage-status button:not(:disabled)')`);
+    await navigate(`${server.url}settings/`, `!!document.querySelector('[data-agents-section]')`);
+    await chooseStore(evaluate, 'cloudflare');
     await evaluate(`document.querySelector('[data-agents-storage="cloudflare"] .agents-storage-status button').click()`);
     await wait(`document.querySelector('[data-storage-state]').dataset.storageState === 'ready'`);
     await evaluate(`document.querySelector('[aria-label="Add provider"]').click()`);
@@ -170,7 +177,7 @@ test('Settings > Agents keeps several named keys for one provider, refuses a rep
     assert.match(await evaluate(`document.querySelector('dialog[open]').textContent`), /apps on Provider default move to “LOBBY_AI”/);
     await evaluate(`document.querySelector('dialog[open] .danger-solid').click()`);
     await wait(`document.querySelectorAll('table[aria-label="Saved keys"] tbody tr').length === 1`);
-    assert.deepEqual(await evaluate(`window.__calls.filter(c => c.action === 'key/remove').map(c => c.body)`), [{ id: 'example-ai', keyId: shown[0]![1] }]);
+    assert.deepEqual(await evaluate(`window.__calls.filter(c => c.action === 'key/remove').map(c => c.body)`), [{ id: 'example-ai', keyId: shown[0]![1], storage: 'cloudflare' }]);
     const left: string[][] = await evaluate(rows);
     assert.deepEqual(left.map(([, id]) => id), [shown[1]![1]], 'the other key stays');
     assert.match(left[0]![0]!, /^LOBBY_AI/);
@@ -187,7 +194,8 @@ test('A saved key\'s three-dot menu stays open on the click that opens it, and i
     await send('Page.addScriptToEvaluateOnNewDocument', { source: 'window.__seedSavedKey = true;' });
     await send('Page.addScriptToEvaluateOnNewDocument', { source: STUB });
     await send('Emulation.setDeviceMetricsOverride', { width: 1000, height: 900, deviceScaleFactor: 1, mobile: false });
-    await navigate(`${server.url}settings/`, `!!document.querySelector('[data-storage-state="signed-out"] button')`);
+    await navigate(`${server.url}settings/`, `!!document.querySelector('[data-agents-section]')`);
+    await chooseStore(evaluate, 'cloudflare');
     await evaluate(`[...document.querySelectorAll('[data-agents-storage] button')].find(b => b.textContent.trim() === 'Sign in').click()`);
     await wait(`document.querySelector('[data-storage-state]').dataset.storageState === 'ready'`);
     const press = async (element: string) => {
@@ -204,7 +212,7 @@ test('A saved key\'s three-dot menu stays open on the click that opens it, and i
       [['Test', true], ['Replace', true], ['Delete', true]]);
     await press(`[...${menu}.querySelectorAll('[role=menuitem]')].find(item => item.textContent.trim() === 'Test')`);
     await wait(`window.__calls.some(c => c.action === 'key/test')`);
-    assert.deepEqual(await evaluate(`window.__calls.find(c => c.action === 'key/test').body`), { id: 'example-ai', keyId: 'default' });
+    assert.deepEqual(await evaluate(`window.__calls.find(c => c.action === 'key/test').body`), { id: 'example-ai', keyId: 'default', storage: 'cloudflare' });
   });
 });
 
@@ -234,13 +242,15 @@ test('This PC is picked by default, Providers is available and the picker has on
     assert.deepEqual(await requests(), []);
     await open();
     await choose('Cloudflare');
-    for (let turn = 0; turn < 100 && !await evaluate(`!!document.querySelector('[data-agents-storage="cloudflare"]')`); turn++) await sleep(20);
+    for (let turn = 0; turn < 100 && !await evaluate(`!!document.querySelector('[data-agents-storage="cloudflare"][data-storage-state] ${storage}:not(:disabled)')`); turn++) await sleep(20);
     assert.equal(await evaluate(`!!document.querySelector('[aria-label="Add provider"]')`), false);
     await open();
     assert.deepEqual(await choices(), [['This PC', 'false', false], ['Cloudflare', 'true', false]]);
     assert.equal(await evaluate(description), storageHelp);
+    const optionGeometry = () => evaluate(`[...document.querySelectorAll('[role=option] .ds-option-label')].map(e => e.getBoundingClientRect().x)`);
+    const signedOutGeometry = await optionGeometry();
     await choose('Cloudflare');
-    assert.deepEqual(await requests(), [{ id: 'cloudflare' }]);
+    assert.deepEqual(await requests(), []);
     assert.doesNotMatch(await evaluate(`document.querySelector('[data-agents-section]').textContent`), /Encrypted in your|Choose where to store provider keys/);
     const controls = `document.querySelector('.agents-storage-status')`;
     assert.equal(await evaluate(`${controls}.textContent.trim()`), 'Sign in', 'no signed-out pill or duplicate name');
@@ -260,7 +270,14 @@ test('This PC is picked by default, Providers is available and the picker has on
     await open();
     assert.deepEqual(await evaluate(`[...document.querySelectorAll('[role=option]')].map(o => [o.textContent.trim(), !!o.querySelector('.ds-status-dot.ok'), o.getAttribute('aria-label')])`),
       [['This PC', false, null], [store, true, store + ', Signed in']]);
+    assert.deepEqual(await optionGeometry(), signedOutGeometry, 'text does not move when a dot appears');
     await open();
+    await chooseStore(evaluate, 'this-pc');
+    assert.deepEqual(await evaluate(`[${picker}.textContent.trim(), !!${picker}.querySelector('.ds-status-dot'), !!${controls}]`), ['This PC', false, false]);
+    await open();
+    assert.equal(await evaluate(`[...document.querySelectorAll('[role=option]')][1].querySelector('.ds-status-dot.ok') !== null`), true);
+    await open();
+    await chooseStore(evaluate, 'cloudflare');
     await send('Emulation.setDeviceMetricsOverride', { width: 360, height: 900, deviceScaleFactor: 1, mobile: false });
     await sleep(100);
     assert.equal(await evaluate(`(() => {const a = ${controls}.getBoundingClientRect(); const s = document.querySelector('.agents-storage-selection').getBoundingClientRect(); return a.left >= s.left && a.right <= s.right;})()`), true, 'compound actions fit the narrow row');
@@ -295,18 +312,21 @@ test('Providers draws with the known storage, and saved keys are not dropped dur
     await evaluate(`window.__holdStore = new Promise(resolve => { window.__releaseStore = resolve; }); ${picker}.click();
       [...document.querySelectorAll('[role=option]')].find(option => option.textContent === 'Cloudflare').click()`);
     await wait(`${picker}.disabled`);
-    assert.equal(await keyShown(), true, 'the key stays visible while the storage choice is pending');
+    assert.equal(await keyShown(), false, 'never show local keys in the Cloudflare view');
     await evaluate(`window.__releaseStore()`);
-    await wait(`${picker}.textContent.trim() === 'Cloudflare'`);
+    await wait(`!${picker}.disabled && ${picker}.textContent.trim() === 'Cloudflare'`);
     const sections = `[...document.querySelectorAll('[data-agents-section] h2')].map(h => h.textContent)`;
     assert.deepEqual(await evaluate(sections), ['Key storage']);
     assert.equal(await evaluate(`document.querySelector('.agents-storage-status')?.textContent.trim()`), 'Sign in');
     await evaluate(`document.querySelector('.agents-storage-status button').click()`);
-    await wait(`!!document.querySelector('[data-agents-key]')`);
-    assert.deepEqual(await evaluate(sections), ['Key storage', 'Providers', 'Example AI', 'Packaged apps']);
+    await wait(`!!document.querySelector('[data-storage-state="ready"]')`);
+    assert.deepEqual(await evaluate(sections), ['Key storage', 'Providers']);
+    assert.equal(await keyShown(), false, 'signing in does not copy local keys');
+    await evaluate(`document.querySelector('[aria-label="Add provider"]').click(); [...document.querySelectorAll('[role=option]')].find(o => o.textContent === 'Example AI').click()`);
+    await wait(`!!document.querySelector('[data-agents-provider]')`);
     await evaluate(`window.__holdState = new Promise(resolve => { window.__releaseState = resolve; }); ${refresh}.click()`);
     await wait(`${picker}.disabled`);
-    assert.equal(await keyShown(), true, 'a signed-in refresh never flashes the signed-out layout');
+    assert.equal(await evaluate(`!!document.querySelector('[data-agents-provider]')`), true, 'a signed-in refresh never flashes the signed-out layout');
     await evaluate(`window.__releaseState()`);
   });
 });
@@ -341,8 +361,8 @@ test('Packaged apps needs Cloudflare, sign-in and a saved key unless its relay a
       { storage: { selected: 'cloudflare', state: 'signed-out' }, key: true },
       { storage: { selected: 'cloudflare', state: 'ready' }, key: false },
       { storage: { selected: 'cloudflare', state: 'ready' }, key: true, badge: 'Not set up' },
-      { storage: { selected: 'this-pc', state: 'ready' }, key: false, relay: 'ready', badge: 'Ready' },
-      { storage: { selected: 'this-pc', state: 'ready' }, key: false, relay: 'unreachable', badge: 'Not answering' },
+      { storage: { selected: 'cloudflare', state: 'signed-out' }, key: false, relay: 'ready', badge: 'Ready' },
+      { storage: { selected: 'cloudflare', state: 'signed-out' }, key: false, relay: 'unreachable', badge: 'Not answering' },
     ];
     await send('Page.addScriptToEvaluateOnNewDocument', { source: `const testCase = ${JSON.stringify(cases)}[Number(new URL(location.href).searchParams.get('fixture'))];
       window.__storageState = testCase.storage; window.__seedSavedKey = testCase.key;
@@ -357,6 +377,7 @@ test('Packaged apps needs Cloudflare, sign-in and a saved key unless its relay a
       assert.equal(await evaluate(`!!${section}`), false, 'no first-paint relay guess');
       await evaluate(`window.__releaseState()`);
       await wait(`!${picker}.disabled`);
+      if (sample.storage.selected === 'cloudflare') await chooseStore(evaluate, 'cloudflare');
       const shape = `[${section}?.querySelector('.state')?.textContent ?? null, ${section}?.querySelector('[role=switch]')?.disabled ?? null, ${section}?.classList.contains('ds-section-divider') ?? false]`;
       const expected = sample.badge ? [sample.badge, false, true] : [null, null, false];
       assert.deepEqual(await evaluate(shape), expected, JSON.stringify(sample));
@@ -383,7 +404,8 @@ test('Cloudflare signing-in and unavailable actions stay beside the storage pick
   for (const storage of [{ state: 'signing-in', signInUrl: 'https://example.test/sign-in' }, { state: 'unavailable', problem: 'Storage fixture unavailable.' }]) await withBrowser(async ({ navigate, evaluate, send }) => {
     await send('Page.addScriptToEvaluateOnNewDocument', { source: `window.open = () => null; window.__storageState = ${JSON.stringify(storage)};` + STUB });
     const row = `document.querySelector('.agents-storage-selection')`;
-    await navigate(`${server.url}plugins/?plugin=bundled%3Aagents`, `${row}?.dataset.storageState === '${storage.state}'`);
+    await navigate(`${server.url}plugins/?plugin=bundled%3Aagents`, `!!${row}`);
+    await chooseStore(evaluate, 'cloudflare');
     assert.equal(await evaluate(`document.querySelectorAll('[data-agents-section] .ds-section-divider').length`), 0);
     const contents = await evaluate(`[${row}.querySelector('.agents-storage-status').textContent.trim(), ${row}.querySelector('.agents-storage-status button').disabled, ${row}.nextElementSibling.textContent, ${row}.nextElementSibling.querySelector('a')?.href ?? null]`);
     if (storage.state === 'signing-in') {
@@ -445,7 +467,9 @@ test('An off provider without keys stays manageable and a saved but unusable key
   for (const sample of cases) await withBrowser(async ({ navigate, evaluate, send }) => {
     await send('Page.addScriptToEvaluateOnNewDocument', { source: `Object.assign(window, ${JSON.stringify(sample)}); window.__seedProviderFields = [{ key: 'address', type: 'text', label: 'Address' }];` + STUB });
     const provider = `document.querySelector('[data-agents-provider="example-ai"]')`;
-    await navigate(`${server.url}settings/`, `!!${provider}`);
+    await navigate(`${server.url}settings/`, `!!document.querySelector('[data-agents-section]')`);
+    if (!('selected' in sample.__storageState) || sample.__storageState.selected !== 'this-pc') await chooseStore(evaluate, 'cloudflare');
+    for (let turn = 0; turn < 150 && !await evaluate(`!!${provider}`); turn++) await sleep(20);
     assert.deepEqual(await evaluate(`[${provider}.querySelector('.item-message').textContent, ${provider}.querySelector('[data-agents-add-key] button')?.textContent ?? null,
       !!${provider}.querySelector('[aria-label="Remove Example AI"]'), !!${provider}.querySelector('[name="agents-field:address"]'), ${provider}.querySelectorAll('.item').length]`),
       [sample.notice, sample.action, true, true, 1]);
@@ -464,13 +488,13 @@ test('While its first answer is on the way the page draws its dropdowns, disable
     await send('Emulation.setDeviceMetricsOverride', { width: 1000, height: 900, deviceScaleFactor: 1, mobile: false });
     await navigate(`${server.url}settings/`, `!!document.querySelector('[data-agents-section]') && window.__calls.some(c => c.action === 'state')`);
     const storageButton = `document.querySelector('[name="agents-storage"]').closest('.dropdown').querySelector('.dropdown-btn')`;
-    assert.deepEqual(await evaluate(`[${storageButton}.textContent.trim(), ${storageButton}.disabled]`), ['Refreshing', true]);
+    assert.deepEqual(await evaluate(`[${storageButton}.textContent.trim(), ${storageButton}.disabled]`), ['This PC', true]);
     assert.deepEqual(await evaluate(`[...document.querySelectorAll('[data-agents-section] h2')].map(h => h.textContent)`), ['Key storage']);
     assert.equal(await evaluate(`/Loading|Reading/i.test(document.querySelector('[data-agents-section]').textContent)`), false);
     await evaluate(`window.__releaseState()`);
-    await wait(`!!document.querySelector('[data-agents-storage="cloudflare"]')`);
-    assert.deepEqual(await evaluate(`[${storageButton}.textContent.trim(), ${storageButton}.disabled]`), ['Cloudflare', false]);
-    assert.equal(await evaluate(`!!document.querySelector('[aria-label="Add provider"]')`), false);
+    await wait(`!!document.querySelector('[data-agents-storage="this-pc"][data-storage-state]')`);
+    assert.deepEqual(await evaluate(`[${storageButton}.textContent.trim(), ${storageButton}.disabled]`), ['This PC', false]);
+    assert.equal(await evaluate(`!!document.querySelector('[aria-label="Add provider"]')`), true);
   });
 });
 
@@ -482,35 +506,27 @@ test('A provider with a saved key and no model chosen says Choose a model', opti
     await send('Page.addScriptToEvaluateOnNewDocument', { source: `window.__seedSavedKey = true; window.__storageState = { state: 'ready' }; window.__seedModels = ${JSON.stringify(listed)};` });
     await send('Page.addScriptToEvaluateOnNewDocument', { source: STUB });
     await send('Emulation.setDeviceMetricsOverride', { width: 1000, height: 900, deviceScaleFactor: 1, mobile: false });
-    await navigate(`${server.url}settings/`, `!!document.querySelector('[data-agents-provider="example-ai"] [name="defaultModel"]')`);
+    await navigate(`${server.url}settings/`, `!!document.querySelector('[data-agents-section]')`);
+    await chooseStore(evaluate, 'cloudflare');
     assert.equal(await evaluate(`document.querySelector('[name="defaultModel"]').closest('.dropdown').querySelector('.dropdown-btn').textContent.trim()`), 'Choose a model', `with ${listed.length} models listed`);
   });
 });
 
-test('Leaving signed-out Cloudflare asks first and explains the saved keys stay', options, async t => {
-  // Intent: the confirm comes from the plugin's `leaving` answer, not from guessing at the sign-in button.
+test('The Cloudflare view hides signed-out keys and storage selection never prompts or sends a mutation', options, async t => {
   const server = await fixture(t);
   await withBrowser(async ({ navigate, evaluate, send }) => {
-    const wait = async (expression: string) => { for (let i = 0; i < 150; i++) { if (await evaluate(expression)) return; await sleep(30); } assert.fail(expression); };
-    await send('Page.addScriptToEvaluateOnNewDocument', { source: 'window.__seedSavedKey = true;' });
-    await send('Page.addScriptToEvaluateOnNewDocument', { source: STUB });
-    await send('Emulation.setDeviceMetricsOverride', { width: 1000, height: 900, deviceScaleFactor: 1, mobile: false });
-    await navigate(`${server.url}settings/`, `!!document.querySelector('[data-agents-storage="cloudflare"]')`);
-    assert.equal(await evaluate(`!!document.querySelector('[data-agents-key]')`), false);
-    await evaluate(`document.querySelector('[name="agents-storage"]').closest('.dropdown').querySelector('.dropdown-btn').click()`);
-    await wait(`[...document.querySelectorAll('[role=option]')].some(o => o.textContent.includes('This PC'))`);
-    await evaluate(`[...document.querySelectorAll('[role=option]')].find(o => o.textContent.includes('This PC')).click()`);
-    await wait(`!!document.querySelector('dialog.ask[open]')`);
-    assert.equal(await evaluate(`window.__calls.some(c => c.action === 'storage/select')`), false);
-    assert.match(await evaluate(`document.querySelector('dialog.ask[open]').textContent`), /Your saved keys stay/);
-    await evaluate(`[...document.querySelectorAll('dialog.ask[open] button')].find(b => b.textContent === 'Switch').click()`);
-    await wait(`window.__calls.some(c => c.action === 'storage/select')`);
+    await send('Page.addScriptToEvaluateOnNewDocument', { source: 'window.__seedSavedKey = true;' + STUB });
+    await navigate(`${server.url}settings/`, `!!document.querySelector('[data-agents-section]')`);
+    await chooseStore(evaluate, 'cloudflare');
+    assert.equal(await evaluate(`!!document.querySelector('[data-agents-key], [aria-label="Add provider"]')`), false);
+    await chooseStore(evaluate, 'this-pc');
     assert.equal(await evaluate(`!!document.querySelector('dialog.ask[open]')`), false);
+    assert.deepEqual(await evaluate(`window.__calls.map(c => c.action).filter(action => action !== 'state')`), []);
   });
 });
 
 const aiSwitch = `document.querySelector('[name="ai-enabled"]')`;
-const aiFields = `Array.from(document.querySelectorAll('[data-ai-section] .settings-grid [name^="ai-"]'), el => el.name)`;
+const aiFields = `Array.from(document.querySelectorAll('[data-ai-section] .settings-grid [name^="ai-"]:not([name="ai-storage"])'), el => el.name)`;
 const aiFieldNames = ['ai-provider', 'ai-key', 'ai-model', 'ai-max-tokens', 'ai-calls-per-minute'];
 
 // The switch belongs to the app, not the Runtime card whose settings are managed by Run presets.
@@ -533,7 +549,7 @@ test('The AI tab has one accessible switch in the active heading and saves witho
       await evaluate(`${aiSwitch}.click()`);
       await wait(`window.__calls.filter(c => c.action === 'ai/put').length === ${writes} && !document.querySelector('[data-ai-section]').hasAttribute('aria-busy')`);
       assert.deepEqual(await evaluate(`window.__calls.filter(c => c.action === 'ai/put').at(-1).body`),
-        { settings: { enabled, provider: 'example-ai', key: 'k1a2b3c4d', model: 'model-b', maxTokens: 4096, callsPerMinute: 25 }, revision: writes });
+        { settings: { enabled, storage: 'this-pc', provider: 'example-ai', key: 'k1a2b3c4d', model: 'model-b', maxTokens: 4096, callsPerMinute: 25 }, revision: writes });
       assert.deepEqual(await evaluate(aiFields), enabled ? aiFieldNames : []);
     };
     await setAccess(true, 1);
@@ -758,10 +774,10 @@ test('Configure on the provider-key warning opens Plugins > AI without changing 
       const result = [getComputedStyle(message).fontWeight, getComputedStyle(message).color === getComputedStyle(help).color];
       help.remove(); return result; })()`), ['400', true], 'the warning sentence uses regular weight and the Help text color');
     const spacing = await evaluate(`(() => { const notice = document.querySelector('.settings-ai-unconfigured'), card = notice.closest('.app-settings-card');
-      const n = notice.getBoundingClientRect(), c = card.getBoundingClientRect(), h = document.querySelector('#app-section-ai h3').getBoundingClientRect();
+      const n = notice.getBoundingClientRect(), c = card.getBoundingClientRect(), h = document.querySelector('#app-section-ai .settings-grid').getBoundingClientRect();
       return [n.top - h.bottom, c.bottom - n.bottom - parseFloat(getComputedStyle(card).borderBottomWidth)]; })()`);
     t.diagnostic(`AI warning inset (CSS px above/below): ${JSON.stringify(spacing)}`);
-    assert.deepEqual(spacing, [16, 16]);
+    assert.deepEqual(spacing, [12, 16], 'standard Stack gap after the storage field, standard card inset below');
     await evaluate(`document.querySelector('#app-section-ai [data-ai-configure]').click()`);
     await wait(`!document.querySelector('#plugins-manager').hidden && !!document.querySelector('#plugin-detail [data-agents-section]')`);
     assert.deepEqual(await evaluate(`[location.pathname, document.querySelector('#plugins-manager [aria-current="true"]').dataset.plugin, document.querySelector('#dashboard').hidden]`), ['/plugins/', agents, true]);
@@ -800,6 +816,34 @@ test('Plugins header icons use Apps’ edge inset without moving the card conten
     assert.equal(await evaluate(`(() => { const right = () => document.querySelector('.plugin-roles').getBoundingClientRect().right;
       const before = right(), action = document.querySelector('.plugin-hero-links'); action.classList.remove('ds-card-edge-actions');
       const unchanged = right() === before; action.classList.add('ds-card-edge-actions'); return unchanged; })()`), true);
+  });
+});
+
+test('App AI picks a store independently, resets its choices and Configure opens the same store', options, async t => {
+  const server = await fixture(t);
+  await withBrowser(async ({ navigate, evaluate, send }) => {
+    await send('Page.addScriptToEvaluateOnNewDocument', { source: `localStorage.setItem('panel.selected','sample');localStorage.setItem('panel.applicationTab','ai'); window.__aiSettings = { enabled: true, provider: 'example-ai', key: 'default', model: 'model-a' };` + STUB });
+    const picker = `document.querySelector('#app-section-ai [aria-label="Key storage"]')`;
+    await navigate(server.url, `!!${picker}`);
+    assert.equal(await evaluate(`${picker}.textContent.trim()`), 'This PC');
+    await evaluate(`${picker}.click()`);
+    assert.deepEqual(await evaluate(`[...document.querySelectorAll('[role=option]')].map(o => [o.textContent.trim(), !!o.querySelector('.ds-status-dot.placeholder')])`), [['This PC', true], ['Cloudflare', true]]);
+    await evaluate(`[...document.querySelectorAll('[role=option]')].find(o => o.textContent.trim() === 'Cloudflare').click()`);
+    const configure = 'document.querySelector("#app-section-ai [data-ai-configure]")';
+    for (let i = 0; i < 150 && !await evaluate(`!!${configure}`); i++) await sleep(20);
+    assert.match(await evaluate(`${configure}.closest('.item').textContent`), /Sign in to Cloudflare to use AI in this app\./);
+    assert.deepEqual(await evaluate(`(() => { const { storage, provider, key, model } = window.__calls.findLast(c => c.action === 'ai/put').body.settings; return [storage, provider, key, model]; })()`), ['cloudflare', '', '', '']);
+    await evaluate(`${configure}.click()`);
+    for (let i = 0; i < 150 && !await evaluate(`!!document.querySelector('[data-agents-storage="cloudflare"][data-storage-state]')`); i++) await sleep(20);
+    assert.equal(await evaluate(`document.querySelector('[data-agents-storage="cloudflare"]').dataset.storageState`), 'signed-out');
+    assert.equal(await evaluate(`window.__calls.filter(c => c.action === 'ai/put').length`), 1);
+  });
+  await withBrowser(async ({ navigate, evaluate, send }) => {
+    await send('Page.addScriptToEvaluateOnNewDocument', { source: `localStorage.setItem('panel.selected','sample');localStorage.setItem('panel.applicationTab','ai'); window.__storageState = { state: 'ready', account: 'Studio' };` + STUB });
+    const picker = `document.querySelector('#app-section-ai [aria-label="Key storage"]')`;
+    await navigate(server.url, `!!${picker}`);
+    await evaluate(`${picker}.click()`);
+    assert.deepEqual(await evaluate(`[...document.querySelectorAll('[role=option]')].map(o => [o.textContent.trim(), !!o.querySelector('.ds-status-dot.ok')])`), [['This PC', false], ['Cloudflare (Studio)', true]]);
   });
 });
 
