@@ -1,13 +1,12 @@
 // The one list of the Design library's pages: the sidebar draws it, the pages' files are named by it and the tests read it.
 // Each entry has a file `pages/<id>.tsx` that holds what the page shows. Order here is the order in the sidebar.
-export const SECTIONS = ['Tokens', 'Components', 'Samples'] as const;
+export const SECTIONS = ['Components', 'Samples'] as const;
 export type Section = (typeof SECTIONS)[number];
 
-// Tokens are the stylesheet's own values, Components the design-system parts, Samples the app's own views drawn by the
-// code the app runs. Each group belongs to one section, in sidebar order.
+// Components holds the stylesheet's own values (the Tokens group) and the design-system parts, Samples the app's own views
+// drawn by the code the app runs. Each group belongs to one section, in sidebar order.
 const GROUP_SECTION = {
-  Tokens: 'Tokens',
-  Actions: 'Components', Forms: 'Components', Navigation: 'Components', Overlays: 'Components', Feedback: 'Components', Layout: 'Components', Data: 'Components',
+  Tokens: 'Components', Actions: 'Components', Forms: 'Components', Navigation: 'Components', Overlays: 'Components', Feedback: 'Components', Layout: 'Components', Data: 'Components',
   Modals: 'Samples', Settings: 'Samples', Apps: 'Samples', Hands: 'Samples', Shell: 'Samples',
 } as const satisfies Record<string, Section>;
 export type Group = keyof typeof GROUP_SECTION;

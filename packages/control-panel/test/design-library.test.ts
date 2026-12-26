@@ -1,6 +1,6 @@
 // Intent (the Design page as a component library): one registry names every page; each page has its own file and a
-// one- or two-word name in a group of one of three sections (tokens, components, samples of the app's own views), and an
-// old ?case= link opens a page that exists.
+// one- or two-word name in a group of one of the sections, and an old ?case= link opens a page that exists.
+// Asked later by the owner: two sections, Components and Samples, with the tokens as the first group of Components.
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { test } from 'node:test';
@@ -9,10 +9,9 @@ import { legacyPage } from '../ui/gallery/legacy.ts';
 
 const pageFile = (id: string) => new URL(`../ui/gallery/pages/${id}.tsx`, import.meta.url);
 
-test('the library lists 80 pages in three sections of groups, each with a unique id, a short name and its own file', () => {
-  assert.deepEqual(SECTIONS, ['Tokens', 'Components', 'Samples']);
-  assert.deepEqual(groupsOf('Tokens'), ['Tokens']);
-  assert.deepEqual(groupsOf('Components'), ['Actions', 'Forms', 'Navigation', 'Overlays', 'Feedback', 'Layout', 'Data']);
+test('the library lists 80 pages in two sections of groups, the tokens first among the Components groups, each with a unique id, a short name and its own file', () => {
+  assert.deepEqual(SECTIONS, ['Components', 'Samples']);
+  assert.deepEqual(groupsOf('Components'), ['Tokens', 'Actions', 'Forms', 'Navigation', 'Overlays', 'Feedback', 'Layout', 'Data']);
   assert.deepEqual(groupsOf('Samples'), ['Modals', 'Settings', 'Apps', 'Hands', 'Shell']);
   assert.equal(PAGES.length, 80);
   assert.equal(new Set(PAGES.map(page => page.id)).size, 80);

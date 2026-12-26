@@ -2,15 +2,13 @@
 .design-layout { width: 100%; }
 .design-view { min-width: 0; min-height: 0; }
 #design-nav { --ds-sidebar-w: 240px; }
-/* The three section tabs share the strip's width, so they still fit at the sidebar's compact width. */
-#design-nav > .nav-tabs:not(.ds-search-bar) { justify-content: space-between; gap: var(--ds-space-8); }
-#design-nav > button.design-search-open { display: flex; align-items: center; justify-content: center; gap: var(--ds-space-8); margin: 0 0 var(--card-inline); }
 .design-page { display: flex; flex-direction: column; gap: var(--ds-space-section); min-width: 0; }
 .design-page-head { display: flex; flex-direction: column; gap: var(--ds-space-6); }
-.design-page-group, .design-page-title, .design-page-description, .design-page-used { margin: 0; }
+.design-page-title, .design-page-description, .design-page-used { margin: 0; }
 .design-page-description { color: var(--ds-text-secondary); }
-.design-section { display: flex; flex-direction: column; gap: var(--ds-space-stack); min-width: 0; }
-.design-section > .ds-section-label { margin: 0; }
+/* The page's card: its tab row, then the chosen block as far below the row as the card's own bottom padding. */
+.design-blocks > .ds-tabs { margin-bottom: var(--ds-space-4); }
+.design-block { display: flex; flex-direction: column; gap: var(--ds-space-stack); min-width: 0; }
 .design-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: var(--ds-card-gap); }
 .design-tile { margin: 0; display: flex; flex-direction: column; min-width: 0; background: var(--ds-surface-raised); border: 1px solid var(--ds-border-default); border-radius: var(--ds-radius-lg); overflow: hidden; }
 .design-tile[data-wide] { grid-column: 1 / -1; }

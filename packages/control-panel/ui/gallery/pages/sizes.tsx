@@ -6,7 +6,8 @@ const sizes = (name: string, value: string) => tokenPage(name, value) === 'sizes
 export default definePage({
   description: 'Fixed sizes the components are drawn at, the layers that stack above the page, and the opacities.',
   usedIn: 'Every page',
-  variants: [
+  variants: [],
+  tokens: [
     { label: 'Components', wide: true, node: <TokenTable match={(name, value) => sizes(name, value) && !/^--ds-(z|opacity)-/.test(name)} /> },
     { label: 'Layers', wide: true, node: <TokenTable match={(name, value) => sizes(name, value) && /^--ds-z-/.test(name)} /> },
     { label: 'Opacity', wide: true, node: <TokenTable match={(name, value) => sizes(name, value) && /^--ds-opacity-/.test(name)} /> },

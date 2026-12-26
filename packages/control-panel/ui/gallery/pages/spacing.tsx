@@ -7,7 +7,8 @@ const spacing = (name: string) => tokenPage(name) === 'spacing';
 export default definePage({
   description: 'One scale of gaps, and three named gaps for fields, stacked items and sections.',
   usedIn: 'Every page',
-  variants: [
+  variants: [],
+  tokens: [
     { label: 'Scale', wide: true, node: <TokenTable match={name => spacing(name) && /^--ds-space-\d/.test(name)} /> },
     { label: 'Named gaps', wide: true, node: <TokenTable match={name => spacing(name) && !/^--ds-space-\d/.test(name)} /> },
   ],

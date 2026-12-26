@@ -267,7 +267,9 @@ export const AUDITED_SETUP_RESOURCES = Object.freeze({
   // tokens). No visible text, imports or URLs; setup draws no secondary tabs or preset menu.
   // Re-pinned (design component library): design-system.css adds the compact sidebar list rules and drops the rules of five unused
   // patterns (on top of the secondary tabs above: 2758 -> 2733 markers, --xrb-* custom properties and .xrb-* classes only); no visible text, imports or URLs.
-  'design-system.css': ['6d0abc43d1187f7162bfb4b970f67f627a865fa6ef8cb5f62619a736c1722ab5', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
+  // Re-pinned (compact rows at their heading's edge): design-system.css changes only the width and start margin of a compact
+  // sidebar row, which setup does not draw; no markers, visible text, imports or URLs.
+  'design-system.css': ['92286e9d3bd052e6a36d7786d8c9446cb9a4866b66b3102ed59a9ef9e2720667', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
   // Settings tab alignment, drag cursors and the first Application heading change only panel rules. Setup has neither card;
   // the two added markers are the existing .xrb-tab-dragging class (89 -> 91), with no visible text, imports or URLs added.
   // The App slider row uses three columns only when a unit readout follows the slider, which drops its number-width minimum.
