@@ -344,14 +344,14 @@ test('every library page names its group, describes itself, draws labelled varia
       assert.ok(page.tiles>=1,`${id}: at least one variant tile`);
       assert.equal(page.labels,true,`${id}: short tile labels`);
       assert.match(page.usage,/\bimport\b/,`${id}: usage import`);
-      usages.push(page.usage);tokens.push(...page.tokens);
+      if(pageById(id)!.section==='Components')usages.push(page.usage);tokens.push(...page.tokens);
       assert.deepEqual(page.duplicate,[],`${id}: unique ids`);
     }
-    // Each component the design system exports (an alias counts with the name it repeats) is imported by some page's Usage.
+    // Each component the design system exports (an alias counts with the name it repeats) is imported by the Usage of a Components page; a Samples page does not document it.
     const components=await evaluate(`(async()=>{const names=new Map();for(const path of ['/design-system/components/index.ts','/design-system/composites/index.ts'])for(const [name,value] of Object.entries(await import(path)))if(/^[A-Z]/.test(name))names.set(value,[...(names.get(value)??[]),name]);return [...names.values()];})()`) as string[][];
     const imported=new Set(usages.flatMap(code=>[...code.matchAll(/import \{([^}]*)\} from '\/design-system\/(?:components|composites)\/index\.ts'/g)].flatMap(match=>match[1]!.split(',').map(name=>name.trim()))));
     assert.ok(components.length>=60,`read ${components.length} components`);
-    for(const names of components)assert.ok(names.some(name=>imported.has(name)),`${names.join(' = ')} has a page whose Usage imports it`);
+    for(const names of components)assert.ok(names.some(name=>imported.has(name)),`${names.join(' = ')} has a Components page whose Usage imports it`);
     // Each custom property a :root rule of the stylesheets declares is listed on exactly one Tokens page.
     const declared=await evaluate(`(()=>{const names=new Set(),walk=rules=>{for(const rule of rules){if(rule.styleSheet)walk(rule.styleSheet.cssRules);else if(rule instanceof CSSStyleRule){if(/:(root|host)\\b/.test(rule.selectorText))for(const name of rule.style)if(name.startsWith('--'))names.add(name);}else if(rule.cssRules)walk(rule.cssRules);}};for(const sheet of document.styleSheets){try{walk(sheet.cssRules);}catch{}}return [...names].sort();})()`) as string[];
     assert.ok(declared.length>=150,`read ${declared.length} tokens`);
@@ -551,6 +551,42 @@ test('Modals pages open each of the panel\'s dialogs with the code the app runs,
     assert.deepEqual(await evaluate(`[document.querySelector('#studio').open,document.querySelector('#studio-title').textContent,document.querySelector('#studio-pick').hidden,document.querySelector('#studio-take').hidden]`),[true,'Upload image',false,true],'the studio opens in its upload mode');
   });
   assert.deepEqual(f.apiRequests.filter(request=>!SHELL_READS.includes(request)),[],'the fixture sends nothing');
+});
+
+// Source: the review of the script-to-React change: each library tile of these pages is the app's own menu or dialog in a
+// state it can really be in, so its buttons answer and its rows are the ones the app draws.
+test('the Error dialog, Preset save, Preset menu and Context menu tiles open the app\'s own views in each state',{skip:!process.env.XRB_TEST_BROWSER,timeout:BROWSER_STARTUP_MS + 90000},async t=>{
+  const f=await fixture(t,true);
+  await withBrowser(async({navigate,evaluate})=>{
+    const read=(expression:string)=>evaluate(expression) as Promise<any>;
+    await openFixture('dialogs','state=error-restart',navigate,f.url);
+    assert.deepEqual(await read(`(()=>{const d=document.querySelector('[data-ds-error-dialog]');return [d.open,d.querySelector('[data-error-retry]').hidden,d.querySelector('[data-error-restart]').hidden];})()`),[true,true,false],'Restart offered, Retry not');
+    await openFixture('dialogs','state=error-plain',navigate,f.url);
+    assert.deepEqual(await read(`(()=>{const d=document.querySelector('[data-ds-error-dialog]');return [d.open,d.querySelector('[data-error-block]').hidden,d.querySelector('[data-error-retry]').hidden,d.querySelector('[data-error-restart]').hidden];})()`),[true,true,true,true],'a message-only notice has no details and no recovery button');
+    await openFixture('dialogs','state=preset-save',navigate,f.url);
+    await until(evaluate,`!!document.querySelector('dialog[open] [data-preset-save-target]')`);
+    assert.equal(await read(`document.querySelector('[data-preset-save-target]').value`),'','custom values start on New preset');
+    await openFixture('dialogs','state=preset-save-overwrite',navigate,f.url);
+    await until(evaluate,`!!document.querySelector('dialog[open] [data-preset-save-target]')`);
+    assert.equal(await read(`document.querySelector('[data-preset-save-target]').value`),'studio','the chosen preset starts as the one to overwrite');
+    const rows=`[...document.querySelectorAll('.ds-preset-menu:not([hidden]) [data-preset-id]')].map(e=>e.dataset.presetId)`;
+    await openFixture('context-menu','state=presets-open',navigate,f.url);
+    assert.deepEqual(await read(rows),['default','studio','lab']);
+    assert.equal(await read(`!!document.querySelector('[data-preset-custom]')`),false);
+    await openFixture('context-menu','state=presets-custom',navigate,f.url);
+    assert.equal(await read(`!!document.querySelector('.ds-preset-menu:not([hidden]) [data-preset-custom]')`),true,'values that match no preset head the list with Custom');
+    await openFixture('context-menu','state=presets-loading',navigate,f.url);
+    assert.equal(await read(`document.querySelector('.ds-preset-menu:not([hidden]) [role="status"]').textContent`),'Loading presets…');
+    await openFixture('context-menu','state=presets-error',navigate,f.url);
+    assert.equal(await read(`!!document.querySelector('.ds-preset-menu:not([hidden]) [data-preset-retry]')`),true,'a failed read offers Retry');
+    await openFixture('context-menu','state=preset-locked',navigate,f.url);
+    assert.deepEqual(await read(`['rename','duplicate','delete'].map(a=>document.querySelector('.ds-preset-context [data-preset-action="'+a+'"]').hidden)`),[true,false,true],'a read-only preset can only be duplicated');
+    await openFixture('context-menu','state=preset-delete',navigate,f.url);
+    assert.equal(await read(`document.querySelector('.ds-preset-context [data-preset-action="delete"]').textContent`),'Confirm delete');
+    await openFixture('context-menu','state=display-unsupported',navigate,f.url);
+    assert.match(await read(`document.querySelector('.ds-fullscreen-screens:not([hidden])').textContent`),/This browser cannot choose a display/);
+  });
+  assert.deepEqual(f.apiRequests.filter(request=>!SHELL_READS.includes(request)),[],'the fixtures send nothing');
 });
 
 test('Prerequisites fixture registers five actual shared-view states with isolated local preview data', {skip:!process.env.XRB_TEST_BROWSER,timeout:BROWSER_STARTUP_MS + 60000},async t=>{

@@ -29,8 +29,8 @@ export default definePage({
     { label: 'Own header', plain: true, node: header },
   ],
   usage: {
-    import: "import { Dialog, DialogClose, DialogHeader } from '/design-system/composites/index.ts';",
-    code: '<dialog className="ds-dialog" open><Dialog title="Title" close={{}}><p>Body</p></Dialog></dialog>',
+    import: "import { Dialog, DialogClose, DialogHeader, ErrorDialog } from '/design-system/composites/index.ts';",
+    code: '// ErrorDialog is the content of the shared error dialog: <ErrorDialog idPrefix title message details retry />\n<dialog className="ds-dialog" open><Dialog title="Title" close={{}}><p>Body</p></Dialog></dialog>',
     live: <dialog {...open} className="ds-dialog ask-dialog" aria-label="Usage"><Dialog title="Title"><Text variant="help" as="p">Body</Text></Dialog></dialog>,
   },
 });

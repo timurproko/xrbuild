@@ -10,7 +10,7 @@ export { ErrorDialog, type ErrorDialogProps } from './error-dialog.tsx';
 export { EmptyState } from './empty-state.tsx';
 export { FormField, type FormFieldProps } from './form-field.tsx';
 export { Menu, MenuItem, MenuLink, Popover, type MenuProps } from './menu.tsx';
-export { Loading, LoadingStatus, ReloadingBar, ReloadingItems } from './loading.tsx';
+export { LoadingStatus, ReloadingItems } from './loading.tsx';
 export { NameEditor, useNameEditor, type NameEditorProps, type NameEditorType } from './name-editor.tsx';
 export { PresetActions, PresetList, PresetMenu, PresetNotice, PresetSave, type PresetEntry, type PresetListProps, type PresetMenuProps, type PresetSaveProps } from './preset-menu.tsx';
 export { ProgressDialog, ProgressStatus, type ProgressDialogProps, type ProgressParts, type ProgressState, type ProgressStatusProps } from './progress.tsx';

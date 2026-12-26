@@ -13,8 +13,8 @@ export default definePage({
     { label: 'Tooltip', node: <Tooltip text="Shown on hover and focus"><IconButton icon="settings" label="With a tooltip" tooltip="An icon button" /></Tooltip> },
   ],
   usage: {
-    import: "import { IconButton } from '/design-system/components/index.ts';",
-    code: '<IconButton icon="settings" label="Settings" tooltip="Settings" onClick={open} />',
+    import: "import { Icon, IconButton } from '/design-system/components/index.ts';",
+    code: '<IconButton icon="settings" label="Settings" tooltip="Settings" onClick={open} />\n// Icon alone draws the glyph: <Icon name="settings" />',
     live: <IconButton icon="settings" label="Open settings" tooltip="Settings" />,
   },
 });

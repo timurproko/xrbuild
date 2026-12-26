@@ -1,11 +1,5 @@
-import { Dependencies, type DependencyRow } from '/design-system/composites/index.ts';
+import { Text } from '/design-system/components/index.ts';
 import { definePage } from '../library.ts';
-
-const rows: DependencyRow[] = [
-  { id: 'native-deps', label: 'Core native libraries', state: 'missing', install: 'native-deps' },
-  { group: 'toolchain', id: 'toolchain', title: 'Build tools', installLabel: 'Install', diagnostics: [], steps: [
-    { id: 'cmake', label: 'CMake 3.21+', state: 'missing' }, { id: 'compiler', label: 'C++ build tools', state: 'missing' }, { id: 'sdk', label: 'Desktop SDK', state: 'missing' }] },
-];
 
 const frame = (state: string, height = 560) => ({ src: `/gallery/fixtures/install-dependencies.html?state=${state}`, height });
 
@@ -25,8 +19,8 @@ export default definePage({
     { label: 'Offline', wide: true, frame: frame('connection') },
   ],
   usage: {
-    import: "import { Dependencies } from '/design-system/composites/index.ts';",
-    code: '<Dependencies rows={desktopChecklistRows(status)} onInstall={install} />',
-    live: <Dependencies rows={rows} />,
+    import: "import { desktopSetupBeforeRebuild } from '/features/console/desktop-setup.js';",
+    code: 'await desktopSetupBeforeRebuild({ origin }); // draws <Dependencies rows={desktopChecklistRows(status)} />',
+    live: <Text variant="help" as="p">The tiles run the setup with simulated installs; nothing is installed.</Text>,
   },
 });

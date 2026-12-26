@@ -1,5 +1,5 @@
 import { IconButton } from '/design-system/components/index.ts';
-import { DialogClose, DialogCornerActions, ProgressDialog, ProgressStatus } from '/design-system/composites/index.ts';
+import { Dependencies, DialogClose, DialogCornerActions, ProgressDialog, ProgressStatus } from '/design-system/composites/index.ts';
 import { definePage } from '../library.ts';
 
 const open = { open: true, style: { position: 'static', margin: 0 } } as const;
@@ -34,8 +34,8 @@ export default definePage({
     { label: 'Status header', plain: true, node: status },
   ],
   usage: {
-    import: "import { DialogClose, DialogCornerActions, ProgressDialog, ProgressStatus } from '/design-system/composites/index.ts';",
-    code: '<ProgressDialog parts={parts} state="running" title="Rebuilding" message="Build app-host…" output="" />',
+    import: "import { Dependencies, DialogClose, DialogCornerActions, ProgressDialog, ProgressStatus } from '/design-system/composites/index.ts';",
+    code: '// Dependencies is the Desktop setup checklist: <Dependencies rows={rows} onInstall={install} />\n<ProgressDialog parts={parts} state="running" title="Rebuilding" message="Build app-host…" output="" />',
     live: running,
   },
 });
