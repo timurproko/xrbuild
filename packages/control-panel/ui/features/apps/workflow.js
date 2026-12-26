@@ -12,7 +12,7 @@ import { patchSavedRender } from '../../shared/models/render-settings.js';
 import { GOVERNOR_TUNING, governorTuningPosition } from '../../shared/models/frame-governor-tuning.js';
 import { versionFieldProblem } from '../../shared/models/package-version.js';
 import { $, projectUrl, state } from './core.js';
-import { allProjects, backgroundWorkOnly, componentsPending, loadProjects } from './loading.js';
+import { allProjects, backgroundWorkOnly, componentsPending, loadProjects, quietJobs } from './loading.js';
 import { RENDER_FIELD, adoptServedProject, applyAppRunSetting, applyRunOverride, applyRuntimeSettings, choicesForSurface, choosePlatform, effectivePublicationStatus, effectiveReleases, freshProject, identityModels, isPackagedHeadset, liveRows, lockSavedSettingsWhileRunning, openProjectTools, openReleaseMenu, packageModel, packageSetupSettledStatus, packageSetupStatus, platformFlow, platformModel, projectRunning, projectSurface, publicationKey, publicationModel, publishFromPage, publishTabShown, reanchorProjectTools, refreshPackageSetup, releaseLabel, releasesOf, representProject, runOverrides, runPin, runProject, saveAppHandPreset, savedManifest, selectProjectSurface, selected, setupKey, startPublicationJob, surfaceKey, syncPackageId, syncPlatformSlotWidths, wirePlatformDrag } from './detail.js';
 import { FOLLOW_RENDERING, appSettingRun, clearAppSettingError, currentNumberValue, cursorScaleRange, discardNumberEdit, dropSettings, editRunParameter, hasAppSettingSlider, redrawSettingsCard, rememberCursorDot, rememberedCursorDot, runRowToggles, saveRunChoice, setGovernorTuningLive, settingsFocus, settingsHost, settingsManifestFor, showSettings, syncNumberSlider, wireNumberSlider } from './run-params.js';
 import { action, activity, api, ask, busyFields, confirmable, ensureRunSettings, renderSettingsStatus, report, buildSettings, settingsWriter, shownSettings, statusBar, withRunReceipt } from './api.js';
@@ -118,7 +118,8 @@ workflowActions = {
     // (a platform save, a typed title, the packager check) happens behind it.
     state.buildPressing = p.id; refreshWorkflow();
     const version = $('#act-version')?.value.trim();
-    showProgressDialog('package', null);
+    const quiet = componentsPending(p);
+    if (!quiet) showProgressDialog('package', null);
     try {
       await platformFlow.settled(p.id);
       // A title typed just before Build saves on its blur: the package is built with it, not the one saved before.
@@ -133,6 +134,7 @@ workflowActions = {
       if (setup.state === 'setup-required' || setup.state === 'unavailable') { $('#job-progress').close(); renderDetail(); return; }
       // Build packages what RUN shows; a confirmation repeats the request over the same settings.
       const job = await withRunReceipt(p.id, (receipt) => confirmable(`${projectUrl(p.id)}/package`, { version, receipt }), buildSettings);
+      if (quiet && job?.id) quietJobs.add(job.id);
       if (!job) { $('#job-progress').close(); return; }
       state.jobs.set(job.id, { ...state.jobs.get(job.id), ...job, lines: job.lines?.length ? job.lines : state.jobs.get(job.id)?.lines ?? [] });
       if ($('#job-progress').open && state.progressJobId === null) { state.progressJobId = job.id; renderProgressDialog(); }

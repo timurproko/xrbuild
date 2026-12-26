@@ -6,7 +6,7 @@ import { setProgressTitle } from '../../design-system/design-system.js';
 import { rebuildHostInPlace, updateInPlace, jobLineProgress } from '../console/rebuild-dialog.js';
 import { followLog, installJobLogCopy, readJobLog } from '../../design-system/enhancers/job-log.js';
 import { $, state } from './core.js';
-import { renderHost, renderPanelFreshness } from './host-run.js';
+import { renderPanelFreshness } from './host-run.js';
 import { closeMenu, placeMenu } from './menus.js';
 import { action, activity, api, report } from './api.js';
 import { allProjects, loadHost } from './loading.js';
@@ -23,7 +23,7 @@ let navigationTools=[];
 
 export function renderPanelNavigation(){
   renderNavigationMenu($('#panel-menu'),{origin:location.origin,tools:navigationTools,current:state.page,indicators:true});
-  if(state.host)renderHost();if(state.panel)renderPanelFreshness();
+  if(state.panel)renderPanelFreshness();
 }
 
 

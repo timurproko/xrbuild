@@ -793,11 +793,11 @@ the content checks decide. When the panel is fully idle it starts one job per st
 `cancelBackground()` first (Cancel on a job in Jobs is exempt) and counts as not idle until it is answered; the panel
 re-checks idle right before it admits a job. A cancelled job is not a failure; one a person cancelled in Jobs (`Job.cancelledByPerson`) holds its piece like a failure until a file in its areas changes. A piece whose job failed, or whose job
 finished and left it stale, waits for its areas to change after that job. A check that finds the panel busy looks
-again after 5 s (the Headset frame report is a passive request too, and the Apps page's `servicesWait` ignores a service reload while only background jobs run, so Build and Publish stay pressable: Build does not wait for the setup check then, and the Rebuild needed notice follows the same wait), as does one that could not read an app's files for the moment (EBUSY and similar): that app is
+again after 5 s (the Headset frame report is a passive request too, and the Apps page's `servicesWait` ignores a service reload while only background jobs run, so Build and Publish stay pressable: Build does not wait for the setup check then), as does one that could not read an app's files for the moment (EBUSY and similar): that app is
 neither built nor released from its hold, and the other pieces go on. A restart a background job needs stays owed until a check finds the panel idle, then uses the quiet
 restart, at most once in two minutes. It is off in
 managed test runs (`XRB_TEST_RUN` with `XRB_TEST_ROOT`) unless `XRB_BACKGROUND_REBUILD=on`; `GET/POST
-/api/background-rebuild` read and save the setting. Tests: `background-rebuild*.test.ts`.
+/api/background-rebuild` read and save the setting; `POST /api/background-rebuild/retry` forgets failed pieces (`BackgroundKeeper.retry()`) and checks again. The UI shows no Rebuild item or Rebuild needed toast: a failed background job gives one toast (Show log) and the status bar's **Build failed** item (`ui/features/console/background-failure.js`), whose click calls the retry route. Run, Build and Publish started over out-of-date components open no dialog; their step (`preparationStepText`) shows in the header caption or the button's spinner, and the progress dialog opens only on failure or from Jobs (`quietJobs`). Tests: `background-rebuild*.test.ts`, `background-failure.test.ts`.
 
 **Rebuild all** (the last entry of the app menu, `POST /api/host/rebuild` with `{ "all": true }`) is the same job kind,
 dialog, guards and Cancel, with `force`: it rebuilds application components into a new generation and compiles the
@@ -810,7 +810,7 @@ script whose core copies differ from this core, whose install after a refresh di
 has no matching build receipt gets the app's own Rebuild (core copies with backups, install, browser output). Current
 apps are skipped with a line, each app's lines start with its name, one app's failure does not stop the others, and
 the log ends with `Apps: N rebuilt, N current, N failed`. `GET /api/host` lists `appsNeedRebuild` (read in the
-background at most once a minute) and the status bar's Rebuild shows as needed with them. Focused check:
+background at most once a minute); background rebuilds bring them up to date. Focused check:
 `node --test packages/control-panel/test/rebuild-all-apps.test.ts`.
 
 Embedded installs (application components, embedded project builds and working copies) share one pnpm store per lock

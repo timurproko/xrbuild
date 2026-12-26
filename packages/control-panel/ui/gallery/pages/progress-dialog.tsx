@@ -30,7 +30,7 @@ const job = (label: string, props: Partial<Parameters<typeof ProgressDialog>[0]>
   </dialog>
 );
 
-const running = job('Running', { state: 'running', title: 'Rebuilding', message: 'Build app-host…', output: 'Waiting for build output…' });
+const running = job('Running', { state: 'running', title: 'Rebuilding', message: 'Prepare application components…', output: 'Waiting for build output…' });
 
 // The status header alone, as the setup checklists start: an icon, the title and message, then Refresh beside Close.
 const status = <dialog {...open} className="ds-dialog ds-progress-dialog" aria-label="Status header">
@@ -55,7 +55,7 @@ export default definePage({
   ],
   usage: {
     import: "import { Dependencies, DialogClose, DialogCornerActions, ProgressDialog, ProgressStatus } from '/design-system/composites/index.ts';",
-    code: '// Dependencies is the Desktop setup checklist: <Dependencies rows={rows} onInstall={install} />\n<ProgressDialog parts={parts} state="running" title="Rebuilding" message="Build app-host…" output="" />',
+    code: '// Dependencies is the Desktop setup checklist: <Dependencies rows={rows} onInstall={install} />\n<ProgressDialog parts={parts} state="running" title="Rebuilding" message="Prepare application components…" output="" />',
     live: running,
   },
 });

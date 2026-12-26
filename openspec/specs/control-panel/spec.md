@@ -1266,23 +1266,19 @@ When a packager reports its prerequisites as a list of steps, Setup SHALL open a
 
 ### Requirement: Publish and Build stay drawn while components are pending
 
-While components need a rebuild, Publish and Build SHALL keep their content drawn with the last known values, and earlier builds SHALL stay usable. Only Build, Publish, Activate, the Live version and Unpublish SHALL be disabled until the rebuild, with a tooltip saying so, and a Rebuild toast SHALL offer it. Lower Settings SHALL keep the current Run platform's sections. The toast SHALL hide while rebuild or update is queued or running and return only if rebuild is still needed.
+While components need a rebuild, Publish and Build SHALL stay usable with no Rebuild toast, no Rebuild item and no Locked state. Each SHALL prepare what it needs in its own job and show the step in its own control; the progress dialog SHALL open only if that job fails or from Jobs.
 
 #### Scenario: Plugin changed
 - **WHEN** application components need a rebuild and Build is selected
-- **THEN** Build keeps its platforms, package title, version and Builds list, Build is disabled with the tooltip "Build is available after the rebuild.", and a toast offers Rebuild
+- **THEN** Build keeps its platforms, package title, version and Builds list, Build stays enabled, and no toast or status bar item offers Rebuild
 
-#### Scenario: Rebuild already running
-- **WHEN** a rebuild starts while Build waits for it
-- **THEN** the toast closes and only returns if the rebuild ends with components still unready
+#### Scenario: Build prepares quietly
+- **WHEN** the person presses Build while components need a rebuild
+- **THEN** no progress dialog opens, the button's spinner names the preparation step, and the dialog opens with Retry only if the job fails
 
 #### Scenario: Locked Build on a Headset choice
-- **WHEN** Build waits for a rebuild with Headset as the Build target while Browser is the Run platform
+- **WHEN** Build has Headset as the Build target while Browser is the Run platform
 - **THEN** Build keeps its choice and the lower Settings card continues to show applicable Browser settings
-
-#### Scenario: Publish while a rebuild is pending
-- **WHEN** application components need a rebuild and Publish is selected
-- **THEN** Publish keeps its publisher, address and Live list, and Publish is disabled with the tooltip "Publish is available after the rebuild."
 
 ### Requirement: Interrupted component rebuild recovers
 
@@ -1787,14 +1783,9 @@ Build SHALL package the version the person set, also when it is lower than an ea
 - **WHEN** the person builds 1.0.1
 - **THEN** the build is refused, offering 1.0.3, and confirming does not overwrite 1.0.1
 
-### Requirement: Rebuild stays in the status bar
+### Requirement: Rebuild after plugin code changed
 
-While Publish and Build wait for a rebuild, Rebuild SHALL remain needed in the status bar after the rebuild toast is closed, subject to the maintenance priority.
-
-#### Scenario: Closing the Rebuild toast
-- **GIVEN** plugin services changed and Build waits for a rebuild, with no Restart needed
-- **WHEN** the person closes the Rebuild toast
-- **THEN** the status bar still shows Rebuild, and pressing it starts the rebuild
+The app menu's Rebuild SHALL load changed plugin services without a Restart needed failure.
 
 #### Scenario: Rebuild after plugin code changed
 - **GIVEN** plugin code changed since the panel started
@@ -3392,38 +3383,6 @@ dialog's confirm button SHALL show progress.
 - **WHEN** the user confirms New project or Duplicate
 - **THEN** the confirm button shows a spinner and "Creating…" or "Duplicating…" until the server answers
 
-### Requirement: The status bar's Rebuild follows finished rebuilds live
-
-The status bar SHALL re-evaluate whether Rebuild is needed when a Rebuild, Rebuild all, app Rebuild or Update job ends,
-and hide or show its Rebuild label at once, without a page reload, from a freshly read list of apps out of date. While
-such a job runs, the bar SHALL show `Rebuilding` or `Updating` with a spinner in the item's place, as it shows
-`Reloading` for a restart, never a greyed Rebuild or an Update offered beside it.
-
-#### Scenario: An app Rebuild clears the label
-
-- **WHEN** Rebuild shows because an app is out of date and that app's Rebuild finishes
-- **THEN** the status bar hides Rebuild without a reload
-
-#### Scenario: Rebuild hides while a rebuild runs
-
-- **WHEN** a Rebuild or Rebuild all is queued or running, or an app Rebuild while Rebuild is needed
-- **THEN** the status bar shows `Rebuilding` with a spinner where Rebuild was, instead of Rebuild, until it ends, and then
-  Rebuild only if the fresh read still needs it, with no flash of the old state
-
-#### Scenario: An Update shows Updating
-
-- **GIVEN** the status bar shows Rebuild
-- **WHEN** an Update is queued or running, including the step that finishes workspace plugins after one
-- **THEN** the bar shows `Updating` with a spinner where Rebuild was, not a greyed Rebuild, and Rebuild returns when the
-  Update ends if it is still needed
-
-#### Scenario: Update gives way to Updating
-
-- **GIVEN** the status bar shows Update because the remote has new commits
-- **WHEN** an Update is queued or running
-- **THEN** the bar shows `Updating` with a spinner where Update was, instead of Update, and Update returns when the job
-  ends only if the panel's latest remote check still finds new commits
-
 ### Requirement: Apps can show a close X
 
 The panel SHALL offer Debug > Close button per app, off by default and saved so packages carry it. When enabled on a fullscreen native-host run, a trusted mouse SHALL reveal the top-right X; hands SHALL pass through it. The X SHALL appear at screen depth in both eyes, and its glyph, hit area and insets SHALL scale with physical output height. The launcher return control SHALL remain separate.
@@ -4468,7 +4427,7 @@ A redraw of the workflow card that does not come from a change of the panel's sa
 
 ### Requirement: Publish and Build lock while an app runs
 
-The workflow card SHALL show the content of Publish and Build disabled and unreachable while an app runs. A pending component rebuild SHALL NOT replace that content with a notice.
+The workflow card SHALL show the content of Publish and Build disabled and unreachable while an app runs. A pending component rebuild SHALL NOT lock or replace that content.
 
 #### Scenario: An app is running
 
@@ -4478,7 +4437,7 @@ The workflow card SHALL show the content of Publish and Build disabled and unrea
 #### Scenario: A rebuild is pending
 
 - **WHEN** components need a rebuild and the Publish or Build tab is shown
-- **THEN** the tab shows its fields as otherwise, and only its actions wait for the rebuild
+- **THEN** the tab shows its fields and actions as otherwise
 
 ### Requirement: Page edges on wide windows
 
@@ -4898,22 +4857,6 @@ A modal dialog and its scrim SHALL always be drawn in front of toasts, whether a
 
 - **WHEN** the last modal dialog closes while a toast is showing
 - **THEN** the toast is drawn in front again and its action works
-
-### Requirement: The Rebuild needed toast follows the status bar's Rebuild
-
-The Rebuild needed toast of a Publish or Build waiting for a rebuild SHALL appear only once the status bar shows Rebuild, never before it. When the bar starts showing Rebuild while the selected app waits for a rebuild, the toast SHALL appear then.
-
-#### Scenario: Saving a plugin setting that needs a rebuild
-
-- **GIVEN** the selected app shows Build on the Plugins page and the person saves a plugin setting after which the host needs a rebuild
-- **WHEN** the page learns a rebuild is needed before the status bar shows Rebuild
-- **THEN** no Rebuild needed toast appears until the status bar shows Rebuild, and the toast appears once it does
-
-#### Scenario: Rebuild hidden by a higher priority
-
-- **GIVEN** Build waits for a rebuild while the status bar shows Restart instead of Rebuild
-- **WHEN** Restart is no longer needed and the bar shows Rebuild
-- **THEN** the Rebuild needed toast appears after the bar shows Rebuild
 
 ### Requirement: Publication statuses announced before an Apps page connects
 
@@ -5976,3 +5919,31 @@ A background job a person cancels in Jobs SHALL NOT start again until a watched 
 #### Scenario: Cancel in Jobs
 - **WHEN** a person cancels a background build in Jobs
 - **THEN** later checks start no new job for that piece until a file in its area changes
+
+### Requirement: Automatic rebuilds ask for nothing
+
+The control panel SHALL show no Rebuild item in the status bar and no Rebuild needed toast, and SHALL show no Rebuilding label for background jobs. Run SHALL show its preparation step as its header status caption instead of a dialog; the progress dialog SHALL open only for a failure or from Jobs. Rebuild all in the More menu, the app menu's Rebuild, Update, Restart and the desktop setup dialog SHALL stay as they are.
+
+#### Scenario: A setting is saved
+- **WHEN** the person saves a setting after which an app's build is out of date
+- **THEN** the status bar shows no Rebuild label and no toast appears; the panel rebuilds in the background
+
+#### Scenario: Run waits on preparation
+- **WHEN** the person presses Run while an app's build is out of date
+- **THEN** no dialog opens, the header status names the step, such as `Building Ascendis`, and the app starts when the job ends
+
+#### Scenario: Progress names the real step
+- **WHEN** a Rebuild job builds only apps
+- **THEN** its progress text names the app, such as `Build Ascendis…`, never `Build app-host…`
+
+### Requirement: A failed background build shows one toast and one status bar item
+
+When a background job fails, the panel SHALL show one toast with a Show log action and one status bar item, such as `Build failed`, until the person clicks it or a later job rebuilds the piece. A click SHALL start the build again.
+
+#### Scenario: Background build fails
+- **WHEN** a background build fails
+- **THEN** one toast names the app with Show log, and the status bar shows `Build failed`
+
+#### Scenario: Retry
+- **WHEN** the person clicks `Build failed`
+- **THEN** the item hides and the panel tries the failed pieces again without waiting for a file change

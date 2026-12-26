@@ -40,7 +40,7 @@ export interface JobProgressAction extends Pick<RebuildProgressController, 'show
   close(options?:{restart?:boolean}):void;
 }
 export function reserveJobProgress():JobProgressAction;
-export interface JobInPlaceOptions {progress?:JobProgressAction;onRetry?:()=>unknown;onJob?:(job:RebuildJob)=>void;onComplete?:(job:RebuildJob)=>void}
+export interface JobInPlaceOptions {progress?:JobProgressAction;onRetry?:()=>unknown;onJob?:(job:RebuildJob)=>void;onComplete?:(job:RebuildJob)=>void;quiet?:boolean}
 export const UPDATE_STEPS:readonly Readonly<{id:'check'|'fetch'|'lfs'|'pull'|'setup'|'rebuild';title:string;message:string}>[];
 export function rebuildHostInPlace(origin?:string,options?:JobInPlaceOptions):Promise<RebuildJob|null>;
 export function updateInPlace(origin?:string,options?:JobInPlaceOptions):Promise<RebuildJob|null>;

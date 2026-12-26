@@ -87,6 +87,9 @@ export class BackgroundKeeper {
    */
   settledUnchanged(piece: Piece): boolean { return this.settled.get(piece.key) === this.signature(piece); }
 
+  /** Forgets every failed or unfinished piece, so the next check tries them again without a change to a watched area. */
+  retry(): void { this.settled.clear(); this.schedule(); }
+
   /** Runs one check now (tests, and the timer); a check requested while one runs is repeated once it ends. */
   async check(): Promise<void> {
     if (this.checking) { this.again = true; return; }

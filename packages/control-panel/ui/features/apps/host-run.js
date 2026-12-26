@@ -1,11 +1,10 @@
 // Apps page script: host-run.
-import { rebuildNeeded, rebuildReason, restartReason } from '../console/status-bar.js';
+import { restartReason } from '../console/status-bar.js';
 import { runStatusTone } from '../../design-system/design-system.js';
 import { appRunStatusLabel } from './app-run-header.js';
 import { setRunControlTarget } from '../../shared/models/run-control-target.js';
 import { setHeaderRunStatus as setRunStatus } from '../shell/run-status.js';
 import { $, state } from './core.js';
-import { servicesPending } from './loading.js';
 import { action, activity, api, statusBar } from './api.js';
 import { renderProjects } from './projects-list.js';
 import { runPresetMenu } from './run-params.js';
@@ -15,17 +14,6 @@ import { renderStatsDock } from './debug.js';
 
 
 // ---- host, run, jobs, packages ------------------------------------------------------------
-
-/** The status bar's Rebuild: in its colour while the host, plugins or components need rebuilding, with the reason. */
-export function renderHost() {
-  const h = state.host;
-  if (!h) return;
-  const staleNeighbours = h.exists && h.staleHostPlugins?.length ? 'Old plugins next to the host' : '';
-  // A pending component rebuild learnt from a project or a refused check shows here too, so closing its toast keeps Rebuild at hand.
-  const host = servicesPending() && !h.componentsNeedRebuild ? { ...h, componentsNeedRebuild: true } : h;
-  statusBar.set('rebuild', { needed: rebuildNeeded(host), reason: rebuildReason(host) || staleNeighbours });
-}
-
 
 /** Panel server code changed after this process started: the chip and the Restart dot say a restart loads it. */
 export function renderPanelFreshness() {

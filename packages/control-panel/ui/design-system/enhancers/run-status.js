@@ -9,7 +9,7 @@ export function lifecycleStatusLabel(phase, { startedMs = null, pageFps = null, 
 }
 
 /** The run status tone from its lowercase lifecycle caption: live, busy, paused, stopping, warn, err or idle. */
-export function runStatusTone(label){const text=String(label??'');return /^(running|no hands|waiting)\b/i.test(text)?'live':/^(starting|cleanup)\b/i.test(text)?'busy':/^stopping\b/i.test(text)?'stopping':/^failed\b/i.test(text)?'err':/^paused\b/i.test(text)?'paused':/^(busy|stalled|dropped)\b/i.test(text)?'warn':'idle';}
+export function runStatusTone(label){const text=String(label??'');return /^(running|no hands|waiting)\b/i.test(text)?'live':/^(starting|cleanup|queued|installing|preparing|compiling|building)\b/i.test(text)?'busy':/^stopping\b/i.test(text)?'stopping':/^failed\b/i.test(text)?'err':/^paused\b/i.test(text)?'paused':/^(busy|stalled|dropped)\b/i.test(text)?'warn':'idle';}
 
 /** Writes a run control's status caption and tone; a detail such as the app or provider name is only in the hover text. */
 export function setRunStatus(element,label,detail=''){const text=String(label??''),title=detail?`${text} · ${detail}`:text;if(element.textContent!==text)element.textContent=text;element.dataset.tone=runStatusTone(text);if(element.title!==title)element.title=title;}

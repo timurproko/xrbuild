@@ -8,9 +8,11 @@ export const DEBUG_RUN_ID = 'debug:background';
 
 /**
  * The run status caption of a runner state, for the Apps page and this header alike so every page reads the same word.
- * `status` is the host's latest status line: a run still starting whose page already draws reads Running.
+ * `status` is the host's latest status line: a run still starting whose page already draws reads Running. `run.step` names the preparation step.
  */
 export function appRunStatusLabel(run, status = run?.status) {
+  // A Run waiting on its own preparation names the step in this caption instead of opening a dialog.
+  if (run?.phase === 'starting' && run.step && status?.pageFps == null && !run.paused) return run.step;
   return lifecycleStatusLabel(run?.phase, { startedMs: run?.startedMs, pageFps: status?.pageFps, paused: run?.paused });
 }
 

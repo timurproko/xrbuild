@@ -1,14 +1,11 @@
 import { state, $ } from '../core.js';
-import { componentsPending, servicesWait } from '../loading.js';
-import { action, busyFields, activity, statusBar, report, ensureRunSettings, renderSettingsStatus } from '../api.js';
+import { componentsPending } from '../loading.js';
+import { action, busyFields, activity, report, ensureRunSettings, renderSettingsStatus } from '../api.js';
 import { runPin, packageModel, publicationModel, choicesForSurface, publishTabShown, platformModel, isPackagedHeadset, identityModels, liveRows, runProject, projectSurface, selected, lockSavedSettingsWhileRunning, openReleaseMenu, surfaceKey, reanchorProjectTools, syncPlatformSlotWidths, syncPackageId } from '../detail.js';
 import { settingsManifestFor, runRowToggles, wireNumberSlider, appSettingRun, clearAppSettingError, editRunParameter, currentNumberValue, discardNumberEdit, syncNumberSlider, settingsHost, dropSettings, settingsFocus, showSettings } from '../run-params.js';
 import { platformChoiceOf, switchRunSettings, selectPlatform } from '../../../shared/models/platform-choice.js';
 import { showWorkflowCard, workflowStore, hideWorkflowCard } from '../workflow-card.tsx';
 import { wireVersionField, closeMenu, placeMenu } from '../menus.js';
-import { maintenanceRunning } from '../live-events.js';
-import { closeToast, toast } from '../../../design-system/enhancers/toast.js';
-import { rebuildHost } from '../header.js';
 import { syncRunDock } from '../run-dock.js';
 import { refreshBuilds } from '../debug.js';
 import { stabilizePanelHeight, resumeAnimations, transitionPanelHeight } from '../../../design-system/design-system.js';
@@ -33,12 +30,6 @@ export function workflowLock(p, surface) {
   if (surface !== 'publish' && surface !== 'build') return null;
   return state.run && state.run.phase !== 'idle' ? 'run' : null;
 }
-
-/**
- * Publish or Build is shown, not locked by a run, and its action waits for a pending component rebuild: the Rebuild
- * needed notice offers it. The tab itself stays drawn with its last known values (package-setup.js waitingAction).
- */
-export const waitsForRebuild = (p, surface) => (surface === 'publish' || surface === 'build') && !workflowLock(p, surface) && servicesWait(p) === 'rebuild';
 
 export function buildWorkflowModel(p, rp, surface) {
   const m = p.manifest;
@@ -117,9 +108,6 @@ export function publishWorkflow(p, { remount = false, animateFrom = null } = {})
 export function refreshWorkflow() {
   const p = selected();
   if (!p?.manifest) return;
-  // A job event only closes a notice that no longer applies. It never opens one: the readiness it reads is the cached one,
-  // which still says Rebuild when a job has just made it current, so a notice waits for the refreshed reads (renderDetail).
-  syncRebuildToast(p, false);
   if (!workflowHost?.isConnected || !workflowStore.getSnapshot().model) return;
   publishWorkflow(p);
   lockSavedSettingsWhileRunning(p);
@@ -243,27 +231,6 @@ export function hideWorkflow() {
 }
 
 /**
- * The Rebuild needed notice of a Publish or Build that waits for a rebuild. It comes only once the status bar shows
- * Rebuild, never before it: the page can learn that a rebuild is needed before it tells the bar, so the notice waits for
- * the bar to say it shows Rebuild (status-bar.js). A rebuild or update in progress already answers the notice: it stays
- * hidden until that job ends.
- */
-export function syncRebuildToast(p, lockedByRebuild) {
-  if (lockedByRebuild && maintenanceRunning()) { if (state.rebuildToastShown) closeToast('components-rebuild'); state.rebuildToastShown = false; }
-  else if (lockedByRebuild && !state.rebuildToastShown) {
-    if (!statusBar.shows('rebuild')) return;
-    state.rebuildToastShown = true;
-    toast({ id: 'components-rebuild', tone: 'rebuild', title: 'Rebuild needed', message: 'Publish and Build are available after the rebuild.', actions: [{ label: 'Rebuild', onClick: () => rebuildHost().catch(report) }] });
-  } else if (p?.manifest && servicesWait(p) !== 'rebuild' && state.rebuildToastShown) { state.rebuildToastShown = false; closeToast('components-rebuild'); }
-}
-
-document.addEventListener('ds-status-shown', () => {
-  const p = selected();
-  // An app whose app.json does not read has no tabs: its surface is not asked for.
-  syncRebuildToast(p, !!p?.manifest && waitsForRebuild(p, projectSurface(p)));
-});
-
-/**
  * Draws the selected app's view. A redraw from the state (`force`) makes the forms' controls again; any other redraw
  * updates the card where it stands, so a value being typed, the focused control and the tools button keep their place.
  * `animate` eases the card from the height it has now to its new one. One asked for during a mouse press waits for its
@@ -306,7 +273,6 @@ export function renderDetail(force = false, { animate = false } = {}) {
   const surface = m ? projectSurface(p) : 'display';
   if (m) localStorage.setItem(surfaceKey(), surface);
   workflowGeneralError = null;
-  syncRebuildToast(p, waitsForRebuild(p, surface));
   workflowHost ??= Object.assign(document.createElement('div'), { className: 'workflow-host' });
   if (el.firstElementChild !== workflowHost) el.prepend(workflowHost);
   // A redraw makes the Settings controls again: read the focus before anything changes and give it back after.

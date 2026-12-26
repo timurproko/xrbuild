@@ -252,3 +252,28 @@ export function queuedJobText(job) {
   if (job?.state !== 'queued') return null;
   return job.waitingFor ? `Queued: waiting for “${job.waitingFor}” to finish. It starts by itself.` : 'Queued: it starts by itself.';
 }
+
+/** The short names of the steps a job prepares before its own work, from the `Rebuild: <step>` line that opens each. */
+const PREPARATION_STEPS = [
+  [/^Rebuild: install workspace packages/, 'Installing packages'],
+  [/^Rebuild: prepare application components/, 'Preparing components'],
+  [/^Rebuild: compile the host/, 'Compiling the host'],
+  [/^Rebuild: prepare plugin contributions/, 'Preparing plugins'],
+  [/^Rebuild: apps\b/, 'Building apps'],
+];
+
+/**
+ * The step a Run, Build or Publish is at while it prepares what it needs first, as its own control shows it: the newest
+ * step line of the job's log. Null once the job has none, or when it has not started.
+ */
+export function preparationStepText(job) {
+  if (!job || !['queued', 'running'].includes(job.state)) return null;
+  for (let i = (job.lines?.length ?? 0) - 1; i >= 0; i--) {
+    const line = String(job.lines[i]);
+    const step = PREPARATION_STEPS.find(([pattern]) => pattern.test(line));
+    if (step) return step[1];
+    const app = /^(.+?): rebuilding \(/.exec(line);
+    if (app) return `Building ${app[1]}`;
+  }
+  return job.state === 'queued' ? 'Queued' : null;
+}

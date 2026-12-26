@@ -7,7 +7,7 @@ import { syncRunDock } from './run-dock.js';
 import { activity, api, ask, buildSettings, provisionalViews, report, runSettings } from './api.js';
 import { renderProjects } from './projects-list.js';
 import { renderDetail } from './workflow.js';
-import { renderHost, renderPanelFreshness, renderRun } from './host-run.js';
+import { renderPanelFreshness, renderRun } from './host-run.js';
 import { hydrateRunOverrides, platformFlow, presentProject, publicationJobTarget, representProject, selected, setPublicationJobView } from './detail.js';
 import { STATS_SETTLE_MS, refreshBuilds } from './debug.js';
 import { servicesOf, withKnownServices } from '../../shared/models/known-services.js';
@@ -227,8 +227,6 @@ async function loadProjectsOnce(afterDiscovery) {
   renderProjects();
   renderDetail(previousSelection !== (selected()?.id ?? null));
   renderRun();
-  // Projects carry whether components are pending: the status bar's Rebuild follows them.
-  renderHost();
   syncEmptyProjectUi();
   $('#dashboard').removeAttribute('data-loading');
 }
@@ -313,10 +311,11 @@ export function keepKnownServices(served, { whole = false } = {}) {
 export const componentsPending = p => !!(state.host?.componentsNeedRebuild || p?.componentsNeedRebuild);
 
 /**
- * Why Build and Publish wait: a pending component rebuild, or the panel reloading its plugin services. The card stays
- * drawn with the last known values meanwhile; only the actions that need those services are disabled.
+ * Why Build and Publish wait: the panel is reloading its plugin services. The card stays drawn with the last known values
+ * meanwhile; only the actions that need those services are disabled. A pending component rebuild is no wait: Build and
+ * Publish prepare what they need in their own job.
  */
-export const servicesWait = p => backgroundWorkOnly() ? null : componentsPending(p) ? 'rebuild' : p?.pluginServicesAbsent ? 'refreshing' : null;
+export const servicesWait = p => backgroundWorkOnly() ? null : p?.pluginServicesAbsent ? 'refreshing' : null;
 
 /**
  * Only the panel's own background rebuild is working: its service reload must not disable Build and Publish, because a
@@ -326,6 +325,12 @@ export const backgroundWorkOnly = () => {
   const running = [...state.jobs.values()].filter(job => ['queued', 'running'].includes(job.state));
   return running.length > 0 && running.every(job => job.background);
 };
+
+/**
+ * Build and Publish jobs started while components were out of date. They prepare in their own job and show the step in
+ * their own control; the progress dialog opens for them only when they fail.
+ */
+export const quietJobs = new Set();
 
 export const servicesPending = () => state.projects.some(p => componentsPending(p));
 
@@ -355,7 +360,6 @@ export const loadPlugins = async ({ quiet = false } = {}) => {
     if (state.plugins && !state.plugins.servicesAbsent && !servicesPending()) writeServicesCache({ plugins: state.plugins });
     for (const { id } of allProjects()) representProject(id);
     renderDetail();
-    renderHost();
   } finally {
     if (!quiet) pluginRequests--;
     redrawSettingsCard();

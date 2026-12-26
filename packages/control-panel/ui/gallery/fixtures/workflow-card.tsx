@@ -84,9 +84,8 @@ const models: Record<string, object> = {
   run, 'run-headset': runHeadset, build, 'build-error': build, publish, 'publish-warning': publish,
   'publish-not-configured': notConfigured, 'publish-not-served': notServed, 'publish-marks': notConfigured,
   'locked-run': { ...build, lock: 'run' },
-  // A pending rebuild leaves the tab as it was; only Build waits, saying why on hover.
-  'build-rebuild': { ...build, action: { guard: { attribute: 'data-services-wait', tooltip: 'Build is available after the rebuild.', ariaLabel: 'Build is available after the rebuild.' },
-    button: { id: 'act-package', label: 'Build', disabled: true, tooltip: 'Build is available after the rebuild.', ariaLabel: 'Build is available after the rebuild.' } } },
+  // A Build started over out-of-date components prepares in its own job: no dialog, the step shows after the button.
+  'build-preparing': { ...build, action: { button: { id: 'act-package', label: 'Build', disabled: true, busy: true }, spinner: 'Building Ascendis' } },
   'build-unpublished': { ...build, toggles: [], showBuilds: false,
     build: { ...buildForm, package: { ...buildForm.package, hint: null, details: { errors: [], publicationText: 'Publish this app before building for Headset.' } } },
     action: { guard: { attribute: 'data-package-publication', tooltip: 'Publish this app before building for Headset.', ariaLabel: 'Build unavailable: Publish this app before building for Headset.' },
