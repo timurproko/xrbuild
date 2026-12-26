@@ -199,20 +199,25 @@ test('a background rebuild shows no Rebuilding label and blocks no action, while
       window.fetch=real;
       // A notice already on screen when a background rebuild starts goes away with the job event's redraw.
       const {syncRebuildToast,refreshWorkflow}=await import('/features/apps/workflow/card.js'),{statusBar}=await import('/features/apps/api.js');
-      const sample=state.projects[0];sample.componentsNeedRebuild=true;state.selected=sample.id;jobs(null);
+      const sample=state.projects[0];sample.componentsNeedRebuild=true;state.selected=sample.id;jobs(null);const {surfaceKey}=await import('/features/apps/detail.js');localStorage.setItem(surfaceKey(),'build');
       const shows=statusBar.shows;statusBar.shows=()=>true;
       syncRebuildToast(sample,true);
       const opened=!!document.querySelector('[data-toast-id="components-rebuild"]');
       jobs({id:4,kind:'host-rebuild',state:'running',background:true});refreshWorkflow();
       await new Promise(r=>setTimeout(r,300));
       const stays=!!document.querySelector('[data-toast-id="components-rebuild"]');
+      // The job ends while the host and project reads are still pending: the cached facts still say a rebuild is needed.
+      jobs({id:4,kind:'host-rebuild',state:'done',background:true});refreshWorkflow();
+      await new Promise(r=>setTimeout(r,300));
+      const reopened=!!document.querySelector('[data-toast-id="components-rebuild"]');
       statusBar.shows=shows;
-      return JSON.stringify({background,person,seen,pressed:!!pressed,opened,stays});
+      return JSON.stringify({background,person,seen,pressed:!!pressed,opened,stays,reopened});
     })()`));
     assert.equal(felt.background,false,'no Rebuild needed notice for a background service reload');
     assert.equal(felt.person,true,'a person\'s rebuild still asks for it');
     assert.equal(felt.opened,true,'the notice was on screen before the background job');
-    assert.equal(felt.stays,false,'the background job\'s redraw closes it')
+    assert.equal(felt.stays,false,'the background job\'s redraw closes it');
+    assert.equal(felt.reopened,false,'its successful end does not reopen it from the cached status')
     assert.ok(felt.seen.some((line:string)=>/^POST \S*\/projects\/pressed\/package$/.test(line)),'Build sent the request that makes background work give way within 1.5 s, with the setup check pending: '+JSON.stringify(felt.seen))
   });
 });

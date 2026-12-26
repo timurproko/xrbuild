@@ -117,8 +117,9 @@ export function publishWorkflow(p, { remount = false, animateFrom = null } = {})
 export function refreshWorkflow() {
   const p = selected();
   if (!p?.manifest) return;
-  // A job that starts or ends changes whether the card waits for a rebuild: the notice follows, as nothing else wakes it.
-  syncRebuildToast(p, waitsForRebuild(p, projectSurface(p)));
+  // A job event only closes a notice that no longer applies. It never opens one: the readiness it reads is the cached one,
+  // which still says Rebuild when a job has just made it current, so a notice waits for the refreshed reads (renderDetail).
+  syncRebuildToast(p, false);
   if (!workflowHost?.isConnected || !workflowStore.getSnapshot().model) return;
   publishWorkflow(p);
   lockSavedSettingsWhileRunning(p);
