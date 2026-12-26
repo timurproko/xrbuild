@@ -69,7 +69,7 @@ test('shared maintenance keeps Restart in More and shows only Update inline and 
     await evaluate(`if(document.querySelector('.ds-status-more-menu').hidden)document.querySelector('[data-status-menu="more"]').click();document.querySelector('[data-status-item="restart"]').click()`);
     assert.deepEqual(await evaluate('ran.splice(0)'), ['restart'], 'Restart does not invoke Update');
     await evaluate(`document.querySelector('[data-status-menu="more"]').click()`);
-    assert.deepEqual(await evaluate(`[...document.querySelectorAll('.ds-status-more-menu [role=menuitem]:not([hidden])')].map(i=>i.textContent)`), ['Restart', 'Rebuild all'], 'manual Restart is only in More');
+    assert.deepEqual(await evaluate(`[...document.querySelectorAll('.ds-status-more-menu [role=menuitem]:not([hidden])')].map(i=>i.textContent)`), ['Rebuild all', 'Restart'], 'manual Restart is last in More');
     await evaluate(`document.body.click()`);
     // A failed Update does not change the order or add another chip. Clearing each need exposes the next one.
     await evaluate(`document.xrbConsole.jobs.set(9998,{id:9998,kind:'update',state:'failed',title:'Update'});document.xrbConsole.jobsChanged()`);

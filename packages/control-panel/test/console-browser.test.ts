@@ -411,7 +411,7 @@ test('the Logs dot clears when a new run empties the log list while Logs is not 
   });
 });
 
-// More groups the visibility checkboxes under Panels, separated from Rebuild all and from Restart (when present).
+// More groups the visibility checkboxes under Panels, separated from the maintenance actions.
 // Every tab starts shown and the choice is kept across reloads.
 test('More\'s checkboxes show or hide each console tab in the status bar, kept across reloads and pages', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
   const panel = await fixture(t);
@@ -430,7 +430,11 @@ test('More\'s checkboxes show or hide each console tab in the status bar, kept a
     await openMore();
     assert.deepEqual(await evaluate(menu), ['Panels', 'Jobs:true', 'Logs:true', 'Debug:true', 'Recordings:true', '---', 'Rebuild all']);
     await evaluate(`document.xrbStatusBar.set('restart',{needed:true})`);
-    assert.deepEqual(await evaluate(menu), ['Restart', '---', 'Panels', 'Jobs:true', 'Logs:true', 'Debug:true', 'Recordings:true', '---', 'Rebuild all']);
+    assert.deepEqual(await evaluate(menu), ['Panels', 'Jobs:true', 'Logs:true', 'Debug:true', 'Recordings:true', '---', 'Rebuild all', 'Restart']);
+    const focusByKey = (key: string) => evaluate(`(() => { document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: ${JSON.stringify(key)}, bubbles: true })); return document.activeElement.textContent.trim(); })()`);
+    assert.equal(await focusByKey('End'), 'Restart');
+    assert.equal(await focusByKey('ArrowUp'), 'Rebuild all');
+    assert.equal(await focusByKey('Home'), 'Jobs');
     await evaluate(`document.xrbStatusBar.set('restart',{needed:false})`);
     await tick('debug');
     assert.equal(await evaluate(bar), 'jobs,log,recordings', 'an unticked tab leaves the bar');
@@ -467,6 +471,21 @@ test('More\'s checkboxes show or hide each console tab in the status bar, kept a
     assert.equal(await evaluate(bar), 'log,jobs');
     await tick('debug');
     assert.equal(await evaluate(bar), 'log,debug,jobs', 'Debug returns between Logs and Jobs');
+    const groups = await evaluate(`(async () => {
+      const { drawStatusBar } = await import('/features/console/status-bar.tsx');
+      const menu = document.createElement('div'), view = drawStatusBar(document.createElement('footer'), menu, {});
+      const shape = () => [...menu.children].filter(e => !e.hidden).map(e => e.matches('hr') ? '---' : e.textContent.trim());
+      const model = { moreExpanded: true, items: [], moreItems: [], reloading: { hidden: true }, working: { hidden: true } };
+      try {
+        view.publishTabs([{ id: 'jobs', label: 'Jobs', shown: true }]);
+        view.publish(model); const panelsOnly = shape();
+        const restart = { id: 'restart', label: 'Restart', inMenu: true };
+        view.publish({ ...model, items: [restart] }); const noMoreItems = shape();
+        view.publishTabs([]); const noTabs = shape();
+        view.publish(model); return [panelsOnly, noMoreItems, noTabs, shape()];
+      } finally { view.dispose(); }
+    })()`);
+    assert.deepEqual(groups, [['PanelsJobs'], ['PanelsJobs', '---', 'Restart'], ['Restart'], []], 'no leading, doubled or trailing separator when groups are empty');
   });
 });
 

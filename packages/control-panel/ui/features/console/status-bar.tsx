@@ -89,13 +89,9 @@ function MoreMenu({ stores, handlers }: { stores: Stores; handlers: StatusBarHan
   const { model } = useStore(stores.bar);
   const tabs = useStore(stores.tabs).model;
   if (!model) return null;
+  const maintenance = model.items.filter(item => item.inMenu);
   return <>
-    {model.items.filter(item => item.inMenu).map(item => (
-      <MenuItem key={item.id} data-status-item={item.id} data-needed={String(item.needed)} aria-disabled={item.disabled} aria-label={item.ariaLabel} data-tooltip={item.tooltip} hidden={item.hidden}
-        onClick={() => handlers.item(item.id)}>{item.label}</MenuItem>
-    ))}
     {tabs?.length ? <>
-      {model.items.some(item => item.inMenu && !item.hidden) ? <hr /> : null}
       <div role="group" aria-labelledby="status-panels-label">
         <span className="label" id="status-panels-label">Panels</span>
         {inSavedOrder(tabs).map(tab => (
@@ -106,9 +102,13 @@ function MoreMenu({ stores, handlers }: { stores: Stores; handlers: StatusBarHan
         ))}
       </div>
     </> : null}
-    {tabs?.length && model.moreItems.length ? <hr /> : null}
+    {tabs?.length && (model.moreItems.length || maintenance.some(item => !item.hidden)) ? <hr /> : null}
     {model.moreItems.map(entry => (
       <MenuItem key={entry.id} data-status-more={entry.id} aria-disabled={entry.disabled} data-tooltip={entry.tooltip} onClick={() => handlers.moreItem(entry.id)}>{entry.label}</MenuItem>
+    ))}
+    {maintenance.map(item => (
+      <MenuItem key={item.id} data-status-item={item.id} data-needed={String(item.needed)} aria-disabled={item.disabled} aria-label={item.ariaLabel} data-tooltip={item.tooltip} hidden={item.hidden}
+        onClick={() => handlers.item(item.id)}>{item.label}</MenuItem>
     ))}
   </>;
 }

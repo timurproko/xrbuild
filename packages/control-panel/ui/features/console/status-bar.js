@@ -9,6 +9,7 @@
 import { mountConsole, whenPageReady } from './console.js';
 import { mountPanelExtensions } from './panel-extensions.js';
 import { openFloating } from '../../design-system/design-system.js';
+import { menuKeyboard } from '../../design-system/enhancers/menu-keyboard.js';
 import { requireConsoleViews } from './console-views.js';
 import { hideSessionClosed, showSessionClosed } from './session-closed.js';
 import { observeUpdateActivation } from './update-activation.js';
@@ -126,7 +127,7 @@ export function mountStatusBar(doc = document, { actions = {}, origin = null, co
   const outside = event => { const more = moreButton(); if (!more?.contains(event.target) && !moreMenu.contains(event.target)) closeMore(); };
   doc.addEventListener('click', outside);
   doc.defaultView?.addEventListener('resize', closeMore);
-  moreMenu.addEventListener('keydown', event => { if (event.key === 'Escape') { event.preventDefault(); closeMore(); moreButton()?.focus(); } });
+  moreMenu.addEventListener('keydown', event => menuKeyboard(event, moreMenu, () => { closeMore(); moreButton()?.focus(); }));
   for (const item of [...STATUS_ITEMS, BUILD_FAILED_ITEM]) items.set(item.id, { item, inMenu: item.id === 'restart', needed: false, reason: '', blocked: '', forced: null, view: null });
   const moreEntries = new Map(MORE_ITEMS.map(entry => [entry.id, { entry, disabled: false, tooltip: entry.hint }]));
   const reloading = { hidden: true, tooltip: undefined };
