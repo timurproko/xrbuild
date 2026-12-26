@@ -236,13 +236,23 @@ test('Only Key storage appears until a normal-size store dropdown is used', opti
     assert.doesNotMatch(await evaluate(`document.querySelector('[data-agents-section]').textContent`), /Encrypted in your|Choose where to store provider keys/);
     const controls = `document.querySelector('.agents-storage-status')`;
     assert.equal(await evaluate(`${controls}.textContent.trim()`), 'Sign in', 'no signed-out pill or duplicate name');
+    const picker = `document.querySelector('${storage}')`;
+    assert.equal(await evaluate(`!!${picker}.querySelector('.ds-status-dot')`), false);
+    const width = await evaluate(`${picker}.offsetWidth`);
     const rowGeometry = `(() => { const s = document.querySelector('${storage}').getBoundingClientRect(); const a = ${controls}.getBoundingClientRect();return [Math.round(a.x - s.right), a.y < s.bottom && a.bottom > s.top]; })()`;
     assert.deepEqual(await evaluate(rowGeometry), [8, true], 'actions sit directly after the picker');
-    await evaluate(`${controls}.querySelector('button').click()`);
+    const account = 'Long test account name '.repeat(5).trim(), store = `Cloudflare (${account})`;
+    await evaluate(`window.__signedInAccount = ${JSON.stringify(account)}; ${controls}.querySelector('button').click()`);
     for (let turn = 0; turn < 100 && !await evaluate(`!!document.querySelector('[data-storage-state="ready"]')`); turn++) await sleep(20);
-    assert.equal(await evaluate(`${controls}.textContent.trim()`), 'Signed inSign out');
+    assert.equal(await evaluate(`${controls}.textContent.trim()`), 'Sign out');
     assert.deepEqual(await evaluate(rowGeometry), [8, true]);
-    assert.equal(await evaluate(`document.querySelector('[data-storage-state]').nextElementSibling.textContent`), 'owner@example.test');
+    assert.deepEqual(await evaluate(`[${picker}.textContent.trim(), !!${picker}.querySelector('.ds-status-dot.ok'), ${picker}.offsetWidth,
+      ${picker}.getAttribute('aria-description'), ${picker}.closest('.dropdown').dataset.dsTooltipTitle, ${picker}.scrollWidth > ${picker}.clientWidth,
+      getComputedStyle(${picker}).textOverflow, !!document.querySelector('[data-storage-state]').nextElementSibling]`), [store, true, width, store + ', Signed in', store, true, 'ellipsis', false]);
+    await open();
+    assert.deepEqual(await evaluate(`[...document.querySelectorAll('[role=option]')].map(o => [o.textContent.trim(), !!o.querySelector('.ds-status-dot.ok'), o.getAttribute('aria-label')])`),
+      [['Add storage', false, null], ['This PC', false, null], [store, true, store + ', Signed in']]);
+    await open();
     await send('Emulation.setDeviceMetricsOverride', { width: 360, height: 900, deviceScaleFactor: 1, mobile: false });
     await sleep(100);
     assert.equal(await evaluate(`(() => {const a = ${controls}.getBoundingClientRect(); const s = document.querySelector('.agents-storage-selection').getBoundingClientRect(); return a.left >= s.left && a.right <= s.right;})()`), true, 'compound actions fit the narrow row');

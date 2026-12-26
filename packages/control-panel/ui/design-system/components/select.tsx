@@ -16,6 +16,8 @@ export interface SelectModel {
   placeholder?: string;
   disabledOptions?: string[];
   marks?: Record<string, string>;
+  /** Optional spoken names for the status marks, keyed by option value. */
+  markLabels?: Record<string, string>;
   details?: Record<string, string>;
   disabled?: boolean;
   title?: string;
@@ -76,7 +78,7 @@ export function Select(model: SelectModel) {
     <div ref={owner} className={join('dropdown', variant && 'ds-select', model.fitOptions && 'ds-select-fit-options', model.pill ? 'ds-select-pill' : model.compact && 'ds-select-compact', model.alignEnd && 'ds-select-align-end')} aria-busy={model.busy ? true : undefined} {...model.owner}
       data-options={options.join('|')} data-disabled={model.disabledOptions?.length ? model.disabledOptions.join('|') : undefined}
       data-default={model.defaultLabel ?? ''} data-placeholder={model.placeholder || undefined} data-labels={JSON.stringify(labels)}
-      data-marks={model.marks ? JSON.stringify(model.marks) : undefined} data-details={model.details ? JSON.stringify(model.details) : undefined}
+      data-marks={model.marks ? JSON.stringify(model.marks) : undefined} data-mark-labels={model.markLabels ? JSON.stringify(model.markLabels) : undefined} data-details={model.details ? JSON.stringify(model.details) : undefined}
       data-summary={model.summary} data-groups={model.groups ? JSON.stringify(model.groups) : undefined} data-checked={model.checked ? model.checked.join('|') : undefined} data-raw={model.raw ? '1' : undefined} data-multi={multiple ? '1' : undefined} data-live={multiple ? '1' : undefined} {...tip(model.title)}>
       <input ref={input} type="hidden" name={name} defaultValue={value} aria-invalid={invalid} {...(model.attributes as object)} />
       {busyLabel

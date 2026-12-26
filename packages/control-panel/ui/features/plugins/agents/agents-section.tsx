@@ -229,19 +229,23 @@ function StorageFields({ state, busy, run, choose }: { state: AgentsState | null
   const accountStore = !!option && !!storage && (!!storage.signInLabel || !!storage.account || option.id === 'cloudflare');
   const signingIn = !!option && storage?.state === 'signing-in', signedIn = storage?.state === 'ready';
   const unavailable = storage?.state === 'unavailable';
+  const cloudSignedIn = option?.id === 'cloudflare' && signedIn;
+  const account = cloudSignedIn ? storage?.account : undefined;
+  const storeLabel = account && option ? `${option.label} (${account})` : option?.label;
   return <>
     <div className="ds-button-row agents-storage-selection" data-agents-storage={option?.id} data-storage-state={option ? storage?.state : undefined}>
       <Select key={storage?.selected ?? ''} name="agents-storage" value={storage?.selected || ADD_STORAGE} options={[ADD_STORAGE, ...(storage?.options.map(item => item.id) ?? [])]} raw momentary
-        labels={{ [ADD_STORAGE]: 'Add storage', ...Object.fromEntries((storage?.options ?? []).map(item => [item.id, item.label])) }} disabledOptions={storage?.selected ? [ADD_STORAGE] : undefined}
-        buttonAttributes={{ 'aria-label': 'Add storage' }} busyLabel={!storage && busy === 'refresh' ? 'Refreshing' : null} disabled={!storage || signingIn || !!busy}
+        labels={{ [ADD_STORAGE]: 'Add storage', ...Object.fromEntries((storage?.options ?? []).map(item => [item.id, item.id === option?.id ? storeLabel ?? item.label : item.label])) }}
+        marks={cloudSignedIn ? { cloudflare: 'ok' } : undefined} markLabels={cloudSignedIn ? { cloudflare: 'Signed in' } : undefined}
+        disabledOptions={storage?.selected ? [ADD_STORAGE] : undefined} title={account ? storeLabel : undefined}
+        buttonAttributes={{ 'aria-label': 'Add storage', 'aria-description': cloudSignedIn ? `${storeLabel}, Signed in` : undefined }} busyLabel={!storage && busy === 'refresh' ? 'Refreshing' : null} disabled={!storage || signingIn || !!busy}
         onChange={id => { if (id !== ADD_STORAGE && storage?.options.some(option => option.id === id) && id !== storage.selected) choose(id); }} />
       {accountStore ? <div className="ds-button-row agents-storage-status">
-        {signedIn ? <Badge tone="ok" role="status">Signed in</Badge> : unavailable ? <Badge tone="neutral" role="status">Unavailable</Badge> : null}
+        {unavailable ? <Badge tone="neutral" role="status">Unavailable</Badge> : null}
         {signedIn || signingIn ? <Button size="sm" disabled={!!busy} onClick={() => void run('storage/sign-out', {}, 'storage/sign-out')}>{signedIn ? 'Sign out' : 'Cancel'}</Button>
           : <Button size="sm" disabled={!!busy || unavailable} onClick={() => void run('storage/sign-in', {}, 'storage/sign-in')}>Sign in</Button>}
       </div> : null}
     </div>
-    {option && storage?.account ? <Text as="p" variant="help">{storage.account}</Text> : null}
     {signingIn ? <Text as="p" variant="help">Finish in your browser.{storage?.signInUrl ? <> <a href={storage.signInUrl} target="_blank" rel="noopener noreferrer">Open the sign-in page again</a></> : null}</Text> : null}
     {option && storage?.problem ? <Help as="p" error role="alert">{storage.problem}</Help> : null}
     {option && storage?.fields?.length ? <Fields fields={storage.fields} values={storage.values ?? {}} disabled={!!busy} onCommit={values => void run('storage/update', { values }, 'storage/update')} /> : null}

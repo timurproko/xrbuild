@@ -37,7 +37,7 @@ export const STUB = `(() => {
         if (window.__holdStore) await window.__holdStore;
         Object.assign(model.storage, { selected: body.id, state: body.id === 'this-pc' ? 'ready' : 'signed-out', account: undefined, signInLabel: body.id === 'cloudflare' ? 'Sign in to Cloudflare' : undefined });
       }
-      if (action === 'storage/sign-in') { model.storage = { ...model.storage, state: 'ready', account: 'owner@example.test', signInLabel: undefined }; }
+      if (action === 'storage/sign-in') { model.storage = { ...model.storage, state: 'ready', account: window.__signedInAccount ?? 'owner@example.test', signInLabel: undefined }; }
       if (action === 'storage/sign-out') { model.storage = { ...model.storage, state: 'signed-out', account: undefined, signInUrl: undefined, signInLabel: 'Sign in to Cloudflare' }; }
       if (action === 'provider/add') model.providers.push({ id: body.id, label: catalog.find(c => c.id === body.id).label, enabled: true, keys: [], tokensMonth: 0, models: [], imageModels: [], defaultModel: '', imageModel: '', canImage: catalog.find(c => c.id === body.id).canImage, ready: false });
       if (action === 'provider/remove') model.providers = model.providers.filter(p => p.id !== body.id);

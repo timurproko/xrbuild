@@ -1,4 +1,4 @@
 /* Match one column of the adjoining settings fields, with a readable width when the row wraps. */
-.agents-storage-selection > .dropdown { flex: 0 0 calc((100% - var(--ds-space-stack)) / 2); min-width: min(100%, 10rem); }
+.agents-storage-selection > .dropdown { flex: 0 0 calc((100% - var(--ds-space-stack)) / 2); min-width: min(100%, 10rem); contain: inline-size; }
 /* Add key keeps one place in a provider's fields, its own line above the models, whether the provider has keys or not. */
 .agents-add-key { grid-column: 1 / -1; }
