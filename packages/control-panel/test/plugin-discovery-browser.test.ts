@@ -82,12 +82,32 @@ test('Plugins shows discovery errors but no progress notice while the scan runs'
   await fs.mkdir(dir, { recursive: true });
   await fs.writeFile(path.join(dir, 'xrb-plugin.json'), JSON.stringify({ type: 'plugin', title: 'Sample plugin', version: '0.1.0' }));
   const finish = Promise.withResolvers<void>();
-  app.panel.discoverPluginServices = async () => { await finish.promise; throw new Error('Temporary metadata read error'); };
+  const inventory = `document.querySelector('#plugin-nav')?.innerText.includes('Sample plugin')`;
   try {
     await withBrowser(async ({ navigate, evaluate, send }) => {
       await send('Page.addScriptToEvaluateOnNewDocument', { source: watchNotices });
-      await navigate(app.url + 'plugins/', `${polled} && document.querySelector('#plugin-nav').innerText.includes('Sample plugin')`);
-      assert.equal(await evaluate(noProgress), true);
+      await navigate(app.url + 'plugins/', inventory);
+      // Start the held scan on a view refresh. Starting it during shell startup can leave the probe queued behind
+      // unrelated reads waiting for that very scan, which does not exercise the Plugins notification rule.
+      await until(evaluate, `document.body.dataset.panelLoaded !== undefined`);
+      const maxAge = app.panel.discoveryMaxAgeMs;
+      app.panel.discoveryMaxAgeMs = 0;
+      app.panel.discoverPluginServices = async () => { await finish.promise; throw new Error('Temporary metadata read error'); };
+      await evaluate(`(async () => {
+        const realFetch = window.fetch;
+        window.fetch = async (input, init) => {
+          const response = await realFetch(input, init);
+          if (new URL(input, location.href).pathname === '/api/plugins/discovery' && response.ok) {
+            window.__sawHeldScan ||= (await response.clone().json()).checking === true;
+          }
+          return response;
+        };
+        const { loadManagedPlugins } = await import('/features/plugins/plugin-manager.js');
+        await loadManagedPlugins();
+      })()`);
+      app.panel.discoveryMaxAgeMs = maxAge;
+      await until(evaluate, 'window.__sawHeldScan');
+      assert.equal(await evaluate(`${inventory} && ${noProgress}`), true, 'the real inventory stays visible without a progress notice');
       finish.resolve();
       await until(evaluate, `document.querySelector('[data-toast-id="plugin-services"]')?.textContent.includes('Plugin discovery unavailable: Temporary metadata read error')`);
       assert.equal(await evaluate(noProgress), true);

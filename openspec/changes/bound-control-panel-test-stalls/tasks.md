@@ -12,8 +12,8 @@
 
 ## 3. Remove the Plugins discovery readiness race
 
-- [ ] Arrange startup and the held discovery scan so unrelated startup requests cannot consume the test's readiness window.
-- [ ] Exercise the real Plugins view with discovery held, then release it with an error and verify the existing notification.
+- [x] Arrange startup and the held discovery scan so unrelated startup requests cannot consume the test's readiness window.
+- [x] Exercise the real Plugins view with discovery held, then release it with an error and verify the existing notification.
 
 ## 4. Stabilize the embedded recorder library browser test
 
