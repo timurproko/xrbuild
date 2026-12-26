@@ -18,7 +18,7 @@ export default definePage({
     { label: 'Disabled', node: <Field label="Disabled"><Select {...pick('sample-alone', 'one', ['one', 'two'], { disabled: true })} /></Field> },
   ],
   usage: {
-    import: "import { SelectField } from '/design-system/components/index.ts';",
+    import: "import { Select, SelectField } from '/design-system/components/index.ts';",
     code: `<SelectField label="Quality" name="quality" value="high" options={['low', 'high']} labels={{ low: 'Low', high: 'High' }} />`,
     live: <SelectField label="Quality" {...pick('usage-quality', 'high', ['low', 'high'])} />,
   },

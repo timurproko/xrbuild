@@ -1,3 +1,4 @@
+import { Text } from '/design-system/components/index.ts';
 import { definePage } from '../library.ts';
 
 const frame = (state: string, height = 300) => ({ src: `/gallery/fixtures/workflow-card.html?state=${state}`, height });
@@ -6,7 +7,8 @@ export default definePage({
   description: 'The app card with its Run, Build and Publish tabs, platform choice and action button.',
   usedIn: 'Apps',
   variants: [
-    { label: 'Run', wide: true, frame: frame('run') },
+    { label: 'Run', wide: true, frame: frame('run', 172) },
+    { label: 'Headset Run', wide: true, frame: frame('run-headset', 172) },
     { label: 'Build', wide: true, frame: frame('build', 420) },
     { label: 'Build error', wide: true, frame: frame('build-error', 420) },
     { label: 'Publish', wide: true, frame: frame('publish', 380) },
@@ -18,6 +20,6 @@ export default definePage({
   usage: {
     import: "import { showWorkflowCard } from '/features/apps/workflow-card.tsx';",
     code: 'showWorkflowCard(host, model); // model: surface, tabs, platform, toggles, build, action, lock',
-    live: <p className="ds-help">The tiles above are drawn by this call with sample data.</p>,
+    live: <Text variant="help" as="p">The tiles above are drawn by this call with sample data.</Text>,
   },
 });

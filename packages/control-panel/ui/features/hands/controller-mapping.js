@@ -101,3 +101,14 @@ export async function mountControllerSettings(section, p, { api, edit, saved = (
   wire();
   mounted = { redraw: draw, dispose };
 }
+
+/**
+ * Fills a Controllers tab island (fillControllerSettings) and wires it (mountControllerSettings); the returned function
+ * unwires it. The app's Settings card and the Design library's Controller map page both draw the island through this one
+ * call, so the page shows what the app draws.
+ */
+export function mountControllerIsland(island, p, { hands, api, edit, saved = () => null, report = () => {}, running = false, heading = true }) {
+  fillControllerSettings(island, p, { running, hands, saved, heading });
+  void mountControllerSettings(island.querySelector('[data-controller-settings]'), p, { api, report, running, saved, edit, heading });
+  return () => { void mountControllerSettings(null, null, { api, report }); };
+}

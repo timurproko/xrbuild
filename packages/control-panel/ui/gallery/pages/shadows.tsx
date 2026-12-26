@@ -1,20 +1,13 @@
 import { definePage } from '../library.ts';
-
-const box = (name: string) => <div className="design-swatch-box" style={{ boxShadow: `var(--ds-shadow-${name})` }}><code>--ds-shadow-{name}</code></div>;
+import { TokenTable, tokenPage } from '../token-table.tsx';
 
 export default definePage({
   description: 'Depth for menus, dialogs and drawers, and the inset and pressed looks of controls.',
   usedIn: 'Menus, dialogs, drawers',
-  variants: [
-    { label: 'Popover', node: box('popover') },
-    { label: 'Overlay', node: box('overlay') },
-    { label: 'Drawer', node: box('drawer') },
-    { label: 'Inset', node: box('inset') },
-    { label: 'Pressed', node: box('pressed') },
-  ],
+  variants: [{ label: 'Shadows', wide: true, node: <TokenTable match={name => tokenPage(name) === 'shadows'} /> }],
   usage: {
     import: "@import '/design-system/design-system.css';",
     code: '.menu { box-shadow: var(--ds-shadow-popover); }',
-    live: box('popover'),
+    live: <TokenTable match={name => name === '--ds-shadow-popover'} />,
   },
 });

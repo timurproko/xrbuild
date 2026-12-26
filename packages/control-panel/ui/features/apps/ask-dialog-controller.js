@@ -50,3 +50,59 @@ export function runAsk($, { dlg, closeButton, inputElement, okBtn, showInputErro
     onFocus();
   });
 }
+
+/**
+ * The panel's own dialog (instead of the browser's alert/confirm/prompt). Resolves to true (or
+ * the entered text with `input`) on OK, and null on Cancel / Escape. `$` finds the dialog's parts (#ask, #ask-title…)
+ * in the page that drew them with mountAskDialog.
+ */
+export function askIn($, { title, message = '', address = '', input = null, link = null, ok = 'OK', busyLabel = '', cancel = 'Cancel', danger = false, validate = null, closeOnly = false, focus = null }) {
+  const dlg = $('#ask');
+  const closeButton = $('#ask-close');
+  const actions = $('#ask-actions');
+  $('#ask-title').textContent = title;
+  closeButton.hidden = !closeOnly;
+  actions.hidden = closeOnly;
+  const messageElement = $('#ask-message');
+  messageElement.textContent = message;
+  // An address goes on its own line at the end of the message, never broken in the middle and with no full stop after
+  // it: it is a URL, and copying it must not take punctuation along.
+  if (address) { const line = document.createElement('span'); line.className = 'ask-address'; line.textContent = address; messageElement.append('\n', line); }
+  messageElement.hidden = !message;
+  const termsLink = $('#ask-link');
+  termsLink.hidden = !link;
+  if (link) { termsLink.href = link; termsLink.textContent = 'Read the terms'; }
+  const field = $('#ask-field');
+  field.hidden = !input;
+  const inputElement = $('#ask-input');
+  const inputHint = $('#ask-input-hint');
+  const inputError = $('#ask-input-error');
+  inputHint.textContent = input?.hint ?? '';
+  inputHint.hidden = !input?.hint || !!input?.error;
+  const showInputError = (error) => {
+    inputError.textContent = error ?? '';
+    inputError.hidden = !error;
+    inputHint.hidden = !input?.hint || !!error;
+    if (error) inputElement.setAttribute('aria-invalid', 'true');
+    else inputElement.removeAttribute('aria-invalid');
+  };
+  showInputError(input?.error);
+  inputElement.oninput = input ? () => showInputError('') : null;
+  if (input) {
+    $('#ask-input-label').textContent = input.label;
+    inputElement.value = input.value ?? '';
+  }
+  const okBtn = $('#ask-ok');
+  okBtn.textContent = ok;
+  okBtn.className = `action-button ${danger ? 'danger-solid' : 'primary'}`;
+  // A destructive OK is never the form's default: Enter cannot submit it, only a click or Space/Enter on it.
+  okBtn.type = danger ? 'button' : 'submit';
+  $('#ask-cancel').textContent = cancel ?? '';
+  $('#ask-cancel').hidden = !cancel;
+  return runAsk($, { dlg, closeButton, inputElement, okBtn, showInputError, input, validate,
+    onBusy: () => { if (busyLabel) { okBtn.textContent = busyLabel; okBtn.setAttribute('aria-busy', 'true'); } },
+    onIdle: () => { okBtn.textContent = ok; okBtn.removeAttribute('aria-busy'); },
+    onCancel: (event, busy) => { if (busy || (!cancel && !closeOnly)) event.preventDefault(); },
+    onFocus: () => (input ? inputElement : closeOnly ? closeButton : focus === 'cancel' && cancel ? $('#ask-cancel') : okBtn).focus(),
+  });
+}

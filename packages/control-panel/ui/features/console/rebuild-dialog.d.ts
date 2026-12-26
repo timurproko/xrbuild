@@ -1,6 +1,7 @@
 export interface RebuildJob {
   id?:number;
   kind?:string;
+  title?:string;
   step?:string|null;
   result?:{state?:string;summary?:string;restartRequired?:boolean;restart?:boolean;title?:string;repositoryLines?:string[];nextAction?:string;repositories?:Array<{role:string;roles?:string[];state:string;held?:string[];merged?:{branch:string;commit:string};defaultBranch?:string|null;from?:string|null;to?:string|null;error?:string|null}>}|null;
   state:'queued'|'running'|'done'|'failed'|'cancelled';

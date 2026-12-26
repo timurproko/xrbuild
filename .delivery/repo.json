@@ -1,5 +1,6 @@
 {
   "version": 1,
   "live": { "agentCommits": true },
-  "smallChanges": "batch"
+  "smallChanges": "batch",
+  "skills": ["build-ui"]
 }

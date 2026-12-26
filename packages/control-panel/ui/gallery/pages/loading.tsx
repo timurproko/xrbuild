@@ -1,26 +1,29 @@
-// Both are drawn by scripts today: page-loading.js draws the card and the status bar's Reloading label. Each tile draws the
-// markup the script draws.
+// page-loading.js draws the card a page shows while it loads; the tile asks it for that card and shows it in place.
+import { useEffect, useRef } from 'react';
+import { loadingCard } from '/features/shell/page-loading.js';
 import { definePage } from '../library.ts';
 
-const card = <div className="ds-loading-card" role="status" aria-label="Loading" style={{ position: 'static', transform: 'none', width: '100%' }}>
-  <div className="ds-progress-status"><span className="ds-progress-spinner" aria-hidden="true" /><div><h3>Loading</h3><p className="muted">The page will show when it is ready.</p></div></div>
-</div>;
-
-const reloading = <footer className="ds-status-bar" style={{ position: 'static', width: '100%' }}>
-  <span className="ds-status-spacer" aria-hidden="true" />
-  <span className="ds-status-item ds-status-reloading" role="status"><span className="ds-status-reloading-spinner" aria-hidden="true" /><span>Reloading</span></span>
-</footer>;
+function Card() {
+  const host = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const card = loadingCard(document);
+    card.removeAttribute('id'); card.hidden = false;
+    Object.assign(card.style, { position: 'static', transform: 'none', width: '100%' });
+    host.current!.append(card);
+    return () => card.remove();
+  }, []);
+  return <div ref={host} style={{ width: '100%' }} />;
+}
 
 export default definePage({
-  description: 'What a page shows while it loads, or while the panel restarts.',
+  description: 'The card a page shows while it loads.',
   usedIn: 'Every page switch',
   variants: [
-    { label: 'Page', plain: true, node: card },
-    { label: 'Reloading', plain: true, node: reloading },
+    { label: 'Page', plain: true, node: <Card /> },
   ],
   usage: {
     import: "import { pageLoading } from '/features/shell/page-loading.js';",
     code: 'await pageLoading.track(async () => { /* draw the page */ });',
-    live: card,
+    live: <Card />,
   },
 });

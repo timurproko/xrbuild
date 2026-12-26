@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { IconButton, Tabs, type TabModel } from '/design-system/components/index.ts';
+import { IconButton, Spacer, Tabs, type TabModel } from '/design-system/components/index.ts';
 import { definePage } from '../library.ts';
 
 const base: TabModel[] = [
@@ -39,7 +39,7 @@ function Overflow() {
 function Actions() {
   const [selected, setSelected] = useState('one');
   return <Tabs label="Tabs with actions" stripId="design-tabs-actions" tabs={base.slice(0, 2)} selected={selected} onSelect={setSelected}>
-    <span className="spacer" /><IconButton icon="settings" label="Tab actions" tooltip="Tab actions" />
+    <Spacer /><IconButton icon="settings" label="Tab actions" tooltip="Tab actions" />
   </Tabs>;
 }
 function Attention() {
