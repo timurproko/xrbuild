@@ -468,6 +468,38 @@ test('a command picker marks already-added options blue but unavailable and disa
   });
 });
 
+test('single-choice checks sit below their chevrons, including compact, grouped, wider and scrolling lists', {skip:!process.env.XRB_TEST_BROWSER,timeout:60000},async t=>{
+  const f=await fixture(t,true);
+  await withBrowser(async({navigate,evaluate})=>{
+    await openFixture('workflow-card','state=run',navigate,f.url);
+    for (const mode of ['normal','compact','pill','wider','scrollbar','grouped']) {
+      const shape = await evaluate(`(() => {
+        const mode = ${JSON.stringify(mode)}, previous=document.querySelector('#align-test'); previous?.remove();
+        const owner=document.createElement('div'); owner.className='dropdown'; owner.id='align-test'; owner.style.width='235px';
+        if(mode==='compact'||mode==='pill')owner.classList.add('ds-select','ds-select-'+mode);
+        const values=mode==='scrollbar'?Array.from({length:35},(_,i)=>'o'+i):['o0','o1'];
+        owner.dataset.options=values.join('|');owner.dataset.labels=JSON.stringify({o0:'Chosen',o1:mode==='wider'?'An intentionally much longer unselected caption to widen the menu':'Other'});
+        if(mode==='grouped')owner.dataset.groups=JSON.stringify({o0:'First group',o1:'Second group'});
+        owner.innerHTML='<input type="hidden" value="o0"><button type="button" class="dropdown-btn">Choose</button>'; document.body.prepend(owner);
+        const button=owner.lastElementChild; button.click();
+        const list=document.querySelector('.dropdown-list'), option=list.querySelector('[aria-selected=true]');
+        const n=(style,key)=>parseFloat(style[key])||0, rect=e=>e.getBoundingClientRect();
+        const r=getComputedStyle(option),a=getComputedStyle(button,'::after'),c=getComputedStyle(option,'::after'),b=getComputedStyle(button);
+        const chevron=rect(button).right-n(b,'borderRightWidth')-n(a,'right')-(n(a,'width')+n(a,'borderRightWidth'))/2;
+        const check=rect(option).right-n(r,'borderRightWidth')-n(c,'right');
+        const result={delta:check-(mode==='wider'?rect(list).right-rect(button).right+chevron:chevron), wider:rect(list).width>rect(button).width+1,
+          scroll:list.scrollHeight>list.clientHeight, group:!!list.querySelector('.ds-option-group'), textInset:rect(option.querySelector('.ds-option-label')).left-rect(option).left};
+        document.body.click();return result;
+      })()`);
+      assert.ok(Math.abs(shape.delta) < .1, `${mode}: ${JSON.stringify(shape)}`);
+      assert.equal(shape.wider, mode==='wider', mode);
+      assert.equal(shape.scroll, mode==='scrollbar', mode);
+      assert.equal(shape.group, mode==='grouped', mode);
+      assert.equal(shape.textInset, 12, mode);
+    }
+  });
+});
+
 test('Field titles stay aligned with their controls with a hint or an error, and Select, Number and Tabs respond', {skip:!process.env.XRB_TEST_BROWSER,timeout:BROWSER_STARTUP_MS + 60000},async t=>{
   const f=await fixture(t,true);
   await withBrowser(async({navigate,evaluate})=>{

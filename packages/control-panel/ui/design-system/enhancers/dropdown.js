@@ -29,7 +29,19 @@ function drawPillState(owner,button,a,options){
 
 export function display(owner,a){const button=owner.querySelector('.dropdown-btn'),source=owner.querySelector('select,input'),options=a.options();let label,mark=null,detail=null;if(a.multiple){const selected=new Set(JSON.parse(a.value()||'[]'));const chosen=options.filter(o=>selected.has(o.value));const off=chosen.filter(o=>/\(unavailable\)$/.test(o.label||''));label=owner.dataset.summary||(chosen.length>1?`${chosen.length} selected${off.length?` · ${off.map(o=>o.label).join(', ')}`:''}`:chosen[0]?.label)||'None';}else{const current=options.find(o=>o.value===a.value());label=current?.label||(a.value()&&owner.dataset.labels?JSON.parse(owner.dataset.labels)[a.value()]:'')||owner.dataset.placeholder||'\u00a0';mark=current?.mark??null;detail=current?.detail??null;}const shown=`${mark??''}\0${label}\0${detail??''}`;if(button.dataset.dsShown!==shown){button.dataset.dsShown=shown;button.replaceChildren(...optionContent({label,mark,detail}));}if(owner.classList.contains('ds-select-fit-options')){let sizer=button.querySelector('.ds-select-sizer');if(!sizer){sizer=document.createElement('span');sizer.className='ds-select-sizer';sizer.setAttribute('aria-hidden','true');button.append(sizer);}const labels=options.map(o=>o.label).join('\n');if(sizer.textContent!==labels)sizer.textContent=labels;}const disabled=a.disabled();if(button.disabled!==disabled)button.disabled=disabled;if(source?.getAttribute('aria-invalid')==='true')button.setAttribute('aria-invalid','true');else button.removeAttribute('aria-invalid');drawPillState(owner,button,a,options);}
 
-export function position(list,owner){const r=owner.getBoundingClientRect();if(!owner.isConnected||r.width<=0||r.height<=0)return false;const fit=owner.classList.contains('ds-select-fit-options'),end=owner.classList.contains('ds-select-align-end'),width=fit?Math.min(r.width,Math.max(0,innerWidth-16)):r.width;list.style.minWidth=`${width}px`;list.style.maxWidth=`${Math.max(width,Math.min(fit?innerWidth-16:end?r.right-8:innerWidth-r.left-8,520))}px`;list.style.left=`${Math.max(8,Math.min(end?r.right-list.offsetWidth:r.left,innerWidth-list.offsetWidth-8))}px`;list.style.top=`${r.bottom+4+list.offsetHeight<=innerHeight?r.bottom+4:Math.max(8,r.top-4-list.offsetHeight)}px`;return true;}
+export function position(list,owner){
+ const r=owner.getBoundingClientRect();if(!owner.isConnected||r.width<=0||r.height<=0)return false;
+ const fit=owner.classList.contains('ds-select-fit-options'),end=owner.classList.contains('ds-select-align-end'),width=fit?Math.min(r.width,Math.max(0,innerWidth-16)):r.width;
+ list.classList.toggle('ds-dropdown-list-tight',owner.matches('.ds-select-compact,.ds-select-pill'));
+ list.style.minWidth=`${width}px`;list.style.maxWidth=`${Math.max(width,Math.min(fit?innerWidth-16:end?r.right-8:innerWidth-r.left-8,520))}px`;
+ list.style.left=`${Math.max(8,Math.min(end?r.right-list.offsetWidth:r.left,innerWidth-list.offsetWidth-8))}px`;
+ list.style.top=`${r.bottom+4+list.offsetHeight<=innerHeight?r.bottom+4:Math.max(8,r.top-4-list.offsetHeight)}px`;
+ if(!list.classList.contains('multi')){
+  const style=getComputedStyle(list),gutter=`${Math.max(0,list.offsetWidth-list.clientWidth-parseFloat(style.borderLeftWidth)-parseFloat(style.borderRightWidth))}px`;
+  if(list.style.getPropertyValue('--ds-dropdown-gutter')!==gutter)list.style.setProperty('--ds-dropdown-gutter',gutter);
+ }
+ return true;
+}
 
 export function selectedValues(a){return a.multiple?new Set(JSON.parse(a.value()||'[]')):new Set([a.value()]);}
 

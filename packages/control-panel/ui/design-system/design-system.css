@@ -177,6 +177,8 @@
   --ds-workspace-max: 1760px; --ds-workspace-detail-min: 440px; --ds-card-gap: var(--ds-space-16); --ds-sidebar-head-h: 36px; --ds-sidebar-head-gap: var(--ds-space-16);
   /* An icon button at the end of a header or content row pulls out this far, so every trailing icon (gear, chevron, clear) shares one right edge. */
   --ds-edge-icon-pull: calc(-1 * var(--ds-space-6));
+  --ds-dropdown-mark-inset: calc(var(--ds-space-12) + var(--ds-space-2));
+  --ds-dropdown-chevron-size: 5px; --ds-dropdown-mark-stroke: 2px;
   --ds-workspace-sticky-top: calc(var(--ds-app-bar-height, var(--top-h)) + var(--ds-workspace-block-start));
   --ds-sticky-mask-gap: var(--ds-space-10);
   /* The strip that hides content scrolling under a sticky heading: the page colour above and below it. */
@@ -708,7 +710,7 @@ input.ds-color-hex { flex: 1; min-width: 0; font-family: var(--font-mono); text-
 /* Dropdown: one shared, styleable listbox replaces OS-rendered option popups. */
 .dropdown { position: relative; display: block; min-width: 0; }
 .dropdown-btn { position: relative; width: 100%; box-sizing: border-box; text-align: left; font-size: var(--ds-font-size-base); font-weight: var(--ds-font-weight-medium); padding: var(--ds-space-8) 34px var(--ds-space-8) var(--ds-space-10); border-radius: var(--ds-radius-md); background-color: var(--ds-surface-subtle); border: 1px solid transparent; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.dropdown-btn::after { content: ""; position: absolute; right: 14px; top: 50%; width: 5px; height: 5px; border: solid var(--ds-text-secondary); border-width: 0 2px 2px 0; transform: translateY(-70%) rotate(45deg); transform-origin: center; transition: transform var(--ds-duration-fast), border-color var(--ds-duration-fast); }
+.dropdown-btn::after { content: ""; position: absolute; inset-inline-end: var(--ds-dropdown-mark-inset); top: 50%; width: var(--ds-dropdown-chevron-size); height: var(--ds-dropdown-chevron-size); border: solid var(--ds-text-secondary); border-width: 0 var(--ds-dropdown-mark-stroke) var(--ds-dropdown-mark-stroke) 0; transform: translateY(-70%) rotate(45deg); transform-origin: center; transition: transform var(--ds-duration-fast), border-color var(--ds-duration-fast); }
 .dropdown-btn:hover:not(:disabled) { background-color: var(--ds-surface-subtle); border-color: var(--ds-hover-line); }
 .dropdown-btn:hover:not(:disabled)::after { border-color: var(--ds-text-primary); }
 .dropdown-btn[aria-invalid="true"] { border-color: var(--ds-error); }
@@ -727,7 +729,7 @@ input.ds-color-hex { flex: 1; min-width: 0; font-family: var(--font-mono); text-
 /* Several corner actions (Refresh, then the close X) sit together in that same top corner. */
 .ds-dialog .ds-progress-status > .ds-dialog-corner-actions { display: flex; gap: var(--ds-space-4); margin: -7px calc(-1 * var(--ds-space-6)) 0 auto; align-self: flex-start; }
 .ds-dialog-corner-actions > button.ds-dialog-close { margin: 0; }
-.dropdown-list { width: max-content; padding: var(--ds-space-4); max-height: 260px; overflow-y: auto; }
+.dropdown-list { --ds-dropdown-list-pad: var(--ds-space-4); width: max-content; padding: var(--ds-dropdown-list-pad); max-height: 260px; overflow-y: auto; }
 .dropdown-list [role="option"] { display: flex; align-items: center; justify-content: space-between; gap: var(--ds-space-16); min-width: 0; max-width: 100%; padding-right: var(--ds-space-8); font-size: var(--ds-font-size-base); font-weight: var(--ds-font-weight-medium); white-space: normal; overflow-wrap: anywhere; }
 /* Semantic status dot inside dropdown options and the closed button (data-marks: ok, warn, err). */
 .ds-status-dot { display: inline-block; flex: none; width: 7px; height: 7px; border-radius: var(--ds-radius-round); background: var(--ds-success); box-shadow: var(--ds-shadow-halo-success); }
@@ -741,7 +743,11 @@ input.ds-color-hex { flex: 1; min-width: 0; font-family: var(--font-mono); text-
 .ds-option-detail { color: var(--ds-text-secondary); font-size: var(--ds-font-size-sm); font-weight: var(--ds-font-weight-regular); white-space: nowrap; }
 .dropdown-btn .ds-option-detail { margin-left: var(--ds-space-8); }
 .dropdown-list [role="option"][aria-selected="true"] { color: var(--ds-interactive); }
-.dropdown-list [role="option"][aria-selected="true"]::after { content: ""; width: 7px; height: 4px; border: solid currentColor; border-width: 0 0 2px 2px; transform: translateY(-1px) rotate(-45deg); }
+.dropdown-list [role="option"][aria-selected="true"]::after { content: ""; width: 7px; height: 4px; border: solid currentColor; border-width: 0 0 var(--ds-dropdown-mark-stroke) var(--ds-dropdown-mark-stroke); }
+/* Anchor the tick to the same edge as the trigger's chevron. Preserve the old text column and compensate for native scrollbar space. */
+.dropdown-list:not(.multi) [role="option"][aria-selected="true"] { position: relative; padding-inline-end: calc(var(--ds-space-12) + var(--ds-space-16) + 7px + var(--ds-dropdown-mark-stroke)); }
+.dropdown-list:not(.multi) [role="option"][aria-selected="true"]::after { position: absolute; top: 50%; inset-inline-end: calc(var(--ds-dropdown-mark-inset) + (var(--ds-dropdown-chevron-size) + var(--ds-dropdown-mark-stroke)) / 2 - var(--ds-dropdown-list-pad) - var(--ds-dropdown-gutter, 0px)); transform: translate(50%, calc(-50% - 1px)) rotate(-45deg); }
+.dropdown-list:not(.multi) [role="option"][aria-selected="true"]:dir(rtl)::after { transform: translate(-50%, calc(-50% - 1px)) rotate(-45deg); }
 .dropdown-list [role="option"]:focus-visible { background: var(--ds-interactive-subtle); color: var(--ds-interactive); outline: none; }
 /* Unavailable options (label ending in "(unavailable)" or listed as disabled) keep their state but cannot change. */
 .dropdown-list [role="option"]:disabled, .dropdown-list [role="option"]:disabled:hover { background: transparent; color: var(--ds-text-secondary); opacity: var(--ds-opacity-muted); cursor: default; }
@@ -752,11 +758,11 @@ input.ds-color-hex { flex: 1; min-width: 0; font-family: var(--font-mono); text-
 .dropdown-list.multi [role="option"][aria-selected="true"]::before { background: var(--ds-interactive); border-color: var(--ds-interactive); }
 .dropdown-list.multi [role="option"][aria-selected="true"]::after { position: absolute; top: 50%; left: var(--ds-space-20); width: var(--ds-check-width); height: var(--ds-check-height); border-color: var(--ds-text-on-interactive); border-width: 0 0 var(--ds-check-stroke) var(--ds-check-stroke); transform: translate(-50%, calc(-50% + var(--ds-check-shift-y))) rotate(-45deg); }
 .ds-select-compact > .dropdown-btn { min-width: 0; max-width: 100%; min-height: 28px; padding: var(--ds-space-2) 28px var(--ds-space-2) var(--ds-space-8); font-size: var(--ds-font-size-sm); }
-.ds-select-compact > .dropdown-btn::after { right: var(--ds-space-10); }
+:is(.ds-select-compact, .ds-select-pill, .dropdown-list.ds-dropdown-list-tight) { --ds-dropdown-mark-inset: var(--ds-space-10); }
 .ds-select-pill { width: max-content; max-width: 100%; align-self: center; }
 .ds-select-pill > .dropdown-btn { padding-inline-end: calc(var(--ds-space-10) + var(--ds-space-8) + var(--ds-space-6)); }
 .ds-select-pill > .dropdown-btn:disabled { -webkit-text-fill-color: currentColor; }
-.ds-select-pill > .dropdown-btn::after { right: var(--ds-space-10); border-color: currentColor; }
+.ds-select-pill > .dropdown-btn::after { border-color: currentColor; }
 .ds-select-pill > .dropdown-btn:not(:disabled):is(:hover, [aria-expanded="true"])::after { border-color: currentColor; }
 .ds-select-pill > .dropdown-btn[data-has-choice]:not(:disabled):is(:focus-visible, [aria-expanded="true"]) { border-color: var(--ds-interactive); }
 .ds-select-fit-options { width: max-content; max-width: 100%; }
