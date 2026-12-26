@@ -255,15 +255,15 @@ export function queuedJobText(job) {
 
 /** The short names of the steps a job prepares before its own work, from the `Rebuild: <step>` line that opens each. */
 const PREPARATION_STEPS = [
-  [/^Rebuild: install workspace packages/, 'Installing packages'],
-  [/^Rebuild: prepare application components/, 'Preparing components'],
-  [/^Rebuild: compile the host/, 'Compiling the host'],
-  [/^Rebuild: prepare plugin contributions/, 'Preparing plugins'],
-  [/^Rebuild: apps\b/, 'Building apps'],
+  [/^Rebuild: install workspace packages/, 'Installing'],
+  [/^Rebuild: prepare application components/, 'Preparing'],
+  [/^Rebuild: compile the host/, 'Compiling'],
+  [/^Rebuild: prepare plugin contributions/, 'Plugins'],
+  [/^Rebuild: apps\b/, 'Building'],
 ];
 
 /**
- * The step a Run, Build or Publish is at while it prepares what it needs first, as its own control shows it: the newest
+ * The step a Run, Build or Publish is at while it prepares what it needs first, as its own control shows it, in one short word that fits the header's status slot: the newest
  * step line of the job's log. Null once the job has none, or when it has not started.
  */
 export function preparationStepText(job) {
@@ -273,7 +273,7 @@ export function preparationStepText(job) {
     const step = PREPARATION_STEPS.find(([pattern]) => pattern.test(line));
     if (step) return step[1];
     const app = /^(.+?): rebuilding \(/.exec(line);
-    if (app) return `Building ${app[1]}`;
+    if (app) return 'Building';
   }
   return job.state === 'queued' ? 'Queued' : null;
 }

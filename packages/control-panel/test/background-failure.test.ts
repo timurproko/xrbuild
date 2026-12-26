@@ -30,7 +30,7 @@ test('the toast and the item name the piece and the reason', () => {
 
 // XR2-693 part 3: Run, Build and Publish name their preparation step in their own control instead of a dialog.
 test('the preparation step is the newest step line of a running job, from its log', () => {
-  assert.equal(preparationStepText({ state: 'running', lines: ['Rebuild: apps (2 in the workspace)', 'Ascendis: rebuilding (its build is not current)'] }), 'Building Ascendis');
+  assert.equal(preparationStepText({ state: 'running', lines: ['Rebuild: apps (2 in the workspace)', 'Ascendis: rebuilding (its build is not current)'] }), 'Building');
   assert.equal(preparationStepText({ state: 'queued', lines: [] }), 'Queued');
   assert.equal(preparationStepText({ state: 'running', lines: ['ready'] }), null);
   assert.equal(preparationStepText({ state: 'done', lines: ['Ascendis: rebuilding (x)'] }), null);

@@ -85,7 +85,7 @@ const models: Record<string, object> = {
   'publish-not-configured': notConfigured, 'publish-not-served': notServed, 'publish-marks': notConfigured,
   'locked-run': { ...build, lock: 'run' },
   // A Build started over out-of-date components prepares in its own job: no dialog, the step shows after the button.
-  'build-preparing': { ...build, action: { button: { id: 'act-package', label: 'Build', disabled: true, busy: true }, spinner: 'Building Ascendis' } },
+  'build-preparing': { ...build, action: { button: { id: 'act-package', label: 'Build', disabled: true, busy: true }, spinner: 'Building' } },
   'build-unpublished': { ...build, toggles: [], showBuilds: false,
     build: { ...buildForm, package: { ...buildForm.package, hint: null, details: { errors: [], publicationText: 'Publish this app before building for Headset.' } } },
     action: { guard: { attribute: 'data-package-publication', tooltip: 'Publish this app before building for Headset.', ariaLabel: 'Build unavailable: Publish this app before building for Headset.' },

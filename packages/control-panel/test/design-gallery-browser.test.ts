@@ -758,7 +758,7 @@ test('Workflow card fixture draws its sections and states', {skip:!process.env.X
     await open('workflow-card','locked-run');
     assert.equal(await evaluate(`!!document.querySelector('[data-locked-by-run]')`),true,'a running app locks the card');
     await open('workflow-card','build-preparing');
-    assert.equal(await evaluate(`document.querySelector('#act-package').nextElementSibling?.textContent.trim()`),'Building Ascendis','a Build over out-of-date components names its step after the button');
+    assert.equal(await evaluate(`document.querySelector('#act-package').nextElementSibling?.textContent.trim()`),'Building','a Build over out-of-date components names its step after the button');
     await open('workflow-card','publish-warning');
     assert.equal(await evaluate(`document.querySelector('.publication-result.warn .publication-result-head').textContent.trim()`),'Publisher not configured');
     await open('workflow-card','build-error');

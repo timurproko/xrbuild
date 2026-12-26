@@ -69,7 +69,7 @@ test('Run over out-of-date components names its step in the header and opens no 
     await evaluate(`[...document.querySelectorAll('nav button')].find(b => b.textContent.trim() === 'Pending').click()`);
     await sleep(500);
     await evaluate(`document.querySelector('#run-dock .ds-run-button').click()`);
-    await until(`document.querySelector('#run-state')?.textContent === 'Compiling the host'`, 'the header names the preparation step');
+    await until(`document.querySelector('#run-state')?.textContent === 'Compiling'`, 'the header names the preparation step');
     assert.equal(await evaluate(`!!document.querySelector('dialog[open]')`), false, 'no dialog opens for the preparation');
     await evaluate(`window.__prep = { state: 'failed', error: 'compile failed', lines: ['Rebuild: compile the host', 'error: compile failed'] }`);
     await until(`!!document.querySelector('dialog[open]')`, 'the dialog opens with the failure');

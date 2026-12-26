@@ -92,7 +92,7 @@ test('a card locked by a running app keeps its content visible but unusable, one
     await open(browser, base, 'build-preparing');
     assert.equal(await evaluate(`document.querySelector('.project-surface-content').inert`), false);
     assert.deepEqual(await evaluate(`[document.querySelector('#act-version').disabled, !!document.querySelector('#packages .item'), document.querySelector('#act-package').disabled]`), [false, true, true]);
-    assert.equal(await evaluate(`document.querySelector('#act-package').nextElementSibling?.textContent.trim()`), 'Building Ascendis');
+    assert.equal(await evaluate(`document.querySelector('#act-package').nextElementSibling?.textContent.trim()`), 'Building');
     assert.equal(await evaluate(`!!document.querySelector('[data-services-wait]')`), false);
 
     // The publish notice is a Builds row in the warning tone holding only its sentence, in regular weight.

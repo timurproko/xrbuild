@@ -10,7 +10,7 @@ The control panel SHALL show no Rebuild item in the status bar and no Rebuild ne
 
 #### Scenario: Run waits on preparation
 - **WHEN** the person presses Run while an app's build is out of date
-- **THEN** no dialog opens, the header status names the step, such as `Building Ascendis`, and the app starts when the job ends
+- **THEN** no dialog opens, the header status names the step in one word, such as `Compiling`, and the app starts when the job ends
 
 #### Scenario: Progress names the real step
 - **WHEN** a Rebuild job builds only apps
