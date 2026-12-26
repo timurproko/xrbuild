@@ -89,8 +89,7 @@ test('Headset Run waits for the selected app’s first immersive draw, then Stop
   assert.deepEqual([...adb.reversed], []);
   assert.equal(adb.activity, null);
   assert.equal((await frame(fixture, address, 'frame')).status, 404);
-  const lines = (await f.request('GET', '/api/run')).json.log.join('
-');
+  const lines = (await f.request('GET', '/api/run')).json.log.join('\n');
   assert.match(lines, /drew its first immersive frame/);
   assert.ok(!lines.includes(address.searchParams.get('app-immersive-run')));
 });
