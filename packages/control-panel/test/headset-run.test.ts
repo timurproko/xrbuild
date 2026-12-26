@@ -2,6 +2,11 @@
 // the PC's ports are reversed for the run only, and Stop closes the page. Source: the captain's ask to run on a Quest
 // connected by cable without publishing.
 import assert from 'node:assert/strict';
+import { writeFile } from 'node:fs/promises';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { createServer as viteServer } from 'vite';
+import { devHead } from '../src/dev-core.vite.mjs';
 import test from 'node:test';
 import { onTeardown } from '@xr-build/test-runner/temp';
 import { sleep, withBrowser } from './browser-fixture.ts';
@@ -9,10 +14,11 @@ import { BROWSER_STARTUP_MS } from './browser-launch.ts';
 import { componentSettingsFixture } from './component-settings.fixture.ts';
 import { runSettingsClient } from './run-settings.client.ts';
 import { HEADSET_DECLARATION } from './fixtures/headset-run-declaration.ts';
-import { StandInAdb } from './fixtures/stand-in-adb.ts';
+import { QUEST_RUNTIME, StandInAdb } from './fixtures/stand-in-adb.ts';
+import { HeadsetStartup } from '../src/headset-startup.ts';
 import { HeadsetLink } from '../src/headset-adb.ts';
 
-const packager = (name: string, label: string, webxr = false) => ({ name, label, ...(webxr ? { target: 'webxr' } : {}), standalone: false,
+const packager = (name: string, label: string, webxr = false) => ({ name, label, ...(webxr ? { target: 'webxr', deviceRuntime: QUEST_RUNTIME } : {}), standalone: false,
   needs: { built: true }, identityFields: [], validate: () => [], build: async () => { throw new Error('No builds in this fixture'); } });
 
 async function headsetFixture(t: test.TestContext) {
@@ -25,14 +31,9 @@ async function headsetFixture(t: test.TestContext) {
   await client.platform('launcher', 'headset');
   await client.choose('launcher', { general: { inputs: ['controller'], handRay: false, controllerModels: 'simple' } });
   const adb = new StandInAdb(), saved = { value: null as string | null };
-  panel.headsetAdb = async () => new HeadsetLink({ run: adb.run, hold: adb.hold, settleMs: 0, wifi: { read: async () => saved.value, write: async a => { saved.value = a; } } });
-  // The runner's process is not started here: the launch callback runs and its holder stands for the run.
-  const holders: any[] = [];
-  panel.runner.startPreview = async (request: any, mode: string, launch: (devUrl: string | null, started: (child: any) => void) => Promise<any>) => {
-    holders.push({ request, mode, child: await launch(null, () => {}) });
-  };
-  onTeardown(t, () => { for (const { child } of holders) child.kill(); });
-  return { f, client, adb, panel, holders, saved };
+  adb.runtimeVersion = QUEST_RUNTIME.version;
+  panel.headsetAdb = async () => new HeadsetLink({ run: adb.run, hold: adb.hold, wifi: { read: async () => saved.value, write: async a => { saved.value = a; } } });
+  return { f, client, adb, panel, saved };
 }
 
 // Headset setup's platform-tools step as the Headset packager reports it (embedded/plugins/platform-headset/packager/src/
@@ -53,26 +54,125 @@ function withoutAdb(panel: any) {
   return tools;
 }
 
-test('a Headset run opens the built app on the Quest in XR with its Run values, and Stop closes it', async t => {
-  const { f, client, adb, panel, holders } = await headsetFixture(t);
+type HeadsetFixture = Awaited<ReturnType<typeof headsetFixture>>;
+async function startHeadset({ f, client }: HeadsetFixture, mode = 'built', connection = 'cable') {
   const view = await client.view('launcher');
-  const started = await f.request('POST', '/api/projects/launcher/headset-run', { receipt: view.receipt, mode: 'built', token: 'headset-token-1234567890', connection: 'cable' });
-  assert.equal(started.status, 200, JSON.stringify(started.json));
-  const address = new URL(started.json.url);
-  assert.equal(address.searchParams.get('app-xr'), 'enter');
-  assert.equal(adb.browser?.xr, true);
-  assert.equal(new URL(adb.browser!.url).searchParams.get('app-xr'), 'enter');
-  assert.ok(adb.reversed.has(Number(new URL(panel.panelUrl).port)), 'the panel port is the Quest\'s own');
-  const page = await (await fetch(started.json.url)).text();
+  return f.request('POST', '/api/projects/launcher/headset-run', { receipt: view.receipt, mode, token: 'headset-token-1234567890', connection });
+}
+const nextLaunch = (adb: StandInAdb) => new Promise<URL>(resolve => { adb.onLaunch = resolve; });
+function frame({ f }: HeadsetFixture, address: URL, stage: string, origin = address.origin) {
+  return fetch(new URL('/api/headset/frame', f.server.url), { method: 'POST', headers: { origin },
+    body: JSON.stringify({ token: address.searchParams.get('app-immersive-run'), stage }) });
+}
+
+test('Headset Run waits for the selected app’s first immersive draw, then Stop closes it', { timeout: 20_000 }, async t => {
+  const fixture = await headsetFixture(t), { f, adb } = fixture;
+  const opened = nextLaunch(adb), request = startHeadset(fixture);
+  const address = await opened;
+  assert.equal(address.searchParams.get('app-xr'), null);
+  assert.equal(address.searchParams.get('app-project'), 'launcher');
+  assert.deepEqual([...adb.reversed], [Number(address.port)]);
+  const phase = async () => (await f.request('GET', '/api/run/state')).json.phase;
+  assert.equal(await phase(), 'starting');
+  const page = await (await fetch(address)).text();
   assert.match(page, /__APP_XR_INPUTS__=\{"hands":false,"controllers":true,"handRay":false,"controllerModels":"simple"\}/);
   assert.match(page, /__APP_CONTROLLER_MAPPING__/);
-  const holder = holders[0].child;
-  holder.kill();
-  await new Promise(resolve => holder.once('close', resolve));
-  for (let i = 0; i < 50 && adb.reversed.size; i++) await new Promise(resolve => setTimeout(resolve, 20));
-  assert.equal(adb.reversed.size, 0, 'Stop removes the reversed ports');
-  assert.equal(adb.browser, null, 'Stop closes Quest Browser');
+  assert.equal((await frame(fixture, address, 'frame')).status, 404);
+  assert.equal((await frame(fixture, address, 'loaded', 'http://127.0.0.1:65534')).status, 404);
+  assert.equal((await frame(fixture, address, 'loaded')).status, 204);
+  assert.equal((await frame(fixture, address, 'session')).status, 204);
+  assert.equal(await phase(), 'starting');
+  assert.equal((await frame(fixture, address, 'frame')).status, 204);
+  assert.equal((await request).status, 200);
+  assert.equal(await phase(), 'running');
+  assert.equal((await f.request('POST', '/api/run/stop', {})).status, 200);
+  assert.deepEqual([...adb.reversed], []);
+  assert.equal(adb.activity, null);
+  assert.equal((await frame(fixture, address, 'frame')).status, 404);
+  const lines = (await f.request('GET', '/api/run')).json.log.join('\n');
+  assert.match(lines, /drew its first immersive frame/);
+  assert.ok(!lines.includes(address.searchParams.get('app-immersive-run')));
 });
+
+test('Headset Stop during startup retires a late frame without opening a flat page', { timeout: 20_000 }, async t => {
+  const fixture = await headsetFixture(t), { f, adb } = fixture;
+  const opened = nextLaunch(adb), request = startHeadset(fixture);
+  const address = await opened;
+  assert.equal((await frame(fixture, address, 'loaded')).status, 204);
+  assert.equal((await frame(fixture, address, 'session')).status, 204);
+  assert.equal((await f.request('POST', '/api/run/stop', {})).json.phase, 'idle');
+  assert.equal((await request).status, 409);
+  assert.equal((await frame(fixture, address, 'frame')).status, 404);
+  assert.equal(adb.activity, null);
+  assert.deepEqual([...adb.reversed], []);
+  assert.equal(adb.calls.filter(call => call[4] === 'start').length, 1);
+});
+
+test('a session that never draws times out with a renderer diagnosis', async () => {
+  const startup = new HeadsetStartup('http://127.0.0.1:5182/', () => {}, () => {}, 40);
+  const { address, token } = startup;
+  startup.receive(address.origin, { token, stage: 'loaded' });
+  startup.receive(address.origin, { token, stage: 'session' });
+  await assert.rejects(startup.ready, /entered XR but the app did not draw a frame/);
+  assert.equal(startup.receive(address.origin, { token, stage: 'frame' }), false);
+});
+
+// The approved Dev server journey uses Vite’s real update transport, with adb and headset drawing outside Chrome.
+test('Dev server keeps the headset generation on a CSS edit and relaunches on a full HTML reload over Wi-Fi',
+  { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 50_000 }, async t => {
+    const fixture = await headsetFixture(t), { f, panel, adb } = fixture;
+    const stamp = path.join(f.local, 'preview-head.txt');
+    const html = '<!doctype html><html><head><link rel="stylesheet" href="/sample.css"></head><body><main>XR sample</main><script type="module" src="/entry.js"></script></body></html>';
+    const css = (color: string) => `main { color: ${color}; }`;
+    await writeFile(path.join(f.local, 'index.html'), html);
+    await writeFile(path.join(f.local, 'sample.css'), css('red'));
+    await writeFile(path.join(f.local, 'entry.js'), `import { immersivePreview } from '@immersive-preview';
+      const preview = immersivePreview(); preview.entry(() => { preview.report('session'); preview.frame(); });`);
+    panel.ensureDevInstalled = async () => {};
+    panel.runner.startDev = async (request: { devHead: string }) => {
+      await writeFile(stamp, request.devHead);
+      const previewEntry = fileURLToPath(import.meta.resolve('@app/runtime/testing/immersive-preview'));
+      const signaler = await viteServer({ root: f.local, configFile: false, logLevel: 'error', plugins: [devHead(stamp)],
+        resolve: { alias: { '@immersive-preview': previewEntry } },
+        server: { host: '127.0.0.1', port: 0, fs: { allow: [f.local, path.dirname(previewEntry)] } } });
+      onTeardown(t, () => signaler.close());
+      await signaler.listen();
+      panel.runner.dev = adb.hold('dev');
+      return signaler.resolvedUrls!.local[0];
+    };
+    await withBrowser(async ({ navigate, evaluate }) => {
+      const opened = nextLaunch(adb), request = startHeadset(fixture, 'dev', 'wifi');
+      const address = await opened;
+      assert.deepEqual([...adb.reversed], [Number(new URL(f.server.url).port), Number(address.port)]);
+      adb.quest.cable = null;
+      const marker = `document.querySelector('[data-app-immersive-entry]')`;
+      const activate = () => evaluate(`${marker}.click()`);
+      await navigate(address.href, `!!${marker}`);
+      assert.equal(await evaluate('getComputedStyle(document.documentElement).visibility'), 'hidden');
+      await evaluate(`window.immersion = 'same document'`);
+      await activate();
+      assert.equal((await request).status, 200);
+      await writeFile(path.join(f.local, 'sample.css'), css('blue'));
+      for (let i = 0; i < 80 && await evaluate(`getComputedStyle(document.querySelector('main')).color`) !== 'rgb(0, 0, 255)'; i++) await sleep(50);
+      assert.equal(await evaluate(`getComputedStyle(document.querySelector('main')).color`), 'rgb(0, 0, 255)');
+      assert.equal(await evaluate('window.immersion'), 'same document');
+      assert.equal(adb.activity?.href, address.href);
+      const reentered = nextLaunch(adb);
+      await writeFile(path.join(f.local, 'index.html'), html.replace('XR sample', 'XR updated'));
+      const fresh = await reentered;
+      assert.notEqual(fresh.searchParams.get('app-immersive-run'), address.searchParams.get('app-immersive-run'));
+      assert.equal((await frame(fixture, address, 'frame')).status, 404);
+      assert.equal((await f.request('GET', '/api/run/state')).json.phase, 'starting');
+      await navigate(fresh.href, `!!${marker}`);
+      assert.equal(await evaluate(`document.querySelector('main').textContent`), 'XR updated');
+      await activate();
+      for (let i = 0; i < 80 && (await f.request('GET', '/api/run/state')).json.phase !== 'running'; i++) await sleep(50);
+      assert.equal((await f.request('GET', '/api/run/state')).json.phase, 'running');
+      assert.equal((await f.request('POST', '/api/run/stop', {})).json.phase, 'idle');
+      assert.equal(adb.activity, null);
+      assert.deepEqual([...adb.reversed], []);
+    });
+  });
 
 test('a Headset run with no Quest is refused with the reason and opens nothing', async t => {
   const { f, client, adb } = await headsetFixture(t);
@@ -80,7 +180,7 @@ test('a Headset run with no Quest is refused with the reason and opens nothing',
   const view = await client.view('launcher');
   const refused = await f.request('POST', '/api/projects/launcher/headset-run', { receipt: view.receipt, mode: 'built', token: 'headset-token-1234567890', connection: 'cable' });
   assert.equal(refused.status, 409); assert.match(refused.json.error, /Plug in the Quest/);
-  assert.equal(adb.reversed.size, 0); assert.equal(adb.browser, null);
+  assert.equal(adb.reversed.size, 0); assert.equal(adb.activity, null);
 });
 
 test('the device route answers the Run tab with the Quest or the reason', async t => {
@@ -95,6 +195,28 @@ test('the device route answers the Run tab with the Quest or the reason', async 
 // The captain's Quest, connected in Meta Quest Developer Hub, read only "No Quest connected" on the Run tab while the reason
 // (no adb installed by Headset setup) sat in a hover tooltip, and they asked for a prerequisite install so a person on a
 // fresh PC sees that adb is needed and gets it working (Dec 25).
+test('Headset Run offers explicit runtime setup and installs only on the confirmed headset without replacement', async t => {
+  const { f, adb, panel } = await headsetFixture(t);
+  adb.runtimeVersion = null;
+  const offered = (await f.request('GET', '/api/headset/device?connection=cable')).json;
+  assert.equal(offered.quest?.name, 'Meta Quest 3');
+  assert.equal(offered.setup.label, 'Immersive headset runtime');
+  const body = { connection: 'cable', receipt: offered.setup.deviceRuntime };
+  assert.equal((await f.request('POST', '/api/headset/runtime', body)).status, 409);
+  adb.runtimeVersion = '0.9.0';
+  assert.equal((await f.request('POST', '/api/headset/runtime', { ...body, confirmed: true })).status, 409);
+  assert.equal(adb.runtimeVersion, '0.9.0');
+  adb.runtimeVersion = null;
+  assert.equal((await f.request('POST', '/api/headset/runtime', { ...body, receipt: '0'.repeat(64), confirmed: true })).status, 409);
+  assert.ok(!adb.calls.some(call => call[2] === 'install'));
+  const accepted = await f.request('POST', '/api/headset/runtime', { ...body, confirmed: true });
+  assert.equal(accepted.status, 202, JSON.stringify(accepted.json));
+  const result = await panel.jobs.wait(panel.jobs.get(accepted.json.id));
+  assert.equal(result.state, 'done', result.error);
+  assert.deepEqual(adb.calls.filter(call => call[2] === 'install'), [['-s', '2G0YC1ZF8K03EY', 'install', '-R', 'runtime.apk']]);
+  assert.equal((await f.request('GET', '/api/headset/device?connection=cable')).json.setup, undefined);
+});
+
 test('with no adb installed the device route offers Headset setup\'s platform-tools step, and installing it after its license finds the Quest', async t => {
   const { f, panel } = await headsetFixture(t);
   const tools = withoutAdb(panel);

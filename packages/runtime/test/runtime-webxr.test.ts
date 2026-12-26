@@ -233,6 +233,51 @@ test('without autoEnter the session waits, and a granted session (sessiongranted
   await runtime.exitXR();
 });
 
+// Headset Run acknowledges a current draw, not the native launch or the WebXR session by itself.
+test('managed entry reports only after a tracked immersive frame draws', async () => {
+  const renderer = fakeRenderer(), requests = setXr(['immersive-vr']);
+  const documentBefore = globalThis.document, fetchBefore = globalThis.fetch;
+  const button = Object.assign(new EventTarget(), { dataset: {}, remove() {} });
+  const doc = Object.assign(new EventTarget(), documentBefore, { createElement: (tag: string) => tag === 'button' ? button : documentBefore.createElement(tag),
+    body: { ...documentBefore.body, append() {} } });
+  const stages: string[] = [];
+  const token = '30ef5ae7-6aa6-4d7d-8830-c87d26b59458';
+  Object.defineProperty(globalThis, 'location', { configurable: true, value: new URL(`http://127.0.0.1:5182/?app-immersive-run=${token}&app-preview-panel=http://127.0.0.1:5181`) });
+  globalThis.document = doc as unknown as Document;
+  globalThis.fetch = async (target, options) => {
+    assert.equal(String(target), 'http://127.0.0.1:5181/api/headset/frame');
+    const body = JSON.parse(String(options?.body));
+    assert.equal(body.token, token); stages.push(body.stage);
+    return new Response(null, { status: 204 });
+  };
+  const runtime = new Runtime(renderer as unknown as THREE.WebGLRenderer, { pointer: false, xr: { button: false, autoEnter: true } });
+  const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera();
+  try {
+    await tick();
+    assert.equal(Object.hasOwn(button.dataset, 'appImmersiveEntry'), true);
+    assert.equal(requests.length, 0, 'page load alone is not activation');
+    runtime.render(scene, camera);
+    assert.deepEqual(stages, ['loaded']);
+    button.dispatchEvent(new Event('click'));
+    await tick();
+    assert.deepEqual(stages, ['loaded', 'session']);
+    const frame = renderer.xr.getFrame;
+    renderer.xr.getFrame = () => null;
+    runtime.render(scene, camera);
+    await tick();
+    assert.deepEqual(stages, ['loaded', 'session']);
+    renderer.xr.getFrame = frame;
+    runtime.render(scene, camera);
+    runtime.render(scene, camera);
+    await tick();
+    assert.deepEqual(stages, ['loaded', 'session', 'frame']);
+  } finally {
+    await runtime.exitXR(); runtime.dispose();
+    Reflect.deleteProperty(globalThis, 'location');
+    globalThis.fetch = fetchBefore; globalThis.document = documentBefore;
+  }
+});
+
 test('setAnimationLoop hands the loop to the renderer (the headset drives it in a session)', () => {
   setXr(null);
   const renderer = fakeRenderer();

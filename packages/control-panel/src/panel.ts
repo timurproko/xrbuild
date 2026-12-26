@@ -50,6 +50,7 @@ const packageSize = (bytes: number) => bytes >= 1024 ** 3 ? `${(bytes / 1024 ** 
 
 import { launchBlocker, PLUGINS_WAITING_MESSAGE, restartBlocker, type LaunchState } from './launch-blockers.ts';
 import { dataDir, log } from './env.ts';
+import { HeadsetStartup, headsetPreviewHead } from './headset-startup.ts';
 import { adbHolder, execAdb, HeadsetError, HeadsetLink, isHeadsetConnection, pinnedAdb, wifiAddressFile, type HeadsetConnection, type HeadsetStatus, type HeadsetToolsSetup } from './headset-adb.ts';
 import { pluginApiPath } from './plugin-api-location.ts';
 import { resolvedHostFreshness, listProviders, resolvedPluginBinDirs, clearProviderCache } from './host-build.ts';
@@ -3445,7 +3446,7 @@ ${target.identity.slug}`;
         return child;
       };
       await this.runner.startPreview({ captureInputKinds:[...new Set((selection.inputs??[]).filter(n=>n!=='none'))], projectId: p.id, projectName: m.name, ...(settings.notices.length ? { notices: [...settings.notices] } : {}), projectDir: p.dir, devScript: m.scripts?.dev, devEnv: embeddedProjectEnvironment(this.repo, this.projects, p) ?? this.appEnv(), devEnvIsolated: !!p.workingRoot, liveRuntime: await this.liveRuntime(p), flat: settings.flat,
-        ...(headset ? { devHead: handPolicyDocument('', selection.handPolicy, selection.handProfile, false, true, headset.inputs) + (headset.controllers ? controllerMappingDocument('', headset.controllers) : '') } : {}) }, mode, async (devUrl, started) => {
+        ...(headset ? { devHead: headsetPreviewHead(true) + handPolicyDocument('', selection.handPolicy, selection.handProfile, false, true, headset.inputs) + (headset.controllers ? controllerMappingDocument('', headset.controllers) : '') } : {}) }, mode, async (devUrl, started, current) => {
         const url = devUrl ? new URL(devUrl) : new URL(route, this.panelUrl!);
         if (devUrl) url.searchParams.set('app-resume', '1');
         url.searchParams.set('app-preview-token', token);
@@ -3463,10 +3464,8 @@ ${target.identity.slug}`;
         url.searchParams.set('app-preview-session', session);
         url.searchParams.set('app-preview-fullscreen', fullscreen ? '1' : '0');
         url.searchParams.set('app-preview-route', route);
-        // Quest Browser enters XR by itself on this address.
-        if (connection) url.searchParams.set('app-xr', 'enter');
         href = compatibleLaunchUrl(url).href;
-        if (connection) return this.openOnHeadset(connection, href, [Number(new URL(this.panelUrl!).port), ...(devUrl ? [Number(new URL(devUrl).port)] : [])], started);
+        if (connection) return this.openOnHeadset(connection, href, [Number(new URL(this.panelUrl!).port), ...(devUrl ? [Number(new URL(devUrl).port)] : [])], mode, started, current);
         if (!devUrl) return open(href, started);
         const wrapper = new URL('/pages/fullscreen-preview.html', this.panelUrl!);
         // The dev URL already contains percent-encoded settings. Keep it out of the wrapper's HTTP request line.
@@ -3493,7 +3492,7 @@ ${target.identity.slug}`;
   headsetStatus(connection: HeadsetConnection): Promise<HeadsetStatus> {
     const read = this.headsetStatusRead;
     if (read && read.connection === connection && Date.now() - read.at < 1_000) return read.status;
-    const status = this.headsetAdb().then(link => link.status(connection)).then(async found => {
+    const status = this.headsetAdb().then(link => link.status(connection, packagerFor(this.packagers, 'headset')?.packager.deviceRuntime)).then(async found => {
       if (found.tools) return found;
       const step = await this.headsetToolsStep().catch(() => undefined);
       if (step?.state !== 'missing' || !step.installable) return found;
@@ -3510,6 +3509,23 @@ ${target.identity.slug}`;
       const packager = packagerFor(this.packagers, 'headset')?.packager;
       const status = await packager?.setupStatus?.();
       return validSetupStatus(status) ? status.steps?.find(step => step.id === HEADSET_TOOLS_STEP) : undefined;
+    });
+  }
+
+  async headsetRuntimeSetup(connection: HeadsetConnection, receipt: string, confirmed: boolean) {
+    if (!confirmed) throw new HttpError(409, 'Confirm the runtime download and headset installation first');
+    return this.withPluginServices(async () => {
+      const runtime = packagerFor(this.packagers, 'headset')?.packager.deviceRuntime;
+      if (!runtime) throw new HttpError(409, 'Headset setup does not provide an immersive development runtime');
+      const link = await this.headsetAdb(), status = await link.status(connection, runtime);
+      if (!status.setup?.deviceRuntime || status.setup.deviceRuntime !== receipt) throw new HttpError(409, 'The headset chosen for setup is no longer ready to install');
+      if (this.runner.busy || this.jobs.active().some(job => job.kind === 'packager-setup')) throw new HttpError(409, 'Stop the running app or wait for setup to finish');
+      return jobSummary(this.startJob('packager-setup', null, `install ${runtime.label}`, async ctx => {
+        try { await link.installRuntime(receipt, runtime, ctx.line, ctx.signal); }
+        catch (error) { throwIfJobCancelled(ctx); throw error; }
+        finally { this.headsetStatusRead = null; }
+        return { platform: 'headset', step: 'device-runtime' };
+      }));
     });
   }
 
@@ -3532,29 +3548,64 @@ ${target.identity.slug}`;
     });
   }
 
-  /**
-   * Opens the page on the Quest. The process returned stands for the run: when it ends, by Stop or because the Quest went
-   * away, the page is closed and the ports are removed. A full reload of the dev server leaves the XR session, and only a
-   * launch enters XR without a press, so a reload opens the page again.
-   */
-  private async openOnHeadset(connection: HeadsetConnection, address: string, ports: number[], started: (child: ChildProcess) => void): Promise<ChildProcess> {
+  private headsetStartup: HeadsetStartup | null = null;
+  private headsetCleanup: Promise<void> = Promise.resolve();
+
+  headsetFrame(origin: string, input: { token?: unknown; stage?: unknown }): boolean {
+    return this.headsetStartup?.receive(origin, input) ?? false;
+  }
+
+  private async openOnHeadset(connection: HeadsetConnection, address: string, ports: number[], mode: RunMode, started: (child: ChildProcess) => void, current: () => boolean): Promise<ChildProcess> {
+    await this.headsetCleanup;
+    const stopped = () => new HeadsetError('Headset Run stopped');
+    if (!current()) throw stopped();
+    if (this.jobs.active().some(job => job.kind === 'packager-setup')) throw new HeadsetError('Wait for headset setup to finish before running');
+    const runtime = packagerFor(this.packagers, 'headset')?.packager.deviceRuntime;
+    if (!runtime) throw new HeadsetError('Headset setup does not provide an immersive development runtime');
     const link = await this.headsetAdb(), note = (text: string) => this.runner.note(text);
     const serial = await link.connect(connection, note);
-    try { await link.reverse(serial, ports); } catch (error) { await link.unreverse(serial, ports); throw error; }
-    const holder = link.hold(serial);
-    let reopen: ReturnType<typeof setTimeout> | undefined;
-    const onLog = (line: string) => {
-      if (!/\b(?:page|full) reload\b/i.test(line)) return;
-      clearTimeout(reopen);
-      reopen = setTimeout(() => void link.launch(serial, address, note).catch(error => note((error as Error).message)), 1_000);
+    if (await link.runtimeVersion(serial, runtime) !== runtime.version) throw new HeadsetError('Install the supported immersive runtime from the Headset Run tab first');
+    if (!current()) throw stopped();
+    await link.reverse(serial, ports);
+    if (!current()) { await link.unreverse(serial, ports); throw stopped(); }
+    let holder: ChildProcess;
+    try { holder = link.hold(serial); }
+    catch (error) { await link.unreverse(serial, ports); throw error; }
+    let closed = false, restarting = false, attempt: HeadsetStartup | null = null, command: Promise<void> | null = null;
+    const relaunch = () => {
+      if (mode !== 'dev' || closed || restarting || !this.runner.previewReadiness(holder, false)) return;
+      restarting = true;
+      note('Headset Dev server requested a full reload');
+      void launch().then(() => {
+        if (!closed) this.runner.previewReadiness(holder, true);
+      }, error => {
+        if (!closed) { this.runner.previewFailure(holder, (error as Error).message); holder.kill(); }
+      }).finally(() => { restarting = false; });
     };
-    this.runner.on('log', onLog);
+    const launch = async () => {
+      if (command) await link.closePage(serial, runtime);
+      if (closed || !current()) throw stopped();
+      const startup = attempt = new HeadsetStartup(address, relaunch, note);
+      this.headsetStartup = startup;
+      command = link.launch(serial, startup.address, runtime);
+      try { await Promise.all([command, startup.ready]); }
+      catch (error) { startup.fail((error as Error).message); throw error; }
+      if (closed || !current()) throw stopped();
+      note('Headset app drew its first immersive frame');
+    };
     holder.once('close', () => {
-      clearTimeout(reopen); this.runner.off('log', onLog);
-      void link.closePage(serial).then(() => link.unreverse(serial, ports));
+      closed = true;
+      if (this.headsetStartup === attempt) this.headsetStartup = null;
+      attempt?.fail('Headset Run stopped before the first immersive frame');
+      // A late Android start must finish before cleanup, or it can reopen the activity after Stop.
+      this.headsetCleanup = (command ?? Promise.resolve()).catch(() => undefined).then(async () => {
+        try { if (command) await link.closePage(serial, runtime); }
+        finally { await link.unreverse(serial, ports); }
+      });
     });
-    started(holder);
-    await link.launch(serial, address, note);
+    if (!holder.pid) holder.once('error', () => {});
+    try { started(holder); await launch(); }
+    catch (error) { if (!closed) holder.kill(); throw error; }
     return holder;
   }
 
@@ -4680,6 +4731,7 @@ ${target.identity.slug}`;
         return true;
       case 'POST run/stop':
         await this.runner.stop();
+        await this.headsetCleanup;
         this.previewProjection = null;
         sendJson(res, 200, this.runner.state());
         return true;

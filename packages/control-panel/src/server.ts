@@ -44,6 +44,8 @@ import {
   liveId,
 } from './projects.ts';
 import { packagerFor } from './packagers.ts';
+import { prependDocumentHead } from '@app/runtime/core';
+import { headsetPreviewHead } from './headset-startup.ts';
 import { Panel, packageIdentityOf } from './panel.ts';
 import { adoptCorePublications } from './core-publication-adoption.ts';
 import { publisherUnconfigured } from './publishers.ts';
@@ -547,7 +549,8 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
     const report = method === 'POST' && url.pathname === '/api/app-rendering';
     // Like the rendering report, a run's AI call is a scoped POST from a managed app page, not a panel write.
     const aiCall = method === 'POST' && url.pathname === '/api/app-ai';
-    const reject = checkRequest(report || aiCall ? 'GET' : method, req.headers, port);
+    const headsetReport = method === 'POST' && url.pathname === '/api/headset/frame';
+    const reject = checkRequest(report || aiCall || headsetReport ? 'GET' : method, req.headers, port);
     if (reject) throw new HttpError(403, reject);
     if (report || aiCall) {
       const origin = managedAppOrigin(req.headers.origin);
@@ -559,6 +562,17 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
     if (closing || panel.restartPending && !['/api/ping', '/api/restart'].includes(url.pathname)) {
       res.setHeader('connection', 'close');
       return sendJson(res, 503, { error: 'The panel is restarting' });
+    }
+
+    if (headsetReport) {
+      const origin = managedAppOrigin(req.headers.origin);
+      if (!origin) throw new HttpError(403, 'Origin is not a managed app origin');
+      const raw = await readBody(req, 256);
+      let body: { token?: unknown; stage?: unknown };
+      try { body = JSON.parse(raw.toString('utf8')); } catch { throw new HttpError(400, 'Invalid headset startup report'); }
+      if (!panel.headsetFrame(origin, body)) throw new HttpError(404, 'Headset startup report is not current');
+      res.writeHead(204, { 'access-control-allow-origin': origin, vary: 'Origin', 'cache-control': 'no-store' }).end();
+      return;
     }
 
     if (url.pathname === '/api/panel-extensions' || url.pathname.startsWith('/api/panel-extensions/') || url.pathname.startsWith('/panel-extensions/')) {
@@ -656,6 +670,11 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
       if (!isHeadsetConnection(connection)) throw new HttpError(400, 'connection must be cable or wifi');
       return sendJson(res, 200, await panel.headsetStatus(connection));
     }
+    if (url.pathname === '/api/headset/runtime' && method === 'POST') {
+      const body = await readJson<{ connection?: unknown; receipt?: unknown; confirmed?: unknown }>(req);
+      if (!isHeadsetConnection(body?.connection) || typeof body.receipt !== 'string' || !/^[a-f0-9]{64}$/.test(body.receipt)) throw new HttpError(400, 'A connected headset setup receipt is required');
+      return sendJson(res, 202, await panel.headsetRuntimeSetup(body.connection, body.receipt, body.confirmed === true));
+    }
     if (url.pathname === '/api/headset/tools' && method === 'POST') {
       const body = await readJson<{ acceptTerms?: unknown }>(req);
       return sendJson(res, 202, await panel.headsetToolsSetup(body?.acceptTerms === true));
@@ -744,6 +763,7 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
         html = renderingDocument(html, renderForRuntime(await panel.previewManifest(p, url)));
         const { appSettings, appSettingValues } = usable(p);
         html = appSettingsDocument(html, resolveAppSettings(appSettings, appSettingValues));
+        if (headset) html = prependDocumentHead(html, headsetPreviewHead(false));
         res.end(previewNoticesDocument(html)); return;
       }
       return serveStatic(res, entry, file);
