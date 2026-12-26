@@ -29,7 +29,7 @@ function update(projectId: string, change: (current: Known) => Known) {
 
 /**
  * An answer given while the panel's plugin services are away keeps the providers the tab knew: drawn as it came, a reload
- * would show Not configured until the Agents plugin is back. With nothing known yet it stays marked, and the controls wait.
+ * would show the provider-key prompt until the Agents plugin is back. With nothing known yet, the controls wait.
  */
 function withKnownOffer(answer: AiAnswer, before: AiAnswer | null): AiAnswer {
   if (!answer.servicesAbsent || !before || before.servicesAbsent) return answer;
@@ -109,7 +109,7 @@ export function AiSettings({ projectId, state, onConfigure }: { projectId: strin
   if (!unconfigured && !showFields && !problem) return null;
   return (
     <Stack>
-      {unconfigured ? <Item tone="warn" className="settings-ai-unconfigured" role="status" title="Not configured" value={<Button size="sm" data-ai-configure="" onClick={onConfigure}>Configure</Button>} /> : null}
+      {unconfigured ? <Item tone="warn" className="settings-ai-unconfigured" role="status" title="Add a provider key to use AI in this app." value={<Button size="sm" data-ai-configure="" onClick={onConfigure}>Configure</Button>} /> : null}
       {showFields ? (
         <Grid className="settings-grid">
           <SelectField label="Provider" name="ai-provider" value={provider?.id ?? ''} options={['', ...providers.map(entry => entry.id)]} raw busyLabel={refreshing}

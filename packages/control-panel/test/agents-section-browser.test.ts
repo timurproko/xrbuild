@@ -374,7 +374,7 @@ test('The AI tab keeps known providers during reload, then hides and restores un
     const seen: string[] = await evaluate(`window.__aiSeen`);
     assert.deepEqual([...new Set(seen)], [steady, changed], 'the AI controls showed nothing else before the answer changed');
     assert.ok(seen.filter(text => text === steady).length >= 6, 'each redraw made the card again and drew the same AI controls');
-    assert.match(changed, /Not configured.*Configure/);
+    assert.match(changed, /Add a provider key to use AI in this app\..*Configure/);
     assert.deepEqual(await evaluate(aiFields), [], 'unconfigured fields are not rendered');
     assert.equal(await evaluate(`!!${aiSwitch}`), false);
 
@@ -487,7 +487,7 @@ test('A refused AI read keeps the controls and aligns the error underneath until
 });
 
 // Intent, the owner's ask: with no provider ready, Configure takes the person to the Agents plugin.
-test('Configure on the Not configured row opens the Plugins page with the Agents plugin selected', options, async t => {
+test('Configure on the provider-key warning opens the Plugins page with the Agents plugin selected', options, async t => {
   const server = await fixture(t);
   const plugins: Array<{ id: string; key: string }> = (await (await fetch(new URL('/api/plugins/manage', server.url))).json()).plugins;
   const agents = plugins.find(plugin => plugin.key === 'bundled:agents')!.id, other = plugins.find(plugin => plugin.key !== 'bundled:agents')!.id;
