@@ -409,6 +409,12 @@ button:where(.small, .icon-btn, .ds-log-jump, .ds-product-menu, .panel-menu-butt
 button:hover:not(:disabled) { background: color-mix(in srgb, var(--tint) 12%, var(--fill)); border-color: var(--tint-edge); }
 button:active:not(:disabled, .icon-btn) { background: color-mix(in srgb, var(--tint) 22%, var(--fill)); border-color: var(--tint-edge); }
 button:focus-visible, input:focus, input:focus-visible, select:focus-visible { outline: 2px solid var(--ds-interactive); outline-offset: 2px; }
+.ds-input-with-action { display: grid; position: relative; min-width: 0; border-radius: var(--ds-radius-md); }
+.ds-input-with-action > input { width: 100%; min-width: 0; padding-inline-end: calc(24px + var(--ds-space-12)); }
+.ds-input-with-action > input:focus { outline: none; }
+.ds-input-with-action:focus-within { outline: 2px solid var(--ds-interactive); outline-offset: 2px; }
+.ds-input-with-action > input::-ms-reveal { display: none; }
+.ds-input-action { position: absolute; inset-inline-end: var(--ds-space-4); inset-block: 0; display: flex; align-items: center; }
 /* A clicked checkbox or radio shows no ring; keyboard focus still does. */
 input:is([type="checkbox"], [type="radio"]):focus:not(:focus-visible) { outline: none; }
 button:disabled { opacity: var(--ds-opacity-disabled); cursor: default; }

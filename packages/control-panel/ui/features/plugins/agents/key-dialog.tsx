@@ -1,6 +1,6 @@
 // The Add key / Replace key dialog. The typed key lives only in this component's state, which goes away when the dialog
 // closes, and the request body is the only place it travels.
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { Button, Field, Help, IconButton, Input } from '../../../design-system/components/index.ts';
 import { Dialog } from '../../../design-system/composites/index.ts';
@@ -20,7 +20,8 @@ export interface KeyDialogProps {
 
 export function KeyDialog({ provider, catalog, replacing, takenNames, submit, onClose }: KeyDialogProps) {
   const replace = replacing !== undefined;
-  const dialog = useRef<HTMLDialogElement>(null);
+  const dialog = useRef<HTMLDialogElement>(null), keyInput = useRef<HTMLInputElement>(null);
+  const caret = useRef<{ start: number; end: number; direction: 'forward' | 'backward' | 'none' } | null>(null);
   const [key, setKey] = useState(''), [show, setShow] = useState(false), [busy, setBusy] = useState(false), [error, setError] = useState('');
   const [name, setName] = useState('');
   const busyRef = useRef(false);
@@ -45,6 +46,18 @@ export function KeyDialog({ provider, catalog, replacing, takenNames, submit, on
     } catch (e) { setError((e as Error).message); }
     finally { busyRef.current = false; setBusy(false); }
   }
+  useLayoutEffect(() => {
+    if (!caret.current) return;
+    const { start, end, direction } = caret.current;
+    caret.current = null;
+    keyInput.current?.focus({ preventScroll: true });
+    keyInput.current?.setSelectionRange(start, end, direction);
+  }, [show]);
+  const toggleVisibility = (event: MouseEvent<HTMLButtonElement>) => {
+    const input = keyInput.current;
+    if (event.detail > 0 && input) caret.current = { start: input.selectionStart ?? 0, end: input.selectionEnd ?? 0, direction: input.selectionDirection ?? 'none' };
+    setShow(value => !value);
+  };
   const visibilityLabel = show ? 'Hide key' : 'Show key';
   const close = () => { if (!busyRef.current) onClose(); };
   return createPortal(
@@ -58,11 +71,10 @@ export function KeyDialog({ provider, catalog, replacing, takenNames, submit, on
           <Input name="agents-key-name" value={name} onChange={event => setName(event.target.value)} disabled={busy} maxLength={100} required autoFocus aria-invalid={taken !== undefined || undefined} />
         </Field> : null}
         <Field as="div" label={<label htmlFor="agents-api-key">API key</label>}>
-          <span className="agents-key-input">
-            <Input id="agents-api-key" type={show ? 'text' : 'password'} name="agents-key" autoComplete="off" spellCheck={false} autoFocus={replace} disabled={busy} value={key}
-              placeholder={prefix ? `${prefix}…` : ''} aria-invalid={error || mismatch ? true : undefined} onChange={event => setKey(event.target.value)} />
-            <IconButton icon="eye" label={visibilityLabel} tooltip={visibilityLabel} disabled={busy} onClick={() => setShow(!show)} />
-          </span>
+          <Input ref={keyInput} id="agents-api-key" type={show ? 'text' : 'password'} name="agents-key" autoComplete="off" spellCheck={false} autoFocus={replace} disabled={busy} value={key}
+            placeholder={prefix ? `${prefix}…` : ''} aria-invalid={error || mismatch ? true : undefined} onChange={event => setKey(event.target.value)}
+            trailingAction={<IconButton size="sm" icon="eye" label={visibilityLabel} tooltip={visibilityLabel} disabled={busy}
+              onMouseDown={event => event.preventDefault()} onClick={toggleVisibility} />} />
           {mismatch ? <span className="ds-help" role="status">This does not look like a {provider.label} key; they start with {prefix}.</span> : null}
           {error ? <Help error>{error}</Help> : null}
         </Field>

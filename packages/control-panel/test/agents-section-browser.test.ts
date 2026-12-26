@@ -50,9 +50,21 @@ test('Settings > Agents adds a provider and saves a key only once the provider a
 
     await evaluate(`[...document.querySelectorAll('[data-agents-add-key="example-ai"] button')].find(b => b.textContent.trim() === 'Add key').click()`);
     await wait(`!!document.querySelector('dialog[open][data-agents-key-dialog="example-ai"]')`);
+    const eye = `document.querySelector('dialog[open] [aria-label="Show key"]')`, input = `document.querySelector('#agents-api-key')`;
+    await evaluate(`${input}.focus()`);
+    assert.deepEqual(await evaluate(`(() => {
+      const field = ${input}, eye = ${eye}, a = field.getBoundingClientRect(), b = eye.getBoundingClientRect(), name = document.querySelector('[name="agents-key-name"]').getBoundingClientRect();
+      return [a.width === name.width, b.right < a.right, Math.abs(a.top+a.height/2-b.top-b.height/2) < .1, parseFloat(getComputedStyle(field).paddingRight) > a.right-b.left, getComputedStyle(field.parentElement).outlineWidth];
+    })()`), [true, true, true, true, '2px']);
+    await send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 });
+    await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 });
+    assert.equal(await evaluate(`document.activeElement === ${eye} && getComputedStyle(${eye}).outlineWidth === '2px'`), true);
+    await evaluate(`(() => { const field = ${input}; Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(field, 'sk-sample'); field.dispatchEvent(new Event('input',{bubbles:true})); field.focus(); field.setSelectionRange(3,5); ${eye}.dispatchEvent(new MouseEvent('click',{bubbles:true,detail:1})); })()`);
+    assert.deepEqual(await evaluate(`[${input}.type, document.activeElement === ${input}, ${input}.selectionStart, ${input}.selectionEnd]`), ['text', true, 3, 5]);
+    await evaluate(`document.querySelector('[aria-label="Hide key"]').click()`);
     await evaluate(`(() => { const name = document.querySelector('[name="agents-key-name"]'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(name, 'SHOWROOM_AI'); name.dispatchEvent(new Event('input', { bubbles: true })); })()`);
     const submit = async (key: string) => {
-      await evaluate(`(() => { const input = document.querySelector('.agents-key-input input'); const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set; set.call(input, ${JSON.stringify(key)}); input.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+      await evaluate(`(() => { const input = document.querySelector('#agents-api-key'); const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set; set.call(input, ${JSON.stringify(key)}); input.dispatchEvent(new Event('input', { bubbles: true })); })()`);
       await evaluate(`[...document.querySelectorAll('dialog[open] button')].find(b => b.textContent.trim() === 'Save').click()`);
     };
     await submit('sk-bad-0000');
@@ -117,7 +129,7 @@ test('Settings > Agents keeps several named keys for one provider, refuses a rep
       await evaluate(`document.querySelector('[data-agents-add-key="example-ai"] button').click()`);
       await wait(`!!document.querySelector('dialog[open][data-agents-key-dialog="example-ai"]')`);
       await type('[name="agents-key-name"]', name);
-      await type('.agents-key-input input', key);
+      await type('#agents-api-key', key);
     };
     const save = `[...document.querySelectorAll('dialog[open] button')].find(b => b.textContent.trim() === 'Save')`;
     await addKey('SHOWROOM_AI', 'sk-good-1111');
