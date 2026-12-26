@@ -17,8 +17,12 @@ class ImmersivePreview {
   private sending = Promise.resolve();
   private shown = false;
   private onReload = () => this.report('reload');
+  private readonly endpoint: URL;
+  private readonly token: string;
 
-  constructor(private readonly endpoint: URL, private readonly token: string) {
+  constructor(endpoint: URL, token: string) {
+    this.endpoint = endpoint;
+    this.token = token;
     document.addEventListener('app-preview-full-reload', this.onReload);
     this.report('loaded');
   }

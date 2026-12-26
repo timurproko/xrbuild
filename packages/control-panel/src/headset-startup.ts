@@ -18,8 +18,12 @@ export class HeadsetStartup {
   private phase: 'opening' | 'loaded' | 'session' | 'ready' | 'failed' = 'opening';
   private reloading = false;
   private timer: ReturnType<typeof setTimeout>;
+  private readonly reload: () => void;
+  private readonly note: (line: string) => void;
 
-  constructor(address: string, private readonly reload: () => void, private readonly note: (line: string) => void, timeout = MAX_STARTUP_MS) {
+  constructor(address: string, reload: () => void, note: (line: string) => void, timeout = MAX_STARTUP_MS) {
+    this.reload = reload;
+    this.note = note;
     this.address = new URL(address);
     this.address.searchParams.set('app-immersive-run', this.token);
     this.ready = new Promise((resolve, reject) => { this.complete = resolve; this.reject = reject; });
