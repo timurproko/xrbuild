@@ -155,6 +155,36 @@ test('Settings > Agents keeps several named keys for one provider, refuses a rep
   });
 });
 
+// Intent: a bug found while planning several keys - a saved key's three-dot menu closed on the same click that opened it, so
+// Test, Replace and Delete could not be reached with the mouse. Clicks here are real mouse presses, not element.click().
+test('A saved key\'s three-dot menu stays open on the click that opens it, and its Test can be clicked', options, async t => {
+  const server = await fixture(t);
+  await withBrowser(async ({ navigate, evaluate, send }) => {
+    const wait = async (expression: string) => { for (let i = 0; i < 150; i++) { if (await evaluate(expression)) return; await sleep(30); } assert.fail(expression); };
+    await send('Page.addScriptToEvaluateOnNewDocument', { source: 'window.__seedSavedKey = true;' });
+    await send('Page.addScriptToEvaluateOnNewDocument', { source: STUB });
+    await send('Emulation.setDeviceMetricsOverride', { width: 1000, height: 900, deviceScaleFactor: 1, mobile: false });
+    await navigate(`${server.url}settings/`, `!!document.querySelector('[aria-label="Actions for Example AI key"]')`);
+    await evaluate(`[...document.querySelectorAll('[data-agents-storage] button')].find(b => b.textContent.trim() === 'Sign in').click()`);
+    await wait(`document.querySelector('[data-storage-state]').dataset.storageState === 'ready'`);
+    const press = async (element: string) => {
+      const point = await evaluate(`(() => { const r = (${element}).getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
+      await send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...point });
+      await send('Input.dispatchMouseEvent', { type: 'mousePressed', ...point, button: 'left', clickCount: 1 });
+      await send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...point, button: 'left', clickCount: 1 });
+    };
+    const menu = `document.querySelector('[aria-label="Actions for Example AI key"]').parentElement.querySelector('[role=menu]')`;
+    await press(`document.querySelector('[aria-label="Actions for Example AI key"]')`);
+    await sleep(200);
+    assert.equal(await evaluate(`${menu}.hidden`), false, 'the menu is still open after the click that opened it');
+    assert.deepEqual(await evaluate(`[...${menu}.querySelectorAll('[role=menuitem]')].map(item => [item.textContent.trim(), item.getBoundingClientRect().height > 0])`),
+      [['Test', true], ['Replace', true], ['Delete', true]]);
+    await press(`[...${menu}.querySelectorAll('[role=menuitem]')].find(item => item.textContent.trim() === 'Test')`);
+    await wait(`window.__calls.some(c => c.action === 'key/test')`);
+    assert.deepEqual(await evaluate(`window.__calls.find(c => c.action === 'key/test').body`), { id: 'example-ai', keyId: 'default' });
+  });
+});
+
 // Intent: the approved storage layout hides dependent sections until a store is picked and keeps the selected option checked.
 test('Only Key storage appears until a normal-size store dropdown is used', options, async t => {
   const server = await fixture(t);

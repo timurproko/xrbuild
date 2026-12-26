@@ -36,7 +36,7 @@ export function Popover({ icon, label, className, wrapperClassName, menuLabel = 
   return (
     <span ref={popover.owner} className={wrapperClassName} hidden={hiddenAtFirst}>
       <IconButton ref={popover.button} icon={icon} className={className} label={label} aria-haspopup="menu" aria-expanded="false" data-no-tooltip="" onClick={popover.toggle} />
-      <Menu ref={popover.menu} label={menuLabel} hidden onClose={() => popover.close(true)}>{children(popover.close)}</Menu>
+      <Menu ref={popover.menu} label={menuLabel} className="ds-popover-menu" hidden onClose={() => popover.close(true)}>{children(popover.close)}</Menu>
     </span>
   );
 }
