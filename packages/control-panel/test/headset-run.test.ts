@@ -240,7 +240,8 @@ test('the Run tab uses warning rows for adb and runtime setup and keeps install 
     await send('Emulation.setDeviceMetricsOverride', { width: 1200, height: 900, deviceScaleFactor: 1, mobile: false });
     const shown = `(() => { const box = document.querySelector('#settings [data-headset-problem]'), row = document.querySelector('#settings .settings-toolbar');
       const install = box?.querySelector('[data-headset-install]');
-      return { text: box?.querySelector('.title')?.textContent ?? box?.textContent ?? null, warning: !!box?.classList.contains('warning'),
+      const message = box?.querySelector('.item-message');
+      return { text: message?.textContent ?? box?.textContent ?? null, weight: message ? getComputedStyle(message).fontWeight : null, warning: !!box?.classList.contains('warning'),
         install: install?.textContent ?? null, busy: install?.disabled && install.getAttribute('aria-busy') === 'true',
         row: !!box?.matches('.item.tone-warn'), action: !!install?.matches('.aside .value .small'), chip: box?.querySelector('.state')?.textContent ?? null,
         below: !!box && box.getBoundingClientRect().top >= row.getBoundingClientRect().bottom,
@@ -276,7 +277,7 @@ test('the Run tab uses warning rows for adb and runtime setup and keeps install 
       return runAdb(args, opts);
     };
     const runtime = await until(seen => seen.install !== null, 'Install for a missing immersive runtime');
-    assert.deepEqual([runtime.text, runtime.row, runtime.action, runtime.chip], ['Install the immersive development runtime on this headset once.', true, true, null]);
+    assert.deepEqual([runtime.text, runtime.weight, runtime.row, runtime.action, runtime.chip], ['Install the immersive development runtime on this headset once.', '400', true, true, null]);
     const installRuntime = async () => {
       await evaluate(`document.querySelector('[data-headset-install]').click()`);
       await until(seen => seen.asking?.title === 'Install Immersive headset runtime?', 'the runtime confirmation');

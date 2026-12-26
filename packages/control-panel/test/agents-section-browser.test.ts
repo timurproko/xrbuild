@@ -502,6 +502,7 @@ test('Configure on the provider-key warning opens the Plugins page with the Agen
     assert.deepEqual(await evaluate(aiFields), []);
     assert.equal(await evaluate(`!!${aiSwitch}`), false);
     assert.equal(await evaluate(`!!document.querySelector('#app-section-ai .settings-ai-unconfigured.tone-warn[role="status"]')`), true, 'the notice uses the shared warning stripe');
+    assert.equal(await evaluate(`getComputedStyle(document.querySelector('#app-section-ai .item-message')).fontWeight`), '400', 'the warning sentence is regular weight');
     await evaluate(`document.querySelector('#app-section-ai [data-ai-configure]').click()`);
     await wait(`!document.querySelector('#plugins-manager').hidden && !!document.querySelector('#plugin-detail [data-agents-section]')`);
     assert.deepEqual(await evaluate(`[location.pathname, document.querySelector('#plugins-manager [aria-current="true"]').dataset.plugin, document.querySelector('#dashboard').hidden]`), ['/plugins/', agents, true]);

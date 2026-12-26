@@ -975,6 +975,7 @@ button.ds-add-action:focus-visible { background: var(--ds-surface-subtle); }
 .item.tone-ok .stripe { background: var(--ds-success); } .item.tone-warn .stripe { background: var(--ds-warning); } .item.tone-err .stripe { background: var(--ds-error); } .item.tone-test .stripe { background: var(--ds-test); }
 .item .main { min-width: 0; }
 .item .title { font-weight: var(--ds-font-weight-semibold); font-size: var(--ds-font-size-base); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.item .item-message { font-size: var(--ds-font-size-base); font-weight: var(--ds-font-weight-regular); overflow-wrap: anywhere; }
 .item .detail { font-size: var(--ds-font-size-sm); color: var(--ds-text-secondary); font-family: var(--font-mono); overflow-wrap: anywhere; }
 .item .aside { display: flex; flex-direction: column; align-items: flex-end; gap: var(--ds-space-2); text-align: right; }
 .item .value { font-weight: var(--ds-font-weight-semibold); }

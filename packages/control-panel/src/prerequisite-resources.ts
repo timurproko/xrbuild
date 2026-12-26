@@ -277,7 +277,8 @@ export const AUDITED_SETUP_RESOURCES = Object.freeze({
   // Re-pinned (Panels group label and Headset connection pill): spacing for a labelled menu group and a Select variant
   // sharing compact Toggle geometry. Setup uses neither; no visible text, imports, URLs or identifier markers changed.
   // Re-pinned (active pill Select): shares the compact Toggle's chosen styling; setup draws no pill Select.
-  'design-system.css': ['99fec9005ced3022a888445c52f2df47789284cca0e69a3f7a2d59ad10fdf1a7', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
+  // Re-pinned (regular-weight Item messages): adds only typography/wrapping; setup does not render this variant.
+  'design-system.css': ['4bd58037df156f2ef0e87288120377a0df8330996cf26f4f7f82f09542bc4da1', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
   // Settings tab alignment, drag cursors and the first Application heading change only panel rules. Setup has neither card;
   // the two added markers are the existing .xrb-tab-dragging class (89 -> 91), with no visible text, imports or URLs added.
   // The App slider row uses three columns only when a unit readout follows the slider, which drops its number-width minimum.
