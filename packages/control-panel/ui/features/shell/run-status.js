@@ -1,9 +1,10 @@
-// Header-only tooltip policy. Keep the audited shared primitives unchanged.
+// Header-only tooltip policy.
 import { setRunStatus } from '../../design-system/design-system.js';
 
 export function syncRunStatusTooltip(element) {
   const text = element.textContent.trim(), detail = element.dataset.runStatusDetail?.trim();
-  const truncated = element.clientWidth > 0 && element.scrollWidth > element.clientWidth + 1;
+  const caption = element.querySelector('.ds-run-status-text') ?? element;
+  const truncated = caption.clientWidth > 0 && caption.scrollWidth > caption.clientWidth + 1;
   const message = detail ? `${text} · ${detail}` : truncated ? text : '';
   // installTooltips caches native titles: clear both sources, not just the current title.
   element.removeAttribute('title'); element.removeAttribute('data-ds-tooltip-title');

@@ -33,11 +33,11 @@ test('run controls pair Start/Stop with a fixed-width status whose tone follows 
   assert.deepEqual(captions.map(runStatusTone),tones);
   assert.deepEqual(captions.map(caption=>runStatusTone(caption.toLowerCase())),tones,'tones match captions case-insensitively');
   const css=await fs.readFile(path.resolve(import.meta.dirname,'../ui/design-system/design-system.css'),'utf8');
-  assert.match(css,/\.ds-run-status \{ display: block; width: calc\(7\.5ch \+ 24px\); padding: 0 var\(--ds-space-12\); text-align: center;/);
-  assert.doesNotMatch(css,/\.ds-run-status::before/,'the status carries colour, not a dot');
+  assert.match(css,/\.ds-run-status \{[^}]*padding-inline: calc\(\(var\(--ds-header-control-h\) - var\(--ds-header-control-icon-size\)\) \/ 2\)/);
+  assert.match(css,/\.ds-run-status::before \{[^}]*visibility: hidden/,'the font-sized reserve is invisible');
   const style=await fs.readFile(path.resolve(import.meta.dirname,'../ui/pages/style.css'),'utf8');
   assert.match(style,/\.run-dot\.launching \{ background: var\(--ds-warning\);[\s\S]*?\.run-dot\.running \{ background: var\(--ds-success\);[\s\S]*?\.run-dot\.stopping \{ background: var\(--ds-warning\);/);
-  assert.match(css,/\.ds-run-status\[hidden\] \{ display: block; visibility: hidden; \}/,'the control keeps its size before the first state');
+  assert.match(css,/\.ds-run-status\[hidden\] \{ display: grid; visibility: hidden; \}/,'the control keeps its size before the first state');
 });
 
 test('network failures do not erase the loaded plugins',async()=>{

@@ -12,7 +12,16 @@ export function lifecycleStatusLabel(phase, { startedMs = null, pageFps = null, 
 export function runStatusTone(label){const text=String(label??'');return /^(running|no hands|waiting)\b/i.test(text)?'live':/^(starting|cleanup|queued|installing|preparing|compiling|building)\b/i.test(text)?'busy':/^stopping\b/i.test(text)?'stopping':/^failed\b/i.test(text)?'err':/^paused\b/i.test(text)?'paused':/^(busy|stalled|dropped)\b/i.test(text)?'warn':'idle';}
 
 /** Writes a run control's status caption and tone; a detail such as the app or provider name is only in the hover text. */
-export function setRunStatus(element,label,detail=''){const text=String(label??''),title=detail?`${text} · ${detail}`:text;if(element.textContent!==text)element.textContent=text;element.dataset.tone=runStatusTone(text);if(element.title!==title)element.title=title;}
+export function setRunStatus(element,label,detail=''){
+ const text=String(label??''),title=detail?`${text} · ${detail}`:text;
+ let caption=element;
+ if(element.classList.contains('ds-run-status')){
+  caption=element.firstElementChild;
+  if(!caption?.classList.contains('ds-run-status-text')){caption=element.ownerDocument.createElement('span');caption.className='ds-run-status-text';element.replaceChildren(caption);}
+ }
+ if(caption.textContent!==text)caption.textContent=text;
+ element.dataset.tone=runStatusTone(text);if(element.title!==title)element.title=title;
+}
 
 /** The run control's Pause/Resume: always present so the control keeps its width, enabled only while something runs. */
 export function setPauseButton(button,{paused=false,enabled=false}={}){if(!button.querySelector('svg'))setRunButtonLabel(button,'Pause');const label=paused?'Resume':'Pause';button.setAttribute('aria-label',label);button.dataset.tooltip=label;button.classList.add('ds-run-pause');button.disabled=!enabled;button.setAttribute('aria-pressed',String(!!paused));}

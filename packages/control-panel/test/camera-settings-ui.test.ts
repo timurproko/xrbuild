@@ -100,7 +100,7 @@ test('project 2D mode replaces global camera settings and keeps the remaining co
   assert.match(design, /\.ds-app-bar, \.top[^}]*z-index: var\(--ds-z-chrome\)/);
   const runDock = await fs.readFile(new URL('../ui/features/apps/run-dock.tsx', import.meta.url), 'utf8');
   assert.match(html, /<div id="run-dock" class="run-dock" hidden><\/div>/);
-  assert.match(runDock, /className="run-project ds-run-control" data-panel-run-control="">[\s\S]*className="ds-run-button"[\s\S]*className="ds-run-button ds-run-pause" data-run-pause=""[\s\S]*<span id="run-state" className="ds-run-status" role="status">Ready<\/span>/,
+  assert.match(runDock, /className="run-project ds-run-control" data-panel-run-control="">[\s\S]*className="ds-run-button"[\s\S]*className="ds-run-button ds-run-pause" data-run-pause=""[\s\S]*<span id="run-state" className="ds-run-status" role="status"><span className="ds-run-status-text">Ready<\/span><\/span>/,
     'the selected app header retains Start/Stop, Pause and status inside the neutral contribution mount');
   assert.match(runDock, /const label = model\.running \? 'Stop' : 'Start';/, 'the header icon flips at once with the run state');
   assert.match(app, /updateRunDock\(\{ running, hidden: !running && !runnable, title,\s*disabled: pending \|\|/,

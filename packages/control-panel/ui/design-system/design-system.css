@@ -166,7 +166,7 @@
 
 /* ===== Tier 3: component and layout tokens ===== */
 :root, :host {
-  --top-h: 56px; --ds-header-control-h: 34px;
+  --top-h: 56px; --ds-header-control-h: 34px; --ds-header-control-icon-size: 24px;
   /* A dropdown box (.dropdown-btn: base text, 8px padding, 1px border) and a status chip (.state: xs text, 4px padding), both at the normal line height. */
   --ds-select-h: calc(var(--ds-font-size-base) * var(--ds-line-height-normal) + 2 * (var(--ds-space-8) + 1px)); --ds-chip-h: calc(var(--ds-font-size-xs) * var(--ds-line-height-normal) + 2 * var(--ds-space-4));
   /* The narrowest cell of .ds-compact-fields: an On/Off switch or a number stepper under its label (Ambient sound, Rate step, fps),
@@ -260,7 +260,7 @@ button.ds-run-button { display: inline-grid; place-items: center; width: var(--d
 button.ds-run-button:hover:not(:disabled) { background: var(--ds-interactive-subtle); border-color: var(--ds-hover-line); color: var(--ds-text-primary); }
 button.ds-run-button:focus-visible { outline: 2px solid var(--ds-interactive); outline-offset: 1px; box-shadow: none; }
 button.ds-run-button:disabled { color: var(--ds-text-secondary); opacity: var(--ds-opacity-muted); }
-button.ds-run-button svg { width: 24px; height: 24px; }
+button.ds-run-button svg { width: var(--ds-header-control-icon-size); height: var(--ds-header-control-icon-size); }
 /* Run control: Start/Stop and its live status as one fixed-width pill centred in the header, so neither moves as the state changes. */
 .ds-run-control { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); display: inline-flex; align-items: stretch; height: var(--ds-header-control-h); border: 1px solid var(--ds-border-default); border-radius: var(--ds-radius-md); background: var(--ds-surface-subtle); overflow: hidden; }
 .ds-run-control[hidden] { display: none; }
@@ -269,10 +269,13 @@ button.ds-run-button svg { width: 24px; height: 24px; }
 .ds-run-control button.ds-run-button:focus-visible { outline-offset: -2px; }
 /* Pause sits between Start/Stop and the status; while paused it stays pressed in. */
 .ds-run-control button.ds-run-pause[aria-pressed="true"], .ds-run-control button.ds-run-pause[aria-pressed="true"]:hover:not(:disabled) { color: var(--ds-text-on-dark); background: color-mix(in srgb, var(--ds-surface-media) 55%, var(--ds-surface-subtle)); box-shadow: var(--ds-shadow-pressed); }
-/* As wide as the longest caption, "stopping" or "no hands" (about 7ch), so no state resizes the control; captions are centred. */
-.ds-run-status { display: block; width: calc(7.5ch + 24px); padding: 0 var(--ds-space-12); text-align: center; font-size: var(--ds-font-size-sm); font-weight: var(--ds-font-weight-semibold); line-height: calc(var(--ds-header-control-h) - 2px); color: var(--ds-text-secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* The sizer reserves the longest known caption in the actual font (Recording and Compiling are almost tied).
+   The current caption does not size the column, so an extension's longer caption ellipsizes without shifting the header. */
+.ds-run-status { display: grid; flex: none; grid-template-columns: max-content; padding-inline: calc((var(--ds-header-control-h) - var(--ds-header-control-icon-size)) / 2); text-align: center; font-size: var(--ds-font-size-sm); font-weight: var(--ds-font-weight-semibold); line-height: calc(var(--ds-header-control-h) - 2px); color: var(--ds-text-secondary); }
+.ds-run-status::before { content: "Recording\A Compiling" / ""; grid-area: 1 / 1; visibility: hidden; height: 0; white-space: pre; }
+.ds-run-status-text { grid-area: 1 / 1; contain: inline-size; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 /* Before the first state arrives the status keeps its width, so the control never resizes. */
-.ds-run-status[hidden] { display: block; visibility: hidden; }
+.ds-run-status[hidden] { display: grid; visibility: hidden; }
 /* The same colours as the running app's dot in the Apps list: starting and stopping yellow, running green. */
 .ds-run-status[data-tone="live"] { color: var(--ds-success); }
 .ds-run-status:is([data-tone="busy"], [data-tone="stopping"], [data-tone="warn"], [data-tone="paused"]) { color: var(--ds-warning); }

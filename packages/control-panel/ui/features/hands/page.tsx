@@ -32,7 +32,7 @@ const HeaderParts = memo(function HeaderParts() {
           <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="m5 3 7 5-7 5Z" fill="currentColor" /></svg><span className="ds-visually-hidden">Start</span>
         </button>
         <button type="button" className="ds-run-button ds-run-pause" id="hands-pause" data-run-pause aria-label="Pause" disabled />
-        <span id="hands-live-state" className="ds-run-status" role="status" data-tone="idle">Ready</span>
+        <span id="hands-live-state" className="ds-run-status" role="status" data-tone="idle"><span className="ds-run-status-text">Ready</span></span>
       </div></div>
       <Spacer />
       <StatDock id="hands-stats" data-header-rates="hands" data-react-island="" aria-label="Hands frame rates" />
