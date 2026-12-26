@@ -30,7 +30,7 @@
     "setup:services": "node tools/embedded/embedded.ts services",
     "build:embedded": "node tools/embedded/embedded.ts build",
     "test:embedded": "node tools/embedded/embedded.ts test",
-    "check:types": "tsc -p tsconfig.json",
+    "check:types": "tsc -p tsconfig.json && tsc -p packages/control-panel/ui/gallery/tsconfig.json",
     "test:focus": "node tools/test-runner/run.mjs",
     "native:check": "node tools/dev-panel/native-check.mjs",
     "test": "node tools/test-runner/run.mjs --exec -- pnpm run test:suite",

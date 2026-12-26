@@ -1,3 +1,4 @@
+import { Text } from '/design-system/components/index.ts';
 import { definePage } from '../library.ts';
 
 const frame = (state: string, height = 420) => ({ src: `/gallery/fixtures/prerequisite-setup.html?state=${state}`, height });
@@ -15,6 +16,6 @@ export default definePage({
   usage: {
     import: "import { prerequisiteSetupFixture } from '/gallery/fixtures/prerequisite-setup-fixture.js';",
     code: 'prerequisiteSetupFixture // the sample title, details, file name and messages the card shows',
-    live: <p className="ds-help">A script outside the panel's views draws this card; each tile shows its output.</p>,
+    live: <Text variant="help" as="p">A script outside the panel's views draws this card; each tile shows its output.</Text>,
   },
 });

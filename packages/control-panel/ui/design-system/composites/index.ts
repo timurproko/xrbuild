@@ -16,7 +16,7 @@ export { PresetActions, PresetList, PresetMenu, PresetNotice, PresetSave, type P
 export { ProgressDialog, ProgressStatus, type ProgressDialogProps, type ProgressParts, type ProgressState, type ProgressStatusProps } from './progress.tsx';
 export { PropertyField, type Property, type Surface } from './property-field.tsx';
 export { Recovery, type RecoveryProps } from './recovery.tsx';
-export { SearchField } from './search-field.tsx';
+export { SearchBar, SearchField, type SearchFieldProps } from './search-field.tsx';
 export { Toast, type ToastAction, type ToastProps, type ToastTone } from './toast.tsx';
 export { useAutoclose, type AutocloseStorage } from './use-autoclose.ts';
 export { useFloatingMenu } from './use-floating-menu.ts';

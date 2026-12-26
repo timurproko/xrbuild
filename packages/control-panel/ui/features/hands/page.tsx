@@ -6,7 +6,7 @@
 // and the fullscreen button (hands-shell.js rewrites its icon). The marker lets the design-system enhancers work inside
 // them; React renders them once and never again. hands-presets.js adds a seventh, the presets slot, to the tab strip.
 import { memo } from 'react';
-import { Button, Field, Header, IconButton, NumberInput, NumberSlider, Panel, Select, SelectField, SplitPane, Stack, Swatch } from '../../design-system/components/index.ts';
+import { Brand, Button, Field, Header, IconButton, NumberInput, NumberSlider, Panel, Select, SelectField, Spacer, SplitPane, Stack, StatDock, Swatch } from '../../design-system/components/index.ts';
 import { Recovery } from '../../design-system/composites/index.ts';
 import { DisplayWidget } from './display.tsx';
 import { LayersFrame } from './layers.tsx';
@@ -25,7 +25,7 @@ const toModel = (choices: Choice[]) => ({
 const HeaderParts = memo(function HeaderParts() {
   return (
     <>
-      <h1 className="ds-brand">XR Build <button id="hands-menu-button" className="ds-product-menu" type="button" aria-haspopup="menu" aria-expanded="false">Hands</button></h1>
+      <Brand><button id="hands-menu-button" className="ds-product-menu" type="button" aria-haspopup="menu" aria-expanded="false">Hands</button></Brand>
       {/* Present and disabled from the first paint; the live controls adopt it once loaded. */}
       <div className="hands-header-run ds-run-control" data-react-island=""><div id="hands-session-actions" className="hands-session-actions" data-panel-run-control>
         <button type="button" id="hands-start-stop" className="ds-run-button" aria-label="Start" data-tooltip="Start" disabled>
@@ -34,8 +34,8 @@ const HeaderParts = memo(function HeaderParts() {
         <button type="button" className="ds-run-button ds-run-pause" id="hands-pause" data-run-pause aria-label="Pause" disabled />
         <span id="hands-live-state" className="ds-run-status" role="status" data-tone="idle">Ready</span>
       </div></div>
-      <span className="spacer" />
-      <div id="hands-stats" className="stats-dock" data-header-rates="hands" data-react-island="" aria-label="Hands frame rates" />
+      <Spacer />
+      <StatDock id="hands-stats" data-header-rates="hands" data-react-island="" aria-label="Hands frame rates" />
     </>
   );
 });

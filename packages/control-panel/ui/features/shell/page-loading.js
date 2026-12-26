@@ -31,6 +31,14 @@ function takeRestartHandoff(view) {
   catch { return false; }
 }
 /** Delayed visual feedback, with explicit content readiness AND the document's resource readiness. */
+/** The Loading card a page shows while it draws; hidden until the page has taken longer than the delay. */
+export function loadingCard(doc = document) {
+  const card = doc.createElement('div'); card.id = 'page-loading'; card.className = 'ds-loading-card'; card.dataset.pageLoading = ''; card.hidden = true;
+  card.setAttribute('role','status'); card.setAttribute('aria-label','Loading');
+  card.innerHTML = '<div class="ds-progress-status"><span class="ds-progress-spinner" aria-hidden="true"></span><div><h3>Loading</h3><p class="muted">The page will show when it is ready.</p></div></div>';
+  return card;
+}
+
 export function createPageLoading({ doc = document, delayMs = PAGE_LOADING_DELAY_MS, sinceNavigation = true, indicator = null, resourcesReady = null, restartHandoff = null } = {}) {
   const view = doc.defaultView, targets = [...doc.querySelectorAll('[data-page-content]')];
   // The replacement keeps the reload label and restores the saved view before releasing the old frame.
@@ -64,11 +72,7 @@ export function createPageLoading({ doc = document, delayMs = PAGE_LOADING_DELAY
   const documentReady = doc.readyState === 'complete' ? Promise.resolve() : new Promise(resolve => { loadListener = resolve; view.addEventListener('load', loadListener, { once: true }); });
   const resources = resourcesReady ?? documentReady;
   indicator ??= doc.querySelector('[data-page-loading]');
-  if (!indicator) {
-    indicator = doc.createElement('div'); indicator.id = 'page-loading'; indicator.className = 'ds-loading-card'; indicator.dataset.pageLoading = ''; indicator.hidden = true;
-    indicator.setAttribute('role','status'); indicator.setAttribute('aria-label','Loading');
-    doc.body.append(indicator);
-  }
+  if (!indicator) { indicator = loadingCard(doc); doc.body.append(indicator); }
   // The pages carry the card's markup in their HTML so it can show before any script loads; once React is ready the Loading
   // component draws the same content. A stand-in indicator (a Node test's) is not an element and stays as it is.
   if (typeof view.HTMLElement === 'function' && indicator instanceof view.HTMLElement) {

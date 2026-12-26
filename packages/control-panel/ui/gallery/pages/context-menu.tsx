@@ -7,6 +7,7 @@ import { VersionRows } from '/features/apps/page-menus.tsx';
 import { ScreenRows } from '/features/hands/fullscreen-screens-view.tsx';
 import { definePage } from '../library.ts';
 
+const frame = (state: string, height = 300) => ({ src: `/gallery/fixtures/context-menu.html?state=${state}`, height });
 const still = { position: 'static' } as const;
 
 function Pointer() {

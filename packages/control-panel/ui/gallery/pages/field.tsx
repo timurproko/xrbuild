@@ -17,7 +17,7 @@ export default definePage({
     ) },
   ],
   usage: {
-    import: "import { Field, Input } from '/design-system/components/index.ts';",
+    import: "import { CompactFields, Field, Input } from '/design-system/components/index.ts';",
     code: '<Field label="Name" hint="Shown in the list."><Input name="name" /></Field>',
     live: <Field label="Name" hint="Shown in the list."><Input name="usage-name" defaultValue="Studio" /></Field>,
   },

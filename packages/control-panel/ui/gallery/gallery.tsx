@@ -3,7 +3,7 @@
 import { createRoot } from 'react-dom/client';
 import { pageLoading } from '/features/shell/page-loading.js';
 import { setPageIdentity, enhanceSelects, enhanceHelpText, installDropdowns, installIcons, installNumberSteppers, installRanges, installTabs, installTooltips } from '/design-system/design-system.js';
-import { mountToolNavigation, panelOrigin } from '/features/shell/navigation.js';
+import { mountToolNavigation, panelOrigin, type ToolLink } from '/features/shell/navigation.js';
 import { openPanelSetupHelp } from '/features/hands/hands-mesh-setup.js';
 import { DESIGN_SETUP_HELP } from './fixtures/preview-help.js';
 import { LibraryShell } from './library-shell.tsx';
@@ -27,8 +27,8 @@ document.querySelector('#panel-menu')!.addEventListener('click', event => {
   const action = (event.target as Element).closest<HTMLElement>('[data-navigation]')?.dataset.navigation;
   if (origin !== location.origin && ['restart', 'rebuild', 'rebuild-all', 'update'].includes(action ?? '')) event.stopImmediatePropagation();
 }, { capture: true });
-const designTools = (tools: Array<{ id: string }> = []) => [...tools.filter(tool => tool.id !== 'design-system'), designLink];
-const navigation = mountToolNavigation(document.querySelector('#panel-menu-button'), document.querySelector('#panel-menu'), {
+const designTools = (tools: readonly ToolLink[] = []) => [...tools.filter(tool => tool.id !== 'design-system'), designLink];
+const navigation = mountToolNavigation(document.querySelector<HTMLElement>('#panel-menu-button')!, document.querySelector<HTMLElement>('#panel-menu')!, {
   origin, current: 'design-system', discover: false, tools: designTools(),
 });
 // Discovery is read-only; explicit shell menu actions use real shared maintenance handlers.
@@ -53,10 +53,11 @@ const address = (id: string) => {
 enhanceSelects(document); installDropdowns(document); installNumberSteppers(document); installRanges(document); installTabs(document); installTooltips(document); installIcons(document); enhanceHelpText(document);
 history.replaceState(null, '', address(requested));
 const root = document.querySelector('#design-layout')!;
-pageLoading.track(async () => {
+const loading = pageLoading!;
+loading.track(async () => {
   createRoot(root).render(<LibraryShell initial={requested} onSelect={id => history.pushState(null, '', address(id))} />);
   await new Promise<void>(resolve => new MutationObserver((_, observer) => {
     if (root.querySelector('.design-page, [role="alert"]')) { observer.disconnect(); resolve(); }
   }).observe(root, { childList: true, subtree: true }));
   document.documentElement.dataset.fixtureReady = 'true';
-}).then(() => pageLoading.finish());
+}).then(() => loading.finish());

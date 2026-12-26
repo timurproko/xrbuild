@@ -411,9 +411,10 @@ export async function moveProject(ws: string, p: Project, to: string): Promise<s
   const live = await liveFolderRefusal(p);
   if (live) throw new MoveRefused(live);
   await fs.mkdir(path.dirname(dest), { recursive: true });
-  try { await fs.rename(p.dir, dest); }
+  // The panel's own requests read the manifests inside project folders, so a drop can land during one of those reads.
+  try { await retryHeldRename(p.dir, dest); }
   catch (error) {
-    // Windows refuses to rename a folder another program holds open; the folder is left where it was.
+    // Still held after the bounded retry, such as by a terminal, editor or dev server; the folder is left where it was.
     if (!heldByAnotherProgram(error)) throw error;
     throw new MoveRefused(`${path.basename(p.dir)} cannot be moved: another program is using its folder (a dev server, terminal or editor). Close it and try again.`);
   }

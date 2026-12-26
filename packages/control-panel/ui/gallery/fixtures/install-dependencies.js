@@ -1,3 +1,4 @@
+import './memory-storage.ts';
 import {rebuildHostInPlace, rebuildProgressDialog} from '/features/console/rebuild-dialog.js';
 import {desktopSetupBeforeRebuild} from '/features/console/desktop-setup.js';
 import {enhanceHelpText} from '/design-system/design-system.js';

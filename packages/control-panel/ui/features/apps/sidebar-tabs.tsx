@@ -1,7 +1,7 @@
 import type { DragEvent } from 'react';
 import { useTabDropTarget } from './drag-marks.ts';
 import { IconButton, Tabs, type TabModel } from '../../design-system/components/index.ts';
-import { SearchField } from '../../design-system/composites/index.ts';
+import { SearchBar } from '../../design-system/composites/index.ts';
 import type { SidebarTabsModel } from '../../state/models/sidebar-model.ts';
 
 
@@ -9,11 +9,7 @@ import type { SidebarTabsModel } from '../../state/models/sidebar-model.ts';
 export function SidebarTabs({ empty, search, view, activeCount, archiveCount, onView, onOpenSearch, onCloseSearch, onSearch, onOpenFirst, onDragOver, onDragLeave, onDrop }: SidebarTabsModel) {
   const drop = { projects: useTabDropTarget('projects'), archive: useTabDropTarget('archive') };
   if (empty) return <div className="nav-tabs ds-tabs ds-tabs-compact"><span className="ds-tab">Active</span></div>;
-  if (search !== null) return (
-    <div className="nav-tabs ds-tabs ds-tabs-compact ds-search-bar" data-ds-tabs-search="">
-      <SearchField label="Search projects and archive" placeholder="Search projects and archive" value={search} onSearch={onSearch} onClose={onCloseSearch} onSubmit={onOpenFirst} />
-    </div>
-  );
+  if (search !== null) return <SearchBar label="Search projects and archive" placeholder="Search projects and archive" value={search} onSearch={onSearch} onClose={onCloseSearch} onSubmit={onOpenFirst} />;
   const drag = { onDragOver, onDragLeave, onDrop };
   const tab = (key: 'projects' | 'archive', label: string, count: number): TabModel => ({
     key, label, count, props: { 'data-view': key, ...drag },

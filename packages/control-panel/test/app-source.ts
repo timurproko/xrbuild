@@ -1,10 +1,10 @@
 import { readFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 
-// The Apps page script is split into modules under ui/features/apps/ (the plugin manager under ui/features/plugins/), listed in the order app.js starts them. Source-reading
+// The Apps page script is split into modules under ui/features/apps/ (the plugin manager under ui/features/plugins/), listed in the order app.js starts them, with the ask dialog's controller after api, which opens it. Source-reading
 // tests treat the concatenation as the page's script; `export` keywords and hoisted-name declarations are dropped
 // so declarations read as they did in one file.
-const modules = ['core', 'api', 'loading', 'projects-list', 'sections', 'menus', 'detail', 'run-params', 'workflow', 'host-run', 'debug', 'icon-studio', 'plugin-manager', 'header', 'live-events', 'run-dock'];
+const modules = ['core', 'api', 'ask-dialog-controller', 'loading', 'projects-list', 'sections', 'menus', 'detail', 'run-params', 'workflow', 'host-run', 'debug', 'icon-studio', 'plugin-manager', 'header', 'live-events', 'run-dock'];
 const folderOf = (name: string) => name === 'plugin-manager' ? 'plugins' : 'apps';
 // The big controllers keep their init and shared state in their own file and their other code in a folder of the same name, in the order it sat in the single file.
 const parts: Record<string, string[]> = {

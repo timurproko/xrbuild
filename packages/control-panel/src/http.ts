@@ -192,7 +192,9 @@ export function watchAssets(root: string, onChange: (paths: string[]) => void, o
   const watcher = (o.watch ?? fs.watch)(root, { recursive: true }, (_event, name) => {
     if (closed || !name) return;
     pending.add(name.toString().split(path.sep).join('/'));
-    timer ??= setTimeout(flush, o.debounceMs ?? 100);
+    // Settled means quiet for the whole delay since the latest notification, however long the burst lasts.
+    if (timer) clearTimeout(timer);
+    timer = setTimeout(flush, o.debounceMs ?? 100);
   });
   watcher.on('error', e => { if (closed) return; o.log?.(`[panel] development reload stopped: ${e.message}`); close(); });
   return { close };

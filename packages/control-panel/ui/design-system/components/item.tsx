@@ -1,4 +1,4 @@
-import type { HTMLAttributes, ReactNode } from 'react';
+import type { HTMLAttributes, ReactNode, Ref } from 'react';
 import { join } from './types.ts';
 
 export interface ItemProps extends Omit<HTMLAttributes<HTMLDivElement>, 'title'> {
@@ -28,4 +28,9 @@ export function Item({ tone, className, title, detail, value, note, body, elapse
       {body ? <div className="body">{body}</div> : null}
     </div>
   );
+}
+
+/** The column that stacks Item rows one under another. */
+export function ItemList({ className, ...rest }: HTMLAttributes<HTMLDivElement> & { ref?: Ref<HTMLDivElement> }) {
+  return <div {...rest} className={join('list', className)} />;
 }

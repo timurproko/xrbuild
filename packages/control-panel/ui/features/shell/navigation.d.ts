@@ -19,4 +19,4 @@ export function restartPanelInPlace(origin?:string,options?:{force?:boolean}):Pr
 export function followPanelPreparation(origin?:string,state?:unknown):Promise<'resumed'|'reloading'|false|undefined>;
 export function rebuildHostInPlace(origin?:string):Promise<void>;
 export function updateInPlace(origin?:string):Promise<void>;
-export function mountToolNavigation(button:HTMLElement,menu:HTMLElement,options:{origin:string;tools?:readonly ToolLink[];current:string;maintenance?:boolean;discover?:boolean}):()=>void;
+export function mountToolNavigation(button:HTMLElement,menu:HTMLElement,options:{origin:string;tools?:readonly ToolLink[];current:string;maintenance?:boolean;discover?:boolean}):(()=>void)&{setTools(tools:readonly ToolLink[]):void};

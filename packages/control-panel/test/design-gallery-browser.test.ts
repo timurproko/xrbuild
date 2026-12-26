@@ -9,6 +9,7 @@ import { BROWSER_STARTUP_MS } from './browser-launch.ts';
 import {onTeardown, temporaryDirectory} from '@xr-build/test-runner/temp';
 import {navigationItems} from '../ui/features/shell/navigation.js';
 import {prerequisiteSetupFixture} from '../ui/gallery/fixtures/prerequisite-setup-fixture.js';
+import {GROUPS, PAGES, SECTIONS, groupsOf, pageById} from '../ui/gallery/pages.ts';
 
 async function fixture(t: {after: (fn: () => Promise<void>) => void}, developerMode=false) {
   const repo=path.resolve(import.meta.dirname,'../../..'),artifacts=process.env.XRB_TEST_ROOT??path.join(repo,'.artifacts');
@@ -232,30 +233,49 @@ test('Design keeps its status bar and Restart when navigation discovery answers 
   });
 });
 
-// Intent: the Design page is one component library (the task's brief): a single sidebar of pages, each drawn by the
-// React component it documents, addressed by /design?page=<id>.
+// Intent: the Design page is one component library (the task's brief): a sidebar with a tab per section (Tokens,
+// Components, Samples) listing that section's pages by group, each drawn by the code it documents, addressed by
+// /design?page=<id>.
 const sidebarNames=`[...document.querySelectorAll('#design-nav [data-page]')].map(item=>item.textContent.trim())`;
-const GROUP_ORDER=['Foundations','Actions','Forms','Navigation','Overlays','Feedback','Layout','Data','Blocks'];
+const groupLabels=`[...document.querySelectorAll('#design-nav .ds-sidebar-list-label')].map(e=>e.textContent.trim())`;
+const sectionPages=(section:string)=>PAGES.filter(page=>page.section===section);
+// A page's row is drawn only while its section's tab is chosen, so a click picks the tab first.
+async function openSection(evaluate:(expression:string)=>Promise<any>,section:string){
+  await evaluate(`document.querySelector('#design-nav [data-section="${section}"]').click()`);
+  await until(evaluate,`document.querySelector('#design-nav [data-section="${section}"]').getAttribute('aria-selected')==='true'`);
+}
+async function openPage(evaluate:(expression:string)=>Promise<any>,id:string){
+  await openSection(evaluate,pageById(id)!.section);
+  await evaluate(`document.querySelector('#design-nav [data-page="${id}"]').click()`);
+}
 
-test('Design is one component library: nine groups, 73 one- or two-word pages, no picker, no tags, no "React"', {skip:!process.env.XRB_TEST_BROWSER,timeout:BROWSER_STARTUP_MS + 60000},async t=>{
+test('Design is one component library: Tokens, Components and Samples tabs over 80 one- or two-word pages in groups, no tags, no "React"', {skip:!process.env.XRB_TEST_BROWSER,timeout:BROWSER_STARTUP_MS + 60000},async t=>{
   const f=await fixture(t,true);
   await withBrowser(async({navigate,evaluate})=>{
     await navigate(`${f.url}design`,frameReady);
     assert.equal(await evaluate(`document.querySelector('#case,#states,#preview,#design-main,.design-toolbar select')`),null,'the case picker and its states are gone');
-    assert.deepEqual(await evaluate(`[...document.querySelectorAll('#design-nav .ds-sidebar-list-label')].map(e=>e.textContent.trim())`),GROUP_ORDER);
-    const names=await evaluate(sidebarNames) as string[];
-    assert.equal(names.length,73);
-    assert.equal(new Set(names).size,73,'every page has its own name');
-    for(const name of names){assert.ok(name.split(/\s+/).length<=2,`${name} is one or two words`);assert.doesNotMatch(name,/react/i,name);}
-    assert.equal(await evaluate(`!!document.querySelector('#design-nav .ds-sidebar-list--compact')`),true,'sidebar rows are the compact rows');
-    assert.equal(await evaluate(`[...document.querySelectorAll('#design-nav [data-page]')].some(item=>item.querySelector('.ds-badge,.chip,.state,[data-plan]'))`),false,'rows carry names only, no status or plan tags');
-    assert.equal(await evaluate(`/react/i.test(document.body.innerText)`),false,'no visible label or heading says React');
+    assert.deepEqual(await evaluate(`[...document.querySelectorAll('#design-nav [role=tab]')].map(tab=>[tab.textContent.trim(),tab.getAttribute('aria-selected')])`),[['Tokens','true'],['Components','false'],['Samples','false']]);
     assert.equal(await evaluate(`document.querySelector('#design-nav [data-page="colors"]').getAttribute('aria-current')`),'true','Colors is the first page');
+    assert.equal(await evaluate(`!!document.querySelector('#design-nav .ds-sidebar-list--compact')`),true,'sidebar rows are the compact rows');
+    const names:string[]=[];
+    for(const section of SECTIONS){
+      await openSection(evaluate,section);
+      const groups=groupsOf(section);
+      assert.deepEqual(await evaluate(groupLabels),groups.length>1?groups:[],`${section}: its groups, and no heading repeating the tab`);
+      const shown=await evaluate(sidebarNames) as string[];
+      assert.deepEqual(shown,sectionPages(section).map(page=>page.name),`${section}: only its own pages`);
+      assert.equal(await evaluate(`[...document.querySelectorAll('#design-nav [data-page]')].some(item=>item.querySelector('.ds-badge,.chip,.state,[data-plan]'))`),false,'rows carry names only, no status or plan tags');
+      names.push(...shown);
+    }
+    assert.equal(names.length,80);
+    assert.equal(new Set(names).size,80,'every page has its own name');
+    for(const name of names){assert.ok(name.split(/\s+/).length<=2,`${name} is one or two words`);assert.doesNotMatch(name,/react/i,name);}
+    assert.equal(await evaluate(`/react/i.test(document.body.innerText)`),false,'no visible label or heading says React');
   });
   assert.deepEqual(f.apiRequests.filter(request=>!SHELL_READS.includes(request)),[]);
 });
 
-test('the sidebar search opens from its button, filters, opens the first match on Enter and closes on Escape or the X', {skip:!process.env.XRB_TEST_BROWSER,timeout:BROWSER_STARTUP_MS + 60000},async t=>{
+test('the sidebar search opens from its button, filters every section, opens the first match on Enter and closes on Escape or the X', {skip:!process.env.XRB_TEST_BROWSER,timeout:BROWSER_STARTUP_MS + 60000},async t=>{
   const f=await fixture(t,true);
   await withBrowser(async({navigate,evaluate,send})=>{
     await navigate(`${f.url}design`,frameReady);
@@ -267,6 +287,9 @@ test('the sidebar search opens from its button, filters, opens the first match o
     assert.equal(await evaluate(`document.activeElement===document.querySelector('#design-nav .ds-search-bar input')`),true,'the field takes focus');
     await type('switch');
     assert.deepEqual(await evaluate(sidebarNames),['Switch']);
+    await type('dialog');
+    assert.deepEqual(await evaluate(sidebarNames),['Dialog','Progress dialog','Ask dialog','Error dialog'],'matches come from every section');
+    assert.deepEqual(await evaluate(groupLabels),['Overlays','Modals'],'each match sits under its group');
     await type('zzzz');
     assert.equal(await evaluate(`document.querySelector('#design-nav .ds-sidebar-list-empty').textContent`),'No component matches.');
     await type('slider');
@@ -274,7 +297,8 @@ test('the sidebar search opens from its button, filters, opens the first match o
     await key('Enter');
     await until(evaluate,`new URL(location.href).searchParams.get('page')==='slider'&&document.querySelector('#design-page-title')?.textContent==='Slider'`);
     assert.equal(await evaluate(`!!document.querySelector('#design-nav .ds-search-bar')`),false,'Enter closes the search');
-    assert.equal((await evaluate(sidebarNames) as string[]).length,73,'closing restores every page');
+    assert.deepEqual(await evaluate(sidebarNames),sectionPages('Components').map(page=>page.name),'closing shows the opened page\'s section');
+    assert.equal(await evaluate(`document.querySelector('#design-nav [data-section="Components"]').getAttribute('aria-selected')`),'true');
     await evaluate(`document.querySelector('#search-open').click()`);
     await until(evaluate,`!!document.querySelector('#design-nav .ds-search-bar input')`);
     await key('Escape');
@@ -286,40 +310,53 @@ test('the sidebar search opens from its button, filters, opens the first match o
   });
 });
 
-test('a page opens from /design?page=<id>, a sidebar click updates the address, and old ?case= links open the nearest page', {skip:!process.env.XRB_TEST_BROWSER,timeout:BROWSER_STARTUP_MS + 60000},async t=>{
+test('a page opens from /design?page=<id> on its section\'s tab, a sidebar click updates the address, and old ?case= links open the nearest page', {skip:!process.env.XRB_TEST_BROWSER,timeout:BROWSER_STARTUP_MS + 60000},async t=>{
   const f=await fixture(t,true);
   await withBrowser(async({navigate,evaluate})=>{
     const title=()=>evaluate(`document.querySelector('#design-page-title')?.textContent`);
     await navigate(`${f.url}design?page=tabs`,frameReady);
     assert.equal(await title(),'Tabs');
     assert.equal(await evaluate(`document.querySelector('#design-nav [aria-current="true"]').dataset.page`),'tabs');
-    await evaluate(`document.querySelector('#design-nav [data-page="radius"]').click()`);
+    assert.equal(await evaluate(`document.querySelector('#design-nav [data-section="Components"]').getAttribute('aria-selected')`),'true','the page opens on its own section');
+    await openPage(evaluate,'radius');
     await until(evaluate,`location.search==='?page=radius'&&document.querySelector('#design-page-title')?.textContent==='Radius'`);
     await evaluate(`history.back()`);
-    await until(evaluate,`document.querySelector('#design-page-title')?.textContent==='Tabs'`);
-    for(const [legacy,page] of [['dialogs&state=progress','progress-dialog'],['install-dependencies','dependencies'],['prerequisite-setup&state=done','prerequisites'],['publisher-account','publisher'],['controller-map','controller-map'],['react-settings','tabs'],['react-workflow','workflow-card'],['tokens','tokens'],['main&state=fields','field']]){
+    await until(evaluate,`document.querySelector('#design-page-title')?.textContent==='Tabs'&&document.querySelector('#design-nav [data-section="Components"]').getAttribute('aria-selected')==='true'`);
+    for(const [legacy,page] of [['dialogs&state=progress','job-progress'],['dialogs&state=confirmation','ask-dialog'],['install-dependencies','dependencies'],['prerequisite-setup&state=done','prerequisites'],['publisher-account','publisher'],['controller-map','controller-map'],['react-settings','tabs'],['react-workflow','workflow-card'],['tokens','colors'],['main&state=fields','field']]){
       await navigate(`${f.url}design?case=${legacy}`,frameReady);
       assert.equal(await evaluate(`document.querySelector('#design-nav [aria-current="true"]').dataset.page`),page,legacy);
     }
   });
 });
 
-test('every library page names its group, describes itself, draws labelled variants and a Usage block with unique ids', {skip:!process.env.XRB_TEST_BROWSER,timeout:BROWSER_STARTUP_MS + 240000},async t=>{
+test('every library page names its group, describes itself, draws labelled variants and a Usage block with unique ids; together they show every component and every token once', {skip:!process.env.XRB_TEST_BROWSER,timeout:BROWSER_STARTUP_MS + 240000},async t=>{
   const f=await fixture(t,true);
   await withBrowser(async({navigate,evaluate})=>{
     await navigate(`${f.url}design`,frameReady);
-    const pages=await evaluate(`[...document.querySelectorAll('#design-nav [data-page]')].map(item=>[item.dataset.page,item.textContent.trim()])`) as [string,string][];
-    for(const [id,name] of pages){
-      await evaluate(`document.querySelector('#design-nav [data-page="${id}"]').click()`);
+    const usages:string[]=[],tokens:string[]=[];
+    for(const {id,name} of PAGES){
+      await openPage(evaluate,id);
       await until(evaluate,`document.querySelector('#design-page-title')?.textContent===${JSON.stringify(name)}&&!document.querySelector('[data-page-pending]')&&!document.querySelector('[data-page-error]')`);
-      const page=await evaluate(`(()=>{const view=document.querySelector('.design-page'),ids=[...document.querySelectorAll('[id]')].map(e=>e.id);return {group:view.querySelector('.design-page-group')?.textContent,description:view.querySelector('.design-page-description')?.textContent.trim().length>0,tiles:view.querySelectorAll('.design-tile').length,labels:[...view.querySelectorAll('.design-tile-label')].every(l=>l.textContent.trim()&&l.textContent.trim().length<=24),usage:/\\bimport\\b/.test(view.querySelector('.design-usage-code')?.textContent??''),duplicate:ids.filter((id,i)=>ids.indexOf(id)!==i)};})()`) as any;
-      assert.ok(GROUP_ORDER.includes(page.group),`${id}: group ${page.group}`);
+      const page=await evaluate(`(()=>{const view=document.querySelector('.design-page'),ids=[...document.querySelectorAll('[id]')].map(e=>e.id);return {group:view.querySelector('.design-page-group')?.textContent,description:view.querySelector('.design-page-description')?.textContent.trim().length>0,tiles:view.querySelectorAll('.design-tile').length,labels:[...view.querySelectorAll('.design-tile-label')].every(l=>l.textContent.trim()&&l.textContent.trim().length<=24),usage:view.querySelector('.design-usage-code')?.textContent??'',tokens:[...view.querySelectorAll('.design-tile [data-token]')].map(row=>row.dataset.token),duplicate:ids.filter((id,i)=>ids.indexOf(id)!==i)};})()`) as any;
+      assert.equal(page.group,pageById(id)!.group,`${id}: group ${page.group}`);
+      assert.ok(GROUPS.includes(page.group),`${id}: group ${page.group}`);
       assert.equal(page.description,true,`${id}: description`);
       assert.ok(page.tiles>=1,`${id}: at least one variant tile`);
       assert.equal(page.labels,true,`${id}: short tile labels`);
-      assert.equal(page.usage,true,`${id}: usage import`);
+      assert.match(page.usage,/\bimport\b/,`${id}: usage import`);
+      usages.push(page.usage);tokens.push(...page.tokens);
       assert.deepEqual(page.duplicate,[],`${id}: unique ids`);
     }
+    // Each component the design system exports (an alias counts with the name it repeats) is imported by some page's Usage.
+    const components=await evaluate(`(async()=>{const names=new Map();for(const path of ['/design-system/components/index.ts','/design-system/composites/index.ts'])for(const [name,value] of Object.entries(await import(path)))if(/^[A-Z]/.test(name))names.set(value,[...(names.get(value)??[]),name]);return [...names.values()];})()`) as string[][];
+    const imported=new Set(usages.flatMap(code=>[...code.matchAll(/import \{([^}]*)\} from '\/design-system\/(?:components|composites)\/index\.ts'/g)].flatMap(match=>match[1]!.split(',').map(name=>name.trim()))));
+    assert.ok(components.length>=60,`read ${components.length} components`);
+    for(const names of components)assert.ok(names.some(name=>imported.has(name)),`${names.join(' = ')} has a page whose Usage imports it`);
+    // Each custom property a :root rule of the stylesheets declares is listed on exactly one Tokens page.
+    const declared=await evaluate(`(()=>{const names=new Set(),walk=rules=>{for(const rule of rules){if(rule.styleSheet)walk(rule.styleSheet.cssRules);else if(rule instanceof CSSStyleRule){if(/:(root|host)\\b/.test(rule.selectorText))for(const name of rule.style)if(name.startsWith('--'))names.add(name);}else if(rule.cssRules)walk(rule.cssRules);}};for(const sheet of document.styleSheets){try{walk(sheet.cssRules);}catch{}}return [...names].sort();})()`) as string[];
+    assert.ok(declared.length>=150,`read ${declared.length} tokens`);
+    assert.deepEqual([...new Set(tokens)].sort(),declared,'the Tokens pages list exactly the declared tokens');
+    assert.deepEqual(tokens.filter((name,i)=>tokens.indexOf(name)!==i),[],'no token is listed twice');
   });
   assert.deepEqual(f.apiRequests.filter(request=>!SHELL_READS.includes(request)),[],'pages send nothing but the shell reads');
 });
@@ -401,7 +438,7 @@ test('Design offers the shell menu and status bar, keeps maintenance explicit an
     assert.equal(await evaluate(`document.title`),'XR Build · Design');
     assert.equal(await evaluate(`document.querySelector('h1').textContent.trim()`),'XR Build Design');
     assert.equal(await evaluate(`location.pathname`),'/design');
-    await evaluate(`document.querySelector('#design-nav [data-page="dependencies"]').click()`);
+    await openPage(evaluate,'dependencies');
     await until(evaluate,`!!document.querySelector('iframe[data-fixture="install-dependencies"]')?.contentDocument?.querySelector('[data-desktop-setup]')?.open`);
     assert.equal(await evaluate(`document.querySelector('#panel-menu-button').classList.contains('ds-product-menu')`),true);
     await evaluate(`document.querySelector('#panel-menu-button').click()`);
@@ -486,13 +523,15 @@ test('the Dependencies fixture draws every state on the normal page background w
   assert.equal(f.panel.panel.jobs.list().length,0);
 });
 
-test('Dialog and Progress dialog pages draw each shared dialog template on its own, without any request', {skip:!process.env.XRB_TEST_BROWSER,timeout:BROWSER_STARTUP_MS + 60000},async t=>{
+test('Modals pages open each of the panel\'s dialogs with the code the app runs, without any request', {skip:!process.env.XRB_TEST_BROWSER,timeout:BROWSER_STARTUP_MS + 60000},async t=>{
   const f=await fixture(t,true);
   await withBrowser(async({navigate,evaluate})=>{
-    for(const [state,title,field] of [['confirmation','Confirmation',true],['question','Question',false],['message','Message',true]] as const){
+    for(const [state,title,field] of [['confirmation','Rebuild needed',true],['danger','Delete package?',true],['question','New section',false],['address','Publish 1.2.0 version?',true],['message','Already live',true]] as const){
       await openFixture('dialogs',`state=${state}`,navigate,f.url);
-      assert.deepEqual(await evaluate(`[document.querySelector('#example-dialog').open,document.querySelector('#example-dialog-title').textContent,document.querySelector('#example-dialog-field').hidden]`),[true,title,field],state);
+      assert.deepEqual(await evaluate(`[document.querySelector('#ask').open,document.querySelector('#ask-title').textContent,document.querySelector('#ask-field').hidden]`),[true,title,field],state);
     }
+    await openFixture('dialogs','state=message',navigate,f.url);
+    assert.equal(await evaluate(`!!document.querySelector('#ask-close [data-app-icon] svg, #ask-close svg')`),true,'a close-only message draws its close icon');
     await openFixture('dialogs','state=error',navigate,f.url);
     assert.deepEqual(await evaluate(`[...document.querySelectorAll('dialog[open] h3')].map(e=>e.textContent)`),['Update needs attention']);
     assert.match(await evaluate(`document.querySelector('[data-error-details]').textContent`),/Core:[\s\S]*Workspace:[\s\S]*Pending:/);
@@ -503,6 +542,13 @@ test('Dialog and Progress dialog pages draw each shared dialog template on its o
       await openFixture('dialogs',`state=${state}`,navigate,f.url);
       assert.deepEqual(await evaluate(`[document.querySelector('[data-ds-rebuild-dialog]').open,document.querySelector('[data-ds-rebuild-title]').textContent,document.querySelector('[data-ds-rebuild-status]').dataset.state]`),[true,title,icon],state);
     }
+    for(const [state,dialog,title] of [['extension','ask','Stop the running app?'],['session-closed','ds-progress-dialog','Session closed'],['agents-key','agents-key-dialog','Add OpenAI key'],['agents-key-replace','agents-key-dialog','Replace OpenAI key'],['preset-save','ds-preset-save','Save preset'],['widget-items','debug-widget-items-dialog','Hands widget']] as const){
+      await openFixture('dialogs',`state=${state}`,navigate,f.url);
+      await until(evaluate,`!!document.querySelector('dialog[open].${dialog}')`);
+      assert.deepEqual(await evaluate(`[...document.querySelectorAll('dialog[open]')].map(d=>d.querySelector('h2,h3')?.textContent)`),[title],state);
+    }
+    await openFixture('dialogs','state=icon-studio',navigate,f.url);
+    assert.deepEqual(await evaluate(`[document.querySelector('#studio').open,document.querySelector('#studio-title').textContent,document.querySelector('#studio-pick').hidden,document.querySelector('#studio-take').hidden]`),[true,'Upload image',false,true],'the studio opens in its upload mode');
   });
   assert.deepEqual(f.apiRequests.filter(request=>!SHELL_READS.includes(request)),[],'the fixture sends nothing');
 });
@@ -611,22 +657,32 @@ test('Workflow card fixture draws its sections and states', {skip:!process.env.X
   });
 });
 
-test('Controller map fixture draws both controllers with one field per slot and no leader lines', {skip:!process.env.XRB_TEST_BROWSER,timeout:90000},async t=>{
+test('Controller map page draws the app\'s Controllers tab: Left and Right tabs, one field per slot, no leader lines', {skip:!process.env.XRB_TEST_BROWSER,timeout:90000},async t=>{
   const f=await fixture(t,true);
   await withBrowser(async({navigate,evaluate,send})=>{
     await send('Emulation.setDeviceMetricsOverride',{width:1280,height:900,deviceScaleFactor:1,mobile:false});
-    await openFixture('controller-map','state=user',navigate,f.url);
+    await openFixture('controller-map','state=left',navigate,f.url);
     f.apiRequests.length=0;
-    const slots=await evaluate(`[...document.querySelectorAll('.ds-controller-callout')].map(c=>[c.dataset.slot,document.querySelectorAll('.ds-controller-art [data-input="'+c.dataset.slot.replace(/stick-(vertical|horizontal)$/,'stick-press')+'"]').length,!!c.querySelector('.dropdown'),c.querySelector('.dropdown-btn').disabled])`) as [string,number,boolean,boolean][];
-    assert.equal(slots.length,16);
-    for(const [slot,elements,menu,disabled] of slots){assert.equal(elements,1,slot);assert.equal(menu,true,slot);assert.equal(disabled,slot==='right.system',slot);}
+    const shown=`[...document.querySelectorAll('[data-controller-settings][data-controller-hand]')].filter(e=>e.getClientRects().length)`;
+    const chooseHand=async(label:string)=>{
+      await evaluate(`[...document.querySelectorAll('.ds-secondary-tabs [role=tab]')].find(e=>e.textContent==='${label}').click()`);
+      await until(evaluate,`${shown}.map(e=>e.dataset.controllerHand).join()==='${label.toLowerCase()}'`);
+    };
+    assert.deepEqual(await evaluate(`[...document.querySelectorAll('[data-settings-section="controllers"] .ds-secondary-tabs [role=tab]')].map(e=>[e.textContent,e.getAttribute('aria-selected')])`),[['Left','true'],['Right','false']],'Left and Right are tabs, as in the app');
+    assert.equal(await evaluate(`document.querySelector('.controller-side-label, .ds-controller-half .ds-section-label')`),null,'the tab names the hand; no controller header band');
+    for(const hand of ['left','right']){
+      if(hand==='right') await chooseHand('Right');
+      const slots=await evaluate(`${shown}.flatMap(hand=>[...hand.querySelectorAll('.ds-controller-callout')]).map(c=>[c.dataset.slot,document.querySelectorAll('.ds-controller-art [data-input="'+c.dataset.slot.replace(/stick-(vertical|horizontal)$/,'stick-press')+'"]').length,!!c.querySelector('.dropdown'),c.querySelector('.dropdown-btn').disabled])`) as [string,number,boolean,boolean][];
+      assert.equal(slots.length,8,hand);
+      for(const [slot,elements,menu,disabled] of slots){assert.ok(slot.startsWith(`${hand}.`),slot);assert.equal(elements,1,slot);assert.equal(menu,true,slot);assert.equal(disabled,slot==='right.system',slot);}
+    }
     assert.match(await evaluate(`document.querySelector('[data-slot="right.system"]').textContent`),/Reserved by the system/);
     assert.equal(await evaluate(`document.querySelector('[data-slot="right.face-lower"] .dropdown-btn').getAttribute('aria-label')`),'Right A button');
     // The approved artwork has no leader lines at any width (1a96bf1f).
     for(const width of [1150,800,620,420]){
       await send('Emulation.setDeviceMetricsOverride',{width,height:900,deviceScaleFactor:1,mobile:false});
       assert.equal(await evaluate(`document.querySelectorAll('.ds-controller-line').length`),0,`no lines at ${width}`);
-      assert.equal(await evaluate(`document.querySelectorAll('.ds-controller-art').length`),2,`both controllers at ${width}`);
+      assert.equal(await evaluate(`${shown}.flatMap(hand=>[...hand.querySelectorAll('.ds-controller-art')]).length`),1,`the chosen controller at ${width}`);
     }
     await send('Emulation.setDeviceMetricsOverride',{width:1280,height:900,deviceScaleFactor:1,mobile:false});
     // A resize closes an open menu, so let the page take the new size before one opens.
@@ -636,21 +692,23 @@ test('Controller map fixture draws both controllers with one field per slot and 
     assert.deepEqual(await evaluate(`[...document.querySelectorAll('.dropdown-list [role=option], .dropdown-list .ds-option-group')].map(o=>o.classList.contains('ds-option-group')?'#'+o.textContent:o.textContent.trim())`),
       ['None','Press / drag','Grab','Step value up','Step value down','Recenter panel','#App actions','Fire','Reload']);
     await evaluate(`[...document.querySelectorAll('.dropdown-list [role=option]')].find(o=>o.textContent.trim()==='Reload').click()`);
-    assert.equal(await evaluate(`document.querySelector('[data-slot="right.face-lower"] input').value`),'reload');
+    await until(evaluate,`document.querySelector('[data-slot="right.face-lower"] input')?.value==='reload'`);
     await evaluate(`document.querySelector('[data-slot="right.stick-vertical"] .dropdown-btn').click()`);
     assert.deepEqual(await evaluate(`[...document.querySelectorAll('.dropdown-list [role=option]')].map(o=>o.textContent.trim())`),['None','Step value','Panel nearer / farther','Zoom']);
     await evaluate(`document.body.click()`);
+    await chooseHand('Left');
     await evaluate(`document.querySelector('.ds-controller-art [data-input="left.trigger"]').dispatchEvent(new MouseEvent('click',{bubbles:true}))`);
     assert.equal(await evaluate(`document.querySelector('[data-slot="left.trigger"] .dropdown-btn').getAttribute('aria-expanded')`),'true');
     await evaluate(`document.querySelector('[data-slot="left.squeeze"]').dispatchEvent(new MouseEvent('mouseover',{bubbles:true}))`);
     assert.equal(await evaluate(`document.querySelector('.ds-controller-art [data-input="left.squeeze"]').classList.contains('is-active')`),true);
-    await openFixture('controller-map','state=built-in',navigate,f.url);
-    assert.equal(await evaluate(`[...document.querySelectorAll('.ds-controller-menu .dropdown-btn')].every(b=>b.disabled)`),true);
-    assert.equal(await evaluate(`document.querySelector('[data-slot="right.stick-vertical"] .dropdown-btn').textContent.trim()`),'Panel nearer / farther');
+    await openFixture('controller-map','state=running',navigate,f.url);
+    assert.equal(await evaluate(`[...document.querySelectorAll('.ds-controller-menu .dropdown-btn')].every(b=>b.disabled)`),true,'a running app keeps its bindings read-only');
     await openFixture('controller-map','state=warnings',navigate,f.url);
+    assert.equal(await evaluate(`document.querySelector('[data-settings-section="controllers"] [role=alert]')?.textContent.includes('Invalid controller mapping store')`),true);
+    assert.match(await evaluate(`document.querySelector('[data-slot="left.stick-vertical"] .dropdown-btn').textContent`),/Mixed/);
+    await chooseHand('Right');
     assert.match(await evaluate(`document.querySelector('[data-slot="right.trigger"] .dropdown-btn').textContent`),/jump.*Not declared by this app/);
     assert.match(await evaluate(`document.querySelector('[data-slot="right.face-lower"] .dropdown-btn').textContent`),/Zoom.*Axis action/);
-    assert.match(await evaluate(`document.querySelector('[data-slot="left.stick-vertical"] .dropdown-btn').textContent`),/Mixed/);
   });
   assert.deepEqual(f.apiRequests.filter(request=>!SHELL_READS.includes(request)),[],'the fixture sends nothing');
 });

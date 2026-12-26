@@ -2,6 +2,9 @@
 .design-layout { width: 100%; }
 .design-view { min-width: 0; min-height: 0; }
 #design-nav { --ds-sidebar-w: 240px; }
+/* The three section tabs share the strip's width, so they still fit at the sidebar's compact width. */
+#design-nav > .nav-tabs:not(.ds-search-bar) { justify-content: space-between; gap: var(--ds-space-8); }
+#design-nav > button.design-search-open { display: flex; align-items: center; justify-content: center; gap: var(--ds-space-8); margin: 0 0 var(--card-inline); }
 .design-page { display: flex; flex-direction: column; gap: var(--ds-space-section); min-width: 0; }
 .design-page-head { display: flex; flex-direction: column; gap: var(--ds-space-6); }
 .design-page-group, .design-page-title, .design-page-description, .design-page-used { margin: 0; }
@@ -19,6 +22,8 @@
 .design-tile-body [data-version-bump] { display: flex; align-items: center; justify-content: space-between; gap: var(--ds-space-24); }
 .design-tile-body [data-version-bump] .version-next { color: var(--ds-text-secondary); font-variant-numeric: tabular-nums; }
 .design-tile-body:has(> .design-frame) { padding: 0; align-items: stretch; justify-content: flex-start; }
+/* The status bar spans the window, so its tile gives it the whole width: its actions sit at the right end. */
+.design-tile-body > .design-status-bar { align-self: stretch; }
 .design-tile-label { padding: var(--ds-space-6) var(--card-inline); border-top: 1px solid var(--ds-border-default); font-size: var(--ds-font-size-xs); color: var(--ds-text-secondary); }
 .design-frame { display: block; width: 100%; border: 0; background: var(--ds-surface-page); }
 .design-usage-code { margin: 0; }
@@ -30,12 +35,16 @@
 /* Only isolated Design case documents omit modal dimming; product dialogs keep their real backdrop. */
 .design-dialog-preview dialog::backdrop { background: transparent; }
 #case-error { padding: var(--ds-workspace-inline); }
-/* Publisher account case: one card on the page background, like a Settings or Publish tab section. */
-.design-publisher-preview { margin: 0; padding: var(--ds-workspace-inline); background: var(--ds-surface-page); }
-.design-publisher-preview .card { max-width: 760px; }
-.publication-result-list { display: grid; gap: var(--ds-space-stack); }
 .design-controller-preview { margin: 0; padding: var(--ds-workspace-inline); background: var(--ds-surface-page); }
 .design-controller-preview .card { max-width: 1100px; }
+/* The Settings card always draws the App card after Runtime; the Controller map page shows Runtime's Display card alone. */
+.design-controller-map .app-settings-card { display: none; }
+/* Right-click menu case: the control the menu belongs to, with its menu open beside it, on the page background. */
+.design-menu-preview { margin: 0; min-height: 100vh; box-sizing: border-box; padding: var(--ds-workspace-inline); background: var(--ds-surface-page); }
+.design-menu-preview .version-field { max-width: 240px; }
+/* Settings page case: the page's settings column on the page background, at the width the panel gives it. */
+.design-settings-preview { margin: 0; padding: var(--ds-workspace-inline); background: var(--ds-surface-page); }
+.design-settings-preview #settings-details { max-width: 1100px; }
 
 /* Token tables: names, the per-theme mapping and the value in use. */
 .design-token-row { display: contents; }

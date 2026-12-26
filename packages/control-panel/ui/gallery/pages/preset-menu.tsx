@@ -2,6 +2,7 @@
 // tile mounts that script and shows what it drew.
 import { useEffect, useRef } from 'react';
 import { mountPresetMenu } from '/features/shell/preset-menu.js';
+import { Flex, Text } from '/design-system/components/index.ts';
 import { definePage } from '../library.ts';
 
 type Preset = { id: string; name: string };
@@ -15,7 +16,7 @@ function Presets({ selected, readOnly = false, hint }: { selected: string; readO
     let menu: ReturnType<typeof mountPresetMenu> | undefined, gone = false;
     // The script draws with flushSync, which React refuses inside its own effect, so it mounts right after the commit.
     queueMicrotask(() => { if (!gone) menu = mount(); });
-    const mount = () => mountPresetMenu(slot.current, {
+    const mount = () => mountPresetMenu(slot.current!, {
       protectedId: 'default', readOnlyIds: new Set(readOnly ? presets.map(p => p.id) : []), load: async () => view(),
       mutate: async (operation: string, args: { id: string; index: number; name: string }) => {
         if (operation === 'reorder') { const [moved] = presets.splice(presets.findIndex(p => p.id === args.id), 1); presets.splice(args.index, 0, moved!); }
@@ -30,8 +31,8 @@ function Presets({ selected, readOnly = false, hint }: { selected: string; readO
     return () => { gone = true; menu?.dispose(); };
   }, [selected, readOnly]);
   return <>
-    <span className="row"><span className="ds-help">Presets</span><span ref={slot} data-react-island="" /></span>
-    {hint ? <p className="ds-help">{hint}</p> : null}
+    <Flex as="span"><Text variant="help">Presets</Text><span ref={slot} data-react-island="" /></Flex>
+    {hint ? <Text variant="help" as="p">{hint}</Text> : null}
   </>;
 }
 
@@ -41,8 +42,6 @@ export default definePage({
   variants: [
     { label: 'Default', plain: true, node: <Presets selected="default" /> },
     { label: 'Custom', plain: true, node: <Presets selected="custom" hint="The dot shows values that match no preset." /> },
-    { label: 'Rename', plain: true, node: <Presets selected="studio" hint="Right-click a row, then Rename." /> },
-    { label: 'Reorder', plain: true, node: <Presets selected="studio" hint="Drag a row to move it." /> },
     { label: 'Read only', plain: true, node: <Presets selected="studio" readOnly hint="Every preset is locked." /> },
   ],
   usage: {

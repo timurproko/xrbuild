@@ -60,7 +60,7 @@ function SlotInput({ value, id, name }: { value: string; id?: string; name: stri
 function Callout({ slot, bindings, actions, readOnly, appId }: { slot: Slot; bindings: Bindings; actions: Action[]; readOnly: boolean; appId: string | null }) {
   const group = (SLOT_GROUP as Record<string, string>)[slot.id];
   const reserved = slot.kind === 'reserved';
-  const value = reserved ? 'reserved' : slotValue(bindings, slot) as string;
+  const value = reserved ? 'reserved' : slotValue(bindings as never, slot as never) as string;
   const name = `${slot.hand}.${slot.id}`;
   const label = <span className="ds-controller-label"><span className="ds-controller-dot" aria-hidden="true" />{slot.label}</span>;
   let menu;
@@ -107,7 +107,7 @@ function Half({ hand, slots, bindings, actions, readOnly, showHeading, fieldGrid
  * Both controllers (or one), with the wiring that makes them one control: hover or focus on a callout highlights its
  * input, a click on an input opens its menu, the leader lines follow the layout, and a menu choice calls `onChange`.
  */
-export function ControllerMap({ slots = CONTROLLER_SLOTS as Slot[], bindings, actions = [], readOnly = false, hand = null, showHeading = true, fieldGrid = false, appId = null, onChange }: ControllerMapProps) {
+export function ControllerMap({ slots = CONTROLLER_SLOTS as unknown as Slot[], bindings, actions = [], readOnly = false, hand = null, showHeading = true, fieldGrid = false, appId = null, onChange }: ControllerMapProps) {
   const map = useRef<HTMLDivElement>(null), latest = useRef({ slots, onChange });
   latest.current = { slots, onChange };
   // The dropdown script draws each menu's button from its data attributes, so it runs again after every draw.

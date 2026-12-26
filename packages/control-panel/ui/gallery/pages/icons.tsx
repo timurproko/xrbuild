@@ -1,5 +1,5 @@
 import { icons } from '/design-system/enhancers/icons.js';
-import { Icon, IconButton, type XrbIconName } from '/design-system/components/index.ts';
+import { Flex, Icon, IconButton, type XrbIconName } from '/design-system/components/index.ts';
 import { definePage } from '../library.ts';
 
 const names = Object.keys(icons) as XrbIconName[];
@@ -14,8 +14,8 @@ export default definePage({
   usedIn: 'Every page',
   variants: [
     { label: 'All icons', wide: true, node: grid('md') },
-    { label: 'Medium', node: <div className="row"><Icon name="settings" /><Icon name="eye" /><Icon name="hand" /></div> },
-    { label: 'Small', node: <div className="row"><Icon name="settings" size="sm" /><Icon name="eye" size="sm" /><Icon name="hand" size="sm" /></div> },
+    { label: 'Medium', node: <Flex><Icon name="settings" /><Icon name="eye" /><Icon name="hand" /></Flex> },
+    { label: 'Small', node: <Flex><Icon name="settings" size="sm" /><Icon name="eye" size="sm" /><Icon name="hand" size="sm" /></Flex> },
   ],
   usage: {
     import: "import { Icon } from '/design-system/components/index.ts';",

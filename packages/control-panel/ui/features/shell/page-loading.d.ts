@@ -1,0 +1,12 @@
+export interface PageLoading {
+  /** Shows the loading card while `work` runs, once it has taken longer than the delay. */
+  track<T>(work: () => T | Promise<T>): Promise<T>;
+  finish(): Promise<void>;
+  dispose(): void;
+}
+
+/** The Loading card a page shows while it draws, hidden until shown. */
+export function loadingCard(doc?: Document): HTMLDivElement;
+
+/** The page's loading card, or null on a page without page content. */
+export const pageLoading: PageLoading | null;

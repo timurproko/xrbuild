@@ -6,10 +6,10 @@ const card = <Loading style={{ position: 'static', transform: 'none', width: '10
 const reloading = <ReloadingBar label="Reloading" style={{ position: 'static', width: '100%' }} />;
 
 export default definePage({
-  description: 'What a page shows while it loads, or while the panel restarts.',
+  description: 'The card a page shows while it loads.',
   usedIn: 'Every page switch',
   variants: [
-    { label: 'Page', node: card },
+    { label: 'Page', plain: true, node: card },
     { label: 'Reloading', node: reloading },
   ],
   usage: {
