@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNo
 import { Badge, Button, DataTable, Help, IconButton, Select, Switch, Text } from '../../../design-system/components/index.ts';
 import { MenuItem, Popover, PropertyField, type Property } from '../../../design-system/composites/index.ts';
 import { confirmPanelAction } from '../../console/panel-extension-confirm.js';
-import type { AgentsAnswer, AgentsFieldDecl, AgentsState, KeyResult, ProviderCatalogEntry, ProviderState, RelayDevice } from '../../../../src/agents-contract.ts';
+import type { AgentsAnswer, AgentsFieldDecl, AgentsState, KeyResult, ProviderCatalogEntry, ProviderKey, ProviderState, RelayDevice } from '../../../../src/agents-contract.ts';
 import { agentsRequest } from './agents-api.ts';
 import { KeyDialog } from './key-dialog.tsx';
 
@@ -83,7 +83,7 @@ type Run = (action: string, body: unknown, label: string) => Promise<AgentsAnswe
 function ProviderSection({ provider, catalog, state, busy, run, askKey }: {
   provider: ProviderState; catalog: ProviderCatalogEntry | undefined; state: AgentsState; busy: string | null; run: Run; askKey(): void;
 }) {
-  const saved = provider.key.state === 'saved', storageReady = state.storage.state === 'ready';
+  const saved = provider.keys.length > 0, storageReady = state.storage.state === 'ready';
   const imageChoices = provider.imageModels ?? [];
   const update = (patch: Record<string, unknown>) => run('provider/update', { id: provider.id, ...patch }, `update:${provider.id}`);
   const modelHost = useRef<HTMLDivElement>(null);
@@ -98,7 +98,8 @@ function ProviderSection({ provider, catalog, state, busy, run, askKey }: {
     return () => element.removeEventListener('change', heard);
   });
   async function remove() {
-    const ok = await confirmPanelAction(document, { title: `Remove ${provider.label}?`, message: `Its saved key is deleted from ${state.storage.options.find(option => option.id === state.storage.selected)?.label ?? 'the key store'}, and apps set to ${provider.label} stop getting answers.`, ok: 'Remove', danger: true });
+    const keys = provider.keys.length > 1 ? `Its ${provider.keys.length} saved keys are` : 'Its saved key is';
+    const ok = await confirmPanelAction(document, { title: `Remove ${provider.label}?`, message: `${keys} deleted from ${state.storage.options.find(option => option.id === state.storage.selected)?.label ?? 'the key store'}, and apps set to ${provider.label} stop getting answers.`, ok: 'Remove', danger: true });
     if (ok) await run('provider/remove', { id: provider.id }, `remove:${provider.id}`);
   }
   // With no model chosen the button says so in both cases: the placeholder covers a list of models, where the empty value
@@ -117,9 +118,9 @@ function ProviderSection({ provider, catalog, state, busy, run, askKey }: {
       {provider.enabled ? <>
         {provider.fields?.length ? <Fields fields={provider.fields} values={provider.values ?? {}} disabled={busy === `update:${provider.id}`} onCommit={values => void update({ values })} /> : null}
         <div ref={modelHost} className="settings-card-fields">
-          {!saved ? <div data-agents-key={provider.id} data-key-state="none">
+          <div className="agents-add-key" data-agents-add-key={provider.id} data-key-count={String(provider.keys.length)}>
             <Button size="sm" disabled={!storageReady || !!busy} onClick={askKey}>Add key</Button>
-          </div> : null}
+          </div>
           {saved || provider.defaultModel ? <PropertyField key={`default:${provider.defaultModel}:${provider.models.join()}`} property={defaultModel} /> : null}
           {saved && provider.canImage ? <PropertyField key={`image:${provider.imageModel}:${imageChoices.join()}`} property={imageModel} /> : null}
         </div>
@@ -128,32 +129,36 @@ function ProviderSection({ provider, catalog, state, busy, run, askKey }: {
   );
 }
 
-const keyName = (provider: ProviderState) => provider.key.name || `${provider.label} key`;
+const keyName = (provider: ProviderState, key: ProviderKey) => key.name || `${provider.label} key`;
 
 const keyColumns = ['Name', 'Provider', { label: 'Date', title: 'Date created' }, { label: 'Tokens', title: 'Tokens this month', numeric: true }, 'Status'];
 const deviceColumns = ['Device', 'Type', { label: 'Tokens', title: 'Tokens this month', numeric: true }, 'Status'];
 
 function SavedKeys({ providers, storageReady, busy, run, replace }: {
-  providers: ProviderState[]; storageReady: boolean; busy: string | null; run: Run; replace(id: string): void;
+  providers: ProviderState[]; storageReady: boolean; busy: string | null; run: Run; replace(id: string, keyId: string): void;
 }) {
-  const saved = providers.filter(provider => provider.key.state === 'saved');
-  if (!saved.length) return null;
-  async function remove(provider: ProviderState) {
-    const confirmed = await confirmPanelAction(document, { title: `Delete “${keyName(provider)}”`,
-      message: 'AI requests using this key will fail. This can’t be undone.', ok: 'Delete', danger: true });
-    if (confirmed) await run('key/remove', { id: provider.id }, `remove-key:${provider.id}`);
+  const rows = providers.flatMap(provider => provider.keys.map((key, index) => ({ provider, key, index })));
+  if (!rows.length) return null;
+  async function remove(provider: ProviderState, key: ProviderKey, index: number) {
+    // Apps on Provider default follow the provider's first key, so deleting it moves them to the next one.
+    const next = index === 0 ? provider.keys[1] : undefined;
+    const message = next ? `Apps that chose this key will fail, and apps on Provider default move to “${keyName(provider, next)}”. This can’t be undone.`
+      : 'AI requests using this key will fail. This can’t be undone.';
+    const confirmed = await confirmPanelAction(document, { title: `Delete “${keyName(provider, key)}”`, message, ok: 'Delete', danger: true });
+    if (confirmed) await run('key/remove', { id: provider.id, keyId: key.id }, `remove-key:${provider.id}:${key.id}`);
   }
-  return <DataTable label="Saved keys" columns={keyColumns} count={saved.length} actions>{saved.map(provider => {
-    const { id, key } = provider, tested = testedAt(key.testedAt);
+  return <DataTable label="Saved keys" columns={keyColumns} count={rows.length} actions>{rows.map(({ provider, key, index }) => {
+    const { id } = provider, tested = testedAt(key.testedAt), name = keyName(provider, key);
     const created = key.createdAt && new Date(key.createdAt);
-    return <tr key={id} data-agents-key={id} data-key-state={key.state}>
-      <th scope="row">{keyName(provider)}{tested ? <Help>{`Last tested ${tested}`}</Help> : null}</th>
+    const notes = [index === 0 && provider.keys.length > 1 ? 'Provider default' : '', tested ? `Last tested ${tested}` : ''].filter(Boolean).join(' · ');
+    return <tr key={`${id}:${key.id}`} data-agents-key={id} data-agents-key-id={key.id} data-key-state="saved">
+      <th scope="row">{name}{notes ? <Help>{notes}</Help> : null}</th>
       <td>{provider.label}</td><td>{created && Number.isFinite(+created) ? created.toLocaleDateString([], { dateStyle: 'medium' }) : '—'}</td>
-      <td data-numeric="">{provider.tokensMonth.toLocaleString()}</td><td>{busy === `test:${id}` ? 'Testing…' : key.problem ? <span title={key.problem}>Test failed</span> : 'Saved'}</td>
-      <td><Popover icon="more" label={`Actions for ${keyName(provider)}`}>{close => <>
-        <MenuItem disabled={!!busy || !storageReady} onClick={() => { close(true); void run('key/test', { id }, `test:${id}`); }}>Test</MenuItem>
-        <MenuItem disabled={!!busy || !storageReady} onClick={() => { close(true); replace(id); }}>Replace</MenuItem>
-        <MenuItem disabled={!!busy || !storageReady} tone="danger" onClick={() => { close(true); void remove(provider); }}>Delete</MenuItem>
+      <td data-numeric="">{key.tokensMonth.toLocaleString()}</td><td>{busy === `test:${id}:${key.id}` ? 'Testing…' : key.problem ? <span title={key.problem}>Test failed</span> : 'Saved'}</td>
+      <td><Popover icon="more" label={`Actions for ${name}`}>{close => <>
+        <MenuItem disabled={!!busy || !storageReady} onClick={() => { close(true); void run('key/test', { id, keyId: key.id }, `test:${id}:${key.id}`); }}>Test</MenuItem>
+        <MenuItem disabled={!!busy || !storageReady} onClick={() => { close(true); replace(id, key.id); }}>Replace</MenuItem>
+        <MenuItem disabled={!!busy || !storageReady} tone="danger" onClick={() => { close(true); void remove(provider, key, index); }}>Delete</MenuItem>
       </>}</Popover></td>
     </tr>;
   })}</DataTable>;
@@ -241,7 +246,7 @@ export function AgentsSection({ owner, enabled }: { owner: string; enabled: bool
   const [state, setState] = useState<AgentsState | null>(lastState.get(owner) ?? null);
   const [relayWrite, setRelayWrite] = useState(() => relayWrites.get(owner) ?? null), [relayProblem, setRelayProblem] = useState('');
   const [problem, setProblem] = useState(''), [busy, setBusy] = useState<string | null>(null), [refreshing, setRefreshing] = useState(enabled && !relayWrite);
-  const [dialog, setDialog] = useState<{ id: string; replace: boolean } | null>(null);
+  const [dialog, setDialog] = useState<{ id: string; keyId?: string } | null>(null);
   const opened = useRef(''), alive = useRef(true), signal = useRef(new AbortController());
   useEffect(() => { alive.current = true; return () => { alive.current = false; signal.current.abort(); }; }, []);
   const accept = useCallback((answer: AgentsAnswer) => {
@@ -310,9 +315,9 @@ export function AgentsSection({ owner, enabled }: { owner: string; enabled: bool
   }, [signingIn, moving, owner, accept]);
 
   // A rejected key is the dialog's to show, so this one keeps its failure out of the page's error line.
-  async function saveKey(id: string, key: string, name?: string): Promise<KeyResult> {
+  async function saveKey(id: string, key: string, name?: string, keyId?: string): Promise<KeyResult> {
     setBusy(`key:${id}`);
-    try { const answer = await writeAgents(owner, 'key/save', { id, key, name }); accept(answer); return answer.result ?? { ok: false, problem: 'The Agents plugin gave no answer for this key.' }; }
+    try { const answer = await writeAgents(owner, 'key/save', { id, key, name, keyId }); accept(answer); return answer.result ?? { ok: false, problem: 'The Agents plugin gave no answer for this key.' }; }
     catch (error) { return { ok: false, problem: (error as Error).message }; }
     finally { if (alive.current) setBusy(null); }
   }
@@ -320,6 +325,8 @@ export function AgentsSection({ owner, enabled }: { owner: string; enabled: bool
   if (!enabled) return <p className="ds-help">Enable the Agents plugin to add providers.</p>;
   const catalog = state?.catalog ?? [], providers = state?.providers ?? [];
   const added = providers.map(provider => provider.id), dialogProvider = providers.find(provider => provider.id === dialog?.id);
+  const replacing = dialog?.keyId ? dialogProvider?.keys.find(key => key.id === dialog.keyId) : undefined;
+  const takenNames = providers.flatMap(provider => provider.keys.map(key => key.name));
   const operation = refreshing ? 'refresh' : busy;
   const chooseStorage = async (id: string) => {
     const leaving = state?.storage.leaving;
@@ -344,14 +351,15 @@ export function AgentsSection({ owner, enabled }: { owner: string; enabled: bool
             groups={Object.fromEntries(catalog.map(entry => [entry.id, entry.group]))} checked={added} disabledOptions={added} raw momentary placeholder="Add provider" defaultLabel="Add provider"
             disabled={!!operation} onChange={id => { if (id && !added.includes(id)) void run('provider/add', { id }, `add:${id}`); }} buttonAttributes={{ 'aria-label': 'Add provider' }} />
         </div>
-        <SavedKeys providers={providers} storageReady={state.storage.state === 'ready'} busy={operation} run={run} replace={id => setDialog({ id, replace: true })} />
+        <SavedKeys providers={providers} storageReady={state.storage.state === 'ready'} busy={operation} run={run} replace={(id, keyId) => setDialog({ id, keyId })} />
       </Section>
       {providers.map(provider => <ProviderSection key={provider.id} provider={provider} catalog={catalog.find(entry => entry.id === provider.id)} state={state} busy={operation}
-        run={run} askKey={() => setDialog({ id: provider.id, replace: false })} />)}
+        run={run} askKey={() => setDialog({ id: provider.id })} />)}
       <RelaySection state={state} busy={operation} run={run} saving={relayWrite?.field} writeProblem={relayProblem} saveSettings={saveRelaySettings} />
       </> : null}
-      {dialog && dialogProvider ? <KeyDialog provider={dialogProvider} catalog={catalog.find(entry => entry.id === dialogProvider.id)} replace={dialog.replace}
-        submit={(key, name) => saveKey(dialogProvider.id, key, name)} onClose={() => setDialog(null)} /> : null}
+      {dialog && dialogProvider && (!dialog.keyId || replacing) ? <KeyDialog provider={dialogProvider} catalog={catalog.find(entry => entry.id === dialogProvider.id)}
+        replacing={replacing ? keyName(dialogProvider, replacing) : undefined} takenNames={takenNames}
+        submit={(key, name) => saveKey(dialogProvider.id, key, name, replacing?.id)} onClose={() => setDialog(null)} /> : null}
     </div>
   );
 }

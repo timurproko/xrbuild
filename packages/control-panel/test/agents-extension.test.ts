@@ -65,6 +65,6 @@ test('through the panel server, a key the provider rejects is refused, not saved
   assert.equal(answer.includes(secret), false, 'the answer never echoes the key');
   const after = await fetch(origin + descriptor.api + 'state').then(r => r.text());
   assert.equal(after.includes(secret), false);
-  assert.equal(JSON.parse(after).providers[0].key.state, 'none');
+  assert.deepEqual(JSON.parse(after).providers[0].keys, []);
   assert.equal(kept.size, 0, 'a rejected key reaches no store');
 });

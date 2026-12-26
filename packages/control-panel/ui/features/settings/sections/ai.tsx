@@ -71,7 +71,7 @@ async function save(projectId: string, patch: Partial<AppAiSettings>) {
 }
 
 const clamp = (value: number, { min, max }: { min: number; max: number }) => Math.min(max, Math.max(min, Math.round(value)));
-const SETTINGS_BEFORE_ANSWER: AppAiSettings = { enabled: false, provider: '', model: '', ...APP_AI_DEFAULTS };
+const SETTINGS_BEFORE_ANSWER: AppAiSettings = { enabled: false, provider: '', key: '', model: '', ...APP_AI_DEFAULTS };
 
 /**
  * The App card's AI tab: whether this app may call an AI provider, and within which limits. It loads and saves on its own, beside
@@ -89,6 +89,11 @@ export function AiSettings({ projectId, onConfigure }: { projectId: string; onCo
   const defaultModel = provider?.defaultModel ?? '';
   const unconfigured = !!answer && !waiting && !answer.available;
   const modelIds = provider?.models ?? [];
+  // Settings saved before keys had ids name none, which is the provider's default key. A chosen key the provider no longer
+  // has stays the value, so the app's calls keep being refused until another key is chosen instead of moving to a key
+  // nobody chose.
+  const keys = provider?.keys ?? [], chosenKey = settings.key ?? '';
+  const keyGone = !!provider && !!chosenKey && !keys.some(key => key.id === chosenKey);
   const number = (key: 'maxTokens' | 'callsPerMinute', label: string, name: string) => (
     <Field label={label}>
       <NumberInput label={label.toLowerCase()} name={name} min={APP_AI_LIMITS[key].min} max={APP_AI_LIMITS[key].max} key={`${key}${settings[key]}`}
@@ -106,9 +111,13 @@ export function AiSettings({ projectId, onConfigure }: { projectId: string; onCo
         </Field>
         <SelectField label="Provider" name="ai-provider" value={provider?.id ?? ''} options={['', ...providers.map(entry => entry.id)]} raw busyLabel={refreshing}
           labels={{ '': 'Choose a provider', ...Object.fromEntries(providers.map(entry => [entry.id, entry.label])) }} disabled={!providers.length}
-          onChange={id => { if (id !== settings.provider) void save(projectId, { provider: id, model: '' }); }} />
-        <SelectField label="Provider key" name="ai-key" value="" options={['']} raw busyLabel={refreshing} disabled
-          defaultLabel={provider ? provider.keyName || `${provider.label} key` : 'No keys available'} />
+          onChange={id => { if (id !== settings.provider) void save(projectId, { provider: id, key: '', model: '' }); }} />
+        <SelectField label="Provider key" name="ai-key" value={provider ? chosenKey : ''} raw busyLabel={refreshing}
+          options={provider ? ['', ...keys.map(key => key.id)] : ['']}
+          labels={provider ? { '': keys[0] ? `Provider default (${keys[0].name})` : 'Provider default', ...Object.fromEntries(keys.map(key => [key.id, key.name])), ...(keyGone ? { [chosenKey]: 'Deleted key (not available)' } : {}) } : {}}
+          defaultLabel={provider ? undefined : 'No keys available'} disabled={!provider}
+          error={keyGone ? 'This key was deleted. Choose another key; until then this app’s AI calls are refused.' : null}
+          onChange={id => { if (id !== chosenKey) void save(projectId, { key: id }); }} />
         <SelectField label="Model" name="ai-model" value={modelIds.includes(settings.model) ? settings.model : ''} options={['', ...modelIds]} raw busyLabel={refreshing}
           labels={{ '': defaultModel ? `Provider default (${defaultModel})` : 'Choose a model' }}
           disabled={!modelIds.length} onChange={id => { if (id !== settings.model) void save(projectId, { model: id }); }} />

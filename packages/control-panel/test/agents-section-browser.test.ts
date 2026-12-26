@@ -45,9 +45,9 @@ test('Settings > Agents adds a provider and saves a key only once the provider a
     await wait(`!!${exampleAi}`);
     await evaluate(`${exampleAi}.click()`);
     await wait(`!!document.querySelector('[data-agents-provider="example-ai"]')`);
-    assert.equal(await evaluate(`document.querySelector('[data-agents-key="example-ai"]').dataset.keyState`), 'none');
+    assert.equal(await evaluate(`document.querySelector('[data-agents-add-key="example-ai"]').dataset.keyCount`), '0');
 
-    await evaluate(`[...document.querySelectorAll('[data-agents-key="example-ai"] button')].find(b => b.textContent.trim() === 'Add key').click()`);
+    await evaluate(`[...document.querySelectorAll('[data-agents-add-key="example-ai"] button')].find(b => b.textContent.trim() === 'Add key').click()`);
     await wait(`!!document.querySelector('dialog[open][data-agents-key-dialog="example-ai"]')`);
     await evaluate(`(() => { const name = document.querySelector('[name="agents-key-name"]'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(name, 'SHOWROOM_AI'); name.dispatchEvent(new Event('input', { bubbles: true })); })()`);
     const submit = async (key: string) => {
@@ -56,10 +56,10 @@ test('Settings > Agents adds a provider and saves a key only once the provider a
     };
     await submit('sk-bad-0000');
     await wait(`/rejected this key/.test(document.querySelector('dialog[open]')?.textContent ?? '')`);
-    assert.equal(await evaluate(`document.querySelector('[data-agents-key="example-ai"]').dataset.keyState`), 'none', 'a rejected key is not saved');
+    assert.equal(await evaluate(`document.querySelector('[data-agents-add-key="example-ai"]').dataset.keyCount`), '0', 'a rejected key is not saved');
     await submit('sk-good-1234');
     await wait(`!document.querySelector('dialog[open]')`);
-    assert.equal(await evaluate(`document.querySelector('[data-agents-key="example-ai"]').dataset.keyState`), 'saved');
+    assert.equal(await evaluate(`document.querySelector('tr[data-agents-key="example-ai"]').dataset.keyState`), 'saved');
     assert.equal(await evaluate(`document.documentElement.outerHTML.includes('sk-good-1234') || JSON.stringify(localStorage).includes('sk-good') || [...document.querySelectorAll('input')].some(i => i.value.includes('sk-good'))`), false, 'the typed key is not left in the page or storage');
     assert.deepEqual(await evaluate(`[...document.querySelectorAll('table[aria-label="Saved keys"] thead th')].map(th => th.textContent.trim())`), ['Name', 'Provider', 'Date', 'Tokens', 'Status', 'Actions']);
     assert.match(await evaluate(`document.querySelector('table[aria-label="Saved keys"] tbody').textContent`), /SHOWROOM_AI.*Last tested/);
@@ -92,6 +92,96 @@ test('Settings > Agents adds a provider and saves a key only once the provider a
     await evaluate(`document.querySelector('dialog[open] .danger-solid').click()`);
     await wait(`!document.querySelector('table[aria-label="Saved keys"]') && !!document.querySelector('[data-agents-provider="example-ai"]')`);
 
+  });
+});
+
+// Intent: the captain's ask to add several keys so a specific provider key can serve a specific app, and the approved plan: every key is a row with its own actions, the first is the Provider default, and names never repeat.
+test('Settings > Agents keeps several named keys for one provider, refuses a repeated name and deletes one of two', options, async t => {
+  const server = await fixture(t);
+  await withBrowser(async ({ navigate, evaluate, send }) => {
+    const wait = async (expression: string) => { for (let i = 0; i < 150; i++) { if (await evaluate(expression)) return; await sleep(30); } assert.fail(expression); };
+    await send('Page.addScriptToEvaluateOnNewDocument', { source: STUB });
+    await send('Emulation.setDeviceMetricsOverride', { width: 1000, height: 900, deviceScaleFactor: 1, mobile: false });
+    await navigate(`${server.url}settings/`, `!!document.querySelector('[data-agents-section]')`);
+    await evaluate(`[...document.querySelectorAll('[data-agents-storage] button')].find(b => b.textContent.trim() === 'Sign in').click()`);
+    await wait(`document.querySelector('[data-storage-state]').dataset.storageState === 'ready'`);
+    await evaluate(`document.querySelector('[aria-label="Add provider"]').click()`);
+    const exampleAi = `[...document.querySelectorAll('[role=option]')].find(o => o.textContent.includes('Example AI'))`;
+    await wait(`!!${exampleAi}`);
+    await evaluate(`${exampleAi}.click()`);
+    await wait(`!!document.querySelector('[data-agents-add-key="example-ai"] button')`);
+    const type = (selector: string, value: string) => evaluate(`(() => { const input = document.querySelector(${JSON.stringify(selector)}); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, ${JSON.stringify(value)}); input.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+    const addKey = async (name: string, key: string) => {
+      await evaluate(`document.querySelector('[data-agents-add-key="example-ai"] button').click()`);
+      await wait(`!!document.querySelector('dialog[open][data-agents-key-dialog="example-ai"]')`);
+      await type('[name="agents-key-name"]', name);
+      await type('.agents-key-input input', key);
+    };
+    const save = `[...document.querySelectorAll('dialog[open] button')].find(b => b.textContent.trim() === 'Save')`;
+    await addKey('SHOWROOM_AI', 'sk-good-1111');
+    await evaluate(`${save}.click()`);
+    await wait(`!document.querySelector('dialog[open]')`);
+
+    await addKey('showroom_ai', 'sk-good-2222');
+    await wait(`/Another saved key is named “SHOWROOM_AI”/.test(document.querySelector('dialog[open]').textContent)`);
+    assert.equal(await evaluate(`${save}.disabled`), true, 'a repeated name, in any case, cannot be saved');
+    await type('[name="agents-key-name"]', 'LOBBY_AI');
+    assert.equal(await evaluate(`${save}.disabled`), false);
+    await evaluate(`${save}.click()`);
+    await wait(`!document.querySelector('dialog[open]')`);
+    assert.deepEqual(await evaluate(`window.__calls.filter(c => c.action === 'key/save').map(c => c.body.name)`), ['SHOWROOM_AI', 'LOBBY_AI'], 'the repeated name was never sent');
+
+    const rows = `[...document.querySelectorAll('table[aria-label="Saved keys"] tbody tr')].map(row => [row.querySelector('th').textContent, row.dataset.agentsKeyId])`;
+    const shown: string[][] = await evaluate(rows);
+    assert.equal(shown.length, 2);
+    assert.match(shown[0]![0]!, /^SHOWROOM_AI.*Provider default/);
+    assert.match(shown[1]![0]!, /^LOBBY_AI/);
+    assert.doesNotMatch(shown[1]![0]!, /Provider default/);
+    assert.notEqual(shown[0]![1], shown[1]![1], 'each key has its own id');
+    assert.equal(await evaluate(`document.querySelector('[data-agents-add-key="example-ai"]').dataset.keyCount`), '2');
+    assert.equal(await evaluate(`!!document.querySelector('[data-agents-add-key="example-ai"] button:not(:disabled)')`), true, 'Add key stays with two keys saved');
+
+    await evaluate(`document.querySelector('[aria-label="Actions for SHOWROOM_AI"]').click()`);
+    await evaluate(`[...document.querySelectorAll('[role="menuitem"]')].find(item => item.textContent.trim() === 'Delete').click()`);
+    await wait(`!!document.querySelector('dialog[open] .danger-solid')`);
+    assert.match(await evaluate(`document.querySelector('dialog[open]').textContent`), /apps on Provider default move to “LOBBY_AI”/);
+    await evaluate(`document.querySelector('dialog[open] .danger-solid').click()`);
+    await wait(`document.querySelectorAll('table[aria-label="Saved keys"] tbody tr').length === 1`);
+    assert.deepEqual(await evaluate(`window.__calls.filter(c => c.action === 'key/remove').map(c => c.body)`), [{ id: 'example-ai', keyId: shown[0]![1] }]);
+    const left: string[][] = await evaluate(rows);
+    assert.deepEqual(left.map(([, id]) => id), [shown[1]![1]], 'the other key stays');
+    assert.match(left[0]![0]!, /^LOBBY_AI/);
+    assert.doesNotMatch(left[0]![0]!, /Provider default/, 'alone, it carries no Provider default note');
+  });
+});
+
+// Intent: a bug found while planning several keys - a saved key's three-dot menu closed on the same click that opened it, so
+// Test, Replace and Delete could not be reached with the mouse. Clicks here are real mouse presses, not element.click().
+test('A saved key\'s three-dot menu stays open on the click that opens it, and its Test can be clicked', options, async t => {
+  const server = await fixture(t);
+  await withBrowser(async ({ navigate, evaluate, send }) => {
+    const wait = async (expression: string) => { for (let i = 0; i < 150; i++) { if (await evaluate(expression)) return; await sleep(30); } assert.fail(expression); };
+    await send('Page.addScriptToEvaluateOnNewDocument', { source: 'window.__seedSavedKey = true;' });
+    await send('Page.addScriptToEvaluateOnNewDocument', { source: STUB });
+    await send('Emulation.setDeviceMetricsOverride', { width: 1000, height: 900, deviceScaleFactor: 1, mobile: false });
+    await navigate(`${server.url}settings/`, `!!document.querySelector('[aria-label="Actions for Example AI key"]')`);
+    await evaluate(`[...document.querySelectorAll('[data-agents-storage] button')].find(b => b.textContent.trim() === 'Sign in').click()`);
+    await wait(`document.querySelector('[data-storage-state]').dataset.storageState === 'ready'`);
+    const press = async (element: string) => {
+      const point = await evaluate(`(() => { const r = (${element}).getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
+      await send('Input.dispatchMouseEvent', { type: 'mouseMoved', ...point });
+      await send('Input.dispatchMouseEvent', { type: 'mousePressed', ...point, button: 'left', clickCount: 1 });
+      await send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...point, button: 'left', clickCount: 1 });
+    };
+    const menu = `document.querySelector('[aria-label="Actions for Example AI key"]').parentElement.querySelector('[role=menu]')`;
+    await press(`document.querySelector('[aria-label="Actions for Example AI key"]')`);
+    await sleep(200);
+    assert.equal(await evaluate(`${menu}.hidden`), false, 'the menu is still open after the click that opened it');
+    assert.deepEqual(await evaluate(`[...${menu}.querySelectorAll('[role=menuitem]')].map(item => [item.textContent.trim(), item.getBoundingClientRect().height > 0])`),
+      [['Test', true], ['Replace', true], ['Delete', true]]);
+    await press(`[...${menu}.querySelectorAll('[role=menuitem]')].find(item => item.textContent.trim() === 'Test')`);
+    await wait(`window.__calls.some(c => c.action === 'key/test')`);
+    assert.deepEqual(await evaluate(`window.__calls.find(c => c.action === 'key/test').body`), { id: 'example-ai', keyId: 'default' });
   });
 });
 
@@ -137,7 +227,7 @@ test('An added provider is a settings section whose fields show while its switch
     const exampleAi = `[...document.querySelectorAll('[role=option]')].find(o => o.textContent.includes('Example AI'))`;
     await wait(`!!${exampleAi}`);
     await evaluate(`${exampleAi}.click()`);
-    await wait(`!!document.querySelector('[data-agents-key="example-ai"]')`);
+    await wait(`!!document.querySelector('[data-agents-add-key="example-ai"]')`);
     const shape = await evaluate(`(() => {
       const box = element => { const r = element.getBoundingClientRect(), s = getComputedStyle(element); return { left: Math.round(r.left), width: Math.round(r.width), sides: [s.borderLeftWidth, s.borderRightWidth, s.borderBottomWidth], top: s.borderTopWidth, inset: s.paddingLeft }; };
       const provider = document.querySelector('[data-agents-provider="example-ai"]'), storage = document.querySelector('[name="agents-storage"]').closest('section');
@@ -150,7 +240,7 @@ test('An added provider is a settings section whose fields show while its switch
     assert.deepEqual([shape.heading, shape.chip, shape.remove], ['Example AI', 'Not configured', ['Remove Example AI']]);
 
     await evaluate(`document.querySelector('[data-agents-provider="example-ai"] input[role=switch]').click()`);
-    await wait(`!document.querySelector('[data-agents-key="example-ai"]')`);
+    await wait(`!document.querySelector('[data-agents-add-key="example-ai"]')`);
     assert.deepEqual(await evaluate(`window.__calls.filter(c => c.action === 'provider/update').map(c => c.body)`), [{ id: 'example-ai', enabled: false }]);
     assert.deepEqual(await evaluate(`(() => { const provider = document.querySelector('[data-agents-provider="example-ai"]'); return [provider.querySelector('h2').textContent, provider.querySelectorAll('button,.state').length]; })()`),
       ['Example AI', 0], 'switched off, the section keeps its name and drops its chip and fields');
@@ -221,7 +311,7 @@ test('Each app\'s App card has an AI tab, outside the Runtime card, that saves o
     await evaluate(`document.querySelector('[name="ai-enabled"]').click()`);
     await wait(`window.__calls.some(c => c.action === 'ai/put')`);
     const put = await evaluate(`window.__calls.find(c => c.action === 'ai/put').body`);
-    assert.deepEqual(put, { settings: { enabled: true, provider: '', model: '', maxTokens: 2048, callsPerMinute: 10 }, revision: 1 });
+    assert.deepEqual(put, { settings: { enabled: true, provider: '', key: '', model: '', maxTokens: 2048, callsPerMinute: 10 }, revision: 1 });
     assert.equal(await evaluate(`document.querySelector('[name="ai-provider"]').closest('.ds-field, div').textContent.includes('Choose')`), true, 'the empty provider is labelled Choose');
   });
 });
@@ -265,6 +355,37 @@ test('The AI tab keeps known providers during reload and shows disabled key choi
     assert.match(changed, /Not configured.*No keys available/i);
     assert.deepEqual(await evaluate(`Array.from(document.querySelectorAll('[data-ai-section] [name^="ai-"]'), el => el.name)`),
       ['ai-enabled', 'ai-provider', 'ai-key', 'ai-model', 'ai-max-tokens', 'ai-calls-per-minute']);
+  });
+});
+
+// Intent: the captain's ask that a specific provider key serves a specific app, and the approved plan: Provider key offers
+// Provider default, naming the provider's first key, or one named key; a chosen key that was deleted stays shown as not
+// available with an error, so the app's calls are refused instead of moving to a key nobody chose.
+test('The AI tab chooses Provider default or a named key, and shows a deleted choice as not available', options, async t => {
+  const server = await fixture(t);
+  await withBrowser(async ({ navigate, evaluate, send }) => {
+    const wait = async (expression: string) => { for (let i = 0; i < 150; i++) { if (await evaluate(expression)) return; await sleep(30); } assert.fail(expression); };
+    await send('Page.addScriptToEvaluateOnNewDocument', { source: `window.__aiKeys = [{ id: 'k1a2b3c4d', name: 'SHOWROOM_AI' }, { id: 'k5e6f7a8b', name: 'LOBBY_AI' }];
+      window.__aiSettings = { enabled: true, provider: 'example-ai', ...JSON.parse(localStorage.getItem('test.aiSettings') || '{}') };` });
+    await send('Page.addScriptToEvaluateOnNewDocument', { source: STUB });
+    await send('Page.addScriptToEvaluateOnNewDocument', { source: `localStorage.setItem('panel.selected','sample');localStorage.setItem('panel.applicationTab','ai');` });
+    await send('Emulation.setDeviceMetricsOverride', { width: 1000, height: 900, deviceScaleFactor: 1, mobile: false });
+    await navigate(server.url, `!!document.querySelector('[data-ai-section]:not([aria-busy])') && !${dropdown('ai-key')}.disabled`);
+    assert.equal(await evaluate(`${dropdown('ai-key')}.textContent.trim()`), 'Provider default (SHOWROOM_AI)');
+    await evaluate(`${dropdown('ai-key')}.click()`);
+    await wait(`[...document.querySelectorAll('[role=option]')].some(o => o.textContent.includes('LOBBY_AI'))`);
+    assert.deepEqual(await evaluate(`[...document.querySelectorAll('[role=option]')].map(o => o.textContent.trim())`), ['Provider default (SHOWROOM_AI)', 'SHOWROOM_AI', 'LOBBY_AI']);
+    await evaluate(`[...document.querySelectorAll('[role=option]')].find(o => o.textContent.trim() === 'LOBBY_AI').click()`);
+    await wait(`window.__calls.some(c => c.action === 'ai/put')`);
+    assert.equal(await evaluate(`window.__calls.find(c => c.action === 'ai/put').body.settings.key`), 'k5e6f7a8b');
+    assert.equal(await evaluate(`${dropdown('ai-key')}.textContent.trim()`), 'LOBBY_AI');
+    assert.equal(await evaluate(`document.querySelector('#app-section-ai').textContent.includes('was deleted')`), false);
+
+    await evaluate(`localStorage.setItem('test.aiSettings', JSON.stringify({ key: 'k0deleted' }))`);
+    await navigate(server.url, `!!document.querySelector('[data-ai-section]:not([aria-busy])') && !${dropdown('ai-key')}.disabled`);
+    assert.equal(await evaluate(`${dropdown('ai-key')}.textContent.trim()`), 'Deleted key (not available)');
+    assert.match(await evaluate(`document.querySelector('#app-section-ai').textContent`), /This key was deleted\. Choose another key; until then this app’s AI calls are refused\./);
+    assert.equal(await evaluate(`window.__calls.some(c => c.action === 'ai/put')`), false, 'showing a deleted choice saves nothing');
   });
 });
 

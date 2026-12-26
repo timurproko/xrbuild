@@ -1,10 +1,12 @@
 // Intent: the captain's brief for the relay - every call is signed over body, time and a nonce; the relay refuses stale and
 // replayed calls, checks device, app, provider, model and limits, then adds the key; new devices are provisioned
 // automatically and listed with Allow, Deny and Revoke, while a published page always waits; only answers and token counts return.
+// And the captain's ask for a provider key per app: the relay sends the app's chosen key, and refuses one that was deleted.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { startLocalRelay } from '../relay/local.mjs';
 import { SKEW_MS } from '../relay/protocol.mjs';
+import { KEY_DELETED, RELAY_VERSION } from '../relay/core.mjs';
 import { GOOD_KEY, json, openAiServer } from './standin.mjs';
 import { standInDevice } from './relay-device.mjs';
 
@@ -177,4 +179,38 @@ test('a gateway failure comes back as a refusal that never holds the gateway tok
   const failed = await device.call(relay.address, chat());
   assert.ok(failed.status >= 400);
   assert.doesNotMatch(await failed.text(), new RegExp(GATEWAY_TOKEN));
+});
+
+test('keys: the chosen key goes to the gateway as its alias, Provider default uses the first saved key, and a deleted key is refused', async t => {
+  const showroom = { ...config, key: 'k1a2b3c4d', callsPerMinute: 20 };
+  const { relay, gateway, admin } = await setup(t, { appConfig: showroom }), device = await standInDevice();
+  const listed = await admin('PUT', '/keys', { providers: { openai: ['default', 'k1a2b3c4d'] } });
+  assert.equal(listed.status, 200);
+  assert.deepEqual(listed.body.keys, { openai: ['default', 'k1a2b3c4d'] });
+  assert.equal(listed.body.version, RELAY_VERSION);
+  await device.register(relay.address);
+  assert.equal((await device.call(relay.address, chat())).status, 200);
+  assert.equal(gateway.requests.at(-1).headers['cf-aig-byok-alias'], 'k1a2b3c4d');
+
+  await admin('PUT', '/apps/planet', { ...showroom, key: '' });
+  assert.equal((await device.call(relay.address, chat())).status, 200);
+  assert.equal(gateway.requests.at(-1).headers['cf-aig-byok-alias'], 'default');
+
+  await admin('PUT', '/apps/planet', showroom);
+  await admin('PUT', '/keys', { providers: { openai: ['default'] } });
+  const forwarded = gateway.requests.length;
+  const refused = await device.call(relay.address, chat());
+  assert.equal(refused.status, 409);
+  assert.equal((await refused.json()).error, KEY_DELETED);
+  assert.equal(gateway.requests.length, forwarded, 'nothing reached the gateway');
+  const available = await (await device.call(relay.address, { op: 'available' })).json();
+  assert.deepEqual([available.available, available.reason], [false, KEY_DELETED]);
+});
+
+test('keys: key ids that are not ids, an unknown provider and a bad app key are refused', async t => {
+  const { admin } = await setup(t);
+  assert.equal((await admin('PUT', '/keys', { providers: { openai: ['Has Space'] } })).status, 400);
+  assert.equal((await admin('PUT', '/keys', { providers: { nobody: ['default'] } })).status, 400);
+  assert.equal((await admin('PUT', '/keys', { providers: ['default'] })).status, 400);
+  assert.equal((await admin('PUT', '/apps/planet', { ...config, key: 'Showroom AI' })).status, 400);
 });

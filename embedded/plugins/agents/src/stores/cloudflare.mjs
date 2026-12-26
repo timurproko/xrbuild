@@ -2,16 +2,16 @@
 //  - Sign in: OAuth authorization code with PKCE (S256), a public client (no client secret). The redirect is a loopback
 //    listener this store opens only while a sign-in is pending: a panel extension route cannot read the query string.
 //  - The refresh token goes to the credential backend only; access tokens live in memory.
-//  - Each tested key is written to Secrets Store (scope ai_gateway) as {gateway}_{provider slug}_{alias}, which is the name
-//    AI Gateway looks keys up by, and registered as a provider config. Secrets Store values cannot be read back, so calls go
-//    through the gateway, which adds the stored key.
+//  - Each tested key is written to Secrets Store (scope ai_gateway) under the person's name for it, or
+//    {gateway}_{provider slug}_{alias} without one, and registered as a provider config whose alias is the key's id. Secrets
+//    Store values cannot be read back, so calls go through the gateway, which adds the key the `cf-aig-byok-alias` header names.
+//  - Records are kept per key as `secrets["<provider>:<key id>"]`.
 //  - Calls carry the OAuth access token as `cf-aig-authorization`, because the gateway is created with authentication on.
 import crypto from 'node:crypto';
 import http from 'node:http';
 import { CallError, failure, redact, send } from '../http.mjs';
 
 const REFRESH_TARGET = 'xr-build/agents/cloudflare-refresh-token';
-const ALIAS = 'default';
 // XR Build's own public OAuth client id (not a secret), registered in the captain's Cloudflare account as a private client.
 // Nobody types a client id, so it is the only client sign-in uses; an empty id leaves sign-in off.
 export const BUILT_IN_CLIENT_ID = 'e0c4faea6df07ddd4a4623cbf54c92ec';
@@ -145,30 +145,34 @@ export function cloudflareStore({ credentials, fetch: fetchImpl, persist, endpoi
   const usable = record => !!(record?.secretId && record.configId);
   const ignoreMissing = request => request.catch(error => { if (error.status !== 404) throw error; });
 
-  function remember(providerId, record) {
+  const recordOf = (providerId, keyId) => `${providerId}:${keyId}`;
+  const known = (providerId, keyId) => persist.read().secrets?.[recordOf(providerId, keyId)];
+  const keysOf = providerId => Object.keys(persist.read().secrets ?? {}).filter(name => name.startsWith(`${providerId}:`)).map(name => name.slice(providerId.length + 1));
+
+  function remember(providerId, keyId, record) {
     const facts = persist.read(), secrets = { ...facts.secrets };
-    if (record.secretId || record.configId) secrets[providerId] = record;
-    else delete secrets[providerId];
+    if (record.secretId || record.configId) secrets[recordOf(providerId, keyId)] = record;
+    else delete secrets[recordOf(providerId, keyId)];
     return persist.write({ ...facts, secrets });
   }
 
-  async function reconcileKey(providerId) {
-    const facts = ready(), known = facts.secrets?.[providerId];
-    if (!known) return;
+  async function reconcileKey(providerId, keyId) {
+    const facts = ready(), before = known(providerId, keyId);
+    if (!before) return;
     const { secrets, configs } = pathsFor(facts);
     // Only a resource lookup's 404 can remove its local reference. Other failures leave it available for repair or removal.
     const inspect = (collection, id) => id
       ? api('GET', `${collection}/${id}`, undefined, AbortSignal.timeout(5000)).then(metadata => ({ metadata }), error => ({ gone: error.status === 404 }))
       : {};
-    const [secret, config] = await Promise.all([inspect(secrets, known.secretId), inspect(configs, known.configId)]);
-    if (persist.read().secrets?.[providerId] !== known) return persist.read().secrets?.[providerId];
-    const name = typeof secret.metadata?.name === 'string' ? secret.metadata.name : known.name;
-    const createdAt = typeof secret.metadata?.created === 'string' ? secret.metadata.created : known.createdAt;
-    if (secret.gone || config.gone || name !== known.name || createdAt !== known.createdAt) {
-      await remember(providerId, { ...known, name, createdAt: secret.gone ? undefined : createdAt,
-        secretId: secret.gone ? null : known.secretId, configId: config.gone ? null : known.configId });
+    const [secret, config] = await Promise.all([inspect(secrets, before.secretId), inspect(configs, before.configId)]);
+    if (known(providerId, keyId) !== before) return known(providerId, keyId);
+    const name = typeof secret.metadata?.name === 'string' ? secret.metadata.name : before.name;
+    const createdAt = typeof secret.metadata?.created === 'string' ? secret.metadata.created : before.createdAt;
+    if (secret.gone || config.gone || name !== before.name || createdAt !== before.createdAt) {
+      await remember(providerId, keyId, { ...before, name, createdAt: secret.gone ? undefined : createdAt,
+        secretId: secret.gone ? null : before.secretId, configId: config.gone ? null : before.configId });
     }
-    return persist.read().secrets?.[providerId];
+    return known(providerId, keyId);
   }
 
   return {
@@ -233,35 +237,40 @@ export function cloudflareStore({ credentials, fetch: fetchImpl, persist, endpoi
     facts: () => persist.read(),
     ready: () => ready(),
     gatewayBase: () => `${setting('gatewayBase').replace(/\/+$/, '')}/${ready().accountId}/${ready().gatewayId}`,
-    /** Whether the account holds a key (or a half-saved one) for this provider. */
-    holds: providerId => !!persist.read().secrets?.[providerId],
-    holdsConfig: providerId => usable(persist.read().secrets?.[providerId]),
+    /** Whether the account holds this key (or a half-saved one). */
+    holds: (providerId, keyId) => !!known(providerId, keyId),
+    holdsConfig: (providerId, keyId) => usable(known(providerId, keyId)),
     holdsKeys: () => Object.keys(persist.read().secrets ?? {}).length > 0,
+    /** Every key id the account holds something for, in the order first saved. */
+    keysOf,
+    /** Whether adding a key named `name` (none: any name) may pick up this record, which no listed key owns: a save that stopped
+     * partway, or a key dropped after its secret was deleted in the account. A secret that still exists keeps its own name. */
+    reusable(providerId, keyId, name) { const record = known(providerId, keyId); return !!record && (!record.secretId || !name || record.name === name); },
     reconcileKey,
-    keyMetadata(providerId) {
-      const record = persist.read().secrets?.[providerId];
+    keyMetadata(providerId, keyId) {
+      const record = known(providerId, keyId);
       return usable(record) ? { name: record.name, createdAt: record.createdAt } : null;
     },
 
-    async saveKey(providerId, key, _entry, adapter, requestedName) {
-      const known = await reconcileKey(providerId), facts = ready();
+    async saveKey(providerId, keyId, key, _entry, adapter, requestedName) {
+      const before = await reconcileKey(providerId, keyId), facts = ready();
       const { secrets, configs } = pathsFor(facts);
-      let name = known?.name ?? requestedName ?? `${facts.gatewayId}_${adapter.gatewaySlug}_${ALIAS}`, createdAt = known?.createdAt;
-      let secretId = known?.secretId, configId = known?.configId;
+      let name = before?.name ?? requestedName ?? `${facts.gatewayId}_${adapter.gatewaySlug}_${keyId}`, createdAt = before?.createdAt;
+      let secretId = before?.secretId, configId = before?.configId;
       if (secretId) {
         try { await api('PATCH', `${secrets}/${secretId}`, { value: key, scopes: ['ai_gateway'] }); }
         catch (error) {
           if (error.status !== 404) throw error;
           secretId = null;
-          await remember(providerId, { secretId, configId, name });
+          await remember(providerId, keyId, { secretId, configId, name });
         }
       }
       if (!secretId) {
         if (configId) {
-          // A dangling config still owns the provider alias. Only a save may replace it, never a metadata refresh.
+          // A dangling config still owns the key's alias. Only a save may replace it, never a metadata refresh.
           await ignoreMissing(api('DELETE', `${configs}/${configId}`));
           configId = null;
-          await remember(providerId, { secretId, configId, name });
+          await remember(providerId, keyId, { secretId, configId, name });
         }
         name = requestedName ?? name;
         const made = (await api('POST', secrets, [{ name, value: key, scopes: ['ai_gateway'], comment: 'XR Build' }]))?.[0];
@@ -269,34 +278,38 @@ export function cloudflareStore({ credentials, fetch: fetchImpl, persist, endpoi
         name = made?.name ?? name; createdAt = made?.created;
         if (!secretId) throw new CallError('Cloudflare did not confirm the saved key.', 502);
         // Recorded before the gateway call, so a failure there never leaves a secret nobody can find to remove.
-        await remember(providerId, { secretId, configId: null, name, createdAt });
+        await remember(providerId, keyId, { secretId, configId: null, name, createdAt });
       }
       if (!configId) {
-        configId = (await api('POST', configs, { provider_slug: adapter.gatewaySlug, alias: ALIAS, secret_id: secretId, default_config: true }))?.id;
+        // Only the provider's first configuration is its default, so a request without the alias header still reaches the
+        // provider's first key; every call this plugin and the relay make names its alias.
+        const first = !keysOf(providerId).some(other => other !== keyId && known(providerId, other)?.configId);
+        configId = (await api('POST', configs, { provider_slug: adapter.gatewaySlug, alias: keyId, secret_id: secretId, default_config: first }))?.id;
         if (!configId) throw new CallError('Cloudflare did not confirm the provider configuration.', 502);
-        await remember(providerId, { secretId, configId, name, createdAt });
+        await remember(providerId, keyId, { secretId, configId, name, createdAt });
       }
     },
     /** The record is kept until the account confirms each delete, so a failure never orphans a secret nobody can find; a 404 means it is already gone. */
-    async removeKey(providerId) {
-      const facts = persist.read(), known = facts.secrets?.[providerId];
-      if (!known) return;
+    async removeKey(providerId, keyId) {
+      const facts = persist.read(), before = known(providerId, keyId);
+      if (!before) return;
       if (!signedIn) throw new CallError('Sign in to Cloudflare first.', 409);
       const { secrets, configs } = pathsFor(facts);
-      if (known.configId) {
-        await ignoreMissing(api('DELETE', `${configs}/${known.configId}`));
-        await remember(providerId, { ...known, configId: null });
+      if (before.configId) {
+        await ignoreMissing(api('DELETE', `${configs}/${before.configId}`));
+        await remember(providerId, keyId, { ...before, configId: null });
       }
-      if (known.secretId) {
-        await ignoreMissing(api('DELETE', `${secrets}/${known.secretId}`));
-        await remember(providerId, { ...known, secretId: null, configId: null });
+      if (before.secretId) {
+        await ignoreMissing(api('DELETE', `${secrets}/${before.secretId}`));
+        await remember(providerId, keyId, { ...before, secretId: null, configId: null });
       }
     },
-    async route(adapter, providerId) {
+    async route(adapter, providerId, keyId) {
       const facts = ready();
-      if (!usable(facts.secrets?.[providerId])) return null;
+      if (!usable(known(providerId, keyId))) return null;
       const token = await accessToken();
-      return { baseUrl: `${setting('gatewayBase').replace(/\/+$/, '')}/${facts.accountId}/${facts.gatewayId}/${adapter.gatewayPath}`, headers: { 'cf-aig-authorization': `Bearer ${token}` } };
+      return { baseUrl: `${setting('gatewayBase').replace(/\/+$/, '')}/${facts.accountId}/${facts.gatewayId}/${adapter.gatewayPath}`,
+        headers: { 'cf-aig-authorization': `Bearer ${token}`, 'cf-aig-byok-alias': keyId } };
     },
   };
 }

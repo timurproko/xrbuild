@@ -5747,7 +5747,7 @@ The Application card SHALL hold the app's AI tab after its own and library secti
 
 #### Scenario: AI tab in the Application card
 - **WHEN** an app's settings cards are shown
-- **THEN** the Application card has an AI tab with Allow AI off, a Provider choice, a read-only Provider key, a Model, Tokens per call and Calls per minute
+- **THEN** the Application card has an AI tab with Allow AI off, a Provider choice, a Provider key choice reading Provider default, a Model, Tokens per call and Calls per minute
 - **AND** changes are saved on this PC and apply to the app's next AI call
 
 #### Scenario: Headset app before the plugin list answers

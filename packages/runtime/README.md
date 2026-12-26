@@ -133,12 +133,12 @@ if ((await ai.available()).available) {
 - `ai.available()` resolves `{ available, reason?, provider?, model?, images }`. It is `false` with a reason when AI is off for the app, no provider has a working key, or the page is neither a run started from the development panel nor a build that carries a relay (see below).
 - `ai.chat({ prompt | messages, system?, jsonSchema?, maxTokens?, onText?, signal? })` answers `{ text, json?, usage, model }`. Messages may carry `{ type: 'image', mime, dataBase64 }` parts. With `onText` the answer streams. `maxTokens` never exceeds the app's own tokens per call.
 - `ai.image({ prompt, size?, signal? })` answers `{ mime, dataBase64, usage, model }` where the chosen provider makes images.
-- A refused call rejects with `AiError` (`status`, and a message safe to show): AI off, no key, too many calls per minute, or the provider's own refusal.
-- The panel holds the provider keys and applies the app's AI settings (Allow AI, provider, model, tokens per call, calls per minute). Calls stop when the run stops. Only token counts are kept, never prompts or answers.
+- A refused call rejects with `AiError` (`status`, and a message safe to show): AI off, no key, a chosen key that was deleted, too many calls per minute, or the provider's own refusal.
+- The panel holds the provider keys and applies the app's AI settings (Allow AI, provider, provider key, model, tokens per call, calls per minute). Provider key is Provider default, the provider's first saved key, or one named key. Calls stop when the run stops. Only token counts are kept, never prompts or answers.
 
 ### Packages and published pages
 
-A station, desktop or headset package and a published page use the same calls through a relay in the owner's Cloudflare account (Settings > Agents). The build stamps only the relay address and app id; there is no key in the package. On first open the app makes a device pass, a P-256 key the browser cannot export, and registers its public half. Each call is signed over its body, time and a nonce. A device waits until the owner allows it when the owner chose that, and a published page always waits: `ai.available()` then answers `false` with the code to match in Settings > Agents. Turn on Allow AI, set up the relay, then build again.
+A station, desktop or headset package and a published page use the same calls through a relay in the owner's Cloudflare account (Settings > Agents). The build stamps only the relay address and app id; there is no key in the package. On first open the app makes a device pass, a P-256 key the browser cannot export, and registers its public half. Each call is signed over its body, time and a nonce. A device waits until the owner allows it when the owner chose that, and a published page always waits: `ai.available()` then answers `false` with the code to match in Settings > Agents. The relay sends each app's calls with the provider key chosen in its AI settings, and a changed choice reaches a package at its next build or publish. Turn on Allow AI, set up the relay, then build again.
 
 ## App assets
 

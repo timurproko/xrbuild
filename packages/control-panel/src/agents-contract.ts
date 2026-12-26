@@ -51,11 +51,16 @@ export interface ProviderCatalogEntry {
   fields?: AgentsFieldDecl[];
 }
 
+/** One saved key of a provider. `id` names it to calls and apps and is never reused for another key. */
+export interface ProviderKey { id: string; name: string; createdAt?: string; hint?: string; testedAt?: string; problem?: string; tokensMonth: number }
+
 export interface ProviderState {
   id: string;
   label: string;
   enabled: boolean;
-  key: { state: 'none' | 'saved'; name?: string; createdAt?: string; hint?: string; testedAt?: string; problem?: string };
+  /** In the order added; the first is the provider's default key. */
+  keys: ProviderKey[];
+  /** The sum of every key's tokens this month. */
   tokensMonth: number;
   models: string[];
   defaultModel: string;
@@ -79,9 +84,10 @@ export interface AgentsState { version: 1; storage: KeyStorageState; catalog: Pr
  * GET  state
  * POST storage/select {id}        POST storage/sign-in {}       POST storage/sign-out {}   POST storage/update {values}
  * POST provider/add {id, values?} POST provider/remove {id}     POST provider/update {id, enabled?, defaultModel?, imageModel?, values?}
- * POST key/test {id, key?}  - tests the typed key, or the saved one when `key` is absent
- * POST key/save {id, key, name?}   - tests first; saves only when the provider accepts it, otherwise the old key stays
- * POST key/remove {id}
+ * POST key/test {id, keyId?, key?}  - tests the typed key, or the saved key `keyId` (the default key when absent)
+ * POST key/save {id, key, name?, keyId?}  - tests first and saves only when the provider accepts it: with `keyId` it
+ *      replaces that key, keeping its name, and otherwise adds a key named `name`, unique among all saved keys
+ * POST key/remove {id, keyId}
  * POST relay/authorize {}  - signs in again to Cloudflare with the extra permissions the relay needs
  * POST relay/setup {consent: true}   POST relay/remove {}   POST relay/settings {values}   POST relay/device {id, action: allow|deny|revoke}
  * Each answers the new AgentsState, plus `result` for the key operations.
@@ -96,6 +102,8 @@ export type AiContentPart = { type: 'text'; text: string } | { type: 'image'; mi
 export interface AiMessage { role: 'user' | 'assistant'; content: string | AiContentPart[] }
 export interface AiChatCall {
   provider: string;
+  /** A saved key's id; absent or empty: the provider's default key. A key that is not saved is refused, never replaced. */
+  key?: string;
   /** Empty: the provider's default model. */
   model?: string;
   system?: string;
@@ -108,9 +116,9 @@ export interface AiChatCall {
 }
 export interface AiUsage { inputTokens: number; outputTokens: number }
 export interface AiChatResult { text: string; json?: unknown; usage: AiUsage; model: string }
-export interface AiImageCall { provider: string; model?: string; prompt: string; size?: '1024x1024' | '1536x1024' | '1024x1536'; usageApp: string }
+export interface AiImageCall { provider: string; key?: string; model?: string; prompt: string; size?: '1024x1024' | '1536x1024' | '1024x1536'; usageApp: string }
 export interface AiImageResult { mime: string; dataBase64: string; usage: AiUsage; model: string }
-export interface AiAvailability { available: boolean; reason?: string; providers: Array<{ id: string; label: string; models: string[]; defaultModel: string; imageModel: string; canImage: boolean; keyName?: string }> }
+export interface AiAvailability { available: boolean; reason?: string; providers: Array<{ id: string; label: string; models: string[]; defaultModel: string; imageModel: string; canImage: boolean; /** The first is the default key. */ keys: Array<{ id: string; name: string }> }> }
 
 export interface AgentsServiceV1 {
   version: 1;
@@ -121,8 +129,8 @@ export interface AgentsServiceV1 {
   /** The relay of packaged apps; absent in a plugin without one. */
   relay?: { address(): string | null; syncApp(appId: string, config: RelayAppConfig): Promise<void> };
 }
-/** What the relay lets one app do; the model is concrete, so the relay never guesses a default. */
-export interface RelayAppConfig { enabled: boolean; provider: string; model: string; imageModel: string; maxTokens: number; callsPerMinute: number }
+/** What the relay lets one app do; the model is concrete, so the relay never guesses a default. `key` empty: the provider's default key. */
+export interface RelayAppConfig { enabled: boolean; provider: string; key: string; model: string; imageModel: string; maxTokens: number; callsPerMinute: number }
 
 /** A refused or failed call; `message` is safe to show (it never holds a key or a prompt). */
 export class AgentsCallError extends Error {
@@ -140,6 +148,7 @@ export type AppAiRequest =
 export interface AppAiAvailable { available: boolean; reason?: string; provider?: string; model?: string; images: boolean }
 
 /** The per-app AI settings, kept beside the app's working copy on this PC (never in a preset, manifest or package). */
-export interface AppAiSettings { enabled: boolean; provider: string; model: string; maxTokens: number; callsPerMinute: number }
-export const APP_AI_DEFAULTS: AppAiSettings = { enabled: false, provider: '', model: '', maxTokens: 2048, callsPerMinute: 10 };
+/** `key`: a saved key's id, or empty for the provider's default key. */
+export interface AppAiSettings { enabled: boolean; provider: string; key: string; model: string; maxTokens: number; callsPerMinute: number }
+export const APP_AI_DEFAULTS: AppAiSettings = { enabled: false, provider: '', key: '', model: '', maxTokens: 2048, callsPerMinute: 10 };
 export const APP_AI_LIMITS = { maxTokens: { min: 16, max: 32768 }, callsPerMinute: { min: 1, max: 600 } } as const;
