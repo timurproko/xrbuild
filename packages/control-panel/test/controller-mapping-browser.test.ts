@@ -259,9 +259,9 @@ test('App > Controllers: headset apps only; bindings are Headset Run values that
       assert.deepEqual(await evaluate(`window.__otherWrites`), [], 'nothing wrote the controller store or the app');
       assert.equal(await fs.readFile(path.join(headset, 'app.json'), 'utf8'), manifestBytes);
 
-      // Exercise the editor's running lock without starting an app or device: one editor, drawn and wired once in a section
-      // of its own that the app's card never redraws, and read back from that same section. Each input of both hands must
-      // show a disabled menu: a check over only the menus drawn would pass an editor that draws none.
+      // The panel and the running-lock fixture share one controller mount. Leave the Headset card so a redraw cannot dispose the fixture.
+      await open('desktop-proof');
+      await until(`!${card}.querySelector('[data-controller-group]')`);
       await evaluate(`(async()=>{
         const controller=await import('/features/hands/controller-mapping.js');
         const p={id:'locked-proof',manifest:{}};
@@ -273,6 +273,9 @@ test('App > Controllers: headset apps only; bindings are Headset Run values that
           running:true,edit:()=>{throw Error('Editing is locked');}
         });
       })()`);
+      // Wait for both hand maps, not their menus, so a rendered map with a missing binding still reaches the lock assertion.
+      await until(`window.__lockedEditor.isConnected && ['left', 'right'].every(hand =>
+        window.__lockedEditor.querySelector('.ds-controller-map [data-hand="' + hand + '"]')?.getClientRects().length)`);
       const lockedBindings = await evaluate(`window.__lockedEditor.isConnected && [...window.__lockedEditor.querySelectorAll('.ds-controller-menu .dropdown-btn')].map(b=>[b.closest('[data-slot]')?.dataset.slot, b.disabled]).sort(([a],[b])=>a<b?-1:a>b?1:0)`);
       assert.deepEqual(lockedBindings, [...handSlots('left'), ...handSlots('right')].sort().map(slot => [slot, true]), 'running sessions lock every binding of both hands');
     });
