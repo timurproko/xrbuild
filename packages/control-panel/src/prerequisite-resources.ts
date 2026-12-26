@@ -230,7 +230,8 @@ import { digest, plainPath } from './package-content.ts';
 // data-page-shell-pending attribute and draws no page bar under it. The 53 added bytes are that attribute's name, twice;
 // the setup view never sets it. No visible text, import or URL is added; still no markers.
 export const AUDITED_SETUP_RESOURCES = Object.freeze({
-  'setup.mjs': ['91b2064b67da95a86b7155461eda7ca17855a056e27b56574fcc442e29f25e05', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
+  // Re-pinned (Refresh glyph): only the shared icon path changes; no identifiers, imports or URLs change.
+  'setup.mjs': ['ae46278c4c97a0001e987eee77714f616c08e1f2bdd4f2658fc6941d2694e994', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
   // Prerequisite buttons already use explicit action or icon sizing; its footer is not a shared dialog action row.
   // The selected-tab indicator rule paints a whole-device-pixel bottom border instead of a 1px fill. Only that rule's
   // declarations changed: the same 1145 marker identities in the same order, no visible text, imports or URLs. Setup draws no tabs.

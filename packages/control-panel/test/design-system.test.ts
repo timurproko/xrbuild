@@ -78,6 +78,14 @@ test('circled error and check icons have equal frames and rings with optically b
   assert.match(check,/m8\.5 14 4 4 7-8/);assert.match(error,/m9\.5 9\.5 9 9m0-9-9 9/);
 });
 
+test('Refresh is one clockwise arrow in the shared icon box, distinct from Reset',()=>{
+  const refresh=iconSvg('refresh');
+  assert.match(refresh,/viewBox="0 0 16 16" width="16" height="16"/);
+  assert.match(refresh,/d="M13\.5 8a5\.5 5\.5 0 1 1-1\.6-3\.9l1\.6 1\.6M13\.5 2\.5v3\.2h-3\.2"/);
+  assert.match(refresh,/stroke-width="1\.4" stroke-linecap="round" stroke-linejoin="round"/);
+  assert.match(iconSvg('reset'),/a4\.5 4\.5 0 1 0/,'Reset sweeps in the opposite direction');
+});
+
 test('shared Start/Stop controls retain idle chrome and distinct hover/focus without changing size',()=>{
   assert.match(system,/button\.ds-run-button \{[^}]*width: var\(--ds-header-control-h\); height: var\(--ds-header-control-h\);[^}]*border: 1px solid var\(--ds-border-default\)[^}]*background: var\(--ds-surface-subtle\)/);
   assert.match(system,/button\.ds-run-button:hover:not\(:disabled\) \{ background: var\(--ds-interactive-subtle\); border-color: var\(--ds-hover-line\)/);

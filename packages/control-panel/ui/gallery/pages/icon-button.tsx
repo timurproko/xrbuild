@@ -9,6 +9,7 @@ export default definePage({
     { label: 'Small', node: <IconButton icon="settings" label="Settings, small" size="sm" /> },
     { label: 'Pressed', node: <IconButton icon="settings" label="Pressed" pressed /> },
     { label: 'Disabled', node: <IconButton icon="settings" label="Disabled" disabled /> },
+    { label: 'Refresh and Reset', node: <span className="ds-button-row"><IconButton icon="refresh" label="Refresh" /><IconButton icon="reset" label="Reset" /></span> },
     { label: 'Loading', node: <IconButton icon="refresh" label="Loading" loading /> },
     { label: 'Tooltip', node: <Tooltip text="Shown on hover and focus"><IconButton icon="settings" label="With a tooltip" tooltip="An icon button" /></Tooltip> },
   ],
