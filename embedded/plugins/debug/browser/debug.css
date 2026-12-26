@@ -28,8 +28,9 @@
 .debug-board-empty { grid-column: 1 / -1; }
 .debug-board .app-debug-card-head { align-items: center; }
 .debug-board .app-debug-card-tools { align-self: start; margin: -8px -8px -4px auto; }
-.debug-panel > .debug-library { display: grid; gap: var(--ds-space-stack); }
-.debug-library-group { display: grid; gap: 8px; }
+/* Group headers keep the space a sidebar list's section headers have (.ds-sidebar-list-section): a section apart above, a list gap below. */
+.debug-panel > .debug-library { display: grid; gap: var(--ds-space-section); }
+.debug-library-group { display: grid; gap: var(--ds-space-8); }
 /* At rest each widget is an outlined tile like + New project, so it reads as something to drag onto the board. */
 .debug-widget-item { width: 100%; min-height: 38px; padding: 7px 12px 7px 10px; line-height: 1.4; font-weight: 400; text-align: left; background: transparent; border: 1px solid var(--line); border-radius: 6px; cursor: grab; }
 .debug-widget-item > [data-app-icon=grip] { display: grid; place-items: center; align-self: center; width: 16px; height: 16px; }
