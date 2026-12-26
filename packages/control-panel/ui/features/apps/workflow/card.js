@@ -1,5 +1,5 @@
 import { state, $ } from '../core.js';
-import { componentsPending } from '../loading.js';
+import { componentsPending, servicesWait } from '../loading.js';
 import { action, busyFields, activity, statusBar, report, ensureRunSettings, renderSettingsStatus } from '../api.js';
 import { runPin, packageModel, publicationModel, choicesForSurface, publishTabShown, platformModel, isPackagedHeadset, identityModels, liveRows, runProject, projectSurface, selected, lockSavedSettingsWhileRunning, openReleaseMenu, surfaceKey, reanchorProjectTools, syncPlatformSlotWidths, syncPackageId } from '../detail.js';
 import { settingsManifestFor, runRowToggles, wireNumberSlider, appSettingRun, clearAppSettingError, editRunParameter, currentNumberValue, discardNumberEdit, syncNumberSlider, settingsHost, dropSettings, settingsFocus, showSettings } from '../run-params.js';
@@ -38,7 +38,7 @@ export function workflowLock(p, surface) {
  * Publish or Build is shown, not locked by a run, and its action waits for a pending component rebuild: the Rebuild
  * needed notice offers it. The tab itself stays drawn with its last known values (package-setup.js waitingAction).
  */
-const waitsForRebuild = (p, surface) => (surface === 'publish' || surface === 'build') && !workflowLock(p, surface) && componentsPending(p);
+export const waitsForRebuild = (p, surface) => (surface === 'publish' || surface === 'build') && !workflowLock(p, surface) && servicesWait(p) === 'rebuild';
 
 export function buildWorkflowModel(p, rp, surface) {
   const m = p.manifest;
@@ -250,7 +250,7 @@ export function syncRebuildToast(p, lockedByRebuild) {
     if (!statusBar.shows('rebuild')) return;
     state.rebuildToastShown = true;
     toast({ id: 'components-rebuild', tone: 'rebuild', title: 'Rebuild needed', message: 'Publish and Build are available after the rebuild.', actions: [{ label: 'Rebuild', onClick: () => rebuildHost().catch(report) }] });
-  } else if (p?.manifest && !componentsPending(p) && state.rebuildToastShown) { state.rebuildToastShown = false; closeToast('components-rebuild'); }
+  } else if (p?.manifest && servicesWait(p) !== 'rebuild' && state.rebuildToastShown) { state.rebuildToastShown = false; closeToast('components-rebuild'); }
 }
 
 document.addEventListener('ds-status-shown', () => {

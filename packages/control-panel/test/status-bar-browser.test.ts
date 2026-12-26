@@ -178,7 +178,30 @@ test('a background rebuild shows no Rebuilding label and blocks no action, while
     })()`));
     assert.deepEqual(waits.background,[null,null],'a background service reload locks no action');
     assert.deepEqual(waits.person,['refreshing','rebuild'],'a person\'s job keeps the ordinary wait');
-    assert.deepEqual(waits.none,['refreshing','rebuild'],'so does a reload with no job')
+    assert.deepEqual(waits.none,['refreshing','rebuild'],'so does a reload with no job');
+    // The rendered side: the Rebuild needed notice follows the action wait, and Build's press reaches its request while the
+    // setup check cannot finish.
+    const felt=JSON.parse(await evaluate(`(async()=>{
+      const {state}=await import('/features/apps/core.js'),{waitsForRebuild}=await import('/features/apps/workflow/card.js');
+      const {workflowActions}=await import('/features/apps/workflow.js'),{setupKey}=await import('/features/apps/detail/package-setup.js');
+      const p={id:'pressed',manifest:{name:'Pressed',kind:'app'},componentsNeedRebuild:true,packaging:{platform:'web',setupSupported:true}};
+      const jobs=job=>{state.jobs.clear();if(job)state.jobs.set(job.id,job);};
+      jobs({id:1,kind:'host-rebuild',state:'running',background:true});
+      const background=waitsForRebuild(p,'build');
+      jobs({id:2,kind:'host-rebuild',state:'running'});
+      const person=waitsForRebuild(p,'build');
+      jobs({id:3,kind:'host-rebuild',state:'running',background:true});
+      Object.assign(state.workflowCtx,{p,surface:'build'});state.packageSetup.set(setupKey(p),{state:'checking'});
+      const seen=[],real=window.fetch;
+      window.fetch=(url,init)=>{seen.push((init?.method??'GET')+' '+String(url));return Promise.resolve(new Response('{}',{status:409,headers:{'content-type':'application/json'}}));};
+      const pressed=workflowActions.build();
+      await new Promise(r=>setTimeout(r,1500));
+      window.fetch=real;
+      return JSON.stringify({background,person,seen,pressed:!!pressed});
+    })()`));
+    assert.equal(felt.background,false,'no Rebuild needed notice for a background service reload');
+    assert.equal(felt.person,true,'a person\'s rebuild still asks for it');
+    assert.ok(felt.seen.some((line:string)=>line.includes('/portable-run/build')),'Build went on to its requests within 1.5 s with the setup check pending (the check itself is passive and waits for services): '+JSON.stringify(felt.seen))
   });
 });
 

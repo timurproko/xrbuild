@@ -12,7 +12,7 @@ import { patchSavedRender } from '../../shared/models/render-settings.js';
 import { GOVERNOR_TUNING, governorTuningPosition } from '../../shared/models/frame-governor-tuning.js';
 import { versionFieldProblem } from '../../shared/models/package-version.js';
 import { $, projectUrl, state } from './core.js';
-import { allProjects, componentsPending, loadProjects } from './loading.js';
+import { allProjects, backgroundWorkOnly, componentsPending, loadProjects } from './loading.js';
 import { RENDER_FIELD, adoptServedProject, applyAppRunSetting, applyRunOverride, applyRuntimeSettings, choicesForSurface, choosePlatform, effectivePublicationStatus, effectiveReleases, freshProject, identityModels, isPackagedHeadset, liveRows, lockSavedSettingsWhileRunning, openProjectTools, openReleaseMenu, packageModel, packageSetupSettledStatus, packageSetupStatus, platformFlow, platformModel, projectRunning, projectSurface, publicationKey, publicationModel, publishFromPage, publishTabShown, reanchorProjectTools, refreshPackageSetup, releaseLabel, releasesOf, representProject, runOverrides, runPin, runProject, saveAppHandPreset, savedManifest, selectProjectSurface, selected, setupKey, startPublicationJob, surfaceKey, syncPackageId, syncPlatformSlotWidths, wirePlatformDrag } from './detail.js';
 import { FOLLOW_RENDERING, appSettingRun, clearAppSettingError, currentNumberValue, cursorScaleRange, discardNumberEdit, dropSettings, editRunParameter, hasAppSettingSlider, redrawSettingsCard, rememberCursorDot, rememberedCursorDot, runRowToggles, saveRunChoice, setGovernorTuningLive, settingsFocus, settingsHost, settingsManifestFor, showSettings, syncNumberSlider, wireNumberSlider } from './run-params.js';
 import { action, activity, api, ask, busyFields, confirmable, ensureRunSettings, renderSettingsStatus, report, buildSettings, settingsWriter, shownSettings, statusBar, withRunReceipt } from './api.js';
@@ -125,7 +125,10 @@ workflowActions = {
       while (settingsWriter.entry(p.id)?.running) await settingsWriter.entry(p.id).running;
       if (settingsWriter.entry(p.id)?.error) throw settingsWriter.entry(p.id).error;
       const current = allProjects().find((project) => project.id === p.id) ?? p;
-      for (let waited = 0; packageSetupStatus(current).state === 'checking' && waited < 30000; waited += 200) await new Promise((resolve) => setTimeout(resolve, 200));
+      // While only the panel's own background work runs, the check cannot finish (the server answers the setup read only once
+      // its services are back): the press goes on and reaches the request that makes that work give way. The request checks the
+      // prerequisites itself.
+      for (let waited = 0; !backgroundWorkOnly() && packageSetupStatus(current).state === 'checking' && waited < 30000; waited += 200) await new Promise((resolve) => setTimeout(resolve, 200));
       const setup = packageSetupStatus(current);
       if (setup.state === 'setup-required' || setup.state === 'unavailable') { $('#job-progress').close(); renderDetail(); return; }
       // Build packages what RUN shows; a confirmation repeats the request over the same settings.

@@ -322,7 +322,7 @@ export const servicesWait = p => backgroundWorkOnly() ? null : componentsPending
  * Only the panel's own background rebuild is working: its service reload must not disable Build and Publish, because a
  * disabled button cannot be pressed to make the background job give way. A person's job keeps the wait.
  */
-const backgroundWorkOnly = () => {
+export const backgroundWorkOnly = () => {
   const running = [...state.jobs.values()].filter(job => ['queued', 'running'].includes(job.state));
   return running.length > 0 && running.every(job => job.background);
 };
