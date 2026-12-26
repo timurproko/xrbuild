@@ -531,6 +531,46 @@ test('A provider without keys has a shared warning and Add key, with only trash 
     assert.deepEqual([shape.toggle, shape.tone, shape.button], [false, true, 'Add key']);
     assert.equal(shape.color, shape.muted);
     assert.deepEqual(await evaluate(`window.__calls.filter(c => c.action === 'provider/update')`), []);
+    const measure = () => evaluate(`(async () => {
+      await document.fonts.ready;
+      const p = document.querySelector('[data-agents-provider="example-ai"]'), title = p.querySelector('h2'), head = title.closest('.settings-destination-head');
+      const trash = head.querySelector('button'), next = p.querySelector('[data-agents-add-key]');
+      const paper = document.createElement('canvas').getContext('2d');
+      const ink = e => {
+        const style = getComputedStyle(e), probe = document.createElement('span');
+        probe.style.cssText = 'display:inline-block;width:0;height:0;vertical-align:baseline'; e.append(probe);
+        const baseline = probe.getBoundingClientRect().top; probe.remove();
+        paper.font = style.fontWeight + ' ' + style.fontSize + ' ' + style.fontFamily;
+        const text = paper.measureText(e.textContent.trim().toUpperCase());
+        return [baseline - text.actualBoundingBoxAscent, baseline + text.actualBoundingBoxDescent];
+      };
+      const titleInk = ink(title), a = trash.getBoundingClientRect(), h = head.getBoundingClientRect();
+      const nextTop = (next.querySelector('.item') ?? (next.matches('.item') ? next : next.querySelector('button'))).getBoundingClientRect().top;
+      const storage = document.querySelector('[data-agents-storage]').closest('section'), providers = storage.nextElementSibling;
+      const inset = (section, heading) => ink(heading)[0] - section.getBoundingClientRect().top - parseFloat(getComputedStyle(section).borderTopWidth);
+      const refresh = document.querySelector('[aria-label="Refresh"]'), refreshRect = refresh.getBoundingClientRect();
+      return { inkGap: nextTop - titleInk[1], titleTop: inset(p, title), providersTitle: inset(providers, providers.querySelector('h2')),
+        keyStorageTitle: inset(storage, storage.querySelector('h2')), headHeight: h.height, button: [a.width, a.height],
+        centered: Math.abs(h.top+h.height/2-a.top-a.height/2), clear: nextTop >= a.bottom, refreshClear: refreshRect.bottom <= storage.getBoundingClientRect().top };
+    })()`);
+    const without = await measure();
+    const form = `document.querySelector('[data-agents-key-dialog][open]')`;
+    await evaluate(`document.querySelector('[data-agents-add-key] button').click()`);
+    await wait(`!!${form}`);
+    await evaluate(`${form}.querySelector('[name="agents-key-name"]').focus()`);
+    await send('Input.insertText', { text: 'SHOWROOM_AI' });
+    await evaluate(`${form}.querySelector('[name="agents-key"]').focus()`);
+    await send('Input.insertText', { text: 'sk-good-fixture' });
+    await evaluate(`${form}.querySelector('[type=submit]').click()`);
+    await wait(`!${form} && !!document.querySelector('[data-agents-key]')`);
+    const withKey = await measure();
+    t.diagnostic(`Provider visible gap: no key ${without.inkGap}px; saved ${withKey.inkGap}px`);
+    t.diagnostic(`Provider heading inset ${without.titleTop}px; Providers ${without.providersTitle}px; Key storage ${without.keyStorageTitle}px`);
+    assert.deepEqual(withKey, without, 'saving a key does not move or resize the title, action or gap');
+    assert.ok(Math.abs(withKey.inkGap - 16) <= 1, JSON.stringify(withKey));
+    assert.ok(Math.abs(withKey.titleTop - withKey.providersTitle) <= 1);
+    assert.deepEqual(withKey.button, [28, 28]);
+    assert.ok(withKey.headHeight < 28 && withKey.centered <= .1 && withKey.clear && withKey.refreshClear);
   });
 });
 

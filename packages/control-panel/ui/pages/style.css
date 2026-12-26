@@ -21,6 +21,18 @@ body.plugins-page .run-dock, body.plugins-page .stats-dock, body.settings-page .
 .settings-destination { display: grid; gap: var(--ds-space-stack); }
 .settings-destination-head { display: flex; align-items: center; gap: var(--ds-space-12); }
 .settings-destination-title { display: grid; gap: var(--ds-space-2); flex: 1; min-width: 0; }
+/* An uppercase section title starts at the same cap-height inset, with or without a help line or an action. */
+.settings-destination-head .settings-destination-title > .settings-section { margin: 0; text-box: trim-both cap alphabetic; }
+/* A lone icon is centred on the compact title but never sets its height. Reserve only its width. */
+.settings-destination-head:has(> .settings-destination-title > .settings-section:only-child):has(> button.ds-icon-button:last-child) {
+  position: relative; padding-inline-end: calc(var(--ds-space-24) + var(--ds-space-4) + var(--ds-space-12));
+}
+.settings-destination-head:has(> .settings-destination-title > .settings-section:only-child) > button.ds-icon-button:last-child {
+  position: absolute; inset-inline-end: 0; inset-block-start: 50%; transform: translateY(-50%);
+}
+.settings-destination:has(> .settings-destination-head > .settings-destination-title > .settings-section:only-child):has(> .settings-destination-head > button.ds-icon-button:last-child) {
+  --ds-notice-layout-gap: var(--ds-space-16); row-gap: var(--ds-notice-layout-gap);
+}
 .settings-destination-body, .settings-config { display: grid; gap: var(--ds-space-stack); }
 /* A publisher's account row (name with Sign in / Sign out) or its prerequisite (Install with the Prerequisite chip). */
 .settings-publisher-access { display: grid; gap: var(--ds-space-4); min-width: 0; }

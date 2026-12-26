@@ -349,7 +349,8 @@ export const AUDITED_SETUP_RESOURCES = Object.freeze({
   // Re-pinned (danger icon buttons): removes the moved package hover and focus rule; row visibility is unchanged.
   // Sidebar run and plugin issue dots share the corner; the plugin header reserves its availability badge.
   // Removed the two feature-specific notice gap selectors in favor of the shared Notice rule.
-  'style.css': ['72b5f551859e062367b73041cf1783e1dbf9ea5fc16ff8831587c398c8820f79', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
+  // Compact settings section title trims to the capital line; a lone icon does not enlarge the layout.
+  'style.css': ['04cf7dff35ac3c4668efbe9bd5e1ad037bf18bb48748f0d2dd74fb2bcec095fb', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
   // A layer card keeps its grip on the header row: only Layers tab rules change (grip position, title style and width,
   // header wrapping order), with one empty-content row break. The same 53 markers in the same order, shifted; no visible
   // text, imports or URLs. The setup view draws no layer cards.
