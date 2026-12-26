@@ -167,7 +167,7 @@ test('registered tool navigation discovers the full Dev menu and retains links w
     assert.equal(await evaluate(`document.querySelector('#discovery-menu').lastElementChild.dataset.navigation`),'design-system','Design ends the menu: Rebuild all is in the status bar\'s More menu, with Rebuild and Update beside it');
     assert.equal(await evaluate(`!!document.querySelector('#discovery-menu [role=separator],#discovery-menu [data-navigation="rebuild-all"]')`),false);
     assert.equal(await evaluate(`!!document.querySelector('#discovery-menu [data-navigation="restart"],#discovery-menu [data-navigation="rebuild"],#discovery-menu [data-navigation="update"]')`),false);
-    assert.deepEqual(await evaluate(`[...document.querySelectorAll('.ds-status-bar [data-status-item]')].map(item=>item.dataset.statusItem)`),['rebuild','update'],'maintenance lives in the status bar');
+    assert.deepEqual(await evaluate(`[...document.querySelectorAll('.ds-status-bar [data-status-item]')].map(item=>item.dataset.statusItem)`),['update','build-failed'],'maintenance lives in the status bar');
     await evaluate(`window.__disposeTool()`);
     assert.equal(await evaluate(`document.querySelector('#discovery-menu').children.length`),0);
     await evaluate(`(async()=>{
@@ -178,7 +178,7 @@ test('registered tool navigation discovers the full Dev menu and retains links w
       window.fetch=original;
     })()`);
     assert.deepEqual(await evaluate(`[...document.querySelectorAll('#discovery-menu [data-navigation]')].map(item=>item.dataset.navigation)`),['projects','hands','plugins','settings','calibration']);
-    assert.deepEqual(await evaluate(`[...document.querySelectorAll('.ds-status-bar [data-status-item]')].map(item=>item.dataset.statusItem)`),['rebuild','update'],'the status bar survives failed discovery');
+    assert.deepEqual(await evaluate(`[...document.querySelectorAll('.ds-status-bar [data-status-item]')].map(item=>item.dataset.statusItem)`),['update','build-failed'],'the status bar survives failed discovery');
     await evaluate(`window.__disposeTool()`);
   });
   assert.deepEqual(f.apiRequests.filter(request=>!SHELL_READS.includes(request)),[]);
@@ -488,7 +488,7 @@ test('Design offers the shell menu and status bar, keeps maintenance explicit an
     await until(evaluate,`document.querySelectorAll('#panel-menu > *').length===${expectedMenu.length}`);
     assert.deepEqual(await evaluate(`[...document.querySelectorAll('#panel-menu > *')].map(item=>item.getAttribute('role')==='separator'?'separator':item.textContent)`),expectedMenu);
     assert.equal(await evaluate(`document.querySelectorAll('#panel-menu [data-navigation="restart"],#panel-menu [data-navigation="rebuild"],#panel-menu [data-navigation="update"],#panel-menu .menu-dot').length`),0,'maintenance is not in the menu');
-    assert.deepEqual(await evaluate(`[...document.querySelectorAll('.ds-status-bar [data-status-item]')].map(item=>item.dataset.statusItem+':'+item.textContent)`),['rebuild:Rebuild','update:Update'],'the Design shell carries the shared status bar');
+    assert.deepEqual(await evaluate(`[...document.querySelectorAll('.ds-status-bar [data-status-item]')].map(item=>item.dataset.statusItem+':'+item.textContent)`),['update:Update','build-failed:Build failed'],'the Design shell carries the shared status bar');
     await send('Input.dispatchKeyEvent',{type:'keyDown',key:'ArrowDown',code:'ArrowDown'});
     assert.equal(await evaluate(`document.activeElement.dataset.navigation`),'projects','keyboard wraps from the last entry (Design) to the first');
     await send('Input.dispatchKeyEvent',{type:'keyDown',key:'Escape',code:'Escape'});
@@ -503,7 +503,6 @@ test('Design offers the shell menu and status bar, keeps maintenance explicit an
     const visibleMaintenance = `[...document.querySelectorAll('.ds-status-bar [data-status-item]:not([hidden])')].map(item=>item.textContent)`;
     const maintenance = await evaluate(`(() => {
       document.xrbStatusBar.set('update', {needed:true});
-      document.xrbStatusBar.set('rebuild', {needed:true});
       document.xrbStatusBar.set('restart', {needed:true, reason:'Panel code changed'});
       document.querySelector('[data-status-menu="more"]').click();
       const menu = document.querySelector('.ds-status-more-menu');
@@ -518,12 +517,13 @@ test('Design offers the shell menu and status bar, keeps maintenance explicit an
     const nextMaintenance = await evaluate(`(() => {
       [...document.querySelectorAll('[data-toast-id="panel-restart-failed"] button')].find(button => button.textContent === 'Close').click();
       document.xrbStatusBar.set('restart', {needed:false});
-      document.xrbStatusBar.set('rebuild', {needed:true});
       const visible = ${visibleMaintenance};
-      document.querySelector('.ds-status-bar [data-status-item="rebuild"]').click();
+      document.querySelector('[data-status-menu="more"]').click();
       return visible;
     })()`);
-    assert.deepEqual(nextMaintenance, ['Rebuild']);
+    assert.deepEqual(nextMaintenance, ['Update'], 'with no stale host to ask for, only Update shows inline');
+    await until(evaluate,`!!document.querySelector('[data-status-more="rebuildAll"]')`);
+    await evaluate(`document.querySelector('[data-status-more="rebuildAll"]').click()`);
     await until(evaluate,`document.querySelector('body > [data-ds-rebuild-dialog]')?.open&&document.querySelector('body > [data-ds-rebuild-dialog] [data-ds-rebuild-title]').textContent==='Rebuild failed'`);
     assert.deepEqual(await evaluate(`window.__maintenanceCalls.filter(([route,method])=>!(method==='GET'&&['/api/panel','/api/host','/api/update/available','/api/navigation','/api/run/state'].includes(route)))`),[['/api/restart','POST'],['/api/host/setup','GET'],['/api/host/rebuild','POST']],'gallery status bar uses the shared explicit maintenance flow');
     assert.equal(await evaluate(`document.querySelector('iframe[data-fixture="install-dependencies"]').contentDocument.querySelector('[data-desktop-setup]').open`),true,'the fixture stays isolated from shell maintenance');
