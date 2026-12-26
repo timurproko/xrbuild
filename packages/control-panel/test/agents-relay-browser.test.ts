@@ -77,8 +77,8 @@ const header = `(() => {
 })()`;
 
 async function selectCloudflare(evaluate: (expression: string) => Promise<any>, wait: (expression: string) => Promise<void>) {
-  await wait(`!!document.querySelector('[aria-label="Select storage provider"]:not(:disabled)')`);
-  await evaluate(`document.querySelector('[aria-label="Select storage provider"]').click()`);
+  await wait(`!!document.querySelector('[aria-label="Add storage"]:not(:disabled)')`);
+  await evaluate(`document.querySelector('[aria-label="Add storage"]').click()`);
   await evaluate(`[...document.querySelectorAll('[role="option"]')].find(o => o.textContent.trim() === 'Cloudflare').click()`);
 }
 
@@ -177,7 +177,7 @@ test('a New devices change survives a Settings redraw and the relay follows it',
   const { server, relay } = await fixture(t);
   await withBrowser(async browser => {
     const { evaluate } = browser, { wait, release } = await redrawDuringPolicyWrite(browser, server.url);
-    const controls = await evaluate(`({ policyDisabled: ${newDevices}.disabled, policy: ${newDevices}.innerText.trim(), relayDisabled: document.querySelector('[aria-label="Packaged apps relay"]').disabled, storageDisabled: document.querySelector('[aria-label="Select storage provider"]').disabled })`);
+    const controls = await evaluate(`({ policyDisabled: ${newDevices}.disabled, policy: ${newDevices}.innerText.trim(), relayDisabled: document.querySelector('[aria-label="Packaged apps relay"]').disabled, storageDisabled: document.querySelector('[aria-label="Add storage"]').disabled })`);
     assert.deepEqual(controls, { policyDisabled: true, policy: 'Approve automatically', relayDisabled: false, storageDisabled: false });
     t.diagnostic(JSON.stringify(controls));
     await release();

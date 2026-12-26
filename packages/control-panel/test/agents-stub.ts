@@ -7,8 +7,8 @@ export const STUB = `(() => {
     { id: 'other-ai', label: 'Other AI', group: 'API key', keyPrefix: 'sk-ant-', canImage: false },
     { id: 'example-ai', label: 'Example AI', group: 'API key', keyPrefix: 'sk-', canImage: true },
   ];
-  const model = { storage: { selected: window.__unselectedStore ? '' : 'cloud-store', options: [{ id: 'cloud-store', label: 'Cloud store', note: 'Encrypted in your Cloud store account' }, { id: 'local', label: 'This PC', note: 'Windows credential store' }],
-    state: 'signed-out', signInLabel: 'Sign in to Cloud store' }, providers: [] };
+  const model = { storage: { selected: window.__unselectedStore ? '' : 'cloudflare', options: [{ id: 'this-pc', label: 'This PC', note: 'Windows credential store' }, { id: 'cloudflare', label: 'Cloudflare', note: 'Encrypted in your Cloudflare account' }],
+    state: 'signed-out', signInLabel: 'Sign in to Cloudflare' }, providers: [] };
   const ai = { settings: { enabled: false, provider: '', key: '', model: '', maxTokens: 2048, callsPerMinute: 10, ...window.__aiSettings }, revision: 1 };
   window.__calls = [];
   // A test may seed a saved key before the page loads, to start from a signed-out store that already holds one.

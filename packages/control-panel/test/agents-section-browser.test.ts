@@ -192,25 +192,34 @@ test('Only Key storage appears until a normal-size store dropdown is used', opti
   await withBrowser(async ({ navigate, evaluate, send }) => {
     await send('Page.addScriptToEvaluateOnNewDocument', { source: 'window.__unselectedStore = true;' + STUB });
     await send('Emulation.setDeviceMetricsOverride', { width: 1000, height: 900, deviceScaleFactor: 1, mobile: false });
-    await navigate(`${server.url}settings/?module=bundled%3Aagents`, `!!document.querySelector('[aria-label="Select storage provider"]:not(:disabled)')`);
+    await navigate(`${server.url}settings/?module=bundled%3Aagents`, `!!document.querySelector('[aria-label="Add storage"]:not(:disabled)')`);
     assert.deepEqual(await evaluate(`[...document.querySelectorAll('[data-agents-section] h2')].map(h => h.textContent)`), ['Key storage']);
     assert.equal(await evaluate(`document.querySelector('[data-agents-section] .agents-storage-status button').disabled`), true);
-    const storage = '[aria-label="Select storage provider"]';
+    const storage = '[aria-label="Add storage"]';
+    const open = () => evaluate(`document.querySelector('${storage}').click()`);
+    const choices = () => evaluate(`[...document.querySelectorAll('[role="option"]')].map(o => [o.textContent.trim(), o.getAttribute('aria-selected'), o.disabled])`);
+    const requests = () => evaluate(`window.__calls.filter(c => c.action === 'storage/select').map(c => c.body)`);
     const choose = (label: string) => evaluate(`[...document.querySelectorAll('[role="option"]')].find(o => o.textContent.trim() === ${JSON.stringify(label)})?.click()`);
-    await evaluate(`document.querySelector('${storage}').click()`);
-    await choose('Cloud store');
+    assert.equal(await evaluate(`document.querySelector('${storage}').textContent.trim()`), 'Add storage');
+    await open();
+    assert.deepEqual(await choices(), [['Add storage', 'true', false], ['This PC', 'false', false], ['Cloudflare', 'false', false]]);
+    await choose('Add storage');
+    assert.deepEqual(await requests(), []);
+    await open();
+    await choose('Cloudflare');
     for (let turn = 0; turn < 100 && !await evaluate(`!!document.querySelector('[aria-label="Add provider"]:not(:disabled)')`); turn++) await sleep(20);
-    const sizes = await evaluate(`[...document.querySelectorAll('[aria-label="Select storage provider"],[aria-label="Add provider"]')].map(b => [b.offsetWidth, b.offsetHeight])`);
+    const sizes = await evaluate(`[...document.querySelectorAll('[aria-label="Add storage"],[aria-label="Add provider"]')].map(b => [b.offsetWidth, b.offsetHeight])`);
     assert.equal(sizes.length, 2);
     assert.deepEqual(sizes[0], sizes[1]);
-    await evaluate(`document.querySelector('${storage}').click()`);
-    assert.deepEqual(await evaluate(`[...document.querySelectorAll('[role="option"]')].map(o => [o.textContent.trim(), o.getAttribute('aria-selected')])`), [['Cloud store', 'true'], ['This PC', 'false']]);
-    await choose('Cloud store');
-    assert.equal(await evaluate(`window.__calls.filter(c => c.action === 'storage/select').length`), 1);
+    await open();
+    assert.deepEqual(await choices(), [['Add storage', 'false', true], ['This PC', 'false', false], ['Cloudflare', 'true', false]]);
+    await choose('Add storage');
+    await choose('Cloudflare');
+    assert.deepEqual(await requests(), [{ id: 'cloudflare' }]);
     assert.doesNotMatch(await evaluate(`document.querySelector('[data-agents-section]').textContent`), /Encrypted in your|Choose where to store provider keys/);
     await evaluate(`document.querySelector('[data-storage-state] button').click()`);
     for (let turn = 0; turn < 100 && !await evaluate(`!!document.querySelector('[data-storage-state="ready"]')`); turn++) await sleep(20);
-    assert.equal(await evaluate(`document.querySelector('[data-storage-state="ready"]').textContent.trim()`), 'Cloud storeSigned inSign out');
+    assert.equal(await evaluate(`document.querySelector('[data-storage-state="ready"]').textContent.trim()`), 'CloudflareSigned inSign out');
   });
 });
 
@@ -264,7 +273,7 @@ test('While its first answer is on the way the page draws its dropdowns, disable
     assert.equal(await evaluate(`/Loading|Reading/i.test(document.querySelector('[data-agents-section]').textContent)`), false);
     await evaluate(`window.__releaseState()`);
     await wait(`!!document.querySelector('[aria-label="Add provider"]:not(:disabled)')`);
-    assert.deepEqual(await evaluate(`[${storageButton}.textContent.trim(), ${storageButton}.disabled]`), ['Cloud store', false]);
+    assert.deepEqual(await evaluate(`[${storageButton}.textContent.trim(), ${storageButton}.disabled]`), ['Cloudflare', false]);
   });
 });
 

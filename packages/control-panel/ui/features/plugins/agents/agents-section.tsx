@@ -213,6 +213,8 @@ function RelaySection({ state, busy, run, saving, writeProblem, saveSettings }: 
   </Section>;
 }
 
+const ADD_STORAGE = 'add-storage';
+
 function StorageFields({ state, busy, run, choose }: { state: AgentsState | null; busy: string | null; run: Run; choose(id: string): void }) {
   const storage = state?.storage, option = storage?.options.find(item => item.id === storage.selected);
   const accountStore = !!option && !!storage && (!!storage.signInLabel || !!storage.account || option.id === 'cloudflare');
@@ -220,11 +222,10 @@ function StorageFields({ state, busy, run, choose }: { state: AgentsState | null
   const pill = signedIn ? 'Signed in' : signingIn ? 'Signing in' : storage?.state === 'unavailable' ? 'Unavailable' : 'Not signed in';
   return <>
     <div className="settings-card-fields agents-storage-selection">
-      <Select key={storage?.selected ?? ''} name="agents-storage" value={storage?.selected ?? ''} options={storage?.options.map(item => item.id) ?? []} raw momentary
-        labels={Object.fromEntries((storage?.options ?? []).map(item => [item.id, item.label]))}
-        placeholder="Select storage provider" defaultLabel="Select storage provider" buttonAttributes={{ 'aria-label': 'Select storage provider' }}
-        busyLabel={!storage && busy === 'refresh' ? 'Refreshing' : null} disabled={!storage || signingIn || !!busy}
-        onChange={id => { if (storage && id !== storage.selected) choose(id); }} />
+      <Select key={storage?.selected ?? ''} name="agents-storage" value={storage?.selected || ADD_STORAGE} options={[ADD_STORAGE, ...(storage?.options.map(item => item.id) ?? [])]} raw momentary
+        labels={{ [ADD_STORAGE]: 'Add storage', ...Object.fromEntries((storage?.options ?? []).map(item => [item.id, item.label])) }} disabledOptions={storage?.selected ? [ADD_STORAGE] : undefined}
+        buttonAttributes={{ 'aria-label': 'Add storage' }} busyLabel={!storage && busy === 'refresh' ? 'Refreshing' : null} disabled={!storage || signingIn || !!busy}
+        onChange={id => { if (id !== ADD_STORAGE && storage?.options.some(option => option.id === id) && id !== storage.selected) choose(id); }} />
       {!option ? <div className="ds-button-row agents-storage-status"><Badge tone="neutral">Not signed in</Badge><Button size="sm" disabled>Sign in</Button></div> : null}
     </div>
     {option ? <div className="agents-storage-row" data-agents-storage={option.id} data-storage-state={storage?.state}>

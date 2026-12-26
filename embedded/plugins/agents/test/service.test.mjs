@@ -238,7 +238,9 @@ test('the extension hosts the contract: browser entry, request, agents service a
   assert.deepEqual(extension.browser, { entry: 'browser.mjs', files: ['browser.mjs'] });
   assert.equal(extension.agents.version, 1);
   const shown = await extension.request('state', 'GET', null);
-  assert.deepEqual(shown.storage.options.map(entry => entry.id), ['cloudflare', 'this-pc']);
+  assert.equal(shown.storage.selected, '');
+  assert.deepEqual(shown.storage.options.map(({ id, label }) => [id, label]), [['this-pc', 'This PC'], ['cloudflare', 'Cloudflare']]);
+  await assert.rejects(extension.request('provider/add', 'POST', { id: 'openai' }), error => error.status === 409 && error.message === 'Add a key storage first.');
   await assert.rejects(extension.request('provider/remove', 'POST', { id: 'openai' }), error => error.status === 404 && /not added/.test(error.message));
 });
 

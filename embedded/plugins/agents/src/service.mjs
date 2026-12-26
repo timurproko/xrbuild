@@ -71,10 +71,11 @@ export async function createAgents({ workspace, pluginId = 'agents', credentials
   const cloudflare = credentials ? cloudflareStore({ credentials, fetch: fetchImpl, persist, endpoints, listen, now, timeoutMs, onSignedIn: () => scheduleMove() }) : null;
   const relay = createRelay({ credentials, fetch: fetchImpl, cloudflare, selectedIsCloudflare: () => data.storage.selected === 'cloudflare', data, save, now, link: relayLink,
     keyIds: () => Object.fromEntries(data.providers.map(entry => [entry.id, savedKeys(entry).map(key => key.id)])) });
-  const stores = [cloudflare ?? unavailableCloudflare(credentialsProblem), thisPc];
+  const cloudStoreOption = cloudflare ?? unavailableCloudflare(credentialsProblem);
+  const stores = [thisPc, cloudStoreOption];
   // Reading the saved sign-in starts PowerShell; the plugin must not wait for it to load, so each operation waits instead.
   const booted = (cloudflare?.init() ?? Promise.resolve()).then(() => { if (data.storage.moveFromThisPc) scheduleMove(); });
-  const selectedStore = () => stores.find(store => store.id === data.storage.selected) ?? stores[0];
+  const selectedStore = () => stores.find(store => store.id === data.storage.selected) ?? cloudStoreOption;
   const storeFor = () => selectedStore();
 
   function unavailableCloudflare(problem) {
@@ -127,7 +128,7 @@ export async function createAgents({ workspace, pluginId = 'agents', credentials
   const state = () => ({ version: 1, storage: storageState(), catalog: providerCatalog(), providers: data.providers.map(providerState), relay: relay.describe() });
 
   const requireStoreReady = () => {
-    if (!data.storage.selected) throw new Refusal('Select a key storage provider first.', 409);
+    if (!data.storage.selected) throw new Refusal('Add a key storage first.', 409);
     const view = storeFor().describe();
     if (view.state !== 'ready') throw new Refusal(view.state === 'signed-out' || view.state === 'signing-in' ? 'Sign in to Cloudflare first.' : view.problem || 'The key store is not ready.', 409);
   };
@@ -301,7 +302,7 @@ export async function createAgents({ workspace, pluginId = 'agents', credentials
     }),
     'relay/device': async ({ id, action }) => relayCall(() => relay.device({ id, action })),
     'provider/add': async ({ id }) => {
-      if (!data.storage.selected) throw new Refusal('Select a key storage provider first.', 409);
+      if (!data.storage.selected) throw new Refusal('Add a key storage first.', 409);
       const adapter = adapterOf(id);
       if (entryOf(id)) throw new Refusal(`${adapter.label} is already added.`, 409);
       data.providers.push({ id, enabled: true, defaultModel: '', imageModel: '', models: [], values: {}, keys: [] });
