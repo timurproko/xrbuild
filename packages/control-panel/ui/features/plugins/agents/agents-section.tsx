@@ -432,7 +432,7 @@ function AgentsStorageView({ owner, enabled, paused, heading, storage, choose }:
         run={run} askKey={() => setDialog({ id: provider.id })} />)}
       </> : null}
       {storage === 'cloudflare' && state ? <RelaySection state={state} busy={operation} run={run} saving={relayWrite?.field} writeProblem={relayProblem} saveSettings={saveRelaySettings} /> : null}
-      {!paused && !gap && showProviders && dialog && dialogProvider && (!dialog.keyId || replacing) ? <KeyDialog provider={dialogProvider} catalog={catalog.find(entry => entry.id === dialogProvider.id)}
+      {!paused && !gap && showProviders && dialog && dialogProvider && (!dialog.keyId || replacing) ? <KeyDialog provider={dialogProvider} catalog={catalog.find(entry => entry.id === dialogProvider.id)} keyNameRule={state?.keyNameRule}
         replacing={replacing ? keyName(dialogProvider, replacing) : undefined} takenNames={takenNames}
         submit={(key, name) => saveKey(dialogProvider.id, key, name, replacing?.id)} onClose={() => setDialog(null)} /> : null}
     </div>

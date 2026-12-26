@@ -18,7 +18,7 @@ const gatewayIdOf = async context => JSON.parse(await fs.readFile(path.join(cont
 
 /** Records the authorize URL's challenge so the token step can verify the verifier against it. */
 async function cloudflareServer(gatewayHits) {
-  const seen = { challenge: null, scope: '', grants: [], order: [], failConfig: false, failSecretsFor: '', failDelete: false, failLookup: false, secrets: new Map(), configs: new Map() };
+  const seen = { challenge: null, scope: '', grants: [], order: [], failConfig: false, failName: false, failDelete: false, failLookup: false, secrets: new Map(), configs: new Map() };
   let nextSecret = 0, nextConfig = 0;
   const secretsPath = '/accounts/acc1/secrets_store/stores/store1/secrets';
   const found = (res, result) => json(res, 200, { success: true, result });
@@ -47,8 +47,9 @@ async function cloudflareServer(gatewayHits) {
       if (api === '/accounts/acc1/ai-gateway/gateways') { seen.gatewayStore = request.body.store_id; return json(res, 200, { success: true, result: { id: request.body.id } }); }
       if (request.method === 'DELETE' && seen.failDelete) return json(res, 500, { success: false, errors: [{ message: 'delete unavailable' }] });
       if (api === secretsPath && request.method === 'POST') {
-        const [{ name, scopes }] = request.body;
-        if (seen.failSecretsFor && name.includes(`_${seen.failSecretsFor}_`)) return unavailable(res, 'secrets store unavailable');
+        const [{ name, scopes, value }] = request.body;
+        // Wrangler lists letters, digits, underscores and dashes. A deliberate bad response can echo a value.
+        if (seen.failName || !name || /[^A-Za-z0-9_-]/.test(name)) return json(res, 400, { success: false, errors: [{ code: 'invalid_secret_name', message: `invalid_secret_name: ${seen.failName ? value : 'not allowed'}` }] });
         if ([...seen.secrets.values()].some(secret => secret.name === name)) return json(res, 409, { success: false, errors: [{ message: 'A secret with this name already exists' }] });
         const secret = { id: `secret${++nextSecret}`, name, scopes, status: 'active', created: '2025-12-03T10:52:00Z' };
         seen.secrets.set(secret.id, secret);
@@ -238,7 +239,7 @@ test('with Cloudflare the saved key is never read back: calls and tests go throu
 
 test('Add key stays off until Cloudflare is signed in', async t => {
   const context = await setup(t);
-  await assert.rejects(context.call('key/save', { id: 'openai', key: GOOD_KEY }), /Sign in to Cloudflare first/);
+  assert.deepEqual((await context.call('key/save', { id: 'openai', key: GOOD_KEY })).result, { ok: false, status: 409, problem: 'Sign in to Cloudflare first.' });
   assert.equal((await context.call('state', undefined, 'GET')).storage.state, 'signed-out');
 });
 
@@ -375,12 +376,16 @@ test('one provider can have independent keys, defaults, usage and switches in bo
 
 test('a gateway failure after the secret is made still records the secret, and a retry reuses it', async t => {
   const context = await signedInContext(t);
+  const warnings = t.mock.method(console, 'warn', () => {});
   context.cloudflare.seen.failConfig = true;
-  await assert.rejects(context.call('key/save', { id: 'openai', key: GOOD_KEY }), /gateway unavailable/);
+  const failed = await context.call('key/save', { id: 'openai', key: GOOD_KEY, name: 'xr-build_tests' });
+  assert.deepEqual(failed.result, { ok: false, status: 503, problem: 'The key works, but Cloudflare could not save it. Try again.' });
+  assert.match(warnings.mock.calls[0].arguments[0], /gateway unavailable/);
   const saved = JSON.parse(await fs.readFile(path.join(context.workspace, 'config', 'plugins', 'agents', 'state.json'), 'utf8'));
   assert.equal(recordFor(saved.storage.cloudflare.secrets, 'openai').secretId, 'secret1');
   context.cloudflare.seen.failConfig = false;
-  await context.call('key/save', { id: 'openai', key: GOOD_KEY });
+  const repaired = await context.call('key/save', { id: 'openai', key: GOOD_KEY, name: 'xr-build_tests' });
+  assert.equal(repaired.providers[0].keys[0].name, 'xr-build_tests');
   const created = context.cloudflare.requests.filter(request => request.path.endsWith('/secrets') && request.method === 'POST');
   assert.equal(created.length, 1, 'the second attempt updates the recorded secret instead of making another');
   assert.ok(context.cloudflare.requests.some(request => request.method === 'PATCH' && request.path.endsWith('/secrets/secret1')));
@@ -429,12 +434,52 @@ test('removing a provider that has no key does not touch Credential Manager', as
 
 test('a half-saved record with no gateway config is not restored as a working key on switch-back', async t => {
   const context = await signedInContext(t);
+  t.mock.method(console, 'warn', () => {});
   context.cloudflare.seen.failConfig = true;
-  await assert.rejects(context.call('key/save', { id: 'openai', key: GOOD_KEY }), /gateway unavailable/);
+  assert.equal((await context.call('key/save', { id: 'openai', key: GOOD_KEY })).result.ok, false);
   await context.call('storage/sign-out', {});
   await context.call('storage/select', { id: 'this-pc' });
   const back = await context.call('storage/select', { id: 'cloudflare' });
   assert.deepEqual(back.providers[0].keys, []);
+});
+
+test('Cloudflare name errors are structured, with raw details redacted in logs only', async t => {
+  const { call, cloudflare } = await signedInContext(t);
+  const warnings = t.mock.method(console, 'warn', () => {});
+  const max = 'xr-build_tests'.padEnd(100, '-');
+  const added = await call('key/save', { id: 'openai', key: GOOD_KEY, name: max });
+  assert.equal(added.providers[0].keys[0].name, max);
+  assert.equal(cloudflare.seen.secrets.get('secret1').name, max);
+  const refused = await call('key/save', { id: 'openai', key: GOOD_KEY, name: 'xr-build tests' });
+  assert.deepEqual(refused.result, { ok: false, status: 400, field: 'name', problem: 'Use letters A–Z, numbers, - and _.' });
+  cloudflare.seen.secrets.set('external', { name: 'already_used' });
+  const duplicate = await call('key/save', { id: 'openai', key: GOOD_KEY, name: 'already_used' });
+  assert.deepEqual(duplicate.result, { ok: false, status: 409, field: 'name', problem: 'Cloudflare already has a secret with this name.' });
+  cloudflare.seen.failName = true;
+  const invalid = await call('key/save', { id: 'openai', key: GOOD_KEY, name: 'safe' });
+  assert.deepEqual(invalid.result, { ok: false, status: 400, field: 'name', problem: 'Cloudflare did not accept this key name. Try another name.' });
+  const detail = warnings.mock.calls.at(-1).arguments[0];
+  assert.equal(detail.includes(GOOD_KEY), false);
+  assert.match(detail, /invalid_secret_name.*\[key\]/);
+  assert.equal(JSON.stringify(invalid).includes('invalid_secret_name'), false);
+});
+
+test('a legacy Cloudflare name with a space still loads, replaces and deletes without a rename', async t => {
+  const { call, cloudflare } = await signedInContext(t);
+  const added = await call('key/save', { id: 'openai', key: GOOD_KEY, name: 'old_name' });
+  const keyId = added.providers[0].keys[0].id;
+  cloudflare.seen.secrets.get('secret1').name = 'old name'; // An existing secret, not a create that exercises today’s rule.
+  const shown = await call('state', null, 'GET');
+  assert.equal(shown.providers[0].keys[0].name, 'old name');
+  const replaced = await call('key/save', { id: 'openai', key: OTHER_KEY, keyId });
+  assert.equal(replaced.result.ok, true);
+  assert.equal(replaced.providers[0].keys[0].name, 'old name');
+  assert.equal(cloudflare.seen.secrets.get('secret1').name, 'old name');
+  const patch = cloudflare.requests.find(request => request.method === 'PATCH' && request.path.endsWith('/secrets/secret1'));
+  assert.ok(patch && !Object.hasOwn(patch.body, 'name'));
+  const removed = await call('key/remove', { id: 'openai', keyId });
+  assert.deepEqual(removed.providers[0].keys, []);
+  assert.equal(cloudflare.seen.secrets.size, 0);
 });
 
 test('the standalone callback uses exact design-system icons and colors for all results', async t => {

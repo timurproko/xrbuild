@@ -227,7 +227,7 @@ test('Cloudflare is signed out until the person signs in, with no client id fiel
   assert.equal(shown.storage.fields, undefined, 'there is no client id field to fill in');
   assert.deepEqual(shown.providers, [], 'adding a provider locally does not add it in Cloudflare');
   await call('provider/add', { id: 'openai', storage: 'cloudflare' });
-  await assert.rejects(call('key/save', { id: 'openai', key: GOOD_KEY, storage: 'cloudflare' }), /Sign in to Cloudflare first/);
+  assert.deepEqual((await call('key/save', { id: 'openai', key: GOOD_KEY, storage: 'cloudflare' })).result, { ok: false, status: 409, problem: 'Sign in to Cloudflare first.' });
 });
 
 // Intent: a build without an OAuth client says so in one line instead of offering a sign-in that cannot work.
@@ -359,10 +359,25 @@ test('a key name another saved key already has is refused before anything is tes
   await call('provider/add', { id: 'anthropic' });
   await call('key/save', { id: 'openai', key: GOOD_KEY, name: 'SHOWROOM_AI' });
   const tests = server.requests.length;
-  await assert.rejects(call('key/save', { id: 'openai', key: OTHER_KEY, name: 'showroom_ai' }), error => error.status === 409 && error.message === 'Another saved key is named “showroom_ai”.');
-  await assert.rejects(call('key/save', { id: 'anthropic', key: OTHER_KEY, name: 'SHOWROOM_AI' }), /Another saved key is named/);
+  for (const [id, name] of [['openai', 'showroom_ai'], ['anthropic', 'SHOWROOM_AI']]) {
+    assert.deepEqual((await call('key/save', { id, key: OTHER_KEY, name })).result, { ok: false, status: 409, field: 'name', problem: 'Another saved key has this name.' });
+  }
   assert.equal(server.requests.length, tests, 'the provider was not asked to test the refused key');
   assert.deepEqual(onThisPc(credentials), [GOOD_KEY]);
+});
+
+test('new names use the published policy for local keys and bypass callers cannot skip validation', async t => {
+  const { call, server } = await setup(t);
+  const { keyNameRule } = await call('state', null, 'GET');
+  const before = server.requests.length;
+  for (const [name, problem] of [['a b', keyNameRule.characters], ['a\n', keyNameRule.characters], ['用', keyNameRule.characters], ['A!B', keyNameRule.characters], ['a'.repeat(101), keyNameRule.length]]) {
+    assert.deepEqual((await call('key/save', { id: 'openai', key: GOOD_KEY, name })).result, { ok: false, status: 400, field: 'name', problem });
+  }
+  assert.equal(server.requests.length, before);
+  const name = 'Ab_1-2'.padEnd(100, 'x');
+  const saved = await call('key/save', { id: 'openai', key: GOOD_KEY, name });
+  assert.equal(saved.result.ok, true);
+  assert.equal(provider(saved).keys[0].name, name);
 });
 
 test('deleting the first of two keys keeps the other, which becomes the default', async t => {

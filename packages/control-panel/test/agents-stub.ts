@@ -2,6 +2,8 @@
 // never kept in the page, and each app's App card has an AI tab that saves on change. The captain's ask for several named
 // keys per provider, so an app can use a specific key: a provider lists each key and an app chooses one. The Agents plugin
 // and the app's AI route are stood in for by a page-level stub that answers the contract's shapes; the keys below are fixtures.
+import { keyNameRule } from '../../../embedded/plugins/agents/src/key-name.mjs';
+
 export const STUB = `(() => {
   const catalog = [
     { id: 'other-ai', label: 'Other AI', group: 'API key', keyPrefix: 'sk-ant-', canImage: false },
@@ -22,7 +24,7 @@ export const STUB = `(() => {
   // Ids the plugin gives new keys: never reused, so an app's choice cannot pass to another key.
   let keysMade = 0;
   const storageOptions = () => [{ id: 'this-pc', label: 'This PC', state: 'ready' }, { id: 'cloudflare', label: 'Cloudflare', state: stores.cloudflare.storage.state, account: stores.cloudflare.storage.account }];
-  const state = model => ({ version: 1, storage: { ...model.storage, options: storageOptions() }, catalog, providers: model.providers,
+  const state = model => ({ version: 1, storage: { ...model.storage, options: storageOptions() }, catalog, keyNameRule: ${JSON.stringify(keyNameRule)}, providers: model.providers,
     ...(model === stores.cloudflare ? { relay: { state: model.storage.state === 'ready' ? 'not-set-up' : 'needs-cloudflare', price: 'The Workers paid plan starts at $5 a month.', permissions: false, fields: [], ...window.__relayView } } : {}) });
   const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
   const real = window.fetch.bind(window);
@@ -55,8 +57,10 @@ export const STUB = `(() => {
       if (action === 'key/save') {
         const provider = model.providers.find(p => p.id === body.id), replaced = body.keyId && provider.keys.find(k => k.id === body.keyId);
         if (body.keyId && !replaced) return json({ error: 'That key is not saved.' }, 404);
-        if (!replaced && keyNamed(body.name)) return json({ error: 'Another saved key is named “' + body.name + '”.' }, 409);
-        if (!body.key.startsWith('sk-good')) return json({ ...state(model), result: { ok: false, problem: 'The provider rejected this key (401).' } });
+        if (window.__holdKeySave) await window.__holdKeySave;
+        if (window.__keySaveError) return json({ ...state(model), result: { ok: false, ...window.__keySaveError } });
+        if (!replaced && keyNamed(body.name)) return json({ ...state(model), result: { ok: false, field: 'name', problem: 'Another saved key has this name.' } });
+        if (!body.key.startsWith('sk-good')) return json({ ...state(model), result: { ok: false, field: 'key', problem: 'The provider rejected this key (401).' } });
         const tested = { testedAt: '2025-12-03T11:02:00Z' };
         if (replaced) Object.assign(replaced, tested);
         else provider.keys.push({ id: 'k' + String(++keysMade).padStart(8, '0'), name: body.name, createdAt: '2025-12-03T10:52:00Z', tokensMonth: 0, ...tested });

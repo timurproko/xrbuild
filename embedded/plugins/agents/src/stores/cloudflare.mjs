@@ -75,8 +75,9 @@ export function cloudflareStore({ credentials, fetch: fetchImpl, persist, endpoi
   async function tokenRequest(form, signal) {
     const { token } = await endpoints(signal);
     signal?.throwIfAborted();
-    const response = await send(fetchImpl, token, { method: 'POST', signal, headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ client_id: setting('clientId'), ...form }) });
-    if (!response.ok) throw await failure(response);
+    const secrets = [form.refresh_token, form.code, form.code_verifier];
+    const response = await send(fetchImpl, token, { method: 'POST', signal, headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ client_id: setting('clientId'), ...form }) }, secrets);
+    if (!response.ok) throw await failure(response, secrets);
     const json = await response.json().catch(() => null);
     if (!json?.access_token) throw new CallError('Cloudflare did not return an access token.', 502);
     signal?.throwIfAborted();
@@ -102,13 +103,21 @@ export function cloudflareStore({ credentials, fetch: fetchImpl, persist, endpoi
   }
 
   /** `body` is JSON, or a FormData sent as multipart (its content type, with the boundary, is the runtime's to set). */
-  async function api(method, path, body, signal) {
+  async function api(method, path, body, signal, sensitive = []) {
     const token = await accessToken(), form = typeof FormData !== 'undefined' && body instanceof FormData;
-    const response = await send(fetchImpl, `${setting('apiBase').replace(/\/+$/, '')}${path}`, { method, signal, headers: { authorization: `Bearer ${token}`, ...(form ? {} : { 'content-type': 'application/json' }) }, ...(body === undefined ? {} : { body: form ? body : JSON.stringify(body) }) }, [token]);
+    const hidden = [token, ...sensitive];
+    const response = await send(fetchImpl, `${setting('apiBase').replace(/\/+$/, '')}${path}`, { method, signal, headers: { authorization: `Bearer ${token}`, ...(form ? {} : { 'content-type': 'application/json' }) }, ...(body === undefined ? {} : { body: form ? body : JSON.stringify(body) }) }, hidden);
     const json = await response.json().catch(() => null);
     if (!response.ok || json?.success === false) {
-      const reason = json?.errors?.[0]?.message ?? `${response.status}`;
-      throw new CallError(`Cloudflare refused the request: ${redact(reason, [token]).slice(0, 200)}`, [401, 403, 404].includes(response.status) ? response.status : 502);
+      const reported = json?.errors?.[0], reason = String(reported?.message ?? response.status);
+      const error = new CallError(`Cloudflare refused the request: ${redact(reason, hidden).slice(0, 200)}`, [401, 403, 404].includes(response.status) ? response.status : 502);
+      // Classify only the naming step, not a conflict when setting up the gateway or PATCHing an existing secret.
+      if (method === 'POST' && path.includes('/secrets_store/') && path.endsWith('/secrets')) {
+        const code = String(reported?.code ?? '').toLowerCase();
+        if (code === 'invalid_secret_name' || /^invalid_secret_name\.?$/i.test(reason.trim())) error.keyName = 'invalid';
+        else if (response.status === 409 || /^(duplicate_secret_name|secret_already_exists)$/.test(code) || /secret.*(?:name.*)?already exists/i.test(reason)) error.keyName = 'duplicate';
+      }
+      throw error;
     }
     return json?.result;
   }
@@ -261,7 +270,7 @@ export function cloudflareStore({ credentials, fetch: fetchImpl, persist, endpoi
       let name = before?.name ?? requestedName ?? `${facts.gatewayId}_${adapter.gatewaySlug}_${keyId}`, createdAt = before?.createdAt;
       let secretId = before?.secretId, configId = before?.configId;
       if (secretId) {
-        try { await api('PATCH', `${secrets}/${secretId}`, { value: key, scopes: ['ai_gateway'] }); }
+        try { await api('PATCH', `${secrets}/${secretId}`, { value: key, scopes: ['ai_gateway'] }, undefined, [key]); }
         catch (error) {
           if (error.status !== 404) throw error;
           secretId = null;
@@ -276,7 +285,7 @@ export function cloudflareStore({ credentials, fetch: fetchImpl, persist, endpoi
           await remember(providerId, keyId, { secretId, configId, name });
         }
         name = requestedName ?? name;
-        const made = (await api('POST', secrets, [{ name, value: key, scopes: ['ai_gateway'], comment: 'XR Build' }]))?.[0];
+        const made = (await api('POST', secrets, [{ name, value: key, scopes: ['ai_gateway'], comment: 'XR Build' }], undefined, [key]))?.[0];
         secretId = made?.id;
         name = made?.name ?? name; createdAt = made?.created;
         if (!secretId) throw new CallError('Cloudflare did not confirm the saved key.', 502);

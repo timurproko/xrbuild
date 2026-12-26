@@ -2,7 +2,8 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { CallError } from './http.mjs';
+import { CallError, redact } from './http.mjs';
+import { keyNameProblem, keyNameRule } from './key-name.mjs';
 import { providerAdapters, providerCatalog } from './providers/index.mjs';
 import { createRelay, RELAY_FIELDS } from './relay.mjs';
 import { cloudflareStore } from './stores/cloudflare.mjs';
@@ -15,7 +16,8 @@ const KEY_CHANGES = new Set(['key/save', 'key/update', 'key/remove', 'provider/r
 const credentialId = key => key.credentialId ?? key.id;
 const dropKey = (entry, id) => { entry.keys = entry.keys.filter(key => key.id !== id); if (!entry.keys.length) entry.models = []; };
 const adapterOf = id => providerAdapters.get(id) ?? (() => { throw new Refusal('Unknown provider', 404); })();
-const failureOf = error => ({ ok: false, problem: error.problem, status: error.status });
+const failureOf = error => ({ ok: false, problem: error.problem, status: error.status, ...([401, 403].includes(error.upstreamStatus) ? { field: 'key' } : {}) });
+const keyRefused = (problem, status, field) => ({ result: { ok: false, problem, status, ...(field ? { field } : {}) } });
 
 /** Network addresses, credentials and clock are test seams, not driven by settings or requests. */
 export async function createAgents({ workspace, pluginId = 'agents', credentials = null, credentialsProblem = '', fetch: fetchImpl = globalThis.fetch, listen, now = Date.now, timeoutMs, endpoints, relayLink = null, appStorage }) {
@@ -99,7 +101,7 @@ export async function createAgents({ workspace, pluginId = 'agents', credentials
     const store = storeFor(storage), record = data.stores[storage];
     return { version: 1, storage: { selected: storage, options: storeOptions(), ...store.describe(),
       ...(store.fields?.length ? { fields: store.fields, values: record.values } : {}) },
-    catalog: providerCatalog(), providers: record.providers.map(entry => providerState(storage, entry)),
+    catalog: providerCatalog(), keyNameRule, providers: record.providers.map(entry => providerState(storage, entry)),
     ...(storage === CLOUDFLARE ? { relay: relay.describe() } : {}) };
   }
 
@@ -229,26 +231,39 @@ export async function createAgents({ workspace, pluginId = 'agents', credentials
       },
       'key/save': async ({ id, key, name, keyId }) => {
         const entry = entryOf(id), adapter = adapterOf(id);
-        if (typeof key !== 'string' || !key.trim() || key.length > 4096) throw new Refusal('Enter a key.');
-        requireReady();
-        if (name !== undefined && (typeof name !== 'string' || !name.trim() || name.trim().length > 100)) throw new Refusal('Enter a key name of up to 100 characters.');
+        if (typeof key !== 'string' || !key.trim() || key.length > 4096) return keyRefused('Enter a key.', 400, 'key');
         if (keyId !== undefined && (typeof keyId !== 'string' || !keyId)) throw new Refusal('keyId must be a key id.');
         const replacing = keyId === undefined ? null : findKey(storage, entry, keyId);
         if (keyId !== undefined && !replacing) throw new Refusal('That key is not saved.', 404);
-        const nameToSave = replacing ? replacing.name : name?.trim();
-        if (!replacing && nameToSave && record.providers.some(entry => savedKeys(storage, entry).some(key => key.name?.toLowerCase() === nameToSave.toLowerCase()))) throw new Refusal(`Another saved key is named “${nameToSave}”.`, 409);
+        const nameToSave = replacing ? replacing.name : name;
+        // Omitted names remain supported by older callers. Replace never renames or validates an old name.
+        const invalid = !replacing && name !== undefined ? keyNameProblem(name) : null;
+        if (invalid) return keyRefused(invalid, 400, 'name');
+        if (!replacing && nameToSave && record.providers.some(entry => savedKeys(storage, entry).some(key => key.name?.toLowerCase() === nameToSave.toLowerCase()))) return keyRefused('Another saved key has this name.', 409, 'name');
+        try { requireReady(); } catch (error) { return keyRefused(error.message, error.status); }
         const secret = key.trim(), result = await testKey(entry, { key: secret, headers: {} });
         if (!result.ok) return { result };
         const retry = storage === CLOUDFLARE && cloudflare.keysOf(id).find(alias => !savedKeys(storage, entry).some(key => key.id === alias) && cloudflare.reusable(id, alias, nameToSave));
         const savedId = replacing?.id ?? (retry || newKeyId()), previous = entry.keys.find(key => key.id === savedId);
-        await store.saveKey(id, replacing ? credentialId(replacing) : savedId, secret, entry, adapter, nameToSave);
-        const testedAt = new Date(now()).toISOString();
-        const saved = { id: savedId, enabled: previous?.enabled !== false, testedAt, ...(nameToSave ? { name: nameToSave } : {}),
-          ...(previous?.credentialId ? { credentialId: previous.credentialId } : {}), ...(store === thisPc ? { createdAt: previous?.createdAt ?? testedAt } : {}) };
-        entry.keys = previous ? entry.keys.map(item => item.id === savedId ? saved : item) : [...entry.keys, saved];
-        acceptModels(entry, result.models);
-        await save();
-        return { result };
+        const metadata = { keys: entry.keys, models: entry.models, defaultModel: entry.defaultModel, imageModel: entry.imageModel };
+        try {
+          await store.saveKey(id, replacing ? credentialId(replacing) : savedId, secret, entry, adapter, nameToSave);
+          const testedAt = new Date(now()).toISOString();
+          const saved = { id: savedId, enabled: previous?.enabled !== false, testedAt, ...(nameToSave ? { name: nameToSave } : {}),
+            ...(previous?.credentialId ? { credentialId: previous.credentialId } : {}), ...(store === thisPc ? { createdAt: previous?.createdAt ?? testedAt } : {}) };
+          entry.keys = previous ? entry.keys.map(item => item.id === savedId ? saved : item) : [...entry.keys, saved];
+          acceptModels(entry, result.models);
+          await save();
+          return { result };
+        } catch (error) {
+          Object.assign(entry, metadata);
+          // Do not surface raw storage errors to the dialog or log an exception/body that may contain credentials.
+          const detail = secret.length < 6 ? 'Details omitted' : redact(error?.message ?? 'Storage error', [secret]).replace(/\s+/g, ' ').slice(0, 200);
+          console.warn(`[AI] ${store.label} key save failed: ${detail}`);
+          if (!replacing && error?.keyName === 'duplicate') return keyRefused('Cloudflare already has a secret with this name.', 409, 'name');
+          if (!replacing && error?.keyName === 'invalid') return keyRefused('Cloudflare did not accept this key name. Try another name.', 400, 'name');
+          return keyRefused(`The key works, but ${store.label} could not save it. Try again.`, 503);
+        }
       },
       'key/update': async ({ id, keyId, enabled }) => {
         if (typeof enabled !== 'boolean') throw new Refusal('enabled must be true or false.');
