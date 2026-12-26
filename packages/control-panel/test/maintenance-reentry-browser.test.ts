@@ -48,11 +48,11 @@ for (const action of ['rebuild', 'update'] as const) test(`${action}: delayed pr
   await withBrowser(async browser => {
     // Rebuild and Update live in the status bar; the item shows while needed, so the test marks it needed and clicks
     // the real status bar button (the real Apps action handlers, not a component-only mock).
-    const chip = `.ds-status-bar [data-status-item="${action}"]`;
+    const chip = action === 'rebuild' ? `[data-status-more="rebuildAll"]` : `.ds-status-bar [data-status-item="update"]`;
     const ready = `document.querySelector('${chip}').checkVisibility()`;
     const press = `(()=>{const bar=document.xrbStatusBar;
-      if('${action}'==='update')bar.set('rebuild',{needed:false});
-      bar.set('${action}',{needed:true,reason:'Test'});
+      if('${action}'==='update')bar.set('update',{needed:true,reason:'Test'});
+      else if(document.querySelector('.ds-status-more-menu').hidden)document.querySelector('[data-status-menu="more"]').click();
       if(!${ready})return false;
       document.querySelector('${chip}').click();return true;
     })()`;

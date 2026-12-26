@@ -42,7 +42,7 @@ test('every page offers Update for new remote commits and sends one Update reque
       const page = route || 'Apps';
       await navigate(panel.url + route, `${update}?.dataset.needed === 'true' && ${update}.checkVisibility() && ${update}.getAttribute('aria-disabled') === 'false'`, { loading: true });
       const actual = await evaluate(`(() => { const c = ${update}; return { text: c.textContent, tag: c.tagName, reason: c.dataset.tooltip, order: [...c.parentElement.querySelectorAll('[data-status-item]')].map(item => item.dataset.statusItem) }; })()`);
-      assert.deepEqual(actual, { text: 'Update', tag: 'BUTTON', reason: 'New commits on core', order: ['rebuild', 'update'] }, page);
+      assert.deepEqual(actual, { text: 'Update', tag: 'BUTTON', reason: 'New commits on core', order: ['update', 'build-failed'] }, page);
       assert.equal(await evaluate(`!!document.querySelector('[data-maintenance], #panel-update, #panel-update-dot, [role=menu] [data-navigation="update"]')`), false, `${page}: no header or menu Update`);
       assert.deepEqual(await evaluate('window.updateCalls'), [], `${page}: Update does not start on load`);
       await evaluate(`${update}.click()`);

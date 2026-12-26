@@ -76,7 +76,7 @@ test('Apps loads during a slow plugin scan and refreshes in place when it settle
   } finally { finish.resolve(); finishBuild.resolve(); await app.panel.jobs.wait(build); }
 });
 
-test('Plugins shows discovery errors but no progress notice while the scan runs', options, async t => {
+test('Plugins raises no progress notice while the scan runs and no Rebuild toast when it fails, the background rebuild owns the retry', options, async t => {
   const app = await fixture(t);
   const dir = path.join(app.panel.workspace, 'plugins/example');
   await fs.mkdir(dir, { recursive: true });
@@ -109,7 +109,8 @@ test('Plugins shows discovery errors but no progress notice while the scan runs'
       await until(evaluate, 'window.__sawHeldScan');
       assert.equal(await evaluate(`${inventory} && ${noProgress}`), true, 'the real inventory stays visible without a progress notice');
       finish.resolve();
-      await until(evaluate, `document.querySelector('[data-toast-id="plugin-services"]')?.textContent.includes('Plugin discovery unavailable: Temporary metadata read error')`);
+      await evaluate(`new Promise(resolve => setTimeout(resolve, 1500))`);
+      assert.equal(await evaluate(`!document.querySelector('[data-toast-id="plugin-services"], [data-toast-id="components-rebuild"]')`), true, 'a failed scan raises no Rebuild needed toast');
       assert.equal(await evaluate(noProgress), true);
     });
   } finally { finish.resolve(); }
