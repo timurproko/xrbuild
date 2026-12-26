@@ -99,7 +99,7 @@ test('Rebuild all is a one-shot maintenance link like Rebuild, and only the pane
   assert.equal(requestedNavigation('http://127.0.0.1:5182/?maintenance=rebuild-everything').maintenance,null);
   assert.equal(new URL(panelDestination('http://127.0.0.1:5182','rebuild-all')).searchParams.get('maintenance'),'rebuild-all');
   assert.ok(!navigationItems('http://127.0.0.1:5182',[],'projects').some(item=>item.id==='rebuild-all'),'Rebuild all is not in the header menu');
-  assert.deepEqual(STATUS_ITEMS.map(item=>item.id), ['restart','rebuild','update'], 'shared maintenance priority');
+  assert.deepEqual(STATUS_ITEMS.map(item=>item.id), ['restart','update'], 'shared maintenance priority; the bar has no Rebuild item');
   assert.deepEqual(MORE_ITEMS.map(item=>item.id), ['rebuildAll'], 'Rebuild all is a permanent More action');
 });
 

@@ -29,11 +29,10 @@ test('panel freshness selects Restart alone while outdated, then lets the next n
   render();
   assert.equal(shown.restart.needed, true);
   assert.equal(shown.restart.reason, 'Panel code changed');
-  const visible = (rebuild: boolean) => visibleMaintenance({ restart: shown.restart.needed, rebuild, update: true });
-  assert.deepEqual(visible(true), ['restart']);
+  const visible = () => visibleMaintenance({ restart: shown.restart.needed, update: true });
+  assert.deepEqual(visible(), ['restart']);
   state.panel = { outdated: false, newestSource: null };
   render();
   assert.deepEqual(shown.restart, { needed: false, reason: '' });
-  assert.deepEqual(visible(true), ['rebuild'], 'fresh panel code leaves only Rebuild');
-  assert.deepEqual(visible(false), ['update'], 'without Rebuild, Update is the next chip');
+  assert.deepEqual(visible(), ['update'], 'fresh panel code leaves Update as the next chip');
 });
