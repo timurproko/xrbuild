@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { Badge, Button, DataTable, Flex, Help, IconButton, Select, Switch, Text } from '../../../design-system/components/index.ts';
+import { Badge, Button, DataTable, Help, IconButton, Item, Select, Switch, Text } from '../../../design-system/components/index.ts';
 import { MenuItem, Popover, PropertyField, type Property } from '../../../design-system/composites/index.ts';
 import { createRefreshFeedback } from '../../../design-system/enhancers/refresh-feedback.ts';
 import { confirmPanelAction } from '../../console/panel-extension-confirm.js';
@@ -86,8 +86,14 @@ function ProviderSection({ provider, catalog, state, busy, run, askKey }: {
 }) {
   const saved = provider.keys.length > 0, storageReady = state.storage.state === 'ready';
   const enabledKeys = provider.keys.filter(key => key.enabled !== false);
-  const warning = !saved ? 'Not configured' : !storageReady ? (state.storage.state === 'unavailable' ? 'Storage unavailable' : 'Storage not signed in')
-    : !enabledKeys.length ? 'All keys off' : enabledKeys.every(key => !!key.problem) ? 'Key test failed' : !provider.ready ? 'Keys not ready' : null;
+  const warning = !storageReady
+    ? (state.storage.selected === 'cloudflare' && state.storage.state !== 'unavailable'
+      ? `Sign in to Cloudflare to use ${provider.label}.` : `Key storage is unavailable. ${provider.label} cannot use its keys.`)
+    : !saved ? `Add a key to use ${provider.label}.`
+    : !enabledKeys.length ? `All ${provider.label} keys are switched off.`
+    : enabledKeys.every(key => !!key.problem) ? `${provider.label} refused the saved keys.`
+    : !provider.ready ? `${provider.label} keys are not ready.` : null;
+  const addKey = storageReady ? <Button size="sm" disabled={!!busy} onClick={askKey}>Add key</Button> : undefined;
   const imageChoices = provider.imageModels ?? [];
   const update = (patch: Record<string, unknown>) => run('provider/update', { id: provider.id, ...patch }, `update:${provider.id}`);
   const modelHost = useRef<HTMLDivElement>(null);
@@ -121,10 +127,9 @@ function ProviderSection({ provider, catalog, state, busy, run, askKey }: {
       <IconButton icon="trash" label={`Remove ${provider.label}`} disabled={!!busy} onClick={() => void remove()} />
     </>}>
       <div ref={modelHost} className="settings-card-fields">
-        <Flex align="center" gap={12} className="agents-add-key" data-agents-add-key={provider.id} data-key-count={String(provider.keys.length)}>
-          {warning ? <Badge tone="warn" role="status">{warning}</Badge> : null}
-          <Button className="ds-setup-install" disabled={!storageReady || !!busy} onClick={askKey}><span>Add key</span></Button>
-        </Flex>
+        <div className="agents-add-key" data-agents-add-key={provider.id} data-key-count={String(provider.keys.length)}>
+          {warning ? <Item tone="warn" role="status" message={warning} value={addKey} /> : addKey}
+        </div>
         {saved || provider.defaultModel ? <PropertyField key={`default:${provider.defaultModel}:${provider.models.join()}`} property={defaultModel} /> : null}
         {saved && provider.canImage ? <PropertyField key={`image:${provider.imageModel}:${imageChoices.join()}`} property={imageModel} /> : null}
       </div>
