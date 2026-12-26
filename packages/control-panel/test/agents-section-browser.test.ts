@@ -195,6 +195,8 @@ test('Only Key storage appears until a normal-size store dropdown is used', opti
     await navigate(`${server.url}settings/?module=bundled%3Aagents`, `!!document.querySelector('[aria-label="Add storage"]:not(:disabled)')`);
     assert.deepEqual(await evaluate(`[...document.querySelectorAll('[data-agents-section] h2')].map(h => h.textContent)`), ['Key storage']);
     assert.equal(await evaluate(`document.querySelector('[data-agents-section] .agents-storage-selection').children.length`), 1, 'Add storage shows only the picker');
+    const description = `document.querySelector('[data-agents-section] .settings-destination-title .ds-help').textContent`;
+    assert.equal(await evaluate(description), 'Choose where your provider keys are saved. Built and published apps need Cloudflare.');
     const storage = '[aria-label="Add storage"]';
     const open = () => evaluate(`document.querySelector('${storage}').click()`);
     const choices = () => evaluate(`[...document.querySelectorAll('[role="option"]')].map(o => [o.textContent.trim(), o.getAttribute('aria-selected'), o.disabled])`);
@@ -213,6 +215,7 @@ test('Only Key storage appears until a normal-size store dropdown is used', opti
     assert.deepEqual(sizes[0], sizes[1]);
     await open();
     assert.deepEqual(await choices(), [['Add storage', 'false', true], ['This PC', 'false', false], ['Cloudflare', 'true', false]]);
+    assert.equal(await evaluate(description), 'Choose where your provider keys are saved. Built and published apps need Cloudflare.');
     await choose('Add storage');
     await choose('Cloudflare');
     assert.deepEqual(await requests(), [{ id: 'cloudflare' }]);
