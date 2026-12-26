@@ -501,6 +501,7 @@ test('Configure on the Not configured row opens the Plugins page with the Agents
     await navigate(server.url, `!!document.querySelector('#app-section-ai [data-ai-configure]')`);
     assert.deepEqual(await evaluate(aiFields), []);
     assert.equal(await evaluate(`!!${aiSwitch}`), false);
+    assert.equal(await evaluate(`!!document.querySelector('#app-section-ai .settings-ai-unconfigured.tone-warn[role="status"]')`), true, 'the notice uses the shared warning stripe');
     await evaluate(`document.querySelector('#app-section-ai [data-ai-configure]').click()`);
     await wait(`!document.querySelector('#plugins-manager').hidden && !!document.querySelector('#plugin-detail [data-agents-section]')`);
     assert.deepEqual(await evaluate(`[location.pathname, document.querySelector('#plugins-manager [aria-current="true"]').dataset.plugin, document.querySelector('#dashboard').hidden]`), ['/plugins/', agents, true]);

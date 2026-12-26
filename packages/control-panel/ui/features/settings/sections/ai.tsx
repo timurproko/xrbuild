@@ -109,7 +109,7 @@ export function AiSettings({ projectId, state, onConfigure }: { projectId: strin
   if (!unconfigured && !showFields && !problem) return null;
   return (
     <Stack>
-      {unconfigured ? <Item tone="accent" className="settings-ai-unconfigured" role="status" title="Not configured" value={<Button size="sm" data-ai-configure="" onClick={onConfigure}>Configure</Button>} /> : null}
+      {unconfigured ? <Item tone="warn" className="settings-ai-unconfigured" role="status" title="Not configured" value={<Button size="sm" data-ai-configure="" onClick={onConfigure}>Configure</Button>} /> : null}
       {showFields ? (
         <Grid className="settings-grid">
           <SelectField label="Provider" name="ai-provider" value={provider?.id ?? ''} options={['', ...providers.map(entry => entry.id)]} raw busyLabel={refreshing}
