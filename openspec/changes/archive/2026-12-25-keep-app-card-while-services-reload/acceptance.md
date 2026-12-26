@@ -28,8 +28,8 @@ The maintainer integration decision accepts these scenarios:
     "Headset Build without a live publication shows the sentence in a yellow warning row and no button.",
     "Headset Run shows grey Disconnected or green Connected, and a WiFi checkbox on the right chooses the connection."
   ],
-  "archiveDigest": "fbba813e2c13bb3138be7bbb6b18b1f6911404a7840a8e64284b50ffe042073b",
-  "specDigest": "97abb7a9c534d7d322902f7503c72b6baa0dc9347b4215a5c1fa1dad033b89c9",
+  "archiveDigest": "61c60fef027c6710bd03049f658aa0495842496c9a858f3b9055f2956f17be49",
+  "specDigest": "c159292ad41eb80557d6bc74c458fd1b6c3ffc53b428cbf0bba344f53a3f7710",
   "tasksDigest": "a8d10a68a10921ee18391c90bb1ee63de7965326501017c489cebf50affe1c14",
   "evidenceDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
   "knownGaps": []
