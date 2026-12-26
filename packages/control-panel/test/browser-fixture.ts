@@ -6,6 +6,7 @@ import { after } from 'node:test';
 import { temporaryDirectory } from '@xr-build/test-runner/temp';
 import { browserArguments, browserStartupBudget, serveFirstPage, waitForBrowserPort, BROWSER_STDERR_BYTES } from './browser-launch.ts';
 import { collectBrowserFailure, observeBrowserFailure, type BrowserNavigationState } from './browser-failure-diagnostics.ts';
+import { BrowserShutdowns } from './browser-shutdown.ts';
 // A panel server the test starts as a child process inherits this, so the nightly's served-module record names the test.
 process.env.XRB_SERVED_TEST ||= process.argv[1];
 export const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
@@ -209,9 +210,7 @@ export async function withBrowser(run: (browser: BrowserSession) => Promise<void
     chromeEvents?.close(); socket?.close(); processHandle.kill(); firstPage.close();
     // 'close' waits for every process holding the inherited stderr pipe, which includes each Chrome helper process
     // that keeps the profile's files open; ending the browser process alone does not free them.
-    const removal = exited.then(() => rm(profile, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }));
-    endingBrowsers.add(removal);
-    removal.then(() => endingBrowsers.delete(removal), () => undefined);
+    endingBrowsers.track(processHandle, exited, () => rm(profile, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 }));
   }
 }
 
@@ -244,17 +243,6 @@ function recordChromeEvents(url: string, trace: ReturnType<typeof observeBrowser
   return { enabled, close: () => connection.close() };
 }
 
-// On a loaded Windows runner Chrome's helper processes have outlived the ended browser by more than a minute, and
-// that wait used to cancel tests whose own steps had finished. A file now waits for its browsers once, after its
-// last test; a rejected removal stays in the set, so this hook reports it.
-const endingBrowsers = new Set<Promise<void>>();
-// An ended browser still running after this long has leaked; the file fails instead of holding its CI job.
+const endingBrowsers = new BrowserShutdowns();
 const BROWSER_EXIT_LIMIT_MS = 300_000;
-after(async () => {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const leaked = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => reject(new Error(`${endingBrowsers.size} ended browser(s) still held their profile after ${BROWSER_EXIT_LIMIT_MS / 1000} s`)), BROWSER_EXIT_LIMIT_MS);
-  });
-  try { await Promise.race([Promise.all(endingBrowsers), leaked]); }
-  finally { clearTimeout(timer); }
-});
+after(() => endingBrowsers.drain(BROWSER_EXIT_LIMIT_MS));

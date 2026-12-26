@@ -6,9 +6,9 @@
 
 ## 2. Repair fixture teardown at the owner
 
-- [ ] Release browser fixture resources when its existing shutdown limit expires and cover the inherited-pipe ordering.
-- [ ] Check the service rebuild fixture's shutdown ordering and retain enough evidence to separate assertion failures from teardown failures.
-- [ ] Verify the affected browser and service scenarios, and state what the historical reports do and do not establish.
+- [x] Release browser fixture resources when its existing shutdown limit expires and cover the inherited-pipe ordering.
+- [x] Check the service rebuild fixture's shutdown ordering and retain enough evidence to separate assertion failures from teardown failures.
+- [x] Verify the affected browser and service scenarios, and state what the historical reports do and do not establish.
 
 ## 3. Remove the Plugins discovery readiness race
 

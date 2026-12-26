@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
+import { existsSync } from 'node:fs';
 import fs from 'node:fs/promises';
+import { onTeardown } from '@xr-build/test-runner/temp';
 import path from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { createServer } from '../src/server.ts';
@@ -40,7 +42,7 @@ async function components(t: TestContext, options: { reload?: string | null; pub
   const ctx: JobContext = { line() {}, async run() { installs++; if (fail) throw new Error('fake install failed'); } };
   const first = await setupEmbeddedServices(core, user, ctx);
   const server = createServer({ repo: core, workspace: user, port: await freePort() });
-  t.after(() => server.close());
+  onTeardown(t, () => server.close());
   await server.panel.loadInitialServices();
   server.panel.desktopSetup.isBusy = async () => false;
   server.panel.rebuildDeps.setupServices = (c, w, job) => setupEmbeddedServices(c, w, { ...ctx, line: job.line });
@@ -128,6 +130,12 @@ test('explicit Rebuild installs missing service dependencies and refreshes idle 
 
 for (const origin of ['workspace', 'bundled']) for (const action of ['rebuild', 'run', 'build', 'package', 'preview']) test(`${origin} ${action} recovers changed service inputs in its own logged job without restart`, async t => {
   const f = await components(t);
+  // XR2-739: the real Rebuild panel must close its listener before the fixture removes the workspace.
+  if (origin === 'workspace' && action === 'rebuild') {
+    let workspaceDuringClose: boolean | undefined;
+    f.server.server.once('close', () => { workspaceDuringClose = existsSync(f.user); });
+    t.after(() => assert.equal(workspaceDuringClose, true, 'the workspace still exists when the panel listener closes'));
+  }
   await f.change();
   assert.equal((await f.request('/api/host', 'GET')).body.componentsNeedRebuild, true);
   const project = origin === 'bundled' ? path.join(f.core, 'embedded/projects/core/demo') : path.join(f.user, 'projects/unsorted/demo');
