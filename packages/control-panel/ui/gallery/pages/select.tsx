@@ -4,11 +4,12 @@ import { definePage } from '../library.ts';
 const pick = (name: string, value: string, options: string[], extra: object = {}) => ({ name, value, options, labels: Object.fromEntries(options.map(option => [option, option[0]!.toUpperCase() + option.slice(1)])), ...extra });
 
 export default definePage({
-  description: 'A dropdown list with a label, status marks and compact sizes.',
-  usedIn: 'Every settings form, Debug',
+  description: 'A dropdown list with a label, status marks and compact sizes, or a neutral pill beside actions.',
+  usedIn: 'Every settings form, Debug, Headset Run connection',
   variants: [
     { label: 'Default', node: <SelectField label="Dropdown" hint="A dropdown with its label and a hint." {...pick('sample-select', 'two', ['one', 'two', 'three'])} /> },
     { label: 'Compact', node: <SelectField label="Compact" {...pick('sample-compact', 'one', ['one', 'two'], { compact: true })} /> },
+    { label: 'Pill', node: <Select pill fitOptions name="sample-pill" value="cable" options={['wifi', 'cable']} labels={{ wifi: 'WiFi', cable: 'Cable' }} title="How to reach the Quest" /> },
     { label: 'Fit options', node: <SelectField label="Fit options" {...pick('sample-fit', 'one', ['one', 'a much longer option'], { fitOptions: true })} /> },
     { label: 'Align end', node: <SelectField label="Align end" {...pick('sample-end', 'one', ['one', 'two'], { compact: true, alignEnd: true })} /> },
     { label: 'Multiple', node: <SelectField label="Multiple" {...pick('sample-multi', ['one', 'three'] as unknown as string, ['one', 'two', 'three'], { multiple: true })} /> },
@@ -19,7 +20,8 @@ export default definePage({
   ],
   usage: {
     import: "import { Select, SelectField } from '/design-system/components/index.ts';",
-    code: `<SelectField label="Quality" name="quality" value="high" options={['low', 'high']} labels={{ low: 'Low', high: 'High' }} />`,
+    code: `<SelectField label="Quality" name="quality" value="high" options={['low', 'high']} labels={{ low: 'Low', high: 'High' }} />
+<Select pill fitOptions name="connection" value="cable" options={['wifi', 'cable']} labels={{ wifi: 'WiFi', cable: 'Cable' }} />`,
     live: <SelectField label="Quality" {...pick('usage-quality', 'high', ['low', 'high'])} />,
   },
 });

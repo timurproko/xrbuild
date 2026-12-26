@@ -274,7 +274,9 @@ export const AUDITED_SETUP_RESOURCES = Object.freeze({
   // sidebar row, which setup does not draw; no markers, visible text, imports or URLs.
   // Re-pinned (no Rebuild status item): design-system.css swaps the status bar's Rebuild colour rule for a Build failed one, which setup
   // does not draw; no markers, visible text, imports or URLs.
-  'design-system.css': ['ef82717e1aea9be0a0b66573b26edb9e46d0d548aea9dca7d49fa64862c5bdc6', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
+  // Re-pinned (Panels group label and Headset connection pill): spacing for a labelled menu group and a Select variant
+  // sharing compact Toggle geometry. Setup uses neither; no visible text, imports, URLs or identifier markers changed.
+  'design-system.css': ['0bdb79d73cb8e14b9b24cdfe02483a3335544dd3899445514a7923f376a38eb9', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
   // Settings tab alignment, drag cursors and the first Application heading change only panel rules. Setup has neither card;
   // the two added markers are the existing .xrb-tab-dragging class (89 -> 91), with no visible text, imports or URLs added.
   // The App slider row uses three columns only when a unit readout follows the slider, which drops its number-width minimum.

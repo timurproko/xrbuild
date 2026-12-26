@@ -122,7 +122,7 @@ Pages may draw parts of the panel with React (see `docs/ui-components.md`, "Reac
 | `Button` | `variant` default, primary, danger, ghost; `size` md, sm | hover, active, focus, disabled, `loading` (spinner, `aria-busy`) |
 | `IconButton`, `Icon` | `size` md, sm; one icon set (`iconSvg`) | `pressed` (`aria-pressed`), disabled, `loading` (spinning icon); `label` is the accessible name |
 | `Input` | `size` md, sm | `invalid`, disabled; controlled (`value`, `onChange`) or uncontrolled (`defaultValue`) |
-| `Select`, `SelectField` | `compact`, `fitOptions`, `alignEnd`, `multiple` | `disabled`, `busy`, `busyLabel`, `error` |
+| `Select`, `SelectField` | `compact`, `pill`, `fitOptions`, `alignEnd`, `multiple` | `disabled`, `busy`, `busyLabel`, `error` |
 | `Checkbox`, `Radio` | | checked, unchecked, disabled; the whole row is the target |
 | `Switch` | On and Off words (default), `sides` (with `reversed`), `bare` | checked, unchecked, disabled; controlled or uncontrolled |
 | `NumberInput` | `size` md, sm | `invalid`, disabled; steppers named "Increase <label>" |

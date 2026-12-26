@@ -30,6 +30,8 @@ export interface SelectModel {
   labelledBy?: string;
   /** The design system's select variants: 28px control, stable width for the longest option, popup aligned to the right edge. */
   compact?: boolean;
+  /** Neutral pill matching the compact Toggle, for a choice beside actions rather than a form field. */
+  pill?: boolean;
   fitOptions?: boolean;
   alignEnd?: boolean;
   /** A multiple choice shows this word whatever is chosen (the View menu); without it the button names the choice. */
@@ -55,7 +57,7 @@ export function Select(model: SelectModel) {
   const owner = useRef<HTMLDivElement>(null), input = useRef<HTMLInputElement>(null), heard = useRef(model.onChange), momentary = useRef(model.momentary);
   heard.current = model.onChange; momentary.current = model.momentary;
   const { name, options, labels = {}, multiple, busyLabel } = model;
-  const invalid = model.error ? true : undefined, variant = model.compact || model.fitOptions || model.alignEnd;
+  const invalid = model.error ? true : undefined, variant = model.compact || model.pill || model.fitOptions || model.alignEnd;
   useLayoutEffect(() => { if (owner.current && !busyLabel) drawDropdown(owner.current); });
   // The dropdown script writes the hidden input and fires a native change; React's onChange does not hear a hidden input.
   useEffect(() => {
@@ -71,7 +73,7 @@ export function Select(model: SelectModel) {
   }, []);
   const value = multiple ? JSON.stringify(model.value) : String(model.value ?? '');
   return (
-    <div ref={owner} className={join('dropdown', variant && 'ds-select', model.fitOptions && 'ds-select-fit-options', model.compact && 'ds-select-compact', model.alignEnd && 'ds-select-align-end')} aria-busy={model.busy ? true : undefined} {...model.owner}
+    <div ref={owner} className={join('dropdown', variant && 'ds-select', model.fitOptions && 'ds-select-fit-options', model.pill ? 'ds-select-pill' : model.compact && 'ds-select-compact', model.alignEnd && 'ds-select-align-end')} aria-busy={model.busy ? true : undefined} {...model.owner}
       data-options={options.join('|')} data-disabled={model.disabledOptions?.length ? model.disabledOptions.join('|') : undefined}
       data-default={model.defaultLabel ?? ''} data-placeholder={model.placeholder || undefined} data-labels={JSON.stringify(labels)}
       data-marks={model.marks ? JSON.stringify(model.marks) : undefined} data-details={model.details ? JSON.stringify(model.details) : undefined}

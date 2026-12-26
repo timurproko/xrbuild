@@ -6,7 +6,7 @@
 import { useCallback, useLayoutEffect, useRef, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import { resumeAnimations, transitionPanelHeight } from '../../design-system/design-system.js';
-import { Alert, Badge, BusyMark, Button, Collapsible, Field, Flex, Help, IconButton, Item, ItemList, Segmented, SegmentedButton, SelectField, Section, Stack, Tabs, tip, Toggle as TogglePill, type TabModel } from '../../design-system/components/index.ts';
+import { Alert, Badge, BusyMark, Button, Collapsible, Field, Flex, Help, IconButton, Item, ItemList, Segmented, SegmentedButton, Select, SelectField, Section, Stack, Tabs, tip, Toggle as TogglePill, type TabModel } from '../../design-system/components/index.ts';
 import { setHeadsetConnection, useHeadset } from './headset-link.ts';
 import { createRootMount } from '../../shared/mount.tsx';
 import { useStoredFlag } from '../../shared/storage.ts';
@@ -67,14 +67,16 @@ function HeadsetStatus() {
   );
 }
 
-/**
- * How the Quest is reached: over Wi-Fi when checked, else over the cable. It comes before the other Run options, so Dev
- * server keeps its place at the row's end when the platform changes.
- */
-function HeadsetWifi() {
+const HEADSET_CONNECTION_LABELS = { wifi: 'WiFi', cable: 'Cable' };
+
+/** A browser-local choice, before Dev server so it keeps its place at the row's end. */
+function HeadsetConnectionSelect() {
   const { connection } = useHeadset();
   return (
-    <TogglePill compact id="act-wifi" tooltip="Reach the Quest over Wi-Fi. Uncheck to use the USB cable." checked={connection === 'wifi'} onChange={event => setHeadsetConnection(event.currentTarget.checked ? 'wifi' : 'cable')}>WiFi</TogglePill>
+    <Select pill fitOptions name="" attributes={{ id: 'act-wifi' }} title="How to reach the Quest"
+      buttonAttributes={{ 'aria-label': `Quest connection: ${HEADSET_CONNECTION_LABELS[connection]}` }}
+      value={connection} options={Object.keys(HEADSET_CONNECTION_LABELS)} labels={HEADSET_CONNECTION_LABELS}
+      onChange={choice => { if (choice === 'wifi' || choice === 'cable') setHeadsetConnection(choice); }} />
   );
 }
 
@@ -333,7 +335,7 @@ function WorkflowCard({ hostRoot }: { hostRoot: () => HTMLElement | null }) {
             {model.platform ? <PlatformField platform={model.platform} actions={actions} headset={headset} /> : null}
             {model.toggles.length || headset ? (
               <div className="settings-tools"><span className="display-options">
-                {headset ? <HeadsetWifi /> : null}
+                {headset ? <HeadsetConnectionSelect /> : null}
                 {model.toggles.map(toggle => <Toggle key={toggle.id} toggle={toggle} actions={actions} />)}
               </span></div>
             ) : null}

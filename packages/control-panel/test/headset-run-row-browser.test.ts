@@ -1,6 +1,4 @@
-// The Headset Run row. The owner asked for the Quest's state as a grey Disconnected or green Connected label in the
-// panel's own badge style, and for the connection as one checkbox named WiFi at the row's right end, in place of the
-// Quest's name as plain text and a Cable / Wi-Fi switch after the Headset tab.
+// The Headset Run row keeps its Quest status badge and uses a neutral connection dropdown beside Dev server.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { componentSettingsFixture } from './component-settings.fixture.ts';
@@ -18,7 +16,7 @@ const STATUS = `(() => { const badge = document.querySelector('[data-headset-sta
   text: badge.textContent, tone: ['neutral', 'ok'].filter(tone => badge.classList.contains('state') && badge.classList.contains(tone)).join(),
   hint: badge.getAttribute('data-ds-tooltip-title') }; })()`;
 
-test('Headset Run shows a grey Disconnected or green Connected badge and a WiFi checkbox at the right end', { skip: !process.env.XRB_TEST_BROWSER, timeout: 120000 }, async t => {
+test('Headset Run shows the connection as a neutral dropdown beside Dev server and keeps its Quest status badge', { skip: !process.env.XRB_TEST_BROWSER, timeout: 120000 }, async t => {
   const f = await componentSettingsFixture(t), panel = f.server.panel as any;
   panel.packagers = { found: [packager('headset', 'Headset', true), packager('station', 'Station')].map(p => ({ dir: f.core, packager: p as any, ...(p.name === 'headset' ? { run: HEADSET_DECLARATION } : {}) })), problems: [] };
   panel.publishers = { found: [], problems: [] };
@@ -42,20 +40,38 @@ test('Headset Run shows a grey Disconnected or green Connected badge and a WiFi 
     await until(`${STATUS}?.hint === 'Plug in the Quest with a USB cable and turn on Developer Mode'`, 'the status names the missing Quest');
     assert.deepEqual(await evaluate(STATUS), { text: 'Disconnected', tone: 'neutral', hint: 'Plug in the Quest with a USB cable and turn on Developer Mode' });
 
-    // One checkbox named WiFi, off for the cable, in the group that ends at the row's right edge and not after the tab.
-    assert.deepEqual(await evaluate(`(() => { const wifi = document.querySelector('#act-wifi'), pill = wifi.closest('label');
-      const edge = element => element.getBoundingClientRect(), group = edge(wifi.closest('.settings-tools')), row = edge(document.querySelector('.settings-toolbar'));
-      return { type: wifi.type, name: pill.textContent.trim(), checked: wifi.checked, endsAtRowEnd: Math.abs(group.right - row.right) < 1,
-        afterStatus: edge(pill).left > edge(document.querySelector('[data-headset-status]')).right, switches: document.querySelectorAll('.headset-connection, [data-connection]').length }; })()`),
-      { type: 'checkbox', name: 'WiFi', checked: false, endsAtRowEnd: true, afterStatus: true, switches: 0 });
-
-    // Checked means Wi-Fi: this browser keeps it, and the panel is asked for a Quest over Wi-Fi.
-    await evaluate(`document.querySelector('#act-wifi').click()`);
+    const trigger = `document.querySelector('#act-wifi').closest('.dropdown').querySelector('.dropdown-btn')`;
+    const label = `${trigger}.querySelector('.ds-option-label').textContent.trim()`;
+    const appearance = `(() => { const s = getComputedStyle(${trigger}); return [s.backgroundColor, s.color, s.borderColor, s.width]; })()`;
+    const geometry = `(() => { const pill = ${trigger}, dev = document.querySelector('#act-dev').closest('label'), edge = el => el.getBoundingClientRect();
+      const tokens = el => { const s = getComputedStyle(el); return [s.borderRadius, s.fontSize, s.fontWeight, edge(el).height]; };
+      return { sameSizeAndType: JSON.stringify(tokens(pill)) === JSON.stringify(tokens(dev)), sameLine: Math.abs(edge(pill).top - edge(dev).top) < 1,
+        beforeDev: edge(pill).right < edge(dev).left, endsAtRowEnd: Math.abs(edge(dev).right - edge(pill.closest('.settings-toolbar')).right) < 1,
+        chevron: getComputedStyle(pill, '::after').borderRightWidth !== '0px' }; })()`;
+    assert.deepEqual(await evaluate(geometry), { sameSizeAndType: true, sameLine: true, beforeDev: true, endsAtRowEnd: true, chevron: true });
+    assert.deepEqual(await evaluate(`[${label}, ${trigger}.getAttribute('aria-haspopup'), ${trigger}.getAttribute('aria-label'),
+      ${trigger}.parentElement.getAttribute('data-ds-tooltip-title')]`), ['Cable', 'listbox', 'Quest connection: Cable', 'How to reach the Quest']);
+    const cableAppearance = await evaluate(appearance);
+    const options = `[...document.querySelectorAll('.dropdown-list [role="option"]')].map(e => [e.textContent.trim(), e.getAttribute('aria-selected')])`;
+    await evaluate(`${trigger}.click()`);
+    assert.deepEqual(await evaluate(options), [['WiFi', 'false'], ['Cable', 'true']]);
+    await evaluate(`document.querySelector('.dropdown-list [role="option"]').click()`);
     await until(`${STATUS}?.hint === 'Plug in the Quest with a USB cable once to turn on ADB over Wi-Fi'`, 'the status answers for Wi-Fi');
-    assert.deepEqual(await evaluate(`[document.querySelector('#act-wifi').checked, localStorage.getItem('xrb.headset.connection'), ${STATUS}.text]`), [true, 'wifi', 'Disconnected']);
-    await evaluate(`document.querySelector('#act-wifi').click()`);
+    assert.deepEqual(await evaluate(`[${label}, localStorage.getItem('xrb.headset.connection'), ${STATUS}.text]`), ['WiFi', 'wifi', 'Disconnected']);
+    assert.deepEqual(await evaluate(appearance), cableAppearance, 'neither connection is styled as an on/off state');
+
+    // It uses the shared Select keyboard navigation and returns focus to the unchanged trigger.
+    const press = async (key: string) => {
+      await send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key });
+      await send('Input.dispatchKeyEvent', { type: 'keyUp', key });
+    };
+    await evaluate(`${trigger}.focus()`);
+    await press('ArrowDown');
+    assert.deepEqual(await evaluate(options), [['WiFi', 'true'], ['Cable', 'false']]);
+    await press('End');
+    await press('Enter');
     await until(`${STATUS}?.hint === 'Plug in the Quest with a USB cable and turn on Developer Mode'`, 'the status answers for the cable again');
-    assert.deepEqual(await evaluate(`[document.querySelector('#act-wifi').checked, localStorage.getItem('xrb.headset.connection')]`), [false, 'cable']);
+    assert.deepEqual(await evaluate(`[${label}, localStorage.getItem('xrb.headset.connection'), document.activeElement === ${trigger}]`), ['Cable', 'cable', true]);
 
     // The Quest is plugged in: the badge turns green and names it on hover.
     adb.quest.cable = '2G0YC1ZF8K03EY';

@@ -540,8 +540,8 @@ button[data-loading]::before { content: ""; box-sizing: border-box; width: 12px;
 .ds-switch.ds-switch-reversed input[type="checkbox"]:not(:checked) { background: var(--ds-interactive); border-color: var(--ds-interactive); }
 .ds-switch.ds-switch-reversed input[type="checkbox"]:checked { background: var(--ds-surface-subtle); border-color: var(--ds-border-default); }
 .ds-switch.ds-switch-reversed:hover input[type="checkbox"]:not(:disabled), .ds-switch.ds-switch-reversed input[type="checkbox"]:hover:not(:disabled) { border-color: var(--ds-hover-line); }
-.ds-toggle-pill { min-height: 26px; margin: 0; padding: 0 var(--ds-space-10) 0 var(--ds-space-8); border: 1px solid var(--ds-border-default); border-radius: var(--ds-radius-pill); background: var(--ds-surface-subtle); color: var(--ds-text-primary); }
-.ds-toggle-pill.ds-toggle-pill-compact { gap: var(--ds-space-6); align-self: center; font-size: var(--ds-font-size-xs); font-weight: var(--ds-font-weight-semibold); color: var(--ds-text-secondary); }
+.ds-toggle-pill, .ds-select-pill > .dropdown-btn { min-height: 26px; margin: 0; padding: 0 var(--ds-space-10) 0 var(--ds-space-8); border: 1px solid var(--ds-border-default); border-radius: var(--ds-radius-pill); background: var(--ds-surface-subtle); color: var(--ds-text-primary); }
+.ds-toggle-pill.ds-toggle-pill-compact, .ds-select-pill > .dropdown-btn { gap: var(--ds-space-6); align-self: center; font-size: var(--ds-font-size-xs); font-weight: var(--ds-font-weight-semibold); color: var(--ds-text-secondary); }
 /* Inside a pill the box has no outline of its own, at rest or on hover: the pill outlines as a whole. Its darker fill
    keeps it visible on the pill's field fill. */
 .ds-toggle-pill input { width: 13px; height: 13px; border-radius: var(--ds-radius-sm); }
@@ -741,6 +741,9 @@ input.ds-color-hex { flex: 1; min-width: 0; font-family: var(--font-mono); text-
 .dropdown-list.multi [role="option"][aria-selected="true"]::after { position: absolute; top: 50%; left: var(--ds-space-20); width: var(--ds-check-width); height: var(--ds-check-height); border-color: var(--ds-text-on-interactive); border-width: 0 0 var(--ds-check-stroke) var(--ds-check-stroke); transform: translate(-50%, calc(-50% + var(--ds-check-shift-y))) rotate(-45deg); }
 .ds-select-compact > .dropdown-btn { min-width: 0; max-width: 100%; min-height: 28px; padding: var(--ds-space-2) 28px var(--ds-space-2) var(--ds-space-8); font-size: var(--ds-font-size-sm); }
 .ds-select-compact > .dropdown-btn::after { right: var(--ds-space-10); }
+.ds-select-pill { width: max-content; max-width: 100%; align-self: center; }
+.ds-select-pill > .dropdown-btn { padding-inline-end: calc(var(--ds-space-10) + var(--ds-space-8) + var(--ds-space-6)); }
+.ds-select-pill > .dropdown-btn::after { right: var(--ds-space-10); }
 .ds-select-fit-options { width: max-content; max-width: 100%; }
 .ds-select-fit-options > .dropdown-btn { display: grid; align-items: center; grid-template-areas: "value"; grid-template-columns: minmax(0, 1fr); }
 .ds-select-fit-options > .dropdown-btn > :is(.ds-option-label, .ds-select-sizer) { grid-area: value; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
