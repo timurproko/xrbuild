@@ -6,6 +6,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { CallError, redact } from './http.mjs';
+import { RELAY_VERSION } from '../relay/core.mjs';
 
 const ADMIN_TARGET = 'xr-build/agents/relay-admin-token';
 const SCRIPT_NAME = 'app-relay';
@@ -21,9 +22,13 @@ export const RELAY_FIELDS = [
     hint: 'An app opened on a new device uses AI at once, or shows a 4-character code and waits for Allow. Published pages always wait. Anyone holding a copy of a package can register as a device, so choose Wait if the package leaves your hands.' },
 ];
 
-export function createRelay({ credentials, fetch: fetchImpl, cloudflare, selectedIsCloudflare, data, save, now, link, timeoutMs = 8000 }) {
-  let view = null, problem = '';
+const OUTDATED_KEY = 'The relay runs older code that cannot use a chosen key. Open Settings > Agents to update it, then build again.';
+
+/** `keyIds()`: the saved key ids per provider, the default first, which the relay checks every app's key against. */
+export function createRelay({ credentials, fetch: fetchImpl, cloudflare, selectedIsCloudflare, data, save, now, link, keyIds = () => ({}), timeoutMs = 8000 }) {
+  let view = null, problem = '', updateTried = false, updateProblem = '', keysProblem = '';
   const record = () => data.relay ?? null;
+  const outdated = () => !!view && view.version !== RELAY_VERSION;
 
   async function adminToken() { return link?.adminToken ?? await credentials?.get(ADMIN_TARGET) ?? null; }
   const address = () => link?.address ?? record()?.address ?? null;
@@ -41,10 +46,36 @@ export function createRelay({ credentials, fetch: fetchImpl, cloudflare, selecte
     return json;
   }
 
+  /** Reads the relay, updates it once if it runs older code, and sends it the saved key ids when they changed. */
   async function refresh() {
     if (!address()) { view = null; problem = ''; return; }
     try { view = await admin('GET', '/state'); problem = ''; }
-    catch (error) { view = null; problem = error instanceof CallError ? error.message : 'The relay could not be read.'; }
+    catch (error) { view = null; problem = error instanceof CallError ? error.message : 'The relay could not be read.'; return; }
+    if (outdated()) await update();
+    await syncKeys();
+  }
+  /** Sends the relay the saved key ids when they differ from the ids it holds. */
+  async function syncKeys() {
+    if (!view || outdated()) return;
+    const ids = keyIds();
+    if (sameKeys(view.keys ?? {}, ids)) { keysProblem = ''; return; }
+    try { view = await admin('PUT', '/keys', { providers: ids }); keysProblem = ''; }
+    catch (error) { keysProblem = `The relay could not be told which keys are saved: ${error instanceof CallError ? error.message : 'it did not answer.'}`; }
+  }
+
+  /** Uploads the current code to the same Worker. `keep_bindings` keeps the gateway and admin tokens, and the Durable Object
+   * keeps its devices; no migration is sent, because its class already exists. Tried once per run of the plugin. */
+  async function update() {
+    if (updateTried || link || !record()?.script || !cloudflare || cloudflare.describe().state !== 'ready') return;
+    updateTried = true;
+    try {
+      const { accountId } = cloudflare.ready();
+      const form = await modules();
+      form.set('metadata', workerMetadata([], { keep_bindings: ['secret_text'] }), 'metadata');
+      await cloudflare.request('PUT', `/accounts/${accountId}/workers/scripts/${record().script}`, form);
+      view = await admin('GET', '/state');
+      updateProblem = outdated() ? 'The relay still runs older code after the update.' : '';
+    } catch (error) { updateProblem = `The relay could not be updated: ${error instanceof CallError ? error.message : 'Cloudflare did not answer.'}`; }
   }
 
   function describe() {
@@ -56,7 +87,8 @@ export function createRelay({ credentials, fetch: fetchImpl, cloudflare, selecte
       return { ...base, state: 'not-set-up' };
     }
     if (!view) return { ...base, state: 'unreachable', address: address(), problem };
-    return { ...base, state: 'ready', address: address(), values: { newDevices: view.settings.newDevices },
+    const notice = outdated() ? updateProblem || 'The relay runs older code. Sign in to Cloudflare so it can be updated.' : keysProblem;
+    return { ...base, state: 'ready', address: address(), ...(notice ? { problem: notice } : {}), values: { newDevices: view.settings.newDevices },
       devices: view.devices.map(({ id, app, name, platform, state, code, createdAt, lastCallAt, tokensMonth }) => ({ id, app, name, platform, state, createdAt, lastCallAt, tokensMonth, ...(code ? { code } : {}) })) };
   }
 
@@ -67,6 +99,15 @@ export function createRelay({ credentials, fetch: fetchImpl, cloudflare, selecte
     return form;
   }
   const randomToken = () => crypto.randomBytes(32).toString('hex');
+  const workerMetadata = (secrets, extra) => new Blob([JSON.stringify({
+    main_module: 'relay/worker.mjs', compatibility_date: COMPATIBILITY_DATE,
+    bindings: [
+      { type: 'durable_object_namespace', name: 'RELAY', class_name: 'RelayState' },
+      ...secrets,
+      { type: 'plain_text', name: 'GATEWAY_BASE', text: cloudflare.gatewayBase() },
+    ],
+    ...extra,
+  })], { type: 'application/json' });
 
   async function setup({ consent }) {
     if (consent !== true) throw new CallError('Confirm the price before the relay is set up.', 400);
@@ -87,16 +128,10 @@ export function createRelay({ credentials, fetch: fetchImpl, cloudflare, selecte
       tokenId = created.id;
       const admin = randomToken();
       const form = await modules();
-      form.set('metadata', new Blob([JSON.stringify({
-        main_module: 'relay/worker.mjs', compatibility_date: COMPATIBILITY_DATE,
-        bindings: [
-          { type: 'durable_object_namespace', name: 'RELAY', class_name: 'RelayState' },
-          { type: 'secret_text', name: 'GATEWAY_TOKEN', text: created.value },
-          { type: 'secret_text', name: 'ADMIN_TOKEN', text: admin },
-          { type: 'plain_text', name: 'GATEWAY_BASE', text: cloudflare.gatewayBase() },
-        ],
-        migrations: { new_tag: 'v1', new_sqlite_classes: ['RelayState'] },
-      })], { type: 'application/json' }), 'metadata');
+      form.set('metadata', workerMetadata([
+        { type: 'secret_text', name: 'GATEWAY_TOKEN', text: created.value },
+        { type: 'secret_text', name: 'ADMIN_TOKEN', text: admin },
+      ], { migrations: { new_tag: 'v1', new_sqlite_classes: ['RelayState'] } }), 'metadata');
       await api('PUT', `/workers/scripts/${SCRIPT_NAME}`, form);
       await api('POST', `/workers/scripts/${SCRIPT_NAME}/subdomain`, { enabled: true });
       await credentials.set(ADMIN_TARGET, admin);
@@ -124,13 +159,26 @@ export function createRelay({ credentials, fetch: fetchImpl, cloudflare, selecte
   }
 
   return {
-    describe, refresh, setup, remove, address,
+    describe, refresh, syncKeys, setup, remove, address,
     async settings({ newDevices }) { view = await admin('PUT', '/settings', { newDevices }); },
     async device({ id, action }) {
       if (typeof id !== 'string' || !/^[0-9a-f]{32}$/.test(id) || !['allow', 'deny', 'revoke'].includes(action)) throw new CallError('Choose a device and Allow, Deny or Revoke.', 400);
       view = await admin('POST', `/devices/${id}/${action}`);
     },
-    /** Tells the relay what this app may do before a build carries the app's id. */
-    async syncApp(appId, config) { view = await admin('PUT', `/apps/${appId}`, config); },
+    /** Tells the relay what this app may do before a build carries the app's id. An older relay would send a chosen key's
+     * calls with the provider's default key, so such an app is refused until the relay is updated. */
+    async syncApp(appId, config) {
+      await refresh();
+      if (!view) throw new CallError(problem || 'The relay did not answer.', 503);
+      if (outdated() && config.key) throw new CallError(OUTDATED_KEY, 409);
+      if (!outdated() && keysProblem) throw new CallError(keysProblem, 503);
+      view = await admin('PUT', `/apps/${appId}`, config);
+    },
   };
+}
+
+/** Whether two lists of key ids per provider are the same, the order of each provider's ids included: the first is its default. */
+function sameKeys(a, b) {
+  const names = new Set([...Object.keys(a), ...Object.keys(b)]);
+  return [...names].every(name => JSON.stringify(a[name] ?? []) === JSON.stringify(b[name] ?? []));
 }

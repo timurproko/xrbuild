@@ -13,6 +13,8 @@ export class Refusal extends Error { constructor(message, status = 400) { super(
 
 const EMPTY = () => ({ version: 1, storage: { selected: '', values: {}, cloudflare: {} }, providers: [], usage: {} });
 const MAX_TOKENS = 32768;
+/** Operations that can add or drop a saved key, after which the relay's list of key ids is brought up to date. */
+const KEY_CHANGES = new Set(['key/save', 'key/remove', 'provider/remove', 'storage/select']);
 
 /** Reads the single-key state as each provider's `default` key, which is already that key's gateway alias and credential
  * name, so nothing in the account or Credential Manager changes. Earlier months' tokens were all that key's. */
@@ -67,7 +69,8 @@ export async function createAgents({ workspace, pluginId = 'agents', credentials
   const persist = { read: () => data.storage.cloudflare ?? {}, write: facts => { data.storage.cloudflare = facts; return save(); } };
   const thisPc = thisPcStore({ credentials, problem: credentials ? '' : credentialsProblem });
   const cloudflare = credentials ? cloudflareStore({ credentials, fetch: fetchImpl, persist, endpoints, listen, now, timeoutMs, onSignedIn: () => scheduleMove() }) : null;
-  const relay = createRelay({ credentials, fetch: fetchImpl, cloudflare, selectedIsCloudflare: () => data.storage.selected === 'cloudflare', data, save, now, link: relayLink });
+  const relay = createRelay({ credentials, fetch: fetchImpl, cloudflare, selectedIsCloudflare: () => data.storage.selected === 'cloudflare', data, save, now, link: relayLink,
+    keyIds: () => Object.fromEntries(data.providers.map(entry => [entry.id, savedKeys(entry).map(key => key.id)])) });
   const stores = [cloudflare ?? unavailableCloudflare(credentialsProblem), thisPc];
   // Reading the saved sign-in starts PowerShell; the plugin must not wait for it to load, so each operation waits instead.
   const booted = (cloudflare?.init() ?? Promise.resolve()).then(() => { if (data.storage.moveFromThisPc) scheduleMove(); });
@@ -247,6 +250,8 @@ export async function createAgents({ workspace, pluginId = 'agents', credentials
     state: async () => {
       await booted;
       await Promise.all([relay.refresh(), canReconcile() && exclusive(() => refreshCloudKeys())]);
+      // A key found deleted in the account must also leave the relay's list, or the gateway could answer its alias with another key.
+      await relay.syncKeys();
       return state();
     },
     'storage/select': async ({ id }) => {
@@ -372,6 +377,7 @@ export async function createAgents({ workspace, pluginId = 'agents', credentials
     const input = body && typeof body === 'object' && !Array.isArray(body) ? body : {};
     if (get) return operations.state();
     const out = await exclusive(() => operations[action](input));
+    if (KEY_CHANGES.has(action)) await relay.syncKeys();
     return { ...state(), ...(out?.result ? { result: out.result } : {}) };
   }
 

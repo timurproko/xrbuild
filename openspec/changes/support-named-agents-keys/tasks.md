@@ -11,8 +11,8 @@
 
 ## 3. Route the app's key through the relay
 
-- [ ] 3.1 Sync the app's key choice and the saved key ids to the relay, and send the alias or refuse a deleted key there.
-- [ ] 3.2 Report the relay's code version and update an older relay in place, keeping its secret bindings and devices.
+- [x] 3.1 Sync the app's key choice and the saved key ids to the relay, and send the alias or refuse a deleted key there.
+- [x] 3.2 Report the relay's code version and update an older relay in place, keeping its secret bindings and devices.
 
 ## 4. Show every key in Settings > Agents
 

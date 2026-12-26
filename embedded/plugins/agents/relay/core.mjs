@@ -2,8 +2,10 @@
 // Cloudflare account (worker.mjs) and, for tests and development, as a local server over the same code (local.mjs).
 //   - A device registers with the public half of its pass, signed by that pass. It is approved or waits for Allow.
 //   - Every call is signed over method, path, app, device, time, nonce and body. The relay refuses stale and replayed
-//     calls, then checks the device, the app, the provider and model, and the app's limits, and only then adds the key
-//     (the gateway token, held by the Worker alone) and forwards. Only answers and token counts go back.
+//     calls, then checks the device, the app, the provider, key and model, and the app's limits, and only then adds the
+//     gateway token (held by the Worker alone) and the chosen key's alias, and forwards. Only answers and token counts go back.
+//   - The panel sends the ids of the saved keys per provider, never a key. A key id outside that list is refused, because
+//     the gateway may answer an unknown alias with the provider's default key.
 // Prompts and answers pass through memory only; storage keeps names, states and counts.
 import { CallError } from '../src/http.mjs';
 import { providerAdapters } from '../src/providers/index.mjs';
@@ -14,6 +16,11 @@ export const DEFAULT_SETTINGS = { newDevices: 'automatic' };
 /** Abuse guards, not the person's limits: anyone holding a package can register a key, so unanswered requests are capped per app. */
 export const MAX_WAITING_PER_APP = 20;
 export const MAX_DEVICES_PER_APP = 500;
+/** The code version the admin state reports, so the panel can update a relay set up by an earlier version in place. A relay
+ * from before versions existed reports none. */
+export const RELAY_VERSION = 2;
+export const KEY_DELETED = 'The key chosen for this app was deleted. Choose another key in its AI settings, then build or publish it again.';
+const KEY_ID = /^[a-z0-9-]{1,40}$/;
 const BODY_MAX = 12 * 1024 * 1024;
 const MINUTE = 60_000;
 const CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
@@ -122,6 +129,13 @@ export function createRelay({ storage, env, fetch: fetchImpl = globalThis.fetch,
     }
     const adapter = providerAdapters.get(config.provider);
     if (!adapter) throw new Refusal('The app\'s provider is not available.', 409);
+    const saved = (await storage.get('keys'))?.[config.provider];
+    // Provider default is the provider's first saved key; with no list yet, the gateway's default configuration answers.
+    const alias = config.key || saved?.[0];
+    if (config.key && !saved?.includes(config.key)) {
+      if (body.op === 'available') return reply(200, { available: false, state: 'approved', reason: KEY_DELETED, images: false });
+      throw new Refusal(KEY_DELETED, 409);
+    }
     device.lastCallAt = now();
     await storage.put(`dev:${device.id}`, device);
     if (body.op === 'available') return reply(200, { available: true, state: 'approved', provider: config.provider, model: config.model, images: !!config.canImage });
@@ -134,7 +148,7 @@ export function createRelay({ storage, env, fetch: fetchImpl = globalThis.fetch,
     if (!chat && !config.canImage) throw new Refusal('The app\'s provider makes no images.', 409);
     const input = chat ? chatInput(body, config) : imageInput(body);
     await admit(device, config);
-    const route = { baseUrl: `${String(env.GATEWAY_BASE).replace(/\/+$/, '')}/${adapter.gatewayPath}`, headers: { 'cf-aig-authorization': `Bearer ${env.GATEWAY_TOKEN}` } };
+    const route = { baseUrl: `${String(env.GATEWAY_BASE).replace(/\/+$/, '')}/${adapter.gatewayPath}`, headers: { 'cf-aig-authorization': `Bearer ${env.GATEWAY_TOKEN}`, ...(alias ? { 'cf-aig-byok-alias': alias } : {}) } };
     const options = { fetch: fetchImpl, signal: request.signal };
     const finish = async usage => { await addUsage(device, app, usage); };
     try {
@@ -195,6 +209,10 @@ export function createRelay({ storage, env, fetch: fetchImpl = globalThis.fetch,
       await storage.put('settings', { ...(await readSettings()), newDevices: body.newDevices });
       return reply(200, await adminState());
     }
+    if (request.method === 'PUT' && path === '/keys') {
+      await storage.put('keys', savedKeys(parseJson(await readBody(request))));
+      return reply(200, await adminState());
+    }
     let match = /^\/apps\/([a-z0-9-]+)$/.exec(path);
     if (request.method === 'PUT' && match) {
       if (!APP_ID.test(match[1])) throw new Refusal('The app id is not valid.', 400);
@@ -220,14 +238,25 @@ export function createRelay({ storage, env, fetch: fetchImpl = globalThis.fetch,
     if (!adapter) throw new Refusal('Unknown provider.', 400);
     if (typeof body.model !== 'string' || body.model.length > 200 || typeof (body.imageModel ?? '') !== 'string') throw new Refusal('The model is not valid.', 400);
     if (!whole(body.maxTokens, 1, 32768) || !whole(body.callsPerMinute, 1, 600)) throw new Refusal('The limits are not valid.', 400);
-    return { enabled: body.enabled, provider: adapter.id, model: body.model, imageModel: body.imageModel ?? '', canImage: !!adapter.canImage, maxTokens: body.maxTokens, callsPerMinute: body.callsPerMinute };
+    const key = body.key ?? '';
+    if (key !== '' && !KEY_ID.test(key)) throw new Refusal('The key is not valid.', 400);
+    return { enabled: body.enabled, provider: adapter.id, key, model: body.model, imageModel: body.imageModel ?? '', canImage: !!adapter.canImage, maxTokens: body.maxTokens, callsPerMinute: body.callsPerMinute };
+  }
+  /** `{ providers: { <provider>: [key id, ...] } }`, the default key first. */
+  function savedKeys(body) {
+    const providers = body.providers;
+    if (!providers || typeof providers !== 'object' || Array.isArray(providers)) throw new Refusal('providers must list each provider\'s key ids.', 400);
+    const entries = Object.entries(providers);
+    if (entries.length > 20 || entries.some(([provider, ids]) => !providerAdapters.has(provider) || !Array.isArray(ids) || ids.length > 100 || ids.some(id => typeof id !== 'string' || !KEY_ID.test(id))))
+      throw new Refusal('The key ids are not valid.', 400);
+    return Object.fromEntries(entries);
   }
   async function adminState() {
     const month = monthOf(now()), usage = await storage.list({ prefix: `use:${month}:` });
     const devices = [...(await storage.list({ prefix: 'dev:' })).values()].map(device => ({ ...publicDevice(device, true), tokensMonth: usage.get(`use:${month}:${device.id}`) ?? 0 }));
     devices.sort((a, b) => b.createdAt - a.createdAt);
     const apps = Object.fromEntries([...(await storage.list({ prefix: 'app:' }))].map(([key, value]) => [key.slice(4), value]));
-    return { settings: await readSettings(), apps, devices };
+    return { version: RELAY_VERSION, settings: await readSettings(), keys: await storage.get('keys') ?? {}, apps, devices };
   }
 
   async function handle(request) {
