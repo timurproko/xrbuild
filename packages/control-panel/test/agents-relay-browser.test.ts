@@ -134,17 +134,34 @@ test('Settings > Agents lists devices a stand-in registers and lets the person A
   });
 });
 
-test('the New devices setting is edited on the page and the relay follows it', options, async t => {
+test('a New devices change survives a Settings redraw and the relay follows it', options, async t => {
   const { server, relay, authorized } = await fixture(t);
   await withBrowser(async ({ navigate, evaluate, send }) => {
     const wait = async (expression: string) => { for (let i = 0; i < 200; i++) { if (await evaluate(expression)) return; await sleep(30); } assert.fail(expression); };
     await send('Emulation.setDeviceMetricsOverride', { width: 1000, height: 1100, deviceScaleFactor: 1, mobile: false });
+    // CI saw Settings remount after the person chose a policy, but before the panel received the write.
+    await send('Page.addScriptToEvaluateOnNewDocument', { source: `(() => {
+      const real = window.fetch.bind(window);
+      window.fetch = async (input, init) => {
+        if (String(input).endsWith('/relay/settings') && init?.method === 'POST') {
+          await new Promise(resolve => { window.releaseRelaySettings = resolve; });
+        }
+        return real(input, init);
+      };
+    })()` });
     await navigate(`${server.url}settings/?module=bundled%3Aagents`, `!!document.querySelector('[data-agents-section]')`);
     await selectCloudflare(evaluate, wait);
     await wait(`!!document.querySelector('[data-agents-relay="ready"]')`);
     await evaluate(`document.querySelector('[data-agents-relay] .dropdown-btn').click()`);
     await wait(`[...document.querySelectorAll('[role=option]')].some(o => o.textContent.includes('Wait for my approval'))`);
     await evaluate(`[...document.querySelectorAll('[role=option]')].find(o => o.textContent.includes('Wait for my approval')).click()`);
+    await wait(`typeof window.releaseRelaySettings === 'function'`);
+    await evaluate(`(() => {
+      window.previousRelaySection = document.querySelector('[data-agents-relay]');
+      document.querySelector('#settings-nav [aria-current="true"]').click();
+    })()`);
+    await wait(`document.querySelector('[data-agents-relay="ready"]') && !window.previousRelaySection.isConnected`);
+    await evaluate(`window.releaseRelaySettings()`);
     await wait(`/Wait for my approval/.test(document.querySelector('[data-agents-relay] .dropdown-btn').textContent)`);
     assert.equal(((await (await authorized('GET', '/state')).json()) as { settings: { newDevices: string } }).settings.newDevices, 'wait');
     const station = (await standInDevice({ app: 'shop', name: 'Station', platform: 'station' }))(relay.address);

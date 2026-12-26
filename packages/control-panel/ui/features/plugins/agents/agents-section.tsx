@@ -8,6 +8,22 @@ import { KeyDialog } from './key-dialog.tsx';
 
 /** What the last answer was, so a redraw of the page (the Settings page remounts its content) starts from it, not from blank. */
 const lastState = new Map<string, AgentsState>();
+const writes = new Map<string, Promise<AgentsAnswer>>();
+
+function writeAgents(owner: string, action: string, body: unknown) {
+  // Settings can remount while a choice is saving. Only reads belong to the lifetime of the view.
+  const write = agentsRequest(owner, action, 'POST', body);
+  writes.set(owner, write);
+  const clear = () => { if (writes.get(owner) === write) writes.delete(owner); };
+  void write.then(clear, clear);
+  return write;
+}
+
+async function readAgents(owner: string, signal: AbortSignal) {
+  const write = writes.get(owner);
+  if (write) await Promise.allSettled([write]);
+  return agentsRequest(owner, 'state', 'GET', undefined, signal);
+}
 
 const testedAt = (iso?: string) => {
   const date = iso ? new Date(iso) : null;
@@ -222,13 +238,13 @@ export function AgentsSection({ owner, enabled }: { owner: string; enabled: bool
   }, [owner]);
   const run = useCallback(async (action: string, body: unknown, label: string) => {
     setBusy(label); setProblem('');
-    try { const answer = await agentsRequest(owner, action, 'POST', body, signal.current.signal); accept(answer); return answer; }
+    try { const answer = await writeAgents(owner, action, body); accept(answer); return answer; }
     catch (error) { if (alive.current && (error as Error).name !== 'AbortError') setProblem((error as Error).message); return undefined; }
     finally { if (alive.current) setBusy(current => current === label ? null : current); }
   }, [owner, accept]);
   const refresh = useCallback(async () => {
     setRefreshing(true); setProblem('');
-    try { accept(await agentsRequest(owner, 'state', 'GET', undefined, signal.current.signal)); }
+    try { accept(await readAgents(owner, signal.current.signal)); }
     catch (error) { if (alive.current && (error as Error).name !== 'AbortError') setProblem((error as Error).message); }
     finally { if (alive.current) setRefreshing(false); }
   }, [owner, accept]);
@@ -243,20 +259,20 @@ export function AgentsSection({ owner, enabled }: { owner: string; enabled: bool
   const relayReady = state?.relay?.state === 'ready';
   useEffect(() => {
     if (!relayReady) return;
-    const timer = setInterval(() => { agentsRequest(owner, 'state', 'GET', undefined, signal.current.signal).then(accept, () => {}); }, 5000);
+    const timer = setInterval(() => { readAgents(owner, signal.current.signal).then(accept, () => {}); }, 5000);
     return () => clearInterval(timer);
   }, [relayReady, owner, accept]);
   const moving = !!state?.storage.moving;
   useEffect(() => {
     if (!signingIn && !moving) return;
-    const timer = setInterval(() => { agentsRequest(owner, 'state', 'GET', undefined, signal.current.signal).then(accept, () => {}); }, 1500);
+    const timer = setInterval(() => { readAgents(owner, signal.current.signal).then(accept, () => {}); }, 1500);
     return () => clearInterval(timer);
   }, [signingIn, moving, owner, accept]);
 
   // A rejected key is the dialog's to show, so this one keeps its failure out of the page's error line.
   async function saveKey(id: string, key: string, name?: string): Promise<KeyResult> {
     setBusy(`key:${id}`);
-    try { const answer = await agentsRequest(owner, 'key/save', 'POST', { id, key, name }, signal.current.signal); accept(answer); return answer.result ?? { ok: false, problem: 'The Agents plugin gave no answer for this key.' }; }
+    try { const answer = await writeAgents(owner, 'key/save', { id, key, name }); accept(answer); return answer.result ?? { ok: false, problem: 'The Agents plugin gave no answer for this key.' }; }
     catch (error) { return { ok: false, problem: (error as Error).message }; }
     finally { if (alive.current) setBusy(null); }
   }
