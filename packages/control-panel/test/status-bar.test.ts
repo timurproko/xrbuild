@@ -14,6 +14,10 @@ test('maintenance shows only the first needed action: Restart, then Update, neve
 test('Restart stays available before Update starts, but waits for an active Update', () => {
   assert.equal(maintenanceBlockers().restart, '');
   assert.deepEqual(maintenanceBlockers(['update']), { restart: 'Update in progress', rebuild: 'Update in progress', update: '' });
+  assert.equal(maintenanceBlockers(['host-rebuild']).restart, 'Rebuild in progress');
+  assert.equal(maintenanceBlockers(['desktop-setup']).restart, 'Desktop setup in progress');
+  for (const kind of ['packager-setup', 'tool-setup', 'mesh-setup']) assert.equal(maintenanceBlockers([kind]).restart, 'Install in progress');
+  assert.equal(maintenanceBlockers(['publication']).restart, 'Publication in progress');
 });
 
 test('pending browser assets count as Restart even if server code is current', () => {

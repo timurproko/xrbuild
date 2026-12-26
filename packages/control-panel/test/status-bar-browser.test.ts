@@ -39,18 +39,22 @@ test('shared maintenance keeps Restart in More and shows only Update inline and 
     const state = `[...document.querySelectorAll('[data-status-item]')].map(b=>[b.dataset.statusItem,b.hidden?'hidden':b.getAttribute('aria-disabled')==='true'?'disabled':'enabled',b.dataset.tooltip])`;
     const shown = async () => (await evaluate(state)).map((item: string[]) => item[1]);
     // With no stale panel code, Update shows; a stale host source asks for nothing, the keeper rebuilds it.
-    assert.deepEqual(await evaluate(state), [['restart', 'hidden', 'Panel is up to date'], ['update', 'enabled', 'New commits on core'], ['build-failed', 'hidden', null]]);
+    assert.deepEqual(await evaluate(state), [['restart', 'disabled', 'Panel is up to date'], ['update', 'enabled', 'New commits on core'], ['build-failed', 'hidden', null]]);
     const colour=(id:string)=>evaluate(`getComputedStyle(document.querySelector('[data-status-item="${id}"]')).color`);
     // Only the shown, runnable item can be clicked.
     await evaluate(`window.ran=[];document.xrbStatusBar.configure({actions:{restart:()=>ran.push('restart'),update:()=>ran.push('update')}});for(const b of document.querySelectorAll('[data-status-item]'))b.click();`);
     assert.deepEqual(await evaluate('ran'),['update']);
-    // Not needed: not shown at all; with nothing needed the left side is empty and the console items keep their place.
+    // No inline maintenance is needed. Restart stays disabled in More, and console items keep their place.
     await evaluate(`ran.length=0;for(const id of ['restart','update'])document.xrbStatusBar.set(id,{needed:false})`);
-    assert.deepEqual(await shown(), ['hidden', 'hidden', 'hidden']);
+    assert.deepEqual(await shown(), ['disabled', 'hidden', 'hidden']);
     // More stays first on the left even with nothing needed: its menu offers Rebuild all, greyed while Rebuild is blocked.
     assert.equal(await evaluate(`(()=>{const more=document.querySelector('.ds-status-bar > :first-child');return more.dataset.statusMenu+':'+more.hidden+':'+more.getAttribute('aria-label')})()`), 'more:false:More actions');
     await evaluate(`window.ran=[];document.xrbStatusBar.configure({actions:{rebuildAll:()=>ran.push('rebuild-all')}});document.querySelector('[data-status-menu="more"]').click()`);
-    assert.deepEqual(await evaluate(`[document.querySelector('.ds-status-more-menu').hidden,[...document.querySelectorAll('.ds-status-more-menu [role=menuitem]:not([hidden])')].map(i=>i.textContent)]`), [false, ['Rebuild all']]);
+    assert.deepEqual(await evaluate(`[document.querySelector('.ds-status-more-menu').hidden,[...document.querySelectorAll('.ds-status-more-menu [role=menuitem]:not([hidden])')].map(i=>i.textContent)]`), [false, ['Rebuild all', 'Restart']]);
+    await evaluate(`(() => { const restart = document.querySelector('[data-status-item="restart"]'); restart.click(); restart.focus(); })()`);
+    await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
+    await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 });
+    assert.deepEqual(await evaluate(`[ran, document.querySelector('.ds-status-more-menu').hidden]`), [[], false], 'disabled Restart does not run or close More by pointer or key');
     await evaluate(`document.querySelector('[data-status-more="rebuildAll"]').click()`);
     assert.deepEqual(await evaluate(`[ran, document.querySelector('.ds-status-more-menu').hidden]`), [['rebuild-all'], true], 'Rebuild all runs and the menu closes');
     await evaluate(`ran.length=0;document.xrbConsole.jobs.set(9990,{id:9990,kind:'update',state:'running',title:'Update'});document.xrbConsole.jobsChanged();document.xrbStatusBar.syncBlocked();document.querySelector('[data-status-menu="more"]').click();document.querySelector('[data-status-more="rebuildAll"]').click()`);
@@ -70,12 +74,17 @@ test('shared maintenance keeps Restart in More and shows only Update inline and 
     assert.deepEqual(await evaluate('ran.splice(0)'), ['restart'], 'Restart does not invoke Update');
     await evaluate(`document.querySelector('[data-status-menu="more"]').click()`);
     assert.deepEqual(await evaluate(`[...document.querySelectorAll('.ds-status-more-menu [role=menuitem]:not([hidden])')].map(i=>i.textContent)`), ['Rebuild all', 'Restart'], 'manual Restart is last in More');
-    await evaluate(`document.body.click()`);
+    for (const [kind, reason] of [['publication', 'Publication in progress'], ['packager-setup', 'Install in progress']]) {
+      await evaluate(`document.xrbConsole.jobs.set(9992,{id:9992,kind:${JSON.stringify(kind)},state:'running',title:'Fixture job'});document.xrbConsole.jobsChanged()`);
+      await until(`document.querySelector('[data-status-item="restart"]').dataset.tooltip === ${JSON.stringify(reason)}`);
+      assert.deepEqual((await evaluate(state))[0], ['restart', 'disabled', reason]);
+    }
+    await evaluate(`document.xrbConsole.jobs.delete(9992);document.xrbConsole.jobsChanged();document.xrbStatusBar.syncBlocked();document.body.click()`);
     // A failed Update does not change the order or add another chip. Clearing each need exposes the next one.
     await evaluate(`document.xrbConsole.jobs.set(9998,{id:9998,kind:'update',state:'failed',title:'Update'});document.xrbConsole.jobsChanged()`);
     assert.deepEqual(await shown(), ['enabled', 'hidden', 'hidden'], 'a failed Update leaves Restart first');
     await evaluate(`document.xrbStatusBar.set('restart',{needed:false})`);
-    assert.deepEqual(await shown(), ['hidden', 'enabled', 'hidden'], 'with Restart satisfied, Update can be retried');
+    assert.deepEqual(await shown(), ['disabled', 'enabled', 'hidden'], 'with Restart satisfied, Update can be retried');
     // A new Restart need is visible but disabled while a retry is active.
     await evaluate(`document.xrbConsole.jobs.set(9999,{id:9999,kind:'update',state:'queued',title:'Update'});document.xrbConsole.jobsChanged();document.xrbStatusBar.set('restart',{needed:true,reason:'Panel code changed'})`);
     await until(`document.querySelector('[data-status-item="restart"]').dataset.tooltip==='Update in progress'`);

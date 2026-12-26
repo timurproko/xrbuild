@@ -120,7 +120,8 @@ test('an open page whose server goes into preparation shows the progress by itse
     await panel.prepare();
     await until(evaluate, `${labelShown} && ${label}.dataset.tooltip==='Copying workspace.'`);
     assert.equal(await evaluate(noRestartDialog), true, 'no dialog opens');
-    assert.equal(await evaluate(`document.querySelector('[data-status-item="restart"]').hidden`), true, 'manual Restart is unavailable while Reloading shows');
+    assert.deepEqual(await evaluate(`(() => { const item = document.querySelector('[data-status-item="restart"]'); return [item.hidden, item.getAttribute('aria-disabled'), item.dataset.tooltip]; })()`),
+      [false, 'true', 'Panel is restarting'], 'manual Restart remains listed but unavailable while Reloading shows');
     await panel.finish();
     await until(evaluate, `${label}.hidden && !document.xrbPanelRestarting`);
   });

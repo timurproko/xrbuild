@@ -428,7 +428,7 @@ test('More\'s checkboxes show or hide each console tab in the status bar, kept a
     await contribute();
     assert.equal(await evaluate(bar), 'jobs,log,debug,recordings', 'every tab starts shown, a contributed one too');
     await openMore();
-    assert.deepEqual(await evaluate(menu), ['Panels', 'Jobs:true', 'Logs:true', 'Debug:true', 'Recordings:true', '---', 'Rebuild all']);
+    assert.deepEqual(await evaluate(menu), ['Panels', 'Jobs:true', 'Logs:true', 'Debug:true', 'Recordings:true', '---', 'Rebuild all', 'Restart']);
     await evaluate(`document.xrbStatusBar.set('restart',{needed:true})`);
     assert.deepEqual(await evaluate(menu), ['Panels', 'Jobs:true', 'Logs:true', 'Debug:true', 'Recordings:true', '---', 'Rebuild all', 'Restart']);
     const focusByKey = (key: string) => evaluate(`(() => { document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: ${JSON.stringify(key)}, bubbles: true })); return document.activeElement.textContent.trim(); })()`);
@@ -454,7 +454,7 @@ test('More\'s checkboxes show or hide each console tab in the status bar, kept a
       await contribute();
       assert.equal(await evaluate(bar), 'log,recordings', `${page}: the choice is kept`);
       await openMore();
-      assert.deepEqual(await evaluate(menu), ['Panels', 'Jobs:false', 'Logs:true', 'Debug:false', 'Recordings:true', '---', 'Rebuild all'], `${page}: More shows the kept choice`);
+      assert.deepEqual(await evaluate(menu), ['Panels', 'Jobs:false', 'Logs:true', 'Debug:false', 'Recordings:true', '---', 'Rebuild all', 'Restart'], `${page}: More shows the kept choice`);
       await evaluate(`document.body.click()`);
     }
     // A tab ticked again returns to its place in the dragged order, and More lists the tabs in that order.
@@ -466,7 +466,7 @@ test('More\'s checkboxes show or hide each console tab in the status bar, kept a
     assert.equal(await evaluate(bar), 'log,debug,jobs');
     await evaluate(`document.body.click()`);
     await openMore();
-    assert.deepEqual(await evaluate(menu), ['Panels', 'Logs:true', 'Debug:true', 'Jobs:true', '---', 'Rebuild all']);
+    assert.deepEqual(await evaluate(menu), ['Panels', 'Logs:true', 'Debug:true', 'Jobs:true', '---', 'Rebuild all', 'Restart']);
     await tick('debug');
     assert.equal(await evaluate(bar), 'log,jobs');
     await tick('debug');

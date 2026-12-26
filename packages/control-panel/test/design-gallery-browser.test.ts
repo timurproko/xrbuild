@@ -217,19 +217,19 @@ test('Design keeps its status bar and Restart when navigation discovery answers 
       window.fetch=function(input,init){return String(input)==='/api/navigation'?held.then(()=>original.call(this,input,init)):original.call(this,input,init);};
     }`});
     const restart=`document.querySelector('[data-status-item="restart"]')`;
-    await navigate(`${f.url}design`,`${frameReady}&&${restart}&&!${restart}.hidden`);
+    await navigate(`${f.url}design`,`${frameReady}&&${restart}?.getAttribute('aria-disabled')==='false'`);
     const after=await evaluate(`new Promise(resolve=>{
       const bar=document.querySelector('.ds-status-bar'),menu=document.querySelector('#panel-menu'),item=menu.querySelector('[data-navigation]');
       const observer=new MutationObserver(()=>{
         if(item.isConnected)return;
         observer.disconnect();
         const now=${restart};
-        resolve({sameBar:document.querySelector('.ds-status-bar')===bar,restartHidden:!now||now.hidden});
+        resolve({sameBar:document.querySelector('.ds-status-bar')===bar,restartAvailable:now?.getAttribute('aria-disabled')==='false'});
       });
       observer.observe(menu,{childList:true,subtree:true});
       window.__releaseNavigation();
     })`);
-    assert.deepEqual(after,{sameBar:true,restartHidden:false});
+    assert.deepEqual(after,{sameBar:true,restartAvailable:true});
   });
 });
 
@@ -527,7 +527,7 @@ test('Design offers the shell menu and status bar, keeps maintenance explicit an
       items.find(item => item.textContent === 'Restart')?.click();
       return result;
     })()`);
-    assert.deepEqual(maintenance, { inline: [], more: ['Restart', 'Rebuild all'] });
+    assert.deepEqual(maintenance, { inline: [], more: ['Rebuild all', 'Restart'] });
     await until(evaluate,`document.querySelector('[data-toast-id="panel-restart-failed"]')?.textContent.includes('Synthetic maintenance refusal')&&!document.querySelector('dialog[open]')`);
     assert.equal(await evaluate(`[...document.querySelectorAll('[data-toast-id="panel-restart-failed"] button')].map(b=>b.textContent).join()`),'Restart,Close');
     const nextMaintenance = await evaluate(`(() => {
