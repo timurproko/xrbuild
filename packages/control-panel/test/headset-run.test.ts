@@ -65,7 +65,7 @@ function frame({ f }: HeadsetFixture, address: URL, stage: string, origin = addr
     body: JSON.stringify({ token: address.searchParams.get('app-immersive-run'), stage }) });
 }
 
-test('Headset Run waits for the selected app’s first immersive draw, then Stop closes it', { timeout: 20_000 }, async t => {
+test('Headset Run waits for the selected appâ€™s first immersive draw, then Stop closes it', { timeout: 20_000 }, async t => {
   const fixture = await headsetFixture(t), { f, adb } = fixture;
   const opened = nextLaunch(adb), request = startHeadset(fixture);
   const address = await opened;
@@ -118,7 +118,7 @@ test('a session that never draws times out with a renderer diagnosis', async () 
   assert.equal(startup.receive(address.origin, { token, stage: 'frame' }), false);
 });
 
-// The approved Dev server journey uses Vite’s real update transport, with adb and headset drawing outside Chrome.
+// The approved Dev server journey uses Viteâ€™s real update transport, with adb and headset drawing outside Chrome.
 test('Dev server keeps the headset generation on a CSS edit and relaunches on a full HTML reload over Wi-Fi',
   { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 50_000 }, async t => {
     const fixture = await headsetFixture(t), { f, panel, adb } = fixture;

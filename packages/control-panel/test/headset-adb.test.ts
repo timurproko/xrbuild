@@ -89,7 +89,7 @@ test('the admitted loopback app goes to the explicit immersive activity and Andr
   await headset.closePage(SERIAL, QUEST_RUNTIME);
   adb.rejectLaunch = true;
   await assert.rejects(headset.launch(SERIAL, page, QUEST_RUNTIME), error => error instanceof Error && /Android did not start/.test(error.message) && !error.message.includes('private'));
-  await assert.rejects(headset.launch(SERIAL, new URL('http://192.168.1.42:5181/'), QUEST_RUNTIME), /only the panel’s local/);
+  await assert.rejects(headset.launch(SERIAL, new URL('http://192.168.1.42:5181/'), QUEST_RUNTIME), /only the panelâ€™s local/);
   assert.equal(adb.calls.length, 3);
   assert.equal(adb.activity, null);
 });
