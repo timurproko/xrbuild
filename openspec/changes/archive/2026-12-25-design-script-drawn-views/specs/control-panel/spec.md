@@ -17,5 +17,5 @@ The panel SHALL draw its toasts, context menus, preset menu, page Loading card, 
 - **THEN** the `Dependencies` component draws the steps and one build-tools group with a single Install or Repair button
 
 #### Scenario: Library page for each component
-- **WHEN** the person opens the Toast, Context menu, Preset menu, Loading, Dependencies or Controller map page, or the Error tile of the Dialog page
+- **WHEN** the person opens the Toast, Context menu, Preset menu, Loading, Dependencies or Controller map page, or the Error dialog page
 - **THEN** the page draws the component the panel uses, not a copy of its markup

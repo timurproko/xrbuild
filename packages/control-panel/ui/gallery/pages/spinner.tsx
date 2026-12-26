@@ -1,4 +1,5 @@
 import { Spinner } from '/design-system/components/index.ts';
+import { LoadingStatus, ReloadingItems } from '/design-system/composites/index.ts';
 import { definePage } from '../library.ts';
 
 export default definePage({
@@ -7,6 +8,8 @@ export default definePage({
   variants: [
     { label: 'Accent', node: <Spinner accent label="Loading" /> },
     { label: 'Small', node: <Spinner size="sm" /> },
+    { label: 'Loading card', node: <div className="ds-loading-card" role="status" aria-label="Loading" style={{ position: 'static', transform: 'none', width: '100%' }}><LoadingStatus /></div> },
+    { label: 'Reloading', node: <footer className="ds-status-bar" style={{ position: 'static', width: '100%' }}><ReloadingItems label="Reloading" /></footer> },
   ],
   usage: {
     import: "import { Spinner } from '/design-system/components/index.ts';\nimport { LoadingStatus, ReloadingItems } from '/design-system/composites/index.ts';",

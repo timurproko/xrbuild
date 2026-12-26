@@ -1,8 +1,19 @@
+import { useState } from 'react';
 import { ContextMenu, Menu, MenuItem, MenuLink } from '/design-system/composites/index.ts';
 import { definePage } from '../library.ts';
 
 const still = { position: 'static' } as const;
 const sample = (label: string, children: React.ReactNode, className?: string) => <Menu label={label} className={className} style={still}>{children}</Menu>;
+
+// Right-click opens the menu where the pointer is; a choice or Escape closes it.
+function Pointer() {
+  const [at, setAt] = useState<{ x: number; y: number } | null>(null);
+  const close = () => setAt(null);
+  return <>
+    <div className="ds-card" style={{ padding: 24 }} onContextMenu={event => { event.preventDefault(); setAt({ x: event.clientX, y: event.clientY }); }}>Right-click here</div>
+    <ContextMenu label="Example actions" at={at} onClose={close}><MenuItem onClick={close}>Rename</MenuItem><MenuItem onClick={close}>Duplicate</MenuItem><MenuItem tone="danger" onClick={close}>Delete</MenuItem></ContextMenu>
+  </>;
+}
 
 export default definePage({
   description: 'A list of actions that opens from a button or a right-click.',
@@ -13,6 +24,7 @@ export default definePage({
     { label: 'Link', node: sample('Link', <><MenuLink href="#docs">Open docs</MenuLink><MenuItem>Copy address</MenuItem></>) },
     { label: 'Danger', node: sample('Danger', <><MenuItem>Rename</MenuItem><MenuItem tone="danger">Delete</MenuItem></>) },
     { label: 'Disabled', node: sample('Disabled', <><MenuItem>Rename</MenuItem><MenuItem disabled>Unavailable</MenuItem></>) },
+    { label: 'At the pointer', node: <Pointer /> },
     { label: 'Separator', node: sample('Separator', <><MenuItem>First action</MenuItem><hr role="separator" /><MenuItem>Second action</MenuItem></>) },
   ],
   usage: {

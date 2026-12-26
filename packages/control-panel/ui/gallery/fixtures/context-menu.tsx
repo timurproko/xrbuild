@@ -8,6 +8,7 @@ import { createVersionMenu } from '/features/shell/version-menu.js';
 import { mountPresetMenu } from '/features/shell/preset-menu.js';
 import { installFullscreenScreenMenu } from '/features/hands/fullscreen-screens.js';
 import { drawInto } from '/shared/draw.tsx';
+import { samplePresets } from './sample-presets.ts';
 
 const stage = document.querySelector<HTMLElement>('#menu-case')!;
 const until = async (ready: () => boolean) => { for (let i = 0; i < 100 && !ready(); i++) await new Promise(r => setTimeout(r, 20)); };
@@ -37,8 +38,8 @@ async function preset({ locked = false, confirm = false } = {}) {
   window.addEventListener('resize', event => event.stopImmediatePropagation());
   const slot = document.createElement('span');
   stage.append(slot);
-  const view = { presets: [{ id: 'default', name: 'Default' }, { id: 'studio', name: 'Studio' }, { id: 'lab', name: 'Lab' }], selected: 'studio' };
-  mountPresetMenu(slot, { protectedId: 'default', label: 'Run presets', readOnlyIds: new Set(locked ? view.presets.map(p => p.id) : []), confirmDelete: confirm, load: async () => view, mutate: async () => view, reset: async () => {} });
+  const sample = samplePresets('studio');
+  mountPresetMenu(slot, { protectedId: 'default', label: 'Run presets', readOnlyIds: new Set(locked ? sample.view().presets.map(p => p.id) : []), confirmDelete: confirm, ...sample });
   slot.querySelector<HTMLButtonElement>('[data-presets-button]')!.click();
   await until(() => !!slot.querySelector('.ds-preset-menu [data-preset-id="studio"]'));
   rightClick(slot.querySelector('.ds-preset-menu [data-preset-id="studio"]')!);
@@ -54,9 +55,11 @@ async function presetList(kind: 'open' | 'custom' | 'loading' | 'error') {
   window.addEventListener('resize', event => event.stopImmediatePropagation());
   const slot = document.createElement('span');
   stage.append(slot);
-  const view = { presets: [{ id: 'default', name: 'Default' }, { id: 'studio', name: 'Studio' }, { id: 'lab', name: 'Lab' }], selected: kind === 'custom' ? 'custom' : 'studio' };
-  const load = kind === 'loading' ? () => new Promise<never>(() => {}) : kind === 'error' ? async () => { throw new Error('The sample read failed.'); } : async () => view;
-  mountPresetMenu(slot, { protectedId: 'default', label: 'Run presets', load, mutate: async () => view, reset: async () => {} });
+  const sample = samplePresets(kind === 'custom' ? 'custom' : 'studio');
+  // A failed read is answered once, so Retry reads the sample.
+  let failed = kind === 'error';
+  const load = kind === 'loading' ? () => new Promise<never>(() => {}) : async () => { if (failed) { failed = false; throw new Error('The sample read failed.'); } return sample.view(); };
+  mountPresetMenu(slot, { protectedId: 'default', label: 'Run presets', ...sample, load });
   slot.querySelector<HTMLButtonElement>('[data-presets-button]')!.click();
   await until(() => !!slot.querySelector('.ds-preset-menu:not([hidden]) [data-preset-id], .ds-preset-menu:not([hidden]) [role="status"]'));
 }

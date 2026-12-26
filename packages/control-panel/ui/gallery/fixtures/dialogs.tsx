@@ -12,7 +12,8 @@ import { confirmPanelAction } from '/features/console/panel-extension-confirm.js
 import { rebuildProgressDialog, type RebuildJob } from '/features/console/rebuild-dialog.js';
 import { showSessionClosed } from '/features/console/session-closed.js';
 import { KeyDialog } from '/features/plugins/agents/key-dialog.tsx';
-import { mountPresetMenu, type PresetView } from '/features/shell/preset-menu.js';
+import { mountPresetMenu } from '/features/shell/preset-menu.js';
+import { samplePresets } from './sample-presets.ts';
 import { preparationCard } from '/design-system/enhancers/preparation-progress.js';
 import { showErrorDialog } from '/design-system/enhancers/error-dialog.js';
 
@@ -38,8 +39,7 @@ const JOBS: Record<string, RebuildJob> = {
 async function presetSave(selected = 'custom') {
   const slot = document.createElement('span');
   document.body.append(slot);
-  const view: PresetView = { presets: [{ id: 'default', name: 'Default' }, { id: 'studio', name: 'Studio' }], selected };
-  mountPresetMenu(slot, { protectedId: 'default', label: 'Run presets', load: async () => view, mutate: async () => view, reset: async () => {} });
+  mountPresetMenu(slot, { protectedId: 'default', label: 'Run presets', ...samplePresets(selected) });
   await until(() => !!slot.querySelector('[data-presets-button]'));
   slot.querySelector<HTMLElement>('[data-presets-button]')!.click();
   await until(() => !!document.querySelector('[data-preset-store]'));

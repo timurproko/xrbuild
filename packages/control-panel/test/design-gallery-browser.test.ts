@@ -553,40 +553,53 @@ test('Modals pages open each of the panel\'s dialogs with the code the app runs,
   assert.deepEqual(f.apiRequests.filter(request=>!SHELL_READS.includes(request)),[],'the fixture sends nothing');
 });
 
-// Source: the review of the script-to-React change: each library tile of these pages is the app's own menu or dialog in a
-// state it can really be in, so its buttons answer and its rows are the ones the app draws.
-test('the Error dialog, Preset save, Preset menu and Context menu tiles open the app\'s own views in each state',{skip:!process.env.XRB_TEST_BROWSER,timeout:BROWSER_STARTUP_MS + 90000},async t=>{
+test('the Error dialog, Preset save, Preset menu and Context menu tiles are the app\'s own views in each state, and their controls answer',{skip:!process.env.XRB_TEST_BROWSER,timeout:BROWSER_STARTUP_MS + 90000},async t=>{
   const f=await fixture(t,true);
   await withBrowser(async({navigate,evaluate})=>{
     const read=(expression:string)=>evaluate(expression) as Promise<any>;
-    await openFixture('dialogs','state=error-restart',navigate,f.url);
-    assert.deepEqual(await read(`(()=>{const d=document.querySelector('[data-ds-error-dialog]');return [d.open,d.querySelector('[data-error-retry]').hidden,d.querySelector('[data-error-restart]').hidden];})()`),[true,true,false],'Restart offered, Retry not');
-    await openFixture('dialogs','state=error-plain',navigate,f.url);
-    assert.deepEqual(await read(`(()=>{const d=document.querySelector('[data-ds-error-dialog]');return [d.open,d.querySelector('[data-error-block]').hidden,d.querySelector('[data-error-retry]').hidden,d.querySelector('[data-error-restart]').hidden];})()`),[true,true,true,true],'a message-only notice has no details and no recovery button');
-    await openFixture('dialogs','state=preset-save',navigate,f.url);
-    await until(evaluate,`!!document.querySelector('dialog[open] [data-preset-save-target]')`);
-    assert.equal(await read(`document.querySelector('[data-preset-save-target]').value`),'','custom values start on New preset');
-    await openFixture('dialogs','state=preset-save-overwrite',navigate,f.url);
-    await until(evaluate,`!!document.querySelector('dialog[open] [data-preset-save-target]')`);
-    assert.equal(await read(`document.querySelector('[data-preset-save-target]').value`),'studio','the chosen preset starts as the one to overwrite');
-    const rows=`[...document.querySelectorAll('.ds-preset-menu:not([hidden]) [data-preset-id]')].map(e=>e.dataset.presetId)`;
-    await openFixture('context-menu','state=presets-open',navigate,f.url);
-    assert.deepEqual(await read(rows),['default','studio','lab']);
-    assert.equal(await read(`!!document.querySelector('[data-preset-custom]')`),false);
-    await openFixture('context-menu','state=presets-custom',navigate,f.url);
-    assert.equal(await read(`!!document.querySelector('.ds-preset-menu:not([hidden]) [data-preset-custom]')`),true,'values that match no preset head the list with Custom');
-    await openFixture('context-menu','state=presets-loading',navigate,f.url);
-    assert.equal(await read(`document.querySelector('.ds-preset-menu:not([hidden]) [role="status"]').textContent`),'Loading presets…');
-    await openFixture('context-menu','state=presets-error',navigate,f.url);
-    assert.equal(await read(`!!document.querySelector('.ds-preset-menu:not([hidden]) [data-preset-retry]')`),true,'a failed read offers Retry');
-    await openFixture('context-menu','state=preset-locked',navigate,f.url);
-    assert.deepEqual(await read(`['rename','duplicate','delete'].map(a=>document.querySelector('.ds-preset-context [data-preset-action="'+a+'"]').hidden)`),[true,false,true],'a read-only preset can only be duplicated');
-    await openFixture('context-menu','state=preset-delete',navigate,f.url);
-    assert.equal(await read(`document.querySelector('.ds-preset-context [data-preset-action="delete"]').textContent`),'Confirm delete');
-    await openFixture('context-menu','state=display-unsupported',navigate,f.url);
-    assert.match(await read(`document.querySelector('.ds-fullscreen-screens:not([hidden])').textContent`),/This browser cannot choose a display/);
+    const tile=(state:string)=>`[...document.querySelectorAll('iframe')].find(frame=>new URL(frame.src).searchParams.get('state')==='${state}').contentDocument`;
+    const inTile=async(page:string,state:string,ready:string)=>{
+      await navigate(`${f.url}design?page=${page}`,frameReady);
+      await until(evaluate,`(()=>{const d=${tile(state)};return d?.documentElement?.dataset.fixtureReady==='true'&&!!(${ready.replace(/\bdoc\b/g,'d')})})()`);
+    };
+    const inside=(state:string,expression:string)=>read(`(d=>${expression})(${tile(state)})`);
+    await inTile('error-dialog','error-restart',`d.querySelector('[data-ds-error-dialog][open]')`);
+    assert.deepEqual(await inside('error-restart',`[d.querySelector('[data-error-retry]').hidden,d.querySelector('[data-error-restart]').hidden]`),[true,false],'Restart is offered, Retry is not');
+    await inTile('error-dialog','error-plain',`d.querySelector('[data-ds-error-dialog][open]')`);
+    assert.deepEqual(await inside('error-plain',`[d.querySelector('[data-error-block]').hidden,d.querySelector('[data-error-retry]').hidden,d.querySelector('[data-error-restart]').hidden]`),[true,true,true],'a message-only notice has no details and no recovery button');
+    await read(`${tile('error-plain')}.querySelector('[data-error-close]').click()`);
+    assert.equal(await inside('error-plain',`!!d.querySelector('[data-ds-error-dialog][open]')`),false,'Close ends the notice');
+
+    await inTile('preset-save','preset-save',`d.querySelector('dialog[open] [data-preset-save-target]')`);
+    assert.deepEqual(await inside('preset-save',`[d.querySelector('[data-preset-save-target]').value,d.querySelector('[data-preset-save-name-field]').hidden,d.querySelector('[data-preset-save-ok]').disabled]`),['',false,true],'New preset asks for a name and cannot save without one');
+    await inTile('preset-save','preset-save-overwrite',`d.querySelector('dialog[open] [data-preset-save-target]')`);
+    assert.deepEqual(await inside('preset-save-overwrite',`[d.querySelector('[data-preset-save-target]').value,d.querySelector('[data-preset-save-name-field]').hidden,d.querySelector('[data-preset-save-ok]').disabled]`),['studio',true,false],'Overwrite names the preset and asks for no name');
+
+    const rows=`[...d.querySelectorAll('.ds-preset-menu:not([hidden]) [data-preset-id]')].map(e=>e.dataset.presetId)`;
+    await inTile('preset-menu','presets-open',`d.querySelector('.ds-preset-menu:not([hidden]) [data-preset-id]')`);
+    assert.deepEqual(await inside('presets-open',rows),['default','studio','lab']);
+    await read(`${tile('presets-open')}.querySelector('.ds-preset-menu [data-preset-id="lab"]').click()`);
+    await until(evaluate,`${tile('presets-open')}.querySelector('.ds-preset-menu').hidden`);
+    await read(`${tile('presets-open')}.querySelector('[data-presets-button]').click()`);
+    await until(evaluate,`${tile('presets-open')}.querySelector('.ds-preset-menu [data-preset-id="lab"]')?.getAttribute('aria-checked')==='true'`);
+    await inTile('preset-menu','presets-custom',`d.querySelector('.ds-preset-menu:not([hidden]) [data-preset-custom]')`);
+    await inTile('preset-menu','presets-loading',`d.querySelector('.ds-preset-menu:not([hidden]) [role="status"]')`);
+    assert.equal(await inside('presets-loading',`d.querySelector('.ds-preset-menu:not([hidden]) [role="status"]').textContent`),'Loading presets…');
+    await inTile('preset-menu','presets-error',`d.querySelector('.ds-preset-menu:not([hidden]) [data-preset-retry]')`);
+    await read(`${tile('presets-error')}.querySelector('[data-preset-retry]').click()`);
+    await until(evaluate,`${tile('presets-error')}.querySelectorAll('.ds-preset-menu:not([hidden]) [data-preset-id]').length===3`);
+
+    await inTile('context-menu','preset-locked',`d.querySelector('.ds-preset-context:not([hidden])')`);
+    assert.deepEqual(await inside('preset-locked',`['rename','duplicate','delete'].map(a=>d.querySelector('.ds-preset-context [data-preset-action="'+a+'"]').hidden)`),[true,false,true],'a read-only preset can only be duplicated');
+    await inTile('context-menu','preset-delete',`d.querySelector('.ds-preset-context [data-confirmed]')`);
+    await read(`${tile('preset-delete')}.querySelector('.ds-preset-context [data-preset-action="delete"]').click()`);
+    await until(evaluate,`${tile('preset-delete')}.querySelector('.ds-preset-context').hidden&&${tile('preset-delete')}.querySelector('.ds-preset-menu').hidden`);
+    await read(`${tile('preset-delete')}.querySelector('[data-presets-button]').click()`);
+    await until(evaluate,`(d=>d.querySelectorAll('.ds-preset-menu:not([hidden]) [data-preset-id]').length===2&&!d.querySelector('[data-preset-id="studio"]'))(${tile('preset-delete')})`);
+    await inTile('context-menu','display-unsupported',`d.querySelector('.ds-fullscreen-screens:not([hidden])')`);
+    assert.match(await inside('display-unsupported',`d.querySelector('.ds-fullscreen-screens:not([hidden])').textContent`),/This browser cannot choose a display/);
   });
-  assert.deepEqual(f.apiRequests.filter(request=>!SHELL_READS.includes(request)),[],'the fixtures send nothing');
+  assert.deepEqual(f.apiRequests.filter(request=>!SHELL_READS.includes(request)),[],'the tiles send nothing');
 });
 
 test('Prerequisites fixture registers five actual shared-view states with isolated local preview data', {skip:!process.env.XRB_TEST_BROWSER,timeout:BROWSER_STARTUP_MS + 60000},async t=>{
