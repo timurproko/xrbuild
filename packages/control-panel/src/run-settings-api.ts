@@ -66,8 +66,10 @@ export class RunSettings {
   /** Whether this app runs now: its saved overlay switch then stays as it is. */
   private readonly running: (projectId: string) => boolean;
   private readonly aiAvailability: () => Promise<AiAvailability> | null;
-  constructor(options: { core: string; workspace: string; projects: string; hub: Pick<EventHub, 'send'>; machine: RunCapabilitySources; running: (projectId: string) => boolean; aiAvailability: () => Promise<AiAvailability> | null }) {
-    ({ core: this.core, workspace: this.workspace, projects: this.projects, hub: this.hub, machine: this.machine, running: this.running, aiAvailability: this.aiAvailability } = options);
+  /** Whether the panel's plugin services are away (a reload, or a rebuild they wait for): the Agents plugin then cannot be asked. */
+  private readonly servicesAbsent: () => boolean;
+  constructor(options: { core: string; workspace: string; projects: string; hub: Pick<EventHub, 'send'>; machine: RunCapabilitySources; running: (projectId: string) => boolean; aiAvailability: () => Promise<AiAvailability> | null; servicesAbsent: () => boolean }) {
+    ({ core: this.core, workspace: this.workspace, projects: this.projects, hub: this.hub, machine: this.machine, running: this.running, aiAvailability: this.aiAvailability, servicesAbsent: this.servicesAbsent } = options);
   }
   private async app(id: string) {
     const catalog = await discoverProjectCatalog(this.core, this.workspace, this.projects), selected = catalog.projects.find(entry => entry.key === id || entry.project.id === id);
@@ -166,11 +168,14 @@ export class RunSettings {
   }
   /** The app's AI settings by project id; the app route reads them on every call, so a save applies to the run at once. */
   async appAiSettings(id: string): Promise<AppAiSettings> { return (await readAppAiSettings(this.workspace, (await this.app(id)).scope)).settings; }
-  /** The settings and what the Agents plugin offers to fill their choices; unavailable carries the reason. */
+  /**
+   * The settings and what the Agents plugin offers to fill their choices; unavailable carries the reason. `servicesAbsent`
+   * marks an answer without the plugin that says nothing about it: the page keeps what it knew of the providers.
+   */
   async aiView(p: Project, saved?: { settings: AppAiSettings; revision: string }) {
     const view = saved ?? await readAppAiSettings(this.workspace, (await this.app(p.key ?? p.id)).scope);
     const offered = await this.aiAvailability();
-    if (!offered) return { ...view, providers: [], available: false, reason: 'The Agents plugin is off or unavailable.' };
+    if (!offered) return { ...view, providers: [], available: false, reason: 'The Agents plugin is off or unavailable.', ...(this.servicesAbsent() ? { servicesAbsent: true } : {}) };
     return { ...view, providers: offered.providers, available: offered.available, ...(offered.reason ? { reason: offered.reason } : {}) };
   }
   async saveAi(p: Project, body: unknown) {

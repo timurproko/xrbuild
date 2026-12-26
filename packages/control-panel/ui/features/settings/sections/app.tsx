@@ -46,7 +46,7 @@ export function AppCard({ model, host }: { model: SettingsModel; host: HTMLEleme
     sections.push({ key: 'ai', title: 'AI', draw: (frame, first) => (
       <section key="ai" {...frame}>
         {!first ? <h3 className="ds-section-label">AI</h3> : null}
-        <AiSettings projectId={projectId} />
+        <AiSettings projectId={projectId} onConfigure={model.actions.openAgentsPlugin} />
       </section>
     ) });
   }
