@@ -19,21 +19,23 @@ export interface UiKitSceneProps {
   reveal?: boolean;
   /** Show the Glass card demo button and its card (on by default). */
   glassCard?: boolean;
+  /** Show the themed showcase board and backdrop without affecting lighting (on by default). */
+  scenery?: boolean;
   /** Override the axis selector's title without changing its layout. */
   segmentedTitle?: string;
   /** Replaces the bottom-left stepped slider in place: named steps, the initial one and a callback with the chosen index. */
   stepper?: UiKitStepper;
 }
 export interface UiKitStepper { title: string; labels: readonly string[]; labelSide?: 'top' | 'bottom' | 'none'; initialStep?: number; onStep?: (step: number) => void }
-export function UiKitScene({ theme, accentColor, stepper, reveal, glassCard = true, segmentedTitle }: UiKitSceneProps = {}) {
+export function UiKitScene({ theme, accentColor, stepper, reveal, glassCard = true, scenery = true, segmentedTitle }: UiKitSceneProps = {}) {
   // Accent is built around the chosen colour; one cached definition per colour, so this never restyles needlessly.
   const selection = theme === 'accent' ? accentThemeFor(accentColor) : theme;
-  return <UiKitThemeProvider theme={selection} defaultTheme={uiKitTheme.defaultTheme}><UiKitContent stepper={stepper} reveal={reveal} glassCard={glassCard} segmentedTitle={segmentedTitle} /></UiKitThemeProvider>;
+  return <UiKitThemeProvider theme={selection} defaultTheme={uiKitTheme.defaultTheme}><UiKitContent stepper={stepper} reveal={reveal} glassCard={glassCard} scenery={scenery} segmentedTitle={segmentedTitle} /></UiKitThemeProvider>;
 }
 /** Reveal timing: each control's flight, the delay between controls, and how far outside its place it starts. */
 const REVEAL_S = 0.7, REVEAL_STAGGER_S = 0.05, REVEAL_FROM_M = 0.55;
 const easeOut = (t: number) => 1 - (1 - t) ** 3;
-function UiKitContent({ stepper, reveal, glassCard, segmentedTitle }: Pick<UiKitSceneProps, 'stepper' | 'reveal' | 'segmentedTitle'> & { glassCard: boolean }) {
+function UiKitContent({ stepper, reveal, glassCard, scenery, segmentedTitle }: Pick<UiKitSceneProps, 'stepper' | 'reveal' | 'segmentedTitle'> & { glassCard: boolean; scenery: boolean }) {
   const app = useRuntime();
   const controls = useRef(new Map<string, Control>());
   const dialog = useRef<DialogObject>(null), trackball = useRef<TrackballObject>(null);
@@ -80,9 +82,9 @@ function UiKitContent({ stepper, reveal, glassCard, segmentedTitle }: Pick<UiKit
   const themeId = useUiKitTheme().id;
   return <>
     {themeId === 'glass' || themeId === 'hardware' ? <RoomLight intensity={themeId === 'glass' ? 0.3 : 0.4} /> : null}
-    {themeId === 'glass' ? <GlassBackdrop /> : null}
-    {/* Glass and Hardware controls sit on their panel: a frosted window, or a machined plate. */}
-    {themeId === 'glass' || themeId === 'hardware' ? <Board width={0.62} height={0.36} position={[0, 0.008, -0.014]} /> : null}
+    {scenery && themeId === 'glass' ? <GlassBackdrop /> : null}
+    {/* Glass and Hardware controls sit on their showcase panel: a frosted window, or a machined plate. */}
+    {scenery && (themeId === 'glass' || themeId === 'hardware') ? <Board width={0.62} height={0.36} position={[0, 0.008, -0.014]} /> : null}
     <hemisphereLight args={['#dfe8ff', '#1a1e26', 1.6]} />
     <directionalLight color="#ffffff" intensity={2.2} position={[-0.3, 0.5, 0.8]} />
     <Button ref={remember('pill')} title="Button (pill)" shape="pill" text="Press" position={[-0.215, 0.125, 0]} enabled={enabled} />
@@ -126,8 +128,8 @@ function GlassCardDemo({ buttonRef, enabled }: { buttonRef: (control: Control | 
 }
 
 /**
- * Glass needs something behind it to refract: a soft, warm room of colour far behind the controls, and a room
- * environment for the reflections along the glass edges. Showcase scenery only, shown with the Glass style.
+ * A soft, warm room of colour behind the Glass showcase controls. The visible backdrop is optional;
+ * RoomLight independently supplies reflections to the controls.
  */
 const backdropFragment = /* glsl */ `
 varying vec2 vUv;

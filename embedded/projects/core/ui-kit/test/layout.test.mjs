@@ -44,6 +44,31 @@ for(const theme of ['default','accent','glass','hardware'])test(`${theme} compon
  const targets=controls.flatMap(c=>c.targets);await state.exports.dispose();for(const target of targets)assert.equal(state.app.runtime.interaction.has(target),false);
  }finally{await state.dispose();}
 });
+test('scenery opt-out removes the board and backdrop throughout theme switches',async()=>{
+ const state=await componentApp(root);try{
+ const {UiKitScene}=await state.importEntry();
+ const update=(theme,scenery)=>state.act(()=>state.handle.update(React.createElement(UiKitScene,{theme,scenery})));
+ const scenery=()=>{
+  const counts={board:0,backdrop:0};
+  state.app.scene.traverse(o=>{
+   if(o.constructor.name==='Board')counts.board++;
+   if(o.material?.isShaderMaterial&&o.geometry?.parameters?.width===1.6&&o.position.z===-0.35)counts.backdrop++;
+  });
+  return counts;
+ };
+ await update('glass');assert.deepEqual(scenery(),{board:1,backdrop:1});
+ await update('hardware');assert.deepEqual(scenery(),{board:1,backdrop:0});
+ const controls=all(state),targets=controls.flatMap(c=>c.targets.filter(t=>state.app.runtime.interaction.has(t)));
+ for(const theme of ['glass','hardware','default','accent','glass']){
+  await update(theme,false);
+  assert.deepEqual(scenery(),{board:0,backdrop:0});
+  assert.deepEqual(all(state),controls);
+  assert.ok(controls.every(c=>c.themeId===theme));
+  assert.ok(targets.every(t=>state.app.runtime.interaction.has(t)));
+ }
+ await update('glass');assert.deepEqual(scenery(),{board:1,backdrop:1});
+ }finally{await state.dispose();}
+});
 test('an axis selector title override keeps the original title and status placement',async()=>{
  const state=await componentApp(root);try{
  const {UiKitScene}=await state.importEntry();
