@@ -1,5 +1,6 @@
 import { pluginsView, monitorsRequest, monitorsQuiet, pluginRequests } from '../loading.js';
 import { projectSurface, runOverrides, projectRunning, refreshHandPresetStatus, currentHandPresetBadge } from '../detail.js';
+import { hasProjectPublishers } from '../../../shared/models/project-workflow.js';
 import { platformChoiceOf, switchRunSettings, selectPlatform } from '../../../shared/models/platform-choice.js';
 import { state } from '../core.js';
 import { appSettingTabs } from '../../../shared/models/app-setting-sections.js';
@@ -224,6 +225,7 @@ export function buildSettingsModel(p, rp) {
     // The App card's AI tab draws with the card's other sections, run entry or not. If it waited for the entry (a Headset app before
     // its plugin declaration arrives), another App tab would win the tab selection meanwhile and overwrite a saved AI tab.
     ai: { projectId: p.id, agentsEnabled: state.plugins?.agentsEnabled ?? pluginsView()?.agentsEnabled,
+      packageable: p.manifest?.kind === 'app' && !p.archived && (!!p.packaging?.available || Object.values(p.packagingChoices ?? {}).some(choice => choice.available) || hasProjectPublishers(p)),
       locked: projectRunning(p) || [...state.jobs.values()].some(job => ['host-rebuild','update'].includes(job.kind) && ['queued','running'].includes(job.state)) }, render: render && { ...render, ...renderSwitchModels(rp) }, app: appModel(p, rp, hands), actions: settingsActions,
   };
 }

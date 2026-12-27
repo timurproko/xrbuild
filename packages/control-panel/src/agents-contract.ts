@@ -173,5 +173,6 @@ export interface AppAiAvailable { available: boolean; reason?: string; provider?
 /** The per-app AI settings, kept beside the app's working copy on this PC (never in a preset, manifest or package). */
 /** `key`: a saved key's id, or empty for the provider's default key. */
 export interface AppAiSettings { enabled: boolean; storage?: AppAiStorage; provider: string; key: string; model: string; maxTokens: number; callsPerMinute: number }
+export type AiPackagingWarning = 'local-storage' | 'relay-not-configured';
 export const APP_AI_DEFAULTS: AppAiSettings = { enabled: false, storage: 'this-pc', provider: '', key: '', model: '', maxTokens: 2048, callsPerMinute: 10 };
 export const APP_AI_LIMITS = { maxTokens: { min: 16, max: 32768 }, callsPerMinute: { min: 1, max: 600 } } as const;

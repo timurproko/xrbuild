@@ -274,7 +274,8 @@ test('Allow AI on with no provider chosen is refused with a reason that says to 
 
 test('a build stamps the relay address and app id only when AI is on and the relay is set up, after telling the relay what the app may do', async t => {
   // Intent: the brief - packages carry only the relay address and app id; the relay learns the app's provider, model and limits first.
-  const { panel, save, saveCloud, setAgents } = await fixture(t);
+  const { f, panel, save, saveCloud, setAgents } = await fixture(t);
+  const warning = async () => (await f.request('GET', '/api/projects/launcher/ai')).json.packagingWarning;
   const synced: Array<{ app: string; config: unknown }> = [];
   const base = service({ chats: [], aborted: 0, images: 0, hang: false });
   const withRelay = (address: string | null): AgentsServiceV1 => ({ ...base, relay: { address: () => address, syncApp: async (app, config) => { synced.push({ app, config }); } } });
@@ -282,23 +283,28 @@ test('a build stamps the relay address and app id only when AI is on and the rel
 
   setAgents(withRelay('https://relay.example.test'));
   assert.deepEqual(await stamp(), { config: null, note: '' }, 'AI off: no stamp and nothing to say');
+  assert.equal(await warning(), null);
   assert.deepEqual(synced, []);
 
   await saveCloud({ callsPerMinute: 7 });
   const on = await stamp('page');
   assert.deepEqual(on.config, { relay: 'https://relay.example.test', app: 'launcher', platform: 'page' });
+  assert.equal(await warning(), null, 'the view reads configuration without probing the relay');
   assert.deepEqual(synced, [{ app: 'launcher', config: { enabled: true, provider: 'alpha', key: '', model: 'a-1', imageModel: 'img-1', maxTokens: 64, callsPerMinute: 7 } }]);
 
   setAgents(withRelay(null));
   const missing = await stamp();
   assert.equal(missing.config, null);
   assert.match(missing.note, /relay is not set up/);
+  assert.equal(await warning(), 'relay-not-configured');
 
   // A local switch is never a remote revocation, even when the relay is offline.
   const fail = () => { throw new Error('must not contact the relay'); };
-  setAgents({ ...base, relay: { address: fail, syncApp: fail } });
   const changed = await save({ ...ON, key: SHOWROOM_KEY, model: 'a-2', callsPerMinute: 7 });
   assert.deepEqual(changed.json.settings, { ...ON, provider: '', callsPerMinute: 7 });
+  assert.equal(changed.json.packagingWarning, 'local-storage');
+  setAgents({ ...base, relay: { address: fail, syncApp: fail } });
+  assert.equal(await warning(), 'local-storage');
   for (const platform of ['station', 'page'] as const) assert.deepEqual(await stamp(platform), { config: null, note: 'This app uses keys on this PC. Choose Cloudflare in its AI tab to use AI in built apps.' });
   assert.equal(synced.length, 1);
 });

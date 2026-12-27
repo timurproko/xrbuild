@@ -30,6 +30,7 @@ export const STUB = `(() => {
   const finishRelay = () => {
     window.__relayView = window.__finishRelaySetup === 'failed' ? { state:'not-set-up', permissions:true, setupProblem:'Cloudflare did not allow creating the relay. The sign-in is missing a Workers permission.' }
       : { state:'ready',permissions:true };
+    if (window.__followRelayPackaging && window.__relayView.state === 'ready') sessionStorage.setItem('fixtureAiRelay', 'installed');
   };
   const storageOptions = () => [{ id: 'this-pc', label: 'This PC', state: 'ready' }, { id: 'cloudflare', label: 'Cloudflare', state: stores.cloudflare.storage.state, account: stores.cloudflare.storage.account }];
   const state = model => ({ version: 1, storage: { ...model.storage, options: storageOptions() }, catalog, keyNameRule: ${JSON.stringify(keyNameRule)}, providers: model.providers,
@@ -99,6 +100,10 @@ export const STUB = `(() => {
         if (body.consent !== true) return json({error:'Confirm the price before setup.'},400);
         window.__relayDeployments++; finishRelay();
       }
+      if (window.__followRelayPackaging && action === 'relay/remove') {
+        window.__relayView = { state:'not-set-up', permissions:true };
+        sessionStorage.removeItem('fixtureAiRelay');
+      }
       if (action === 'storage/sign-out' || (action === 'storage/cancel-sign-in' && model.storage.state === 'signing-in')) {
         model.storage = { ...model.storage, state: 'signed-out', account: undefined, signInUrl: undefined, signInLabel: 'Sign in to Cloudflare' };
       }
@@ -155,7 +160,9 @@ export const STUB = `(() => {
         : presence[id] === null ? null : presence[id] ? base : []]));
       const storeProviders = Object.fromEntries(Object.entries(storeOffers).map(([id, offer])=>[id,offer===null?null:!!offer.length]));
       const providers = storeOffers[storage] ?? [];
-      return json({ ...ai, providers, available: !!providers.length, storageChosen: !!(ai.settings.provider || ai.settings.key || ai.settings.storage === 'cloudflare'),
+      const packagingWarning = !ai.settings.enabled ? null : storage === 'this-pc' ? 'local-storage'
+        : sessionStorage.getItem('fixtureAiRelay') ? null : 'relay-not-configured';
+      return json({ ...ai, providers, available: !!providers.length, ...(window.__followRelayPackaging ? { packagingWarning } : {}), storageChosen: !!(ai.settings.provider || ai.settings.key || ai.settings.storage === 'cloudflare'),
         ...(window.__legacyAppAi ? {} : { storeProviders, storeOffers }), storageOptions: storageOptions(), disabledKeys: window.__aiDisabledKeys });
     }
     return real(...args);

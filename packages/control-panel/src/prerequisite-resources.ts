@@ -385,7 +385,7 @@ export const AUDITED_SETUP_RESOURCES = Object.freeze({
   // Settings divider tokens and the actual shared Notice row selector; setup has no settings card.
   // Unavailable plugins never draw a blank settings card; setup uses no plugin settings card.
   // App AI off reuses the existing empty state and no longer needs special card padding.
-  'style.css': ['e1e6096dcc46a9162a13ed61712e08cdf33d3b2a6bf2d757463e59cdc1418069', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
+  'style.css': ['7554cb24da163dd3b4fe835a7dea5f02da5ee8f65b389f457aa4347a3a71b773', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
   // A layer card keeps its grip on the header row: only Layers tab rules change (grip position, title style and width,
   // header wrapping order), with one empty-content row break. The same 53 markers in the same order, shifted; no visible
   // text, imports or URLs. The setup view draws no layer cards.

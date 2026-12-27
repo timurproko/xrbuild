@@ -4,7 +4,7 @@ import { PropertyField, type Property } from '../../../design-system/composites/
 import { useFoldingTabs } from '../folding-tabs.ts';
 import type { SettingsModel } from '../../../state/types.ts';
 import type { AppControl, LibraryField } from '../../../state/types.ts';
-import { AiSettings, useAiSettings } from './ai.tsx';
+import { AI_LOCAL_ONLY, AiSettings, useAiSettings } from './ai.tsx';
 
 /** An App setting as a property: the script that saves a text input finds it by data-app-setting-text, and a number is always required. */
 const appProperty = (control: AppControl): Property => control.kind === 'text' ? { ...control, attributes: { 'data-app-setting-text': '' } } : control.kind === 'number' ? { ...control, required: true } : control;
@@ -28,6 +28,7 @@ export function AppCard({ model, host }: { model: SettingsModel; host: HTMLEleme
   const { own, libraries } = model.app;
   const ai = useAiSettings(model.ai?.projectId, model.ai?.locked || model.ai?.agentsEnabled === false);
   const aiDisabled = ai.locked;
+  const packagingWarning = model.ai?.packageable && model.ai.agentsEnabled !== false && ai.enabled && !ai.services.servicesAbsent ? ai.liveAnswer?.packagingWarning : null;
   const aiSwitch = ai.hasProviders ? <Switch bare name="ai-enabled" aria-label="AI" hint={aiDisabled ? undefined : ai.enabled ? 'Disable AI' : 'Enable AI'} keepHintOnClick checked={ai.enabled} disabled={aiDisabled}
     onChange={event => ai.setEnabled(event.currentTarget.checked)} /> : null;
   const configure = model.ai && model.ai.agentsEnabled !== false ? model.actions.openAgentsPlugin : undefined;
@@ -54,7 +55,7 @@ export function AppCard({ model, host }: { model: SettingsModel; host: HTMLEleme
     sections.push({ key: 'ai', title: 'AI', draw: (frame, first, headingAction) => (
       <Section key="ai" {...frame} title={!first && frame.role !== 'tabpanel' ? 'AI' : undefined} headingClass="label" headingAction={headingAction}
         data-ai-section="" aria-busy={ai.busy || undefined}>
-        <AiSettings projectId={projectId} state={ai} onConfigure={configure} onRestart={model.actions.restartPanel} />
+        <AiSettings projectId={projectId} state={ai} packagingWarning={packagingWarning} onConfigure={configure} onRestart={model.actions.restartPanel} />
       </Section>
     ) });
   }
@@ -72,7 +73,8 @@ export function AppCard({ model, host }: { model: SettingsModel; host: HTMLEleme
       <CardHeading className="settings-owner-heading">
         <h2 id="app-settings-title" className={collapsed ? 'ds-visually-hidden' : undefined}>{shown[0]?.title ?? APP_TITLE}</h2>
         <FoldingTabControls label="Application sections" stripId="app-sections" className="app-section-tabs" idPrefix="app-tab-"
-          tabs={shown.map(section => ({ key: section.key, label: section.title, panelId: `app-section-${section.key}` }))} selected={active} onSelect={select}
+          tabs={shown.map(section => ({ key: section.key, label: section.title, panelId: `app-section-${section.key}`,
+            ...(section.key === 'ai' && packagingWarning ? { dot: 'warning' as const, dotLabel: AI_LOCAL_ONLY } : {}) }))} selected={active} onSelect={select}
           collapseName="app" collapseLabel="application" collapsed={collapsed} onToggle={toggle}>
           {aiInCardHeading ? aiActions : null}
         </FoldingTabControls>

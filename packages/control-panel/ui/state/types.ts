@@ -107,7 +107,7 @@ export interface SettingsModel {
   hands: HandsModel | null;
   debug: DebugModel | null;
   /** The app whose AI settings the AI section loads and saves itself. */
-  ai: { projectId: string; agentsEnabled?: boolean; locked?: boolean } | null;
+  ai: { projectId: string; agentsEnabled?: boolean; locked?: boolean; packageable?: boolean } | null;
   render: RenderModel | null;
   app: AppModel;
   actions: SettingsActions;

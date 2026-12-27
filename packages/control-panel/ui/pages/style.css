@@ -404,6 +404,15 @@ body.plugins-page .run-dock, body.plugins-page .stats-dock, body.settings-page .
    dropdown box, so the row is the dropdown's height. */
 .field-with-status { display: grid; grid-template-columns: 100% max-content; align-items: center; column-gap: var(--ds-space-16); min-width: 0; }
 .field-with-status > .dropdown { min-width: 0; }
+/* Key storage and its status share the Provider and Provider key tracks, even when the status is absent. */
+.app-ai-fields > .ds-field-label:has(> .field-with-status), .app-ai-fields .field-with-status { grid-column: 1 / -1; grid-template-columns: subgrid; }
+.app-ai-fields .field-with-status > .state { justify-self: start; }
+.app-ai-fields .field-with-status > .state:focus-visible { outline: 2px solid var(--ds-interactive); outline-offset: 2px; }
+.app-settings-group[data-ai-section] { container: app-ai / inline-size; }
+@container app-ai (max-width: 460px) {
+  .app-ai-fields.settings-grid { grid-template-columns: minmax(0, 1fr); }
+  .app-ai-fields .field-with-status { row-gap: var(--ds-space-6); }
+}
 .component-color-row { display: flex; align-items: center; gap: var(--ds-space-12); min-height: 36px; }
 .component-color-row button.ds-swatch.component-color { width: 24px; height: 24px; border: 3px solid var(--ds-surface-subtle); background-clip: padding-box; box-shadow: none; transform: none; }
 /* Like a dropdown: its fill (surface-2) always around the colour, and on hover the same hover line at the edge. */

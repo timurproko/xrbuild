@@ -13,7 +13,7 @@ import { sleep, withBrowser } from './browser-fixture.ts';
 import { BROWSER_STARTUP_MS } from './browser-launch.ts';
 
 
-async function fixture(t: TestContext, withSecondApp = false) {
+async function fixture(t: TestContext, withSecondApp: boolean | 'test' = false) {
   const root = await temporaryDirectory(t, { prefix: 'agents-section' });
   const workspace = path.join(root, 'workspace'), dir = path.join(workspace, 'projects/unsorted/sample');
   await fs.mkdir(dir, { recursive: true });
@@ -22,7 +22,7 @@ async function fixture(t: TestContext, withSecondApp = false) {
   if (withSecondApp) {
     const other = path.join(workspace, 'projects/unsorted/second');
     await fs.mkdir(other, { recursive: true });
-    await fs.writeFile(path.join(other,'app.json'),JSON.stringify({name:'second',kind:'app',entry:'dist',target:'host'}));
+    await fs.writeFile(path.join(other,'app.json'),JSON.stringify({name:'second',kind:withSecondApp === 'test' ? 'test' : 'app',entry:'dist',target:'host'}));
   }
   const server = createServer({ repo: REPO, workspace, port: await freePort() });
   server.panel.nativeProviders = async () => ({ providers: [], error: null, rejected: [] });
@@ -477,6 +477,126 @@ test('Keys and Devices manual Refresh keeps tables fixed, reports only Cloudflar
     assert.equal(await evaluate(`!!${spinner}`), true, 'the header spinner stays up for a quick empty response');
     await wait(`!${spinner}`);
     assert.equal(await evaluate(`!!document.querySelector('[data-agents-relay]') && !${toast} && !${inline}`), true);
+  });
+});
+
+test('App AI shows the Hands-style Local only status for either packaging cause and follows Plugins live', options, async t => {
+  const server = await fixture(t, 'test');
+  const choicesOf = server.panel.packagingChoicesOf.bind(server.panel);
+  server.panel.packagingChoicesOf = (manifest, metadataOnly) => {
+    const choices = choicesOf(manifest, metadataOnly);
+    if (manifest?.name === 'sample') choices['host:'] = { ...choices['host:']!, available: true, packager: 'desktop', channel: 'desktop', reason: null };
+    return choices;
+  };
+  await withBrowser(async ({ navigate, evaluate, send }) => {
+    await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false });
+    const source = `localStorage.setItem('panel.applicationTab','ai');localStorage.setItem('panel.applicationCollapsed','1');
+      window.__followRelayPackaging=true; window.__storageState={state:'ready'}; window.__seedSavedKey=true; window.__seedModels=['model-a'];
+      window.__relayView={state:'not-set-up',permissions:true};
+      window.__aiSettings={enabled:true,storage:'cloudflare',provider:'example-ai',key:'k1a2b3c4d'};
+      window.__fixtureAppSettings={second:{...window.__aiSettings,storage:'this-pc'}};
+      if (window===window.top) window.__holdAiReads = new Promise(resolve=>{window.__releaseAi=resolve});`;
+    await send('Page.addScriptToEvaluateOnNewDocument', { source: source + STUB });
+    const wait = async (js: string) => { for (let i=0;i<200;i++) { if (await evaluate(js)) return; await sleep(20); } assert.fail(js); };
+    const tab = `document.querySelector('#app-tab-ai')`, badge = `document.querySelector('[data-app-ai-local]:not([hidden])')`;
+    const dot = `${tab}?.getAttribute('data-dot')`, select = `document.querySelector('[name=ai-storage] + button')`;
+    const on = `document.querySelector('[name=ai-enabled]')`;
+    const pluginFrame = `document.querySelector('#ai-plugins-tab')`, plugin = `${pluginFrame}.contentDocument`;
+    const relay = `${plugin}?.querySelector('[aria-label="Packaged apps relay"]')`;
+    const proof = async (name: string, scroll = true) => {
+      if (!process.env.XRB_AI_PACKAGING_PROOF || !process.env.XRB_TEST_ROOT) return;
+      if (scroll) await evaluate(`${tab}.scrollIntoView({block:'center',behavior:'instant'})`);
+      await sleep(180);
+      const image = await send('Page.captureScreenshot', { format: 'png' });
+      await fs.writeFile(path.join(process.env.XRB_TEST_ROOT, `${process.env.XRB_AI_PACKAGING_PROOF}-${name}.png`), Buffer.from(image.data, 'base64'));
+    };
+    const measure = () => evaluate(`(() => {
+      const box = el => { if (!el) return null; const {top,right,bottom,left,height} = el.getBoundingClientRect(); return {top,right,bottom,left,y:top+height/2}; };
+      return { storage: box(${select}), key: box(document.querySelector('[name=ai-key] + button')), badge: box(${badge}) };
+    })()`);
+    async function selectStorage(label: string) {
+      await evaluate(`${select}.click()`);
+      await evaluate(`[...document.querySelectorAll('[role=option]')].find(o=>o.textContent.trim()===${JSON.stringify(label)}).click()`);
+      await wait(`${select}?.textContent.trim()===${JSON.stringify(label)} && !${select}.disabled`);
+    }
+    await navigate(`${server.url}?project=sample`, `!!document.querySelector('[data-id=sample]')`);
+    await evaluate(`document.querySelector('[data-id=sample]').click()`);
+    await wait(`!!${tab} && !!window.__releaseAi`);
+    assert.deepEqual(await evaluate(`[${dot},!!${badge}]`), [null,false], 'no warning while waiting for the first live answer');
+    await evaluate(`window.__releaseAi(); window.__holdAiReads=null;`);
+    await wait(`!!${select}`);
+    await wait(`${dot}==='warning' && !!${badge}`);
+    const relayTip = 'Turn on Packaged apps to use AI in built apps.', storageTip = 'Choose Cloudflare to use AI in built apps.';
+    const tooltip = `document.querySelector('.ds-tooltip[role=tooltip]:popover-open')`;
+    assert.deepEqual(await evaluate(`[${tab}.getAttribute('aria-description'),${tab}.getAttribute('data-tooltip'),${badge}.textContent,${badge}.getAttribute('data-ds-tooltip-title'),${badge}.tagName,${badge}.classList.contains('busy')]`), ['Local only',null,'Local only',relayTip,'SPAN',true]);
+    await proof('relay-off');
+    const cloud = await measure();
+    assert.equal(cloud.badge.left, cloud.key.left);
+    assert.equal(cloud.badge.y, cloud.storage.y);
+    await evaluate(`${badge}.scrollIntoView({block:'center',behavior:'instant'})`);
+    await sleep(200);
+    const hover = (await measure()).badge;
+    await send('Input.dispatchMouseEvent', { type:'mouseMoved', x:hover.left+6, y:hover.y });
+    await wait(`${tooltip}?.textContent===${JSON.stringify(relayTip)}`);
+    assert.equal(await evaluate(`(()=>{const range=document.createRange();range.selectNodeContents(${tooltip});return range.getClientRects().length;})()`), 1);
+    await proof('tooltip', false);
+    await send('Input.dispatchMouseEvent', { type:'mouseMoved', x:30, y:28 });
+    await evaluate(`${select}.focus({preventScroll:true})`);
+    await send('Input.dispatchKeyEvent', { type:'keyDown', key:'Tab', code:'Tab', windowsVirtualKeyCode:9 });
+    await send('Input.dispatchKeyEvent', { type:'keyUp', key:'Tab', code:'Tab', windowsVirtualKeyCode:9 });
+    assert.equal(await evaluate(`document.activeElement===${badge} && ${badge}.matches(':focus-visible')`), true);
+    await evaluate(`${badge}.blur(); window.dispatchEvent(new KeyboardEvent('keydown',{key:'Tab'})); ${badge}.focus({preventScroll:true})`);
+    await wait(`${tooltip}?.textContent===${JSON.stringify(relayTip)}`);
+    await evaluate(`${badge}.blur()`);
+    await evaluate(`document.querySelector('[data-collapse=app]').click()`);
+    await wait(`!!${badge} && ${tab}.closest('[role=tablist]').hidden`);
+    await evaluate(`document.querySelector('[data-collapse=app]').click()`);
+    await wait(`${dot}==='warning' && !${tab}.closest('[role=tablist]').hidden`);
+
+    // Another view of this panel uses the actual Plugins > AI action and BroadcastChannel, not a synthetic event on Apps.
+    await evaluate(`(async()=>{window.__samePage=42;
+      const {workspace}=await fetch('/api/ping').then(r=>r.json());
+      localStorage.setItem('panel.agents.storage:'+encodeURIComponent(workspace)+':bundled:agents','cloudflare');
+      const frame=document.createElement('iframe'); frame.id='ai-plugins-tab';
+      frame.style.cssText='position:fixed;left:-6000px;width:1280px;height:900px'; frame.src='/plugins/?plugin=bundled%3Aagents';document.body.append(frame);})()`);
+    await wait(`!!${relay} && !${relay}.disabled`);
+    await evaluate(`${relay}.click()`);
+    await wait(`!${badge} && !${dot}`);
+    assert.equal(await evaluate('window.__samePage'), 42);
+    const configured = await measure();
+    assert.deepEqual({ ...configured.storage, top: 0, bottom: 0, y: 0 }, { ...cloud.storage, top: 0, bottom: 0, y: 0 }, 'removing the label does not move the dropdown horizontally');
+    assert.equal(configured.key.top - configured.storage.top, cloud.key.top - cloud.storage.top, 'no field shifts in its card');
+    // Cloudflare startup/reachability does not remove a configured destination or cause a warning.
+    await evaluate(`${pluginFrame}.contentWindow.__relayView={state:'starting',permissions:true,address:'https://relay.example.test'};
+      ${pluginFrame}.contentWindow.dispatchEvent(new Event('focus')); window.dispatchEvent(new Event('focus'));`);
+    await wait(`!!${plugin}.querySelector('[data-agents-relay=starting]')`);
+    assert.deepEqual(await evaluate(`[${dot},!!${badge}]`), [null,false]);
+
+    await selectStorage('This PC');
+    await wait(`${dot}==='warning' && !!${badge}`);
+    await proof('this-pc');
+    await send('Emulation.setDeviceMetricsOverride', { width: 740, height: 900, deviceScaleFactor: 1, mobile: false });
+    const narrow = await measure();
+    assert.ok(narrow.badge.top >= narrow.storage.bottom && narrow.badge.left === narrow.storage.left, JSON.stringify(narrow));
+    assert.equal(await evaluate(`getComputedStyle(${badge}).whiteSpace`), 'nowrap');
+    await proof('narrow');
+    await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false });
+    await selectStorage('Cloudflare');
+    await wait(`!${dot} && !${badge}`);
+    await evaluate(`${relay}.click()`);
+    await wait(`!!${plugin}.querySelector('dialog[open]')`);
+    await evaluate(`[...${plugin}.querySelectorAll('dialog[open] button')].find(button=>button.textContent.trim()==='Remove').click()`);
+    await wait(`${dot}==='warning' && !!${badge}`);
+    await selectStorage('This PC');
+    await wait(`${badge}?.getAttribute('data-ds-tooltip-title')===${JSON.stringify(storageTip)}`);
+    await selectStorage('Cloudflare');
+    await wait(`${badge}?.getAttribute('data-ds-tooltip-title')===${JSON.stringify(relayTip)}`);
+    await evaluate(`${on}.click()`);
+    await wait(`!${dot} && !${badge} && !${on}.checked`);
+    await evaluate(`document.querySelector('[data-id=second]').click()`);
+    await wait(`document.querySelector('[data-id=second]').getAttribute('aria-current')==='true'`);
+    assert.equal(await evaluate(`fetch('/api/projects/second/ai').then(r=>r.json()).then(view=>view.settings.enabled)`), true);
+    assert.deepEqual(await evaluate(`[${dot}??null,!!${badge}]`), [null,false], 'a test project cannot be packaged or published');
   });
 });
 

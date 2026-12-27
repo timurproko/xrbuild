@@ -395,7 +395,7 @@ function AgentsStorageView({ owner, enabled, paused, unavailable, heading, works
     // Quiet deletion or a changed model list/default invalidates the app offers, just like an explicit edit.
     if (owner === 'bundled:agents' && next.storage.state === 'ready') {
       const saved = (value: AgentsState | undefined) => JSON.stringify(value?.providers.map(p => [p.id, p.defaultModel, p.models, p.keys.map(key => [key.id, key.testedAt])]));
-      if (saved(previous) !== saved(next)) announceAgentsOffers();
+      if (saved(previous) !== saved(next) || hasRelay(previous?.relay) !== hasRelay(next.relay)) announceAgentsOffers();
     }
     const check = interrupted.get(cacheKey);
     if (check) { interrupted.delete(cacheKey); if (!check(next)) setProblem('Not saved. Try again.'); }

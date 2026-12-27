@@ -12,13 +12,17 @@ import { checkPortableRunAppScope, copyPortableRunPresetToWorkingCopy, mutatePor
 import type { MonitorChoice, PortableRunValues, RunPlatform } from './portable-run-values.ts';
 import { liveId, type Manifest, type Project } from './projects.ts';
 import { readAppAiSettings, resolveAppAiStorage, saveAppAiSettings, type AppAiSettingsView } from './app-ai-settings.ts';
-import type { AgentsServiceV1, AppAiSettings } from './agents-contract.ts';
+import { aiPackagingWarning } from './app-ai.ts';
+import type { AgentsServiceV1, AiAvailability, AppAiSettings } from './agents-contract.ts';
 import { firstRoute } from '../ui/shared/app-ai-choices.ts';
 import type { PluginServicesAvailability } from './plugin-services-availability.ts';
 import type { RunRegistry } from './run-declarations.ts';
 import { bindMonitor, MonitorHandles, readMonitorBindings, type MonitorOption } from './run-local-bindings.ts';
 import { readActiveRunSlot, readRunLocalSettings, RUN_LOCAL_COMPANIONS, runSlotSeed, saveActiveRunSlot, saveRunLocalSettings, type ActiveRunSlot } from './run-local-settings.ts';
 import { captureRunOperation, readRunIntentView, type RunSurface, readSavedRunManifest, recheckRunCapabilities, type AdmittedRunSettings, type RunDisplay, type RunOperation, type RunOperationSources, type RunSettingsReceipt, type RunSettingsView } from './run-operation-snapshot.ts';
+
+const effectiveAiSettings = (settings: AppAiSettings, offers: AiAvailability, storageChosen: boolean) =>
+  offers.storeOffers ? { ...settings, ...firstRoute(settings, offers.storeOffers, storageChosen) } : settings;
 
 /** How many chosen Debug layouts still exist; null while the Debug library is unavailable (nothing is known deleted then). */
 function debugLayoutCount(view: RunSettingsView): number | null {
@@ -179,7 +183,7 @@ export class RunSettings {
     const settings = await resolveAppAiStorage(saved.settings, service);
     if (!effective || !settings.enabled || !service) return settings;
     const offer = await service.availability(settings.storage ?? 'this-pc');
-    return offer.storeOffers ? { ...settings, ...firstRoute(settings, offer.storeOffers, saved.storageChosen) } : settings;
+    return effectiveAiSettings(settings, offer, saved.storageChosen);
   }
   /**
    * The settings and what the AI plugin offers to fill their choices; unavailable carries the reason. `servicesAbsent`
@@ -194,7 +198,9 @@ export class RunSettings {
     try {
       const settings = await resolveAppAiStorage(view.settings, service);
       await service.reconcileCloudflareOffers?.();
-      return { ...view, settings, ...await service.availability(settings.storage ?? 'this-pc') };
+      const offer = await service.availability(settings.storage ?? 'this-pc');
+      const effective = effectiveAiSettings(settings, offer, view.storageChosen);
+      return { ...view, settings, ...offer, packagingWarning: aiPackagingWarning(effective, () => !!service.relay?.address()) };
     } catch (error) {
       if ((error as Error).name !== 'Refusal' && !(error instanceof HttpError && error.status === 409)) throw error;
       return { ...view, providers: [], available: false, reason: (error as Error).message,
