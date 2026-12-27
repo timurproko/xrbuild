@@ -5,7 +5,7 @@ const LEASE_MS = 5_000;
 const NO_FRAME = 'The headset entered XR but the app did not draw a frame. Check that the app uses the runtime animation loop.';
 const documentId = (id: unknown): id is string => typeof id === 'string' && /^[a-f0-9-]{36}$/.test(id);
 type HeadsetStage = 'opening' | 'enter' | 'session' | 'immersive';
-export interface HeadsetReadiness { stage: HeadsetStage; pageLoaded: boolean; frameReady: boolean }
+export interface HeadsetReadiness { stage: HeadsetStage; pageLoaded: boolean; frameReady: boolean; automatic?: boolean }
 export interface HeadsetReport { token?: unknown; stage?: unknown; document?: unknown; previous?: unknown }
 
 /** An Android VIEW intent opens a tab but does not own it. The lease owns only one SDK document at a time. */
@@ -152,7 +152,7 @@ export class ManualHeadsetStartup {
 }
 
 /** Built HTML and Vite use the same load receipt. A sleeping headset need not answer until it opens the document. */
-export function headsetPreviewHead(): string {
+export function headsetPreviewHead(dev = false): string {
   return `<script>(()=>{
     const q=new URLSearchParams(location.search), token=q.get('app-immersive-run');
     if(top!==window||q.get('app-headset-entry')!=='manual'||!token)return;
@@ -161,5 +161,13 @@ export function headsetPreviewHead(): string {
       if(p.protocol!=='http:'||p.hostname!=='127.0.0.1'||!p.port||p.username||p.password)return;
       fetch(new URL('/api/headset/frame',p),{method:'POST',credentials:'omit',referrerPolicy:'origin',body:JSON.stringify({token,stage:'boot'})}).catch(()=>{});
     } catch {}
-  })()</script>`;
+  })()</script>` + (dev ? `<script type="module">
+    if(new URLSearchParams(location.search).get('app-headset-entry')==='runtime'&&location.origin==='http://localhost:8444') {
+      import('/@vite/client').then(({createHotContext})=>{
+        createHotContext('/__xrb-headset').on('vite:beforeFullReload',()=>{
+          fetch('/__xrb-headset/reload',{method:'POST',keepalive:true}).catch(()=>{});
+        });
+      }).catch(()=>{});
+    }
+  </script>` : '');
 }

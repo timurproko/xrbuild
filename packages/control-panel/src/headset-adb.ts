@@ -8,6 +8,7 @@ import { isIPv4 } from 'node:net';
 import path from 'node:path';
 import { HEADSET_ANDROID_TOOLS_SETUP as NO_TOOLS, HEADSET_CABLE_FIRST as PLUG_IN, HEADSET_WIFI_FIRST as WIFI_FIRST,
   HEADSET_BROWSER_UNAVAILABLE, HEADSET_MULTIPLE, headsetDebugging } from '../ui/shared/headset-notices.ts';
+import { HEADSET_RUNTIME_ID, HEADSET_RUNTIME_ORIGIN, HEADSET_RUNTIME_PORT } from './headset-runtime-gateway.ts';
 
 export type HeadsetConnection = 'cable' | 'wifi';
 export const isHeadsetConnection = (value: unknown): value is HeadsetConnection => value === 'cable' || value === 'wifi';
@@ -27,6 +28,7 @@ export interface Quest { serial: string; name: string; transport: 'usb' | 'wifi'
  */
 export interface HeadsetStatus {
   tools: boolean; quest: { name: string; transport: 'usb' | 'wifi' } | null; reason: string | null; problem: boolean; setup?: HeadsetToolsSetup;
+  runtime?: { installed: boolean; termsUrl: string; reason?: string };
 }
 export interface HeadsetToolsSetup { label: string; detail?: string; termsUrl?: string }
 
@@ -47,12 +49,14 @@ export interface HeadsetLaunch {
   readonly id: string;
   readonly label: string;
   readonly packageId: string;
-  readonly entry: 'manual';
+  readonly entry: 'manual' | 'runtime';
   readonly debugSocket: string;
 }
 
 const META_BROWSER: HeadsetLaunch = Object.freeze({ id: 'meta-browser', label: 'Meta Browser', packageId: 'com.oculus.browser', entry: 'manual', debugSocket: 'localabstract:chrome_devtools_remote' });
 const HEADSET_LAUNCHES = [META_BROWSER] as const;
+export const XR_BUILD_DEV: HeadsetLaunch = Object.freeze({ id: 'xr-build-dev', label: 'XR Build Dev', packageId: HEADSET_RUNTIME_ID, entry: 'runtime', debugSocket: META_BROWSER.debugSocket });
+export const FOREIGN_RUNTIME = 'This Quest already has XR Build Dev signed by another PC. Use the original signing identity or remove that copy yourself before installing. Meta Browser Run is still available.';
 
 const WIFI_SERIAL = /^\d{1,3}(?:\.\d{1,3}){3}:\d+$/;
 // Codenames of the Quest line, for a headset whose model field is not in the usual `Quest_3` form.
@@ -151,7 +155,7 @@ export class HeadsetLink {
   }
 
   /** The one Quest the chosen connection can use, with the reason it cannot be used when there is none. */
-  async status(connection: HeadsetConnection): Promise<HeadsetStatus> {
+  async status(connection: HeadsetConnection, runtime?: (serial: string) => Promise<HeadsetStatus['runtime']>): Promise<HeadsetStatus> {
     if (!this.o.run) return { tools: false, quest: null, reason: NO_TOOLS, problem: true };
     let quests: AdbDevice[], remembered: string | null = null;
     try {
@@ -170,7 +174,8 @@ export class HeadsetLink {
       const device = candidates[0], quest = { name: questName(device), transport: device.transport };
       try { await this.selectLaunch(device.serial); }
       catch (error) { return { tools: true, quest, reason: (error as Error).message, problem: true }; }
-      return { tools: true, quest, reason: null, problem: false };
+      const optional = await runtime?.(device.serial).catch(() => undefined);
+      return { tools: true, quest, reason: null, problem: false, ...(optional ? { runtime: optional } : {}) };
     }
     const blocked = quests.find(device => device.state !== 'device');
     if (blocked) return { tools: true, quest: null, reason: headsetDebugging(blocked.state), problem: true };
@@ -265,6 +270,62 @@ export class HeadsetLink {
     }
   }
 
+  async runtimePackage(serial: string): Promise<string | null> {
+    const reply = await this.run(['-s', serial, 'shell', 'pm', 'path', HEADSET_RUNTIME_ID], { timeoutMs: 2_500 });
+    const output = reply.stdout.trim();
+    if (!output && !reply.stderr.trim()) return null;
+    if (reply.code !== 0 || !/^package:\/data\/app\/[\w./=~+-]+\/base\.apk$/.test(output) || output.includes('/../'))
+      throw new HeadsetError('Could not verify the installed XR Build Dev on the selected Quest');
+    return output.slice('package:'.length);
+  }
+
+  async runtimeSigner(serial: string, remote: string, destination: string): Promise<void> {
+    if (await this.runtimePackage(serial) !== remote) throw new HeadsetError('The installed XR Build Dev changed; try again');
+    const reply = await this.run(['-s', serial, 'pull', remote, destination], { timeoutMs: 9_000 });
+    if (reply.code !== 0 || await this.runtimePackage(serial) !== remote) throw new HeadsetError('Could not verify the installed XR Build Dev APK');
+  }
+
+  async installRuntime(serial: string, apk: string): Promise<void> {
+    if (await this.runtimePackage(serial)) throw new HeadsetError(FOREIGN_RUNTIME);
+    // Never use -r or uninstall as an implicit response to a signer mismatch.
+    const reply = await this.run(['-s', serial, 'install', apk], { timeoutMs: 45_000 });
+    if (!/^Success\s*$/m.test(reply.stdout) || reply.code !== 0) {
+      if (/UPDATE_INCOMPATIBLE|ALREADY_EXISTS/i.test(reply.stdout + reply.stderr)) throw new HeadsetError(FOREIGN_RUNTIME);
+      throw new HeadsetError('Could not install XR Build Dev on the selected Quest. Meta Browser Run is still available.');
+    }
+  }
+
+  async resetRuntime(serial: string, verifiedPath: string): Promise<void> {
+    if (await this.runtimePackage(serial) !== verifiedPath) throw new HeadsetError('The installed XR Build Dev changed; try again');
+    const result = await this.run(['-s', serial, 'shell', 'am', 'force-stop', HEADSET_RUNTIME_ID], { timeoutMs: 2_500 });
+    if (result.code !== 0 || /error|exception/i.test(result.stdout + result.stderr)) throw new HeadsetError('Could not close the XR Build Dev launcher');
+  }
+
+  async openRuntime(serial: string, address: URL, verifiedPath: string, current = () => true): Promise<void> {
+    if (address.origin !== HEADSET_RUNTIME_ORIGIN || address.username || address.password || address.searchParams.get('app-headset-entry') !== 'runtime'
+      || !/^[a-f0-9-]{36}$/.test(address.searchParams.get('app-immersive-run') ?? '')) throw new HeadsetError('Invalid XR Build Dev launch address');
+    await this.resetRuntime(serial, verifiedPath);
+    if (!current()) throw new HeadsetError('Headset Run stopped');
+    const result = await this.run(['-s', serial, 'shell', 'am', 'start', '-W', '-a', 'android.intent.action.VIEW',
+      '-n', `${HEADSET_RUNTIME_ID}/${HEADSET_RUNTIME_ID}.LauncherActivity`, '-d', shellQuote(address.href)], { timeoutMs: 6_000 });
+    if (result.code !== 0 || !/^Status:\s*ok\s*$/im.test(result.stdout) || /^(?:Error|Exception|Status:\s*timeout)/mi.test(result.stdout + '\n' + result.stderr))
+      throw new HeadsetError('Android did not open XR Build Dev');
+  }
+
+  async reverseRuntime(serial: string, pcPort: number): Promise<(deadline?: number) => Promise<void>> {
+    const device = `tcp:${HEADSET_RUNTIME_PORT}`, pc = `tcp:${pcPort}`;
+    if (!Number.isInteger(pcPort) || pcPort < 1024 || pcPort > 65535) throw new HeadsetError('Invalid XR Build Dev listener');
+    const reply = await this.run(['-s', serial, 'reverse', '--no-rebind', device, pc], { timeoutMs: 2_500 });
+    if (reply.code !== 0) throw new HeadsetError('XR Build Dev port is already in use or the Quest disconnected');
+    return async (deadline = Date.now() + 2_500) => {
+      const remaining = () => Math.max(50, deadline - Date.now());
+      const listed = await this.run(['-s', serial, 'reverse', '--list'], { timeoutMs: remaining() });
+      const tuples = listed.stdout.trim().split(/\r?\n/).map(line => line.trim().split(/\s+/).slice(-2).join(' '));
+      if (listed.code === 0 && tuples.includes(`${device} ${pc}`))
+        await this.run(['-s', serial, 'reverse', '--remove', device], { timeoutMs: remaining() });
+    };
+  }
+
   /** Preference order is product policy, not a saved app setting. Check only the chosen Quest. */
   async selectLaunch(serial: string): Promise<HeadsetLaunch> {
     for (const lane of HEADSET_LAUNCHES) {
@@ -310,7 +371,7 @@ export class HeadsetLink {
       while (tabs.remaining()) {
         if (!(await matching()).some(target => target.id === id)) {
           // Closing a last tab can reveal a built-in new tab. Never stop the process in place of exact tab cleanup.
-          await this.sweepNewTabs(tabs).catch(() => {});
+          if (lane.entry === 'manual') await this.sweepNewTabs(tabs).catch(() => {});
           return closed;
         }
         await sleep(Math.min(75, tabs.remaining()));
@@ -344,7 +405,7 @@ export class HeadsetLink {
   private async withBrowserTabs(serial: string, address: URL, lane: HeadsetLaunch, deadline: number,
     use: (tabs: BrowserTabs) => Promise<HeadsetTabClose>, signal?: AbortSignal): Promise<HeadsetTabClose> {
     const remaining = () => signal?.aborted ? 0 : Math.max(0, deadline - Date.now() - 250); // reserve time to remove our forward
-    if (!remaining() || !HEADSET_LAUNCHES.includes(lane) || !address.searchParams.get('app-immersive-run')) return 'unavailable';
+    if (!remaining() || (!HEADSET_LAUNCHES.includes(lane) && lane !== XR_BUILD_DEV) || !address.searchParams.get('app-immersive-run')) return 'unavailable';
     let port: number | null = null;
     try {
       const forward = await this.run(['-s', serial, 'forward', '--no-rebind', 'tcp:0', lane.debugSocket], { timeoutMs: remaining() });

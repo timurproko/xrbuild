@@ -664,7 +664,7 @@ export class HostRunner extends EventEmitter {
   headsetReadiness(child: ChildProcess, headset: NonNullable<RunState['headset']>): void {
     if (this.preview !== child || this.previewStopping || this.s.phase === 'stopping') return;
     const before = this.s.headset;
-    if (before?.stage === headset.stage && before.pageLoaded === headset.pageLoaded && before.frameReady === headset.frameReady) return;
+    if (before?.stage === headset.stage && before.pageLoaded === headset.pageLoaded && before.frameReady === headset.frameReady && before.automatic === headset.automatic) return;
     this.set({ headset, phase: headset.pageLoaded ? 'running' : 'starting' });
   }
 

@@ -2,6 +2,8 @@
 // output formats, the Quest's own state (Wi-Fi address, reverse ports, immersive activity) and every call recorded.
 import { spawn, type ChildProcess } from 'node:child_process';
 import http from 'node:http';
+import { writeFileSync } from 'node:fs';
+import { HEADSET_RUNTIME_ID } from '../../src/headset-runtime-gateway.ts';
 import type { AdbResult, AdbRun } from '../../src/headset-adb.ts';
 
 export interface StandInQuest {
@@ -26,6 +28,9 @@ export class StandInAdb {
   activity: URL | null = null;
   rejectLaunch = false;
   metaInstalled = true;
+  runtimeInstalled = false;
+  runtimeSigner = 'local';
+  rejectRuntimeLaunch = false;
   launchGate?: Promise<void>;
   holder?: ChildProcess;
   readonly holdSerials: string[] = [];
@@ -57,6 +62,8 @@ export class StandInAdb {
     const identity = this.quest.state === 'device' ? `product:eureka model:${this.quest.model} device:eureka ` : '';
     return `${serial.padEnd(22)}${this.quest.state} ${usb ? 'usb:1-1 ' : ''}${identity}transport_id:${usb ? 1 : 2}`;
   }
+  private get runtimePath() { return `/data/app/~~sample==/${HEADSET_RUNTIME_ID}-${this.runtimeSigner}==/base.apk`; }
+
   private answer(args: string[]): AdbResult {
     const ok = (stdout = ''): AdbResult => ({ code: 0, stdout, stderr: '' }), fail = (stdout: string): AdbResult => ({ code: 1, stdout, stderr: '' });
     const rest = [...args], serial = rest[0] === '-s' ? (rest.shift(), rest.shift()) : undefined;
@@ -88,26 +95,41 @@ export class StandInAdb {
       this.forwarded.add(this.devtoolsPort);
       return ok(`${this.devtoolsPort}\r\n`);
     }
+    if (verb === 'pull' && this.runtimeInstalled && tail[0] === this.runtimePath && tail[1]) { writeFileSync(tail[1], this.runtimeSigner); return ok('pulled'); }
+    if (verb === 'install' && tail.length === 1) {
+      if (this.runtimeInstalled) return fail('INSTALL_FAILED_ALREADY_EXISTS');
+      this.runtimeInstalled = true; return ok('Success\r\n');
+    }
     if (verb === 'reverse') {
       if (tail[0] === '--list') return ok([...this.reversed].map(port => `UsbFfs tcp:${port} tcp:${this.remapped.get(port) ?? port}\r\n`).join(''));
       const port = Number(/tcp:(\d+)/.exec(tail.join(' '))?.[1]);
-      if (tail[0] === '--remove') this.reversed.delete(port);
+      if (tail[0] === '--remove') { this.reversed.delete(port); this.remapped.delete(port); }
       else if (tail[0] === '--no-rebind' && this.reversed.has(port)) return fail('adb: error: cannot rebind existing socket');
-      else this.reversed.add(port);
+      else {
+        this.reversed.add(port);
+        const pc = Number(tail.at(-1)?.split(':')[1]);
+        if (pc && pc !== port) this.remapped.set(port, pc);
+      }
       return ok(tail[0] === '--remove' ? '' : `${port}\r\n`);
     }
     if (verb === 'shell') {
       const [program, ...flags] = tail;
       if (program === 'pm' && flags[0] === 'path' && flags[1] === 'com.oculus.browser') return this.metaInstalled ? ok('package:/system/app/Browser/Browser.apk\r\n') : fail('');
+      if (program === 'pm' && flags[0] === 'path' && flags[1] === HEADSET_RUNTIME_ID) return this.runtimeInstalled ? ok('package:' + this.runtimePath + '\r\n') : fail('');
+      if (program === 'am' && flags[0] === 'force-stop' && flags[1] === HEADSET_RUNTIME_ID) {
+        if (this.activity?.hostname === 'localhost') this.activity = null;
+        return ok();
+      }
       if (program === 'ip') {
         if (this.wifiAddressFailures > 0) { this.wifiAddressFailures--; return { code: 1, stdout: '', stderr: 'error: device offline' }; }
         const loopback = '1: lo: <LOOPBACK,UP> mtu 65536\r\n    inet 127.0.0.1/8 scope host lo\r\n';
         return ok(loopback + (this.quest.wifiIp ? `4: wlan0: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500\r\n    inet ${this.quest.wifiIp}/24 brd 192.168.1.255 scope global wlan0\r\n` : ''));
       }
       if (program === 'am' && flags[0] === 'start') {
-        if (flags.slice(1, 7).join(' ') !== '-W -a android.intent.action.VIEW -p com.oculus.browser -d' || flags.length !== 8) return fail('Error: unexpected launch options');
+        const runtime = flags.slice(1, 7).join(' ') === `-W -a android.intent.action.VIEW -n ${HEADSET_RUNTIME_ID}/${HEADSET_RUNTIME_ID}.LauncherActivity -d`;
+        if ((!runtime && flags.slice(1, 7).join(' ') !== '-W -a android.intent.action.VIEW -p com.oculus.browser -d') || flags.length !== 8) return fail('Error: unexpected launch options');
         const address = (flags[flags.indexOf('-d') + 1] ?? '').replace(/^'|'$/g, '');
-        if (this.rejectLaunch) return ok(`Starting: Intent { dat=${address} }\r\nStatus: timeout\r\n`);
+        if (runtime && this.rejectRuntimeLaunch || this.rejectLaunch) return ok(`Starting: Intent { dat=${address} }\r\nStatus: timeout\r\n`);
         this.activity = new URL(address);
         this.onLaunch?.(this.activity);
         return ok(`Starting: Intent { dat=${address} }\r\nStatus: ok\r\nLaunchState: COLD\r\nWaitTime: 827\r\nComplete\r\n`);

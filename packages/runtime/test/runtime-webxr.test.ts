@@ -295,6 +295,47 @@ test('managed entry reports only after a tracked immersive frame draws', async (
   }
 });
 
+test('XR Build Dev owns a localhost lease before requesting one automatic immersive session', async () => {
+  const renderer = fakeRenderer(), requests = setXr(['immersive-ar']);
+  const priorWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
+  const priorLocation = Object.getOwnPropertyDescriptor(globalThis, 'location');
+  const fetchBefore = globalThis.fetch;
+  const win = Object.assign(new EventTarget(), { innerWidth: 1280, innerHeight: 720 });
+  Object.assign(win, { top: win });
+  Object.defineProperty(globalThis, 'window', { configurable: true, value: win });
+  Object.defineProperty(globalThis, 'location', { configurable: true, value: new URL('http://localhost:8444/dev/?app-immersive-run=30ef5ae7-6aa6-4d7d-8830-c87d26b59458&app-headset-entry=runtime&app-preview-panel=http://127.0.0.1:5181&app-xr=enter') });
+  const stages: string[] = [], grant = Promise.withResolvers<void>();
+  globalThis.fetch = async (target, options) => {
+    assert.equal(String(target), 'http://localhost:8444/api/headset/frame');
+    const { stage } = JSON.parse(String(options?.body));
+    if (stage === 'loaded') await grant.promise;
+    if (stage !== 'lease') stages.push(stage);
+    return new Response(null, { status: 204 });
+  };
+  const runtime = new Runtime(renderer as unknown as THREE.WebGLRenderer, { pointer: false, xr: { button: false } });
+  try {
+    await tick();
+    assert.equal(requests.length, 0, 'a page seen but not admitted cannot spend the immersive launch');
+    grant.resolve();
+    for (let i = 0; i < 5 && !runtime.presenting; i++) await tick();
+    assert.equal(requests.length, 1);
+    assert.equal(runtime.presenting, true);
+    runtime.render(new THREE.Scene(), new THREE.PerspectiveCamera());
+    await tick();
+    assert.deepEqual(stages, ['loaded', 'session', 'frame']);
+    currentXr!.dispatchEvent(new Event('sessiongranted'));
+    await tick();
+    assert.equal(requests.length, 1);
+  } finally {
+    grant.resolve();
+    await runtime.exitXR(); runtime.dispose();
+    await tick();
+    if (priorLocation) Object.defineProperty(globalThis, 'location', priorLocation); else Reflect.deleteProperty(globalThis, 'location');
+    if (priorWindow) Object.defineProperty(globalThis, 'window', priorWindow); else Reflect.deleteProperty(globalThis, 'window');
+    globalThis.fetch = fetchBefore;
+  }
+});
+
 test('setAnimationLoop hands the loop to the renderer (the headset drives it in a session)', () => {
   setXr(null);
   const renderer = fakeRenderer();

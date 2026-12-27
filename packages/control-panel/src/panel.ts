@@ -52,7 +52,8 @@ const packageSize = (bytes: number) => bytes >= 1024 ** 3 ? `${(bytes / 1024 ** 
 import { launchBlocker, PLUGINS_WAITING_MESSAGE, restartBlocker, restartBlockerKind, type LaunchState } from './launch-blockers.ts';
 import { dataDir, log } from './env.ts';
 import { ManualHeadsetStartup, headsetPreviewHead, type HeadsetReport } from './headset-startup.ts';
-import { adbHolder, execAdb, HeadsetError, HeadsetLink, isHeadsetConnection, pinnedAdb, wifiAddressFile, type HeadsetConnection, type HeadsetStatus, type HeadsetToolsSetup } from './headset-adb.ts';
+import { adbHolder, execAdb, FOREIGN_RUNTIME, HeadsetError, HeadsetLink, isHeadsetConnection, pinnedAdb, wifiAddressFile, XR_BUILD_DEV, type HeadsetConnection, type HeadsetLaunch, type HeadsetStatus, type HeadsetToolsSetup } from './headset-adb.ts';
+import { HEADSET_RUNTIME_ORIGIN, headsetRuntimeIdentity, openHeadsetRuntimeGateway, type HeadsetRuntimeIdentity } from './headset-runtime-gateway.ts';
 import { pluginApiPath } from './plugin-api-location.ts';
 import { resolvedHostFreshness, listProviders, resolvedPluginBinDirs, clearProviderCache } from './host-build.ts';
 import { rebuildHostInWorker } from './host-build-worker.ts';
@@ -79,7 +80,7 @@ import { ActivityLog, ActivityRejected } from './activity-log.ts';
 import { cancelBlockedReason, JobFailure, JobIssue, JobRefused, JobRunner, publishCancelState, runProcess, throwIfJobCancelled, type Job, type JobContext } from './jobs.ts';
 import { fetchUpdateSources, loadedUpdateRevisions, pendingUpdateWorkspace, runUpdate, updateStatus, type LoadedUpdateRevisions, type UpdateDeps, type UpdateResult, type UpdateStatus } from './update.ts';
 import { RemoteUpdates, type RemoteTip } from './remote-updates.ts';
-import { discoverPackagers, discoverPackagersWithCatalog, packagerFor, platformsFor, publishedOnly, targetOf, validSetupStatus, type BuildTarget, type IdentityField, type PackagerDiscovery, type PackagerSetupStatus, type PackagerSetupStep, type RoleSelection } from './packagers.ts';
+import { discoverPackagers, discoverPackagersWithCatalog, packagerFor, platformsFor, publishedOnly, targetOf, validSetupStatus, type BuildTarget, type HeadsetDevelopmentRuntime, type IdentityField, type PackagerDiscovery, type PackagerSetupStatus, type PackagerSetupStep, type RoleSelection } from './packagers.ts';
 import { declaredCapabilities, runRegistryOf, type RunRegistry } from './run-declarations.ts';
 import { resolveRun } from '../ui/shared/models/run-resolver.js';
 import { GOVERNOR_TUNING, isGovernorTuning, type GovernorTuning } from '../ui/shared/models/frame-governor-tuning.js';
@@ -3726,7 +3727,7 @@ ${target.identity.slug}`;
         return child;
       };
       await this.runner.startPreview({ captureInputKinds:[...new Set((selection.inputs??[]).filter(n=>n!=='none'))], projectId: p.id, projectName: m.name, ...(settings.notices.length ? { notices: [...settings.notices] } : {}), projectDir: p.dir, devScript: m.scripts?.dev, devEnv: embeddedProjectEnvironment(this.repo, this.projects, p) ?? this.appEnv(), devEnvIsolated: !!p.workingRoot, liveRuntime: await this.liveRuntime(p), flat: settings.flat,
-        ...(headset ? { headsetCleanup: () => this.headsetCleanup, devHead: headsetPreviewHead() + handPolicyDocument('', selection.handPolicy, selection.handProfile, false, true, headset.inputs) + (headset.controllers ? controllerMappingDocument('', headset.controllers) : '') } : {}) }, mode, async (devUrl, started, current) => {
+        ...(headset ? { headsetCleanup: () => this.headsetCleanup, devHead: headsetPreviewHead(true) + handPolicyDocument('', selection.handPolicy, selection.handProfile, false, true, headset.inputs) + (headset.controllers ? controllerMappingDocument('', headset.controllers) : '') } : {}) }, mode, async (devUrl, started, current) => {
         const url = devUrl ? new URL(devUrl) : new URL(route, this.panelUrl!);
         if (devUrl) url.searchParams.set('app-resume', '1');
         url.searchParams.set('app-preview-token', token);
@@ -3772,7 +3773,12 @@ ${target.identity.slug}`;
   headsetStatus(connection: HeadsetConnection): Promise<HeadsetStatus> {
     const services = this.pluginServicesAvailability(), availability = JSON.stringify(services), read = this.headsetStatusRead;
     if (read && read.connection === connection && read.availability === availability && Date.now() - read.at < 1_000) return read.status;
-    const status = this.headsetAdb().then(link => link.status(connection)).then(async found => {
+    const runtime = this.headsetRuntime();
+    const status = this.headsetAdb().then(link => link.status(connection, runtime ? async serial => {
+      const state = await this.headsetRuntimeOn(link, serial, runtime).catch(() => null);
+      return { installed: !!state?.identity, termsUrl: runtime.termsUrl, ...(state?.foreign ? { reason: FOREIGN_RUNTIME } : {}) };
+    } : undefined)).then(async found => {
+      if (runtime && !found.runtime) found = { ...found, runtime: { installed: false, termsUrl: runtime.termsUrl } };
       if (found.tools) return found;
       const step = await this.headsetToolsStep().catch(() => undefined);
       if (step?.state !== 'missing' || !step.installable) return found;
@@ -3812,7 +3818,55 @@ ${target.identity.slug}`;
     });
   }
 
+  private headsetRuntime() { return packagerFor(this.packagers, 'headset')?.packager.developmentRuntime; }
+  private headsetRuntimeRoot() { return path.join(dataDir(), 'headset-development-runtime'); }
+  private headsetRuntimeSigners = new Map<string, { remote: string; fingerprint: string }>();
+  private async headsetRuntimeOn(link: HeadsetLink, serial: string, runtime: HeadsetDevelopmentRuntime): Promise<{ remote: string | null; identity?: HeadsetRuntimeIdentity; foreign?: boolean }> {
+    const remote = await link.runtimePackage(serial);
+    if (!remote) return { remote };
+    const identity = await runtime.identity(this.headsetRuntimeRoot());
+    if (!headsetRuntimeIdentity(identity)) return { remote, foreign: true };
+    let cached = this.headsetRuntimeSigners.get(serial);
+    if (cached?.remote !== remote) {
+      const temporary = await fs.mkdtemp(path.join(this.headsetRuntimeRoot(), '.inspect-'));
+      try {
+        const apk = path.join(temporary, 'installed.apk');
+        await link.runtimeSigner(serial, remote, apk);
+        cached = { remote, fingerprint: await runtime.inspect(apk) };
+        if (this.headsetRuntimeSigners.size >= 8) this.headsetRuntimeSigners.clear();
+        this.headsetRuntimeSigners.set(serial, cached);
+      } finally { await fs.rm(temporary, { recursive: true, force: true }); }
+    }
+    return cached.fingerprint === identity.fingerprint ? { remote, identity } : { remote, foreign: true };
+  }
+  async headsetRuntimeSetup(connection: HeadsetConnection, acceptTerms: boolean) {
+    if (!acceptTerms) throw new HttpError(400, 'Accept the Meta Platform Technologies SDK license before installing XR Build Dev');
+    if (this.runner.busy) throw new HttpError(409, 'Stop the current Run before installing XR Build Dev');
+    return this.withPluginServices(async () => {
+      const runtime = this.headsetRuntime();
+      if (!runtime) throw new HttpError(409, 'XR Build Dev is unavailable in this Headset plugin');
+      return jobSummary(this.startJob('tool-setup', null, 'Install XR Build Dev', async ctx => {
+        try {
+          const link = await this.headsetAdb(), serial = await link.connect(connection, () => {});
+          const state = await this.headsetRuntimeOn(link, serial, runtime);
+          if (state.foreign) throw new HeadsetError(FOREIGN_RUNTIME);
+          if (state.identity) return { installed: true };
+          const apk = await runtime.prepare(this.headsetRuntimeRoot(), { acceptTerms, log: ctx.line, signal: ctx.signal });
+          ctx.signal?.throwIfAborted();
+          if (this.runner.busy) throw new HeadsetError('XR Build Dev is ready on this PC. Stop the current Run and use Install again.');
+          if (!headsetRuntimeIdentity(apk)) throw new HeadsetError('XR Build Dev did not produce a verified local APK');
+          await link.installRuntime(serial, apk.apk);
+          this.headsetRuntimeSigners.delete(serial);
+          if (!(await this.headsetRuntimeOn(link, serial, runtime)).identity) throw new HeadsetError('XR Build Dev could not be verified after install');
+          ctx.line('XR Build Dev is ready on the selected Quest.');
+          return { installed: true };
+        } finally { this.headsetStatusRead = null; }
+      }));
+    });
+  }
+
   private headsetStartup: ManualHeadsetStartup | null = null;
+  private headsetSourceOrigin: string | null = null;
   private headsetCleanup: Promise<void> = Promise.resolve();
   private retireHeadset: (() => void) | null = null;
   private retryHeadsetTab: (() => Promise<unknown>) | null = null;
@@ -3822,13 +3876,22 @@ ${target.identity.slug}`;
   }
 
   headsetPageCurrent(address: URL): boolean {
-    return !address.searchParams.has('app-icon') && this.inActivePreview(address) && this.headsetStartup?.matches(address) === true;
+    if (address.searchParams.has('app-icon') || !this.inActivePreview(address)) return false;
+    const fromGateway = this.headsetSourceOrigin === address.origin && address.searchParams.get('app-headset-entry') === 'runtime';
+    const target = fromGateway ? new URL(address.pathname + address.search, HEADSET_RUNTIME_ORIGIN) : address;
+    return this.headsetStartup?.matches(target) === true;
   }
 
   private async openOnHeadset(connection: HeadsetConnection, address: string, ports: number[], started: (child: ChildProcess) => void, current: () => boolean): Promise<ChildProcess> {
-    const previous = this.headsetCleanup, cleanup = Promise.withResolvers<void>();
+    const defer = <T,>() => {
+      let resolve!: (value: T) => void;
+      const promise = new Promise<T>(done => { resolve = done; });
+      return { promise, resolve };
+    };
+    const previous = this.headsetCleanup, cleanup = defer<void>();
     this.headsetCleanup = cleanup.promise;
-    let holder: ChildProcess | undefined, unreverse: ((deadline?: number) => Promise<void>) | undefined;
+    let holder: ChildProcess | undefined;
+    const mappings: ((deadline?: number) => Promise<void>)[] = [];
     const stopped = () => new HeadsetError('Headset Run stopped');
     const note = (text: string) => this.runner.note(text);
     try {
@@ -3843,49 +3906,115 @@ ${target.identity.slug}`;
       if (!current()) throw stopped();
       const serial = await link.connect(connection, note);
       if (!current()) throw stopped();
-      const lane = await link.selectLaunch(serial);
+      const browser = await link.selectLaunch(serial);
+      const capability = this.headsetRuntime();
+      const runtime = capability ? await this.headsetRuntimeOn(link, serial, capability).catch(() => null) : null;
       if (!current()) throw stopped();
-      await link.reverse(serial, ports);
-      unreverse = deadline => link.unreverse(serial, ports, deadline);
+      const dev = ports.length > 1, upstream = new URL(address);
+      const panelPorts = ports.slice(0, 1);
+      await link.reverse(serial, panelPorts);
+      mappings.push(until => link.unreverse(serial, panelPorts, until));
       if (!current()) throw stopped();
       const child = holder = link.hold(serial);
       if (!child.pid) child.once('error', () => {});
-      let closed = false, retired = false, drew = false, launchSettled = false, command: Promise<void> | undefined;
-      const companions = new AbortController();
-      let tidying: Promise<void> | undefined;
-      const launchAddress = new URL(address);
-      launchAddress.searchParams.set('app-headset-entry', lane.entry);
-      const attempt = new ManualHeadsetStartup(launchAddress.href, readiness => {
-        if (!current() || closed) return;
-        this.runner.headsetReadiness(child, readiness);
-        if (readiness.pageLoaded && !tidying && !retired)
-          tidying = link.closeEmptyCompanions(serial, attempt.address, lane, Date.now() + 1_800, companions.signal);
-        if (readiness.frameReady && !drew) { drew = true; note('Headset app drew its first immersive frame'); }
-        if (readiness.stage === 'enter' || readiness.stage === 'opening') drew = false;
-      }, message => {
-        if (!current() || closed) return;
-        retire();
-        note(message);
-        this.runner.previewFailure(child, message);
-        child.kill();
-      });
+      let closed = false, retired = false, devMapped = false, switching = false;
+      let gateway: Awaited<ReturnType<typeof openHeadsetRuntimeGateway>> | undefined;
+      let releaseGateway: ((deadline?: number) => Promise<void>) | undefined;
+      let operation: Promise<void> | undefined;
+      const live = () => current() && !closed && !retired;
+      type Attempt = { startup: ManualHeadsetStartup; lane: HeadsetLaunch; companions: AbortController; ready: ReturnType<typeof defer<string | null>>; command?: Promise<void>; settled: boolean; tidying?: Promise<void>; drew: boolean };
+      let active: Attempt | undefined;
+      const warn = (message: string) => { note(message); this.runner.previewFailure(child, message); };
+      const finish = async (item: Attempt, deadline: number) => {
+        item.ready.resolve('Headset Run stopped');
+        item.startup.revoke(); item.companions.abort();
+        await Promise.all([item.tidying, item.startup.drained(950), item.command && within(item.command, 650, 'Headset launch reply').catch(() => {})]);
+        if (this.headsetStartup === item.startup) { this.headsetStartup = null; this.headsetSourceOrigin = null; }
+        if (!item.command) return;
+        const close = (until: number) => link.closeOwnedPage(serial, item.startup.address, item.lane, until);
+        if (item.lane.entry === 'runtime' && runtime?.remote) {
+          // Closing only our capture is safe even if no page ever registered; never stop Meta Browser itself.
+          await link.resetRuntime(serial, runtime.remote).catch(() => {});
+          await close(deadline).catch(() => {});
+        } else {
+          const result = await close(deadline);
+          if (result === 'unavailable' || (result === 'absent' && !item.settled)) this.retryHeadsetTab = () => close(Date.now() + 2_500);
+        }
+      };
+      const releaseRuntime = async (deadline?: number) => {
+        const unmap = releaseGateway; releaseGateway = undefined;
+        const owned = gateway; gateway = undefined;
+        await Promise.allSettled([unmap?.(deadline), owned?.close()]);
+      };
+      const start = async (lane: HeadsetLaunch) => {
+        if (!live()) throw stopped();
+        const automatic = lane.entry === 'runtime';
+        if (!automatic && dev && !devMapped) {
+          const devPorts = ports.slice(1);
+          await link.reverse(serial, devPorts);
+          if (!live()) { await link.unreverse(serial, devPorts).catch(() => {}); throw stopped(); }
+          mappings.push(until => link.unreverse(serial, devPorts, until));
+          devMapped = true;
+        }
+        const launchAddress = automatic ? new URL(upstream.pathname + upstream.search, HEADSET_RUNTIME_ORIGIN) : new URL(upstream);
+        launchAddress.searchParams.set('app-headset-entry', lane.entry);
+        if (automatic) launchAddress.searchParams.set('app-xr', 'enter');
+        const ready = defer<string | null>();
+        let item: Attempt | undefined;
+        const startup = new ManualHeadsetStartup(launchAddress.href, readiness => {
+          if (!item || active !== item || !live()) return;
+          this.runner.headsetReadiness(child, automatic ? { ...readiness, automatic: true } : readiness);
+          if (!automatic && readiness.pageLoaded && !item.tidying)
+            item.tidying = link.closeEmptyCompanions(serial, startup.address, lane, Date.now() + 1_800, item.companions.signal);
+          if (readiness.frameReady && !item.drew) { item.drew = true; ready.resolve(null); note('Headset app drew its first immersive frame'); }
+          if (readiness.stage === 'enter' || readiness.stage === 'opening') item.drew = false;
+        }, message => {
+          if (!item || active !== item || !live()) return;
+          if (automatic) { ready.resolve(message); if (!switching) change(false); return; }
+          warn(message); retire(); child.kill();
+        });
+        item = active = { startup, lane, companions: new AbortController(), ready, settled: false, drew: false };
+        this.headsetStartup = startup;
+        this.headsetSourceOrigin = automatic ? upstream.origin : null;
+        this.runner.headsetReadiness(child, { stage: 'opening', pageLoaded: false, frameReady: false, ...(automatic ? { automatic: true } : {}) });
+        item.command = (automatic ? link.openRuntime(serial, startup.address, runtime!.remote!, () => live() && active === item) : link.open(serial, startup.address, lane)).finally(() => { item!.settled = true; });
+        if (!automatic) { await item.command; return; }
+        await within(Promise.race([ready.promise, item.command.then(() => ready.promise)]), 10_000, 'XR Build Dev did not draw an immersive frame');
+        const result = await ready.promise;
+        if (result) throw new HeadsetError(result);
+      };
+      const fallback = async () => {
+        const item = active; active = undefined;
+        if (item) await finish(item, Date.now() + 3_000);
+        else if (runtime?.remote) await link.resetRuntime(serial, runtime.remote).catch(() => {});
+        await releaseRuntime();
+        if (!live()) throw stopped();
+        warn('XR Build Dev could not start immersive mode. Switching to Meta Browser.');
+        await start(browser);
+      };
+      function change(reload: boolean) {
+        if (!live() || switching || active?.lane.entry !== 'runtime') return;
+        switching = true;
+        operation = (async () => {
+          if (!reload) { await fallback(); return; }
+          const item = active!; active = undefined;
+          await finish(item, Date.now() + 3_000);
+          if (!live()) throw stopped();
+          try { await start(XR_BUILD_DEV); }
+          catch { if (live()) await fallback(); }
+        })().catch(() => { if (live()) { warn('Could not reopen the headset app'); child.kill(); } }).finally(() => { switching = false; });
+      }
       const retire = () => {
         if (retired) return;
         retired = true;
-        attempt.revoke(); // no further entry/frame admission, even while the Android launch reply is held
-        companions.abort();
-        const deadline = Date.now() + 3_000;
+        if (active) { active.startup.revoke(); active.ready.resolve('Headset Run stopped'); active.companions.abort(); }
         void (async () => {
-          // Give this page its next poll to end the XR session, but don't leave Stop hanging on an asleep tab or adb reply.
-          await Promise.all([tidying, attempt.drained(1_100), command && within(command, 750, 'Headset launch reply').catch(() => {})]);
-          if (command) {
-            const close = (until: number) => link.closeOwnedPage(serial, attempt.address, lane, until);
-            const result = await close(deadline - 300);
-            // Retry once on Play, before the next VIEW. A known ambiguous inventory is never retried as our tab.
-            if (result === 'unavailable' || (result === 'absent' && !launchSettled)) this.retryHeadsetTab = () => close(Date.now() + 2_500);
-          }
-        })().catch(() => {}).then(() => unreverse?.(deadline)).catch(() => {}).finally(() => {
-          if (this.headsetStartup === attempt) this.headsetStartup = null;
+          const item = active; active = undefined;
+          const deadline = Date.now() + 3_000;
+          await Promise.allSettled([item && finish(item, deadline - 300), operation && within(operation, 800, 'Headset launch cleanup')]);
+          await releaseRuntime(deadline);
+          await Promise.allSettled(mappings.map(release => release(deadline)));
+        })().finally(() => {
           if (this.retireHeadset === retire) this.retireHeadset = null;
           cleanup.resolve();
         });
@@ -3897,14 +4026,29 @@ ${target.identity.slug}`;
       });
       this.retireHeadset = retire;
       started(child);
-      this.headsetStartup = attempt;
-      command = link.open(serial, attempt.address, lane).finally(() => { launchSettled = true; });
-      await command;
-      if (!current() || closed) throw stopped();
+      switching = true;
+      operation = (async () => {
+        if (runtime?.identity && runtime.remote) {
+          try {
+            gateway = await openHeadsetRuntimeGateway({ identity: runtime.identity, upstream, dev,
+              matchLaunch: url => active?.lane.entry === 'runtime' && active.startup.matches(url),
+              frame: report => this.headsetFrame(HEADSET_RUNTIME_ORIGIN, report), reload: () => change(true) });
+            if (!live()) { await releaseRuntime(); throw stopped(); }
+            releaseGateway = await link.reverseRuntime(serial, gateway.port);
+            if (!live()) { await releaseRuntime(); throw stopped(); }
+            await start(XR_BUILD_DEV);
+          } catch { if (!live()) throw stopped(); await fallback(); }
+        } else {
+          if (runtime?.foreign) warn(FOREIGN_RUNTIME);
+          await start(browser);
+        }
+      })().finally(() => { switching = false; });
+      await operation;
+      if (!live()) throw stopped();
       return child;
     } catch (error) {
       if (holder) holder.kill();
-      else { await unreverse?.(); cleanup.resolve(); }
+      else { await Promise.allSettled(mappings.map(release => release())); cleanup.resolve(); }
       throw error;
     }
   }

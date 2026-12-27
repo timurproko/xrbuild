@@ -805,13 +805,22 @@ export class Runtime {
 
   private async detectXr(): Promise<void> {
     const preview = this.immersiveRun = immersivePreview();
-    preview?.start(() => this.updateXrButton(), () => this.exitXR(), () => this.setAnimationLoop(null));
+    let entered = false;
+    const enterAutomatic = () => {
+      if (preview?.automatic && !entered && this.xrMode && preview.usable() && !this.disposed) {
+        entered = true;
+        void this.enterXR().catch(() => {}); // rejection is reported over the existing lease; the panel chooses the fallback
+      }
+    };
+    preview?.start(() => { this.updateXrButton(); enterAutomatic(); }, () => this.exitXR(), () => this.setAnimationLoop(null));
     const xr = navigatorXr();
     this.xrMode = await detectXrMode(xr, this.xrOptions.mode);
     if (this.disposed) return;
     if (preview) {
-      if (this.xrMode) this.addXrButton();
-      else preview.report('unsupported');
+      if (this.xrMode) {
+        if (preview.automatic) enterAutomatic();
+        else this.addXrButton();
+      } else preview.report('unsupported');
       return;
     }
     if (!this.xrMode) { this.showHandProblem('Hand unavailable: WebXR is not supported in this browser.'); return; }

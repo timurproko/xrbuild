@@ -8,13 +8,14 @@ export function immersivePreview(): ManualImmersivePreview | null {
   if (typeof location === 'undefined' || typeof document === 'undefined' || !location.href) return null;
   const url = new URL(location.href), token = url.searchParams.get('app-immersive-run');
   if (token === null) return null;
-  const manual = url.searchParams.get('app-headset-entry') === 'manual';
+  const entry = url.searchParams.get('app-headset-entry');
+  const automatic = entry === 'runtime' && url.origin === 'http://localhost:8444';
   let endpoint: URL | null = null;
   try {
-    const panel = new URL(url.searchParams.get('app-preview-panel') ?? '');
+    const panel = new URL(automatic ? url.origin : url.searchParams.get('app-preview-panel') ?? '');
     if (window.top === window && /^[a-f0-9-]{36}$/.test(token) && loopback(url) && loopback(panel)) endpoint = new URL('/api/headset/frame', panel);
   } catch { /* An incomplete managed launch is not an ordinary, enterable preview. */ }
-  return new ManualImmersivePreview(manual ? endpoint : null, token);
+  return new ManualImmersivePreview(entry === 'manual' || automatic ? endpoint : null, token, automatic);
 }
 
 const LEASE_MS = 4_000; // Shorter than the panel's lease, measured from when the request left this document.
@@ -41,8 +42,10 @@ class ManualImmersivePreview {
 
   private readonly endpoint: URL | null;
   private readonly token: string;
+  readonly automatic: boolean;
 
-  constructor(endpoint: URL | null, token: string) {
+  constructor(endpoint: URL | null, token: string, automatic: boolean) {
+    this.automatic = automatic;
     this.endpoint = endpoint;
     this.token = token;
     this.id = endpoint ? crypto.randomUUID() : '';

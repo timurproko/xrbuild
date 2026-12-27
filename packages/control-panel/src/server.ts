@@ -682,6 +682,11 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
       if (!isHeadsetConnection(connection)) throw new HttpError(400, 'connection must be cable or wifi');
       return sendJson(res, 200, await panel.headsetStatus(connection));
     }
+    if (url.pathname === '/api/headset/runtime' && method === 'POST') {
+      const body = await readJson<{ connection?: unknown; acceptTerms?: unknown }>(req);
+      if (!isHeadsetConnection(body?.connection)) throw new HttpError(400, 'Choose cable or Wi-Fi');
+      return sendJson(res, 202, await panel.headsetRuntimeSetup(body.connection, body.acceptTerms === true));
+    }
     if (url.pathname === '/api/headset/tools' && method === 'POST') {
       const body = await readJson<{ acceptTerms?: unknown }>(req);
       return sendJson(res, 202, await panel.headsetToolsSetup(body?.acceptTerms === true));
