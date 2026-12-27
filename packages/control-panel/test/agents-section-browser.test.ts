@@ -1790,7 +1790,7 @@ test('AI settings dialog keeps its width and top between tabs and fits the Keys 
       await navigate(server.url,`!!${gear} && !!document.querySelector('[name=ai-enabled]')`);
       await evaluate(`${gear}.click()`);
       for(let i=0;i<120&&!await evaluate(`!!${dialog}?.querySelector('[data-tab=keys]')`);i++)await sleep(25);
-      const look=()=>evaluate(`(()=>{const d=${dialog},r=d.getBoundingClientRect(),t=d.querySelector('[role=tablist]'),b=t.getBoundingClientRect(),scroll=d.querySelector('.ds-dialog-scroll-body'),key=d.querySelector('[data-agents-key]');return {top:r.top,width:r.width,tabTop:b.top,tabWidth:b.width,bodyWidth:scroll.clientWidth,cols:key?.getClientRects().length?[...key.cells].map(c=>{const range=document.createRange();range.selectNodeContents(c);return {text:c.textContent,lines:new Set([...range.getClientRects()].filter(r=>r.width>0).map(r=>r.top)).size};}):null,scrollWidth:d.querySelector('[data-agents-keys]:not([hidden]) .ds-data-table-scroll')?.scrollWidth,keyWidth:d.querySelector('[data-agents-keys]:not([hidden]) .ds-data-table-scroll')?.clientWidth,storage:d.querySelector('[aria-label="Key storage"]')?.textContent};})()`);
+      const look=()=>evaluate(`(()=>{const d=${dialog},r=d.getBoundingClientRect(),t=d.querySelector('[role=tablist]'),b=t.getBoundingClientRect(),scroll=d.querySelector('.ds-dialog-scroll-body'),key=d.querySelector('[data-agents-key]');return {top:r.top,height:r.height,width:r.width,tabTop:b.top,tabWidth:b.width,bodyWidth:scroll.clientWidth,sectionGap:scroll.getBoundingClientRect().top-t.closest('.ds-dialog-toolbar').getBoundingClientRect().bottom,cols:key?.getClientRects().length?[...key.cells].map(c=>{const range=document.createRange();range.selectNodeContents(c);return {text:c.textContent,lines:new Set([...range.getClientRects()].filter(r=>r.width>0).map(r=>r.top)).size};}):null,scrollWidth:d.querySelector('[data-agents-keys]:not([hidden]) .ds-data-table-scroll')?.scrollWidth,keyWidth:d.querySelector('[data-agents-keys]:not([hidden]) .ds-data-table-scroll')?.clientWidth,storage:d.querySelector('[aria-label="Key storage"]')?.textContent};})()`);
       const snap=async(tab:string)=>{if(process.env.XRB_AI_DIALOG_PROOF&&process.env.XRB_TEST_ROOT){const png=await send('Page.captureScreenshot',{format:'png'});await fs.writeFile(path.join(process.env.XRB_TEST_ROOT,`111-${process.env.XRB_AI_DIALOG_PROOF}-${width}-${tab}.png`),Buffer.from(png.data,'base64'));}};
       const settings=await look(); await snap('settings');
       await evaluate(`${dialog}.querySelector('[data-tab=keys]').click()`);
@@ -1799,6 +1799,9 @@ test('AI settings dialog keeps its width and top between tabs and fits the Keys 
     for(const {width,settings,keys} of proof){
       t.diagnostic(JSON.stringify({width,settings,keys}));
       assert.deepEqual([keys.top,keys.width,keys.tabTop],[settings.top,settings.width,settings.tabTop]);
+      assert.equal(keys.top,16);
+      assert.ok(keys.height < settings.height, 'the short Keys view does not reserve the Settings height');
+      assert.deepEqual([settings.sectionGap,keys.sectionGap],[16,16]);
       assert.ok(Math.abs(keys.tabWidth-keys.bodyWidth)<1, 'tabs paint the full width');
       assert.equal(settings.storage,'Cloudflare (Fixture studio)');
       if(width>=960)assert.equal(keys.scrollWidth,keys.keyWidth);

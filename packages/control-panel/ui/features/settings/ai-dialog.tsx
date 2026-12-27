@@ -21,9 +21,9 @@ export function AiDialog({ request, host, onClose }: { request: AiDialogRequest;
       target?.focus({ preventScroll: true });
     };
   }, [request, host]);
-  return <dialog ref={dialog} className="ds-dialog ds-dialog-wide" data-ai-settings-dialog="" aria-labelledby={title}
+  return <dialog ref={dialog} className="ds-dialog ds-dialog-wide ds-dialog-top" data-ai-settings-dialog="" aria-labelledby={title}
     onCancel={event => { if (event.target === event.currentTarget) { event.preventDefault(); onClose(); } }}>
-    <Dialog title="AI settings" titleId={title} scrollBody="stable" toolbar={<div className="ds-dialog-toolbar" ref={setToolbar} />} close={{ onClick: onClose }}>
+    <Dialog title="AI settings" titleId={title} scrollBody toolbar={<div className="ds-dialog-toolbar" ref={setToolbar} />} close={{ onClick: onClose }}>
       <div className="settings-config">
         <AgentsSection owner="bundled:agents" enabled initialStorage={request.storage} initialTab="settings" heading={(_action, tabs, saving) => toolbar && (tabs || saving)
           ? createPortal(<>{tabs ?? <span />}<SavingSpinner id={title} saving={saving} /></>, toolbar) : null} />

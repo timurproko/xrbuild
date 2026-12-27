@@ -39,7 +39,7 @@ export interface DialogProps {
   /** Large tools keep their own layout, but use the same header and close control. */
   customLayout?: boolean;
   /** Keep the header and actions fixed while long content scrolls inside the frame. */
-  scrollBody?: boolean | 'stable';
+  scrollBody?: boolean;
   /** Optional fixed controls (for example tabs) between the title and scrollable content. */
   toolbar?: ReactNode;
   /** Wraps the dialog's content in a form (a `method="dialog"` form closes the dialog on submit). */
@@ -74,7 +74,7 @@ export function Dialog({ title, titleId, titleAttributes, titleTag: Title = 'h3'
     {actions}
     {busyAnnouncement === undefined ? null : <span className="ds-visually-hidden" role="status">{busyAnnouncement}</span>}
   </>;
-  const frame = customLayout ? undefined : join('ds-dialog-frame', !!scrollBody && 'ds-dialog-scroll-frame', scrollBody === 'stable' && 'ds-dialog-stable-frame');
+  const frame = customLayout ? undefined : join('ds-dialog-frame', scrollBody && 'ds-dialog-scroll-frame');
   return form ? <form {...form} ref={formRef} className={join(frame, form.className)}>{content}</form> : frame ? <div className={frame}>{content}</div> : content;
 }
 
