@@ -168,7 +168,7 @@ function ProviderSection({ provider, catalog, state, busy, run, askKey }: {
 const keyName = (provider: ProviderState, key: ProviderKey) => key.name || `${provider.label} key`;
 
 const keyColumns = ['Name', 'Provider', { label: 'Date', title: 'Date created' }, { label: 'Tokens', title: 'Tokens this month', numeric: true }, 'Status', 'Use'];
-const deviceColumns = ['Device', 'Type', { label: 'Tokens', title: 'Tokens this month', numeric: true }, 'Status'];
+const deviceColumns = ['Device', 'App', 'Platform', { label: 'Tokens', title: 'Tokens this month', numeric: true }, 'Status'];
 
 function SavedKeys({ storageLabel, providers, storageReady, busy, run, replace }: {
   storageLabel: string; providers: ProviderState[]; storageReady: boolean; busy: string | null; run: Run; replace(id: string, keyId: string): void;
@@ -206,15 +206,27 @@ const DEVICE_STATE = { approved: 'Allowed', waiting: 'Waiting', denied: 'Denied'
 const deviceType = (platform: string) => ({ station: 'Station', desktop: 'Desktop', headset: 'Headset', page: 'Web page' } as Record<string, string>)[platform] ?? platform;
 
 function DeviceRow({ device, busy, act }: { device: RelayDevice; busy: boolean; act(action: 'allow' | 'deny' | 'revoke'): void }) {
-  const last = device.lastCallAt ? new Date(device.lastCallAt).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }) : 'Never';
+  const last = device.lastCallAt ? testedAt(new Date(device.lastCallAt).toJSON() ?? undefined) : '';
+  const waiting = device.state === 'waiting';
   return <tr data-agents-device={device.id} data-device-state={device.state}>
-    <th scope="row">{device.name}<Text variant="help">{device.app} · Last call: {last}{device.code ? <> · Code <strong data-agents-code="">{device.code}</strong></> : null}</Text></th>
-    <td>{deviceType(device.platform)}</td><td data-numeric="">{device.tokensMonth.toLocaleString()}</td><td>{DEVICE_STATE[device.state]}</td>
-    <td><Popover icon="more" label={`Actions for ${device.name}`}>{close => {
-      const item = (action: 'allow' | 'deny' | 'revoke', label: string) => <MenuItem disabled={busy} onClick={() => { close(true); act(action); }}>{label}</MenuItem>;
-      return device.state === 'waiting' ? <>{item('allow', 'Allow')}{item('deny', 'Deny')}</> : device.state === 'approved' ? item('revoke', 'Revoke') : item('allow', 'Allow');
-    }}</Popover></td>
+    <th scope="row">{device.name}<Text variant="help" data-one-line="">{last ? `Last used ${last}` : 'Never used'}</Text>
+      {waiting && device.code ? <Text variant="help">Code <strong data-agents-code="">{device.code}</strong></Text> : null}</th>
+    <td>{device.app}</td><td data-no-wrap="">{deviceType(device.platform)}</td><td data-numeric="" data-no-wrap="">{device.tokensMonth.toLocaleString()}</td>
+    <td data-no-wrap=""><Badge tone={waiting ? 'warn' : device.state === 'approved' ? 'ok' : 'neutral'}>{DEVICE_STATE[device.state]}</Badge></td>
+    <td><span className="ds-button-row">
+      {waiting ? <Button size="sm" disabled={busy} aria-label={`Allow ${device.name}`} onClick={() => act('allow')}>Allow</Button> : null}
+      <Popover icon="more" label={`Actions for ${device.name}`}>{close => {
+        const [action, label] = waiting ? ['deny', 'Deny'] as const : device.state === 'approved' ? ['revoke', 'Revoke'] as const : ['allow', 'Allow'] as const;
+        return <MenuItem disabled={busy} onClick={() => { close(true); act(action); }}>{label}</MenuItem>;
+      }}</Popover>
+    </span></td>
   </tr>;
+}
+
+function RelayDevices({ devices, busy, run }: { devices: RelayDevice[]; busy: boolean; run: Run }) {
+  const ordered = [...devices].sort((a, b) => Number(b.state === 'waiting') - Number(a.state === 'waiting'));
+  return <DataTable label="Devices" columns={deviceColumns} count={devices.length} showHeading={false} actions>{ordered.map(device => <DeviceRow key={device.id} device={device} busy={busy}
+    act={action => void run('relay/device', { id: device.id, action }, `relay/device:${device.id}`)} />)}</DataTable>;
 }
 
 const hasRelay = (relay: AgentsState['relay']) => !!relay && (!!relay.address || ['ready', 'starting', 'checking', 'unreachable'].includes(relay.state));
@@ -243,7 +255,7 @@ function RelaySection({ state, busy, run, saving, writeProblem, saveSettings, re
   const canSetUp = relayCanBeSetUp(state);
   // An existing relay belongs to the account, even after switching stores or deleting the last key.
   if (!relay || (!relay.authorizing && !settingUp && !made && !canSetUp && !relay.setupProblem)) return null;
-  const devices = relay.devices ?? [], ready = relay.state === 'ready';
+  const ready = relay.state === 'ready';
   async function setUp() {
     if (permissions) { await run('relay/setup', { consent: true }, 'relay/setup'); return; }
     const allowed = await confirmPanelAction(document, { title: 'Allow relay permissions?', message: RELAY_PERMISSION_MESSAGE,
@@ -269,8 +281,6 @@ function RelaySection({ state, busy, run, saving, writeProblem, saveSettings, re
     {(ready || relay.values) && relay.fields.length ? <Fields fields={relay.fields} values={relay.values ?? {}} disabled={!!busy || !ready} saving={saving} retainSelection onCommit={saveSettings} /> : null}
     {relay.setupProblem || writeProblem ? <Help as="p" error role="alert">{relay.setupProblem || writeProblem}</Help> : null}
     {relay.setupHelp === 'workers-dashboard' ? <a href="https://dash.cloudflare.com/?to=/:account/workers-and-pages" target="_blank" rel="noreferrer">Open Workers &amp; Pages</a> : null}
-    {devices.length ? <DataTable label="Devices" columns={deviceColumns} count={devices.length} actions>{devices.map(device => <DeviceRow key={device.id} device={device} busy={!!busy || !ready}
-      act={action => void run('relay/device', { id: device.id, action }, `relay/device:${device.id}`)} />)}</DataTable> : null}
   </Section>;
 }
 
@@ -317,9 +327,13 @@ function StorageFields({ selected, state, options, busy, run, choose, signIn, ca
   </>;
 }
 
-export function AgentsTabs({ count, selected, select, id, disabled }: { count: number; selected: AgentsViewTab; select(tab: AgentsViewTab): void; id: string; disabled?: boolean }) {
+export function AgentsTabs({ count, devices, selected, select, id, disabled }: { count: number; devices: RelayDevice[]; selected: AgentsViewTab; select(tab: AgentsViewTab): void; id: string; disabled?: boolean }) {
+  const waiting = devices.some(device => device.state === 'waiting');
   return <Tabs label="AI settings and keys" idPrefix={`${id}-tab-`} className="ds-tabs-compact" selected={selected} onSelect={key => select(key as AgentsViewTab)}
-    tabs={[{ key: 'settings', label: 'Settings', panelId: `${id}-settings`, disabled }, { key: 'keys', label: 'Keys', count, panelId: `${id}-keys`, disabled }]} />;
+    tabs={[{ key: 'settings', label: 'Settings', panelId: `${id}-settings`, disabled },
+      ...(count ? [{ key: 'keys', label: 'Keys', count, panelId: `${id}-keys`, disabled }] : []),
+      ...(devices.length ? [{ key: 'devices', label: 'Devices', count: devices.length, panelId: `${id}-devices`, disabled,
+        dot: waiting ? 'warning' as const : null, dotLabel: 'Devices waiting for approval' }] : [])]} />;
 }
 
 interface SectionProps { owner: string; enabled: boolean; paused?: boolean; unavailable?: boolean; heading(action?: ReactNode, tabs?: ReactNode, saving?: boolean): ReactNode }
@@ -353,10 +367,12 @@ function AgentsStorageView({ owner, enabled, paused, unavailable, heading, works
   const selectTab = (id: AgentsViewTab) => { setTab(id); setAgentsTab(workspace, owner, id); };
   const showProviders = !!state && (state.storage.selected !== 'cloudflare' || state.storage.state === 'ready');
   const keyCount = showProviders ? state!.providers.reduce((count, provider) => count + provider.keys.length, 0) : 0;
-  const selectedTab = keyCount ? tab : 'settings';
+  const devices = storage === 'cloudflare' && hasRelay(state?.relay) ? state?.relay?.devices ?? [] : [];
+  const deviceCount = devices.length, tabbed = keyCount > 0 || deviceCount > 0;
+  const selectedTab = (tab === 'keys' && !keyCount) || (tab === 'devices' && !deviceCount) ? 'settings' : tab;
   useEffect(() => {
-    if (state && !keyCount && tab === 'keys') { setTab('settings'); setAgentsTab(workspace, owner, 'settings'); }
-  }, [state, keyCount, tab, workspace, owner]);
+    if (liveState && tab !== selectedTab) { setTab(selectedTab); setAgentsTab(workspace, owner, selectedTab); }
+  }, [liveState, tab, selectedTab, workspace, owner]);
   const authorizationTab = useRef<Window | null>(null), alive = useRef(true), signal = useRef(new AbortController());
   const cancelAuthorization = () => { closeSignInTab(authorizationTab.current); authorizationTab.current = null; };
   const reserveAuthorization = () => { cancelAuthorization(); authorizationTab.current = prepareSignInTab(); };
@@ -522,13 +538,13 @@ function AgentsStorageView({ owner, enabled, paused, unavailable, heading, works
   const takenNames = providers.flatMap(provider => provider.keys.map(key => key.name));
   const operation = !enabled || paused || gap ? 'reconnecting' : refreshing ? 'refresh' : makingRelay ? 'relay/setup' : busy;
   return (<>
-    {heading(undefined, keyCount ? <AgentsTabs count={keyCount} selected={selectedTab} select={selectTab} id={tabsId} disabled={paused || !!gap} /> : undefined,
+    {heading(undefined, tabbed ? <AgentsTabs count={keyCount} devices={devices} selected={selectedTab} select={selectTab} id={tabsId} disabled={paused || !!gap} /> : undefined,
       !unavailable && (refreshing || !!busy || !!relayWrite || makingRelay))}
     <div className="settings-config" data-agents-section="">
       {problem ? <p className="errors" role="alert">{problem}</p> : null}
       {readProblem ? <div className="ds-button-row"><p className="errors" role="alert">{readProblem}</p>
         <Button size="sm" disabled={!!operation} onClick={() => void refresh(true)}>Retry</Button></div> : null}
-      <div className="settings-config" hidden={selectedTab !== 'settings'} id={`${tabsId}-settings`} role={keyCount ? 'tabpanel' : undefined} aria-labelledby={keyCount ? `${tabsId}-tab-settings` : undefined}>
+      <div className="settings-config" hidden={selectedTab !== 'settings'} id={`${tabsId}-settings`} role={tabbed ? 'tabpanel' : undefined} aria-labelledby={tabbed ? `${tabsId}-tab-settings` : undefined}>
       <Section title="Key storage" help="Choose where your provider keys are saved. This PC is for local testing; built apps can’t use it.">
         <StorageFields selected={storage} state={state} options={lastOptions.get(owner)} busy={operation} run={run} choose={choose}
           signIn={() => { reserveAuthorization(); void beginAuthorization('storage/sign-in'); }} cancelAuthorization={cancelAuthorization} />
@@ -549,6 +565,11 @@ function AgentsStorageView({ owner, enabled, paused, unavailable, heading, works
       {keyCount ? <div id={`${tabsId}-keys`} role="tabpanel" aria-labelledby={`${tabsId}-tab-keys`} data-agents-keys="" hidden={selectedTab !== 'keys'}>
         <Section title={storageLabel} data-agents-key-list="">
           <SavedKeys storageLabel={storageLabel} providers={providers} storageReady={state?.storage.state === 'ready'} busy={operation} run={run} replace={(id, keyId) => { const key = providers.find(p => p.id === id)?.keys.find(key => key.id === keyId); if (key) setDialog({ id, replacing: key }); }} />
+        </Section>
+      </div> : null}
+      {deviceCount ? <div id={`${tabsId}-devices`} role="tabpanel" aria-labelledby={`${tabsId}-tab-devices`} data-agents-devices="" hidden={selectedTab !== 'devices'}>
+        <Section title={storageLabel} data-agents-device-list="">
+          <RelayDevices devices={devices} busy={!!operation || state?.relay?.state !== 'ready'} run={run} />
         </Section>
       </div> : null}
       {!paused && !gap && showProviders && dialogProvider ? <KeyDialog provider={dialogProvider} catalog={catalog.find(entry => entry.id === dialogProvider.id)} keyNameRule={state?.keyNameRule}

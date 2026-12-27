@@ -16,12 +16,13 @@ export function setAgentsStorageView(workspace: string | null, owner: string, st
   if (workspace) writeStored(key, storage);
 }
 
-export type AgentsViewTab = 'settings' | 'keys';
+export type AgentsViewTab = 'settings' | 'keys' | 'devices';
 const tabKey = (workspace: string | null, owner: string) => `panel.agents.tab:${encodeURIComponent(workspace ?? '')}:${owner}`;
 const tabs = new Map<string, AgentsViewTab>();
 export const agentsTab = (workspace: string | null, owner: string): AgentsViewTab => {
   const key = tabKey(workspace, owner);
-  return (tabs.get(key) ?? (workspace ? readStored(key) : null)) === 'keys' ? 'keys' : 'settings';
+  const tab = tabs.get(key) ?? (workspace ? readStored(key) : null);
+  return tab === 'keys' || tab === 'devices' ? tab : 'settings';
 };
 export function setAgentsTab(workspace: string | null, owner: string, tab: AgentsViewTab) {
   const key = tabKey(workspace, owner);

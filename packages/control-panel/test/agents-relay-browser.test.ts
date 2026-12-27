@@ -3,6 +3,7 @@
 // calls, and Settings > Agents lists them with Allow, Deny and Revoke and shows every relay setting with its meaning.
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
+import fs from 'node:fs/promises';
 import path from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
@@ -60,15 +61,20 @@ async function fixture(t: TestContext, { refuseSettings = false } = {}) {
   const authorized = (method: string, route: string, body?: unknown) => fetch(`${relay.address}/admin${route}`, { method, headers: { authorization: `Bearer ${adminToken}`, 'content-type': 'application/json' }, ...(body ? { body: JSON.stringify(body) } : {}) });
   await authorized('PUT', '/apps/shop', { enabled: true, provider: 'openai', model: 'gpt-4o-mini', imageModel: '', maxTokens: 512, callsPerMinute: 5 });
   // The plugin manages the local relay instead of a Cloudflare one.
-  const server = await panel(t, { relayLink: { address: relay.address, adminToken }, ...(refuseSettings ? {
-    fetch: (url: string, init?: RequestInit) => {
-      if (url !== `${relay.address}/admin/settings` || init?.method !== 'PUT') return fetch(url, init);
-      const headers = new Headers(init.headers);
-      headers.delete('authorization');
-      return fetch(url, { ...init, headers });
+  let omitDevices = false;
+  const server = await panel(t, { relayLink: { address: relay.address, adminToken },
+    fetch: async (url: string, init?: RequestInit) => {
+      if (refuseSettings && url === `${relay.address}/admin/settings` && init?.method === 'PUT') {
+        const headers = new Headers(init.headers);
+        headers.delete('authorization');
+        return fetch(url, { ...init, headers });
+      }
+      const answer = await fetch(url, init);
+      if (omitDevices && url === `${relay.address}/admin/state` && answer.ok) return Response.json({ ...await answer.json(), devices: [] });
+      return answer;
     },
-  } : {}) });
-  return { server, relay };
+  });
+  return { server, relay, omitDevices: () => { omitDevices = true; } };
 }
 
 const header = `(() => {
@@ -82,16 +88,22 @@ async function selectCloudflare(evaluate: (expression: string) => Promise<any>, 
   await evaluate(`[...document.querySelectorAll('[role="option"]')].find(o => o.textContent.trim() === 'Cloudflare').click()`);
 }
 
-test('Settings > Agents lists devices a stand-in registers and lets the person Allow, Deny and Revoke them', options, async t => {
-  const { server, relay } = await fixture(t);
+test('AI Devices lists stand-in registrations, puts waiting first and lets the person Allow, Deny and Revoke them', options, async t => {
+  const { server, relay, omitDevices } = await fixture(t);
   await withBrowser(async ({ navigate, evaluate, send }) => {
     const wait = async (expression: string) => { for (let i = 0; i < 200; i++) { if (await evaluate(expression)) return; await sleep(30); } assert.fail(expression); };
     const click = async (label: string, state: string) => {
       await evaluate(`document.querySelector('[data-device-state="${state}"] button[aria-haspopup="menu"]').click()`);
       await evaluate(`[...document.querySelectorAll('[role="menuitem"]')].find(b => b.textContent.trim() === ${JSON.stringify(label)}).click()`);
     };
-    await send('Emulation.setDeviceMetricsOverride', { width: 1000, height: 1100, deviceScaleFactor: 1, mobile: false });
-    await navigate(`${server.url}settings/?module=bundled%3Aagents`, `!!document.querySelector('[data-agents-section]')`);
+    const devicesTab = `document.querySelector('[data-tab="devices"][role="tab"]')`;
+    const proof = async (label: string) => {
+      if (!process.env.XRB_DEVICES_PROOF || !process.env.XRB_TEST_ROOT) return;
+      const image = await send('Page.captureScreenshot', { format: 'png' });
+      await fs.writeFile(path.join(process.env.XRB_TEST_ROOT, `${process.env.XRB_DEVICES_PROOF}-${label}.png`), Buffer.from(image.data, 'base64'));
+    };
+    await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 1000, deviceScaleFactor: 1, mobile: false });
+    await navigate(`${server.url}plugins/?plugin=bundled%3Aagents`, `!!document.querySelector('[data-agents-section]')`);
     await selectCloudflare(evaluate, wait);
     await wait(`!!document.querySelector('[data-agents-relay="ready"]') && !!document.querySelector('[aria-label="Key storage"]:not(:disabled)')`);
     const text = await evaluate(`document.querySelector('[data-agents-relay]').textContent`) as string;
@@ -108,18 +120,23 @@ test('Settings > Agents lists devices a stand-in registers and lets the person A
     assert.match(text, /New devices/, 'the setting is labelled');
     assert.match(text, /Choose Wait if you share the app: each new device shows a code until you allow it\. Published pages always wait\./);
     assert.doesNotMatch(text, /24 hours|monthly budget/i, 'nothing is shown that the relay does not enforce');
+    assert.equal(await evaluate(`!!${devicesTab}`), false);
+    await proof('zero');
 
     // An installed app opens for the first time: approved at once, listed with its name, platform and no tokens yet.
     const quest = (await standInDevice({ app: 'shop', name: 'Quest 3', platform: 'headset' }))(relay.address);
     assert.equal((await quest.register()).state, 'approved');
-    await navigate(`${server.url}settings/`, `!!document.querySelector('[data-agents-section]')`);
-    await selectCloudflare(evaluate, wait);
-    await wait(`!!document.querySelector('[data-agents-device]')`);
+    await wait(`!!${devicesTab}`);
+    assert.equal(await evaluate(`${devicesTab}.querySelector('.ds-tab-count').textContent`), '1');
+    assert.equal(await evaluate(`!!document.querySelector('[data-agents-relay] [data-agents-device]')`), false);
+    await evaluate(`${devicesTab}.click()`);
+    await wait(`!!document.querySelector('[data-agents-devices]:not([hidden]) [data-agents-device]')`);
     const row = `document.querySelector('[data-agents-device]')`;
     assert.equal(await evaluate(`${row}.dataset.deviceState`), 'approved');
-    assert.match(await evaluate(`${row}.textContent`), /shop · Last call: Never/);
-    assert.deepEqual(await evaluate(`[...document.querySelectorAll('table[aria-label="Devices"] thead th')].map(th => th.textContent.trim())`), ['Device', 'Type', 'Tokens', 'Status', 'Actions']);
-    assert.deepEqual(await evaluate(`Array.from(${row}.cells).slice(1, 4).map(cell => cell.textContent.trim())`), ['Headset', '0', 'Allowed']);
+    assert.match(await evaluate(`${row}.textContent`), /Quest 3Never used/);
+    assert.deepEqual(await evaluate(`[...document.querySelectorAll('table[aria-label="Devices"] thead th')].map(th => th.textContent.trim())`), ['Device', 'App', 'Platform', 'Tokens', 'Status', 'Actions']);
+    assert.deepEqual(await evaluate(`Array.from(${row}.cells).slice(1, 5).map(cell => cell.textContent.trim())`), ['shop', 'Headset', '0', 'Allowed']);
+    await proof('one-allowed');
     await click('Revoke', 'approved');
     await wait(`${row}.dataset.deviceState === 'revoked'`);
     assert.equal((await quest.call({ op: 'available' })).status, 403, 'a revoked device is refused by the relay');
@@ -129,17 +146,26 @@ test('Settings > Agents lists devices a stand-in registers and lets the person A
 
     // A published page always waits, with a code the person can match, and answers only after Allow.
     const page = (await standInDevice({ app: 'shop', name: 'Published page', platform: 'page' }))(relay.address);
+    const station = (await standInDevice({ app: 'shop', name: 'Kiosk', platform: 'station' }))(relay.address);
+    assert.equal((await station.register()).state, 'approved');
     const registered = await page.register();
     assert.equal(registered.state, 'waiting');
-    await wait(`document.querySelectorAll('[data-agents-device]').length === 2`);
+    await wait(`document.querySelectorAll('[data-agents-device]').length === 3`);
+    assert.deepEqual(await evaluate(`[${devicesTab}.dataset.dot, ${devicesTab}.querySelector('.ds-tab-count').textContent, ${row}.dataset.deviceState]`), ['warning', '3', 'waiting']);
+    await proof('one-waiting-two-allowed');
     assert.equal(await evaluate(`document.querySelector('[data-device-state="waiting"] [data-agents-code]').textContent`), registered.code, 'the page shows the code the page shows');
     assert.equal((await page.call({ op: 'chat', messages: [{ role: 'user', content: 'hi' }] })).status, 403, 'a waiting device is refused');
-    await click('Deny', 'waiting');
-    await wait(`!document.querySelector('[data-device-state="waiting"]')`);
-    assert.equal((await page.call({ op: 'chat', messages: [{ role: 'user', content: 'hi' }] })).status, 403, 'a denied device is refused');
-    await click('Allow', 'denied');
-    await wait(`!!document.querySelector('[data-device-state="approved"][data-agents-device]') && document.querySelectorAll('[data-device-state="approved"]').length === 2`);
+    await evaluate(`document.querySelector('[aria-label="Allow Published page"]').click()`);
+    await wait(`document.querySelectorAll('[data-device-state="approved"]').length === 3 && !${devicesTab}.dataset.dot`);
     assert.equal((await page.call({ op: 'available' })).status, 200);
+    const denied = (await standInDevice({ app: 'shop', name: 'Other page', platform: 'page' }))(relay.address);
+    assert.equal((await denied.register()).state, 'waiting');
+    await wait(`!!document.querySelector('[data-device-state="waiting"]')`);
+    await click('Deny', 'waiting');
+    await wait(`!!document.querySelector('[data-device-state="denied"]')`);
+    assert.equal((await denied.call({ op: 'chat', messages: [{ role: 'user', content: 'hi' }] })).status, 403, 'a denied device is refused');
+    omitDevices();
+    await wait(`!${devicesTab} && !document.querySelector('[data-agents-devices]') && !!document.querySelector('[data-agents-relay]:not([hidden])')?.getClientRects().length`);
   });
 });
 
