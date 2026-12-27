@@ -1,14 +1,14 @@
 import { useEffect, useSyncExternalStore } from 'react';
 import type { AiAvailability, AiPackagingWarning, AppAiSettings, AppAiStorage } from '../../../../src/agents-contract.ts';
 import type { PluginServicesAvailability } from '../../../../src/plugin-services-availability.ts';
-import { Badge, Button, CompactFields, Field, Grid, Help, Notice, NumberInput, SelectField, Stack, tip } from '../../../design-system/components/index.ts';
+import { Badge, ButtonLink, CompactFields, Field, Grid, Help, Notice, NumberInput, SelectField, Stack, tip } from '../../../design-system/components/index.ts';
 import { EmptyState } from '../../../design-system/composites/index.ts';
 import { ServicesNotice, servicesNeedRestart } from '../../shell/services-notice.tsx';
 import { onAgentsOfferChange } from '../../plugins/agents/agents-api.ts';
 import { AI_KEY_OFF } from '../../../shared/ai-notices.ts';
 import { MODEL_SEARCH } from '../../../shared/model-search.ts';
 import { revisionedPatches } from '../../../services/revisioned-patches.ts';
-import { isAiStorage, knownAgentsWorkspace, readAgentsWorkspace, storagePicker } from '../../plugins/agents/storage-picker.ts';
+import { AI_SETTINGS_TARGET, isAiStorage, knownAgentsWorkspace, readAgentsWorkspace, storagePicker } from '../../plugins/agents/storage-picker.ts';
 import { readAppAiSnapshot, rememberAppAiSnapshot, type AppAiSnapshot, type ProviderPresence } from './app-ai-snapshot.ts';
 import { APP_AI_DEFAULTS, APP_AI_LIMITS } from './ai-limits.ts';
 import { availableOffers, firstRoute, modelsForKey, routeFor, STORES, type AppStoreOffers } from '../../../shared/app-ai-choices.ts';
@@ -197,7 +197,7 @@ export function useAiSettings(projectId: string | undefined, externallyLocked = 
 }
 
 /** Configure opens the AI plugin without changing the app's saved choices. */
-export function AiSettings({ projectId, state, packagingWarning, onConfigure, onRestart }: { projectId: string; state: ReturnType<typeof useAiSettings>; packagingWarning?: AiPackagingWarning | null; onConfigure?: (storage: AppAiStorage) => void; onRestart(): void }) {
+export function AiSettings({ projectId, state, packagingWarning, configureHref, onRestart }: { projectId: string; state: ReturnType<typeof useAiSettings>; packagingWarning?: AiPackagingWarning | null; configureHref?: string; onRestart(): void }) {
   const { answer, settings, problem, restart, enabled, hasProviders, configureOnly } = state;
   if (restart) return <ServicesNotice data-ai-services="" restart checking="" unavailable="AI is not loaded. Restart the panel to use it." onRestart={onRestart} />;
   const storage = settings.storage ?? 'this-pc', providers = state.offers[storage] ?? [];
@@ -205,7 +205,7 @@ export function AiSettings({ projectId, state, packagingWarning, onConfigure, on
   const live = state.liveAnswer;
   const fresh = (id: AppAiStorage) => !!live && !state.locked && live.storeProviders?.[id] !== null
     && (live.storeOffers ? !!live.storeOffers[id]?.length : id === (live.settings.storage ?? 'this-pc'));
-  const configure = (message: string) => <Notice className="settings-ai-unconfigured" message={message} value={onConfigure ? <Button size="sm" data-ai-configure="" onClick={() => onConfigure(storage)}>Configure</Button> : undefined} />;
+  const configure = (message: string) => <Notice className="settings-ai-unconfigured" message={message} value={configureHref ? <ButtonLink size="sm" data-ai-configure="" href={configureHref} target={AI_SETTINGS_TARGET}>Configure</ButtonLink> : undefined} />;
   const picker = storagePicker(answer?.storageOptions, storage);
   const hint = packagingWarning === 'local-storage' ? 'Choose Cloudflare to use AI in built apps.' : 'Turn on Packaged apps to use AI in built apps.';
   const storageField = <SelectField label="Key storage" name="ai-storage" value={storage} raw {...picker} options={stores}
@@ -215,7 +215,7 @@ export function AiSettings({ projectId, state, packagingWarning, onConfigure, on
     onChange={id => { const first = isAiStorage(id) ? state.offers[id]?.[0] : undefined; if (isAiStorage(id) && id !== storage && first && fresh(id)) void save(projectId, routeFor(id, first)); }} />;
   if (!hasProviders || !enabled) return <>
     {packagingWarning ? <Grid className="settings-grid app-ai-fields">{storageField}</Grid> : null}
-    {configureOnly ? configure(onConfigure ? 'Configure AI to use it in this app.' : 'Enable the AI plugin to use it in this app.') : null}
+    {configureOnly ? configure(configureHref ? 'Configure AI to use it in this app.' : 'Enable the AI plugin to use it in this app.') : null}
     {hasProviders && !enabled ? <EmptyState as="p">Enable AI to use models in this app.</EmptyState> : null}
     {problem ? <Help as="p" error role="alert">{problem}</Help> : null}
   </>;

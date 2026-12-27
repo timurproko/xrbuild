@@ -404,14 +404,14 @@ body[data-app-run="active"]:not([data-hands-session="live"]) :is(.hands-header-r
 .ds-choice-list > button[aria-pressed="true"] { --fill: var(--ds-interactive-subtle); --ink: var(--ds-text-primary); font-weight: var(--ds-font-weight-semibold); }
 
 /* Controls */
-button { --fill: var(--ds-surface-subtle); --edge: color-mix(in srgb, var(--ds-text-secondary) 45%, var(--ds-border-default)); --ink: var(--ds-text-primary); --tint: var(--ds-interactive); --tint-edge: var(--ds-interactive); font: inherit; font-size: var(--ds-font-size-base); font-weight: var(--ds-font-weight-medium); color: var(--ink); background: var(--fill); border: 1px solid var(--edge); border-radius: var(--ds-radius-md); padding: var(--ds-space-8) var(--ds-space-16); cursor: pointer; transition: background-color var(--ds-duration-fast), border-color var(--ds-duration-fast); }
+button, .ds-button-link { --fill: var(--ds-surface-subtle); --edge: color-mix(in srgb, var(--ds-text-secondary) 45%, var(--ds-border-default)); --ink: var(--ds-text-primary); --tint: var(--ds-interactive); --tint-edge: var(--ds-interactive); font: inherit; font-size: var(--ds-font-size-base); font-weight: var(--ds-font-weight-medium); color: var(--ink); background: var(--fill); border: 1px solid var(--edge); border-radius: var(--ds-radius-md); padding: var(--ds-space-8) var(--ds-space-16); cursor: pointer; transition: background-color var(--ds-duration-fast), border-color var(--ds-duration-fast); }
 button { min-width: var(--action-button-w); }
 button:where(.small, .icon-btn, .ds-log-jump, .ds-product-menu, .panel-menu-button, .ds-status-item, .ds-filter-chip,
   .ds-swatch, .dropdown-btn, .ds-tab, .tab, .activity-tab, [role="tab"], [role="menuitem"], .menu *,
   .ds-choice-list > *, .ds-segmented > *, .ds-controls-small *, .ds-controls-compact *) { min-width: auto; }
-button:hover:not(:disabled) { background: color-mix(in srgb, var(--tint) 12%, var(--fill)); border-color: var(--tint-edge); }
-button:active:not(:disabled, .icon-btn) { background: color-mix(in srgb, var(--tint) 22%, var(--fill)); border-color: var(--tint-edge); }
-button:focus-visible, input:focus, input:focus-visible, select:focus-visible { outline: 2px solid var(--ds-interactive); outline-offset: 2px; }
+button:hover:not(:disabled), .ds-button-link:hover { background: color-mix(in srgb, var(--tint) 12%, var(--fill)); border-color: var(--tint-edge); }
+button:active:not(:disabled, .icon-btn), .ds-button-link:active { background: color-mix(in srgb, var(--tint) 22%, var(--fill)); border-color: var(--tint-edge); }
+button:focus-visible, .ds-button-link:focus-visible, input:focus, input:focus-visible, select:focus-visible { outline: 2px solid var(--ds-interactive); outline-offset: 2px; }
 .ds-input-with-action { display: grid; position: relative; min-width: 0; border-radius: var(--ds-radius-md); }
 .ds-input-with-action > input { width: 100%; min-width: 0; padding-inline-end: calc(24px + var(--ds-space-12)); }
 .ds-input-with-action > input::-ms-reveal { display: none; }
@@ -424,7 +424,8 @@ button.primary, button.danger, button.danger-solid { --ink: var(--ds-text-on-int
 button.primary { --fill: var(--ds-interactive); --edge: var(--ds-interactive); }
 button.danger, button.danger-solid { --fill: var(--ds-error); --edge: var(--ds-error); }
 button.ghost { --fill: transparent; }
-button.small, :is(.ds-controls-small, .ds-controls-compact) button:not(.dropdown-btn) { min-height: var(--ds-small-button-min-h); padding: var(--ds-space-4) var(--ds-space-10); font-size: var(--ds-font-size-sm); }
+button.small, .ds-button-link.small, :is(.ds-controls-small, .ds-controls-compact) button:not(.dropdown-btn) { min-height: var(--ds-small-button-min-h); padding: var(--ds-space-4) var(--ds-space-10); font-size: var(--ds-font-size-sm); }
+.ds-button-link { box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; text-decoration: none; }
 /* Icon buttons keep their icon centred inside small toolbars. */
 :is(.ds-controls-small, .ds-controls-compact) button.ds-icon-button { padding: 0; }
 button.ds-icon-button, a.ds-icon-button, button.app-debug-widget-settings-button { align-self: center; flex: none; margin-left: auto; width: 28px; height: 28px; min-width: 28px; padding: 0; display: grid; place-items: center; box-sizing: border-box; border: 0; border-radius: var(--ds-radius-md); background: transparent; color: color-mix(in srgb, var(--ds-text-secondary) 78%, transparent); text-decoration: none; }

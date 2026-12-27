@@ -4,7 +4,7 @@
 // (test/design-system-boundary.test.ts).
 export { Alert, type AlertProps } from './alert.tsx';
 export { Badge } from './badge.tsx';
-export { Button, type ButtonProps, type ButtonVariant } from './button.tsx';
+export { Button, ButtonLink, type ButtonProps, type ButtonVariant } from './button.tsx';
 export { Checkbox, Radio } from './check.tsx';
 export { CodeBlock, type CodeBlockProps } from './code-block.tsx';
 export { ColorField } from './color-field.tsx';

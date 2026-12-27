@@ -1,10 +1,11 @@
 import { type ReactNode } from 'react';
-import { Card, CardHeading, FoldingTabControls, Grid, Help, IconButton, Section, Switch, packFields } from '../../../design-system/components/index.ts';
+import { Card, CardHeading, FoldingTabControls, Grid, Help, Icon, Section, Switch, packFields } from '../../../design-system/components/index.ts';
 import { PropertyField, type Property } from '../../../design-system/composites/index.ts';
 import { useFoldingTabs } from '../folding-tabs.ts';
 import type { SettingsModel } from '../../../state/types.ts';
 import type { AppControl, LibraryField } from '../../../state/types.ts';
 import { AI_LOCAL_ONLY, AiSettings, useAiSettings } from './ai.tsx';
+import { AI_SETTINGS_TARGET, aiSettingsHref } from '../../plugins/agents/storage-picker.ts';
 
 /** An App setting as a property: the script that saves a text input finds it by data-app-setting-text, and a number is always required. */
 const appProperty = (control: AppControl): Property => control.kind === 'text' ? { ...control, attributes: { 'data-app-setting-text': '' } } : control.kind === 'number' ? { ...control, required: true } : control;
@@ -31,10 +32,11 @@ export function AppCard({ model, host }: { model: SettingsModel; host: HTMLEleme
   const packagingWarning = model.ai?.packageable && model.ai.agentsEnabled !== false && ai.enabled && !ai.services.servicesAbsent ? ai.liveAnswer?.packagingWarning : null;
   const aiSwitch = ai.hasProviders ? <Switch bare name="ai-enabled" aria-label="AI" hint={aiDisabled ? undefined : ai.enabled ? 'Disable AI' : 'Enable AI'} keepHintOnClick checked={ai.enabled} disabled={aiDisabled}
     onChange={event => ai.setEnabled(event.currentTarget.checked)} /> : null;
-  const configure = model.ai && model.ai.agentsEnabled !== false ? model.actions.openAgentsPlugin : undefined;
+  const configureHref = model.ai && model.ai.agentsEnabled !== false ? aiSettingsHref(ai.settings.storage ?? 'this-pc') : undefined;
   // Configure is the only link in the unconfigured state. Cached paint alone cannot show the header link on load.
-  const aiActions = configure && ai.liveAnswer && ai.hasProviders && !ai.services.servicesAbsent ? <>{aiSwitch}<IconButton icon="settings" label="AI settings" tooltip="AI settings" data-ai-settings=""
-    onClick={() => configure(ai.settings.storage ?? 'this-pc')} /></> : aiSwitch;
+  const aiActions = configureHref && ai.liveAnswer && ai.hasProviders && !ai.services.servicesAbsent ? <>{aiSwitch}
+    <a className="ds-icon-button" aria-label="AI settings" data-ai-settings="" href={configureHref} target={AI_SETTINGS_TARGET}><Icon name="settings" /></a>
+  </> : aiSwitch;
   const sections: AppSection[] = [];
   for (const [index, section] of own.entries()) sections.push({ key: section.key, title: index === 0 ? APP_TITLE : section.title, draw: (frame, first) => (
     <section key={section.key} {...frame} className={`${frame.className} app-own-settings`}>
@@ -55,7 +57,7 @@ export function AppCard({ model, host }: { model: SettingsModel; host: HTMLEleme
     sections.push({ key: 'ai', title: 'AI', draw: (frame, first, headingAction) => (
       <Section key="ai" {...frame} title={!first && frame.role !== 'tabpanel' ? 'AI' : undefined} headingClass="label" headingAction={headingAction}
         data-ai-section="" aria-busy={ai.busy || undefined}>
-        <AiSettings projectId={projectId} state={ai} packagingWarning={packagingWarning} onConfigure={configure} onRestart={model.actions.restartPanel} />
+        <AiSettings projectId={projectId} state={ai} packagingWarning={packagingWarning} configureHref={configureHref} onRestart={model.actions.restartPanel} />
       </Section>
     ) });
   }

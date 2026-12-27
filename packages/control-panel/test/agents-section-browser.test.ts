@@ -515,8 +515,9 @@ test('App AI shows the Hands-style Local only status for either packaging cause 
       return { storage: box(${select}), key: box(document.querySelector('[name=ai-key] + button')), badge: box(${badge}) };
     })()`);
     async function selectStorage(label: string) {
-      await evaluate(`${select}.click()`);
-      await evaluate(`[...document.querySelectorAll('[role=option]')].find(o=>o.textContent.trim()===${JSON.stringify(label)}).click()`);
+      const choice = `[...document.querySelectorAll('[role=option]')].find(o=>o.textContent.trim()===${JSON.stringify(label)})`;
+      await wait(`!!${select} && !${select}.disabled`);
+      await wait(`(()=>{const item=${choice}; if(item){item.click();return true;} if(${select}?.getAttribute('aria-expanded')==='false') ${select}.click();return false;})()`);
       await wait(`${select}?.textContent.trim()===${JSON.stringify(label)} && !${select}.disabled`);
     }
     await navigate(`${server.url}?project=sample`, `!!document.querySelector('[data-id=sample]')`);
@@ -2046,7 +2047,7 @@ test('AI keeps a known unconfigured state during reload, offers restart after fa
   });
 });
 
-test('Configure hides the gear without moving the collapse arrow; both links open Plugins > AI', options, async t => {
+test('Configure hides the gear without moving the arrow; both links reuse one Plugins > AI tab and keep the app', options, async t => {
   const server = await fixture(t);
   const plugins: Array<{ id: string; key: string }> = (await (await fetch(new URL('/api/plugins/manage', server.url))).json()).plugins;
   const agents = plugins.find(plugin => plugin.key === 'bundled:agents')!.id, other = plugins.find(plugin => plugin.key !== 'bundled:agents')!.id;
@@ -2086,19 +2087,46 @@ test('Configure hides the gear without moving the collapse arrow; both links ope
       const image = await send('Page.captureScreenshot', { format: 'png' });
       await fs.writeFile(path.join(process.env.XRB_TEST_ROOT, `${process.env.XRB_AI_GEAR_PROOF}.png`), Buffer.from(image.data, 'base64'));
     }
-    for (const selector of ['[data-ai-configure]', '[data-ai-settings]']) {
-      if (selector === '[data-ai-settings]') {
-        await evaluate(`window.__aiNoKey=false; window.dispatchEvent(new Event('focus'))`);
-        await wait(`!!${aiSwitch} && !!${gear} && !${notice}`);
-        assert.deepEqual(await evaluate(arrow), arrowAtLoad, 'the arrow stays in place when the gear and switch return');
-      }
-      await evaluate(`document.querySelector(${JSON.stringify(selector)}).click()`);
-      await wait(`location.pathname==='/plugins/' && !document.querySelector('#plugins-manager').hidden && !!document.querySelector('#plugin-detail [data-agents-provider]')`);
-      assert.deepEqual(await evaluate(`[localStorage.getItem('panel.managedPlugin'), document.querySelector('#plugin-detail .plugin-identity h3').textContent, document.querySelector('#plugin-detail [name=agents-storage]').value, document.querySelector('#plugin-detail [data-tab=settings]').getAttribute('aria-selected')]`), [agents, 'AI', 'cloudflare', 'true']);
-      assert.deepEqual(await evaluate(`window.__calls.filter(c=>c.action==='ai/put')`), []);
-      await evaluate('history.back()');
-      await wait(`location.pathname==='/' && !document.querySelector('#dashboard').hidden && !!document.querySelector(${JSON.stringify(selector)})`);
-    }
+    const pages = async () => (await send('Target.getTargets')).targetInfos.filter((target: { type:string })=>target.type==='page') as Array<{ targetId:string; url:string }>;
+    const before = new Set((await pages()).map(target => target.targetId));
+    const link = (query: string) => evaluate(`(()=>{const a=${query};const url=new URL(a.href);return [a.tagName,a.target,url.pathname,url.searchParams.get('plugin'),url.searchParams.get('storage')];})()`);
+    const expected = ['A','xrb-ai-settings','/plugins/','bundled:agents','cloudflare'];
+    assert.deepEqual(await link(notice), expected);
+    // Keep an unsent field in Apps; the link must not navigate or reload its document.
+    await evaluate(`window.__sourceDocument=document; window.__draft=document.createElement('input'); window.__draft.name='fixture-draft';
+      window.__draft.value='unsaved'; window.__draft.hidden=true; document.querySelector('#dashboard').append(window.__draft);`);
+    const enter = async (target: string) => {
+      await evaluate(`${target}.focus()`);
+      await send('Input.dispatchKeyEvent', {type:'keyDown',key:'Enter',code:'Enter',windowsVirtualKeyCode:13});
+      await send('Input.dispatchKeyEvent', {type:'keyUp',key:'Enter',code:'Enter',windowsVirtualKeyCode:13});
+    };
+    await enter(notice);
+    let opened: { targetId:string; url:string } | undefined;
+    for (let i=0;i<120&&!opened;i++) { opened=(await pages()).find(target=>!before.has(target.targetId)&&target.url.includes('/plugins/')); if (!opened) await sleep(30); }
+    assert.ok(opened, 'Configure opened a real browser tab');
+    const settings = `window.__settingsTab.document`;
+    await evaluate(`window.__settingsTab=window.open('', 'xrb-ai-settings'); true`);
+    await wait(`!!${settings}.querySelector('#plugin-detail [name=agents-storage]')`);
+    assert.deepEqual(await evaluate(`[localStorage.getItem('panel.managedPlugin'), ${settings}.querySelector('#plugin-detail .plugin-identity h3').textContent, ${settings}.querySelector('#plugin-detail [name=agents-storage]').value]`), [agents, 'AI', 'cloudflare']);
+    assert.equal(await evaluate(`window.__sourceDocument===document && window.__draft.isConnected && window.__draft.value==='unsaved' && location.pathname==='/'`), true);
+
+    // Stand in for a newly saved key. Deliver the actual cross-tab offer announcement while Apps stays in the background.
+    await evaluate(`window.__aiNoKey=false; const channel=new window.__settingsTab.BroadcastChannel('panel-ai-offers'); channel.postMessage(null); channel.close(); true`);
+    await wait(`!!${aiSwitch} && !!${gear} && !${notice}`);
+    assert.deepEqual(await evaluate(arrow), arrowAtLoad, 'the arrow stays in place when the gear and switch return');
+    assert.deepEqual(await link(gear), expected);
+    await wait(`!!${settings}.querySelector('[aria-label="Key storage"]:not(:disabled)')`);
+    await evaluate(`${settings}.querySelector('[aria-label="Key storage"]').click()`);
+    await wait(`!![...${settings}.querySelectorAll('[role=option]')].find(o=>o.textContent.trim().startsWith('This PC'))`);
+    await evaluate(`[...${settings}.querySelectorAll('[role=option]')].find(o=>o.textContent.trim().startsWith('This PC')).click()`);
+    await wait(`${settings}.querySelector('[name=agents-storage]')?.value==='this-pc'`);
+    await send('Page.bringToFront');
+    await enter(gear);
+    await wait(`${settings}.querySelector('[name=agents-storage]')?.value==='cloudflare'`);
+    assert.deepEqual((await pages()).filter(target=>!before.has(target.targetId)).map(target=>target.targetId), [opened.targetId], 'the gear reused the same settings tab and selected the app storage');
+    assert.deepEqual(await evaluate(`window.__calls.filter(c=>c.action==='ai/put')`), []);
+    assert.equal(await evaluate(`window.__sourceDocument===document && window.__draft.isConnected && window.__draft.value==='unsaved'`), true);
+    await evaluate(`window.__settingsTab.close()`);
     // Reload with cached ready UI but hold the authoritative response: the switch may paint, the gear must not.
     await navigate(server.url, `!!document.querySelector('#app-section-ai:not([hidden])')`);
     await wait(`!!${aiSwitch}`);

@@ -90,7 +90,6 @@ export interface SettingsActions {
   /** Work that reads the finished card: status chips fitted to their line, and the like. */
   afterRender(card: HTMLElement): void;
   /** Shows the Plugins page with the Agents plugin selected. */
-  openAgentsPlugin(storage: 'this-pc' | 'cloudflare'): void;
   restartPanel(): void;
 }
 

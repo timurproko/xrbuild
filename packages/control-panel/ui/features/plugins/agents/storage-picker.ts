@@ -3,6 +3,10 @@ import { readStored, writeStored } from '../../../shared/storage.ts';
 
 export const isAiStorage = (id: unknown): id is AppAiStorage => id === 'this-pc' || id === 'cloudflare';
 
+// A named target is reusable for this same-origin link. Do not add noopener/noreferrer, which treat it as _blank.
+export const AI_SETTINGS_TARGET = 'xrb-ai-settings';
+export const aiSettingsHref = (storage: AppAiStorage) => `/plugins/?${new URLSearchParams({ plugin: 'bundled:agents', storage })}`;
+
 // Browser view only, never persisted with keys or app settings. If storage is blocked, keep the choice in this document.
 const views = new Map<string, AppAiStorage>();
 const viewKey = (workspace: string | null, owner: string) => `panel.agents.storage:${encodeURIComponent(workspace ?? '')}:${owner}`;
