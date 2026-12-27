@@ -299,7 +299,8 @@ export const AUDITED_SETUP_RESOURCES = Object.freeze({
   // Soft warning uses only the standard warning hue; ordinary setup badges are unchanged.
   // Loadable buttons reserve their spinner space without changing the existing setup buttons.
   // Shared small-dialog frame and wrapping actions. Existing setup retains its width, header and body layout.
-  'design-system.css': ['5a5b589dbe036049572a093090912bb1a90d39e809166908ffaaa4c68a2a2a85', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
+  // Unavailable content dims only the card's children; no prerequisite view uses the plugin status wrapper.
+  'design-system.css': ['9b23a8370fbc084e7a4dc2723e9b7ebb6fc9d672a266621c3480a69716c36fdf', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
   // Settings tab alignment, drag cursors and the first Application heading change only panel rules. Setup has neither card;
   // the two added markers are the existing .xrb-tab-dragging class (89 -> 91), with no visible text, imports or URLs added.
   // The App slider row uses three columns only when a unit readout follows the slider, which drops its number-width minimum.
@@ -354,7 +355,8 @@ export const AUDITED_SETUP_RESOURCES = Object.freeze({
   // Removed the two feature-specific notice gap selectors in favor of the shared Notice rule.
   // Compact settings section title trims to the capital line; a lone icon does not enlarge the layout.
   // Removed the separate Ask layout rules; the shared dialog stylesheet owns the layout.
-  'style.css': ['899df76d99083759861378c2cbf1e80b8aa9bf083ca3566a5e2c79bfcd0fb8fe', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
+  // Removed the old whole-card opacity for switched-off settings.
+  'style.css': ['51797cee45bd1fe589fe710f51d2dba686da4201f88d782db66f8db4a3ff58c1', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
   // A layer card keeps its grip on the header row: only Layers tab rules change (grip position, title style and width,
   // header wrapping order), with one empty-content row break. The same 53 markers in the same order, shifted; no visible
   // text, imports or URLs. The setup view draws no layer cards.

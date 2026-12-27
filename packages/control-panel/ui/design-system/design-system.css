@@ -1164,7 +1164,10 @@ body.ds-has-status-bar { --ds-bottom-reserve: 30px; padding-bottom: var(--ds-bot
 /* Controls that send to the panel wait while it is away (panel-away.js); the tooltip says why. */
 html[data-panel-away] [data-away-disabled] { opacity: var(--ds-opacity-disabled); cursor: default; }
 .ds-plugin-content { display: contents; }
-.ds-plugin-content[data-plugin-content="unavailable"] > * { opacity: var(--ds-opacity-disabled); filter: grayscale(1); }
+/* Only the controls and copy fade. The inactive card's surface still matches its neighbours. */
+.ds-plugin-content[data-plugin-content="unavailable"] > .card > *,
+.ds-plugin-content[data-plugin-content="unavailable"] > :not(.card),
+.settings-card-disabled > * { opacity: var(--ds-opacity-disabled); }
 .ds-status-item-dot { width: var(--ds-status-dot); height: var(--ds-status-dot); border-radius: var(--ds-radius-round); background: currentColor; opacity: var(--ds-opacity-disabled); }
 .ds-status-item[data-needed="true"] .ds-status-item-dot { opacity: 1; }
 .ds-status-item[data-needed="true"][data-status-item="build-failed"] { color: var(--ds-error); background: var(--ds-error-subtle); }

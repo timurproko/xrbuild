@@ -41,7 +41,7 @@ const script = `(() => {
     const inventory = await answer.json();
     const plugin = inventory.plugins.find(p => p.id === 'sample-service');
     plugin.availability = window.__availability ?? { state: 'ready' };
-    inventory.plugins.find(p => p.id === 'passive').built = false;
+    Object.assign(inventory.plugins.find(p => p.id === 'passive'), { built: false, enabled: false });
     return new Response(JSON.stringify(inventory), { status: answer.status, headers: { 'content-type': 'application/json' } });
   };
 })()`;
@@ -56,6 +56,18 @@ const geometry = (selector: string) => `(() => {
 const headerGeometry = `(() => [${header}, ${header}.querySelector('.plugin-roles .state.ok')].map(e => { const r = e.getBoundingClientRect(); return [r.left, r.top, r.width, r.height]; }))()`;
 const field = `document.querySelector('#plugin-detail input[name="name"]')`;
 const content = `document.querySelector('#plugin-detail [data-plugin-content]')`;
+const cardPaint = `(() => {
+  const card = document.querySelector('#plugin-detail .settings-plugin-card'), style = getComputedStyle(card);
+  const previous = document.documentElement.dataset.theme;
+  const result = ['dark','light'].map(theme => {
+    document.documentElement.dataset.theme = theme;
+    return {colours:[style.backgroundColor, style.borderTopColor],card:[style.opacity,style.filter],
+      children:[...card.children].map(element=>[getComputedStyle(element).opacity,getComputedStyle(element).filter]),
+      neighbours:[...document.querySelectorAll('#plugin-detail .plugin-hero-card, #plugin-detail .plugin-description')].map(e=>[getComputedStyle(e).opacity,getComputedStyle(e).filter])};
+  });
+  if (previous) document.documentElement.dataset.theme = previous; else delete document.documentElement.dataset.theme;
+  return result;
+})()`;
 const unavailable = { state: 'unavailable', recovery: null, reason: 'Reconnecting.' };
 
 async function waitFor(evaluate: (js: string) => Promise<any>, js: string) {
@@ -74,6 +86,16 @@ test('Plugins pauses immediately, then shows a shared sidebar dot and a soft hea
     assert.notEqual(starting.animation, 'none');
     await navigate(`${server.url}plugins/?plugin=sample-service`, `!!${field}`);
     const initialHeader = await evaluate(headerGeometry);
+    const normal = await evaluate(cardPaint);
+    const assertFade = (paint: typeof normal) => {
+      for (let i=0; i<paint.length; i++) {
+        assert.deepEqual(paint[i].colours, normal[i].colours, 'the inactive card keeps its usual background and border');
+        assert.deepEqual(paint[i].card, ['1', 'none']);
+        assert.ok(paint[i].children.length > 0);
+        assert.ok(paint[i].children.every((child: string[]) => child[0] === '0.45' && child[1] === 'none'));
+        assert.deepEqual(paint[i].neighbours, normal[i].neighbours);
+      }
+    };
     const issue = await evaluate(geometry(`document.querySelector('[data-plugin="passive"] .run-dot.plugin-issue')`));
     assert.deepEqual([issue.size, issue.offset], [starting.size, starting.offset]);
     await evaluate(`${field}.value = 'Uncommitted text'; window.__beforeField = ${field}; window.__availability = ${JSON.stringify(unavailable)};`);
@@ -85,6 +107,7 @@ test('Plugins pauses immediately, then shows a shared sidebar dot and a soft hea
     assert.deepEqual(await evaluate(`[${badge}.textContent, ${badge}.dataset.dsTooltipTitle, ${dot}.dataset.tooltip, ${content}.dataset.pluginContent, ${pluginRow}.textContent.includes('Unavailable')]`), ['Unavailable', 'Reconnecting.', 'Unavailable. Reconnecting.', 'unavailable', false]);
     assert.deepEqual(await evaluate(geometry(dot)), { ...starting, animation: 'none', opacity: '1' });
     assert.deepEqual(await evaluate(headerGeometry), initialHeader);
+    assertFade(await evaluate(cardPaint));
     assert.deepEqual(await evaluate(`(() => {
       const a = ${badge}, v = a.nextElementSibling, ar = a.getBoundingClientRect(), vr = v.getBoundingClientRect();
       return [v.textContent, ar.top === vr.top, ar.height === vr.height, getComputedStyle(a).borderRadius === getComputedStyle(v).borderRadius, vr.left - ar.right];
@@ -118,6 +141,9 @@ test('Plugins pauses immediately, then shows a shared sidebar dot and a soft hea
     await waitFor(evaluate, `!${dot} && !${badge} && !${content}.inert`);
     assert.deepEqual(await evaluate(headerGeometry), initialHeader);
     assert.deepEqual(await evaluate(`[${field}.value, ${field} === window.__beforeField, window.__pluginOps]`), ['Uncommitted text', true, 0]);
+    await evaluate(`document.querySelector('[data-plugin="passive"]').click()`);
+    await waitFor(evaluate, `!!document.querySelector('.settings-plugin-card[data-settings-owner="passive"]')`);
+    assertFade(await evaluate(cardPaint));
   });
 });
 

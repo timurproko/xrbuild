@@ -45,7 +45,6 @@ body.plugins-page .run-dock, body.plugins-page .stats-dock, body.settings-page .
 .settings-prerequisite-head { display: flex; align-items: center; gap: var(--ds-space-10); flex-wrap: wrap; }
 .settings-prerequisite > .ds-help { margin: 0; }
 .settings-destination-body > .errors, .settings-config > .errors, .settings-destination-problem { margin: 0; }
-.settings-card-disabled { opacity: var(--ds-opacity-strong); }
 
 /* ---- project and plugin list content */
 /* The stripe shows only a colour the developer set (right-click menu), at full strength. */

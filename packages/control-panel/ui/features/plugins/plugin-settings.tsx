@@ -5,6 +5,7 @@ import { Fragment, type ReactNode } from 'react';
 import { Badge, Disclosure, Help, Spinner, Switch, tip } from '../../design-system/components/index.ts';
 import { PropertyField, type Property } from '../../design-system/composites/index.ts';
 import { PublisherAccess } from './publisher-access.tsx';
+import { usePluginAvailability } from './plugin-availability.ts';
 import { AgentsSection } from './agents/agents-section.tsx';
 import { settingsSaving, usePluginUi } from './plugin-ui.ts';
 import { isAgentsPlugin, managerName, type Plugin, type PluginSetting } from '../../shared/models/plugin-model.js';
@@ -120,12 +121,12 @@ function ConfigForms({ plugin, onSubmit }: { plugin: Plugin; onSubmit(event: Rea
 }
 
 /** The plugin's settings card; `heading` is the card's first row (title, labels and the saving spinner). */
-export function PluginSettingsCard({ plugin, heading, ctx, paused, titlesOnly, onConfigSubmit }: { plugin: Plugin; heading(action?: ReactNode): ReactNode; ctx: PluginContext; paused?: boolean; titlesOnly?: boolean; onConfigSubmit(event: React.FormEvent<HTMLFormElement>, form: HTMLFormElement): void }) {
+export function PluginSettingsCard({ plugin, heading, ctx, paused, unavailable, titlesOnly, onConfigSubmit }: { plugin: Plugin; heading(action?: ReactNode): ReactNode; ctx: PluginContext; paused?: boolean; unavailable?: boolean; titlesOnly?: boolean; onConfigSubmit(event: React.FormEvent<HTMLFormElement>, form: HTMLFormElement): void }) {
   const runtime: PluginSetting[] = plugin.settings ?? [], panel: PluginSetting[] = plugin.panelSettings ?? [];
   const cardHeading = (action?: ReactNode) => <>{heading(action)}{plugin.settingsDescription ? <p className="ds-supporting-text">{plugin.settingsDescription}</p> : null}</>;
   return (
-    <div className={`card settings-plugin-card${plugin.enabled ? '' : ' settings-card-disabled'}`} data-settings-owner={plugin.id}>
-      {titlesOnly ? heading() : isAgentsPlugin(plugin) ? <AgentsSection owner={plugin.key} enabled={plugin.enabled} paused={paused} heading={cardHeading} /> : cardHeading()}
+    <div className={`card settings-plugin-card${plugin.enabled && !unavailable ? '' : ' settings-card-disabled'}`} data-settings-owner={plugin.id} inert={paused || undefined}>
+      {titlesOnly ? heading() : isAgentsPlugin(plugin) ? <AgentsSection owner={plugin.key} enabled={plugin.enabled} paused={paused} unavailable={unavailable} heading={cardHeading} /> : cardHeading()}
       {titlesOnly ? null : <><SettingsForm plugin={plugin} scope="settings" fields={runtime} values={plugin.values ?? {}} ctx={ctx} />
       <SettingsForm plugin={plugin} scope="panelSettings" fields={panel} values={plugin.panelValues ?? {}} divided={runtime.length > 0} ctx={ctx} />
       <GeneralConfigBlock plugin={plugin} ctx={ctx} />
@@ -134,20 +135,21 @@ export function PluginSettingsCard({ plugin, heading, ctx, paused, titlesOnly, o
   );
 }
 
-export function OwnerHeading({ id, title, children, action }: { id: string; title: string; children?: ReactNode; action?: ReactNode }) {
+export function OwnerHeading({ id, title, children, action, unavailable }: { id: string; title: string; children?: ReactNode; action?: ReactNode; unavailable?: boolean }) {
   return <div className="settings-owner-heading ds-card-heading" data-settings-heading={id}>
-    <h2>{title}</h2>{children}<SavingSpinner id={id} />
+    <h2>{title}</h2>{children}{unavailable ? null : <SavingSpinner id={id} />}
     {action ? <span className="ds-inline-icons ds-card-edge-actions" data-section-heading-action="">{action}</span> : null}
   </div>;
 }
 
 /** The Settings page's section of one plugin: its name, the Not saved label, a saved or disabled chip, and the card. */
 export function PluginSettingsSection({ plugin, ctx, onConfigSubmit }: { plugin: Plugin; ctx: PluginContext; onConfigSubmit(event: React.FormEvent<HTMLFormElement>, form: HTMLFormElement): void }) {
+  const { paused, show, titlesOnly } = usePluginAvailability(plugin);
   const status = <Badge id={`plugin-settings-status-${plugin.id}`} tone={plugin.enabled ? 'ok' : 'none'} hidden={plugin.enabled}>{plugin.enabled ? '' : 'disabled'}</Badge>;
   return (
     <section className="settings-owner-section" data-settings-module={plugin.id}>
-      <PluginSettingsCard plugin={plugin} ctx={ctx} onConfigSubmit={onConfigSubmit}
-        heading={action => <OwnerHeading id={plugin.id} title={managerName(plugin)} action={action}><UnsavedLabel plugin={plugin} />{status}</OwnerHeading>} />
+      <PluginSettingsCard plugin={plugin} ctx={ctx} paused={paused} unavailable={show} titlesOnly={titlesOnly} onConfigSubmit={onConfigSubmit}
+        heading={action => <OwnerHeading id={plugin.id} title={managerName(plugin)} action={action} unavailable={show}><UnsavedLabel plugin={plugin} />{status}</OwnerHeading>} />
     </section>
   );
 }

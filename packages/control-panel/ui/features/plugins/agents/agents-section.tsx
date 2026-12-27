@@ -278,7 +278,7 @@ function StorageFields({ selected, state, options, busy, run, choose }: { select
   </>;
 }
 
-interface SectionProps { owner: string; enabled: boolean; paused?: boolean; heading(action?: ReactNode): ReactNode }
+interface SectionProps { owner: string; enabled: boolean; paused?: boolean; unavailable?: boolean; heading(action?: ReactNode): ReactNode }
 export function AgentsSection(props: SectionProps) {
   const [workspace, setWorkspace] = useState<string | null | undefined>(knownAgentsWorkspace);
   useEffect(() => {
@@ -296,7 +296,7 @@ function AgentsStoragePreference({ workspace, ...props }: SectionProps & { works
   return <AgentsStorageView key={`${props.owner}/${storage}`} {...props} storage={storage} choose={id => { setAgentsStorageView(workspace, props.owner, id); setStorage(id); }} />;
 }
 
-function AgentsStorageView({ owner, enabled, paused, heading, storage, choose }: SectionProps & { storage: AppAiStorage; choose(id: AppAiStorage): void }) {
+function AgentsStorageView({ owner, enabled, paused, unavailable, heading, storage, choose }: SectionProps & { storage: AppAiStorage; choose(id: AppAiStorage): void }) {
   const cacheKey = `${owner}/${storage}`;
   const gap = useSyncExternalStore(watchExtensionGaps, () => extensionGap(owner));
   const [state, setState] = useState<AgentsState | null>(lastState.get(cacheKey) ?? null);
@@ -424,7 +424,7 @@ function AgentsStorageView({ owner, enabled, paused, heading, storage, choose }:
   const takenNames = providers.flatMap(provider => provider.keys.map(key => key.name));
   const operation = paused || gap ? 'reconnecting' : refreshing ? 'refresh' : busy;
   return (<>
-    {heading(<IconButton icon="refresh" label="Refresh" tooltip="Refresh" loading={refreshing || manualRefreshing} disabled={!!operation} onClick={() => { if (!operation) void onManualRefresh(refresh); }} />)}
+    {heading(<IconButton icon="refresh" label="Refresh" tooltip="Refresh" loading={!unavailable && (refreshing || manualRefreshing)} disabled={!!operation} onClick={() => { if (!operation) void onManualRefresh(refresh); }} />)}
     <div className="settings-config" data-agents-section="">
       <Section title="Key storage" help="Choose where your provider keys are saved. This PC is for local testing; built apps can’t use it.">
         {problem ? <p className="errors" role="alert">{problem}</p> : null}
