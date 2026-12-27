@@ -37,10 +37,11 @@ export function SidebarStatusBadge({ children, tone, tooltip, activity }: { chil
   return <span className="published"><Badge tone={tone} className="pub-mark" data-activity={activity} data-tooltip={tooltip}>{children}</Badge></span>;
 }
 
-/** The shared corner status dot. Only app run phases may pulse. */
-export function SidebarStatusDot({ phase, label, plugin }: { phase: string; label: string; plugin?: boolean }) {
-  return <span className="pill"><span className={join('run-dot', plugin && 'plugin-issue', phase)}
-    data-tooltip={plugin ? label : undefined} title={plugin ? undefined : label} aria-label={label} data-react-island={plugin ? undefined : ''} /></span>;
+/** The shared status dot, normally in a sidebar corner, or inline after a label. Only app run phases may pulse. */
+export function SidebarStatusDot({ phase, label, plugin, inline }: { phase: string; label: string; plugin?: boolean; inline?: boolean }) {
+  const dot = <span className={join('run-dot', plugin && 'plugin-issue', phase)} role={inline ? 'img' : undefined}
+    data-tooltip={plugin ? label : undefined} title={plugin ? undefined : label} aria-label={label} data-react-island={plugin ? undefined : ''} />;
+  return inline ? dot : <span className="pill">{dot}</span>;
 }
 
 /** A plugin's or filter's icon, name and meta line, as the Plugins and Settings rows show them. */

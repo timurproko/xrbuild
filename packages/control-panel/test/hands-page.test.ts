@@ -1,14 +1,16 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs/promises';
+import http from 'node:http';
 import path from 'node:path';
 import test from 'node:test';
 import { validateToolLinks } from '../src/navigation.ts';
 import { navigationItems } from '../ui/features/shell/navigation.js';
 import { createServer } from '../src/server.ts';
 import { freePort } from '../src/host-runner.ts';
-import { withBrowser } from './browser-fixture.ts';
+import { sleep, withBrowser } from './browser-fixture.ts';
 import { BROWSER_STARTUP_MS } from './browser-launch.ts';
 import { handsMarkup, renderHands } from './helpers/hands-markup.ts';
+import { IMPORT_MAP, serveUiFile } from './helpers/ui-files.ts';
 import { temporaryDirectory } from '@xr-build/test-runner/temp';
 import { designSystemSource } from './design-system-source.ts';
 import { handMeshDisplayName } from '../ui/shared/hand-mesh-name.js';
@@ -189,6 +191,82 @@ test('a Display choice stays as set when the Display box redraws', { skip: !proc
     });
   } finally {
     await panel.close();
+  }
+});
+
+test('collapsed Hands Display gives a yellow layer badge a named dot immediately after its name', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 30000 }, async () => {
+  const panel = http.createServer(async (req, res) => {
+    try {
+      const pathname = new URL(req.url!, 'http://localhost').pathname;
+      if (pathname !== '/') { await serveUiFile(res, ui, pathname); return; }
+      res.setHeader('content-type', 'text/html');
+      res.end(`<!doctype html><meta charset="utf-8">${IMPORT_MAP}
+        <link rel="stylesheet" href="/design-system/design-system.css"><link rel="stylesheet" href="/pages/style.css">
+        <link rel="stylesheet" href="/features/hands/hands.css"><div id="viewport" class="hands-viewport" style="width:450px;height:300px;position:relative"></div>`);
+    } catch { res.writeHead(404).end(); }
+  });
+  await new Promise<void>(resolve => panel.listen(0, '127.0.0.1', resolve));
+  try {
+    await withBrowser(async ({ navigate, evaluate, send }) => {
+      await navigate(`http://127.0.0.1:${(panel.address() as import('node:net').AddressInfo).port}/`, `!!document.querySelector('#viewport')`);
+      await evaluate(`(async()=>{
+        const { DisplayWidget, publishDisplay } = await import('/features/hands/display.tsx');
+        const { createElement } = await import('react');
+        const { createRoot } = await import('react-dom/client');
+        const { flushSync } = await import('react-dom');
+        const { installTooltips } = await import('/design-system/design-system.js');
+        const root = createRoot(document.querySelector('#viewport'));
+        flushSync(() => root.render(createElement(DisplayWidget)));
+        installTooltips(document);
+        window.meshDisplay = (text, tone, collapsed = false) => publishDisplay({ collapsed, value: ['skeleton'], toggle() {},
+          setCollapsed: state => meshDisplay(text, tone, state), groups: [
+          { heading: 'Skeleton', choices: [{ key: 'skeleton', label: 'Skeleton', fullName: 'Skeleton', ready: true, badge: null }] },
+          { heading: 'Hand mesh', choices: [{ key: 'mesh', label: 'MANO', fullName: 'MANO', ready: text !== 'Prerequisite', badge: text ? { text, tone } : null }] },
+        ] });
+        meshDisplay('Prerequisite', 'busy');
+      })()`);
+      const proof = async (state: string) => {
+        if (!process.env.XRB_HANDS_DISPLAY_PROOF || !process.env.XRB_TEST_ROOT) return;
+        const clip = await evaluate(`(()=>{const b=document.querySelector('#hands-display').getBoundingClientRect();return {x:b.x-8,y:b.y-8,width:b.width+16,height:b.height+16,scale:1}})()`);
+        const { data } = await send('Page.captureScreenshot', { format: 'png', clip });
+        await fs.writeFile(path.join(process.env.XRB_TEST_ROOT, `${process.env.XRB_HANDS_DISPLAY_PROOF}-${state}.png`), Buffer.from(data, 'base64'));
+      };
+      const dots = `document.querySelectorAll('#hands-display .run-dot')`;
+      assert.deepEqual(await evaluate(`[${dots}.length, ...[...document.querySelectorAll('#hands-display .hands-display-state')].map(e=>[e.textContent,getComputedStyle(e).visibility])]`), [0, ['', 'hidden'], ['Prerequisite', 'visible']]);
+      await proof('expanded');
+      await evaluate(`document.querySelector('#hands-display-toggle').click()`);
+      await proof('collapsed');
+      const view = await evaluate(`(()=>{
+        const rows=[...document.querySelectorAll('#hands-display .hands-display-check')];
+        const names=rows.map(row=>row.querySelector('.hands-display-name').getBoundingClientRect());
+        const dot=${dots}[0]; if (!dot) return null;
+        const r=dot.getBoundingClientRect(), css=getComputedStyle(dot), row=getComputedStyle(rows[1]);
+        return {size:[r.width,r.height],gap:r.left-names[1].right,aligned:names[0].left===names[1].left,
+          warning:dot.matches('.run-dot.plugin-issue.warn'), text:dot.getAttribute('aria-label'), tooltip:dot.dataset.tooltip,
+          style:[css.backgroundColor,css.boxShadow,css.animationName], rowGap:row.columnGap, count:${dots}.length,
+          x:r.x+r.width/2,y:r.y+r.height/2};
+      })()`);
+      assert.ok(view, 'collapsed warning has a dot');
+      assert.deepEqual({ ...view, style: undefined, x: undefined, y: undefined }, {
+        size: [9, 9], gap: 6, aligned: true, warning: true, text: 'Prerequisite', tooltip: 'Prerequisite', rowGap: '6px', count: 1, style: undefined, x: undefined, y: undefined,
+      });
+      assert.notEqual(view.style[0], 'rgba(0, 0, 0, 0)');
+      assert.notEqual(view.style[1], 'none');
+      assert.equal(view.style[2], 'none');
+      await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: view.x, y: view.y });
+      for (let i = 0; i < 30 && await evaluate(`document.querySelector('.ds-tooltip')?.textContent`) !== 'Prerequisite'; i++) await sleep(20);
+      assert.equal(await evaluate(`document.querySelector('.ds-tooltip')?.textContent`), 'Prerequisite');
+      const { nodes } = await send('Accessibility.getFullAXTree');
+      assert.ok(nodes.some((node: { role?: { value: string }; name?: { value: string } }) => node.role?.value === 'image' && node.name?.value === 'Prerequisite'));
+      await evaluate(`meshDisplay('Preparing 20%', 'busy', true)`);
+      assert.equal(await evaluate(`${dots}[0]?.getAttribute('aria-label')`), 'Preparing 20%');
+      for (const [text, tone] of [['Ready', 'neutral'], ['Running', 'ok'], ['Failed', 'err'], ['', '']]) {
+        await evaluate(`meshDisplay(${JSON.stringify(text)}, ${JSON.stringify(tone)}, true)`);
+        assert.equal(await evaluate(`${dots}.length`), 0, text);
+      }
+    });
+  } finally {
+    await new Promise<void>(resolve => panel.close(() => resolve()));
   }
 });
 

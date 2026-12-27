@@ -74,7 +74,7 @@ function Scrolling() {
 
 export default definePage({
   description: 'The list column beside a page: grouped rows, one selected, with an optional add action.',
-  usedIn: 'Apps, Plugins, Settings, Design',
+  usedIn: 'Apps, Plugins, Settings, Hands Display (status dot), Design',
   variants: [
     { label: 'Sections', node: <Sections /> },
     { label: 'Items', node: <Items heading={false} /> },
@@ -86,8 +86,8 @@ export default definePage({
     { label: 'Scrolling', node: <Scrolling /> },
   ],
   usage: {
-    import: "import { Sidebar } from '/design-system/components/index.ts';\nimport { SidebarList, SidebarSection, SidebarItem } from '/design-system/composites/sidebar-list.tsx';",
-    code: '<SidebarList compact><SidebarSection heading="Group"><SidebarItem aria-current="true">Name</SidebarItem></SidebarSection></SidebarList>',
+    import: "import { Sidebar } from '/design-system/components/index.ts';\nimport { SidebarList, SidebarSection, SidebarItem, SidebarStatusDot } from '/design-system/composites/sidebar-list.tsx';",
+    code: '<SidebarList compact><SidebarSection heading="Group"><SidebarItem aria-current="true">Name</SidebarItem></SidebarSection></SidebarList>\n// The corner status dot can also sit inline after a label:\n<SidebarStatusDot inline plugin phase="warn" label="Prerequisite" />',
     live: <Items compact />,
   },
 });
