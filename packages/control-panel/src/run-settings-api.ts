@@ -181,7 +181,7 @@ export class RunSettings {
     const services = this.pluginServicesAvailability();
     if (services.servicesAbsent) return { ...view, providers: [], available: false, reason: 'The AI plugin is off or unavailable.', ...services };
     const service = this.agents();
-    if (!service) return { ...view, providers: [], available: false, reason: 'The AI plugin is off or unavailable.', ...this.pluginServicesAvailability() };
+    if (!service) return { ...view, providers: [], available: false, storeProviders: { 'this-pc': false, cloudflare: false }, reason: 'The AI plugin is off or unavailable.', ...this.pluginServicesAvailability() };
     try {
       const settings = await resolveAppAiStorage(view.settings, service);
       return { ...view, settings, ...await service.availability(settings.storage ?? 'this-pc') };

@@ -379,7 +379,11 @@ export async function createAgents({ workspace, pluginId = 'agents', credentials
       const disabledKeys = view.state === 'ready' ? names.flatMap(({ id, label, keys }) => keys.filter(key => !key.enabled).map(key => ({ provider: id, id: key.id, name: key.name || `${label} key` }))) : [];
       const available = providers.length > 0;
       const reason = storage === CLOUDFLARE && view.state !== 'ready' ? 'Sign in to Cloudflare to use AI in this app.' : 'No AI provider is ready; add a key in Plugins > AI.';
-      return { available, providers, storageOptions: storeOptions(), ...(disabledKeys.length ? { disabledKeys } : {}), ...(!available ? { reason } : {}) };
+      // Only local records and local sign-in state. An availability read never asks a cloud API for this summary.
+      const storageOptions = storeOptions();
+      const storeProviders = Object.fromEntries(storageOptions.map(({ id, state }) => [id, ['unavailable', 'signing-in'].includes(state)
+        ? null : state === 'ready' && providersOf(id).some(entry => savedKeys(id, entry).length > 0)]));
+      return { available, providers, storageOptions, storeProviders, ...(disabledKeys.length ? { disabledKeys } : {}), ...(!available ? { reason } : {}) };
     },
     async chat(call, { signal, onText }) {
       if (!Number.isInteger(call.maxTokens) || call.maxTokens < 1 || call.maxTokens > 32768) throw new CallError('maxTokens is out of range.', 400);

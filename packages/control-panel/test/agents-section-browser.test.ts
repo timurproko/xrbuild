@@ -13,12 +13,17 @@ import { sleep, withBrowser } from './browser-fixture.ts';
 import { BROWSER_STARTUP_MS } from './browser-launch.ts';
 
 
-async function fixture(t: TestContext) {
+async function fixture(t: TestContext, withSecondApp = false) {
   const root = await temporaryDirectory(t, { prefix: 'agents-section' });
   const workspace = path.join(root, 'workspace'), dir = path.join(workspace, 'projects/unsorted/sample');
   await fs.mkdir(dir, { recursive: true });
   await fs.writeFile(path.join(dir, 'app.json'), JSON.stringify({ name: 'sample', kind: 'app', entry: 'dist', target: 'host',
     appSettings: [{ id: 'music', label: 'Music', type: 'toggle', default: true }] }));
+  if (withSecondApp) {
+    const other = path.join(workspace, 'projects/unsorted/second');
+    await fs.mkdir(other, { recursive: true });
+    await fs.writeFile(path.join(other,'app.json'),JSON.stringify({name:'second',kind:'app',entry:'dist',target:'host'}));
+  }
   const server = createServer({ repo: REPO, workspace, port: await freePort() });
   server.panel.nativeProviders = async () => ({ providers: [], error: null, rejected: [] });
   await new Promise<void>(resolve => server.server.listen(server.port, '127.0.0.1', resolve));
@@ -44,7 +49,7 @@ test('App and plugin settings cards share the header inset', options, async t =>
     const proof = process.env.XRB_SETTINGS_SPACING_PROOF;
     await send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1150, deviceScaleFactor: 1, mobile: false });
     const webxr = JSON.parse(await fs.readFile(path.join(REPO, 'embedded/plugins/publisher-webxr/xrb-plugin.json'), 'utf8'));
-    await send('Page.addScriptToEvaluateOnNewDocument', { source: `window.__storageState={state:'ready'}; window.__seedSavedKey=true; window.__seedModels=['model-a'];` + STUB + `;
+    await send('Page.addScriptToEvaluateOnNewDocument', { source: `window.__storageState={state:'ready'}; window.__seedSavedKey=true; window.__seedModels=['model-a']; window.__aiSettings={enabled:true};` + STUB + `;
       (() => {
         const real = window.fetch.bind(window), manifest = ${JSON.stringify(webxr)};
         window.fetch = async (input, init) => {
@@ -215,6 +220,65 @@ test('App and plugin settings cards share the header inset', options, async t =>
   });
 });
 
+test('App AI draws the four local states in tabbed and stacked settings without a blank body', options, async t => {
+  const server = await fixture(t);
+  for (const tabbed of [true,false]) await withBrowser(async ({ navigate,evaluate,send }) => {
+    await send('Emulation.setDeviceMetricsOverride',{width:1200,height:950,deviceScaleFactor:1,mobile:false});
+    await send('Page.addScriptToEvaluateOnNewDocument',{source:`
+      localStorage.setItem('panel.selected','sample');localStorage.setItem('panel.applicationTab','ai');localStorage.setItem('panel.applicationCollapsed',${JSON.stringify(tabbed?'1':'0')});
+      const state=sessionStorage.getItem('fixtureAiCard')||'empty';
+      window.__storeProviders={'this-pc':state!=='empty',cloudflare:false};
+      window.__aiSettings={enabled:state!=='off',storage:state==='other'?'cloudflare':'this-pc',provider:'example-ai',model:'model-a'};`+STUB});
+    const body = `document.querySelector('#app-section-ai')`, gearSlot=`document.querySelector('.app-settings-card > .settings-owner-heading')`;
+    await navigate(server.url,`!!${body}?.querySelector('[data-ai-configure]')`);
+    assert.deepEqual(await evaluate(`[!!${aiSwitch},!!${body}.querySelector('[name=ai-storage]'),${body}.querySelector('.item-message').textContent]`), [false,false,'Configure AI to use it in this app.']);
+    await evaluate(`sessionStorage.setItem('fixtureAiCard','off')`);
+    await navigate(server.url,`!!${aiSwitch} && !${aiSwitch}.checked && !${body}.querySelector('.settings-ai-unconfigured')`);
+    assert.deepEqual(await evaluate(`[[...${body}.querySelectorAll('input,button')].map(e=>e.name),${body}.textContent.trim(),!!document.querySelector('.app-settings-card[data-ai-header-only]')]`), [tabbed?[]:['ai-enabled'],tabbed?'':'AI',tabbed]);
+    const header = await evaluate(`${gearSlot}.getBoundingClientRect().height`);
+    if (process.env.XRB_AI_CARD_PROOF && process.env.XRB_TEST_ROOT) {
+      const clip = await evaluate(`(()=>{const e=document.querySelector('.app-settings-card');e.scrollIntoView({block:'center'});const r=e.getBoundingClientRect();return {x:r.x+scrollX,y:r.y+scrollY,width:r.width,height:r.height,scale:1}})()`);
+      const image = await send('Page.captureScreenshot',{format:'png',captureBeyondViewport:true,clip});
+      await fs.writeFile(path.join(process.env.XRB_TEST_ROOT,`98-off-${tabbed?'tabbed':'stacked'}.png`),Buffer.from(image.data,'base64'));
+    }
+    await evaluate(`${aiSwitch}.click()`);
+    for (let i=0;i<100 && !await evaluate(`!!${body}.querySelector('[name=ai-model]')`);i++) await sleep(20);
+    assert.equal(await evaluate(`!!${body}.querySelector('[name=ai-model]') && ${aiSwitch}.checked`),true);
+    assert.equal(await evaluate(`${gearSlot}.getBoundingClientRect().height`),header);
+    await evaluate(`sessionStorage.setItem('fixtureAiCard','other')`);
+    await navigate(server.url,`!!${body}?.querySelector('[data-ai-configure]') && !!${body}.querySelector('[name=ai-storage]')`);
+    assert.deepEqual(await evaluate(`[${aiSwitch}.checked,${body}.querySelector('[name=ai-storage]').value,${body}.querySelector('.item-message').textContent,!!${body}.querySelector('[name=ai-model]')]`), [true,'cloudflare','Add a provider key to use AI in this app.',false]);
+  });
+});
+
+test('A remembered App AI view survives a slow read, preserves an early click, and never crosses apps', options, async t => {
+  const server = await fixture(t,true);
+  await withBrowser(async ({ navigate,evaluate,send }) => {
+    const wait = async (js: string) => { for (let i=0;i<240;i++) { if (await evaluate(js)) return; await sleep(20); } assert.fail(js); };
+    await send('Page.addScriptToEvaluateOnNewDocument',{source:`
+      localStorage.setItem('panel.selected','sample');localStorage.setItem('panel.applicationTab','ai');localStorage.setItem('panel.applicationCollapsed','1');
+      const slow=sessionStorage.getItem('fixtureAiSlow');window.__aiSettings={enabled:false,callsPerMinute:slow?37:11,storage:'cloudflare',provider:'example-ai',key:'k1a2b3c4d',model:'model-a'};
+      window.__storeProviders={'this-pc':false,cloudflare:slow?null:true};
+      window.__fixtureAppSettings={second:{enabled:true,storage:'this-pc',callsPerMinute:19}};
+      if(slow)window.__holdAiReads=new Promise(r=>window.__releaseSnapshot=r);`+STUB});
+    const toggle = `document.querySelector('[name=ai-enabled]')`, body = `document.querySelector('#app-section-ai')`;
+    await navigate(server.url,`!!${toggle} && !${toggle}.checked`);
+    assert.equal(await evaluate(`Object.keys(localStorage).filter(k=>k.startsWith('panel.appAiView.v1:')).some(k=>/SHOWROOM_AI|k1a2b3c4d/.test(localStorage.getItem(k)))`),false);
+    await evaluate(`sessionStorage.setItem('fixtureAiSlow','1')`);
+    await navigate(server.url,`!!${toggle} && !${toggle}.checked`);
+    assert.deepEqual(await evaluate(`[${toggle}.disabled,${body}.textContent.trim()]`),[false,'']);
+    await evaluate(`${toggle}.click()`);
+    await wait(`${toggle}?.checked===true`);
+    assert.equal(await evaluate(`window.__calls.filter(c=>c.action==='ai/put').length`),0,'never writes a remembered revision');
+    await evaluate(`window.__releaseSnapshot()`);
+    await wait(`window.__calls.some(c=>c.action==='ai/put' && c.body.settings.enabled && c.body.settings.callsPerMinute===37)`);
+    assert.equal(await evaluate(`${toggle}.checked`),true,'offline Cloudflare is not interpreted as an empty store');
+    await evaluate(`document.querySelector('#projects [data-id="second"]').click()`);
+    await wait(`!!${body}.querySelector('[name=ai-calls-per-minute]') && ${body}.querySelector('[name=ai-calls-per-minute]').value==='19'`);
+    assert.equal(await evaluate(`window.__calls.filter(c=>c.action==='ai/put').length`),1,'another app does not inherit the click');
+  });
+});
+
 test('App AI merges rapid edits and rebases conflicts without losing the last switch click', options, async t => {
   const server = await fixture(t);
   await withBrowser(async ({ navigate,evaluate,send }) => {
@@ -239,8 +303,9 @@ test('App AI merges rapid edits and rebases conflicts without losing the last sw
     assert.deepEqual(await evaluate(`${calls}.map(({body})=>[body.revision,body.settings.enabled,body.settings.maxTokens,body.settings.callsPerMinute])`),[[1,true,2048,10],[2,true,2048,27],[3,true,3072,27]]);
     assert.equal(await evaluate(`!!${alert}`),false);
 
-    await evaluate(`window.__forceAiConflict=true`);
+    await evaluate(`window.__forceAiConflict=true; window.__holdNextAiPut=new Promise(r=>window.__releaseRefusal=r); void 0`);
     await flip(false);
+    await evaluate(`window.__releaseRefusal()`);
     await wait(`${toggle}?.checked===true && ${alert}?.textContent==='Could not save. Try again.'`);
     assert.equal(await evaluate(`${calls}.length`),6,'three attempts, then return to the saved value');
     await evaluate(`window.__forceAiConflict=false`);
@@ -1377,7 +1442,7 @@ test('The AI tab keeps known providers during reload, then hides and restores un
     const seen: string[] = await evaluate(`window.__aiSeen`);
     assert.deepEqual([...new Set(seen)], [steady, changed], 'the AI controls showed nothing else before the answer changed');
     assert.ok(seen.filter(text => text === steady).length >= 6, 'each redraw made the card again and drew the same AI controls');
-    assert.match(changed, /Add a provider key to use AI in this app\..*Configure/);
+    assert.match(changed, /Configure AI to use it in this app\..*Configure/);
     assert.deepEqual(await evaluate(aiFields), [], 'unconfigured fields are not rendered');
     assert.equal(await evaluate(`!!${aiSwitch}`), false);
 
@@ -1441,7 +1506,7 @@ test('The AI key field names the saved switched-off choice without offering it a
   });
 });
 
-test('Before its first answer the AI tab shows one neutral Checking AI notice and no fields', options, async t => {
+test('Before its first answer the AI tab shows only the heading, then the saved settings', options, async t => {
   const server = await fixture(t);
   await withBrowser(async ({ navigate, evaluate, send }) => {
     const wait = async (expression: string) => { for (let i = 0; i < 150; i++) { if (await evaluate(expression)) return; await sleep(30); } assert.fail(expression); };
@@ -1460,7 +1525,7 @@ test('Before its first answer the AI tab shows one neutral Checking AI notice an
       oneGroup: new Set([...document.querySelectorAll('#app-section-ai input[type=number]')].map(input => input.closest('.ds-compact-fields'))).size === 1 && !!document.querySelector('#app-section-ai .ds-compact-fields input[type=number]'),
       row: !!document.querySelector('#app-section-ai .settings-ai-unconfigured'),
     })`;
-    assert.deepEqual(await evaluate(`(() => { const row = document.querySelector('[data-ai-services]'); return [row.textContent, row.classList.contains('tone-neutral'), row.querySelectorAll('button').length, ${aiFields}, !!${aiSwitch}]; })()`), ['Checking AI', true, 0, [], false]);
+    assert.deepEqual(await evaluate(`[['','AI'].includes(document.querySelector('#app-section-ai').textContent.trim()), ${aiFields}, !!${aiSwitch}]`), [true, [], false]);
     await evaluate(`window.releaseAiReads()`);
     await wait(`!!${aiSwitch}`);
     assert.deepEqual(await evaluate(shown), {
@@ -1470,7 +1535,33 @@ test('Before its first answer the AI tab shows one neutral Checking AI notice an
   });
 });
 
-test('An AI read refusal does not guess the provider state, and the next successful read clears the error', options, async t => {
+test('A new App AI page works with an old running panel and never stays blank on a slow reply', options, async t => {
+  const server = await fixture(t);
+  for (const mode of ['empty', 'configured', 'slow']) await withBrowser(async ({ navigate, evaluate, send }) => {
+    await send('Page.addScriptToEvaluateOnNewDocument', { source: `
+      localStorage.setItem('panel.selected','sample');localStorage.setItem('panel.applicationTab','ai');localStorage.setItem('panel.applicationCollapsed','1');
+      window.__legacyAppAi=true; window.__aiSettings={enabled:true,provider:'example-ai'};
+      window.__aiNoKey=${mode === 'empty'};
+      if (${mode === 'slow'}) window.__holdAiReads=new Promise(r=>window.releaseAiReads=r);` + STUB });
+    const notice = `document.querySelector('#app-section-ai [data-ai-configure]')`;
+    await navigate(server.url, `!!document.querySelector('#app-section-ai')`);
+    const wait = async (js: string) => { for (let i=0;i<80;i++) { if (await evaluate(js)) return; await sleep(20); } assert.fail(js); };
+    if (mode === 'configured') {
+      await wait(`!!${aiSwitch} && ${aiSwitch}.checked && !!document.querySelector('[name=ai-model]')`);
+      assert.equal(await evaluate(`!!${notice}`), false);
+    } else {
+      await wait(`!!${notice}`);
+      assert.equal(await evaluate(`${notice}.closest('.item').querySelector('.item-message').textContent`), 'Configure AI to use it in this app.');
+      assert.equal(await evaluate(`!!${aiSwitch}`), false);
+      if (mode === 'slow') {
+        await evaluate(`window.releaseAiReads()`);
+        await wait(`!!${aiSwitch} && ${aiSwitch}.checked && !${notice}`);
+      }
+    }
+  });
+});
+
+test('An AI read refusal retries quietly, then offers Configure if nothing was ever known', options, async t => {
   const server = await fixture(t);
   await withBrowser(async ({ navigate, evaluate, send }) => {
     const wait = async (expression: string) => { for (let i = 0; i < 150; i++) { if (await evaluate(expression)) return; await sleep(30); } assert.fail(expression); };
@@ -1478,19 +1569,19 @@ test('An AI read refusal does not guess the provider state, and the next success
     await send('Page.addScriptToEvaluateOnNewDocument', { source: STUB });
     await send('Page.addScriptToEvaluateOnNewDocument', { source: `localStorage.setItem('panel.selected','sample');localStorage.setItem('panel.applicationTab','ai');` });
     await send('Emulation.setDeviceMetricsOverride', { width: 1000, height: 900, deviceScaleFactor: 1, mobile: false });
-    await navigate(server.url, `!!document.querySelector('#app-section-ai [role="alert"]')`);
+    await navigate(server.url, `!!document.querySelector('#app-section-ai [data-ai-configure]')`);
     const shown = `({ alert: document.querySelector('#app-section-ai [role="alert"]')?.textContent ?? null,
       row: !!document.querySelector('#app-section-ai .settings-ai-unconfigured'),
       controls: ${aiFields}, access: ${aiSwitch}?.checked ?? null })`;
     assert.deepEqual(await evaluate(shown), {
-      alert: 'The app\'s AI settings cannot be read; review config/projects/sample/run-ai.json.', row: false,
+      alert: null, row: true,
       controls: [], access: null,
     });
     // The next redraw reads again; this time the read succeeds. A redraw sent before the page's event stream opens never reaches it.
     await evaluate(`window.__aiReadRefused = false`);
     for (let i = 0; i < 100 && !server.hub.size; i++) await sleep(20);
     server.hub.send('hands-in-use', { handsInUse: [] });
-    await wait(`!document.querySelector('#app-section-ai [role="alert"]')`);
+    await wait(`!!${aiSwitch}`);
     assert.deepEqual(await evaluate(shown), {
       alert: null, row: false,
       controls: aiFieldNames, access: true,
@@ -1508,16 +1599,13 @@ test('AI keeps a known unconfigured state during reload, offers restart after fa
       const stashedFetch = window.fetch;
       window.fetch = (input, init) => { if (String(input).endsWith('/api/restart')) { window.__restart = JSON.parse(init.body); return Promise.resolve(new Response(JSON.stringify({error:'Fixture refuses restart'}), {status:409})); } return stashedFetch(input, init); };` });
     const notice = `document.querySelector('[data-ai-services]')`, configure = `document.querySelector('[data-ai-configure]')`;
-    await navigate(server.url, `window.__aiAwayAnswers >= 1 && !!${notice}`);
-    assert.deepEqual(await evaluate(`[${notice}.textContent, !!${configure}, ${aiFields}]`), ['Checking AI', false, []]);
+    await navigate(server.url, `window.__aiAwayAnswers >= 1 && !!document.querySelector('#app-section-ai')`);
+    assert.deepEqual(await evaluate(`[!!${notice}, !!${configure}, ${aiFields}]`), [false, false, []]);
     const serviceSpacing = () => evaluate(`(() => {
       const row = ${notice}, card = row.closest('.app-settings-card'), header = row.previousElementSibling ?? card.querySelector('.settings-owner-heading');
       const r = row.getBoundingClientRect(), c = card.getBoundingClientRect();
       return [r.top - header.getBoundingClientRect().bottom, c.bottom - r.bottom - parseFloat(getComputedStyle(card).borderBottomWidth)];
     })()`);
-    const checking = await serviceSpacing();
-    t.diagnostic(`App AI service (checking): ${JSON.stringify(checking)} CSS px`);
-    assert.deepEqual(checking, [16, 16]);
     await evaluate(`window.__aiServicesAway = false`);
     await until(`!!${configure}`);
     const known = await evaluate(`document.querySelector('[data-ai-section]').textContent`);
@@ -1561,10 +1649,10 @@ test('Configure on the provider-key warning opens Plugins > AI without changing 
       const result = [getComputedStyle(message).fontWeight, getComputedStyle(message).color === getComputedStyle(help).color];
       help.remove(); return result; })()`), ['400', true], 'the warning sentence uses regular weight and the Help text color');
     const spacing = await evaluate(`(() => { const notice = document.querySelector('.settings-ai-unconfigured'), card = notice.closest('.app-settings-card');
-      const n = notice.getBoundingClientRect(), c = card.getBoundingClientRect(), h = document.querySelector('#app-section-ai .settings-grid').getBoundingClientRect();
+      const n = notice.getBoundingClientRect(), c = card.getBoundingClientRect(), h = (notice.previousElementSibling ?? card.querySelector('.settings-owner-heading')).getBoundingClientRect();
       return [n.top - h.bottom, c.bottom - n.bottom - parseFloat(getComputedStyle(card).borderBottomWidth)]; })()`);
     t.diagnostic(`AI warning inset (CSS px above/below): ${JSON.stringify(spacing)}`);
-    assert.deepEqual(spacing, [16, 16], 'notice inset after the storage field matches the card inset below');
+    assert.deepEqual(spacing, [16, 16], 'notice inset after the heading matches the card inset below');
     await evaluate(`document.querySelector('#app-section-ai [data-ai-configure]').click()`);
     await wait(`!document.querySelector('#plugins-manager').hidden && !!document.querySelector('#plugin-detail [data-agents-section]')`);
     assert.deepEqual(await evaluate(`[location.pathname, document.querySelector('#plugins-manager [aria-current="true"]').dataset.plugin, document.querySelector('#dashboard').hidden]`), ['/plugins/', agents, true]);
@@ -1618,7 +1706,7 @@ test('App AI picks a store independently, resets its choices and Configure opens
     await evaluate(`[...document.querySelectorAll('[role=option]')].find(o => o.textContent.trim() === 'Cloudflare').click()`);
     const configure = 'document.querySelector("#app-section-ai [data-ai-configure]")';
     for (let i = 0; i < 150 && !await evaluate(`!!${configure}`); i++) await sleep(20);
-    assert.match(await evaluate(`${configure}.closest('.item').textContent`), /Sign in to Cloudflare to use AI in this app\./);
+    assert.match(await evaluate(`${configure}.closest('.item').textContent`), /Add a provider key to use AI in this app\./);
     assert.deepEqual(await evaluate(`(() => { const { storage, provider, key, model } = window.__calls.findLast(c => c.action === 'ai/put').body.settings; return [storage, provider, key, model]; })()`), ['cloudflare', '', '', '']);
     await evaluate(`${configure}.click()`);
     for (let i = 0; i < 150 && !await evaluate(`!!document.querySelector('[data-agents-storage="cloudflare"][data-storage-state]')`); i++) await sleep(20);
@@ -1626,7 +1714,7 @@ test('App AI picks a store independently, resets its choices and Configure opens
     assert.equal(await evaluate(`window.__calls.filter(c => c.action === 'ai/put').length`), 1);
   });
   await withBrowser(async ({ navigate, evaluate, send }) => {
-    await send('Page.addScriptToEvaluateOnNewDocument', { source: `localStorage.setItem('panel.selected','sample');localStorage.setItem('panel.applicationTab','ai'); window.__storageState = { state: 'ready', account: 'Studio' };` + STUB });
+    await send('Page.addScriptToEvaluateOnNewDocument', { source: `localStorage.setItem('panel.selected','sample');localStorage.setItem('panel.applicationTab','ai'); window.__storageState = { state: 'ready', account: 'Studio' }; window.__aiSettings={enabled:true};` + STUB });
     const picker = `document.querySelector('#app-section-ai [aria-label="Key storage"]')`;
     await navigate(server.url, `!!${picker}`);
     await evaluate(`${picker}.click()`);

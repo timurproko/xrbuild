@@ -489,6 +489,9 @@ body.plugins-page .run-dock, body.plugins-page .stats-dock, body.settings-page .
 }
 /* The sections' wrapper spaces them as the card spaces its children, so a divider keeps the insets it had as a card child. */
 #app-sections { display: flex; flex-direction: column; gap: var(--ds-space-stack); min-width: 0; }
+#app-sections[hidden] { display: none; }
+.app-settings-card[data-ai-header-only] { padding-block-end: 0; }
+.app-settings-card[data-ai-header-only] > .settings-owner-heading { margin-block-end: 0; border-bottom-color: transparent; }
 .app-section-tabs[hidden], .app-settings-group[hidden] { display: none; }
 .app-section-tabs > .ds-tab { flex: none; }
 .app-section-tabs > [draggable="true"] { cursor: pointer; }

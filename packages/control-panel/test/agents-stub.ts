@@ -15,7 +15,8 @@ export const STUB = `(() => {
   };
   const seed = stores[window.__storageState?.selected ?? 'cloudflare'];
   Object.assign(seed.storage, window.__storageState);
-  const ai = { settings: { enabled: false, storage: 'this-pc', provider: '', key: '', model: '', maxTokens: 2048, callsPerMinute: 10, ...window.__aiSettings }, revision: 1 };
+  const appView = settings => ({ settings: { enabled: false, storage: 'this-pc', provider: '', key: '', model: '', maxTokens: 2048, callsPerMinute: 10, ...settings }, revision: 1 });
+  const apps = new Map([['sample',appView(window.__aiSettings)], ...Object.entries(window.__fixtureAppSettings ?? {}).map(([id,settings])=>[id,appView(settings)])]);
   window.__calls = [];
   // A test may seed a saved key before the page loads, to start from a signed-out store that already holds one.
   if (window.__seedSavedKey || window.__seedProviderOff) seed.providers.push({ id: 'example-ai', label: 'Example AI', enabled: !window.__seedProviderOff,
@@ -113,7 +114,9 @@ export const STUB = `(() => {
       }
       return json(state(model));
     }
-    if (/\\/api\\/projects\\/sample\\/ai$/.test(href)) {
+    const app = href.match(/\\/api\\/projects\\/([^/]+)\\/ai$/)?.[1];
+    const ai = app && apps.get(decodeURIComponent(app));
+    if (ai) {
       if (init.method === 'PUT') {
         window.__calls.push({ action: 'ai/put', body });
         if (window.__holdNextAiPut) { const wait = window.__holdNextAiPut; window.__holdNextAiPut = null; await wait; }
@@ -128,9 +131,11 @@ export const STUB = `(() => {
       else if (window.__holdAiReads) await window.__holdAiReads;
       if (window.__aiReadRefused && init.method !== 'PUT') return json({ error: "The app's AI settings cannot be read; review config/projects/sample/run-ai.json" }, 409);
       if (window.__aiServicesAway && init.method !== 'PUT') { window.__aiAwayAnswers = (window.__aiAwayAnswers || 0) + 1; return json({ ...ai, providers: [], available: false, reason: 'The AI plugin is off or unavailable.', servicesAbsent: true, servicesRecovery: window.__aiServicesRecovery ?? null }); }
-      const offer = window.__aiNoKey || (ai.settings.storage === 'cloudflare' && stores.cloudflare.storage.state !== 'ready') ? { providers: [], available: false, reason: 'No AI provider is ready; add a key in Plugins > AI.' }
+      const storage = ai.settings.storage || 'this-pc';
+      const storeProviders = app === 'sample' && window.__storeProviders ? window.__storeProviders : { 'this-pc': !window.__aiNoKey || !!window.__aiDisabledKeys?.length, cloudflare: !window.__aiNoKey && stores.cloudflare.storage.state === 'ready' };
+      const offer = window.__aiNoKey || storeProviders[storage] !== true ? { providers: [], available: false, reason: 'No AI provider is ready; add a key in Plugins > AI.' }
         : { providers: [{ id: 'example-ai', label: 'Example AI', keys: window.__aiKeys ?? [{ id: 'k1a2b3c4d', name: 'SHOWROOM_AI' }], models: window.__appModels ?? ['model-a', 'model-b'], defaultModel: 'model-a', imageModel: '', canImage: true }], available: true };
-      return json({ ...ai, ...offer, storageOptions: storageOptions(), disabledKeys: window.__aiDisabledKeys });
+      return json({ ...ai, ...offer, ...(window.__legacyAppAi ? {} : { storeProviders }), storageOptions: storageOptions(), disabledKeys: window.__aiDisabledKeys });
     }
     return real(...args);
   };

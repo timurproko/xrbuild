@@ -371,7 +371,8 @@ export const AUDITED_SETUP_RESOURCES = Object.freeze({
   // Shared section title/help spacing only; the setup view does not draw destination headings.
   // Settings divider tokens and the actual shared Notice row selector; setup has no settings card.
   // Unavailable plugins never draw a blank settings card; setup uses no plugin settings card.
-  'style.css': ['d8cf5aacac12a2367f8cd1b5b1f462ca0c36d1ed91b706827f6fbd00143c67ae', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
+  // App AI can end at its header without an empty second line; setup has no App card.
+  'style.css': ['51954e79b027a06544c6b3f67087e6846f86ac17325b73d036e8a09248ca7ea0', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
   // A layer card keeps its grip on the header row: only Layers tab rules change (grip position, title style and width,
   // header wrapping order), with one empty-content row break. The same 53 markers in the same order, shifted; no visible
   // text, imports or URLs. The setup view draws no layer cards.

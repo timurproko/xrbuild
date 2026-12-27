@@ -27,7 +27,7 @@ const libraryKey = (id: string) => `library-${id.replace(/[^\w-]/g, '-')}`;
 export function AppCard({ model, host }: { model: SettingsModel; host: HTMLElement }) {
   const { own, libraries } = model.app;
   const ai = useAiSettings(model.ai?.projectId);
-  const aiSwitch = ai.configured ? <Switch bare name="ai-enabled" aria-label="AI access" hint="AI access" checked={ai.enabled}
+  const aiSwitch = ai.hasProviders ? <Switch bare name="ai-enabled" aria-label="AI access" hint="AI access" checked={ai.enabled} disabled={ai.restart || !!ai.services.servicesAbsent}
     onChange={event => ai.setEnabled(event.currentTarget.checked)} /> : null;
   const sections: AppSection[] = [];
   for (const [index, section] of own.entries()) sections.push({ key: section.key, title: index === 0 ? APP_TITLE : section.title, draw: (frame, first) => (
@@ -62,8 +62,9 @@ export function AppCard({ model, host }: { model: SettingsModel; host: HTMLEleme
   const collapsed = folded && sections.length > 0;
   const shown = ordered.map(key => sections.find(section => section.key === key)!);
   const aiInCardHeading = collapsed ? active === 'ai' : shown[0]?.key === 'ai';
+  const aiHeaderOnly = aiInCardHeading && ai.headerOnly && (collapsed || shown.length === 1);
   return (
-    <Card className="app-settings-card" data-settings-key="app" aria-labelledby="app-settings-title" collapsible collapsed={collapsed}>
+    <Card className="app-settings-card" data-ai-header-only={aiHeaderOnly || undefined} data-settings-key="app" aria-labelledby="app-settings-title" collapsible collapsed={collapsed}>
       <CardHeading className="settings-owner-heading">
         <h2 id="app-settings-title" className={collapsed ? 'ds-visually-hidden' : undefined}>{shown[0]?.title ?? APP_TITLE}</h2>
         <FoldingTabControls label="Application sections" stripId="app-sections" className="app-section-tabs" idPrefix="app-tab-"
@@ -73,7 +74,7 @@ export function AppCard({ model, host }: { model: SettingsModel; host: HTMLEleme
         </FoldingTabControls>
       </CardHeading>
       {shown.length ? (
-        <div id="app-sections">
+        <div id="app-sections" hidden={aiHeaderOnly || undefined}>
           {shown.map((section, index) => section.draw({
             id: `app-section-${section.key}`, 'data-app-section': section.key, hidden: collapsed && active !== section.key,
             className: `ds-stack settings-subgroup app-settings-group${index > 0 ? ' ds-section-divider' : ''}`,

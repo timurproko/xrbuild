@@ -125,7 +125,7 @@ export interface AiChatResult { text: string; json?: unknown; usage: AiUsage; mo
 export interface AiImageCall { provider: string; storage?: AppAiStorage; key?: string; model?: string; prompt: string; size?: '1024x1024' | '1536x1024' | '1024x1536'; usageApp: string }
 export interface AiImageResult { mime: string; dataBase64: string; usage: AiUsage; model: string }
 export interface DisabledAiKey { provider: string; id: string; name: string }
-export interface AiAvailability { available: boolean; reason?: string; storageOptions?: KeyStorageOption[]; /** Not offered as choices; reported only to diagnose an app's saved choice. */ disabledKeys?: DisabledAiKey[]; providers: Array<{ id: string; label: string; models: string[]; defaultModel: string; imageModel: string; canImage: boolean; /** The first is the default key. */ keys: Array<{ id: string; name: string }> }> }
+export interface AiAvailability { available: boolean; reason?: string; storageOptions?: KeyStorageOption[]; /** Local provider presence by store; null means that its current state cannot be read. */ storeProviders?: Record<AppAiStorage, boolean | null>; /** Not offered as choices; reported only to diagnose an app's saved choice. */ disabledKeys?: DisabledAiKey[]; providers: Array<{ id: string; label: string; models: string[]; defaultModel: string; imageModel: string; canImage: boolean; /** The first is the default key. */ keys: Array<{ id: string; name: string }> }> }
 
 export interface AgentsServiceV1 {
   version: 1;
