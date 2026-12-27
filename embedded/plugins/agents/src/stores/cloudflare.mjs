@@ -62,7 +62,7 @@ svg { display: block; margin: 0 auto 1rem; color: #ff8f85 }
  * `endpoints`: addresses, callback port and client id, a test seam the person cannot set.
  */
 export function cloudflareStore({ credentials, fetch: fetchImpl, persist, endpoints: overrides = {}, listen = defaultListen, now = Date.now, timeoutMs = 5 * 60_000 }) {
-  let pending = null, signedIn = false, problem = '', access = null, booting = null, refreshToken = null, refreshing = null;
+  let pending = null, signedIn = false, problem = '', access = null, booting = null, refreshToken = null, refreshing = null, promoting = null;
   const setting = key => String(overrides[key] ?? CLOUDFLARE_DEFAULTS[key] ?? '').trim();
   const secretsToHide = () => [access?.token];
 
@@ -81,14 +81,15 @@ export function cloudflareStore({ credentials, fetch: fetchImpl, persist, endpoi
     const json = await response.json().catch(() => null);
     if (!json?.access_token) throw new CallError('Cloudflare did not return an access token.', 502);
     signal?.throwIfAborted();
-    access = { token: json.access_token, expires: now() + Math.max(30, (json.expires_in ?? 3600) - 60) * 1000 };
-    if (json.refresh_token) { await credentials.set(REFRESH_TARGET, json.refresh_token); refreshToken = json.refresh_token; }
     return json;
   }
+
+  const accessOf = json => ({ token: json.access_token, expires: now() + Math.max(30, (json.expires_in ?? 3600) - 60) * 1000 });
 
   async function accessToken() {
     if (refreshing) return refreshing;
     if (access && access.expires > now()) return access.token;
+    if (promoting) { await promoting.catch(() => {}); return accessToken(); }
     // Parallel resource lookups must not exchange the same rotating refresh token twice.
     refreshing = refreshAccess().finally(() => { refreshing = null; });
     return refreshing;
@@ -97,14 +98,22 @@ export function cloudflareStore({ credentials, fetch: fetchImpl, persist, endpoi
   async function refreshAccess() {
     const refresh = refreshToken ?? await credentials.get(REFRESH_TARGET);
     if (!refresh) { signedIn = false; throw new CallError('Sign in to Cloudflare again.', 401); }
-    try { await tokenRequest({ grant_type: 'refresh_token', refresh_token: refresh }); }
+    try {
+      const json = await tokenRequest({ grant_type: 'refresh_token', refresh_token: refresh });
+      if (json.refresh_token) { await credentials.set(REFRESH_TARGET, json.refresh_token); refreshToken = json.refresh_token; }
+      access = accessOf(json);
+    }
     catch (error) { if (error.status === 401 || error.status === 403 || error.status === 502 && /400/.test(error.message)) { signedIn = false; problem = 'Cloudflare sign-in expired. Sign in again.'; } throw error; }
     return access.token;
   }
 
   /** `body` is JSON, or a FormData sent as multipart (its content type, with the boundary, is the runtime's to set). */
   async function api(method, path, body, signal, sensitive = []) {
-    const token = await accessToken(), form = typeof FormData !== 'undefined' && body instanceof FormData;
+    return apiWithToken(await accessToken(), method, path, body, signal, sensitive);
+  }
+
+  async function apiWithToken(token, method, path, body, signal, sensitive = []) {
+    const form = typeof FormData !== 'undefined' && body instanceof FormData;
     const hidden = [token, ...sensitive];
     const response = await send(fetchImpl, `${setting('apiBase').replace(/\/+$/, '')}${path}`, { method, signal, headers: { authorization: `Bearer ${token}`, ...(form ? {} : { 'content-type': 'application/json' }) }, ...(body === undefined ? {} : { body: form ? body : JSON.stringify(body) }) }, hidden);
     const json = await response.json().catch(() => null);
@@ -115,32 +124,61 @@ export function cloudflareStore({ credentials, fetch: fetchImpl, persist, endpoi
     return json?.result;
   }
 
-  async function provision(signal) {
-    const facts = persist.read();
-    let { accountId, accountName, gatewayId, secretsStoreId } = facts;
-    if (!accountId) {
-      const accounts = await api('GET', '/accounts', undefined, signal);
-      if (!accounts?.length) throw new CallError('This Cloudflare sign-in has no account.', 409);
-      ({ id: accountId, name: accountName } = accounts[0]);
-    }
+  async function provision(token, signal) {
+    let { accountId, accountName, gatewayId, secretsStoreId } = persist.read();
+    const call = (method, path, body) => apiWithToken(token, method, path, body, signal);
+    const accounts = await call('GET', '/accounts');
+    const account = Array.isArray(accounts) && (accountId ? accounts.find(item => item.id === accountId) : accounts[0]);
+    if (!account) throw new CallError(accountId ? 'Choose the Cloudflare account already in use.' : 'This Cloudflare sign-in has no account.', 409);
+    accountId = account.id;
+    accountName ??= account.name;
     if (!secretsStoreId) {
-      const stores = await api('GET', `/accounts/${accountId}/secrets_store/stores`, undefined, signal);
-      secretsStoreId = stores?.[0]?.id ?? (await api('POST', `/accounts/${accountId}/secrets_store/stores`, { name: 'default_secrets_store' }, signal)).id;
+      const stores = await call('GET', `/accounts/${accountId}/secrets_store/stores`);
+      secretsStoreId = stores?.[0]?.id ?? (await call('POST', `/accounts/${accountId}/secrets_store/stores`, { name: 'default_secrets_store' })).id;
     }
     if (!gatewayId) {
       gatewayId = `agents-${crypto.randomBytes(3).toString('hex')}`;
-      await api('POST', `/accounts/${accountId}/ai-gateway/gateways`, { id: gatewayId, store_id: secretsStoreId, authentication: true, collect_logs: false, cache_ttl: 0, cache_invalidate_on_update: false, rate_limiting_interval: 0, rate_limiting_limit: 0, rate_limiting_technique: 'fixed' }, signal);
+      await call('POST', `/accounts/${accountId}/ai-gateway/gateways`, { id: gatewayId, store_id: secretsStoreId, authentication: true, collect_logs: false, cache_ttl: 0, cache_invalidate_on_update: false, rate_limiting_interval: 0, rate_limiting_limit: 0, rate_limiting_technique: 'fixed' });
     }
-    await persist.write({ ...facts, accountId, accountName, gatewayId, secretsStoreId });
+    return { accountId, accountName, gatewayId, secretsStoreId };
   }
 
-  async function finishSignIn(code, verifier, redirectUri, relayScopes, signal) {
-    await tokenRequest({ grant_type: 'authorization_code', code, redirect_uri: redirectUri, code_verifier: verifier }, signal);
-    await provision(signal);
-    signal.throwIfAborted();
-    await persist.write({ ...persist.read(), relayScopes });
-    signal.throwIfAborted();
-    signedIn = true; problem = '';
+  async function finishSignIn(code, verifier, redirectUri, scope, relayScopes, signal) {
+    const candidate = await tokenRequest({ grant_type: 'authorization_code', code, redirect_uri: redirectUri, code_verifier: verifier }, signal);
+    // OAuth permits omitting scope only when it matches the request. An explicit reduced grant is not usable.
+    if (candidate.scope !== undefined && (typeof candidate.scope !== 'string' || scope.trim().split(/\s+/).some(part => !candidate.scope.split(/\s+/).includes(part))))
+      throw new CallError('Cloudflare did not grant all the requested permissions.', 409);
+    if (typeof candidate.refresh_token !== 'string' || !candidate.refresh_token) throw new CallError('Cloudflare did not return a refresh token.', 502);
+    const account = await provision(candidate.access_token, signal);
+    // Only the final local promotion is serialized with settings writes. Live calls keep using the old access token.
+    await (persist.commit ?? (work => work()))(async () => {
+      promoting = (async () => {
+        await refreshing?.catch(() => {});
+        signal.throwIfAborted();
+        const before = persist.read(), oldToken = refreshToken ?? await credentials.get(REFRESH_TARGET);
+        signal.throwIfAborted();
+        let writingToken = false;
+        try {
+          await persist.write({ ...before, ...account, relayScopes });
+          signal.throwIfAborted();
+          writingToken = true;
+          await credentials.set(REFRESH_TARGET, candidate.refresh_token);
+          signal.throwIfAborted();
+        } catch (error) {
+          try {
+            if (writingToken) {
+              if (oldToken) await credentials.set(REFRESH_TARGET, oldToken);
+              else await credentials.delete(REFRESH_TARGET);
+            }
+          } finally { await persist.write(before); }
+          throw error;
+        }
+        refreshToken = candidate.refresh_token;
+        access = accessOf(candidate);
+        signedIn = true; problem = '';
+      })().finally(() => { promoting = null; });
+      await promoting;
+    });
   }
 
   const ready = () => { const facts = persist.read(); if (!signedIn || !facts.gatewayId) throw new CallError('Sign in to Cloudflare first.', 409); return facts; };
@@ -206,22 +244,27 @@ export function cloudflareStore({ credentials, fetch: fetchImpl, persist, endpoi
     init() { return booting ??= credentials.get(REFRESH_TARGET).then(token => { signedIn = !!token; refreshToken = token; }, () => {}); },
     describe() {
       const facts = persist.read();
-      if (pending) return { state: 'signing-in', signInUrl: pending.url, signInLabel: 'Sign in to Cloudflare' };
+      if (pending && !pending.relayScopes) return { state: 'signing-in', signInUrl: pending.url, signInLabel: 'Sign in to Cloudflare' };
       if (signedIn && facts.gatewayId) return { state: 'ready', account: facts.accountName ?? 'Cloudflare account' };
       if (!setting('clientId')) return { state: 'unavailable', problem: 'Cloudflare sign-in is not set up in this version of XR Build.', signInLabel: 'Sign in to Cloudflare' };
       return { state: 'signed-out', signInLabel: 'Sign in to Cloudflare', ...(problem ? { problem } : {}) };
     },
 
-    /** `relayScopes`: also ask for what setting up the relay needs; the answer is remembered with the account. */
+    relayAuthorization: () => pending?.relayScopes ? { authorizing: true, authorizationUrl: pending.url } : {},
+    cancelSignIn(relayScopes) { if (pending && (relayScopes === undefined || pending.relayScopes === relayScopes)) return pending.close(); },
+    /** `relayScopes`: also ask for what setting up the relay needs, without replacing the active login while waiting. */
     async signIn({ relayScopes = false } = {}) {
       if (!setting('clientId')) throw new CallError('Cloudflare sign-in is not set up in this version of XR Build.', 409);
       if (pending) return;
+      if (relayScopes && !signedIn) throw new CallError('Sign in to Cloudflare first.', 409);
+      if (!relayScopes && signedIn) return;
+      const scope = relayScopes ? `${setting('scope')} ${setting('relayScope')}` : setting('scope');
       const verifier = b64url(crypto.randomBytes(48)), state = b64url(crypto.randomBytes(16));
       const challenge = b64url(crypto.createHash('sha256').update(verifier).digest());
       const { authorize } = await endpoints();
       const controller = new AbortController();
-      let redirectUri = '', done = false, timer, exchange;
-      const end = () => { done = true; clearTimeout(timer); server?.close(); pending = null; };
+      let redirectUri = '', done = false, timer, exchange, attempt;
+      const end = () => { done = true; clearTimeout(timer); server?.close(); if (pending === attempt) pending = null; };
       const cancel = () => { controller.abort(); end(); return exchange; };
       const server = await listen(setting('callbackPort'), (req, res) => {
         const url = new URL(req.url, 'http://127.0.0.1');
@@ -233,7 +276,7 @@ export function cloudflareStore({ credentials, fetch: fetchImpl, persist, endpoi
           problem = error === 'access_denied' ? 'Cloudflare sign-in was cancelled.' : `Cloudflare did not complete the sign-in${error ? `: ${url.searchParams.get('error_description') ?? error}` : '.'}`.slice(0, 240);
           end(); signInPage(res, error === 'access_denied' ? 'cancelled' : 'failed'); return;
         }
-        exchange = finishSignIn(code, verifier, redirectUri, relayScopes, controller.signal).then(() => {
+        exchange = finishSignIn(code, verifier, redirectUri, scope, relayScopes, controller.signal).then(() => {
           end(); signInPage(res, 'ok');
         }, error => {
           if (!controller.signal.aborted) { problem = `Cloudflare sign-in failed: ${redact(error.message, secretsToHide())}`.slice(0, 240); end(); }
@@ -242,14 +285,15 @@ export function cloudflareStore({ credentials, fetch: fetchImpl, persist, endpoi
       });
       redirectUri = `http://127.0.0.1:${server.port}/callback`;
       const url = new URL(authorize);
-      for (const [key, value] of Object.entries({ response_type: 'code', client_id: setting('clientId'), redirect_uri: redirectUri, scope: relayScopes ? `${setting('scope')} ${setting('relayScope')}` : setting('scope'), state, code_challenge: challenge, code_challenge_method: 'S256' })) url.searchParams.set(key, value);
+      for (const [key, value] of Object.entries({ response_type: 'code', client_id: setting('clientId'), redirect_uri: redirectUri, scope, state, code_challenge: challenge, code_challenge_method: 'S256' })) url.searchParams.set(key, value);
       problem = '';
       timer = setTimeout(() => { if (!done) { problem = 'Cloudflare sign-in timed out.'; void cancel(); } }, timeoutMs);
       timer.unref?.();
-      pending = { url: url.href, close: cancel };
+      pending = attempt = { url: url.href, relayScopes, close: cancel };
     },
     async signOut() {
-      await pending?.close();
+      pending?.close();
+      await refreshing?.catch(() => {});
       await credentials.delete(REFRESH_TARGET);
       access = null; refreshToken = null; signedIn = false; problem = '';
       // Keys, secrets, provider configs and the gateway stay recorded and in the account: signing in again uses them.

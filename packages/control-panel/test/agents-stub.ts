@@ -22,10 +22,10 @@ export const STUB = `(() => {
     keys: window.__seedSavedKey ? [{ id: 'default', name: '', hint: 'sk-…', tokensMonth: 0, problem: window.__seedKeyProblem }] : [],
     fields: window.__seedProviderFields, tokensMonth: 0, models: window.__seedModels ?? [], imageModels: [], defaultModel: '', imageModel: '', canImage: true, ready: false });
   // Ids the plugin gives new keys: never reused, so an app's choice cannot pass to another key.
-  let keysMade = 0;
+  let keysMade = 0, relayAuthorization = false;
   const storageOptions = () => [{ id: 'this-pc', label: 'This PC', state: 'ready' }, { id: 'cloudflare', label: 'Cloudflare', state: stores.cloudflare.storage.state, account: stores.cloudflare.storage.account }];
   const state = model => ({ version: 1, storage: { ...model.storage, options: storageOptions() }, catalog, keyNameRule: ${JSON.stringify(keyNameRule)}, providers: model.providers,
-    ...(model === stores.cloudflare ? { relay: { state: model.storage.state === 'ready' ? 'not-set-up' : 'needs-cloudflare', price: 'The Workers paid plan starts at $5 a month.', permissions: false, fields: [], ...window.__relayView } } : {}) });
+    ...(model === stores.cloudflare ? { relay: { state: model.storage.state === 'ready' ? 'not-set-up' : 'needs-cloudflare', price: 'The Workers paid plan starts at $5 a month.', permissions: false, fields: [], ...window.__relayView, ...(relayAuthorization ? { authorizing:true, authorizationUrl:window.__oauthUrl } : {}) } } : {}) });
   const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
   const real = window.fetch.bind(window);
   window.fetch = async (...args) => {
@@ -51,12 +51,22 @@ export const STUB = `(() => {
           if (window.__finishOauth === 'granted') window.__relayView = { state: 'not-set-up', permissions: true };
         } else if (window.__oauthUrl) model.storage.signInUrl = window.__oauthUrl;
       }
+      if (action === 'state' && model === stores.cloudflare && relayAuthorization && window.__finishOauth) {
+        relayAuthorization = false;
+        if (window.__finishOauth === 'granted') window.__relayView = { state:'not-set-up', permissions:true };
+      }
       if (action === 'storage/sign-in' || action === 'relay/authorize') {
         if (window.__oauthFails) return json({error: 'The sign-in request failed.'}, 503);
-        model.storage = window.__holdOauth ? { ...model.storage, state: 'signing-in', signInUrl: window.__oauthUrl }
+        if (action === 'relay/authorize') {
+          relayAuthorization = !!window.__holdOauth;
+          if (!relayAuthorization) window.__relayView = { state:'not-set-up', permissions:true };
+        } else model.storage = window.__holdOauth ? { ...model.storage, state: 'signing-in', signInUrl: window.__oauthUrl }
           : { ...model.storage, state: 'ready', account: window.__signedInAccount ?? 'owner@example.test', signInLabel: undefined };
       }
-      if (action === 'storage/sign-out') { model.storage = { ...model.storage, state: 'signed-out', account: undefined, signInUrl: undefined, signInLabel: 'Sign in to Cloudflare' }; }
+      if (action === 'relay/cancel-authorize' || action === 'storage/sign-out') relayAuthorization = false;
+      if (action === 'storage/sign-out' || (action === 'storage/cancel-sign-in' && model.storage.state === 'signing-in')) {
+        model.storage = { ...model.storage, state: 'signed-out', account: undefined, signInUrl: undefined, signInLabel: 'Sign in to Cloudflare' };
+      }
       if (action === 'provider/add') model.providers.push({ id: body.id, label: catalog.find(c => c.id === body.id).label, enabled: true, keys: [], tokensMonth: 0, models: [], imageModels: [], defaultModel: '', imageModel: '', canImage: catalog.find(c => c.id === body.id).canImage, ready: false });
       if (action === 'provider/remove') model.providers = model.providers.filter(p => p.id !== body.id);
       if (action === 'key/update') model.providers.find(p => p.id === body.id).keys.find(key => key.id === body.keyId).enabled = body.enabled;

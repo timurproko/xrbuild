@@ -79,7 +79,7 @@ export function createRelay({ credentials, fetch: fetchImpl, cloudflare, data, s
   }
 
   function describe() {
-    const base = { price: RELAY_PRICE, fields: RELAY_FIELDS, permissions: !!cloudflare?.facts?.().relayScopes };
+    const base = { price: RELAY_PRICE, fields: RELAY_FIELDS, permissions: !!cloudflare?.facts?.().relayScopes, ...cloudflare?.relayAuthorization?.() };
     if (!address()) {
       const store = cloudflare?.describe?.();
       if (!store || store.state !== 'ready') return { ...base, state: 'needs-cloudflare', problem: 'Sign in to Cloudflare first.' };

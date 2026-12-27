@@ -785,7 +785,7 @@ test('Cloudflare signing-in and unavailable actions stay beside the storage pick
     if (storage.state === 'signing-in') {
       assert.deepEqual(contents, ['AuthorizeCancel', false, null]);
       await evaluate(`${row}.querySelector('[data-storage-action=cancel]').click()`);
-      assert.equal(await evaluate(`window.__calls.some(c => c.action === 'storage/sign-out')`), true);
+      assert.deepEqual(await evaluate(`[window.__calls.some(c => c.action === 'storage/cancel-sign-in'),window.__calls.some(c => c.action === 'storage/sign-out')]`), [true,false]);
     } else assert.deepEqual(contents, ['UnavailableSign in', true, storage.problem]);
   });
 });
@@ -810,7 +810,9 @@ test('Cloudflare opens from the click and only navigates a reserved tab; Authori
       };
     })();` + STUB });
     const url=`${server.url}plugins/?plugin=bundled%3Aagents`;
-    const button = (action: string) => `document.querySelector('[data-storage-action=${action}]')`;
+    const button = (action: string) => sample === 'relay' && action === 'authorize'
+      ? `document.querySelector('[data-relay-authorization] button.primary')`
+      : `document.querySelector('[data-storage-action=${action}]')`;
     await navigate(url, `!!document.querySelector('[data-agents-section]')`);
     await chooseStore(evaluate,'cloudflare');
     const action = sample==='relay' ? 'relay/authorize' : 'storage/sign-in';
@@ -831,7 +833,7 @@ test('Cloudflare opens from the click and only navigates a reserved tab; Authori
       return;
     }
     await wait(`!!${button('authorize')} && ${button('authorize')}.disabled`);
-    assert.equal(await evaluate(`document.querySelector('.agents-storage-status').textContent`),'AuthorizeCancel');
+    assert.equal(await evaluate(`document.querySelector('${sample==='relay'?'[data-relay-authorization]':'.agents-storage-status'}').textContent`),'AuthorizeCancel');
     if (sample==='cancel') {
       await evaluate(`${button('cancel')}.click()`);
       await wait(`!!${button('sign-in')} && window.__tabEvents.some(e=>e.kind==='close')`);
@@ -850,6 +852,7 @@ test('Cloudflare opens from the click and only navigates a reserved tab; Authori
       await evaluate('window.__finishOauth=true');
       await wait(`!!${button('sign-out')} && document.activeElement===${button('sign-out')}`);
     }
+    if (sample==='relay') return;
     await evaluate(`sessionStorage.setItem('reload-oauth','1')`);
     await navigate(url, `!!${button('authorize')} && !${button('authorize')}.disabled`);
     assert.deepEqual(await evaluate('window.__tabEvents'),[],'loading an existing pending flow never opens a tab');
@@ -858,20 +861,31 @@ test('Cloudflare opens from the click and only navigates a reserved tab; Authori
 
 test('Successful extra authorization offers relay setup once, only in its original eligible view', options, async t => {
   const server = await fixture(t);
-  for (const sample of ['success','cancel','failure','ordinary','left','other-dialog','other-store','reload']) await withBrowser(async ({ navigate, evaluate, send }) => {
+  for (const sample of ['success','cancel','sign-out','failure','ordinary','left','other-dialog','other-store','reload']) await withBrowser(async ({ navigate, evaluate, send }) => {
     const wait = async (js: string) => { for (let i=0;i<320;i++) { if (await evaluate(js)) return; await sleep(20); } assert.fail(js); };
     await send('Page.addScriptToEvaluateOnNewDocument', { source: `window.open=()=>null; window.__holdOauth=true;
-      window.__storageState={state:${JSON.stringify(sample==='ordinary'?'signed-out':'ready')}};window.__seedSavedKey=true;` + STUB });
+      window.__storageState={state:${JSON.stringify(sample==='ordinary'?'signed-out':'ready')},account:'Studio'};window.__seedSavedKey=true;` + STUB });
     const url=`${server.url}plugins/?plugin=bundled%3Aagents`, relay=`document.querySelector('[aria-label="Packaged apps relay"]')`;
     const price=`[...document.querySelectorAll('dialog[open] h3')].find(e=>e.textContent.startsWith('Set up the relay'))`;
     await navigate(url, `!!document.querySelector('[data-agents-section]')`);
     await chooseStore(evaluate,'cloudflare');
     if (sample==='ordinary') await evaluate(`document.querySelector('[data-storage-action=sign-in]').click()`);
     else await evaluate(`${relay}.click();document.querySelector('dialog[open] [data-confirm-ok]').click()`);
-    await wait(`!!document.querySelector('[data-storage-action=cancel]')`);
+    const pending = sample === 'ordinary' ? '[data-storage-action=cancel]' : '[data-relay-authorization]';
+    await wait(`!!document.querySelector('${pending}')`);
+    if (sample !== 'ordinary') {
+      assert.deepEqual(await evaluate(`[document.querySelector('[data-agents-storage]').dataset.storageState,
+        document.querySelector('[data-storage-action=sign-out]').textContent, document.querySelector('[aria-label="Key storage"]').textContent,
+        !!document.querySelector('[data-agents-provider]'),!!document.querySelector('.settings-owner-heading [data-tab=keys]'), !!${relay}]`), ['ready','Sign out','Cloudflare (Studio)',true,true,false]);
+      assert.match(await evaluate(`document.querySelector('[data-agents-relay] .ds-help').textContent`), /turn on Account API Tokens Write, then click Authorize/);
+    }
     if (sample==='cancel') {
-      await evaluate(`document.querySelector('[data-storage-action=cancel]').click()`);
-      await wait(`!!document.querySelector('[data-storage-action=sign-in]')`);
+      await evaluate(`document.querySelector('[data-relay-authorization] button:last-child').click()`);
+      await wait(`!!${relay} && !!document.querySelector('[data-storage-action=sign-out]')`);
+      assert.deepEqual(await evaluate(`window.__calls.filter(c=>/cancel-authorize|sign-out/.test(c.action)).map(c=>c.action)`), ['relay/cancel-authorize']);
+    } else if (sample==='sign-out') {
+      await evaluate(`document.querySelector('[data-storage-action=sign-out]').click(); document.querySelector('dialog[open] [data-confirm-ok]').click()`);
+      await wait(`!!document.querySelector('[data-storage-action=sign-in]') && !document.querySelector('[data-relay-authorization]')`);
     } else if (sample==='left') {
       await evaluate(`document.querySelector('#plugin-nav [data-plugin]:not([data-plugin="bundled:agents"])').click()`);
       await wait(`!document.querySelector('[data-agents-section]')`);
@@ -892,7 +906,7 @@ test('Successful extra authorization offers relay setup once, only in its origin
       if(sample==='other-store') await chooseStore(evaluate,'this-pc');
       await evaluate(`window.__finishOauth=${JSON.stringify(sample==='failure'?'failed':'granted')}`);
       if(sample==='other-store') await chooseStore(evaluate,'cloudflare');
-      await wait(`!!document.querySelector('[data-storage-action=sign-out]')`);
+      await wait(`!!document.querySelector('[data-storage-action=sign-out]') && !document.querySelector('${pending}')`);
     }
     if(sample==='success') {
       await wait(`!!${price}`);

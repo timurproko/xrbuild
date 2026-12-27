@@ -67,7 +67,7 @@ export async function createAgents({ workspace, pluginId = 'agents', credentials
     if (closed) throw new Refusal('The AI plugin is closed', 409);
   }
 
-  const persist = { read: () => data.storage.cloudflare, write: facts => { data.storage.cloudflare = facts; return save(); } };
+  const persist = { read: () => data.storage.cloudflare, write: facts => { data.storage.cloudflare = facts; return save(); }, commit: exclusive };
   const cloudflare = credentials ? cloudflareStore({ credentials, fetch: fetchImpl, persist, endpoints, listen, now, timeoutMs }) : null;
   const stores = [thisPc, cloudflare ?? { id: CLOUDFLARE, label: 'Cloudflare', note: 'Keys stay in your Cloudflare account.', fields: [],
     describe: () => ({ state: 'unavailable', problem: credentialsProblem || 'Cloudflare sign-in needs Windows Credential Manager.' }) }];
@@ -175,6 +175,7 @@ export async function createAgents({ workspace, pluginId = 'agents', credentials
     }
     return {
       'storage/sign-in': () => { if (storage !== CLOUDFLARE) throw new Refusal('This key storage has no sign-in.', 409); return signIn(); },
+      'storage/cancel-sign-in': () => {}, // The pending listener is cancelled before taking the settings lock.
       'storage/sign-out': () => { if (storage === CLOUDFLARE) return cloudflare?.signOut(); },
       'storage/update': async ({ values }) => {
         if (!values || typeof values !== 'object') throw new Refusal('Values are required.');
@@ -184,6 +185,7 @@ export async function createAgents({ workspace, pluginId = 'agents', credentials
         await save();
       },
       'relay/authorize': () => signIn(true),
+      'relay/cancel-authorize': () => {},
       'relay/setup': ({ consent }) => relayCall(() => relay.setup({ consent })),
       'relay/remove': () => relayCall(() => relay.remove()),
       'relay/settings': ({ values }) => relayCall(() => {
@@ -299,6 +301,12 @@ export async function createAgents({ workspace, pluginId = 'agents', credentials
     if (action.startsWith('relay/') && storage !== CLOUDFLARE) throw new Refusal('Open the Cloudflare storage view first.', 409);
     const handlers = operations(storage);
     if (!Object.hasOwn(handlers, action)) throw new Refusal('This AI plugin operation is unavailable', 404);
+    // Interrupt a callback even if its final save is still holding the settings lock.
+    if (storage === CLOUDFLARE) {
+      if (action === 'storage/sign-out') cloudflare?.cancelSignIn();
+      if (action === 'storage/cancel-sign-in') cloudflare?.cancelSignIn(false);
+      if (action === 'relay/cancel-authorize') cloudflare?.cancelSignIn(true);
+    }
     return exclusive(async () => {
       const out = await handlers[action](input);
       if (storage === CLOUDFLARE && (KEY_CHANGES.has(action) || action === 'key/test')) await relay.syncKeys();
@@ -387,5 +395,10 @@ export async function createAgents({ workspace, pluginId = 'agents', credentials
     relay: { address: relay.address, async syncApp(appId, config) { await ready(); await relay.syncApp(appId, config); } },
   };
   return { request, agents, busy: () => inflight.size > 0,
-    async close() { closed = true; thisPc.forget(); for (const controller of inflight.keys()) controller.abort(); await migration?.catch(() => {}); await saving.catch(() => {}); } };
+    async close() {
+      closed = true; thisPc.forget(); for (const controller of inflight.keys()) controller.abort();
+      await cloudflare?.cancelSignIn();
+      await lock; await cloudflare?.cancelSignIn(); // The last queued request may have been opening its listener.
+      await migration?.catch(() => {}); await saving.catch(() => {});
+    } };
 }

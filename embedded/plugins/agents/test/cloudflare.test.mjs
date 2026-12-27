@@ -33,7 +33,8 @@ async function cloudflareServer(gatewayHits) {
       if (form.get('grant_type') === 'authorization_code') {
         const challenge = crypto.createHash('sha256').update(form.get('code_verifier')).digest('base64url');
         if (challenge !== seen.challenge || form.get('code') !== 'code-1') return json(res, 400, { error: 'invalid_grant' });
-        return json(res, 200, { access_token: 'access-token-1', ...(seen.scope.split(' ').includes('offline_access') ? { refresh_token: REFRESH } : {}), expires_in: 3600 });
+        const scope = seen.grantedScope ?? seen.scope, relay = seen.scope.includes('account-api-tokens.write');
+        return json(res, 200, { access_token: relay ? 'access-token-2' : 'access-token-1', ...(scope.split(' ').includes('offline_access') ? { refresh_token: relay ? 'test-relay-refresh' : REFRESH } : {}), expires_in: 3600, scope });
       }
       return json(res, 200, { access_token: 'access-token-2', expires_in: 3600 });
     }
@@ -41,7 +42,8 @@ async function cloudflareServer(gatewayHits) {
       const api = url.pathname.slice('/client/v4'.length);
       if (!/^Bearer access-token-[12]$/.test(request.headers.authorization ?? '')) return json(res, 401, { success: false, errors: [{ message: 'Authentication error' }] });
       seen.order.push(`${request.method} ${api}`);
-      if (api === '/accounts') return json(res, 200, { success: true, result: [{ id: 'acc1', name: 'Studio account' }] });
+      if (api === '/accounts') return seen.failCandidate && request.headers.authorization === 'Bearer access-token-2'
+        ? unavailable(res, 'Cannot read the account') : json(res, 200, { success: true, result: [{ id: 'acc1', name: 'Studio account' }] });
       if (api === '/accounts/acc1/secrets_store/stores' && request.method === 'GET') return json(res, 200, { success: true, result: [] });
       if (api === '/accounts/acc1/secrets_store/stores') return json(res, 200, { success: true, result: { id: 'store1', name: 'default_secrets_store' } });
       if (api === '/accounts/acc1/ai-gateway/gateways') { seen.gatewayStore = request.body.store_id; return json(res, 200, { success: true, result: { id: request.body.id } }); }
@@ -92,7 +94,7 @@ async function cloudflareServer(gatewayHits) {
   return server;
 }
 
-async function setup(t, endpointOverrides = {}) {
+async function setup(t, endpointOverrides = {}, timeoutMs = 5000) {
   const workspace = await tempFolder(t, 'agents-cf');
   const provider = await openAiServer(), anthropic = await anthropicServer(), credentials = fakeCredentials();
   const gatewayCalls = [];
@@ -109,7 +111,7 @@ async function setup(t, endpointOverrides = {}) {
   const fetchImpl = (url, init) => String(url).startsWith('https://api.openai.com') ? fetch(`${provider.origin}${new URL(url).pathname}`, init)
     : String(url).startsWith('https://api.anthropic.com') ? fetch(`${anthropic.origin}${new URL(url).pathname}`, init) : fetch(url, init);
   const endpoints = { issuer: cloudflare.origin, apiBase: `${cloudflare.origin}/client/v4`, gatewayBase: `${cloudflare.origin}/v1`, callbackPort: '0', clientId: 'client-xrb', ...endpointOverrides };
-  const service = await createAgents({ workspace, credentials, fetch: fetchImpl, timeoutMs: 5000, endpoints });
+  const service = await createAgents({ workspace, credentials, fetch: fetchImpl, timeoutMs, endpoints });
   t.after(async () => { await service.close(); await provider.close(); await anthropic.close(); await cloudflare.close(); await fs.rm(workspace, { recursive: true, force: true }); });
   const call = (action, body, method = 'POST') => method === 'GET' ? service.request('state/cloudflare', method) : service.request(action, method, { storage: 'cloudflare', ...body });
   await call('provider/add', { id: 'openai' });
@@ -119,12 +121,14 @@ async function setup(t, endpointOverrides = {}) {
 // Wait for the loopback result to become visible in the Cloudflare view.
 async function signIn({ call }, code = 'code-1', action = 'storage/sign-in') {
   const started = await call(action, {});
-  assert.equal(started.storage.state, 'signing-in');
-  const url = new URL(started.storage.signInUrl);
+  const extra = action === 'relay/authorize';
+  assert.equal(started.storage.state, extra ? 'ready' : 'signing-in');
+  if (extra) assert.equal(started.relay.authorizing, true);
+  const url = new URL(extra ? started.relay.authorizationUrl : started.storage.signInUrl);
   await fetch(url);
   const redirect = new URL(url.searchParams.get('redirect_uri'));
   redirect.searchParams.set('code', code); redirect.searchParams.set('state', url.searchParams.get('state'));
-  return { url, redirect, finish: async () => { await fetch(redirect); for (let i = 0; i < 100; i++) { const now = await call('state', undefined, 'GET'); if (now.storage.state !== 'signing-in') return now; await new Promise(r => setTimeout(r, 20)); } throw new Error('sign-in never finished'); } };
+  return { url, redirect, finish: async () => { await fetch(redirect); for (let i = 0; i < 100; i++) { const now = await call('state', undefined, 'GET'); if (now.storage.state !== 'signing-in' && !now.relay.authorizing) return now; await new Promise(r => setTimeout(r, 20)); } throw new Error('sign-in never finished'); } };
 }
 
 // Intent: sign-in works with no client id typed by anyone. Cloudflare knows XR Build by this id, so the request must carry
@@ -244,8 +248,8 @@ test('Add key stays off until Cloudflare is signed in', async t => {
   assert.equal((await context.call('state', undefined, 'GET')).storage.state, 'signed-out');
 });
 
-const signedInContext = async t => {
-  const context = await setup(t);
+const signedInContext = async (t, timeoutMs) => {
+  const context = await setup(t, {}, timeoutMs);
   const { url, finish } = await signIn(context);
   context.cloudflare.seen.challenge = url.searchParams.get('code_challenge');
   await finish();
@@ -342,8 +346,9 @@ test('cancelling a pending sign-in keeps the saved keys', async t => {
   const context = await signedInContext(t);
   await context.call('key/save', { id: 'openai', key: GOOD_KEY });
   await context.call('storage/sign-out', {});
-  await signIn(context);
-  const cancelled = await context.call('storage/sign-out', {});
+  const flow = await signIn(context);
+  const cancelled = await context.call('storage/cancel-sign-in', {});
+  await assert.rejects(fetch(flow.redirect));
   assert.equal(cancelled.storage.state, 'signed-out');
   assert.equal(cancelled.providers[0].keys.length, 1);
 });
@@ -393,17 +398,87 @@ test('refusing or abandoning extra relay permissions in Cloudflare retains the e
   assert.deepEqual(deletes(context), []);
 });
 
-test('current panel Cancel during extra relay authorization signs out but keeps provider and key records', async t => {
-  const context = await signedInContext(t), { call, credentials } = context;
+test('extra relay authorization leaves the account, key and calls active; Cancel is not Sign out', async t => {
+  const context = await signedInContext(t), { call, credentials, service } = context;
+  const target = 'xr-build/agents/cloudflare-refresh-token';
   const stored = await call('key/save', { id: 'openai', key: GOOD_KEY, name: 'SAVED_KEY' });
-  await signIn(context, 'code-1', 'relay/authorize');
-  // The pending UI uses storage/sign-out for Cancel; the service has no separate abort action today.
-  const cancelled = await call('storage/sign-out', {});
-  assert.equal(cancelled.storage.state, 'signed-out');
-  assert.deepEqual(cancelled.providers[0].keys.map(key => key.id), [stored.providers[0].keys[0].id]);
-  assert.equal(cancelled.relay.state, 'needs-cloudflare');
-  assert.equal(credentials.map.has('xr-build/agents/cloudflare-refresh-token'), false);
+  const key = stored.providers[0].keys[0].id;
+  const flow = await signIn(context, 'code-1', 'relay/authorize');
+  const pending = await call('state', null, 'GET');
+  assert.equal(pending.storage.account, stored.storage.account);
+  assert.deepEqual(pending.providers, stored.providers);
+  assert.equal(pending.relay.authorizing, true);
+  await service.agents.chat({ storage:'cloudflare', provider:'openai', key, model:'gpt-4o-mini', usageApp:'test', maxTokens:32,
+    messages:[{role:'user',content:'Hello'}] }, { signal: new AbortController().signal });
+  assert.equal(context.gatewayCalls.at(-1).headers['cf-aig-authorization'], 'Bearer access-token-1');
+  const cancelled = await call('relay/cancel-authorize', {});
+  assert.equal(cancelled.storage.state, 'ready');
+  assert.equal(cancelled.relay.authorizing, undefined);
+  assert.equal(cancelled.relay.permissions, false);
+  assert.equal(credentials.map.get(target), REFRESH);
+  await assert.rejects(fetch(flow.redirect));
+  const another = await signIn(context, 'code-1', 'relay/authorize');
+  const out = await call('storage/sign-out', {});
+  assert.equal(out.storage.state, 'signed-out');
+  assert.equal(out.relay.authorizing, undefined);
+  assert.equal(credentials.map.has(target), false);
+  await assert.rejects(fetch(another.redirect));
   assert.deepEqual(deletes(context), []);
+});
+
+test('partial grants, a failed account check and failed persistence cannot replace the existing OAuth token', async t => {
+  const context = await signedInContext(t), { call, credentials, cloudflare, workspace } = context;
+  const target = 'xr-build/agents/cloudflare-refresh-token';
+  await call('key/save', { id: 'openai', key: GOOD_KEY, name: 'SAVED_KEY' });
+  const file = path.join(workspace, 'config', 'plugins', 'agents', 'state.json');
+  for (const failure of ['scope', 'provision', 'persist', 'credential']) {
+    const flow = await signIn(context, 'code-1', 'relay/authorize');
+    cloudflare.seen.challenge = flow.url.searchParams.get('code_challenge');
+    if (failure === 'scope') cloudflare.seen.grantedScope = cloudflare.seen.scope.replace('account-api-tokens.write', '');
+    if (failure === 'provision') cloudflare.seen.failCandidate = true;
+    if (failure === 'persist') { await fs.rename(file, `${file}.test`); await fs.mkdir(file); }
+    const set = credentials.set;
+    if (failure === 'credential') credentials.set = async (name, value) => {
+      await set(name,value); if (value === 'test-relay-refresh') throw Error('Credential service interrupted');
+    };
+    try {
+      const answer = await flow.finish();
+      assert.equal(answer.storage.state, 'ready', failure);
+      assert.equal(answer.providers[0].ready, true, failure);
+      assert.equal(answer.relay.permissions, false, failure);
+      assert.equal(credentials.map.get(target), REFRESH, failure);
+    } finally {
+      delete cloudflare.seen.grantedScope;
+      cloudflare.seen.failCandidate = false;
+      credentials.set = set;
+      if (failure === 'persist') { await fs.rmdir(file); await fs.rename(`${file}.test`, file); }
+    }
+  }
+  const success = await signIn(context, 'code-1', 'relay/authorize');
+  cloudflare.seen.challenge = success.url.searchParams.get('code_challenge');
+  assert.equal((await success.finish()).relay.permissions, true);
+  assert.equal(credentials.map.get(target), 'test-relay-refresh');
+});
+
+test('closing an authorization tab lets it time out; restarting abandons the pending grant', async t => {
+  const context = await signedInContext(t, 400), { call, credentials, service, workspace, fetchImpl, endpoints } = context;
+  const target = 'xr-build/agents/cloudflare-refresh-token';
+  await call('key/save', { id: 'openai', key: GOOD_KEY, name: 'SAVED_KEY' });
+  const left = await signIn(context, 'code-1', 'relay/authorize');
+  await new Promise(resolve => setTimeout(resolve, 450));
+  assert.equal((await call('state', null, 'GET')).relay.authorizing, undefined);
+  await assert.rejects(fetch(left.redirect));
+  const pending = await signIn(context, 'code-1', 'relay/authorize');
+  await service.close();
+  await assert.rejects(fetch(pending.redirect));
+  const next = await createAgents({ workspace, credentials, fetch: fetchImpl, endpoints });
+  t.after(() => next.close());
+  const answer = await next.request('state/cloudflare', 'GET');
+  assert.equal(answer.storage.state, 'ready');
+  assert.equal(answer.providers[0].ready, true);
+  assert.equal(answer.relay.permissions, false);
+  assert.equal(answer.relay.authorizing, undefined);
+  assert.equal(credentials.map.get(target), REFRESH);
 });
 
 test('a gateway failure after the secret is made still records the secret, and a retry reuses it', async t => {
