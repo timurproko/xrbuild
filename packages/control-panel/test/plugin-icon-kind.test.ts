@@ -17,3 +17,9 @@ test('a declared display or display provider uses a TV unless it has its own ico
   assert.equal(pluginIconKind({ type:'display', glyph:'◉' }), null);
   assert.equal(pluginIconKind({ type:'plugin', title:'Display' }), 'puzzle');
 });
+
+test('only the station platform uses a monitor', () => {
+  assert.equal(pluginIconKind({ type:'platform', packagerName:'station', enabled:false }), 'monitor');
+  assert.equal(pluginIconKind({ type:'platform', packagerName:'unknown', title:'Station' }), 'puzzle');
+  assert.equal(pluginIconKind({ packagerName:'station', icon:'/own.svg' }), null);
+});

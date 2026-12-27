@@ -2522,6 +2522,9 @@ export class Panel {
       const publisher = this.publishers.found.find(item => item.plugin?.key === plugin.key)?.publisher;
       const loadedPackager = this.packagers.found.find(item => item.plugin?.key === plugin.key);
       const packagerLabel = loadedPackager?.packager.label;
+      const declaredPackager = packager?.xrBuild?.packagerName;
+      const packagerName = loadedPackager?.packager.name ?? (typeof declaredPackager === 'string' ? declaredPackager
+        : isPackager && ['station', 'platform-station'].includes(plugin.id) ? 'station' : null);
       const enabled = selected && pluginEnabled(plugin, prefs), built = !native.length || native.every(p => p.built && !p.outdated);
       const values = effectiveSettings(meta.settings ?? [], pluginPreferenceValues(plugin, prefs));
       const panelPart = !!meta.exports?.['panel-extension'];
@@ -2549,7 +2552,7 @@ export class Panel {
         glyph: meta.glyph ?? null, glyphDetail: meta.glyphDetail === true, providesHands: !!meta.handProviders?.length,
         problem, providers: presentedProviders,
         debugTopics: meta.debugTopics, warnings: meta.debugWarnings ?? [],
-        packager: isPackager, built,
+        packager: isPackager, packagerName, built,
         settings: meta.settings?.map(field => field.inUse ? { ...field, inUseText: this.settingsInUse.get(`${plugin.key}\u0000${field.key}`) ?? null } : field), values,
         ...await this.pluginConfigView(plugin),
         // Per enabling setting: whether the publisher it turns on still needs configuration.

@@ -5,6 +5,7 @@ export const pluginArtwork: Partial<Record<string, ReactNode>> = {
     <path d="m22 11 10 10 10-10M17 51l-4 5m34-5 4 5" fill="none" stroke="currentColor" strokeWidth="4" strokeLinecap="round" />
     <path fillRule="evenodd" d="M13 21h38a6 6 0 0 1 6 6v20a6 6 0 0 1-6 6H13a6 6 0 0 1-6-6V27a6 6 0 0 1 6-6Zm4 7a3 3 0 0 0-3 3v12a3 3 0 0 0 3 3h22a3 3 0 0 0 3-3V31a3 3 0 0 0-3-3H17Zm33 5a2 2 0 1 0 0 .01Zm0 8a2 2 0 1 0 0 .01Z" />
   </>,
+  monitor: <path fillRule="evenodd" d="M10 10h44a5 5 0 0 1 5 5v27a5 5 0 0 1-5 5H37v5h8a2 2 0 0 1 0 4H19a2 2 0 0 1 0-4h8v-5H10a5 5 0 0 1-5-5V15a5 5 0 0 1 5-5Zm0 6v23h44V16H10Z" />,
 };
 
 export function PluginArtwork({ kind }: { kind: string }) {
