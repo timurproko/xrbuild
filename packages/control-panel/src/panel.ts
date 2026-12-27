@@ -2524,7 +2524,9 @@ export class Panel {
       const packagerLabel = loadedPackager?.packager.label;
       const declaredPackager = packager?.xrBuild?.packagerName;
       const packagerName = loadedPackager?.packager.name ?? (typeof declaredPackager === 'string' ? declaredPackager
-        : isPackager && ['station', 'platform-station'].includes(plugin.id) ? 'station' : null);
+        : !isPackager ? null
+        : ['station', 'platform-station'].includes(plugin.id) ? 'station'
+        : plugin.key === 'bundled:platform-headset' ? 'headset' : null);
       const enabled = selected && pluginEnabled(plugin, prefs), built = !native.length || native.every(p => p.built && !p.outdated);
       const values = effectiveSettings(meta.settings ?? [], pluginPreferenceValues(plugin, prefs));
       const panelPart = !!meta.exports?.['panel-extension'];

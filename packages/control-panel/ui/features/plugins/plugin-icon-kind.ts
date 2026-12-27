@@ -6,5 +6,6 @@ export function pluginIconKind(plugin: Plugin) {
   if (plugin.type === 'hand mesh' || plugin.providesHands === true) return 'hands';
   if (plugin.type === 'display' || plugin.providers?.some((provider: { role?: string }) => provider.role === 'display')) return 'tv';
   if (plugin.packagerName === 'station') return 'monitor';
+  if (plugin.packagerName === 'headset') return 'visor';
   return 'puzzle';
 }

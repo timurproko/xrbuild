@@ -23,3 +23,9 @@ test('only the station platform uses a monitor', () => {
   assert.equal(pluginIconKind({ type:'platform', packagerName:'unknown', title:'Station' }), 'puzzle');
   assert.equal(pluginIconKind({ packagerName:'station', icon:'/own.svg' }), null);
 });
+
+test('the headset platform gets a visor, not the station monitor or default puzzle', () => {
+  assert.equal(pluginIconKind({ type:'platform', packagerName:'headset', enabled:false }), 'visor');
+  assert.equal(pluginIconKind({ type:'platform', title:'Headset' }), 'puzzle');
+  assert.equal(pluginIconKind({ packagerName:'headset', glyph:'◉' }), null);
+});
