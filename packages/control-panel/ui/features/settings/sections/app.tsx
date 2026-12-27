@@ -27,7 +27,8 @@ const libraryKey = (id: string) => `library-${id.replace(/[^\w-]/g, '-')}`;
 export function AppCard({ model, host }: { model: SettingsModel; host: HTMLElement }) {
   const { own, libraries } = model.app;
   const ai = useAiSettings(model.ai?.projectId);
-  const aiSwitch = ai.hasProviders ? <Switch bare name="ai-enabled" aria-label="AI access" hint="AI access" checked={ai.enabled} disabled={ai.restart || !!ai.services.servicesAbsent}
+  const aiDisabled = ai.restart || !!ai.services.servicesAbsent;
+  const aiSwitch = ai.hasProviders ? <Switch bare name="ai-enabled" aria-label="AI" hint={aiDisabled ? undefined : ai.enabled ? 'Disable AI' : 'Enable AI'} keepHintOnClick checked={ai.enabled} disabled={aiDisabled}
     onChange={event => ai.setEnabled(event.currentTarget.checked)} /> : null;
   const sections: AppSection[] = [];
   for (const [index, section] of own.entries()) sections.push({ key: section.key, title: index === 0 ? APP_TITLE : section.title, draw: (frame, first) => (

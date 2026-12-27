@@ -1385,7 +1385,7 @@ test('The AI tab has one accessible switch in the active heading and saves witho
     assert.deepEqual(await evaluate(`(() => { const s = ${aiSwitch}, row = s.closest('.ds-flex'); return [s.checked,
       s.getAttribute('aria-label'), s.parentElement.getAttribute('data-ds-tooltip-title'), s.parentElement.textContent,
       row.querySelector('h3').textContent, Math.round(row.getBoundingClientRect().right - s.getBoundingClientRect().right),
-      document.querySelectorAll('[name="ai-enabled"]').length]; })()`), [false, 'AI access', 'AI access', '', 'AI', 0, 1]);
+      document.querySelectorAll('[name="ai-enabled"]').length]; })()`), [false, 'AI', 'Enable AI', '', 'AI', 0, 1]);
     const setAccess = async (enabled: boolean, writes: number) => {
       await evaluate(`${aiSwitch}.click()`);
       await wait(`window.__calls.filter(c => c.action === 'ai/put').length === ${writes} && !document.querySelector('[data-ai-section]').hasAttribute('aria-busy')`);
@@ -1409,6 +1409,31 @@ test('The AI tab has one accessible switch in the active heading and saves witho
 
 const dropdown = (name: string) => `document.querySelector('[name="${name}"]').closest('.dropdown').querySelector('.dropdown-btn')`;
 // A read while the plugin services are away says nothing about whether the key still exists.
+test('The AI switch keeps its name and updates the hovered action hint in both layouts', options, async t => {
+  const server = await fixture(t);
+  for (const tabbed of [true,false]) await withBrowser(async ({ navigate,evaluate,send }) => {
+    await send('Emulation.setDeviceMetricsOverride',{width:1200,height:1000,deviceScaleFactor:1,mobile:false});
+    await send('Page.addScriptToEvaluateOnNewDocument',{source:`localStorage.setItem('panel.selected','sample');localStorage.setItem('panel.applicationTab','ai');localStorage.setItem('panel.applicationCollapsed','${tabbed?'1':'0'}');`+STUB});
+    await navigate(server.url,`!!${aiSwitch} && !${aiSwitch}.checked`);
+    const at = await evaluate(`(async()=>{const s=${aiSwitch};s.scrollIntoView({block:'center'});await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));const r=${aiSwitch}.parentElement.getBoundingClientRect();return {x:r.x+r.width/2,y:r.y+r.height/2};})()`);
+    const wait = async (js:string) => { for(let i=0;i<200;i++){if(await evaluate(js))return;await sleep(20)}
+      assert.fail(`${js}; tabbed=${tabbed} ${JSON.stringify(await evaluate(`(()=>({at:${JSON.stringify(at)},pointer:document.elementFromPoint(${at.x},${at.y})?.outerHTML.slice(0,200),label:${aiSwitch}?.parentElement.outerHTML,scroll:[scrollX,scrollY]}))()`))}`);
+    };
+    await send('Input.dispatchMouseEvent',{ type:'mouseMoved',...at });
+    const hint = `document.querySelector('.ds-tooltip[role="tooltip"]')`;
+    await wait(`${hint}?.textContent==='Enable AI'`);
+    await send('Input.dispatchMouseEvent',{ type:'mousePressed',button:'left',clickCount:1,...at });
+    await send('Input.dispatchMouseEvent',{ type:'mouseReleased',button:'left',clickCount:1,...at });
+    await wait(`${hint}?.textContent==='Disable AI' && ${aiSwitch}.checked`);
+    assert.equal(await evaluate(`${aiSwitch}.getAttribute('aria-label')`),'AI');
+    await evaluate(`window.__aiServicesAway=true`);
+    for (let i=0;i<100 && !server.hub.size;i++) await sleep(20);
+    server.hub.send('hands-in-use',{handsInUse:[]});
+    await wait(`${aiSwitch}?.disabled && !${hint}`);
+    assert.equal(await evaluate(`${aiSwitch}.parentElement.hasAttribute('data-ds-tooltip-title')`),false);
+  });
+});
+
 test('The AI tab keeps known providers during reload, then hides and restores unconfigured app fields live', options, async t => {
   const server = await fixture(t);
   await withBrowser(async ({ navigate, evaluate, send }) => {
