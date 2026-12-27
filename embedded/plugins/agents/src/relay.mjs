@@ -32,15 +32,24 @@ export const RELAY_PRICE = 'Cloudflare\'s free plan covers light use; heavier us
 /** Every value the relay enforces or follows, drawn on the page with its meaning, so none is a hidden default. */
 export const RELAY_FIELDS = [
   { key: 'newDevices', label: 'New devices', type: 'select', options: [{ value: 'automatic', label: 'Approve automatically' }, { value: 'wait', label: 'Wait for my approval' }],
-    hint: 'An app opened on a new device uses AI at once, or shows a 4-character code and waits for Allow. Published pages always wait. Anyone holding a copy of a package can register as a device, so choose Wait if the package leaves your hands.' },
+    hint: 'Choose Wait if you share the app: each new device shows a code until you allow it. Published pages always wait.' },
 ];
 
 const OUTDATED_KEY = 'The relay runs older code that cannot use a chosen key. Open Plugins > AI to update it, then build again.';
+const STARTING = 'Cloudflare is starting the relay. This can take a few minutes.';
+const NOT_ANSWERING = 'The relay does not answer. XR Build keeps trying.';
+const NOT_AUTHORIZED = 'Cloudflare refused access to the relay. Check its permissions.';
+const RELAY_WARMUP_MS = 5 * 60_000;
+const transientStatus = status => [404, 408, 429].includes(status) || status >= 500;
+const relayStateAnswer = state => Array.isArray(state?.devices) && !!state.settings && (state.version === undefined || typeof state.version === 'number');
 
 /** `keyIds()`: the saved key ids per provider, the default first, which the relay checks every app's key against. */
 export function createRelay({ credentials, fetch: fetchImpl, cloudflare, data, save, now, link, keyIds = () => ({}), timeoutMs = 8000, firstAnswerMs = 20_000, firstPollMs = 250 }) {
   let view = null, problem = '', updateTried = false, updateProblem = '', keysProblem = '';
+  let health = 'checking', failures = 0, retryAt = 0, refreshWork = null, lastDiagnostic = '';
   const record = () => data.relay ?? null;
+  const fresh = () => { const at = record()?.deployedAt, age = now() - at; return Number.isFinite(at) && age >= 0 && age < RELAY_WARMUP_MS; };
+  const pendingDeploy = () => fresh() && record()?.deployedVersion === RELAY_VERSION;
   const outdated = () => !!view && view.version !== RELAY_VERSION;
 
   async function adminToken() { return link?.adminToken ?? await credentials?.get(ADMIN_TARGET) ?? null; }
@@ -54,13 +63,17 @@ export function createRelay({ credentials, fetch: fetchImpl, cloudflare, data, s
     const signal = candidate?.signal ? AbortSignal.any([candidate.signal, timeout]) : timeout;
     try {
       response = await fetchImpl(`${base}/admin${route}`, { method, headers: { authorization: `Bearer ${token}`, ...(body === undefined ? {} : { 'content-type': 'application/json' }) }, ...(body === undefined ? {} : { body: JSON.stringify(body) }), signal });
-    } catch { candidate?.signal?.throwIfAborted(); throw new CallError('The relay did not answer.', 503); }
+    } catch (error) {
+      candidate?.signal?.throwIfAborted();
+      throw Object.assign(new CallError(NOT_ANSWERING, 503), { relayTransient: true, relayCause: timeout.aborted || error?.name === 'TimeoutError' ? 'timeout' : 'network' });
+    }
     let json = {};
     try { json = await response.json(); } catch { /* an empty answer */ }
     if (!response.ok) {
-      const error = new CallError(redact(json.error ?? `The relay answered ${response.status}.`, [token]), response.status === 401 ? 409 : 502);
-      error.upstreamStatus = response.status;
-      throw error;
+      const status = response.status, transient = transientStatus(status), denied = status === 401 || status === 403;
+      const message = denied ? NOT_AUTHORIZED : transient ? NOT_ANSWERING : method === 'GET' ? 'The relay refused the request.'
+        : typeof json.error === 'string' ? redact(json.error, [token]).slice(0, 200) : 'The relay refused the request.';
+      throw Object.assign(new CallError(message, denied ? 409 : transient ? 503 : 502), { upstreamStatus: status, relayTransient: transient });
     }
     return json;
   }
@@ -73,13 +86,13 @@ export function createRelay({ credentials, fetch: fetchImpl, cloudflare, data, s
       signal.throwIfAborted();
       try {
         const state = await admin('GET', '/state', undefined, { base, token, signal, timeout: Math.max(1, Math.min(timeoutMs, deadline - Date.now())) });
-        if (state?.version !== RELAY_VERSION || !Array.isArray(state.devices) || !state.settings) throw new CallError('The relay returned an unexpected first answer.', 502);
+        if (state?.version !== RELAY_VERSION || !relayStateAnswer(state)) throw new CallError('The relay returned an unexpected first answer.', 502);
         return state;
       } catch (error) {
         signal.throwIfAborted();
         const status = error.upstreamStatus ?? error.status;
         if (error.upstreamStatus) lastHttpFailure = error;
-        if (!(status === 404 || status === 408 || status === 429 || status >= 500)) throw error;
+        if (!transientStatus(status)) throw error;
         if (Date.now() >= deadline) throw lastHttpFailure ?? error;
         await pause(Math.min(delay, deadline - Date.now()), undefined, { signal });
         delay = Math.min(delay * 2, 2_000);
@@ -87,27 +100,65 @@ export function createRelay({ credentials, fetch: fetchImpl, cloudflare, data, s
     }
   }
 
-  /** Reads the relay, updates it once if it runs older code, and sends it the saved key ids when they changed. */
-  async function refresh() {
-    if (!address()) { view = null; problem = ''; return; }
-    try { view = await admin('GET', '/state'); problem = ''; }
-    catch (error) { view = null; problem = error instanceof CallError ? error.message : 'The relay could not be read.'; return; }
-    if (outdated()) await update();
-    await syncKeys();
+  function healthy(answer) {
+    view = answer; health = 'ready'; failures = retryAt = 0; problem = lastDiagnostic = '';
+  }
+  function failedProbe(error) {
+    const transient = error?.relayTransient === true;
+    failures = transient ? failures + 1 : 0;
+    retryAt = now() + (transient ? Math.min(20_000, 2_500 * 2 ** Math.min(failures - 1, 3)) : 5_000);
+    health = !transient ? 'unreachable' : fresh() ? 'starting' : failures === 1 ? 'checking' : 'unreachable';
+    problem = health === 'starting' ? STARTING : health === 'checking' ? '' : transient ? NOT_ANSWERING
+      : error instanceof CallError ? error.message : 'The relay could not be read.';
+    const cause = error?.upstreamStatus ? `HTTP ${error.upstreamStatus}` : error?.relayCause ?? 'unavailable';
+    const diagnosis = `[AI] Relay health check: ${cause} (${health}).`;
+    if (diagnosis !== lastDiagnostic) console.warn(diagnosis);
+    lastDiagnostic = diagnosis;
+  }
+  async function probe() {
+    const base = address(), installed = record(), current = () => address() === base && record() === installed;
+    try {
+      const answer = await admin('GET', '/state');
+      if (!current()) return false;
+      if (!relayStateAnswer(answer)) throw new CallError('The relay returned an unexpected answer.', 502);
+      if (answer.version !== RELAY_VERSION && pendingDeploy()) {
+        failedProbe({ relayTransient: true, relayCause: 'previous version' }); return false;
+      }
+      healthy(answer); return true;
+    } catch (error) { if (current()) failedProbe(error); return false; }
+  }
+  /** Ordinary reads share one probe and back off while an address propagates or is unreachable. An action can demand a fresh answer. */
+  function refresh(force = false) {
+    if (!address()) { healthy(null); health = 'checking'; return Promise.resolve(false); }
+    if (refreshWork) return refreshWork;
+    if (!force && now() < retryAt) return Promise.resolve(health === 'ready');
+    return refreshWork = (async () => {
+      if (!await probe()) return false;
+      if (outdated() && !await update()) return false;
+      await syncKeys();
+      return health === 'ready';
+    })().finally(() => { refreshWork = null; });
   }
   /** Sends the relay the saved key ids when they differ from the ids it holds. */
   async function syncKeys() {
-    if (!view || outdated()) return;
+    if (!view || health !== 'ready' || outdated()) return;
     const ids = keyIds();
     if (sameKeys(view.keys ?? {}, ids)) { keysProblem = ''; return; }
-    try { view = await admin('PUT', '/keys', { providers: ids }); keysProblem = ''; }
-    catch (error) { keysProblem = `The relay could not be told which keys are saved: ${error instanceof CallError ? error.message : 'it did not answer.'}`; }
+    try {
+      const answer = await admin('PUT', '/keys', { providers: ids });
+      if (!relayStateAnswer(answer)) throw new CallError('The relay returned an unexpected answer.', 502);
+      healthy(answer); keysProblem = '';
+    }
+    catch (error) {
+      if (error?.relayTransient) failedProbe(error);
+      else keysProblem = `The relay could not be told which keys are saved: ${error instanceof CallError ? error.message : 'it did not answer.'}`;
+    }
   }
 
   /** Uploads the current code to the same Worker. `keep_bindings` keeps the gateway and admin tokens, and the Durable Object
    * keeps its devices; no migration is sent, because its class already exists. Tried once per run of the plugin. */
   async function update() {
-    if (updateTried || link || !record()?.script || !cloudflare || cloudflare.describe().state !== 'ready') return;
+    if (updateTried || link || !record()?.script || !cloudflare || cloudflare.describe().state !== 'ready') return true;
     updateTried = true;
     let accountId;
     try {
@@ -115,14 +166,17 @@ export function createRelay({ credentials, fetch: fetchImpl, cloudflare, data, s
       const form = await modules();
       form.set('metadata', workerMetadata([], { keep_bindings: ['secret_text'] }), 'metadata');
       await cloudflare.request('PUT', `/accounts/${accountId}/workers/scripts/${record().script}`, form, undefined, [accountId, record().tokenId]);
-      view = await admin('GET', '/state');
-      updateProblem = outdated() ? 'The relay still runs older code after the update.' : '';
+      data.relay = { ...record(), deployedAt: now(), deployedVersion: RELAY_VERSION };
+      await save();
+      updateProblem = '';
+      return probe();
     } catch (error) {
       if (error?.cloudflare?.code === 10021) {
         const detail = relayErrorDetail(error.cloudflare.message, [accountId, record()?.tokenId]);
         console.warn(`[AI] Relay update failed: step=upload the relay status=${error.cloudflare.status} code=10021${detail ? `; message=${JSON.stringify(detail)}` : ''}`);
         updateProblem = invalidUpload('update', detail);
       } else updateProblem = `The relay could not be updated: ${error instanceof CallError ? error.message : 'Cloudflare did not answer.'}`;
+      return true; // The current relay answered; the upload or its local receipt failed.
     }
   }
 
@@ -136,10 +190,11 @@ export function createRelay({ credentials, fetch: fetchImpl, cloudflare, data, s
       if (!store || store.state !== 'ready') return { ...base, state: 'needs-cloudflare', problem: 'Sign in to Cloudflare first.' };
       return { ...base, state: 'not-set-up' };
     }
-    if (!view) return { ...base, state: 'unreachable', address: address(), problem };
-    const notice = outdated() ? updateProblem || 'The relay runs older code. Sign in to Cloudflare so it can be updated.' : keysProblem;
-    return { ...base, state: 'ready', address: address(), ...(notice ? { problem: notice } : {}), values: { newDevices: view.settings.newDevices },
-      devices: view.devices.map(({ id, app, name, platform, state, code, createdAt, lastCallAt, tokensMonth }) => ({ id, app, name, platform, state, createdAt, lastCallAt, tokensMonth, ...(code ? { code } : {}) })) };
+    const notice = health !== 'ready' ? problem : outdated() ? updateProblem || 'The relay runs older code. Sign in to Cloudflare so it can be updated.' : keysProblem;
+    return { ...base, state: health, address: address(), ...(notice ? { problem: notice } : {}),
+      ...(retryAt ? { retryAfterMs: Math.max(2_500, retryAt - now()) } : {}),
+      ...(view ? { values: { newDevices: view.settings.newDevices },
+        devices: view.devices.map(({ id, app, name, platform, state, code, createdAt, lastCallAt, tokensMonth }) => ({ id, app, name, platform, state, createdAt, lastCallAt, tokensMonth, ...(code ? { code } : {}) })) } : {}) };
   }
 
   async function modules() {
@@ -229,13 +284,13 @@ export function createRelay({ credentials, fetch: fetchImpl, cloudflare, data, s
       signal.throwIfAborted();
       step = 'read the relay for the first time';
       const base = `https://${SCRIPT_NAME}.${subdomain}.workers.dev`;
-      const healthy = await firstAnswer(base, adminSecret, signal);
+      const answer = await firstAnswer(base, adminSecret, signal);
       signal.throwIfAborted();
       step = 'save the relay settings';
-      data.relay = installed = { address: base, script: SCRIPT_NAME, tokenId };
+      data.relay = installed = { address: base, script: SCRIPT_NAME, tokenId, deployedAt: now(), deployedVersion: RELAY_VERSION };
       await save();
       signal.throwIfAborted();
-      view = healthy; problem = '';
+      healthy(answer);
       await syncKeys();
       signal.throwIfAborted();
     } catch (error) {
@@ -251,6 +306,7 @@ export function createRelay({ credentials, fetch: fetchImpl, cloudflare, data, s
       const uploadInvalid = step === 'upload the relay' && code === 10021;
       const reason = uploadInvalid ? invalidUpload('set up', detail)
         : uploadRefused ? 'Cloudflare did not allow creating the relay. The sign-in is missing a Workers permission.'
+        : step === 'read the relay for the first time' ? error?.relayTransient ? 'Could not verify the new relay. Try again.' : error?.message || 'Could not verify the new relay. Try again.'
         : upstream || status ? `Could not ${step} (HTTP ${status}${code ? `, code ${code}` : ''})${detail ? `: ${detail}` : ''}.`
         : error instanceof CallError && detail ? `${detail}.` : `Could not ${step}. Try again.`;
       const help = error?.setupHelp ?? (step === 'read the workers.dev name' && status === 404 ? 'workers-dashboard' : undefined);
@@ -268,22 +324,21 @@ export function createRelay({ credentials, fetch: fetchImpl, cloudflare, data, s
       if (current.tokenId) await api('DELETE', `/tokens/${current.tokenId}`).catch(() => {});
     } else if (cloudflare) throw new CallError('Sign in to Cloudflare to remove the relay from your account.', 409);
     await credentials?.delete(ADMIN_TARGET).catch(() => {});
-    delete data.relay; view = null; problem = '';
+    delete data.relay; healthy(null); health = 'checking'; updateTried = false; updateProblem = keysProblem = '';
     await save();
   }
 
   return {
     describe, refresh, syncKeys, setup, remove, address, cancelSetup, settingUp: () => !!setupWork,
-    async settings({ newDevices }) { view = await admin('PUT', '/settings', { newDevices }); },
+    async settings({ newDevices }) { healthy(await admin('PUT', '/settings', { newDevices })); },
     async device({ id, action }) {
       if (typeof id !== 'string' || !/^[0-9a-f]{32}$/.test(id) || !['allow', 'deny', 'revoke'].includes(action)) throw new CallError('Choose a device and Allow, Deny or Revoke.', 400);
-      view = await admin('POST', `/devices/${id}/${action}`);
+      healthy(await admin('POST', `/devices/${id}/${action}`));
     },
     /** Tells the relay what this app may do before a build carries the app's id. An older relay would send a chosen key's
      * calls with the provider's default key, so such an app is refused until the relay is updated. */
     async syncApp(appId, config) {
-      await refresh();
-      if (!view) throw new CallError(problem || 'The relay did not answer.', 503);
+      if (!await refresh(true)) throw new CallError(problem || NOT_ANSWERING, 503);
       if (outdated() && config.key) throw new CallError(OUTDATED_KEY, 409);
       if (!outdated() && keysProblem) throw new CallError(keysProblem, 503);
       view = await admin('PUT', `/apps/${appId}`, config);

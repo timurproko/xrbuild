@@ -106,7 +106,7 @@ test('Settings > Agents lists devices a stand-in registers and lets the person A
     await evaluate(`[...document.querySelectorAll('dialog[open] button')].find(b => b.textContent === 'Cancel').click()`);
     assert.deepEqual(await evaluate(header), ['Ready', true, false]);
     assert.match(text, /New devices/, 'the setting is labelled');
-    assert.match(text, /Anyone holding a copy of a package/, 'and says what it does, including the risk');
+    assert.match(text, /Choose Wait if you share the app: each new device shows a code until you allow it\. Published pages always wait\./);
     assert.doesNotMatch(text, /24 hours|monthly budget/i, 'nothing is shown that the relay does not enforce');
 
     // An installed app opens for the first time: approved at once, listed with its name, platform and no tokens yet.
@@ -196,9 +196,9 @@ test('a refused New devices change reports the failure after a Settings redraw',
     const { evaluate } = browser, { wait, release } = await redrawDuringPolicyWrite(browser, server.url);
     await release();
     const alert = `document.querySelector('[data-agents-relay] [role="alert"]')`;
-    await wait(`${alert}?.textContent.includes('Not allowed.')`);
+    await wait(`${alert}?.textContent.includes('Cloudflare refused access to the relay.')`);
     const controls = await evaluate(`({ policyDisabled: ${newDevices}.disabled, policy: ${newDevices}.innerText.trim(), alert: ${alert}.textContent })`);
-    assert.deepEqual(controls, { policyDisabled: false, policy: 'Approve automatically', alert: 'Could not save relay settings: Not allowed.' });
+    assert.deepEqual(controls, { policyDisabled: false, policy: 'Approve automatically', alert: 'Could not save relay settings: Cloudflare refused access to the relay. Check its permissions.' });
     t.diagnostic(JSON.stringify(controls));
     const station = (await standInDevice({ app: 'shop', name: 'Station', platform: 'station' }))(relay.address);
     assert.equal((await station.register()).state, 'approved', 'the failed change did not change relay policy');

@@ -986,9 +986,11 @@ test('Packaged apps needs Cloudflare, sign-in and a saved key unless its relay a
       { storage: { selected: 'cloudflare', state: 'ready' }, key: false },
       { storage: { selected: 'cloudflare', state: 'ready' }, key: true, offered: true },
       { storage: { selected: 'cloudflare', state: 'ready' }, key: true, relay: 'ready', badge: 'Ready' },
-      { storage: { selected: 'cloudflare', state: 'ready' }, key: true, relay: 'unreachable', badge: 'Not answering' },
+      { storage: { selected: 'cloudflare', state: 'ready' }, key: true, relay: 'starting' },
+      { storage: { selected: 'cloudflare', state: 'ready' }, key: true, relay: 'checking' },
+      { storage: { selected: 'cloudflare', state: 'ready' }, key: true, relay: 'unreachable' },
       { storage: { selected: 'cloudflare', state: 'signed-out' }, key: false, relay: 'ready', badge: 'Ready' },
-      { storage: { selected: 'cloudflare', state: 'signed-out' }, key: false, relay: 'unreachable', badge: 'Not answering' },
+      { storage: { selected: 'cloudflare', state: 'signed-out' }, key: false, relay: 'unreachable' },
     ];
     await send('Page.addScriptToEvaluateOnNewDocument', { source: `const testCase = ${JSON.stringify(cases)}[Number(new URL(location.href).searchParams.get('fixture'))];
       window.__storageState = testCase.storage; window.__seedSavedKey = testCase.key;
@@ -1006,10 +1008,10 @@ test('Packaged apps needs Cloudflare, sign-in and a saved key unless its relay a
       if (sample.storage.selected === 'cloudflare') await chooseStore(evaluate, 'cloudflare');
       const badge = `${section}?.querySelector('.state:not([aria-hidden=true])')`;
       const shape = `[${badge}?.textContent ?? null, ${section}?.querySelector('[role=switch]')?.disabled ?? null, ${section}?.classList.contains('ds-section-divider') ?? false]`;
-      const expected = sample.badge || sample.offered ? [sample.badge ?? null, false, true] : [null, null, false];
+      const expected = sample.relay || sample.offered ? [sample.badge ?? null, false, true] : [null, null, false];
       assert.deepEqual(await evaluate(shape), expected, JSON.stringify(sample));
       const location = () => evaluate(`(async () => {await document.fonts.ready;const a=${section}.querySelector('[role=switch]').getBoundingClientRect(),b=${section}.querySelector('.settings-destination-head').getBoundingClientRect();return [a.left-b.left,Math.round((a.top+a.height/2)-(b.top+b.height/2))];})()`);
-      if (sample.badge && sample.storage.state === 'ready') assert.deepEqual(await location(), offPosition);
+      if (sample.relay && sample.storage.state === 'ready') assert.deepEqual(await location(), offPosition);
       if (sample.offered) {
         const toggle = `${section}.querySelector('[role=switch]')`;
         assert.deepEqual(await evaluate(`[${toggle}.getAttribute('aria-label'),${toggle}.checked,!!${badge}]`), ['Packaged apps relay', false, false]);
@@ -1022,6 +1024,56 @@ test('Packaged apps needs Cloudflare, sign-in and a saved key unless its relay a
       }
       assert.equal(await evaluate(`window.__calls.some(c => c.action === 'relay/remove')`), false);
     }
+  });
+});
+
+test('Packaged apps stays on through a calm relay retry, recovers live and confirms Remove', options, async t => {
+  const server = await fixture(t);
+  await withBrowser(async ({ navigate, evaluate, send }) => {
+    await send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 980, deviceScaleFactor: 1, mobile: false });
+    const starting = 'Cloudflare is starting the relay. This can take a few minutes.';
+    const problem = 'The relay does not answer. XR Build keeps trying.';
+    const hint = 'Choose Wait if you share the app: each new device shows a code until you allow it. Published pages always wait.';
+    await send('Page.addScriptToEvaluateOnNewDocument', { source: `
+      window.__storageState={state:'ready'}; window.__seedSavedKey=true;
+      window.relayReady={state:'ready',permissions:true,address:'https://relay.example.test',values:{newDevices:'wait'},fields:[
+        {key:'newDevices',label:'New devices',type:'select',hint:${JSON.stringify(hint)},options:[{value:'wait',label:'Wait for my approval'}]}
+      ]}; window.__relayView={...relayReady,state:'starting',retryAfterMs:2500,problem:${JSON.stringify(starting)}};
+      ` + STUB });
+    const relay = `document.querySelector('[data-agents-relay]')`;
+    const wait = async (js: string) => { for (let i=0; i<270; i++) { if (await evaluate(js)) return; await sleep(30); } assert.fail(js); };
+    const proof = async (label: string) => {
+      if (!process.env.XRB_RELAY_HEALTH_PROOF || !process.env.XRB_TEST_ROOT) return;
+      const image = await send('Page.captureScreenshot', { format: 'png' });
+      await fs.writeFile(path.join(process.env.XRB_TEST_ROOT, `${process.env.XRB_RELAY_HEALTH_PROOF}-${label}.png`), Buffer.from(image.data, 'base64'));
+    };
+    const header = `({badge:${relay}.querySelector('.state')?.textContent??null,on:${relay}.querySelector('[role=switch]').checked,right:${relay}.getBoundingClientRect().right-${relay}.querySelector('[role=switch]').getBoundingClientRect().right})`;
+    await navigate(`${server.url}plugins/?plugin=bundled%3Aagents`, `!!document.querySelector('[data-agents-section]')`);
+    await chooseStore(evaluate, 'cloudflare');
+    await wait(`${relay}?.dataset.agentsRelay==='starting'`);
+    const cold = await evaluate(header);
+    assert.deepEqual(cold, { badge: null, on: true, right: cold.right });
+    assert.equal(await evaluate(`${relay}.querySelector('p[role=status]')?.textContent`), starting);
+    assert.equal(await evaluate(`!!${relay}.querySelector('[role=alert]')`), false);
+    await proof('starting');
+    await evaluate(`window.__relayView=relayReady`);
+    await wait(`${relay}?.dataset.agentsRelay==='ready'`);
+    assert.deepEqual(await evaluate(header), { ...cold, badge: 'Ready' });
+    assert.ok(await evaluate(`${relay}.textContent.includes(${JSON.stringify(hint)})`));
+    await proof('ready');
+    await evaluate(`window.__relayView={...relayReady,state:'unreachable',retryAfterMs:2500,problem:${JSON.stringify(problem)}}`);
+    await wait(`${relay}?.dataset.agentsRelay==='unreachable'`);
+    assert.deepEqual(await evaluate(header), cold);
+    assert.equal(await evaluate(`${relay}.querySelector('[role=alert]').textContent`), problem);
+    assert.equal(await evaluate(`/Not answering|answered 404/.test(${relay}.textContent)`), false);
+    await proof('unreachable');
+    await evaluate(`window.__relayView=relayReady`);
+    await wait(`${relay}?.dataset.agentsRelay==='ready'`);
+    assert.equal(await evaluate(`!!${relay}.querySelector('[role=alert]')`), false);
+    await evaluate(`${relay}.querySelector('[role=switch]').click()`);
+    await wait(`!!document.querySelector('dialog[open] [data-ask-ok]') || !!document.querySelector('dialog[open] .danger-solid')`);
+    assert.deepEqual(await evaluate(`(()=>{const d=document.querySelector('dialog[open]'),buttons=[...d.querySelectorAll('.ds-dialog-actions button')];return [d.querySelector('h3').textContent, buttons.map(b=>b.textContent.trim()), buttons[0].getBoundingClientRect().width-buttons[1].getBoundingClientRect().width]})()`), ['Remove the relay?', ['Cancel','Remove'], 0]);
+    await proof('remove');
   });
 });
 

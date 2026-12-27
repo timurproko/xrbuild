@@ -66,18 +66,22 @@ async function fakeCloudflare({ uploadRefused = false } = {}) {
 }
 
 /** `prepare` writes what an earlier run left, the settings file and Credential Manager, before the plugin starts. */
-async function setup(t, { signedIn = true, link, uploadRefused, prepare, relayScope, timeoutMs = 5000, relayFirstAnswerMs = 500 } = {}) {
+async function setup(t, { signedIn = true, link, uploadRefused, prepare, relayScope, timeoutMs = 5000, relayFirstAnswerMs = 500, now = Date.now } = {}) {
   const workspace = await tempFolder(t, 'agents-relay');
   const cloudflare = await fakeCloudflare({ uploadRefused }), credentials = fakeCredentials();
   const endpoints = { issuer: cloudflare.origin, apiBase: `${cloudflare.origin}/client/v4`, gatewayBase: `${cloudflare.origin}/v1`, callbackPort: '0', clientId: 'client-xrb', ...(relayScope ? { relayScope } : {}) };
   await prepare?.({ cloudflare, credentials, file: path.join(workspace, 'config', 'plugins', 'agents', 'state.json') });
   const fetchImpl = (address, init) => {
     const url = new URL(address);
-    if (url.hostname === 'app-relay.studio.workers.dev') return fetch(`${cloudflare.origin}${url.pathname}`, init);
+    if (url.hostname === 'app-relay.studio.workers.dev') {
+      if (url.pathname === '/admin/state' && cloudflare.seen.healthFetchError) throw cloudflare.seen.healthFetchError;
+      return fetch(`${cloudflare.origin}${url.pathname}`, init);
+    }
     if (url.hostname !== '127.0.0.1') throw Error('Test routes must stay on loopback');
     return fetch(address, init);
   };
-  const service = await createAgents({ workspace, credentials, fetch: fetchImpl, timeoutMs, endpoints, relayLink: link, relayFirstAnswerMs, relayFirstPollMs:10 });
+  const reopen = () => createAgents({ workspace, credentials, fetch: fetchImpl, now, timeoutMs, endpoints, relayLink: link, relayFirstAnswerMs, relayFirstPollMs:10 });
+  const service = await reopen();
   t.after(async () => { await service.close(); await cloudflare.close(); await fs.rm(workspace, { recursive: true, force: true }); });
   const call = (action, body, method = 'POST') => method === 'GET' ? service.request('state/cloudflare', method) : service.request(action, method, { storage: 'cloudflare', ...body });
   if (signedIn) {
@@ -88,7 +92,7 @@ async function setup(t, { signedIn = true, link, uploadRefused, prepare, relaySc
     await fetch(redirect);
     for (let i = 0; i < 100; i++) { if ((await call('state', undefined, 'GET')).storage.state === 'ready') break; await new Promise(r => setTimeout(r, 20)); }
   }
-  return { service, call, cloudflare, credentials, workspace };
+  return { service, call, cloudflare, credentials, workspace, reopen };
 }
 
 async function extraAuthorization(call, consent) {
@@ -161,7 +165,7 @@ test('relay setup waits for the first valid answer and retries without another g
   cloudflare.seen.healthDelay = Infinity;
   await fetch(await extraAuthorization(call,true));
   const rejected = await until(async()=>{ const state=(await call('state',null,'GET')).relay; return !state.settingUp && state.setupProblem && state; });
-  assert.match(rejected.setupProblem,/read the relay for the first time \(HTTP 404\): No Worker answers yet/);
+  assert.equal(rejected.setupProblem, 'Could not verify the new relay. Try again.');
   assert.equal(rejected.state,'not-set-up'); assert.equal(rejected.address,undefined); assert.equal(rejected.permissions,true);
   assert.ok(cloudflare.seen.healthReads>=2);
   assert.equal(credentials.map.has('xr-build/agents/relay-admin-token'),false);
@@ -417,7 +421,7 @@ test('settings and devices are read from the relay and changed from the page', a
   assert.equal(state.relay.state, 'ready');
   assert.equal(state.relay.values.newDevices, 'automatic');
   assert.deepEqual(state.relay.fields.map(field => field.key), ['newDevices']);
-  assert.match(state.relay.fields[0].hint, /copy of a package/);
+  assert.equal(state.relay.fields[0].hint, 'Choose Wait if you share the app: each new device shows a code until you allow it. Published pages always wait.');
   const [device] = state.relay.devices;
   assert.equal(device.name, 'Quest 3'); assert.equal(device.state, 'approved'); assert.equal(device.tokensMonth, 0);
 
@@ -436,6 +440,7 @@ async function olderRelay(t, cloudflare) {
   const current = await startLocalRelay({ env: { ADMIN_TOKEN: adminToken, GATEWAY_TOKEN, GATEWAY_BASE: 'http://127.0.0.1:9' } });
   const relay = await serve(async (request, _req, res) => {
     const updated = cloudflare.seen.upload !== null;
+    if (updated && cloudflare.seen.propagating && request.path === '/admin/state') return json(res, 404, {});
     if (!updated && request.path === '/admin/keys') return json(res, 404, { error: 'Unknown request.' });
     const answer = await fetch(`${current.address}${request.path}`, { method: request.method,
       headers: { authorization: request.headers.authorization ?? '', ...(request.raw ? { 'content-type': 'application/json' } : {}) }, ...(request.raw ? { body: request.raw } : {}) });
@@ -489,6 +494,71 @@ test('a relay set up by an earlier version is updated in place once, keeping its
 
   await service.agents.relay.syncApp('shop', { ...SHOP, key: 'k1a2b3c4d' });
   assert.equal((await older.current.storage.get('app:shop')).key, 'k1a2b3c4d');
+});
+
+test('after good setup a 404 and other transient failures stay calm, including across restart', async t => {
+  let time = Date.now();
+  const { call, service, cloudflare, workspace, reopen } = await setup(t, { now: () => time });
+  const warnings = t.mock.method(console, 'warn', () => {}), seen = cloudflare.seen;
+  await fetch(await extraAuthorization(call, true));
+  await until(async () => (await call('state', null, 'GET')).relay.state === 'ready');
+  const disk = JSON.parse(await fs.readFile(path.join(workspace, 'config/plugins/agents/state.json'), 'utf8'));
+  assert.equal(disk.relay.deployedAt, time);
+  const read = async () => (await call('state', null, 'GET')).relay;
+  seen.healthFailure = 404;
+  const first = await read(), count = seen.healthReads;
+  assert.equal(first.state, 'starting');
+  assert.equal(first.problem, 'Cloudflare is starting the relay. This can take a few minutes.');
+  assert.ok(first.address);
+  assert.equal((await read()).state, 'starting'); assert.equal(seen.healthReads, count, 'reads share the probe timeout');
+  seen.healthFailure = 0; time += first.retryAfterMs;
+  assert.equal((await read()).state, 'ready', 'good → 404 → good');
+  for (const status of [500, 408, 429, 503]) {
+    seen.healthFailure = status; const next = await read();
+    assert.equal(next.state, 'starting', String(status)); time += next.retryAfterMs;
+  }
+  seen.healthFailure = 0;
+  for (const error of [new TypeError('Fixture DNS failure'), new DOMException('Fixture timeout', 'TimeoutError')]) {
+    seen.healthFetchError = error; const next = await read();
+    assert.equal(next.state, 'starting', error.name); time += next.retryAfterMs;
+  }
+  seen.healthFetchError = null;
+  assert.match(warnings.mock.calls.map(call => call.arguments[0]).join('\n'), /HTTP 404/);
+  await service.close(); seen.healthFailure = 404;
+  const replacement = await reopen(); t.after(() => replacement.close());
+  const again = async () => (await replacement.request('state/cloudflare', 'GET')).relay;
+  const restarted = await again(); assert.equal(restarted.state, 'starting');
+  seen.healthFailure = 0; time += restarted.retryAfterMs;
+  assert.equal((await again()).state, 'ready');
+  time = disk.relay.deployedAt + 5 * 60_000;
+  seen.healthFailure = 404;
+  const checking = await again(); assert.deepEqual([checking.state, checking.problem], ['checking', undefined]);
+  time += checking.retryAfterMs;
+  const failing = await again();
+  assert.equal(failing.state, 'unreachable');
+  assert.equal(failing.problem, 'The relay does not answer. XR Build keeps trying.');
+  assert.ok(failing.retryAfterMs > checking.retryAfterMs);
+  time += failing.retryAfterMs; seen.healthFailure = 0;
+  assert.deepEqual([(await again()).state, (await again()).problem], ['ready', undefined]);
+  seen.healthFailure = 401;
+  const refused = await again();
+  assert.equal(refused.state, 'unreachable', 'a permissions refusal is immediate');
+  assert.match(refused.problem, /refused access/); assert.doesNotMatch(refused.problem, /401|Relay check refused/);
+});
+
+test('a successful update persists its time before checking the address and retries without uploading again', async t => {
+  let time = Date.now(); const older = {};
+  const { call, cloudflare, workspace } = await setup(t, { now: () => time, prepare: async context => {
+    await withOlderRelay(t, older)(context); context.cloudflare.seen.propagating = true;
+  } });
+  const starting = (await call('state', null, 'GET')).relay;
+  assert.equal(starting.state, 'starting');
+  assert.equal(cloudflare.seen.uploads.length, 1);
+  const { relay } = JSON.parse(await fs.readFile(path.join(workspace, 'config/plugins/agents/state.json'), 'utf8'));
+  assert.equal(relay.deployedAt, time);
+  time += starting.retryAfterMs; cloudflare.seen.propagating = false;
+  assert.equal((await call('state', null, 'GET')).relay.state, 'ready');
+  assert.equal(cloudflare.seen.uploads.length, 1);
 });
 
 test('when the update fails, Agents says why, an app that chose a named key is refused, and Provider default still syncs', async t => {

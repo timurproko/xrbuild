@@ -217,6 +217,8 @@ function DeviceRow({ device, busy, act }: { device: RelayDevice; busy: boolean; 
   </tr>;
 }
 
+const hasRelay = (relay: AgentsState['relay']) => !!relay && (!!relay.address || ['ready', 'starting', 'checking', 'unreachable'].includes(relay.state));
+
 function relayCanBeSetUp(state: AgentsState | null) {
   return state?.relay?.state === 'not-set-up' && state.storage.selected === 'cloudflare' && state.storage.state === 'ready'
     && state.providers.some(provider => provider.keys.length > 0);
@@ -236,12 +238,12 @@ function RelaySection({ state, busy, run, saving, writeProblem, saveSettings, re
   reserveAuthorization(): void; authorize(): void; cancelAuthorization(): void;
 }) {
   const relay = state.relay, permissions = relay?.permissions;
-  const made = relay?.state === 'ready' || relay?.state === 'unreachable';
+  const made = hasRelay(relay);
   const settingUp = relay?.settingUp || busy === 'relay/setup';
   const canSetUp = relayCanBeSetUp(state);
   // An existing relay belongs to the account, even after switching stores or deleting the last key.
   if (!relay || (!relay.authorizing && !settingUp && !made && !canSetUp && !relay.setupProblem)) return null;
-  const devices = relay.state === 'ready' ? relay.devices ?? [] : [];
+  const devices = relay.devices ?? [], ready = relay.state === 'ready';
   async function setUp() {
     if (permissions) { await run('relay/setup', { consent: true }, 'relay/setup'); return; }
     const allowed = await confirmPanelAction(document, { title: 'Allow relay permissions?', message: RELAY_PERMISSION_MESSAGE,
@@ -249,7 +251,7 @@ function RelaySection({ state, busy, run, saving, writeProblem, saveSettings, re
     if (allowed) authorize();
   }
   async function remove() {
-    const ok = await confirmPanelAction(document, { title: 'Remove the relay?', message: 'The Worker and its gateway token are deleted from your Cloudflare account. Packages already built stop getting AI answers.', ok: 'Remove relay', danger: true });
+    const ok = await confirmPanelAction(document, { title: 'Remove the relay?', message: 'The Worker and its gateway token are deleted from your Cloudflare account. Packages already built stop getting AI answers.', ok: 'Remove', danger: true });
     if (ok) await run('relay/remove', {}, 'relay/remove');
   }
   const help = relay.authorizing ? 'On the Cloudflare page, turn on Account API Tokens Write, then click Authorize.'
@@ -258,17 +260,16 @@ function RelaySection({ state, busy, run, saving, writeProblem, saveSettings, re
     ? <span className="ds-button-row agents-storage-status" data-relay-authorization="">
       <AuthorizationActions url={relay.authorizationUrl} busy={!!busy} cancel={() => { cancelAuthorization(); void run('relay/cancel-authorize', {}, 'relay/cancel-authorize'); }} />
     </span> : <>
-    <span className="agents-relay-badge-slot">
-      <Badge tone="err" aria-hidden="true">Not answering</Badge>
-      {made ? <Badge tone={relay.state === 'ready' ? 'ok' : 'err'}>{relay.state === 'ready' ? 'Ready' : 'Not answering'}</Badge> : null}
-    </span>
+    {ready ? <Badge tone="ok">Ready</Badge> : null}
     <Switch bare aria-label="Packaged apps relay" checked={made || !!settingUp} disabled={!!busy || !!settingUp} onChange={() => void (made ? remove() : setUp())} />
   </>}>
-    {made && relay.problem ? <Help error role="alert">{relay.problem}</Help> : null}
-    {relay.state === 'ready' && relay.fields.length ? <Fields fields={relay.fields} values={relay.values ?? {}} disabled={!!busy} saving={saving} retainSelection onCommit={saveSettings} /> : null}
+    {made && relay.problem ? relay.state === 'starting'
+      ? <Help as="p" role="status">{relay.problem}</Help>
+      : <Help as="p" error role="alert">{relay.problem}</Help> : null}
+    {(ready || relay.values) && relay.fields.length ? <Fields fields={relay.fields} values={relay.values ?? {}} disabled={!!busy || !ready} saving={saving} retainSelection onCommit={saveSettings} /> : null}
     {relay.setupProblem || writeProblem ? <Help as="p" error role="alert">{relay.setupProblem || writeProblem}</Help> : null}
     {relay.setupHelp === 'workers-dashboard' ? <a href="https://dash.cloudflare.com/?to=/:account/workers-and-pages" target="_blank" rel="noreferrer">Open Workers &amp; Pages</a> : null}
-    {devices.length ? <DataTable label="Devices" columns={deviceColumns} count={devices.length} actions>{devices.map(device => <DeviceRow key={device.id} device={device} busy={!!busy}
+    {devices.length ? <DataTable label="Devices" columns={deviceColumns} count={devices.length} actions>{devices.map(device => <DeviceRow key={device.id} device={device} busy={!!busy || !ready}
       act={action => void run('relay/device', { id: device.id, action }, `relay/device:${device.id}`)} />)}</DataTable> : null}
   </Section>;
 }
@@ -406,7 +407,7 @@ function AgentsStorageView({ owner, enabled, paused, unavailable, heading, works
     }
     finally { if (alive.current) setBusy(current => current === label ? null : current); }
   }, [owner, storage, cacheKey, paused, accept, refresh]);
-  useEffect(() => { if (enabled) void refresh(true); }, [enabled, refresh]);
+  useEffect(() => { if (enabled && !relayWrites.has(owner)) void refresh(true); }, [enabled, owner, refresh]);
   useEffect(() => {
     if (!enabled || paused || gap || storage !== 'cloudflare') return;
     let checking = false;
@@ -471,13 +472,15 @@ function AgentsStorageView({ owner, enabled, paused, unavailable, heading, works
     const tab = authorizationTab.current;
     if (signingIn && signInUrl && tab) { authorizationTab.current = null; sendSignInTab(tab, signInUrl); }
   }, [signingIn, signInUrl]);
-  // A new device shows up (waiting or allowed) without a reload while the relay is ready.
-  const relayReady = state?.relay?.state === 'ready';
+  // Existing device polling also recovers a starting or unreachable relay. Wait for the read before scheduling the next one.
+  const relayExists = hasRelay(state?.relay), retryDelay = state?.relay?.retryAfterMs ?? 5_000;
   useEffect(() => {
-    if (!relayReady || gap) return;
-    const timer = setInterval(() => { void refresh(); }, 5000);
-    return () => clearInterval(timer);
-  }, [relayReady, gap, refresh]);
+    if (!enabled || paused || !relayExists || gap) return;
+    let stopped = false, timer: ReturnType<typeof setTimeout>;
+    const schedule = () => { timer = setTimeout(async () => { await refresh(); if (!stopped) schedule(); }, Math.max(2_500, retryDelay)); };
+    schedule();
+    return () => { stopped = true; clearTimeout(timer); };
+  }, [enabled, paused, relayExists, retryDelay, gap, refresh]);
   useEffect(() => {
     if (!(signingIn || makingRelay || retryingCredentialRead) || gap) return;
     const timer = setInterval(() => { void refresh(); }, 1500);

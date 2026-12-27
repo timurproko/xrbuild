@@ -74,10 +74,10 @@ export interface ProviderState {
   values?: Record<string, string>;
 }
 
-export type RelayStateName = 'waiting-storage' | 'needs-cloudflare' | 'not-set-up' | 'unreachable' | 'ready';
+export type RelayStateName = 'waiting-storage' | 'needs-cloudflare' | 'not-set-up' | 'starting' | 'checking' | 'unreachable' | 'ready';
 export interface RelayDevice { id: string; app: string; name: string; platform: string; state: 'approved' | 'waiting' | 'denied' | 'revoked'; createdAt: number; lastCallAt?: number; tokensMonth: number; /** The 4-character code a waiting device shows, so the person can match it. */ code?: string }
 /** The relay that lets packaged apps use AI with no key in the package. `fields` are every value it follows, each with what it does. */
-export interface RelayView { state: RelayStateName; problem?: string; address?: string; price: string; /** Whether the Cloudflare sign-in already holds the extra permissions setting up the relay needs. */ permissions: boolean; authorizing?: boolean; authorizationUrl?: string; settingUp?: boolean; setupProblem?: string; setupHelp?: 'workers-dashboard'; fields: AgentsFieldDecl[]; values?: Record<string, string>; devices?: RelayDevice[] }
+export interface RelayView { state: RelayStateName; problem?: string; address?: string; retryAfterMs?: number; price: string; /** Whether the Cloudflare sign-in already holds the extra permissions setting up the relay needs. */ permissions: boolean; authorizing?: boolean; authorizationUrl?: string; settingUp?: boolean; setupProblem?: string; setupHelp?: 'workers-dashboard'; fields: AgentsFieldDecl[]; values?: Record<string, string>; devices?: RelayDevice[] }
 export interface KeyNameRule { pattern: string; maxLength: number; characters: string; length: string }
 export interface AgentsState { version: 1; storage: KeyStorageState; catalog: ProviderCatalogEntry[]; providers: ProviderState[]; keyNameRule?: KeyNameRule; relay?: RelayView }
 
