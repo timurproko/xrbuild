@@ -5,7 +5,7 @@ import { TokenTable, tokenPage } from '../token-table.tsx';
 const spacing = (name: string) => tokenPage(name) === 'spacing';
 
 export default definePage({
-  description: 'One scale of gaps, and three named gaps for fields, stacked items and sections.',
+  description: 'One scale of gaps, with named gaps for fields, neighbouring chips and tags, stacked items and sections.',
   usedIn: 'Every page',
   variants: [],
   tokens: [

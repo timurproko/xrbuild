@@ -234,7 +234,7 @@ test('every chip group filters the inverted way: none shows all, chips show only
     for (const text of ['plain message', 'warning: careful', 'error: broke', 'panel message', 'Hand warning', 'Started: Done job', 'Failed: Failed job — broke']) assert.ok(all.includes(text), `none selected shows ${text}: ${JSON.stringify(all)}`);
     assert.deepEqual(await pressed('.log-filter'), [], 'no chip is pressed by default');
     const click = (selector: string) => evaluate(`document.querySelector('#ds-console ${selector}').click()`);
-    assert.deepEqual(await evaluate(`(()=>{const gap=(a,b)=>Math.round(b.getBoundingClientRect().left-a.getBoundingClientRect().right);const src=[...document.querySelectorAll('#log-sources [data-source]')],lv=[...document.querySelectorAll('#ds-console [data-level]')];return {sources:src.map(b=>b.dataset.source),levels:lv.map(b=>b.dataset.level),sourcesFirst:src[0].getBoundingClientRect().left<lv[0].getBoundingClientRect().left,within:[gap(src[0],src[1]),gap(lv[0],lv[1]),gap(lv[1],lv[2])],between:gap(src[src.length-1],lv[0])}})()`), { sources: ['app', 'hands', 'jobs', 'panel'], levels: ['info', 'warn', 'err'], sourcesFirst: true, within: [4, 4, 4], between: 16 }, 'Sources first, then Messages, Warnings and Errors after a wider gap');
+    assert.deepEqual(await evaluate(`(()=>{const gap=(a,b)=>Math.round(b.getBoundingClientRect().left-a.getBoundingClientRect().right);const src=[...document.querySelectorAll('#log-sources [data-source]')],lv=[...document.querySelectorAll('#ds-console [data-level]')];return {sources:src.map(b=>b.dataset.source),levels:lv.map(b=>b.dataset.level),sourcesFirst:src[0].getBoundingClientRect().left<lv[0].getBoundingClientRect().left,within:[gap(src[0],src[1]),gap(lv[0],lv[1]),gap(lv[1],lv[2])],between:gap(src[src.length-1],lv[0])}})()`), { sources: ['app', 'hands', 'jobs', 'panel'], levels: ['info', 'warn', 'err'], sourcesFirst: true, within: [6, 6, 6], between: 16 }, 'Sources first, then Messages, Warnings and Errors after a wider gap');
     const groupRect = `JSON.stringify(['#activity-log-filters'].map(s=>{const r=document.querySelector(s).getBoundingClientRect();return [Math.round(r.left),Math.round(r.width)]}))`;
     const before = await evaluate(groupRect);
     await click('[data-level="err"]');
@@ -254,7 +254,8 @@ test('every chip group filters the inverted way: none shows all, chips show only
     assert.deepEqual(JSON.parse(await evaluate(`localStorage.getItem('panel.logLevels')`)), [], 'level selection is saved');
     // Job states.
     await evaluate(`document.querySelector('#activity-jobs-tab').click()`);
-    const jobs = `[...document.querySelectorAll('#jobs .item .title')].map(e=>e.textContent)`;
+    const jobs = `[...document.querySelectorAll('#jobs .item .title')].map(e=>(e.querySelector('.job-title') ?? e).textContent)`;
+    assert.equal(await evaluate(`getComputedStyle(document.querySelector('#activity-jobs-filters')).columnGap`), '6px');
     assert.deepEqual(await evaluate(jobs), ['Failed job', 'Done job'], 'no state chip: every job, newest first');
     const jobsRow = `JSON.stringify((r=>[Math.round(r.left),Math.round(r.width)])(document.querySelector('#activity-jobs-filters').getBoundingClientRect()))`;
     const jobsBefore = await evaluate(jobsRow);

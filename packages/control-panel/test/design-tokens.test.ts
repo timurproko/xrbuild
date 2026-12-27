@@ -9,7 +9,7 @@ const ui = new URL('../ui/', import.meta.url);
 // The panel's own stylesheets. The Debug board plugin ships its own and is out of scope.
 const PANEL_STYLESHEETS = [
   'design-system/design-system.css', 'gallery/gallery.css', 'pages/style.css', 'features/hands/hands.css', 'features/calibration/calibration.css',
-  'features/console/console-layout.css', 'design-system/enhancers/error-dialog.css', 'features/console/panel-extensions.css', 'features/shell/panel-reload.css',
+  'features/console/console-layout.css', 'features/console/panel-extensions.css', 'features/shell/panel-reload.css',
 ];
 
 const LENGTH = /(?<![\w.-])-?\d*\.?\d+(?:px|rem|em|%|vh|vw|ch)(?![\w-])/;
@@ -100,6 +100,7 @@ test('the three tiers exist and a theme maps only semantic tokens', () => {
 test('every token definition and every fallback-less read in a rule resolves to a declared token, in light and dark', () => {
   const { light, dark } = themeBlocks();
   const darkTheme = new Map([...light, ...dark]);
+  assert.equal(light.get('--ds-space-chip'), 'var(--ds-space-6)', 'chip groups share the Hands spacing step');
   for (const name of light.keys()) { resolveToken(name, light, light); resolveToken(name, darkTheme, light); }
   const declared = new Set(PANEL_STYLESHEETS.flatMap(file => [...readFileSync(new URL(file, ui), 'utf8').matchAll(/(--ds-[\w-]+)\s*:/g)].map(m => m[1])));
   for (const file of PANEL_STYLESHEETS) {

@@ -50,9 +50,9 @@ test('Headset Run accents either connection choice and keeps its Quest status ba
     const geometry = `(() => { const pill = ${trigger}, dev = document.querySelector('#act-dev').closest('label'), edge = el => el.getBoundingClientRect();
       const tokens = el => { const s = getComputedStyle(el); return [s.borderRadius, s.fontSize, s.fontWeight, edge(el).height]; };
       return { sameSizeAndType: JSON.stringify(tokens(pill)) === JSON.stringify(tokens(dev)), sameLine: Math.abs(edge(pill).top - edge(dev).top) < 1,
-        beforeDev: edge(pill).right < edge(dev).left, endsAtRowEnd: Math.abs(edge(dev).right - edge(pill.closest('.settings-toolbar')).right) < 1,
+        chipGap: edge(dev).left - edge(pill).right, endsAtRowEnd: Math.abs(edge(dev).right - edge(pill.closest('.settings-toolbar')).right) < 1,
         chevron: getComputedStyle(pill, '::after').borderRightWidth !== '0px' }; })()`;
-    assert.deepEqual(await evaluate(geometry), { sameSizeAndType: true, sameLine: true, beforeDev: true, endsAtRowEnd: true, chevron: true });
+    assert.deepEqual(await evaluate(geometry), { sameSizeAndType: true, sameLine: true, chipGap: 6, endsAtRowEnd: true, chevron: true });
     assert.deepEqual(await evaluate(`[${label}, ${trigger}.getAttribute('aria-haspopup'), ${trigger}.getAttribute('aria-label'),
       ${trigger}.parentElement.getAttribute('data-ds-tooltip-title')]`), ['Cable', 'listbox', 'Quest connection: Cable', 'How to reach the Quest']);
     const cableAppearance = await evaluate(appearance) as string[];
@@ -95,6 +95,13 @@ test('Headset Run accents either connection choice and keeps its Quest status ba
       return { wrap: badge.top >= buttons.bottom, inBounds: badge.right <= line.getBoundingClientRect().right,
         line: line.getBoundingClientRect().width, buttons: buttons.width, badge: badge.width }; })()`) as { wrap:boolean; inBounds:boolean; line:number; buttons:number; badge:number };
     assert.ok(narrow.wrap && narrow.inBounds, `the badge wraps inside the platform row: ${JSON.stringify(narrow)}`);
+
+    await evaluate(`document.querySelector('.project-hero').style.maxWidth = '184px'`);
+    assert.deepEqual(await evaluate(`(() => {
+      const cable = ${trigger}.getBoundingClientRect(), dev = document.querySelector('#act-dev').closest('label').getBoundingClientRect();
+      const end = document.querySelector('.settings-toolbar').getBoundingClientRect().right;
+      return [dev.top - cable.bottom, end - cable.right, end - dev.right];
+    })()`), [6, 0, 0], 'the pills wrap as whole controls at the same gap and keep their right edge');
 
     const realStatus = panel.headsetStatus.bind(panel), received: unknown[] = [];
     const termsUrl = 'https://developer.oculus.com/licenses/oculussdk/';

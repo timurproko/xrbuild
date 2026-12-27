@@ -73,7 +73,8 @@
 /* Theme-independent semantics, built from primitives. */
 :root, :host {
   --font-sans: var(--ds-font-family-sans); --font-mono: var(--ds-font-family-mono);
-  --ds-space-field: var(--ds-space-4); --ds-space-stack: var(--ds-space-12); --ds-space-section: var(--ds-space-24);
+  --ds-space-field: var(--ds-space-4); --ds-space-chip: var(--ds-space-6);
+  --ds-space-stack: var(--ds-space-12); --ds-space-section: var(--ds-space-24);
   --ds-text-on-dark: var(--ds-white); --ds-surface-media: var(--ds-black); --ds-mask-opaque: var(--ds-black); --ds-border-swatch: var(--ds-white);
   --ds-disabled-opacity: var(--ds-opacity-disabled);
   --ds-shadow-selected: inset 0 0 0 1px var(--ds-selection-border);
@@ -439,7 +440,7 @@ button.ds-icon-button:hover:not(:disabled), a.ds-icon-button:hover, button.app-d
 .ds-icon-button svg, .app-debug-widget-settings-button svg { display: block; }
 .ds-tooltip { position: fixed; inset: auto; margin: 0; z-index: var(--ds-z-tooltip); width: max-content; white-space: pre-line; overflow-wrap: anywhere; max-width: min(260px, calc(100vw - 16px)); padding: var(--ds-space-6) var(--ds-space-8); border: 1px solid var(--ds-border-default); border-radius: var(--ds-radius-sm); background: var(--ds-surface-subtle); color: var(--ds-text-primary); box-shadow: var(--ds-shadow-popover); font-size: var(--ds-font-size-xs); font-weight: var(--ds-font-weight-regular); line-height: var(--ds-line-height-tight); pointer-events: none; }
 /* A tooltip of chips (data-tooltip-chips): the page's own chips, wrapping with the chip gap, on the card surface they sit on. */
-.ds-tooltip.ds-tooltip-chips { display: flex; flex-wrap: wrap; gap: var(--ds-space-6); max-width: min(320px, calc(100vw - 16px)); padding: var(--ds-space-8); background: var(--ds-surface-raised); white-space: normal; line-height: var(--ds-line-height-normal); }
+.ds-tooltip.ds-tooltip-chips { display: flex; flex-wrap: wrap; gap: var(--ds-space-chip); max-width: min(320px, calc(100vw - 16px)); padding: var(--ds-space-8); background: var(--ds-surface-raised); white-space: normal; line-height: var(--ds-line-height-normal); }
 button.action-button { min-width: var(--action-button-w); height: 34px; padding: var(--ds-space-6) var(--ds-space-12); }
 input, select { font: inherit; font-size: var(--ds-font-size-base); color: var(--ds-text-primary); background: var(--ds-surface-subtle); border: 1px solid transparent; border-radius: var(--ds-radius-md); padding: var(--ds-space-8) var(--ds-space-10); width: 100%; }
 /* Every field shares the dropdown's hover border; a number field highlights while its stepper is hovered too. */
@@ -596,7 +597,7 @@ input.ds-range::-moz-range-thumb { width: 16px; height: 16px; border: 0; border-
    buttons, with the row's own gap before the spinner. */
 .ds-busy-group { display: inline-flex; align-items: center; gap: inherit; }
 button.action-button[aria-busy="true"]:disabled { cursor: progress; }
-.ds-filter-group { display: inline-flex; gap: var(--ds-space-4); }
+.ds-filter-group { display: inline-flex; gap: var(--ds-space-chip); }
 button.ds-filter-chip { height: 24px; padding: 0 var(--ds-space-8); display: inline-flex; align-items: center; gap: var(--ds-space-6); border-radius: var(--ds-radius-pill); --fill: transparent; --edge: var(--ds-border-default); color: var(--ds-text-primary); font: var(--ds-font-weight-semibold) var(--ds-font-size-xs)/var(--ds-line-height-none) var(--font-sans); font-variant-numeric: tabular-nums; }
 button.ds-filter-chip:hover:not(:disabled) { background: transparent; border-color: var(--ds-hover-line); }
 /* Filter chips select, not hide: with none selected everything shows; a selected chip (pressed, coloured) narrows the
@@ -869,7 +870,7 @@ button.ds-search-close[data-search-clear] { flex: none; width: 28px; padding: 0;
 .ds-section-label { box-sizing: border-box; height: 36px; display: flex; align-items: flex-end; padding: 0 var(--ds-space-2) var(--ds-space-10); margin: 0 0 var(--ds-space-12); border-bottom: 1px solid var(--ds-border-default); background: var(--ds-surface-page); }
 
 /* Header status/rate dock: hidden until a product has live measurements. */
-.stats-dock { display: flex; gap: var(--ds-space-6); }
+.stats-dock { display: flex; gap: var(--ds-space-chip); }
 .stats-dock[hidden] { display: none; }
 .stats-dock .stat { display: inline-flex; align-items: baseline; gap: var(--ds-space-4); height: var(--ds-header-control-h); box-sizing: border-box; padding: 0 var(--ds-space-12); line-height: var(--ds-header-control-h); border-radius: var(--ds-radius-lg); background: var(--ds-surface-subtle); font-weight: var(--ds-font-weight-semibold); font-size: var(--ds-font-size-base); font-variant-numeric: tabular-nums; }
 .stats-dock .stat small { font-size: var(--ds-font-size-xs); font-weight: var(--ds-font-weight-medium); color: var(--ds-text-secondary); }

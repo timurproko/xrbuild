@@ -327,7 +327,8 @@ export const AUDITED_SETUP_RESOURCES = Object.freeze({
   // Console counts size to their digits instead of a two-digit slot. Setup has no console; markers unchanged.
   // Run headers reserve the widest caption with even padding. Setup has no run header; markers unchanged.
   // The dialog close glyph uses equal corner insets for ordinary and progress headers. No marker changes.
-  'design-system.css': ['ff14983064a222d821f0a98fdd45991ed259e75d11293914c03f6544f7544ba8', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
+  // Neighbouring chips share one spacing token across filters, tooltips and header rates. No marker changes.
+  'design-system.css': ['5695bb4b6b2ab40e2f8d134f9d8c5b63b7a419c9cf73f5ebdcb96cb09245ab45', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
   // Settings tab alignment, drag cursors and the first Application heading change only panel rules. Setup has neither card;
   // the two added markers are the existing .xrb-tab-dragging class (89 -> 91), with no visible text, imports or URLs added.
   // The App slider row uses three columns only when a unit readout follows the slider, which drops its number-width minimum.
@@ -390,7 +391,8 @@ export const AUDITED_SETUP_RESOURCES = Object.freeze({
   // Unavailable plugins never draw a blank settings card; setup uses no plugin settings card.
   // App AI off reuses the existing empty state and no longer needs special card padding.
   // Hands and Debug use the shared dialog corner instead of a separate top margin. No marker changes.
-  'style.css': ['593118936027a5116c9ea8d6d6d17ce7e1669472f9cd7c1a4b3673ac283edf07', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
+  // Workflow, Hands and plugin groups use the chip gap; Run options wrap at the right edge. No marker changes.
+  'style.css': ['42283c20e7971079f03638fc8664ef0516ee38c549906d8c48018690b33942aa', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
   // A layer card keeps its grip on the header row: only Layers tab rules change (grip position, title style and width,
   // header wrapping order), with one empty-content row break. The same 53 markers in the same order, shifted; no visible
   // text, imports or URLs. The setup view draws no layer cards.

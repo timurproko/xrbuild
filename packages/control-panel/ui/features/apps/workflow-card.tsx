@@ -60,7 +60,7 @@ function Toggle({ toggle, actions }: { toggle: ToggleModel; actions: WorkflowAct
 function HeadsetStatus() {
   const { status } = useHeadset();
   const quest = status?.quest;
-  return <Flex as="span" style={{ gap: 'var(--ds-space-6)' }}>
+  return <Flex as="span" style={{ gap: 'var(--ds-space-chip)' }}>
     <Badge tone={quest ? 'ok' : 'neutral'} role="status" data-headset-status="" data-connected={quest ? '' : undefined} {...tip(quest?.name ?? status?.reason ?? undefined)}>
       {quest ? 'Connected' : 'Disconnected'}
     </Badge>

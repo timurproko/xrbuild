@@ -96,13 +96,13 @@ body.plugins-page .run-dock, body.plugins-page .stats-dock, body.settings-page .
 .hero-top { display: grid; grid-template-columns: 112px minmax(0, 1fr) auto; gap: var(--ds-space-20); align-items: center; }
 /* The selected app's icon, name and Run live in the header; the card starts at its workflow tabs,
    whose row also carries the Folder/JSON actions at its right edge. */
-.project-hero .hero-tag { display: flex; align-items: center; gap: var(--ds-space-6); flex-wrap: wrap; }
+.project-hero .hero-tag { align-items: center; flex-wrap: wrap; }
 .project-workflow-tabs { margin-bottom: var(--ds-space-4); }
 .project-hero .hero-actions { display: flex; align-items: center; gap: var(--ds-space-8); flex: none; }
 .project-workflow-tabs > .hero-actions { align-self: center; }
 /* The Hands readiness chips' line: one line in the neighbouring column's width, chips whole (never cut), the rest behind '…'. */
 .field-with-status:has(> .status-chips) { grid-template-columns: 100% 100%; }
-.status-chips { display: flex; flex-wrap: nowrap; align-items: center; gap: var(--ds-space-6); min-width: 0; overflow: hidden; }
+.status-chips { display: flex; flex-wrap: nowrap; align-items: center; gap: var(--ds-space-chip); min-width: 0; overflow: hidden; }
 .status-chips > .state { flex: none; }
 .status-chips > .state.is-overflow { display: none; }
 .status-chips > .status-chips-more { cursor: default; }
@@ -194,7 +194,7 @@ body.plugins-page .run-dock, body.plugins-page .stats-dock, body.settings-page .
 .version-field[aria-busy="true"] .version { padding-right: 34px; }
 .version-field[aria-busy="true"] > label::after { content: ""; position: absolute; right: var(--ds-space-12); bottom: var(--ds-space-12); box-sizing: border-box; width: 14px; height: 14px; border: 2px solid color-mix(in srgb, var(--ds-text-secondary) 45%, transparent); border-top-color: var(--ds-interactive); border-radius: var(--ds-radius-round); animation: ds-spin var(--ds-duration-spin) linear infinite; }
 .settings-toolbar { min-height: 36px; flex-wrap: wrap; }
-.settings-toolbar .display-options { display: inline-flex; gap: var(--ds-space-8); }
+.settings-toolbar .display-options { display: inline-flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--ds-space-chip); }
 .project-surface-content { display: grid; gap: var(--ds-space-stack); min-width: 0; }
 #settings { container-type: inline-size; width: 100%; }  /* a size container does not size to its content */
 .settings-toolbar { display: grid; grid-template-columns: minmax(0, auto) 1fr auto; align-items: end; gap: var(--ds-space-8); }
@@ -273,7 +273,7 @@ body.plugins-page .run-dock, body.plugins-page .stats-dock, body.settings-page .
 .plugin-hero-actions { grid-column: 2 / 4; grid-row: 2; display: flex; align-items: center; flex-wrap: wrap; gap: var(--ds-space-8) var(--ds-space-16); }
 .plugin-hero-actions .plugin-roles { margin-left: auto; justify-content: flex-end; }
 .plugin-toggle-action { height: 34px; }
-.plugin-roles { display: flex; flex-wrap: wrap; gap: var(--ds-space-6); }
+.plugin-roles { display: flex; flex-wrap: wrap; gap: var(--ds-space-chip); }
 .plugin-roles [data-plugin-unavailable][aria-hidden="true"] { visibility: hidden; }
 .plugin-settings { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: var(--ds-space-20) var(--ds-space-24); width: 100%; }
 .plugin-setting { display: grid; min-width: 0; gap: var(--ds-space-6); margin: 0; }
@@ -296,7 +296,7 @@ body.plugins-page .run-dock, body.plugins-page .stats-dock, body.settings-page .
 #plugin-nav .proj.plugin-disabled.selected { background: var(--ds-surface-subtle); }
 #plugin-sort { margin-inline: auto var(--ds-edge-icon-pull); }
 #plugin-back:hover:not(:disabled) { border-bottom-color: transparent; color: var(--ds-text-primary); }
-.hero-tag { display: flex; gap: var(--ds-space-6); }
+.hero-tag { display: flex; gap: var(--ds-space-chip); }
 
 /* ---- sections of the project list (xrb-panel.json): headings, drag & drop, new section */
 .sec { transition: background var(--ds-duration-fast); }

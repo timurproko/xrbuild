@@ -75,8 +75,8 @@ test('project 2D mode replaces global camera settings and keeps the remaining co
   assert.doesNotMatch(app, /openPreviewTarget|window\.open/);
   assert.match(app, /function startManagedRun\(p, mode, flat, request\)[\s\S]*phase: 'starting'[\s\S]*await request\(\)[\s\S]*await loadRun\(\)/);
   assert.match(app, /function stopManagedRun\(\)[\s\S]*phase: 'stopping'[\s\S]*api\('POST', '\/api\/run\/stop'\)[\s\S]*await loadRun\(\)/);
-  // Run's one Start/Stop is the header's: disabled while the run starts or stops.
-  assert.match(app, /const pending = running && \(state\.run\?\.phase === 'starting' \|\| state\.run\?\.phase === 'stopping'\);[\s\S]*disabled: pending \|\|/);
+  // The header can Stop a Headset launch; other starts and all stops disable the control.
+  assert.match(app, /const pending = running && \(state\.run\?\.phase === 'starting' && !state\.run\.headset \|\| state\.run\?\.phase === 'stopping'\);[\s\S]*disabled: pending \|\|/);
   assert.match(app, /async function startProjectRun[\s\S]*withRunReceipt\(p\.id, \(receipt\) => api\('POST', `\$\{projectUrl\(p\.id\)\}\/\$\{platform === 'headset' \? 'headset-run' : 'preview'\}`, \{ receipt, mode, token, \.\.\.\(platform === 'headset' \? \{ connection: headsetConnection\(\) \} : \{\}\) \}\)\)[\s\S]*withRunReceipt\(p\.id, \(receipt\) => api\('POST', `\$\{projectUrl\(p\.id\)\}\/run`, \{\s*receipt, mode/, 'a launch names the saved settings, never values of its own');
   assert.doesNotMatch(app, /Enter fullscreen|requestFullscreen/);
   // The Browser preview's window is launched from its own module (moved out of panel.ts).
@@ -94,7 +94,7 @@ test('project 2D mode replaces global camera settings and keeps the remaining co
   assert.match(app, /requestedFilter && !filters\.has\(requestedFilter\)[\s\S]*searchParams\.delete\('module'\)/);
   assert.match(await fs.readFile(path.resolve(ui, 'features/plugins/plugin-settings.tsx'), 'utf8'), /data-plugin-settings=/);
   assert.match(app, /panelSettings/);
-  assert.match(style, /settings-toolbar \.display-options \{ display: inline-flex; gap: var\(--ds-space-8\); \}/);
+  assert.match(style, /settings-toolbar \.display-options \{[^}]*gap: var\(--ds-space-chip\);/);
   assert.doesNotMatch(style, /\.display-field|\.refresh-displays/);
   assert.doesNotMatch(style, /settings-camera-field/);
   assert.match(design, /\.ds-app-bar, \.top[^}]*z-index: var\(--ds-z-chrome\)/);
