@@ -93,6 +93,31 @@ test('an unchosen route resolves the same way for Run and Build without writing 
   assert.equal((await f.request('GET', '/api/projects/launcher/ai')).json.revision,before.revision,'read, Run and Build leave the stored revision alone');
 });
 
+test('the chosen key gives Run and the relay the same default when no app model is set or its choice vanishes', async t => {
+  const { f, panel, log, post, saveCloud, setAgents } = await fixture(t);
+  const stub = service(log), { providers } = await stub.availability();
+  const [provider] = providers, key = provider.keys.find(item => item.id === SHOWROOM_KEY)!;
+  const stamped: string[] = [];
+  let models = ['key-basic', 'key-chosen'];
+  setAgents({ ...stub, availability: async () => ({ available: true, providers: [{ ...provider, keys: [provider.keys[0], { ...key, models, defaultModel: 'key-basic' }] }] }),
+    relay: { address: () => 'https://relay.example.test', syncApp: async (_app, route) => { stamped.push(route.model); assert.equal(route.key, SHOWROOM_KEY); } } });
+  const verify = async (model: string) => {
+    assert.equal((await (await post({ op: 'available' })).json()).model, model);
+    assert.equal((await post({ op: 'chat', messages: [{ role: 'user', content: 'hi' }] })).status, 200);
+    assert.equal(log.chats.at(-1)?.model, model);
+    assert.ok((await panel.appAi.relayStamp('launcher', 'page')).config);
+    assert.equal(stamped.at(-1), model);
+  };
+  assert.equal((await saveCloud({ key: SHOWROOM_KEY, model: '', modelCleared: true, callsPerMinute: 4 })).status, 200);
+  assert.equal((await f.request('GET', '/api/projects/launcher/ai')).json.settings.modelCleared, undefined);
+  await verify('key-basic');
+  assert.equal((await saveCloud({ key: SHOWROOM_KEY, model: 'key-chosen', callsPerMinute: 4 })).status, 200);
+  await verify('key-chosen');
+  models = ['key-basic'];
+  await verify('key-basic');
+  assert.equal((await f.request('GET', '/api/projects/launcher/ai')).json.settings.model, 'key-chosen', 'resolving a fallback never rewrites app settings');
+});
+
 test('AI is off by default and the project route offers what the plugin lists', async t => {
   const { f, post } = await fixture(t);
   const view = (await f.request('GET', '/api/projects/launcher/ai')).json;

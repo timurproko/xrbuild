@@ -36,36 +36,29 @@ async function withoutClient(t) {
 
 const provider = answer => answer.providers.find(entry => entry.id === 'openai');
 
-test('an explicitly cleared default survives key tests, model refresh and service restart', async t => {
-  const workspace = await tempFolder(t, 'agents-clear-model'), credentials = fakeCredentials();
-  const server = await openAiServer((request, res) => request.path.endsWith('/models') &&
-    (json(res, 200, { data: [{ id: 'gpt-4o-mini', owned_by: 'openai' }] }), true));
-  const make = () => createAgents({ workspace, credentials, fetch: rewrite(server) });
-  let agents = await make();
-  t.after(async () => { await agents.close(); await server.close(); });
-  const call = (action, body) => agents.request(action, 'POST', { id: 'openai', storage: 'this-pc', ...body });
-  await call('provider/add');
-  const stored = await call('key/save', { key: GOOD_KEY });
-  const keyId = provider(stored).keys[0].id;
-  assert.deepEqual(provider(stored).models, ['gpt-4o-mini']);
-  assert.equal(provider(stored).defaultModel, 'gpt-4o-mini');
-  assert.equal(provider(await call('provider/update', { defaultModel: '' })).defaultModel, '');
+test('an old cleared default is filled from saved models without contacting a provider', async t => {
+  const { agents, call, workspace, stateFile, credentials } = await setup(t);
+  await call('key/save', { id: 'openai', key: GOOD_KEY });
   await agents.close();
-  agents = await make();
-  assert.equal(provider(await agents.request('state/this-pc', 'GET')).defaultModel, '');
-  const tested = await call('key/test', { keyId });
-  assert.equal(tested.result.ok, true);
-  assert.deepEqual(provider(tested).models, ['gpt-4o-mini']);
-  assert.equal(provider(tested).defaultModel, '');
-  const refreshed = await call('key/save', { key: OTHER_KEY, keyId });
-  assert.equal(refreshed.result.ok, true);
-  assert.deepEqual(provider(refreshed).models, ['gpt-4o-mini']);
-  assert.equal(provider(refreshed).defaultModel, '');
-  const request = { provider:'openai', maxTokens:32, usageApp:'sample', messages:[{role:'user', content:'Hello'}] };
-  const options = { signal: new AbortController().signal };
-  await assert.rejects(agents.agents.chat(request, options), /Choose a model/);
-  assert.equal(typeof (await agents.agents.chat({ ...request, model:'gpt-4o-mini' }, options)).text, 'string', 'an app’s own model keeps working');
-  assert.equal(provider(await call('provider/update', { defaultModel: 'gpt-4o-mini' })).defaultModel, 'gpt-4o-mini');
+  const state = JSON.parse(await fs.readFile(stateFile, 'utf8'));
+  const entry = state.stores['this-pc'].providers[0];
+  entry.models = entry.keys[0].models;
+  delete entry.keys[0].models;
+  delete entry.defaultModelAutomatic;
+  entry.defaultModel = ''; entry.defaultModelCleared = true;
+  await fs.writeFile(stateFile, JSON.stringify(state));
+  let requests = 0;
+  const open = () => createAgents({ workspace, credentials, fetch: () => { requests++; throw Error('Must stay offline'); } });
+  const restarted = await open(); t.after(() => restarted.close());
+  assert.equal(provider(await restarted.request('state', 'GET')).defaultModel, 'gpt-4o-mini');
+  assert.equal((await restarted.agents.availability()).providers[0].defaultModel, 'gpt-4o-mini');
+  const migrated = await fs.readFile(stateFile, 'utf8');
+  assert.equal(JSON.parse(migrated).stores['this-pc'].providers[0].defaultModel, 'gpt-4o-mini');
+  assert.doesNotMatch(migrated, /defaultModelCleared/);
+  const again = await open(); t.after(() => again.close());
+  assert.equal(provider(await again.request('state', 'GET')).defaultModel, 'gpt-4o-mini');
+  assert.equal(await fs.readFile(stateFile, 'utf8'), migrated);
+  assert.equal(requests, 0);
 });
 
 test('Add key: a rejected key is not saved, an accepted one is, with its models and test time', async t => {
@@ -78,7 +71,8 @@ test('Add key: a rejected key is not saved, an accepted one is, with its models 
 
   const accepted = await call('key/save', { id: 'openai', key: GOOD_KEY });
   assert.equal(accepted.result.ok, true);
-  assert.deepEqual(provider(accepted).models, ['gpt-4o', 'gpt-4o-mini', 'gpt-image-1']);
+  assert.deepEqual(provider(accepted).models, ['gpt-4o', 'gpt-4o-mini']);
+  assert.deepEqual(provider(accepted).imageModels, ['gpt-image-1']);
   assert.equal(provider(accepted).keys.length, 1);
   assert.equal(provider(accepted).keys[0].testedAt, '2026-12-24T12:00:00.000Z');
   assert.equal(provider(accepted).keys[0].hint, 'sk-…');
@@ -233,10 +227,13 @@ test('disabling a local key aborts its in-flight call without sending keys to th
   assert.equal(relayWrites, 0);
 });
 
-test('a call without a chosen model asks for one instead of guessing', async t => {
-  const { call, agents } = await setup(t);
-  await call('key/save', { id: 'openai', key: GOOD_KEY });
-  await assert.rejects(agents.agents.chat({ provider: 'openai', maxTokens: 10, usageApp: 'a', messages: [{ role: 'user', content: 'x' }] }, { signal: new AbortController().signal }), /Choose a model/);
+test('a call without a chosen model uses the basic tier and cannot clear it', async t => {
+  const { call, agents, server } = await setup(t);
+  const reply = await call('key/save', { id: 'openai', key: GOOD_KEY });
+  assert.equal(provider(reply).defaultModel, 'gpt-4o-mini');
+  for (const defaultModel of ['', 'gpt-image-1', 'gpt-6-luna']) await assert.rejects(call('provider/update', { id: 'openai', defaultModel }), /offered by the default key/);
+  await agents.agents.chat({ provider: 'openai', maxTokens: 10, usageApp: 'a', messages: [{ role: 'user', content: 'x' }] }, { signal: new AbortController().signal });
+  assert.equal(server.requests.at(-1).body.model, 'gpt-4o-mini');
 });
 
 test('stopping the caller aborts the provider request and frees the service', async t => {
@@ -453,7 +450,7 @@ test('a call that names a key uses that key and counts its tokens there; a key t
   await chat(lobby.id);
   assert.equal(server.requests.findLast(request => request.path.endsWith('/chat/completions')).bearer, OTHER_KEY);
   assert.deepEqual(provider(await call('state', undefined, 'GET')).keys.map(key => key.tokensMonth), [0, 13]);
-  assert.deepEqual((await agents.agents.availability()).providers[0].keys, [{ id: showroom.id, name: 'SHOWROOM_AI' }, { id: lobby.id, name: 'LOBBY_AI' }]);
+  assert.deepEqual((await agents.agents.availability()).providers[0].keys.map(({ id, name }) => ({ id, name })), [{ id: showroom.id, name: 'SHOWROOM_AI' }, { id: lobby.id, name: 'LOBBY_AI' }]);
 
   await call('key/remove', { id: 'openai', keyId: lobby.id });
   const sent = server.requests.length;

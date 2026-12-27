@@ -270,7 +270,7 @@ const signedInContext = async (t, timeoutMs, now) => {
 test('a secret deleted in Cloudflare disappears on refresh and saving again creates a fresh secret', async t => {
   const context = await signedInContext(t);
   await context.call('key/save', { id: 'openai', key: GOOD_KEY });
-  await context.call('provider/update', { id: 'openai', defaultModel: 'gpt-4o' });
+  await context.call('provider/update', { id: 'openai', defaultModel: 'gpt-4o-mini' });
   const { secrets, configs, grants } = context.cloudflare.seen;
   secrets.delete('secret1');
   await context.service.close();
@@ -279,7 +279,7 @@ test('a secret deleted in Cloudflare disappears on refresh and saving again crea
 
   const refreshed = await reopened.request('state/cloudflare', 'GET');
   assert.deepEqual(refreshed.providers.map(({ id, keys, ready, defaultModel }) => ({ id, keys, ready, defaultModel })), [
-    { id: 'openai', keys: [], ready: false, defaultModel: 'gpt-4o' },
+    { id: 'openai', keys: [], ready: false, defaultModel: '' },
   ]);
   assert.equal(configs.size, 0, 'only the dangling provider config owned by the missing secret is cleaned');
   assert.equal(grants.filter(grant => grant.grant_type === 'refresh_token').length, 1, 'the two metadata checks share one refresh after reopening');
@@ -430,8 +430,8 @@ test('one provider can have independent keys, defaults, usage and switches in bo
   const pc = (await call('key/save', { id: 'openai', key: GOOD_KEY, name: 'SHOWROOM_AI', storage: 'this-pc' })).providers[0].keys[0];
   const cf = (await call('key/save', { id: 'openai', key: OTHER_KEY, name: 'SHOWROOM_AI' })).providers[0].keys[0];
   assert.notEqual(pc.id, cf.id);
-  await call('provider/update', { id: 'openai', defaultModel: 'local-model', storage: 'this-pc' });
-  assert.notEqual((await service.agents.availability('cloudflare')).providers[0].defaultModel, 'local-model');
+  await call('provider/update', { id: 'openai', defaultModel: 'gpt-4o', storage: 'this-pc' });
+  assert.notEqual((await service.agents.availability('cloudflare')).providers[0].defaultModel, 'gpt-4o');
   const chat = (storage, key) => service.agents.chat({ storage, provider: 'openai', key, model: 'gpt-4o-mini', usageApp: 'showroom', maxTokens: 32, messages: [{ role: 'user', content: 'Name this display' }] }, { signal: new AbortController().signal });
   await chat(undefined, pc.id); // Caller that names no storage or real app defaults to This PC.
   const pcView = await service.request('state', 'GET');
@@ -915,7 +915,7 @@ test('Cloudflare keeps the display name separate from the gateway secret name', 
   await call('key/save', { id: 'openai', key: OTHER_KEY, keyId: saved.providers[0].keys[0].id });
   assert.equal(cloudflare.seen.secrets.size, 1);
   assert.equal([...cloudflare.seen.secrets.values()][0].name, 'SHOWROOM_RELEASE');
-  assert.deepEqual((await context.service.agents.availability('cloudflare')).providers[0].keys, [{ id: saved.providers[0].keys[0].id, name: 'SHOWROOM_AI' }]);
+  assert.deepEqual((await context.service.agents.availability('cloudflare')).providers[0].keys, [{ id: saved.providers[0].keys[0].id, name: 'SHOWROOM_AI', models: ['gpt-4o', 'gpt-4o-mini'], defaultModel: 'gpt-4o-mini' }]);
   assert.doesNotMatch(JSON.stringify(refreshed), new RegExp(GOOD_KEY));
 });
 

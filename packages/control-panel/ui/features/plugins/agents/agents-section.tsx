@@ -124,7 +124,7 @@ function ProviderSection({ provider, catalog, state, busy, run, askKey }: {
     : enabledKeys.some(key => !!key.problem) ? `${provider.label} refused a saved key. Check Keys.` : null;
   const addKey = storageReady ? <Button size="sm" disabled={!!busy} onClick={askKey}>Add key</Button> : undefined;
   const keyAction = { 'data-agents-add-key': provider.id, 'data-key-count': String(provider.keys.length) };
-  const showModels = saved && storageReady && enabledKeys.some(key => !key.problem) && !!(provider.models.length || provider.defaultModel);
+  const showModels = saved && storageReady && enabledKeys.some(key => !key.problem);
   const imageChoices = provider.imageModels ?? [];
   const update = (patch: Record<string, unknown>) => run('provider/update', { id: provider.id, ...patch }, `update:${provider.id}`);
   const modelHost = useRef<HTMLDivElement>(null);
@@ -146,7 +146,7 @@ function ProviderSection({ provider, catalog, state, busy, run, askKey }: {
     const ok = await confirmPanelAction(document, { title: `Remove ${provider.label}?`, message, ok: 'Remove', danger: true });
     if (ok) await run('provider/remove', { id: provider.id }, `remove:${provider.id}`);
   }
-  const defaultModel = { label: 'Default model', name: 'defaultModel', value: provider.defaultModel, options: ['', ...provider.models], raw: true, disabled: !!busy, reselect: true, searchable: MODEL_SEARCH, defaultLabel: 'Choose a model', hint: 'Used by calls that name no model. With none, they are refused.' };
+  const defaultModel = { label: 'Default model', name: 'defaultModel', value: provider.defaultModel, options: provider.models, raw: true, disabled: !!busy || !provider.models.length, reselect: true, searchable: MODEL_SEARCH, defaultLabel: 'No chat model available', hint: "Used when an app doesn't choose a model." };
   // The empty value is the first choice, so the provider's own default can be chosen again.
   const imageModel: Property = imageChoices.length
     ? { kind: 'select', select: { label: 'Image model', name: 'imageModel', value: provider.imageModel, options: ['', ...imageChoices], raw: true, searchable: MODEL_SEARCH, defaultLabel: 'Provider default', disabled: !!busy } }
@@ -386,9 +386,9 @@ function AgentsStorageView({ owner, enabled, paused, unavailable, heading, works
     lastState.set(cacheKey, next);
     rememberAgentsSettings(workspace, owner, next);
     setState(next);
-    // Quiet deletion during a GET (or a refused Replace) changes offers just like an explicit Delete.
-    if (owner === 'bundled:agents' && storage === 'cloudflare' && next.storage.state === 'ready') {
-      const saved = (value: AgentsState | undefined) => JSON.stringify(value?.providers.map(p => [p.id, p.keys.map(key => key.id)]));
+    // Quiet deletion or a changed model list/default invalidates the app offers, just like an explicit edit.
+    if (owner === 'bundled:agents' && next.storage.state === 'ready') {
+      const saved = (value: AgentsState | undefined) => JSON.stringify(value?.providers.map(p => [p.id, p.defaultModel, p.models, p.keys.map(key => [key.id, key.testedAt])]));
       if (saved(previous) !== saved(next)) announceAgentsOffers();
     }
     const check = interrupted.get(cacheKey);

@@ -3,6 +3,7 @@
 // Prompts and answers pass through memory only: nothing here writes, logs or keeps them.
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { AI_KEY_OFF } from '../ui/shared/ai-notices.ts';
+import { effectiveChatModel } from '../ui/shared/app-ai-choices.ts';
 import { AgentsCallError, type AgentsServiceV1, type AiAvailability, type AiContentPart, type AiMessage, type AppAiAvailable, type AppAiSettings } from './agents-contract.ts';
 import type { AppAiConfig } from '@app/runtime';
 import { HttpError, readBody } from './http.ts';
@@ -64,7 +65,7 @@ export class AppAi {
     if (!provider) return { reason: availability.reason ?? 'The chosen provider has no working key' };
     // A chosen key that is gone is refused here, before any call: the provider's other keys may belong to other apps.
     if (settings.key && !provider.keys.some(key => key.id === settings.key)) return { reason: KEY_GONE };
-    return { settings, service, provider, model: settings.model || (settings.modelCleared ? '' : provider.defaultModel) };
+    return { settings, service, provider, model: effectiveChatModel(provider, settings.key, settings.model) };
   }
 
   async available(projectId: string): Promise<AppAiAvailable> {

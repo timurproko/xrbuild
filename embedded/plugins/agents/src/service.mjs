@@ -5,6 +5,7 @@ import path from 'node:path';
 import { CallError, redact } from './http.mjs';
 import { keyNameProblem, keyNameRule } from './key-name.mjs';
 import { providerAdapters, providerCatalog } from './providers/index.mjs';
+import { basicChatModel, chatModels } from './providers/chat-models.mjs';
 import { createRelay, RELAY_FIELDS } from './relay.mjs';
 import { cloudflareStore } from './stores/cloudflare.mjs';
 import { thisPcStore } from './stores/this-pc.mjs';
@@ -27,7 +28,7 @@ export async function createAgents({ workspace, pluginId = 'agents', credentials
   const loaded = await load();
   const data = loaded.version === 2 ? loaded : emptyState();
   const thisPc = thisPcStore({ credentials, problem: credentials ? '' : credentialsProblem });
-  let saving = Promise.resolve(), lock = Promise.resolve(), migration, closed = false;
+  let saving = Promise.resolve(), lock = Promise.resolve(), migration, loadedDefaults, defaultsDirty = false, closed = false;
   const inflight = new Map();
 
   async function load() {
@@ -65,6 +66,12 @@ export async function createAgents({ workspace, pluginId = 'agents', credentials
   async function ready() {
     if (closed) throw new Refusal('The AI plugin is closed', 409);
     if (loaded.version === 1 && !data.legacy) await (migration ??= migrate().finally(() => { migration = undefined; }));
+    await (loadedDefaults ??= exclusive(async () => {
+      for (const storage of STORAGE_IDS) for (const entry of providersOf(storage)) {
+        if (providerAdapters.has(entry.id) && normalizeDefault(storage, entry)) defaultsDirty = true;
+      }
+      if (defaultsDirty) { await save(); defaultsDirty = false; }
+    }).catch(error => { loadedDefaults = undefined; throw error; }));
     await cloudflare?.init();
     if (closed) throw new Refusal('The AI plugin is closed', 409);
   }
@@ -90,13 +97,30 @@ export async function createAgents({ workspace, pluginId = 'agents', credentials
     const { state, account } = describe();
     return { id, label, note, state, ...(account ? { account } : {}) };
   });
+  const modelKey = (storage, entry) => findKey(storage, entry) ?? savedKeys(storage, entry)[0];
+  // Before per-key lists existed, use the stored provider list without re-testing a credential on load.
+  const listedModels = (entry, key) => key?.models ?? entry.models ?? [];
+  function modelChoices(entry, key) {
+    const policy = adapterOf(entry.id).chatPolicy, models = chatModels(listedModels(entry, key), policy).sort();
+    return { models, defaultModel: !entry.defaultModelAutomatic && models.includes(entry.defaultModel) ? entry.defaultModel : basicChatModel(listedModels(entry, key), policy) };
+  }
+  function normalizeDefault(storage, entry) {
+    const { defaultModel } = modelChoices(entry, modelKey(storage, entry));
+    const cleared = Object.hasOwn(entry, 'defaultModelCleared');
+    delete entry.defaultModelCleared;
+    if (entry.defaultModel === defaultModel) return cleared;
+    entry.defaultModel = defaultModel;
+    entry.defaultModelAutomatic = true;
+    return true;
+  }
   function providerState(storage, entry) {
     const adapter = adapterOf(entry.id), keys = savedKeys(storage, entry), usage = data.stores[storage].usage[month()];
+    const primary = modelKey(storage, entry);
     return { id: entry.id, label: adapter.label,
       keys: keys.map(key => ({ id: key.id, name: key.name ?? '', enabled: key.enabled !== false, ...(key.createdAt ? { createdAt: key.createdAt } : {}), ...(adapter.keyPrefix ? { hint: `${adapter.keyPrefix}…` } : {}),
         ...(key.testedAt ? { testedAt: key.testedAt } : {}), ...(key.problem ? { problem: key.problem } : {}), tokensMonth: usage?.keys[`${entry.id}:${key.id}`] ?? 0 })),
-      tokensMonth: usage?.providers[entry.id] ?? 0, models: entry.models, defaultModel: entry.defaultModel, imageModel: entry.imageModel || adapter.defaultImageModel, canImage: adapter.canImage,
-      imageModels: adapter.imageModels(entry.models), ready: keys.some(key => key.enabled !== false) && storeFor(storage).describe().state === 'ready' };
+      tokensMonth: usage?.providers[entry.id] ?? 0, ...modelChoices(entry, primary), imageModel: entry.imageModel || adapter.defaultImageModel, canImage: adapter.canImage,
+      imageModels: adapter.imageModels(listedModels(entry, primary)), ready: keys.some(key => key.enabled !== false) && storeFor(storage).describe().state === 'ready' };
   }
   function state(storage) {
     const store = storeFor(storage), record = data.stores[storage];
@@ -118,7 +142,7 @@ export async function createAgents({ workspace, pluginId = 'agents', credentials
     if (!cloudReady() || !providersOf(CLOUDFLARE).includes(entry)) return false;
     const result = await cloudflare.reconcileKey(entry.id, keyId, { checkConfig });
     if ((result.deleted || result.configGone) && entry.keys.some(key => key.id === keyId)) {
-      dropKey(entry, keyId); await save();
+      dropKey(entry, keyId); normalizeDefault(CLOUDFLARE, entry); await save();
       return true;
     }
     return !!result.deleted;
@@ -168,11 +192,10 @@ export async function createAgents({ workspace, pluginId = 'agents', credentials
     try { return { ok: true, models: await adapterOf(entry.id).listModels(route, entry.values, callOptions(AbortSignal.timeout(20_000))) }; }
     catch (error) { if (!(error instanceof CallError)) throw error; if (storage && keyId) await checkFailedCloudCall(storage, entry, keyId, error, true); return failureOf(error); }
   }
-  function acceptModels(entry, models) {
-    entry.models = models;
-    if (entry.defaultModel && !models.includes(entry.defaultModel)) entry.defaultModel = '';
-    if (!entry.defaultModel && !entry.defaultModelCleared && models.length === 1) entry.defaultModel = models[0];
-    if (entry.imageModel && models.length && !models.includes(entry.imageModel)) entry.imageModel = '';
+  function acceptModels(storage, entry, key, models) {
+    key.models = models;
+    normalizeDefault(storage, entry);
+    if (key.id === modelKey(storage, entry)?.id && entry.imageModel && models.length && !models.includes(entry.imageModel)) entry.imageModel = '';
   }
   function newKeyId() {
     const taken = new Set([...STORAGE_IDS.flatMap(id => providersOf(id).flatMap(entry => entry.keys.flatMap(key => [key.id, key.credentialId]))),
@@ -241,10 +264,10 @@ export async function createAgents({ workspace, pluginId = 'agents', credentials
       'provider/update': async ({ id, defaultModel, imageModel }) => {
         const entry = entryOf(id), models = { defaultModel, imageModel };
         for (const [name, value] of Object.entries(models)) if (value !== undefined && (typeof value !== 'string' || value.length > 200)) throw new Refusal(`${name} must be a model id.`);
+        const choices = modelChoices(entry, modelKey(storage, entry)).models;
+        if (defaultModel !== undefined && (defaultModel ? !choices.includes(defaultModel) : choices.length > 0)) throw new Refusal('Use a chat model offered by the default key.');
         for (const [name, value] of Object.entries(models)) if (value !== undefined) entry[name] = value;
-        // A sole model can seed an unset default, but cannot undo the user's choice of no default.
-        if (defaultModel === '') entry.defaultModelCleared = true;
-        else if (defaultModel !== undefined) delete entry.defaultModelCleared;
+        if (defaultModel !== undefined) delete entry.defaultModelAutomatic;
         await save();
       },
       'key/test': async ({ id, keyId, key }) => {
@@ -262,7 +285,7 @@ export async function createAgents({ workspace, pluginId = 'agents', credentials
         const result = await testKey(entry, route, storage, target.id);
         const stored = entry.keys.find(item => item.id === target.id);
         if (stored && viewOf(storage, entry, stored)) {
-          if (result.ok) { stored.testedAt = new Date(now()).toISOString(); delete stored.problem; acceptModels(entry, result.models); }
+          if (result.ok) { stored.testedAt = new Date(now()).toISOString(); delete stored.problem; acceptModels(storage, entry, stored, result.models); }
           else stored.problem = result.problem;
           await save();
         }
@@ -292,20 +315,20 @@ export async function createAgents({ workspace, pluginId = 'agents', credentials
         let retry = !replacing && storage === CLOUDFLARE && cloudflare.keysOf(id).find(alias => !savedKeys(storage, entry).some(key => key.id === alias) && cloudflare.reusable(id, alias, nameToSave));
         if (retry && await reconcileCloudKey(entry, retry)) retry = false;
         const savedId = replacing?.id ?? (retry || newKeyId()), previous = entry.keys.find(key => key.id === savedId);
-        const metadata = { keys: entry.keys, models: entry.models, defaultModel: entry.defaultModel, imageModel: entry.imageModel };
+        const metadata = { keys: entry.keys, defaultModel: entry.defaultModel, defaultModelAutomatic: entry.defaultModelAutomatic, imageModel: entry.imageModel };
         try {
           await store.saveKey(id, replacing ? credentialId(replacing) : savedId, secret, entry, adapter, nameToSave, { replacing: !!replacing });
           const testedAt = new Date(now()).toISOString();
           const saved = { id: savedId, enabled: previous?.enabled !== false, testedAt, ...(nameToSave ? { name: nameToSave } : {}),
             ...(previous?.credentialId ? { credentialId: previous.credentialId } : {}), ...(store === thisPc ? { createdAt: previous?.createdAt ?? testedAt } : {}) };
           entry.keys = previous ? entry.keys.map(item => item.id === savedId ? saved : item) : [...entry.keys, saved];
-          acceptModels(entry, result.models);
+          acceptModels(storage, entry, saved, result.models);
           await save();
           return { result };
         } catch (error) {
           Object.assign(entry, metadata);
           if (storage === CLOUDFLARE && error?.keyDeleted) {
-            if (previous) { dropKey(entry, previous.id); await save(); }
+            if (previous) { dropKey(entry, previous.id); normalizeDefault(storage, entry); await save(); }
             await relay.syncKeys(); return keyRefused(KEY_DELETED, 404);
           }
           // Do not surface raw storage errors to the dialog or log an exception/body that may contain credentials.
@@ -320,12 +343,13 @@ export async function createAgents({ workspace, pluginId = 'agents', credentials
         if (storage === CLOUDFLARE && (!key || await reconcileCloudKey(entry, keyId))) return;
         if (!key) throw new Refusal('That key is not saved.', 404);
         if (key.enabled === enabled) return;
-        const before = key.enabled;
+        const before = { enabled: key.enabled, defaultModel: entry.defaultModel, automatic: entry.defaultModelAutomatic };
         key.enabled = enabled;
+        normalizeDefault(storage, entry);
         if (!enabled) for (const [controller, scope] of inflight) {
           if (scope.storage === storage && scope.provider === id && scope.keyId === keyId) controller.abort(new CallError(KEY_OFF, 409));
         }
-        try { await save(); } catch (error) { key.enabled = before; throw error; }
+        try { await save(); } catch (error) { key.enabled = before.enabled; entry.defaultModel = before.defaultModel; entry.defaultModelAutomatic = before.automatic; throw error; }
       },
       'key/remove': async ({ id, keyId }) => {
         const entry = entryOf(id);
@@ -335,7 +359,7 @@ export async function createAgents({ workspace, pluginId = 'agents', credentials
           if (!cloudflare.holds(id, keyId)) return;
         }
         await forget(entry, keyId);
-        dropKey(entry, keyId); await save();
+        dropKey(entry, keyId); normalizeDefault(storage, entry); await save();
       },
     };
   }
@@ -402,7 +426,7 @@ export async function createAgents({ workspace, pluginId = 'agents', credentials
       const route = await store.route(adapter, entry.id, credentialId(key));
       controller.signal.throwIfAborted();
       if (!route) throw new CallError(`${adapter.label} has no usable key.`, 409);
-      const result = await send(adapter, entry, route, controller.signal);
+      const result = await send(adapter, entry, route, controller.signal, key);
       await recordUsage(call, storage, entry, key, result.usage);
       controller.signal.throwIfAborted();
       return result;
@@ -425,25 +449,29 @@ export async function createAgents({ workspace, pluginId = 'agents', credentials
       await ready();
       const view = storeFor(storage).describe();
       const names = providersOf(storage).map(entry => providerState(storage, entry));
-      const enabledOffers = entries => entries.filter(entry => entry.ready)
-        .map(({ id, label, keys, models, defaultModel, imageModel, canImage }) => ({ id, label, models, defaultModel, imageModel, canImage, keys: keys.filter(key => key.enabled).map(key => ({ id: key.id, name: key.name || `${label} key` })) }));
-      const providers = enabledOffers(names);
+      const enabledOffers = (store, entries) => entries.filter(entry => entry.ready)
+        .map(({ id, label, models, defaultModel, imageModel, canImage }) => {
+          const entry = providersOf(store).find(entry => entry.id === id);
+          return { id, label, models, defaultModel, imageModel, canImage, keys: activeKeys(store, entry).map(key => ({ id: key.id, name: key.name || `${label} key`, ...modelChoices(entry, key) })) };
+        });
+      const providers = enabledOffers(storage, names);
       const disabledKeys = view.state === 'ready' ? names.flatMap(({ id, label, keys }) => keys.filter(key => !key.enabled).map(key => ({ provider: id, id: key.id, name: key.name || `${label} key` }))) : [];
       const available = providers.length > 0;
       const reason = storage === CLOUDFLARE && view.state !== 'ready' ? 'Sign in to Cloudflare to use AI in this app.' : 'No AI provider is ready; add a key in Plugins > AI.';
       // Only local records and local sign-in state. An availability read never asks a cloud API for this summary.
       const storageOptions = storeOptions();
       const storeOffers = Object.fromEntries(storageOptions.map(({ id, state }) => [id, ['unavailable', 'signing-in'].includes(state)
-        ? null : state !== 'ready' ? [] : id === storage ? providers : enabledOffers(providersOf(id).map(entry => providerState(id, entry)))]));
+        ? null : state !== 'ready' ? [] : id === storage ? providers : enabledOffers(id, providersOf(id).map(entry => providerState(id, entry)))]));
       const storeProviders = Object.fromEntries(Object.entries(storeOffers).map(([id, offer]) => [id, offer === null ? null : offer.length > 0]));
       return { available, providers, storageOptions, storeProviders, storeOffers, ...(disabledKeys.length ? { disabledKeys } : {}), ...(!available ? { reason } : {}) };
     },
     async chat(call, { signal, onText }) {
       if (!Number.isInteger(call.maxTokens) || call.maxTokens < 1 || call.maxTokens > 32768) throw new CallError('maxTokens is out of range.', 400);
       if (!Array.isArray(call.messages) || !call.messages.length) throw new CallError('A chat needs at least one message.', 400);
-      return runCall(call, signal, (adapter, entry, route, signal) => {
-        const model = call.model || entry.defaultModel;
-        if (!model) throw new CallError('Choose a model for this provider in Plugins > AI.', 409);
+      return runCall(call, signal, (adapter, entry, route, signal, key) => {
+        const choices = modelChoices(entry, key);
+        const model = choices.models.includes(call.model) ? call.model : choices.defaultModel;
+        if (!model) throw new CallError('No chat model is available for this key.', 409);
         return adapter.chat(route, entry.values, { ...call, model }, { ...callOptions(signal), onText: onText ? text => { if (!signal.aborted) onText(text); } : undefined });
       });
     },

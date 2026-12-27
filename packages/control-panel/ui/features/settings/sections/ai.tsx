@@ -11,7 +11,7 @@ import { revisionedPatches } from '../../../services/revisioned-patches.ts';
 import { isAiStorage, knownAgentsWorkspace, readAgentsWorkspace, storagePicker } from '../../plugins/agents/storage-picker.ts';
 import { readAppAiSnapshot, rememberAppAiSnapshot, type AppAiSnapshot, type ProviderPresence } from './app-ai-snapshot.ts';
 import { APP_AI_DEFAULTS, APP_AI_LIMITS } from './ai-limits.ts';
-import { availableOffers, firstRoute, routeFor, STORES, type AppStoreOffers } from '../../../shared/app-ai-choices.ts';
+import { availableOffers, firstRoute, modelsForKey, routeFor, STORES, type AppStoreOffers } from '../../../shared/app-ai-choices.ts';
 
 /** `servicesAbsent`: the panel answered while its plugin services were away, so the providers and `available` say nothing. */
 interface AiView extends AiAvailability, PluginServicesAvailability { settings: AppAiSettings; storageChosen?: boolean }
@@ -132,7 +132,9 @@ const writer = revisionedPatches<string, AiAnswer, AiPatch>({
   write: (id, current, patch) => {
     // Only an actual enable action pins the initial route. A read/open merely displays the effective choices.
     const initial = patch.enabled && !current.settings.enabled && current.storeOffers ? firstRoute(current.settings, current.storeOffers, storageChosenIn(current)) : undefined;
-    const settings = { ...current.settings, ...initial, ...patch };
+    // A derived model stays implicit; only a deliberate model choice pins that ID.
+    const settings = { ...current.settings, ...initial, model: current.settings.model, ...patch };
+    if (initial?.model !== undefined && patch.model === undefined) settings.model = ''; // A previously pinned model disappeared.
     const selectRoute = !!current.storeOffers && (!!initial || patch.storage !== undefined || patch.provider !== undefined || patch.key !== undefined);
     return request(id, { method: 'PUT', headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ settings, revision: current.revision, ...(selectRoute ? { selectRoute } : {}) }) });
@@ -211,7 +213,7 @@ export function AiSettings({ projectId, state, onConfigure, onRestart }: { proje
   const picker = storagePicker(answer?.storageOptions, storage);
   const provider = providers.find(entry => entry.id === settings.provider);
   const keys = provider?.keys ?? [], chosenKey = settings.key;
-  const key = keys.find(item => item.id === chosenKey), modelIds = provider?.models ?? [];
+  const key = keys.find(item => item.id === chosenKey), modelIds = provider ? modelsForKey(provider, chosenKey).models : [];
   const keyOff = answer?.disabledKeys?.find(item => item.provider === settings.provider && item.id === chosenKey);
   const keyGone = !!chosenKey && !key;
   const ready = fresh(storage);
@@ -257,11 +259,15 @@ export function AiSettings({ projectId, state, onConfigure, onRestart }: { proje
           labels={{ ...Object.fromEntries(keys.map(item => [item.id, item.name])), ...(keyGone ? { [chosenKey]: keyOff ? `${keyOff.name} (off)` : 'Deleted key (not available)' } : {}) }}
           disabled={!keys.length || !ready}
           error={keyGone && ready ? keyOff ? AI_KEY_OFF : 'This key was deleted. Choose another key; until then this app’s AI calls are refused.' : null}
-          onChange={id => { if (provider && ready && id !== chosenKey && keys.some(item => item.id === id)) void save(projectId, { ...routeFor(storage, provider), key: id, model: settings.model, modelCleared: settings.modelCleared }); }} /> : null}
+          onChange={id => {
+            if (!provider || !ready || id === chosenKey || !keys.some(item => item.id === id)) return;
+            const previous = answer?.settings.model ?? '';
+            void save(projectId, { ...routeFor(storage, provider), key: id, model: modelsForKey(provider, id).models.includes(previous) ? previous : '' });
+          }} /> : null}
         {provider && key ? <>
-          <SelectField label="Model" name="ai-model" value={modelIds.includes(settings.model) ? settings.model : ''} options={['', ...modelIds]} raw searchable={MODEL_SEARCH}
-            labels={{ '': 'Choose a model' }} disabled={!modelIds.length || !ready}
-            onChange={id => { if (ready && (id !== settings.model || (!id && !settings.modelCleared))) void save(projectId, { model: id, modelCleared: !id }); }} />
+          <SelectField label="Model" name="ai-model" value={modelIds.includes(settings.model) ? settings.model : ''} options={modelIds} raw searchable={MODEL_SEARCH} reselect
+            defaultLabel="No chat model available" disabled={!modelIds.length || !ready}
+            onChange={id => { if (ready && modelIds.includes(id) && id !== answer?.settings.model) void save(projectId, { model: id }); }} />
           <CompactFields>
             {number('maxTokens', 'Tokens per call', 'ai-max-tokens')}
             {number('callsPerMinute', 'Calls per minute', 'ai-calls-per-minute')}

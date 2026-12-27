@@ -337,38 +337,40 @@ test('Plugin and app model pickers search but Key storage does not', options, as
     assert.deepEqual(await evaluate(`[!!${popup},!!${popup}?.querySelector('[role=combobox]')]`),[true,false]);
     await send('Input.dispatchKeyEvent',{type:'rawKeyDown',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
     await send('Input.dispatchKeyEvent',{type:'keyUp',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
-    await check('defaultModel','Choose a model');
+    await check('defaultModel','model-a');
     for (let i=0;i<80 && !await evaluate(`!!document.querySelector('[name=imageModel] + button:not(:disabled)')`);i++) await sleep(20);
     await check('imageModel','Provider default');
     await navigate(server.url,`!!document.querySelector('#app-section-ai')`);
     await evaluate(`document.querySelector('#app-tab-ai')?.click()`);
     for (let i=0;i<80 && !await evaluate(`!!document.querySelector('[name=ai-model] + button:not(:disabled)')`);i++) await sleep(20);
-    await check('ai-model','Provider default (model-a)');
+    await check('ai-model','model-a');
   });
 });
 
-test('Choose a model clears the plugin default, becomes selected, and survives reload', options, async t => {
+test('the plugin default picker only offers chat models and a chosen model survives reload', options, async t => {
   const server = await fixture(t);
   await withBrowser(async ({ navigate,evaluate,send }) => {
-    await send('Page.addScriptToEvaluateOnNewDocument',{source:`window.__storageState={selected:'this-pc',state:'ready'};window.__seedSavedKey=true;window.__seedModels=['model-a'];window.__seedDefaultModel='model-a';window.__persistModelChoice=true;`+STUB});
+    await send('Page.addScriptToEvaluateOnNewDocument',{source:`window.__storageState={selected:'this-pc',state:'ready'};window.__seedSavedKey=true;window.__seedModels=['model-a','model-b'];window.__seedDefaultModel='model-a';window.__persistModelChoice=true;`+STUB});
     const url = `${server.url}plugins/?plugin=bundled%3Aagents`;
     const button = `document.querySelector('[name=defaultModel]').nextElementSibling`;
     const choices = `[...document.querySelectorAll('.dropdown-list [role=option]')]`;
     await navigate(url,`!!document.querySelector('[name=defaultModel]')`);
     assert.equal(await evaluate(`${button}.textContent`),'model-a');
     await evaluate(`${button}.click()`);
-    assert.deepEqual(await evaluate(`${choices}.map(o=>[o.textContent,o.getAttribute('aria-selected')])`),[['Choose a model','false'],['model-a','true']]);
-    await evaluate(`${choices}[0].click()`);
+    assert.deepEqual(await evaluate(`${choices}.map(o=>[o.textContent,o.getAttribute('aria-selected')])`),[['model-a','true'],['model-b','false']]);
+    await evaluate(`${choices}[1].click()`);
     for (let i=0;i<80 && !await evaluate(`!!document.querySelector('[name=defaultModel] + button:not(:disabled)')`);i++) await sleep(20);
-    assert.deepEqual(await evaluate(`window.__calls.filter(c=>c.action==='provider/update').map(c=>c.body.defaultModel)`),['']);
-    assert.equal(await evaluate(`${button}.textContent`),'Choose a model');
-    assert.match(await evaluate(`document.querySelector('[data-agents-provider]').textContent`), /Used by calls that name no model/);
+    assert.deepEqual(await evaluate(`window.__calls.filter(c=>c.action==='provider/update').map(c=>c.body.defaultModel)`),['model-b']);
+    assert.equal(await evaluate(`${button}.textContent`),'model-b');
+    assert.match(await evaluate(`document.querySelector('[data-agents-provider]').textContent`), /Used when an app doesn't choose a model\./);
+    if (process.env.XRB_MODEL_PROOF && process.env.XRB_TEST_ROOT) {
+      const image = await send('Page.captureScreenshot', { format: 'png' });
+      await fs.writeFile(path.join(process.env.XRB_TEST_ROOT, `${process.env.XRB_MODEL_PROOF}-plugin.png`), Buffer.from(image.data, 'base64'));
+    }
     await navigate(url,`!!document.querySelector('[name=defaultModel]')`);
-    assert.equal(await evaluate(`${button}.textContent`),'Choose a model');
+    assert.equal(await evaluate(`${button}.textContent`),'model-b');
     await evaluate(`${button}.click()`);
-    assert.deepEqual(await evaluate(`${choices}.map(o=>o.getAttribute('aria-selected'))`),['true','false']);
-    await evaluate(`${choices}[0].click()`);
-    assert.equal(await evaluate(`window.__calls.filter(c=>c.action==='provider/update').at(-1).body.defaultModel`),'','explicitly picking an empty default still saves the choice');
+    assert.deepEqual(await evaluate(`${choices}.map(o=>o.getAttribute('aria-selected'))`),['false','true']);
   });
 });
 
@@ -1424,18 +1426,15 @@ test('While its first answer is on the way the page draws its dropdowns, disable
   });
 });
 
-// Intent: a bug this change fixes - with a key saved, several models listed and none chosen, the Default model dropdown
-// drew an empty button. A provider that listed no model keeps the same words.
-test('A provider with a saved key and no model chosen says Choose a model', options, async t => {
+test('A provider shows its basic model or a disabled No chat model available field', options, async t => {
   const server = await fixture(t);
   for (const listed of [['model-a', 'model-b'], []]) await withBrowser(async ({ navigate, evaluate, send }) => {
-    await send('Page.addScriptToEvaluateOnNewDocument', { source: `window.__seedSavedKey = true; window.__storageState = { state: 'ready' }; window.__seedModels = ${JSON.stringify(listed)};` });
+    await send('Page.addScriptToEvaluateOnNewDocument', { source: `window.__seedSavedKey = true; window.__storageState = { state: 'ready' }; window.__seedModels = ${JSON.stringify(listed)}; window.__seedDefaultModel = ${JSON.stringify(listed[0] ?? '')};` });
     await send('Page.addScriptToEvaluateOnNewDocument', { source: STUB });
     await send('Emulation.setDeviceMetricsOverride', { width: 1000, height: 900, deviceScaleFactor: 1, mobile: false });
     await navigate(`${server.url}settings/`, `!!document.querySelector('[data-agents-section]')`);
     await chooseStore(evaluate, 'cloudflare');
-    if (listed.length) assert.equal(await evaluate(`document.querySelector('[name="defaultModel"]').closest('.dropdown').querySelector('.dropdown-btn').textContent.trim()`), 'Choose a model');
-    else assert.deepEqual(await evaluate(`[!!document.querySelector('[name="defaultModel"]'), document.querySelector('[data-agents-add-key] button').textContent]`), [false,'Add key']);
+    assert.deepEqual(await evaluate(`(()=>{const b=document.querySelector('[name="defaultModel"] + button');return [b.textContent.trim(),b.disabled]})()`), listed.length ? ['model-a', false] : ['No chat model available', true]);
   });
 });
 
@@ -1900,16 +1899,21 @@ test('App AI selects only enabled offers, fills dependent choices, and never sav
       localStorage.setItem('panel.selected','sample');localStorage.setItem('panel.applicationTab','ai');localStorage.setItem('panel.applicationCollapsed','1');
       window.__storageState={state:'ready',account:'Studio'}; window.__aiSettings={enabled:true};
       const p=(id,label,keys,model,defaultModel='')=>({id,label,keys:keys.map(name=>({id:name,name})),models:[model],defaultModel});
-      window.__localOffer=[p('local','Local provider',['Local key'],'local-model','local-model')];
-      window.__cloudOffer=[p('anthropic','Anthropic',['Cloud key','Second key'],'claude-example'),p('example-ai','Example AI',['Third key'],'example-model','example-model')];
+      window.__localOffer=[{...p('local','Local provider',['Local key'],'local-model','local-model'),models:['local-model','other-model']}];
+      window.__cloudOffer=[p('anthropic','Anthropic',['Cloud key','Second key'],'claude-example','claude-example'),p('example-ai','Example AI',['Third key'],'example-model','example-model')];
       window.__storeOfferOverrides={'this-pc':[],cloudflare:window.__cloudOffer};` + STUB });
     const picker = `document.querySelector('#app-section-ai [aria-label="Key storage"]')`;
     const labels = () => evaluate(`[...document.querySelectorAll('.dropdown-list [role=option]')].map(o=>o.textContent.trim())`);
     const select = (name:string, label:string) => evaluate(`${dropdown(name)}.click();[...document.querySelectorAll('.dropdown-list [role=option]')].find(o=>o.textContent.trim()===${JSON.stringify(label)}).click()`);
     const wait = async (js:string) => { for(let i=0;i<200;i++){if(await evaluate(js))return;await sleep(20)}assert.fail(js); };
     await navigate(server.url, `!!${picker} && !!document.querySelector('[name=ai-model]')`);
-    assert.deepEqual(await evaluate(`[${picker}.textContent.trim(),${dropdown('ai-provider')}.textContent.trim(),${dropdown('ai-key')}.textContent.trim(),${dropdown('ai-model')}.textContent.trim(),${dropdown('ai-model')}.disabled]`), ['Cloudflare (Studio)','Anthropic','Cloud key','Choose a model',false]);
+    assert.deepEqual(await evaluate(`[${picker}.textContent.trim(),${dropdown('ai-provider')}.textContent.trim(),${dropdown('ai-key')}.textContent.trim(),${dropdown('ai-model')}.textContent.trim(),${dropdown('ai-model')}.disabled]`), ['Cloudflare (Studio)','Anthropic','Cloud key','claude-example',false]);
     assert.equal(await evaluate(`window.__calls.filter(c=>c.action==='ai/put').length`),0);
+    if (process.env.XRB_MODEL_PROOF && process.env.XRB_TEST_ROOT) {
+      await evaluate(`document.querySelector('.app-settings-card').scrollIntoView({block:'center'})`);
+      const image = await send('Page.captureScreenshot', { format: 'png' });
+      await fs.writeFile(path.join(process.env.XRB_TEST_ROOT, `${process.env.XRB_MODEL_PROOF}-app.png`), Buffer.from(image.data, 'base64'));
+    }
     if (process.env.XRB_AI_CARD_PROOF && process.env.XRB_TEST_ROOT) {
       await evaluate(`document.querySelector('.app-settings-card').scrollIntoView({block:'center'})`);
       const png = await send('Page.captureScreenshot',{format:'png'});
@@ -1925,16 +1929,18 @@ test('App AI selects only enabled offers, fills dependent choices, and never sav
     await wait(`${aiSwitch}?.checked===false`);
     await evaluate(`${aiSwitch}.click()`);
     await wait(`window.__calls.filter(c=>c.action==='ai/put').length===2`);
-    const savedRoute = () => evaluate(`(()=>{const b=window.__calls.findLast(c=>c.action==='ai/put').body, {storage,provider,key,model,modelCleared}=b.settings;return [storage,provider,key,model,modelCleared??false,b.selectRoute??false]})()`);
-    assert.deepEqual(await savedRoute(),['cloudflare','anthropic','Cloud key','',false,true]);
+    const savedRoute = () => evaluate(`(()=>{const b=window.__calls.findLast(c=>c.action==='ai/put').body, {storage,provider,key,model}=b.settings;return [storage,provider,key,model,b.selectRoute??false]})()`);
+    assert.deepEqual(await savedRoute(),['cloudflare','anthropic','Cloud key','',true]);
     await evaluate(`window.__storeOfferOverrides['this-pc']=window.__localOffer; window.dispatchEvent(new Event('focus'))`);
     await wait(`JSON.parse(${picker}.closest('.dropdown').dataset.labels).cloudflare==='Cloudflare (Studio)' && ${picker}.closest('.dropdown').dataset.options.includes('this-pc')`);
     await select('ai-storage','This PC');
     await wait(`${dropdown('ai-model')}?.textContent.trim()==='local-model'`);
-    assert.deepEqual(await savedRoute(),['this-pc','local','Local key','local-model',false,true]);
-    await select('ai-model','Choose a model');
-    await wait(`window.__calls.findLast(c=>c.action==='ai/put').body.settings.modelCleared`);
-    assert.deepEqual(await savedRoute(),['this-pc','local','Local key','',true,false]);
+    assert.deepEqual(await savedRoute(),['this-pc','local','Local key','',true]);
+    await select('ai-model','other-model');
+    await wait(`window.__calls.findLast(c=>c.action==='ai/put').body.settings.model==='other-model'`);
+    assert.deepEqual(await savedRoute(),['this-pc','local','Local key','other-model',false]);
+    await evaluate(`window.__localOffer[0].models=['local-model']; window.dispatchEvent(new Event('focus'))`);
+    await wait(`${dropdown('ai-model')}?.textContent.trim()==='local-model'`);
     await evaluate(`window.__storeOfferOverrides['this-pc']=null; window.dispatchEvent(new Event('focus'))`);
     await wait(`${dropdown('ai-provider')}?.disabled===true`);
     assert.match(await evaluate(`${picker}.textContent`),/This PC/,'unreadable store retains the saved choice');

@@ -1,5 +1,6 @@
 // An app's AI switch and limits, kept beside its working copy on this PC: never part of a preset, a manifest or a package.
 import { HttpError } from './http.ts';
+import { modelsForKey } from '../ui/shared/app-ai-choices.ts';
 import { portableRunCompanion, type PortableRunAppScope, type PortableRunCompanionFile } from './portable-run-store.ts';
 import { APP_AI_DEFAULTS, APP_AI_LIMITS, APP_AI_STORAGES, type AgentsServiceV1, type AppAiSettings, type AppAiStorage } from './agents-contract.ts';
 
@@ -17,8 +18,8 @@ function checked(raw: Record<string, unknown>): AppAiSettings {
   if (!whole(raw.callsPerMinute, APP_AI_LIMITS.callsPerMinute)) throw new Error(`Calls per minute must be a whole number from ${APP_AI_LIMITS.callsPerMinute.min} to ${APP_AI_LIMITS.callsPerMinute.max}`);
   const storage = raw.storage as AppAiStorage | undefined;
   if (storage !== undefined && !APP_AI_STORAGES.includes(storage)) throw new Error('Choose This PC or Cloudflare for key storage');
-  if (raw.modelCleared !== undefined && typeof raw.modelCleared !== 'boolean') throw new Error('Model choice must be a boolean');
-  return { enabled: raw.enabled, ...(storage ? { storage } : {}), provider: raw.provider as string, key: key as string, model: raw.model as string, ...(!raw.model && raw.modelCleared === true ? { modelCleared: true } : {}), maxTokens: raw.maxTokens as number, callsPerMinute: raw.callsPerMinute as number };
+  // Accept the obsolete clear flag on disk/the wire, but do not use or save it.
+  return { enabled: raw.enabled, ...(storage ? { storage } : {}), provider: raw.provider as string, key: key as string, model: raw.model as string, maxTokens: raw.maxTokens as number, callsPerMinute: raw.callsPerMinute as number };
 }
 
 export const APP_AI_COMPANION = {
@@ -57,8 +58,8 @@ export async function saveAppAiSettings(workspace: string, app: PortableRunAppSc
     const offer = await service.availability(value.storage);
     const provider = offer.providers.find(item => item.id === value.provider);
     if (!provider?.keys.some(key => key.id === value.key)) throw new HttpError(409, 'Choose an available provider key.');
-    if (value.model && !provider.models.includes(value.model)) throw new HttpError(409, 'Choose an available model.');
-  } else if (value.storage && value.storage !== current.storage) value = { ...value, provider: '', key: '', model: '', modelCleared: undefined };
+    if (value.model && !modelsForKey(provider, value.key).models.includes(value.model)) throw new HttpError(409, 'Choose an available model.');
+  } else if (value.storage && value.storage !== current.storage) value = { ...value, provider: '', key: '', model: '' };
   else if (!value.storage && current.storage) value = { ...value, storage: current.storage };
   const saved = await portableRunCompanion(workspace, app, APP_AI_COMPANION).replace(expectedRevision, value);
   return { settings: saved.value, revision: saved.revision, storageChosen: storageChosen(saved.value) };
