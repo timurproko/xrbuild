@@ -31,7 +31,8 @@ export function AppCard({ model, host }: { model: SettingsModel; host: HTMLEleme
   const aiSwitch = ai.hasProviders ? <Switch bare name="ai-enabled" aria-label="AI" hint={aiDisabled ? undefined : ai.enabled ? 'Disable AI' : 'Enable AI'} keepHintOnClick checked={ai.enabled} disabled={aiDisabled}
     onChange={event => ai.setEnabled(event.currentTarget.checked)} /> : null;
   const configure = model.ai && model.ai.agentsEnabled !== false ? model.actions.openAgentsPlugin : undefined;
-  const aiActions = configure ? <>{aiSwitch}<IconButton icon="settings" label="AI settings" tooltip="AI settings" data-ai-settings=""
+  // Configure is the only link in the unconfigured state. Cached paint alone cannot show the header link on load.
+  const aiActions = configure && ai.liveAnswer && ai.hasProviders && !ai.services.servicesAbsent ? <>{aiSwitch}<IconButton icon="settings" label="AI settings" tooltip="AI settings" data-ai-settings=""
     onClick={() => configure(ai.settings.storage ?? 'this-pc')} /></> : aiSwitch;
   const sections: AppSection[] = [];
   for (const [index, section] of own.entries()) sections.push({ key: section.key, title: index === 0 ? APP_TITLE : section.title, draw: (frame, first) => (

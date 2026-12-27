@@ -1820,19 +1820,31 @@ test('AI keeps a known unconfigured state during reload, offers restart after fa
   });
 });
 
-test('Configure and the AI settings gear open Plugins > AI and Back returns to the app', options, async t => {
+test('Configure hides the gear without moving the collapse arrow; both links open Plugins > AI', options, async t => {
   const server = await fixture(t);
   const plugins: Array<{ id: string; key: string }> = (await (await fetch(new URL('/api/plugins/manage', server.url))).json()).plugins;
   const agents = plugins.find(plugin => plugin.key === 'bundled:agents')!.id, other = plugins.find(plugin => plugin.key !== 'bundled:agents')!.id;
   await withBrowser(async ({ navigate, evaluate, send }) => {
     const wait = async (expression: string) => { for (let i = 0; i < 150; i++) { if (await evaluate(expression)) return; await sleep(30); } assert.fail(expression); };
-    await send('Page.addScriptToEvaluateOnNewDocument', { source: `window.__aiNoKey = true; window.__aiSettings={storage:'cloudflare'}; window.__storageState={state:'ready', account:'Fixture studio'}; window.__seedSavedKey=true;` + STUB });
+    await send('Page.addScriptToEvaluateOnNewDocument', { source: `
+      window.__aiNoKey = true; window.__aiSettings={storage:'cloudflare'}; window.__storageState={state:'ready', account:'Fixture studio'}; window.__seedSavedKey=true;
+      window.__holdAiReads = new Promise(resolve => { window.__releaseAiRead = () => { window.__holdAiReads = null; resolve(); }; });
+      window.__gearPainted = false;
+      new MutationObserver(() => { window.__gearPainted ||= !!document.querySelector('[data-ai-settings]'); }).observe(document, { subtree: true, childList: true });` + STUB });
     // The link chooses AI even when another plugin was last open.
-    await send('Page.addScriptToEvaluateOnNewDocument', { source: `localStorage.setItem('panel.selected','sample');localStorage.setItem('panel.applicationTab','ai');localStorage.setItem('panel.managedPlugin',${JSON.stringify(other)});` });
+    await send('Page.addScriptToEvaluateOnNewDocument', { source: `localStorage.setItem('panel.selected','sample');localStorage.setItem('panel.applicationTab','ai');localStorage.setItem('panel.applicationCollapsed','1');localStorage.setItem('panel.managedPlugin',${JSON.stringify(other)});` });
     await send('Emulation.setDeviceMetricsOverride', { width: 1000, height: 900, deviceScaleFactor: 1, mobile: false });
-    await navigate(server.url, `!!document.querySelector('#app-section-ai [data-ai-configure]')`);
+    const gear = `document.querySelector('[data-ai-settings]')`;
+    const notice = `document.querySelector('#app-section-ai [data-ai-configure]')`;
+    const arrow = `(() => { const card=document.querySelector('.app-settings-card'), c=card.getBoundingClientRect(), r=card.querySelector('.card-collapse').getBoundingClientRect();return [c.right-r.right,r.top-c.top,r.width,r.height];})()`;
+    await navigate(server.url, `!!document.querySelector('#app-section-ai:not([hidden])')`);
+    assert.equal(await evaluate(`!!${gear} || window.__gearPainted`), false, 'no flash before the first answer');
+    const arrowAtLoad = await evaluate(arrow);
+    await evaluate(`window.__releaseAiRead()`);
+    await wait(`!!${notice}`);
     assert.deepEqual(await evaluate(aiFields), []);
-    assert.equal(await evaluate(`!!${aiSwitch}`), false);
+    assert.deepEqual(await evaluate(`[!!${aiSwitch}, !!${gear}, window.__gearPainted]`), [false, false, false]);
+    assert.deepEqual(await evaluate(arrow), arrowAtLoad);
     assert.equal(await evaluate(`!!document.querySelector('#app-section-ai .settings-ai-unconfigured.tone-warn[role="status"]')`), true, 'the notice uses the shared warning stripe');
     assert.deepEqual(await evaluate(`(() => { const message = document.querySelector('#app-section-ai .item-message'), help = document.createElement('span');
       help.className = 'ds-help'; message.after(help);
@@ -1842,19 +1854,32 @@ test('Configure and the AI settings gear open Plugins > AI and Back returns to t
       const n = notice.getBoundingClientRect(), c = card.getBoundingClientRect(), h = (notice.previousElementSibling ?? card.querySelector('.settings-owner-heading')).getBoundingClientRect();
       return [n.top - h.bottom, c.bottom - n.bottom - parseFloat(getComputedStyle(card).borderBottomWidth)]; })()`);
     t.diagnostic(`AI warning inset (CSS px above/below): ${JSON.stringify(spacing)}`);
-    assert.deepEqual(spacing, [16, 16], 'notice inset after the heading matches the card inset below');
+    assert.deepEqual(spacing, [20, 16], 'the folded card keeps its existing body and bottom insets');
+    if (process.env.XRB_AI_GEAR_PROOF && process.env.XRB_TEST_ROOT) {
+      await evaluate(`document.querySelector('.app-settings-card').scrollIntoView({block:'center'})`);
+      const image = await send('Page.captureScreenshot', { format: 'png' });
+      await fs.writeFile(path.join(process.env.XRB_TEST_ROOT, `${process.env.XRB_AI_GEAR_PROOF}.png`), Buffer.from(image.data, 'base64'));
+    }
     for (const selector of ['[data-ai-configure]', '[data-ai-settings]']) {
+      if (selector === '[data-ai-settings]') {
+        await evaluate(`window.__aiNoKey=false; window.dispatchEvent(new Event('focus'))`);
+        await wait(`!!${aiSwitch} && !!${gear} && !${notice}`);
+        assert.deepEqual(await evaluate(arrow), arrowAtLoad, 'the arrow stays in place when the gear and switch return');
+      }
       await evaluate(`document.querySelector(${JSON.stringify(selector)}).click()`);
       await wait(`location.pathname==='/plugins/' && !document.querySelector('#plugins-manager').hidden && !!document.querySelector('#plugin-detail [data-agents-provider]')`);
       assert.deepEqual(await evaluate(`[localStorage.getItem('panel.managedPlugin'), document.querySelector('#plugin-detail .plugin-identity h3').textContent, document.querySelector('#plugin-detail [name=agents-storage]').value, document.querySelector('#plugin-detail [data-tab=settings]').getAttribute('aria-selected')]`), [agents, 'AI', 'cloudflare', 'true']);
       assert.deepEqual(await evaluate(`window.__calls.filter(c=>c.action==='ai/put')`), []);
-      if (process.env.XRB_TEST_ROOT && selector === '[data-ai-settings]') {
-        const png=await send('Page.captureScreenshot',{format:'png'});
-        await fs.writeFile(path.join(process.env.XRB_TEST_ROOT,'111-after-plugin-navigation.png'),Buffer.from(png.data,'base64'));
-      }
       await evaluate('history.back()');
-      await wait(`location.pathname==='/' && !document.querySelector('#dashboard').hidden && !!document.querySelector('[data-ai-settings]')`);
+      await wait(`location.pathname==='/' && !document.querySelector('#dashboard').hidden && !!document.querySelector(${JSON.stringify(selector)})`);
     }
+    // Reload with cached ready UI but hold the authoritative response: the switch may paint, the gear must not.
+    await navigate(server.url, `!!document.querySelector('#app-section-ai:not([hidden])')`);
+    await wait(`!!${aiSwitch}`);
+    assert.equal(await evaluate(`!!${gear} || window.__gearPainted`), false);
+    await evaluate(`window.__releaseAiRead()`);
+    await wait(`!!${notice}`);
+    assert.deepEqual(await evaluate(`[!!${aiSwitch}, !!${gear}, window.__gearPainted]`), [false, false, false]);
   });
 });
 
