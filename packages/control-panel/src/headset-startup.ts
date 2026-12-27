@@ -74,6 +74,8 @@ export class ManualHeadsetStartup {
       return 204;
     }
     if (this.stopped) return 404;
+    const automatic = this.address.searchParams.get('app-headset-entry') === 'runtime';
+    if (automatic && ['script-error', 'page-error', 'page-rejection'].includes(String(input.stage))) return 204;
     if (input.stage === 'boot') {
       if (this.phase === 'opening' && !this.deadline) this.arm('The headset app did not load with a compatible runtime. For a built preview, rebuild it with the current app runtime.');
       return 204;
@@ -104,6 +106,7 @@ export class ManualHeadsetStartup {
       return 204;
     }
     if (now >= owner.until) return 404;
+    if (input.stage === 'xr-requested') return automatic && this.phase === 'enter' ? 204 : 404;
     switch (input.stage) {
       case 'session':
         if (this.phase === 'session') return 204;
@@ -155,7 +158,22 @@ export class ManualHeadsetStartup {
 export function headsetPreviewHead(dev = false): string {
   return `<script>(()=>{
     const q=new URLSearchParams(location.search), token=q.get('app-immersive-run');
-    if(top!==window||q.get('app-headset-entry')!=='manual'||!token)return;
+    if(top!==window||!token)return;
+    if(q.get('app-headset-entry')==='runtime'&&location.origin==='http://localhost:8444') {
+      const sent=new Set();
+      const report=stage=>{
+        if(sent.has(stage))return;
+        sent.add(stage);
+        fetch('/api/headset/frame',{method:'POST',credentials:'same-origin',keepalive:true,referrerPolicy:'origin',body:JSON.stringify({token,stage})}).catch(()=>{});
+      };
+      addEventListener('error',e=>{
+        if(e.target instanceof HTMLScriptElement)report('script-error');
+        else if(e instanceof ErrorEvent)report('page-error');
+      },true);
+      addEventListener('unhandledrejection',()=>report('page-rejection'));
+      report('boot');return;
+    }
+    if(q.get('app-headset-entry')!=='manual')return;
     try {
       const p=new URL(q.get('app-preview-panel'));
       if(p.protocol!=='http:'||p.hostname!=='127.0.0.1'||!p.port||p.username||p.password)return;

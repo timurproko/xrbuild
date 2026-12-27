@@ -723,6 +723,7 @@ export class Runtime {
   }
 
   private async startXrSession(xr: XrSystemLike, mode: XrMode, current: () => boolean): Promise<void> {
+    if (this.immersiveRun?.automatic) this.immersiveRun.report('xr-requested');
     let session: XrSessionLike;
     try { session = await xr.requestSession(mode, { optionalFeatures: this.xrInputs.hands ? ['hand-tracking'] : [] }); }
     catch (error) { this.immersiveRun?.report('rejected'); this.showHandProblem(`Hand provider failed: ${(error as Error).message}`); throw error; }

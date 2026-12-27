@@ -2,6 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { createServer, request, type IncomingMessage } from 'node:http';
 import type { Duplex } from 'node:stream';
 import type { HeadsetReport } from './headset-startup.ts';
+import type { HeadsetGatewayActivity } from './headset-runtime-progress.ts';
 
 // The device-side port is fixed; a panel owns a fresh ephemeral loopback listener on the PC.
 export const HEADSET_RUNTIME_PORT = 8444;
@@ -27,6 +28,9 @@ interface GatewayOptions {
   matchLaunch(address: URL): boolean;
   frame(input: HeadsetReport | null): number;
   reload(): void;
+  progress?: HeadsetGatewayActivity;
+  /** Local browser fixture only: use the real device origin without a USB reverse. Production uses an ephemeral host port. */
+  listenPort?: number;
 }
 
 /** A narrow reverse-only gateway. It never proxies control-panel APIs, receives a user cookie or chooses arbitrary targets. */
@@ -56,9 +60,14 @@ export async function openHeadsetRuntimeGateway(options: GatewayOptions): Promis
     const url = urlOf(req);
     if (!same(req) || !url) return finish(404);
     if (req.method === 'GET' && url.pathname === '/.well-known/assetlinks.json' && !url.search) {
+      options.progress?.('dal');
       return res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' }).end(dal);
     }
-    if (req.method === 'POST' && req.headers.origin === HEADSET_RUNTIME_ORIGIN && admitted(req) && !url.search) {
+    if (req.method === 'POST' && req.headers.origin === HEADSET_RUNTIME_ORIGIN && !url.search) {
+      if (!admitted(req)) {
+        if (url.pathname === FRAME_ROUTE) options.progress?.('frame-auth');
+        return finish(404);
+      }
       if (url.pathname === FRAME_ROUTE) {
         let bytes = 0;
         let data = '';
@@ -71,23 +80,37 @@ export async function openHeadsetRuntimeGateway(options: GatewayOptions): Promis
     }
     if (req.method !== 'GET' && req.method !== 'HEAD') return finish(404);
     const launch = req.method === 'GET' && options.matchLaunch(url);
+    const script = dev && req.headers['sec-fetch-dest'] === 'script';
     if (!allowed(url) || (!launch && !admitted(req)) || (!launch && ['cross-site', 'same-site'].includes(req.headers['sec-fetch-site'] as string))
-      || (url.searchParams.has('app-immersive-run') && !launch)) return finish(404);
-    if (launch) res.setHeader('set-cookie', `${cookie}=${auth}; Path=/; HttpOnly; SameSite=Strict`);
+      || (url.searchParams.has('app-immersive-run') && !launch)) {
+      if (script) options.progress?.('module-error');
+      return finish(404);
+    }
+    if (launch) {
+      options.progress?.('document');
+      res.setHeader('set-cookie', `${cookie}=${auth}; Path=/; HttpOnly; SameSite=Strict`);
+    }
+    const failed = () => { if (launch || script) options.progress?.(launch ? 'document-error' : 'module-error'); };
     const headers = Object.fromEntries(Object.entries(req.headers).filter(([key]) => assetHeaders.has(key)));
     const proxy = request(new URL(url.pathname + url.search, upstream), { method: req.method, headers, timeout: 12_000 }, reply => {
       if (reply.headers.location) {
         let target: URL;
         try { target = new URL(reply.headers.location, new URL(url.pathname + url.search, upstream)); } catch { reply.destroy(); return finish(502); }
-        if (target.origin !== upstream.origin || !allowed(target) || launch && target.pathname !== url.pathname) { reply.destroy(); return finish(502); }
+        if (target.origin !== upstream.origin || !allowed(target) || launch && target.pathname !== url.pathname) { failed(); reply.destroy(); return finish(502); }
         reply.headers.location = target.pathname + target.search;
       }
       for (const [key, val] of Object.entries(reply.headers)) if (val !== undefined && capHeaders.has(key)) res.setHeader(key, val);
-      res.writeHead(reply.statusCode ?? 502);
-      reply.on('error', () => res.destroy()); reply.pipe(res);
+      const code = reply.statusCode ?? 502;
+      if (code >= 400) failed();
+      if (code === 200 || code === 304) {
+        const module = dev && (script || /(?:java|ecma)script/i.test(String(reply.headers['content-type'] ?? '')));
+        if (launch || module) res.once('finish', () => options.progress?.(launch ? 'html' : 'module', url.pathname));
+      }
+      res.writeHead(code);
+      reply.on('error', () => { failed(); res.destroy(); }); reply.pipe(res);
     });
     proxy.on('timeout', () => proxy.destroy());
-    proxy.on('error', () => { if (!res.headersSent) finish(502); else res.destroy(); });
+    proxy.on('error', () => { failed(); if (!res.headersSent) finish(502); else res.destroy(); });
     res.on('close', () => proxy.destroy()); proxy.end();
   });
   server.on('connection', socket => { sockets.add(socket); socket.once('close', () => sockets.delete(socket)); });
@@ -115,7 +138,7 @@ export async function openHeadsetRuntimeGateway(options: GatewayOptions): Promis
   });
   server.requestTimeout = 12_000; server.headersTimeout = 4_000;
   await new Promise<void>((resolve, reject) => {
-    server.once('error', reject); server.listen(0, '127.0.0.1', () => { server.off('error', reject); resolve(); });
+    server.once('error', reject); server.listen(options.listenPort ?? 0, '127.0.0.1', () => { server.off('error', reject); resolve(); });
   });
   const listener = server.address();
   if (!listener || typeof listener === 'string') throw new Error('XR Build Dev gateway failed to listen');

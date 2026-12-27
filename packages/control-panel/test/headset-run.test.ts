@@ -127,7 +127,9 @@ test('rejected immersive entry resets only XR Build Dev and falls back without r
   const f = await headsetFixture(t), { adb } = f;
   await withRuntime(f);
   const opened = nextLaunch(adb), starting = startHeadset(f), page = await opened;
-  const { report } = await admitRuntime(adb, page);
+  const { report, cookie } = await admitRuntime(adb, page);
+  assert.equal((await report('xr-requested')).status, 204);
+  assert.equal((await runtimeRequest(adb, '/api/headset/frame', { cookie, body: { token: page.searchParams.get('app-immersive-run'), stage: 'script-error' } })).status, 204);
   const next = nextLaunch(adb);
   assert.equal((await report('rejected')).status, 204);
   const manual = await next;
@@ -135,6 +137,9 @@ test('rejected immersive entry resets only XR Build Dev and falls back without r
   assert.notEqual(manual.searchParams.get('app-immersive-run'), page.searchParams.get('app-immersive-run'));
   assert.equal((await starting).status, 200);
   assert.match((await state(f)).warning, /Switching to Meta Browser/);
+  const lines = (await f.f.request('GET', '/api/run')).json.log.join('\n');
+  assert.match(lines, /XR Build Dev fallback: The headset browser refused.*last stage: WebXR requested after \d+\.\d+s.*could not load a script/);
+  assert.ok(!lines.includes(page.searchParams.get('app-immersive-run')!));
   assert.equal(adb.reversed.has(HEADSET_RUNTIME_PORT), false);
   assert.ok(adb.calls.filter(c => c.includes('force-stop')).every(c => c.at(-1) === HEADSET_RUNTIME_ID));
   await stop(f);

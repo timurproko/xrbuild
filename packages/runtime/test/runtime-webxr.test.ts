@@ -250,6 +250,7 @@ test('managed entry reports only after a tracked immersive frame draws', async (
   globalThis.document = doc as unknown as Document;
   globalThis.fetch = async (target, options) => {
     assert.equal(String(target), 'http://127.0.0.1:5181/api/headset/frame');
+    assert.equal(options?.credentials, 'omit');
     const body = JSON.parse(String(options?.body));
     assert.equal(body.token, token);
     assert.match(body.document, /^[a-f0-9-]{36}$/);
@@ -307,6 +308,7 @@ test('XR Build Dev owns a localhost lease before requesting one automatic immers
   const stages: string[] = [], grant = Promise.withResolvers<void>();
   globalThis.fetch = async (target, options) => {
     assert.equal(String(target), 'http://localhost:8444/api/headset/frame');
+    assert.equal(options?.credentials, 'same-origin');
     const { stage } = JSON.parse(String(options?.body));
     if (stage === 'loaded') await grant.promise;
     if (stage !== 'lease') stages.push(stage);
@@ -322,7 +324,7 @@ test('XR Build Dev owns a localhost lease before requesting one automatic immers
     assert.equal(runtime.presenting, true);
     runtime.render(new THREE.Scene(), new THREE.PerspectiveCamera());
     await tick();
-    assert.deepEqual(stages, ['loaded', 'session', 'frame']);
+    assert.deepEqual(stages, ['loaded', 'xr-requested', 'session', 'frame']);
     currentXr!.dispatchEvent(new Event('sessiongranted'));
     await tick();
     assert.equal(requests.length, 1);

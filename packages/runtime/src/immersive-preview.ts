@@ -1,6 +1,6 @@
 import { showHeadsetEnded } from './headset-ended.ts';
 
-type Report = 'unsupported' | 'rejected' | 'renderer' | 'session' | 'frame' | 'exited';
+type Report = 'unsupported' | 'rejected' | 'renderer' | 'xr-requested' | 'session' | 'frame' | 'exited';
 
 const loopback = (url: URL) => url.protocol === 'http:' && ['localhost', '127.0.0.1'].includes(url.hostname) && !!url.port && !url.username && !url.password;
 
@@ -89,7 +89,9 @@ class ManualImmersivePreview {
   exited(): void { this.drew = false; this.report('exited'); }
 
   private send(stage: string): Promise<Response> {
-    return fetch(this.endpoint!, { method: 'POST', credentials: 'omit', keepalive: true, referrerPolicy: 'origin', signal: AbortSignal.timeout(2_000),
+    // The same-origin XR Build Dev gateway issued an HttpOnly admission cookie with the document.
+    // The manual Meta Browser path still authenticates to the panel without cookies.
+    return fetch(this.endpoint!, { method: 'POST', credentials: this.automatic ? 'same-origin' : 'omit', keepalive: true, referrerPolicy: 'origin', signal: AbortSignal.timeout(2_000),
       body: JSON.stringify({ token: this.token, document: this.id, stage, ...(stage === 'loaded' && this.previous ? { previous: this.previous } : {}) }) });
   }
 
