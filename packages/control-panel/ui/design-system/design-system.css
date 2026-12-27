@@ -871,7 +871,7 @@ button.ds-search-close { margin-left: auto; }
 /* One column as wide as the container, never its widest child: long rows and dropdowns shrink or wrap instead of overflowing. */
 .ds-stack, .ds-sidebar-section { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--ds-space-stack); }
 .ds-stack > label, .ds-stack > .toggle, .ds-stack > p, .ds-sidebar-section > h2, .ds-sidebar-section > label, .ds-sidebar-section > .toggle, .ds-sidebar-section > p { margin: 0; }
-.ds-section-divider { margin-top: 0; padding-top: var(--ds-space-stack); border-top: 1px solid var(--ds-border-default); }
+.ds-section-divider { margin-block-start: var(--ds-divider-before, 0px); padding-block-start: calc(var(--ds-space-stack) + var(--ds-divider-leading, 0px)); border-top: 1px solid var(--ds-border-default); }
 .ds-field-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: var(--ds-space-stack); }
 .ds-field-grid.three { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--ds-space-8); }
 .ds-field-grid > label { min-width: 0; margin: 0; }

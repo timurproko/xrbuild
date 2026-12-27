@@ -97,6 +97,25 @@ test('App and plugin settings cards share the header inset', options, async t =>
     }`;
     type Measurement = { first: string; body: number; ink: number } | null;
     const results: Record<string, Measurement> = {};
+    const dividers: Record<string, Array<{label:string; before:number; after:number}>> = {};
+    const measureDividers = async (label: string, root: string) => {
+      dividers[label] = await evaluate(`(() => {
+        const box=e=>e.getBoundingClientRect();
+        const visible=e=>e?.getClientRects().length;
+        return [...document.querySelectorAll(${JSON.stringify(root + ' .ds-section-divider')})]
+          .filter(line=>visible(line) && parseFloat(getComputedStyle(line).borderTopWidth)>0)
+          .flatMap(line=>{
+            const heading = line.matches('h2,h3') ? line : line.querySelector(':scope > h2, :scope > h3, :scope > .settings-destination-head h2');
+            const prior = line.previousElementSibling;
+            if (!heading || !visible(prior)) return [];
+            const marker = box(line);
+            const ink = window.ink(heading.firstChild, heading);
+            const boxes = [...prior.querySelectorAll('.ds-help, .dropdown-btn, .ds-switch, .number-stepper, input:not([type=hidden]), summary, .ds-notice-row, h2, h3')]
+              .filter(visible).map(e=>box(e).bottom);
+            return [{label:heading.textContent, before: marker.top - (boxes.length ? Math.max(...boxes) : box(prior).bottom), after: ink.top - marker.top - parseFloat(getComputedStyle(line).borderTopWidth)}];
+          });
+      })()`);
+    };
     const titleGaps: Record<string, { ink: number; below: number | null; actions: number[] }> = {};
     const measureTitles = async (label: string) => Object.assign(titleGaps, await evaluate(`(() => {
       const top = (e, full=false) => window.ink([...e.childNodes].find(n=>n.nodeType===3 && n.textContent.trim()), e, full);
@@ -132,6 +151,7 @@ test('App and plugin settings cards share the header inset', options, async t =>
     for (const tab of runtimeTabs) {
       await evaluate(`document.querySelector('.settings-section-tabs [data-tab=${tab}]').click()`);
       await measure(`App Runtime ${tab}`, '.component-settings-card');
+      if (tab === 'render') await measureDividers('App Render', '.component-settings-card');
     }
     await evaluate(`if (!document.querySelector('.app-settings-card').hasAttribute('data-collapsed')) document.querySelector('.app-settings-card .card-collapse').click()`);
     for (const tab of await evaluate(`[...document.querySelectorAll('.app-section-tabs [data-tab]')].map(e=>e.dataset.tab)`) as string[]) {
@@ -143,12 +163,14 @@ test('App and plugin settings cards share the header inset', options, async t =>
     await chooseStore(evaluate, 'cloudflare');
     await measure('AI Settings', card);
     await measureTitles('AI');
+    await measureDividers('AI Settings', card);
     await capture('ai');
-    await evaluate(`(() => {const warning=document.createElement('div');warning.className='item ds-notice tone-warn';warning.textContent='Review this prerequisite.';document.querySelector('${card} > .settings-owner-heading').after(warning)})()`);
+    await evaluate(`(() => {const warning=document.createElement('div');warning.className='item ds-notice-row tone-warn';warning.textContent='Review this prerequisite.';document.querySelector('${card} > .settings-owner-heading').after(warning)})()`);
     await measure('Plugin warning first', card);
-    await evaluate(`document.querySelector('${card} > .ds-notice').remove()`);
+    await evaluate(`document.querySelector('${card} > .ds-notice-row').remove()`);
     await evaluate(`document.querySelector('.settings-owner-heading [data-tab=keys]').click()`);
     await measure('AI Keys', card);
+    await measureDividers('AI Keys', card);
     await chooseStore(evaluate, 'this-pc');
     await measure('AI no tabs', card);
     await chooseStore(evaluate, 'cloudflare');
@@ -163,10 +185,11 @@ test('App and plugin settings cards share the header inset', options, async t =>
       await evaluate(`document.querySelector('#plugin-nav [data-plugin=${JSON.stringify(id)}]').click()`);
       if (id === 'bundled:publisher-webxr') await evaluate(`new Promise(resolve=>{let attempts=0; const wait=setInterval(()=>{if(document.querySelector('[data-destination=localhost]') || ++attempts>200){clearInterval(wait);resolve(true)}},20)})`);
       await measure(id, card);
+      await measureDividers(id, card);
       if (id === 'bundled:publisher-webxr') { await measureTitles('WebXR'); await capture('webxr'); }
     }
-    t.diagnostic(JSON.stringify({ results, titleGaps }));
-    if (proof) await fs.writeFile(path.join(process.env.XRB_TEST_ROOT!, `${proof}-card-gaps.json`), JSON.stringify({ results, titleGaps }, null, 2));
+    t.diagnostic(JSON.stringify({ results, titleGaps, dividers }));
+    if (proof) await fs.writeFile(path.join(process.env.XRB_TEST_ROOT!, `${proof}-card-gaps.json`), JSON.stringify({ results, titleGaps, dividers }, null, 2));
     const reference = results['App Runtime general'];
     assert.equal(reference?.first, 'Output');
     assert.equal(reference.body, 16, 'the app is unchanged');
@@ -174,6 +197,13 @@ test('App and plugin settings cards share the header inset', options, async t =>
     for (const [label, result] of Object.entries(results)) {
       if (!result || label.startsWith('App') || result.first === 'Settings show when') continue; // An empty state has its own centered treatment (99).
       assert.ok(Math.abs(result.ink - reference.ink) <= .5, `${label} (${result.first}): ${result.ink}, app ${reference.ink}`);
+    }
+    assert.deepEqual(dividers['App Render'], [{label:'Upscaler',before:16,after:15},{label:'FPS',before:16,after:15}]);
+    assert.deepEqual(dividers['AI Keys'], [], 'Keys has one section and does not add a divider');
+    assert.equal(dividers['AI Settings'].length, 3);
+    assert.equal(dividers['bundled:publisher-webxr'].length, 1);
+    for (const [view, lines] of Object.entries(dividers)) for (const line of lines) {
+      assert.ok(Math.abs(line.before - 16) <= .5 && Math.abs(line.after - 15) <= .5, `${view}: ${JSON.stringify(line)}`);
     }
     const defaultModelGap = titleGaps['AI Example AI'].ink;
     for (const label of ['AI Key storage', 'AI Providers', 'AI Packaged apps', 'WebXR Localhost', 'WebXR Production']) {

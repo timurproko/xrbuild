@@ -304,7 +304,8 @@ export const AUDITED_SETUP_RESOURCES = Object.freeze({
   // Shared select/action row adopts the existing settings-picker layout; setup does not draw this row.
   // Shared plain empty state and one inactive settings-card rule; setup draws neither variant.
   // Shared dialog corner follows the first title line. The packaged progress corner is unchanged.
-  'design-system.css': ['0eec6956687399e215a1519003f6eda105d4357a83de7c89fdae1f3681b1897b', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
+  // Shared section divider supports the Settings optical inset; setup uses the unchanged default.
+  'design-system.css': ['d765eeda6f572145475724903f22691ca5c04ad95c0fda105e0096a366fa75f0', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
   // Settings tab alignment, drag cursors and the first Application heading change only panel rules. Setup has neither card;
   // the two added markers are the existing .xrb-tab-dragging class (89 -> 91), with no visible text, imports or URLs added.
   // The App slider row uses three columns only when a unit readout follows the slider, which drops its number-width minimum.
@@ -363,7 +364,8 @@ export const AUDITED_SETUP_RESOURCES = Object.freeze({
   // Reserved spinner space in a plugin settings heading; prerequisites do not use that heading.
   // Shared settings card divider inset, including cap-trimmed headings and bare controls. No setup view matches it.
   // Shared section title/help spacing only; the setup view does not draw destination headings.
-  'style.css': ['2318b7a9d62d94698a21d71285e1a312576a4246d6b0e969edde5ae94e3bc31d', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
+  // Settings divider tokens and the actual shared Notice row selector; setup has no settings card.
+  'style.css': ['73f8fcc51397ea6317787770139f853426bdc5541e10fb9fe4cb0a39c9a715e1', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
   // A layer card keeps its grip on the header row: only Layers tab rules change (grip position, title style and width,
   // header wrapping order), with one empty-content row break. The same 53 markers in the same order, shifted; no visible
   // text, imports or URLs. The setup view draws no layer cards.

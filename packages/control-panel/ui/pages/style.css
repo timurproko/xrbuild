@@ -10,9 +10,11 @@ body.plugins-page .run-dock, body.plugins-page .stats-dock, body.settings-page .
 /* Balance the half-pixel of optical leading across the initial label's letterforms. */
 .settings-plugin-card { --settings-ink-alignment: calc(var(--ds-space-1) / 2); }
 /* Cap-trimmed titles and bare boxes have no field-label leading of their own. */
-.card > .settings-owner-heading:has(+ :is(.ds-notice, .dropdown, .ds-switch, input, button),
+.card > .settings-owner-heading:has(+ :is(.dropdown, .ds-switch, input, button),
   + .settings-card-fields > .settings-destination:first-child,
   + .settings-config > :nth-child(1 of :not([hidden])) > .settings-destination:first-child) { margin-block-end: var(--ds-space-10); }
+/* Shared Notice already supplies 4px of its own inset. */
+.card > .settings-owner-heading:has(+ .ds-notice-row) { margin-block-end: var(--ds-space-6); }
 .settings-owner-heading > h2 { margin: 0; color: inherit; font: inherit; letter-spacing: inherit; text-transform: inherit; }
 .settings-owner-heading > :is(.settings-saving, .settings-saving-slot) { margin-left: auto; }
 .settings-saving-slot { display: grid; place-items: center; flex: none; inline-size: calc(var(--ds-space-12) + var(--ds-space-1)); }
@@ -21,7 +23,10 @@ body.plugins-page .run-dock, body.plugins-page .stats-dock, body.settings-page .
 /* A section's folded Advanced spans the card under that section's fields; its own grid keeps the two columns. */
 .settings-card-fields > :is(.settings-section, .settings-advanced) { grid-column: 1 / -1; }
 .settings-card-fields > label { min-width: 0; }
-.settings-section, .settings-subgroup.ds-section-divider { margin: var(--ds-space-field) 0 0; }
+.settings-section:not(.ds-section-divider) { margin: var(--ds-space-field) 0 0; }
+/* App and plugin sections share the divider inset. Cap-trimmed headings don't have the field's label leading. */
+.settings-subgroup.ds-section-divider, .settings-plugin-card .ds-section-divider { --ds-divider-before: var(--ds-space-field); }
+.settings-destination.ds-section-divider { --ds-divider-leading: calc(var(--ds-space-4) - var(--ds-space-1)); }
 /* Every settings block starts its content the same distance below its title row, section heading or not. */
 .settings-card-fields > .settings-section:first-child, .settings-destination:first-child .settings-section { margin-top: 0; }
 /* Destination sections: the same heading and divider as other settings sections, with a switch on the right;
