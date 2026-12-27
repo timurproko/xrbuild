@@ -434,8 +434,6 @@ body.plugins-page .run-dock, body.plugins-page .stats-dock, body.settings-page .
 /* The plugin glyph alone, like the progress dialogs' status icon: no tile behind it. */
 .hands-adjust-dialog .hands-adjust-icon .plugin-symbol, .debug-overlay-dialog .debug-overlay-icon .plugin-symbol { width: 32px; height: 32px; background: transparent; }
 .hands-adjust-dialog .hands-adjust-icon .plugin-symbol-emoji, .debug-overlay-dialog .debug-overlay-icon .plugin-symbol-emoji { font-size: var(--ds-font-size-3xl); }
-/* The close button stays in the top corner, level with the title, however tall the header is. */
-.hands-adjust-dialog .hands-adjust-header > .ds-dialog-close-corner, .debug-overlay-dialog .debug-overlay-header > .ds-dialog-close-corner { align-self: flex-start; margin-top: -7px; }
 .hands-adjust-dialog .hands-adjust-heading, .debug-overlay-dialog .debug-overlay-heading { flex: 1 1 auto; min-width: 0; }
 .hands-adjust-dialog .hands-adjust-heading h3, .hands-adjust-dialog .hands-adjust-heading p, .debug-overlay-dialog .debug-overlay-heading h3, .debug-overlay-dialog .debug-overlay-heading p { margin: 0; }
 .hands-adjust-dialog .hands-adjust-heading p, .debug-overlay-dialog .debug-overlay-heading p { margin-top: var(--ds-space-4); }

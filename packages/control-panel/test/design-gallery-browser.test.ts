@@ -1000,34 +1000,38 @@ test('the previous Build lock and App AI off use identical EmptyState paint', {s
   });
 });
 
-test('Dialog corner actions stay aligned with the first title line at 100% and 150%', {skip:!process.env.XRB_TEST_BROWSER,timeout:BROWSER_STARTUP_MS + 60000}, async t => {
+test('Dialog corner actions keep the close glyph equally inset as titles wrap at 100% and 150%', {skip:!process.env.XRB_TEST_BROWSER,timeout:BROWSER_STARTUP_MS + 60000}, async t => {
   const f = await fixture(t, true);
   await withBrowser(async ({ navigate, evaluate, send }) => {
     await send('Emulation.setDeviceMetricsOverride', { width: 1100, height: 900, deviceScaleFactor: 1, mobile: false });
-    for (const [state, titleSelector] of [['extension','h3'],['error','h3'],['icon-studio','h1'],['progress','h3'],['desktop-setup','h3']]) {
+    for (const [state, titleSelector] of [['confirmation','h3'],['extension','h3'],['error','h3'],['icon-studio','h1'],['progress','h3'],['desktop-setup','h3']]) {
       await openFixture(state === 'desktop-setup' ? 'install-dependencies' : 'dialogs', `state=${state === 'desktop-setup' ? 'missing' : state}`, navigate, f.url);
       await until(evaluate, `!!document.querySelector('dialog[open] .ds-dialog-close')`);
       for (const zoom of [1, 1.5]) {
         const sample = await evaluate(`(async () => {
           await document.fonts.ready;
           document.documentElement.style.zoom=${zoom};
-          const dialog=document.querySelector('dialog[open]'), close=dialog.querySelector('.ds-dialog-close'), title=dialog.querySelector('${titleSelector}');
+          const dialog=document.querySelector('dialog[open]'), first=dialog.querySelector('.ds-dialog-close'), title=dialog.querySelector('${titleSelector}');
+          const glyph=dialog.querySelector('.ds-dialog-close[aria-label="Close"] svg path');
           const rect=e=>e.getBoundingClientRect();
           return [1,2,3].map(lines => {
             title.style.whiteSpace='pre-line';
             title.textContent=Array(lines).fill('Working on this request').join('\\n');
             const range=document.createRange(); range.selectNodeContents(title);
-            return { top:rect(close).top-rect(dialog).top, right:rect(dialog).right-rect(close).right,
+            // The X has round stroke caps; the path's bounding box alone excludes their radius.
+            const stroke=parseFloat(getComputedStyle(glyph).strokeWidth)*glyph.getScreenCTM().a/2;
+            return { top:rect(glyph).top-rect(dialog).top-stroke, right:rect(dialog).right-rect(glyph).right-stroke,
               lines:[...new Set([...range.getClientRects()].filter(r=>r.width).map(r=>r.top))].length,
-              fits:[...range.getClientRects()].every(r=>r.right<=rect(close).left) };
+              fits:[...range.getClientRects()].every(r=>r.right<=rect(first).left) };
           });
         })()`);
         assert.deepEqual(sample.map((m: {lines:number}) => m.lines), [1,2,3], `${state} at ${zoom}`);
         for (const m of sample) {
           assert.ok(Math.abs(m.top - sample[0].top) < .05 && Math.abs(m.right - sample[0].right) < .05, `${state} at ${zoom}: ${JSON.stringify(sample)}`);
-          assert.ok(m.fits, `${state} title ends before the close button`);
+          assert.ok(Math.abs(m.top-m.right) < .1, `${state} at ${zoom}: ${JSON.stringify(m)}`);
+          assert.ok(m.fits, `${state} title ends before the corner actions`);
         }
-        if (state === 'extension' && zoom === 1) assert.ok(Math.abs(sample[0].top - 19.984375) < .05 && sample[0].right === 15);
+        if (state === 'confirmation' && zoom === 1) assert.ok(Math.abs(sample[0].right - 24.25) < .05);
       }
     }
   });
@@ -1076,21 +1080,20 @@ test('Small dialogs share their frame, text wraps, and narrow actions wrap to th
       const buttons = action ? [...action.querySelectorAll('button:not([hidden])')].filter(button => button.getClientRects().length) : [];
       return { bounds:[box.width,s.padding], text:[getComputedStyle(title).fontSize,getComputedStyle(title).fontWeight],
         close:[box.right-closeBox.right,closeBox.top-box.top,closeBox.width,closeBox.height],
-        centered:Math.abs(closeBox.top+closeBox.height/2-titleBox.top-titleBox.height/2),
+        titleInset:[titleBox.left-box.left,titleBox.top-box.top],
         bodyGap:getComputedStyle(layout).rowGap, actionGap:action ? getComputedStyle(action).columnGap : null,
         buttons:buttons.map(b=>[b.getBoundingClientRect().height,b.getBoundingClientRect().width,b.textContent]),
         wraps:dialog.scrollWidth<=dialog.clientWidth };
     })()`;
-    let closeAt: number[] | undefined;
     for (const state of frames) {
       await open(state);
       await evaluate(`(async()=>{await document.fonts.ready;document.querySelector('${selector}').scrollTop=0;})()`);
       const shape = await evaluate(frame);
-      closeAt ??= shape.close;
       assert.deepEqual(shape.bounds, [420, '20px'], state);
       assert.deepEqual(shape.text, ['20.8px', '700'], state);
-      assert.deepEqual(shape.close, closeAt, state);
-      assert.ok(shape.centered < .1 && shape.wraps, state);
+      assert.deepEqual(shape.close, [15,15,28,28], state);
+      assert.deepEqual(shape.titleInset, [21,21], state);
+      assert.ok(shape.wraps, state);
       assert.equal(shape.bodyGap, '12px', state);
       if (shape.buttons.length) {
         assert.equal(shape.actionGap, '10px', state);
@@ -1109,6 +1112,9 @@ test('Small dialogs share their frame, text wraps, and narrow actions wrap to th
     }
     await send('Emulation.setDeviceMetricsOverride', { width: 240, height: 800, deviceScaleFactor: 1, mobile: false });
     await open('relay-permissions-long');
+    // The focused Cancel can scroll a tall dialog to its footer. Measure at the top as above.
+    await evaluate(`(async()=>{await document.fonts.ready;document.querySelector('${selector}').scrollTop=0;})()`);
+    assert.deepEqual((await evaluate(frame)).close, [15,15,28,28], 'narrow dialog keeps the same corner');
     assert.deepEqual(await evaluate(`(() => {
       const d = document.querySelector('${selector}'), [cancel, allow] = [...d.querySelectorAll('.ds-dialog-actions button')].map(b=>b.getBoundingClientRect());
       return [d.getBoundingClientRect().width,d.scrollWidth<=d.clientWidth,allow.top-cancel.bottom,allow.right-cancel.right,document.activeElement?.textContent];

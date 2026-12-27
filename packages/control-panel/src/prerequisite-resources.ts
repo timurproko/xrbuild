@@ -239,7 +239,8 @@ export const AUDITED_SETUP_RESOURCES = Object.freeze({
   // Shared popup scrollports toggle a gutter; top-layer popups ignore clipping by ordinary ancestors. No branded markers added.
   // Action menu positioning changes minified locals only in setup; unminified executable bytes are unchanged.
   // Floating scrollports ignore page chrome without changing window clipping; no new branded markers.
-  'setup.mjs': ['33cb77f7aaf4f9694aac8e88ba987631c207a249aed25120990214f2260d0b7a', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
+  // Job identity checks changed minifier names only; the two bundles without identifier minification are byte-identical.
+  'setup.mjs': ['91db2693d9f60859e00450a3260b680fba5a40c15c8502c5f2df134f88f0023e', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
   // Prerequisite buttons already use explicit action or icon sizing; its footer is not a shared dialog action row.
   // The selected-tab indicator rule paints a whole-device-pixel bottom border instead of a 1px fill. Only that rule's
   // declarations changed: the same 1145 marker identities in the same order, no visible text, imports or URLs. Setup draws no tabs.
@@ -325,7 +326,8 @@ export const AUDITED_SETUP_RESOURCES = Object.freeze({
   // Counted tabs anchor their existing notification dot after the pill instead of beside the label. No setup tabs or markers change.
   // Console counts size to their digits instead of a two-digit slot. Setup has no console; markers unchanged.
   // Run headers reserve the widest caption with even padding. Setup has no run header; markers unchanged.
-  'design-system.css': ['3a838a34c17b8439bd1c68ef69498043e586b0edfe2e52d2043d4423eddb55bc', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
+  // The dialog close glyph uses equal corner insets for ordinary and progress headers. No marker changes.
+  'design-system.css': ['ff14983064a222d821f0a98fdd45991ed259e75d11293914c03f6544f7544ba8', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
   // Settings tab alignment, drag cursors and the first Application heading change only panel rules. Setup has neither card;
   // the two added markers are the existing .xrb-tab-dragging class (89 -> 91), with no visible text, imports or URLs added.
   // The App slider row uses three columns only when a unit readout follows the slider, which drops its number-width minimum.
@@ -387,7 +389,8 @@ export const AUDITED_SETUP_RESOURCES = Object.freeze({
   // Settings divider tokens and the actual shared Notice row selector; setup has no settings card.
   // Unavailable plugins never draw a blank settings card; setup uses no plugin settings card.
   // App AI off reuses the existing empty state and no longer needs special card padding.
-  'style.css': ['7554cb24da163dd3b4fe835a7dea5f02da5ee8f65b389f457aa4347a3a71b773', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
+  // Hands and Debug use the shared dialog corner instead of a separate top margin. No marker changes.
+  'style.css': ['593118936027a5116c9ea8d6d6d17ce7e1669472f9cd7c1a4b3673ac283edf07', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
   // A layer card keeps its grip on the header row: only Layers tab rules change (grip position, title style and width,
   // header wrapping order), with one empty-content row break. The same 53 markers in the same order, shifted; no visible
   // text, imports or URLs. The setup view draws no layer cards.

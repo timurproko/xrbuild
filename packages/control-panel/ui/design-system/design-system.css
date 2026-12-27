@@ -726,11 +726,6 @@ input.ds-color-hex { flex: 1; min-width: 0; font-family: var(--font-mono); text-
    data-spin only when its glyph should turn, as a refresh does while it checks. */
 .ds-icon-button[data-spin] svg { animation: ds-spin var(--ds-duration-spin) linear infinite; }
 @media (prefers-reduced-motion: reduce) { .ds-icon-button[data-spin] svg { animation: none; } }
-/* A setup dialog's corner action sits in the top corner like the Hands dialog's close X, not centred on the title block. */
-.ds-dialog .ds-progress-status > .ds-dialog-close-corner { align-self: flex-start; margin-top: -7px; }
-/* Several corner actions (Refresh, then the close X) sit together in that same top corner. */
-.ds-dialog .ds-progress-status > .ds-dialog-corner-actions { display: flex; gap: var(--ds-space-4); margin: -7px calc(-1 * var(--ds-space-6)) 0 auto; align-self: flex-start; }
-.ds-dialog-corner-actions > button.ds-dialog-close { margin: 0; }
 .menu[role="menu"] { max-height: calc(100dvh - var(--ds-space-16)); overflow-y: auto; }
 .menu[role="menu"] > * { flex-shrink: 0; }
 .dropdown-list { max-height: min(260px, calc(100dvh - var(--ds-space-16))); overflow-y: auto; --ds-dropdown-list-pad: var(--ds-space-4); width: max-content; padding: var(--ds-dropdown-list-pad); }
@@ -1064,16 +1059,20 @@ dialog[data-ds-rebuild-dialog] [data-ds-rebuild-message] { display: block; overf
 dialog.ds-progress-dialog .log { overflow-wrap: anywhere; }
 dialog.ds-progress-dialog .ds-dialog-actions { margin-top: 0; }
 dialog.ds-progress-dialog:focus, dialog.ds-progress-dialog:focus-visible { outline: none; }
-.ds-dialog-header { --ds-dialog-first-line: calc(var(--ds-font-size-xl) * var(--ds-line-height-tight)); display: flex; align-items: center; justify-content: space-between; gap: var(--ds-space-16); }
+.ds-dialog-header { display: flex; align-items: center; justify-content: space-between; gap: var(--ds-space-16); }
 .ds-dialog-header > :is(h1, h2, h3) { margin: 0; min-width: 0; overflow-wrap: anywhere; }
-.ds-dialog-header:has(> h1) { --ds-dialog-first-line: calc(var(--ds-font-size-lg) * var(--ds-line-height-normal)); }
-.ds-dialog-header.ds-dialog-header-compact { --ds-dialog-first-line: calc(var(--ds-font-size-xl) * var(--ds-line-height-normal)); align-items: flex-start; gap: var(--ds-space-12); }
+.ds-dialog-header.ds-dialog-header-compact { align-items: flex-start; gap: var(--ds-space-12); }
 .ds-dialog-header.ds-dialog-header-compact h1 { font-size: var(--ds-font-size-xl); }
 .ds-dialog-title { margin: 0; color: var(--ds-text-primary); font-size: var(--ds-font-size-2xl); line-height: var(--ds-line-height-tight); font-weight: var(--ds-font-weight-bold); letter-spacing: normal; text-transform: none; }
-/* The corner close lines up with the title: same inset from the right edge as the title from the left, centred on its line. */
-button.ds-dialog-close.ds-dialog-close-corner { margin: -7px calc(-1 * var(--ds-space-6)) -7px auto; align-self: center; }
-/* Anchor the corner to the first line's centre, not the height of the whole wrapping title. */
-.ds-dialog-header > :is(button.ds-dialog-close-corner, .ds-dialog-corner-actions) { align-self: flex-start; margin-block-start: calc((var(--ds-dialog-first-line) - 28px) / 2); flex: none; }
+/* Keep the centred X equally inset from both edges, independent of title height. Progress dialogs
+   have 2px more inline padding than block padding, so pull their actions up by 2px less. */
+dialog.ds-progress-dialog { --ds-dialog-corner-top: calc(var(--ds-edge-icon-pull) + var(--ds-space-2)); }
+button.ds-dialog-close.ds-dialog-close-corner, .ds-dialog-corner-actions {
+  flex: none; align-self: flex-start;
+  margin: var(--ds-dialog-corner-top, var(--ds-edge-icon-pull)) var(--ds-edge-icon-pull) var(--ds-edge-icon-pull) auto;
+}
+.ds-dialog-corner-actions { display: flex; gap: var(--ds-space-4); }
+.ds-dialog-corner-actions > button.ds-dialog-close { margin: 0; }
 /* Dialog close: the shared 16px close icon in the same 28px rounded-square hover as every other icon button. */
 button.ds-dialog-close { width: 28px; height: 28px; min-width: 28px; margin-left: auto; padding: 0; display: grid; place-items: center; border: 0; border-radius: var(--ds-radius-md); background: transparent; color: var(--ds-text-secondary); line-height: var(--ds-line-height-none); }
 button.ds-dialog-close svg { display: block; }
