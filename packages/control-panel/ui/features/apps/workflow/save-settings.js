@@ -14,6 +14,21 @@ import { ApiError } from '../../../shared/panel-api-error.js';
 import { toast } from '../../../design-system/enhancers/toast.js';
 import { renderDetail, invalidDraft, setInvalidDraft, setWorkflowGeneralError, refreshWorkflow } from './card.js';
 import { rebasePublicationSettings } from './platform-package.js';
+import { revisionedPatches } from '../../../services/revisioned-patches.ts';
+
+const bundledDebugWrites = revisionedPatches({
+  read: id => api('GET', `${projectUrl(id)}/run-settings`),
+  write: (id, current, patch) => api('PUT', `${projectUrl(id)}/run-settings`, { revision: current.revision, overrides: { ...current.overrides, ...patch } }),
+  isConflict: error => error instanceof ApiError && error.status === 409,
+  failed: id => toast({ id: `debug-save-${id}`, title: 'Not saved', message: 'Could not save. Try again.', tone: 'err' }),
+});
+
+function queueAppManifest(p, before, after, redraw = true) {
+  const saving = settingsWriter.enqueue(p.id, before, after, { rollbackOnError: true });
+  for (const candidate of allProjects()) if (candidate.id === p.id) candidate.manifest = settingsWriter.overlay(p.id, candidate.manifest);
+  if (redraw) renderDetail(true);
+  return saving;
+}
 
 
 export async function saveRenderEdit(p, patch) {
@@ -44,11 +59,10 @@ export async function saveSettings(p, form, changedName, field = null) {
     // app whose own code defaults it on. A bundled app keeps it as a personal choice.
     const on = form.get('closeButton') === 'on';
     if (p.readOnly) {
-      const current = await api('GET', `${projectUrl(p.id)}/run-settings`);
-      await api('PUT', `${projectUrl(p.id)}/run-settings`, { revision: current.revision, overrides: { ...current.overrides, closeButton: on } });
+      await bundledDebugWrites.enqueue(p.id, { closeButton: on });
       await loadProjects(); return;
     }
-    m.closeButton = on;
+    return queueAppManifest(p, previousManifest, { ...m, closeButton: on });
   }
   if (changedName === 'cursor' || changedName === 'cursorDot' || changedName === 'cursorScale') {
     // A deferred refresh can leave sibling fields stale. Patch only the edited choice, idle or live.
@@ -96,11 +110,7 @@ export async function saveSettings(p, form, changedName, field = null) {
     if (projectRunning(p)) return applyAppRunSetting(p, setting.id, value, slider);
     const saved = { ...m.appSettingValues };
     if (value === setting.default) delete saved[setting.id]; else saved[setting.id] = value;
-    const saving = settingsWriter.enqueue(p.id, previousManifest, { ...m, appSettingValues: saved }, { rollbackOnError: true });
-    for (const candidate of allProjects()) if (candidate.id === p.id) candidate.manifest = settingsWriter.overlay(p.id, candidate.manifest);
-    if (!slider) renderDetail(true);
-    await saving;
-    return;
+    return queueAppManifest(p, previousManifest, { ...m, appSettingValues: saved }, !slider);
   }
   if (changedName?.startsWith('componentSettings.')) {
     const group = p.componentGroups?.find(group => Object.keys(group.parameters).some(name => changedName === `componentSettings.${group.id}.${name}`));
@@ -111,7 +121,8 @@ export async function saveSettings(p, form, changedName, field = null) {
       const current = runOverrides(p)?.componentSettings ?? {};
       return applyRuntimeSettings(p, { componentSettings: { ...current, [group.id]: { ...current[group.id], [name]: get(changedName) } } });
     }
-    m.componentSettings = { ...m.componentSettings, [group.id]: { ...m.componentSettings?.[group.id], [name]: get(changedName) } };
+    const componentSettings = { ...m.componentSettings, [group.id]: { ...m.componentSettings?.[group.id], [name]: get(changedName) } };
+    return queueAppManifest(p, previousManifest, { ...m, componentSettings });
   }
   if (changedName === 'platform-choice') m = selectPlatform(m, get('platform-choice'));
   // Live version is a deployment decision handled by its own confirmed flow, never a manifest save.

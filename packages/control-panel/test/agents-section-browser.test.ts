@@ -215,6 +215,40 @@ test('App and plugin settings cards share the header inset', options, async t =>
   });
 });
 
+test('App AI merges rapid edits and rebases conflicts without losing the last switch click', options, async t => {
+  const server = await fixture(t);
+  await withBrowser(async ({ navigate,evaluate,send }) => {
+    await send('Page.addScriptToEvaluateOnNewDocument',{source:`localStorage.setItem('panel.selected','sample');localStorage.setItem('panel.applicationTab','ai');localStorage.setItem('panel.applicationCollapsed','1');`+STUB});
+    const toggle = `document.querySelector('[name=ai-enabled]')`;
+    const calls = `window.__calls.filter(c=>c.action==='ai/put')`;
+    const alert = `document.querySelector('#app-section-ai [role=alert]')`;
+    const wait = async (js: string) => { for (let i=0;i<200;i++) { if (await evaluate(js)) return; await sleep(20); } assert.fail(js); };
+    const flip = async (expected:boolean) => { await evaluate(`${toggle}.click()`); await wait(`${toggle}?.checked===${expected}`); };
+    await navigate(server.url,`!!${toggle}`);
+    await evaluate(`void (window.__holdNextAiPut=new Promise(r=>window.__releaseAi=r))`);
+    await flip(true);
+    await wait(`${calls}.length===1`);
+    await flip(false);
+    await flip(true);
+    await evaluate(`(() => {const e=document.querySelector('[name=ai-max-tokens]');e.focus();e.value='3072';e.blur()})()`);
+    assert.equal(await evaluate(`${calls}.length`),1,'while the first response waits, other clicks stay local');
+    await evaluate(`window.__externalAiEdit={callsPerMinute:27};document.querySelector('.app-section-tabs [data-tab]:not([data-tab=ai])').click();window.__releaseAi()`);
+    await wait(`${calls}.length===3`);
+    await evaluate(`document.querySelector('#app-tab-ai').click()`);
+    await wait(`${toggle}?.checked===true && document.querySelector('[name=ai-calls-per-minute]')?.value==='27'`);
+    assert.deepEqual(await evaluate(`${calls}.map(({body})=>[body.revision,body.settings.enabled,body.settings.maxTokens,body.settings.callsPerMinute])`),[[1,true,2048,10],[2,true,2048,27],[3,true,3072,27]]);
+    assert.equal(await evaluate(`!!${alert}`),false);
+
+    await evaluate(`window.__forceAiConflict=true`);
+    await flip(false);
+    await wait(`${toggle}?.checked===true && ${alert}?.textContent==='Could not save. Try again.'`);
+    assert.equal(await evaluate(`${calls}.length`),6,'three attempts, then return to the saved value');
+    await evaluate(`window.__forceAiConflict=false`);
+    await flip(false);
+    await wait(`${calls}.length===7 && !${alert}`);
+  });
+});
+
 test('Plugin and app model pickers search but Key storage does not', options, async t => {
   const server = await fixture(t);
   await withBrowser(async ({ navigate,evaluate,send }) => {

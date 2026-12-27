@@ -114,7 +114,13 @@ export const STUB = `(() => {
       return json(state(model));
     }
     if (/\\/api\\/projects\\/sample\\/ai$/.test(href)) {
-      if (init.method === 'PUT') { window.__calls.push({ action: 'ai/put', body }); ai.settings = body.settings; ai.revision++; }
+      if (init.method === 'PUT') {
+        window.__calls.push({ action: 'ai/put', body });
+        if (window.__holdNextAiPut) { const wait = window.__holdNextAiPut; window.__holdNextAiPut = null; await wait; }
+        if (window.__externalAiEdit) { ai.settings = { ...ai.settings, ...window.__externalAiEdit }; ai.revision++; window.__externalAiEdit = null; }
+        if (window.__forceAiConflict || body.revision !== ai.revision) return json({error: "The app's AI settings changed; reload before saving."},409);
+        ai.settings = body.settings; ai.revision++;
+      }
       // A test may hold the reads (window.__holdAiReads, a promise), refuse them as the panel does an unreadable file
       // (window.__aiReadRefused), take the provider's key away (window.__aiNoKey; the reason is the Agents plugin's own),
       // answer as the panel does while its plugin services are away (window.__aiServicesAway), counting those answers, or

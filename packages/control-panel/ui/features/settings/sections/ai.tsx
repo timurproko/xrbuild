@@ -5,6 +5,7 @@ import { Button, CompactFields, Field, Grid, Help, Notice, NumberInput, SelectFi
 import { ServicesNotice, servicesNeedRestart } from '../../shell/services-notice.tsx';
 import { AI_KEY_OFF } from '../../../shared/ai-notices.ts';
 import { MODEL_SEARCH } from '../../../shared/model-search.ts';
+import { revisionedPatches } from '../../../services/revisioned-patches.ts';
 import { isAiStorage, storagePicker } from '../../plugins/agents/storage-picker.ts';
 import { APP_AI_DEFAULTS, APP_AI_LIMITS } from './ai-limits.ts';
 
@@ -16,8 +17,8 @@ interface AiAnswer extends AiAvailability, PluginServicesAvailability { settings
  * redraw: a tab made again draws this at once instead of waiting for a read. `saves` counts saves under way and `writes`
  * every save begun, so a read that overlapped a save is dropped: the save's own answer is newer.
  */
-interface Known { answer: AiAnswer | null; services: PluginServicesAvailability; problem: string | null; saves: number; writes: number }
-const NOTHING_KNOWN: Known = { answer: null, services: {}, problem: null, saves: 0, writes: 0 };
+interface Known { answer: AiAnswer | null; services: PluginServicesAvailability; problem: string | null; saveProblem: string | null; patch: Partial<AppAiSettings> | null; writes: number }
+const NOTHING_KNOWN: Known = { answer: null, services: {}, problem: null, saveProblem: null, patch: null, writes: 0 };
 const known = new Map<string, Known>();
 const reading = new Map<string, Promise<void>>();
 const listeners = new Set<() => void>();
@@ -49,37 +50,48 @@ function received(current: Known, answer: AiAnswer): Known {
 
 const route = (projectId: string) => `/api/projects/${encodeURIComponent(projectId)}/ai`;
 const message = (error: unknown) => error instanceof Error ? error.message : String(error);
+class AiRequestError extends Error {
+  readonly status: number;
+  constructor(status: number, message: string) { super(message); this.status = status; }
+}
 async function request(projectId: string, init?: RequestInit): Promise<AiAnswer> {
   const response = await fetch(route(projectId), { cache: 'no-store', ...init });
   const data = await response.json();
-  if (!response.ok) throw new Error(data?.error || `The panel answered ${response.status}`);
+  if (!response.ok) throw new AiRequestError(response.status, data?.error || `The panel answered ${response.status}`);
   return data as AiAnswer;
 }
 
 /** Reads the app's settings and what the Agents plugin offers; tabs drawn while a read is under way share it. */
 function refresh(projectId: string): void {
-  if (reading.has(projectId)) return;
+  if (reading.has(projectId) || knownOf(projectId).patch) return;
   const writes = knownOf(projectId).writes;
-  const overlapped = (current: Known) => current.saves > 0 || current.writes !== writes;
+  const overlapped = (current: Known) => !!current.patch || current.writes !== writes;
   reading.set(projectId, request(projectId).then(
     answer => update(projectId, current => overlapped(current) ? current : received(current, answer)),
     error => update(projectId, current => overlapped(current) ? current : { ...current, problem: message(error) }),
   ).finally(() => reading.delete(projectId)));
 }
 
-/** Shows the change at once and saves it; a refused save puts the last saved answer back. */
-async function save(projectId: string, patch: Partial<AppAiSettings>) {
-  const before = knownOf(projectId).answer;
-  if (!before) return;
-  const settings = { ...before.settings, ...patch };
-  const changedStorage = settings.storage !== before.settings.storage;
-  update(projectId, current => ({ ...current, answer: { ...before, settings, ...(changedStorage ? { providers: [], disabledKeys: [], available: false } : {}) }, saves: current.saves + 1, writes: current.writes + 1 }));
-  try {
-    const answer = await request(projectId, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ settings, revision: before.revision }) });
-    update(projectId, current => ({ ...received(current, answer), saves: current.saves - 1 }));
-  } catch (error) {
-    update(projectId, current => ({ ...current, answer: before, problem: message(error), saves: current.saves - 1 }));
-  }
+const writer = revisionedPatches<string, AiAnswer, Partial<AppAiSettings>>({
+  current: id => knownOf(id).answer,
+  read: request,
+  write: (id, current, patch) => request(id, { method: 'PUT', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ settings: { ...current.settings, ...patch }, revision: current.revision }) }),
+  isConflict: error => error instanceof AiRequestError && error.status === 409,
+  accept: (id, answer, saved) => update(id, current => ({ ...received(current, answer), saveProblem: saved ? null : current.saveProblem })),
+  changed: id => update(id, current => ({ ...current, patch: writer.pending(id) })),
+  failed: id => update(id, current => ({ ...current, saveProblem: 'Could not save. Try again.' })),
+});
+
+/** A patch is optimistic, but only a real service answer can supply its write revision. */
+function save(projectId: string, patch: Partial<AppAiSettings>) {
+  update(projectId, current => ({ ...current, writes: current.writes + 1 }));
+  return writer.enqueue(projectId, patch);
+}
+function showPending(answer: AiAnswer | null, patch: Partial<AppAiSettings> | null) {
+  if (!answer || !patch) return answer;
+  const settings = { ...answer.settings, ...patch };
+  return { ...answer, settings, ...(settings.storage !== answer.settings.storage ? { providers: [], disabledKeys: [], available: false } : {}) };
 }
 
 const clamp = (value: number, { min, max }: { min: number; max: number }) => Math.min(max, Math.max(min, Math.round(value)));
@@ -89,7 +101,7 @@ const SETTINGS_BEFORE_ANSWER: AppAiSettings = { enabled: false, provider: '', ke
 export function useAiSettings(projectId: string | undefined) {
   const known = useSyncExternalStore(subscribe, () => projectId ? knownOf(projectId) : NOTHING_KNOWN, () => NOTHING_KNOWN);
   useEffect(() => { if (projectId) refresh(projectId); }, [projectId]);
-  const { answer } = known;
+  const answer = showPending(known.answer, known.patch), problem = known.saveProblem ?? known.problem;
   const waiting = !answer || !!answer.servicesAbsent;
   const restart = servicesNeedRestart(known.services);
   useEffect(() => {
@@ -97,8 +109,8 @@ export function useAiSettings(projectId: string | undefined) {
     const timer = setInterval(() => refresh(projectId), 3_000);
     return () => clearInterval(timer);
   }, [projectId, known.services.servicesAbsent]);
-  return { ...known, waiting, restart, busy: (!restart && waiting && !known.problem) || known.saves > 0,
-    configured: !restart && !waiting && !!answer?.available, enabled: answer?.settings.enabled ?? false,
+  return { ...known, answer, problem, saves: known.patch ? 1 : 0, waiting, restart, busy: (!restart && waiting && !problem) || !!known.patch,
+    configured: !restart && !waiting && !!answer?.available, enabled: answer?.settings.enabled ?? known.patch?.enabled ?? false,
     setEnabled: (enabled: boolean) => { if (projectId) void save(projectId, { enabled }); } };
 }
 
@@ -139,7 +151,7 @@ export function AiSettings({ projectId, state, onConfigure, onRestart }: { proje
   return (
     <Stack>
       {answer ? <Grid className="settings-grid"><SelectField label="Key storage" name="ai-storage" value={storage} raw
-        {...storagePicker(answer.storageOptions, storage)} disabled={state.busy}
+        {...storagePicker(answer.storageOptions, storage)} disabled={state.waiting || state.restart}
         onChange={id => { if (isAiStorage(id) && id !== storage) void save(projectId, { storage: id, provider: '', key: '', model: '' }); }} /></Grid> : null}
       {unconfigured && !state.saves ? <Notice className="settings-ai-unconfigured" message={needsSignIn ? 'Sign in to Cloudflare to use AI in this app.' : 'Add a provider key to use AI in this app.'}
         value={<Button size="sm" data-ai-configure="" onClick={() => onConfigure(storage)}>Configure</Button>} /> : null}
