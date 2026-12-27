@@ -12,7 +12,6 @@ import { GOVERNOR_TUNING } from '../../shared/models/frame-governor-tuning.js';
 import { fieldFocusSelector, refreshDropdown } from '../../design-system/design-system.js';
 import { appSettingTabs } from '../../shared/models/app-setting-sections.js';
 import { mountControllerIsland } from '../hands/controller-mapping.js';
-import { openAgentsPlugin } from '../plugins/plugin-manager.js';
 import { platformCapabilities } from '../../shared/models/platform-declarations.js';
 import { hideSettingsCard, showSettingsCard } from '../settings/settings-card.tsx';
 import { followStartedJobInPlace, reserveJobProgress } from '../console/rebuild-dialog.js';
@@ -82,7 +81,6 @@ settingsActions = {
     return mountControllerIsland(island, rp, { hands, api, report, running, saved, edit, heading: !hand });
   },
   afterRender: (card) => watchStatusFields(card),
-  openAgentsPlugin: storage => { void openAgentsPlugin(storage).catch(report); },
   restartPanel: () => { void restartPanel().catch(report); },
 };
 

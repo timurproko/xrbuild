@@ -318,7 +318,8 @@ export const AUDITED_SETUP_RESOURCES = Object.freeze({
   // Keep the search divider the standard border color when its input is focused.
   // Action menus use the available viewport; only Select lists retain the 260px cap.
   // Shared toast uses one primary action and a permanent dismiss button; same marker inventory.
-  'design-system.css': ['ee006fb6ab30725dbbea7f78f6bb3ea4d90e0d83a2656d36713c8788da3a6107', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
+  // Shared small dialog can scroll its own body; setup paints none of these states.
+  'design-system.css': ['79c17493381f1b7bd1b1fe0866ca39665538d2d42f8a65e261fee2f6d185b6cc', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
   // Settings tab alignment, drag cursors and the first Application heading change only panel rules. Setup has neither card;
   // the two added markers are the existing .xrb-tab-dragging class (89 -> 91), with no visible text, imports or URLs added.
   // The App slider row uses three columns only when a unit readout follows the slider, which drops its number-width minimum.

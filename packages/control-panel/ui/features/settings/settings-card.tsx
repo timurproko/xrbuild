@@ -10,6 +10,8 @@ import { useFoldingTabs } from './folding-tabs.ts';
 import { createRootMount } from '../../shared/mount.tsx';
 import { registeredSections, sectionKeys, subscribeSections, type SectionEntry } from './registry.ts';
 import { AppCard } from './sections/app.tsx';
+import { AiDialog, type AiDialogRequest } from './ai-dialog.tsx';
+import { refreshAppAi } from './sections/ai.tsx';
 import './sections/index.ts';
 import { useStore } from '../../state/store.ts';
 import { panelStore } from '../../state/panel-store.ts';
@@ -46,6 +48,9 @@ function SettingsCard({ host }: { host: HTMLElement }) {
   const registry = useSyncExternalStore(subscribeSections, registeredSections, registeredSections);
   const anchor = useRef<HTMLSpanElement>(null), pane = useRef<HTMLDivElement>(null);
   const [attention, setAttention] = useState<Record<string, boolean>>({});
+  const [aiDialog, setAiDialog] = useState<AiDialogRequest | null>(null);
+  const aiDialogVisible = !!aiDialog && model?.ai?.projectId === aiDialog.projectId && model.ai.agentsEnabled !== false;
+  useLayoutEffect(() => { if (aiDialog && !aiDialogVisible) setAiDialog(null); }, [aiDialog, aiDialogVisible]);
 
   const shown = model ? registry.filter(entry => entry.when(model.features, model)) : [];
   // The keys keep the names the Runtime card had as Settings, so a choice made then still holds.
@@ -86,7 +91,7 @@ function SettingsCard({ host }: { host: HTMLElement }) {
   const first = ordered[0];
   const HeaderAction = !collapsed ? first?.HeadingAction : undefined;
   const showCard = !!first || !!model.recovery;
-  return (
+  return (<>
     <form key={epoch} id="component-settings" className="ds-card-stack" data-dropdown-scope={model.scope}>
       {showCard ? (
         <Card className="component-settings-card" aria-labelledby="component-settings-title" collapsible collapseMode="tabs"
@@ -120,9 +125,10 @@ function SettingsCard({ host }: { host: HTMLElement }) {
           </Stack>
         </Card>
       ) : null}
-      <AppCard model={model} host={host} />
+      <AppCard model={model} host={host} openAiSettings={setAiDialog} />
     </form>
-  );
+    {aiDialogVisible && aiDialog ? <AiDialog request={aiDialog} host={host} onClose={() => { setAiDialog(null); refreshAppAi(aiDialog.projectId); }} /> : null}
+  </>);
 }
 
 const mount = createRootMount();

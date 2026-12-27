@@ -191,8 +191,8 @@ export function useAiSettings(projectId: string | undefined) {
     setEnabled: (enabled: boolean) => { if (projectId) void save(projectId, { enabled }); } };
 }
 
-/** Configure opens the Agents plugin without changing the app's saved settings. */
-export function AiSettings({ projectId, state, onConfigure, onRestart }: { projectId: string; state: ReturnType<typeof useAiSettings>; onConfigure(storage: AppAiStorage): void; onRestart(): void }) {
+/** Configure opens the shared AI settings without changing the app's saved choices. */
+export function AiSettings({ projectId, state, onConfigure, onRestart }: { projectId: string; state: ReturnType<typeof useAiSettings>; onConfigure?: (storage: AppAiStorage, trigger: HTMLElement) => void; onRestart(): void }) {
   const { answer, settings, problem, restart, enabled, hasProviders, configureOnly } = state;
   if (restart) return <ServicesNotice data-ai-services="" restart checking="" unavailable="AI is not loaded. Restart the panel to use it." onRestart={onRestart} />;
   const storage = settings.storage ?? 'this-pc', providers = state.offers[storage] ?? [];
@@ -200,9 +200,9 @@ export function AiSettings({ projectId, state, onConfigure, onRestart }: { proje
   const live = state.liveAnswer;
   const fresh = (id: AppAiStorage) => !!live && !state.services.servicesAbsent && live.storeProviders?.[id] !== null
     && (live.storeOffers ? !!live.storeOffers[id]?.length : id === (live.settings.storage ?? 'this-pc'));
-  const configure = (message: string) => <Notice className="settings-ai-unconfigured" message={message} value={<Button size="sm" data-ai-configure="" onClick={() => onConfigure(storage)}>Configure</Button>} />;
+  const configure = (message: string) => <Notice className="settings-ai-unconfigured" message={message} value={onConfigure ? <Button size="sm" data-ai-configure="" onClick={event => onConfigure(storage, event.currentTarget)}>Configure</Button> : undefined} />;
   if (!hasProviders || !enabled) return <>
-    {configureOnly ? configure('Configure AI to use it in this app.') : null}
+    {configureOnly ? configure(onConfigure ? 'Configure AI to use it in this app.' : 'Enable the AI plugin to use it in this app.') : null}
     {hasProviders && !enabled ? <EmptyState as="p">Enable AI to use models in this app.</EmptyState> : null}
     {problem ? <Help as="p" error role="alert">{problem}</Help> : null}
   </>;

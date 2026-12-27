@@ -234,7 +234,7 @@ test('App AI draws the four local states and the shared empty state in both layo
     assert.deepEqual(await evaluate(`[!!${aiSwitch},!!${body}.querySelector('[name=ai-storage]'),${body}.querySelector('.item-message').textContent]`), [false,false,'Configure AI to use it in this app.']);
     await evaluate(`sessionStorage.setItem('fixtureAiCard','off')`);
     await navigate(server.url,`!!${aiSwitch} && !${aiSwitch}.checked && !!${body}.querySelector('p.empty-note')`);
-    assert.deepEqual(await evaluate(`[[...${body}.querySelectorAll('input,button')].map(e=>e.name),${body}.querySelector('p.empty-note').textContent]`), [tabbed?[]:['ai-enabled'],'Enable AI to use models in this app.']);
+    assert.deepEqual(await evaluate(`[[...${body}.querySelectorAll('input,button:not([data-ai-settings])')].map(e=>e.name),${body}.querySelector('p.empty-note').textContent]`), [tabbed?[]:['ai-enabled'],'Enable AI to use models in this app.']);
     assert.equal(await evaluate(`(()=>{const card=${body}.closest('.app-settings-card'),note=${body}.querySelector('p.empty-note');return Math.round(card.getBoundingClientRect().bottom-note.getBoundingClientRect().bottom-parseFloat(getComputedStyle(card).borderBottomWidth))})()`),16);
     const header = await evaluate(`${gearSlot}.getBoundingClientRect().height`);
     if (process.env.XRB_AI_CARD_PROOF && process.env.XRB_TEST_ROOT) {
@@ -1399,7 +1399,7 @@ test('The AI tab has one accessible switch in the active heading and saves witho
     assert.deepEqual(await evaluate(aiFields), [], 'configured but off shows no fields');
     assert.deepEqual(await evaluate(`(() => { const s = ${aiSwitch}, row = s.closest('.ds-flex'); return [s.checked,
       s.getAttribute('aria-label'), s.parentElement.getAttribute('data-ds-tooltip-title'), s.parentElement.textContent,
-      row.querySelector('h3').textContent, Math.round(row.getBoundingClientRect().right - s.getBoundingClientRect().right),
+      row.querySelector('h3').textContent, Math.round(row.getBoundingClientRect().right - row.querySelector('[data-ai-settings]').getBoundingClientRect().right),
       document.querySelectorAll('[name="ai-enabled"]').length]; })()`), [false, 'AI', 'Enable AI', '', 'AI', 0, 1]);
     const setAccess = async (enabled: boolean, writes: number) => {
       await evaluate(`${aiSwitch}.click()`);
@@ -1411,7 +1411,7 @@ test('The AI tab has one accessible switch in the active heading and saves witho
     await setAccess(true, 1);
     await evaluate(`document.querySelector('[data-collapse="app"]').click()`);
     await wait(`!!${aiSwitch}?.closest('.ds-card-heading')`);
-    assert.deepEqual(await evaluate(`[${aiSwitch}.parentElement.nextElementSibling.dataset.collapse, document.querySelectorAll('[name="ai-enabled"]').length]`), ['app', 1]);
+    assert.deepEqual(await evaluate(`[${aiSwitch}.parentElement.nextElementSibling.nextElementSibling.dataset.collapse, document.querySelectorAll('[name="ai-enabled"]').length]`), ['app', 1]);
     await evaluate(`document.querySelector('.app-section-tabs [data-tab]:not([data-tab="ai"])').click()`);
     await wait(`!${aiSwitch}`);
     await evaluate(`document.querySelector('.app-section-tabs [data-tab="ai"]').click()`);
@@ -1437,9 +1437,18 @@ test('The AI switch keeps its name and updates the hovered action hint in both l
     await send('Input.dispatchMouseEvent',{ type:'mouseMoved',...at });
     const hint = `document.querySelector('.ds-tooltip[role="tooltip"]')`;
     await wait(`${hint}?.textContent==='Enable AI'`);
+    const geometry = async (side: string) => {
+      const shape = await evaluate(`(()=>{const sw=${aiSwitch}.parentElement,gear=document.querySelector('[data-ai-settings]'),collapse=document.querySelector('.app-settings-card .card-collapse');const [s,g,c]=[sw,gear,collapse].map(e=>e.getBoundingClientRect());const cy=r=>r.y+r.height/2;return {switchGap:g.left-s.right,switchCenter:cy(g)-cy(s),chevronGap:c.left-g.right,chevronCenter:cy(c)-cy(g)};})()`);
+      assert.deepEqual([shape.switchGap,shape.switchCenter],[8,0]);
+      if(tabbed)assert.deepEqual([shape.chevronGap,shape.chevronCenter],[8,0]);
+      t.diagnostic(`${tabbed?'tabbed':'stacked'}/${side}: ${JSON.stringify(tabbed ? shape : {switchGap:shape.switchGap,switchCenter:shape.switchCenter})}`);
+      if(process.env.XRB_TEST_ROOT){const png=await send('Page.captureScreenshot',{format:'png'});await fs.writeFile(path.join(process.env.XRB_TEST_ROOT,`111-after-${tabbed?'tabbed':'stacked'}-${side}.png`),Buffer.from(png.data,'base64'));}
+    };
+    await geometry('off');
     await send('Input.dispatchMouseEvent',{ type:'mousePressed',button:'left',clickCount:1,...at });
     await send('Input.dispatchMouseEvent',{ type:'mouseReleased',button:'left',clickCount:1,...at });
     await wait(`${hint}?.textContent==='Disable AI' && ${aiSwitch}.checked`);
+    await geometry('on');
     assert.equal(await evaluate(`${aiSwitch}.getAttribute('aria-label')`),'AI');
     await evaluate(`window.__aiServicesAway=true`);
     for (let i=0;i<100 && !server.hub.size;i++) await sleep(20);
@@ -1673,16 +1682,14 @@ test('AI keeps a known unconfigured state during reload, offers restart after fa
   });
 });
 
-// Intent, the owner's ask: with no provider ready, Configure takes the person to the Agents plugin.
-test('Configure on the provider-key warning opens Plugins > AI without changing the plugin identity', options, async t => {
+test('Configure opens the shared AI settings on the app’s store without leaving Apps', options, async t => {
   const server = await fixture(t);
   const plugins: Array<{ id: string; key: string }> = (await (await fetch(new URL('/api/plugins/manage', server.url))).json()).plugins;
-  const agents = plugins.find(plugin => plugin.key === 'bundled:agents')!.id, other = plugins.find(plugin => plugin.key !== 'bundled:agents')!.id;
+  const other = plugins.find(plugin => plugin.key !== 'bundled:agents')!.id;
   await withBrowser(async ({ navigate, evaluate, send }) => {
     const wait = async (expression: string) => { for (let i = 0; i < 150; i++) { if (await evaluate(expression)) return; await sleep(30); } assert.fail(expression); };
-    await send('Page.addScriptToEvaluateOnNewDocument', { source: `window.__aiNoKey = true;` });
-    await send('Page.addScriptToEvaluateOnNewDocument', { source: STUB });
-    // Another plugin is the one last opened on the Plugins page, so only Configure can select Agents.
+    await send('Page.addScriptToEvaluateOnNewDocument', { source: `window.__aiNoKey = true; window.__aiSettings={storage:'cloudflare'}; window.__storageState={state:'ready', account:'Fixture studio'}; window.__seedSavedKey=true;` + STUB });
+    // Opening the dialog must leave the last-open Plugins page choice untouched.
     await send('Page.addScriptToEvaluateOnNewDocument', { source: `localStorage.setItem('panel.selected','sample');localStorage.setItem('panel.applicationTab','ai');localStorage.setItem('panel.managedPlugin',${JSON.stringify(other)});` });
     await send('Emulation.setDeviceMetricsOverride', { width: 1000, height: 900, deviceScaleFactor: 1, mobile: false });
     await navigate(server.url, `!!document.querySelector('#app-section-ai [data-ai-configure]')`);
@@ -1699,9 +1706,105 @@ test('Configure on the provider-key warning opens Plugins > AI without changing 
     t.diagnostic(`AI warning inset (CSS px above/below): ${JSON.stringify(spacing)}`);
     assert.deepEqual(spacing, [16, 16], 'notice inset after the heading matches the card inset below');
     await evaluate(`document.querySelector('#app-section-ai [data-ai-configure]').click()`);
-    await wait(`!document.querySelector('#plugins-manager').hidden && !!document.querySelector('#plugin-detail [data-agents-section]')`);
-    assert.deepEqual(await evaluate(`[location.pathname, document.querySelector('#plugins-manager [aria-current="true"]').dataset.plugin, document.querySelector('#dashboard').hidden]`), ['/plugins/', agents, true]);
-    assert.deepEqual(await evaluate(`[document.querySelector('#plugins-manager [aria-current="true"] .name')?.textContent, document.querySelector('#plugin-detail .plugin-identity h3')?.textContent]`), ['AI', 'AI']);
+    const panel=`document.querySelector('[data-ai-settings-dialog][open]')`;
+    await wait(`!!${panel}?.querySelector('[data-agents-provider]')`);
+    assert.deepEqual(await evaluate(`[location.pathname, localStorage.getItem('panel.managedPlugin'), document.querySelector('#dashboard').hidden,${panel}.querySelector('h3').textContent,${panel}.querySelector('[name=agents-storage]').value]`), ['/', other, false, 'AI settings','cloudflare']);
+    assert.deepEqual(await evaluate(`window.__calls.filter(c=>c.action==='ai/put')`), []);
+    await evaluate(`${panel}.querySelector('[aria-label=Close]').click()`);
+    await wait(`!${panel}`);
+    assert.equal(await evaluate(`document.activeElement.matches('[data-ai-configure]')`),true);
+  });
+});
+
+test('AI settings gear stays in both layouts and nested controls return focus without leaving the app', options, async t => {
+  const server = await fixture(t);
+  await withBrowser(async ({ navigate,evaluate,send }) => {
+    const wait = async (js:string) => { for(let i=0;i<180;i++){if(await evaluate(js))return;await sleep(25);}assert.fail(js); };
+    await send('Emulation.setDeviceMetricsOverride',{width:1000,height:560,deviceScaleFactor:1,mobile:false});
+    const saveShot=async (label:string)=>{if(process.env.XRB_TEST_ROOT){const png=await send('Page.captureScreenshot',{format:'png'});await fs.writeFile(path.join(process.env.XRB_TEST_ROOT,`111-after-${label}.png`),Buffer.from(png.data,'base64'));}};
+    const escape=async()=>{await send('Input.dispatchKeyEvent',{type:'keyDown',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});await send('Input.dispatchKeyEvent',{type:'keyUp',key:'Escape',code:'Escape'});};
+    await send('Page.addScriptToEvaluateOnNewDocument',{source:`window.__seedSavedKey=true; window.__aiNoKey=true; window.__aiSettings={enabled:true,storage:'cloudflare'}; window.__storageState={state:'ready',account:'Fixture studio'};
+      localStorage.setItem('panel.selected','sample');localStorage.setItem('panel.applicationTab','ai');localStorage.setItem('panel.applicationCollapsed','1');`+STUB+`
+      window.__agentsEnabled=true; const fromFixture=window.fetch;window.fetch=async (input,init)=>{const response=await fromFixture(input,init);
+        if(new URL(String(input),location.origin).pathname==='/api/plugins' && response.ok){const data=await response.json();return Response.json({...data,agentsEnabled:window.__agentsEnabled});}return response;};`});
+    const gear=`document.querySelector('[data-ai-settings]')`, dialog=`document.querySelector('[data-ai-settings-dialog][open]')`;
+    const add=`${dialog}.querySelector('[data-agents-add-key] button')`, confirm=`document.querySelector('dialog.ask[open]')`;
+    await navigate(server.url,`!!${gear} && !!document.querySelector('[data-ai-configure]')`);
+    await evaluate(`${gear}.scrollIntoView({block:'center'})`); await saveShot('tabbed');
+    await evaluate(`${gear}.focus(); ${gear}.click()`);
+    await wait(`${add} && !${add}.disabled`);
+    assert.deepEqual(await evaluate(`[${dialog}.querySelector('[name=agents-storage]').value,${dialog}.getBoundingClientRect().width, ${dialog}.querySelector('.ds-dialog-scroll-body').scrollHeight > ${dialog}.querySelector('.ds-dialog-scroll-body').clientHeight]`),['cloudflare',820,true]);
+    const select=`${dialog}.querySelector('[aria-label="Key storage"]')`;
+    await evaluate(`${select}.click()`);
+    await wait(`!!${dialog}.querySelector('.dropdown-list [role=option]')`);
+    assert.equal(await evaluate(`(()=>{const o=${dialog}.querySelector('[role=option]'),r=o.getBoundingClientRect();return !!document.elementFromPoint(r.left+r.width/2,r.top+r.height/2)?.closest('[role=option]');})()`),true);
+    await escape(); await wait(`!${dialog}.querySelector('.dropdown-list')`);
+    for (const trigger of [`${dialog}.querySelector('[data-storage-action=sign-out]')`,`${dialog}.querySelector('[data-agents-relay] [role=switch]')`]) {
+      await evaluate(`${trigger}.focus();${trigger}.click()`);
+      await wait(`!!${confirm}`); assert.equal(await evaluate(`!!${dialog}`),true);
+      await escape(); await wait(`!${confirm} && !!${dialog}`);
+      assert.equal(await evaluate(`document.activeElement===${trigger}`),true);
+    }
+    await evaluate(`${add}.focus();${add}.click()`);
+    const key=`document.querySelector('dialog[open][data-agents-key-dialog]')`;
+    await wait(`!!${key}`); await saveShot('nested-key');
+    await escape(); await wait(`!${key} && !!${dialog}`);
+    assert.equal(await evaluate(`document.activeElement===${add}`),true);
+    await evaluate(`${add}.click()`);
+    await wait(`!!${key}`);
+    await evaluate(`(()=>{const set=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set;for(const [id,value] of [['#agents-api-key','sk-good-1110'],['[name=agents-key-name]','Test key']]){const field=${key}.querySelector(id);set.call(field,value);field.dispatchEvent(new Event('input',{bubbles:true}));}})()`);
+    await evaluate(`window.__aiNoKey=false;[...${key}.querySelectorAll('button')].find(b=>b.textContent==='Save').click()`);
+    await wait(`!${key} && !!${aiSwitch} && ${aiSwitch}.checked`);
+    await evaluate(`${dialog}.querySelector('[data-tab=keys]').click()`);
+    await evaluate(`${dialog}.querySelector('[data-agents-key] button').click()`);
+    await wait(`!!${dialog}.querySelector('[role=menuitem]')`);
+    await evaluate(`[...${dialog}.querySelectorAll('[role=menuitem]')].find(b=>b.textContent==='Delete').click()`);
+    await wait(`!!${confirm}`); await escape(); await wait(`!${confirm} && !!${dialog}`);
+    await saveShot('dialog');
+    await escape(); await wait(`!${dialog}`);
+    assert.equal(await evaluate(`document.activeElement===${gear} && location.pathname==='/'`),true);
+    await evaluate(`document.querySelector('.app-settings-card .card-collapse').click()`);
+    await wait(`!!document.querySelector('[data-ai-section] [data-ai-settings]')`);
+    assert.ok(await evaluate(`${aiSwitch}.getBoundingClientRect().right<${gear}.getBoundingClientRect().left`));
+    await evaluate(`${gear}.scrollIntoView({block:'center'})`); await saveShot('stacked');
+    for(let i=0;i<100&&!server.hub.size;i++) await sleep(20);
+    await evaluate(`window.__agentsEnabled=false`); server.hub.send('plugins-changed',{});
+    await wait(`!${gear}`);
+    assert.equal(await evaluate(`location.pathname`),'/');
+    assert.deepEqual(await evaluate(`window.__calls.filter(c=>c.action==='ai/put')`),[]);
+  });
+});
+
+test('AI settings dialog keeps its width and top between tabs and fits the Keys table', options, async t => {
+  const server = await fixture(t);
+  await withBrowser(async ({ navigate,evaluate,send }) => {
+    await send('Page.addScriptToEvaluateOnNewDocument',{source:`window.__seedSavedKey=true; window.__aiSettings={storage:'cloudflare'}; window.__storageState={state:'ready',account:'Fixture studio'};
+      localStorage.setItem('panel.selected','sample');localStorage.setItem('panel.applicationTab','ai');localStorage.setItem('panel.applicationCollapsed','1');`+STUB+`
+      const standIn = window.fetch; window.fetch=async (input,init)=>{const response=await standIn(input,init);
+        if(new URL(String(input),location.origin).pathname.endsWith('/state/cloudflare')&&response.ok){const data=await response.json();const provider=data.providers[0];
+          if(provider){provider.label='Anthropic';Object.assign(provider.keys[0],{name:'Studio production key',createdAt:'2026-12-27T12:03:00Z',testedAt:'2026-12-27T12:03:00Z',tokensMonth:999999});}return Response.json(data);}return response;};`});
+    const proof=[];
+    for (const [width,scale] of [[960,2],[1920,1],[440,1]]) {
+      await send('Emulation.setDeviceMetricsOverride',{width,height:810,deviceScaleFactor:scale,mobile:false});
+      const gear=`document.querySelector('[data-ai-settings]')`, dialog=`document.querySelector('[data-ai-settings-dialog][open]')`;
+      await navigate(server.url,`!!${gear} && !!document.querySelector('[name=ai-enabled]')`);
+      await evaluate(`${gear}.click()`);
+      for(let i=0;i<120&&!await evaluate(`!!${dialog}?.querySelector('[data-tab=keys]')`);i++)await sleep(25);
+      const look=()=>evaluate(`(()=>{const d=${dialog},r=d.getBoundingClientRect(),t=d.querySelector('[role=tablist]'),b=t.getBoundingClientRect(),scroll=d.querySelector('.ds-dialog-scroll-body'),key=d.querySelector('[data-agents-key]');return {top:r.top,width:r.width,tabTop:b.top,tabWidth:b.width,bodyWidth:scroll.clientWidth,cols:key?.getClientRects().length?[...key.cells].map(c=>{const range=document.createRange();range.selectNodeContents(c);return {text:c.textContent,lines:new Set([...range.getClientRects()].filter(r=>r.width>0).map(r=>r.top)).size};}):null,scrollWidth:d.querySelector('[data-agents-keys]:not([hidden]) .ds-data-table-scroll')?.scrollWidth,keyWidth:d.querySelector('[data-agents-keys]:not([hidden]) .ds-data-table-scroll')?.clientWidth,storage:d.querySelector('[aria-label="Key storage"]')?.textContent};})()`);
+      const snap=async(tab:string)=>{if(process.env.XRB_AI_DIALOG_PROOF&&process.env.XRB_TEST_ROOT){const png=await send('Page.captureScreenshot',{format:'png'});await fs.writeFile(path.join(process.env.XRB_TEST_ROOT,`111-${process.env.XRB_AI_DIALOG_PROOF}-${width}-${tab}.png`),Buffer.from(png.data,'base64'));}};
+      const settings=await look(); await snap('settings');
+      await evaluate(`${dialog}.querySelector('[data-tab=keys]').click()`);
+      const keys=await look(); await snap('keys'); proof.push({width,settings,keys});
+    }
+    for(const {width,settings,keys} of proof){
+      t.diagnostic(JSON.stringify({width,settings,keys}));
+      assert.deepEqual([keys.top,keys.width,keys.tabTop],[settings.top,settings.width,settings.tabTop]);
+      assert.ok(Math.abs(keys.tabWidth-keys.bodyWidth)<1, 'tabs paint the full width');
+      assert.equal(settings.storage,'Cloudflare (Fixture studio)');
+      if(width>=960)assert.equal(keys.scrollWidth,keys.keyWidth);
+      else assert.ok(keys.scrollWidth>keys.keyWidth,'small window scrolls the table without squeezing its columns');
+      assert.deepEqual([1,2,4].map(i=>keys.cols[i].lines),[1,1,1]);
+    }
   });
 });
 

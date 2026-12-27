@@ -355,7 +355,10 @@ export const loadPlugins = async ({ quiet = false } = {}) => {
     const shown = state.plugins;
     state.plugins = await api('GET', '/api/plugins').catch(() => state.plugins ?? null);
     // So does an answer made while the panel reloads its plugin services, which lists none of their platforms.
-    if (state.plugins?.servicesAbsent) state.plugins = (shown && !shown.servicesAbsent ? shown : readServicesCache().plugins) ?? state.plugins;
+    if (state.plugins?.servicesAbsent) {
+      const known = (shown && !shown.servicesAbsent ? shown : readServicesCache().plugins) ?? state.plugins;
+      state.plugins = { ...known, agentsEnabled: state.plugins.agentsEnabled ?? known.agentsEnabled };
+    }
     state.pluginsLoaded = true;
     if (state.plugins && !state.plugins.servicesAbsent && !servicesPending()) writeServicesCache({ plugins: state.plugins });
     for (const { id } of allProjects()) representProject(id);

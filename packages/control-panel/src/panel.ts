@@ -4851,7 +4851,8 @@ ${target.identity.slug}`;
       case 'GET plugins': {
         // Host providers and packagers are independent; disabled plugins are excluded from both.
         const catalog = await resolvePluginCatalog(this.workspace, this.repo, true), prefs = catalog.prefs;
-        const activeMeta = catalog.selected.filter(plugin => pluginEnabled(plugin, prefs)).map(plugin => plugin.meta);
+        const activePlugins = catalog.selected.filter(plugin => pluginEnabled(plugin, prefs));
+        const activeMeta = activePlugins.map(plugin => plugin.meta);
         const standaloneTargets = [...new Set(activeMeta.flatMap((meta) => meta?.panelTargets ?? []))];
         const presentProvider = (provider: Awaited<ReturnType<typeof listProviders>>['providers'][number]) => {
           if (!provider.path) return provider;
@@ -4890,6 +4891,7 @@ ${target.identity.slug}`;
         // What the last run reported its enabled plugins actually use (`inUse`), shown in the app's Hands section.
         const handsInUse = this.handsInUse(catalog);
         sendJson(res, 200, { ...available, providers, handProviders, handAvailability, handsInUse, servicesAbsent: this.pluginServicesAbsent(),
+          agentsEnabled: activePlugins.some(plugin => plugin.key === 'bundled:agents' && !!plugin.meta.exports?.['panel-extension']),
           disabled: [...new Map([...disabled.map(({ name, role }) => ({ name, role })), ...disabledNames]
             .map((provider) => [`${provider.role}:${provider.name}`, provider])).values()],
           packagers: platformsFor(this.packagers, 'host'), headsetPlatforms: platformsFor(this.packagers, 'webxr'), standaloneTargets,

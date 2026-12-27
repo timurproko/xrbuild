@@ -481,7 +481,7 @@ body.plugins-page .run-dock, body.plugins-page .stats-dock, body.settings-page .
 .settings-section-tabs > [draggable="true"] { cursor: pointer; }
 .settings-section-tabs > .ds-tab-dragging { cursor: grabbing; }
 /* APPLICATION folds like Runtime: folded, its section tabs fill the header row up to the chevron and only the selected
-   section shows, without its heading (the tab names it) or a divider above it. It has no section gear to leave room for. */
+   section shows, without its heading (the tab names it) or a divider above it. */
 .app-settings-card .card-collapse { margin-left: auto; margin-inline-end: var(--ds-edge-icon-pull); }
 .app-settings-card > .settings-owner-heading > .app-section-tabs {
   flex: 1 1 auto; min-width: 0; height: auto; align-self: stretch; border: 0; overflow-x: auto; scrollbar-width: none;

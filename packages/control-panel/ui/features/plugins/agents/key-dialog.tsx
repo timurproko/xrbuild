@@ -71,7 +71,7 @@ export function KeyDialog({ provider, catalog, keyNameRule, replacing, takenName
     busyRef.current = true; setBusy(true); setShow(false); setError(null);
     try {
       const result = await submit(typed, replace ? undefined : nameToSave);
-      if (result?.ok) { setKey(''); onClose(); return; }
+      if (result?.ok) { setKey(''); dialog.current?.close(); onClose(); return; }
       const field = replace && result?.field === 'name' ? undefined : result?.field;
       setError({ field, problem: result?.problem || 'The key could not be saved. Try again.' });
     } catch (e) { setError({ problem: (e as Error).message }); }
@@ -90,10 +90,11 @@ export function KeyDialog({ provider, catalog, keyNameRule, replacing, takenName
     setShow(value => !value);
   };
   const visibilityLabel = show ? 'Hide key' : 'Show key';
-  const close = () => { if (!busyRef.current) { setKey(''); onClose(); } };
+  const close = () => { if (!busyRef.current) { setKey(''); dialog.current?.close(); onClose(); } };
   return createPortal(
     <dialog ref={dialog} className="ds-dialog ds-dialog-small ask" aria-labelledby="agents-key-title" data-agents-key-dialog={provider.id}
       onCancel={event => { event.preventDefault(); close(); }}
+      onKeyDown={event => { if (event.key === 'Escape' && !event.defaultPrevented) { event.preventDefault(); event.stopPropagation(); close(); } }}
       onClick={event => { if ((event.target as HTMLElement).closest('[data-agents-close]')) close(); }}>
       <Dialog title={replace ? `Replace “${replacing}”` : 'Add key'} titleId="agents-key-title" close={{ attributes: { 'data-agents-close': '', disabled: busy } }}
         description={<>Paste your {provider.label} key below.{catalog?.keyUrl ? <> <a href={catalog.keyUrl} target="_blank" rel="noopener noreferrer"

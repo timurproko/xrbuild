@@ -1,10 +1,12 @@
 import { type ReactNode } from 'react';
-import { Card, CardHeading, FoldingTabControls, Grid, Help, Section, Switch, packFields } from '../../../design-system/components/index.ts';
+import { Card, CardHeading, FoldingTabControls, Grid, Help, IconButton, Section, Switch, packFields } from '../../../design-system/components/index.ts';
 import { PropertyField, type Property } from '../../../design-system/composites/index.ts';
 import { useFoldingTabs } from '../folding-tabs.ts';
 import type { SettingsModel } from '../../../state/types.ts';
 import type { AppControl, LibraryField } from '../../../state/types.ts';
 import { AiSettings, useAiSettings } from './ai.tsx';
+import type { AiDialogRequest } from '../ai-dialog.tsx';
+import type { AppAiStorage } from '../../../../src/agents-contract.ts';
 
 /** An App setting as a property: the script that saves a text input finds it by data-app-setting-text, and a number is always required. */
 const appProperty = (control: AppControl): Property => control.kind === 'text' ? { ...control, attributes: { 'data-app-setting-text': '' } } : control.kind === 'number' ? { ...control, required: true } : control;
@@ -24,12 +26,16 @@ const libraryKey = (id: string) => `library-${id.replace(/[^\w-]/g, '-')}`;
  * on the header row, like Runtime's. Each setting keeps its own storage and live behaviour; none is a Run value. An app
  * with none of them says so.
  */
-export function AppCard({ model, host }: { model: SettingsModel; host: HTMLElement }) {
+export function AppCard({ model, host, openAiSettings }: { model: SettingsModel; host: HTMLElement; openAiSettings(request: AiDialogRequest): void }) {
   const { own, libraries } = model.app;
   const ai = useAiSettings(model.ai?.projectId);
   const aiDisabled = ai.restart || !!ai.services.servicesAbsent;
   const aiSwitch = ai.hasProviders ? <Switch bare name="ai-enabled" aria-label="AI" hint={aiDisabled ? undefined : ai.enabled ? 'Disable AI' : 'Enable AI'} keepHintOnClick checked={ai.enabled} disabled={aiDisabled}
     onChange={event => ai.setEnabled(event.currentTarget.checked)} /> : null;
+  const configure = model.ai && model.ai.agentsEnabled !== false
+    ? (storage: AppAiStorage, trigger: HTMLElement) => openAiSettings({ projectId: model.ai!.projectId, storage, trigger }) : undefined;
+  const aiActions = configure ? <>{aiSwitch}<IconButton icon="settings" label="AI settings" tooltip="AI settings" data-ai-settings=""
+    onClick={event => configure(ai.settings.storage ?? 'this-pc', event.currentTarget)} /></> : aiSwitch;
   const sections: AppSection[] = [];
   for (const [index, section] of own.entries()) sections.push({ key: section.key, title: index === 0 ? APP_TITLE : section.title, draw: (frame, first) => (
     <section key={section.key} {...frame} className={`${frame.className} app-own-settings`}>
@@ -50,7 +56,7 @@ export function AppCard({ model, host }: { model: SettingsModel; host: HTMLEleme
     sections.push({ key: 'ai', title: 'AI', draw: (frame, first, headingAction) => (
       <Section key="ai" {...frame} title={!first && frame.role !== 'tabpanel' ? 'AI' : undefined} headingClass="label" headingAction={headingAction}
         data-ai-section="" aria-busy={ai.busy || undefined}>
-        <AiSettings projectId={projectId} state={ai} onConfigure={model.actions.openAgentsPlugin} onRestart={model.actions.restartPanel} />
+        <AiSettings projectId={projectId} state={ai} onConfigure={configure} onRestart={model.actions.restartPanel} />
       </Section>
     ) });
   }
@@ -70,7 +76,7 @@ export function AppCard({ model, host }: { model: SettingsModel; host: HTMLEleme
         <FoldingTabControls label="Application sections" stripId="app-sections" className="app-section-tabs" idPrefix="app-tab-"
           tabs={shown.map(section => ({ key: section.key, label: section.title, panelId: `app-section-${section.key}` }))} selected={active} onSelect={select}
           collapseName="app" collapseLabel="application" collapsed={collapsed} onToggle={toggle}>
-          {aiInCardHeading ? aiSwitch : null}
+          {aiInCardHeading ? aiActions : null}
         </FoldingTabControls>
       </CardHeading>
       {shown.length ? (
@@ -79,7 +85,7 @@ export function AppCard({ model, host }: { model: SettingsModel; host: HTMLEleme
             id: `app-section-${section.key}`, 'data-app-section': section.key, hidden: collapsed && active !== section.key,
             className: `ds-stack settings-subgroup app-settings-group${index > 0 ? ' ds-section-divider' : ''}`,
             ...(collapsed ? { role: 'tabpanel' as const, 'aria-labelledby': `app-tab-${section.key}` } : {}),
-          }, index === 0, !collapsed && index > 0 && section.key === 'ai' ? aiSwitch : null))}
+          }, index === 0, !collapsed && index > 0 && section.key === 'ai' ? aiActions : null))}
         </div>
       ) : <Help as="p" className="settings-empty">No app settings.</Help>}
     </Card>

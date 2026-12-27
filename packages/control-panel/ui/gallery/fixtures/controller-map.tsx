@@ -42,7 +42,7 @@ try {
     ownerId: 'sample/headset', scope: 'sample/headset:webxr:headset', features: ['controller-left', 'controller-right'], recovery: null, presetsMenu: false,
     general: general(!!state.running), mouse: null, hands: null, debug: null, ai: null, render: null,
     app: { own: [], libraries: [], controllers: sample.controllers },
-    actions: { animateHeights: (render: () => void) => render(), presetsSlot: () => null, syncRunPresets: () => {}, mountControllers: sample.mountControllers, afterRender: () => {}, openAgentsPlugin: () => {}, restartPanel: () => {} },
+    actions: { animateHeights: (render: () => void) => render(), presetsSlot: () => null, syncRunPresets: () => {}, mountControllers: sample.mountControllers, afterRender: () => {}, restartPanel: () => {} },
   };
   installIcons(document); installDropdowns(document); installTooltips(document); installTabs(document);
   draw();
