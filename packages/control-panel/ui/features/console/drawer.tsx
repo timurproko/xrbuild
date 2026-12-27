@@ -80,7 +80,7 @@ function Drawer({ store, handlers }: { store: ReturnType<typeof createStore<Cons
   if (!model) return null;
   const { tab, logs, jobs } = model;
   const clear = (id: string, label: string, disabled: boolean, onClick: () => void, className: string) => (
-    <IconButton icon="close" tone="danger" className={`ds-console-clear ${className}`.trim()} id={id} label={label} tooltip="Clear" disabled={disabled} aria-disabled={disabled} onClick={event => { event.preventDefault(); if (!disabled) onClick(); }} />
+    <IconButton icon="close" className={`ds-console-clear ${className}`.trim()} id={id} label={label} tooltip="Clear" disabled={disabled} aria-disabled={disabled} onClick={event => { event.preventDefault(); if (!disabled) onClick(); }} />
   );
   return <>
     <ResizeHandle className="ds-console-resize" orientation="horizontal" label="Resize console" min={model.heightMin} max={model.heightMax} now={model.heightNow}
