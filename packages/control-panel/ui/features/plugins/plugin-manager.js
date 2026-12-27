@@ -130,7 +130,7 @@ function rememberInventory(inventory, workspace) {
     if (before?.availability?.state === 'unavailable' && plugin.availability?.state === 'ready') extensionAnswered(plugin.key);
     if (plugin.availability?.state === 'unavailable') {
       const merged = mergePluginAvailability(plugin, before);
-      if (merged.hasKnownContent) return { ...merged, settingsFromSnapshot: before?.settingsFromSnapshot };
+      if (merged.hasKnownContent) return { ...merged, settingsFromSnapshot: before?.settingsFromSnapshot, settingsWereShown: hasPluginSettings(before) };
       return savedPluginSettings(workspace, merged) ?? merged;
     }
     if (!plugin.problem && !pluginPaused(plugin)) rememberPluginSettings(workspace, plugin);
@@ -283,7 +283,7 @@ function renderManagedPlugins(remount = true) {
   renderPluginList();
   const p = state.managedPlugins.find((item) => item.id === state.managedId);
   if (!p) { showPluginDetail(null); return; }
-  const hasSettings = hasPluginSettings(p) || p.availability?.state === 'unavailable';
+  const hasSettings = hasPluginSettings(p);
   if (hasSettings && !p.problem && !pluginPaused(p)) prepareChoices([p]);
   showPluginDetail({ plugin: p, ctx: pluginContext, hasSettings, actions: detailActions(p) }, remount);
 }

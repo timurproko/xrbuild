@@ -9,6 +9,7 @@ body.plugins-page .run-dock, body.plugins-page .stats-dock, body.settings-page .
 .card > .settings-owner-heading { margin-block-end: calc(var(--ds-space-4) + var(--settings-ink-alignment, 0px)); }
 /* Balance the half-pixel of optical leading across the initial label's letterforms. */
 .settings-plugin-card { --settings-ink-alignment: calc(var(--ds-space-1) / 2); }
+.settings-plugin-card:empty { display: none; }
 /* Cap-trimmed titles and bare boxes have no field-label leading of their own. */
 .card > .settings-owner-heading:has(+ :is(.dropdown, .ds-switch, input, button),
   + .settings-card-fields > .settings-destination:first-child,

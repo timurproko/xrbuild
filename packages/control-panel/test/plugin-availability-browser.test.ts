@@ -35,7 +35,7 @@ async function fixture(t: TestContext) {
 
 const script = `(() => {
   const real = window.fetch.bind(window);
-  localStorage.setItem('panel.managedPlugin', 'sample-service');
+  localStorage.setItem('panel.managedPlugin', new URLSearchParams(location.search).get('plugin') ?? 'sample-service');
   window.__pluginOps = 0;
   window.fetch = async (input, init) => {
     const url = new URL(String(input?.url ?? input), location.origin);
@@ -45,6 +45,8 @@ const script = `(() => {
     const inventory = await answer.json();
     const plugin = inventory.plugins.find(p => p.id === 'sample-service');
     plugin.availability = window.__availability ?? JSON.parse(sessionStorage.getItem('fixtureAvailability') || '{"state":"ready"}');
+    const noSettings = inventory.plugins.find(p => p.id === 'bundled:platform-headset');
+    if (noSettings) { noSettings.availability = plugin.availability; noSettings.settings = []; noSettings.panelSettings = []; noSettings.config = []; }
     if (sessionStorage.getItem('fixtureAvailability') && plugin.availability.state === 'unavailable') {
       delete plugin.config; delete plugin.configValues; delete plugin.settings; delete plugin.values;
     }
@@ -154,15 +156,36 @@ test('Plugins pauses immediately, then shows a shared sidebar dot and a soft hea
   });
 });
 
-test('When plugin settings have never loaded, the inactive card explains why', options, async t => {
+test('When plugin settings have never loaded, no empty Settings card is drawn', options, async t => {
   const server = await fixture(t);
   await withBrowser(async ({ navigate, evaluate, send }) => {
     await send('Page.addScriptToEvaluateOnNewDocument', { source: `window.__availability = ${JSON.stringify(unavailable)};` + script });
     await navigate(`${server.url}plugins/?plugin=sample-service`, `!!${content} && ${content}.inert`);
-    assert.deepEqual(await evaluate(`[${content}.querySelector('.ds-empty-plain').textContent, !!${field}, !!${badge}]`), ['Settings show when A service plugin with a deliberately long sidebar name is available.', false, false]);
+    assert.deepEqual(await evaluate(`[!!document.querySelector('#plugin-detail .settings-plugin-card'), !!${field}, !!${badge}]`), [false, false, false]);
     await evaluate(`window.__availability = { state: 'ready' };`);
     await waitFor(evaluate, `!!${field} && !${content}.inert`);
     assert.deepEqual(await evaluate(`[!!${dot}, !!${badge}]`), [false, false], 'short gap does not flash Unavailable');
+  });
+});
+
+test('A no-settings platform has no Settings card before, during or after an unavailable reload', options, async t => {
+  const server = await fixture(t);
+  await withBrowser(async ({ navigate,evaluate,send }) => {
+    await send('Page.addScriptToEvaluateOnNewDocument', { source: script });
+    const url = `${server.url}plugins/?plugin=bundled%3Aplatform-headset`, row = `document.querySelector('[data-plugin="bundled:platform-headset"]')`;
+    await navigate(url, `!!${row}`);
+    await evaluate(`${row}.click()`);
+    const layout = `(() => {const detail=document.querySelector('#plugin-detail');return [!!detail.querySelector('.settings-plugin-card'), detail.getBoundingClientRect().height];})()`;
+    const before = await evaluate(layout);
+    assert.equal(before[0],false);
+    await evaluate(`sessionStorage.setItem('fixtureAvailability', ${JSON.stringify(JSON.stringify(unavailable))})`);
+    await navigate(url, `!!${row}`);
+    await evaluate(`${row}.click()`);
+    await waitFor(evaluate, `!!document.querySelector('#plugin-detail [inert]')`);
+    assert.deepEqual(await evaluate(layout),before);
+    await evaluate(`sessionStorage.removeItem('fixtureAvailability');window.__availability={state:'ready'}`);
+    await waitFor(evaluate, `!document.querySelector('#plugin-detail [inert]')`);
+    assert.deepEqual(await evaluate(layout),before);
   });
 });
 

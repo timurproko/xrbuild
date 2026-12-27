@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { Badge, Button, DataTable, Help, IconButton, Notice, Select, SelectActionRow, SelectField, Switch, Tabs, Text } from '../../../design-system/components/index.ts';
-import { EmptyState, MenuItem, Popover, PropertyField, type Property } from '../../../design-system/composites/index.ts';
+import { MenuItem, Popover, PropertyField, type Property } from '../../../design-system/composites/index.ts';
 import { confirmPanelAction } from '../../console/panel-extension-confirm.js';
 import type { AgentsAnswer, AgentsFieldDecl, AgentsState, AppAiStorage, KeyResult, KeyStorageOption, ProviderCatalogEntry, ProviderKey, ProviderState, RelayDevice } from '../../../../src/agents-contract.ts';
 import { rememberAgentsSettings, savedAgentsSettings } from '../settings-snapshot.ts';
@@ -333,7 +333,7 @@ export function AgentsSection(props: SectionProps) {
     return () => { mounted = false; };
   }, [workspace]);
   // Wait for identity, not for the store's state: the first picker already shows the remembered view.
-  return workspace === undefined ? props.heading(undefined, undefined, props.enabled && !props.paused && !props.unavailable) : <AgentsStoragePreference key={props.owner} {...props} workspace={workspace} />;
+  return workspace === undefined ? null : <AgentsStoragePreference key={props.owner} {...props} workspace={workspace} />;
 }
 
 function AgentsStoragePreference({ workspace, ...props }: SectionProps & { workspace: string | null }) {
@@ -517,7 +517,7 @@ function AgentsStorageView({ owner, enabled, paused, unavailable, heading, works
   }
 
   if (!state && !enabled) return <>{heading(undefined, undefined, false)}<p className="ds-help">Enable the AI plugin to add providers.</p></>;
-  if (!state && (gap || paused)) return <>{heading(undefined, undefined, false)}<EmptyState variant="plain">Settings show when AI is available.</EmptyState></>;
+  if (!state && (gap || paused)) return null;
   // Keep the last signed-in state during refresh, but never render Cloudflare's providers in a known signed-out state.
   const catalog = state?.catalog ?? [], providers = state?.providers ?? [];
   const storageLabel = state?.storage.options?.find(option => option.id === storage)?.label ?? storagePicker(undefined, storage).labels[storage];

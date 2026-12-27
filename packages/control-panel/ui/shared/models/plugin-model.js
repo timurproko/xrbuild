@@ -45,7 +45,9 @@ export const shownConfigFields = (plugin) => (plugin.config ?? []).filter(settin
 /** The Agents plugin declares no settings of its own: core draws its page from the plugin's state (agents-contract.ts). */
 export const isAgentsPlugin = (plugin) => plugin.key === 'bundled:agents';
 
-export const hasPluginSettings = (plugin) => isAgentsPlugin(plugin) || (plugin.settings?.length ?? 0) > 0 || (plugin.panelSettings?.length ?? 0) > 0 || shownConfigFields(plugin).length > 0 || publisherAccessShown(plugin.destinationStatus?.['']);
+export const hasPluginSettings = (plugin) => plugin.availability?.state === 'unavailable'
+  ? plugin.settingsWereShown === true
+  : isAgentsPlugin(plugin) || (plugin.settings?.length ?? 0) > 0 || (plugin.panelSettings?.length ?? 0) > 0 || shownConfigFields(plugin).length > 0 || publisherAccessShown(plugin.destinationStatus?.['']);
 
 export const configFormId = (plugin, group) => `plugin-config-${plugin.id}-${group || 'general'}`;
 

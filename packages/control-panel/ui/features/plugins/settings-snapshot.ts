@@ -1,5 +1,5 @@
 import type { AgentsFieldDecl, AgentsState, AppAiStorage } from '../../../src/agents-contract.ts';
-import type { Plugin, PluginSetting } from '../../shared/models/plugin-model.js';
+import { hasPluginSettings, type Plugin, type PluginSetting } from '../../shared/models/plugin-model.js';
 import { readStored, writeStored } from '../../shared/storage.ts';
 
 // A read-only view, not a settings backup. Free text and dynamic choice values are private by default.
@@ -44,15 +44,17 @@ export function rememberPluginSettings(workspace: string | null, plugin: Plugin)
     return [id, { publisher, configured, account: account ? { state: account.state, name: account.state === 'signedIn' ? 'Signed in' : undefined } : undefined,
       setup: setup ? { state: setup.state, action: setup.action } : undefined }];
   }));
-  write(workspace, plugin.id, 'plugin', { key: plugin.key, origin: plugin.origin, sourceRevision: plugin.sourceRevision,
+  write(workspace, plugin.id, 'plugin', { key: plugin.key, origin: plugin.origin, sourceRevision: plugin.sourceRevision, settingsWereShown: hasPluginSettings(plugin),
     settings: runtime.fields, values: runtime.values, panelSettings: panel.fields, panelValues: panel.values,
     config: config.fields, configValues: config.values, destinationStatus });
 }
 
 export function savedPluginSettings(workspace: string | null, plugin: Plugin) {
   const saved = read<Plugin>(workspace, plugin.id, 'plugin');
-  return saved && saved.key === plugin.key && saved.origin === plugin.origin && saved.sourceRevision === plugin.sourceRevision
-    ? { ...plugin, ...saved, hasKnownContent: true, settingsFromSnapshot: true } : undefined;
+  if (!saved || saved.key !== plugin.key || saved.origin !== plugin.origin || saved.sourceRevision !== plugin.sourceRevision) return undefined;
+  // Earlier snapshots already contain the visible schema, but not the explicit card-presence flag.
+  const settingsWereShown = saved.settingsWereShown ?? hasPluginSettings({ ...plugin, ...saved, availability: undefined });
+  return { ...plugin, ...saved, hasKnownContent: true, settingsFromSnapshot: true, settingsWereShown };
 }
 
 const agentsFields = (fields: AgentsFieldDecl[]) => fields.map(({ key, label, type, hint, options }) => ({ key, label, type, hint,
