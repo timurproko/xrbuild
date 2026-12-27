@@ -788,7 +788,9 @@ input.ds-color-hex { flex: 1; min-width: 0; font-family: var(--font-mono); text-
 .ds-number-steps { position: absolute; top: var(--ds-space-1); right: var(--ds-space-1); bottom: var(--ds-space-1); display: grid; width: 30px; overflow: hidden; border-left: 1px solid var(--ds-border-default); border-radius: 0 var(--ds-radius-sm) var(--ds-radius-sm) 0; }
 .ds-number-steps button { min-width: 0; min-height: 0; height: auto; padding: 0; border: 0 !important; border-radius: 0; background: transparent; color: var(--ds-text-secondary); box-shadow: none; }
 .ds-number-steps button + button { border-top: 1px solid var(--ds-border-default) !important; }
-.ds-number-steps button:hover { background: var(--ds-surface-subtle); color: var(--ds-text-primary); }
+.ds-number-steps button:hover:not(:disabled) { background: var(--ds-surface-subtle); color: var(--ds-text-primary); }
+.ds-number-control:has(> input:disabled) { opacity: var(--ds-opacity-disabled); }
+.ds-number-control:has(> input:disabled) :is(input, button):disabled { opacity: 1; }
 .ds-number-steps button:focus-visible { position: relative; z-index: var(--ds-z-raised); outline: 2px solid var(--ds-interactive); outline-offset: -2px; }
 .ds-step-arrow { display: block; box-sizing: content-box; width: 5px; height: 5px; margin: auto; border: solid currentColor; border-width: 0 2px 2px 0; }
 .ds-step-up { transform: translateY(2px) rotate(225deg); }

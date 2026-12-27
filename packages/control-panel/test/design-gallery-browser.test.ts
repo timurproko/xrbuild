@@ -580,6 +580,14 @@ test('Field titles stay aligned with their controls with a hint or an error, and
     assert.deepEqual([chosen, chosenText, chosenChevron], [true, accentText, accentChevron], 'the pill accents as soon as a choice is made');
     await navigate(`${f.url}design?page=number`,frameReady);
     assert.equal(await evaluate(`(()=>{const input=document.querySelector('[name="sample-number"]');input.closest('.ds-number-control').querySelector('[data-number-step=up]').click();return input.value;})()`),'5');
+    const number=`document.querySelector('[name="sample-number"]')`, wrapper=`${number}.closest('.ds-number-control')`;
+    await evaluate(`${number}.disabled=true`);
+    await until(evaluate,`[...${wrapper}.querySelectorAll('button')].every(b=>b.disabled)`);
+    assert.deepEqual(await evaluate(`[getComputedStyle(${wrapper}).opacity,getComputedStyle(${number}).opacity]`),['0.45','1']);
+    await evaluate(`${wrapper}.querySelector('[data-number-step=up]').click()`);
+    assert.equal(await evaluate(`${number}.value`),'5');
+    await evaluate(`${number}.disabled=false`);
+    await until(evaluate,`[...${wrapper}.querySelectorAll('button')].every(b=>!b.disabled)`);
   });
 });
 

@@ -223,6 +223,7 @@ export function buildSettingsModel(p, rp) {
     debug: features.includes('debug') ? debugModel(rp) : null,
     // The App card's AI tab draws with the card's other sections, run entry or not. If it waited for the entry (a Headset app before
     // its plugin declaration arrives), another App tab would win the tab selection meanwhile and overwrite a saved AI tab.
-    ai: { projectId: p.id, agentsEnabled: state.plugins?.agentsEnabled ?? pluginsView()?.agentsEnabled }, render: render && { ...render, ...renderSwitchModels(rp) }, app: appModel(p, rp, hands), actions: settingsActions,
+    ai: { projectId: p.id, agentsEnabled: state.plugins?.agentsEnabled ?? pluginsView()?.agentsEnabled,
+      locked: projectRunning(p) || [...state.jobs.values()].some(job => ['host-rebuild','update'].includes(job.kind) && ['queued','running'].includes(job.state)) }, render: render && { ...render, ...renderSwitchModels(rp) }, app: appModel(p, rp, hands), actions: settingsActions,
   };
 }

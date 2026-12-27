@@ -24,8 +24,9 @@ interface AiAnswer extends AiView { revision: string }
  * redraw: a tab made again draws this at once instead of waiting for a read. `saves` counts saves under way and `writes`
  * every save begun, so a read that overlapped a save is dropped: the save's own answer is newer.
  */
-interface Known { answer: AiAnswer | null; snapshot: AppAiSnapshot | null; presence: ProviderPresence; offers: AppStoreOffers; services: PluginServicesAvailability; readFailures: number; offerTimedOut: boolean; saveProblem: string | null; patch: AiPatch | null; writes: number }
-const NOTHING_KNOWN: Known = { answer: null, snapshot: null, presence: {}, offers: {}, services: {}, readFailures: 0, offerTimedOut: false, saveProblem: null, patch: null, writes: 0 };
+type AiNumber = 'maxTokens' | 'callsPerMinute';
+interface Known { drafts: Partial<Record<AiNumber, string>>; answer: AiAnswer | null; snapshot: AppAiSnapshot | null; presence: ProviderPresence; offers: AppStoreOffers; services: PluginServicesAvailability; readFailures: number; offerTimedOut: boolean; saveProblem: string | null; patch: AiPatch | null; writes: number }
+const NOTHING_KNOWN: Known = { drafts: {}, answer: null, snapshot: null, presence: {}, offers: {}, services: {}, readFailures: 0, offerTimedOut: false, saveProblem: null, patch: null, writes: 0 };
 const OFFER_FALLBACK_MS = 1_000;
 const offerTimers = new Set<string>();
 const known = new Map<string, Known>();
@@ -160,7 +161,7 @@ const clamp = (value: number, { min, max }: { min: number; max: number }) => Mat
 const SETTINGS_BEFORE_ANSWER: AppAiSettings = { enabled: false, provider: '', key: '', model: '', ...APP_AI_DEFAULTS };
 
 /** The card header and body share the app's AI settings, kept on this PC outside Run presets. */
-export function useAiSettings(projectId: string | undefined) {
+export function useAiSettings(projectId: string | undefined, externallyLocked = false) {
   const known = useSyncExternalStore(subscribe, () => projectId ? knownOf(projectId) : NOTHING_KNOWN, () => NOTHING_KNOWN);
   useEffect(() => {
     if (!projectId) return;
@@ -172,7 +173,6 @@ export function useAiSettings(projectId: string | undefined) {
     return () => { stop(); window.removeEventListener('focus', read); document.removeEventListener('visibilitychange', read); };
   }, [projectId]);
   const answer = showPending(known.answer ?? known.snapshot, known.patch), problem = known.saveProblem;
-  const waiting = !answer || !!known.services.servicesAbsent;
   const storageChosen = !!known.patch?.storage || storageChosenIn(answer);
   const proposed = answer && firstRoute(answer.settings, known.offers, storageChosen);
   const settings = answer ? { ...answer.settings, ...(proposed ?? {}) } : SETTINGS_BEFORE_ANSWER;
@@ -186,9 +186,11 @@ export function useAiSettings(projectId: string | undefined) {
     const timer = setInterval(() => refresh(projectId), known.readFailures && known.readFailures < 3 ? 1000 : 3000);
     return () => clearInterval(timer);
   }, [projectId, known.services.servicesAbsent, known.readFailures, known.answer?.storeProviders]);
-  return { ...known, answer, liveAnswer: known.answer, settings, problem, restart, busy: !!known.patch || (!answer && !configureOnly && !restart),
+  const busy = !!known.patch || (!answer && !configureOnly && !restart);
+  const locked = externallyLocked || busy || restart || !!known.services.servicesAbsent;
+  return { ...known, answer, liveAnswer: known.answer, settings, problem, restart, busy, locked,
     enabled, hasProviders, configureOnly,
-    setEnabled: (enabled: boolean) => { if (projectId) void save(projectId, { enabled }); } };
+    setEnabled: (enabled: boolean) => { if (projectId && !locked) void save(projectId, { enabled }); } };
 }
 
 /** Configure opens the AI plugin without changing the app's saved choices. */
@@ -198,7 +200,7 @@ export function AiSettings({ projectId, state, onConfigure, onRestart }: { proje
   const storage = settings.storage ?? 'this-pc', providers = state.offers[storage] ?? [];
   const stores = STORES.filter(id => !!state.offers[id]?.length);
   const live = state.liveAnswer;
-  const fresh = (id: AppAiStorage) => !!live && !state.services.servicesAbsent && live.storeProviders?.[id] !== null
+  const fresh = (id: AppAiStorage) => !!live && !state.locked && live.storeProviders?.[id] !== null
     && (live.storeOffers ? !!live.storeOffers[id]?.length : id === (live.settings.storage ?? 'this-pc'));
   const configure = (message: string) => <Notice className="settings-ai-unconfigured" message={message} value={onConfigure ? <Button size="sm" data-ai-configure="" onClick={() => onConfigure(storage)}>Configure</Button> : undefined} />;
   if (!hasProviders || !enabled) return <>
@@ -213,13 +215,31 @@ export function AiSettings({ projectId, state, onConfigure, onRestart }: { proje
   const keyOff = answer?.disabledKeys?.find(item => item.provider === settings.provider && item.id === chosenKey);
   const keyGone = !!chosenKey && !key;
   const ready = fresh(storage);
-  const number = (key: 'maxTokens' | 'callsPerMinute', label: string, name: string) => (
-    <Field label={label}>
-      <NumberInput label={label.toLowerCase()} name={name} min={APP_AI_LIMITS[key].min} max={APP_AI_LIMITS[key].max} key={`${key}${settings[key]}`}
-        defaultValue={settings[key] || APP_AI_DEFAULTS[key]}
-        onBlur={event => { const value = clamp(Number(event.target.value) || APP_AI_DEFAULTS[key], APP_AI_LIMITS[key]); if (value !== settings[key]) void save(projectId, { [key]: value }); }} />
-    </Field>
-  );
+  const number = (key: AiNumber, label: string, name: string) => {
+    const draft = (text?: string) => update(projectId, current => {
+      const drafts = { ...current.drafts };
+      if (text === undefined) delete drafts[key]; else drafts[key] = text;
+      return { ...current, drafts };
+    });
+    const commit = (input: HTMLInputElement) => {
+      // A section becoming locked can take focus away without the person having committed the field.
+      if (!ready || input.matches(':disabled') || knownOf(projectId).patch || knownOf(projectId).services.servicesAbsent) return;
+      if (!Number.isInteger(input.valueAsNumber)) return;
+      const value = clamp(input.valueAsNumber, APP_AI_LIMITS[key]);
+      if (value !== settings[key]) void save(projectId, { [key]: value });
+      draft();
+    };
+    return <Field label={label}>
+      <NumberInput label={label.toLowerCase()} name={name} min={APP_AI_LIMITS[key].min} max={APP_AI_LIMITS[key].max}
+        value={state.drafts[key] ?? settings[key] ?? APP_AI_DEFAULTS[key]} disabled={!ready}
+        onChange={event => { if (ready && !event.currentTarget.matches(':disabled')) draft(event.currentTarget.value); }}
+        onBlur={event => commit(event.currentTarget)}
+        onKeyDown={event => {
+          if (event.key === 'Enter') { event.preventDefault(); commit(event.currentTarget); }
+          else if (event.key === 'Escape' && ready) { event.preventDefault(); draft(); }
+        }} />
+    </Field>;
+  };
   return (
     <Stack>
       <Grid className="settings-grid">
@@ -241,7 +261,7 @@ export function AiSettings({ projectId, state, onConfigure, onRestart }: { proje
         {provider && key ? <>
           <SelectField label="Model" name="ai-model" value={modelIds.includes(settings.model) ? settings.model : ''} options={['', ...modelIds]} raw searchable={MODEL_SEARCH}
             labels={{ '': 'Choose a model' }} disabled={!modelIds.length || !ready}
-            onChange={id => { if (id !== settings.model || (!id && !settings.modelCleared)) void save(projectId, { model: id, modelCleared: !id }); }} />
+            onChange={id => { if (ready && (id !== settings.model || (!id && !settings.modelCleared))) void save(projectId, { model: id, modelCleared: !id }); }} />
           <CompactFields>
             {number('maxTokens', 'Tokens per call', 'ai-max-tokens')}
             {number('callsPerMinute', 'Calls per minute', 'ai-calls-per-minute')}

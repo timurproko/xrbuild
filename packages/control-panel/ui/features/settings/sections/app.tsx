@@ -26,8 +26,8 @@ const libraryKey = (id: string) => `library-${id.replace(/[^\w-]/g, '-')}`;
  */
 export function AppCard({ model, host }: { model: SettingsModel; host: HTMLElement }) {
   const { own, libraries } = model.app;
-  const ai = useAiSettings(model.ai?.projectId);
-  const aiDisabled = ai.restart || !!ai.services.servicesAbsent;
+  const ai = useAiSettings(model.ai?.projectId, model.ai?.locked || model.ai?.agentsEnabled === false);
+  const aiDisabled = ai.locked;
   const aiSwitch = ai.hasProviders ? <Switch bare name="ai-enabled" aria-label="AI" hint={aiDisabled ? undefined : ai.enabled ? 'Disable AI' : 'Enable AI'} keepHintOnClick checked={ai.enabled} disabled={aiDisabled}
     onChange={event => ai.setEnabled(event.currentTarget.checked)} /> : null;
   const configure = model.ai && model.ai.agentsEnabled !== false ? model.actions.openAgentsPlugin : undefined;

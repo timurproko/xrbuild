@@ -173,7 +173,7 @@ export function lockSavedSettingsWhileRunning(p) {
     return;
   }
   for (const input of document.querySelectorAll('#settings [name], #component-settings [name], #build-settings [name]')) {
-    if (LIVE_SETTINGS.test(input.name) || input.name.startsWith('appSettings.') || GOVERNOR_TUNING.some(setting => setting.key === input.name)) continue;
+    if (LIVE_SETTINGS.test(input.name) || input.name.startsWith('appSettings.') || input.name.startsWith('ai-') || GOVERNOR_TUNING.some(setting => setting.key === input.name)) continue;
     const owner = input.closest('label, .field, .dropdown');
     lock(input, owner);
     const dropdownButton = input.closest('.dropdown')?.querySelector('.dropdown-btn');

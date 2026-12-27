@@ -1537,6 +1537,42 @@ test('The AI tab chooses only named enabled keys, and shows a deleted choice as 
   });
 });
 
+test('AI rebuild, Run and writes lock every field without losing a number draft', options, async t => {
+  const server=await fixture(t);
+  await withBrowser(async ({navigate,evaluate,send})=>{
+    const wait=async (js:string)=>{for(let i=0;i<200;i++){if(await evaluate(js))return;await sleep(25);}assert.fail(js);};
+    const token=`document.querySelector('[name=ai-max-tokens]')`, rate=`document.querySelector('[name=ai-calls-per-minute]')`;
+    await send('Page.addScriptToEvaluateOnNewDocument',{source:`window.__aiSettings={enabled:true,maxTokens:2048,callsPerMinute:20};localStorage.setItem('panel.selected','sample');localStorage.setItem('panel.applicationTab','ai');`+STUB});
+    await navigate(server.url,`!!${token} && !${token}.disabled`);
+    for(let i=0;i<100&&!server.hub.size;i++) await sleep(20);
+    const locked=`${aiSwitch}?.disabled && ${token}?.disabled && ${rate}?.disabled && [...document.querySelectorAll('[data-ai-section] [data-number-step],[data-ai-section] .dropdown-btn')].every(b=>b.disabled)`;
+    const writes=`window.__calls.filter(c=>c.action==='ai/put')`;
+    await evaluate(`(()=>{const input=${token};input.focus();Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,'512'); input.dispatchEvent(new Event('input',{bubbles:true}));})()`);
+    let release!:()=>void;
+    const held=new Promise<void>(resolve=>{release=resolve;});
+    const rebuild=server.panel.jobs.start('host-rebuild',null,'Fixture Rebuild',()=>held);
+    try {
+      await wait(locked);
+      assert.deepEqual(await evaluate(`[${token}.value,${writes}.length,getComputedStyle(${token}.closest('.ds-number-control')).opacity,getComputedStyle(document.querySelector('[data-ai-section] .dropdown-btn')).opacity]`),['512',0,'0.45','0.45']);
+      if(process.env.XRB_TEST_ROOT){const png=await send('Page.captureScreenshot',{format:'png'});await fs.writeFile(path.join(process.env.XRB_TEST_ROOT,'135-after-ai-locked.png'),Buffer.from(png.data,'base64'));}
+    } finally { release(); await server.panel.jobs.wait(rebuild); }
+    await wait(`${token} && !${token}.disabled`);
+    server.hub.send('run',{phase:'running',projectId:'sample',startedMs:999,mode:'built',warning:null});
+    await wait(locked);
+    assert.deepEqual(await evaluate(`[${token}.value,${writes}.length]`),['512',0]);
+    server.hub.send('run',{phase:'idle',projectId:'sample',startedMs:null,warning:null});
+    await wait(`${token} && !${token}.disabled`);
+    await evaluate(`window.__holdNextAiPut=new Promise(r=>window.__releaseAiPut=r);${token}.focus();${token}.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}));`);
+    await wait(`${writes}.length===1 && (${locked})`);
+    assert.equal(await evaluate(`${writes}[0].body.settings.maxTokens`),512);
+    await evaluate('window.__releaseAiPut()');
+    await wait(`${token} && !${token}.disabled`);
+    await evaluate(`window.__aiServicesAway=true; window.dispatchEvent(new Event('focus'));`);
+    await wait(locked);
+    assert.equal(await evaluate(`${writes}.length`),1);
+  });
+});
+
 test('The AI key field names the saved switched-off choice without offering it as an option', options, async t => {
   const server = await fixture(t);
   for (const allOff of [false, true]) await withBrowser(async ({ navigate, evaluate, send }) => {
