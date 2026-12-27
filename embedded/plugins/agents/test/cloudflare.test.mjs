@@ -117,8 +117,8 @@ async function setup(t, endpointOverrides = {}) {
 }
 
 // Wait for the loopback result to become visible in the Cloudflare view.
-async function signIn({ call }, code = 'code-1') {
-  const started = await call('storage/sign-in', {});
+async function signIn({ call }, code = 'code-1', action = 'storage/sign-in') {
+  const started = await call(action, {});
   assert.equal(started.storage.state, 'signing-in');
   const url = new URL(started.storage.signInUrl);
   await fetch(url);
@@ -372,6 +372,37 @@ test('one provider can have independent keys, defaults, usage and switches in bo
   assert.equal((await service.request('state', 'GET')).storage.options.find(store => store.id === 'cloudflare').state, 'signed-out');
   await chat('this-pc', pc.id);
   assert.equal(onThisPc(context).length, 1);
+  assert.deepEqual(deletes(context), []);
+});
+
+test('refusing or abandoning extra relay permissions in Cloudflare retains the existing sign-in and keys', async t => {
+  const context = await signedInContext(t), { call, credentials, cloudflare } = context;
+  const stored = await call('key/save', { id: 'openai', key: GOOD_KEY, name: 'SAVED_KEY' });
+  const id = stored.providers[0].keys[0].id;
+  for (const cancelled of [false, true]) {
+    const flow = await signIn(context, 'invalid-code', 'relay/authorize');
+    cloudflare.seen.challenge = flow.url.searchParams.get('code_challenge');
+    if (cancelled) { flow.redirect.searchParams.delete('code'); flow.redirect.searchParams.set('error', 'access_denied'); }
+    const answer = await flow.finish();
+    assert.equal(answer.storage.state, 'ready');
+    assert.deepEqual(answer.providers[0].keys.map(key => key.id), [id]);
+    assert.equal(answer.relay.state, 'not-set-up');
+    assert.equal(answer.relay.permissions, false);
+    assert.equal(credentials.map.get('xr-build/agents/cloudflare-refresh-token'), REFRESH);
+  }
+  assert.deepEqual(deletes(context), []);
+});
+
+test('current panel Cancel during extra relay authorization signs out but keeps provider and key records', async t => {
+  const context = await signedInContext(t), { call, credentials } = context;
+  const stored = await call('key/save', { id: 'openai', key: GOOD_KEY, name: 'SAVED_KEY' });
+  await signIn(context, 'code-1', 'relay/authorize');
+  // The pending UI uses storage/sign-out for Cancel; the service has no separate abort action today.
+  const cancelled = await call('storage/sign-out', {});
+  assert.equal(cancelled.storage.state, 'signed-out');
+  assert.deepEqual(cancelled.providers[0].keys.map(key => key.id), [stored.providers[0].keys[0].id]);
+  assert.equal(cancelled.relay.state, 'needs-cloudflare');
+  assert.equal(credentials.map.has('xr-build/agents/cloudflare-refresh-token'), false);
   assert.deepEqual(deletes(context), []);
 });
 

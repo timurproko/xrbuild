@@ -685,7 +685,10 @@ test('Cloudflare opens from the click and only navigates a reserved tab; Authori
       await evaluate(`document.querySelector('[aria-label="Packaged apps relay"]').click()`);
       await wait(`!!document.querySelector('dialog[open] [data-confirm-ok]')`);
       assert.deepEqual(await evaluate(`[...document.querySelectorAll('dialog[open] .ds-dialog-actions button')].map(b=>[b.textContent,b.classList.contains('primary')])`), [['Cancel',false],['Allow',true]]);
-      await evaluate(`document.querySelector('dialog[open] [data-confirm-ok]').click()`);
+      assert.equal(await evaluate(`document.querySelector('dialog[open] .ds-dialog-description').textContent`), 'On the Cloudflare page, turn on Account API Tokens Write, then click Authorize. The relay needs it to create its own access token.');
+      await evaluate(`document.querySelector('dialog[open] [data-confirm-cancel]').click()`);
+      assert.deepEqual(await evaluate(`[window.__tabEvents.length,window.__calls.some(c=>c.action==='relay/authorize'),document.querySelector('[data-agents-storage]').dataset.storageState,document.querySelector('[aria-label="Packaged apps relay"]').checked]`), [0,false,'ready',false]);
+      await evaluate(`document.querySelector('[aria-label="Packaged apps relay"]').click(); document.querySelector('dialog[open] [data-confirm-ok]').click()`);
     } else await evaluate(`${button('sign-in')}.focus(); ${button('sign-in')}.click()`);
     await wait(`window.__calls.some(c=>c.action===${JSON.stringify(action)})`);
     assert.deepEqual(await evaluate(`(() => {const e=window.__tabEvents[0];return [e.kind,e.url,e.duringClick,e.calls===window.__calls.findIndex(c=>c.action===${JSON.stringify(action)})];})()`), ['open','about:blank',true,true]);

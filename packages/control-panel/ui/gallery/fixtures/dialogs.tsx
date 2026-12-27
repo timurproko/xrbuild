@@ -90,7 +90,7 @@ try {
   } else if (state === 'extension') {
     void confirmPanelAction(document, { title: 'Stop the running app?', message: 'Sketch is running on the headset. Stop it to rebuild.', ok: 'Stop', danger: true });
   } else if (state === 'relay-permissions' || state === 'relay-permissions-long') {
-    const message = 'Cloudflare asks for the permissions needed to set up the relay. This step does not create it.';
+    const message = 'On the Cloudflare page, turn on Account API Tokens Write, then click Authorize. The relay needs it to create its own access token.';
     void confirmPanelAction(document, { title: 'Allow relay permissions?', message: state.endsWith('-long')
       ? `${message}\n\n${'https://example.test/permission/'.padEnd(210, 'x')}` : message, ok: 'Allow', cancel: 'Cancel' });
   } else if (state === 'sign-out') {

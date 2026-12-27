@@ -229,7 +229,7 @@ function RelaySection({ state, busy, run, saving, writeProblem, saveSettings, re
   async function setUp() {
     if (!permissions) {
       const allowed = await confirmPanelAction(document, { title: 'Allow relay permissions?',
-        message: 'Cloudflare asks for the permissions needed to set up the relay. This step does not create it.', ok: 'Allow', cancel: 'Cancel', onConfirm: reserveAuthorization });
+        message: 'On the Cloudflare page, turn on Account API Tokens Write, then click Authorize. The relay needs it to create its own access token.', ok: 'Allow', cancel: 'Cancel', onConfirm: reserveAuthorization });
       if (allowed) authorize();
       return;
     }
