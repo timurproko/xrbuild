@@ -23,7 +23,12 @@ export const STUB = `(() => {
     fields: window.__seedProviderFields, tokensMonth: 0, models: window.__seedModels ?? [], imageModels: window.__seedImageModels ?? [],
     defaultModel: (window.__persistModelChoice ? sessionStorage.getItem('fixtureDefaultModel') : null) ?? window.__seedDefaultModel ?? '', imageModel: '', canImage: true, ready: false });
   // Ids the plugin gives new keys: never reused, so an app's choice cannot pass to another key.
-  let keysMade = 0, relayAuthorization = false;
+  let keysMade = 0, relayAuthorization = false, autoSetup = false;
+  window.__relayDeployments = 0;
+  const finishRelay = () => {
+    window.__relayView = window.__finishRelaySetup === 'failed' ? { state:'not-set-up', permissions:true, setupProblem:'Could not set up the relay. Try again.' }
+      : { state:'ready',permissions:true };
+  };
   const storageOptions = () => [{ id: 'this-pc', label: 'This PC', state: 'ready' }, { id: 'cloudflare', label: 'Cloudflare', state: stores.cloudflare.storage.state, account: stores.cloudflare.storage.account }];
   const state = model => ({ version: 1, storage: { ...model.storage, options: storageOptions() }, catalog, keyNameRule: ${JSON.stringify(keyNameRule)}, providers: model.providers,
     ...(model === stores.cloudflare ? { relay: { state: model.storage.state === 'ready' ? 'not-set-up' : 'needs-cloudflare', price: 'The Workers paid plan starts at $5 a month.', permissions: false, fields: [], ...window.__relayView, ...(relayAuthorization ? { authorizing:true, authorizationUrl:window.__oauthUrl } : {}) } } : {}) });
@@ -49,22 +54,34 @@ export const STUB = `(() => {
       if (action === 'state' && model === stores.cloudflare && model.storage.state === 'signing-in') {
         if (window.__finishOauth) {
           model.storage = { ...model.storage, state: 'ready', account: 'Studio', signInUrl: undefined };
-          if (window.__finishOauth === 'granted') window.__relayView = { state: 'not-set-up', permissions: true };
         } else if (window.__oauthUrl) model.storage.signInUrl = window.__oauthUrl;
       }
+      if (action === 'state' && model === stores.cloudflare && window.__relayView?.settingUp && window.__finishRelaySetup) finishRelay();
       if (action === 'state' && model === stores.cloudflare && relayAuthorization && window.__finishOauth) {
         relayAuthorization = false;
-        if (window.__finishOauth === 'granted') window.__relayView = { state:'not-set-up', permissions:true };
+        if (window.__finishOauth === 'granted') {
+          window.__relayView = { state:'not-set-up', permissions:true, settingUp:autoSetup };
+          if (autoSetup) window.__relayDeployments++;
+        }
+        autoSetup = false;
       }
       if (action === 'storage/sign-in' || action === 'relay/authorize') {
         if (window.__oauthFails) return json({error: 'The sign-in request failed.'}, 503);
         if (action === 'relay/authorize') {
           relayAuthorization = !!window.__holdOauth;
-          if (!relayAuthorization) window.__relayView = { state:'not-set-up', permissions:true };
+          autoSetup = body.consent === true;
+          if (!relayAuthorization) {
+            window.__relayView = { state:'not-set-up', permissions:true, settingUp:autoSetup };
+            if (autoSetup) window.__relayDeployments++;
+          }
         } else model.storage = window.__holdOauth ? { ...model.storage, state: 'signing-in', signInUrl: window.__oauthUrl }
           : { ...model.storage, state: 'ready', account: window.__signedInAccount ?? 'owner@example.test', signInLabel: undefined };
       }
-      if (action === 'relay/cancel-authorize' || action === 'storage/sign-out') relayAuthorization = false;
+      if (action === 'relay/cancel-authorize' || action === 'storage/sign-out') { relayAuthorization = false; autoSetup = false; }
+      if (action === 'relay/setup') {
+        if (body.consent !== true) return json({error:'Confirm the price before setup.'},400);
+        window.__relayDeployments++; finishRelay();
+      }
       if (action === 'storage/sign-out' || (action === 'storage/cancel-sign-in' && model.storage.state === 'signing-in')) {
         model.storage = { ...model.storage, state: 'signed-out', account: undefined, signInUrl: undefined, signInLabel: 'Sign in to Cloudflare' };
       }

@@ -78,8 +78,11 @@ export function createRelay({ credentials, fetch: fetchImpl, cloudflare, data, s
     } catch (error) { updateProblem = `The relay could not be updated: ${error instanceof CallError ? error.message : 'Cloudflare did not answer.'}`; }
   }
 
+  let setupWork = null, setupAbort = null, setupProblem = '';
+
   function describe() {
-    const base = { price: RELAY_PRICE, fields: RELAY_FIELDS, permissions: !!cloudflare?.facts?.().relayScopes, ...cloudflare?.relayAuthorization?.() };
+    const base = { price: RELAY_PRICE, fields: RELAY_FIELDS, permissions: !!cloudflare?.facts?.().relayScopes, ...cloudflare?.relayAuthorization?.(),
+      ...(setupWork ? { settingUp: true } : {}), ...(setupProblem ? { setupProblem } : {}) };
     if (!address()) {
       const store = cloudflare?.describe?.();
       if (!store || store.state !== 'ready') return { ...base, state: 'needs-cloudflare', problem: 'Sign in to Cloudflare first.' };
@@ -110,36 +113,65 @@ export function createRelay({ credentials, fetch: fetchImpl, cloudflare, data, s
 
   async function setup({ consent }) {
     if (consent !== true) throw new CallError('Confirm the price before the relay is set up.', 400);
+    if (setupWork) return setupWork;
     if (address()) throw new CallError('The relay is already set up.', 409);
+    setupAbort = new AbortController(); setupProblem = '';
+    const { signal } = setupAbort;
+    return setupWork = deploy(signal).catch(error => {
+      if (!signal.aborted) setupProblem = 'Could not set up the relay. Try again.';
+      throw error;
+    }).finally(() => { setupWork = null; setupAbort = null; });
+  }
+
+  async function cancelSetup() {
+    setupAbort?.abort();
+    await setupWork?.catch(() => {});
+  }
+
+  async function deploy(signal) {
     if (!cloudflare || cloudflare.describe().state !== 'ready') throw new CallError('Sign in to Cloudflare first.', 409);
     const { accountId } = cloudflare.ready();
     const api = (method, route, body) => cloudflare.request(method, `/accounts/${accountId}${route}`, body);
-    let tokenId = null;
+    let tokenId = null, uploaded = false, wroteAdmin = false, installed = null;
     try {
       const subdomain = (await api('GET', '/workers/subdomain'))?.subdomain;
+      signal.throwIfAborted();
       if (!subdomain) throw new CallError('Cloudflare has no workers.dev name for this account yet. Open Workers & Pages in the Cloudflare dashboard once, then try again.', 409);
       const groups = (await api('GET', '/tokens/permission_groups')) ?? [];
+      signal.throwIfAborted();
       const group = groups.find(item => item.name === 'AI Gateway Run');
       if (!group) throw new CallError('Cloudflare did not offer the permission the relay needs to call your gateway.', 502);
       const created = (await api('POST', '/tokens', { name: 'app relay: calls the AI Gateway', policies: [{ effect: 'allow', resources: { [`com.cloudflare.api.account.${accountId}`]: '*' }, permission_groups: [{ id: group.id }] }] }));
-      if (!created?.value || !created.id) throw new CallError('Cloudflare did not create the relay\'s gateway token.', 502);
-      tokenId = created.id;
+      tokenId = created?.id;
+      signal.throwIfAborted();
+      if (!created?.value || !tokenId) throw new CallError('Cloudflare did not create the relay\'s gateway token.', 502);
       const admin = randomToken();
       const form = await modules();
       form.set('metadata', workerMetadata([
         { type: 'secret_text', name: 'GATEWAY_TOKEN', text: created.value },
         { type: 'secret_text', name: 'ADMIN_TOKEN', text: admin },
       ], { migrations: { new_tag: 'v1', new_sqlite_classes: ['RelayState'] } }), 'metadata');
-      await api('PUT', `/workers/scripts/${SCRIPT_NAME}`, form);
+      signal.throwIfAborted();
+      await api('PUT', `/workers/scripts/${SCRIPT_NAME}`, form); uploaded = true;
+      signal.throwIfAborted();
       await api('POST', `/workers/scripts/${SCRIPT_NAME}/subdomain`, { enabled: true });
+      signal.throwIfAborted();
+      wroteAdmin = true;
       await credentials.set(ADMIN_TARGET, admin);
-      data.relay = { address: `https://${SCRIPT_NAME}.${subdomain}.workers.dev`, script: SCRIPT_NAME, tokenId };
+      signal.throwIfAborted();
+      data.relay = installed = { address: `https://${SCRIPT_NAME}.${subdomain}.workers.dev`, script: SCRIPT_NAME, tokenId };
       await save();
+      signal.throwIfAborted();
+      await refresh();
+      signal.throwIfAborted();
     } catch (error) {
-      if (tokenId && !data.relay) await api('DELETE', `/tokens/${tokenId}`).catch(() => {});
+      // Compensate only for this attempt's successful writes, even after its cancellation signal was raised.
+      if (uploaded) await api('DELETE', `/workers/scripts/${SCRIPT_NAME}?force=true`).catch(() => {});
+      if (tokenId) await api('DELETE', `/tokens/${tokenId}`).catch(() => {});
+      if (wroteAdmin) await credentials.delete(ADMIN_TARGET).catch(() => {});
+      if (installed && data.relay === installed) { delete data.relay; view = null; await save().catch(() => {}); }
       throw error;
     }
-    await refresh();
   }
 
   async function remove() {
@@ -157,7 +189,7 @@ export function createRelay({ credentials, fetch: fetchImpl, cloudflare, data, s
   }
 
   return {
-    describe, refresh, syncKeys, setup, remove, address,
+    describe, refresh, syncKeys, setup, remove, address, cancelSetup, settingUp: () => !!setupWork,
     async settings({ newDevices }) { view = await admin('PUT', '/settings', { newDevices }); },
     async device({ id, action }) {
       if (typeof id !== 'string' || !/^[0-9a-f]{32}$/.test(id) || !['allow', 'deny', 'revoke'].includes(action)) throw new CallError('Choose a device and Allow, Deny or Revoke.', 400);

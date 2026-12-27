@@ -914,7 +914,7 @@ test('Small dialogs share their frame, text wraps, and narrow actions wrap to th
     let closeAt: number[] | undefined;
     for (const state of frames) {
       await open(state);
-      await evaluate(`(async()=>{await document.fonts.ready;})()`);
+      await evaluate(`(async()=>{await document.fonts.ready;document.querySelector('${selector}').scrollTop=0;})()`);
       const shape = await evaluate(frame);
       closeAt ??= shape.close;
       assert.deepEqual(shape.bounds, [420, '20px'], state);

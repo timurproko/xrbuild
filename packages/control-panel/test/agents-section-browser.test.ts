@@ -921,7 +921,7 @@ test('Cloudflare opens from the click and only navigates a reserved tab; Authori
       await evaluate(`document.querySelector('[aria-label="Packaged apps relay"]').click()`);
       await wait(`!!document.querySelector('dialog[open] [data-confirm-ok]')`);
       assert.deepEqual(await evaluate(`[...document.querySelectorAll('dialog[open] .ds-dialog-actions button')].map(b=>[b.textContent,b.classList.contains('primary')])`), [['Cancel',false],['Allow',true]]);
-      assert.equal(await evaluate(`document.querySelector('dialog[open] .ds-dialog-description').textContent`), 'On the Cloudflare page, turn on this permission, then click Authorize. The relay needs it to create its own access token.');
+      assert.match(await evaluate(`document.querySelector('dialog[open] .ds-dialog-description').textContent`), /Free for light use; heavier use is about \$5 a month\.\n\nOn the Cloudflare page, turn on this permission, then click Authorize\./);
       assert.equal(await evaluate(`document.querySelector('dialog[open] [role=img]').getAttribute('aria-label')`), 'On the Cloudflare page the switch Account API Tokens Write is on');
       await evaluate(`document.querySelector('dialog[open] [data-confirm-cancel]').click()`);
       assert.deepEqual(await evaluate(`[window.__tabEvents.length,window.__calls.some(c=>c.action==='relay/authorize'),document.querySelector('[data-agents-storage]').dataset.storageState,document.querySelector('[aria-label="Packaged apps relay"]').checked]`), [0,false,'ready',false]);
@@ -961,25 +961,30 @@ test('Cloudflare opens from the click and only navigates a reserved tab; Authori
   });
 });
 
-test('Successful extra authorization offers relay setup once, only in its original eligible view', options, async t => {
+test('Packaged apps asks only once and reflects setup started by the service', options, async t => {
   const server = await fixture(t);
-  for (const sample of ['success','cancel','sign-out','failure','ordinary','left','other-dialog','other-store','reload']) await withBrowser(async ({ navigate, evaluate, send }) => {
-    const wait = async (js: string) => { for (let i=0;i<320;i++) { if (await evaluate(js)) return; await sleep(20); } assert.fail(js); };
-    await send('Page.addScriptToEvaluateOnNewDocument', { source: `window.open=()=>null; window.__holdOauth=true;
-      window.__storageState={state:${JSON.stringify(sample==='ordinary'?'signed-out':'ready')},account:'Studio'};window.__seedSavedKey=true;` + STUB });
+  for (const sample of ['success','cancel','sign-out','failure','ordinary','left','already','setup-fails']) await withBrowser(async ({ navigate, evaluate, send }) => {
+    const wait = async (js: string) => { for (let i=0;i<320;i++) { if (await evaluate(js)) return; await sleep(20); } assert.fail(`${sample}: ${js}`); };
+    await send('Page.addScriptToEvaluateOnNewDocument', { source: `window.open=()=>null;window.__holdOauth=true;
+      window.__storageState={state:${JSON.stringify(sample==='ordinary'?'signed-out':'ready')},account:'Studio'};window.__seedSavedKey=true;
+      if (${sample==='already'}) window.__relayView={state:'not-set-up',permissions:true};` + STUB });
     const url=`${server.url}plugins/?plugin=bundled%3Aagents`, relay=`document.querySelector('[aria-label="Packaged apps relay"]')`;
-    const price=`[...document.querySelectorAll('dialog[open] h3')].find(e=>e.textContent.startsWith('Set up the relay'))`;
     await navigate(url, `!!document.querySelector('[data-agents-section]')`);
     await chooseStore(evaluate,'cloudflare');
-    if (sample==='ordinary') await evaluate(`document.querySelector('[data-storage-action=sign-in]').click()`);
-    else await evaluate(`${relay}.click();document.querySelector('dialog[open] [data-confirm-ok]').click()`);
-    const pending = sample === 'ordinary' ? '[data-storage-action=cancel]' : '[data-relay-authorization]';
-    await wait(`!!document.querySelector('${pending}')`);
-    if (sample !== 'ordinary') {
-      assert.deepEqual(await evaluate(`[document.querySelector('[data-agents-storage]').dataset.storageState,
-        document.querySelector('[data-storage-action=sign-out]').textContent, document.querySelector('[aria-label="Key storage"]').textContent,
-        !!document.querySelector('[data-agents-provider]'),!!document.querySelector('.settings-owner-heading [data-tab=keys]'), !!${relay}]`), ['ready','Sign out','Cloudflare (Studio)',true,true,false]);
-      assert.match(await evaluate(`document.querySelector('[data-agents-relay] .ds-help').textContent`), /turn on Account API Tokens Write, then click Authorize/);
+    if (sample==='ordinary') await evaluate(`document.querySelector('[data-storage-action=sign-in]').click(); window.__finishOauth='granted'`);
+    else {
+      assert.match(await evaluate(`document.querySelector('[data-agents-relay] .ds-help').textContent`), /Free for light use; heavier use is about \$5 a month/);
+      if (sample==='already') await evaluate(`window.__holdAction='relay/setup'; window.__actionRelease=new Promise(r=>window.__releaseRelay=r); ${relay}.click()`);
+      else {
+        await evaluate(`${relay}.click()`);
+        assert.match(await evaluate(`document.querySelector('dialog[open] .ds-dialog-description').textContent`), /small Worker.*\$5 a month/);
+        await evaluate(`document.querySelector('dialog[open] [data-confirm-ok]').click()`);
+        await wait(`!!document.querySelector('[data-relay-authorization]')`);
+        assert.deepEqual(await evaluate(`[document.querySelector('[data-agents-storage]').dataset.storageState,
+          document.querySelector('[data-storage-action=sign-out]').textContent, document.querySelector('[aria-label="Key storage"]').textContent,
+          !!document.querySelector('[data-agents-provider]'),!!document.querySelector('.settings-owner-heading [data-tab=keys]'), !!${relay}]`), ['ready','Sign out','Cloudflare (Studio)',true,true,false]);
+        assert.match(await evaluate(`document.querySelector('[data-agents-relay] .ds-help').textContent`), /turn on Account API Tokens Write, then click Authorize/);
+      }
     }
     if (sample==='cancel') {
       await evaluate(`document.querySelector('[data-relay-authorization] button:last-child').click()`);
@@ -988,43 +993,27 @@ test('Successful extra authorization offers relay setup once, only in its origin
     } else if (sample==='sign-out') {
       await evaluate(`document.querySelector('[data-storage-action=sign-out]').click(); document.querySelector('dialog[open] [data-confirm-ok]').click()`);
       await wait(`!!document.querySelector('[data-storage-action=sign-in]') && !document.querySelector('[data-relay-authorization]')`);
-    } else if (sample==='left') {
-      await evaluate(`document.querySelector('#plugin-nav [data-plugin]:not([data-plugin="bundled:agents"])').click()`);
-      await wait(`!document.querySelector('[data-agents-section]')`);
-      await evaluate(`window.__finishOauth='granted';document.querySelector('#plugin-nav [data-plugin="bundled:agents"]').click()`);
-      await wait(`!!${relay}`);
-    } else if (sample==='reload') {
-      await navigate(url, `!!${relay}`);
-      await evaluate(`window.__relayView={state:'not-set-up',permissions:true}`);
-      await chooseStore(evaluate,'this-pc');
-      await chooseStore(evaluate,'cloudflare');
-      await wait(`!!${relay}`);
-    } else {
-      if(sample==='other-dialog') {
-        await evaluate(`window.__elsewhere=document.createElement('dialog');document.body.append(__elsewhere);__elsewhere.showModal()`);
-        await wait(`window.__elsewhere.open`);
-        await evaluate(`window.__elsewhere.close();window.__elsewhere.remove()`);
+    } else if (sample!=='already') {
+      if(sample==='left') {
+        await evaluate(`document.querySelector('#plugin-nav [data-plugin]:not([data-plugin="bundled:agents"])').click()`);
+        await wait(`!document.querySelector('[data-agents-section]')`);
+        await evaluate(`document.querySelector('#plugin-nav [data-plugin="bundled:agents"]').click()`);
+        await wait(`!!document.querySelector('[data-relay-authorization]')`);
       }
-      if(sample==='other-store') await chooseStore(evaluate,'this-pc');
       await evaluate(`window.__finishOauth=${JSON.stringify(sample==='failure'?'failed':'granted')}`);
-      if(sample==='other-store') await chooseStore(evaluate,'cloudflare');
-      await wait(`!!document.querySelector('[data-storage-action=sign-out]') && !document.querySelector('${pending}')`);
+      await wait(`!!document.querySelector('[data-storage-action=sign-out]') && !document.querySelector('[data-relay-authorization]')`);
     }
-    if(sample==='success') {
-      await wait(`!!${price}`);
-      assert.match(await evaluate(`${price}.closest('dialog').textContent`), /starts at \$5 a month/);
-      assert.deepEqual(await evaluate(`[${relay}.checked, window.__calls.filter(c=>c.action==='relay/setup').length]`), [false,0]);
-      await evaluate(`${price}.closest('dialog').querySelector('[data-confirm-cancel]').click()`);
-      assert.equal(await evaluate(`!!${price}`),false);
-      await evaluate(`${relay}.click()`);
-      await wait(`!!${price}`);
-      assert.equal(await evaluate(`window.__calls.filter(c=>c.action==='relay/authorize').length`),1,'Cancel left permissions granted');
-      await send('Input.dispatchKeyEvent', { type:'keyDown', key:'Escape', code:'Escape', windowsVirtualKeyCode:27 });
-      await send('Input.dispatchKeyEvent', { type:'keyUp', key:'Escape', code:'Escape', windowsVirtualKeyCode:27 });
-      await wait(`!${price}`);
-      assert.equal(await evaluate(`${relay}.checked`), false);
-    } else assert.equal(await evaluate(`!!${price}`),false,sample);
-    assert.equal(await evaluate(`window.__calls.filter(c=>c.action==='relay/setup').length`),0);
+    const deployed = ['success','left','already','setup-fails'].includes(sample);
+    if (deployed) {
+      await wait(`${relay}?.checked && ${relay}.disabled && !!document.querySelector('.settings-saving')`);
+      await evaluate(`window.__finishRelaySetup=${JSON.stringify(sample==='setup-fails'?'failed':'ready')}; window.__releaseRelay?.()`);
+      await wait(`${relay} && !${relay}.disabled`);
+      assert.equal(await evaluate(`${relay}.checked`),sample!=='setup-fails');
+      if(sample==='setup-fails') assert.match(await evaluate(`document.querySelector('[data-agents-relay] [role=alert]').textContent`), /Could not set up the relay/);
+    }
+    assert.equal(await evaluate(`window.__relayDeployments`),deployed?1:0,sample);
+    assert.equal(await evaluate(`!!document.querySelector('dialog[open]')`),false,'there is no second question');
+    assert.deepEqual(await evaluate(`window.__calls.filter(c=>c.action==='relay/setup').map(c=>c.body.consent)`),sample==='already'?[true]:[]);
   });
 });
 

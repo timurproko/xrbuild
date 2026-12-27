@@ -10,6 +10,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { createAgents } from '../src/service.mjs';
 import { startLocalRelay } from '../relay/local.mjs';
+import { RELAY_VERSION } from '../relay/core.mjs';
 import { standInDevice } from './relay-device.mjs';
 import { fakeCredentials, json, serve, tempFolder } from './standin.mjs';
 
@@ -22,6 +23,7 @@ async function fakeCloudflare({ uploadRefused = false } = {}) {
     if (url.pathname === '/.well-known/openid-configuration') return json(res, 200, { authorization_endpoint: `${server.origin}/oauth2/auth`, token_endpoint: `${server.origin}/oauth2/token` });
     if (url.pathname === '/oauth2/auth') { seen.scope = url.searchParams.get('scope'); return json(res, 204, {}); }
     if (url.pathname === '/oauth2/token') return json(res, 200, form.get('grant_type') === 'authorization_code' ? { access_token: 'access-token-1', refresh_token: 'refresh-1', expires_in: 3600 } : { access_token: 'access-token-2', expires_in: 3600 });
+    if (url.pathname === '/admin/state') return json(res,200,{ version:RELAY_VERSION, devices:[], settings:{newDevices:'automatic'}, keys:{} });
     const api = url.pathname.replace('/client/v4', '');
     seen.order.push(`${request.method} ${api}`);
     const ok = result => json(res, 200, { success: true, result });
@@ -36,6 +38,8 @@ async function fakeCloudflare({ uploadRefused = false } = {}) {
       if (uploadRefused) return json(res, 400, { success: false, errors: [{ message: 'Script upload refused' }] });
       seen.upload = request.raw; return ok({});
     }
+    if (request.method === 'POST' && api.endsWith('/workers/scripts/app-relay/subdomain') && seen.failActivation)
+      return json(res,503,{success:false,errors:[{message:'Could not activate Worker'}]});
     if (request.method === 'DELETE') { seen.deleted.push(api); return ok({}); }
     return ok({});
   });
@@ -44,12 +48,18 @@ async function fakeCloudflare({ uploadRefused = false } = {}) {
 }
 
 /** `prepare` writes what an earlier run left, the settings file and Credential Manager, before the plugin starts. */
-async function setup(t, { signedIn = true, link, uploadRefused, prepare } = {}) {
+async function setup(t, { signedIn = true, link, uploadRefused, prepare, timeoutMs = 5000 } = {}) {
   const workspace = await tempFolder(t, 'agents-relay');
   const cloudflare = await fakeCloudflare({ uploadRefused }), credentials = fakeCredentials();
   const endpoints = { issuer: cloudflare.origin, apiBase: `${cloudflare.origin}/client/v4`, gatewayBase: `${cloudflare.origin}/v1`, callbackPort: '0', clientId: 'client-xrb' };
   await prepare?.({ cloudflare, credentials, file: path.join(workspace, 'config', 'plugins', 'agents', 'state.json') });
-  const service = await createAgents({ workspace, credentials, fetch, timeoutMs: 5000, endpoints, relayLink: link });
+  const fetchImpl = (address, init) => {
+    const url = new URL(address);
+    if (url.hostname === 'app-relay.studio.workers.dev') return fetch(`${cloudflare.origin}${url.pathname}`, init);
+    if (url.hostname !== '127.0.0.1') throw Error('Test routes must stay on loopback');
+    return fetch(address, init);
+  };
+  const service = await createAgents({ workspace, credentials, fetch: fetchImpl, timeoutMs, endpoints, relayLink: link });
   t.after(async () => { await service.close(); await cloudflare.close(); await fs.rm(workspace, { recursive: true, force: true }); });
   const call = (action, body, method = 'POST') => method === 'GET' ? service.request('state/cloudflare', method) : service.request(action, method, { storage: 'cloudflare', ...body });
   if (signedIn) {
@@ -62,6 +72,70 @@ async function setup(t, { signedIn = true, link, uploadRefused, prepare } = {}) 
   }
   return { service, call, cloudflare, credentials, workspace };
 }
+
+async function extraAuthorization(call, consent) {
+  const started = await call('relay/authorize', { consent });
+  const url = new URL(started.relay.authorizationUrl);
+  await fetch(url);
+  const callback = new URL(url.searchParams.get('redirect_uri'));
+  callback.searchParams.set('code','code-1'); callback.searchParams.set('state',url.searchParams.get('state'));
+  return callback;
+}
+
+async function until(test) {
+  for (let i=0;i<100;i++) { const value=await test(); if (value) return value; await new Promise(resolve=>setTimeout(resolve,20)); }
+  assert.fail('Timed out waiting for relay setup');
+}
+
+test('one consent starts exactly one deployment from the successful callback without a page poll', async t => {
+  const { call, cloudflare } = await setup(t);
+  const callback = await extraAuthorization(call, true);
+  assert.equal(cloudflare.seen.uploads.length,0);
+  const answer = await fetch(callback);
+  assert.match(await answer.text(), /Signed in/);
+  await until(() => cloudflare.seen.uploads.length === 1);
+  const done = await until(async () => { const view=await call('state',null,'GET'); return !view.relay.settingUp && view.relay.state === 'ready' && view; });
+  assert.equal(done.relay.permissions,true);
+  await assert.rejects(() => call('relay/setup',{consent:true}),/already set up/);
+  assert.equal(cloudflare.seen.uploads.length,1);
+});
+
+test('a grant with no setup consent, cancelled or abandoned grants never deploy', async t => {
+  const { call, cloudflare, service } = await setup(t,{timeoutMs:800});
+  await fetch(await extraAuthorization(call, false));
+  assert.equal((await call('state',null,'GET')).relay.permissions,true);
+  const cancelled = await extraAuthorization(call, true);
+  await call('relay/cancel-authorize',{});
+  await assert.rejects(fetch(cancelled));
+  const denied = await extraAuthorization(call, true);
+  denied.searchParams.delete('code'); denied.searchParams.set('error','access_denied');
+  await fetch(denied);
+  const timedOut = await extraAuthorization(call,true);
+  await until(async()=>!(await call('state',null,'GET')).relay.authorizing);
+  await assert.rejects(fetch(timedOut));
+  const signOut = await extraAuthorization(call,true);
+  await call('storage/sign-out',{});
+  await assert.rejects(fetch(signOut));
+  assert.equal(cloudflare.seen.uploads.length,0);
+  await service.close();
+  const restart = await setup(t);
+  const pending = await extraAuthorization(restart.call,true);
+  await restart.service.close();
+  await assert.rejects(fetch(pending));
+  assert.equal(restart.cloudflare.seen.uploads.length,0);
+});
+
+test('failed Relay activation removes the uploaded Worker and the token, and leaves the switch off', async t => {
+  const { call, cloudflare, credentials } = await setup(t);
+  cloudflare.seen.failActivation = true;
+  await fetch(await extraAuthorization(call,true));
+  const failed = await until(async () => {const view=await call('state',null,'GET'); return !view.relay.settingUp && view.relay.setupProblem && view;});
+  assert.equal(failed.relay.state,'not-set-up');
+  assert.equal(failed.relay.permissions,true);
+  assert.equal(failed.relay.setupProblem,'Could not set up the relay. Try again.');
+  assert.deepEqual(cloudflare.seen.deleted,['/accounts/acc1/workers/scripts/app-relay','/accounts/acc1/tokens/tok1']);
+  assert.equal(credentials.map.has('xr-build/agents/relay-admin-token'),false);
+});
 
 test('setup needs consent, then deploys the worker with the gateway token only as a secret binding', async t => {
   const { call, cloudflare, credentials, workspace } = await setup(t);

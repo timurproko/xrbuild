@@ -276,7 +276,7 @@ export function cloudflareStore({ credentials, fetch: fetchImpl, persist, endpoi
     cancelSignIn(relayScopes) { if (pending && (relayScopes === undefined || pending.relayScopes === relayScopes)) return pending.close(); },
     async close() { closed = true; await pending?.close(); await refreshing?.catch(() => {}); },
     /** `relayScopes`: also ask for what setting up the relay needs, without replacing the active login while waiting. */
-    async signIn({ relayScopes = false } = {}) {
+    async signIn({ relayScopes = false, onAuthorized } = {}) {
       if (closed || credentialFailure) throw new CallError('Cloudflare sign-in is temporarily unavailable.', 503);
       if (!setting('clientId')) throw new CallError('Cloudflare sign-in is not set up in this version of XR Build.', 409);
       if (pending) return;
@@ -302,6 +302,8 @@ export function cloudflareStore({ credentials, fetch: fetchImpl, persist, endpoi
         }
         exchange = finishSignIn(code, verifier, redirectUri, scope, relayScopes, controller.signal).then(() => {
           end(); signInPage(res, 'ok');
+          // Consent belongs to this in-memory attempt, never to a later page poll, sign-in or restart.
+          if (!closed && !controller.signal.aborted) onAuthorized?.();
         }, error => {
           if (!controller.signal.aborted) { problem = `Cloudflare sign-in failed: ${redact(error.message, secretsToHide())}`.slice(0, 240); end(); }
           signInPage(res, 'failed');

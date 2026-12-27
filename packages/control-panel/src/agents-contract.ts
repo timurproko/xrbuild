@@ -77,7 +77,7 @@ export interface ProviderState {
 export type RelayStateName = 'waiting-storage' | 'needs-cloudflare' | 'not-set-up' | 'unreachable' | 'ready';
 export interface RelayDevice { id: string; app: string; name: string; platform: string; state: 'approved' | 'waiting' | 'denied' | 'revoked'; createdAt: number; lastCallAt?: number; tokensMonth: number; /** The 4-character code a waiting device shows, so the person can match it. */ code?: string }
 /** The relay that lets packaged apps use AI with no key in the package. `fields` are every value it follows, each with what it does. */
-export interface RelayView { state: RelayStateName; problem?: string; address?: string; price: string; /** Whether the Cloudflare sign-in already holds the extra permissions setting up the relay needs. */ permissions: boolean; authorizing?: boolean; authorizationUrl?: string; fields: AgentsFieldDecl[]; values?: Record<string, string>; devices?: RelayDevice[] }
+export interface RelayView { state: RelayStateName; problem?: string; address?: string; price: string; /** Whether the Cloudflare sign-in already holds the extra permissions setting up the relay needs. */ permissions: boolean; authorizing?: boolean; authorizationUrl?: string; settingUp?: boolean; setupProblem?: string; fields: AgentsFieldDecl[]; values?: Record<string, string>; devices?: RelayDevice[] }
 export interface KeyNameRule { pattern: string; maxLength: number; characters: string; length: string }
 export interface AgentsState { version: 1; storage: KeyStorageState; catalog: ProviderCatalogEntry[]; providers: ProviderState[]; keyNameRule?: KeyNameRule; relay?: RelayView }
 
@@ -91,7 +91,7 @@ export interface AgentsState { version: 1; storage: KeyStorageState; catalog: Pr
  * POST key/save {id, key, name?, keyId?}  - tests first and saves only when the provider accepts it: with `keyId` it
  *      replaces that key, keeping its name, and otherwise adds a key named `name`, unique among all saved keys
  * POST key/update {id, keyId, enabled}   POST key/remove {id, keyId}
- * POST relay/authorize {}        - signs in again to Cloudflare with the extra permissions the relay needs
+ * POST relay/authorize {consent?: true} - extra permissions; consent also allows automatic setup after this grant
  * POST relay/cancel-authorize {} - cancels only the extra grant, keeping the active login
  * POST relay/setup {consent: true}   POST relay/remove {}   POST relay/settings {values}   POST relay/device {id, action: allow|deny|revoke}
  * Each answers the new AgentsState, plus `result` for the key operations.

@@ -12,7 +12,7 @@ import { confirmPanelAction } from '/features/console/panel-extension-confirm.js
 import { rebuildProgressDialog, type RebuildJob } from '/features/console/rebuild-dialog.js';
 import { showSessionClosed } from '/features/console/session-closed.js';
 import { KeyDialog } from '/features/plugins/agents/key-dialog.tsx';
-import { RelayPermissionPicture } from '/features/plugins/agents/relay-permission-picture.tsx';
+import { RELAY_PERMISSION_MESSAGE, RelayPermissionPicture } from '/features/plugins/agents/relay-permission-picture.tsx';
 import { openSetupView } from '/features/hands/mesh-setup-view.js';
 import { mountPresetMenu } from '/features/shell/preset-menu.js';
 import { reachSaveHandler, samplePresets } from './sample-presets.ts';
@@ -91,7 +91,7 @@ try {
   } else if (state === 'extension') {
     void confirmPanelAction(document, { title: 'Stop the running app?', message: 'Sketch is running on the headset. Stop it to rebuild.', ok: 'Stop', danger: true });
   } else if (state === 'relay-permissions' || state === 'relay-permissions-long') {
-    const message = 'On the Cloudflare page, turn on this permission, then click Authorize. The relay needs it to create its own access token.';
+    const message = RELAY_PERMISSION_MESSAGE;
     void confirmPanelAction(document, { title: 'Allow relay permissions?', message: state.endsWith('-long')
       ? `${message}\n\n${'https://example.test/permission/'.padEnd(210, 'x')}` : message, extraContent: <RelayPermissionPicture />, ok: 'Allow', cancel: 'Cancel' });
   } else if (state === 'sign-out') {
