@@ -306,7 +306,8 @@ export const AUDITED_SETUP_RESOURCES = Object.freeze({
   // Shared dialog corner follows the first title line. The packaged progress corner is unchanged.
   // Shared section divider supports the Settings optical inset; setup uses the unchanged default.
   // Status Jobs count reserves two tabular digits and uses tab typography; setup has no footer bar.
-  'design-system.css': ['5d21f83d1d0897e24ae77822fbe67460a41552c21a498d3e088707e98f24a9f1', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
+  // Jobs uses Plex Bold without a stroke or baseline offset; the reserved slot is unchanged.
+  'design-system.css': ['b2c892c02fba21de92c43f4f5bcea3553018b618ab4f60cdb53647f4cd9b92f8', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
   // Settings tab alignment, drag cursors and the first Application heading change only panel rules. Setup has neither card;
   // the two added markers are the existing .xrb-tab-dragging class (89 -> 91), with no visible text, imports or URLs added.
   // The App slider row uses three columns only when a unit readout follows the slider, which drops its number-width minimum.

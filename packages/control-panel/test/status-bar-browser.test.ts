@@ -10,7 +10,7 @@ import {withBrowser,sleep} from './browser-fixture.ts';
 import { BROWSER_STARTUP_MS } from './browser-launch.ts';
 import {onTeardown,temporaryDirectory} from '@xr-build/test-runner/temp';
 
-test('Jobs counts stay aligned with the Logs dot and do not shift console tabs', {skip:!process.env.XRB_TEST_BROWSER,timeout:BROWSER_STARTUP_MS + 45000}, async t => {
+test('Jobs counts share the label baseline and do not shift console tabs', {skip:!process.env.XRB_TEST_BROWSER,timeout:BROWSER_STARTUP_MS + 45000}, async t => {
   const root = await temporaryDirectory(t, {prefix:'console-count'});
   const panel = createServer({ repo:root, workspace:path.join(root,'workspace'), port:await freePort() });
   await new Promise<void>(resolve => panel.server.listen(panel.port,'127.0.0.1',resolve));
@@ -20,7 +20,7 @@ test('Jobs counts stay aligned with the Logs dot and do not shift console tabs',
     for (const zoom of [1,1.5]) {
       await evaluate(`document.body.style.zoom=${zoom}`);
       let left: number[] | undefined;
-      for (const n of [0,1,8,9,12,0]) {
+      for (const n of [0,1,4,6,8,9,12,0]) {
         await evaluate(`(() => {
           const consoleView=document.xrbConsole;
           consoleView.jobs.clear();
@@ -33,15 +33,18 @@ test('Jobs counts stay aligned with the Logs dot and do not shift console tabs',
           const count=document.querySelector('.ds-console-count'), dot=document.querySelector('.ds-console-alert');dot.hidden=false;
           const box=e=>e.getBoundingClientRect(), center=r=>r.top+r.height/2;
           return { text:count.textContent,label:count.parentElement.getAttribute('aria-label'),color:getComputedStyle(count).color,
-            blue:getComputedStyle(count).webkitTextStrokeColor,
+            stroke:getComputedStyle(count).webkitTextStrokeWidth,
+            type:[count,count.previousElementSibling].map(e=>[getComputedStyle(e).fontSize,getComputedStyle(e).lineHeight,Number(getComputedStyle(e).fontWeight)]),
             left:[...document.querySelectorAll('[data-console-item]')].map(e=>box(e).left),
-            offset:Math.abs(center(box(count))-center(box(dot))),
+            offset:Math.abs(center(box(count))-center(box(count.previousElementSibling))),
             gaps:[box(count).left-box(count.previousElementSibling).right,box(dot).left-box(dot.previousElementSibling).right],
             height:box(count.closest('footer')).height };
         })()`);
         assert.equal(sample.text,n ? String(n) : '');
         assert.equal(sample.label,n ? `Jobs (${n} active)` : 'Jobs');
-        assert.equal(sample.color,sample.blue);
+        assert.equal(sample.stroke,'0px');
+        assert.deepEqual(sample.type[0].slice(0,2),sample.type[1].slice(0,2));
+        assert.ok(sample.type[0][2]>sample.type[1][2]);
         left ??= sample.left;
         assert.deepEqual(sample.left,left);
         assert.ok(sample.offset < .05);
