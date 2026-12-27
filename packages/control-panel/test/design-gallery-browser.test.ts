@@ -710,6 +710,32 @@ test('Modals pages open each of the panel\'s dialogs with the code the app runs,
   assert.deepEqual(f.apiRequests.filter(request=>!SHELL_READS.includes(request)),[],'the fixture sends nothing');
 });
 
+test('Plugin icon specimens use shared sizing, tint and disabled treatment', {skip:!process.env.XRB_TEST_BROWSER,timeout:BROWSER_STARTUP_MS + 60000}, async t => {
+  const f = await fixture(t,true);
+  await withBrowser(async ({ navigate,evaluate,send }) => {
+    await send('Emulation.setDeviceMetricsOverride',{width:840,height:550,deviceScaleFactor:4,mobile:false});
+    await openFixture('plugin-card','state=icons',navigate,f.url);
+    await until(evaluate,`document.querySelectorAll('[data-specimen]').length===12`);
+    const measured = await evaluate(`(async () => {
+      await document.fonts.ready;
+      document.documentElement.dataset.theme='dark';
+      return [...document.querySelectorAll('[data-specimen]')].map(e=>{
+        const well=e.querySelector('.plugin-symbol'), ink=well.firstElementChild, svg=ink.querySelector('svg');
+        return [e.dataset.specimen,svg?.dataset.pluginArtwork ?? ink.textContent,svg?.getBoundingClientRect().width ?? parseFloat(getComputedStyle(ink).fontSize),getComputedStyle(well).opacity,getComputedStyle(ink).filter];
+      });
+    })()`);
+    assert.deepEqual(measured.map((row: string[])=>row[1]),['👋','tv','monitor','visor','cloud','globe','joystick','🧩','🤖','〽️','cloud','★']);
+    assert.ok(measured.every((row: unknown[])=>row[2]===24));
+    assert.equal(new Set(measured.filter((row: string[])=>row[0]!=='AI').map((row: string[])=>row[4])).size,1);
+    assert.equal(measured[10][3],'0.45');
+    if (process.env.XRB_ICON_PROOF && process.env.XRB_TEST_ROOT) {
+      const clip = await evaluate(`(() => {const r=document.querySelector('[data-plugin-artwork-specimen]').getBoundingClientRect();return {x:r.x,y:r.y,width:r.width,height:r.height,scale:1}})()`);
+      const image = await send('Page.captureScreenshot',{format:'png',captureBeyondViewport:true,clip});
+      await fs.writeFile(path.join(process.env.XRB_TEST_ROOT,'plugin-icons-comparison-4x.png'),Buffer.from(image.data,'base64'));
+    }
+  });
+});
+
 test('Data tables use smaller body text while dates and row actions fit', {skip:!process.env.XRB_TEST_BROWSER,timeout:BROWSER_STARTUP_MS + 60000}, async t => {
   const f = await fixture(t, true);
   await withBrowser(async ({ navigate, evaluate, send }) => {

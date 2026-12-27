@@ -4,6 +4,7 @@ import './memory-storage.ts';
 import { createRoot } from 'react-dom/client';
 import { AgentsSection } from '/features/plugins/agents/agents-section.tsx';
 import { OwnerHeading } from '/features/plugins/plugin-settings.tsx';
+import { PluginIcon } from '/features/plugins/plugins-page.tsx';
 import { installDropdowns, installIcons, installNumberSteppers, installTabs, installTooltips } from '/design-system/design-system.js';
 import { mountSettingsPage, showSettingsContent } from '/features/settings/settings-page.tsx';
 import { notifyPluginUi, pluginConfigDrafts, settingsSaving } from '/features/plugins/plugin-ui.ts';
@@ -34,7 +35,19 @@ const STATES: Record<string, () => object> = {
 try {
   const name = new URLSearchParams(location.search).get('state') ?? 'enabled';
   const content = document.querySelector<HTMLElement>('#settings-content')!;
-  if (name.startsWith('ai-')) {
+  if (name === 'icons') {
+    const icons = [
+      ['Hands', { type:'hand mesh' }], ['Display', { type:'display' }], ['Station', { packagerName:'station' }],
+      ['Headset', { packagerName:'headset' }], ['Azure', { key:'bundled:publisher-azure' }], ['WebXR', { key:'bundled:publisher-webxr' }],
+      ['Recorder', { inputRecordingReader:true }], ['Unknown', {}], ['AI', { glyph:'🤖', glyphDetail:true }], ['Debug', { glyph:'〽️' }],
+      ['Azure (disabled)', { key:'bundled:publisher-azure', enabled:false }], ['Custom', { type:'hand mesh', glyph:'★' }],
+    ] as const;
+    createRoot(content).render(<div id="plugin-nav" data-plugin-artwork-specimen="" style={{ display:'grid', gridTemplateColumns:'repeat(3, minmax(0, 1fr))', gap:'var(--ds-space-8)', padding:'var(--ds-space-8)' }}>
+      {icons.map(([title, plugin]) => <div key={title} className={`proj${'enabled' in plugin && !plugin.enabled ? ' plugin-disabled' : ''}`} data-specimen={title}>
+        <PluginIcon plugin={plugin} /><div className="text"><strong className="name">{title}</strong></div>
+      </div>)}
+    </div>);
+  } else if (name.startsWith('ai-')) {
     const owner = 'bundled:agents', workspace = 'design-example', store = { id: 'this-pc', label: 'This PC', state: 'ready' };
     const keys = name === 'ai-empty' ? [] : [
       { id: 'k1', name: 'SHOWROOM_AI', enabled: true, tokensMonth: 4421, createdAt: '2026-03-19T13:00:00Z', testedAt: '2026-03-20T13:00:00Z' },

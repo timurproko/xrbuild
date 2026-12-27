@@ -15,6 +15,11 @@ export const pluginArtwork: Partial<Record<string, ReactNode>> = {
     <circle cx="32" cy="32" r="24" /><ellipse cx="32" cy="32" rx="11" ry="24" />
     <path d="M8 32h48M13 18c11 5 27 5 38 0m-38 28c11-5 27-5 38 0" />
   </g>,
+  joystick: <>
+    <circle cx="32" cy="14" r="9" /><rect x="29" y="20" width="6" height="20" rx="2" />
+    <path d="M20 42a12 9 0 0 1 24 0z" />
+    <path fillRule="evenodd" d="M13 42h38a5 5 0 0 1 5 5v4a5 5 0 0 1-5 5H13a5 5 0 0 1-5-5v-4a5 5 0 0 1 5-5Zm38 7a3 3 0 1 0-6 0 3 3 0 1 0 6 0Z" />
+  </>,
 };
 
 export function PluginArtwork({ kind }: { kind: string }) {
