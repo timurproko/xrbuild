@@ -23,6 +23,7 @@ export const STUB = `(() => {
     keys: window.__seedKeys ?? (window.__seedSavedKey ? [{ id: 'default', name: '', hint: 'sk-…', tokensMonth: 0, problem: window.__seedKeyProblem }] : []),
     fields: window.__seedProviderFields, tokensMonth: 0, models: window.__seedModels ?? [], imageModels: window.__seedImageModels ?? [],
     defaultModel: (window.__persistModelChoice ? sessionStorage.getItem('fixtureDefaultModel') : null) ?? window.__seedDefaultModel ?? '', imageModel: '', canImage: true, ready: false });
+  if (window.__seedBothStores) stores['this-pc'].providers = structuredClone(stores.cloudflare.providers);
   // Ids the plugin gives new keys: never reused, so an app's choice cannot pass to another key.
   let keysMade = 0, relayAuthorization = false, autoSetup = false;
   window.__relayDeployments = 0;
@@ -57,6 +58,13 @@ export const STUB = `(() => {
         if (action === 'key/save' && window.__missingCloudKeys.includes(body.keyId))
           return json({ ...state(model), result: { ok: false, status: 404, problem: 'This key was deleted. Add it again.' } });
         if (action === 'key/update' && window.__missingCloudKeys.includes(body.keyId)) return json(state(model));
+      }
+      if (action === 'key/refresh' || action === 'relay/refresh') {
+        if (window.__legacyRefresh) return json({ error: 'This AI plugin operation is unavailable', details: { code: 'panel-extension-operation' } }, 404);
+        if (window.__refreshProblem) return json({ ...state(model), refreshProblem: window.__refreshProblem });
+        if (action === 'key/refresh' && window.__refreshEmptiesKeys) for (const provider of model.providers) provider.keys = [];
+        if (action === 'relay/refresh' && window.__refreshEmptiesDevices) window.__relayView = { ...window.__relayView, devices: [] };
+        return json(state(model));
       }
       if (action === 'state' && model === stores.cloudflare && model.storage.state === 'signing-in') {
         if (window.__finishOauth) {

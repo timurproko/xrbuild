@@ -91,14 +91,15 @@ export interface AgentsState { version: 1; storage: KeyStorageState; catalog: Pr
  * POST key/save {id, key, name?, keyId?}  - tests first and saves only when the provider accepts it: with `keyId` it
  *      replaces that key, keeping its name, and otherwise adds a key named `name`, unique among all saved keys
  * POST key/update {id, keyId, enabled}   POST key/remove {id, keyId}
+ * POST key/refresh {}  POST relay/refresh {}  — explicit checks bypass the normal throttle and return refreshProblem if inconclusive.
  * POST relay/authorize {consent?: true} - extra permissions; consent also allows automatic setup after this grant
  * POST relay/cancel-authorize {} - cancels only the extra grant, keeping the active login
  * POST relay/setup {consent: true}   POST relay/remove {}   POST relay/settings {values}   POST relay/device {id, action: allow|deny|revoke}
  * Each answers the new AgentsState, plus `result` for the key operations.
  */
-export const AGENTS_ACTIONS = ['state', 'storage/select', 'storage/sign-in', 'storage/cancel-sign-in', 'storage/sign-out', 'storage/update', 'provider/add', 'provider/remove', 'provider/update', 'key/test', 'key/save', 'key/update', 'key/remove', 'relay/authorize', 'relay/cancel-authorize', 'relay/setup', 'relay/remove', 'relay/settings', 'relay/device'] as const;
+export const AGENTS_ACTIONS = ['state', 'storage/select', 'storage/sign-in', 'storage/cancel-sign-in', 'storage/sign-out', 'storage/update', 'provider/add', 'provider/remove', 'provider/update', 'key/test', 'key/save', 'key/update', 'key/remove', 'key/refresh', 'relay/refresh', 'relay/authorize', 'relay/cancel-authorize', 'relay/setup', 'relay/remove', 'relay/settings', 'relay/device'] as const;
 export interface KeyResult { ok: boolean; problem?: string; models?: string[]; status?: number; field?: 'name' | 'key' }
-export type AgentsAnswer = AgentsState & { result?: KeyResult };
+export type AgentsAnswer = AgentsState & { result?: KeyResult; refreshProblem?: string };
 
 // ---- In-process service ----
 

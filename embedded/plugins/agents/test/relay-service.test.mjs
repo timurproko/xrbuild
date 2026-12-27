@@ -20,7 +20,7 @@ const GATEWAY_TOKEN = 'gateway-token-DISTINCT-77c1';
 
 async function fakeCloudflare({ uploadRefused = false } = {}) {
   const seen = { order: [], upload: null, uploads: [], uploadContentTypes: [], deleted: [], challenge: null, grants: 0, healthReads: 0, failures: new Map(), keySecrets: new Map(), keyConfigs: new Map() };
-  const server = await serve((request, _req, res) => {
+  const server = await serve(async (request, _req, res) => {
     const url = new URL(request.path, 'http://x'), form = request.headers['content-type']?.includes('x-www-form') ? new URLSearchParams(request.raw) : null;
     if (url.pathname === '/.well-known/openid-configuration') return json(res, 200, { authorization_endpoint: `${server.origin}/oauth2/auth`, token_endpoint: `${server.origin}/oauth2/token` });
     if (url.pathname === '/oauth2/auth') { seen.grants++; seen.scope = url.searchParams.get('scope'); return json(res, 204, {}); }
@@ -30,9 +30,10 @@ async function fakeCloudflare({ uploadRefused = false } = {}) {
     }
     if (url.pathname === '/admin/state') {
       seen.healthReads++;
+      if (seen.holdHealthRead) await seen.holdHealthRead();
       if (seen.healthReads <= (seen.healthDelay ?? 0)) return json(res,404,{error:'No Worker answers yet'});
       if (seen.healthFailure) return json(res,seen.healthFailure,{error:'Relay check refused'});
-      return json(res,200,{ version:RELAY_VERSION, devices:[], settings:{newDevices:'automatic'}, keys:{} });
+      return json(res,200,{ version:RELAY_VERSION, devices:seen.devices ?? [], settings:{newDevices:'automatic'}, keys:{} });
     }
     const api = url.pathname.replace('/client/v4', '');
     seen.order.push(`${request.method} ${api}`);
@@ -567,6 +568,34 @@ test('after good setup a 404 and other transient failures stay calm, including a
   const refused = await again();
   assert.equal(refused.state, 'unreachable', 'a permissions refusal is immediate');
   assert.match(refused.problem, /refused access/); assert.doesNotMatch(refused.problem, /401|Relay check refused/);
+});
+
+test('manual Devices refresh bypasses relay backoff, keeps devices on failure and accepts an empty list', async t => {
+  const { call, cloudflare: { seen } } = await setup(t, { now: () => 1_000_000 });
+  seen.devices = [{ id: 'fixture-device', name: 'Fixture Quest', state: 'approved' }];
+  await fetch(await extraAuthorization(call, true));
+  await until(async () => (await call('state', undefined, 'GET')).relay.state === 'ready');
+  seen.healthFailure = 503;
+  const deferred = await call('state', undefined, 'GET'), count = seen.healthReads;
+  assert.equal(deferred.relay.state, 'starting');
+  await call('state', undefined, 'GET'); assert.equal(seen.healthReads, count);
+  const refused = await call('relay/refresh', {});
+  assert.equal(seen.healthReads, count + 1, 'manual request bypassed backoff');
+  assert.equal(refused.refreshProblem, 'Cloudflare could not be reached. Try again later.');
+  assert.equal(refused.relay.devices[0].id, 'fixture-device');
+  seen.healthFailure = 0; seen.devices = [];
+  const entered = Promise.withResolvers(), release = Promise.withResolvers();
+  seen.holdHealthRead = () => { entered.resolve(); return release.promise; };
+  const first = call('relay/refresh', {});
+  await entered.promise;
+  const second = call('relay/refresh', {});
+  try { await new Promise(resolve => setImmediate(resolve)); assert.equal(seen.healthReads, count + 2); }
+  finally { release.resolve(); }
+  for (const done of await Promise.all([first, second])) {
+    assert.equal(done.refreshProblem, undefined);
+    assert.deepEqual(done.relay.devices, []);
+  }
+  assert.equal(seen.healthReads, count + 2, 'overlapping explicit refreshes share one device read');
 });
 
 test('a successful update persists its time before checking the address and retries without uploading again', async t => {

@@ -17,8 +17,7 @@ body.plugins-page .run-dock, body.plugins-page .stats-dock, body.settings-page .
 /* Shared Notice already supplies 4px of its own inset. */
 .card > .settings-owner-heading:has(+ .ds-notice-row) { margin-block-end: var(--ds-space-6); }
 .settings-owner-heading > h2 { margin: 0; color: inherit; font: inherit; letter-spacing: inherit; text-transform: inherit; }
-.settings-owner-heading > :is(.settings-saving, .settings-saving-slot) { margin-left: auto; }
-.settings-saving-slot { display: grid; place-items: center; flex: none; inline-size: calc(var(--ds-space-12) + var(--ds-space-1)); }
+.settings-saving-slot { display: grid; place-items: center; flex: none; inline-size: var(--ds-tab-icon-hit); block-size: var(--ds-tab-icon-hit); }
 .settings-owner-section + .settings-owner-section { margin-top: var(--ds-space-20); }
 .settings-card-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--ds-space-stack); }
 /* A section's folded Advanced spans the card under that section's fields; its own grid keeps the two columns. */
@@ -390,7 +389,7 @@ body.plugins-page .run-dock, body.plugins-page .stats-dock, body.settings-page .
 /* The tab names the section, so its own heading row goes; a section's gear (Run, Hands) moves onto the header row,
    just left of the chevron, so no empty band is left above the section's first field. */
 .component-settings-card[data-collapsed] .component-settings-group > .component-settings-heading { display: contents; }
-.settings-owner-heading > [data-section-heading-action] { display: flex; margin-inline-start: auto; }
+.settings-owner-heading > [data-section-heading-action] { display: flex; flex: none; align-items: center; gap: var(--ds-space-8); margin-inline-start: auto; }
 .settings-owner-heading:has(> [data-section-heading-action]) > :is(.run-presets-menu, .run-presets, .card-collapse) { margin-left: 0; }
 .component-settings-card[data-collapsed] .component-settings-group > .component-settings-heading > .ds-icon-button { position: absolute; top: calc((43px - 28px) / 2); right: calc(var(--card-inline) + var(--ds-edge-icon-pull) + 28px + 8px); margin: 0; }
 /* With the Run presets icon before the chevron, a section's gear (Hands) moves one more icon to the left. */

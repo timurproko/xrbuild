@@ -304,6 +304,23 @@ test('no request can change where Cloudflare sign-in goes or which OAuth client 
   assert.equal(shown.storage.state, 'unavailable', 'the refused client id did not enable sign-in');
 });
 
+test('manual This PC refresh rereads Credential Manager and keeps all keys on a partial failure', async t => {
+  const { call, credentials, server } = await setup(t);
+  await call('key/save', { id: 'openai', name: 'FIRST', key: GOOD_KEY });
+  await call('key/save', { id: 'openai', name: 'SECOND', key: OTHER_KEY });
+  const get = credentials.get, [a, b] = [...credentials.map.keys()], wire = server.requests.length;
+  credentials.map.delete(a);
+  credentials.get = async target => { if (target === b) throw Error('Fixture Credential Manager unavailable'); return get(target); };
+  const failed = await call('key/refresh', {});
+  assert.equal(failed.refreshProblem, 'Windows Credential Manager could not be read. Your keys are unchanged.');
+  assert.deepEqual(failed.providers[0].keys.map(key => key.name), ['FIRST', 'SECOND']);
+  credentials.get = get;
+  const done = await call('key/refresh', {});
+  assert.equal(done.refreshProblem, undefined);
+  assert.deepEqual(done.providers[0].keys.map(key => key.name), ['SECOND']);
+  assert.equal(server.requests.length, wire, 'a reread does not test a key or call a provider');
+});
+
 test('a saved key is read from Credential Manager once, not for every call', async t => {
   const { call, credentials, agents } = await setup(t);
   const keyId = provider(await call('key/save', { id: 'openai', key: GOOD_KEY })).keys[0].id;

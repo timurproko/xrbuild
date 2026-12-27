@@ -6,7 +6,7 @@ import { Badge, Disclosure, Help, Spinner, Switch, tip } from '../../design-syst
 import { PropertyField, type Property } from '../../design-system/composites/index.ts';
 import { PublisherAccess } from './publisher-access.tsx';
 import { usePluginAvailability } from './plugin-availability.ts';
-import { AgentsSection } from './agents/agents-section.tsx';
+import { AgentsSection, type SettingsHeadingBusy } from './agents/agents-section.tsx';
 import { settingsSaving, SETTINGS_SAVING_DELAY_MS, usePluginUi } from './plugin-ui.ts';
 import { isAgentsPlugin, managerName, type Plugin, type PluginSetting } from '../../shared/models/plugin-model.js';
 import { choiceProperty, configControlView, configForms, configGroupView, configUnsaved, isDestination, pluginProperty, sectionRuns } from './plugin-config-view.tsx';
@@ -22,14 +22,15 @@ export function UnsavedLabel({ plugin }: { plugin: Plugin }) {
 }
 
 /** The spinner at the right end of a settings heading while the plugin's change is being applied. */
-export function SavingSpinner({ id, saving }: { id: string; saving?: boolean }) {
+export function SavingSpinner({ id, saving }: { id: string; saving?: SettingsHeadingBusy }) {
   usePluginUi();
   const [delayed, setDelayed] = useState(false);
   useEffect(() => {
-    if (!saving) { setDelayed(false); return; }
+    if (saving !== true) { setDelayed(false); return; }
     const timer = setTimeout(() => setDelayed(true), SETTINGS_SAVING_DELAY_MS);
     return () => clearTimeout(timer);
   }, [saving]);
+  if (saving === 'refreshing') return <Spinner size="sm" accent label="Refreshing" className="settings-saving" />;
   return (saving === undefined ? settingsSaving.has(id) : saving && delayed) ? <Spinner size="sm" accent label="Saving" className="settings-saving" /> : null;
 }
 
@@ -127,10 +128,10 @@ function ConfigForms({ plugin, onSubmit }: { plugin: Plugin; onSubmit(event: Rea
 }
 
 /** The plugin's settings card; `heading` is the card's first row (title, labels and the saving spinner). */
-export function PluginSettingsCard({ plugin, heading, ctx, paused, unavailable, titlesOnly, onConfigSubmit }: { plugin: Plugin; heading(action?: ReactNode, tabs?: ReactNode, saving?: boolean): ReactNode; ctx: PluginContext; paused?: boolean; unavailable?: boolean; titlesOnly?: boolean; onConfigSubmit(event: React.FormEvent<HTMLFormElement>, form: HTMLFormElement): void }) {
+export function PluginSettingsCard({ plugin, heading, ctx, paused, unavailable, titlesOnly, onConfigSubmit }: { plugin: Plugin; heading(action?: ReactNode, tabs?: ReactNode, saving?: SettingsHeadingBusy): ReactNode; ctx: PluginContext; paused?: boolean; unavailable?: boolean; titlesOnly?: boolean; onConfigSubmit(event: React.FormEvent<HTMLFormElement>, form: HTMLFormElement): void }) {
   if (titlesOnly) return null;
   const runtime: PluginSetting[] = plugin.settings ?? [], panel: PluginSetting[] = plugin.panelSettings ?? [];
-  const cardHeading = (action?: ReactNode, tabs?: ReactNode, saving?: boolean) => <>{heading(action, tabs, saving)}{plugin.settingsDescription ? <p className="ds-supporting-text">{plugin.settingsDescription}</p> : null}</>;
+  const cardHeading = (action?: ReactNode, tabs?: ReactNode, saving?: SettingsHeadingBusy) => <>{heading(action, tabs, saving)}{plugin.settingsDescription ? <p className="ds-supporting-text">{plugin.settingsDescription}</p> : null}</>;
   const locked = !plugin.enabled || !!unavailable;
   const controls = locked && plugin.enabled ? { ...plugin, enabled: false } : plugin;
   const ai = isAgentsPlugin(plugin);
@@ -145,12 +146,13 @@ export function PluginSettingsCard({ plugin, heading, ctx, paused, unavailable, 
   );
 }
 
-export function OwnerHeading({ id, title, tabs, children, action, unavailable, saving }: { id: string; title: string; tabs?: ReactNode; children?: ReactNode; action?: ReactNode; unavailable?: boolean; saving?: boolean }) {
+export function OwnerHeading({ id, title, tabs, children, action, unavailable, saving }: { id: string; title: string; tabs?: ReactNode; children?: ReactNode; action?: ReactNode; unavailable?: boolean; saving?: SettingsHeadingBusy }) {
   return <div className="settings-owner-heading ds-card-heading" data-settings-heading={id}>
     {tabs ?? <h2>{title}</h2>}{children}
-    {saving === undefined ? (unavailable ? null : <SavingSpinner id={id} />)
-      : <span className="settings-saving-slot"><SavingSpinner id={id} saving={!unavailable && saving} /></span>}
-    {action ? <span className="ds-inline-icons ds-card-edge-actions" data-section-heading-action="">{action}</span> : null}
+    {(!unavailable || saving !== undefined || action) ? <span className="ds-inline-icons ds-card-edge-actions" data-section-heading-action="">
+      <span className="settings-saving-slot"><SavingSpinner id={id} saving={unavailable ? false : saving} /></span>
+      {action}
+    </span> : null}
   </div>;
 }
 

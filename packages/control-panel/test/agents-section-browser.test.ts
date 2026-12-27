@@ -374,6 +374,112 @@ test('the plugin default picker only offers chat models and a chosen model survi
   });
 });
 
+test('Keys and Devices manual Refresh keeps tables fixed, reports only Cloudflare failures and supports old servers', options, async t => {
+  const server = await fixture(t);
+  await withBrowser(async ({ navigate, evaluate, send }) => {
+    await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false });
+    const source = `window.__storageState={state:'ready'}; window.__seedSavedKey=true; window.__seedBothStores=true;
+      window.__relayView={state:'ready',permissions:true,address:'https://relay.example.test',devices:[{id:'sample-device',app:'sample',name:'Quest',platform:'headset',state:'approved',tokensMonth:0}]};`;
+    await send('Page.addScriptToEvaluateOnNewDocument', { source: source + STUB });
+    const wait = async (js: string) => { for (let i=0;i<200;i++) { if (await evaluate(js)) return; await sleep(20); } assert.fail(js); };
+    const tab = (id: string) => `document.querySelector('.settings-owner-heading [data-tab=${id}]')`;
+    const gear = (title: string) => `document.querySelector('.settings-owner-heading [aria-label="${title} actions"]')`;
+    const spinner = `document.querySelector('.settings-owner-heading [aria-label="Refreshing"]')`;
+    const refresh = (title: string) => `document.querySelector('[role=menu][aria-label="${title} actions"]:not([hidden]) [role=menuitem]')`;
+    const toast = `document.querySelector('.ds-toast[data-toast-id="ai-cloudflare-refresh-failed"]:not([data-leaving])')`;
+    const inline = `document.querySelector('[data-agents-section] [role=alert]:not([hidden])')`;
+    const geometry = (title: string) => evaluate(`(() => {
+      const head = ${tab('settings')}.closest('.settings-owner-heading'), actions = head.querySelector('[data-section-heading-action]');
+      const tab = head.querySelector('[aria-selected=true]'), icon = ${gear(title)};
+      const rect = node => { if (!node) return null; const b = node.getBoundingClientRect(); return { x: b.left+b.width/2, y: b.top+b.height/2, top: b.top, right: b.right, left: b.left }; };
+      const label = document.createRange(); label.selectNodeContents(tab.querySelector('.ds-tab-label') ?? tab.firstChild);
+      return { header: rect(head), label: rect(label), slot: rect(head.querySelector('.settings-saving-slot')),
+        icon: rect(icon?.querySelector('svg')), button: rect(icon), spinner: rect(${spinner}), gap: parseFloat(getComputedStyle(actions).columnGap),
+        table: rect(document.querySelector('[role=tabpanel]:not([hidden]) table')), scale: devicePixelRatio };
+    })()`);
+    const proof = async (title: string) => {
+      if (!process.env.XRB_AI_REFRESH_PROOF || !process.env.XRB_TEST_ROOT) return;
+      await sleep(250); // Capture the settled tab underline and menu.
+      const image = await send('Page.captureScreenshot', { format: 'png' });
+      await fs.writeFile(path.join(process.env.XRB_TEST_ROOT, `${process.env.XRB_AI_REFRESH_PROOF}-${title.toLowerCase()}.png`), Buffer.from(image.data, 'base64'));
+    };
+    const open = async (title: string) => {
+      await evaluate(`${gear(title)}.click()`);
+      await wait(`!!${refresh(title)}`);
+      assert.deepEqual(await evaluate(`[...${refresh(title)}.parentElement.children].map(e=>e.textContent.trim())`), ['Refresh']);
+    };
+    await navigate(`${server.url}plugins/?plugin=bundled%3Aagents`, `!!document.querySelector('[data-agents-section]')`);
+    await chooseStore(evaluate, 'this-pc');
+    assert.equal(await evaluate(`!!${gear('Keys')}||!!${gear('Devices')}`), false);
+    await evaluate(`${tab('keys')}.click()`);
+    const pc = `window.__calls.filter(c=>c.action==='key/refresh'&&c.body.storage==='this-pc').length`;
+    await open('Keys'); await evaluate(`${refresh('Keys')}.click()`);
+    await wait(`(${pc})===1 && !!${spinner}`);
+    await open('Keys'); assert.equal(await evaluate(`${refresh('Keys')}.disabled`), true);
+    await wait(`!${spinner}`);
+    assert.equal(await evaluate(`!!${inline} || !!document.querySelector('.ds-toast')`), false);
+    await evaluate(`document.body.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true})); ${tab('settings')}.click()`);
+    await chooseStore(evaluate, 'cloudflare');
+    await evaluate(`${tab('keys')}.click()`);
+    await open('Keys'); await proof('Keys');
+    const message = 'Cloudflare could not be reached. Try again later.';
+    const tableBefore = (await geometry('Keys')).table;
+    await evaluate(`window.__holdAction='key/refresh'; window.__actionRelease=new Promise(resolve=>window.__releaseKey=resolve); window.__refreshProblem=${JSON.stringify(message)}; ${refresh('Keys')}.click()`);
+    await wait(`!!${spinner} && window.__calls.some(c=>c.action==='key/refresh'&&c.body.storage==='cloudflare')`);
+    assert.equal(await evaluate(`document.querySelector('[data-agents-keys]:not([hidden]) [data-agents-key]')!==null`), true, 'the table stays mounted while checking');
+    for (const scale of [1, 1.5, 2]) {
+      await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 900, deviceScaleFactor: scale, mobile: false });
+      const keys = await geometry('Keys');
+      await evaluate(`${tab('devices')}.click()`); await wait(`!!${gear('Devices')}`);
+      const devices = await geometry('Devices');
+      await evaluate(`${tab('settings')}.click()`); await wait(`!${gear('Devices')}`);
+      const settings = await geometry('Keys');
+      await evaluate(`${tab('keys')}.click()`); await wait(`!!${gear('Keys')}`);
+      const y = (v: number) => +(v * scale).toFixed(2);
+      t.diagnostic(`${scale * 100}% physical px: Keys/Devices spinner ${y(keys.spinner.y)}/${y(devices.spinner.y)}, menu ${y(keys.icon.y)}/${y(devices.icon.y)}, label boxes ${y(keys.label.y)}/${y(devices.label.y)}; Settings spinner ${y(settings.spinner.y)}, label ${y(settings.label.y)}; gap ${y(keys.gap)}`);
+      for (const view of [keys, devices, settings]) {
+        assert.equal(view.scale, scale);
+        assert.equal(view.spinner.y, view.slot.y);
+        assert.ok(Math.abs(view.spinner.y - view.label.y) <= 1, JSON.stringify(view));
+        if (view.icon) { assert.equal(view.spinner.y, view.icon.y); assert.equal(view.button.left - view.slot.right, 8); }
+      }
+      assert.equal(settings.button, null);
+      assert.equal(settings.spinner.x, keys.icon.x, 'Settings uses the right-most icon position');
+      if (scale === 2) await proof('spinner');
+    }
+    await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false });
+    const busyGeometry = await geometry('Keys');
+    await open('Keys'); assert.equal(await evaluate(`${refresh('Keys')}.disabled`), true);
+    await evaluate(`window.__releaseKey()`);
+    await wait(`${toast}?.querySelector('strong').textContent===${JSON.stringify(message)} && !${spinner}`);
+    assert.deepEqual(await geometry('Keys'), { ...busyGeometry, spinner: null }, 'the header and table never move when the spinner or toast appears');
+    assert.deepEqual((await geometry('Keys')).table, tableBefore);
+    assert.deepEqual(await evaluate(`[...${toast}.querySelectorAll('button')].map(e=>e.getAttribute('aria-label'))`), ['Dismiss']);
+    assert.equal(await evaluate(`!!${inline}`), false);
+    await evaluate(`${toast}.querySelector('button').click(); document.body.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true}));
+      window.__legacyRefresh=true; window.__readBefore=window.__calls.filter(c=>c.action==='state').length;`);
+    await open('Keys'); await evaluate(`${refresh('Keys')}.click()`);
+    await wait(`window.__calls.filter(c=>c.action==='state').length>window.__readBefore && !${spinner}`);
+    assert.equal(await evaluate(`!!${toast} || !!${inline}`), false, 'unknown Refresh falls back to a silent state read');
+    await evaluate(`window.dispatchEvent(new Event('focus'))`);
+    await sleep(100);
+    assert.equal(await evaluate(`!!${toast} || !!${inline}`), false, 'automatic checks remain silent');
+    await evaluate(`window.__legacyRefresh=false; window.__refreshProblem=''; window.__refreshEmptiesKeys=true`);
+    await open('Keys'); await evaluate(`${refresh('Keys')}.click()`);
+    await wait(`!${tab('keys')} && ${tab('settings')}?.getAttribute('aria-selected')==='true'`);
+    assert.equal(await evaluate(`!!${inline} || !!${gear('Devices')}`), false);
+    await wait(`!${spinner}`);
+    await evaluate(`${tab('devices')}.click()`);
+    await open('Devices'); await proof('Devices');
+    await evaluate(`window.__refreshEmptiesDevices=true; ${refresh('Devices')}.click()`);
+    await wait(`!${tab('devices')} && !${gear('Devices')}`);
+    assert.equal(await evaluate(`window.__calls.filter(c=>c.action==='relay/refresh').length`), 1);
+    assert.equal(await evaluate(`!!${spinner}`), true, 'the header spinner stays up for a quick empty response');
+    await wait(`!${spinner}`);
+    assert.equal(await evaluate(`!!document.querySelector('[data-agents-relay]') && !${toast} && !${inline}`), true);
+  });
+});
+
 test('Cloudflare deletion refreshes Keys and App AI on focus and keeps a refused Replace in its dialog', options, async t => {
   const server = await fixture(t);
   await withBrowser(async ({ navigate, evaluate, send }) => {

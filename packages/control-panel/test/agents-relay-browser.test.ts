@@ -182,6 +182,11 @@ test('AI Devices lists stand-in registrations, puts waiting first and lets the p
     }
     await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 1000, deviceScaleFactor: 1, mobile: false });
     assert.equal(await evaluate(`document.querySelector('[data-device-state="waiting"] [data-agents-code]').textContent`), registered.code, 'the page shows the matching registration code');
+    await evaluate(`document.querySelector('[aria-label="Devices actions"]').click(); document.querySelector('[role=menu][aria-label="Devices actions"] [role=menuitem]').click()`);
+    await wait(`!!document.querySelector('.settings-owner-heading [aria-label="Refreshing"]')`);
+    await wait(`!document.querySelector('.settings-owner-heading [aria-label="Refreshing"]')`);
+    assert.equal(await evaluate(`document.querySelectorAll('[data-agents-device]').length`), 3, 'a real routed Refresh kept the complete device list');
+    assert.equal(await evaluate(`!!document.querySelector('[data-agents-refresh-problem]')`), false);
     assert.equal((await page.call({ op: 'chat', messages: [{ role: 'user', content: 'hi' }] })).status, 403, 'a waiting device is refused');
     await evaluate(`document.querySelector('[aria-label="Allow Published page"]').click()`);
     await wait(`document.querySelectorAll('[data-device-state="approved"]').length === 3 && !${devicesTab}.dataset.dot`);

@@ -136,7 +136,11 @@ export async function createAgents({ workspace, pluginId = 'agents', credentials
       return ids.length ? [[entry.id, ids]] : [];
     })) });
   const cloudReady = () => cloudflare?.describe().state === 'ready';
-  let cloudCheck = null, nextCloudCheck = 0;
+  let cloudCheck = null, nextCloudCheck = 0, relayCheck = null, forceRelayCheck = false;
+  function refreshRelay(force = false) {
+    forceRelayCheck ||= force;
+    return relayCheck ??= exclusive(() => relay.refresh(forceRelayCheck)).finally(() => { relayCheck = null; forceRelayCheck = false; });
+  }
   const refusalChecks = new Map();
   async function reconcileCloudKey(entry, keyId, inventory) {
     if (!cloudReady() || !providersOf(CLOUDFLARE).includes(entry)) return false;
@@ -148,26 +152,48 @@ export async function createAgents({ workspace, pluginId = 'agents', credentials
     return !!(result.deleted || result.configGone);
   }
   /** Opening, refocusing and using AI may share one throttled sweep. Nothing wakes up to scan keys on its own. */
-  function refreshCloudKeys() {
+  function refreshCloudKeys(force = false) {
     if (cloudCheck) return cloudCheck;
-    if (!cloudReady() || now() < nextCloudCheck) return;
+    if (!cloudReady() || (!force && now() < nextCloudCheck)) return;
     const owned = providersOf(CLOUDFLARE).flatMap(entry => {
       const ids = new Set(entry.keys.filter(key => cloudflare.holdsConfig(entry.id, key.id)).map(key => key.id));
       for (const id of cloudflare.keysOf(entry.id)) if (cloudflare.needsMissingCleanup(entry.id, id)) ids.add(id);
       return [...ids].map(id => [entry, id]);
     });
-    if (!owned.length) return;
+    if (!owned.length && !force) return;
     nextCloudCheck = now() + CLOUD_CHECK_MS;
     const sweep = exclusive(async () => {
-      if (!cloudReady()) return;
+      if (!cloudReady()) return false;
       const inventory = await cloudflare.reconciliationView();
-      if (!inventory) return;
+      if (!inventory) return false;
       let changed = false;
       for (const [entry, id] of owned) if (await reconcileCloudKey(entry, id, inventory)) changed = true;
       if (changed) await relay.syncKeys();
+      return !inventory.uncertainStatuses.size;
     });
     cloudCheck = sweep.finally(() => { cloudCheck = null; });
     return cloudCheck;
+  }
+  function refreshLocalKeys() {
+    return exclusive(async () => {
+      if (thisPc.describe().state !== 'ready') return false;
+      const keys = providersOf(THIS_PC).flatMap(entry => entry.keys.map(key => ({ entry, key })));
+      const present = [];
+      try {
+        // Bound Credential Manager calls: the Windows backend launches a command for each read.
+        for (let at = 0; at < keys.length; at += 4) present.push(...await Promise.all(keys.slice(at, at + 4).map(({ entry, key }) => thisPc.hasKey(entry.id, credentialId(key)))));
+      } catch { return false; } // A failed credential read is not proof of absence. Do not prune a partial result.
+      thisPc.forget();
+      if (present.every(Boolean)) return true;
+      const changed = new Map();
+      for (const [index, { entry, key }] of keys.entries()) if (!present[index]) {
+        if (!changed.has(entry)) changed.set(entry, { ...entry });
+        dropKey(entry, key.id);
+      }
+      for (const entry of changed.keys()) normalizeDefault(THIS_PC, entry);
+      try { await save(); return true; }
+      catch { for (const [entry, before] of changed) Object.assign(entry, before); return false; }
+    });
   }
   async function checkFailedCloudCall(storage, entry, keyId, error, locked = false) {
     if (storage !== CLOUDFLARE || !cloudReady() || !(error instanceof CallError)) return;
@@ -376,10 +402,18 @@ export async function createAgents({ workspace, pluginId = 'agents', credentials
     if (select) return state(storage);
     if (get) {
       if (storage === CLOUDFLARE && relay.settingUp()) return state(storage);
-      if (storage === CLOUDFLARE) { await refreshCloudKeys(); await exclusive(() => relay.refresh()); }
+      if (storage === CLOUDFLARE) { await refreshCloudKeys(); await refreshRelay(); }
       return state(storage);
     }
     if (action.startsWith('relay/') && storage !== CLOUDFLARE) throw new Refusal('Open the Cloudflare storage view first.', 409);
+    if (action === 'key/refresh' || action === 'relay/refresh') {
+      // Outside the mutation lock so an explicit check can join an already queued or running automatic one.
+      const devices = action === 'relay/refresh';
+      const ok = await (devices ? refreshRelay(true) : storage === CLOUDFLARE ? refreshCloudKeys(true) : refreshLocalKeys());
+      const refreshProblem = storage === CLOUDFLARE ? 'Cloudflare could not be reached. Try again later.'
+        : 'Windows Credential Manager could not be read. Your keys are unchanged.';
+      return { ...state(storage), ...(ok ? {} : { refreshProblem }) };
+    }
     const handlers = operations(storage);
     if (!Object.hasOwn(handlers, action)) throw new Refusal('This AI plugin operation is unavailable', 404);
     // Interrupt a callback even if its final save is still holding the settings lock.

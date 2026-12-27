@@ -9,6 +9,8 @@ import { KeyDialog } from './key-dialog.tsx';
 import { RELAY_PERMISSION_MESSAGE, RELAY_PRICE_NOTE, RelayPermissionPicture } from './relay-permission-picture.tsx';
 import { closeSignInTab, prepareSignInTab, sendSignInTab, signInAddress } from './sign-in-tab.ts';
 import { MODEL_SEARCH } from '../../../shared/model-search.ts';
+import { createRefreshFeedback } from '../../../design-system/enhancers/refresh-feedback.ts';
+import { toast } from '../../../design-system/enhancers/toast.js';
 import { ExtensionGap, extensionGap, watchExtensionGaps } from '../../../shared/extension-availability.js';
 import { agentsStorageView, agentsTab, isAiStorage, knownAgentsWorkspace, readAgentsWorkspace, setAgentsStorageView, setAgentsTab, storagePicker, type AgentsViewTab } from './storage-picker.ts';
 
@@ -337,7 +339,8 @@ export function AgentsTabs({ count, devices, selected, select, id, disabled }: {
         dot: waiting ? 'warning' as const : null, dotLabel: 'Devices waiting for approval' }] : [])]} />;
 }
 
-interface SectionProps { owner: string; enabled: boolean; paused?: boolean; unavailable?: boolean; heading(action?: ReactNode, tabs?: ReactNode, saving?: boolean): ReactNode }
+export type SettingsHeadingBusy = boolean | 'refreshing';
+interface SectionProps { owner: string; enabled: boolean; paused?: boolean; unavailable?: boolean; heading(action?: ReactNode, tabs?: ReactNode, saving?: SettingsHeadingBusy): ReactNode }
 export function AgentsSection(props: SectionProps) {
   const [workspace, setWorkspace] = useState<string | null | undefined>(knownAgentsWorkspace);
   useEffect(() => {
@@ -365,6 +368,8 @@ function AgentsStorageView({ owner, enabled, paused, unavailable, heading, works
   const [problem, setProblem] = useState(''), [readProblem, setReadProblem] = useState(''), [busy, setBusy] = useState<string | null>(null), [refreshing, setRefreshing] = useState(enabled && !relayWrite);
   const [dialog, setDialog] = useState<{ id: string; replacing?: ProviderKey } | null>(null);
   const tabsId = useId(), [tab, setTab] = useState(() => agentsTab(workspace, owner));
+  const [manualRefreshing, setManualRefreshing] = useState(false);
+  const [showRefreshFeedback] = useState(() => createRefreshFeedback(setManualRefreshing));
   const selectTab = (id: AgentsViewTab) => { setTab(id); setAgentsTab(workspace, owner, id); };
   const showProviders = !!state && (state.storage.selected !== 'cloudflare' || state.storage.state === 'ready');
   const keyCount = showProviders ? state!.providers.reduce((count, provider) => count + provider.keys.length, 0) : 0;
@@ -380,7 +385,7 @@ function AgentsStorageView({ owner, enabled, paused, unavailable, heading, works
   const version = useRef(0), reads = useRef(0), readShown = useRef(0);
   useEffect(() => { alive.current = true; return () => { alive.current = false; signal.current.abort(); cancelAuthorization(); }; }, []);
   const accept = useCallback((answer: AgentsAnswer) => {
-    const { result: _result, ...next } = answer;
+    const { result: _result, refreshProblem: _refreshProblem, ...next } = answer;
     if (!alive.current) return;
     const previous = lastState.get(cacheKey);
     lastOptions.set(owner, next.storage.options);
@@ -538,12 +543,37 @@ function AgentsStorageView({ owner, enabled, paused, unavailable, heading, works
   const replacing = dialog?.replacing;
   const takenNames = providers.flatMap(provider => provider.keys.map(key => key.name));
   const operation = !enabled || paused || gap ? 'reconnecting' : refreshing ? 'refresh' : makingRelay ? 'relay/setup' : busy;
+  const toolTab = selectedTab === 'settings' ? null : selectedTab;
+  const refreshLabel = toolTab === 'devices' ? 'Devices actions' : 'Keys actions';
+  const refreshDisabled = manualRefreshing || !enabled || paused || !!gap || makingRelay || !!busy || !!relayWrite;
+  function refreshTable() {
+    if (!toolTab || refreshDisabled) return;
+    const stamp = ++version.current;
+    const action = toolTab === 'devices' ? 'relay/refresh' : 'key/refresh';
+    void showRefreshFeedback(async () => {
+      let fallback = false;
+      try {
+        const answer = await writeAgents(owner, storage, action, {}).catch(error => {
+          // Older extension versions don't know the explicit command. Read their normal state without a notice.
+          if (error instanceof ExtensionGap || error?.status !== 404) throw error;
+          fallback = true;
+          return readAgents(owner, storage, signal.current.signal);
+        });
+        if (!alive.current || stamp !== version.current) return;
+        accept(answer);
+        if (!fallback && answer.refreshProblem && storage === 'cloudflare') toast({ id: 'ai-cloudflare-refresh-failed', title: answer.refreshProblem, tone: 'err' });
+      } catch { /* No Cloudflare result (for example the panel is restarting); do not report a Cloudflare failure. */ }
+    });
+  }
+  const actions = toolTab ? <Popover key={toolTab} icon="more-vertical" label={refreshLabel}>{close =>
+    <MenuItem disabled={refreshDisabled} onClick={() => { close(true); refreshTable(); }}>Refresh</MenuItem>}
+  </Popover> : undefined;
   return (<>
-    {heading(undefined, tabbed ? <AgentsTabs count={keyCount} devices={devices} selected={selectedTab} select={selectTab} id={tabsId} disabled={paused || !!gap} /> : undefined,
-      !unavailable && (refreshing || !!busy || !!relayWrite || makingRelay))}
+    {heading(actions, tabbed ? <AgentsTabs count={keyCount} devices={devices} selected={selectedTab} select={selectTab} id={tabsId} disabled={paused || !!gap} /> : undefined,
+      manualRefreshing ? 'refreshing' : !unavailable && (refreshing || !!busy || !!relayWrite || makingRelay))}
     <div className="settings-config" data-agents-section="">
       {problem ? <p className="errors" role="alert">{problem}</p> : null}
-      {readProblem ? <div className="ds-button-row"><p className="errors" role="alert">{readProblem}</p>
+      {readProblem && selectedTab === 'settings' ? <div className="ds-button-row"><p className="errors" role="alert">{readProblem}</p>
         <Button size="sm" disabled={!!operation} onClick={() => void refresh(true)}>Retry</Button></div> : null}
       <div className="settings-config" hidden={selectedTab !== 'settings'} id={`${tabsId}-settings`} role={tabbed ? 'tabpanel' : undefined} aria-labelledby={tabbed ? `${tabsId}-tab-settings` : undefined}>
       <Section title="Key storage" help="Choose where your provider keys are saved. This PC is for local testing; built apps can’t use it.">

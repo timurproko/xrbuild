@@ -24,7 +24,7 @@ async function cloudflareServer(gatewayHits) {
   const found = (res, result) => json(res, 200, { success: true, result });
   const missing = (res, message) => json(res, 404, { success: false, errors: [{ message }] });
   const unavailable = (res, message) => json(res, 503, { success: false, errors: [{ message }] });
-  const server = await serve((request, _req, res) => {
+  const server = await serve(async (request, _req, res) => {
     const url = new URL(request.path, 'http://x'), form = request.headers['content-type']?.includes('x-www-form') ? new URLSearchParams(request.raw) : null;
     if (url.pathname === '/.well-known/openid-configuration') return json(res, 200, { authorization_endpoint: `${server.origin}/oauth2/auth`, token_endpoint: `${server.origin}/oauth2/token` });
     if (url.pathname === '/oauth2/auth') { seen.scope = url.searchParams.get('scope') ?? ''; return json(res, 204, {}); }
@@ -59,6 +59,7 @@ async function cloudflareServer(gatewayHits) {
       if (request.method === 'DELETE' && (seen.failDelete === true || seen.failDelete === api.split('/').at(-1))) return json(res, 500, { success: false, errors: [{ message: 'delete unavailable' }] });
       if (request.method === 'GET' && (api === secretsPath || api.endsWith('/provider_configs'))) {
         const page = Number(url.searchParams.get('page') ?? 1), isSecrets = api === secretsPath;
+        if (isSecrets && seen.waitForSecrets) await seen.waitForSecrets();
         const fail = isSecrets ? seen.secretListFailure : seen.configListFailure;
         if (fail && page === (fail.page ?? 1)) return json(res, fail.status, { success: false, errors: [{ code: fail.code, message: fail.message }] });
         if (seen.failLookup) return unavailable(res, 'metadata unavailable');
@@ -424,6 +425,31 @@ test('automatic reads remove a missing gateway config without touching its secre
   const added = await call('key/save', { id: 'openai', key: OTHER_KEY, name: 'STUDIO_KEY' });
   assert.notEqual(added.providers[0].keys[0].id, saved.providers[0].keys[0].id);
   assert.deepEqual(gatewayCalls, []);
+});
+
+test('manual Keys refresh bypasses the cooldown, joins an in-flight check and reports uncertainty', async t => {
+  const { call, cloudflare: { seen } } = await signedInContext(t, undefined, () => 1_000_000);
+  await call('key/save', { id: 'openai', key: GOOD_KEY });
+  const reads = () => seen.order.filter(item => item === `GET ${secretsPath}`).length;
+  await call('state', undefined, 'GET'); await call('state', undefined, 'GET');
+  assert.equal(reads(), 1, 'automatic reads share the ten-second window');
+  seen.secretListFailure = { status: 429, code: 7654 };
+  const unclear = await call('key/refresh', {});
+  assert.equal(reads(), 2, 'the explicit check bypassed that window');
+  assert.equal(unclear.refreshProblem, 'Cloudflare could not be reached. Try again later.');
+  assert.equal(unclear.providers[0].keys.length, 1);
+  seen.secretListFailure = null;
+  const entered = Promise.withResolvers(), release = Promise.withResolvers();
+  seen.waitForSecrets = () => { entered.resolve(); return release.promise; };
+  seen.secrets.clear();
+  const first = call('key/refresh', {});
+  await entered.promise;
+  const second = call('key/refresh', {}), automatic = call('state', undefined, 'GET');
+  try { await new Promise(resolve => setImmediate(resolve)); assert.equal(reads(), 3); }
+  finally { release.resolve(); }
+  const answers = await Promise.all([first, second, automatic]);
+  assert.equal(reads(), 3, 'all requests joined one complete inventory check');
+  for (const answer of answers) assert.deepEqual([answer.providers[0].keys.length, answer.refreshProblem], [0, undefined]);
 });
 
 test('Use, app calls and relay setup refuse an externally deleted key without borrowing a paid route', async t => {
