@@ -24,6 +24,61 @@ async function fixture(t: TestContext, realRepo = false) {
 const ready = `['jobs','log','debug'].every(id=>document.querySelector('.ds-status-bar [data-console-item="'+id+'"]')) && !!document.xrbConsole`;
 const items = `[...document.querySelectorAll('.ds-status-bar > button, .ds-status-bar [role=tablist] > [role=tab]')].map(b=>b.dataset.statusMenu??b.dataset.statusItem??b.dataset.consoleItem)`;
 
+test('Jobs align the five status tags, keep real detail and give cancelled the same two lines as done', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 30000 }, async t => {
+  const panel = await fixture(t);
+  await withBrowser(async ({ navigate, evaluate, send }) => {
+    await send('Emulation.setDeviceMetricsOverride', { width: 900, height: 900, deviceScaleFactor: 1, mobile: false });
+    await navigate(new URL('/calibration/', panel.url).href, ready);
+    await evaluate(`(() => {
+      const c=document.xrbConsole, start=Date.now()-4000;
+      window.sampleJob = (state, id, fields={}) => {
+        c.jobs.set(id,{id,state,kind:'host-rebuild',title:'Rebuild: Sample',cancellable:true,queuedMs:start-1000,startedMs:start,
+          endedMs:['queued','running'].includes(state)?null:start+2000,lines:['Some output'], ...fields}); c.jobsChanged();
+      };
+      sampleJob('queued',105,{waitingFor:'Build: Other'}); sampleJob('running',104); sampleJob('done',103);
+      sampleJob('cancelled',102,{error:'Rebuild cancelled',lines:['CANCELLED: Rebuild cancelled']});
+      sampleJob('failed',101,{error:'A required component is missing',lines:['FAILED: A required component is missing']});
+      document.querySelector('[data-console-item=jobs]').click();
+      document.documentElement.style.setProperty('--ds-console-h','510px');
+    })()`);
+    for (let i=0; i<60 && await evaluate(`document.querySelectorAll('#jobs [data-job]').length`) < 5; i++) await sleep(20);
+    const row = (id: number) => `document.querySelector('[data-job="${id}"]').closest('.item')`;
+    const metrics = [];
+    for (const [id, state] of [[105, 'queued'], [104, 'running'], [103, 'done'], [102, 'cancelled'], [101, 'failed']] as const) {
+      const info = await evaluate(`(()=>{
+        const row=${row(id)}, box=row.getBoundingClientRect(), badge=row.querySelector('.state'), stripe=row.querySelector('.stripe').getBoundingClientRect();
+        const b=badge.getBoundingClientRect(), style=getComputedStyle(badge);
+        const rect=s=>row.querySelector(s).getBoundingClientRect();
+        return {height:box.height, edge:box.right-b.right, top:b.top-box.top, titleY:rect('.title').top-box.top, outputY:rect('summary').top-box.top, timeEdge:box.right-rect('.job-time').right,
+          stripe:[stripe.top-box.top, box.bottom-stripe.bottom], tag:[b.height,style.fontSize,style.fontWeight,style.padding],
+          label:badge.textContent, detail:row.querySelector('.job-error')?.textContent??null,
+          contrasting:style.backgroundColor!==getComputedStyle(row).backgroundColor, clip:{x:box.x-2,y:box.y-1,width:box.width+4,height:box.height+2,scale:1}};
+      })()`);
+      metrics.push(info);
+      if (process.env.XRB_JOB_ROW_PROOF && process.env.XRB_TEST_ROOT) {
+        const { data } = await send('Page.captureScreenshot', { format: 'png', clip: info.clip });
+        await fs.writeFile(path.join(process.env.XRB_TEST_ROOT, `${process.env.XRB_JOB_ROW_PROOF}-${state}.png`), Buffer.from(data, 'base64'));
+      }
+    }
+    const [queued, running, done, cancelled, failed] = metrics;
+    t.diagnostic(JSON.stringify(metrics.map(({ clip: _clip, ...info }) => info)));
+    assert.deepEqual(metrics.map(info=>info.label), ['queued', 'running', 'done', 'cancelled', 'failed']);
+    assert.deepEqual(metrics.map(info=>info.tag), Array(5).fill(done.tag));
+    assert.deepEqual(metrics.map(info=>[info.edge, info.top, info.stripe, info.contrasting]), Array(5).fill([done.edge, done.top, [0, 0], true]));
+    assert.deepEqual([cancelled.height, cancelled.titleY, cancelled.outputY, cancelled.timeEdge], [done.height, done.titleY, done.outputY, done.timeEdge]);
+    assert.equal(running.height, done.height, 'active Cancel action does not move the tag or add height');
+    assert.equal(cancelled.detail, null);
+    assert.match(queued.detail, /waiting for “Build: Other”/);
+    assert.equal(failed.detail, 'A required component is missing');
+    await evaluate(`document.querySelector('[data-job="102"] summary').click()`);
+    for (let i=0; i<30 && !await evaluate(`${row(102)}.querySelector('pre').textContent.includes('CANCELLED: Rebuild cancelled')`); i++) await sleep(20);
+    assert.match(await evaluate(`${row(102)}.querySelector('pre').textContent`), /CANCELLED: Rebuild cancelled/);
+    await evaluate(`sampleJob('failed',101,{error:'Rebuild failed.',lines:['FAILED: Rebuild failed.']});sampleJob('queued',105);`);
+    for (let i=0; i<30 && await evaluate(`!!${row(101)}.querySelector('.job-error') || !!${row(105)}.querySelector('.job-error')`); i++) await sleep(20);
+    assert.equal(await evaluate(`!!${row(101)}.querySelector('.job-error') || !!${row(105)}.querySelector('.job-error')`), false);
+  });
+});
+
 test('the console opens from the status bar on every page, resizes, closes with Esc and remembers its tab, height and order', { skip: !process.env.XRB_TEST_BROWSER, timeout: 90000 }, async t => {
   const panel = await fixture(t);
   await withBrowser(async ({ navigate, evaluate, send }) => {

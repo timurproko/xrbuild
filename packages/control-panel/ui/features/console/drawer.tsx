@@ -61,9 +61,9 @@ function JobCard({ job, handlers }: { job: JobCardView; handlers: ConsoleHandler
       title={job.title}
       detail={job.detail ? <span className={`job-error ${job.detail.className}`} data-job-queued={job.detail.queued ? '' : undefined} {...tip(job.detail.text)}>{job.detail.text}</span> : null}
       value={<>
-        <Badge tone={job.stateClass}>{job.stateText}</Badge>
         {job.cancel ? <IconButton icon="close" className="job-cancel" data-job-cancel={job.id} label={`Cancel ${job.title}`} tooltip={job.cancel.tooltip} disabled={job.cancel.disabled}
           onClick={event => { event.stopPropagation(); handlers.cancelJob(job.id); }} /> : null}
+        <Badge tone={job.stateClass}>{job.stateText}</Badge>
       </>}
       body={
         <details open={job.open} data-job={job.id} onToggle={event => handlers.jobToggled(job.id, event.currentTarget.open)}><summary>output{job.note ? <span className="job-time">{job.note}</span> : null}</summary>

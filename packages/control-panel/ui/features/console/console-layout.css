@@ -39,8 +39,13 @@ body.ds-has-status-bar.ds-console-open:not(.hands-page) { padding-bottom: calc(v
 .ds-console #run-log { border: 0; border-radius: 0; background: transparent; }
 .ds-console #run-log { max-height: none; overflow: visible; }
 .ds-console #jobs { max-height: none; overflow: visible; }
+/* Every tag starts on the title row and ends at the same right edge. Cancel sits beside it, never in its place. */
+#jobs .item > .aside { align-self: start; }
+#jobs .item .value { display: flex; align-items: center; gap: var(--ds-space-4); }
+#jobs .job-cancel { width: var(--ds-space-24); height: var(--ds-space-24); min-width: var(--ds-space-24); }
+#jobs .state.neutral { background: var(--ds-surface-raised); }
 /* An open job output keeps the same space below the log as at its right edge. */
-#jobs .item:has(> .body > details[open]) { padding-bottom: var(--ds-space-12); }
+#jobs .item:has(> .body > details[open]) { --ds-item-block-end: var(--ds-space-12); }
 /* A job's seconds sit on its output row, right aligned, so the title lines up with the status pill and the row is shorter. */
 #jobs .item details { position: relative; }
 #jobs .item details > summary .job-time { position: absolute; top: 0; right: 0; font-family: var(--font-mono); color: var(--ds-text-secondary); font-variant-numeric: tabular-nums; }

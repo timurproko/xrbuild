@@ -73,6 +73,21 @@ const read = (key, fallback = null) => { try { return localStorage.getItem(key) 
 const write = (key, value) => { try { localStorage.setItem(key, value); } catch { /* storage unavailable: this page only */ } };
 const readSet = (key) => { try { const v = JSON.parse(localStorage.getItem(key) ?? '[]'); return new Set(Array.isArray(v) ? v.filter((x) => typeof x === 'string') : []); } catch { return new Set(); } };
 export const jobState = (job) => (job.cancelled ? 'cancelled' : job.state);
+
+/** A Jobs row adds detail only when it says more than the state tag. The output keeps the original text. */
+function jobDetail(job, state) {
+  // The runner records the cancellation (including whether it was before starting) in output.
+  if (state === 'cancelled') return null;
+  const text = String(job.error ?? '').trim();
+  if (text) {
+    const normalize = value => String(value ?? '').trim().replace(/[.!]+$/, '').toLowerCase();
+    const terms = new Set([state, JOB_LABELS[state], ...(state === 'queued' ? ['waiting'] : [])]);
+    const subjects = ['job', normalize(job.title), normalize(String(job.title ?? '').split(':', 1)[0])].filter(Boolean);
+    const repeated = [...terms].some(term => normalize(text) === term || subjects.some(subject => normalize(text) === `${subject} ${term}`));
+    if (!repeated) return { text, className: 'field-error', queued: false };
+  }
+  return state === 'queued' && job.waitingFor ? { text: queuedJobText(job), className: 'muted', queued: true } : null;
+}
 /** Inverted filters: an empty selection lets everything through; otherwise only selected values pass. */
 export const passes = (selected, value) => selected.size === 0 || selected.has(value);
 
@@ -361,10 +376,7 @@ export function mountConsole(doc = document, { barView = null, origin = location
       const state = jobState(j), active = ['running', 'queued'].includes(j.state);
       return {
         id: j.id, tone: tone[state], title: String(j.title ?? ''), open: j.id === openJob, stateClass: pill[state], stateText: state,
-        // One short line on the card; the whole message is the tooltip and the end of the output below.
-        detail: j.error ? { text: String(j.error), className: state === 'cancelled' ? 'muted' : 'field-error', queued: false }
-          // A queued job names the job it waits for.
-          : j.state === 'queued' ? { text: queuedJobText(j), className: 'muted', queued: true } : null,
+        detail: jobDetail(j, state),
         // Every running or queued job offers Cancel (the server's cancel contract); a job that cannot stop says why.
         cancel: active ? { disabled: !(j.cancellable && !j.cancelling) || cancelPending.has(j.id),
           tooltip: j.cancelling ? 'Cancelling…' : j.cancellable ? 'Cancel' : j.cancelBlocked || 'This job cannot be cancelled' } : null,

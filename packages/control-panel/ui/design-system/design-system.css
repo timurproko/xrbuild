@@ -1003,10 +1003,11 @@ button.ds-add-action:focus-visible { background: var(--ds-surface-subtle); }
 .console .entry.warn { border-left-color: var(--ds-warning); } .console .entry.warn .msg { color: var(--ds-warning); }
 .console .entry.err { border-left-color: var(--ds-error); background: var(--ds-error-subtle); } .console .entry.err .msg { color: var(--ds-error); }
 .list { display: flex; flex-direction: column; gap: var(--ds-space-8); }
-.item { --ds-item-block-padding: var(--ds-space-8); display: grid; grid-template-columns: 4px minmax(0, 1fr) auto; column-gap: var(--ds-space-12); align-items: center; padding: var(--ds-item-block-padding) var(--ds-space-12) var(--ds-item-block-padding) 0; border-radius: var(--ds-radius-md); background: var(--ds-surface-subtle); }
+.item { --ds-item-block-padding: var(--ds-space-8); display: grid; grid-template-columns: 4px minmax(0, 1fr) auto; column-gap: var(--ds-space-12); align-items: center; padding: var(--ds-item-block-padding) var(--ds-space-12) var(--ds-item-block-end, var(--ds-item-block-padding)) 0; border-radius: var(--ds-radius-md); background: var(--ds-surface-subtle); }
 /* Messages reserve the action height even without a button. Titled list rows keep their natural height. */
 .item:has(> .main > .item-message) { min-block-size: calc(var(--ds-small-button-min-h) + 2 * var(--ds-item-block-padding)); }
-.item .stripe { align-self: stretch; margin: calc(-1 * var(--ds-item-block-padding)) 0; border-radius: var(--ds-radius-md) 0 0 var(--ds-radius-md); background: var(--ds-interactive); }
+.item .stripe { align-self: stretch; margin-block: calc(-1 * var(--ds-item-block-padding)) calc(-1 * var(--ds-item-block-end, var(--ds-item-block-padding))); border-radius: var(--ds-radius-md) 0 0 var(--ds-radius-md); background: var(--ds-interactive); }
+.item:has(> .body) > .stripe { grid-row: 1 / span 2; }
 .item.tone-neutral .stripe { background: var(--ds-text-secondary); }
 .item.tone-ok .stripe { background: var(--ds-success); } .item.tone-warn .stripe { background: var(--ds-warning); } .item.tone-err .stripe { background: var(--ds-error); } .item.tone-test .stripe { background: var(--ds-test); }
 .item .main { min-width: 0; }
@@ -1022,9 +1023,6 @@ button.ds-add-action:focus-visible { background: var(--ds-surface-subtle); }
 .item .aside { display: flex; flex-direction: column; align-items: flex-end; gap: var(--ds-space-2); text-align: right; }
 .item .value { font-weight: var(--ds-font-weight-semibold); }
 .item .job-error { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 1; line-clamp: 1; overflow: hidden; overflow-wrap: anywhere; }
-/* A job's status pill and its Cancel X share one line; the X sits right of the pill instead of on a row of its own. */
-.item .value:has(.job-cancel) { display: flex; align-items: center; gap: var(--ds-space-4); }
-.item .value .job-cancel { width: 24px; height: 24px; min-width: 24px; margin-right: calc(-1 * var(--ds-space-6)); }
 .item .ds-icon-button:where(:not(.ds-icon-button-danger)):hover:not(:disabled),
 .item .ds-icon-button:where(:not(.ds-icon-button-danger)):focus-visible { background: var(--ds-surface-raised); color: var(--ds-text-primary); outline: none; }
 .item .body { grid-column: 2 / -1; margin-top: var(--ds-space-6); min-width: 0; }
