@@ -1186,7 +1186,6 @@ html[data-panel-away] [data-away-disabled] { opacity: var(--ds-opacity-disabled)
 .settings-card-disabled > * { opacity: var(--ds-opacity-disabled); }
 .ds-status-item-dot { width: var(--ds-status-dot); height: var(--ds-status-dot); border-radius: var(--ds-radius-round); background: currentColor; opacity: var(--ds-opacity-disabled); }
 .ds-status-item[data-needed="true"] .ds-status-item-dot { opacity: 1; }
-.ds-status-item[data-needed="true"][data-status-item="build-failed"] { color: var(--ds-error); background: var(--ds-error-subtle); }
 .ds-status-item[data-needed="true"][data-status-item="update"] { color: var(--ds-info); background: var(--ds-info-subtle); }
 /* Hover and keyboard focus are a soft fill, never a ring: idle and open items use the neutral fill, a coloured item a
    stronger tint of its own colour. */

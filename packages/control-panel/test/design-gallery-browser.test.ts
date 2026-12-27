@@ -167,7 +167,7 @@ test('registered tool navigation discovers the full Dev menu and retains links w
     assert.equal(await evaluate(`document.querySelector('#discovery-menu').lastElementChild.dataset.navigation`),'design-system','Design ends the menu: Rebuild is in the status bar\'s More menu');
     assert.equal(await evaluate(`!!document.querySelector('#discovery-menu [role=separator],#discovery-menu [data-navigation="rebuild-all"]')`),false);
     assert.equal(await evaluate(`!!document.querySelector('#discovery-menu [data-navigation="restart"],#discovery-menu [data-navigation="rebuild"],#discovery-menu [data-navigation="update"]')`),false);
-    assert.deepEqual(await evaluate(`[...document.querySelectorAll('.ds-status-bar [data-status-item]')].map(item=>item.dataset.statusItem)`),['update','build-failed'],'maintenance lives in the status bar');
+    assert.deepEqual(await evaluate(`[...document.querySelectorAll('.ds-status-bar [data-status-item]')].map(item=>item.dataset.statusItem)`),['update'],'Update is the status bar’s only inline action');
     await evaluate(`window.__disposeTool()`);
     assert.equal(await evaluate(`document.querySelector('#discovery-menu').children.length`),0);
     await evaluate(`(async()=>{
@@ -178,7 +178,7 @@ test('registered tool navigation discovers the full Dev menu and retains links w
       window.fetch=original;
     })()`);
     assert.deepEqual(await evaluate(`[...document.querySelectorAll('#discovery-menu [data-navigation]')].map(item=>item.dataset.navigation)`),['projects','hands','plugins','settings','calibration']);
-    assert.deepEqual(await evaluate(`[...document.querySelectorAll('.ds-status-bar [data-status-item]')].map(item=>item.dataset.statusItem)`),['update','build-failed'],'the status bar survives failed discovery');
+    assert.deepEqual(await evaluate(`[...document.querySelectorAll('.ds-status-bar [data-status-item]')].map(item=>item.dataset.statusItem)`),['update'],'the status bar survives failed discovery');
     await evaluate(`window.__disposeTool()`);
   });
   assert.deepEqual(f.apiRequests.filter(request=>!SHELL_READS.includes(request)),[]);
@@ -609,18 +609,18 @@ test('Design offers the shell menu and status bar, keeps maintenance explicit an
     assert.equal(await evaluate(`document.title`),'XR Build · Design');
     assert.equal(await evaluate(`document.querySelector('h1').textContent.trim()`),'XR Build Design');
     assert.equal(await evaluate(`location.pathname`),'/design');
-    await openPage(evaluate,'dependencies');
-    await until(evaluate,`!!document.querySelector('iframe[data-fixture="install-dependencies"]')?.contentDocument?.querySelector('[data-desktop-setup]')?.open`);
     assert.equal(await evaluate(`document.querySelector('#panel-menu-button').classList.contains('ds-product-menu')`),true);
     await evaluate(`document.querySelector('#panel-menu-button').click()`);
     await until(evaluate,`document.querySelectorAll('#panel-menu > *').length===${expectedMenu.length}`);
     assert.deepEqual(await evaluate(`[...document.querySelectorAll('#panel-menu > *')].map(item=>item.getAttribute('role')==='separator'?'separator':item.textContent)`),expectedMenu);
     assert.equal(await evaluate(`document.querySelectorAll('#panel-menu [data-navigation="restart"],#panel-menu [data-navigation="rebuild"],#panel-menu [data-navigation="update"],#panel-menu .menu-dot').length`),0,'maintenance is not in the menu');
-    assert.deepEqual(await evaluate(`[...document.querySelectorAll('.ds-status-bar [data-status-item]')].map(item=>item.dataset.statusItem+':'+item.textContent)`),['update:Update','build-failed:Build failed'],'the Design shell carries the shared status bar');
+    assert.deepEqual(await evaluate(`[...document.querySelectorAll('.ds-status-bar [data-status-item]')].map(item=>item.dataset.statusItem+':'+item.textContent)`),['update:Update'],'the Design shell carries the shared status bar');
     await send('Input.dispatchKeyEvent',{type:'keyDown',key:'ArrowDown',code:'ArrowDown'});
     assert.equal(await evaluate(`document.activeElement.dataset.navigation`),'projects','keyboard wraps from the last entry (Design) to the first');
     await send('Input.dispatchKeyEvent',{type:'keyDown',key:'Escape',code:'Escape'});
-    assert.equal(await evaluate(`document.querySelector('#panel-menu').hidden&&document.activeElement.id==='panel-menu-button'`),true);
+    await until(evaluate, `document.querySelector('#panel-menu').hidden&&document.activeElement.id==='panel-menu-button'`);
+    await openPage(evaluate,'dependencies');
+    await until(evaluate,`!!document.querySelector('iframe[data-fixture="install-dependencies"]')?.contentDocument?.querySelector('[data-desktop-setup]')?.open`);
     assert.equal(await evaluate(`new Promise(resolve=>{const frame=document.querySelector('iframe[data-fixture="install-dependencies"]'),request=new frame.contentWindow.XMLHttpRequest();request.open('GET','/api/host/setup');request.onload=()=>resolve(false);request.onerror=()=>resolve(true);request.send();})`),true,'the fixture CSP blocks real API requests independently of the fetch mock');
     assert.deepEqual(f.apiRequests.filter(request=>!SHELL_READS.includes(request)),[],'only the shell reads navigation, maintenance status and the running app; fixture APIs are simulated');
     await evaluate(`window.__maintenanceCalls=[];window.__originalFetch=window.fetch;window.fetch=async(input,options={})=>{
@@ -639,11 +639,11 @@ test('Design offers the shell menu and status bar, keeps maintenance explicit an
       items.find(item => item.textContent === 'Restart')?.click();
       return result;
     })()`);
-    assert.deepEqual(maintenance, { inline: [], more: ['Rebuild', 'Restart'] });
+    assert.deepEqual(maintenance, { inline: ['Update'], more: ['Rebuild', 'Restart'] });
     await until(evaluate,`document.querySelector('[data-toast-id="panel-restart-failed"]')?.textContent.includes('Synthetic maintenance refusal')&&!document.querySelector('dialog[open]')`);
-    assert.equal(await evaluate(`[...document.querySelectorAll('[data-toast-id="panel-restart-failed"] button')].map(b=>b.textContent).join()`),'Restart,Close');
+    assert.deepEqual(await evaluate(`[...document.querySelectorAll('[data-toast-id="panel-restart-failed"] button')].map(b=>b.getAttribute('aria-label')||b.textContent.trim())`), ['Restart', 'Dismiss']);
     const nextMaintenance = await evaluate(`(() => {
-      [...document.querySelectorAll('[data-toast-id="panel-restart-failed"] button')].find(button => button.textContent === 'Close').click();
+      document.querySelector('[data-toast-id="panel-restart-failed"] button[aria-label="Dismiss"]').click();
       document.xrbStatusBar.set('restart', {needed:false});
       const visible = ${visibleMaintenance};
       document.querySelector('[data-status-menu="more"]').click();
@@ -663,6 +663,22 @@ test('Design offers the shell menu and status bar, keeps maintenance explicit an
   });
   assert.equal(f.panel.panel.jobs.list().length,0);
   await assert.rejects(fs.stat(f.workspace),{code:'ENOENT'});
+});
+
+test('the gallery status bar shows Update or a read-only progress label, never a failure action', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
+  const f = await fixture(t, true);
+  await withBrowser(async ({ navigate, evaluate, send }) => {
+    await send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1000, deviceScaleFactor: 1, mobile: false });
+    const samples = `document.querySelectorAll('.design-status-bar footer')`;
+    await navigate(`${f.url}design?page=status-bar`, `${samples}.length >= 7`);
+    assert.deepEqual(await evaluate(`[...${samples}].map(bar=>[...bar.querySelectorAll('[data-status-item]:not([hidden]),[data-status-working]:not([hidden]),[data-status-reloading]:not([hidden])')].map(e=>[e.textContent.trim(), e.tagName]))`),
+      [[['Update', 'BUTTON']], [['Rebuilding', 'SPAN']], [], [], [], [['Restarting', 'SPAN']], [['Updating', 'SPAN']]]);
+    assert.equal(await evaluate(`!!document.querySelector('[data-status-item="build-failed"]')`), false);
+    if (process.env.XRB_STATUS_RULE_PROOF && process.env.XRB_TEST_ROOT) {
+      const image = await send('Page.captureScreenshot', { format: 'png' });
+      await fs.writeFile(path.join(process.env.XRB_TEST_ROOT, `${process.env.XRB_STATUS_RULE_PROOF}.png`), Buffer.from(image.data, 'base64'));
+    }
+  });
 });
 
 test('the Dependencies fixture draws every state on the normal page background with simulated-only actions', {skip:!process.env.XRB_TEST_BROWSER,timeout:BROWSER_STARTUP_MS + 60000},async t=>{

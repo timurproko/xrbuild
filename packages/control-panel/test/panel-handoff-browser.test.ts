@@ -7,7 +7,7 @@ import { createServer } from '../src/server.ts';
 import { freePort } from '../src/host-runner.ts';
 import { REPO } from '../src/env.ts';
 import { APP_RUNTIME_SOURCE, copyAppRuntime } from '../src/app-runtime.ts';
-import { RELOADING_LABEL } from '../ui/features/shell/panel-away.js';
+import { RESTARTING_LABEL } from '../ui/features/shell/panel-away.js';
 import { withBrowser, sleep } from './browser-fixture.ts';
 import { BROWSER_STARTUP_MS } from './browser-launch.ts';
 import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
@@ -119,7 +119,7 @@ test('approved warm restart keeps the page usable and lets a later Restart confi
         else if(Date.now()>end) reject(Error('Transfer did not pause the page')); else setTimeout(check,20);
       }; check();
     })`);
-    assert.equal(label, RELOADING_LABEL);
+    assert.equal(label, RESTARTING_LABEL);
     await evaluate('window.releaseDisplayInventory()');
     t.diagnostic(`Warm restart accepted new work and transferred before display inventory settled. The native display probe took ${Math.round(await displayProbeMs)} ms.`);
   });

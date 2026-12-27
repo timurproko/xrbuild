@@ -86,7 +86,7 @@ test('the console opens from the status bar on every page, resizes, closes with 
     await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false });
     for (const page of ['/', '/hands/', '/plugins/', '/calibration/']) {
       await navigate(new URL(page, panel.url).href, ready, { loading: true });
-      assert.deepEqual(await evaluate(items), ['more', 'jobs', 'log', 'debug', 'update', 'build-failed'], `${page}: console left after More, maintenance right`);
+      assert.deepEqual(await evaluate(items), ['more', 'jobs', 'log', 'debug', 'update'], `${page}: console left after More, maintenance right`);
       assert.ok(await evaluate(`(()=>{const box=s=>document.querySelector(s).getBoundingClientRect(),b=box('.ds-status-bar'),more=box('[data-status-menu="more"]'),jobs=box('[data-console-item="jobs"]'),debug=box('[data-console-item="debug"]');return jobs.left-more.right<12&&debug.right<b.left+b.width/2})()`), `${page}: console items sit on the left, right after More`);
       assert.deepEqual(await evaluate(`[...document.querySelectorAll('[data-console-item]')].map(b=>b.dataset.tooltip)`), ['Show jobs', 'Show logs', 'Show debug']);
       assert.equal(await evaluate(`document.querySelector('#ds-console').hidden`), true, `${page}: closed until asked`);
@@ -156,10 +156,10 @@ test('the console opens from the status bar on every page, resizes, closes with 
     await evaluate(`(()=>{const dt=new DataTransfer(),from=document.querySelector('#activity-jobs-tab'),to=document.querySelector('#activity-debug-tab'),r=to.getBoundingClientRect(),at={bubbles:true,cancelable:true,dataTransfer:dt,clientX:r.right-2,clientY:r.top+4};
       from.dispatchEvent(new DragEvent('dragstart',{bubbles:true,dataTransfer:dt}));to.dispatchEvent(new DragEvent('dragover',at));to.dispatchEvent(new DragEvent('drop',at));from.dispatchEvent(new DragEvent('dragend',{bubbles:true,dataTransfer:dt}));})()`);
     assert.equal(await evaluate(`document.xrbConsole.open && document.querySelector('.ds-console-title').textContent`), 'Debug');
-    await until(`${items}.join()==='more,log,debug,jobs,update,build-failed'`);
+    await until(`${items}.join()==='more,log,debug,jobs,update'`);
     for (const page of ['/', '/hands/']) {
       await navigate(new URL(page, panel.url).href, ready, { loading: true });
-      await until(`${items}.join()==='more,log,debug,jobs,update,build-failed'`);
+      await until(`${items}.join()==='more,log,debug,jobs,update'`);
       assert.equal(await evaluate(`document.querySelector('.ds-status-bar [aria-selected=true]').dataset.tab`), 'debug', `${page}: saved selection survives reorder`);
     }
 

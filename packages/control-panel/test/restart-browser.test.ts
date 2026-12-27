@@ -11,7 +11,7 @@ import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
 
 const options = { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 };
 const label = `document.querySelector('[data-status-reloading]')`;
-const labelShown = `!!${label} && !${label}.hidden && ${label}.textContent === 'Reloading'`;
+const labelShown = `!!${label} && !${label}.hidden && ${label}.textContent === 'Restarting'`;
 const labelGone = `(!${label} || ${label}.hidden)`;
 const noDialog = `!document.querySelector('dialog[open]')`;
 // Session closed is the page's own notice that its panel stopped answering; the external-preparation tests stop the panel first,
@@ -154,7 +154,7 @@ test('an open page whose server goes into preparation shows the progress by itse
     await until(evaluate, `${labelShown} && ${label}.dataset.tooltip==='Copying workspace.'`);
     assert.equal(await evaluate(noRestartDialog), true, 'no dialog opens');
     assert.deepEqual(await evaluate(`(() => { const item = document.querySelector('[data-status-item="restart"]'); return [item.hidden, item.getAttribute('aria-disabled'), item.dataset.tooltip]; })()`),
-      [false, 'true', 'Panel is restarting'], 'manual Restart remains listed but unavailable while Reloading shows');
+      [false, 'true', 'Panel is restarting'], 'manual Restart remains listed but unavailable while Restarting shows');
     await panel.finish();
     await until(evaluate, `${label}.hidden && !document.xrbPanelRestarting`);
   });

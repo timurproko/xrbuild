@@ -54,6 +54,8 @@ export interface Job {
   cancelBlocked?: string | null;
   /** Terminal cancellation, after owned commands and job cleanup have stopped. */
   cancelled?: boolean;
+  /** The background build never committed output because its inputs changed. It is not a failure or a person's Cancel. */
+  superseded?: boolean;
   /** Update's current step (its last `step <id>` line), kept because /api/jobs sends only the last lines. */
   step?: string | null;
   /** The package pipeline stage (its last `pipeline: <stage>` line), kept apart from the trimmed lines. */
@@ -373,13 +375,16 @@ export class JobRunner extends EventEmitter {
         throwIfJobCancelled(work.ctx);
         job.state = 'done';
       } catch (e) {
-        job.cancelled = work.abort.signal.aborted;
+        const aborted = work.abort.signal.aborted;
+        const superseded = !aborted && !!job.background && e instanceof JobIssue && e.failureCode === 'inputs-changed';
+        if (superseded) job.superseded = true;
+        job.cancelled = aborted || superseded;
         job.state = job.cancelled ? 'cancelled' : 'failed';
-        job.error = job.cancelled ? `${JOB_LABELS[job.kind] ?? 'Job'} cancelled` : (e as Error).message;
+        job.error = aborted ? `${JOB_LABELS[job.kind] ?? 'Job'} cancelled` : (e as Error).message;
         if (!job.cancelled && e instanceof JobIssue) job.failureCode = e.failureCode;
         if (e instanceof JobFailure) job.result = e.result;
         if (!(e instanceof JobFailure && e.outputLogged)) {
-          work.ctx.line(`${job.cancelled ? 'CANCELLED' : 'FAILED'}: ${job.error}`);
+          work.ctx.line(`${superseded ? 'SUPERSEDED' : aborted ? 'CANCELLED' : 'FAILED'}: ${job.error}`);
           if (e instanceof JobFailure && e.lastLine) work.ctx.line(e.lastLine);
         }
       }

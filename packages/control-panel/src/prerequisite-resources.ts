@@ -281,8 +281,8 @@ export const AUDITED_SETUP_RESOURCES = Object.freeze({
   // patterns (on top of the secondary tabs above: 2758 -> 2733 markers, --xrb-* custom properties and .xrb-* classes only); no visible text, imports or URLs.
   // Re-pinned (compact rows at their heading's edge): design-system.css changes only the width and start margin of a compact
   // sidebar row, which setup does not draw; no markers, visible text, imports or URLs.
-  // Re-pinned (no Rebuild status item): design-system.css swaps the status bar's Rebuild colour rule for a Build failed one, which setup
-  // does not draw; no markers, visible text, imports or URLs.
+  // Re-pinned (toast-only background failures): remove the retired status item’s single colour rule. Setup does not draw
+  // a status bar; no markers, visible text, imports or URLs changed.
   // Re-pinned (Panels group label and Headset connection pill): spacing for a labelled menu group and a Select variant
   // sharing compact Toggle geometry. Setup uses neither; no visible text, imports, URLs or identifier markers changed.
   // Re-pinned (active pill Select): shares the compact Toggle's chosen styling; setup draws no pill Select.
@@ -322,7 +322,7 @@ export const AUDITED_SETUP_RESOURCES = Object.freeze({
   // Disabled number inputs and their steppers share the same opacity, with no marker changes.
   // Item stripes span the body and follow its bottom padding; Jobs-specific alignment moves out of the setup stylesheet.
   // Every preset row can reorder; remove the cursor override and hidden grip rule for read-only presets.
-  'design-system.css': ['5a753e701dfab805d128d333fecceb34a8337221673e3796e52f345a57584c89', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
+  'design-system.css': ['e81b01c84ed11ee15d7a4c33649fe40c0f282a5f0491a90e13b44c08c50f55c4', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
   // Settings tab alignment, drag cursors and the first Application heading change only panel rules. Setup has neither card;
   // the two added markers are the existing .xrb-tab-dragging class (89 -> 91), with no visible text, imports or URLs added.
   // The App slider row uses three columns only when a unit readout follows the slider, which drops its number-width minimum.

@@ -562,9 +562,10 @@ export function mountConsole(doc = document, { barView = null, origin = location
       if (isMaintenanceAttempt(j)) rememberMaintenance({ id: j.id, kind: j.kind, state: j.state });
       const prev = jobs.get(j.id);
       // A job the panel sends as the stream connects (one this page has not seen) brings its lines; a live one has none.
-      jobs.set(j.id, { ...j, lines: Array.isArray(j.lines) ? j.lines : prev?.lines ?? [] });
-      if (j.state === 'failed' && prev?.state !== 'failed') alertError();
-      for (const fn of jobListeners) fn(j, prev);
+      const job = { ...j, lines: Array.isArray(j.lines) ? j.lines : prev?.lines ?? [] };
+      jobs.set(j.id, job);
+      if (!job.background && job.state === 'failed' && prev?.state !== 'failed') alertError();
+      for (const fn of jobListeners) fn(job, prev);
       jobsChanged();
     });
     on('job-line', ({ id, text }) => {

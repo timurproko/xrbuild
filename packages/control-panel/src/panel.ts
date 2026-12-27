@@ -77,7 +77,7 @@ import { normalizeConfigChoices, PluginConfigConflict, PluginConfigInvalid, read
 import { disabledPluginReferences, pluginByReference, pluginEnabled, pluginOwnsPath, pluginPackageDirs, pluginPreferenceValues, resolvePluginCatalog, discoverProjectCatalog, containedPath, type PluginCatalog } from './extension-catalog.ts';
 import { HttpError, readBody, readJson, sendJson, type EventHub } from './http.ts';
 import { ActivityLog, ActivityRejected } from './activity-log.ts';
-import { cancelBlockedReason, JobFailure, JobRefused, JobRunner, publishCancelState, runProcess, throwIfJobCancelled, type Job, type JobContext } from './jobs.ts';
+import { cancelBlockedReason, JobFailure, JobIssue, JobRefused, JobRunner, publishCancelState, runProcess, throwIfJobCancelled, type Job, type JobContext } from './jobs.ts';
 import { fetchUpdateSources, loadedUpdateRevisions, pendingUpdateWorkspace, runUpdate, updateStatus, type LoadedUpdateRevisions, type UpdateDeps, type UpdateResult, type UpdateStatus } from './update.ts';
 import { RemoteUpdates, type RemoteTip } from './remote-updates.ts';
 import { discoverPackagers, discoverPackagersWithCatalog, packagerFor, platformsFor, publishedOnly, targetOf, validSetupStatus, type BuildTarget, type IdentityField, type PackagerDiscovery, type PackagerSetupStatus, type PackagerSetupStep, type RoleSelection } from './packagers.ts';
@@ -2167,7 +2167,7 @@ export class Panel {
         line('rebuilt.');
         out.rebuilt.push(name);
       } catch (error) {
-        if (ctx.signal?.aborted) throw error;
+        if (ctx.signal?.aborted || (options.background && error instanceof JobIssue && error.failureCode === 'inputs-changed')) throw error;
         const message = (error as Error).message;
         line(`Rebuild failed: ${message}`);
         out.failed.push({ name, error: message });
@@ -2268,7 +2268,7 @@ export class Panel {
     keeper.schedule();
   }
 
-  /** Tries again the pieces a background job failed on (the status bar's failed item); false while the setting is off. */
+  /** Tries again the pieces a background job failed on; false while the setting is off. */
   retryBackgroundRebuild(): boolean {
     if (!this.backgroundRebuildState().enabled) return false;
     if (this.keeper) this.keeper.retry(); else this.startBackgroundRebuilds();
@@ -2386,6 +2386,7 @@ export class Panel {
     } catch { return { state: 'refused' }; }
     this.activity.append({ source: 'panel', text: `Background rebuild started: ${piece.label}.` });
     const done = await this.jobs.wait(job);
+    if (done.superseded) return { state: 'superseded' };
     if (done.state === 'done' && (done.result as { deferred?: string[] } | null)?.deferred?.length) return { state: 'refused' };
     if (done.state === 'failed') this.activity.append({ source: 'panel', level: 'warn', text: `Background rebuild of ${piece.label} failed: ${done.error ?? 'unknown error'}. It is tried again when its inputs change, or by Rebuild.` });
     else if (done.state === 'done') this.activity.append({ source: 'panel', text: `Background rebuild finished: ${piece.label}.` });
