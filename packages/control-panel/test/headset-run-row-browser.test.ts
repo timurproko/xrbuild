@@ -31,6 +31,12 @@ test('Headset Run accents either connection choice and keeps its Quest status ba
   adb.quest.cable = null;
   panel.headsetAdb = async () => new HeadsetLink({ run: adb.run, hold: adb.hold, settleMs: 0, wifi: { read: async () => wifiAddress.value, write: async address => { wifiAddress.value = address; } } });
 
+  const readStatus = panel.headsetStatus.bind(panel);
+  const first = Promise.withResolvers<void>(), wifi = Promise.withResolvers<void>();
+  panel.headsetStatus = async (connection: string) => {
+    await (connection === 'wifi' ? wifi : first).promise;
+    return readStatus(connection);
+  };
   await withBrowser(async ({ evaluate, navigate, send }) => {
     await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 860, deviceScaleFactor: 1, mobile: false });
     // The page reads the Quest every three seconds and the panel keeps a reading for one.
@@ -39,6 +45,13 @@ test('Headset Run accents either connection choice and keeps its Quest status ba
     await evaluate(`document.querySelector('[data-id="launcher"]')?.click()`);
     await until(`document.querySelector('.platform-options [data-choice="webxr:headset"]')?.getAttribute('aria-pressed') === 'true'`, 'Run is on Headset');
 
+    const refreshing = async () => {
+      await until(`!!document.querySelector('[data-headset-status]')`);
+      assert.deepEqual(await evaluate(STATUS), { text: 'Refreshing', tone: 'neutral', hint: null });
+      assert.equal(await evaluate(`document.querySelector('#run-dock button').disabled`), true);
+      assert.equal(await evaluate(`!!document.querySelector('[data-headset-runtime], [data-headset-runtime-offer]')`), false);
+    };
+    try { await refreshing(); } finally { first.resolve(); }
     await until(`${STATUS}?.hint === 'Plug in the Quest with a USB cable and turn on Developer Mode'`, 'the status names the missing Quest');
     assert.deepEqual(await evaluate(STATUS), { text: 'Disconnected', tone: 'neutral', hint: 'Plug in the Quest with a USB cable and turn on Developer Mode' });
     const badgeGap = `document.querySelector('[data-headset-status]').getBoundingClientRect().left - document.querySelector('.platform-options').getBoundingClientRect().right`;
@@ -63,6 +76,7 @@ test('Headset Run accents either connection choice and keeps its Quest status ba
     await evaluate(`${trigger}.click()`);
     assert.deepEqual(await evaluate(options), [['Cable', 'true'], ['WiFi', 'false']]);
     await evaluate(`document.querySelector('.dropdown-list [role="option"]:last-child').click()`);
+    try { await refreshing(); } finally { wifi.resolve(); }
     await until(`${STATUS}?.hint === 'Plug in the Quest with a USB cable once to turn on ADB over Wi-Fi'`, 'the status answers for Wi-Fi');
     assert.deepEqual(await evaluate(`[${label}, localStorage.getItem('xrb.headset.connection'), ${STATUS}.text]`), ['WiFi', 'wifi', 'Disconnected']);
     await evaluate(`${trigger}.blur()`);
@@ -103,10 +117,10 @@ test('Headset Run accents either connection choice and keeps its Quest status ba
       return [dev.top - cable.bottom, end - cable.right, end - dev.right];
     })()`), [6, 0, 0], 'the pills wrap as whole controls at the same gap and keep their right edge');
 
-    const realStatus = panel.headsetStatus.bind(panel), received: unknown[] = [];
+    const received: unknown[] = [];
     const termsUrl = 'https://developer.oculus.com/licenses/oculussdk/';
     let installed = false;
-    panel.headsetStatus = async (connection: string) => ({ ...await realStatus(connection), runtime: { installed, termsUrl } });
+    panel.headsetStatus = async (connection: string) => ({ ...await readStatus(connection), runtime: { installed, termsUrl } });
     panel.headsetRuntimeSetup = async (connection: string, acceptTerms: boolean) => {
       received.push({ connection, acceptTerms });
       if (received.length === 1) return { id: 501, instance: 'new-panel-install', kind: 'tool-setup', title: 'Install XR Build Dev', state: 'failed', error: 'The Quest disconnected.', lines: ['[Quest] The Quest disconnected.'] };

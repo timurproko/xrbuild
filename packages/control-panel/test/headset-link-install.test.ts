@@ -18,8 +18,47 @@ async function fixture(t: TestContext, start: HeadsetStatus) {
   t.after(done);
   requests.shift()!.answer(start);
   await wait(()=>!!link.headsetStatus());
-  return { link, seen, requests };
+  return { link, seen, requests, done };
 }
+
+test('polling keeps the known Quest, but a new selection rejects even a late reply for the same cable', async t => {
+  const { link, requests, done } = await fixture(t, ready());
+  const old = link.refreshHeadsetStatus(), stale = requests.shift()!;
+  assert.deepEqual(link.headsetStatus(), ready());
+  assert.equal(link.headsetBlocker(), null);
+  link.setHeadsetConnection('wifi');
+  const wifi = link.refreshHeadsetStatus(), wireless = requests.shift()!;
+  link.setHeadsetConnection('cable');
+  const current = link.refreshHeadsetStatus(), cable = requests.shift()!;
+  stale.answer(ready()); wireless.answer(ready('wifi'));
+  await Promise.all([old, wifi]);
+  assert.equal(link.headsetStatus(), null);
+  assert.ok(link.headsetBlocker());
+  cable.answer(ready()); await current;
+  assert.equal(link.headsetBlocker(), null);
+  done();
+  const stop = link.watchHeadset(() => {});
+  t.after(stop);
+  assert.equal(link.headsetStatus(), null, 'returning to Headset does not reuse an unwatched connection');
+  requests.shift()!.answer(ready()); await link.refreshHeadsetStatus();
+  assert.deepEqual(link.headsetStatus(), ready());
+});
+
+test('a stalled connection check expires, accepts a retry and ignores its late answer', async t => {
+  const { link, requests } = await fixture(t, ready());
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  link.setHeadsetConnection('wifi');
+  const check = link.refreshHeadsetStatus(), stalled = requests.shift()!;
+  t.mock.timers.tick(15_000);
+  await check;
+  assert.match(link.headsetBlocker()!, /timed out/);
+  assert.equal(link.headsetStatus()?.quest, null);
+  const retry = link.refreshHeadsetStatus();
+  requests.shift()!.answer(ready('wifi')); await retry;
+  stalled.answer(toolsMissing);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(link.headsetStatus(), ready('wifi'));
+});
 
 test('the Android tools row survives pre-install replies until a fresh post-install answer', async t => {
   const start = toolsMissing, { link, seen, requests } = await fixture(t,start);

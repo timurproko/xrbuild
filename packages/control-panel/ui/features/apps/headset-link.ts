@@ -9,6 +9,7 @@ export type { HeadsetStatus } from '../../../src/headset-adb.ts';
 
 export const CONNECTION_KEY = 'xrb.headset.connection';
 const POLL_MS = 3_000;
+const READ_TIMEOUT_MS = 15_000;
 // The panel shares device readings for one second; a confirming read must not reuse that answer.
 const CONFIRM_AFTER_MS = 1_050;
 
@@ -23,6 +24,24 @@ let toolsAvailable = true;
 const listeners = new Set<() => void>();
 const notify = () => { for (const listener of [...listeners]) listener(); };
 
+/** Bound the entire read, including the response body, so one stalled request cannot block later polls. */
+async function readDevice(connection: HeadsetConnection): Promise<HeadsetStatus> {
+  const controller = new AbortController();
+  let timer: ReturnType<typeof setTimeout>;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => {
+      reject(new Error('The headset connection check timed out'));
+      controller.abort();
+    }, READ_TIMEOUT_MS);
+  });
+  const request = fetch(`/api/headset/device?connection=${connection}`, { signal: controller.signal }).then(async response => {
+    if (!response.ok) throw new Error(((await response.json().catch(() => null)) as { error?: string } | null)?.error ?? `The panel answered ${response.status}`);
+    return await response.json() as HeadsetStatus;
+  });
+  try { return await Promise.race([request, timeout]); }
+  finally { clearTimeout(timer!); }
+}
+
 /**
  * Reads the device again; a read in progress is shared. A failed read shows its message as the reason Run is off, in the
  * tooltip only: a read fails while the panel restarts, and that must not flash a warning.
@@ -31,10 +50,7 @@ export function refreshHeadsetStatus(): Promise<void> {
   const connection = headsetConnection(), started = epoch;
   if (reading?.epoch === started) return reading.work;
   const current = () => started === epoch && connection === headsetConnection();
-  const work = fetch(`/api/headset/device?connection=${connection}`).then(async response => {
-    if (!response.ok) throw new Error(((await response.json().catch(() => null)) as { error?: string } | null)?.error ?? `The panel answered ${response.status}`);
-    return await response.json() as HeadsetStatus;
-  }).then((next: HeadsetStatus) => {
+  const work = readDevice(connection).then(next => {
     if (!current()) return;
     const wasInstalling = !!installation;
     if (installation) {
@@ -121,7 +137,11 @@ export function watchHeadset(onChange: () => void): () => void {
   if (listeners.size === 1) { void refreshHeadsetStatus(); timer = setInterval(() => void refreshHeadsetStatus(), POLL_MS); }
   return () => {
     listeners.delete(onChange);
-    if (!listeners.size) { clearInterval(timer); timer = undefined; }
+    if (!listeners.size) {
+      clearInterval(timer); timer = undefined;
+      // Selecting Headset again needs a fresh result, not a reading from before polling stopped.
+      if (!installation) { epoch++; status = null; removalCheckAt = 0; }
+    }
   };
 }
 
