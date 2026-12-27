@@ -491,17 +491,17 @@ test('Switch variants look distinct: on and off tracks, white thumb, disabled fa
   });
 });
 
-test('a command picker marks already-added options blue but unavailable and disabled multi-select choices stay muted', {skip:!process.env.XRB_TEST_BROWSER,timeout:60000},async t=>{
+test('a command picker can mute already-added options; unavailable and disabled multi-select choices stay muted', {skip:!process.env.XRB_TEST_BROWSER,timeout:60000},async t=>{
   const f=await fixture(t,true);
   await withBrowser(async({navigate,evaluate})=>{
     await openFixture('workflow-card','state=run',navigate,f.url);
-    for (const [mode, bright] of [['checked', true], ['unavailable', false], ['multi', false]]) {
+    for (const [mode, bright] of [['checked', true], ['muted', false], ['unavailable', false], ['multi', false]]) {
       const shape = await evaluate(`(() => {
         const mode = ${JSON.stringify(mode)}, previous=document.querySelector('#marked-test'); previous?.remove();
         const owner = document.createElement('div'); owner.className='dropdown'; owner.id='marked-test'; owner.style.width='240px';
         owner.dataset.options='a|b'; owner.dataset.labels=JSON.stringify({a: mode==='unavailable'?'One (unavailable)':'One',b:'Two'});
         owner.dataset.disabled='a'; if(mode==='multi')owner.dataset.multi='1';
-        if(mode!=='multi')owner.dataset.checked='a';
+        if(mode!=='multi')owner.dataset.checked='a'; if(mode==='muted')owner.dataset.disabledCheckTone='muted';
         owner.innerHTML='<input type="hidden"><button class="dropdown-btn" type="button">Pick</button>';
         owner.firstElementChild.value=mode==='multi'?'["a"]':''; document.body.prepend(owner); owner.lastElementChild.click();
         const row=document.querySelector('.dropdown-list [role=option]'), probe=document.createElement('span'); probe.style.color='var(--ds-interactive)'; row.append(probe);

@@ -374,6 +374,57 @@ test('the plugin default picker only offers chat models and a chosen model survi
   });
 });
 
+test('Add provider keeps already-added choices checked but muted and disabled, even with no choices left', options, async t => {
+  const server = await fixture(t);
+  await withBrowser(async ({ navigate, evaluate, send }) => {
+    await send('Emulation.setDeviceMetricsOverride', { width:1280, height:900, deviceScaleFactor:1, mobile:false });
+    await send('Page.addScriptToEvaluateOnNewDocument', { source: `window.__storageState={selected:'this-pc',state:'ready'}; window.__seedSavedKey=true;` + STUB });
+    const wait = async (js: string) => { for (let i=0;i<180;i++) { if (await evaluate(js)) return; await sleep(20); } assert.fail(js); };
+    const picker = `document.querySelector('[aria-label="Add provider"]')`;
+    const option = (label: string) => `[...document.querySelectorAll('.dropdown-list [role=option]')].find(o=>o.textContent.trim()===${JSON.stringify(label)})`;
+    const added = option('Example AI'), other = option('Other AI');
+    const calls = `window.__calls.filter(c=>c.action.startsWith('provider/')).map(c=>[c.action,c.body.id])`;
+    const key = async (key: string, code: string, windowsVirtualKeyCode: number) => {
+      await send('Input.dispatchKeyEvent', {type:'keyDown',key,code,windowsVirtualKeyCode});
+      await send('Input.dispatchKeyEvent', {type:'keyUp',key,code,windowsVirtualKeyCode});
+    };
+    await navigate(`${server.url}plugins/?plugin=bundled%3Aagents`, `!!document.querySelector('[data-agents-provider=example-ai]')`);
+    await wait(`!!${picker} && !${picker}.disabled`);
+    await evaluate(`${picker}.focus(); ${picker}.click()`);
+    await wait(`!!(${added}) && !!(${other})`);
+    assert.deepEqual(await evaluate(`(()=>{const row=${added}, css=getComputedStyle(row), probe=document.createElement('span');
+      probe.style.color='var(--ds-interactive)';row.append(probe);
+      return [row.disabled,row.getAttribute('aria-selected'),css.color===getComputedStyle(probe).color,Number(css.opacity)<1,getComputedStyle(row,'::after').content!== 'none'];})()`), [true,'true',false,true,true]);
+    if (process.env.XRB_AI_PROVIDER_PROOF && process.env.XRB_TEST_ROOT) {
+      const image = await send('Page.captureScreenshot', { format:'png' });
+      await fs.writeFile(path.join(process.env.XRB_TEST_ROOT, `${process.env.XRB_AI_PROVIDER_PROOF}.png`), Buffer.from(image.data,'base64'));
+    }
+    await evaluate(`(${added}).click(); (${added}).focus()`);
+    assert.equal(await evaluate(`document.activeElement===(${other})`), true);
+    await key('ArrowDown','ArrowDown',40);
+    assert.equal(await evaluate(`document.activeElement===(${other})`), true, 'keyboard navigation skips the checked disabled provider');
+    assert.deepEqual(await evaluate(calls), []);
+    await key('Enter','Enter',13);
+    await wait(`!!document.querySelector('[data-agents-provider=other-ai]') && !${picker}.disabled`);
+    assert.deepEqual(await evaluate(calls), [['provider/add','other-ai']]);
+    await evaluate(`${picker}.focus(); ${picker}.click()`);
+    await wait(`!!(${other}) && !!(${added})`);
+    assert.deepEqual(await evaluate(`[...document.querySelectorAll('.dropdown-list [role=option]')].map(e=>[e.disabled,e.getAttribute('aria-selected')])`), [[true,'true'],[true,'true']]);
+    await key('Enter','Enter',13); await key(' ','Space',32);
+    assert.deepEqual(await evaluate(calls), [['provider/add','other-ai']], 'when all are disabled keyboard activation cannot pick one');
+    assert.equal(await evaluate(`${picker}.getAttribute('aria-expanded')`), 'true');
+    await key('Escape','Escape',27);
+    await evaluate(`document.querySelector('[aria-label="Remove Other AI"]').click()`);
+    const remove = `[...document.querySelectorAll('dialog[open] button')].find(e=>e.textContent.trim()==='Remove')`;
+    await wait(`!!(${remove})`); await evaluate(`(${remove}).click()`);
+    await wait(`!document.querySelector('[data-agents-provider=other-ai]') && !${picker}.disabled`);
+    await evaluate(`${picker}.click()`);
+    await wait(`!!(${other})`);
+    assert.deepEqual(await evaluate(`[(${other}).disabled,(${other}).getAttribute('aria-selected')]`), [false,'false']);
+    assert.deepEqual(await evaluate(calls), [['provider/add','other-ai'],['provider/remove','other-ai']]);
+  });
+});
+
 test('Keys and Devices manual Refresh keeps tables fixed, reports only Cloudflare failures and supports old servers', options, async t => {
   const server = await fixture(t);
   await withBrowser(async ({ navigate, evaluate, send }) => {

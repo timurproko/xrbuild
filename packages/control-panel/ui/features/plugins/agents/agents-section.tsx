@@ -584,7 +584,7 @@ function AgentsStorageView({ owner, enabled, paused, unavailable, heading, works
       <Section title="Providers" help="Add the AI providers XR Build and your apps may use. Each provider bills the owner of its key" divided>
         <div className="settings-card-fields">
           <Select name="agents-add" value="" options={catalog.map(entry => entry.id)} labels={Object.fromEntries(catalog.map(entry => [entry.id, entry.label]))}
-            groups={groups} checked={added} disabledOptions={added} raw momentary placeholder="Add provider" defaultLabel="Add provider"
+            groups={groups} checked={added} disabledOptions={added} disabledCheckTone="muted" raw momentary placeholder="Add provider" defaultLabel="Add provider"
             disabled={!state || !!operation} onChange={id => { if (id && !added.includes(id)) void run('provider/add', { id }, `add:${id}`); }} buttonAttributes={{ 'aria-label': 'Add provider' }} />
         </div>
       </Section>

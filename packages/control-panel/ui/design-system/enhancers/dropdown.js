@@ -63,7 +63,7 @@ export function renderList(state){
   if(search){b.id=`${search.results.id}-${o.index}`;b.tabIndex=-1;}
   if(title||o.markLabel)b.setAttribute('aria-label',`${title?`${title}: `:''}${o.label}${o.markLabel?`, ${o.markLabel}`:''}`);
   const main=document.createElement('span');main.className='ds-option-main';main.append(...optionContent(o,state.a.hasMarks));b.append(main);
-  b.disabled=o.disabled;b.toggleAttribute('data-already-chosen',!state.a.multiple&&checked.has(o.value)&&o.disabled&&!/\(unavailable\)$/.test(o.label));b.setAttribute('aria-selected',String(selected.has(o.value)));items.push(b);
+  b.disabled=o.disabled;b.toggleAttribute('data-already-chosen',!state.a.multiple&&checked.has(o.value)&&o.disabled&&state.owner.dataset.disabledCheckTone!=='muted'&&!/\(unavailable\)$/.test(o.label));b.setAttribute('aria-selected',String(selected.has(o.value)));items.push(b);
  }
  if(search){
   if(!options.length){const empty=document.createElement('p');empty.className='ds-dropdown-empty';empty.textContent=search.empty;items.push(empty);}

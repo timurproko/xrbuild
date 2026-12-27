@@ -32,7 +32,7 @@ export default definePage({
       marks={{ cloud: 'ok' }} markLabels={{ cloud: 'Signed in' }} /> },
     { label: 'Both options reserve status space while signed out', node: <Select name="sample-signed-out" value="cloud" options={['local', 'cloud']} raw labels={{ local: 'This PC', cloud: 'Cloudflare' }} marks={{}} /> },
     { label: 'Already added', node: <Select name="sample-already-added" value="" options={['anthropic', 'openai']} raw labels={{ anthropic: 'Anthropic', openai: 'OpenAI' }}
-      checked={['anthropic']} disabledOptions={['anthropic']} momentary placeholder="Add provider" buttonAttributes={{ 'aria-label': 'Add provider' }} /> },
+      checked={['anthropic']} disabledOptions={['anthropic']} disabledCheckTone="muted" momentary placeholder="Add provider" buttonAttributes={{ 'aria-label': 'Add provider' }} /> },
     { label: 'Error', node: <SelectField label="With an error" error="Choose another one." {...pick('sample-error', 'one', ['one', 'two'])} /> },
     { label: 'Loading', node: <SelectField label="Loading" {...pick('sample-busy', 'one', ['one'], { busyLabel: 'Checking…' })} /> },
     { label: 'Disabled', node: <Field label="Disabled"><Select {...pick('sample-alone', 'one', ['one', 'two'], { disabled: true })} /></Field> },

@@ -46,6 +46,8 @@ export interface SelectModel {
   searchable?: boolean | { label?: string; empty?: string };
   /** Option values drawn as already chosen (a layer added elsewhere) without being the field's value. */
   checked?: string[];
+  /** Keep standard disabled styling on already chosen options without dropping their check. */
+  disabledCheckTone?: 'muted';
   /** The dropdown's own element: its id, `hidden`, and the handlers that run before it opens. */
   owner?: Omit<HTMLAttributes<HTMLDivElement>, 'children' | 'className'> & Record<`data-${string}`, string | undefined>;
   /** Hears the value (a JSON list for a multiple choice) each time the person picks; a value a script sets is not reported. */
@@ -92,7 +94,7 @@ export function Select(model: SelectModel) {
       data-options={options.join('|')} data-disabled={model.disabledOptions?.length ? model.disabledOptions.join('|') : undefined}
       data-default={model.defaultLabel ?? ''} data-reselect={model.reselect || undefined} data-placeholder={model.placeholder || undefined} data-labels={JSON.stringify(labels)}
       data-marks={model.marks ? JSON.stringify(model.marks) : undefined} data-mark-labels={model.markLabels ? JSON.stringify(model.markLabels) : undefined} data-details={model.details ? JSON.stringify(model.details) : undefined}
-      data-summary={model.summary} data-groups={model.groups ? JSON.stringify(model.groups) : undefined} data-checked={model.checked ? model.checked.join('|') : undefined} data-raw={model.raw ? '1' : undefined} data-multi={multiple ? '1' : undefined} data-live={multiple ? '1' : undefined} {...tip(model.title)}>
+      data-summary={model.summary} data-groups={model.groups ? JSON.stringify(model.groups) : undefined} data-checked={model.checked ? model.checked.join('|') : undefined} data-disabled-check-tone={model.disabledCheckTone} data-raw={model.raw ? '1' : undefined} data-multi={multiple ? '1' : undefined} data-live={multiple ? '1' : undefined} {...tip(model.title)}>
       <input ref={input} type="hidden" name={name} defaultValue={value} aria-invalid={invalid} {...(model.attributes as object)} />
       {busyLabel
         ? <button key="busy" type="button" className="dropdown-btn" aria-haspopup="listbox" aria-expanded="false" aria-busy="true" aria-labelledby={model.labelledBy} {...model.buttonAttributes} disabled><span className="ds-option-label">{busyLabel}</span></button>
