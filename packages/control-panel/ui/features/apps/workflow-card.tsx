@@ -60,13 +60,13 @@ function Toggle({ toggle, actions }: { toggle: ToggleModel; actions: WorkflowAct
 function HeadsetStatus() {
   const { status } = useHeadset();
   const quest = status?.quest;
-  return <>
+  return <Flex as="span" style={{ gap: 'var(--ds-space-6)' }}>
     <Badge tone={quest ? 'ok' : 'neutral'} role="status" data-headset-status="" data-connected={quest ? '' : undefined} {...tip(quest?.name ?? status?.reason ?? undefined)}>
       {quest ? 'Connected' : 'Disconnected'}
     </Badge>
     {status?.runtime ? <Badge tone={status.runtime.installed ? 'ok' : 'neutral'} data-headset-runtime=""
       {...tip(status.runtime.installed ? 'XR Build Dev installed on this Quest' : status.runtime.reason ?? 'XR Build Dev is not installed on this Quest')}>Runtime</Badge> : null}
-  </>;
+  </Flex>;
 }
 
 const HEADSET_CONNECTION_LABELS = { cable: 'Cable', wifi: 'WiFi' };

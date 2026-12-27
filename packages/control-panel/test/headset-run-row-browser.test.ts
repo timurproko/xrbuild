@@ -110,7 +110,19 @@ test('Headset Run accents either connection choice and keeps its Quest status ba
     await evaluate(`document.querySelector('.project-hero').style.maxWidth = ''`);
     await until(`!!document.querySelector('[data-headset-runtime-offer]')`, 'optional runtime row becomes available');
     assert.equal(await evaluate(`document.querySelector('[data-headset-runtime-offer]').textContent`), 'Install development runtime to run apps in immersive mode.Install');
-    assert.equal(await evaluate(`document.querySelector('[data-headset-status]').nextElementSibling.matches('[data-headset-runtime].neutral')`), true);
+    const runtimeLayout = `(() => {
+      const line = document.querySelector('.platform-line'), status = line.querySelector('[data-headset-status]').getBoundingClientRect();
+      const runtime = line.querySelector('[data-headset-runtime]').getBoundingClientRect();
+      return { sameLine: status.top === runtime.top, inside: runtime.right <= line.getBoundingClientRect().right,
+        handsGap: runtime.left - status.right === parseFloat(getComputedStyle(line).getPropertyValue('--ds-space-6')) };
+    })()`;
+    const grouped = { sameLine: true, inside: true, handsGap: true };
+    assert.equal(await evaluate(`document.querySelector('[data-headset-runtime]').classList.contains('neutral')`), true);
+    assert.equal(await evaluate(badgeGap), 16);
+    assert.deepEqual(await evaluate(runtimeLayout), grouped);
+    await evaluate(`document.querySelector('.project-hero').style.maxWidth = '240px'`);
+    assert.deepEqual(await evaluate(runtimeLayout), grouped, 'both badges wrap together inside the narrow card');
+    await evaluate(`document.querySelector('.project-hero').style.maxWidth = ''`);
     assert.equal(await evaluate(`document.querySelectorAll('[data-headset-problem]').length`), 0);
     const save = async (name: string) => {
       if (!process.env.XRB_HEADSET_PROOF) return;
@@ -137,6 +149,8 @@ test('Headset Run accents either connection choice and keeps its Quest status ba
     await evaluate(`document.querySelector('#ask-ok').click()`);
     await until(`document.querySelector('[data-headset-runtime]').classList.contains('ok') && !document.querySelector('[data-headset-runtime-offer]')`, 'installed tag is green and the offer disappears');
     assert.deepEqual(received, [{ connection: 'cable', acceptTerms: true }, { connection: 'cable', acceptTerms: true }]);
+    assert.equal(await evaluate(badgeGap), 16);
+    assert.deepEqual(await evaluate(runtimeLayout), grouped);
     await save('runtime-installed');
   });
 });
