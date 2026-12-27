@@ -3,7 +3,7 @@
 const { mountConfirmation } = typeof document === 'undefined' ? {} : await import('./panel-extension-confirm-view.tsx');
 
 let nextConfirmation = 0;
-export function confirmPanelAction(doc, { title, message = '', ok = 'OK', cancel = 'Cancel', danger = false }, signal) {
+export function confirmPanelAction(doc, { title, message = '', ok = 'OK', cancel = 'Cancel', danger = false, onConfirm }, signal) {
   if (signal?.aborted) return Promise.resolve(false);
   return new Promise(resolve => {
     const id = `extension-confirm-${++nextConfirmation}`, previous = doc.activeElement;
@@ -24,7 +24,8 @@ export function confirmPanelAction(doc, { title, message = '', ok = 'OK', cancel
       previous?.focus?.({ preventScroll: true }); resolve(value);
     };
     signal?.addEventListener('abort', abort, { once: true });
-    no.onclick = () => finish(false); yes.onclick = () => finish(true);
+    no.onclick = () => finish(false);
+    yes.onclick = () => { try { onConfirm?.(); } finally { finish(true); } };
     dialog.querySelector('[data-confirm-close]').onclick = () => finish(false);
     dialog.onclose = () => finish(false);
     dialog.oncancel = event => { event.preventDefault(); finish(false); };

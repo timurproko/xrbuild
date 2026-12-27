@@ -45,7 +45,15 @@ export const STUB = `(() => {
       // A test may hold a read back while the page loads or selects a view.
       if (action === 'state' && window.__holdState) await window.__holdState;
       if (action === 'state' && model === stores.cloudflare && window.__holdStore) await window.__holdStore;
-      if (action === 'storage/sign-in') { model.storage = { ...model.storage, state: 'ready', account: window.__signedInAccount ?? 'owner@example.test', signInLabel: undefined }; }
+      if (action === 'state' && model === stores.cloudflare && model.storage.state === 'signing-in') {
+        if (window.__finishOauth) model.storage = { ...model.storage, state: 'ready', account: 'Studio', signInUrl: undefined };
+        else if (window.__oauthUrl) model.storage.signInUrl = window.__oauthUrl;
+      }
+      if (action === 'storage/sign-in' || action === 'relay/authorize') {
+        if (window.__oauthFails) return json({error: 'The sign-in request failed.'}, 503);
+        model.storage = window.__holdOauth ? { ...model.storage, state: 'signing-in', signInUrl: window.__oauthUrl }
+          : { ...model.storage, state: 'ready', account: window.__signedInAccount ?? 'owner@example.test', signInLabel: undefined };
+      }
       if (action === 'storage/sign-out') { model.storage = { ...model.storage, state: 'signed-out', account: undefined, signInUrl: undefined, signInLabel: 'Sign in to Cloudflare' }; }
       if (action === 'provider/add') model.providers.push({ id: body.id, label: catalog.find(c => c.id === body.id).label, enabled: true, keys: [], tokensMonth: 0, models: [], imageModels: [], defaultModel: '', imageModel: '', canImage: catalog.find(c => c.id === body.id).canImage, ready: false });
       if (action === 'provider/remove') model.providers = model.providers.filter(p => p.id !== body.id);

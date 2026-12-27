@@ -648,12 +648,75 @@ test('Cloudflare signing-in and unavailable actions stay beside the storage pick
     await navigate(`${server.url}plugins/?plugin=bundled%3Aagents`, `!!${row}`);
     await chooseStore(evaluate, 'cloudflare');
     assert.equal(await evaluate(`document.querySelectorAll('[data-agents-section] .ds-section-divider').length`), 0);
-    const contents = await evaluate(`[${row}.querySelector('.agents-storage-status').textContent.trim(), ${row}.querySelector('.agents-storage-status button').disabled, ${row}.nextElementSibling.textContent, ${row}.nextElementSibling.querySelector('a')?.href ?? null]`);
+    const contents = await evaluate(`[${row}.querySelector('.agents-storage-status').textContent.trim(), ${row}.querySelector('.agents-storage-status button').disabled, ${row}.nextElementSibling?.textContent ?? null]`);
     if (storage.state === 'signing-in') {
-      assert.deepEqual(contents, ['Cancel', false, 'Finish in your browser. Open the sign-in page again', storage.signInUrl]);
-      await evaluate(`${row}.querySelector('.agents-storage-status button').click()`);
+      assert.deepEqual(contents, ['AuthorizeCancel', false, null]);
+      await evaluate(`${row}.querySelector('[data-storage-action=cancel]').click()`);
       assert.equal(await evaluate(`window.__calls.some(c => c.action === 'storage/sign-out')`), true);
-    } else assert.deepEqual(contents, ['UnavailableSign in', true, storage.problem, null]);
+    } else assert.deepEqual(contents, ['UnavailableSign in', true, storage.problem]);
+  });
+});
+
+test('Cloudflare opens from the click and only navigates a reserved tab; Authorize is the fallback', options, async t => {
+  const server = await fixture(t);
+  const providerPage = 'http://127.0.0.1:48927/stand-in-authorize';
+  for (const sample of ['sign-in','blocked','cancel','failure','relay']) await withBrowser(async ({ navigate, evaluate, send }) => {
+    const wait = async (js: string) => { for (let i=0;i<320;i++) { if (await evaluate(js)) return; await sleep(20); } assert.fail(js); };
+    await send('Page.addScriptToEvaluateOnNewDocument', { source: `(() => {
+      const sample=${JSON.stringify(sample)};
+      window.__storageState={state:sample==='relay'?'ready':'signed-out'}; window.__seedSavedKey=sample==='relay';
+      window.__holdOauth=true;window.__oauthFails=sample==='failure';window.__tabEvents=[];
+      if (sessionStorage.getItem('reload-oauth')) {window.__storageState={state:'signing-in',signInUrl:${JSON.stringify(providerPage)}};}
+      document.addEventListener('click',()=>{window.__clickInProgress=true;queueMicrotask(()=>window.__clickInProgress=false);},true);
+      window.open=(url,target,features)=>{
+        __tabEvents.push({kind:'open',url,target,features:features??null,duringClick:!!window.__clickInProgress,calls:window.__calls.length});
+        if (sample==='blocked'||url!=='about:blank')return null;
+        const tab={opener:window,closed:false,close(){this.closed=true;__tabEvents.push({kind:'close'});}};
+        tab.document={body:{append(){}},createElement(){return {click(){__tabEvents.push({kind:'navigate',href:this.href,policy:this.referrerPolicy,rel:this.rel,opener:!!tab.opener});}};}};
+        return tab;
+      };
+    })();` + STUB });
+    const url=`${server.url}plugins/?plugin=bundled%3Aagents`;
+    const button = (action: string) => `document.querySelector('[data-storage-action=${action}]')`;
+    await navigate(url, `!!document.querySelector('[data-agents-section]')`);
+    await chooseStore(evaluate,'cloudflare');
+    const action = sample==='relay' ? 'relay/authorize' : 'storage/sign-in';
+    if (sample==='relay') {
+      await evaluate(`document.querySelector('[aria-label="Packaged apps relay"]').click()`);
+      await wait(`!!document.querySelector('dialog[open] [data-confirm-ok]')`);
+      assert.deepEqual(await evaluate(`[...document.querySelectorAll('dialog[open] .ds-dialog-actions button')].map(b=>[b.textContent,b.classList.contains('primary')])`), [['Cancel',false],['Allow',true]]);
+      await evaluate(`document.querySelector('dialog[open] [data-confirm-ok]').click()`);
+    } else await evaluate(`${button('sign-in')}.focus(); ${button('sign-in')}.click()`);
+    await wait(`window.__calls.some(c=>c.action===${JSON.stringify(action)})`);
+    assert.deepEqual(await evaluate(`(() => {const e=window.__tabEvents[0];return [e.kind,e.url,e.duringClick,e.calls===window.__calls.findIndex(c=>c.action===${JSON.stringify(action)})];})()`), ['open','about:blank',true,true]);
+    if (sample==='failure') {
+      await wait(`window.__tabEvents.some(e=>e.kind==='close') && !${button('sign-in')}.disabled`);
+      assert.equal(await evaluate(`!!${button('authorize')}`),false);
+      return;
+    }
+    await wait(`!!${button('authorize')} && ${button('authorize')}.disabled`);
+    assert.equal(await evaluate(`document.querySelector('.agents-storage-status').textContent`),'AuthorizeCancel');
+    if (sample==='cancel') {
+      await evaluate(`${button('cancel')}.click()`);
+      await wait(`!!${button('sign-in')} && window.__tabEvents.some(e=>e.kind==='close')`);
+      assert.equal(await evaluate(`window.__tabEvents.some(e=>e.kind==='navigate')`),false);
+      return;
+    }
+    await evaluate(`window.__oauthUrl=${JSON.stringify(providerPage)}`);
+    await wait(`!${button('authorize')}.disabled`);
+    if (sample==='sign-in') assert.equal(await evaluate(`document.activeElement===${button('authorize')}`),true);
+    if (sample!=='blocked') assert.deepEqual(await evaluate(`window.__tabEvents.find(e=>e.kind==='navigate')`),{kind:'navigate',href:providerPage,policy:'no-referrer',rel:'noopener noreferrer',opener:false});
+    else assert.equal(await evaluate(`window.__tabEvents.some(e=>e.kind==='navigate')`),false);
+    await evaluate(`${button('authorize')}.focus();${button('authorize')}.click();${button('authorize')}.click()`);
+    const retry = {kind:'open',url:providerPage,target:'_blank',features:'noopener,noreferrer',duringClick:true};
+    assert.deepEqual(await evaluate(`window.__tabEvents.slice(-2).map(({calls,...event})=>event)`),[retry,retry]);
+    if (sample==='sign-in') {
+      await evaluate('window.__finishOauth=true');
+      await wait(`!!${button('sign-out')} && document.activeElement===${button('sign-out')}`);
+    }
+    await evaluate(`sessionStorage.setItem('reload-oauth','1')`);
+    await navigate(url, `!!${button('authorize')} && !${button('authorize')}.disabled`);
+    assert.deepEqual(await evaluate('window.__tabEvents'),[],'loading an existing pending flow never opens a tab');
   });
 });
 
