@@ -43,8 +43,11 @@ try {
       ['Azure (disabled)', { key:'bundled:publisher-azure', enabled:false }], ['Custom', { type:'hand mesh', glyph:'★' }],
     ] as const;
     createRoot(content).render(<div id="plugin-nav" data-plugin-artwork-specimen="" style={{ display:'grid', gridTemplateColumns:'repeat(3, minmax(0, 1fr))', gap:'var(--ds-space-8)', padding:'var(--ds-space-8)' }}>
-      {icons.map(([title, plugin]) => <div key={title} className={`proj${'enabled' in plugin && !plugin.enabled ? ' plugin-disabled' : ''}`} data-specimen={title}>
-        <PluginIcon plugin={plugin} /><div className="text"><strong className="name">{title}</strong></div>
+      {icons.map(([title, plugin]) => <div key={title} data-specimen={title}>
+        <div className={`proj${'enabled' in plugin && !plugin.enabled ? ' plugin-disabled' : ''}`} style={{ display:'flex', alignItems:'center', gap:'var(--ds-space-8)' }}>
+          <PluginIcon plugin={plugin} /><div className="text"><strong className="name">{title}</strong></div>
+        </div>
+        <div className="plugin-hero-icon" aria-hidden="true"><PluginIcon plugin={plugin} /></div>
       </div>)}
     </div>);
   } else if (name.startsWith('ai-')) {

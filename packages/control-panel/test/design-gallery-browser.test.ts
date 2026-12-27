@@ -713,7 +713,7 @@ test('Modals pages open each of the panel\'s dialogs with the code the app runs,
 test('Plugin icon specimens use shared sizing, tint and disabled treatment', {skip:!process.env.XRB_TEST_BROWSER,timeout:BROWSER_STARTUP_MS + 60000}, async t => {
   const f = await fixture(t,true);
   await withBrowser(async ({ navigate,evaluate,send }) => {
-    await send('Emulation.setDeviceMetricsOverride',{width:840,height:550,deviceScaleFactor:4,mobile:false});
+    await send('Emulation.setDeviceMetricsOverride',{width:840,height:850,deviceScaleFactor:1,mobile:false});
     await openFixture('plugin-card','state=icons',navigate,f.url);
     await until(evaluate,`document.querySelectorAll('[data-specimen]').length===12`);
     const measured = await evaluate(`(async () => {
@@ -729,9 +729,21 @@ test('Plugin icon specimens use shared sizing, tint and disabled treatment', {sk
     assert.equal(new Set(measured.filter((row: string[])=>row[0]!=='AI').map((row: string[])=>row[4])).size,1);
     assert.equal(measured[10][3],'0.45');
     if (process.env.XRB_ICON_PROOF && process.env.XRB_TEST_ROOT) {
-      const clip = await evaluate(`(() => {const r=document.querySelector('[data-plugin-artwork-specimen]').getBoundingClientRect();return {x:r.x,y:r.y,width:r.width,height:r.height,scale:1}})()`);
-      const image = await send('Page.captureScreenshot',{format:'png',captureBeyondViewport:true,clip});
-      await fs.writeFile(path.join(process.env.XRB_TEST_ROOT,'plugin-icons-comparison-4x.png'),Buffer.from(image.data,'base64'));
+      for (const [zoom, dpr, label] of [[1,1,'100'],[1.5,1,'150'],[1,4,'4x']] as const) {
+        await send('Emulation.setDeviceMetricsOverride',{width:840,height:850,deviceScaleFactor:dpr,mobile:false});
+        await evaluate(`document.documentElement.style.zoom=${zoom}`);
+        const sample = await evaluate(`(() => {
+          const box=e=>e.getBoundingClientRect(), grid=document.querySelector('[data-plugin-artwork-specimen]'), r=box(grid);
+          const view = grid.querySelector('[data-specimen=Display]');
+          return {clip:{x:r.x,y:r.y,width:r.width,height:r.height,scale:1},
+            sizes:[...view.querySelectorAll('svg')].map(e=>[box(e).width,box(e).height]),
+            antenna:[...view.querySelectorAll('svg')].map(e=>Number(e.querySelector('path').getAttribute('stroke-width')) * box(e).width/64)};
+        })()`);
+        assert.deepEqual(sample.sizes,[[24*zoom,24*zoom],[38*zoom,38*zoom]]);
+        assert.ok(sample.antenna.every((w:number)=>w >= 1.5 * zoom));
+        const image = await send('Page.captureScreenshot',{format:'png',captureBeyondViewport:true,clip:sample.clip});
+        await fs.writeFile(path.join(process.env.XRB_TEST_ROOT,`plugin-icons-107-${label}.png`),Buffer.from(image.data,'base64'));
+      }
     }
   });
 });
