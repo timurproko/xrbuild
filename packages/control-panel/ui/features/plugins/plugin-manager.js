@@ -11,6 +11,7 @@ import { choiceDependencies, configControlValue, configDisabled, configValue, ha
 import { pluginConfigDrafts, notifyPluginUi, settingsSaving, SETTINGS_SAVING_DELAY_MS } from './plugin-ui.ts';
 import { readAgentsWorkspace, setAgentsStorageView, setAgentsTab } from './agents/storage-picker.ts';
 import { mergePluginAvailability } from './plugin-availability.ts';
+import { rememberPluginSettings, savedPluginSettings } from './settings-snapshot.ts';
 import { extensionAnswered, extensionGap } from '../../shared/extension-availability.js';
 import { mountPluginsPage, showPluginDetail, showPluginList, showPluginSortMenu } from './plugins-page.tsx';
 import { mountSettingsPage, showSettingsContent, showSettingsFilters } from '../settings/settings-page.tsx';
@@ -122,11 +123,17 @@ export async function openAgentsPlugin(storage = 'this-pc') {
 
 let inventoryRevision = 0, refreshingInventory = false, probingInventory = false, inventoryPoll;
 const pluginPaused = plugin => plugin?.availability?.state === 'unavailable' || !!(plugin && extensionGap(plugin.key));
-function rememberInventory(inventory) {
+function rememberInventory(inventory, workspace) {
   const previous = new Map(state.managedPlugins.map(plugin => [plugin.id, plugin]));
   state.managedPlugins = inventory.plugins.map(plugin => {
     const before = previous.get(plugin.id);
     if (before?.availability?.state === 'unavailable' && plugin.availability?.state === 'ready') extensionAnswered(plugin.key);
+    if (plugin.availability?.state === 'unavailable') {
+      const merged = mergePluginAvailability(plugin, before);
+      if (merged.hasKnownContent) return { ...merged, settingsFromSnapshot: before?.settingsFromSnapshot };
+      return savedPluginSettings(workspace, merged) ?? merged;
+    }
+    if (!plugin.problem && !pluginPaused(plugin)) rememberPluginSettings(workspace, plugin);
     return mergePluginAvailability(plugin, before);
   });
   state.pluginServices = inventory.services ?? null;
@@ -139,12 +146,12 @@ export async function loadManagedPlugins(afterDiscovery = false) {
   const read = ++inventoryRevision;
   refreshingInventory = true;
   try {
-    const inventory = await api('GET', afterDiscovery ? '/api/plugins/manage?afterDiscovery=1' : '/api/plugins/manage');
+    const [inventory, workspace] = await Promise.all([api('GET', afterDiscovery ? '/api/plugins/manage?afterDiscovery=1' : '/api/plugins/manage'), readAgentsWorkspace()]);
     if (read !== inventoryRevision) return;
     const previous = state.managedPlugins.find(p => p.id === state.managedId);
     // A real reload of values may follow a sign-in or a saved destination; readiness updates alone don't reset the form.
     configChoiceCache.clear();
-    rememberInventory(inventory);
+    rememberInventory(inventory, workspace);
     const current = state.managedPlugins.find(p => p.id === state.managedId);
     if (state.page === 'plugins') renderManagedPlugins(!(previous && current?.id === previous.id && (pluginPaused(current) || pluginPaused(previous))));
     else if (state.page === 'settings') renderGlobalSettings();
@@ -159,12 +166,12 @@ async function probePluginInventory() {
   try {
     const response = await fetch('/api/plugins/manage', { cache: 'no-store', signal: AbortSignal.timeout(6000) });
     if (!response.ok) return;
-    const inventory = await response.json();
+    const [inventory, workspace] = await Promise.all([response.json(), readAgentsWorkspace()]);
     if (state.page !== 'plugins' || read !== inventoryRevision) return;
     const status = plugins => JSON.stringify(plugins.map(({ id, availability }) => [id, availability]));
     if (status(inventory.plugins) === status(state.managedPlugins)) return;
     const selected = state.managedId;
-    rememberInventory(inventory);
+    rememberInventory(inventory, workspace);
     renderManagedPlugins(selected !== state.managedId);
   } catch { /* The panel connection layer handles whole-panel transport gaps. */ }
   finally { probingInventory = false; }
@@ -276,7 +283,7 @@ function renderManagedPlugins(remount = true) {
   renderPluginList();
   const p = state.managedPlugins.find((item) => item.id === state.managedId);
   if (!p) { showPluginDetail(null); return; }
-  const hasSettings = hasPluginSettings(p);
+  const hasSettings = hasPluginSettings(p) || p.availability?.state === 'unavailable';
   if (hasSettings && !p.problem && !pluginPaused(p)) prepareChoices([p]);
   showPluginDetail({ plugin: p, ctx: pluginContext, hasSettings, actions: detailActions(p) }, remount);
 }

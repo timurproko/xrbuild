@@ -949,6 +949,7 @@ button.ds-setup-install::before, button.ds-setup-install > span { grid-area: 1 /
 .ds-action-pill.is-shown { opacity: 1; transition: none; }
 @media (prefers-reduced-motion: reduce) { .ds-action-pill { transition: none; } }
 .empty-note { display: flex; align-items: center; justify-content: center; gap: var(--ds-space-10); padding: var(--ds-space-12) var(--ds-space-16); border: 1px dashed var(--ds-border-default); border-radius: var(--ds-radius-lg); background: color-mix(in srgb, var(--ds-text-primary) 2%, transparent); color: color-mix(in srgb, var(--ds-text-secondary) 62%, transparent); font-size: var(--ds-font-size-md); line-height: var(--ds-line-height-snug); text-align: center; }
+.empty-note.ds-empty-plain { border: 0; border-radius: 0; background: transparent; }
 .empty-note[hidden] { display: none; }
 .ds-unsaved-label { margin-left: auto; color: var(--ds-warning); font-size: var(--ds-font-size-xs); font-weight: var(--ds-font-weight-medium); letter-spacing: normal; text-transform: none; white-space: nowrap; }
 .ds-unsaved-label[hidden] { display: none; }
@@ -1168,7 +1169,7 @@ body.ds-has-status-bar { --ds-bottom-reserve: 30px; padding-bottom: var(--ds-bot
 html[data-panel-away] [data-away-disabled] { opacity: var(--ds-opacity-disabled); cursor: default; }
 .ds-plugin-content { display: contents; }
 /* Only the controls and copy fade. The inactive card's surface still matches its neighbours. */
-.ds-plugin-content[data-plugin-content="unavailable"] > .card > *,
+.ds-plugin-content[data-plugin-content="unavailable"] > .card:not(.settings-plugin-card) > *,
 .ds-plugin-content[data-plugin-content="unavailable"] > :not(.card),
 .settings-card-disabled > * { opacity: var(--ds-opacity-disabled); }
 .ds-status-item-dot { width: var(--ds-status-dot); height: var(--ds-status-dot); border-radius: var(--ds-radius-round); background: currentColor; opacity: var(--ds-opacity-disabled); }

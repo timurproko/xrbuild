@@ -3,7 +3,7 @@
 // controller (features/plugins/plugin-manager.js) saves; it reads these forms by their data attributes and by `form=` links.
 import { Fragment, useEffect, useState, type ReactNode } from 'react';
 import { Badge, Disclosure, Help, Spinner, Switch, tip } from '../../design-system/components/index.ts';
-import { PropertyField, type Property } from '../../design-system/composites/index.ts';
+import { EmptyState, PropertyField, type Property } from '../../design-system/composites/index.ts';
 import { PublisherAccess } from './publisher-access.tsx';
 import { usePluginAvailability } from './plugin-availability.ts';
 import { AgentsSection } from './agents/agents-section.tsx';
@@ -127,16 +127,24 @@ function ConfigForms({ plugin, onSubmit }: { plugin: Plugin; onSubmit(event: Rea
 }
 
 /** The plugin's settings card; `heading` is the card's first row (title, labels and the saving spinner). */
+export function SettingsUnavailable({ name }: { name: string }) {
+  return <EmptyState variant="plain">Settings show when {name} is available.</EmptyState>;
+}
+
 export function PluginSettingsCard({ plugin, heading, ctx, paused, unavailable, titlesOnly, onConfigSubmit }: { plugin: Plugin; heading(action?: ReactNode, tabs?: ReactNode, saving?: boolean): ReactNode; ctx: PluginContext; paused?: boolean; unavailable?: boolean; titlesOnly?: boolean; onConfigSubmit(event: React.FormEvent<HTMLFormElement>, form: HTMLFormElement): void }) {
   const runtime: PluginSetting[] = plugin.settings ?? [], panel: PluginSetting[] = plugin.panelSettings ?? [];
   const cardHeading = (action?: ReactNode, tabs?: ReactNode, saving?: boolean) => <>{heading(action, tabs, saving)}{plugin.settingsDescription ? <p className="ds-supporting-text">{plugin.settingsDescription}</p> : null}</>;
+  const locked = !plugin.enabled || !!unavailable;
+  const controls = locked && plugin.enabled ? { ...plugin, enabled: false } : plugin;
+  const ai = isAgentsPlugin(plugin);
   return (
-    <div className={`card settings-plugin-card${plugin.enabled && !unavailable ? '' : ' settings-card-disabled'}`} data-settings-owner={plugin.id} inert={paused || undefined}>
-      {titlesOnly ? heading() : isAgentsPlugin(plugin) ? <AgentsSection owner={plugin.key} enabled={plugin.enabled} paused={paused} unavailable={unavailable} heading={cardHeading} /> : cardHeading()}
-      {titlesOnly ? null : <><SettingsForm plugin={plugin} scope="settings" fields={runtime} values={plugin.values ?? {}} ctx={ctx} />
-      <SettingsForm plugin={plugin} scope="panelSettings" fields={panel} values={plugin.panelValues ?? {}} divided={runtime.length > 0} ctx={ctx} />
-      <GeneralConfigBlock plugin={plugin} ctx={ctx} />
-      <ConfigForms plugin={plugin} onSubmit={onConfigSubmit} /></>}
+    <div className={`card settings-plugin-card${locked ? ' settings-card-disabled' : ''}`} data-settings-owner={plugin.id} inert={paused || undefined}>
+      {ai ? <AgentsSection owner={plugin.key} enabled={plugin.enabled} paused={paused} unavailable={unavailable} heading={cardHeading} /> : cardHeading()}
+      {titlesOnly && !ai ? <SettingsUnavailable name={managerName(plugin)} /> : null}
+      {titlesOnly ? null : <Fragment key={plugin.settingsFromSnapshot ? 'snapshot' : 'live'}><SettingsForm plugin={controls} scope="settings" fields={runtime} values={plugin.values ?? {}} ctx={ctx} />
+      <SettingsForm plugin={controls} scope="panelSettings" fields={panel} values={plugin.panelValues ?? {}} divided={runtime.length > 0} ctx={ctx} />
+      <GeneralConfigBlock plugin={controls} ctx={ctx} />
+      <ConfigForms plugin={controls} onSubmit={onConfigSubmit} /></Fragment>}
     </div>
   );
 }

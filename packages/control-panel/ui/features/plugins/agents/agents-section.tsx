@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { Badge, Button, DataTable, Help, IconButton, Notice, Select, SelectActionRow, SelectField, Switch, Tabs, Text } from '../../../design-system/components/index.ts';
-import { MenuItem, Popover, PropertyField, type Property } from '../../../design-system/composites/index.ts';
+import { EmptyState, MenuItem, Popover, PropertyField, type Property } from '../../../design-system/composites/index.ts';
 import { confirmPanelAction } from '../../console/panel-extension-confirm.js';
 import type { AgentsAnswer, AgentsFieldDecl, AgentsState, AppAiStorage, KeyResult, KeyStorageOption, ProviderCatalogEntry, ProviderKey, ProviderState, RelayDevice } from '../../../../src/agents-contract.ts';
+import { rememberAgentsSettings, savedAgentsSettings } from '../settings-snapshot.ts';
 import { agentsRequest } from './agents-api.ts';
 import { KeyDialog } from './key-dialog.tsx';
 import { closeSignInTab, prepareSignInTab, sendSignInTab, signInAddress } from './sign-in-tab.ts';
@@ -332,7 +333,9 @@ function AgentsStoragePreference({ workspace, ...props }: SectionProps & { works
 function AgentsStorageView({ owner, enabled, paused, unavailable, heading, workspace, storage, choose }: SectionProps & { workspace: string | null; storage: AppAiStorage; choose(id: AppAiStorage): void }) {
   const cacheKey = `${owner}/${storage}`;
   const gap = useSyncExternalStore(watchExtensionGaps, () => extensionGap(owner));
-  const [state, setState] = useState<AgentsState | null>(lastState.get(cacheKey) ?? null);
+  const [liveState, setState] = useState<AgentsState | null>(lastState.get(cacheKey) ?? null);
+  const [savedView] = useState(() => savedAgentsSettings(workspace, owner, storage));
+  const state = liveState ?? ((paused || gap || !enabled) ? savedView : null);
   const [relayWrite, setRelayWrite] = useState(() => relayWrites.get(owner) ?? null), [relayProblem, setRelayProblem] = useState('');
   const [problem, setProblem] = useState(''), [readProblem, setReadProblem] = useState(''), [busy, setBusy] = useState<string | null>(null), [refreshing, setRefreshing] = useState(enabled && !relayWrite);
   const [dialog, setDialog] = useState<{ id: string; keyId?: string } | null>(null);
@@ -355,10 +358,11 @@ function AgentsStorageView({ owner, enabled, paused, unavailable, heading, works
     if (!alive.current) return;
     lastOptions.set(owner, next.storage.options);
     lastState.set(cacheKey, next);
+    rememberAgentsSettings(workspace, owner, next);
     setState(next);
     const check = interrupted.get(cacheKey);
     if (check) { interrupted.delete(cacheKey); if (!check(next)) setProblem('Not saved. Try again.'); }
-  }, [owner, cacheKey]);
+  }, [owner, cacheKey, workspace]);
   const refresh = useCallback(async (foreground = false) => {
     const at = version.current, read = ++reads.current;
     const relevant = () => alive.current && at === version.current && read >= readShown.current;
@@ -497,8 +501,8 @@ function AgentsStorageView({ owner, enabled, paused, unavailable, heading, works
     finally { if (alive.current) setBusy(null); }
   }
 
-  if (!enabled) return <>{heading(undefined, undefined, false)}<p className="ds-help">Enable the AI plugin to add providers.</p></>;
-  if (!state && (gap || paused)) return <>{heading(undefined, undefined, false)}</>;
+  if (!state && !enabled) return <>{heading(undefined, undefined, false)}<p className="ds-help">Enable the AI plugin to add providers.</p></>;
+  if (!state && (gap || paused)) return <>{heading(undefined, undefined, false)}<EmptyState variant="plain">Settings show when AI is available.</EmptyState></>;
   // Keep the last signed-in state during refresh, but never render Cloudflare's providers in a known signed-out state.
   const catalog = state?.catalog ?? [], providers = state?.providers ?? [];
   const storageLabel = state?.storage.options?.find(option => option.id === storage)?.label ?? storagePicker(undefined, storage).labels[storage];
@@ -506,7 +510,7 @@ function AgentsStorageView({ owner, enabled, paused, unavailable, heading, works
   const added = providers.map(provider => provider.id), dialogProvider = providers.find(provider => provider.id === dialog?.id);
   const replacing = dialog?.keyId ? dialogProvider?.keys.find(key => key.id === dialog.keyId) : undefined;
   const takenNames = providers.flatMap(provider => provider.keys.map(key => key.name));
-  const operation = paused || gap ? 'reconnecting' : refreshing ? 'refresh' : busy;
+  const operation = !enabled || paused || gap ? 'reconnecting' : refreshing ? 'refresh' : busy;
   return (<>
     {heading(undefined, keyCount ? <AgentsTabs count={keyCount} selected={selectedTab} select={selectTab} id={tabsId} disabled={paused || !!gap} /> : undefined,
       !unavailable && (refreshing || !!busy || !!relayWrite))}

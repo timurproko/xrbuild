@@ -302,7 +302,8 @@ export const AUDITED_SETUP_RESOURCES = Object.freeze({
   // Unavailable content dims only the card's children; no prerequisite view uses the plugin status wrapper.
   // Compact counted tabs may use a settings heading as well as a workspace sidebar; setup has no such tab strip.
   // Shared select/action row adopts the existing settings-picker layout; setup does not draw this row.
-  'design-system.css': ['d79837f6b5025350e24a2c4a9e02c6e19ab78887b07a059fc710d48aa4fc201a', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
+  // Shared plain empty state and one inactive settings-card rule; setup draws neither variant.
+  'design-system.css': ['f16fca532dadcfbea5610c3443fe2d7c5f7ca2cf94e48f9bab526e5bdda7490d', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
   // Settings tab alignment, drag cursors and the first Application heading change only panel rules. Setup has neither card;
   // the two added markers are the existing .xrb-tab-dragging class (89 -> 91), with no visible text, imports or URLs added.
   // The App slider row uses three columns only when a unit readout follows the slider, which drops its number-width minimum.

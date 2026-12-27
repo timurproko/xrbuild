@@ -8,6 +8,7 @@ import { freePort } from '../src/host-runner.ts';
 import { createServer } from '../src/server.ts';
 import { BROWSER_STARTUP_MS } from './browser-launch.ts';
 import { sleep, withBrowser } from './browser-fixture.ts';
+import { STUB } from './agents-stub.ts';
 
 const options = { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 45_000 };
 async function fixture(t: TestContext) {
@@ -17,7 +18,10 @@ async function fixture(t: TestContext) {
     await fs.mkdir(dir, { recursive: true });
     await fs.writeFile(path.join(dir, 'xrb-plugin.json'), JSON.stringify({ type: 'plugin', version: '1.0.0',
       title: id === 'passive' ? 'Passive plugin' : 'A service plugin with a deliberately long sidebar name',
-      description: 'Description stays visible.', config: [{ key: 'name', label: 'Name', type: 'text', default: 'Saved' }] }));
+      description: 'Description stays visible.', config: [{ key: 'name', label: 'Name', type: 'text', default: 'Saved', hint: 'An optional name' },
+        { key: 'count', label: 'Count', type: 'number', default: 42, hint: 'The current count' },
+        { key: 'useExample', label: 'Use example', type: 'boolean', default: true },
+        { key: 'apiToken', label: 'API token', type: 'text', default: 'private-test-token', advanced: true }] }));
   }
   const server = createServer({ repo: REPO, workspace, port: await freePort() });
   server.panel.nativeProviders = async () => ({ providers: [], error: null, rejected: [] });
@@ -40,7 +44,10 @@ const script = `(() => {
     const answer = await real(input, init);
     const inventory = await answer.json();
     const plugin = inventory.plugins.find(p => p.id === 'sample-service');
-    plugin.availability = window.__availability ?? { state: 'ready' };
+    plugin.availability = window.__availability ?? JSON.parse(sessionStorage.getItem('fixtureAvailability') || '{"state":"ready"}');
+    if (sessionStorage.getItem('fixtureAvailability') && plugin.availability.state === 'unavailable') {
+      delete plugin.config; delete plugin.configValues; delete plugin.settings; delete plugin.values;
+    }
     Object.assign(inventory.plugins.find(p => p.id === 'passive'), { built: false, enabled: false });
     return new Response(JSON.stringify(inventory), { status: answer.status, headers: { 'content-type': 'application/json' } });
   };
@@ -147,14 +154,58 @@ test('Plugins pauses immediately, then shows a shared sidebar dot and a soft hea
   });
 });
 
-test('When plugin content has never loaded, its cards contain only their titles', options, async t => {
+test('When plugin settings have never loaded, the inactive card explains why', options, async t => {
   const server = await fixture(t);
   await withBrowser(async ({ navigate, evaluate, send }) => {
     await send('Page.addScriptToEvaluateOnNewDocument', { source: `window.__availability = ${JSON.stringify(unavailable)};` + script });
     await navigate(`${server.url}plugins/?plugin=sample-service`, `!!${content} && ${content}.inert`);
-    assert.deepEqual(await evaluate(`[${content}.innerText.trim().toLowerCase(), !!${field}, !!${badge}]`), ['settings', false, false]);
+    assert.deepEqual(await evaluate(`[${content}.querySelector('.ds-empty-plain').textContent, !!${field}, !!${badge}]`), ['Settings show when A service plugin with a deliberately long sidebar name is available.', false, false]);
     await evaluate(`window.__availability = { state: 'ready' };`);
     await waitFor(evaluate, `!!${field} && !${content}.inert`);
     assert.deepEqual(await evaluate(`[!!${dot}, !!${badge}]`), [false, false], 'short gap does not flash Unavailable');
+  });
+});
+
+test('AI snapshots preserve the settings layout and key count without key metadata', options, async t => {
+  const server = await fixture(t);
+  await withBrowser(async ({ navigate, evaluate, send }) => {
+    await send('Page.addScriptToEvaluateOnNewDocument', { source: `window.__storageState={selected:'this-pc',state:'ready'}; window.__seedSavedKey=true; window.__seedModels=['model-a']; window.__pluginGap=sessionStorage.getItem('fixtureAiAway')==='1';` + STUB });
+    const url = `${server.url}plugins/?plugin=bundled%3Aagents`;
+    await navigate(url, `!!document.querySelector('[data-agents-provider]')`);
+    await evaluate(`document.querySelector('.settings-owner-heading [data-tab=keys]').click()`);
+    await waitFor(evaluate, `!!document.querySelector('[data-agents-keys]:not([hidden])')`);
+    await evaluate(`sessionStorage.setItem('fixtureAiAway','1')`);
+    await navigate(url, `!!document.querySelector('[data-agents-keys]:not([hidden])') && !!document.querySelector('[data-plugin-content][inert]')`);
+    assert.match(await evaluate(`document.querySelector('[data-agents-keys]').textContent`), /Saved key/);
+    assert.equal(await evaluate(`Object.keys(localStorage).filter(k=>k.startsWith('panel.settingsView.v1:')).some(k=>localStorage.getItem(k).includes('sk-…'))`), false);
+    await evaluate(`window.__pluginGap=false`);
+    await waitFor(evaluate, `!document.querySelector('[data-plugin-content][inert]')`);
+    assert.doesNotMatch(await evaluate(`document.querySelector('[data-agents-keys]').textContent`), /Saved key/);
+  });
+});
+
+test('Reload restores a safe settings snapshot and unavailable paint matches disabled paint', options, async t => {
+  const server = await fixture(t);
+  await withBrowser(async ({ navigate, evaluate, send }) => {
+    await send('Page.addScriptToEvaluateOnNewDocument', { source: script });
+    const url = `${server.url}plugins/?plugin=sample-service`;
+    await navigate(url, `!!${field}`);
+    await waitFor(evaluate, `Object.keys(localStorage).some(k=>k.startsWith('panel.settingsView.v1:'))`);
+    assert.equal(await evaluate(`Object.keys(localStorage).filter(k=>k.startsWith('panel.settingsView.v1:')).some(k=>localStorage.getItem(k).includes('private-test-token'))`), false);
+    await evaluate(`sessionStorage.setItem('fixtureAvailability', ${JSON.stringify(JSON.stringify(unavailable))})`);
+    await navigate(url, `!!${field} && ${content}.inert`);
+    await waitFor(evaluate, `!!${badge}`);
+    const paint = `(() => {
+      const card=document.querySelector('#plugin-detail .settings-plugin-card');
+      const opacity = e => {let value=1; for (;e && e!==card;e=e.parentElement) value*=Number(getComputedStyle(e).opacity); return value};
+      return ['.settings-owner-heading','input[name=count]','.ds-help','input[name=useExample]','summary'].map(selector=>opacity(card.querySelector(selector)));
+    })()`;
+    const saved = await evaluate(paint);
+    assert.deepEqual(await evaluate(`[${field}.value,document.querySelector('[name=count]').value,document.querySelector('[name=useExample]').checked,document.querySelector('summary').textContent]`), ['', '42', true, 'Advanced']);
+    await evaluate(`document.querySelector('[data-plugin="passive"]').click()`);
+    assert.deepEqual(await evaluate(paint), saved);
+    await evaluate(`document.querySelector('[data-plugin="sample-service"]').click(); sessionStorage.removeItem('fixtureAvailability'); window.__availability={state:'ready'}`);
+    await waitFor(evaluate, `!!${field} && !${field}.disabled && !${content}.inert`);
+    assert.equal(await evaluate(`${field}.value`), 'Saved');
   });
 });
