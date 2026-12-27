@@ -95,7 +95,7 @@ export function KeyDialog({ provider, catalog, keyNameRule, replacing, takenName
     <dialog ref={dialog} className="ds-dialog ds-dialog-small ask" aria-labelledby="agents-key-title" data-agents-key-dialog={provider.id}
       onCancel={event => { event.preventDefault(); close(); }}
       onClick={event => { if ((event.target as HTMLElement).closest('[data-agents-close]')) close(); }}>
-      <Dialog title={replace ? `Replace “${replacing}”` : `Add ${provider.label} key`} titleId="agents-key-title" close={{ attributes: { 'data-agents-close': '', disabled: busy } }}
+      <Dialog title={replace ? `Replace “${replacing}”` : 'Add key'} titleId="agents-key-title" close={{ attributes: { 'data-agents-close': '', disabled: busy } }}
         description={<>Paste your {provider.label} key below.{catalog?.keyUrl ? <> <a href={catalog.keyUrl} target="_blank" rel="noopener noreferrer"
           aria-label={`Get a key at ${provider.label}`} {...tip(catalog.keyUrl)}>Get a key</a></> : null}</>}
         error={generalError} busyAnnouncement={busy ? 'Saving' : ''} form={{ onSubmit: event => { event.preventDefault(); void save(); } }}

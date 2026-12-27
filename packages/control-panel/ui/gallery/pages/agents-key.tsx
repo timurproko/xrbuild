@@ -8,7 +8,7 @@ export default definePage({
   description: "The dialog that tests and saves a provider's API key.",
   usedIn: 'Plugins > AI',
   variants: [
-    { label: 'Add', wide: true, frame: frame('agents-key') },
+    { label: 'Add key', wide: true, frame: frame('agents-key') },
     { label: 'Replace', wide: true, frame: frame('agents-key-replace') },
     { label: 'No provider key page', wide: true, frame: frame('agents-key-no-page') },
   ],
