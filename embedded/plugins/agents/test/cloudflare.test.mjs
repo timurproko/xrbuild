@@ -492,9 +492,10 @@ test('a transient Credential Manager read after restart is unavailable, not sign
   cloudflare.seen.rotate = true;
   await service.close();
   const get = credentials.get;
+  const diagnostics = t.mock.method(console, 'warn', () => {});
   let first = true;
   credentials.get = async name => {
-    if (first && name.endsWith('cloudflare-refresh-token')) { first = false; throw Error('Credential Manager temporarily unavailable'); }
+    if (first && name.endsWith('cloudflare-refresh-token')) { first = false; throw Error('Credential Manager temporarily unavailable: ' + REFRESH); }
     return get(name);
   };
   const next = await createAgents({ workspace, credentials, fetch: fetchImpl, endpoints });
@@ -502,6 +503,7 @@ test('a transient Credential Manager read after restart is unavailable, not sign
   const unavailable = await next.request('state/cloudflare', 'GET');
   assert.equal(unavailable.storage.state, 'unavailable');
   assert.equal(unavailable.storage.retryable, true);
+  assert.deepEqual(diagnostics.mock.calls.map(call => call.arguments), [['[AI] Cloudflare storage unavailable: saved sign-in read failed.']]);
   assert.equal(unavailable.providers[0].keys.length, 1);
   const ready = await next.request('state/cloudflare', 'GET');
   assert.equal(ready.storage.state, 'ready');
@@ -529,6 +531,96 @@ test('an overlapping replacement uses the newer credential when its predecessor 
   assert.equal(credentials.map.get('xr-build/agents/cloudflare-refresh-token'), cloudflare.seen.currentRefresh);
   const grants = cloudflare.seen.grants.filter(g => g.grant_type === 'refresh_token');
   assert.equal(grants.length, 3, 'one rotation, one invalidated value, one retry with the newer credential');
+});
+
+test('a replacement recovers even if the retiring process persists its rotation after the rejection', async t => {
+  let clock = Date.now();
+  const context = await setup(t, {}, 5000, () => clock), { workspace, credentials, fetchImpl, endpoints, cloudflare } = context;
+  const login = await signIn(context);
+  cloudflare.seen.challenge = login.url.searchParams.get('code_challenge');
+  await login.finish();
+  await context.call('key/save', { id:'openai', key:GOOD_KEY });
+  const diagnostics = t.mock.method(console, 'warn', () => {});
+  const replacement = await createAgents({ workspace, credentials, fetch: fetchImpl, endpoints, now: () => clock });
+  t.after(() => replacement.close());
+  await replacement.request('state/this-pc', 'GET');
+  cloudflare.seen.rotate = true;
+  clock += 3600_000;
+  const set = credentials.set;
+  const { promise: written, resolve: writing } = Promise.withResolvers();
+  const { promise: gate, resolve: release } = Promise.withResolvers();
+  t.after(release);
+  credentials.set = async (target, value) => { writing(); await gate; return set(target, value); };
+  const oldRead = context.call('state', null, 'GET');
+  await written;
+  try {
+    assert.equal((await replacement.request('state/cloudflare', 'GET')).storage.state, 'signed-out');
+    const grants = cloudflare.seen.grants.length;
+    await replacement.request('state/cloudflare', 'GET');
+    assert.equal(cloudflare.seen.grants.length, grants, 'never submits the same rejected credential again');
+  } finally { release(); }
+  await oldRead;
+  await context.service.close();
+  clock += 1_001;
+  assert.equal((await replacement.request('state/cloudflare', 'GET')).providers[0].ready, true);
+  assert.equal((await replacement.request('storage/sign-out', 'POST', { storage:'cloudflare' })).storage.state, 'signed-out');
+  assert.deepEqual(diagnostics.mock.calls.map(call => call.arguments), [
+    ['[AI] Cloudflare storage signed out: refresh rejected.'], ['[AI] Cloudflare storage signed out: person signed out.'],
+  ]);
+});
+
+test('new panel shutdown and same-panel Agents retirement both drain a rotating refresh', async t => {
+  const { PanelExtensions } = await import('../../../../packages/control-panel/src/panel-extensions.ts');
+  const { resolvePluginCatalog } = await import('../../../../packages/control-panel/src/extension-catalog.ts');
+  const core = path.resolve(import.meta.dirname, '../../../..');
+  const context = await signedInContext(t), { workspace, credentials, fetchImpl, endpoints, cloudflare } = context;
+  await context.call('key/save', { id:'openai', key:GOOD_KEY });
+  await context.service.close();
+  cloudflare.seen.rotate = true;
+  const diagnostics = t.mock.method(console, 'warn', () => {});
+  const testing = Symbol.for('app.agents.testing');
+  globalThis[testing] = { credentials, service: { fetch: fetchImpl, endpoints } };
+  t.after(() => { delete globalThis[testing]; });
+  const catalog = await resolvePluginCatalog(workspace, core);
+  const withoutAgents = { ...catalog, selected: catalog.selected.filter(owner => owner.key !== 'bundled:agents') };
+  const makeHost = () => { const host = new PanelExtensions(core, workspace); t.after(() => host.close()); return host; };
+  let host = makeHost();
+  const server = await serve(async (_, req, res) => {
+    try { await host.handle(req, res, { reconcile: false }); }
+    catch (error) { json(res, error.status ?? 500, {}); }
+  });
+  t.after(() => server.close());
+  const state = () => fetch(`${server.origin}/api/panel-extensions/bundled%3Aagents/state/cloudflare`).then(res => res.json());
+  await host.refresh(catalog);
+  const set = credentials.set;
+  for (const samePanel of [false, true]) {
+    // The host extension obtains a fresh access token on its first Cloudflare read. Pause after rotation but before
+    // Credential Manager has saved the result, then exercise the actual extension host's retirement path.
+    const { promise: waiting, resolve: writing } = Promise.withResolvers();
+    const { promise: gate, resolve: release } = Promise.withResolvers();
+    credentials.set = async (target, value) => { writing(); await gate; return set(target, value); };
+    let retired = false;
+    const old = host, previous = host.agents(), outstanding = state();
+    await waiting;
+    const stop = (samePanel ? host.refresh(withoutAgents) : host.close()).then(() => { retired = true; });
+    try {
+      await new Promise(resolve => setImmediate(resolve));
+      assert.equal(retired, false, 'retirement waits for the rotating credential to be saved');
+      assert.equal(host.has('bundled:agents'), false);
+    } finally { release(); }
+    await Promise.all([stop, outstanding]);
+    credentials.set = set;
+    assert.equal(credentials.map.get('xr-build/agents/cloudflare-refresh-token'), cloudflare.seen.currentRefresh);
+    if (!samePanel) host = makeHost();
+    assert.equal(host === old, samePanel);
+    await host.refresh(catalog);
+    assert.ok(host.agents());
+    assert.notEqual(host.agents(), previous);
+    // Verify the reloaded extension's real service route without consuming a refresh needed by the next iteration.
+    assert.equal((await host.agents().availability('cloudflare')).available, true);
+  }
+  assert.equal((await state()).storage.state, 'ready');
+  assert.deepEqual(diagnostics.mock.calls, [], 'clean replacement never reports a sign-out');
 });
 
 test('a gateway failure after the secret is made still records the secret, and a retry reuses it', async t => {
