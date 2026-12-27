@@ -43,15 +43,31 @@ for(const theme of ['default','accent','glass','hardware'])test(`${theme} compon
  const targets=controls.flatMap(c=>c.targets);await state.exports.dispose();for(const target of targets)assert.equal(state.app.runtime.interaction.has(target),false);
  }finally{await state.dispose();}
 });
-test('reveal: controls start outside the view and settle in their places; a hidden-name stepper keeps its status',async()=>{
+for(const glassCard of [undefined,false])test(`reveal and stepper with Glass card ${glassCard===false?'omitted':'shown by default'}`,async()=>{
  const state=await componentApp(root);try{
  const {UiKitScene}=await state.importEntry();
- state.handle.update(React.createElement(UiKitScene,{reveal:true,stepper:{title:'Stepper',labels:['Pose','Mesh','Both'],labelSide:'none'}}));await new Promise(r=>setTimeout(r,35));
+ const stepper={title:'Stepper',labels:['Pose','Mesh','Both'],labelSide:'none'};
+ await state.act(()=>state.handle.update(React.createElement(UiKitScene,{reveal:true,glassCard,stepper})));
  const controls=all(state),find=title=>controls.find(c=>c.title.text===title);
+ const demo=controls.filter(c=>c.title.text==='Glass card');
+ assert.equal(demo.length,glassCard===false?0:2,'scene contains both the button and card, or neither');
+ assert.equal(controls.length,glassCard===false?12:16,'omitting the demo removes its two actions too');
  const start=find('Dial').position.length();assert.ok(start>0.3,'the dial starts outside its place');
- let t=1000;for(let i=0;i<120;i++)state.tick(t+=16);
+ let t=1000;state.tick(t);for(let i=0;i<30;i++)state.tick(t+=16);
+ assert.equal(find('Dial').position.length(),start,'the demo keeps its stagger slot even when omitted');
+ for(let i=0;i<90;i++)state.tick(t+=16);
  for(const c of controls.filter(c=>c.title.text))assert.ok(c.position.length()<1e-9,`${c.title.text} settled`); // the Dialog's own Close button keeps its place in the sheet
  assert.deepEqual(find('Dial').getWorldPosition(state.app.camera.position.clone()).toArray(),[0.215,0.018,0]);
- const stepper=find('Stepper');assert.equal(stepper.status.text,'Pose');assert.equal(stepper.children.filter(o=>o.constructor.name==='Label'&&o!==stepper.title&&o!==stepper.status).length,0,'no step names drawn');
+ const slider=find('Stepper');assert.equal(slider.status.text,'Pose');assert.equal(slider.children.filter(o=>o.constructor.name==='Label'&&o!==slider.title&&o!==slider.status).length,0,'no step names drawn');
+ find('Interactable').set(false,'mouse');assert.equal(slider.enabled,false);
+ find('Interactable').set(true,'mouse');assert.equal(slider.enabled,true);
+ find('Dialog').emit('click',{source:'mouse'});assert.equal(find('Dialog Title').isOpen,true);
+ if(demo.length){
+  const [button,card]=demo;
+  assert.deepEqual(button.getWorldPosition(state.app.camera.position.clone()).toArray(),[0.105,0.018,0]);
+  assert.equal(card.visible,false);
+  await state.act(()=>button.emit('click',{source:'mouse'}));assert.equal(card.visible,true);
+  await state.act(()=>card.actions[0].emit('click',{source:'mouse'}));assert.equal(card.visible,false);
+ }
  }finally{await state.dispose();}
 });
