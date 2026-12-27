@@ -885,8 +885,9 @@ test('Select gallery popups reserve space only for scrolling and keep the search
       if (row.search) assert.ok(row.focused && row.top >= row.pad, JSON.stringify(row));
     }
     assert.deepEqual(measurements.filter(row=>row.search).map(row=>row.clear),[false,true,true,false,false,true,true,false]);
+    await send('Emulation.setDeviceMetricsOverride',{width:1000,height:320,deviceScaleFactor:1,mobile:false});
     await navigate(`${f.url}design?page=menu`,frameReady);
-    await evaluate(`document.querySelector('[aria-label="Many actions"]').click()`);
+    await evaluate(`(async()=>{const anchor=document.querySelector('[aria-label="Many actions"]');anchor.scrollIntoView({block:'center'});await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));anchor.click()})()`);
     const pop = `document.querySelector('[aria-label="Scrolling actions"]:not([hidden])')`;
     const bar = `document.querySelector('.ds-scrollbar-y[aria-controls="'+${pop}.id+'"]')`;
     await until(evaluate,`!!${pop}?.hasAttribute('data-ds-menu-scroll')`);

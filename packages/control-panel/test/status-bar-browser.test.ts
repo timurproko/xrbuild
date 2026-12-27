@@ -205,6 +205,38 @@ test('shared maintenance keeps Restart in More and shows only Update inline and 
   });
 });
 
+test('More uses all the opening-side space and only scrolls in a low window', {skip:!process.env.XRB_TEST_BROWSER,timeout:BROWSER_STARTUP_MS + 45000}, async t => {
+  const root = await temporaryDirectory(t,{prefix:'status-more-fit'}), workspace = path.join(root,'workspace');
+  const repo = path.resolve(import.meta.dirname,'../../..'), port = await freePort(), panel = createServer({ repo, workspace, port });
+  await new Promise<void>(r=>panel.server.listen(port,'127.0.0.1',r));
+  onTeardown(t,()=>panel.close());
+  await withBrowser(async ({ navigate,evaluate,send }) => {
+    const states = [];
+    for (const zoom of [1,1.5]) for (const low of [false,true]) {
+      await send('Emulation.setDeviceMetricsOverride',{width:Math.floor(1280/zoom),height:low?170:720,deviceScaleFactor:zoom,mobile:false});
+      await navigate(panel.url,`!!document.xrbConsole && !!document.querySelector('[data-status-menu=more]')`);
+      await evaluate(`document.xrbStatusBar.set('restart',{needed:true});document.querySelector('[data-status-menu=more]').click()`);
+      const shape = await evaluate(`(async()=>{await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));const m=document.querySelector('.ds-status-more-menu');
+        const box=m.getBoundingClientRect(), button=document.querySelector('[data-status-menu=more]').getBoundingClientRect();
+        const labels=[...m.querySelectorAll('[data-status-show],[data-status-more],[data-status-item]')].map(e=>e.textContent.trim());
+        return {labels,scroll:m.scrollHeight>m.clientHeight,gutter:m.hasAttribute('data-ds-menu-scroll'),top:box.top,bottom:box.bottom,anchor:button.top};})()`);
+      const last = await evaluate(`(()=>{const m=document.querySelector('.ds-status-more-menu');m.scrollTop=m.scrollHeight;const end=m.lastElementChild.getBoundingClientRect(),r=m.getBoundingClientRect();return end.top>=r.top && end.bottom<=r.bottom;})()`);
+      if (process.env.XRB_MENU_FIT_PROOF && process.env.XRB_TEST_ROOT) {
+        const image=await send('Page.captureScreenshot',{format:'png'});
+        await fs.writeFile(path.join(process.env.XRB_TEST_ROOT,`${process.env.XRB_MENU_FIT_PROOF}-${low?'low':'normal'}-${zoom*100}.png`),Buffer.from(image.data,'base64'));
+      }
+      states.push({zoom,low,shape,last});
+    }
+    for (const {low,shape,last} of states) {
+      t.diagnostic(JSON.stringify({low,shape,last}));
+      assert.deepEqual(shape.labels.slice(-2),['Rebuild','Restart']);
+      assert.ok(shape.labels.length>=6);
+      assert.deepEqual([shape.scroll,shape.gutter,last],[low,low,true]);
+      assert.ok(shape.top>=8 && shape.bottom<=shape.anchor-5);
+    }
+  });
+});
+
 // XR2-693 part 2 (the captain's "not bothered with labels and modals"): a background rebuild shows no label and blocks nothing.
 test('a background rebuild shows no Rebuilding label and blocks no action, while a person\'s rebuild still does', {skip:!process.env.XRB_TEST_BROWSER,timeout:BROWSER_STARTUP_MS + 60000},async t=>{
   const root=await temporaryDirectory(t,{prefix:'status-bar-background'}),repo=path.join(root,'core'),workspace=path.join(root,'workspace'),project=path.join(workspace,'projects/unsorted/sample');

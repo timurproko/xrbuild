@@ -237,7 +237,8 @@ export const AUDITED_SETUP_RESOURCES = Object.freeze({
   // The setup view's bottom action row uses the same class as other dialogs; wording, operations and imports are unchanged.
   // Searchable dropdowns change only the minifier's local q/N names in the setup bundle; same bytes in length, no markers.
   // Shared popup scrollports toggle a gutter; top-layer popups ignore clipping by ordinary ancestors. No branded markers added.
-  'setup.mjs': ['b7fab5f5c5bb0c95f7c1c443c58fa0af7d338ecd0ed7455bb9d44ce5f764b3b2', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
+  // Action menu positioning changes minified locals only in setup; unminified executable bytes are unchanged.
+  'setup.mjs': ['e3a7d0f2a62acaa1db7fce3ab3e75467c1315a76466206ac8fe464bc68562c9c', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
   // Prerequisite buttons already use explicit action or icon sizing; its footer is not a shared dialog action row.
   // The selected-tab indicator rule paints a whole-device-pixel bottom border instead of a 1px fill. Only that rule's
   // declarations changed: the same 1145 marker identities in the same order, no visible text, imports or URLs. Setup draws no tabs.
@@ -314,7 +315,8 @@ export const AUDITED_SETUP_RESOURCES = Object.freeze({
   // Message rows of every tone reserve the small action height and use the shared muted text color.
   // Shared popup lists inset scrolling rows and keep the search inset outside the scrollport.
   // Keep the search divider the standard border color when its input is focused.
-  'design-system.css': ['68676cda9d086154c0d0c175e14325585aa93a1371058bddbeb136e5a5b45f3f', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
+  // Action menus use the available viewport; only Select lists retain the 260px cap.
+  'design-system.css': ['b52303602485feb64bc71a57adbdd5a8883fde201c9578504cf0e9a0ec34a976', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
   // Settings tab alignment, drag cursors and the first Application heading change only panel rules. Setup has neither card;
   // the two added markers are the existing .xrb-tab-dragging class (89 -> 91), with no visible text, imports or URLs added.
   // The App slider row uses three columns only when a unit readout follows the slider, which drops its number-width minimum.

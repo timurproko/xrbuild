@@ -729,9 +729,9 @@ input.ds-color-hex { flex: 1; min-width: 0; font-family: var(--font-mono); text-
 /* Several corner actions (Refresh, then the close X) sit together in that same top corner. */
 .ds-dialog .ds-progress-status > .ds-dialog-corner-actions { display: flex; gap: var(--ds-space-4); margin: -7px calc(-1 * var(--ds-space-6)) 0 auto; align-self: flex-start; }
 .ds-dialog-corner-actions > button.ds-dialog-close { margin: 0; }
-.menu[role="menu"], .dropdown-list { max-height: min(260px, calc(100dvh - var(--ds-space-16))); overflow-y: auto; }
+.menu[role="menu"] { max-height: calc(100dvh - var(--ds-space-16)); overflow-y: auto; }
 .menu[role="menu"] > * { flex-shrink: 0; }
-.dropdown-list { --ds-dropdown-list-pad: var(--ds-space-4); width: max-content; padding: var(--ds-dropdown-list-pad); }
+.dropdown-list { max-height: min(260px, calc(100dvh - var(--ds-space-16))); overflow-y: auto; --ds-dropdown-list-pad: var(--ds-space-4); width: max-content; padding: var(--ds-dropdown-list-pad); }
 /* Only overflowing popup lists reserve space for the shared overlay track. Native tracks already take layout space. */
 :is(.menu, .ds-dropdown-results, [data-ds-floating-list])[data-ds-menu-scroll] { padding-right: calc(var(--ds-scrollbar-size) + var(--ds-scrollbar-inset) + var(--ds-space-4)); }
 .dropdown-list.ds-dropdown-searchable { overflow: hidden; }
