@@ -3823,14 +3823,15 @@ ${target.identity.slug}`;
       if (!packager?.setup || !step || step.state !== 'missing' || !step.installable) throw new HttpError(409, 'Android platform-tools cannot be installed here now; open Setup on the Build tab');
       if (step.termsUrl && !acceptTerms) throw new HttpError(409, 'accept the license before installing', { termsUrl: step.termsUrl });
       return jobSummary(this.startJob('packager-setup', null, `install ${step.label} (${packager.name})`, async ctx => {
-        try { await packager.setup!({ log: ctx.line, acceptTerms, step: HEADSET_TOOLS_STEP, signal: ctx.signal }); }
-        catch (error) { throwIfJobCancelled(ctx); throw error; }
-        this.headsetStatusRead = null;
-        // Asked of the packager directly: the shared services gate would refuse a check from inside this job.
-        const raw = await packager.setupStatus!();
-        if ((validSetupStatus(raw) ? raw.steps?.find(item => item.id === HEADSET_TOOLS_STEP) : undefined)?.state !== 'ready') throw new Error(`${step.label} is not ready after installing`);
-        ctx.line(`${step.label} is ready.`);
-        return { platform: packager.name, step: HEADSET_TOOLS_STEP };
+        try {
+          await packager.setup!({ log: ctx.line, acceptTerms, step: HEADSET_TOOLS_STEP, signal: ctx.signal });
+          // Asked of the packager directly: the shared services gate would refuse a check from inside this job.
+          const raw = await packager.setupStatus!();
+          if ((validSetupStatus(raw) ? raw.steps?.find(item => item.id === HEADSET_TOOLS_STEP) : undefined)?.state !== 'ready') throw new Error(`${step.label} is not ready after installing`);
+          ctx.line(`${step.label} is ready.`);
+          return { platform: packager.name, step: HEADSET_TOOLS_STEP };
+        } catch (error) { throwIfJobCancelled(ctx); throw error; }
+        finally { this.headsetStatusRead = null; }
       }));
     });
   }

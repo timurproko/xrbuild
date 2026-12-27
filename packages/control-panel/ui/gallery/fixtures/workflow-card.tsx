@@ -4,7 +4,7 @@
 import './memory-storage.ts';
 import { installDropdowns, installIcons, installNumberSteppers, installRanges, installTabs, installTooltips } from '/design-system/design-system.js';
 import { showBuilds, showWorkflowCard } from '/features/apps/workflow-card.tsx';
-import { CONNECTION_KEY, markHeadsetToolsInstalling, type HeadsetStatus } from '../../features/apps/headset-link.ts';
+import { CONNECTION_KEY, markHeadsetToolsInstalling, refreshHeadsetStatus, type HeadsetStatus } from '../../features/apps/headset-link.ts';
 import { HEADSET_ANDROID_TOOLS, HEADSET_ANDROID_TOOLS_SETUP, HEADSET_CABLE_FIRST, HEADSET_MULTIPLE, HEADSET_RUNTIME_INSTALL, HEADSET_RUNTIME_RESTART,
   HEADSET_RUNTIME_UNCHECKED, HEADSET_WIFI_FIRST, headsetDebugging, headsetRuntimeMismatch } from '../../shared/headset-notices.ts';
 
@@ -47,7 +47,6 @@ const headsetAnswers: Record<string, HeadsetStatus> = {
   'run-headset-installing': runtimeMissing,
 };
 localStorage.setItem(CONNECTION_KEY, state === 'run-headset-wifi' ? 'wifi' : 'cable');
-if (state === 'run-headset-installing') markHeadsetToolsInstalling(true);
 const realFetch = window.fetch.bind(window);
 window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
   const url = new URL(input instanceof Request ? input.url : input, location.href);
@@ -119,6 +118,7 @@ const models: Record<string, object> = {
 };
 
 try {
+  if (state === 'run-headset-installing') { await refreshHeadsetStatus(); void markHeadsetToolsInstalling(true); }
   const host = Object.assign(document.createElement('div'), { className: 'workflow-host' });
   document.querySelector('#workflow-case')!.append(host);
   installIcons(document); installDropdowns(document); installNumberSteppers(document); installRanges(document); installTooltips(document); installTabs(document);
