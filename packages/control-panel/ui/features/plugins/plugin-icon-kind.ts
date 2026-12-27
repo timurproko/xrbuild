@@ -4,5 +4,6 @@ import type { Plugin } from '../../shared/models/plugin-model.js';
 export function pluginIconKind(plugin: Plugin) {
   if (plugin.icon || plugin.glyph) return null;
   if (plugin.type === 'hand mesh' || plugin.providesHands === true) return 'hands';
+  if (plugin.type === 'display' || plugin.providers?.some((provider: { role?: string }) => provider.role === 'display')) return 'tv';
   return 'puzzle';
 }

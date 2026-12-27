@@ -17,11 +17,13 @@ import type { PluginListModel, PluginSortMenuModel, PluginDetailModel } from '..
 import type { PluginContext } from '../../state/models/plugin-view-models.ts';
 import { usePluginAvailability } from './plugin-availability.ts';
 import { pluginIconKind } from './plugin-icon-kind.ts';
+import { pluginArtwork, PluginArtwork } from './plugin-artwork.tsx';
 
 /** The same author's art or capability fallback on the sidebar, detail and Settings pages. */
 export function PluginIcon({ plugin }: { plugin: Plugin }) {
   if (plugin.icon) return <img src={plugin.icon} alt="" />;
   const kind = pluginIconKind(plugin);
+  if (kind && pluginArtwork[kind]) return <PluginArtwork kind={kind} />;
   return <Glyph symbol={plugin.glyph || (kind === 'hands' ? '👋' : '🧩')} detailed={plugin.glyphDetail === true} />;
 }
 

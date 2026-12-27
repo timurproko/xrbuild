@@ -10,3 +10,10 @@ test('hand-mesh and declared hand input share Hands, while authored art wins', (
   }
   assert.equal(pluginIconKind({ type:'input', title:'Hand tracker' }), 'puzzle', 'no display-name guessing');
 });
+
+test('a declared display or display provider uses a TV unless it has its own icon', () => {
+  assert.equal(pluginIconKind({ type:'display', enabled:false }), 'tv');
+  assert.equal(pluginIconKind({ providers:[{role:'display'}] }), 'tv');
+  assert.equal(pluginIconKind({ type:'display', glyph:'◉' }), null);
+  assert.equal(pluginIconKind({ type:'plugin', title:'Display' }), 'puzzle');
+});
