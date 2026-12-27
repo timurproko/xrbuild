@@ -313,7 +313,8 @@ export const AUDITED_SETUP_RESOURCES = Object.freeze({
   // Optional fixed search row and scrollable options; no existing setup control opts in.
   // Message rows of every tone reserve the small action height and use the shared muted text color.
   // Shared popup lists inset scrolling rows and keep the search inset outside the scrollport.
-  'design-system.css': ['e0891fc8eb3f7f9bd62d84a6604d3d982d10b069720ad804f5b6698c8f1ce3ae', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
+  // Keep the search divider the standard border color when its input is focused.
+  'design-system.css': ['68676cda9d086154c0d0c175e14325585aa93a1371058bddbeb136e5a5b45f3f', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
   // Settings tab alignment, drag cursors and the first Application heading change only panel rules. Setup has neither card;
   // the two added markers are the existing .xrb-tab-dragging class (89 -> 91), with no visible text, imports or URLs added.
   // The App slider row uses three columns only when a unit readout follows the slider, which drops its number-width minimum.

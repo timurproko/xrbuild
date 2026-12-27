@@ -896,6 +896,29 @@ test('Select gallery popups reserve space only for scrolling and keep the search
   });
 });
 
+test('the focused dropdown search uses the same hairline as sidebar search', {skip:!process.env.XRB_TEST_BROWSER,timeout:BROWSER_STARTUP_MS + 30000}, async t => {
+  const f = await fixture(t,true);
+  await withBrowser(async ({ navigate,evaluate,send }) => {
+    await send('Emulation.setDeviceMetricsOverride',{width:1280,height:850,deviceScaleFactor:1,mobile:false});
+    await navigate(`${f.url}design?page=select`,frameReady);
+    await evaluate(`document.querySelector('#design-nav [aria-label="Search"]').click()`);
+    await until(evaluate,`!!document.querySelector('#design-nav .ds-search-bar')`);
+    await evaluate(`document.querySelector('[name=sample-search-model] + button').click()`);
+    const lines = await evaluate(`(()=>{
+      const a=document.querySelector('#design-nav .ds-search-bar'),b=document.querySelector('.ds-dropdown-search');
+      const size=e=>{const s=getComputedStyle(e);return [s.borderBottomColor,s.borderBottomWidth,s.borderBottomStyle];};
+      return {focused:b.contains(document.activeElement), sidebar:size(a), dropdown:size(b)};
+    })()`);
+    if (process.env.XRB_SEARCH_HAIRLINE_PROOF && process.env.XRB_TEST_ROOT) {
+      const image = await send('Page.captureScreenshot',{format:'png'});
+      await fs.writeFile(path.join(process.env.XRB_TEST_ROOT,`${process.env.XRB_SEARCH_HAIRLINE_PROOF}-search-lines.png`),Buffer.from(image.data,'base64'));
+    }
+    assert.equal(lines.focused,true);
+    assert.deepEqual(lines.dropdown,lines.sidebar);
+    assert.deepEqual(lines.dropdown.slice(1),['1px','solid']);
+  });
+});
+
 test('the previous Build lock and App AI off use identical EmptyState paint', {skip:!process.env.XRB_TEST_BROWSER,timeout:BROWSER_STARTUP_MS + 30000}, async t => {
   const f = await fixture(t,true);
   await withBrowser(async ({ navigate,evaluate,send }) => {

@@ -736,7 +736,6 @@ input.ds-color-hex { flex: 1; min-width: 0; font-family: var(--font-mono); text-
 :is(.menu, .ds-dropdown-results, [data-ds-floating-list])[data-ds-menu-scroll] { padding-right: calc(var(--ds-scrollbar-size) + var(--ds-scrollbar-inset) + var(--ds-space-4)); }
 .dropdown-list.ds-dropdown-searchable { overflow: hidden; }
 .ds-dropdown-search { display: flex; flex: none; align-items: center; gap: var(--ds-space-4); border-bottom: 1px solid var(--ds-border-default); padding: 0 var(--ds-space-4) var(--ds-space-4); }
-.ds-dropdown-search:focus-within { border-color: var(--ds-interactive); }
 .ds-dropdown-search .ds-search-input { box-shadow: none; }
 .ds-dropdown-results { display: flex; flex-direction: column; min-height: 0; overflow-y: auto; margin-block-start: var(--ds-dropdown-list-pad); }
 .ds-dropdown-results > * { flex: none; }
