@@ -121,9 +121,9 @@ function ConfigForms({ plugin, onSubmit }: { plugin: Plugin; onSubmit(event: Rea
 }
 
 /** The plugin's settings card; `heading` is the card's first row (title, labels and the saving spinner). */
-export function PluginSettingsCard({ plugin, heading, ctx, paused, unavailable, titlesOnly, onConfigSubmit }: { plugin: Plugin; heading(action?: ReactNode): ReactNode; ctx: PluginContext; paused?: boolean; unavailable?: boolean; titlesOnly?: boolean; onConfigSubmit(event: React.FormEvent<HTMLFormElement>, form: HTMLFormElement): void }) {
+export function PluginSettingsCard({ plugin, heading, ctx, paused, unavailable, titlesOnly, onConfigSubmit }: { plugin: Plugin; heading(action?: ReactNode, tabs?: ReactNode): ReactNode; ctx: PluginContext; paused?: boolean; unavailable?: boolean; titlesOnly?: boolean; onConfigSubmit(event: React.FormEvent<HTMLFormElement>, form: HTMLFormElement): void }) {
   const runtime: PluginSetting[] = plugin.settings ?? [], panel: PluginSetting[] = plugin.panelSettings ?? [];
-  const cardHeading = (action?: ReactNode) => <>{heading(action)}{plugin.settingsDescription ? <p className="ds-supporting-text">{plugin.settingsDescription}</p> : null}</>;
+  const cardHeading = (action?: ReactNode, tabs?: ReactNode) => <>{heading(action, tabs)}{plugin.settingsDescription ? <p className="ds-supporting-text">{plugin.settingsDescription}</p> : null}</>;
   return (
     <div className={`card settings-plugin-card${plugin.enabled && !unavailable ? '' : ' settings-card-disabled'}`} data-settings-owner={plugin.id} inert={paused || undefined}>
       {titlesOnly ? heading() : isAgentsPlugin(plugin) ? <AgentsSection owner={plugin.key} enabled={plugin.enabled} paused={paused} unavailable={unavailable} heading={cardHeading} /> : cardHeading()}
@@ -135,9 +135,9 @@ export function PluginSettingsCard({ plugin, heading, ctx, paused, unavailable, 
   );
 }
 
-export function OwnerHeading({ id, title, children, action, unavailable }: { id: string; title: string; children?: ReactNode; action?: ReactNode; unavailable?: boolean }) {
+export function OwnerHeading({ id, title, tabs, children, action, unavailable }: { id: string; title: string; tabs?: ReactNode; children?: ReactNode; action?: ReactNode; unavailable?: boolean }) {
   return <div className="settings-owner-heading ds-card-heading" data-settings-heading={id}>
-    <h2>{title}</h2>{children}{unavailable ? null : <SavingSpinner id={id} />}
+    {tabs ?? <h2>{title}</h2>}{children}{unavailable ? null : <SavingSpinner id={id} />}
     {action ? <span className="ds-inline-icons ds-card-edge-actions" data-section-heading-action="">{action}</span> : null}
   </div>;
 }
@@ -149,7 +149,7 @@ export function PluginSettingsSection({ plugin, ctx, onConfigSubmit }: { plugin:
   return (
     <section className="settings-owner-section" data-settings-module={plugin.id}>
       <PluginSettingsCard plugin={plugin} ctx={ctx} paused={paused} unavailable={show} titlesOnly={titlesOnly} onConfigSubmit={onConfigSubmit}
-        heading={action => <OwnerHeading id={plugin.id} title={managerName(plugin)} action={action} unavailable={show}><UnsavedLabel plugin={plugin} />{status}</OwnerHeading>} />
+        heading={(action, tabs) => <OwnerHeading id={plugin.id} title={managerName(plugin)} action={action} tabs={tabs} unavailable={show}><UnsavedLabel plugin={plugin} />{status}</OwnerHeading>} />
     </section>
   );
 }

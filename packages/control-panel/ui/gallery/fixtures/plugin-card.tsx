@@ -1,7 +1,10 @@
 // One plugin's settings card as the Settings page draws it with that plugin's filter: the page's own view
 // (mountSettingsPage and showSettingsContent) and stylesheet, with a sample plugin. Nothing is saved.
 import './memory-storage.ts';
-import { installDropdowns, installIcons, installNumberSteppers, installTooltips } from '/design-system/design-system.js';
+import { createRoot } from 'react-dom/client';
+import { AgentsSection } from '/features/plugins/agents/agents-section.tsx';
+import { OwnerHeading } from '/features/plugins/plugin-settings.tsx';
+import { installDropdowns, installIcons, installNumberSteppers, installTabs, installTooltips } from '/design-system/design-system.js';
 import { mountSettingsPage, showSettingsContent } from '/features/settings/settings-page.tsx';
 import { notifyPluginUi, pluginConfigDrafts, settingsSaving } from '/features/plugins/plugin-ui.ts';
 
@@ -29,16 +32,39 @@ const STATES: Record<string, () => object> = {
 };
 
 try {
-  const state = STATES[new URLSearchParams(location.search).get('state') ?? 'enabled'];
-  if (!state) throw new Error('Unknown preview state.');
-  const plugin = state();
-  notifyPluginUi();
-  mountSettingsPage({ nav: document.createElement('nav'), content: document.querySelector<HTMLElement>('#settings-content')! });
-  showSettingsContent({
-    filter: 'sample-tracking', plugins: [plugin as never], theme: window.xrbTheme.get(),
-    ctx: { choice: () => undefined, busy: () => null }, onConfigSubmit: event => event.preventDefault(),
-  });
-  installIcons(document); installDropdowns(document); installNumberSteppers(document); installTooltips(document);
+  const name = new URLSearchParams(location.search).get('state') ?? 'enabled';
+  const content = document.querySelector<HTMLElement>('#settings-content')!;
+  if (name.startsWith('ai-')) {
+    const owner = 'bundled:agents', workspace = 'design-example', store = { id: 'this-pc', label: 'This PC', state: 'ready' };
+    const keys = name === 'ai-empty' ? [] : [
+      { id: 'k1', name: 'SHOWROOM_AI', enabled: true, tokensMonth: 4421, createdAt: '2026-03-19T13:00:00Z', testedAt: '2026-03-20T13:00:00Z' },
+      { id: 'k2', name: 'LOBBY_KEY', enabled: false, tokensMonth: 17, createdAt: '2026-03-20T13:00:00Z' },
+    ];
+    if (name === 'ai-keys') localStorage.setItem(`panel.agents.tab:${workspace}:${owner}`, 'keys');
+    const original = window.fetch;
+    window.fetch = async (input, init) => {
+      const route = new URL(input instanceof Request ? input.url : input, location.href).pathname;
+      if (route === '/api/ping') return Response.json({ workspace });
+      if (route.startsWith('/api/panel-extensions/')) {
+        return Response.json({ version: 1, storage: { selected: 'this-pc', state: 'ready', options: [store, { id: 'cloudflare', label: 'Cloudflare', state: 'signed-out' }] },
+          catalog: [{ id: 'anthropic', label: 'Anthropic', group: 'API key' }], providers: [{ id: 'anthropic', label: 'Anthropic', keys, enabled: true,
+            ready: !!keys.length, models: keys.length ? ['claude-sonnet-5'] : [], imageModels: [], defaultModel: keys.length ? 'claude-sonnet-5' : '', canImage: false, tokensMonth: 4438 }] });
+      }
+      return original(input, init);
+    };
+    createRoot(content).render(<div className="card settings-plugin-card"><AgentsSection owner={owner} enabled heading={(action, tabs) => <OwnerHeading id={owner} title="Settings" action={action} tabs={tabs} />} /></div>);
+  } else {
+    const state = STATES[name];
+    if (!state) throw new Error('Unknown preview state.');
+    const plugin = state();
+    notifyPluginUi();
+    mountSettingsPage({ nav: document.createElement('nav'), content });
+    showSettingsContent({
+      filter: 'sample-tracking', plugins: [plugin as never], theme: window.xrbTheme.get(),
+      ctx: { choice: () => undefined, busy: () => null }, onConfigSubmit: event => event.preventDefault(),
+    });
+  }
+  installIcons(document); installDropdowns(document); installNumberSteppers(document); installTooltips(document); installTabs(document);
   document.documentElement.dataset.fixtureReady = 'true';
 } catch (error) {
   const note = document.querySelector<HTMLElement>('#case-error')!; note.textContent = (error as Error).message; note.hidden = false;

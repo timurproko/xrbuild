@@ -12,6 +12,9 @@ export default definePage({
     { label: 'Advanced', wide: true, frame: frame('advanced') },
     { label: 'Not saved', wide: true, frame: frame('unsaved') },
     { label: 'Saving', wide: true, frame: frame('saving') },
+    { label: 'AI — no saved keys', wide: true, frame: frame('ai-empty', 430) },
+    { label: 'AI — Settings', wide: true, frame: frame('ai-settings', 460) },
+    { label: 'AI — Keys', wide: true, frame: frame('ai-keys') },
   ],
   usage: {
     import: "import { PluginSettingsSection } from '/features/plugins/plugin-settings.tsx';",

@@ -16,6 +16,19 @@ export function setAgentsStorageView(workspace: string | null, owner: string, st
   if (workspace) writeStored(key, storage);
 }
 
+export type AgentsViewTab = 'settings' | 'keys';
+const tabKey = (workspace: string | null, owner: string) => `panel.agents.tab:${encodeURIComponent(workspace ?? '')}:${owner}`;
+const tabs = new Map<string, AgentsViewTab>();
+export const agentsTab = (workspace: string | null, owner: string): AgentsViewTab => {
+  const key = tabKey(workspace, owner);
+  return (tabs.get(key) ?? (workspace ? readStored(key) : null)) === 'keys' ? 'keys' : 'settings';
+};
+export function setAgentsTab(workspace: string | null, owner: string, tab: AgentsViewTab) {
+  const key = tabKey(workspace, owner);
+  tabs.set(key, tab);
+  if (workspace) writeStored(key, tab);
+}
+
 // Resolve the live workspace before reading any preference, including after a fresh document or a panel restart.
 let workspace: string | undefined, pending: Promise<string | null> | null = null;
 export const knownAgentsWorkspace = () => workspace;

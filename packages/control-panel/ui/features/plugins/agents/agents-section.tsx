@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
-import { Badge, Button, DataTable, Help, IconButton, Notice, Select, Switch, Text } from '../../../design-system/components/index.ts';
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { Badge, Button, DataTable, Help, IconButton, Notice, Select, Switch, Tabs, Text } from '../../../design-system/components/index.ts';
 import { MenuItem, Popover, PropertyField, type Property } from '../../../design-system/composites/index.ts';
 import { createRefreshFeedback } from '../../../design-system/enhancers/refresh-feedback.ts';
 import { confirmPanelAction } from '../../console/panel-extension-confirm.js';
@@ -7,7 +7,7 @@ import type { AgentsAnswer, AgentsFieldDecl, AgentsState, AppAiStorage, KeyResul
 import { agentsRequest } from './agents-api.ts';
 import { KeyDialog } from './key-dialog.tsx';
 import { ExtensionGap, extensionGap, watchExtensionGaps } from '../../../shared/extension-availability.js';
-import { agentsStorageView, isAiStorage, knownAgentsWorkspace, readAgentsWorkspace, setAgentsStorageView, storagePicker } from './storage-picker.ts';
+import { agentsStorageView, agentsTab, isAiStorage, knownAgentsWorkspace, readAgentsWorkspace, setAgentsStorageView, setAgentsTab, storagePicker, type AgentsViewTab } from './storage-picker.ts';
 
 /** What the last answer was, so a redraw of the page (the Settings page remounts its content) starts from it, not from blank. */
 const lastState = new Map<string, AgentsState>();
@@ -114,7 +114,8 @@ function ProviderSection({ provider, catalog, state, busy, run, askKey }: {
     : !saved ? `Add a key to use ${provider.label}.`
     : !enabledKeys.length ? `All ${provider.label} keys are switched off.`
     : enabledKeys.every(key => !!key.problem) ? `${provider.label} refused the saved keys.`
-    : !provider.ready ? `${provider.label} keys are not ready.` : null;
+    : !provider.ready ? `${provider.label} keys are not ready.`
+    : enabledKeys.some(key => !!key.problem) ? `${provider.label} refused a saved key. Check Keys.` : null;
   const addKey = storageReady ? <Button size="sm" disabled={!!busy} onClick={askKey}>Add key</Button> : undefined;
   const imageChoices = provider.imageModels ?? [];
   const update = (patch: Record<string, unknown>) => run('provider/update', { id: provider.id, ...patch }, `update:${provider.id}`);
@@ -177,7 +178,7 @@ function SavedKeys({ providers, storageReady, busy, run, replace }: {
     const confirmed = await confirmPanelAction(document, { title: `Delete “${keyName(provider, key)}”`, message, ok: 'Delete', danger: true });
     if (confirmed) await run('key/remove', { id: provider.id, keyId: key.id }, `remove-key:${provider.id}:${key.id}`);
   }
-  return <DataTable label="Saved keys" columns={keyColumns} count={rows.length} actions>{rows.map(({ provider, key, defaultKey }) => {
+  return <DataTable label="Saved keys" columns={keyColumns} count={rows.length} showHeading={false} actions>{rows.map(({ provider, key, defaultKey }) => {
     const { id } = provider, tested = testedAt(key.testedAt), name = keyName(provider, key), enabled = key.enabled !== false;
     const created = key.createdAt && new Date(key.createdAt);
     const notes = [defaultKey && provider.keys.length > 1 ? 'Provider default' : '', tested ? `Last tested ${tested}` : ''].filter(Boolean).join(' · ');
@@ -278,7 +279,12 @@ function StorageFields({ selected, state, options, busy, run, choose }: { select
   </>;
 }
 
-interface SectionProps { owner: string; enabled: boolean; paused?: boolean; unavailable?: boolean; heading(action?: ReactNode): ReactNode }
+export function AgentsTabs({ count, selected, select, id, disabled }: { count: number; selected: AgentsViewTab; select(tab: AgentsViewTab): void; id: string; disabled?: boolean }) {
+  return <Tabs label="AI settings and keys" idPrefix={`${id}-tab-`} className="ds-tabs-compact" selected={selected} onSelect={key => select(key as AgentsViewTab)}
+    tabs={[{ key: 'settings', label: 'Settings', panelId: `${id}-settings`, disabled }, { key: 'keys', label: 'Keys', count, panelId: `${id}-keys`, disabled }]} />;
+}
+
+interface SectionProps { owner: string; enabled: boolean; paused?: boolean; unavailable?: boolean; heading(action?: ReactNode, tabs?: ReactNode): ReactNode }
 export function AgentsSection(props: SectionProps) {
   const [workspace, setWorkspace] = useState<string | null | undefined>(knownAgentsWorkspace);
   useEffect(() => {
@@ -293,16 +299,24 @@ export function AgentsSection(props: SectionProps) {
 
 function AgentsStoragePreference({ workspace, ...props }: SectionProps & { workspace: string | null }) {
   const [storage, setStorage] = useState(() => agentsStorageView(workspace, props.owner));
-  return <AgentsStorageView key={`${props.owner}/${storage}`} {...props} storage={storage} choose={id => { setAgentsStorageView(workspace, props.owner, id); setStorage(id); }} />;
+  return <AgentsStorageView key={`${props.owner}/${storage}`} {...props} workspace={workspace} storage={storage} choose={id => { setAgentsStorageView(workspace, props.owner, id); setStorage(id); }} />;
 }
 
-function AgentsStorageView({ owner, enabled, paused, unavailable, heading, storage, choose }: SectionProps & { storage: AppAiStorage; choose(id: AppAiStorage): void }) {
+function AgentsStorageView({ owner, enabled, paused, unavailable, heading, workspace, storage, choose }: SectionProps & { workspace: string | null; storage: AppAiStorage; choose(id: AppAiStorage): void }) {
   const cacheKey = `${owner}/${storage}`;
   const gap = useSyncExternalStore(watchExtensionGaps, () => extensionGap(owner));
   const [state, setState] = useState<AgentsState | null>(lastState.get(cacheKey) ?? null);
   const [relayWrite, setRelayWrite] = useState(() => relayWrites.get(owner) ?? null), [relayProblem, setRelayProblem] = useState('');
   const [problem, setProblem] = useState(''), [busy, setBusy] = useState<string | null>(null), [refreshing, setRefreshing] = useState(enabled && !relayWrite);
   const [dialog, setDialog] = useState<{ id: string; keyId?: string } | null>(null);
+  const tabsId = useId(), [tab, setTab] = useState(() => agentsTab(workspace, owner));
+  const selectTab = (id: AgentsViewTab) => { setTab(id); setAgentsTab(workspace, owner, id); };
+  const showProviders = !!state && (state.storage.selected !== 'cloudflare' || state.storage.state === 'ready');
+  const keyCount = showProviders ? state!.providers.reduce((count, provider) => count + provider.keys.length, 0) : 0;
+  const selectedTab = keyCount ? tab : 'settings';
+  useEffect(() => {
+    if (state && !keyCount && tab === 'keys') { setTab('settings'); setAgentsTab(workspace, owner, 'settings'); }
+  }, [state, keyCount, tab, workspace, owner]);
   const opened = useRef(''), alive = useRef(true), signal = useRef(new AbortController());
   const [manualRefreshing, setManualRefreshing] = useState(false);
   const [onManualRefresh] = useState(() => createRefreshFeedback(loading => { if (alive.current) setManualRefreshing(loading); }));
@@ -416,7 +430,6 @@ function AgentsStorageView({ owner, enabled, paused, unavailable, heading, stora
   if (!enabled) return <>{heading()}<p className="ds-help">Enable the AI plugin to add providers.</p></>;
   if (!state && (gap || paused)) return <>{heading()}</>;
   // Keep the last signed-in state during refresh, but never render Cloudflare's providers in a known signed-out state.
-  const showProviders = !!state && (state.storage.selected !== 'cloudflare' || state.storage.state === 'ready');
   const catalog = state?.catalog ?? [], providers = state?.providers ?? [];
   const groups = new Set(catalog.map(entry => entry.group)).size > 1 ? Object.fromEntries(catalog.map(entry => [entry.id, entry.group])) : undefined;
   const added = providers.map(provider => provider.id), dialogProvider = providers.find(provider => provider.id === dialog?.id);
@@ -424,10 +437,12 @@ function AgentsStorageView({ owner, enabled, paused, unavailable, heading, stora
   const takenNames = providers.flatMap(provider => provider.keys.map(key => key.name));
   const operation = paused || gap ? 'reconnecting' : refreshing ? 'refresh' : busy;
   return (<>
-    {heading(<IconButton icon="refresh" label="Refresh" tooltip="Refresh" loading={!unavailable && (refreshing || manualRefreshing)} disabled={!!operation} onClick={() => { if (!operation) void onManualRefresh(refresh); }} />)}
+    {heading(<IconButton icon="refresh" label="Refresh" tooltip="Refresh" loading={!unavailable && (refreshing || manualRefreshing)} disabled={!!operation} onClick={() => { if (!operation) void onManualRefresh(refresh); }} />,
+      keyCount ? <AgentsTabs count={keyCount} selected={selectedTab} select={selectTab} id={tabsId} disabled={paused || !!gap} /> : null)}
     <div className="settings-config" data-agents-section="">
+      {problem ? <p className="errors" role="alert">{problem}</p> : null}
+      <div className="settings-config" hidden={selectedTab !== 'settings'} id={`${tabsId}-settings`} role={keyCount ? 'tabpanel' : undefined} aria-labelledby={keyCount ? `${tabsId}-tab-settings` : undefined}>
       <Section title="Key storage" help="Choose where your provider keys are saved. This PC is for local testing; built apps can’t use it.">
-        {problem ? <p className="errors" role="alert">{problem}</p> : null}
         <StorageFields selected={storage} state={state} options={lastOptions.get(owner)} busy={operation} run={run} choose={choose} />
       </Section>
       {showProviders && state ? <>
@@ -437,12 +452,15 @@ function AgentsStorageView({ owner, enabled, paused, unavailable, heading, stora
             groups={groups} checked={added} disabledOptions={added} raw momentary placeholder="Add provider" defaultLabel="Add provider"
             disabled={!state || !!operation} onChange={id => { if (id && !added.includes(id)) void run('provider/add', { id }, `add:${id}`); }} buttonAttributes={{ 'aria-label': 'Add provider' }} />
         </div>
-        <SavedKeys providers={providers} storageReady={state?.storage.state === 'ready'} busy={operation} run={run} replace={(id, keyId) => setDialog({ id, keyId })} />
       </Section>
       {providers.map(provider => <ProviderSection key={provider.id} provider={provider} catalog={catalog.find(entry => entry.id === provider.id)} state={state} busy={operation}
         run={run} askKey={() => setDialog({ id: provider.id })} />)}
       </> : null}
       {storage === 'cloudflare' && state ? <RelaySection state={state} busy={operation} run={run} saving={relayWrite?.field} writeProblem={relayProblem} saveSettings={saveRelaySettings} /> : null}
+      </div>
+      {keyCount ? <div id={`${tabsId}-keys`} role="tabpanel" aria-labelledby={`${tabsId}-tab-keys`} hidden={selectedTab !== 'keys'}>
+        <SavedKeys providers={providers} storageReady={state?.storage.state === 'ready'} busy={operation} run={run} replace={(id, keyId) => setDialog({ id, keyId })} />
+      </div> : null}
       {!paused && !gap && showProviders && dialog && dialogProvider && (!dialog.keyId || replacing) ? <KeyDialog provider={dialogProvider} catalog={catalog.find(entry => entry.id === dialogProvider.id)} keyNameRule={state?.keyNameRule}
         replacing={replacing ? keyName(dialogProvider, replacing) : undefined} takenNames={takenNames}
         submit={(key, name) => saveKey(dialogProvider.id, key, name, replacing?.id)} onClose={() => setDialog(null)} /> : null}

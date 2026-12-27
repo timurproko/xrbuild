@@ -300,7 +300,8 @@ export const AUDITED_SETUP_RESOURCES = Object.freeze({
   // Loadable buttons reserve their spinner space without changing the existing setup buttons.
   // Shared small-dialog frame and wrapping actions. Existing setup retains its width, header and body layout.
   // Unavailable content dims only the card's children; no prerequisite view uses the plugin status wrapper.
-  'design-system.css': ['9b23a8370fbc084e7a4dc2723e9b7ebb6fc9d672a266621c3480a69716c36fdf', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
+  // Compact counted tabs may use a settings heading as well as a workspace sidebar; setup has no such tab strip.
+  'design-system.css': ['8284f45470df92ad2b582aa85c54f8c31b23b6c7335095d4a3d3d6e96146088c', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
   // Settings tab alignment, drag cursors and the first Application heading change only panel rules. Setup has neither card;
   // the two added markers are the existing .xrb-tab-dragging class (89 -> 91), with no visible text, imports or URLs added.
   // The App slider row uses three columns only when a unit readout follows the slider, which drops its number-width minimum.

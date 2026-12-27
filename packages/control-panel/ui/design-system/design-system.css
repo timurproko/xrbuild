@@ -314,8 +314,8 @@ body.ds-console-open .ds-status-bar::before { display: none; }
 /* Workspace sidebars are cards like the Hands panel: the heading (tabs or a title) is the card's tab row; the gap below the card equals the gap above it. */
 .ds-workspace-sidebar { background: var(--ds-surface-raised); border: 1px solid var(--ds-border-default); border-radius: var(--ds-radius-lg); padding: 0 var(--card-inline) var(--ds-space-16); }
 .ds-workspace-sidebar > .ds-workspace-sidebar-heading, .ds-workspace-sidebar > .nav-tabs, .ds-workspace-sidebar > .nav-tabs.ds-tabs-compact { box-sizing: border-box; height: 43px; margin: 0 calc(-1 * var(--card-inline)) var(--ds-sidebar-head-gap); padding: 0 var(--card-inline); align-items: center; border-bottom: 1px solid var(--ds-border-default); background: transparent; }
-.ds-workspace-sidebar > .nav-tabs.ds-tabs-compact:not(.ds-search-bar) { align-items: stretch; }
-.ds-workspace-sidebar > .nav-tabs.ds-tabs-compact .ds-tab { padding: 0 var(--ds-space-2); }
+.ds-workspace-sidebar > .nav-tabs.ds-tabs-compact:not(.ds-search-bar), .ds-card-heading > .ds-tabs.ds-tabs-compact { align-items: stretch; }
+.ds-workspace-sidebar > .nav-tabs.ds-tabs-compact .ds-tab, .ds-card-heading > .ds-tabs.ds-tabs-compact .ds-tab { padding: 0 var(--ds-space-2); }
 .ds-workspace-sidebar h2 { background: var(--ds-surface-raised); }
 /* A sidebar without a heading row (Plugins: its sections say enough) starts at the card padding. */
 .ds-workspace-sidebar:not(:has(> .nav-tabs, > .ds-workspace-sidebar-heading)) { padding-top: var(--ds-space-16); }
@@ -805,6 +805,7 @@ input.ds-color-hex { flex: 1; min-width: 0; font-family: var(--font-mono); text-
 .ds-tab, .activity-tab, .ds-console-title { padding: 0 var(--ds-tab-label-inset); font-size: var(--ds-font-size-xs); font-weight: var(--ds-font-weight-semibold); text-transform: uppercase; letter-spacing: .08em; }
 .ds-tab, .activity-tab { position: relative; border: 0; border-radius: 0; background: transparent; color: var(--ds-text-secondary); }
 .ds-tabs.ds-tabs-compact { align-items: flex-end; gap: var(--ds-space-20); flex: none; box-sizing: border-box; height: var(--ds-sidebar-head-h); margin: 0 0 var(--ds-sidebar-head-gap); padding: 0; }
+.ds-card-heading > .ds-tabs.ds-tabs-compact { height: 100%; margin: 0; }
 .ds-tabs-compact .ds-tab { display: inline-flex; align-items: center; gap: var(--ds-space-6); padding: 0 var(--ds-space-2) var(--ds-space-8); }
 .ds-tabs-compact .ds-tab.ds-drop-target { border-radius: var(--ds-radius-md) var(--ds-radius-md) 0 0; background: var(--ds-interactive-subtle); color: var(--ds-interactive); box-shadow: var(--ds-shadow-drop-bottom); }
 .ds-tabs.ds-tabs-compact.ds-search-bar { align-items: center; gap: var(--ds-space-10); color: var(--ds-text-secondary); }

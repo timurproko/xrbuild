@@ -110,7 +110,7 @@ function SelectedPlugin({ model }: { model: PluginDetailModel }) {
   const samples: Array<{ id: string; name: string; description?: string }> = plugin.samples ?? [];
   const { description, originLabels } = pluginDetailView(plugin);
   const settings: ReactNode = model.hasSettings && !plugin.problem
-    ? <PluginSettingsCard plugin={plugin} ctx={ctx} paused={paused} unavailable={show} titlesOnly={titlesOnly} onConfigSubmit={actions.submitConfig} heading={action => <OwnerHeading id={plugin.id} title="Settings" action={action} unavailable={show}>{titlesOnly ? null : <UnsavedLabel plugin={plugin} />}</OwnerHeading>} /> : null;
+    ? <PluginSettingsCard plugin={plugin} ctx={ctx} paused={paused} unavailable={show} titlesOnly={titlesOnly} onConfigSubmit={actions.submitConfig} heading={(action, tabs) => <OwnerHeading id={plugin.id} title="Settings" action={action} tabs={tabs} unavailable={show}>{titlesOnly ? null : <UnsavedLabel plugin={plugin} />}</OwnerHeading>} /> : null;
   return <>
     <Hero plugin={plugin} actions={actions} availability={availability} />
     {plugin.availableOrigins?.length > 1 || plugin.selected === false ? <PluginContent paused={paused} unavailable={show}>

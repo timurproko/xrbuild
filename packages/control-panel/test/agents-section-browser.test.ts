@@ -31,6 +31,7 @@ const options = { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_
 const pluginStorage = '[aria-label="Key storage"]';
 async function chooseStore(evaluate: (js: string) => Promise<any>, id: 'this-pc' | 'cloudflare', waitForAnswer = true) {
   const wait = async (js: string) => { for (let i = 0; i < 150; i++) { if (await evaluate(js)) return; await sleep(20); } assert.fail(js); };
+  await evaluate(`document.querySelector('.settings-owner-heading [data-tab=settings][aria-selected=false]')?.click()`);
   await wait(`!!document.querySelector('${pluginStorage}:not(:disabled)')`);
   await evaluate(`document.querySelector('${pluginStorage}').click()`);
   await evaluate(`[...document.querySelectorAll('[role=option]')].find(o => o.textContent.trim().startsWith(${JSON.stringify(id === 'this-pc' ? 'This PC' : 'Cloudflare')})).click()`);
@@ -87,6 +88,7 @@ test('Settings > Agents adds a provider and saves a key only once the provider a
     assert.equal(await evaluate(`document.documentElement.outerHTML.includes('sk-good-1234') || JSON.stringify(localStorage).includes('sk-good') || [...document.querySelectorAll('input')].some(i => i.value.includes('sk-good'))`), false, 'the typed key is not left in the page or storage');
     assert.deepEqual(await evaluate(`[...document.querySelectorAll('table[aria-label="Saved keys"] thead th')].map(th => th.textContent.trim())`), ['Name', 'Provider', 'Date', 'Tokens', 'Status', 'Use', 'Actions']);
     assert.match(await evaluate(`document.querySelector('table[aria-label="Saved keys"] tbody').textContent`), /SHOWROOM_AI.*Last tested/);
+    await evaluate(`document.querySelector('.settings-owner-heading [data-tab=keys]').click()`);
     const useKey = `document.querySelector('[aria-label="Use SHOWROOM_AI"]')`;
     assert.deepEqual(await evaluate(`[${useKey}.checked, ${useKey}.closest('td').nextElementSibling.querySelector('button').getAttribute('aria-label')]`), [true, 'Actions for SHOWROOM_AI']);
     await evaluate(`${useKey}.click()`);
@@ -117,6 +119,7 @@ test('Settings > Agents adds a provider and saves a key only once the provider a
     const calls = await evaluate(`window.__calls.filter(c => c.action === 'key/save')`);
     assert.equal(calls.length, 2);
     assert.ok(calls.every((call: { url: string }) => !call.url.includes('sk-')), 'a key travels in a body, never a URL');
+    await evaluate(`document.querySelector('.settings-owner-heading [data-tab=keys]').click()`);
     await action('Delete');
     await evaluate(`document.querySelector('dialog[open] .danger-solid').click()`);
     await wait(`!document.querySelector('table[aria-label="Saved keys"]') && !!document.querySelector('[data-agents-provider="example-ai"]')`);
@@ -171,7 +174,7 @@ test('Settings > Agents keeps several named keys for one provider, refuses a rep
     assert.equal(await evaluate(`document.querySelector('[data-agents-add-key="example-ai"]').dataset.keyCount`), '2');
     assert.equal(await evaluate(`!!document.querySelector('[data-agents-add-key="example-ai"] button:not(:disabled)')`), true, 'Add key stays with two keys saved');
 
-    await evaluate(`document.querySelector('[aria-label="Actions for SHOWROOM_AI"]').click()`);
+    await evaluate(`document.querySelector('.settings-owner-heading [data-tab=keys]').click(); document.querySelector('[aria-label="Actions for SHOWROOM_AI"]').click()`);
     await evaluate(`[...document.querySelectorAll('[role="menuitem"]')].find(item => item.textContent.trim() === 'Delete').click()`);
     await wait(`!!document.querySelector('dialog[open] .danger-solid')`);
     assert.match(await evaluate(`document.querySelector('dialog[open]').textContent`), /apps on Provider default move to “LOBBY_AI”/);
@@ -205,6 +208,7 @@ test('A saved key\'s three-dot menu stays open on the click that opens it, and i
       await send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...point, button: 'left', clickCount: 1 });
     };
     const menu = `document.querySelector('[aria-label="Actions for Example AI key"]').parentElement.querySelector('[role=menu]')`;
+    await evaluate(`document.querySelector('.settings-owner-heading [data-tab=keys]').click()`);
     await press(`document.querySelector('[aria-label="Actions for Example AI key"]')`);
     await sleep(200);
     assert.equal(await evaluate(`${menu}.hidden`), false, 'the menu is still open after the click that opened it');
@@ -302,7 +306,7 @@ test('Add and Replace keep the Save label and button positions while disabled wi
     const submit = `${dialog}.querySelector('[type=submit]')`;
     await navigate(`${server.url}settings/?module=bundled%3Aagents`, `!!document.querySelector('[data-agents-add-key] button')`);
     if (replace) {
-      await evaluate(`document.querySelector('[aria-label="Actions for Example AI key"]').click()`);
+      await evaluate(`document.querySelector('.settings-owner-heading [data-tab=keys]').click(); document.querySelector('[aria-label="Actions for Example AI key"]').click()`);
       await wait(`[...document.querySelectorAll('[role=menuitem]')].some(item=>item.textContent==='Replace')`);
       await evaluate(`[...document.querySelectorAll('[role=menuitem]')].find(item=>item.textContent==='Replace').click()`);
     } else await evaluate(`document.querySelector('[data-agents-add-key] button').click()`);
@@ -392,6 +396,48 @@ test('AI remembers only the storage view by workspace without a default flash or
     await chooseStore(evaluate, 'cloudflare');
     assert.ok(await evaluate(signedOut));
     assert.deepEqual(await evaluate(`window.__calls.filter(call => call.action === 'ai/put' || call.action === 'storage/select')`), []);
+  });
+});
+
+test('AI tabs share the compact counted strip and remember Keys without jumping to an empty table', options, async t => {
+  const server = await fixture(t);
+  await withBrowser(async ({ navigate, evaluate, send }) => {
+    const wait = async (js: string) => { for (let i=0;i<180;i++) { if (await evaluate(js)) return; await sleep(20); } assert.fail(js); };
+    await send('Page.addScriptToEvaluateOnNewDocument', { source: `window.__storageState={selected:'this-pc',state:'ready'}; window.__seedSavedKey=!sessionStorage.getItem('no-keys'); window.__seedKeyProblem='Fixture refusal';` + STUB });
+    const url = `${server.url}plugins/?plugin=bundled%3Aagents`, heading = `document.querySelector('.settings-plugin-card .ds-card-heading')`;
+    const tabs = `${heading}.querySelector('[role=tablist].ds-tabs-compact')`, tab = (name: string) => `${tabs}.querySelector('[data-tab=${name}]')`;
+    const panel = (name: string) => `document.getElementById(${tab(name)}.getAttribute('aria-controls'))`;
+    const height = () => evaluate(`${heading}.getBoundingClientRect().height`);
+    await navigate(url, `!!${heading} && !!${tabs}`);
+    const originalHeight = await height();
+    assert.deepEqual(await evaluate(`[${tab('keys')}.querySelector('.ds-tab-count').textContent, ${panel('keys')}.hidden, ${panel('settings')}.hidden]`), ['1',true,false]);
+    assert.match(await evaluate(`${panel('settings')}.textContent`), /refused the saved keys/);
+    await evaluate(`${tab('settings')}.focus()`);
+    await send('Input.dispatchKeyEvent', { type:'rawKeyDown', key:'ArrowRight', code:'ArrowRight', windowsVirtualKeyCode:39 });
+    await send('Input.dispatchKeyEvent', { type:'keyUp', key:'ArrowRight', code:'ArrowRight', windowsVirtualKeyCode:39 });
+    assert.deepEqual(await evaluate(`[${panel('keys')}.hidden, ${panel('settings')}.hidden, document.activeElement===${tab('keys')}, ${panel('keys')}.querySelector('h3')?.textContent ?? null]`), [false,true,true,null]);
+    await evaluate(`${panel('keys')}.querySelector('[role=switch]').click()`);
+    await wait(`${panel('keys')}.querySelector('[data-key-state]').dataset.keyState === 'off'`);
+    assert.equal(await evaluate(`${tab('keys')}.querySelector('.ds-tab-count').textContent`), '1', 'off keys still count');
+    await navigate(url, `!!${heading} && !!${tabs} && !${panel('keys')}.hidden`);
+    await evaluate(`${panel('keys')}.querySelector('button').click()`);
+    await wait(`[...document.querySelectorAll('[role=menuitem]')].some(item=>item.textContent==='Delete')`);
+    await evaluate(`[...document.querySelectorAll('[role=menuitem]')].find(item=>item.textContent==='Delete').click()`);
+    await evaluate(`document.querySelector('dialog[open] [data-confirm-ok]').click()`);
+    await wait(`!${tabs} && !!document.querySelector('[data-agents-add-key] button')`);
+    assert.equal(await height(), originalHeight, 'losing the final key does not change the header height');
+    assert.equal(await evaluate(`${heading}.querySelector('h2').textContent`), 'Settings');
+    await evaluate(`document.querySelector('[data-agents-add-key] button').click()`);
+    await send('Input.insertText', {text:'NEW_KEY'});
+    await evaluate(`document.querySelector('[name=agents-key]').focus()`);
+    await send('Input.insertText', {text:'sk-good-fixture'});
+    await evaluate(`document.querySelector('[data-agents-key-dialog] [type=submit]').click()`);
+    await wait(`!!${tabs} && ${panel('keys')}.hidden`);
+    assert.equal(await evaluate(`${tab('keys')}.querySelector('.ds-tab-count').textContent`), '1');
+    await evaluate(`${tab('keys')}.click(); sessionStorage.setItem('no-keys','1');`);
+    await navigate(url, `!!${heading} && !!document.querySelector('[data-agents-storage][data-storage-state]')`);
+    assert.deepEqual(await evaluate(`[!!${tabs}, ${heading}.querySelector('h2').textContent]`), [false,'Settings']);
+    assert.equal(await height(), originalHeight);
   });
 });
 
