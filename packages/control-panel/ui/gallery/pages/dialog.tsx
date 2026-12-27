@@ -39,6 +39,7 @@ export default definePage({
     { label: 'Form', plain: true, node: <Sample mode="form" /> },
     { label: 'Confirm', plain: true, node: <Sample mode="confirm" /> },
     { label: 'Wrapping title', plain: true, node: <Sample mode="long-title" /> },
+    { label: 'Cloudflare relay permissions', wide: true, frame: { src:'/gallery/fixtures/dialogs.html?state=relay-permissions', height:340 } },
     { label: 'Danger', plain: true, node: <Sample mode="danger" /> },
     { label: 'Error content', plain: true, node: <ErrorExample /> },
     { label: 'Busy (disabled, same label and size)', plain: true, node: <Sample mode="busy" /> },

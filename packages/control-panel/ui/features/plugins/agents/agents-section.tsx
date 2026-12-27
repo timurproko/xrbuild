@@ -6,6 +6,7 @@ import type { AgentsAnswer, AgentsFieldDecl, AgentsState, AppAiStorage, KeyResul
 import { rememberAgentsSettings, savedAgentsSettings } from '../settings-snapshot.ts';
 import { agentsRequest } from './agents-api.ts';
 import { KeyDialog } from './key-dialog.tsx';
+import { RelayPermissionPicture } from './relay-permission-picture.tsx';
 import { closeSignInTab, prepareSignInTab, sendSignInTab, signInAddress } from './sign-in-tab.ts';
 import { MODEL_SEARCH } from '../../../shared/model-search.ts';
 import { ExtensionGap, extensionGap, watchExtensionGaps } from '../../../shared/extension-availability.js';
@@ -249,7 +250,8 @@ function RelaySection({ state, busy, run, saving, writeProblem, saveSettings, re
   async function setUp() {
     if (permissions) return confirmRelaySetup(price, run);
     const allowed = await confirmPanelAction(document, { title: 'Allow relay permissions?',
-      message: 'On the Cloudflare page, turn on Account API Tokens Write, then click Authorize. The relay needs it to create its own access token.', ok: 'Allow', cancel: 'Cancel', onConfirm: reserveAuthorization });
+      message: 'On the Cloudflare page, turn on this permission, then click Authorize. The relay needs it to create its own access token.',
+      extraContent: <RelayPermissionPicture />, ok: 'Allow', cancel: 'Cancel', onConfirm: reserveAuthorization });
     if (allowed) authorize();
   }
   async function remove() {

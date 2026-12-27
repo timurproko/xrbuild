@@ -3,14 +3,14 @@
 const { mountConfirmation } = typeof document === 'undefined' ? {} : await import('./panel-extension-confirm-view.tsx');
 
 let nextConfirmation = 0;
-export function confirmPanelAction(doc, { title, message = '', ok = 'OK', cancel = 'Cancel', danger = false, onConfirm }, signal) {
+export function confirmPanelAction(doc, { title, message = '', extraContent, ok = 'OK', cancel = 'Cancel', danger = false, onConfirm }, signal) {
   if (signal?.aborted) return Promise.resolve(false);
   return new Promise(resolve => {
     const id = `extension-confirm-${++nextConfirmation}`, previous = doc.activeElement;
     const dialog = doc.createElement('dialog'); dialog.className = 'ds-dialog ds-dialog-small ask';
     dialog.setAttribute('aria-labelledby', `${id}-title`);
     if (message) dialog.setAttribute('aria-describedby', `${id}-message`);
-    const dispose = mountConfirmation(dialog, { id, title, message, ok, cancel, danger });
+    const dispose = mountConfirmation(dialog, { id, title, message, extraContent, ok, cancel, danger });
     const no = dialog.querySelector('[data-confirm-cancel]'), yes = dialog.querySelector('[data-confirm-ok]');
     doc.body.append(dialog);
     let done = false;

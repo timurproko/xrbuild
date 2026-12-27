@@ -863,6 +863,33 @@ test('Dialog corner actions stay aligned with the first title line at 100% and 1
   });
 });
 
+test('Cloudflare permission illustration stays white, static and full-width', {skip:!process.env.XRB_TEST_BROWSER,timeout:BROWSER_STARTUP_MS + 60000}, async t => {
+  const f = await fixture(t,true);
+  await withBrowser(async ({navigate,evaluate,send})=>{
+    await openFixture('dialogs','state=relay-permissions',navigate,f.url);
+    await until(evaluate,`!!document.querySelector('.agents-permission-picture')`);
+    for (const [width,zoom,theme] of [[660,1,'dark'],[660,1,'light'],[300,1.5,'dark']] as const) {
+      await send('Emulation.setDeviceMetricsOverride',{width,height:750,deviceScaleFactor:1,mobile:false});
+      const sample = await evaluate(`(async () => {
+        await document.fonts.ready;
+        document.documentElement.dataset.theme='${theme}';document.documentElement.style.zoom=${zoom};
+        const box=e=>e.getBoundingClientRect(), dialog=document.querySelector('dialog[open]'), desc=dialog.querySelector('.ds-dialog-description'), picture=desc.nextElementSibling,
+          toggle=picture.querySelector('.agents-permission-switch'), copy=picture.querySelector('.agents-permission-copy'), r=box(dialog);
+        return {white:getComputedStyle(picture).backgroundColor, inert:getComputedStyle(picture).pointerEvents==='none' && picture.tabIndex===-1 && !picture.querySelector('input,button,[tabindex]'),
+          label:picture.getAttribute('aria-label'), full:box(picture).width===box(desc).width, right:box(toggle).left>=box(copy).right,
+          centered:Math.abs(box(copy).top+box(copy).height/2-box(toggle).top-box(toggle).height/2)<.1,
+          fits:dialog.scrollWidth<=dialog.clientWidth, clip:{x:r.x,y:r.y,width:r.width,height:r.height,scale:1}};
+      })()`);
+      assert.deepEqual([sample.white,sample.inert,sample.label,sample.full,sample.right,sample.centered,sample.fits],
+        ['rgb(255, 255, 255)',true,'On the Cloudflare page the switch Account API Tokens Write is on',true,true,true,true]);
+      if (process.env.XRB_PERMISSION_PROOF && process.env.XRB_TEST_ROOT) {
+        const image=await send('Page.captureScreenshot',{format:'png',captureBeyondViewport:true,clip:sample.clip});
+        await fs.writeFile(path.join(process.env.XRB_TEST_ROOT,`102-permission-${theme}-${zoom*100}.png`),Buffer.from(image.data,'base64'));
+      }
+    }
+  });
+});
+
 test('Small dialogs share their frame, text wraps, and narrow actions wrap to the right', {skip:!process.env.XRB_TEST_BROWSER,timeout:BROWSER_STARTUP_MS + 60000}, async t => {
   const f = await fixture(t, true);
   await withBrowser(async ({ navigate, evaluate, send }) => {
