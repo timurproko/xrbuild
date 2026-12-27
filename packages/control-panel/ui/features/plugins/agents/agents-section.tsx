@@ -181,10 +181,10 @@ function SavedKeys({ providers, storageReady, busy, run, replace }: {
   return <DataTable label="Saved keys" columns={keyColumns} count={rows.length} showHeading={false} actions>{rows.map(({ provider, key, defaultKey }) => {
     const { id } = provider, tested = testedAt(key.testedAt), name = keyName(provider, key), enabled = key.enabled !== false;
     const created = key.createdAt && new Date(key.createdAt);
-    const notes = [defaultKey && provider.keys.length > 1 ? 'Provider default' : '', tested ? `Last tested ${tested}` : ''].filter(Boolean).join(' · ');
+    const isDefault = defaultKey && provider.keys.length > 1;
     return <tr key={`${id}:${key.id}`} data-agents-key={id} data-agents-key-id={key.id} data-key-state={enabled ? 'saved' : 'off'}>
-      <th scope="row">{name}{notes ? <Help>{notes}</Help> : null}</th>
-      <td>{provider.label}</td><td>{created && Number.isFinite(+created) ? created.toLocaleDateString([], { dateStyle: 'medium' }) : '—'}</td>
+      <th scope="row">{name}{isDefault ? <Help>Provider default</Help> : null}{tested ? <Help data-one-line="">Last tested {tested}</Help> : null}</th>
+      <td>{provider.label}</td><td data-one-line="">{created && Number.isFinite(+created) ? created.toLocaleDateString([], { dateStyle: 'medium' }) : '—'}</td>
       <td data-numeric="">{key.tokensMonth.toLocaleString()}</td><td>{!enabled ? 'Off' : busy === `test:${id}:${key.id}` ? 'Testing…' : key.problem ? <span title={key.problem}>Test failed</span> : 'Saved'}</td>
       <td><Switch bare aria-label={`Use ${name}`} checked={enabled} disabled={!!busy}
         onChange={event => { void run('key/update', { id, keyId: key.id, enabled: event.currentTarget.checked }, `use:${id}:${key.id}`); }} /></td>

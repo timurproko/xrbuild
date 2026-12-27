@@ -710,6 +710,36 @@ test('Modals pages open each of the panel\'s dialogs with the code the app runs,
   assert.deepEqual(f.apiRequests.filter(request=>!SHELL_READS.includes(request)),[],'the fixture sends nothing');
 });
 
+test('Data tables use smaller body text while dates and row actions fit', {skip:!process.env.XRB_TEST_BROWSER,timeout:BROWSER_STARTUP_MS + 60000}, async t => {
+  const f = await fixture(t, true);
+  await withBrowser(async ({ navigate, evaluate, send }) => {
+    const query = 'table[aria-label="Saved keys"]';
+    await openFixture('plugin-card','state=ai-keys',navigate,f.url);
+    await until(evaluate, `!!document.querySelector('${query} .ds-help')`);
+    for (const width of [700,325]) {
+      await send('Emulation.setDeviceMetricsOverride', { width, height: 800, deviceScaleFactor: 1, mobile: false });
+      const sample = await evaluate(`(async () => {
+        await document.fonts.ready;
+        const table=document.querySelector('${query}'), row=table.tBodies[0].rows[0];
+        const cells=[...row.cells], h=[...row.querySelectorAll('.ds-help')].find(e=>e.textContent.startsWith('Last tested'));
+        const lines=element=>{const r=document.createRange();r.selectNodeContents(element);return r.getClientRects().length;};
+        const center=e=>{const r=e.getBoundingClientRect();return r.top+r.height/2;};
+        const lineDepth=element=>Math.round(element.getBoundingClientRect().height/parseFloat(getComputedStyle(element).lineHeight));
+        return { body:cells.map(e=>getComputedStyle(e).fontSize), head:getComputedStyle(table.querySelector('thead th')).fontSize,
+          help:getComputedStyle(h).fontSize, fits:cells.every(e=>e.scrollWidth<=e.clientWidth), date:lines(cells[2]), notes:lineDepth(h),
+          centers:[...row.querySelectorAll('input[role=switch],button[aria-label^=Actions]')].map(e=>Math.abs(center(e)-center(e.closest('td')))) };
+      })()`);
+      assert.deepEqual(sample.body, Array(7).fill('13.6px'));
+      assert.equal(sample.head, '12.48px');
+      assert.equal(sample.help, '11.52px');
+      assert.ok(sample.fits);
+      assert.ok(sample.centers.length === 2 && sample.centers.every((value: number)=>value <= 1), JSON.stringify(sample));
+      if (width === 700) assert.deepEqual([sample.date, sample.notes], [1, 1]);
+      t.diagnostic(`${width}px: date ${sample.date} line(s), last tested ${sample.notes} line(s)`);
+    }
+  });
+});
+
 test('Small dialogs share their frame, text wraps, and narrow actions wrap to the right', {skip:!process.env.XRB_TEST_BROWSER,timeout:BROWSER_STARTUP_MS + 60000}, async t => {
   const f = await fixture(t, true);
   await withBrowser(async ({ navigate, evaluate, send }) => {
