@@ -920,6 +920,43 @@ test('the focused dropdown search uses the same hairline as sidebar search', {sk
   });
 });
 
+test('floating dropdown thumbs reach both ends even over panel chrome', {skip:!process.env.XRB_TEST_BROWSER,timeout:BROWSER_STARTUP_MS + 45000}, async t => {
+  const f = await fixture(t,true);
+  await withBrowser(async ({ navigate,evaluate,send }) => {
+    await send('Emulation.setDeviceMetricsOverride',{width:1000,height:650,deviceScaleFactor:1,mobile:false});
+    const proof: Array<{chrome:string;kind:string;start:number;end:number;cap:boolean}> = [];
+    for (const chrome of ['status','console','clear']) for (const kind of ['plain','search']) {
+      await navigate(`${f.url}design?page=select`,frameReady);
+      await evaluate(`(()=>{
+        document.body.style.minHeight='200vh';
+        const owner=document.querySelector('[name=${kind==='plain'?'sample-scroll-plain':'sample-search-model'}]').closest('.dropdown');
+        owner.style.cssText='position:fixed;left:380px;width:300px;top:80px;z-index:10';
+        if('${chrome}'==='console') {const console=document.createElement('div');console.className='ds-console';console.style.cssText='display:block;position:fixed;bottom:30px;left:0;right:0;height:120px';document.body.append(console);}
+        if('${chrome}'!=='clear') owner.style.top=innerHeight-266-owner.offsetHeight+'px';
+        owner.querySelector('.dropdown-btn').click();
+      })()`);
+      const area = `(document.querySelector('.ds-dropdown-results')??document.querySelector('.dropdown-list'))`;
+      const thumb = `document.querySelector('.ds-scrollbar-y[aria-controls="'+${area}.id+'"] .ds-scrollbar-thumb')`;
+      await until(evaluate,`!!${thumb}`);
+      const snap = async (side:string) => {
+        const gap = await evaluate(`(async()=>{const r=${area}; r.scrollTop=${side==='start'?0:`r.scrollHeight`};
+          await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));const box=r.getBoundingClientRect(),th=${thumb}.getBoundingClientRect();return ${side==='start'?'th.top-box.top-r.clientTop':'box.top+r.clientTop+r.clientHeight-th.bottom'};})()`);
+        if (process.env.XRB_SCROLL_CAP_PROOF && process.env.XRB_TEST_ROOT) {
+          const png=await send('Page.captureScreenshot',{format:'png'});
+          await fs.writeFile(path.join(process.env.XRB_TEST_ROOT,`${process.env.XRB_SCROLL_CAP_PROOF}-${chrome}-${kind}-${side}.png`),Buffer.from(png.data,'base64'));
+        }
+        return gap;
+      };
+      proof.push({chrome,kind,start:await snap('start'),end:await snap('end'),cap:await evaluate(`(()=>{const main=document.scrollingElement,bar=document.querySelector('.ds-scrollbar-y[aria-controls="'+main.id+'"]');const chrome=document.querySelector('${chrome==='console'?'.ds-console:not([hidden])':'.ds-status-bar'}');return !!bar && !!chrome && bar.getBoundingClientRect().bottom<=chrome.getBoundingClientRect().top;})()`)});
+    }
+    for (const sample of proof) {
+      t.diagnostic(JSON.stringify(sample));
+      assert.ok(Math.abs(sample.start - sample.end) < .1, JSON.stringify(sample));
+      assert.equal(sample.cap,true,'document scrollbars still stay above chrome');
+    }
+  });
+});
+
 test('the previous Build lock and App AI off use identical EmptyState paint', {skip:!process.env.XRB_TEST_BROWSER,timeout:BROWSER_STARTUP_MS + 30000}, async t => {
   const f = await fixture(t,true);
   await withBrowser(async ({ navigate,evaluate,send }) => {

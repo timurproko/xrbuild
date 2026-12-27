@@ -122,9 +122,9 @@ export function installOverlayScrollbars(doc = document) {
   }
   const SIDE_PANELS = '.ds-workspace-sidebar, .debug-panel, .hands-panel';
   function viewport(element, isPage, inset) {
-    // Bars of the page and of anything on it end above the bottom chrome (the status bar and an open console), which
-    // float over the page; only the chrome's own scrollers draw inside it.
-    const onPage = isPage || !element.closest('.ds-status-bar, .ds-console');
+    const popup = isPage ? null : element.closest(':popover-open, dialog:modal, .dropdown-list');
+    // Top-layer content and portaled dropdowns are above page chrome; ordinary scrollers still stop at it.
+    const onPage = isPage || (!popup && !element.closest('.ds-status-bar, .ds-console'));
     const chrome = onPage ? [...doc.querySelectorAll('.ds-status-bar, .ds-console:not([hidden])')].map(e=>e.getBoundingClientRect().top).filter(top=>top>0) : [];
     const box = isPage ? {left:0,top:0,right:win.innerWidth,bottom:win.innerHeight} : element.getBoundingClientRect();
     const result = {left:box.left,top:box.top,right:box.right,bottom:box.bottom};
@@ -149,10 +149,9 @@ export function installOverlayScrollbars(doc = document) {
       }
       // Anything scrolled under the sticky header draws its bar behind the header, not over it.
       const header = doc.querySelector('.ds-app-bar, .top');
-      if (header && !header.contains(element) && win.getComputedStyle(header).position !== 'static') chrome.push(-header.getBoundingClientRect().bottom);
+      if (!popup && header && !header.contains(element) && win.getComputedStyle(header).position !== 'static') chrome.push(-header.getBoundingClientRect().bottom);
       // A sidebar or side panel's scroller keeps its bar inside its content area; it never runs beside the panel's
       // tab header.
-      const popup = element.closest(':popover-open');
       const panel = !popup && element.closest(SIDE_PANELS);
       // Its content area runs from the panel's tab header (or the card's top edge when it has none) to the card's
       // bottom edge; the bar keeps 16px from that area's top and bottom, as the console's does below its tab line.
@@ -170,7 +169,7 @@ export function installOverlayScrollbars(doc = document) {
         area = {top,
           bottom: element.nextElementSibling?.matches('.ds-sidebar-list-footer') ? Math.min(bottom, own.bottom) : bottom};
       }
-      // A top-layer popup is not clipped by its ordinary DOM ancestors.
+      // Floating content is not clipped by ancestors outside its popup.
       for (let parent = element === popup ? null : element.parentElement; parent && parent !== doc.body; parent = parent.parentElement) {
         const style = win.getComputedStyle(parent),clip = parent.getBoundingClientRect();
         if (style.overflowX !== 'visible') {result.left = Math.max(result.left,clip.left);result.right = Math.min(result.right,clip.right);}

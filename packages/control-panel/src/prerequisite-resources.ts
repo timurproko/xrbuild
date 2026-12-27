@@ -238,7 +238,8 @@ export const AUDITED_SETUP_RESOURCES = Object.freeze({
   // Searchable dropdowns change only the minifier's local q/N names in the setup bundle; same bytes in length, no markers.
   // Shared popup scrollports toggle a gutter; top-layer popups ignore clipping by ordinary ancestors. No branded markers added.
   // Action menu positioning changes minified locals only in setup; unminified executable bytes are unchanged.
-  'setup.mjs': ['e3a7d0f2a62acaa1db7fce3ab3e75467c1315a76466206ac8fe464bc68562c9c', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
+  // Floating scrollports ignore page chrome without changing window clipping; no new branded markers.
+  'setup.mjs': ['33cb77f7aaf4f9694aac8e88ba987631c207a249aed25120990214f2260d0b7a', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
   // Prerequisite buttons already use explicit action or icon sizing; its footer is not a shared dialog action row.
   // The selected-tab indicator rule paints a whole-device-pixel bottom border instead of a 1px fill. Only that rule's
   // declarations changed: the same 1145 marker identities in the same order, no visible text, imports or URLs. Setup draws no tabs.
