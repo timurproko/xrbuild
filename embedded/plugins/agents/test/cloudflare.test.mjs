@@ -12,6 +12,7 @@ import { anthropicServer, fakeCredentials, GOOD_KEY, json, openAiServer, OTHER_K
 
 const BAD_KEY = 'sk-test-WRONG-0123456789abcdef';
 const REFRESH = 'refresh-token-DISTINCT-9d41';
+const secretsPath = '/accounts/acc1/secrets_store/stores/store1/secrets';
 /** The keys Credential Manager holds for a provider, whatever each key's credential name. */
 const onThisPc = (context, provider = 'openai') => [...context.credentials.map].filter(([target]) => target.startsWith(`xr-build/agents/key/${provider}`)).map(([, key]) => key);
 const gatewayIdOf = async context => JSON.parse(await fs.readFile(path.join(context.workspace, 'config', 'plugins', 'agents', 'state.json'), 'utf8')).storage.cloudflare.gatewayId;
@@ -20,7 +21,6 @@ const gatewayIdOf = async context => JSON.parse(await fs.readFile(path.join(cont
 async function cloudflareServer(gatewayHits) {
   const seen = { challenge: null, scope: '', grants: [], order: [], failConfig: false, failName: false, failDelete: false, failLookup: false, secrets: new Map(), configs: new Map() };
   let nextSecret = 0, nextConfig = 0;
-  const secretsPath = '/accounts/acc1/secrets_store/stores/store1/secrets';
   const found = (res, result) => json(res, 200, { success: true, result });
   const missing = (res, message) => json(res, 404, { success: false, errors: [{ message }] });
   const unavailable = (res, message) => json(res, 503, { success: false, errors: [{ message }] });
@@ -51,8 +51,21 @@ async function cloudflareServer(gatewayHits) {
         ? unavailable(res, 'Cannot read the account') : json(res, 200, { success: true, result: [{ id: 'acc1', name: 'Studio account' }] });
       if (api === '/accounts/acc1/secrets_store/stores' && request.method === 'GET') return json(res, 200, { success: true, result: [] });
       if (api === '/accounts/acc1/secrets_store/stores') return json(res, 200, { success: true, result: { id: 'store1', name: 'default_secrets_store' } });
+      if (api === '/accounts/acc1/secrets_store/stores/store1' && request.method === 'GET') return seen.missingStore
+        ? json(res, 404, { success: false, errors: [{ code: 7003, message: 'Fixture store missing' }] })
+        : found(res, { id: 'store1' });
+      if (request.method === 'GET' && /^\/accounts\/acc1\/ai-gateway\/gateways\/[^/]+$/.test(api)) return found(res, { id: api.split('/').at(-1) });
       if (api === '/accounts/acc1/ai-gateway/gateways') { seen.gatewayStore = request.body.store_id; return json(res, 200, { success: true, result: { id: request.body.id } }); }
       if (request.method === 'DELETE' && (seen.failDelete === true || seen.failDelete === api.split('/').at(-1))) return json(res, 500, { success: false, errors: [{ message: 'delete unavailable' }] });
+      if (request.method === 'GET' && (api === secretsPath || api.endsWith('/provider_configs'))) {
+        const page = Number(url.searchParams.get('page') ?? 1), isSecrets = api === secretsPath;
+        const fail = isSecrets ? seen.secretListFailure : seen.configListFailure;
+        if (fail && page === (fail.page ?? 1)) return json(res, fail.status, { success: false, errors: [{ code: fail.code, message: fail.message }] });
+        if (seen.failLookup) return unavailable(res, 'metadata unavailable');
+        const listed = [...(isSecrets ? seen.secrets : seen.configs).values()], perPage = seen.pageSize ?? 100;
+        const result = listed.slice((page - 1) * perPage, page * perPage);
+        return json(res, 200, { success: true, errors: [], result, ...(isSecrets ? { result_info: { page, count: result.length, per_page: perPage, total_count: listed.length, total_pages: Math.ceil(listed.length / perPage) } } : {}) });
+      }
       if (api === secretsPath && request.method === 'POST') {
         const [{ name, comment, scopes, value }] = request.body;
         // Wrangler lists letters, digits, underscores and dashes. A deliberate bad response can echo a value.
@@ -63,11 +76,10 @@ async function cloudflareServer(gatewayHits) {
         return found(res, [secret]);
       }
       if (api.startsWith(`${secretsPath}/`)) {
-        if (request.method === 'GET' && seen.lookupReply) return json(res, seen.lookupReply.status, { success: false, errors: [{ message: seen.lookupReply.message }] });
         if (seen.failLookup && request.method === 'GET') return unavailable(res, 'secrets store unavailable');
         if (request.method === 'PATCH' && seen.goneOnPatch) seen.secrets.delete(api.slice(secretsPath.length + 1));
         const secret = seen.secrets.get(api.slice(secretsPath.length + 1));
-        if (!secret) return missing(res, 'Secret not found');
+        if (!secret) return json(res, 404, { success: false, errors: [{ code: 10009, message: 'Object unavailable in this container.' }] });
         if (request.method === 'DELETE') seen.secrets.delete(secret.id);
         return found(res, secret);
       }
@@ -116,7 +128,7 @@ async function setup(t, endpointOverrides = {}, timeoutMs = 5000, now = Date.now
   });
   // The typed key is tested against the provider directly, so the provider's real address is steered to its stand-in.
   const fetchImpl = async (url, init) => {
-    if (cloudflare.seen.lookupNetwork && init?.method === 'GET' && /\/secrets\/secret1$/.test(String(url))) throw cloudflare.seen.lookupNetwork;
+    if (cloudflare.seen.lookupNetwork && init?.method === 'GET' && new URL(url).pathname === `/client/v4${secretsPath}`) throw cloudflare.seen.lookupNetwork;
     return String(url).startsWith('https://api.openai.com') ? fetch(`${provider.origin}${new URL(url).pathname}`, init)
       : String(url).startsWith('https://api.anthropic.com') ? fetch(`${anthropic.origin}${new URL(url).pathname}`, init) : fetch(url, init);
   };
@@ -269,23 +281,26 @@ const signedInContext = async (t, timeoutMs, now) => {
 // Intent: deleting a Cloudflare secret removes Saved and Ready on refresh, but keeps the provider and lets Add key work.
 test('a secret deleted in Cloudflare disappears on refresh and saving again creates a fresh secret', async t => {
   const context = await signedInContext(t);
-  await context.call('key/save', { id: 'openai', key: GOOD_KEY });
-  await context.call('provider/update', { id: 'openai', defaultModel: 'gpt-4o-mini' });
-  const { secrets, configs, grants } = context.cloudflare.seen;
+  await context.call('provider/add', { id: 'anthropic' });
+  const original = await context.call('key/save', { id: 'anthropic', key: GOOD_KEY, name: 'FIXTURE_ANTHROPIC' });
+  assert.equal(original.providers.find(provider => provider.id === 'anthropic').keys.length, 1, 'this is a saved v2 key before the deletion');
+  const { secrets, configs, grants, order } = context.cloudflare.seen;
   secrets.delete('secret1');
   await context.service.close();
   const reopened = await createAgents({ workspace: context.workspace, credentials: context.credentials, fetch: context.fetchImpl, endpoints: context.endpoints });
   t.after(() => reopened.close());
 
   const refreshed = await reopened.request('state/cloudflare', 'GET');
-  assert.deepEqual(refreshed.providers.map(({ id, keys, ready, defaultModel }) => ({ id, keys, ready, defaultModel })), [
-    { id: 'openai', keys: [], ready: false, defaultModel: '' },
-  ]);
+  const anthropic = refreshed.providers.find(provider => provider.id === 'anthropic');
+  assert.deepEqual([anthropic.keys, anthropic.ready, anthropic.defaultModel], [[], false, '']);
+  assert.deepEqual((await reopened.agents.availability('cloudflare')).providers, []);
+  assert.ok(order.includes(`GET ${secretsPath}`), 'first load proves absence from the complete empty store');
+  assert.equal(order.some(item => /^GET .*\/secrets\/secret1$/.test(item)), false, 'a one-off item response is not the source of truth');
   assert.equal(configs.size, 0, 'only the dangling provider config owned by the missing secret is cleaned');
   assert.equal(grants.filter(grant => grant.grant_type === 'refresh_token').length, 1, 'the two metadata checks share one refresh after reopening');
 
-  const saved = await reopened.request('key/save', 'POST', { id: 'openai', key: OTHER_KEY, storage: 'cloudflare' });
-  assert.equal(saved.providers[0].ready, true);
+  const saved = await reopened.request('key/save', 'POST', { id: 'anthropic', key: OTHER_KEY, name: 'FIXTURE_ANTHROPIC', storage: 'cloudflare' });
+  assert.equal(saved.providers.find(provider => provider.id === 'anthropic').ready, true);
   assert.deepEqual([...secrets.keys()], ['secret2']);
   assert.deepEqual([...configs.values()].map(({ secret_id }) => secret_id), ['secret2']);
 });
@@ -320,18 +335,18 @@ test('Cloudflare opening checks are coalesced and throttled, and ambiguous looku
   const context = await signedInContext(t, undefined, () => time);
   const keyId = (await context.call('key/save', { id: 'openai', key: GOOD_KEY })).providers[0].keys[0].id;
   const { seen } = context.cloudflare;
-  const gets = () => seen.order.filter(item => /GET .*\/secrets\/secret1$/.test(item)).length;
+  const gets = () => seen.order.filter(item => item === `GET ${secretsPath}`).length;
   const deletes = () => seen.order.filter(item => item.startsWith('DELETE '));
   await Promise.all([context.service.agents.reconcileCloudflareOffers(), context.call('state', undefined, 'GET'), context.call('state', undefined, 'GET')]);
   assert.equal(gets(), 1);
   seen.secrets.delete('secret1');
   // The missing secret is not inferred from a failed router, expired grant or temporary account outage.
   for (const [status, message] of [[401, 'Secret not found'], [403, 'Secret not found'], [404, 'Route not found'], [404, 'Secrets Store not found'], [408, 'Timed out'], [429, 'Throttled'], [503, 'Secret not found']]) {
-    time += 10_000; seen.lookupReply = { status, message };
+    time += 10_000; seen.secretListFailure = { status, code: 9109, message };
     assert.equal((await context.call('state', undefined, 'GET')).providers[0].keys[0].id, keyId);
     assert.deepEqual(deletes(), []);
   }
-  seen.lookupReply = null;
+  seen.secretListFailure = null;
   for (const error of [new TypeError('Fixture offline'), new DOMException('Fixture timeout', 'TimeoutError')]) {
     time += 10_000; seen.lookupNetwork = error;
     assert.equal((await context.call('state', undefined, 'GET')).providers[0].keys[0].id, keyId);
@@ -351,6 +366,66 @@ test('Cloudflare opening checks are coalesced and throttled, and ambiguous looku
   assert.ok(deletes().length && deletes().every(item => item.endsWith('/provider_configs/config1')));
 });
 
+test('documented deleted status removes the owned key; pending status is not a deletion', async t => {
+  let time = Date.now();
+  const { call, cloudflare: { seen } } = await signedInContext(t, undefined, () => time);
+  const warnings = t.mock.method(console, 'warn', () => {});
+  await call('key/save', { id: 'openai', key: GOOD_KEY });
+  seen.secrets.get('secret1').status = 'pending';
+  assert.equal((await call('state', undefined, 'GET')).providers[0].keys.length, 1);
+  assert.deepEqual(warnings.mock.calls.map(call => call.arguments[0]), ['[AI] Cloudflare key check inconclusive: resource=secret http=200 code=- status=pending.']);
+  seen.secrets.get('secret1').status = 'deleted'; time += 10_000;
+  assert.equal((await call('state', undefined, 'GET')).providers[0].keys.length, 0);
+  assert.equal(seen.configs.size, 0);
+  assert.equal(seen.secrets.get('secret1').status, 'deleted', 'no attempt to delete the tombstone again');
+});
+
+test('parent and every inventory page must be confirmed before pruning; diagnostics are numeric and key-free', async t => {
+  let time = Date.now();
+  const { call, cloudflare: { seen } } = await signedInContext(t, undefined, () => time);
+  const warnings = t.mock.method(console, 'warn', () => {});
+  const key = (await call('key/save', { id: 'openai', key: GOOD_KEY, name: 'PRIVATE_FIXTURE_NAME' })).providers[0].keys[0];
+  seen.secrets.delete('secret1');
+  seen.pageSize = 1;
+  for (const id of ['unowned1', 'unowned2']) seen.secrets.set(id, { id, status: 'active' });
+  for (const [kind, field, page, status] of [
+    ['secrets', 'secretListFailure', 1, 403], ['secrets', 'secretListFailure', 1, 429], ['secrets', 'secretListFailure', 2, 503],
+    ['provider-configs', 'configListFailure', 1, 404], ['provider-configs', 'configListFailure', 2, 502],
+  ]) {
+    time += 10_000;
+    seen[field] = { page, status, code: 7654, message: `Never log acc1 store1 secret1 PRIVATE_FIXTURE_NAME ${GOOD_KEY}` };
+    const view = await call('state', undefined, 'GET');
+    assert.equal(view.providers[0].keys[0].id, key.id, `${kind} HTTP ${status}, page ${page}`);
+    assert.equal(seen.configs.size, 1);
+    assert.equal(warnings.mock.calls.at(-1).arguments[0], `[AI] Cloudflare key check inconclusive: resource=${kind} http=${status} code=7654 status=-.`);
+    seen[field] = undefined;
+  }
+  assert.equal(warnings.mock.calls.length, 5);
+  seen.missingStore = true; time += 10_000;
+  const missing = await call('state', undefined, 'GET');
+  assert.equal(missing.providers[0].keys[0].id, key.id);
+  assert.match(missing.storage.problem, /Secrets Store could not be found/);
+  assert.equal(warnings.mock.calls.at(-1).arguments[0], '[AI] Cloudflare key check inconclusive: resource=secrets-store http=404 code=7003 status=-.');
+  seen.missingStore = false; time += 10_000;
+  const complete = await call('state', undefined, 'GET');
+  assert.equal(complete.storage.problem, undefined);
+  assert.equal(complete.providers[0].keys.length, 0);
+  assert.deepEqual([...seen.secrets.keys()], ['unowned1', 'unowned2']);
+});
+
+test('automatic reads remove a missing gateway config without touching its secret or sending a paid request', async t => {
+  const { call, service, cloudflare: { seen }, gatewayCalls } = await signedInContext(t);
+  const saved = await call('key/save', { id: 'openai', key: GOOD_KEY, name: 'STUDIO_KEY' });
+  seen.configs.clear();
+  assert.equal((await call('state', undefined, 'GET')).providers[0].keys.length, 0);
+  assert.deepEqual((await service.agents.availability('cloudflare')).providers, []);
+  assert.deepEqual([...seen.secrets.keys()], ['secret1']);
+  assert.equal(seen.order.some(item => item.startsWith('DELETE ')), false);
+  const added = await call('key/save', { id: 'openai', key: OTHER_KEY, name: 'STUDIO_KEY' });
+  assert.notEqual(added.providers[0].keys[0].id, saved.providers[0].keys[0].id);
+  assert.deepEqual(gatewayCalls, []);
+});
+
 test('Use, app calls and relay setup refuse an externally deleted key without borrowing a paid route', async t => {
   const context = await signedInContext(t), { seen } = context.cloudflare;
   const add = async () => (await context.call('key/save', { id: 'openai', key: GOOD_KEY })).providers[0].keys[0].id;
@@ -365,11 +440,11 @@ test('Use, app calls and relay setup refuse an externally deleted key without bo
   assert.deepEqual(context.gatewayCalls, []);
 });
 
-// Intent: when the config is deleted in Cloudflare, a failed app call clears readiness before the next Settings refresh.
-test('a gateway failure finds a missing provider config and the next save reuses the surviving secret', async t => {
+test('a gateway failure confirms a missing config without changing its surviving secret', async t => {
   const context = await signedInContext(t);
-  await context.call('key/save', { id: 'openai', key: GOOD_KEY });
-  const { secrets, configs } = context.cloudflare.seen;
+  const keyId = (await context.call('key/save', { id: 'openai', key: GOOD_KEY, name: 'FIXTURE_KEY' })).providers[0].keys[0].id;
+  await context.call('state', undefined, 'GET'); // A later refusal bypasses this automatic check's throttle.
+  const { secrets, configs, order } = context.cloudflare.seen;
   configs.delete('config1');
 
   await assert.rejects(context.service.agents.chat({ storage: 'cloudflare', provider: 'openai', model: 'gpt-4o-mini', usageApp: 'showroom', maxTokens: 32, messages: [{ role: 'user', content: 'Name this display' }] },
@@ -377,10 +452,12 @@ test('a gateway failure finds a missing provider config and the next save reuses
   assert.deepEqual((await context.service.agents.availability('cloudflare')).providers, [], 'a failed gateway call updates availability without a Settings visit');
   assert.equal(context.gatewayCalls.length, 1, 'a failed call is not replayed');
 
-  const saved = await context.call('key/save', { id: 'openai', key: OTHER_KEY });
+  const saved = await context.call('key/save', { id: 'openai', key: OTHER_KEY, name: 'FIXTURE_KEY' });
   assert.equal(saved.providers[0].keys.length, 1);
-  assert.deepEqual([...secrets.keys()], ['secret1']);
+  assert.notEqual(saved.providers[0].keys[0].id, keyId, 'a new key does not revive an excluded alias in already-built apps');
+  assert.deepEqual([...secrets.keys()], ['secret1', 'secret2']);
   assert.deepEqual([...configs.keys()], ['config2']);
+  assert.ok(!order.some(item => /^(?:DELETE|PATCH) .*\/secrets\/secret1$/.test(item)), 'the remaining cloud secret is untouched');
 });
 
 // Intent: an inconclusive cloud read is not proof of deletion, and deleting the key in Agents still removes it remotely.
@@ -631,7 +708,9 @@ test('a replacement recovers even if the retiring process persists its rotation 
   assert.equal((await replacement.request('state/cloudflare', 'GET')).providers[0].ready, true);
   assert.equal((await replacement.request('storage/sign-out', 'POST', { storage:'cloudflare' })).storage.state, 'signed-out');
   assert.deepEqual(diagnostics.mock.calls.map(call => call.arguments), [
-    ['[AI] Cloudflare storage signed out: refresh rejected.'], ['[AI] Cloudflare storage signed out: person signed out.'],
+    ['[AI] Cloudflare storage signed out: refresh rejected.'],
+    ['[AI] Cloudflare key check inconclusive: resource=authorization http=- code=- status=-.'],
+    ['[AI] Cloudflare storage signed out: person signed out.'],
   ]);
 });
 

@@ -138,14 +138,14 @@ export async function createAgents({ workspace, pluginId = 'agents', credentials
   const cloudReady = () => cloudflare?.describe().state === 'ready';
   let cloudCheck = null, nextCloudCheck = 0;
   const refusalChecks = new Map();
-  async function reconcileCloudKey(entry, keyId, { checkConfig = false } = {}) {
+  async function reconcileCloudKey(entry, keyId, inventory) {
     if (!cloudReady() || !providersOf(CLOUDFLARE).includes(entry)) return false;
-    const result = await cloudflare.reconcileKey(entry.id, keyId, { checkConfig });
+    const result = await cloudflare.reconcileKey(entry.id, keyId, inventory);
     if ((result.deleted || result.configGone) && entry.keys.some(key => key.id === keyId)) {
       dropKey(entry, keyId); normalizeDefault(CLOUDFLARE, entry); await save();
       return true;
     }
-    return !!result.deleted;
+    return !!(result.deleted || result.configGone);
   }
   /** Opening, refocusing and using AI may share one throttled sweep. Nothing wakes up to scan keys on its own. */
   function refreshCloudKeys() {
@@ -159,24 +159,26 @@ export async function createAgents({ workspace, pluginId = 'agents', credentials
     if (!owned.length) return;
     nextCloudCheck = now() + CLOUD_CHECK_MS;
     const sweep = exclusive(async () => {
-      const changed = await Promise.all(owned.map(([entry, id]) => reconcileCloudKey(entry, id)));
-      if (changed.some(Boolean)) await relay.syncKeys();
+      if (!cloudReady()) return;
+      const inventory = await cloudflare.reconciliationView();
+      if (!inventory) return;
+      let changed = false;
+      for (const [entry, id] of owned) if (await reconcileCloudKey(entry, id, inventory)) changed = true;
+      if (changed) await relay.syncKeys();
     });
     cloudCheck = sweep.finally(() => { cloudCheck = null; });
     return cloudCheck;
   }
   async function checkFailedCloudCall(storage, entry, keyId, error, locked = false) {
     if (storage !== CLOUDFLARE || !cloudReady() || !(error instanceof CallError)) return;
-    const possibleMissing = [401, 403, 404].includes(error.upstreamStatus) ||
-      /\b(secret|key|provider config(?:uration)?)\b/i.test(error.message) && /\b(not found|missing|deleted|does not exist|not configured)\b/i.test(error.message);
-    if (!possibleMissing) return;
+    if (![400, 401, 403, 404].includes(error.upstreamStatus)) return;
     // Real refusals merit a fresh check of the exact key, not another sweep or a replay of the failed call.
     const refresh = async () => {
       const at = now(), scope = `${entry.id}:${keyId}`, previous = refusalChecks.get(scope);
       if (previous !== undefined && at - previous < CLOUD_CHECK_MS) return;
       for (const [id, checked] of refusalChecks) if (at - checked >= CLOUD_CHECK_MS) refusalChecks.delete(id);
       refusalChecks.set(scope, at);
-      if (await reconcileCloudKey(entry, keyId, { checkConfig: true })) await relay.syncKeys();
+      if (await reconcileCloudKey(entry, keyId)) await relay.syncKeys();
     };
     await (locked ? refresh() : exclusive(refresh)).catch(() => {});
   }
@@ -313,7 +315,7 @@ export async function createAgents({ workspace, pluginId = 'agents', credentials
         const secret = key.trim(), result = await testKey(entry, { key: secret, headers: {} });
         if (!result.ok) return { result };
         let retry = !replacing && storage === CLOUDFLARE && cloudflare.keysOf(id).find(alias => !savedKeys(storage, entry).some(key => key.id === alias) && cloudflare.reusable(id, alias, nameToSave));
-        if (retry && await reconcileCloudKey(entry, retry)) retry = false;
+        if (retry && (await reconcileCloudKey(entry, retry) || !cloudflare.reusable(id, retry, nameToSave))) retry = false;
         const savedId = replacing?.id ?? (retry || newKeyId()), previous = entry.keys.find(key => key.id === savedId);
         const metadata = { keys: entry.keys, defaultModel: entry.defaultModel, defaultModelAutomatic: entry.defaultModelAutomatic, imageModel: entry.imageModel };
         try {

@@ -19,7 +19,7 @@ import { fakeCredentials, json, serve, tempFolder } from './standin.mjs';
 const GATEWAY_TOKEN = 'gateway-token-DISTINCT-77c1';
 
 async function fakeCloudflare({ uploadRefused = false } = {}) {
-  const seen = { order: [], upload: null, uploads: [], uploadContentTypes: [], deleted: [], challenge: null, grants: 0, healthReads: 0, failures: new Map() };
+  const seen = { order: [], upload: null, uploads: [], uploadContentTypes: [], deleted: [], challenge: null, grants: 0, healthReads: 0, failures: new Map(), keySecrets: new Map(), keyConfigs: new Map() };
   const server = await serve((request, _req, res) => {
     const url = new URL(request.path, 'http://x'), form = request.headers['content-type']?.includes('x-www-form') ? new URLSearchParams(request.raw) : null;
     if (url.pathname === '/.well-known/openid-configuration') return json(res, 200, { authorization_endpoint: `${server.origin}/oauth2/auth`, token_endpoint: `${server.origin}/oauth2/token` });
@@ -42,6 +42,12 @@ async function fakeCloudflare({ uploadRefused = false } = {}) {
     if (api === '/accounts') return ok([{ id: 'acc1', name: 'Studio account' }]);
     if (api.endsWith('/secrets_store/stores')) return ok(request.method === 'GET' ? [] : { id: 'store1' });
     if (api.endsWith('/ai-gateway/gateways')) return ok({ id: request.body.id });
+    const page = Number(url.searchParams.get('page') ?? 1);
+    if (request.method === 'GET' && /\/(?:secrets_store\/stores|ai-gateway\/gateways)\/[^/]+$/.test(api)) return ok({ id: api.split('/').at(-1) });
+    if (request.method === 'GET' && /\/secrets_store\/stores\/[^/]+\/secrets$/.test(api)) return ok(page === 1 ? [...seen.keySecrets.values()] : []);
+    if (request.method === 'GET' && api.endsWith('/provider_configs')) return ok(page === 1 ? [...seen.keyConfigs.values()] : []);
+    const config = /\/provider_configs\/([^/]+)$/.exec(api)?.[1];
+    if (config && request.method === 'DELETE') seen.keyConfigs.delete(config);
     if (api === '/accounts/acc1/workers/subdomain') return ok(seen.missingSubdomain ? {} : { subdomain: 'studio' });
     if (api === '/accounts/acc1/workers/scripts/app-relay' && request.method === 'GET') return seen.existingWorker ? ok({}) : json(res,404,{success:false,errors:[{code:10007,message:'Worker not found'}]});
     if (api === '/accounts/acc1/tokens/permission_groups') return ok([{ id: 'pg1', name: 'AI Gateway Run' }]);
@@ -456,6 +462,10 @@ async function olderRelay(t, cloudflare) {
 function withOlderRelay(t, holder) {
   return async ({ cloudflare, credentials, file }) => {
     Object.assign(holder, await olderRelay(t, cloudflare));
+    for (const [n, alias] of [[1, 'default'], [2, 'k1a2b3c4d']]) {
+      cloudflare.seen.keySecrets.set(`sec${n}`, { id: `sec${n}`, status: 'active' });
+      cloudflare.seen.keyConfigs.set(`cfg${n}`, { id: `cfg${n}`, alias, secret_id: `sec${n}` });
+    }
     await credentials.set('xr-build/agents/relay-admin-token', holder.adminToken);
     await fs.mkdir(path.dirname(file), { recursive: true });
     await fs.writeFile(file, JSON.stringify({
@@ -494,6 +504,19 @@ test('a relay set up by an earlier version is updated in place once, keeping its
 
   await service.agents.relay.syncApp('shop', { ...SHOP, key: 'k1a2b3c4d' });
   assert.equal((await older.current.storage.get('app:shop')).key, 'k1a2b3c4d');
+});
+
+test('confirmed external secret deletion updates the relay key policy without replacing the app route', async t => {
+  let time = Date.now(); const older = {};
+  const { call, service, cloudflare } = await setup(t, { now: () => time, prepare: withOlderRelay(t, older) });
+  await call('state', undefined, 'GET');
+  await service.agents.relay.syncApp('shop', { ...SHOP, key: 'k1a2b3c4d' });
+  cloudflare.seen.keySecrets.delete('sec2'); time += 10_000;
+  const state = await call('state', undefined, 'GET');
+  assert.deepEqual(state.providers[0].keys.map(key => key.id), ['default']);
+  assert.deepEqual(await older.current.storage.get('keys'), { openai: ['default'] });
+  assert.equal((await older.current.storage.get('app:shop')).key, 'k1a2b3c4d', 'an already-stamped app is refused, not switched to another key');
+  assert.deepEqual([...cloudflare.seen.keyConfigs.keys()], ['cfg1']);
 });
 
 test('after good setup a 404 and other transient failures stay calm, including across restart', async t => {

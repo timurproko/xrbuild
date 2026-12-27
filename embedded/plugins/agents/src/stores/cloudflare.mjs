@@ -10,6 +10,7 @@
 import crypto from 'node:crypto';
 import http from 'node:http';
 import { CallError, failure, redact, send } from '../http.mjs';
+import { completeKeyList, confirmedParent, keyCheckDiagnostic, secretStatus } from './cloudflare-key-inventory.mjs';
 
 const REFRESH_TARGET = 'xr-build/agents/cloudflare-refresh-token';
 // XR Build's own public OAuth client id (not a secret), registered in the captain's Cloudflare account as a private client.
@@ -70,6 +71,7 @@ svg { display: block; margin: 0 auto 1rem; color: #ff8f85 }
 export function cloudflareStore({ credentials, fetch: fetchImpl, persist, endpoints: overrides = {}, listen = defaultListen, now = Date.now, timeoutMs = 5 * 60_000 }) {
   let pending = null, signedIn = false, problem = '', relayAuthorizationProblem = '', access = null, booting = null, refreshToken = null, refreshing = null, promoting = null;
   let checkedCredential = false, credentialFailure = false, closed = false, rejectedRefresh = null, nextCredentialCheck = 0, lastDiagnostic;
+  let keyStorageProblem = '';
   // Log fixed reasons only. Backend messages, account identifiers and credential material do not belong here.
   function authDiagnostic(state, reason) {
     const line = `[AI] Cloudflare storage ${state}: ${reason}.`;
@@ -169,7 +171,7 @@ export function cloudflareStore({ credentials, fetch: fetchImpl, persist, endpoi
     return apiWithToken(await accessToken(), method, path, body, signal, sensitive);
   }
 
-  async function apiWithToken(token, method, path, body, signal, sensitive = []) {
+  async function apiWithToken(token, method, path, body, signal, sensitive = [], envelope = false) {
     const form = typeof FormData !== 'undefined' && body instanceof FormData;
     const hidden = [token, ...sensitive];
     const response = await send(fetchImpl, `${setting('apiBase').replace(/\/+$/, '')}${path}`, { method, signal, headers: { authorization: `Bearer ${token}`, ...(form ? {} : { 'content-type': 'application/json' }) }, ...(body === undefined ? {} : { body: form ? body : JSON.stringify(body) }) }, hidden);
@@ -181,7 +183,7 @@ export function cloudflareStore({ credentials, fetch: fetchImpl, persist, endpoi
       error.cloudflare = { status: response.status, code: Number.isSafeInteger(reported?.code) ? reported.code : undefined, message };
       throw error;
     }
-    return json?.result;
+    return envelope ? { json, status: response.status } : json?.result;
   }
 
   async function provision(token, signal) {
@@ -264,43 +266,65 @@ export function cloudflareStore({ credentials, fetch: fetchImpl, persist, endpoi
     return persist.write({ ...facts, secrets });
   }
 
-  // A generic 404, a missing store/gateway, a bad route or an authorization response is not evidence that a key was deleted.
-  const missingResource = (error, name) => error?.cloudflare?.status === 404 &&
-    new RegExp(`^(?:the )?${name}(?: (?:with )?id [\\w-]+)? (?:was )?(?:not found|does not exist|has been deleted)[.!]?$`, 'i').test(error.cloudflare.message?.trim() ?? '');
-  const missingSecret = error => missingResource(error, 'secret');
-  const missingConfig = error => missingResource(error, 'provider (?:key|config(?:uration)?)');
-  const lookup = (collection, id) => api('GET', `${collection}/${encodeURIComponent(id)}`, undefined, AbortSignal.timeout(5000));
   const deletedKey = () => Object.assign(new CallError('This key was deleted. Add it again.', 404), { keyDeleted: true });
+  const secretNameFor = (facts, adapter, keyId) => `${facts.gatewayId}_${adapter.gatewaySlug}_${keyId}`;
 
-  async function cleanMissingConfig(providerId, keyId, record, configs) {
+  async function reconciliationView() {
+    const facts = ready(), { secrets, configs } = pathsFor(facts);
+    let token;
+    try { token = await accessToken(); }
+    catch (error) { keyCheckDiagnostic('authorization', error?.cloudflare); return null; }
+    const bounded = AbortSignal.timeout(8000);
+    const read = path => apiWithToken(token, 'GET', path, undefined, AbortSignal.any([bounded, AbortSignal.timeout(4000)]), [], true);
+    const [store, gateway] = await Promise.all([
+      confirmedParent(read, secrets.slice(0, -'/secrets'.length), facts.secretsStoreId, 'secrets-store'),
+      confirmedParent(read, configs.slice(0, -'/provider_configs'.length), facts.gatewayId, 'gateway'),
+    ]);
+    if (store.missing || gateway.missing) keyStorageProblem = store.missing
+      ? 'The Cloudflare Secrets Store could not be found. Your saved keys are unchanged.'
+      : 'The Cloudflare AI Gateway could not be found. Your saved keys are unchanged.';
+    if (!store.ok || !gateway.ok) return null;
+    keyStorageProblem = '';
+    const [secretList, configList] = await Promise.all([
+      completeKeyList(read, secrets, 'secrets', facts.secretsStoreId), completeKeyList(read, configs, 'provider-configs'),
+    ]);
+    return secretList && configList ? { facts, configs, secrets: secretList, providerConfigs: configList, uncertainStatuses: new Set() } : null;
+  }
+
+  async function cleanMissingConfig(providerId, keyId, record, view) {
     if (!record?.secretDeleted || !record.configId) return record;
-    try { await ignoreMissing(api('DELETE', `${configs}/${encodeURIComponent(record.configId)}`, undefined, AbortSignal.timeout(5000))); }
-    catch { return record; } // Keep the exact owned id for the next reconciliation, not for routing or reuse.
+    const config = view.providerConfigs.get(record.configId);
+    // A changed cloud binding is no longer ours to clean up. Never touch the surviving secret of a deleted config.
+    if (config && (!config.alias || config.alias === keyId) && (!config.secret_id || !record.deletedSecretId || config.secret_id === record.deletedSecretId)) {
+      try { await ignoreMissing(api('DELETE', `${view.configs}/${encodeURIComponent(record.configId)}`, undefined, AbortSignal.timeout(5000))); }
+      catch (error) { keyCheckDiagnostic('provider-config-cleanup', error?.cloudflare); return record; }
+    }
     if (known(providerId, keyId) === record) await remember(providerId, keyId, { ...record, configId: null });
     return known(providerId, keyId);
   }
-  async function markMissing(providerId, keyId, before, configs) {
-    const missing = { ...before, secretDeleted: true, secretId: null, createdAt: undefined };
-    if (known(providerId, keyId) !== before) return known(providerId, keyId);
-    await remember(providerId, keyId, missing);
-    return cleanMissingConfig(providerId, keyId, missing, configs);
-  }
 
-  async function reconcileKey(providerId, keyId, { checkConfig = false } = {}) {
-    const facts = ready(), before = known(providerId, keyId);
+  async function reconcileKey(providerId, keyId, inventory) {
+    const before = known(providerId, keyId);
     if (!before) return {};
-    const { secrets, configs } = pathsFor(facts);
-    if (before.secretDeleted) return { record: await cleanMissingConfig(providerId, keyId, before, configs), deleted: true };
-    const secret = before.secretId ? await lookup(secrets, before.secretId).then(metadata => ({ metadata }), error => ({ gone: missingSecret(error) })) : {};
-    if (known(providerId, keyId) !== before) return { record: known(providerId, keyId) };
-    if (secret.gone) return { record: await markMissing(providerId, keyId, before, configs), deleted: true };
-    // Only a failed gateway call requests this check. A missing config may disable routing, but cannot delete the secret.
-    const configGone = checkConfig && !!before.configId && await lookup(configs, before.configId).then(() => false, missingConfig);
-    if (known(providerId, keyId) !== before) return { record: known(providerId, keyId) };
-    const secretName = typeof secret.metadata?.name === 'string' ? secret.metadata.name : before.secretName;
-    const createdAt = typeof secret.metadata?.created === 'string' ? secret.metadata.created : before.createdAt;
+    const view = inventory === undefined ? await reconciliationView() : inventory;
+    const current = persist.read();
+    if (!view || !signedIn || known(providerId, keyId) !== before || ['accountId', 'gatewayId', 'secretsStoreId'].some(id => current[id] !== view.facts[id])) return {};
+    if (before.secretDeleted) return { record: await cleanMissingConfig(providerId, keyId, before, view), deleted: true };
+    const secret = view.secrets.get(before.secretId), status = secretStatus(secret?.status);
+    if (before.secretId && (!secret || status === 'deleted')) {
+      const missing = { ...before, secretDeleted: true, deletedSecretId: before.secretId, secretId: null, createdAt: undefined };
+      await remember(providerId, keyId, missing);
+      return { record: await cleanMissingConfig(providerId, keyId, missing, view), deleted: true };
+    }
+    if (secret && status !== 'active' && !view.uncertainStatuses.has(status)) {
+      view.uncertainStatuses.add(status);
+      keyCheckDiagnostic('secret', { status: 200 }, status);
+    }
+    const configGone = !!before.configId && !view.providerConfigs.has(before.configId);
+    const secretName = typeof secret?.name === 'string' ? secret.name : before.secretName;
+    const createdAt = typeof secret?.created === 'string' ? secret.created : before.createdAt;
     if (configGone || secretName !== before.secretName || createdAt !== before.createdAt) {
-      await remember(providerId, keyId, { ...before, secretName, createdAt, configId: configGone ? null : before.configId });
+      await remember(providerId, keyId, { ...before, secretName, createdAt, ...(configGone ? { configId: null, configDeleted: true } : {}) });
     }
     return { record: known(providerId, keyId), configGone };
   }
@@ -345,7 +369,7 @@ export function cloudflareStore({ credentials, fetch: fetchImpl, persist, endpoi
       const facts = persist.read();
       if (pending && !pending.relayScopes) return { state: 'signing-in', signInUrl: pending.url, signInLabel: 'Sign in to Cloudflare' };
       if (credentialFailure) return { state: 'unavailable', retryable: true, problem: 'Cloudflare sign-in could not be read from Credential Manager. Trying again.', signInLabel: 'Sign in to Cloudflare' };
-      if (signedIn && facts.gatewayId) return { state: 'ready', account: facts.accountName ?? 'Cloudflare account' };
+      if (signedIn && facts.gatewayId) return { state: 'ready', account: facts.accountName ?? 'Cloudflare account', ...(keyStorageProblem ? { problem: keyStorageProblem } : {}) };
       if (!setting('clientId')) return { state: 'unavailable', problem: 'Cloudflare sign-in is not set up in this version of XR Build.', signInLabel: 'Sign in to Cloudflare' };
       return { state: 'signed-out', signInLabel: 'Sign in to Cloudflare', ...(problem ? { problem } : {}) };
     },
@@ -409,7 +433,7 @@ export function cloudflareStore({ credentials, fetch: fetchImpl, persist, endpoi
       pending?.close();
       await refreshing?.catch(() => {});
       await credentials.delete(REFRESH_TARGET);
-      access = null; refreshToken = null; rejectedRefresh = null; signedIn = false; problem = relayAuthorizationProblem = '';
+      access = null; refreshToken = null; rejectedRefresh = null; signedIn = false; problem = relayAuthorizationProblem = keyStorageProblem = '';
       authDiagnostic('signed out', 'person signed out');
       // Keys, secrets, provider configs and the gateway stay recorded and in the account: signing in again uses them.
     },
@@ -432,9 +456,12 @@ export function cloudflareStore({ credentials, fetch: fetchImpl, persist, endpoi
     /** Every key id the account holds something for, in the order first saved. */
     keysOf,
     /** An interrupted save can be retried under the same display name (omitted for older callers). */
-    reusable(providerId, keyId, name) { const record = known(providerId, keyId); return !!record && !record.secretDeleted && (!name || record.name === name); },
+    reusable(providerId, keyId, name) {
+      const record = known(providerId, keyId);
+      return !!record && !record.secretDeleted && !record.configDeleted && (!name || record.name === name);
+    },
     needsMissingCleanup: (providerId, keyId) => !!known(providerId, keyId)?.secretDeleted && !!known(providerId, keyId)?.configId,
-    reconcileKey,
+    reconcileKey, reconciliationView,
     keyMetadata(providerId, keyId) {
       const record = known(providerId, keyId);
       return usable(record) ? { name: record.name, createdAt: record.createdAt } : null;
@@ -445,16 +472,25 @@ export function cloudflareStore({ credentials, fetch: fetchImpl, persist, endpoi
       if (replacing && (!before?.secretId || before.secretDeleted)) throw deletedKey();
       const { secrets, configs } = pathsFor(facts);
       // BYOK resolves the secret by this name, even if provider_configs gets an explicit secret_id.
-      const requiredName = `${facts.gatewayId}_${adapter.gatewaySlug}_${keyId}`;
+      const requiredName = secretNameFor(facts, adapter, keyId);
       const name = before?.name ?? requestedName ?? requiredName;
       let record = { ...before, name };
       const wrongName = record.secretId && !record.configId && (record.secretName ?? before?.name) !== requiredName;
       if (record.secretId && !wrongName) {
-        try { await api('PATCH', `${secrets}/${record.secretId}`, { value: key, scopes: ['ai_gateway'] }, undefined, [key]); }
-        catch (error) {
-          if (!missingSecret(error)) throw error;
-          await markMissing(providerId, keyId, before, configs);
-          throw deletedKey();
+        let rejected;
+        try {
+          const answer = await api('PATCH', `${secrets}/${record.secretId}`, { value: key, scopes: ['ai_gateway'] }, undefined, [key]);
+          if (answer?.status === 'deleted') rejected = Object.assign(new CallError('Cloudflare did not update this key.', 409), { cloudflare: { status: 200 } });
+        } catch (error) {
+          if (error?.cloudflare?.status !== 404) throw error;
+          rejected = error;
+        }
+        if (rejected) {
+          const view = await reconciliationView();
+          const found = await reconcileKey(providerId, keyId, view);
+          if (found.deleted || found.configGone) throw deletedKey();
+          keyCheckDiagnostic('secret-update', rejected.cloudflare, secretStatus(view?.secrets.get(record.secretId)?.status));
+          throw new CallError('Cloudflare could not confirm the updated key.', 503);
         }
       }
       if (!record.secretId || wrongName) {
@@ -476,7 +512,7 @@ export function cloudflareStore({ credentials, fetch: fetchImpl, persist, endpoi
         const first = !keysOf(providerId).some(other => other !== keyId && known(providerId, other)?.configId);
         const configId = (await api('POST', configs, { provider_slug: adapter.gatewaySlug, alias: keyId, secret_id: record.secretId, default_config: first }))?.id;
         if (!configId) throw new CallError('Cloudflare did not confirm the provider configuration.', 502);
-        record = { ...record, configId };
+        record = { ...record, configId, configDeleted: undefined };
         await remember(providerId, keyId, record);
       }
       await removeRetiredSecrets(providerId, keyId, record, secrets, true);
