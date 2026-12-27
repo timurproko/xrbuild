@@ -1,4 +1,5 @@
 [data-agents-section] > [hidden] { display: none; }
+[data-agents-key-list] { row-gap: var(--ds-space-16); }
 .agents-relay-badge-slot { display: grid; justify-items: end; }
 .agents-relay-badge-slot > .state { grid-area: 1 / 1; }
 .agents-relay-badge-slot > [aria-hidden="true"] { visibility: hidden; }

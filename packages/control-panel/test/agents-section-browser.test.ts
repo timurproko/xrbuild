@@ -86,9 +86,10 @@ test('Settings > Agents adds a provider and saves a key only once the provider a
     assert.equal(await evaluate(`document.querySelector('tr[data-agents-key="example-ai"]').dataset.keyState`), 'saved');
     assert.deepEqual(await evaluate(`(() => { const provider = document.querySelector('[data-agents-provider="example-ai"]'); return [!!provider.querySelector('input[role=switch]:checked'), !!provider.querySelector('.item'), provider.querySelector('[data-agents-add-key] button').textContent]; })()`), [false, false, 'Add key']);
     assert.equal(await evaluate(`document.documentElement.outerHTML.includes('sk-good-1234') || JSON.stringify(localStorage).includes('sk-good') || [...document.querySelectorAll('input')].some(i => i.value.includes('sk-good'))`), false, 'the typed key is not left in the page or storage');
-    assert.deepEqual(await evaluate(`[...document.querySelectorAll('table[aria-label="Saved keys"] thead th')].map(th => th.textContent.trim())`), ['Name', 'Provider', 'Date', 'Tokens', 'Status', 'Use', 'Actions']);
-    assert.match(await evaluate(`document.querySelector('table[aria-label="Saved keys"] tbody').textContent`), /SHOWROOM_AI.*Last tested/);
+    assert.deepEqual(await evaluate(`[...document.querySelectorAll('[data-agents-keys] table thead th')].map(th => th.textContent.trim())`), ['Name', 'Provider', 'Date', 'Tokens', 'Status', 'Use', 'Actions']);
+    assert.match(await evaluate(`document.querySelector('[data-agents-keys] table tbody').textContent`), /SHOWROOM_AI.*Last tested/);
     await evaluate(`document.querySelector('.settings-owner-heading [data-tab=keys]').click()`);
+    assert.deepEqual(await evaluate(`(() => {const panel=document.querySelector('[data-agents-keys]');return [panel.querySelector('h2').textContent,panel.querySelector('table').getAttribute('aria-label')];})()`), ['Cloudflare','Cloudflare saved keys']);
     const useKey = `document.querySelector('[aria-label="Use SHOWROOM_AI"]')`;
     assert.deepEqual(await evaluate(`[${useKey}.checked, ${useKey}.closest('td').nextElementSibling.querySelector('button').getAttribute('aria-label')]`), [true, 'Actions for SHOWROOM_AI']);
     await evaluate(`${useKey}.click()`);
@@ -122,7 +123,7 @@ test('Settings > Agents adds a provider and saves a key only once the provider a
     await evaluate(`document.querySelector('.settings-owner-heading [data-tab=keys]').click()`);
     await action('Delete');
     await evaluate(`document.querySelector('dialog[open] .danger-solid').click()`);
-    await wait(`!document.querySelector('table[aria-label="Saved keys"]') && !!document.querySelector('[data-agents-provider="example-ai"]')`);
+    await wait(`!document.querySelector('[data-agents-keys] table') && !!document.querySelector('[data-agents-provider="example-ai"]')`);
 
   });
 });
@@ -164,7 +165,7 @@ test('Settings > Agents keeps several named keys for one provider, refuses a rep
     await wait(`!document.querySelector('dialog[open]')`);
     assert.deepEqual(await evaluate(`window.__calls.filter(c => c.action === 'key/save').map(c => c.body.name)`), ['SHOWROOM_AI', 'LOBBY_AI'], 'the repeated name was never sent');
 
-    const rows = `[...document.querySelectorAll('table[aria-label="Saved keys"] tbody tr')].map(row => [row.querySelector('th').textContent, row.dataset.agentsKeyId])`;
+    const rows = `[...document.querySelectorAll('[data-agents-keys] table tbody tr')].map(row => [row.querySelector('th').textContent, row.dataset.agentsKeyId])`;
     const shown: string[][] = await evaluate(rows);
     assert.equal(shown.length, 2);
     assert.match(shown[0]![0]!, /^SHOWROOM_AI.*Provider default/);
@@ -179,7 +180,7 @@ test('Settings > Agents keeps several named keys for one provider, refuses a rep
     await wait(`!!document.querySelector('dialog[open] .danger-solid')`);
     assert.match(await evaluate(`document.querySelector('dialog[open]').textContent`), /apps on Provider default move to “LOBBY_AI”/);
     await evaluate(`document.querySelector('dialog[open] .danger-solid').click()`);
-    await wait(`document.querySelectorAll('table[aria-label="Saved keys"] tbody tr').length === 1`);
+    await wait(`document.querySelectorAll('[data-agents-keys] table tbody tr').length === 1`);
     assert.deepEqual(await evaluate(`window.__calls.filter(c => c.action === 'key/remove').map(c => c.body)`), [{ id: 'example-ai', keyId: shown[0]![1], storage: 'cloudflare' }]);
     const left: string[][] = await evaluate(rows);
     assert.deepEqual(left.map(([, id]) => id), [shown[1]![1]], 'the other key stays');
@@ -410,12 +411,15 @@ test('AI tabs share the compact counted strip and remember Keys without jumping 
     const height = () => evaluate(`${heading}.getBoundingClientRect().height`);
     await navigate(url, `!!${heading} && !!${tabs}`);
     const originalHeight = await height();
+    const settingsInset = await evaluate(`${panel('settings')}.querySelector('h2').getBoundingClientRect().top-${heading}.getBoundingClientRect().bottom`);
     assert.deepEqual(await evaluate(`[${tab('keys')}.querySelector('.ds-tab-count').textContent, ${panel('keys')}.hidden, ${panel('settings')}.hidden]`), ['1',true,false]);
     assert.match(await evaluate(`${panel('settings')}.textContent`), /refused the saved keys/);
     await evaluate(`${tab('settings')}.focus()`);
     await send('Input.dispatchKeyEvent', { type:'rawKeyDown', key:'ArrowRight', code:'ArrowRight', windowsVirtualKeyCode:39 });
     await send('Input.dispatchKeyEvent', { type:'keyUp', key:'ArrowRight', code:'ArrowRight', windowsVirtualKeyCode:39 });
     assert.deepEqual(await evaluate(`[${panel('keys')}.hidden, ${panel('settings')}.hidden, document.activeElement===${tab('keys')}, ${panel('keys')}.querySelector('h3')?.textContent ?? null]`), [false,true,true,null]);
+    assert.deepEqual(await evaluate(`(() => {const p=${panel('keys')}, title=p.querySelector('h2'), table=p.querySelector('table'), bounds=title.getBoundingClientRect();
+      return [title.textContent,table.getAttribute('aria-label'),bounds.top-${heading}.getBoundingClientRect().bottom,table.getBoundingClientRect().top-bounds.bottom,!!p.querySelector('.ds-section-divider, .ds-help:not(table .ds-help)')];})()`), ['This PC','This PC saved keys',settingsInset,16,false]);
     await evaluate(`${panel('keys')}.querySelector('[role=switch]').click()`);
     await wait(`${panel('keys')}.querySelector('[data-key-state]').dataset.keyState === 'off'`);
     assert.equal(await evaluate(`${tab('keys')}.querySelector('.ds-tab-count').textContent`), '1', 'off keys still count');

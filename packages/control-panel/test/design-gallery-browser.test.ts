@@ -713,7 +713,7 @@ test('Modals pages open each of the panel\'s dialogs with the code the app runs,
 test('Data tables use smaller body text while dates and row actions fit', {skip:!process.env.XRB_TEST_BROWSER,timeout:BROWSER_STARTUP_MS + 60000}, async t => {
   const f = await fixture(t, true);
   await withBrowser(async ({ navigate, evaluate, send }) => {
-    const query = 'table[aria-label="Saved keys"]';
+    const query = 'table[aria-label="This PC saved keys"]';
     await openFixture('plugin-card','state=ai-keys',navigate,f.url);
     await until(evaluate, `!!document.querySelector('${query} .ds-help')`);
     for (const width of [700,325]) {

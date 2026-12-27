@@ -165,8 +165,8 @@ const keyName = (provider: ProviderState, key: ProviderKey) => key.name || `${pr
 const keyColumns = ['Name', 'Provider', { label: 'Date', title: 'Date created' }, { label: 'Tokens', title: 'Tokens this month', numeric: true }, 'Status', 'Use'];
 const deviceColumns = ['Device', 'Type', { label: 'Tokens', title: 'Tokens this month', numeric: true }, 'Status'];
 
-function SavedKeys({ providers, storageReady, busy, run, replace }: {
-  providers: ProviderState[]; storageReady: boolean; busy: string | null; run: Run; replace(id: string, keyId: string): void;
+function SavedKeys({ storageLabel, providers, storageReady, busy, run, replace }: {
+  storageLabel: string; providers: ProviderState[]; storageReady: boolean; busy: string | null; run: Run; replace(id: string, keyId: string): void;
 }) {
   const rows = providers.flatMap(provider => provider.keys.map(key => ({ provider, key, defaultKey: provider.keys.find(entry => entry.enabled !== false) === key })));
   if (!rows.length) return null;
@@ -178,7 +178,7 @@ function SavedKeys({ providers, storageReady, busy, run, replace }: {
     const confirmed = await confirmPanelAction(document, { title: `Delete “${keyName(provider, key)}”`, message, ok: 'Delete', danger: true });
     if (confirmed) await run('key/remove', { id: provider.id, keyId: key.id }, `remove-key:${provider.id}:${key.id}`);
   }
-  return <DataTable label="Saved keys" columns={keyColumns} count={rows.length} showHeading={false} actions>{rows.map(({ provider, key, defaultKey }) => {
+  return <DataTable label={`${storageLabel} saved keys`} columns={keyColumns} count={rows.length} showHeading={false} actions>{rows.map(({ provider, key, defaultKey }) => {
     const { id } = provider, tested = testedAt(key.testedAt), name = keyName(provider, key), enabled = key.enabled !== false;
     const created = key.createdAt && new Date(key.createdAt);
     const isDefault = defaultKey && provider.keys.length > 1;
@@ -443,6 +443,7 @@ function AgentsStorageView({ owner, enabled, paused, unavailable, heading, works
   if (!state && (gap || paused)) return <>{heading(undefined, undefined, false)}</>;
   // Keep the last signed-in state during refresh, but never render Cloudflare's providers in a known signed-out state.
   const catalog = state?.catalog ?? [], providers = state?.providers ?? [];
+  const storageLabel = state?.storage.options?.find(option => option.id === storage)?.label ?? storagePicker(undefined, storage).labels[storage];
   const groups = new Set(catalog.map(entry => entry.group)).size > 1 ? Object.fromEntries(catalog.map(entry => [entry.id, entry.group])) : undefined;
   const added = providers.map(provider => provider.id), dialogProvider = providers.find(provider => provider.id === dialog?.id);
   const replacing = dialog?.keyId ? dialogProvider?.keys.find(key => key.id === dialog.keyId) : undefined;
@@ -472,8 +473,10 @@ function AgentsStorageView({ owner, enabled, paused, unavailable, heading, works
       </> : null}
       {storage === 'cloudflare' && state ? <RelaySection state={state} busy={operation} run={run} saving={relayWrite?.field} writeProblem={relayProblem} saveSettings={saveRelaySettings} /> : null}
       </div>
-      {keyCount ? <div id={`${tabsId}-keys`} role="tabpanel" aria-labelledby={`${tabsId}-tab-keys`} hidden={selectedTab !== 'keys'}>
-        <SavedKeys providers={providers} storageReady={state?.storage.state === 'ready'} busy={operation} run={run} replace={(id, keyId) => setDialog({ id, keyId })} />
+      {keyCount ? <div id={`${tabsId}-keys`} role="tabpanel" aria-labelledby={`${tabsId}-tab-keys`} data-agents-keys="" hidden={selectedTab !== 'keys'}>
+        <Section title={storageLabel} data-agents-key-list="">
+          <SavedKeys storageLabel={storageLabel} providers={providers} storageReady={state?.storage.state === 'ready'} busy={operation} run={run} replace={(id, keyId) => setDialog({ id, keyId })} />
+        </Section>
       </div> : null}
       {!paused && !gap && showProviders && dialog && dialogProvider && (!dialog.keyId || replacing) ? <KeyDialog provider={dialogProvider} catalog={catalog.find(entry => entry.id === dialogProvider.id)} keyNameRule={state?.keyNameRule}
         replacing={replacing ? keyName(dialogProvider, replacing) : undefined} takenNames={takenNames}
