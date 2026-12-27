@@ -24,7 +24,7 @@ async function fixture(t: TestContext, realRepo = false) {
 const ready = `['jobs','log','debug'].every(id=>document.querySelector('.ds-status-bar [data-console-item="'+id+'"]')) && !!document.xrbConsole`;
 const items = `[...document.querySelectorAll('.ds-status-bar > button, .ds-status-bar [role=tablist] > [role=tab]')].map(b=>b.dataset.statusMenu??b.dataset.statusItem??b.dataset.consoleItem)`;
 
-test('Jobs align the five status tags, keep real detail and give cancelled the same two lines as done', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 30000 }, async t => {
+test('Jobs put Cancel after the status tag and keep all five states on two lines', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 30000 }, async t => {
   const panel = await fixture(t);
   await withBrowser(async ({ navigate, evaluate, send }) => {
     await send('Emulation.setDeviceMetricsOverride', { width: 900, height: 900, deviceScaleFactor: 1, mobile: false });
@@ -47,9 +47,10 @@ test('Jobs align the five status tags, keep real detail and give cancelled the s
     for (const [id, state] of [[105, 'queued'], [104, 'running'], [103, 'done'], [102, 'cancelled'], [101, 'failed']] as const) {
       const info = await evaluate(`(()=>{
         const row=${row(id)}, box=row.getBoundingClientRect(), badge=row.querySelector('.state'), stripe=row.querySelector('.stripe').getBoundingClientRect();
-        const b=badge.getBoundingClientRect(), style=getComputedStyle(badge);
-        const rect=s=>row.querySelector(s).getBoundingClientRect();
-        return {height:box.height, edge:box.right-b.right, top:b.top-box.top, titleY:rect('.title').top-box.top, outputY:rect('summary').top-box.top, timeEdge:box.right-rect('.job-time').right,
+        const b=badge.getBoundingClientRect(), style=getComputedStyle(badge), cancel=row.querySelector('[data-job-cancel]')?.getBoundingClientRect();
+        const rect=s=>row.querySelector(s).getBoundingClientRect(), time=rect('.job-time');
+        return {height:box.height, edge:box.right-(cancel??b).right, afterTag:cancel ? cancel.left>b.right : null, top:b.top-box.top,
+          titleY:rect('.title').top-box.top, outputY:rect('summary').top-box.top, timeY:time.top-box.top, timeEdge:box.right-time.right,
           stripe:[stripe.top-box.top, box.bottom-stripe.bottom], tag:[b.height,style.fontSize,style.fontWeight,style.padding],
           label:badge.textContent, detail:row.querySelector('.job-error')?.textContent??null,
           contrasting:style.backgroundColor!==getComputedStyle(row).backgroundColor, clip:{x:box.x-2,y:box.y-1,width:box.width+4,height:box.height+2,scale:1}};
@@ -60,13 +61,17 @@ test('Jobs align the five status tags, keep real detail and give cancelled the s
         await fs.writeFile(path.join(process.env.XRB_TEST_ROOT, `${process.env.XRB_JOB_ROW_PROOF}-${state}.png`), Buffer.from(data, 'base64'));
       }
     }
-    const [queued, running, done, cancelled, failed] = metrics;
+    const [queued, , done, cancelled, failed] = metrics;
     t.diagnostic(JSON.stringify(metrics.map(({ clip: _clip, ...info }) => info)));
     assert.deepEqual(metrics.map(info=>info.label), ['queued', 'running', 'done', 'cancelled', 'failed']);
     assert.deepEqual(metrics.map(info=>info.tag), Array(5).fill(done.tag));
     assert.deepEqual(metrics.map(info=>[info.edge, info.top, info.stripe, info.contrasting]), Array(5).fill([done.edge, done.top, [0, 0], true]));
-    assert.deepEqual([cancelled.height, cancelled.titleY, cancelled.outputY, cancelled.timeEdge], [done.height, done.titleY, done.outputY, done.timeEdge]);
-    assert.equal(running.height, done.height, 'active Cancel action does not move the tag or add height');
+    assert.deepEqual(metrics.map(info=>info.afterTag), [true, true, null, null, null]);
+    assert.equal(cancelled.titleY, done.titleY);
+    for (const info of metrics) {
+      assert.deepEqual([info.height, info.outputY, info.timeY, info.timeEdge],
+        [done.height, done.outputY, done.outputY, done.edge], info.label);
+    }
     assert.equal(cancelled.detail, null);
     assert.match(queued.detail, /waiting for “Build: Other”/);
     assert.equal(failed.detail, 'A required component is missing');

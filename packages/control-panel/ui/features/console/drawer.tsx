@@ -57,15 +57,13 @@ function JobLog({ text, copy }: { text: string; copy: CodeBlockProps['copy'] }) 
 
 function JobCard({ job, handlers }: { job: JobCardView; handlers: ConsoleHandlers }) {
   const detail = job.detail ? <span className={`job-error ${job.detail.className}`} data-job-queued={job.detail.queued ? '' : undefined} {...tip(job.detail.text)}>{job.detail.text}</span> : null;
-  const inlineError = job.stateText === 'failed' && detail;
   return (
     <Item tone={job.tone}
-      title={inlineError ? <><span className="job-title">{job.title}</span>{inlineError}</> : job.title}
-      detail={inlineError ? null : detail}
+      title={detail ? <><span className="job-title">{job.title}</span>{detail}</> : job.title}
       value={<>
+        <Badge tone={job.stateClass}>{job.stateText}</Badge>
         {job.cancel ? <IconButton icon="close" className="job-cancel" data-job-cancel={job.id} label={`Cancel ${job.title}`} tooltip={job.cancel.tooltip} disabled={job.cancel.disabled}
           onClick={event => { event.stopPropagation(); handlers.cancelJob(job.id); }} /> : null}
-        <Badge tone={job.stateClass}>{job.stateText}</Badge>
       </>}
       body={
         <details open={job.open} data-job={job.id} onToggle={event => handlers.jobToggled(job.id, event.currentTarget.open)}><summary>output{job.note ? <span className="job-time">{job.note}</span> : null}</summary>
