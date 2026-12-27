@@ -38,6 +38,139 @@ async function chooseStore(evaluate: (js: string) => Promise<any>, id: 'this-pc'
   if (waitForAnswer) await wait(`!!document.querySelector('[data-agents-storage="${id}"][data-storage-state] ${pluginStorage}:not(:disabled)')`);
 }
 
+test('App and plugin settings cards share the header inset', options, async t => {
+  const server = await fixture(t);
+  await withBrowser(async ({ navigate, evaluate, send }) => {
+    const proof = process.env.XRB_SETTINGS_SPACING_PROOF;
+    await send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1150, deviceScaleFactor: 1, mobile: false });
+    const webxr = JSON.parse(await fs.readFile(path.join(REPO, 'embedded/plugins/publisher-webxr/xrb-plugin.json'), 'utf8'));
+    await send('Page.addScriptToEvaluateOnNewDocument', { source: `window.__storageState={state:'ready'}; window.__seedSavedKey=true; window.__seedModels=['model-a'];` + STUB + `;
+      (() => {
+        const real = window.fetch.bind(window), manifest = ${JSON.stringify(webxr)};
+        window.fetch = async (input, init) => {
+          const response = await real(input, init);
+          if (new URL(String(input?.url ?? input), location.origin).pathname !== '/api/plugins/manage') return response;
+          const inventory = await response.json();
+          // The disposable fixture cannot bring up the bundled publisher; stand in with its authored settings.
+          const plugin = inventory.plugins.find(p => p.id === 'bundled:publisher-webxr');
+          plugin.availability = { state:'ready' };
+          plugin.settings = manifest.settings;
+          plugin.values = Object.fromEntries(manifest.settings.map(s => [s.key, s.default]));
+          plugin.destinationStatus = { localhost: { configured:true }, production:{ configured:false } };
+          return new Response(JSON.stringify(inventory), { status: response.status, headers: response.headers });
+        };
+      })()` });
+    const install = `window.ink = (text, element = text?.parentElement, full=false) => {
+      const style = getComputedStyle(element), range = document.createRange(); range.selectNodeContents(text);
+      const rect = range.getClientRects()[0];
+      if (!rect?.height || style.visibility !== 'visible') return null;
+      const context = document.createElement('canvas').getContext('2d');
+      context.font = style.fontWeight + ' ' + style.fontSize + ' ' + style.fontFamily;
+      const letters = full ? text.textContent.trim() : text.textContent.trim().split(/\\s+/)[0];
+      const metric = context.measureText(style.textTransform === 'uppercase' ? letters.toUpperCase() : letters);
+      const baseline = rect.top + metric.fontBoundingBoxAscent;
+      return { top:baseline-metric.actualBoundingBoxAscent, bottom:baseline+metric.actualBoundingBoxDescent, left:rect.left, font:context.font };
+    };
+    window.measureCard = (selector) => {
+      const card = document.querySelector(selector), head = card?.querySelector(':scope > .settings-owner-heading');
+      if (!head) return null;
+      const bottom = head.getBoundingClientRect().bottom;
+      const children = [...card.children].filter(e => e !== head && e.getClientRects().length);
+      if (!children.length) return null;
+      const candidates = [];
+      const addText = (text, element) => {
+        const ink = window.ink(text, element);
+        if (ink) candidates.push({ text: text.textContent.trim(), ...ink });
+      };
+      for (const child of children) {
+        const elements = child.matches('.item, button, input:not([type=hidden]), summary, .ds-switch') ? [child] : [...child.querySelectorAll('.item, button, input:not([type=hidden]), summary, .ds-switch')];
+        for (const element of elements) {
+          const rect = element.getBoundingClientRect();
+          if (rect.height && getComputedStyle(element).visibility === 'visible') candidates.push({ text: '[' + (element.innerText?.trim() || element.tagName) + ']', top: rect.top, left: rect.left });
+        }
+        const walk = document.createTreeWalker(child, NodeFilter.SHOW_TEXT);
+        for (let text; text = walk.nextNode();) if (text.textContent.trim() && !text.parentElement.closest('.ds-visually-hidden, script, style')) addText(text, text.parentElement);
+      }
+      candidates.sort((a,b) => a.top-b.top || a.left-b.left);
+      const first = candidates.find(e => e.top >= bottom - .5);
+      return first ? { first: first.text, body: children[0].getBoundingClientRect().top-bottom, ink: first.top-bottom, font:first.font } : null;
+    }`;
+    type Measurement = { first: string; body: number; ink: number } | null;
+    const results: Record<string, Measurement> = {};
+    const titleGaps: Record<string, number> = {};
+    const measureTitles = async (label: string) => Object.assign(titleGaps, await evaluate(`(() => {
+      const top = (e, full=false) => window.ink([...e.childNodes].find(n=>n.nodeType===3 && n.textContent.trim()), e, full);
+      const result = {};
+      for (const section of document.querySelectorAll('.settings-destination')) {
+        const heading = section.querySelector(':scope > .settings-destination-head .settings-section');
+        if (!heading?.getClientRects().length) continue;
+        const help = heading.nextElementSibling, field = section.querySelector('[id=field-label-defaultModel]');
+        if (help || field) result[${JSON.stringify(label)} + ' ' + heading.textContent] = top(help ?? field).top - top(heading,true).bottom;
+      }
+      return result;
+    })()`));
+    const measure = async (label: string, selector: string) => {
+      await evaluate(`document.fonts.ready.then(() => true)`);
+      return results[label] = await evaluate(`${install};window.measureCard(${JSON.stringify(selector)})`);
+    };
+    const capture = async (label: string) => {
+      if (!proof) return;
+      const image = await send('Page.captureScreenshot', { format: 'png' });
+      await fs.writeFile(path.join(process.env.XRB_TEST_ROOT!, `${proof}-${label}.png`), Buffer.from(image.data, 'base64'));
+    };
+    await navigate(server.url, `!!document.querySelector('.component-settings-card .card-collapse')`);
+    if (!await evaluate(`document.querySelector('.component-settings-card').hasAttribute('data-collapsed')`))
+      await evaluate(`document.querySelector('.component-settings-card .card-collapse').click()`);
+    const runtimeTabs = await evaluate(`[...document.querySelectorAll('.settings-section-tabs [data-tab]')].map(e=>e.dataset.tab)`) as string[];
+    for (const tab of runtimeTabs) {
+      await evaluate(`document.querySelector('.settings-section-tabs [data-tab=${tab}]').click()`);
+      await measure(`App Runtime ${tab}`, '.component-settings-card');
+    }
+    await evaluate(`if (!document.querySelector('.app-settings-card').hasAttribute('data-collapsed')) document.querySelector('.app-settings-card .card-collapse').click()`);
+    for (const tab of await evaluate(`[...document.querySelectorAll('.app-section-tabs [data-tab]')].map(e=>e.dataset.tab)`) as string[]) {
+      await evaluate(`document.querySelector('.app-section-tabs [data-tab=${tab}]').click()`);
+      await measure(`App ${tab}`, '.app-settings-card');
+    }
+    const card = '#plugin-detail .settings-plugin-card';
+    await navigate(`${server.url}plugins/?plugin=bundled%3Aagents`, `!!document.querySelector('[data-agents-section]')`);
+    await chooseStore(evaluate, 'cloudflare');
+    await measure('AI Settings', card);
+    await measureTitles('AI');
+    await capture('ai');
+    await evaluate(`(() => {const warning=document.createElement('div');warning.className='item ds-notice tone-warn';warning.textContent='Review this prerequisite.';document.querySelector('${card} > .settings-owner-heading').after(warning)})()`);
+    await measure('Plugin warning first', card);
+    await evaluate(`document.querySelector('${card} > .ds-notice').remove()`);
+    await evaluate(`document.querySelector('.settings-owner-heading [data-tab=keys]').click()`);
+    await measure('AI Keys', card);
+    await chooseStore(evaluate, 'this-pc');
+    await measure('AI no tabs', card);
+    await chooseStore(evaluate, 'cloudflare');
+    await evaluate(`document.querySelector('[data-storage-action=sign-out]').click(); document.querySelector('dialog[open] [data-confirm-ok]').click()`);
+    await evaluate(`new Promise(resolve=>{const wait=setInterval(()=>{if(document.querySelector('[data-storage-action=sign-in]')){clearInterval(wait);resolve(true)}},20)})`);
+    await measure('AI signed out', card);
+    await evaluate(`window.open=()=>null; window.__pluginGap=true; document.querySelector('[data-storage-action=sign-in]').click()`);
+    await evaluate(`new Promise(resolve=>{let attempts=0; const wait=setInterval(()=>{if(document.querySelector('[data-plugin-content=unavailable]') || ++attempts>325){clearInterval(wait);resolve(true)}},20)})`);
+    await measure('AI unavailable (retained content)', card);
+    const plugins = await evaluate(`[...document.querySelectorAll('#plugin-nav [data-plugin]')].map(e=>e.dataset.plugin)`) as string[];
+    for (const id of plugins.filter(id => id !== 'bundled:agents')) {
+      await evaluate(`document.querySelector('#plugin-nav [data-plugin=${JSON.stringify(id)}]').click()`);
+      if (id === 'bundled:publisher-webxr') await evaluate(`new Promise(resolve=>{let attempts=0; const wait=setInterval(()=>{if(document.querySelector('[data-destination=localhost]') || ++attempts>200){clearInterval(wait);resolve(true)}},20)})`);
+      await measure(id, card);
+      if (id === 'bundled:publisher-webxr') { await measureTitles('WebXR'); await capture('webxr'); }
+    }
+    t.diagnostic(JSON.stringify({ results, titleGaps }));
+    if (proof) await fs.writeFile(path.join(process.env.XRB_TEST_ROOT!, `${proof}-card-gaps.json`), JSON.stringify({ results, titleGaps }, null, 2));
+    const reference = results['App Runtime general'];
+    assert.equal(reference?.first, 'Output');
+    assert.equal(reference.body, 16, 'the app is unchanged');
+    for (const label of ['AI Settings', 'AI Keys', 'AI no tabs', 'AI signed out', 'AI unavailable (retained content)', 'Plugin warning first', 'bundled:publisher-webxr', 'bundled:hand-recorder']) assert.ok(results[label], label);
+    for (const [label, result] of Object.entries(results)) {
+      if (!result || label.startsWith('App')) continue;
+      assert.ok(Math.abs(result.ink - reference!.ink) <= .5, `${label} (${result.first}): ${result.ink}, app ${reference!.ink}`);
+    }
+  });
+});
+
 test('Settings > Agents adds a provider and saves a key only once the provider accepts it', options, async t => {
   const server = await fixture(t);
   await withBrowser(async ({ navigate, evaluate, send }) => {

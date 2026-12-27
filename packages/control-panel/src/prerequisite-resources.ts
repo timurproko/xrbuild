@@ -359,7 +359,8 @@ export const AUDITED_SETUP_RESOURCES = Object.freeze({
   // Removed the separate Ask layout rules; the shared dialog stylesheet owns the layout.
   // Removed the old whole-card opacity for switched-off settings.
   // Reserved spinner space in a plugin settings heading; prerequisites do not use that heading.
-  'style.css': ['9278329af66cd8cf21e616e69328d4558ef2a6c24fa42dde6694fb375e4f43b4', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
+  // Shared settings card divider inset, including cap-trimmed headings and bare controls. No setup view matches it.
+  'style.css': ['8e3cdcffbc004793fc3e1c3be162a0f87796e074d848e98d6da1ccce609283fb', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
   // A layer card keeps its grip on the header row: only Layers tab rules change (grip position, title style and width,
   // header wrapping order), with one empty-content row break. The same 53 markers in the same order, shifted; no visible
   // text, imports or URLs. The setup view draws no layer cards.

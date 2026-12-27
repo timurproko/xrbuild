@@ -5,6 +5,14 @@ body.plugins-page .run-dock, body.plugins-page .stats-dock, body.settings-page .
 .settings-owner-heading { justify-content: space-between; width: 100%; }
 /* Inside its card the title row is the card's header: no sticky mask, a divider below like a tab row. */
 .card > .settings-owner-heading { position: static; z-index: auto; box-shadow: none; background: transparent; display: flex; align-items: center; gap: var(--ds-space-8); width: auto; border-bottom: 1px solid var(--ds-border-default); font-size: var(--ds-font-size-xs); font-weight: var(--ds-font-weight-semibold); letter-spacing: .08em; text-transform: uppercase; color: var(--ds-text-secondary); }
+/* The card's 12px stack gap plus this inset puts its body 16px below the divider. */
+.card > .settings-owner-heading { margin-block-end: calc(var(--ds-space-4) + var(--settings-ink-alignment, 0px)); }
+/* Balance the half-pixel of optical leading across the initial label's letterforms. */
+.settings-plugin-card { --settings-ink-alignment: calc(var(--ds-space-1) / 2); }
+/* Cap-trimmed titles and bare boxes have no field-label leading of their own. */
+.card > .settings-owner-heading:has(+ :is(.ds-notice, .dropdown, .ds-switch, input, button),
+  + .settings-card-fields > .settings-destination:first-child,
+  + .settings-config > :nth-child(1 of :not([hidden])) > .settings-destination:first-child) { margin-block-end: var(--ds-space-10); }
 .settings-owner-heading > h2 { margin: 0; color: inherit; font: inherit; letter-spacing: inherit; text-transform: inherit; }
 .settings-owner-heading > :is(.settings-saving, .settings-saving-slot) { margin-left: auto; }
 .settings-saving-slot { display: grid; place-items: center; flex: none; inline-size: calc(var(--ds-space-12) + var(--ds-space-1)); }
@@ -359,9 +367,6 @@ body.plugins-page .run-dock, body.plugins-page .stats-dock, body.settings-page .
 
 /* The element React draws the Settings and App cards into adds no box: the cards stay children of the form it holds. */
 .settings-host { display: contents; }
-/* The Settings card shares the Plugins card header: a full-width divider under the title. */
-/* Content starts one card padding (16px: the 12px card gap + 4px) below the divider, matching the bottom padding. */
-#component-settings > .card > .settings-owner-heading { margin-bottom: var(--ds-space-4); }
 #component-settings-title, #app-settings-title { padding-inline: var(--ds-tab-label-inset); }
 /* The chevron's visible edge lines up with the workflow card's folder/settings icons and the Debug switch (19px from the card edge). */
 .component-settings-card .card-collapse { margin-left: auto; margin-inline-end: var(--ds-edge-icon-pull); }
