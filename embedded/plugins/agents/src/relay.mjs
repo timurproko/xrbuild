@@ -110,8 +110,8 @@ export function createRelay({ credentials, fetch: fetchImpl, cloudflare, data, s
   let setupWork = null, setupAbort = null, setupProblem = '', setupHelp = '';
 
   function describe() {
-    const base = { price: RELAY_PRICE, fields: RELAY_FIELDS, permissions: !!cloudflare?.relayPermissions(), ...cloudflare?.relayAuthorization?.(),
-      ...(setupWork ? { settingUp: true } : {}), ...(setupProblem ? { setupProblem } : {}), ...(setupHelp ? { setupHelp } : {}) };
+    const base = { price: RELAY_PRICE, fields: RELAY_FIELDS, permissions: !!cloudflare?.relayPermissions(),
+      ...(setupWork ? { settingUp: true } : {}), ...(setupProblem ? { setupProblem } : {}), ...(setupHelp ? { setupHelp } : {}), ...cloudflare?.relayAuthorization?.() };
     if (!address()) {
       const store = cloudflare?.describe?.();
       if (!store || store.state !== 'ready') return { ...base, state: 'needs-cloudflare', problem: 'Sign in to Cloudflare first.' };

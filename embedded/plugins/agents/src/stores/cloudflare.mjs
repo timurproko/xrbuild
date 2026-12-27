@@ -19,13 +19,14 @@ export const CLOUDFLARE_DEFAULTS = {
   issuer: 'https://dash.cloudflare.com', apiBase: 'https://api.cloudflare.com/client/v4', gatewayBase: 'https://gateway.ai.cloudflare.com/v1',
   callbackPort: '53682', scope: 'offline_access account-settings.read aig.write aig.run secrets-store.write',
   // Asked only when the person sets up the relay, so a wrong name here can never break the ordinary sign-in.
-  relayScope: 'workers-scripts.edit account-api-tokens.write', clientId: BUILT_IN_CLIENT_ID,
+  relayScope: 'workers-scripts.admin account-api-tokens.write', clientId: BUILT_IN_CLIENT_ID,
 };
 // Boolean grants in older settings came from this request; leave it fixed when relayScope changes.
 const LEGACY_RELAY_SCOPE = 'account-api-tokens.write workers-scripts.edit';
 const scopeNames = scope => [...new Set(String(scope ?? '').split(/\s+/).filter(Boolean))].sort();
 const scopeKey = scope => scopeNames(scope).join(' ');
 const diagnosticScopes = (scope, requested) => scopeNames(scope).filter(name => scopeNames(requested).includes(name) || /^[a-z][a-z0-9-]{0,32}\.(?:read|write|edit|run|admin)$/.test(name)).join(' ') || '(none)';
+const INVALID_RELAY_SCOPE = 'Cloudflare does not know a permission XR Build asked for.';
 const b64url = buffer => buffer.toString('base64url');
 
 function defaultListen(port, handler) {
@@ -67,7 +68,7 @@ svg { display: block; margin: 0 auto 1rem; color: #ff8f85 }
  * `endpoints`: addresses, callback port and client id, a test seam the person cannot set.
  */
 export function cloudflareStore({ credentials, fetch: fetchImpl, persist, endpoints: overrides = {}, listen = defaultListen, now = Date.now, timeoutMs = 5 * 60_000 }) {
-  let pending = null, signedIn = false, problem = '', access = null, booting = null, refreshToken = null, refreshing = null, promoting = null;
+  let pending = null, signedIn = false, problem = '', relayAuthorizationProblem = '', access = null, booting = null, refreshToken = null, refreshing = null, promoting = null;
   let checkedCredential = false, credentialFailure = false, closed = false, rejectedRefresh = null, nextCredentialCheck = 0, lastDiagnostic;
   // Log fixed reasons only. Backend messages, account identifiers and credential material do not belong here.
   function authDiagnostic(state, reason) {
@@ -103,12 +104,16 @@ export function cloudflareStore({ credentials, fetch: fetchImpl, persist, endpoi
     return { authorize: discovered?.authorization_endpoint ?? `${issuer}/oauth2/auth`, token: discovered?.token_endpoint ?? `${issuer}/oauth2/token` };
   }
 
-  async function tokenRequest(form, signal) {
+  async function tokenRequest(form, signal, relayGrant = false) {
     const { token } = await endpoints(signal);
     signal?.throwIfAborted();
     const secrets = [form.refresh_token, form.code, form.code_verifier];
     const response = await send(fetchImpl, token, { method: 'POST', signal, headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ client_id: setting('clientId'), ...form }) }, secrets);
-    if (!response.ok) throw await failure(response, secrets);
+    if (!response.ok) {
+      if (relayGrant && (await response.clone().json().catch(() => null))?.error === 'invalid_scope')
+        throw Object.assign(new CallError(INVALID_RELAY_SCOPE, 409), { oauthError: 'invalid_scope' });
+      throw await failure(response, secrets);
+    }
     const json = await response.json().catch(() => null);
     if (!json?.access_token) throw new CallError('Cloudflare did not return an access token.', 502);
     signal?.throwIfAborted();
@@ -199,7 +204,7 @@ export function cloudflareStore({ credentials, fetch: fetchImpl, persist, endpoi
   }
 
   async function finishSignIn(code, verifier, redirectUri, scope, relayScopes, signal) {
-    const candidate = await tokenRequest({ grant_type: 'authorization_code', code, redirect_uri: redirectUri, code_verifier: verifier }, signal);
+    const candidate = await tokenRequest({ grant_type: 'authorization_code', code, redirect_uri: redirectUri, code_verifier: verifier }, signal, relayScopes);
     // OAuth permits omitting scope only when it matches the request. An explicit reduced grant is not usable.
     const granted = typeof candidate.scope === 'string' ? candidate.scope : candidate.scope === undefined ? scope : '';
     const relayGrant = relayScopes ? { requested: scopeKey(setting('relayScope')), granted: diagnosticScopes(granted, scope) } : null;
@@ -323,7 +328,8 @@ export function cloudflareStore({ credentials, fetch: fetchImpl, persist, endpoi
       return { state: 'signed-out', signInLabel: 'Sign in to Cloudflare', ...(problem ? { problem } : {}) };
     },
 
-    relayAuthorization: () => pending?.relayScopes ? { authorizing: true, authorizationUrl: pending.url } : {},
+    relayAuthorization: () => pending?.relayScopes ? { authorizing: true, authorizationUrl: pending.url, setupProblem: undefined, setupHelp: undefined }
+      : relayAuthorizationProblem ? { setupProblem: relayAuthorizationProblem, setupHelp: undefined } : {},
     cancelSignIn(relayScopes) { if (pending && (relayScopes === undefined || pending.relayScopes === relayScopes)) return pending.close(); },
     async close() { closed = true; await pending?.close(); await refreshing?.catch(() => {}); },
     /** `relayScopes`: also ask for what setting up the relay needs, without replacing the active login while waiting. */
@@ -334,6 +340,10 @@ export function cloudflareStore({ credentials, fetch: fetchImpl, persist, endpoi
       if (relayScopes && !signedIn) throw new CallError('Sign in to Cloudflare first.', 409);
       if (!relayScopes && signedIn) return;
       const scope = relayScopes ? `${setting('scope')} ${setting('relayScope')}` : setting('scope');
+      const invalidScope = () => {
+        relayAuthorizationProblem = INVALID_RELAY_SCOPE;
+        console.warn(`[AI] Cloudflare relay authorization failed: error=invalid_scope; requested=${scopeKey(scope)}`);
+      };
       const verifier = b64url(crypto.randomBytes(48)), state = b64url(crypto.randomBytes(16));
       const challenge = b64url(crypto.createHash('sha256').update(verifier).digest());
       const { authorize } = await endpoints();
@@ -348,7 +358,8 @@ export function cloudflareStore({ credentials, fetch: fetchImpl, persist, endpoi
         const code = url.searchParams.get('code');
         if (!code) {
           const error = url.searchParams.get('error');
-          problem = error === 'access_denied' ? 'Cloudflare sign-in was cancelled.' : `Cloudflare did not complete the sign-in${error ? `: ${url.searchParams.get('error_description') ?? error}` : '.'}`.slice(0, 240);
+          if (relayScopes && error === 'invalid_scope') invalidScope();
+          else if (!relayScopes) problem = error === 'access_denied' ? 'Cloudflare sign-in was cancelled.' : `Cloudflare did not complete the sign-in${error ? `: ${url.searchParams.get('error_description') ?? error}` : '.'}`.slice(0, 240);
           end(); signInPage(res, error === 'access_denied' ? 'cancelled' : 'failed'); return;
         }
         exchange = finishSignIn(code, verifier, redirectUri, scope, relayScopes, controller.signal).then(() => {
@@ -356,15 +367,19 @@ export function cloudflareStore({ credentials, fetch: fetchImpl, persist, endpoi
           // Consent belongs to this in-memory attempt, never to a later page poll, sign-in or restart.
           if (!closed && !controller.signal.aborted) onAuthorized?.();
         }, error => {
-          if (!controller.signal.aborted) { problem = `Cloudflare sign-in failed: ${redact(error.message, secretsToHide())}`.slice(0, 240); end(); }
+          if (!controller.signal.aborted) {
+            if (relayScopes && error?.oauthError === 'invalid_scope') invalidScope();
+            else if (!relayScopes) problem = `Cloudflare sign-in failed: ${redact(error.message, secretsToHide())}`.slice(0, 240);
+            end();
+          }
           signInPage(res, 'failed');
         });
       });
       redirectUri = `http://127.0.0.1:${server.port}/callback`;
       const url = new URL(authorize);
       for (const [key, value] of Object.entries({ response_type: 'code', client_id: setting('clientId'), redirect_uri: redirectUri, scope, state, code_challenge: challenge, code_challenge_method: 'S256' })) url.searchParams.set(key, value);
-      problem = '';
-      timer = setTimeout(() => { if (!done) { problem = 'Cloudflare sign-in timed out.'; void cancel(); } }, timeoutMs);
+      if (relayScopes) relayAuthorizationProblem = ''; else problem = '';
+      timer = setTimeout(() => { if (!done) { if (!relayScopes) problem = 'Cloudflare sign-in timed out.'; void cancel(); } }, timeoutMs);
       timer.unref?.();
       pending = attempt = { url: url.href, relayScopes, close: cancel };
     },
@@ -372,7 +387,7 @@ export function cloudflareStore({ credentials, fetch: fetchImpl, persist, endpoi
       pending?.close();
       await refreshing?.catch(() => {});
       await credentials.delete(REFRESH_TARGET);
-      access = null; refreshToken = null; rejectedRefresh = null; signedIn = false; problem = '';
+      access = null; refreshToken = null; rejectedRefresh = null; signedIn = false; problem = relayAuthorizationProblem = '';
       authDiagnostic('signed out', 'person signed out');
       // Keys, secrets, provider configs and the gateway stay recorded and in the account: signing in again uses them.
     },

@@ -22,7 +22,10 @@ async function fakeCloudflare({ uploadRefused = false } = {}) {
     const url = new URL(request.path, 'http://x'), form = request.headers['content-type']?.includes('x-www-form') ? new URLSearchParams(request.raw) : null;
     if (url.pathname === '/.well-known/openid-configuration') return json(res, 200, { authorization_endpoint: `${server.origin}/oauth2/auth`, token_endpoint: `${server.origin}/oauth2/token` });
     if (url.pathname === '/oauth2/auth') { seen.grants++; seen.scope = url.searchParams.get('scope'); return json(res, 204, {}); }
-    if (url.pathname === '/oauth2/token') return json(res, 200, form.get('grant_type') === 'authorization_code' ? { access_token: 'access-token-1', refresh_token: 'refresh-1', expires_in: 3600, ...(seen.tokenScope ? { scope: seen.tokenScope } : {}) } : { access_token: 'access-token-2', expires_in: 3600 });
+    if (url.pathname === '/oauth2/token') {
+      if (seen.invalidScope && form.get('grant_type') === 'authorization_code') return json(res,400,{error:'invalid_scope',error_description:'private diagnostic access-token-1'});
+      return json(res, 200, form.get('grant_type') === 'authorization_code' ? { access_token: 'access-token-1', refresh_token: 'refresh-1', expires_in: 3600, ...(seen.tokenScope ? { scope: seen.tokenScope } : {}) } : { access_token: 'access-token-2', expires_in: 3600 });
+    }
     if (url.pathname === '/admin/state') {
       seen.healthReads++;
       if (seen.healthReads <= (seen.healthDelay ?? 0)) return json(res,404,{error:'No Worker answers yet'});
@@ -207,20 +210,20 @@ test('upload 403 shows safe instructions, logs scopes, and retries without minti
   assert.ok(!cloudflare.seen.order.some(line=>line==='POST /accounts/acc1/tokens'));
   assert.deepEqual(cloudflare.seen.deleted,[]);
   assert.equal(logs.mock.calls.length,1);
-  assert.match(logs.mock.calls[0].arguments[0],/requested=.*workers-scripts\.edit; granted=.*workers-scripts\.edit$/);
+  assert.match(logs.mock.calls[0].arguments[0],/requested=.*workers-scripts\.admin; granted=.*workers-scripts\.admin$/);
   assert.equal(warnings.mock.calls.length,2);
   for (const {arguments:[line]} of warnings.mock.calls) {
-    assert.match(line,/step=upload the relay status=403 code=-; requested=.*workers-scripts\.edit; granted=.*workers-scripts\.edit; message="No access to the specified resource\./);
+    assert.match(line,/step=upload the relay status=403 code=-; requested=.*workers-scripts\.admin; granted=.*workers-scripts\.admin; message="No access to the specified resource\./);
     assert.doesNotMatch(line,/acc1|access-token-1|refresh-1/);
   }
 });
 
 test('changing the requested scope requires one new grant without dropping the saved Cloudflare sign-in', async t => {
-  const old = await setup(t);
+  const old = await setup(t,{relayScope:'workers-scripts.edit account-api-tokens.write'});
   await fetch(await extraAuthorization(old.call,false));
   assert.equal((await old.call('state',null,'GET')).relay.permissions,true);
   const saved = await fs.readFile(path.join(old.workspace,'config','plugins','agents','state.json'));
-  const next = await setup(t,{signedIn:false,relayScope:'example-workers.write account-api-tokens.write',prepare:async ({file,credentials})=>{
+  const next = await setup(t,{signedIn:false,prepare:async ({file,credentials})=>{
     await fs.mkdir(path.dirname(file),{recursive:true}); await fs.writeFile(file,saved);
     for (const [target,value] of old.credentials.map) await credentials.set(target,value);
   }});
@@ -231,9 +234,41 @@ test('changing the requested scope requires one new grant without dropping the s
   await fetch(await extraAuthorization(next.call,true));
   const done = await until(async()=>{const r=(await next.call('state',null,'GET')).relay; return r.state==='ready' && r;});
   assert.equal(done.permissions,true);
-  assert.match(next.cloudflare.seen.scope,/example-workers\.write/);
+  assert.match(next.cloudflare.seen.scope,/workers-scripts\.admin/);
   assert.doesNotMatch(next.cloudflare.seen.scope,/workers-scripts\.edit/);
   assert.equal(next.cloudflare.seen.grants,1);
+});
+
+test('invalid relay scope at either OAuth stage leaves the saved sign-in and clears the pending grant', async t => {
+  for (const stage of ['redirect','token']) await t.test(stage, async t => {
+    const { call, credentials, cloudflare } = await setup(t);
+    const saved = [...credentials.map];
+    const warnings = t.mock.method(console,'warn',()=>{});
+    const callback = await extraAuthorization(call,true);
+    assert.match(cloudflare.seen.scope,/workers-scripts\.admin/);
+    if(stage==='redirect') {
+      callback.searchParams.delete('code'); callback.searchParams.set('error','invalid_scope');
+      callback.searchParams.set('error_description','private diagnostic access-token-1');
+    } else cloudflare.seen.invalidScope=true;
+    assert.match(await fetch(callback).then(r=>r.text()),/Sign-in failed/);
+    const state = await call('state',null,'GET');
+    assert.equal(state.storage.state,'ready');
+    assert.equal(state.storage.problem,undefined);
+    assert.equal(state.relay.setupProblem,'Cloudflare does not know a permission XR Build asked for.');
+    assert.equal(state.relay.permissions,false); assert.equal(state.relay.authorizing,undefined);
+    assert.equal(state.relay.settingUp,undefined);
+    assert.deepEqual([...credentials.map],saved);
+    assert.equal(cloudflare.seen.uploads.length,0);
+    assert.equal(warnings.mock.calls.length,1);
+    assert.match(warnings.mock.calls[0].arguments[0],/error=invalid_scope; requested=.*workers-scripts\.admin$/);
+    assert.doesNotMatch(warnings.mock.calls[0].arguments[0],/private diagnostic|access-token/);
+    cloudflare.seen.invalidScope=false;
+    const retry=await extraAuthorization(call,false);
+    assert.equal((await call('state',null,'GET')).relay.setupProblem,undefined);
+    await fetch(retry);
+    assert.equal((await call('state',null,'GET')).relay.permissions,true);
+    assert.equal(cloudflare.seen.grants,3, 'ordinary sign-in, rejected relay grant, one explicit retry');
+  });
 });
 
 test('missing workers.dev, an unowned Worker and a local save failure give actionable reasons', async t => {

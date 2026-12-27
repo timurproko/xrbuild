@@ -1063,7 +1063,7 @@ test('Cloudflare opens from the click and only navigates a reserved tab; Authori
 
 test('Packaged apps asks only once and reflects setup started by the service', options, async t => {
   const server = await fixture(t);
-  for (const sample of ['success','cancel','sign-out','failure','ordinary','left','already','setup-fails']) await withBrowser(async ({ navigate, evaluate, send }) => {
+  for (const sample of ['success','cancel','sign-out','failure','ordinary','left','already','setup-fails','invalid-scope']) await withBrowser(async ({ navigate, evaluate, send }) => {
     const wait = async (js: string) => { for (let i=0;i<320;i++) { if (await evaluate(js)) return; await sleep(20); } assert.fail(`${sample}: ${js}`); };
     await send('Page.addScriptToEvaluateOnNewDocument', { source: `window.open=()=>null;window.__holdOauth=true;
       window.__storageState={state:${JSON.stringify(sample==='ordinary'?'signed-out':'ready')},account:'Studio'};window.__seedSavedKey=true;
@@ -1100,8 +1100,16 @@ test('Packaged apps asks only once and reflects setup started by the service', o
         await evaluate(`document.querySelector('#plugin-nav [data-plugin="bundled:agents"]').click()`);
         await wait(`!!document.querySelector('[data-relay-authorization]')`);
       }
-      await evaluate(`window.__finishOauth=${JSON.stringify(sample==='failure'?'failed':'granted')}`);
+      await evaluate(`window.__finishOauth=${JSON.stringify(sample==='failure'?'failed':sample==='invalid-scope'?'invalid-scope':'granted')}`);
       await wait(`!!document.querySelector('[data-storage-action=sign-out]') && !document.querySelector('[data-relay-authorization]')`);
+    }
+    if (sample==='invalid-scope') {
+      assert.deepEqual(await evaluate(`[${relay}.checked,${relay}.disabled,document.querySelector('[data-agents-relay] p[role=alert]:not(.ds-notice-row)').textContent]`), [false,false,'Cloudflare does not know a permission XR Build asked for.']);
+      assert.equal(await evaluate(`window.__calls.filter(c=>c.action==='relay/authorize').length`),1);
+      if (process.env.XRB_TEST_ROOT) {
+        const png=await send('Page.captureScreenshot',{format:'png'});
+        await fs.writeFile(path.join(process.env.XRB_TEST_ROOT,'126-after-invalid-scope.png'),Buffer.from(png.data,'base64'));
+      }
     }
     const deployed = ['success','left','already','setup-fails'].includes(sample);
     if (deployed) {

@@ -63,6 +63,8 @@ export const STUB = `(() => {
         if (window.__finishOauth === 'granted') {
           window.__relayView = { state:'not-set-up', permissions:true, settingUp:autoSetup };
           if (autoSetup) window.__relayDeployments++;
+        } else if (window.__finishOauth === 'invalid-scope') {
+          window.__relayView = { state:'not-set-up', permissions:false, setupProblem:'Cloudflare does not know a permission XR Build asked for.' };
         }
         autoSetup = false;
       }
