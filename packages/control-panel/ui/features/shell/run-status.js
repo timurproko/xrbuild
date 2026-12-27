@@ -1,5 +1,8 @@
 // Header-only tooltip policy.
-import { setRunStatus } from '../../design-system/design-system.js';
+import { runStatusTone as lifecycleTone, setRunStatus } from '../../design-system/design-system.js';
+
+const waitingForHeadset = label => label === 'Put on the headset' || label === 'Press Enter in the headset';
+export const runStatusTone = label => waitingForHeadset(label) ? 'busy' : lifecycleTone(label);
 
 export function syncRunStatusTooltip(element) {
   const text = element.textContent.trim(), detail = element.dataset.runStatusDetail?.trim();
@@ -17,7 +20,10 @@ export function syncRunStatusTooltip(element) {
 export function setHeaderRunStatus(element, label, detail = '') {
   const text = String(label ?? '').trim() || 'Ready', extra = String(detail ?? '').trim();
   if (element.dataset.runStatusDetail !== extra) element.dataset.runStatusDetail = extra;
-  setRunStatus(element, text, extra); syncRunStatusTooltip(element);
+  setRunStatus(element, text, extra);
+  element.toggleAttribute('data-waiting-for-headset', waitingForHeadset(text));
+  element.dataset.tone = runStatusTone(text);
+  syncRunStatusTooltip(element);
 }
 
 // Measure again before the shared document tooltip handler, including after font/viewport changes.

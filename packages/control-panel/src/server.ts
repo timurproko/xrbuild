@@ -45,7 +45,7 @@ import {
 } from './projects.ts';
 import { packagerFor } from './packagers.ts';
 import { prependDocumentHead } from '@app/runtime/core';
-import { headsetPreviewHead } from './headset-startup.ts';
+import { HEADSET_ENDED, headsetPreviewHead, type HeadsetReport } from './headset-startup.ts';
 import { Panel, packageIdentityOf } from './panel.ts';
 import { adoptCorePublications } from './core-publication-adoption.ts';
 import { publisherUnconfigured } from './publishers.ts';
@@ -580,10 +580,9 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
       const origin = managedAppOrigin(req.headers.origin);
       if (!origin) throw new HttpError(403, 'Origin is not a managed app origin');
       const raw = await readBody(req, 256);
-      let body: { token?: unknown; stage?: unknown };
+      let body: HeadsetReport | null;
       try { body = JSON.parse(raw.toString('utf8')); } catch { throw new HttpError(400, 'Invalid headset startup report'); }
-      if (!panel.headsetFrame(origin, body)) throw new HttpError(404, 'Headset startup report is not current');
-      res.writeHead(204, { 'access-control-allow-origin': origin, vary: 'Origin', 'cache-control': 'no-store' }).end();
+      res.writeHead(panel.headsetFrame(origin, body), { 'access-control-allow-origin': origin, vary: 'Origin', 'cache-control': 'no-store' }).end();
       return;
     }
 
@@ -722,6 +721,12 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
     if (parts[0] === 'preview') {
       // /preview/[archive/]<project>/<file...>: a project's entry folder, for browser Run and the icon studio.
       if (!['GET', 'HEAD'].includes(method)) throw new HttpError(405, 'method not allowed');
+      const managedHeadset = url.searchParams.has('app-immersive-run');
+      const ended = () => {
+        res.writeHead(410, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' });
+        res.end(`<!doctype html><meta name="viewport" content="width=device-width, initial-scale=1"><title>Headset Run ended</title><p role="status">${HEADSET_ENDED}</p>`);
+      };
+      if (managedHeadset && !panel.headsetPageCurrent(url)) return ended();
       const decoded = parts.slice(1).map(decodeURIComponent);
       const n = /^(?:(?:bundled|workspace):)?archive$/.test(decoded[0]) ? 2 : 1;
       let p = await findProject(decoded.slice(0, n).join('/'));
@@ -767,7 +772,6 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
       if ((!file || file === 'index.html') && !url.searchParams.has('app-icon')) {
         const document = await projectFile({ ...p, dir: entry }, 'index.html');
         const policy = await panel.previewHandPolicy(p, url);
-        res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' });
         const headset = panel.previewHeadset(p, url);
         let html = handPolicyDocument(await fs.readFile(document, 'utf8'), policy, await panel.previewHandProfile(url, p), false, true, headset?.inputs);
         const controllers = headset ? headset.controllers : await panel.previewControllerMapping(p);
@@ -775,7 +779,9 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
         html = renderingDocument(html, renderForRuntime(await panel.previewManifest(p, url)));
         const { appSettings, appSettingValues } = usable(p);
         html = appSettingsDocument(html, resolveAppSettings(appSettings, appSettingValues));
+        if (managedHeadset && (!headset || !panel.headsetPageCurrent(url))) return ended();
         if (headset) html = prependDocumentHead(html, headsetPreviewHead(false));
+        res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' });
         res.end(previewNoticesDocument(html)); return;
       }
       return serveStatic(res, entry, file);

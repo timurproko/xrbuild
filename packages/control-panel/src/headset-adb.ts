@@ -35,6 +35,16 @@ export interface HeadsetStatus extends PluginServicesAvailability {
 }
 export interface HeadsetToolsSetup { label: string; detail?: string; termsUrl?: string; deviceRuntime?: string }
 
+export interface HeadsetLaunch {
+  readonly id: string;
+  readonly label: string;
+  readonly packageId: string;
+  readonly entry: 'manual';
+}
+
+const META_BROWSER: HeadsetLaunch = Object.freeze({ id: 'meta-browser', label: 'Meta Browser', packageId: 'com.oculus.browser', entry: 'manual' });
+const HEADSET_LAUNCHES = [META_BROWSER] as const;
+
 export interface HeadsetRuntime {
   label: string;
   detail: string;
@@ -123,7 +133,7 @@ export class HeadsetLink {
   }
 
   /** The one Quest the chosen connection can use, with the reason it cannot be used when there is none. */
-  async status(connection: HeadsetConnection, runtime?: HeadsetRuntime, unchecked?: PluginServicesAvailability & { reason: string }, sawFrame?: (installation: string) => Promise<boolean>): Promise<HeadsetStatus> {
+  async status(connection: HeadsetConnection, runtime?: HeadsetRuntime, unchecked?: PluginServicesAvailability & { reason: string }, sawFrame?: (installation: string) => Promise<boolean>, checkBrowser = false): Promise<HeadsetStatus> {
     if (!this.o.run) return { tools: false, quest: null, reason: NO_TOOLS, problem: true };
     let quests: AdbDevice[];
     try {
@@ -140,6 +150,10 @@ export class HeadsetLink {
     if (candidates.length > 1) return { tools: true, quest: null, reason: HEADSET_MULTIPLE, problem: true };
     if (candidates.length === 1) {
       const device = candidates[0], quest = { name: questName(device), transport: device.transport };
+      if (checkBrowser) {
+        try { await this.selectLaunch(device.serial); }
+        catch (error) { return { tools: true, quest, reason: (error as Error).message, problem: true }; }
+      }
       if (!runtime && !unchecked) return { tools: true, quest, reason: null, problem: false };
       const deviceId = deviceReceipt(device.serial), found = { tools: true, quest, deviceId };
       if (unchecked) return { ...found, ...unchecked, problem: true };
@@ -266,7 +280,34 @@ export class HeadsetLink {
     } catch (error) { await this.unreverse(serial, owned); throw error; }
   }
   async unreverse(serial: string, ports: readonly number[]): Promise<void> {
-    for (const port of ports) await this.run(['-s', serial, 'reverse', '--remove', `tcp:${port}`]).catch(() => undefined);
+    if (!ports.length) return;
+    const listed = await this.run(['-s', serial, 'reverse', '--list']).catch(() => null);
+    if (listed?.code !== 0) return; // Disconnected or unconfirmed: never remove another owner's mapping.
+    const tuples = listed.stdout.trim().split(/\r?\n/).map(line => line.trim().split(/\s+/).slice(-2).join(' '));
+    for (const port of new Set(ports)) {
+      const address = `tcp:${port}`;
+      if (tuples.includes(`${address} ${address}`)) await this.run(['-s', serial, 'reverse', '--remove', address]).catch(() => undefined);
+    }
+  }
+
+  /** Preference order is product policy, not a saved app setting. Check only the chosen Quest. */
+  async selectLaunch(serial: string): Promise<HeadsetLaunch> {
+    for (const lane of HEADSET_LAUNCHES) {
+      const result = await this.run(['-s', serial, 'shell', 'pm', 'path', lane.packageId]);
+      if (result.code === 0 && /^package:\/[^\r\n]+/m.test(result.stdout)) return lane;
+      if (result.stderr.trim() || result.stdout.trim()) throw new HeadsetError(`Could not check for ${lane.label} on the selected headset`);
+    }
+    throw new HeadsetError('Meta Browser is not available on the selected headset');
+  }
+
+  async open(serial: string, address: URL, lane: HeadsetLaunch): Promise<void> {
+    if (address.protocol !== 'http:' || address.hostname !== '127.0.0.1' || !address.port || address.username || address.password)
+      throw new HeadsetError('Headset Run accepts only a local development address');
+    const result = await this.run(['-s', serial, 'shell', 'am', 'start', '-W', '-a', 'android.intent.action.VIEW',
+      '-p', lane.packageId, '-d', shellQuote(address.href)]);
+    // Android can echo the private run URL; never put the raw reply in a notice or a log.
+    if (result.code !== 0 || !/^Status:\s*ok\s*$/m.test(result.stdout) || /^(?:Error|Exception|Status:\s*timeout)/mi.test(result.stdout + '\n' + result.stderr))
+      throw new HeadsetError(`Android did not open ${lane.label}. Check that the selected headset is ready.`);
   }
 
   async launch(serial: string, address: URL, runtime: HeadsetRuntime): Promise<void> {

@@ -15,6 +15,18 @@ test('a running app is shown with its status and Stop; idle and Debug runs are n
   assert.equal(appRunPresentation({phase:'stopping',projectId:'launcher',startedMs:1})?.name,'launcher');
 });
 
+test('Headset waiting captions use the shared startup tone and keep Stop enabled',async()=>{
+  const {runStatusTone}=await import('../ui/features/shell/run-status.js');
+  const run={phase:'starting',projectId:'launcher',startedMs:1};
+  for(const [headset,status] of [['wear','Put on the headset'],['enter','Press Enter in the headset']]){
+    const view=appRunPresentation({...run,headset});
+    assert.equal(view?.status,status);
+    assert.equal(runStatusTone(status),'busy');
+    assert.equal(view?.disabled,false);
+  }
+  assert.equal(appRunPresentation({...run,phase:'stopping',headset:'enter'})?.disabled,true);
+});
+
 test('every page other than Apps mounts the running app header',async()=>{
   const root=path.resolve(import.meta.dirname,'..');
   const [navigation,app,css,header]=await Promise.all(['ui/features/shell/navigation.js','ui/pages/app.js','ui/design-system/design-system.css','ui/features/apps/app-run-header.js'].map(file=>/(?:^|[\/])app\.js$/.test(file)?appSource():fs.readFile(path.join(root,file),'utf8')));

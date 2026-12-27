@@ -51,6 +51,9 @@ export async function startManagedRun(p, mode, flat, request) {
     await loadRun();
     renderDetail();
   } catch (error) {
+    if (error?.message === 'Headset Run stopped') {
+      await loadRun(); renderDetail(); return;
+    }
     state.run = previousRun;
     renderRun();
     renderDetail();

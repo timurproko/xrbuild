@@ -99,4 +99,8 @@ test('the approved owned-route cleanup leaves an existing reverse on the Quest i
   await headset.reverse(SERIAL, [5300]);
   await assert.rejects(headset.reverse(SERIAL, [5181, 5300]), /cannot rebind/);
   assert.deepEqual([...adb.reversed], [5300]);
+  await headset.reverse(SERIAL, [5181]);
+  adb.remapped.set(5181, 5182);
+  await headset.unreverse(SERIAL, [5181]);
+  assert.deepEqual([...adb.reversed], [5300, 5181], 'cleanup does not remove a changed tuple');
 });

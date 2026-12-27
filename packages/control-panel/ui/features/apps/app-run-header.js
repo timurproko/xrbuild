@@ -11,6 +11,9 @@ export const DEBUG_RUN_ID = 'debug:background';
  * `status` is the host's latest status line: a run still starting whose page already draws reads Running. `run.step` names the preparation step.
  */
 export function appRunStatusLabel(run, status = run?.status) {
+  // Headset startup is not bounded by the time the person takes to put it on or press Enter.
+  if (run?.phase === 'starting' && run.headset === 'wear') return 'Put on the headset';
+  if (run?.phase === 'starting' && run.headset === 'enter') return 'Press Enter in the headset';
   // A Run waiting on its own preparation names the step in this caption instead of opening a dialog.
   if (run?.phase === 'starting' && run.step && status?.pageFps == null && !run.paused) return run.step;
   return lifecycleStatusLabel(run?.phase, { startedMs: run?.startedMs, pageFps: status?.pageFps, paused: run?.paused });
@@ -26,7 +29,7 @@ export function appRunPresentation(run) {
     pausable: run.phase === 'running' && !!run.channelUrl,
     name,
     tooltip: `Stop ${name}`,
-    disabled: run.phase === 'starting' || run.phase === 'stopping',
+    disabled: (run.phase === 'starting' && !run.headset) || run.phase === 'stopping',
   };
 }
 

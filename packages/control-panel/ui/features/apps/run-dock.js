@@ -27,7 +27,7 @@ export function syncRunDock(p) {
     return;
   }
   const m = p.manifest, running = projectRunning(p);
-  const pending = running && (state.run?.phase === 'starting' || state.run?.phase === 'stopping');
+  const pending = running && (state.run?.phase === 'starting' && !state.run.headset || state.run?.phase === 'stopping');
   const busy = !!state.run && state.run.phase !== 'idle';
   // Invalid manifests still have a project card (and can still be stopped if already running), but no platforms.
   // A Build/Publish platform does not hide Start: it runs the Run tab's own choice.

@@ -72,6 +72,7 @@ export interface ForeignHost {
 }
 
 export interface RunState {
+  headset?: import('./headset-startup.ts').ManualHeadsetStatus;
   handTimeline?: TimelineStatus;
   capture?: { epoch: string; enabledKinds: string[]; changedAtMs: number; pauseKnown?: boolean };
   projectId: string | null;
@@ -106,6 +107,7 @@ export interface RunState {
 }
 
 export interface PreviewRequest {
+  headset?: boolean;
   captureInputKinds?: string[];
   projectId: string;
   /** Panel notices shown first in this run's log (for example Hand input skipped on this platform). */
@@ -539,7 +541,7 @@ export class HostRunner extends EventEmitter {
   private set(patch: Partial<RunState>): void {
     // A new or ended run is never paused.
     if (patch.phase === 'idle' || patch.phase === 'starting') patch = { ...patch, paused: false };
-    if (patch.phase === 'idle') patch = { ...patch, handPresetId: undefined };
+    if (patch.phase === 'idle') patch = { ...patch, handPresetId: undefined, headset: undefined };
     if(patch.capture&&patch.capture.epoch!==this.s.capture?.epoch)this.pauseWork=Promise.resolve();
     const capture=patch.capture??this.s.capture;
     if(capture&&((patch.phase!==undefined&&patch.phase!==this.s.phase)||(patch.paused!==undefined&&patch.paused!==this.s.paused)))patch={...patch,capture:{...capture,changedAtMs:performance.now()}};
@@ -624,7 +626,7 @@ export class HostRunner extends EventEmitter {
     };
     this.log = [];
     for (const notice of req.notices ?? []) this.addLog(`[panel] ${notice}`);
-    this.set({ capture:{epoch:randomUUID(),enabledKinds:[...(req.captureInputKinds??[])],changedAtMs:performance.now()}, projectId: req.projectId, projectName: req.projectName ?? req.projectId, debugLayoutIds: undefined, mode, flat: !!req.flat, switchable: false, switchView: false, cameraAvailable: false, cameraView: false, phase: 'starting', pid: null, startedMs: Date.now(), ...(this.handText = null, {}), channelUrl: null, devUrl: null, status: null, warning: null, foreign: [] });
+    this.set({ capture:{epoch:randomUUID(),enabledKinds:[...(req.captureInputKinds??[])],changedAtMs:performance.now()}, projectId: req.projectId, projectName: req.projectName ?? req.projectId, debugLayoutIds: undefined, mode, flat: !!req.flat, switchable: false, switchView: false, cameraAvailable: false, cameraView: false, headset: req.headset ? 'opening' : undefined, phase: 'starting', pid: null, startedMs: Date.now(), ...(this.handText = null, {}), channelUrl: null, devUrl: null, status: null, warning: null, foreign: [] });
     try {
       const devUrl = mode === 'dev' ? await this.startDev(req) : null;
       if (!current()) throw new Error('The preview was stopped');
@@ -640,8 +642,10 @@ export class HostRunner extends EventEmitter {
           if (child.pid && child.exitCode === null) void this.kill(child.pid, true);
         });
       }
-      this.set({ pid: child.pid, phase: 'running' });
+      this.set({ pid: child.pid, ...(req.headset ? {} : { phase: 'running' }) });
     } catch (e) {
+      // Stop owns the already registered child. Clearing it here would prevent its close from finishing Stop.
+      if (!current()) throw e;
       const owned = browser as ChildProcess | null;
       if (owned && this.preview === owned) { this.preview = null; this.previewStopping = false; }
       if (owned?.pid && owned.exitCode === null) await this.kill(owned.pid, true);
@@ -654,10 +658,9 @@ export class HostRunner extends EventEmitter {
     }
   }
 
-  previewReadiness(child: ChildProcess, ready: boolean): boolean {
-    if (this.preview !== child || this.previewStopping || this.s.phase === 'stopping') return false;
-    this.set({ phase: ready ? 'running' : 'starting' });
-    return true;
+  headsetReadiness(child: ChildProcess, headset: NonNullable<RunState['headset']>): void {
+    if (this.preview !== child || this.previewStopping || this.s.phase === 'stopping' || this.s.headset === headset) return;
+    this.set({ headset, phase: headset === 'running' ? 'running' : 'starting' });
   }
 
   previewFailure(child: ChildProcess, message: string): void {

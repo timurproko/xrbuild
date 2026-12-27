@@ -27,8 +27,12 @@ export class StandInAdb {
   /** The Wi-Fi link adb holds: its serial, or null. */
   wifiLink: string | null = null;
   readonly reversed = new Set<number>();
+  readonly remapped = new Map<number, number>();
   activity: URL | null = null;
   rejectLaunch = false;
+  metaInstalled = true;
+  launchGate?: Promise<void>;
+  holder?: ChildProcess;
   onLaunch?: (url: URL) => void;
   runtimeVersion: string | null = null;
   runtimeInstallVersion = QUEST_RUNTIME.version;
@@ -36,8 +40,13 @@ export class StandInAdb {
   physicalSerial: string | null = null;
   readonly calls: string[][] = [];
 
-  run: AdbRun = async args => { this.calls.push(args); return this.answer(args); };
-  hold = (_serial: string): ChildProcess => spawn(process.execPath, ['-e', 'setInterval(()=>{},1e6)'], { stdio: 'ignore', windowsHide: true });
+  run: AdbRun = async args => {
+    this.calls.push(args);
+    const answer = this.answer(args);
+    if (args.includes('android.intent.action.VIEW')) await this.launchGate;
+    return answer;
+  };
+  hold = (_serial: string): ChildProcess => this.holder = spawn(process.execPath, ['-e', 'setInterval(()=>{},1e6)'], { stdio: 'ignore', windowsHide: true });
 
   // adb lists product, model and device only for a device that allows USB debugging: it learns them from the device's
   // own reply, which an unauthorized or offline device does not send.
@@ -67,6 +76,7 @@ export class StandInAdb {
       return ok('Performing Streamed Install\r\nSuccess\r\n');
     }
     if (verb === 'reverse') {
+      if (tail[0] === '--list') return ok([...this.reversed].map(port => `UsbFfs tcp:${port} tcp:${this.remapped.get(port) ?? port}\r\n`).join(''));
       const port = Number(/tcp:(\d+)/.exec(tail.join(' '))?.[1]);
       if (tail[0] === '--remove') this.reversed.delete(port);
       else if (tail[0] === '--no-rebind' && this.reversed.has(port)) return fail('adb: error: cannot rebind existing socket');
@@ -79,10 +89,12 @@ export class StandInAdb {
         ? `Packages:\r\n  Package [${flags[1]}] (fd32ab):\r\n    versionCode=10000 minSdk=26 targetSdk=34\r\n    versionName=${this.runtimeVersion}\r\n${this.runtimeInstalledAt ? `    firstInstallTime=${this.runtimeInstalledAt}\r\n` : ''}`
         : `Unable to find package: ${flags[1]}\r\n`);
       if (program === 'getprop' && flags[0] === 'ro.serialno') return ok(`${this.physicalSerial ?? this.quest.cable ?? ''}\r\n`);
+      if (program === 'pm' && flags[0] === 'path' && flags[1] === 'com.oculus.browser') return this.metaInstalled ? ok('package:/system/app/Browser/Browser.apk\r\n') : fail('');
       if (program === 'ip') return ok(`4: wlan0: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500\r\n    inet ${this.quest.wifiIp}/24 brd 192.168.1.255 scope global wlan0\r\n`);
       if (program === 'am' && flags[0] === 'start') {
         if (flags.includes('android.intent.action.MAIN')) return ok('Starting: Intent { act=android.intent.action.MAIN }\r\n');
-        if (!flags.includes('-W') || !flags.includes('launch_immersive')) return fail('Error: missing immersive launch options');
+        const meta = flags[flags.indexOf('-p') + 1] === 'com.oculus.browser';
+        if (!flags.includes('-W') || (!meta && !flags.includes('launch_immersive')) || (meta && flags.some(flag => ['-n', '--ez', '--es'].includes(flag)))) return fail('Error: unexpected launch options');
         const address = (flags[flags.indexOf('-d') + 1] ?? '').replace(/^'|'$/g, '');
         if (this.rejectLaunch) return ok(`Starting: Intent { dat=${address} }\r\nStatus: timeout\r\n`);
         this.activity = new URL(address);

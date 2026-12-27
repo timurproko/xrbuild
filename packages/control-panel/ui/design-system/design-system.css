@@ -276,6 +276,7 @@ button.ds-run-button svg { width: var(--ds-header-control-icon-size); height: va
    The current caption does not size the column, so an extension's longer caption ellipsizes without shifting the header. */
 .ds-run-status { display: grid; flex: none; grid-template-columns: max-content; padding-inline: calc((var(--ds-header-control-h) - var(--ds-header-control-icon-size)) / 2); text-align: center; font-size: var(--ds-font-size-sm); font-weight: var(--ds-font-weight-semibold); line-height: calc(var(--ds-header-control-h) - 2px); color: var(--ds-text-secondary); }
 .ds-run-status::before { content: "Recording\A Compiling" / ""; grid-area: 1 / 1; visibility: hidden; height: 0; white-space: pre; }
+.ds-run-status[data-waiting-for-headset]::before { content: "Press Enter in the headset" / ""; }
 .ds-run-status-text { grid-area: 1 / 1; contain: inline-size; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 /* Before the first state arrives the status keeps its width, so the control never resizes. */
 .ds-run-status[hidden] { display: grid !important; visibility: hidden; }

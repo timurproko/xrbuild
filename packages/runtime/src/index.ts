@@ -388,6 +388,8 @@ export class Runtime {
   private readonly xrRig = new THREE.Object3D();
   private readonly xrCamera = new THREE.PerspectiveCamera();
   private xrButton: HTMLButtonElement | null = null;
+  private xrEntering = false;
+  private xrPendingSession: XrSessionLike | null = null;
   private xrFrames = 0;
   private immersiveRun: ReturnType<typeof immersivePreview> = null;
   private _controllerSchema: BakedControllerSchema | null = null;
@@ -712,11 +714,20 @@ export class Runtime {
   /** Starts the headset session; call it from a user gesture (the Enter button does). */
   async enterXR(): Promise<void> {
     const xr = navigatorXr();
-    if (!xr || !this.xrMode || this.presenting) return;
+    const preview = this.immersiveRun?.manual ? this.immersiveRun : null;
+    if (!xr || !this.xrMode || this.presenting || this.xrEntering || (preview && !preview.usable())) return;
+    this.xrEntering = true;
+    this.updateXrButton();
+    try { await this.startXrSession(xr, this.xrMode, () => !this.disposed && (!preview || preview.usable())); }
+    finally { this.xrPendingSession = null; this.xrEntering = false; this.updateXrButton(); }
+  }
+
+  private async startXrSession(xr: XrSystemLike, mode: XrMode, current: () => boolean): Promise<void> {
     let session: XrSessionLike;
-    try { session = await xr.requestSession(this.xrMode, { optionalFeatures: this.xrInputs.hands ? ['hand-tracking'] : [] }); }
+    try { session = await xr.requestSession(mode, { optionalFeatures: this.xrInputs.hands ? ['hand-tracking'] : [] }); }
     catch (error) { this.immersiveRun?.report('rejected'); this.showHandProblem(`Hand provider failed: ${(error as Error).message}`); throw error; }
-    if (this.disposed) { await session.end(); return; }
+    if (!current()) { await session.end(); return; }
+    this.xrPendingSession = session;
     this.handProblemNotice?.remove(); this.handProblemNotice = null;
     this.renderer.xr.enabled = true;
     this.renderer.xr.setReferenceSpaceType('local');
@@ -727,7 +738,7 @@ export class Runtime {
       this.renderer.xr.enabled = false;
       try { await session.end(); } finally { throw error; }
     }
-    if (this.disposed) { await session.end(); this.renderer.xr.enabled = false; return; }
+    if (!current()) { await session.end().catch(() => {}); this.renderer.xr.enabled = false; return; }
     this.immersiveRun?.report('session');
     // After the renderer's own end handler, so the page is no longer presenting when the view is reported.
     session.addEventListener('end', () => this.xrEnded());
@@ -744,7 +755,7 @@ export class Runtime {
 
   /** Ends the headset session. */
   async exitXR(): Promise<void> {
-    await (this.renderer.xr.getSession() as unknown as XrSessionLike | null)?.end();
+    await ((this.renderer.xr.getSession() as unknown as XrSessionLike | null) ?? this.xrPendingSession)?.end();
   }
 
   /** Places the virtual panel in front of the user again (next frame). */
@@ -797,6 +808,12 @@ export class Runtime {
     const xr = navigatorXr();
     this.xrMode = await detectXrMode(xr, this.xrOptions.mode);
     if (this.disposed) return;
+    if (this.immersiveRun?.manual) {
+      if (this.xrMode) this.addXrButton();
+      this.immersiveRun.start(() => this.updateXrButton(), () => this.exitXR());
+      if (!this.xrMode) this.immersiveRun.report('unsupported');
+      return;
+    }
     if (!this.xrMode) { this.immersiveRun?.report('unsupported'); this.showHandProblem('Hand unavailable: WebXR is not supported in this browser.'); return; }
     const enter = () => void this.enterXR().catch((e) => console.warn('[runtime] could not start the headset session:', e));
     // The local launcher supplies activation through its dedicated entry; a second page-load request would race it.
@@ -836,8 +853,13 @@ export class Runtime {
       color: '#fff', font: '600 16px system-ui, sans-serif', cursor: 'pointer',
     });
     b.addEventListener('click', () => void this.enterXR().catch((e) => console.warn('[runtime] could not start the headset session:', e)));
-    document.body.appendChild(b);
     this.xrButton = b;
+    this.updateXrButton();
+    document.body.appendChild(b);
+  }
+
+  private updateXrButton(): void {
+    if (this.xrButton) this.xrButton.style.display = this.presenting || this.xrEntering || (this.immersiveRun?.manual && !this.immersiveRun.usable()) ? 'none' : '';
   }
 
   private xrEnded(): void {
@@ -851,7 +873,8 @@ export class Runtime {
     this.controllersObject.clearRays();
     this.controllerModelsObject?.clearModels();
     this.renderer.xr.enabled = false;
-    if (this.xrButton) this.xrButton.style.display = '';
+    if (this.immersiveRun?.manual) this.immersiveRun.exited();
+    this.updateXrButton();
     this.setSize();
     this.emitView();
   }
@@ -1176,6 +1199,7 @@ export class Runtime {
     this.handProfileReceiver?.flush();
     const now = performance.now();
     const xr = this.presenting;
+    if (xr && this.immersiveRun?.manual && !this.immersiveRun.usable()) return;
     const e = this.channel?.eyes;
     const trackedXrFrame = xr && this.readXr(now);
     // Headset joints and eyes are already predicted to the frame's display time by the headset.

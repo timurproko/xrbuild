@@ -324,7 +324,8 @@ export const AUDITED_SETUP_RESOURCES = Object.freeze({
   // Every preset row can reorder; remove the cursor override and hidden grip rule for read-only presets.
   // Counted tabs anchor their existing notification dot after the pill instead of beside the label. No setup tabs or markers change.
   // Console counts size to their digits instead of a two-digit slot. Setup has no console; markers unchanged.
-  'design-system.css': ['c4acb13da8dbb5bb2ab2f5a50f66e6f8606a4efea1e320de47afd5e98466f4c0', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
+  // Headset waiting captions use the longer of the two instructions in the shared run control's width reserve.
+  'design-system.css': ['4fdf1b5b63e35b07173dd1c03363f0dd8ee6920114b24fecad4720b0db1e6463', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
   // Settings tab alignment, drag cursors and the first Application heading change only panel rules. Setup has neither card;
   // the two added markers are the existing .xrb-tab-dragging class (89 -> 91), with no visible text, imports or URLs added.
   // The App slider row uses three columns only when a unit readout follows the slider, which drops its number-width minimum.
