@@ -723,6 +723,62 @@ test('Cloudflare opens from the click and only navigates a reserved tab; Authori
   });
 });
 
+test('Successful extra authorization offers relay setup once, only in its original eligible view', options, async t => {
+  const server = await fixture(t);
+  for (const sample of ['success','cancel','failure','ordinary','left','other-dialog','other-store','reload']) await withBrowser(async ({ navigate, evaluate, send }) => {
+    const wait = async (js: string) => { for (let i=0;i<320;i++) { if (await evaluate(js)) return; await sleep(20); } assert.fail(js); };
+    await send('Page.addScriptToEvaluateOnNewDocument', { source: `window.open=()=>null; window.__holdOauth=true;
+      window.__storageState={state:${JSON.stringify(sample==='ordinary'?'signed-out':'ready')}};window.__seedSavedKey=true;` + STUB });
+    const url=`${server.url}plugins/?plugin=bundled%3Aagents`, relay=`document.querySelector('[aria-label="Packaged apps relay"]')`;
+    const price=`[...document.querySelectorAll('dialog[open] h3')].find(e=>e.textContent.startsWith('Set up the relay'))`;
+    await navigate(url, `!!document.querySelector('[data-agents-section]')`);
+    await chooseStore(evaluate,'cloudflare');
+    if (sample==='ordinary') await evaluate(`document.querySelector('[data-storage-action=sign-in]').click()`);
+    else await evaluate(`${relay}.click();document.querySelector('dialog[open] [data-confirm-ok]').click()`);
+    await wait(`!!document.querySelector('[data-storage-action=cancel]')`);
+    if (sample==='cancel') {
+      await evaluate(`document.querySelector('[data-storage-action=cancel]').click()`);
+      await wait(`!!document.querySelector('[data-storage-action=sign-in]')`);
+    } else if (sample==='left') {
+      await evaluate(`document.querySelector('#plugin-nav [data-plugin]:not([data-plugin="bundled:agents"])').click()`);
+      await wait(`!document.querySelector('[data-agents-section]')`);
+      await evaluate(`window.__finishOauth='granted';document.querySelector('#plugin-nav [data-plugin="bundled:agents"]').click()`);
+      await wait(`!!${relay}`);
+    } else if (sample==='reload') {
+      await navigate(url, `!!${relay}`);
+      await evaluate(`window.__relayView={state:'not-set-up',permissions:true}`);
+      await chooseStore(evaluate,'this-pc');
+      await chooseStore(evaluate,'cloudflare');
+      await wait(`!!${relay}`);
+    } else {
+      if(sample==='other-dialog') {
+        await evaluate(`window.__elsewhere=document.createElement('dialog');document.body.append(__elsewhere);__elsewhere.showModal()`);
+        await wait(`window.__elsewhere.open`);
+        await evaluate(`window.__elsewhere.close();window.__elsewhere.remove()`);
+      }
+      if(sample==='other-store') await chooseStore(evaluate,'this-pc');
+      await evaluate(`window.__finishOauth=${JSON.stringify(sample==='failure'?'failed':'granted')}`);
+      if(sample==='other-store') await chooseStore(evaluate,'cloudflare');
+      await wait(`!!document.querySelector('[data-storage-action=sign-out]')`);
+    }
+    if(sample==='success') {
+      await wait(`!!${price}`);
+      assert.match(await evaluate(`${price}.closest('dialog').textContent`), /starts at \$5 a month/);
+      assert.deepEqual(await evaluate(`[${relay}.checked, window.__calls.filter(c=>c.action==='relay/setup').length]`), [false,0]);
+      await evaluate(`${price}.closest('dialog').querySelector('[data-confirm-cancel]').click()`);
+      assert.equal(await evaluate(`!!${price}`),false);
+      await evaluate(`${relay}.click()`);
+      await wait(`!!${price}`);
+      assert.equal(await evaluate(`window.__calls.filter(c=>c.action==='relay/authorize').length`),1,'Cancel left permissions granted');
+      await send('Input.dispatchKeyEvent', { type:'keyDown', key:'Escape', code:'Escape', windowsVirtualKeyCode:27 });
+      await send('Input.dispatchKeyEvent', { type:'keyUp', key:'Escape', code:'Escape', windowsVirtualKeyCode:27 });
+      await wait(`!${price}`);
+      assert.equal(await evaluate(`${relay}.checked`), false);
+    } else assert.equal(await evaluate(`!!${price}`),false,sample);
+    assert.equal(await evaluate(`window.__calls.filter(c=>c.action==='relay/setup').length`),0);
+  });
+});
+
 // Intent: the standing direction to build panel UI from the patterns it already has, and the ask to go over the whole
 // Agents page against them. A provider is a settings section like a publish destination: flush with the card's other
 // sections under a divider, with no box of its own, and its fields show while its switch is on.

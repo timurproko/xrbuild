@@ -46,8 +46,10 @@ export const STUB = `(() => {
       if (action === 'state' && window.__holdState) await window.__holdState;
       if (action === 'state' && model === stores.cloudflare && window.__holdStore) await window.__holdStore;
       if (action === 'state' && model === stores.cloudflare && model.storage.state === 'signing-in') {
-        if (window.__finishOauth) model.storage = { ...model.storage, state: 'ready', account: 'Studio', signInUrl: undefined };
-        else if (window.__oauthUrl) model.storage.signInUrl = window.__oauthUrl;
+        if (window.__finishOauth) {
+          model.storage = { ...model.storage, state: 'ready', account: 'Studio', signInUrl: undefined };
+          if (window.__finishOauth === 'granted') window.__relayView = { state: 'not-set-up', permissions: true };
+        } else if (window.__oauthUrl) model.storage.signInUrl = window.__oauthUrl;
       }
       if (action === 'storage/sign-in' || action === 'relay/authorize') {
         if (window.__oauthFails) return json({error: 'The sign-in request failed.'}, 503);

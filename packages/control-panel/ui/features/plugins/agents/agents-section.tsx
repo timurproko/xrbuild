@@ -213,29 +213,32 @@ function DeviceRow({ device, busy, act }: { device: RelayDevice; busy: boolean; 
   </tr>;
 }
 
+function relayCanBeSetUp(state: AgentsState | null) {
+  return state?.relay?.state === 'not-set-up' && state.storage.selected === 'cloudflare' && state.storage.state === 'ready'
+    && state.providers.some(provider => provider.keys.length > 0);
+}
+
+async function confirmRelaySetup(price: string, run: Run, signal?: AbortSignal) {
+  const ok = await confirmPanelAction(document, { title: 'Set up the relay in your Cloudflare account?',
+    message: `This adds a small Worker to your Cloudflare account, so apps you package can use AI without a key inside them. ${price}`, ok: 'Set up relay', cancel: 'Cancel' }, signal);
+  if (ok) await run('relay/setup', { consent: true }, 'relay/setup');
+}
+
 function RelaySection({ state, busy, run, saving, writeProblem, saveSettings, reserveAuthorization, authorize }: {
   state: AgentsState; busy: string | null; run: Run; saving?: string; writeProblem: string; saveSettings(values: Record<string, string>): void;
   reserveAuthorization(): void; authorize(): void;
 }) {
-  const relay = state.relay;
-  if (!relay) return null;
-  const { permissions, price } = relay;
-  const made = relay.state === 'ready' || relay.state === 'unreachable';
-  const canSetUp = relay.state === 'not-set-up' && state.storage.selected === 'cloudflare' && state.storage.state === 'ready'
-    && state.providers.some(provider => provider.keys.length > 0);
+  const relay = state.relay, permissions = relay?.permissions, price = relay?.price ?? '';
+  const made = relay?.state === 'ready' || relay?.state === 'unreachable';
+  const canSetUp = relayCanBeSetUp(state);
   // An existing relay belongs to the account, even after switching stores or deleting the last key.
-  if (!made && !canSetUp) return null;
+  if (!relay || (!made && !canSetUp)) return null;
   const devices = relay.state === 'ready' ? relay.devices ?? [] : [];
   async function setUp() {
-    if (!permissions) {
-      const allowed = await confirmPanelAction(document, { title: 'Allow relay permissions?',
-        message: 'On the Cloudflare page, turn on Account API Tokens Write, then click Authorize. The relay needs it to create its own access token.', ok: 'Allow', cancel: 'Cancel', onConfirm: reserveAuthorization });
-      if (allowed) authorize();
-      return;
-    }
-    const ok = await confirmPanelAction(document, { title: 'Set up the relay in your Cloudflare account?',
-      message: `This adds a small Worker to your Cloudflare account, so apps you package can use AI without a key inside them. ${price}`, ok: 'Set up relay', cancel: 'Cancel' });
-    if (ok) await run('relay/setup', { consent: true }, 'relay/setup');
+    if (permissions) return confirmRelaySetup(price, run);
+    const allowed = await confirmPanelAction(document, { title: 'Allow relay permissions?',
+      message: 'On the Cloudflare page, turn on Account API Tokens Write, then click Authorize. The relay needs it to create its own access token.', ok: 'Allow', cancel: 'Cancel', onConfirm: reserveAuthorization });
+    if (allowed) authorize();
   }
   async function remove() {
     const ok = await confirmPanelAction(document, { title: 'Remove the relay?', message: 'The Worker and its gateway token are deleted from your Cloudflare account. Packages already built stop getting AI answers.', ok: 'Remove relay', danger: true });
@@ -334,6 +337,7 @@ function AgentsStorageView({ owner, enabled, paused, unavailable, heading, works
   const [problem, setProblem] = useState(''), [readProblem, setReadProblem] = useState(''), [busy, setBusy] = useState<string | null>(null), [refreshing, setRefreshing] = useState(enabled && !relayWrite);
   const [dialog, setDialog] = useState<{ id: string; keyId?: string } | null>(null);
   const tabsId = useId(), [tab, setTab] = useState(() => agentsTab(workspace, owner));
+  const [relayFollowUp, setRelayFollowUp] = useState<'request' | 'pending' | null>(null);
   const selectTab = (id: AgentsViewTab) => { setTab(id); setAgentsTab(workspace, owner, id); };
   const showProviders = !!state && (state.storage.selected !== 'cloudflare' || state.storage.state === 'ready');
   const keyCount = showProviders ? state!.providers.reduce((count, provider) => count + provider.keys.length, 0) : 0;
@@ -421,11 +425,37 @@ function AgentsStorageView({ owner, enabled, paused, unavailable, heading, works
     return () => { watching = false; };
   }, [relayWrite, cacheKey, accept, refresh]);
   const signingIn = state?.storage.state === 'signing-in', signInUrl = signInAddress(state?.storage.signInUrl);
-  const beginAuthorization = (action: 'storage/sign-in' | 'relay/authorize') => {
-    void run(action, {}, action).then(answer => {
-      if (answer?.storage.state !== 'signing-in') cancelAuthorization();
-    });
+  const beginAuthorization = async (action: 'storage/sign-in' | 'relay/authorize') => {
+    const extra = action === 'relay/authorize';
+    if (extra) setRelayFollowUp('request');
+    const answer = await run(action, {}, action);
+    if (answer?.storage.state !== 'signing-in') cancelAuthorization();
+    if (extra && alive.current) {
+      const started = answer?.storage.state === 'signing-in' || (answer?.storage.state === 'ready' && answer.relay?.permissions === true);
+      setRelayFollowUp(current => current === 'request' && started ? 'pending' : null);
+    }
   };
+  useEffect(() => {
+    if (!relayFollowUp) return;
+    if (storage !== 'cloudflare' || selectedTab !== 'settings' || paused || gap || document.querySelector('dialog[open]')) { setRelayFollowUp(null); return; }
+    if (relayFollowUp === 'pending' && state?.storage.state !== 'signing-in') {
+      setRelayFollowUp(null);
+      if (relayCanBeSetUp(state) && state?.relay?.permissions === true) {
+        const { price } = state.relay;
+        // The confirmation mounts its own React root synchronously; open it outside this effect.
+        queueMicrotask(() => {
+          if (alive.current && !document.querySelector('dialog[open]')) void confirmRelaySetup(price, run, signal.current.signal);
+        });
+      }
+      return;
+    }
+    // Any other modal consumes the continuation, even if it is closed before authorization finishes.
+    const dialogs = new MutationObserver(records => {
+      if (document.querySelector('dialog[open]') || records.some(record => record.target instanceof HTMLDialogElement && record.oldValue !== null)) setRelayFollowUp(null);
+    });
+    dialogs.observe(document.body, { subtree: true, attributes: true, attributeOldValue: true, attributeFilter: ['open'] });
+    return () => dialogs.disconnect();
+  }, [relayFollowUp, selectedTab, storage, paused, gap, state, run]);
   // A reload cannot open a popup. Only send the tab that the originating click already reserved.
   useLayoutEffect(() => {
     const tab = authorizationTab.current;
@@ -487,7 +517,7 @@ function AgentsStorageView({ owner, enabled, paused, unavailable, heading, works
       <div className="settings-config" hidden={selectedTab !== 'settings'} id={`${tabsId}-settings`} role={keyCount ? 'tabpanel' : undefined} aria-labelledby={keyCount ? `${tabsId}-tab-settings` : undefined}>
       <Section title="Key storage" help="Choose where your provider keys are saved. This PC is for local testing; built apps can’t use it.">
         <StorageFields selected={storage} state={state} options={lastOptions.get(owner)} busy={operation} run={run} choose={choose}
-          signIn={() => { reserveAuthorization(); beginAuthorization('storage/sign-in'); }} cancelAuthorization={cancelAuthorization} />
+          signIn={() => { reserveAuthorization(); void beginAuthorization('storage/sign-in'); }} cancelAuthorization={() => { setRelayFollowUp(null); cancelAuthorization(); }} />
       </Section>
       {showProviders && state ? <>
       <Section title="Providers" help="Add the AI providers XR Build and your apps may use. Each provider bills the owner of its key" divided>
@@ -500,7 +530,7 @@ function AgentsStorageView({ owner, enabled, paused, unavailable, heading, works
       {providers.map(provider => <ProviderSection key={provider.id} provider={provider} catalog={catalog.find(entry => entry.id === provider.id)} state={state} busy={operation}
         run={run} askKey={() => setDialog({ id: provider.id })} />)}
       </> : null}
-      {storage === 'cloudflare' && state ? <RelaySection state={state} busy={operation} run={run} saving={relayWrite?.field} writeProblem={relayProblem} saveSettings={saveRelaySettings} reserveAuthorization={reserveAuthorization} authorize={() => beginAuthorization('relay/authorize')} /> : null}
+      {storage === 'cloudflare' && state ? <RelaySection state={state} busy={operation} run={run} saving={relayWrite?.field} writeProblem={relayProblem} saveSettings={saveRelaySettings} reserveAuthorization={reserveAuthorization} authorize={() => void beginAuthorization('relay/authorize')} /> : null}
       </div>
       {keyCount ? <div id={`${tabsId}-keys`} role="tabpanel" aria-labelledby={`${tabsId}-tab-keys`} data-agents-keys="" hidden={selectedTab !== 'keys'}>
         <Section title={storageLabel} data-agents-key-list="">
