@@ -97,7 +97,7 @@ test('App and plugin settings cards share the header inset', options, async t =>
     }`;
     type Measurement = { first: string; body: number; ink: number } | null;
     const results: Record<string, Measurement> = {};
-    const titleGaps: Record<string, number> = {};
+    const titleGaps: Record<string, { ink: number; below: number | null; actions: number[] }> = {};
     const measureTitles = async (label: string) => Object.assign(titleGaps, await evaluate(`(() => {
       const top = (e, full=false) => window.ink([...e.childNodes].find(n=>n.nodeType===3 && n.textContent.trim()), e, full);
       const result = {};
@@ -105,7 +105,14 @@ test('App and plugin settings cards share the header inset', options, async t =>
         const heading = section.querySelector(':scope > .settings-destination-head .settings-section');
         if (!heading?.getClientRects().length) continue;
         const help = heading.nextElementSibling, field = section.querySelector('[id=field-label-defaultModel]');
-        if (help || field) result[${JSON.stringify(label)} + ' ' + heading.textContent] = top(help ?? field).top - top(heading,true).bottom;
+        if (help || field) {
+          const box = heading.parentElement.getBoundingClientRect();
+          const center = r => r.top + r.height / 2;
+          const actions = [...heading.parentElement.parentElement.children].slice(1).map(e => Math.abs(center(e.getBoundingClientRect()) - center(box)));
+          const body = heading.parentElement.parentElement.nextElementSibling?.getBoundingClientRect();
+          result[${JSON.stringify(label)} + ' ' + heading.textContent] = { ink:top(help ?? field).top - top(heading,true).bottom,
+            below:help && body ? body.top - help.getBoundingClientRect().bottom : null, actions };
+        }
       }
       return result;
     })()`));
@@ -165,8 +172,15 @@ test('App and plugin settings cards share the header inset', options, async t =>
     assert.equal(reference.body, 16, 'the app is unchanged');
     for (const label of ['AI Settings', 'AI Keys', 'AI no tabs', 'AI signed out', 'AI unavailable (retained content)', 'Plugin warning first', 'bundled:publisher-webxr', 'bundled:hand-recorder']) assert.ok(results[label], label);
     for (const [label, result] of Object.entries(results)) {
-      if (!result || label.startsWith('App')) continue;
-      assert.ok(Math.abs(result.ink - reference!.ink) <= .5, `${label} (${result.first}): ${result.ink}, app ${reference!.ink}`);
+      if (!result || label.startsWith('App') || result.first === 'Settings show when') continue; // An empty state has its own centered treatment (99).
+      assert.ok(Math.abs(result.ink - reference.ink) <= .5, `${label} (${result.first}): ${result.ink}, app ${reference.ink}`);
+    }
+    const defaultModelGap = titleGaps['AI Example AI'].ink;
+    for (const label of ['AI Key storage', 'AI Providers', 'AI Packaged apps', 'WebXR Localhost', 'WebXR Production']) {
+      const { ink, below, actions } = titleGaps[label];
+      assert.ok(Math.abs(ink - defaultModelGap) <= .5, `${label}: ${ink}, Default model: ${defaultModelGap}`);
+      if (below !== null) assert.equal(below, 12, `${label} description-to-body`);
+      for (const delta of actions) assert.ok(delta <= .5, `${label} action center: ${delta}`);
     }
   });
 });

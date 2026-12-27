@@ -29,7 +29,8 @@ body.plugins-page .run-dock, body.plugins-page .stats-dock, body.settings-page .
 .settings-card-fields > .settings-destination { grid-column: 1 / -1; }
 .settings-destination { display: grid; gap: var(--ds-space-stack); }
 .settings-destination-head { display: flex; align-items: center; gap: var(--ds-space-12); }
-.settings-destination-title { display: grid; gap: var(--ds-space-2); flex: 1; min-width: 0; }
+/* Match the title-to-field inset, allowing for the help text's shorter leading. */
+.settings-destination-title { display: grid; gap: calc(var(--ds-space-16) + var(--ds-space-2) - var(--ds-space-1) / 2); flex: 1; min-width: 0; }
 /* An uppercase section title starts at the same cap-height inset, with or without a help line or an action. */
 .settings-destination-head .settings-destination-title > .settings-section { margin: 0; text-box: trim-both cap alphabetic; }
 /* A lone icon is centred on the compact title but never sets its height. Reserve only its width. */
