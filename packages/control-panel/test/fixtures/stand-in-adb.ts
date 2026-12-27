@@ -120,7 +120,8 @@ export class StandInAdb {
 /** A local in-memory DevTools inventory. No real device, browser profile or ADB executable is used. */
 export async function standInDevTools(adb: StandInAdb) {
   const state = { targets: [] as Array<{ id: string; url: string; title?: string; type: string }>, closed: [] as string[],
-    lists: 0, stallList: false, closeGate: undefined as Promise<void> | undefined, onList: undefined as (() => void) | undefined };
+    lists: 0, stallList: false, closeGate: undefined as Promise<void> | undefined, onList: undefined as (() => void) | undefined,
+    onClosed: undefined as ((id: string) => void) | undefined };
   const server = http.createServer((req, res) => {
     if (!adb.devtoolsPort || !adb.forwarded.has(adb.devtoolsPort)) { res.writeHead(503).end(); return; }
     if (req.url === '/json/list') {
@@ -134,7 +135,7 @@ export async function standInDevTools(adb: StandInAdb) {
     state.closed.push(id);
     void Promise.resolve(state.closeGate).then(() => {
       const index = state.targets.findIndex(target => target.id === id);
-      if (index >= 0) state.targets.splice(index, 1);
+      if (index >= 0) { state.targets.splice(index, 1); state.onClosed?.(id); }
       res.writeHead(index >= 0 ? 200 : 404).end();
     });
   });

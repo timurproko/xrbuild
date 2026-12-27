@@ -159,6 +159,60 @@ test('Meta DevTools closes only the exact owned page and removes just its forwar
   assert.ok(!adb.calls.some(call => call.includes('force-stop')));
 });
 
+test('Play closes exact built-in new tabs only, after revalidating the Run and each target', async t => {
+  const adb = new StandInAdb(), headset = link(adb), lane = await headset.selectLaunch(SERIAL), devtools = await standInDevTools(adb);
+  t.after(() => devtools.close());
+  const page = new URL('http://127.0.0.1:5181/preview/app/?app-immersive-run=active');
+  const target = (id: string, url: string, type = 'page') => ({ id, url, type });
+  const own = target('owned', page.href);
+  const changed = target('changed', 'chrome://newtab/');
+  const real = target('other-page', 'https://other.invalid/newtab');
+  const blank = target('unknown-blank', 'about:blank');
+  const decorated = target('noncanonical', 'chrome-native://newtab/?query=anything');
+  const worker = target('worker', 'chrome://newtab/', 'service_worker');
+  const empty = target('empty', 'chrome://newtab'), native = target('native', 'chrome-native://newtab/');
+  devtools.targets = [own, changed, real, blank, decorated, worker, empty, native];
+  devtools.onList = () => { if (devtools.lists === 2) changed.url = 'https://navigated.invalid/'; };
+  await headset.closeEmptyCompanions(SERIAL, page, lane, Date.now() + 1_800);
+  assert.deepEqual(devtools.closed, ['empty', 'native']);
+  assert.deepEqual(devtools.targets, [own, changed, real, blank, decorated, worker]);
+  assert.equal(adb.forwarded.size, 0);
+
+  devtools.targets = [own, empty];
+  const secondRead = devtools.lists + 2;
+  devtools.onList = () => { if (devtools.lists === secondRead) own.url = 'https://now-another-page.invalid/'; };
+  await headset.closeEmptyCompanions(SERIAL, page, lane, Date.now() + 1_800);
+  assert.deepEqual(devtools.closed, ['empty', 'native'], 'if the Run navigates away before close, the remaining empty tab stays');
+  assert.equal(adb.forwarded.size, 0);
+});
+
+test('Play tidying aborts on Stop without a close or a leftover forward', async t => {
+  const adb = new StandInAdb(), headset = link(adb), lane = await headset.selectLaunch(SERIAL), devtools = await standInDevTools(adb);
+  t.after(() => devtools.close());
+  const page = new URL('http://127.0.0.1:5181/preview/app/?app-immersive-run=active');
+  devtools.targets = [{ id: 'run', url: page.href, type: 'page' }, { id: 'empty', url: 'chrome://newtab/', type: 'page' }];
+  const abort = new AbortController();
+  devtools.onList = () => { if (devtools.lists === 2) { devtools.stallList = true; abort.abort(); } };
+  await headset.closeEmptyCompanions(SERIAL, page, lane, Date.now() + 1_800, abort.signal);
+  assert.equal(devtools.lists, 2);
+  assert.deepEqual(devtools.closed, []);
+  assert.equal(adb.forwarded.size, 0);
+});
+
+test('Stop also closes the built-in new tab that appears after our sole page goes away', async t => {
+  const adb = new StandInAdb(), headset = link(adb), lane = await headset.selectLaunch(SERIAL), devtools = await standInDevTools(adb);
+  t.after(() => devtools.close());
+  const page = new URL('http://127.0.0.1:5181/preview/app/?app-immersive-run=stopping');
+  devtools.targets = [{ id: 'sole', url: page.href, type: 'page' }];
+  devtools.onClosed = id => {
+    if (id === 'sole') setTimeout(() => devtools.targets.push({ id: 'empty-window', url: 'chrome-native://newtab/', type: 'page' }), 225);
+  };
+  assert.equal(await headset.closeOwnedPage(SERIAL, page, lane, Date.now() + 2_500), 'closed');
+  assert.deepEqual(devtools.closed, ['sole', 'empty-window']);
+  assert.deepEqual(devtools.targets, []);
+  assert.ok(!adb.calls.some(call => call.includes('force-stop')));
+});
+
 test('missing, slow and disconnected DevTools replies fail closed within the cleanup budget', async t => {
   const adb = new StandInAdb(), headset = link(adb), lane = await headset.selectLaunch(SERIAL);
   const page = new URL('http://127.0.0.1:5181/preview/app/?app-immersive-run=retired');

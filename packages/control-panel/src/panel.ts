@@ -3851,11 +3851,15 @@ ${target.identity.slug}`;
       const child = holder = link.hold(serial);
       if (!child.pid) child.once('error', () => {});
       let closed = false, retired = false, drew = false, launchSettled = false, command: Promise<void> | undefined;
+      const companions = new AbortController();
+      let tidying: Promise<void> | undefined;
       const launchAddress = new URL(address);
       launchAddress.searchParams.set('app-headset-entry', lane.entry);
       const attempt = new ManualHeadsetStartup(launchAddress.href, readiness => {
         if (!current() || closed) return;
         this.runner.headsetReadiness(child, readiness);
+        if (readiness.pageLoaded && !tidying && !retired)
+          tidying = link.closeEmptyCompanions(serial, attempt.address, lane, Date.now() + 1_800, companions.signal);
         if (readiness.frameReady && !drew) { drew = true; note('Headset app drew its first immersive frame'); }
         if (readiness.stage === 'enter' || readiness.stage === 'opening') drew = false;
       }, message => {
@@ -3869,10 +3873,11 @@ ${target.identity.slug}`;
         if (retired) return;
         retired = true;
         attempt.revoke(); // no further entry/frame admission, even while the Android launch reply is held
+        companions.abort();
         const deadline = Date.now() + 3_000;
         void (async () => {
           // Give this page its next poll to end the XR session, but don't leave Stop hanging on an asleep tab or adb reply.
-          await Promise.all([attempt.drained(1_100), command && within(command, 750, 'Headset launch reply').catch(() => {})]);
+          await Promise.all([tidying, attempt.drained(1_100), command && within(command, 750, 'Headset launch reply').catch(() => {})]);
           if (command) {
             const close = (until: number) => link.closeOwnedPage(serial, attempt.address, lane, until);
             const result = await close(deadline - 300);

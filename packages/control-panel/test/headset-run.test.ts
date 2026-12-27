@@ -69,7 +69,7 @@ test('built Headset Run is Running on page load, gates frames independently, and
   adb.reversed.add(49999);
   const opened = nextLaunch(adb), request = startHeadset(fixture), page = await opened;
   assert.equal((await request).status, 200);
-  devtools.targets = [other, { id: 'own', url: page.href, type: 'page' }];
+  devtools.targets = [other, { id: 'own', url: page.href, type: 'page' }, { id: 'startup-empty', url: 'chrome://newtab/', type: 'page' }];
   assert.equal(page.searchParams.get('app-xr'), null);
   assert.equal(page.searchParams.get('app-headset-entry'), 'manual');
   assert.equal(page.searchParams.get('app-project'), 'launcher');
@@ -86,6 +86,8 @@ test('built Headset Run is Running on page load, gates frames independently, and
     body: JSON.stringify({ token: page.searchParams.get('app-immersive-run'), stage: 'loaded', document }) })).status, 404);
   assert.equal((await frame(fixture, page, 'frame', document)).status, 404);
   assert.equal((await frame(fixture, page, 'loaded', document)).status, 204);
+  await until(async () => devtools.closed.includes('startup-empty'), 'Play tidies the empty browser window only after load');
+  assert.deepEqual(devtools.targets.map(target => target.id), ['keep', 'own']);
   assert.equal((await frame(fixture, page, 'loaded', competing)).status, 404);
   assert.equal((await frame(fixture, page, 'session', competing)).status, 404);
   assert.deepEqual((await state(fixture)).headset, { stage: 'enter', pageLoaded: true, frameReady: false });
@@ -159,16 +161,18 @@ test('Wi-Fi Run keeps its selected serial from Play with the cable in through St
   assert.equal(adb.wifiLink, wifi);
   assert.deepEqual(adb.holdSerials, [wifi]);
   assert.equal((await f.request('GET', '/api/headset/device?connection=wifi')).json.quest.transport, 'wifi');
-  devtools.targets = [{ type: 'page', id: 'wifi-run', url: page.href }];
+  devtools.targets = [{ type: 'page', id: 'wifi-run', url: page.href }, { type: 'page', id: 'wifi-startup', url: 'chrome-native://newtab/' }];
+  devtools.onClosed = id => { if (id === 'wifi-run') devtools.targets.push({ type: 'page', id: 'wifi-after-stop', url: 'chrome://newtab/' }); };
   adb.quest.cable = null;
   const doc = randomUUID();
   assert.equal((await frame(fixture, page, 'loaded', doc)).status, 204);
+  await until(async () => devtools.closed.includes('wifi-startup'), 'Play tidies over Wi-Fi even after the cable goes away');
   assert.equal((await f.request('GET', '/api/headset/device?connection=wifi')).json.quest.transport, 'wifi');
   const stopping = stop(fixture);
   await until(async () => (await frame(fixture, page, 'lease', doc)).status === 404, 'Stop revoked the Wi-Fi page');
   assert.equal((await frame(fixture, page, 'left', doc)).status, 204);
   assert.equal((await stopping).json.phase, 'idle');
-  assert.deepEqual(devtools.closed, ['wifi-run']);
+  assert.deepEqual(devtools.closed, ['wifi-startup', 'wifi-run', 'wifi-after-stop']);
   assert.equal(adb.forwarded.size, 0);
   assert.equal(adb.reversed.size, 0);
   const owned = adb.calls.filter(call => ['reverse', 'forward'].includes(call[2]!) || call[3] === 'pm' || call[3] === 'am');
@@ -323,6 +327,7 @@ test('Headset still offers the PC platform-tools setup and requires its license'
 test('real Vite CSS HMR keeps the current XR document; a full reload stays in the same Meta tab and re-arms Enter',
   { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 50_000 }, async t => {
     const fixture = await headsetFixture(t), { f, panel, adb } = fixture, stamp = path.join(f.local, 'preview-head.txt');
+    const devtools = await standInDevTools(adb); onTeardown(t, () => devtools.close());
     const html = '<!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/sample.css"></head><body><header>Sample app</header><main>XR sample</main><section><p>This panel belongs to the sample app.</p></section><dialog id="app-dialog">App-owned dialog</dialog><script type="module" src="/entry.js"></script></body></html>';
     const css = (color: string) => `body { margin: 0; background: #e9f0f7; color: #17283e; font: 16px system-ui; } header, section, main { padding: 1.5rem; } header { background: #1466b8; color: white; } main { color: ${color}; font-weight: bold; } dialog { padding: 2rem; } body.dark { background: #142738; color: white; } body.dark main { color: #a4d5fb; }`;
     await writeFile(path.join(f.local, 'index.html'), html);
@@ -348,12 +353,15 @@ test('real Vite CSS HMR keeps the current XR document; a full reload stays in th
       assert.equal((await request).status, 200);
       assert.equal(launches(adb)[0]?.[1], '192.168.1.42:5555');
       assert.deepEqual([...adb.reversed], [Number(new URL(f.server.url).port), Number(address.port)]);
+      devtools.targets = [{ type: 'page', id: 'dev-run', url: address.href }, { type: 'page', id: 'dev-startup', url: 'chrome-native://newtab' }];
       adb.quest.cable = null;
       const enter = 'document.querySelector("button:not([hidden])")';
       await navigate(address.href, `!!${enter}`);
       assert.equal(await evaluate('getComputedStyle(document.documentElement).visibility'), 'visible');
       assert.equal(await evaluate('document.querySelectorAll("button").length'), 1);
       assert.equal(await evaluate(`${enter}.textContent`), 'Enter');
+      await until(async () => devtools.closed.includes('dev-startup') && adb.forwarded.size === 0, 'Dev Play tidies and retires its forward');
+      assert.deepEqual(devtools.targets.map(target => target.id), ['dev-run']);
       await proof(send, 'dev-enter');
       const owner = await evaluate(`sessionStorage.getItem('app.headset.owner').split(':')[1]`);
       await evaluate(`window.immersion = 'same document'; ${enter}.click()`);
@@ -373,6 +381,7 @@ test('real Vite CSS HMR keeps the current XR document; a full reload stays in th
       await evaluate(`${enter}.click()`);
       await until(async () => (await state(fixture)).headset?.frameReady, 'first XR frame after reload');
       await evaluate(`(() => {const a=document.querySelector('#app-dialog'); a.style.marginTop='60px'; a.showModal(); window.endedSince=Date.now();})()`);
+      adb.devtoolsPort = null; // Existing fallback: a selected browser socket unavailable during Stop.
       assert.equal((await stop(fixture)).json.phase, 'idle');
       assert.equal(await evaluate('window.__active'), false);
       assert.equal(await evaluate(`!!${enter}`), false);

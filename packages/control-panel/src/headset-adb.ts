@@ -32,6 +32,17 @@ export interface HeadsetToolsSetup { label: string; detail?: string; termsUrl?: 
 
 export type HeadsetTabClose = 'closed' | 'absent' | 'ambiguous' | 'unavailable';
 
+interface BrowserPage { id: string; url: string }
+interface BrowserTabs {
+  list(): Promise<BrowserPage[]>;
+  close(id: string): Promise<HeadsetTabClose>;
+  remaining(): number;
+}
+// Chromium's built-in new-tab URLs. about:blank is not proof of emptiness: an opener can write a live document into it.
+const BROWSER_NEW_TABS = new Set(['chrome://newtab', 'chrome://newtab/', 'chrome-native://newtab', 'chrome-native://newtab/']);
+const TARGET_ID = /^[a-zA-Z0-9_-]{1,128}$/;
+class AmbiguousBrowserInventory extends Error {}
+
 export interface HeadsetLaunch {
   readonly id: string;
   readonly label: string;
@@ -274,9 +285,65 @@ export class HeadsetLink {
       throw new HeadsetError(`Android did not open ${lane.label}. Check that the selected headset is ready.`);
   }
 
-  /** A browser VIEW does not grant Android task ownership. Ask DevTools to close only our exact page target. */
+  /** After Play, tidy built-in new tabs only while DevTools can still see this exact Run page. */
+  async closeEmptyCompanions(serial: string, address: URL, lane: HeadsetLaunch, deadline: number, signal?: AbortSignal): Promise<void> {
+    await this.withBrowserTabs(serial, address, lane, deadline, async tabs => {
+      await this.sweepNewTabs(tabs, address.href);
+      return 'closed';
+    }, signal);
+  }
+
+  /** A VIEW does not grant Android task ownership. Close our exact page and only known browser new tabs. */
   async closeOwnedPage(serial: string, address: URL, lane: HeadsetLaunch, deadline: number): Promise<HeadsetTabClose> {
-    const remaining = () => Math.max(0, deadline - Date.now() - 250); // reserve time to remove our forward
+    return this.withBrowserTabs(serial, address, lane, deadline, async tabs => {
+      const matching = async () => (await tabs.list()).filter(page => page.url === address.href);
+      const found = await matching();
+      if (!found.length) return 'absent';
+      if (found.length !== 1) return 'ambiguous';
+      const { id } = found[0];
+      // A person may have closed or navigated this tab since the inventory arrived. Confirm the same target immediately before close.
+      const checked = await matching();
+      if (checked.length !== 1 || checked[0].id !== id) return checked.length ? 'ambiguous' : 'absent';
+      const closed = await tabs.close(id);
+      if (closed === 'unavailable') return closed;
+      // Chrome may acknowledge before the target disappears. Keep Stopping while it is still our page.
+      while (tabs.remaining()) {
+        if (!(await matching()).some(target => target.id === id)) {
+          // Closing a last tab can reveal a built-in new tab. Never stop the process in place of exact tab cleanup.
+          await this.sweepNewTabs(tabs).catch(() => {});
+          return closed;
+        }
+        await sleep(Math.min(75, tabs.remaining()));
+      }
+      return 'unavailable';
+    });
+  }
+
+  private async sweepNewTabs(tabs: BrowserTabs, ownerUrl?: string): Promise<void> {
+    const considered = new Set<string>();
+    let settleChecks = 3;
+    const ownsPage = (pages: BrowserPage[]) => !ownerUrl || pages.filter(page => page.url === ownerUrl).length === 1;
+    while (tabs.remaining() && considered.size < 4) {
+      const first = await tabs.list();
+      if (!ownsPage(first)) return;
+      const empty = first.find(page => BROWSER_NEW_TABS.has(page.url) && !considered.has(page.id));
+      if (!empty) {
+        // Allow a short window for Android to reveal a new tab, without chasing replacements indefinitely.
+        if (settleChecks-- <= 0 || tabs.remaining() <= 125) return;
+        await sleep(125);
+        continue;
+      }
+      considered.add(empty.id);
+      const fresh = await tabs.list();
+      if (!ownsPage(fresh)) return;
+      if (!fresh.some(page => page.id === empty.id && page.url === empty.url)) continue;
+      if (await tabs.close(empty.id) === 'unavailable') return;
+    }
+  }
+
+  private async withBrowserTabs(serial: string, address: URL, lane: HeadsetLaunch, deadline: number,
+    use: (tabs: BrowserTabs) => Promise<HeadsetTabClose>, signal?: AbortSignal): Promise<HeadsetTabClose> {
+    const remaining = () => signal?.aborted ? 0 : Math.max(0, deadline - Date.now() - 250); // reserve time to remove our forward
     if (!remaining() || !HEADSET_LAUNCHES.includes(lane) || !address.searchParams.get('app-immersive-run')) return 'unavailable';
     let port: number | null = null;
     try {
@@ -287,35 +354,32 @@ export class HeadsetLink {
       const get = (route: string) => {
         const ms = remaining();
         if (!ms) throw new Error('Headset tab lookup expired');
-        return fetch(`http://127.0.0.1:${port}${route}`, { redirect: 'error', credentials: 'omit', signal: AbortSignal.timeout(ms) });
+        const timeout = AbortSignal.timeout(ms);
+        return fetch(`http://127.0.0.1:${port}${route}`, { redirect: 'error', credentials: 'omit', cache: 'no-store', signal: signal ? AbortSignal.any([signal, timeout]) : timeout });
       };
-      const matching = async () => {
-        const reply = await get('/json/list');
-        if (!reply.ok) throw new Error('Headset tab lookup unavailable');
-        const targets: unknown = await reply.json();
-        if (!Array.isArray(targets)) throw new Error('Headset tab lookup invalid');
-        // Never attach to a page, inspect a title, or expose the inventory in a message or log.
-        return targets.filter(target => target?.type === 'page' && target.url === address.href);
-      };
-      const found = await matching();
-      if (!found.length) return 'absent';
-      if (found.length !== 1) return 'ambiguous';
-      const id: unknown = found[0].id;
-      if (typeof id !== 'string' || !/^[a-zA-Z0-9_-]{1,128}$/.test(id)) return 'ambiguous';
-      // A person may have closed or navigated this tab since the inventory arrived. Confirm the same target immediately before close.
-      const checked = await matching();
-      if (checked.length !== 1 || checked[0].id !== id) return checked.length ? 'ambiguous' : 'absent';
-      const closed = await get(`/json/close/${id}`);
-      void closed.body?.cancel().catch(() => {});
-      if (closed.status === 404) return 'absent';
-      if (!closed.ok) return 'unavailable';
-      // Chrome may acknowledge before the target disappears. Keep Stopping while it is still our page.
-      while (remaining()) {
-        if (!(await matching()).some(target => target.id === id)) return 'closed';
-        await sleep(Math.min(75, remaining()));
-      }
-      return 'unavailable';
-    } catch { return 'unavailable'; }
+      return await use({ remaining,
+        async list() {
+          const reply = await get('/json/list');
+          if (!reply.ok) throw new Error('Headset tab lookup unavailable');
+          const targets: unknown = await reply.json();
+          if (!Array.isArray(targets)) throw new AmbiguousBrowserInventory();
+          const ids = new Set<string>(), pages: BrowserPage[] = [];
+          // Never attach to a page, inspect a title, or expose the inventory in a message or log.
+          for (const target of targets) {
+            if (target?.type !== 'page') continue;
+            const { id, url } = target;
+            if (typeof id !== 'string' || !TARGET_ID.test(id) || ids.has(id) || typeof url !== 'string') throw new AmbiguousBrowserInventory();
+            ids.add(id); pages.push({ id, url });
+          }
+          return pages;
+        },
+        async close(id) {
+          const closed = await get(`/json/close/${id}`);
+          void closed.body?.cancel().catch(() => {});
+          return closed.status === 404 ? 'absent' : closed.ok ? 'closed' : 'unavailable';
+        },
+      });
+    } catch (error) { return error instanceof AmbiguousBrowserInventory ? 'ambiguous' : 'unavailable'; }
     finally {
       if (port !== null) await this.run(['-s', serial, 'forward', '--remove', `tcp:${port}`], { timeoutMs: Math.max(100, deadline - Date.now()) }).catch(() => undefined);
     }
