@@ -18,7 +18,7 @@ test('a running app is shown with its status and Stop; idle and Debug runs are n
 test('Headset and Desktop use the same short statuses, but Headset controls need a real frame',async()=>{
   const {runStatusTone}=await import('../ui/features/shell/run-status.js');
   const run={phase:'starting',projectId:'launcher',startedMs:1};
-  const headset={stage:'wear',pageLoaded:false,frameReady:false};
+  const headset={stage:'opening',pageLoaded:false,frameReady:false};
   const view=appRunPresentation({...run,headset});
   assert.equal(view?.status,appRunPresentation(run)?.status);
   assert.equal(view?.status,'Launching');

@@ -38,7 +38,7 @@ export function buildWorkflowModel(p, rp, surface) {
     ...(m && p.icon?.custom && p.icon.changedSincePackage ? [{ text: 'icon changed', title: 'Changed since the last package build: the next package uses it' }] : []),
   ];
   const model = {
-    projectId: p.id, manifest: !!m, surface, tabs: null, platform: null, toggles: [], scope: '', generalError: '', headsetWait: null, settingsForm: false,
+    projectId: p.id, manifest: !!m, surface, tabs: null, platform: null, toggles: [], scope: '', generalError: '', headsetEnterRun: null, settingsForm: false,
     build: null, action: null, buildPublicationText: null, showBuilds: false, live: null, lock: null, heightFrom: null, actions: workflowActions,
     notices: { tags, errors: p.errors.map((e) => ({ field: e.field, message: e.message })) },
   };
@@ -65,11 +65,9 @@ export function buildWorkflowModel(p, rp, surface) {
   if (m.kind === 'app' && !publishSurface) model.platform = platformModel(buildPin ? settingsManifestFor(m, buildPin.choice) : m, surface);
   model.scope = scope;
   model.generalError = workflowGeneralError ?? state.fieldErrors[''] ?? '';
-  if (displaySurface && state.run?.projectId === p.id && ['starting', 'running'].includes(state.run.phase)) {
-    const stage = state.run.headset?.stage;
-    if (stage === 'wear' || stage === 'enter' || stage === 'session') {
-      model.headsetWait = { run: state.run.startedMs, message: stage === 'wear' ? 'Put on the headset' : 'Press Enter in the headset' };
-    }
+  const run = state.run;
+  if (displaySurface && run?.projectId === p.id && run.phase === 'running' && run.headset?.pageLoaded && run.headset.stage === 'enter') {
+    model.headsetEnterRun = run.startedMs;
   }
   // Run toggles exist only on Develop; Build's Embedded toggle only where the platform embeds the app.
   if (displaySurface) model.toggles = runRowToggles(rp);

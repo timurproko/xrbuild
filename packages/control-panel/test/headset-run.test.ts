@@ -55,7 +55,7 @@ async function until(check: () => Promise<unknown>, message: string, attempts = 
 async function proof(send: (method: string, params?: object) => Promise<any>, name: string) {
   if (!process.env.XRB_HEADSET_PROOF) return;
   const image = await send('Page.captureScreenshot', { format: 'png' });
-  await writeFile(path.join(process.env.XRB_HEADSET_PROOF, `129b-${name}.png`), Buffer.from(image.data, 'base64'));
+  await writeFile(path.join(process.env.XRB_HEADSET_PROOF, `${process.env.XRB_HEADSET_PROOF_PREFIX ?? '129c'}-${name}.png`), Buffer.from(image.data, 'base64'));
 }
 
 const readyQuest = { tools: true, quest: { name: 'Meta Quest 3', transport: 'usb' }, reason: null, problem: false };
@@ -76,8 +76,9 @@ test('built Headset Run is Running on page load, gates frames independently, and
   assert.deepEqual(launches(adb), [['-s', adb.quest.cable, 'shell', 'am', 'start', '-W', '-a', 'android.intent.action.VIEW', '-p', 'com.oculus.browser', '-d', `'${page.href}'`]]);
   assert.deepEqual([...adb.reversed], [49999, Number(page.port)]);
   const document = randomUUID(), competing = randomUUID();
-  await until(async () => (await state(fixture)).headset?.stage === 'wear', 'an unopened Meta tab asks the person to put on the headset');
-  assert.equal((await state(fixture)).phase, 'starting');
+  const opening = await state(fixture);
+  assert.equal(opening.phase, 'starting');
+  assert.deepEqual(opening.headset, { stage: 'opening', pageLoaded: false, frameReady: false });
   const html = await (await fetch(page)).text();
   assert.match(html, /__APP_XR_INPUTS__=\{"hands":false,"controllers":true,"handRay":false,"controllerModels":"simple"\}/);
   assert.match(html, /__APP_CONTROLLER_MAPPING__/);
@@ -94,7 +95,8 @@ test('built Headset Run is Running on page load, gates frames independently, and
   assert.equal(panel.runner.captureState().running, false);
   assert.equal((await frame(fixture, page, 'frame', document)).status, 204);
   assert.equal(panel.runner.captureState().running, true);
-  await until(async () => (await state(fixture)).headset?.stage === 'wear', 'the headset can sleep after drawing');
+  await until(async () => (await state(fixture)).headset?.frameReady === false, 'an expired lease retires frame readiness');
+  assert.equal((await state(fixture)).headset?.stage, 'immersive');
   assert.equal((await state(fixture)).phase, 'running');
   assert.equal(panel.runner.captureState().running, false);
   assert.equal((await frame(fixture, page, 'lease', document)).status, 204);
@@ -380,23 +382,27 @@ test('the panel shows no headset install or browser choice, and can Stop while w
       const dot = `document.querySelector('#projects .proj[data-id="launcher"] .run-dot')`;
       const notice = `document.querySelector('[data-headset-wait]')`;
       const width = await evaluate(`document.querySelector('#run-dock').getBoundingClientRect().width`);
+      const cardHeight = `document.querySelector('.project-hero').getBoundingClientRect().height`;
+      const idleHeight = await evaluate(cardHeight);
+      await evaluate(`window.noticeFlashed=false; new MutationObserver(()=>{if(${notice})window.noticeFlashed=true;}).observe(document.body,{subtree:true,childList:true});`);
       const opened = nextLaunch(adb);
       await evaluate(`${dock}.click()`);
       const page = await opened, doc = randomUUID();
-      await until(() => evaluate(`${notice}?.textContent === 'Put on the headset'`), 'sleep notice below Platform');
-      assert.deepEqual(await evaluate(`[${label}.textContent, ${dot}.classList.contains('launching'), ${notice}.classList.contains('tone-info'), !!${notice}.querySelector('button'), document.querySelector('#run-dock').getBoundingClientRect().width]`), ['Launching', true, true, false, width]);
-      const legible = `getComputedStyle(${notice}.querySelector('.item-message > span')).color === getComputedStyle(document.body).color`;
-      assert.equal(await evaluate(legible), true, 'wear guidance uses full-strength text while the controls are locked');
+      await until(() => evaluate(`${label}.textContent === 'Launching' && ${dot}?.classList.contains('launching')`), 'a Run without a page report is Launching');
+      await sleep(3_400); // Go past the previous notice delay with no report from the headset.
+      assert.deepEqual(await evaluate(`[${label}.textContent, !!${notice}, window.noticeFlashed, ${cardHeight}, document.querySelector('#run-dock').getBoundingClientRect().width]`), ['Launching', false, false, idleHeight, width]);
       assert.equal(await evaluate(`${label}.scrollWidth === ${label}.clientWidth`), true, 'Launching fits without resizing the status control');
-      await proof(send, 'panel-put-on');
+      await proof(send, 'panel-launching');
       assert.equal((await frame(fixture, page, 'loaded', doc)).status, 204);
       await until(() => evaluate(`${notice}?.textContent === 'Press Enter in the headset' && !${dock}.disabled`), 'Enter notice and enabled Stop');
       assert.deepEqual(await evaluate(`[${label}.textContent, ${dot}.classList.contains('running'), document.querySelector('.ds-run-pause').disabled, document.querySelector('#run-dock').getBoundingClientRect().width]`), ['Running', true, true, width]);
-      assert.equal(await evaluate(legible), true, 'Enter guidance also uses full-strength text');
+      const legible = `getComputedStyle(${notice}.querySelector('.item-message > span')).color === getComputedStyle(document.body).color`;
+      assert.equal(await evaluate(legible), true, 'Enter guidance uses full-strength text');
       await proof(send, 'panel-waiting');
       assert.equal((await frame(fixture, page, 'session', doc)).status, 204);
+      await until(() => evaluate(`!${notice} && ${label}.textContent === 'Running' && ${dot}.classList.contains('running')`), 'entering immersive removes the guidance without changing Running');
+      assert.equal((await state(fixture)).headset.frameReady, false);
       assert.equal((await frame(fixture, page, 'frame', doc)).status, 204);
-      await until(() => evaluate(`!${notice} && ${label}.textContent === 'Running' && ${dot}.classList.contains('running')`), 'first frame removes the guidance without changing Running');
       await proof(send, 'panel-immersive');
       assert.equal((await frame(fixture, page, 'exited', doc)).status, 204);
       await until(() => evaluate(`${notice}?.textContent === 'Press Enter in the headset' && ${label}.textContent === 'Running'`), 'leaving XR keeps the same Running caption');
@@ -405,7 +411,7 @@ test('the panel shows no headset install or browser choice, and can Stop while w
       await frame(fixture, page, 'left', doc);
       await until(async () => (await state(fixture)).phase === 'idle', 'Run stopped');
       await until(() => evaluate(`!${notice} && ${label}.textContent === 'Stopped'`), 'Stop clears the guidance');
-      await evaluate(`window.noticeFlashed=false; new MutationObserver(()=>{if(${notice})window.noticeFlashed=true;}).observe(document.body,{subtree:true,childList:true});`);
+      await evaluate('window.noticeFlashed=false');
       const again = nextLaunch(adb); await evaluate(`${dock}.click()`);
       const next = await again, fresh = randomUUID();
       for (const stage of ['loaded', 'session', 'frame']) assert.equal((await frame(fixture, next, stage, fresh)).status, 204);

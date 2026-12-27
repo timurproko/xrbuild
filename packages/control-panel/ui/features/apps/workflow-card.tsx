@@ -92,13 +92,13 @@ function HeadsetProblem({ actions }: { actions: WorkflowActions }) {
     : <Notice data-headset-problem="" message={status.reason} />;
 }
 
-function HeadsetWait({ message }: { message: string }) {
+function HeadsetEnterNotice() {
   const [visible, setVisible] = useState(false);
   useEffect(() => {
     const timer = setTimeout(() => setVisible(true), 300);
     return () => clearTimeout(timer);
   }, []);
-  return visible ? <Notice tone="info" data-headset-wait="" message={<Text style={{ color: 'var(--ds-text-primary)' }}>{message}</Text>} /> : null;
+  return visible ? <Notice tone="info" data-headset-wait="" message={<Text style={{ color: 'var(--ds-text-primary)' }}>Press Enter in the headset</Text>} /> : null;
 }
 
 function HeadsetSetupNotice({ message, installing, onInstall, tone = 'warn' }:
@@ -358,7 +358,7 @@ function WorkflowCard({ hostRoot }: { hostRoot: () => HTMLElement | null }) {
             ) : null}
           </Flex>
           {headset ? <HeadsetProblem actions={actions} /> : null}
-          {headset && model.headsetWait ? <HeadsetWait key={model.headsetWait.run} message={model.headsetWait.message} /> : null}
+          {headset && model.headsetEnterRun != null ? <HeadsetEnterNotice key={model.headsetEnterRun} /> : null}
           {publicationNotice}
           {publicationText ? null : <span className="field-error">{model.generalError}</span>}
         </Flex>

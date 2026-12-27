@@ -2,10 +2,9 @@ import { randomUUID } from 'node:crypto';
 
 const MAX_STARTUP_MS = 30_000;
 const LEASE_MS = 5_000;
-const FIRST_WAKE_MS = 3_000;
 const NO_FRAME = 'The headset entered XR but the app did not draw a frame. Check that the app uses the runtime animation loop.';
 const documentId = (id: unknown): id is string => typeof id === 'string' && /^[a-f0-9-]{36}$/.test(id);
-type HeadsetStage = 'opening' | 'wear' | 'enter' | 'session' | 'immersive';
+type HeadsetStage = 'opening' | 'enter' | 'session' | 'immersive';
 export interface HeadsetReadiness { stage: HeadsetStage; pageLoaded: boolean; frameReady: boolean }
 export interface HeadsetReport { token?: unknown; stage?: unknown; document?: unknown; previous?: unknown }
 
@@ -15,10 +14,10 @@ export class ManualHeadsetStartup {
   readonly address: URL;
   private owner: { id: string; until: number; left: boolean } | null = null;
   private stopped = false;
-  private phase: Exclude<HeadsetStage, 'wear'> = 'opening';
+  private phase: HeadsetStage = 'opening';
   private pageLoaded = false;
   private deadline?: ReturnType<typeof setTimeout>;
-  private wake?: ReturnType<typeof setTimeout>;
+  private leaseTimer?: ReturnType<typeof setTimeout>;
   private drain?: () => void;
 
   private readonly status: (state: HeadsetReadiness) => void;
@@ -35,15 +34,16 @@ export class ManualHeadsetStartup {
   }
 
   private publish(): void {
-    clearTimeout(this.wake);
+    clearTimeout(this.leaseTimer);
     if (this.stopped) return;
     this.status({ stage: this.phase, pageLoaded: this.pageLoaded, frameReady: this.phase === 'immersive' });
-    this.wake = setTimeout(() => {
-      // A suspended document does not owe a frame while the headset is asleep. On its next lease the deadline resumes.
+    if (!this.owner || (this.phase !== 'session' && this.phase !== 'immersive')) return;
+    // Lease expiry retires frame readiness, not the loaded page. Resume the frame deadline on the next lease.
+    this.leaseTimer = setTimeout(() => {
       if (this.phase === 'session') { clearTimeout(this.deadline); this.deadline = undefined; }
-      this.status({ stage: 'wear', pageLoaded: this.pageLoaded, frameReady: false });
-    }, this.owner ? LEASE_MS : FIRST_WAKE_MS);
-    this.wake.unref();
+      this.status({ stage: this.phase, pageLoaded: this.pageLoaded, frameReady: false });
+    }, Math.max(0, this.owner.until - Date.now()));
+    this.leaseTimer.unref();
   }
 
   private arm(message: string): void {
@@ -137,7 +137,7 @@ export class ManualHeadsetStartup {
   revoke(): void {
     this.stopped = true;
     clearTimeout(this.deadline);
-    clearTimeout(this.wake);
+    clearTimeout(this.leaseTimer);
   }
 
   /** Give a responsive document its next poll to end XR before taking away the tunnel. Never wait beyond its lease. */
