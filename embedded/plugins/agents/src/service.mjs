@@ -144,7 +144,7 @@ export async function createAgents({ workspace, pluginId = 'agents', credentials
   function acceptModels(entry, models) {
     entry.models = models;
     if (entry.defaultModel && !models.includes(entry.defaultModel)) entry.defaultModel = '';
-    if (!entry.defaultModel && models.length === 1) entry.defaultModel = models[0];
+    if (!entry.defaultModel && !entry.defaultModelCleared && models.length === 1) entry.defaultModel = models[0];
     if (entry.imageModel && models.length && !models.includes(entry.imageModel)) entry.imageModel = '';
   }
   function newKeyId() {
@@ -208,6 +208,9 @@ export async function createAgents({ workspace, pluginId = 'agents', credentials
         const entry = entryOf(id), models = { defaultModel, imageModel };
         for (const [name, value] of Object.entries(models)) if (value !== undefined && (typeof value !== 'string' || value.length > 200)) throw new Refusal(`${name} must be a model id.`);
         for (const [name, value] of Object.entries(models)) if (value !== undefined) entry[name] = value;
+        // A sole model can seed an unset default, but cannot undo the user's choice of no default.
+        if (defaultModel === '') entry.defaultModelCleared = true;
+        else if (defaultModel !== undefined) delete entry.defaultModelCleared;
         await save();
       },
       'key/test': async ({ id, keyId, key }) => {

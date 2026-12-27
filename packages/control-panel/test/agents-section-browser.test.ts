@@ -215,6 +215,31 @@ test('App and plugin settings cards share the header inset', options, async t =>
   });
 });
 
+test('Choose a model clears the plugin default, becomes selected, and survives reload', options, async t => {
+  const server = await fixture(t);
+  await withBrowser(async ({ navigate,evaluate,send }) => {
+    await send('Page.addScriptToEvaluateOnNewDocument',{source:`window.__storageState={selected:'this-pc',state:'ready'};window.__seedSavedKey=true;window.__seedModels=['model-a'];window.__seedDefaultModel='model-a';window.__persistModelChoice=true;`+STUB});
+    const url = `${server.url}plugins/?plugin=bundled%3Aagents`;
+    const button = `document.querySelector('[name=defaultModel]').nextElementSibling`;
+    const choices = `[...document.querySelectorAll('.dropdown-list [role=option]')]`;
+    await navigate(url,`!!document.querySelector('[name=defaultModel]')`);
+    assert.equal(await evaluate(`${button}.textContent`),'model-a');
+    await evaluate(`${button}.click()`);
+    assert.deepEqual(await evaluate(`${choices}.map(o=>[o.textContent,o.getAttribute('aria-selected')])`),[['Choose a model','false'],['model-a','true']]);
+    await evaluate(`${choices}[0].click()`);
+    for (let i=0;i<80 && !await evaluate(`!!document.querySelector('[name=defaultModel] + button:not(:disabled)')`);i++) await sleep(20);
+    assert.deepEqual(await evaluate(`window.__calls.filter(c=>c.action==='provider/update').map(c=>c.body.defaultModel)`),['']);
+    assert.equal(await evaluate(`${button}.textContent`),'Choose a model');
+    assert.match(await evaluate(`document.querySelector('[data-agents-provider]').textContent`), /Used by calls that name no model/);
+    await navigate(url,`!!document.querySelector('[name=defaultModel]')`);
+    assert.equal(await evaluate(`${button}.textContent`),'Choose a model');
+    await evaluate(`${button}.click()`);
+    assert.deepEqual(await evaluate(`${choices}.map(o=>o.getAttribute('aria-selected'))`),['true','false']);
+    await evaluate(`${choices}[0].click()`);
+    assert.equal(await evaluate(`window.__calls.filter(c=>c.action==='provider/update').at(-1).body.defaultModel`),'','explicitly picking an empty default still saves the choice');
+  });
+});
+
 test('Settings > Agents adds a provider and saves a key only once the provider accepts it', options, async t => {
   const server = await fixture(t);
   await withBrowser(async ({ navigate, evaluate, send }) => {

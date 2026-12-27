@@ -36,6 +36,38 @@ async function withoutClient(t) {
 
 const provider = answer => answer.providers.find(entry => entry.id === 'openai');
 
+test('an explicitly cleared default survives key tests, model refresh and service restart', async t => {
+  const workspace = await tempFolder(t, 'agents-clear-model'), credentials = fakeCredentials();
+  const server = await openAiServer((request, res) => request.path.endsWith('/models') &&
+    (json(res, 200, { data: [{ id: 'gpt-4o-mini', owned_by: 'openai' }] }), true));
+  const make = () => createAgents({ workspace, credentials, fetch: rewrite(server) });
+  let agents = await make();
+  t.after(async () => { await agents.close(); await server.close(); });
+  const call = (action, body) => agents.request(action, 'POST', { id: 'openai', storage: 'this-pc', ...body });
+  await call('provider/add');
+  const stored = await call('key/save', { key: GOOD_KEY });
+  const keyId = provider(stored).keys[0].id;
+  assert.deepEqual(provider(stored).models, ['gpt-4o-mini']);
+  assert.equal(provider(stored).defaultModel, 'gpt-4o-mini');
+  assert.equal(provider(await call('provider/update', { defaultModel: '' })).defaultModel, '');
+  await agents.close();
+  agents = await make();
+  assert.equal(provider(await agents.request('state/this-pc', 'GET')).defaultModel, '');
+  const tested = await call('key/test', { keyId });
+  assert.equal(tested.result.ok, true);
+  assert.deepEqual(provider(tested).models, ['gpt-4o-mini']);
+  assert.equal(provider(tested).defaultModel, '');
+  const refreshed = await call('key/save', { key: OTHER_KEY, keyId });
+  assert.equal(refreshed.result.ok, true);
+  assert.deepEqual(provider(refreshed).models, ['gpt-4o-mini']);
+  assert.equal(provider(refreshed).defaultModel, '');
+  const request = { provider:'openai', maxTokens:32, usageApp:'sample', messages:[{role:'user', content:'Hello'}] };
+  const options = { signal: new AbortController().signal };
+  await assert.rejects(agents.agents.chat(request, options), /Choose a model/);
+  assert.equal(typeof (await agents.agents.chat({ ...request, model:'gpt-4o-mini' }, options)).text, 'string', 'an app’s own model keeps working');
+  assert.equal(provider(await call('provider/update', { defaultModel: 'gpt-4o-mini' })).defaultModel, 'gpt-4o-mini');
+});
+
 test('Add key: a rejected key is not saved, an accepted one is, with its models and test time', async t => {
   const { call, credentials } = await setup(t);
   const rejected = await call('key/save', { id: 'openai', key: BAD_KEY });

@@ -144,9 +144,7 @@ function ProviderSection({ provider, catalog, state, busy, run, askKey }: {
     const ok = await confirmPanelAction(document, { title: `Remove ${provider.label}?`, message, ok: 'Remove', danger: true });
     if (ok) await run('provider/remove', { id: provider.id }, `remove:${provider.id}`);
   }
-  // With no model chosen the button says so in both cases: the placeholder covers a list of models, where the empty value
-  // is not a choice, and the default label covers an empty list, which the dropdown reads as one empty choice.
-  const defaultModel = { label: 'Default model', name: 'defaultModel', value: provider.defaultModel, options: provider.models, raw: true, disabled: !!busy, placeholder: 'Choose a model', defaultLabel: 'Choose a model', hint: 'Used by calls that name no model. With none, they are refused.' };
+  const defaultModel = { label: 'Default model', name: 'defaultModel', value: provider.defaultModel, options: ['', ...provider.models], raw: true, disabled: !!busy, reselect: true, defaultLabel: 'Choose a model', hint: 'Used by calls that name no model. With none, they are refused.' };
   // The empty value is the first choice, so the provider's own default can be chosen again.
   const imageModel: Property = imageChoices.length
     ? { kind: 'select', select: { label: 'Image model', name: 'imageModel', value: provider.imageModel, options: ['', ...imageChoices], raw: true, defaultLabel: 'Provider default', disabled: !!busy } }

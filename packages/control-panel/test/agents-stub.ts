@@ -20,7 +20,8 @@ export const STUB = `(() => {
   // A test may seed a saved key before the page loads, to start from a signed-out store that already holds one.
   if (window.__seedSavedKey || window.__seedProviderOff) seed.providers.push({ id: 'example-ai', label: 'Example AI', enabled: !window.__seedProviderOff,
     keys: window.__seedSavedKey ? [{ id: 'default', name: '', hint: 'sk-…', tokensMonth: 0, problem: window.__seedKeyProblem }] : [],
-    fields: window.__seedProviderFields, tokensMonth: 0, models: window.__seedModels ?? [], imageModels: [], defaultModel: '', imageModel: '', canImage: true, ready: false });
+    fields: window.__seedProviderFields, tokensMonth: 0, models: window.__seedModels ?? [], imageModels: [],
+    defaultModel: (window.__persistModelChoice ? sessionStorage.getItem('fixtureDefaultModel') : null) ?? window.__seedDefaultModel ?? '', imageModel: '', canImage: true, ready: false });
   // Ids the plugin gives new keys: never reused, so an app's choice cannot pass to another key.
   let keysMade = 0, relayAuthorization = false;
   const storageOptions = () => [{ id: 'this-pc', label: 'This PC', state: 'ready' }, { id: 'cloudflare', label: 'Cloudflare', state: stores.cloudflare.storage.state, account: stores.cloudflare.storage.account }];
@@ -69,6 +70,11 @@ export const STUB = `(() => {
       }
       if (action === 'provider/add') model.providers.push({ id: body.id, label: catalog.find(c => c.id === body.id).label, enabled: true, keys: [], tokensMonth: 0, models: [], imageModels: [], defaultModel: '', imageModel: '', canImage: catalog.find(c => c.id === body.id).canImage, ready: false });
       if (action === 'provider/remove') model.providers = model.providers.filter(p => p.id !== body.id);
+      if (action === 'provider/update') {
+        const provider = model.providers.find(p => p.id === body.id);
+        for (const field of ['defaultModel','imageModel']) if (typeof body[field] === 'string') provider[field] = body[field];
+        if (window.__persistModelChoice && typeof body.defaultModel === 'string') sessionStorage.setItem('fixtureDefaultModel',body.defaultModel);
+      }
       if (action === 'key/update') model.providers.find(p => p.id === body.id).keys.find(key => key.id === body.keyId).enabled = body.enabled;
       if (action === 'key/remove') {
         const provider = model.providers.find(p => p.id === body.id);

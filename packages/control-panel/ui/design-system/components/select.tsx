@@ -46,6 +46,8 @@ export interface SelectModel {
   owner?: Omit<HTMLAttributes<HTMLDivElement>, 'children' | 'className'> & Record<`data-${string}`, string | undefined>;
   /** Hears the value (a JSON list for a multiple choice) each time the person picks; a value a script sets is not reported. */
   onChange?(value: string): void;
+  /** Report a deliberate pick even when it matches the current value. */
+  reselect?: boolean;
   /** A list of commands (Add layer): a pick is reported, then the field goes back to its own value and the button to its own label. */
   momentary?: boolean;
 }
@@ -77,7 +79,7 @@ export function Select(model: SelectModel) {
   return (
     <div ref={owner} className={join('dropdown', variant && 'ds-select', model.fitOptions && 'ds-select-fit-options', model.pill ? 'ds-select-pill' : model.compact && 'ds-select-compact', model.alignEnd && 'ds-select-align-end')} aria-busy={model.busy ? true : undefined} {...model.owner}
       data-options={options.join('|')} data-disabled={model.disabledOptions?.length ? model.disabledOptions.join('|') : undefined}
-      data-default={model.defaultLabel ?? ''} data-placeholder={model.placeholder || undefined} data-labels={JSON.stringify(labels)}
+      data-default={model.defaultLabel ?? ''} data-reselect={model.reselect || undefined} data-placeholder={model.placeholder || undefined} data-labels={JSON.stringify(labels)}
       data-marks={model.marks ? JSON.stringify(model.marks) : undefined} data-mark-labels={model.markLabels ? JSON.stringify(model.markLabels) : undefined} data-details={model.details ? JSON.stringify(model.details) : undefined}
       data-summary={model.summary} data-groups={model.groups ? JSON.stringify(model.groups) : undefined} data-checked={model.checked ? model.checked.join('|') : undefined} data-raw={model.raw ? '1' : undefined} data-multi={multiple ? '1' : undefined} data-live={multiple ? '1' : undefined} {...tip(model.title)}>
       <input ref={input} type="hidden" name={name} defaultValue={value} aria-invalid={invalid} {...(model.attributes as object)} />
