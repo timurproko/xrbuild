@@ -10,6 +10,48 @@ import {withBrowser,sleep} from './browser-fixture.ts';
 import { BROWSER_STARTUP_MS } from './browser-launch.ts';
 import {onTeardown,temporaryDirectory} from '@xr-build/test-runner/temp';
 
+test('Jobs counts stay aligned with the Logs dot and do not shift console tabs', {skip:!process.env.XRB_TEST_BROWSER,timeout:BROWSER_STARTUP_MS + 45000}, async t => {
+  const root = await temporaryDirectory(t, {prefix:'console-count'});
+  const panel = createServer({ repo:root, workspace:path.join(root,'workspace'), port:await freePort() });
+  await new Promise<void>(resolve => panel.server.listen(panel.port,'127.0.0.1',resolve));
+  onTeardown(t,()=>panel.close());
+  await withBrowser(async ({ navigate, evaluate }) => {
+    await navigate(`${panel.url}calibration/`, `!!document.querySelector('.ds-console-count') && !!document.xrbConsole`);
+    for (const zoom of [1,1.5]) {
+      await evaluate(`document.body.style.zoom=${zoom}`);
+      let left: number[] | undefined;
+      for (const n of [0,1,8,9,12,0]) {
+        await evaluate(`(() => {
+          const consoleView=document.xrbConsole;
+          consoleView.jobs.clear();
+          for (let i=0;i<${n};i++) consoleView.jobs.set(i+100,{id:i+100,state:'running',kind:'fixture',title:'Fixture job'});
+          consoleView.jobsChanged();
+        })()`);
+        const expected = n ? String(n) : '';
+        for (let i=0;i<60 && await evaluate(`document.querySelector('.ds-console-count').textContent`) !== expected;i++) await sleep(20);
+        const sample = await evaluate(`(() => {
+          const count=document.querySelector('.ds-console-count'), dot=document.querySelector('.ds-console-alert');dot.hidden=false;
+          const box=e=>e.getBoundingClientRect(), center=r=>r.top+r.height/2;
+          return { text:count.textContent,label:count.parentElement.getAttribute('aria-label'),color:getComputedStyle(count).color,
+            blue:getComputedStyle(count).webkitTextStrokeColor,
+            left:[...document.querySelectorAll('[data-console-item]')].map(e=>box(e).left),
+            offset:Math.abs(center(box(count))-center(box(dot))),
+            gaps:[box(count).left-box(count.previousElementSibling).right,box(dot).left-box(dot.previousElementSibling).right],
+            height:box(count.closest('footer')).height };
+        })()`);
+        assert.equal(sample.text,n ? String(n) : '');
+        assert.equal(sample.label,n ? `Jobs (${n} active)` : 'Jobs');
+        assert.equal(sample.color,sample.blue);
+        left ??= sample.left;
+        assert.deepEqual(sample.left,left);
+        assert.ok(sample.offset < .05);
+        assert.deepEqual(sample.gaps,[6*zoom,6*zoom]);
+        assert.equal(sample.height,30*zoom);
+      }
+    }
+  });
+});
+
 test('shared maintenance keeps Restart in More and shows only Update inline and no Rebuild item', {skip:!process.env.XRB_TEST_BROWSER,timeout:BROWSER_STARTUP_MS + 60000},async t=>{
   const root=await temporaryDirectory(t,{prefix:'status-bar'}),repo=path.join(root,'core'),workspace=path.join(root,'workspace'),project=path.join(workspace,'projects/unsorted/sample');
   await fs.mkdir(repo);await fs.mkdir(project,{recursive:true});

@@ -47,7 +47,9 @@ export default definePage({
   usedIn: 'Every page',
   variants: [
     { label: 'Items', wide: true, node: <Sample name="design-status-items" model={itemsModel} consoleTabs={tabs(null)} /> },
-    { label: 'Jobs', wide: true, node: <Sample name="design-status-jobs" model={jobsModel} consoleTabs={tabs('jobs', { jobs: { busy: 2 } })} /> },
+    { label: 'Jobs (1 running) and Logs alert', wide: true, node: <Sample name="design-status-jobs" model={jobsModel} consoleTabs={tabs('jobs', { jobs: { busy: 1 }, log: { alert: true } })} /> },
+    { label: 'Jobs (8 running) and Logs alert', wide: true, node: <Sample name="design-status-jobs-eight" model={base} consoleTabs={tabs(null, { jobs: { busy: 8 }, log: { alert: true } })} /> },
+    { label: 'Jobs (12 running) and Logs alert', wide: true, node: <Sample name="design-status-jobs-twelve" model={base} consoleTabs={tabs(null, { jobs: { busy: 12 }, log: { alert: true } })} /> },
     { label: 'Logs', wide: true, node: <Sample name="design-status-logs" model={base} consoleTabs={tabs('log', { log: { alert: true } })} /> },
     { label: 'Reloading', wide: true, node: <Sample name="design-status-reloading" model={reloadingModel} consoleTabs={tabs(null)} /> },
   ],
