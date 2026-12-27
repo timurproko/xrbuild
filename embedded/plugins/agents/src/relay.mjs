@@ -13,7 +13,19 @@ const ADMIN_TARGET = 'xr-build/agents/relay-admin-token';
 const SCRIPT_NAME = 'app-relay';
 const COMPATIBILITY_DATE = '2025-06-01';
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
-const MODULES = ['relay/worker.mjs', 'relay/core.mjs', 'relay/protocol.mjs', 'src/http.mjs', 'src/providers/index.mjs'];
+// The upload tests link this exact multipart payload in Node's module loader for both setup and update.
+const MODULES = ['relay/worker.mjs', 'relay/core.mjs', 'relay/protocol.mjs', 'src/http.mjs',
+  'src/providers/index.mjs', 'src/providers/openai-compatible.mjs', 'src/providers/anthropic.mjs'];
+
+function relayErrorDetail(text, hidden) {
+  let safe = redact(String(text ?? '').split(/\r?\n/, 1)[0], hidden);
+  for (const secret of hidden) if (secret && secret.length < 6) safe = safe.replaceAll(secret, '[redacted]');
+  // Never repeat a source or binding dump if an upstream validation failure echoed one.
+  if (/\b(?:ADMIN_TOKEN|GATEWAY_TOKEN|secret_text)\b|\b(?:import|export|const|function)\s+\S+|-----BEGIN/i.test(safe)) return '';
+  return safe.replace(/\bBearer\s+\S+/gi, 'Bearer [key]').replace(/\b[\da-f]{32,}\b/gi, '[redacted]').replace(/[\x00-\x1f\x7f]+/g, ' ').trim().replace(/\s+/g,' ').replace(/[.!?]+$/, '').slice(0,200);
+}
+const invalidUpload = (action, detail) => /(?:no such|missing) module|module .*not found/i.test(detail)
+  ? `Could not ${action} the relay. XR Build’s upload was incomplete.` : `Could not ${action} the relay. XR Build’s upload failed validation.`;
 
 export const RELAY_PRICE = 'Cloudflare\'s free plan covers light use; heavier use is about $5 a month for the Workers plan. The AI provider\'s own charges are separate.';
 
@@ -97,14 +109,21 @@ export function createRelay({ credentials, fetch: fetchImpl, cloudflare, data, s
   async function update() {
     if (updateTried || link || !record()?.script || !cloudflare || cloudflare.describe().state !== 'ready') return;
     updateTried = true;
+    let accountId;
     try {
-      const { accountId } = cloudflare.ready();
+      ({ accountId } = cloudflare.ready());
       const form = await modules();
       form.set('metadata', workerMetadata([], { keep_bindings: ['secret_text'] }), 'metadata');
-      await cloudflare.request('PUT', `/accounts/${accountId}/workers/scripts/${record().script}`, form);
+      await cloudflare.request('PUT', `/accounts/${accountId}/workers/scripts/${record().script}`, form, undefined, [accountId, record().tokenId]);
       view = await admin('GET', '/state');
       updateProblem = outdated() ? 'The relay still runs older code after the update.' : '';
-    } catch (error) { updateProblem = `The relay could not be updated: ${error instanceof CallError ? error.message : 'Cloudflare did not answer.'}`; }
+    } catch (error) {
+      if (error?.cloudflare?.code === 10021) {
+        const detail = relayErrorDetail(error.cloudflare.message, [accountId, record()?.tokenId]);
+        console.warn(`[AI] Relay update failed: step=upload the relay status=${error.cloudflare.status} code=10021${detail ? `; message=${JSON.stringify(detail)}` : ''}`);
+        updateProblem = invalidUpload('update', detail);
+      } else updateProblem = `The relay could not be updated: ${error instanceof CallError ? error.message : 'Cloudflare did not answer.'}`;
+    }
   }
 
   let setupWork = null, setupAbort = null, setupProblem = '', setupHelp = '';
@@ -150,7 +169,7 @@ export function createRelay({ credentials, fetch: fetchImpl, cloudflare, data, s
       if (!signal.aborted) {
         setupProblem = error instanceof CallError ? error.message : 'Could not set up the relay. Try again.';
         setupHelp = error.setupHelp ?? '';
-        console.warn(`[AI] Relay setup failed: step=${error.setupStep ?? 'unknown'} status=${error.upstreamStatus ?? error.status ?? '-'} code=${error.cloudflareCode ?? '-'}${error.uploadRefused ? `; ${cloudflare.relayScopeDiagnostic()}${error.upstreamDetail ? `; message=${JSON.stringify(error.upstreamDetail)}` : ''}` : ''}`);
+        console.warn(`[AI] Relay setup failed: step=${error.setupStep ?? 'unknown'} status=${error.upstreamStatus ?? error.status ?? '-'} code=${error.cloudflareCode ?? '-'}${error.uploadRefused ? `; ${cloudflare.relayScopeDiagnostic()}` : ''}${error.upstreamDetail ? `; message=${JSON.stringify(error.upstreamDetail)}` : ''}`);
       }
       throw error;
     }).finally(() => { setupWork = null; setupAbort = null; });
@@ -202,7 +221,7 @@ export function createRelay({ credentials, fetch: fetchImpl, cloudflare, data, s
       await api('PUT', `${scriptPath}/secrets`, { type: 'secret_text', name: 'GATEWAY_TOKEN', text: gatewayToken });
       signal.throwIfAborted();
       step = 'turn on the relay address';
-      await api('POST', `${scriptPath}/subdomain`, { enabled: true });
+      await api('POST', `${scriptPath}/subdomain`, { enabled: true, previews_enabled: false });
       signal.throwIfAborted();
       step = 'save the relay admin token';
       wroteAdmin = true;
@@ -226,22 +245,16 @@ export function createRelay({ credentials, fetch: fetchImpl, cloudflare, data, s
       if (wroteAdmin) await credentials.delete(ADMIN_TARGET).catch(() => {});
       if (installed && data.relay === installed) { delete data.relay; view = null; await save().catch(() => {}); }
       const upstream = error?.cloudflare;
-      const oneLine = text => {
-        let safe = redact(String(text ?? '').split(/\r?\n/, 1)[0], [accountId, tokenId, gatewayToken, adminSecret]);
-        if (accountId && accountId.length < 6) safe = safe.replaceAll(accountId, '[account]');
-        // Never repeat a source or binding dump if an upstream validation failure echoed one.
-        if (/\b(?:ADMIN_TOKEN|GATEWAY_TOKEN|secret_text)\b|\b(?:import|export|const|function)\s+\S+|-----BEGIN/i.test(safe)) return '';
-        return safe.replace(/\bBearer\s+\S+/gi, 'Bearer [key]').replace(/\b[\da-f]{32,}\b/gi, '[redacted]').replace(/[\x00-\x1f\x7f]+/g, ' ').trim().replace(/\s+/g, ' ').replace(/[.!?]+$/, '').slice(0, 200);
-      };
-      const status = upstream?.status ?? error?.upstreamStatus;
-      const code = upstream?.code;
-      const detail = oneLine(upstream?.message ?? error?.message);
+      const status = upstream?.status ?? error?.upstreamStatus, code = upstream?.code;
+      const detail = relayErrorDetail(upstream?.message ?? error?.message, [accountId, tokenId, gatewayToken, adminSecret]);
       const uploadRefused = step === 'upload the relay' && status === 403;
-      const reason = uploadRefused ? 'Cloudflare did not allow creating the relay. The sign-in is missing a Workers permission.'
+      const uploadInvalid = step === 'upload the relay' && code === 10021;
+      const reason = uploadInvalid ? invalidUpload('set up', detail)
+        : uploadRefused ? 'Cloudflare did not allow creating the relay. The sign-in is missing a Workers permission.'
         : upstream || status ? `Could not ${step} (HTTP ${status}${code ? `, code ${code}` : ''})${detail ? `: ${detail}` : ''}.`
         : error instanceof CallError && detail ? `${detail}.` : `Could not ${step}. Try again.`;
       const help = error?.setupHelp ?? (step === 'read the workers.dev name' && status === 404 ? 'workers-dashboard' : undefined);
-      throw Object.assign(new CallError(reason, error instanceof CallError ? error.status : 502), { setupStep: step, upstreamStatus: status, cloudflareCode: code, setupHelp: help, uploadRefused, upstreamDetail: uploadRefused && detail });
+      throw Object.assign(new CallError(reason, error instanceof CallError ? error.status : 502), { setupStep: step, upstreamStatus: status, cloudflareCode: code, setupHelp: help, uploadRefused, upstreamDetail: (uploadRefused || uploadInvalid) && detail });
     }
   }
 

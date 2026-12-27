@@ -11,13 +11,15 @@ import path from 'node:path';
 import { createAgents } from '../src/service.mjs';
 import { startLocalRelay } from '../relay/local.mjs';
 import { RELAY_VERSION } from '../relay/core.mjs';
+import { registerHooks } from 'node:module';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { standInDevice } from './relay-device.mjs';
 import { fakeCredentials, json, serve, tempFolder } from './standin.mjs';
 
 const GATEWAY_TOKEN = 'gateway-token-DISTINCT-77c1';
 
 async function fakeCloudflare({ uploadRefused = false } = {}) {
-  const seen = { order: [], upload: null, uploads: [], deleted: [], challenge: null, grants: 0, healthReads: 0, failures: new Map() };
+  const seen = { order: [], upload: null, uploads: [], uploadContentTypes: [], deleted: [], challenge: null, grants: 0, healthReads: 0, failures: new Map() };
   const server = await serve((request, _req, res) => {
     const url = new URL(request.path, 'http://x'), form = request.headers['content-type']?.includes('x-www-form') ? new URLSearchParams(request.raw) : null;
     if (url.pathname === '/.well-known/openid-configuration') return json(res, 200, { authorization_endpoint: `${server.origin}/oauth2/auth`, token_endpoint: `${server.origin}/oauth2/token` });
@@ -43,15 +45,19 @@ async function fakeCloudflare({ uploadRefused = false } = {}) {
     if (api === '/accounts/acc1/workers/subdomain') return ok(seen.missingSubdomain ? {} : { subdomain: 'studio' });
     if (api === '/accounts/acc1/workers/scripts/app-relay' && request.method === 'GET') return seen.existingWorker ? ok({}) : json(res,404,{success:false,errors:[{code:10007,message:'Worker not found'}]});
     if (api === '/accounts/acc1/tokens/permission_groups') return ok([{ id: 'pg1', name: 'AI Gateway Run' }]);
-    if (api === '/accounts/acc1/tokens' && request.method === 'POST') return ok({ id: 'tok1', value: GATEWAY_TOKEN });
+    if (api === '/accounts/acc1/tokens' && request.method === 'POST') { seen.tokenPolicy = request.body; return ok({ id: 'tok1', value: GATEWAY_TOKEN }); }
     if (api.endsWith('/workers/scripts/app-relay/secrets') && request.method === 'PUT') { seen.binding = request.body; return ok({}); }
     if (api.startsWith('/accounts/acc1/workers/scripts/') && request.method === 'PUT') {
       seen.uploads.push(request.raw);
+      seen.uploadContentTypes.push(request.headers['content-type']);
       if (uploadRefused) return json(res, 400, { success: false, errors: [{ message: 'Script upload refused' }] });
       seen.upload = request.raw; return ok({});
     }
-    if (request.method === 'POST' && api.endsWith('/workers/scripts/app-relay/subdomain') && seen.failActivation)
-      return json(res,503,{success:false,errors:[{message:'Could not activate Worker'}]});
+    if (request.method === 'POST' && api.endsWith('/workers/scripts/app-relay/subdomain')) {
+      seen.subdomainSettings = request.body;
+      if (seen.failActivation) return json(res,503,{success:false,errors:[{message:'Could not activate Worker'}]});
+      return ok(request.body);
+    }
     if (request.method === 'DELETE') { seen.deleted.push(api); return ok({}); }
     return ok({});
   });
@@ -218,6 +224,21 @@ test('upload 403 shows safe instructions, logs scopes, and retries without minti
   }
 });
 
+test('upload validation failure shows plain copy and sends only the redacted diagnosis to the panel log', async t => {
+  const { call, cloudflare } = await setup(t);
+  await fetch(await extraAuthorization(call,false));
+  const warnings=t.mock.method(console,'warn',()=>{});
+  cloudflare.seen.failures.set('PUT /accounts/acc1/workers/scripts/app-relay', {status:400,code:10021,message:'Uncaught Error: No such module src/providers/openai-compatible.mjs for acc1 using access-token-1'});
+  const message='Could not set up the relay. XR Build’s upload was incomplete.';
+  await assert.rejects(call('relay/setup',{consent:true}), {message});
+  assert.equal((await call('state',null,'GET')).relay.setupProblem,message);
+  assert.ok(!cloudflare.seen.order.includes('POST /accounts/acc1/tokens'));
+  assert.equal(warnings.mock.calls.length,1);
+  const [line]=warnings.mock.calls[0].arguments;
+  assert.match(line,/status=400 code=10021; message="Uncaught Error: No such module src\/providers\/openai-compatible\.mjs/);
+  assert.doesNotMatch(line,/acc1|access-token-1/);
+});
+
 test('changing the requested scope requires one new grant without dropping the saved Cloudflare sign-in', async t => {
   const old = await setup(t,{relayScope:'workers-scripts.edit account-api-tokens.write'});
   await fetch(await extraAuthorization(old.call,false));
@@ -291,6 +312,42 @@ test('missing workers.dev, an unowned Worker and a local save failure give actio
   assert.equal(warnings.mock.calls.length,3);
 });
 
+// Node links the exact multipart graph Cloudflare would receive. Only its built-in Worker module is substituted.
+async function loadUploadedWorker(t, seen, index) {
+  const form = await new Response(seen.uploads[index], { headers: { 'content-type': seen.uploadContentTypes[index] } }).formData();
+  const meta = JSON.parse(await form.get('metadata').text()), dir = await tempFolder(t, 'uploaded-worker');
+  form.delete('metadata');
+  const uploaded = new Set(), walked = new Set(), stub = 'data:text/javascript,export class DurableObject {}';
+  for (const [name, file] of form) {
+    assert.match(name, /^(?:relay|src)\/(?:[a-z-]+\/)*[a-z-]+\.mjs$/);
+    assert.equal(file.type, 'application/javascript+module');
+    const bytes = Buffer.from(await file.arrayBuffer());
+    assert.deepEqual(bytes, await fs.readFile(new URL(`../${name}`, import.meta.url)), 'the uploaded module is in the packaged plugin tree');
+    await fs.mkdir(path.dirname(path.join(dir,name)), { recursive: true });
+    await fs.writeFile(path.join(dir,name),bytes);
+    assert.ok(!uploaded.has(name),'unique module names');
+    uploaded.add(name);
+  }
+  const entry = pathToFileURL(path.join(dir,meta.main_module)), root = pathToFileURL(dir + path.sep).href;
+  const hook = registerHooks({ resolve(specifier, context, next) {
+    if (context.parentURL?.startsWith(root)) {
+      if (specifier === 'cloudflare:workers') return { url: stub, format: 'module', shortCircuit: true };
+      assert.match(specifier, /^\.{1,2}\//, 'Worker dependencies must be local modules or cloudflare:workers');
+    }
+    const result = next(specifier,context);
+    if (result.url.startsWith(root)) walked.add(path.relative(dir,fileURLToPath(result.url)).split(path.sep).join('/'));
+    return result;
+  } });
+  let worker;
+  try { worker = await import(entry.href); } finally { hook.deregister(); }
+  assert.deepEqual([...walked].sort(), [...uploaded].sort(), 'exact static import closure, no missing or extra parts');
+  assert.equal(meta.main_module, 'relay/worker.mjs');
+  assert.equal(typeof meta.compatibility_date, 'string');
+  assert.deepEqual(meta.bindings.find(binding=>binding.name==='RELAY'), { type:'durable_object_namespace', name:'RELAY', class_name:'RelayState' });
+  assert.equal(typeof worker.RelayState,'function');
+  return { worker, meta };
+}
+
 test('setup needs consent, then deploys the worker with the gateway token only as a secret binding', async t => {
   const { call, cloudflare, credentials, workspace } = await setup(t);
   const before = await call('state', undefined, 'GET');
@@ -305,15 +362,24 @@ test('setup needs consent, then deploys the worker with the gateway token only a
   const upload = cloudflare.seen.upload;
   assert.ok(!upload.includes(GATEWAY_TOKEN));
   assert.deepEqual(cloudflare.seen.binding, {type:'secret_text', name:'GATEWAY_TOKEN', text:GATEWAY_TOKEN});
+  assert.deepEqual(cloudflare.seen.subdomainSettings, {enabled:true,previews_enabled:false});
+  assert.deepEqual(cloudflare.seen.tokenPolicy.policies,[{effect:'allow',resources:{'com.cloudflare.api.account.acc1':'*'},permission_groups:[{id:'pg1'}]}]);
   assert.deepEqual(cloudflare.seen.order.filter(line=>/^(PUT .*\/workers\/scripts|POST .*\/tokens$|POST .*\/subdomain$)/.test(line)), [
     'PUT /accounts/acc1/workers/scripts/app-relay', 'POST /accounts/acc1/tokens', 'PUT /accounts/acc1/workers/scripts/app-relay/secrets', 'POST /accounts/acc1/workers/scripts/app-relay/subdomain',
   ]);
   assert.match(upload, /"new_sqlite_classes":\["RelayState"\]/);
-  for (const name of ['relay/worker.mjs', 'relay/core.mjs', 'src/providers/index.mjs']) assert.ok(upload.includes(`filename="${name}"`), name);
-  assert.ok(cloudflare.seen.order.includes('POST /accounts/acc1/workers/scripts/app-relay/subdomain'));
-
+  const { worker, meta } = await loadUploadedWorker(t,cloudflare.seen,0);
+  assert.deepEqual(meta.migrations,{new_tag:'v1',new_sqlite_classes:['RelayState']});
   const admin = credentials.map.get('xr-build/agents/relay-admin-token');
   assert.match(admin, /^[0-9a-f]{64}$/);
+  const runtime = Object.fromEntries(meta.bindings.filter(b=>typeof b.text==='string').map(b=>[b.name,b.text]));
+  assert.equal(runtime.ADMIN_TOKEN,admin);
+  runtime[cloudflare.seen.binding.name] = cloudflare.seen.binding.text;
+  const actor = new worker.RelayState({storage:{ get:async()=>undefined,list:async()=>new Map() }},runtime);
+  const env = {RELAY:{idFromName:name=>name,get:id=>{assert.equal(id,'relay');return actor;}}};
+  const health = await worker.default.fetch(new Request(`${done.relay.address}/admin/state`,{headers:{authorization:`Bearer ${admin}`}}),env);
+  assert.equal(health.status,200);
+  assert.deepEqual(await health.json(),{version:RELAY_VERSION,settings:{newDevices:'automatic'},devices:[],keys:{},apps:{}});
   const saved = await fs.readFile(path.join(workspace, 'config', 'plugins', 'agents', 'state.json'), 'utf8');
   for (const secret of [admin, GATEWAY_TOKEN]) assert.ok(!saved.includes(secret), 'no token in the settings file');
   assert.ok(!JSON.stringify(done).includes(GATEWAY_TOKEN));
@@ -409,6 +475,9 @@ test('a relay set up by an earlier version is updated in place once, keeping its
 
   assert.equal(cloudflare.seen.uploads.length, 1);
   const upload = cloudflare.seen.upload;
+  const { meta } = await loadUploadedWorker(t,cloudflare.seen,0);
+  assert.deepEqual(meta.keep_bindings,['secret_text']);
+  assert.equal(meta.migrations,undefined);
   assert.match(upload, /"keep_bindings":\["secret_text"\]/);
   assert.doesNotMatch(upload, /migrations/, 'the Durable Object class already exists, so no migration is sent');
   assert.doesNotMatch(upload, /"type":"secret_text"/, 'the tokens it holds are kept, not sent again');
