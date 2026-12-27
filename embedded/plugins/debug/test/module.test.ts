@@ -104,6 +104,7 @@ test('preset ordering preserves the explicit default and every effective preset 
     assert.deepEqual(presets.resolveAppPreset(moved, id), presets.resolveAppPreset(before, id));
   }
   assert.deepEqual(presets.validatePresets(moved), moved);
+  assert.deepEqual(presets.compositionPresets(moved), presets.compositionPresets(before), 'combined layouts still yield the same widgets in the same order');
   assert.deepEqual(presets.setDefaultPreset(moved, 'everything').presets, moved.presets, 'setting a default does not reorder');
   for (const index of [-1, 99, 1.5]) assert.throws(() => presets.reorderPreset(before, 'cameras', index), /position/);
 });
@@ -758,7 +759,10 @@ test('the layouts an app names come from one read, in library order; what is onl
   state = await tools.store.write(presets.setOverlay(state.document, ids[0], { position: 'top', size: 'small', opacity: .5 }), state.revision);
   const both = await tools.resolveLayouts([ids[1], 'gone', ids[0]]); assert.deepEqual(both.layouts.map((layout: any) => [layout.id, layout.cards.length]), [[ids[0], 32], [ids[1], 32]]); assert.deepEqual(both.missingIds, ['gone']);
   assert.equal(both.revision, state.revision); assert.deepEqual(both.overlay, state.document.overlay); both.layouts[0].cards.length = 0; assert.equal((await tools.resolveLayouts([ids[0]])).layouts[0].cards.length, 32, 'an answer is a copy');
-  await tools.store.write(presets.deletePreset(state.document, ids[0]), state.revision); assert.deepEqual((await tools.resolveLayouts(ids)).missingIds, [ids[0]]); assert.equal((await tools.resolveLayouts()).layouts.some((layout: any) => layout.id === ids[0]), false);
+  const moved = await tools.store.write(presets.reorderPreset(state.document, ids[1], 0), state.revision);
+  assert.equal(moved.document.presets[0].id, ids[1]);
+  assert.deepEqual((await tools.resolveLayouts(ids)).layouts.map((layout: any) => layout.id), ids, 'app composition does not follow menu order');
+  await tools.store.write(presets.deletePreset(moved.document, ids[0]), moved.revision); assert.deepEqual((await tools.resolveLayouts(ids)).missingIds, [ids[0]]); assert.equal((await tools.resolveLayouts()).layouts.some((layout: any) => layout.id === ids[0]), false);
 });
 
 // The request: the gear on a Widgets row hides items of that widget's card (Machine's history graph, FPS's Page rate limit
