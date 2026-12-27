@@ -2,8 +2,8 @@
 // closes, and the request body is the only place it travels.
 import { useEffect, useLayoutEffect, useRef, useState, type MouseEvent } from 'react';
 import { createPortal } from 'react-dom';
-import { Button, Field, Help, IconButton, Input, tip } from '../../../design-system/components/index.ts';
-import { Dialog } from '../../../design-system/composites/index.ts';
+import { Button, Field, IconButton, Input, tip } from '../../../design-system/components/index.ts';
+import { Dialog, DialogActions, DialogError } from '../../../design-system/composites/index.ts';
 import type { KeyNameRule, KeyResult, ProviderCatalogEntry, ProviderState } from '../../../../src/agents-contract.ts';
 
 export interface KeyDialogProps {
@@ -92,13 +92,17 @@ export function KeyDialog({ provider, catalog, keyNameRule, replacing, takenName
   const visibilityLabel = show ? 'Hide key' : 'Show key';
   const close = () => { if (!busyRef.current) { setKey(''); onClose(); } };
   return createPortal(
-    <dialog ref={dialog} className="ds-dialog ask" aria-labelledby="agents-key-title" data-agents-key-dialog={provider.id}
+    <dialog ref={dialog} className="ds-dialog ds-dialog-small ask" aria-labelledby="agents-key-title" data-agents-key-dialog={provider.id}
       onCancel={event => { event.preventDefault(); close(); }}
       onClick={event => { if ((event.target as HTMLElement).closest('[data-agents-close]')) close(); }}>
-      <Dialog title={replace ? `Replace “${replacing}”` : `Add ${provider.label} key`} titleId="agents-key-title" close={{ attributes: { 'data-agents-close': '' } }}
-        form={{ onSubmit: event => { event.preventDefault(); void save(); } }}>
-        <p className="muted">Paste your {provider.label} key below.{catalog?.keyUrl ? <> <a href={catalog.keyUrl} target="_blank" rel="noopener noreferrer"
-          aria-label={`Get a key at ${provider.label}`} {...tip(catalog.keyUrl)}>Get a key</a></> : null}</p>
+      <Dialog title={replace ? `Replace “${replacing}”` : `Add ${provider.label} key`} titleId="agents-key-title" close={{ attributes: { 'data-agents-close': '', disabled: busy } }}
+        description={<>Paste your {provider.label} key below.{catalog?.keyUrl ? <> <a href={catalog.keyUrl} target="_blank" rel="noopener noreferrer"
+          aria-label={`Get a key at ${provider.label}`} {...tip(catalog.keyUrl)}>Get a key</a></> : null}</>}
+        error={generalError} busyAnnouncement={busy ? 'Saving' : ''} form={{ onSubmit: event => { event.preventDefault(); void save(); } }}
+        actions={<DialogActions>
+          <Button action data-agents-close="" disabled={busy}>Cancel</Button>
+          <Button action type="submit" variant="primary" aria-busy={busy || undefined} disabled={busy || !key.trim() || (!replace && (!nameToSave || !!nameError))}>Save</Button>
+        </DialogActions>}>
         {!replace ? <Field label="Key name" error={nameError}>
           <Input ref={nameInput} name="agents-key-name" value={name} disabled={busy} maxLength={keyNameRule?.maxLength} required autoFocus invalid={!!nameError}
             onChange={event => {
@@ -122,14 +126,8 @@ export function KeyDialog({ provider, catalog, keyNameRule, replacing, takenName
             trailingAction={<IconButton size="sm" icon="eye" label={visibilityLabel} tooltip={visibilityLabel} disabled={busy}
               onMouseDown={event => event.preventDefault()} onClick={toggleVisibility} />} />
           {mismatch && !error ? <span className="ds-help" role="status">This does not look like a {provider.label} key; they start with {prefix}.</span> : null}
-          {keyError ? <Help error role="alert">{keyError}</Help> : null}
+          {keyError ? <DialogError as="span">{keyError}</DialogError> : null}
         </Field>
-        {generalError ? <Help as="p" error role="alert">{generalError}</Help> : null}
-        <div className="row ask-buttons"><span className="spacer" />
-          <Button data-agents-close="" disabled={busy}>Cancel</Button>
-          <Button type="submit" variant="primary" loading={busy} disabled={!key.trim() || (!replace && (!nameToSave || !!nameError))}>Save</Button>
-          <span className="ds-visually-hidden" role="status">{busy ? 'Saving' : ''}</span>
-        </div>
       </Dialog>
     </dialog>, document.body);
 }

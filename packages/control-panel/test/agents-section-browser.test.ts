@@ -293,7 +293,7 @@ test('Key dialog normalizes whitespace, masks a pending key and routes errors to
   });
 });
 
-test('Add and Replace keep the Save label and button positions while loading', options, async t => {
+test('Add and Replace keep the Save label and button positions while disabled without a spinner', options, async t => {
   const server = await fixture(t);
   for (const replace of [false, true]) await withBrowser(async ({ navigate, evaluate, send }) => {
     const wait = async (js: string) => { for (let i = 0; i < 150; i++) { if (await evaluate(js)) return; await sleep(20); } assert.fail(js); };
@@ -324,7 +324,8 @@ test('Add and Replace keep the Save label and button positions while loading', o
     await evaluate(`window.__holdKeySave = new Promise(resolve => { window.__releaseKeySave = resolve; }); window.__keySaveError = { problem:'Try again.' }; ${submit}.click();`);
     await wait(`${submit}.getAttribute('aria-busy') === 'true'`);
     assert.deepEqual(await measure(), before);
-    assert.deepEqual(await evaluate(`[${submit}.disabled, getComputedStyle(${submit}, '::before').animationName, ${dialog}.querySelector('.ds-visually-hidden[role=status]').textContent]`), [true, 'ds-spin', 'Saving']);
+    assert.deepEqual(await evaluate(`[${submit}.disabled, getComputedStyle(${submit}, '::before').animationName, ${dialog}.querySelector('.ds-visually-hidden[role=status]').textContent,
+      [...${dialog}.querySelectorAll('input, button[data-agents-close]')].every(e=>e.disabled)]`), [true, 'none', 'Saving', true]);
     await evaluate('window.__releaseKeySave()');
     await wait(`!${submit}.disabled`);
     assert.deepEqual(await measure(), before);
@@ -807,9 +808,13 @@ test('Cloudflare sign-out requires red confirmation with copy for saved keys and
     const signOut = `document.querySelector('.agents-storage-status button')`, dialog = `document.querySelector('dialog.ask[open]')`;
     await evaluate(`${signOut}.click()`);
     await wait(`!!${dialog}`);
-    assert.deepEqual(await evaluate(`[${dialog}.querySelector('h3').textContent, ${dialog}.querySelector('p').textContent, [...${dialog}.querySelectorAll('button')].map(b => [b.textContent, b.classList.contains('danger-solid')])]`),
+    assert.deepEqual(await evaluate(`[${dialog}.querySelector('h3').textContent, ${dialog}.querySelector('p').textContent, [...${dialog}.querySelectorAll('.ds-dialog-actions button')].map(b => [b.textContent, b.classList.contains('danger-solid')])]`),
       ['Sign out of Cloudflare?', saved ? 'Your keys stay in your Cloudflare account. Apps on this PC that use them stop working until you sign in again.' : 'You can sign in again at any time.', [['Cancel', false], ['Sign out', true]]]);
-    await evaluate(`${dialog}.click(); ${dialog}.querySelector('button').click()`);
+    await evaluate(`${dialog}.click(); ${dialog}.querySelector('[data-confirm-close]').click()`);
+    await wait(`!${dialog}`);
+    await evaluate(`${signOut}.click()`);
+    await wait(`!!${dialog}`);
+    await evaluate(`${dialog}.querySelector('[data-confirm-cancel]').click()`);
     await wait(`!${dialog}`);
     await evaluate(`${signOut}.click()`);
     await wait(`!!${dialog}`);

@@ -226,22 +226,13 @@ body.plugins-page .run-dock, body.plugins-page .stats-dock, body.settings-page .
 .studio-side { width: 220px; display: flex; flex-direction: column; gap: var(--ds-space-10); }
 .studio-actions { display: flex; flex-direction: column; gap: var(--ds-space-8); }
 
-/* ---- dialogs (ask(): confirm / prompt / message; the archive list) */
-dialog.ask { width: min(460px, 92vw); padding: var(--ds-space-20) var(--ds-space-24); }
-dialog.ask form { display: flex; flex-direction: column; gap: var(--ds-space-12); }
-/* A question asked over another open dialog (the job's progress) covers it: the dialog behind no longer shows through. */
-dialog.ask.is-stacked::backdrop { background: var(--ds-surface-page); }
-dialog.ask #ask-input[aria-invalid="true"] { background: var(--ds-surface-subtle); border-color: transparent; }
-dialog.ask #ask-input[aria-invalid="true"]:hover { border-color: var(--ds-border-default); }
+/* ---- dialog detail: the shared frame and action layout live in the design system. */
+#ask-input[aria-invalid="true"] { background: var(--ds-surface-subtle); border-color: transparent; }
+#ask-input[aria-invalid="true"]:hover { border-color: var(--ds-border-default); }
 .restart-status { display: flex; align-items: center; gap: var(--ds-space-16); }
 .restart-status h3, .restart-status p { margin: 0; }
 .restart-status p { margin-top: var(--ds-space-4); }
-dialog.ask h3 { font-size: var(--ds-font-size-lg); }
-dialog.ask p { margin: 0; white-space: pre-wrap; }
-dialog.ask .ask-address { white-space: nowrap; }
-dialog.ask .log { max-height: 200px; }
-.ask-buttons { margin-top: var(--ds-space-6); }
-#ask-cancel, #ask-ok { min-width: 96px; width: auto; box-sizing: border-box; white-space: nowrap; }
+.ask-address { white-space: nowrap; }
 #archive { width: min(560px, 92vw); }
 #archive-list { max-height: 60vh; overflow: auto; }
 
@@ -503,9 +494,6 @@ dialog.ask .log { max-height: 200px; }
 .controller-settings-group .ds-controller-half,
 .controller-settings-group .ds-controller-half[data-hand="right"] { grid-template-areas: "callouts figure"; }
 .controller-settings-group .ds-controller-map.is-lineless .ds-controller-half { grid-template-columns: minmax(0, 1fr); grid-template-areas: "figure" "callouts"; }
-/* A dialog action under way: a small spinner before its progress label (ask busyLabel). */
-#ask-ok[aria-busy="true"] { display: inline-flex; align-items: center; gap: var(--ds-space-8); }
-#ask-ok[aria-busy="true"]::before { content: ""; width: 12px; height: 12px; box-sizing: border-box; border: 2px solid color-mix(in srgb, currentColor 35%, transparent); border-top-color: currentColor; border-radius: var(--ds-radius-round); animation: ds-spin var(--ds-duration-spin) linear infinite; }
 
 /* These rules name the Settings and Apps pages' own classes. */
 .empty-note.app-error { color: var(--ds-error); background: var(--ds-error-subtle); border-color: var(--ds-error); }

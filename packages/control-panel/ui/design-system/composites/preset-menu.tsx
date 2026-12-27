@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { DialogClose } from './dialog.tsx';
+import { Dialog, DialogActions, DialogError } from './dialog.tsx';
 import { iconSvg } from '../design-system.js';
 import { IconButton, join } from '../components/index.ts';
 
@@ -98,19 +98,18 @@ export interface PresetSaveProps {
 /** The Save preset form: choose a preset to overwrite or name a new one. The page script wires its fields and buttons. */
 export function PresetSave({ title, targets, start, maxName }: PresetSaveProps) {
   return (
-    <form method="dialog" className="ds-stack">
-      <div className="ds-dialog-header"><h3>{title}</h3><DialogClose attributes={{ 'data-preset-save-close': '' }} /></div>
+    <Dialog title={title} close={{ attributes: { 'data-preset-save-close': '' } }} form={{ method: 'dialog' }}>
       <label><span>Save to</span>
         <select data-preset-save-target="" defaultValue={start ?? ''}>
           <option value="">New preset…</option>
           {targets.map(preset => <option key={preset.id} value={preset.id}>{preset.name}</option>)}
         </select>
       </label>
-      <label data-preset-save-name-field=""><span>Name</span><input data-preset-save-name="" maxLength={maxName} autoComplete="off" defaultValue="" /><span className="ds-help field-error" data-preset-save-error="" hidden /></label>
-      <div className="ds-dialog-actions">
+      <label data-preset-save-name-field=""><span>Name</span><input data-preset-save-name="" maxLength={maxName} autoComplete="off" defaultValue="" /><DialogError as="span" data-preset-save-error="" hidden /></label>
+      <DialogActions>
         <button type="button" className="action-button" data-preset-save-cancel="" data-away-safe="">Cancel</button>
         <button type="submit" className="action-button primary" data-preset-save-ok="">Save</button>
-      </div>
-    </form>
+      </DialogActions>
+    </Dialog>
   );
 }

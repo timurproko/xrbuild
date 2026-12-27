@@ -33,7 +33,7 @@ function WidgetItems({ title, items, hidden: initial, onChange }: WidgetItemsOpt
 /** Opens the modal where a Debug widget's items are ticked to show or unticked to leave out; it is removed when closed. */
 export function openWidgetItemsDialog(options: WidgetItemsOptions) {
   const dialog = document.createElement('dialog');
-  dialog.className = 'ds-dialog ds-progress-dialog debug-widget-items-dialog';
+  dialog.className = 'ds-dialog ds-dialog-small debug-widget-items-dialog';
   dialog.setAttribute('aria-labelledby', 'debug-widget-items-title');
   const dispose = drawInto(dialog, <WidgetItems {...options} />);
   document.body.append(dialog);

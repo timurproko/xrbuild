@@ -483,10 +483,6 @@ input[type="radio"]:disabled { opacity: var(--ds-opacity-disabled); }
 .ds-icon > svg { display: block; }
 .ds-icon[data-size="sm"] svg { width: 14px; height: 14px; }
 button.ds-icon-button[data-size="sm"] { width: 24px; height: 24px; min-width: 24px; }
-/* Loading never changes the button's dimensions or shifts its label. */
-button[data-loadable] { position: relative; padding-inline: var(--ds-space-24); }
-button[data-loading] { cursor: progress; }
-button[data-loadable][data-loading]::before { content: ""; position: absolute; inset-inline-start: var(--ds-space-8); inset-block: 0; margin-block: auto; box-sizing: border-box; width: 12px; height: 12px; border: 2px solid color-mix(in srgb, currentColor 35%, transparent); border-top-color: currentColor; border-radius: var(--ds-radius-round); animation: ds-spin var(--ds-duration-spin) linear infinite; }
 .ds-separator { display: block; flex: none; background: var(--ds-border-default); }
 .ds-separator[data-orientation="horizontal"] { width: 100%; height: 1px; }
 .ds-separator[data-orientation="vertical"] { align-self: stretch; width: 1px; min-height: 16px; }
@@ -675,7 +671,6 @@ button.ds-tool-button svg { display: block; flex: none; }
 .ds-preset-menu [data-preset-custom] { cursor: default; }
 [data-presets-button].ds-presets-custom { position: relative; }
 [data-presets-button].ds-presets-custom::after { content: ""; position: absolute; top: 3px; right: 3px; width: 6px; height: 6px; border-radius: var(--ds-radius-round); background: var(--ds-interactive); }
-dialog.ds-preset-save { width: min(420px, calc(100vw - 32px)); }
 dialog.ds-preset-save [data-preset-save-name-field][hidden] { display: none; }
 .ds-name-editor { position: relative; display: flex; flex: none; align-items: center; width: 100%; min-width: 0; height: 28px; box-sizing: border-box; }
 .ds-name-editor input { width: 100%; min-width: 0; min-height: 0; height: 100%; box-sizing: border-box; padding: var(--ds-space-2) 54px var(--ds-space-2) var(--ds-space-6); font: inherit; font-weight: var(--ds-font-weight-regular); }
@@ -1021,6 +1016,13 @@ button.ds-add-action:focus-visible { background: var(--ds-surface-subtle); }
 
 dialog { background: var(--ds-surface-raised); color: var(--ds-text-primary); border: 1px solid var(--ds-border-default); border-radius: var(--ds-radius-lg); padding: var(--ds-space-20); max-width: 920px; max-height: calc(100dvh - 32px); overflow: auto; overscroll-behavior: contain; box-shadow: var(--ds-shadow-overlay); }
 dialog::backdrop { background: var(--ds-surface-scrim); }
+dialog.ds-dialog-small { width: min(420px, calc(100vw - 32px)); }
+dialog.ds-dialog-small.is-stacked::backdrop { background: var(--ds-surface-page); }
+.ds-dialog-frame { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--ds-space-stack); }
+.ds-dialog-description, .ds-dialog-error-line { margin: 0; overflow-wrap: anywhere; }
+.ds-dialog-description { white-space: pre-wrap; }
+.ds-dialog-frame > .ds-dialog-header > :is(h1, h2, h3) { min-width: 0; overflow-wrap: anywhere; }
+.ds-dialog-frame [hidden] { display: none; }
 dialog:focus, dialog:focus-visible, dialog.ds-dialog:focus, dialog.ds-dialog:focus-visible { outline: none; }
 dialog.ds-progress-dialog { width: min(430px, calc(100vw - 32px)); padding: var(--ds-space-24) 26px; border: 0; outline: none; }
 /* One template for every progress and setup dialog: header, body and actions in a column, always the same gap apart.
@@ -1052,7 +1054,9 @@ button.ds-dialog-close { width: 28px; height: 28px; min-width: 28px; margin-left
 button.ds-dialog-close svg { display: block; }
 button.ds-dialog-close:hover:not(:disabled) { border: 0; background: var(--ds-surface-subtle); color: var(--ds-text-primary); }
 button.ds-dialog-close:focus-visible { outline: 2px solid var(--ds-interactive); outline-offset: 1px; }
-.ds-dialog-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--ds-space-10); margin-top: var(--ds-space-16); }
+.ds-dialog-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--ds-space-10); margin-top: var(--ds-space-16); }
+.ds-dialog-actions[hidden] { display: none; }
+.ds-dialog-actions > button { min-inline-size: min(var(--action-button-w), 100%); max-inline-size: 100%; min-height: 34px; height: auto; padding-block: var(--ds-space-6); line-height: var(--ds-line-height-tight); overflow-wrap: anywhere; }
 .ds-visually-hidden { position: absolute !important; width: 1px !important; height: 1px !important; padding: 0 !important; margin: calc(-1 * var(--ds-space-1)) !important; overflow: hidden !important; clip: rect(0, 0, 0, 0) !important; white-space: nowrap !important; border: 0 !important; }
 .ds-progress-status { display: flex; align-items: center; gap: var(--ds-space-16); }
 /* The text column may shrink, so a long message ellipsizes or wraps inside the dialog instead of widening it. */
@@ -1060,7 +1064,6 @@ button.ds-dialog-close:focus-visible { outline: 2px solid var(--ds-interactive);
 .ds-progress-status h3, .ds-progress-status p { margin: 0; }
 .ds-progress-status p { margin-top: var(--ds-space-4); }
 .ds-progress-spinner { width: 28px; height: 28px; flex: none; border-radius: var(--ds-radius-round); border: 3px solid var(--ds-border-default); border-top-color: var(--ds-interactive); animation: ds-spin var(--ds-duration-spin) linear infinite; }
-.ds-progress-dialog .ask-buttons { margin-top: 0; }
 /* A page still loading shows the same card as Restarting, centred, without blocking the page behind it. */
 .ds-loading-card { position: fixed; z-index: var(--ds-z-overlay); left: 50%; top: 50%; transform: translate(-50%, -50%); box-sizing: border-box; width: min(430px, calc(100vw - 32px)); padding: var(--ds-space-24) 26px; border-radius: var(--ds-radius-lg); background: var(--ds-surface-raised); color: var(--ds-text-primary); box-shadow: var(--ds-shadow-overlay); }
 .ds-loading-card[hidden] { display: none; }
@@ -1089,9 +1092,9 @@ dialog.ds-rebuild-dialog, dialog.ds-job-progress-dialog { width: min(660px, calc
 .ds-progress-status-icon[data-state="done"] .ds-progress-running, .ds-progress-status-icon[data-state="failed"] .ds-progress-running { display: none; }
 .ds-progress-status-icon[data-state="done"] .ds-progress-check { display: block; color: var(--ds-success); }
 .ds-progress-status-icon[data-state="failed"] .ds-progress-error { display: block; color: var(--ds-error); }
-.ds-progress-dialog .ask-buttons.is-building button { visibility: hidden; pointer-events: none; }
-.ds-rebuild-dialog .ask-buttons.is-building button[data-ds-rebuild-cancel], .ds-progress-dialog .ask-buttons.is-building button#job-progress-cancel { visibility: visible; pointer-events: auto; }
-.ds-progress-dialog .ask-buttons .toggle { margin: 0; }
+.ds-progress-dialog .ds-dialog-actions.is-building button { visibility: hidden; pointer-events: none; }
+.ds-rebuild-dialog .ds-dialog-actions.is-building button[data-ds-rebuild-cancel], .ds-progress-dialog .ds-dialog-actions.is-building button#job-progress-cancel { visibility: visible; pointer-events: auto; }
+.ds-progress-dialog .ds-dialog-actions .toggle { margin: 0; }
 /* Toasts (design-system/enhancers/toast.js): bottom-right notices with a tone dot, a title, a quieter line and optional actions. */
 /* Toasts stand just above the status bar (its reserve is 0 on pages without one). */
 .ds-toasts { position: fixed; inset: auto var(--ds-space-16) calc(var(--ds-bottom-reserve, 0px) + 12px) auto; margin: 0; padding: 0; border: 0; background: transparent; overflow: visible; z-index: var(--ds-z-toast); display: flex; flex-direction: column; align-items: flex-end; gap: var(--ds-space-8); pointer-events: none; }

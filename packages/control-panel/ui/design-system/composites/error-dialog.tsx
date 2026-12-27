@@ -1,5 +1,6 @@
 import type { MouseEventHandler } from 'react';
 import { IconButton } from '../components/index.ts';
+import { Dialog, DialogActions } from './dialog.tsx';
 
 export interface ErrorDialogProps {
   /** Prefix of the title and message ids the dialog is labelled by. */
@@ -24,18 +25,18 @@ export interface ErrorDialogProps {
  */
 export function ErrorDialog({ idPrefix, title, message, details = '', retry, restart, onClose, onRetry, onRestart, onCopy }: ErrorDialogProps) {
   return (
-    <div className="ds-stack">
-      <header className="ds-dialog-header"><h3 id={`${idPrefix}-title`} data-error-title="">{title}</h3></header>
-      <p className="muted" id={`${idPrefix}-message`} data-error-message="">{message}</p>
+    <Dialog title={title} titleId={`${idPrefix}-title`} titleAttributes={{ 'data-error-title': '' } as React.HTMLAttributes<HTMLHeadingElement>}
+      description={message} descriptionAttributes={{ id: `${idPrefix}-message`, 'data-error-message': '' } as React.HTMLAttributes<HTMLParagraphElement>}
+      close={{ attributes: { 'data-error-corner': '', onClick: onClose } }}>
       <div className="ds-copy-block ds-copy-block-area" data-error-block="" hidden={!details}>
         <IconButton icon="copy" className="ds-copy-action" label="Copy error details" data-error-copy="" onClick={onCopy} />
         <pre className="log" aria-label="Error details" tabIndex={0} data-error-details="">{details}</pre>
       </div>
-      <div className="ds-dialog-actions">
+      <DialogActions>
         <button type="button" data-error-close="" onClick={onClose}>Close</button>
         <button type="button" className={restart ? undefined : 'primary'} data-error-retry="" hidden={!retry} onClick={onRetry}>Retry</button>
         <button type="button" className="primary" data-error-restart="" hidden={!restart} onClick={onRestart}>Restart</button>
-      </div>
-    </div>
+      </DialogActions>
+    </Dialog>
   );
 }

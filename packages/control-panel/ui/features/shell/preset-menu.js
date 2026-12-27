@@ -201,7 +201,7 @@ export function mountPresetMenu(slot, { load, mutate, reset, onSelected = async 
     if (busy || disposed || !state) return;
     saveDialog?.remove();
     const dialog = saveDialog = doc.createElement('dialog');
-    dialog.className = `ds-dialog ds-preset-save ${classPrefix}-preset-save`;
+    dialog.className = `ds-dialog ds-dialog-small ds-preset-save ${classPrefix}-preset-save`;
     const title = 'Save preset', opened = state, targets = state.presets.filter(p => !readOnly(p.id)), start = isCustom() ? origin : state.selected;
     dialog.setAttribute('aria-label', title);
     const disposeForm = drawPresetSave(dialog, { title, targets: targets.map(p => ({ id: p.id, name: p.name })), start: targets.some(p => p.id === start) ? start : null, maxName });

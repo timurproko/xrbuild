@@ -25,7 +25,7 @@ export function runAsk($, { dlg, closeButton, inputElement, okBtn, showInputErro
       ev.preventDefault();
       const value = input ? inputElement.value.trim() : true;
       if (!validate) return done(value);
-      okBtn.disabled = true; $('#ask-cancel').disabled = true; busy = true;
+      okBtn.disabled = true; $('#ask-cancel').disabled = true; closeButton.disabled = true; busy = true;
       onBusy();
       try {
         const error = await validate(value);
@@ -38,12 +38,12 @@ export function runAsk($, { dlg, closeButton, inputElement, okBtn, showInputErro
       } catch (error) {
         fail(error);
       } finally {
-        okBtn.disabled = false; $('#ask-cancel').disabled = false; busy = false;
+        okBtn.disabled = false; $('#ask-cancel').disabled = false; closeButton.disabled = false; busy = false;
         onIdle();
       }
     };
     $('#ask-cancel').onclick = (ev) => { ev.preventDefault(); if (!busy) done(null); };
-    closeButton.onclick = (event) => { event.preventDefault(); done(null); };
+    closeButton.onclick = (event) => { event.preventDefault(); if (!busy) done(null); };
     // A confirmation over a progress dialog must hide the dialog underneath.
     dlg.classList.toggle('is-stacked', [...document.querySelectorAll('dialog[open]')].some(other => other !== dlg));
     dlg.showModal();
@@ -61,7 +61,7 @@ export function askIn($, { title, message = '', address = '', input = null, link
   const closeButton = $('#ask-close');
   const actions = $('#ask-actions');
   $('#ask-title').textContent = title;
-  closeButton.hidden = !closeOnly;
+  closeButton.hidden = !closeOnly && !cancel;
   actions.hidden = closeOnly;
   const messageElement = $('#ask-message');
   messageElement.textContent = message;
@@ -100,7 +100,7 @@ export function askIn($, { title, message = '', address = '', input = null, link
   $('#ask-cancel').textContent = cancel ?? '';
   $('#ask-cancel').hidden = !cancel;
   return runAsk($, { dlg, closeButton, inputElement, okBtn, showInputError, input, validate,
-    onBusy: () => { if (busyLabel) { okBtn.textContent = busyLabel; okBtn.setAttribute('aria-busy', 'true'); } },
+    onBusy: () => { if (busyLabel) okBtn.textContent = busyLabel; okBtn.setAttribute('aria-busy', 'true'); },
     onIdle: () => { okBtn.textContent = ok; okBtn.removeAttribute('aria-busy'); },
     onCancel: (event, busy) => { if (busy || (!cancel && !closeOnly)) event.preventDefault(); },
     onFocus: () => (input ? inputElement : closeOnly ? closeButton : focus === 'cancel' && cancel ? $('#ask-cancel') : okBtn).focus(),

@@ -12,6 +12,7 @@ import { confirmPanelAction } from '/features/console/panel-extension-confirm.js
 import { rebuildProgressDialog, type RebuildJob } from '/features/console/rebuild-dialog.js';
 import { showSessionClosed } from '/features/console/session-closed.js';
 import { KeyDialog } from '/features/plugins/agents/key-dialog.tsx';
+import { openSetupView } from '/features/hands/mesh-setup-view.js';
 import { mountPresetMenu } from '/features/shell/preset-menu.js';
 import { reachSaveHandler, samplePresets } from './sample-presets.ts';
 import { preparationCard } from '/design-system/enhancers/preparation-progress.js';
@@ -27,6 +28,8 @@ const until = async (ready: () => boolean) => { for (let i = 0; i < 100 && !read
 const ASKS = {
   confirmation: { title: 'Rebuild needed', message: 'A plugin changed. Rebuild the host to use it.', ok: 'Rebuild', cancel: 'Close' },
   danger: { title: 'Delete package?', message: 'sketch-1.2.0.zip (version 1.2.0) will be permanently deleted.', ok: 'Delete', danger: true },
+  rename: { title: 'Rename project', input: { label: 'Name', value: 'Sketch' }, ok: 'Rename' },
+  unpublish: { title: 'Stop publishing Sketch?', message: 'The published app will no longer be available.', ok: 'Stop publishing', danger: true },
   question: { title: 'New section', input: { label: 'Section name', value: '' }, ok: 'Create' },
   address: { title: 'Publish 1.2.0 version?', message: 'Sketch will be built from your current source at', address: 'https://sketch.example.org/', ok: 'Publish' },
   message: { title: 'Already live', message: 'Version 1.2.0 is the live version already.', closeOnly: true },
@@ -86,6 +89,14 @@ try {
     void askIn($, ASKS[state as keyof typeof ASKS]);
   } else if (state === 'extension') {
     void confirmPanelAction(document, { title: 'Stop the running app?', message: 'Sketch is running on the headset. Stop it to rebuild.', ok: 'Stop', danger: true });
+  } else if (state === 'relay-permissions' || state === 'relay-permissions-long') {
+    const message = 'Cloudflare asks for the permissions needed to set up the relay. This step does not create it.';
+    void confirmPanelAction(document, { title: 'Allow relay permissions?', message: state.endsWith('-long')
+      ? `${message}\n\n${'https://example.test/permission/'.padEnd(210, 'x')}` : message, ok: 'Allow', cancel: 'Cancel' });
+  } else if (state === 'sign-out') {
+    void confirmPanelAction(document, { title: 'Sign out of Cloudflare?', message: 'Your keys stay in your Cloudflare account. Apps on this PC that use them stop working until you sign in again.', ok: 'Sign out', danger: true });
+  } else if (state === 'mesh-setup') {
+    void openSetupView({ adapter: { title: 'Install hand mesh', plan: async () => ({ message: 'Ready to install the sample mesh.', output: SIMULATED }), install: async () => ({ done: true }) } });
   } else if (state === 'error' || state === 'error-plain' || state === 'error-restart') {
     const notice = { title: 'Update needs attention', message: 'Local changes in the core would be overwritten. Reconcile them, then retry.',
       details: `${SIMULATED}\nCore: local changes would be overwritten\n  "src/panel.ts"\n  "ui/app.js"\nWorkspace: already up to date\nPending: Rebuild host` };

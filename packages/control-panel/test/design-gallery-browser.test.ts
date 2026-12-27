@@ -710,6 +710,64 @@ test('Modals pages open each of the panel\'s dialogs with the code the app runs,
   assert.deepEqual(f.apiRequests.filter(request=>!SHELL_READS.includes(request)),[],'the fixture sends nothing');
 });
 
+test('Small dialogs share their frame, text wraps, and narrow actions wrap to the right', {skip:!process.env.XRB_TEST_BROWSER,timeout:BROWSER_STARTUP_MS + 60000}, async t => {
+  const f = await fixture(t, true);
+  await withBrowser(async ({ navigate, evaluate, send }) => {
+    const selector = 'dialog[open].ds-dialog-small';
+    const frames = ['preset-save','preset-save-overwrite','agents-key','agents-key-replace','confirmation','danger','question','rename','address','message',
+      'unpublish','sign-out','extension','relay-permissions','relay-permissions-long','error','error-plain','error-restart','widget-items'];
+    const expect = (query: string) => until(evaluate, query);
+    async function open(state: string) { await openFixture('dialogs', `state=${state}`, navigate, f.url); await expect(`!!document.querySelector('${selector}')`); }
+    const frame = `(() => {
+      const dialog = document.querySelector('${selector}'), box = dialog.getBoundingClientRect(), s = getComputedStyle(dialog);
+      const layout = dialog.querySelector('.ds-dialog-frame'), head = layout.querySelector('.ds-dialog-header');
+      const title = head.querySelector('h3'), close = head.querySelector('button:not([hidden])'), action = layout.querySelector('.ds-dialog-actions');
+      const closeBox = close.getBoundingClientRect(), titleBox = title.getBoundingClientRect();
+      const buttons = action ? [...action.querySelectorAll('button:not([hidden])')].filter(button => button.getClientRects().length) : [];
+      return { bounds:[box.width,s.padding], text:[getComputedStyle(title).fontSize,getComputedStyle(title).fontWeight],
+        close:[box.right-closeBox.right,closeBox.top-box.top,closeBox.width,closeBox.height],
+        centered:Math.abs(closeBox.top+closeBox.height/2-titleBox.top-titleBox.height/2),
+        bodyGap:getComputedStyle(layout).rowGap, actionGap:action ? getComputedStyle(action).columnGap : null,
+        buttons:buttons.map(b=>[b.getBoundingClientRect().height,b.getBoundingClientRect().width,b.textContent]),
+        wraps:dialog.scrollWidth<=dialog.clientWidth };
+    })()`;
+    let closeAt: number[] | undefined;
+    for (const state of frames) {
+      await open(state);
+      await evaluate(`(async()=>{await document.fonts.ready;})()`);
+      const shape = await evaluate(frame);
+      closeAt ??= shape.close;
+      assert.deepEqual(shape.bounds, [420, '20px'], state);
+      assert.deepEqual(shape.text, ['20.8px', '700'], state);
+      assert.deepEqual(shape.close, closeAt, state);
+      assert.ok(shape.centered < .1 && shape.wraps, state);
+      assert.equal(shape.bodyGap, '12px', state);
+      if (shape.buttons.length) {
+        assert.equal(shape.actionGap, '10px', state);
+        assert.ok(shape.buttons.every(([height, width]: number[]) => height === 34 && width >= 96), state);
+      }
+      if (state.startsWith('relay-permissions')) {
+        const info = await evaluate(`(() => {
+          const d = document.querySelector('${selector}'), p = d.querySelector('.ds-dialog-description');
+          const css = getComputedStyle(p), buttons = [...d.querySelectorAll('.ds-dialog-actions > button')];
+          return { lines:p.getBoundingClientRect().height/parseFloat(css.lineHeight), fits:p.scrollWidth<=p.clientWidth,
+            buttons:buttons.map(b=>[b.textContent,b.classList.contains('primary'),b.classList.contains('danger-solid')]) };
+        })()`);
+        assert.deepEqual(info.buttons, [['Cancel',false,false],['Allow',true,false]]);
+        assert.ok(info.fits && info.lines >= (state.endsWith('long') ? 5 : 2), JSON.stringify(info));
+      }
+    }
+    await send('Emulation.setDeviceMetricsOverride', { width: 240, height: 800, deviceScaleFactor: 1, mobile: false });
+    await open('relay-permissions-long');
+    assert.deepEqual(await evaluate(`(() => {
+      const d = document.querySelector('${selector}'), [cancel, allow] = [...d.querySelectorAll('.ds-dialog-actions button')].map(b=>b.getBoundingClientRect());
+      return [d.getBoundingClientRect().width,d.scrollWidth<=d.clientWidth,allow.top-cancel.bottom,allow.right-cancel.right,document.activeElement?.textContent];
+    })()`), [208,true,10,0,'Cancel']);
+    await evaluate(`document.querySelector('${selector} .ds-dialog-close').click()`);
+    await expect(`!document.querySelector('${selector}')`);
+  });
+});
+
 test('Add and Replace key show the provider link and keep its address in the tooltip only', {skip:!process.env.XRB_TEST_BROWSER,timeout:BROWSER_STARTUP_MS + 60000},async t=>{
   const f=await fixture(t,true);
   await withBrowser(async({navigate,evaluate})=>{

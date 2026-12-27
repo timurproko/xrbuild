@@ -25,7 +25,7 @@ export function openSetupView({ adapter, start = false, document: doc = globalTh
       <div class="row hands-mesh-setup-file-row"><button type="button" class="action-button" data-setup-choose>${iconSvg('folder')}<span>Choose file…</span></button>
       <span class="muted hands-mesh-setup-file-name" data-setup-file-name>No file chosen</span></div>
       <input type="file" data-setup-file-input hidden></div>
-    <div class="row ask-buttons"><span class="spacer"></span>
+    <div class="ds-dialog-actions" data-setup-actions>
       <button type="button" class="action-button" data-setup-cancel hidden>Cancel</button>
       <button type="button" class="action-button primary" data-setup-install disabled>Install</button></div>`;
     doc.body.append(dialog);
@@ -100,7 +100,7 @@ export function openSetupView({ adapter, start = false, document: doc = globalTh
             dialog.querySelector('[data-setup-help-separator]').hidden = false;
           }
           fileRow.querySelector('.hands-mesh-setup-file-row').append(cancel, install);
-          dialog.querySelector('.ask-buttons').hidden = true;
+          dialog.querySelector('[data-setup-actions]').hidden = true;
         }
         if (adapter.chooseLabel) choose.querySelector('span').textContent = adapter.chooseLabel;
         if (plan.installText) install.textContent = plan.installText;
@@ -134,7 +134,7 @@ export function openSetupView({ adapter, start = false, document: doc = globalTh
       if (!hidden) { cancel.disabled = false; cancel.hidden = true; if (!done) fileReady(); }
       // Success ends with one clear action: a primary Close in the bottom row.
       if (!hidden && done) {
-        const row = dialog.querySelector('.ask-buttons');
+        const row = dialog.querySelector('[data-setup-actions]');
         row.hidden = false; row.append(cancel); install.hidden = true;
         cancel.textContent = 'Close'; cancel.classList.add('primary'); cancel.hidden = false; cancel.focus();
       }

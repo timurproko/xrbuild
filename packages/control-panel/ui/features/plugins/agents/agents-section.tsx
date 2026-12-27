@@ -226,12 +226,12 @@ function RelaySection({ state, busy, run, saving, writeProblem, saveSettings }: 
   async function setUp() {
     if (!permissions) {
       const allowed = await confirmPanelAction(document, { title: 'Allow relay permissions?',
-        message: 'Cloudflare asks for the permissions needed to set up the relay. This step does not create it.', ok: 'Allow permissions', cancel: 'Not now' });
+        message: 'Cloudflare asks for the permissions needed to set up the relay. This step does not create it.', ok: 'Allow', cancel: 'Cancel' });
       if (allowed) await run('relay/authorize', {}, 'relay/authorize');
       return;
     }
     const ok = await confirmPanelAction(document, { title: 'Set up the relay in your Cloudflare account?',
-      message: `This adds a small Worker to your Cloudflare account, so apps you package can use AI without a key inside them. ${price}`, ok: 'Set up relay', cancel: 'Not now' });
+      message: `This adds a small Worker to your Cloudflare account, so apps you package can use AI without a key inside them. ${price}`, ok: 'Set up relay', cancel: 'Cancel' });
     if (ok) await run('relay/setup', { consent: true }, 'relay/setup');
   }
   async function remove() {

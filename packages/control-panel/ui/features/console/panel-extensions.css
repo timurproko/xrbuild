@@ -10,6 +10,3 @@
 .ds-run-extension { display: contents; }
 .ds-run-status.ds-extension-recording { color: var(--ds-error); }
 .ds-run-control:has(.ds-extension-recording) .ds-run-button:last-of-type { border-right: 0; }
-.ds-dialog.ask form { display: flex; flex-direction: column; gap: var(--ds-space-12); }
-.ds-dialog.ask p { margin: 0; white-space: pre-wrap; }
-.ds-dialog.ask .ask-buttons { margin-top: var(--ds-space-6); }
