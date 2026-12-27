@@ -66,8 +66,9 @@ export function buildWorkflowModel(p, rp, surface) {
   model.scope = scope;
   model.generalError = workflowGeneralError ?? state.fieldErrors[''] ?? '';
   const run = state.run;
-  if (displaySurface && run?.projectId === p.id && run.phase === 'running' && run.headset?.pageLoaded && run.headset.stage === 'enter') {
-    model.headsetEnterRun = run.startedMs;
+  if (displaySurface && run?.projectId === p.id && run.headset && run.phase !== 'idle') {
+    if (run.phase === 'running' && run.headset.pageLoaded && run.headset.stage === 'enter' && !run.headset.automatic) model.headsetEnterRun = run.startedMs;
+    if (run.warning?.startsWith('XR Build Dev could not start')) model.headsetRuntimeMessage = run.warning;
   }
   // Run toggles exist only on Develop; Build's Embedded toggle only where the platform embeds the app.
   if (displaySurface) model.toggles = runRowToggles(rp);

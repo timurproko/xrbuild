@@ -18,11 +18,11 @@ Also declare absolute `jdkPath`, `sdkPath`, `gradleCommand` paths and explicit s
 
 ## Local Headset Run
 
-With an authorized headset connected, the Run tab can install the immersive development runtime as a one-time prerequisite. The panel verifies the pinned upstream APK before sideloading it and does not replace a different installed version. Finish the runtime's terms and privacy setup in the headset. This step uses the existing Android platform-tools; it does not install build tools or need a signing identity.
+Choose **Headset** in Run and connect the Quest over Cable or Wi-Fi. Without **XR Build Dev**, Play opens Meta Browser and the page offers **Enter**. With this PC's XR Build Dev installed, Play opens directly in immersive mode. **Dev server** takes live updates without publishing; a full document reload starts a fresh immersive session. If a last build lacks the current SDK, rebuild it or use Dev server. If immersive startup fails, the panel closes only its own launcher and tries Meta Browser. Stop retires this run without stopping Meta Browser.
 
-After setup, select Headset in the Run tab and choose Cable or Wi-Fi. Dev server opens the local app in an immersive session without publishing. The panel waits for the first immersive draw, and starts a fresh session on a full Dev server reload. If a last build lacks the current runtime, rebuild it or use Dev server. Stop closes the managed headset run.
+**Install** in the blue info row is optional. It requires the already provisioned Headset Build toolchain and your acceptance of the Meta Platform Technologies SDK License Agreement. XR Build verifies the pinned Meta Android Browser Helper 2.5.0, builds the launcher offline, and creates a separate signing identity under `XRBuild/headset-development-runtime` in this user's local app data. Keep that key private and back it up separately from app signing keys. If another PC signed the installed copy, use that original PC/identity or remove the app yourself; XR Build never silently replaces or uninstalls it.
 
-The development runtime is independent of the installed launcher below. It is not bundled into the app and does not change how published packages are built, signed or opened.
+The development runtime uses `http://localhost:8444` on the Quest, an app-scoped reverse mapping and a local Digital Asset Links response for this PC's signing certificate. It needs no public address, TLS certificate or DNS configuration. Only one owner can use this Quest port at once. This launcher is independent of packaged apps and does not change how they are built, signed or opened.
 
 ## Local signing identity
 

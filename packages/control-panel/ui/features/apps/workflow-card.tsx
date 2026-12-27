@@ -60,11 +60,13 @@ function Toggle({ toggle, actions }: { toggle: ToggleModel; actions: WorkflowAct
 function HeadsetStatus() {
   const { status } = useHeadset();
   const quest = status?.quest;
-  return (
+  return <>
     <Badge tone={quest ? 'ok' : 'neutral'} role="status" data-headset-status="" data-connected={quest ? '' : undefined} {...tip(quest?.name ?? status?.reason ?? undefined)}>
       {quest ? 'Connected' : 'Disconnected'}
     </Badge>
-  );
+    {status?.runtime ? <Badge tone={status.runtime.installed ? 'ok' : 'neutral'} data-headset-runtime=""
+      {...tip(status.runtime.installed ? 'XR Build Dev installed on this Quest' : status.runtime.reason ?? 'XR Build Dev is not installed on this Quest')}>Runtime</Badge> : null}
+  </>;
 }
 
 const HEADSET_CONNECTION_LABELS = { cable: 'Cable', wifi: 'WiFi' };
@@ -92,6 +94,14 @@ function HeadsetProblem({ actions }: { actions: WorkflowActions }) {
     : <Notice data-headset-problem="" message={status.reason} />;
 }
 
+function HeadsetRuntimeOffer({ actions }: { actions: WorkflowActions }) {
+  const { status, runtimeInstalling } = useHeadset();
+  if (!status?.runtime || status.runtime.installed) return null;
+  return <HeadsetSetupNotice tone="info" message="Install development runtime to run apps in immersive mode."
+    installing={runtimeInstalling} unavailable={!status.quest || !!status.runtime.reason} detail={status.runtime.reason}
+    onInstall={actions.installHeadsetRuntime} />;
+}
+
 function HeadsetEnterNotice() {
   const [visible, setVisible] = useState(false);
   useEffect(() => {
@@ -101,10 +111,12 @@ function HeadsetEnterNotice() {
   return visible ? <Notice tone="info" data-headset-wait="" message={<Text style={{ color: 'var(--ds-text-primary)' }}>Press Enter in the headset</Text>} /> : null;
 }
 
-function HeadsetSetupNotice({ message, installing, onInstall, tone = 'warn' }:
-  { message: string; installing: boolean; onInstall(): void; tone?: 'warn' | 'info' }) {
-  return <Notice tone={tone} data-headset-problem={tone === 'warn' ? '' : undefined} data-headset-setup="" message={message}
-    value={<Button size="sm" data-headset-install="" aria-busy={installing || undefined} disabled={installing} onClick={onInstall}>Install</Button>} />;
+function HeadsetSetupNotice({ message, installing, unavailable, detail, onInstall, tone = 'warn' }:
+  { message: string; installing: boolean; unavailable?: boolean; detail?: string; onInstall(): void; tone?: 'warn' | 'info' }) {
+  return <Notice tone={tone} data-headset-problem={tone === 'warn' ? '' : undefined} data-headset-setup={tone === 'warn' ? '' : undefined}
+    data-headset-runtime-offer={tone === 'info' ? '' : undefined} message={detail ? <>{message} <Text variant="help">{detail}</Text></> : message}
+    value={<Button size="sm" data-headset-install={tone === 'warn' ? '' : undefined} data-headset-runtime-install={tone === 'info' ? '' : undefined}
+      aria-busy={installing || undefined} disabled={installing || unavailable} onClick={onInstall}>Install</Button>} />;
 }
 
 function PlatformField({ platform, actions, showHeadsetStatus }: { platform: PlatformModel; actions: WorkflowActions; showHeadsetStatus: boolean }) {
@@ -357,7 +369,8 @@ function WorkflowCard({ hostRoot }: { hostRoot: () => HTMLElement | null }) {
               </span></div>
             ) : null}
           </Flex>
-          {headset ? <HeadsetProblem actions={actions} /> : null}
+          {headset ? <><HeadsetProblem actions={actions} /><HeadsetRuntimeOffer actions={actions} /></> : null}
+          {headset && model.headsetRuntimeMessage ? <Notice tone="info" data-headset-runtime-fallback="" message={model.headsetRuntimeMessage} /> : null}
           {headset && model.headsetEnterRun != null ? <HeadsetEnterNotice key={model.headsetEnterRun} /> : null}
           {publicationNotice}
           {publicationText ? null : <span className="field-error">{model.generalError}</span>}

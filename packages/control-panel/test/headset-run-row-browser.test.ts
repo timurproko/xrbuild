@@ -1,6 +1,8 @@
 // The Headset Run row keeps its Quest status badge and uses a connection dropdown beside Dev server.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { writeFile } from 'node:fs/promises';
+import path from 'node:path';
 import { componentSettingsFixture } from './component-settings.fixture.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
 import { runSettingsClient } from './run-settings.client.ts';
@@ -93,5 +95,34 @@ test('Headset Run accents either connection choice and keeps its Quest status ba
       return { wrap: badge.top >= buttons.bottom, inBounds: badge.right <= line.getBoundingClientRect().right,
         line: line.getBoundingClientRect().width, buttons: buttons.width, badge: badge.width }; })()`) as { wrap:boolean; inBounds:boolean; line:number; buttons:number; badge:number };
     assert.ok(narrow.wrap && narrow.inBounds, `the badge wraps inside the platform row: ${JSON.stringify(narrow)}`);
+
+    const realStatus = panel.headsetStatus.bind(panel), received: unknown[] = [];
+    const termsUrl = 'https://developer.oculus.com/licenses/oculussdk/';
+    let installed = false;
+    panel.headsetStatus = async (connection: string) => ({ ...await realStatus(connection), runtime: { installed, termsUrl } });
+    panel.headsetRuntimeSetup = async (connection: string, acceptTerms: boolean) => {
+      received.push({ connection, acceptTerms });
+      installed = true; return { id: 501, title: 'Install XR Build Dev', state: 'done' };
+    };
+    await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 860, deviceScaleFactor: 1, mobile: false });
+    await evaluate(`document.querySelector('.project-hero').style.maxWidth = ''`);
+    await until(`!!document.querySelector('[data-headset-runtime-offer]')`, 'optional runtime row becomes available');
+    assert.equal(await evaluate(`document.querySelector('[data-headset-runtime-offer]').textContent`), 'Install development runtime to run apps in immersive mode.Install');
+    assert.equal(await evaluate(`document.querySelector('[data-headset-status]').nextElementSibling.matches('[data-headset-runtime].neutral')`), true);
+    assert.equal(await evaluate(`document.querySelectorAll('[data-headset-problem]').length`), 0);
+    const save = async (name: string) => {
+      if (!process.env.XRB_HEADSET_PROOF) return;
+      const image = await send('Page.captureScreenshot', { format: 'png' });
+      await writeFile(path.join(process.env.XRB_HEADSET_PROOF, `142-${name}.png`), Buffer.from(image.data, 'base64'));
+    };
+    await save('runtime-offer');
+    await evaluate(`document.querySelector('[data-headset-runtime-install]').click()`);
+    await until(`document.querySelector('#ask').open`);
+    assert.equal(await evaluate(`document.querySelector('#ask-ok').textContent`), 'Accept and install');
+    assert.deepEqual(received, []);
+    await evaluate(`document.querySelector('#ask-ok').click()`);
+    await until(`document.querySelector('[data-headset-runtime]').classList.contains('ok') && !document.querySelector('[data-headset-runtime-offer]')`, 'installed tag is green and the offer disappears');
+    assert.deepEqual(received, [{ connection: 'cable', acceptTerms: true }]);
+    await save('runtime-installed');
   });
 });

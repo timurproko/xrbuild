@@ -123,6 +123,7 @@ export interface WorkflowActions {
   setup(): void;
   /** Installs Headset setup's platform-tools step for a Headset Run, after its license. */
   installHeadsetTools(): void;
+  installHeadsetRuntime(): void;
   publish(operation: 'publish' | 'update'): void;
   activate(): void;
   unpublish(publisher: string): void;
@@ -148,6 +149,7 @@ export interface WorkflowModel {
   generalError: string;
   /** The current Headset run's identity while its page offers Enter. */
   headsetEnterRun?: number | null;
+  headsetRuntimeMessage?: string;
   /** Whether the Run form (platform, options) is drawn: not on Publish. */
   settingsForm: boolean;
   build: BuildFormModel | null;

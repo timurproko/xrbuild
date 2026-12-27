@@ -17,7 +17,7 @@ export const headsetConnection = (): HeadsetConnection => (readStored(CONNECTION
 let status: HeadsetStatus | null = null, epoch = 0, timer: ReturnType<typeof setInterval> | undefined;
 let reading: { epoch: number; work: Promise<void> } | undefined;
 let installation: { checking: boolean; success: boolean; confirmAt: number } | null = null;
-let installTicket: symbol | undefined;
+let installTicket: symbol | undefined, runtimeTicket: symbol | undefined;
 let removalCheckAt = 0;
 let toolsAvailable = true;
 const listeners = new Set<() => void>();
@@ -102,6 +102,18 @@ async function finishInstall(success: boolean, ticket?: symbol) {
   }
 }
 const headsetToolsInstalling = () => !!installation;
+const headsetRuntimeInstalling = () => !!runtimeTicket;
+export function beginHeadsetRuntimeInstall(): symbol | undefined {
+  if (runtimeTicket) return undefined;
+  runtimeTicket = Symbol('headset runtime install');
+  notify(); return runtimeTicket;
+}
+export async function finishHeadsetRuntimeInstall(ticket: symbol): Promise<void> {
+  if (runtimeTicket !== ticket) return;
+  epoch++; // do not let an older read restore the missing-runtime row
+  await refreshHeadsetStatus();
+  runtimeTicket = undefined; notify();
+}
 
 /** Watches the device while someone looks at a Headset Run; the first watcher reads at once, the last one stops the polling. */
 export function watchHeadset(onChange: () => void): () => void {
@@ -117,10 +129,11 @@ const subscribe = (listener: () => void) => watchHeadset(listener);
 const noHeadset = () => () => {};
 /** Keep the last toolbar shape during a new connection read or a failed poll. */
 export const useHeadsetToolsAvailable = (headset: boolean) => useSyncExternalStore(headset ? subscribe : noHeadset, () => !headset || toolsAvailable, () => true);
-export function useHeadset(): { status: HeadsetStatus | null; connection: HeadsetConnection; installing: boolean } {
+export function useHeadset(): { status: HeadsetStatus | null; connection: HeadsetConnection; installing: boolean; runtimeInstalling: boolean } {
   const current = useSyncExternalStore(subscribe, headsetStatus, () => null);
   useSyncExternalStore(subscribe, () => readStored(CONNECTION_KEY), () => null);
-  return { status: current, connection: headsetConnection(), installing: useSyncExternalStore(subscribe, headsetToolsInstalling, () => false) };
+  return { status: current, connection: headsetConnection(), installing: useSyncExternalStore(subscribe, headsetToolsInstalling, () => false),
+    runtimeInstalling: useSyncExternalStore(subscribe, headsetRuntimeInstalling, () => false) };
 }
 
 /** Why Run cannot start on the headset right now, or null. Unread counts as not ready, so Run never starts on a guess. */

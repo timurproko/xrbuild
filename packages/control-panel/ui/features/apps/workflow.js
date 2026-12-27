@@ -18,7 +18,7 @@ import { FOLLOW_RENDERING, appSettingRun, clearAppSettingError, currentNumberVal
 import { action, activity, api, ask, busyFields, confirmable, ensureRunSettings, renderSettingsStatus, report, buildSettings, settingsWriter, shownSettings, statusBar, withRunReceipt } from './api.js';
 import { closeMenu, placeMenu, publishedVersions, versionInputProblem, wireVersionField } from './menus.js';
 import { finishPackageSetup, finishedSetups, rebuildHost, renderProgressDialog, showProgressDialog } from './header.js';
-import { headsetConnection, headsetStatus, markHeadsetToolsInstalling } from './headset-link.ts';
+import { beginHeadsetRuntimeInstall, finishHeadsetRuntimeInstall, headsetConnection, headsetStatus, markHeadsetToolsInstalling } from './headset-link.ts';
 import { installPackageStep, openPackagerSettings } from '../plugins/plugin-manager.js';
 import { syncRunDock } from './run-dock.js';
 import { maintenanceRunning } from './live-events.js';
@@ -204,6 +204,25 @@ workflowActions = {
     } finally {
       await markHeadsetToolsInstalling(false, success, ticket);
     }
+  }),
+  installHeadsetRuntime: action(async () => {
+    const status = headsetStatus(), runtime = status?.runtime, connection = headsetConnection();
+    if (!status?.quest || !runtime || runtime.installed || runtime.reason) return;
+    if (!(await ask({ title: 'Install XR Build Dev?', message: 'Read and accept the Meta Platform Technologies SDK license. XR Build will build and sign the development runtime on this PC and install it on the connected Quest. You can Run in Meta Browser without installing.', link: runtime.termsUrl, ok: 'Accept and install' }))) return;
+    const current = headsetStatus();
+    if (connection !== headsetConnection() || !current?.quest || current.runtime?.installed || current.runtime?.reason || current.runtime?.termsUrl !== runtime.termsUrl) return;
+    const ticket = beginHeadsetRuntimeInstall();
+    if (!ticket) return;
+    try {
+      const job = await api('POST', '/api/headset/runtime', { connection, acceptTerms: true });
+      showProgressDialog('setup', job);
+      let latest = state.jobs.get(job.id) ?? job;
+      while (!['done', 'failed', 'cancelled'].includes(latest.state)) {
+        await new Promise(resolve => setTimeout(resolve, 300));
+        latest = state.jobs.get(job.id) ?? job;
+      }
+      await finishPackageSetup(latest);
+    } finally { await finishHeadsetRuntimeInstall(ticket); }
   }),
   publish: action(async (operation) => { await publishFromPage(workflowCtx.p, operation); }),
   activate: action(async () => {
