@@ -7,9 +7,9 @@ import { menuKeyboard } from '../shell/navigation.js';
 import { toast } from '../../design-system/enhancers/toast.js';
 import { installShortcutCapture } from '../../shared/shortcut.js';
 import { pageLoading } from '../shell/page-loading.js';
-import { choiceDependencies, configControlValue, configDisabled, configValue, hasPluginSettings, managerName, managerType, settingsFilters, shownConfigFields } from '../../shared/models/plugin-model.js';
+import { choiceDependencies, configControlValue, configDisabled, configValue, hasPluginSettings, isAgentsPlugin, managerName, managerType, settingsFilters, shownConfigFields } from '../../shared/models/plugin-model.js';
 import { pluginConfigDrafts, notifyPluginUi, settingsSaving, SETTINGS_SAVING_DELAY_MS } from './plugin-ui.ts';
-import { readAgentsWorkspace } from './agents/storage-picker.ts';
+import { readAgentsWorkspace, setAgentsStorageView, setAgentsTab } from './agents/storage-picker.ts';
 import { mergePluginAvailability } from './plugin-availability.ts';
 import { rememberPluginSettings, savedPluginSettings } from './settings-snapshot.ts';
 import { extensionAnswered, extensionGap } from '../../shared/extension-availability.js';
@@ -104,6 +104,19 @@ export async function openPackagerSettings(packager) {
   await loadManagedPlugins();
   const plugin = state.managedPlugins.find(item => item.packager && (item.name === packager || item.id.endsWith(`platform-${packager}`)));
   if (plugin) { state.managedId = plugin.id; localStorage.setItem('panel.managedPlugin', plugin.id); }
+  await showPage('plugins');
+}
+
+/** Open the AI plugin's Settings, retaining the current app in the browser's Back history. */
+export async function openAgentsPlugin(storage = 'this-pc') {
+  await loadManagedPlugins();
+  const plugin = state.managedPlugins.find(isAgentsPlugin);
+  if (!plugin?.enabled) return;
+  const workspace = await readAgentsWorkspace();
+  setAgentsStorageView(workspace, plugin.key, storage);
+  setAgentsTab(workspace, plugin.key, 'settings');
+  state.managedId = plugin.id; localStorage.setItem('panel.managedPlugin', plugin.id);
+  history.pushState(null, '', '/plugins/');
   await showPage('plugins');
 }
 

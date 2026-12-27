@@ -321,7 +321,7 @@ export function AgentsTabs({ count, selected, select, id, disabled }: { count: n
     tabs={[{ key: 'settings', label: 'Settings', panelId: `${id}-settings`, disabled }, { key: 'keys', label: 'Keys', count, panelId: `${id}-keys`, disabled }]} />;
 }
 
-interface SectionProps { owner: string; enabled: boolean; paused?: boolean; unavailable?: boolean; initialStorage?: AppAiStorage; initialTab?: AgentsViewTab; heading(action?: ReactNode, tabs?: ReactNode, saving?: boolean): ReactNode }
+interface SectionProps { owner: string; enabled: boolean; paused?: boolean; unavailable?: boolean; heading(action?: ReactNode, tabs?: ReactNode, saving?: boolean): ReactNode }
 export function AgentsSection(props: SectionProps) {
   const [workspace, setWorkspace] = useState<string | null | undefined>(knownAgentsWorkspace);
   useEffect(() => {
@@ -335,11 +335,11 @@ export function AgentsSection(props: SectionProps) {
 }
 
 function AgentsStoragePreference({ workspace, ...props }: SectionProps & { workspace: string | null }) {
-  const [storage, setStorage] = useState(() => props.initialStorage ?? agentsStorageView(workspace, props.owner));
+  const [storage, setStorage] = useState(() => agentsStorageView(workspace, props.owner));
   return <AgentsStorageView key={`${props.owner}/${storage}`} {...props} workspace={workspace} storage={storage} choose={id => { setAgentsStorageView(workspace, props.owner, id); setStorage(id); }} />;
 }
 
-function AgentsStorageView({ owner, enabled, paused, unavailable, initialTab, heading, workspace, storage, choose }: SectionProps & { workspace: string | null; storage: AppAiStorage; choose(id: AppAiStorage): void }) {
+function AgentsStorageView({ owner, enabled, paused, unavailable, heading, workspace, storage, choose }: SectionProps & { workspace: string | null; storage: AppAiStorage; choose(id: AppAiStorage): void }) {
   const cacheKey = `${owner}/${storage}`;
   const gap = useSyncExternalStore(watchExtensionGaps, () => extensionGap(owner));
   const [liveState, setState] = useState<AgentsState | null>(lastState.get(cacheKey) ?? null);
@@ -348,7 +348,7 @@ function AgentsStorageView({ owner, enabled, paused, unavailable, initialTab, he
   const [relayWrite, setRelayWrite] = useState(() => relayWrites.get(owner) ?? null), [relayProblem, setRelayProblem] = useState('');
   const [problem, setProblem] = useState(''), [readProblem, setReadProblem] = useState(''), [busy, setBusy] = useState<string | null>(null), [refreshing, setRefreshing] = useState(enabled && !relayWrite);
   const [dialog, setDialog] = useState<{ id: string; keyId?: string } | null>(null);
-  const tabsId = useId(), [tab, setTab] = useState(() => initialTab ?? agentsTab(workspace, owner));
+  const tabsId = useId(), [tab, setTab] = useState(() => agentsTab(workspace, owner));
   const selectTab = (id: AgentsViewTab) => { setTab(id); setAgentsTab(workspace, owner, id); };
   const showProviders = !!state && (state.storage.selected !== 'cloudflare' || state.storage.state === 'ready');
   const keyCount = showProviders ? state!.providers.reduce((count, provider) => count + provider.keys.length, 0) : 0;

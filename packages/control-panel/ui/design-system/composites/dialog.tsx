@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, type FormHTMLAttributes, type HTMLAttributes, type MouseEventHandler, type ReactNode } from 'react';
+import { useLayoutEffect, useRef, type FormHTMLAttributes, type HTMLAttributes, type ReactNode } from 'react';
 import { Icon, join, type Attrs } from '../components/index.ts';
 
 export interface DialogCloseProps {
@@ -9,13 +9,12 @@ export interface DialogCloseProps {
   label?: string;
   /** The corner placement of the stylesheet's close button; off for one that sits in a row of corner actions. */
   corner?: boolean;
-  onClick?: MouseEventHandler<HTMLButtonElement>;
   attributes?: Attrs;
 }
 
 /** The corner close button every dialog repeats. */
-export function DialogClose({ type = 'button', appIcon, label = 'Close', corner = true, onClick, attributes }: DialogCloseProps) {
-  return <button type={type} onClick={onClick} {...(attributes as object)} className={join('ds-dialog-close', corner && 'ds-dialog-close-corner')} aria-label={label} data-app-icon={appIcon ? 'close' : undefined}>{appIcon ? null : <Icon name="close" />}</button>;
+export function DialogClose({ type = 'button', appIcon, label = 'Close', corner = true, attributes }: DialogCloseProps) {
+  return <button type={type} {...(attributes as object)} className={join('ds-dialog-close', corner && 'ds-dialog-close-corner')} aria-label={label} data-app-icon={appIcon ? 'close' : undefined}>{appIcon ? null : <Icon name="close" />}</button>;
 }
 
 /** A dialog's header row: the heading content, then the corner close button. */
@@ -38,17 +37,13 @@ export interface DialogProps {
   actions?: ReactNode;
   /** Large tools keep their own layout, but use the same header and close control. */
   customLayout?: boolean;
-  /** Keep the header and actions fixed while long content scrolls inside the frame. */
-  scrollBody?: boolean;
-  /** Optional fixed controls (for example tabs) between the title and scrollable content. */
-  toolbar?: ReactNode;
   /** Wraps the dialog's content in a form (a `method="dialog"` form closes the dialog on submit). */
   form?: FormHTMLAttributes<HTMLFormElement>;
   children?: ReactNode;
 }
 
 /** The shared small dialog frame. The caller owns the native `<dialog class="ds-dialog ds-dialog-small">`. */
-export function Dialog({ title, titleId, titleAttributes, titleTag: Title = 'h3', headerClassName, close, description, descriptionAttributes, error, busyAnnouncement, actions, customLayout, scrollBody, toolbar, form, children }: DialogProps) {
+export function Dialog({ title, titleId, titleAttributes, titleTag: Title = 'h3', headerClassName, close, description, descriptionAttributes, error, busyAnnouncement, actions, customLayout, form, children }: DialogProps) {
   const formRef = useRef<HTMLFormElement>(null);
   useLayoutEffect(() => {
     const element = formRef.current, dialog = element?.closest('dialog');
@@ -68,13 +63,12 @@ export function Dialog({ title, titleId, titleAttributes, titleTag: Title = 'h3'
   const content = <>
     <DialogHeader className={headerClassName} close={close}><Title {...titleAttributes} id={titleId ?? titleAttributes?.id}>{title}</Title></DialogHeader>
     {description == null ? null : <DialogDescription {...descriptionAttributes}>{description}</DialogDescription>}
-    {toolbar}
-    {scrollBody && !customLayout ? <div className="ds-dialog-scroll-body">{children}</div> : children}
+    {children}
     {error ? <DialogError>{error}</DialogError> : null}
     {actions}
     {busyAnnouncement === undefined ? null : <span className="ds-visually-hidden" role="status">{busyAnnouncement}</span>}
   </>;
-  const frame = customLayout ? undefined : join('ds-dialog-frame', scrollBody && 'ds-dialog-scroll-frame');
+  const frame = customLayout ? undefined : 'ds-dialog-frame';
   return form ? <form {...form} ref={formRef} className={join(frame, form.className)}>{content}</form> : frame ? <div className={frame}>{content}</div> : content;
 }
 

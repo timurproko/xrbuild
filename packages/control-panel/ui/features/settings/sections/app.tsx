@@ -5,8 +5,6 @@ import { useFoldingTabs } from '../folding-tabs.ts';
 import type { SettingsModel } from '../../../state/types.ts';
 import type { AppControl, LibraryField } from '../../../state/types.ts';
 import { AiSettings, useAiSettings } from './ai.tsx';
-import type { AiDialogRequest } from '../ai-dialog.tsx';
-import type { AppAiStorage } from '../../../../src/agents-contract.ts';
 
 /** An App setting as a property: the script that saves a text input finds it by data-app-setting-text, and a number is always required. */
 const appProperty = (control: AppControl): Property => control.kind === 'text' ? { ...control, attributes: { 'data-app-setting-text': '' } } : control.kind === 'number' ? { ...control, required: true } : control;
@@ -26,16 +24,15 @@ const libraryKey = (id: string) => `library-${id.replace(/[^\w-]/g, '-')}`;
  * on the header row, like Runtime's. Each setting keeps its own storage and live behaviour; none is a Run value. An app
  * with none of them says so.
  */
-export function AppCard({ model, host, openAiSettings }: { model: SettingsModel; host: HTMLElement; openAiSettings(request: AiDialogRequest): void }) {
+export function AppCard({ model, host }: { model: SettingsModel; host: HTMLElement }) {
   const { own, libraries } = model.app;
   const ai = useAiSettings(model.ai?.projectId);
   const aiDisabled = ai.restart || !!ai.services.servicesAbsent;
   const aiSwitch = ai.hasProviders ? <Switch bare name="ai-enabled" aria-label="AI" hint={aiDisabled ? undefined : ai.enabled ? 'Disable AI' : 'Enable AI'} keepHintOnClick checked={ai.enabled} disabled={aiDisabled}
     onChange={event => ai.setEnabled(event.currentTarget.checked)} /> : null;
-  const configure = model.ai && model.ai.agentsEnabled !== false
-    ? (storage: AppAiStorage, trigger: HTMLElement) => openAiSettings({ projectId: model.ai!.projectId, storage, trigger }) : undefined;
+  const configure = model.ai && model.ai.agentsEnabled !== false ? model.actions.openAgentsPlugin : undefined;
   const aiActions = configure ? <>{aiSwitch}<IconButton icon="settings" label="AI settings" tooltip="AI settings" data-ai-settings=""
-    onClick={event => configure(ai.settings.storage ?? 'this-pc', event.currentTarget)} /></> : aiSwitch;
+    onClick={() => configure(ai.settings.storage ?? 'this-pc')} /></> : aiSwitch;
   const sections: AppSection[] = [];
   for (const [index, section] of own.entries()) sections.push({ key: section.key, title: index === 0 ? APP_TITLE : section.title, draw: (frame, first) => (
     <section key={section.key} {...frame} className={`${frame.className} app-own-settings`}>

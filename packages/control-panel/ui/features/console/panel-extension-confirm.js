@@ -29,10 +29,6 @@ export function confirmPanelAction(doc, { title, message = '', extraContent, ok 
     dialog.querySelector('[data-confirm-close]').onclick = () => finish(false);
     dialog.onclose = () => finish(false);
     dialog.oncancel = event => { event.preventDefault(); finish(false); };
-    // Consume this Escape before closing. A newly exposed modal must not also receive this key's native close request.
-    dialog.onkeydown = event => {
-      if (event.key === 'Escape' && !event.defaultPrevented) { event.preventDefault(); event.stopPropagation(); finish(false); }
-    };
     dialog.showModal(); no.focus();
   });
 }
