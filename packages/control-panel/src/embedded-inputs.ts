@@ -7,7 +7,7 @@ import path from 'node:path';
 import { canonicalFuturePath, nativeDirectory } from './plugin-artifacts.ts';
 import { containedPath, withinRoot } from './extension-catalog.ts';
 import { assertWritablePath } from './project-access.ts';
-import type { JobContext } from './jobs.ts';
+import { JobIssue, type JobContext } from './jobs.ts';
 import { readOwnedLock, takeOwnedLock } from './owned-lock.ts';
 import { setTimeout as delay } from 'node:timers/promises';
 import { assertAppRuntime, copyAppRuntime, RUNTIME_PACKAGE } from './app-runtime.ts';
@@ -27,7 +27,7 @@ export async function metadataText(file: string, maximum = 65536): Promise<strin
   const handle = await fs.open(file, 'r');
   try {
     const opened = await handle.stat();
-    if (opened.ino !== stat.ino || opened.dev !== stat.dev || opened.nlink !== 1) throw new Error('Build metadata changed while opening');
+    if (opened.ino !== stat.ino || opened.dev !== stat.dev || opened.nlink !== 1) throw new JobIssue('Build metadata changed while opening', 'inputs-changed');
     const bytes = Buffer.alloc(maximum + 1); let size = 0;
     while (size < bytes.length) {
       const next = await handle.read(bytes, size, bytes.length - size, null);
@@ -78,11 +78,11 @@ export async function buildInventory(root: string, filtered = false, excluded: s
         const handle = await fs.open(file, 'r');
         try {
           const opened = await handle.stat();
-          if (!opened.isFile() || opened.ino !== stat.ino || opened.dev !== stat.dev || opened.nlink !== stat.nlink || opened.size !== stat.size) throw new Error('Build input changed while opening');
+          if (!opened.isFile() || opened.ino !== stat.ino || opened.dev !== stat.dev || opened.nlink !== stat.nlink || opened.size !== stat.size) throw new JobIssue('Build input changed while opening', 'inputs-changed');
           let size = 0; const content = createHash('sha256');
           for await (const bytes of handle.createReadStream({ autoClose: false })) { digest.update(bytes); content.update(bytes); size += bytes.length; }
           const after = await handle.stat();
-          if (size !== stat.size || after.ino !== stat.ino || after.dev !== stat.dev || after.size !== stat.size || after.mtimeMs !== stat.mtimeMs || after.nlink !== stat.nlink) throw new Error('Build input changed while reading');
+          if (size !== stat.size || after.ino !== stat.ino || after.dev !== stat.dev || after.size !== stat.size || after.mtimeMs !== stat.mtimeMs || after.nlink !== stat.nlink) throw new JobIssue('Build input changed while reading', 'inputs-changed');
           if (after.nlink !== 1) await validateLinkedFile!(file);
           hashes[next] = content.digest('hex');
         } finally { await handle.close(); }
@@ -338,7 +338,7 @@ export async function prepareEmbeddedSnapshot(core: string, workspace: string, r
     assertWritablePath(core, workspace, to); await fs.mkdir(path.dirname(to), { recursive: true });
     await fs.copyFile(from, to, constants.COPYFILE_EXCL); await fs.chmod(to, (await fs.stat(from)).mode | 0o200);
   }
-  if (before.fingerprint !== (await embeddedInputs(core, excluded)).fingerprint || (await buildInventory(snapshot, true, excluded)).fingerprint !== before.sourceFingerprint) throw new Error('Bundled inputs changed while copying; rebuild again');
+  if (before.fingerprint !== (await embeddedInputs(core, excluded)).fingerprint || (await buildInventory(snapshot, true, excluded)).fingerprint !== before.sourceFingerprint) throw new JobIssue('Bundled inputs changed while copying; rebuild again', 'inputs-changed');
   const config = path.join(work, 'user.npmrc'), globalConfig = path.join(work, 'global.npmrc');
   await fs.writeFile(config, '', { flag: 'wx' }); await fs.writeFile(globalConfig, '', { flag: 'wx' });
   if (before.files.includes('pnpm-workspace.yaml')) {

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { backgroundPiece, failedBackgroundJobs, failureMessage, failureTooltip } from '../ui/features/console/background-failure.js';
+import { failedBackgroundJobs, failureMessage, failureTooltip } from '../ui/features/console/background-failure.js';
 import { preparationStepText } from '../ui/shared/job-lines.js';
 
 // XR2-693 part 3: a failed background job is the one thing the panel tells the person about, with a retry.
@@ -20,10 +20,11 @@ test('a person\'s finished Rebuild answers every earlier failure, a cancelled jo
 });
 
 test('the toast explains the failure and the tooltip only explains retry', () => {
-  assert.equal(backgroundPiece(failed(4)), 'Ascendis');
-  assert.equal(backgroundPiece({ title: 'Background: Native host' }), 'Native host');
-  assert.match(failureMessage(failed(4)), /^Ascendis could not be built: /);
-  assert.match(failureMessage(failed(4)), /Vite build failed/);
+  assert.equal(failureMessage(failed(4)), 'Something went wrong while building.');
+  assert.equal(failureMessage(failed(4,{failureCode:'inputs-changed', error:'different technical detail'})), 'Files changed while building, so try again.');
+  assert.equal(failureMessage(failed(4,{error:'Embedded inputs changed during operation; retry'})), 'Something went wrong while building.', 'messages are never classified by text');
+  assert.equal(failureMessage(failed(4,{kind:'publication',operation:'unpublish'})), 'Something went wrong while unpublishing.');
+  assert.equal(failureMessage(failed(4,{failureCode:'prerequisite-failed'})), 'An earlier step did not finish, so try again.');
   assert.equal(failureTooltip([]), '');
   assert.equal(failureTooltip([failed(4), failed(5, { title: 'Background: Native host' })]), 'Click to try again. The build runs in the background.');
 });

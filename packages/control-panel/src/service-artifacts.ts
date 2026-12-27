@@ -6,7 +6,7 @@ import { canonicalFuturePath } from './plugin-artifacts.ts';
 import { containedPath, withinRoot, type ResolvedPlugin } from './extension-catalog.ts';
 import { embeddedWorkspacePlan, runEmbeddedWorkspace } from './embedded-workspace.ts';
 import { buildJson, buildStateDirectory, componentFingerprint, embeddedInputs, inputHash, UPGRADE_NOTE, writeBuildReceipt } from './embedded-inputs.ts';
-import { throwIfJobCancelled, type JobContext } from './jobs.ts';
+import { JobIssue, throwIfJobCancelled, type JobContext } from './jobs.ts';
 import { isRetentionLock, readOwnedLock, takeOwnedLock } from './owned-lock.ts';
 import { timed } from './step-timing.ts';
 import { holdOutputLease, notifyOutputCommitted } from './workspace-output-leases.ts';
@@ -45,7 +45,7 @@ const COMPONENT_WORK = 'application component rebuild';
  */
 async function componentInputs(core: string) {
   const plan = await embeddedWorkspacePlan(core), inputs = await embeddedInputs(core, plan.excluded, plan.packages);
-  if (plan.sourceFingerprint !== inputs.sourceFingerprint) throw new Error('Embedded service inputs changed during validation');
+  if (plan.sourceFingerprint !== inputs.sourceFingerprint) throw new JobIssue('Embedded service inputs changed during validation', 'inputs-changed');
   return { fingerprint: componentFingerprint(inputs, plan.packages), whole: inputs.fingerprint, scope: inputs.scope, plan, inputs };
 }
 const sourceFingerprint = async (core: string) => (await componentInputs(core)).fingerprint;
@@ -73,7 +73,7 @@ export async function setupEmbeddedServices(core: string, workspace: string, ctx
         // The path readiness checks use, so the fingerprints compare alike.
         const relative = path.relative(canonicalFuturePath(workspace), snapshot).split(path.sep).join('/');
         const runtime = await containedPath(canonicalFuturePath(workspace), relative), output = await installedFingerprint(runtime);
-        if (output !== await installedFingerprint(runtime)) throw new Error('Service inputs/output changed during setup; retry');
+        if (output !== await installedFingerprint(runtime)) throw new JobIssue('Service inputs/output changed during setup; retry', 'inputs-changed');
         return { relative, runtime, output };
       } });
     const { relative, runtime, output } = built.output;

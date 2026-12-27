@@ -53,7 +53,7 @@ test('provider autosaves quietly, preserves failed choices, refreshes missing ch
       await saveHandsState(core, workspace, null, state.revision);
       await evaluate('window.releaseRead()');
       await until(evaluate, `document.querySelector('#hands-source-discard')?.getBoundingClientRect().width>0`);
-      assert.deepEqual(await evaluate(`[...document.querySelectorAll('.ds-toast button.primary')].map(b=>b.textContent)`), ['Retry']);
+      assert.deepEqual(await evaluate(`[...document.querySelectorAll('.ds-toast .ds-toast-action.small:not(.primary)')].map(b=>b.textContent)`), ['Retry']);
       assert.equal((await readHandsState(core, workspace)).provider, null, 'a concurrent source choice is never overwritten');
       assert.equal(await evaluate(`document.querySelector('#hands-provider').value`), 'workspace:beta/beta', 'the failed intention remains visible');
       assert.match(await evaluate(`document.querySelector('#hands-message').textContent`), /Saved: No provider/);

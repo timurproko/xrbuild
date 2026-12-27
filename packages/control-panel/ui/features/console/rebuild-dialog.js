@@ -6,7 +6,7 @@ import {showErrorDialog} from '../../design-system/enhancers/error-dialog.js';
 import {followLog, installJobLogCopy, readJobLog} from '../../design-system/enhancers/job-log.js';
 import {toast} from '../../design-system/enhancers/toast.js';
 import {announceUpdateNotice, repoLabel, updateDetails} from './update-notice.js';
-import {displayJobLines, failureSummary, queuedJobText, stageProgress} from '../../shared/job-lines.js';
+import {displayJobLines, failureSummary, jobFailureMessage, queuedJobText, stageProgress} from '../../shared/job-lines.js';
 
 const controllers = new WeakMap();
 // Reserve the whole interaction, including slow prerequisite checks, before another click can queue work.
@@ -503,7 +503,8 @@ async function followJobStatus(safe, started, options, progress) {
       const job = body.jobs?.find((candidate) => candidate.id === started.id);
       if (!job) continue;
       if (options.quiet && job.state === 'failed' && !job.cancelled && !progress.open) progress.show(job);
-      else if (job.state === 'failed' && !job.cancelled && !progress.open) progressNotice(`${label} needs attention`, job.error || `See Jobs for ${label.toLowerCase()} output.`);
+      else if (job.state === 'failed' && !job.cancelled && !progress.open) toast({ id: 'maintenance-progress-failed', title: `${label} needs attention`,
+        message: jobFailureMessage(job), tone: 'err', action: { label: 'Show log', onClick: () => document.xrbConsole?.showJob(job.id) } });
       else progress.render(job);
       options.onJob?.(job);
       if (['done', 'failed', 'cancelled'].includes(job.state)) {

@@ -7,6 +7,7 @@ import { appendJobLine, isMaintenanceAttempt, JOB_LINE_QUIET_MS, lineProgress, M
 export type JobKind = 'run' | 'preview-run' | 'web-build' | 'source-export' | 'package' | 'packager-setup' | 'tool-setup' | 'publication' | 'host-rebuild' | 'icon-render' | 'cache-cleanup' | 'desktop-setup' | 'mesh-setup' | 'update' | 'project-refresh' | 'publisher-account' | 'publisher-setup';
 export type JobState = 'queued' | 'running' | 'done' | 'failed' | 'cancelled';
 export type JobOperation = 'publish' | 'update' | 'activate' | 'delete-release' | 'unpublish';
+export type JobFailureCode = 'inputs-changed' | 'prerequisite-failed';
 
 export interface JobPublication {
   enabled: boolean;
@@ -40,6 +41,8 @@ export interface Job {
   endedMs: number | null;
   exitCode: number | null;
   error: string | null;
+  /** Stable reason for short notices; `error` and `lines` keep the diagnostic. */
+  failureCode?: JobFailureCode;
   operation: JobOperation | null;
   publication: JobPublication | null;
   release: JobRelease | null;
@@ -71,6 +74,11 @@ export const MAX_LINES = MAX_JOB_LINES;
 const PROGRESS_CHANGE_MS = 1000;
 
 export class JobRefused extends Error {}
+
+export class JobIssue extends Error {
+  readonly failureCode: JobFailureCode;
+  constructor(message: string, failureCode: JobFailureCode) { super(message); this.failureCode = failureCode; }
+}
 
 /** A failed operation can retain its partial results and a mandatory final recovery instruction. */
 export class JobFailure extends Error {
@@ -368,6 +376,7 @@ export class JobRunner extends EventEmitter {
         job.cancelled = work.abort.signal.aborted;
         job.state = job.cancelled ? 'cancelled' : 'failed';
         job.error = job.cancelled ? `${JOB_LABELS[job.kind] ?? 'Job'} cancelled` : (e as Error).message;
+        if (!job.cancelled && e instanceof JobIssue) job.failureCode = e.failureCode;
         if (e instanceof JobFailure) job.result = e.result;
         if (!(e instanceof JobFailure && e.outputLogged)) {
           work.ctx.line(`${job.cancelled ? 'CANCELLED' : 'FAILED'}: ${job.error}`);
@@ -390,6 +399,7 @@ export class JobRunner extends EventEmitter {
     const work = this.work.get(job.id);
     work?.abort.abort();
     job.state = state; job.cancelled = state === 'cancelled'; job.error = error; job.endedMs = Date.now(); job.waitingFor = null;
+    if (state === 'failed') job.failureCode = 'prerequisite-failed';
     work?.ctx.line(`${state === 'cancelled' ? 'CANCELLED' : 'FAILED'}: ${error}`);
     this.work.delete(job.id);
     publishCancelState(job);

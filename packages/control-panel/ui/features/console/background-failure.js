@@ -1,6 +1,6 @@
 // The failed jobs the panel's background keeper started itself. The status bar shows one Build failed item and one toast
 // for them; a click retries. Nothing else about background work is shown: while it succeeds it is only in Jobs and Logs.
-import { failureSummary } from '../../shared/job-lines.js';
+import { jobFailureMessage } from '../../shared/job-lines.js';
 
 const ACTIVE = ['queued', 'running'];
 
@@ -20,11 +20,8 @@ export function failedBackgroundJobs(jobs) {
   });
 }
 
-/** What a job built, from its title: "Background: build Ascendis" names Ascendis. */
-export const backgroundPiece = job => String(job?.title ?? '').replace(/^Background:\s*/i, '').replace(/^build\s+/i, '') || 'An app';
-
 /** The toast's sentence for one failed job. */
-export const failureMessage = job => `${backgroundPiece(job)} could not be built: ${failureSummary(job?.error, 'See the job output in Jobs.')}`;
+export const failureMessage = jobFailureMessage;
 
-/** The button explains the retry; the failure details stay in Jobs, Logs and the toast. */
+/** The button explains the retry; technical details stay in Jobs and Logs. */
 export const failureTooltip = failures => failures.length ? 'Click to try again. The build runs in the background.' : '';

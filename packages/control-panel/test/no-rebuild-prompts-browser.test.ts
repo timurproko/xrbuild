@@ -77,19 +77,28 @@ test('Run over out-of-date components names its step in the header and opens no 
   });
 });
 
-test('a failed background build shows one toast with Show log and one Build failed item that retries on a click', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
+test('a typed background build failure shows plain copy, keeps the full log and offers retry', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
   const server = await pendingPanel(t);
   let retries = 0;
   (server.panel as unknown as { retryBackgroundRebuild: () => boolean }).retryBackgroundRebuild = () => { retries++; return true; };
-  await withBrowser(async ({ navigate, evaluate }) => {
+  await withBrowser(async ({ navigate, evaluate, send }) => {
     const until = async (expression: string, message: string) => { for (let i = 0; i < 100; i++) { if (await evaluate(expression)) return; await sleep(100); } assert.fail(message); };
     await navigate(server.url, `!!document.querySelector('.ds-status-bar')`);
     assert.equal(await evaluate(`[...document.querySelectorAll('.ds-status-bar [data-status-item]')].some(b => !b.hidden)`), false, 'a quiet bar before any failure');
-    const failed = server.panel.jobs.start('web-build', 'Apps/pending', 'Background: build Pending', async () => { throw new Error('Vite build failed'); }, null, null, null, { background: true });
+    const { JobIssue } = await import('../src/jobs.ts');
+    const detail = 'Embedded inputs changed during operation; retry';
+    const failed = server.panel.jobs.start('web-build', 'Apps/pending', 'Background: build Pending', async () => { throw new JobIssue(detail, 'inputs-changed'); }, null, null, null, { background: true });
     await server.panel.jobs.wait(failed).catch(() => undefined);
     await until(`!!document.querySelector('[data-toast-id="background-failed"]')`, 'one toast announces the failure ' + await evaluate(`JSON.stringify([...(document.xrbConsole?.jobs?.values?.() ?? [])].map(j => [j.id, j.state, j.background, j.title])) + document.querySelector('.ds-toast-region, [data-toast-region]')?.innerHTML`));
     assert.equal(await evaluate(`document.querySelectorAll('[data-toast-id="background-failed"]').length`), 1);
-    assert.match(await evaluate(`document.querySelector('[data-toast-id="background-failed"]').textContent`), /Pending could not be built: Vite build failed.*Show log/s);
+    const notice = `document.querySelector('[data-toast-id="background-failed"]')`;
+    assert.match(await evaluate(`${notice}.textContent`), /Files changed while building, so try again\..*Show log/s);
+    assert.equal(await evaluate(`!!${notice}.querySelector('.ds-toast-action.small:not(.primary)')`),true);
+    assert.equal(failed.failureCode,'inputs-changed');
+    assert.ok(failed.lines.some(line=>line.includes(detail)));
+    if(process.env.XRB_TEST_ROOT){const png=await send('Page.captureScreenshot',{format:'png'});await fs.writeFile(path.join(process.env.XRB_TEST_ROOT,'133-after-build-toast.png'),Buffer.from(png.data,'base64'));}
+    await evaluate(`${notice}.querySelector('.ds-toast-action').click()`);
+    await until(`!!document.querySelector('.ds-console:not([hidden])') && document.querySelector('.ds-console').textContent.includes(${JSON.stringify(detail)})`, 'Show log opens the complete diagnostic');
     await until(`(() => { const b = document.querySelector('[data-status-item="build-failed"]'); return !!b && !b.hidden && b.textContent.trim() === 'Build failed'; })()`, 'the status bar shows Build failed');
     await evaluate(`document.querySelector('[data-status-item="build-failed"]').click()`);
     await until(`document.querySelector('[data-status-item="build-failed"]').hidden`, 'a click hides the item');

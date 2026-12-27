@@ -229,6 +229,20 @@ export function displayJobLines(lines = []) {
  * first clause is not a readable sentence (a path, a code like ENOENT, exception text), it is `fallback`. The full
  * error stays in the log (`FAILED: …`).
  */
+/** Toast copy is independent of technical diagnostics, which remain in the job log. */
+export function jobFailureMessage(job) {
+  const operation = { publish: 'publishing', update: 'updating', activate: 'activating the release', 'delete-release': 'deleting the release', unpublish: 'unpublishing' };
+  const kind = { run: 'preparing the app', 'preview-run': 'preparing the app', 'source-export': 'exporting source', package: 'building the package',
+    'packager-setup': 'installing support', 'tool-setup': 'installing tools', publication: 'publishing', 'icon-render': 'rendering the icon',
+    'cache-cleanup': 'cleaning the cache', 'desktop-setup': 'setting up Desktop', 'mesh-setup': 'installing hand mesh support', update: 'updating',
+    'project-refresh': 'refreshing the app', 'publisher-account': 'signing in', 'publisher-setup': 'setting up the publisher' };
+  const work = (job.kind === 'publication' && Object.hasOwn(operation, job.operation) ? operation[job.operation] : undefined)
+    ?? (Object.hasOwn(kind, job.kind) ? kind[job.kind] : 'building');
+  if (job.failureCode === 'inputs-changed') return `Files changed while ${work}, so try again.`;
+  if (job.failureCode === 'prerequisite-failed') return 'An earlier step did not finish, so try again.';
+  return `Something went wrong while ${work}.`;
+}
+
 export function failureSummary(error, fallback = 'The job failed; the log below shows why.') {
   let text = String(error ?? '').split(/\r?\n/)[0].trim();
   // A program fault (TypeError, RangeError…) is raw exception text, never a summary.

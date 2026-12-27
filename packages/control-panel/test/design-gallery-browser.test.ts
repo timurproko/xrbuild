@@ -471,11 +471,11 @@ test('every Toast tile keeps its card and close button inside the tile',{skip:!p
   await withBrowser(async({navigate,evaluate,send})=>{
     await send('Emulation.setDeviceMetricsOverride',{width:1280,height:800,deviceScaleFactor:1,mobile:false});
     await navigate(`${f.url}design?page=toast`,frameReady);
-    const out=await evaluate(`[...document.querySelectorAll('.design-tile')].map(tile=>{const body=tile.querySelector('.design-tile-body').getBoundingClientRect(),close=tile.querySelector('.ds-toast-close'),r=close.getBoundingClientRect(),title=tile.querySelector('.ds-toast strong'),text=title.getBoundingClientRect();return {label:tile.querySelector('.design-tile-label').textContent,dismiss:close.getAttribute('aria-label'),inside:r.right<=body.right+0.5&&r.left>=text.right,wrap:text.height>parseFloat(getComputedStyle(title).lineHeight)*1.5,actions:[...tile.querySelectorAll('.ds-toast button:not(.ds-toast-close)')].map(b=>b.matches('.primary.small'))};})`) as {label:string,dismiss:string,inside:boolean,wrap:boolean,actions:boolean[]}[];
+    const out=await evaluate(`[...document.querySelectorAll('.design-tile')].map(tile=>{const body=tile.querySelector('.design-tile-body').getBoundingClientRect(),close=tile.querySelector('.ds-toast-close'),r=close.getBoundingClientRect(),title=tile.querySelector('.ds-toast strong'),text=title.getBoundingClientRect();return {label:tile.querySelector('.design-tile-label').textContent,dismiss:close.getAttribute('aria-label'),inside:r.right<=body.right+0.5&&r.left>=text.right,wrap:text.height>parseFloat(getComputedStyle(title).lineHeight)*1.5,actions:[...tile.querySelectorAll('.ds-toast button:not(.ds-toast-close)')].map(b=>b.matches('.ds-toast-action.small:not(.primary)'))};})`) as {label:string,dismiss:string,inside:boolean,wrap:boolean,actions:boolean[]}[];
     assert.equal(out.length,6);
     for(const tile of out){assert.equal(tile.dismiss,'Dismiss');assert.ok(tile.inside,`${tile.label}: dismissal and title each have room`);assert.ok(tile.actions.length<=1&&tile.actions.every(Boolean));}
     assert.equal(out.find(tile=>tile.label==='Wrapping title')?.wrap,true);
-    if(process.env.XRB_TEST_ROOT){const png=await send('Page.captureScreenshot',{format:'png'});await fs.writeFile(path.join(process.env.XRB_TEST_ROOT,'122-after-toast-gallery.png'),Buffer.from(png.data,'base64'));}
+    if(process.env.XRB_TEST_ROOT){const png=await send('Page.captureScreenshot',{format:'png'});await fs.writeFile(path.join(process.env.XRB_TEST_ROOT,'133-after-toast-gallery.png'),Buffer.from(png.data,'base64'));}
   });
 });
 

@@ -49,7 +49,7 @@ test('explicit Restart shows the label and the preparation step past the old tim
   });
 });
 
-test('a restart whose panel does not return in 30 s turns the label into the readable notice with primary Restart and a Dismiss X', options, async t => {
+test('a restart whose panel does not return in 30 s turns the label into the readable notice with a secondary Restart and a Dismiss X', options, async t => {
   const root = await temporaryDirectory(t, { prefix: 'restart-failure' });
   const panel = createServer({ repo: path.join(root, 'core'), workspace: path.join(root, 'workspace'), port: await freePort() });
   await new Promise<void>(resolve => panel.server.listen(panel.port, '127.0.0.1', resolve));
@@ -100,12 +100,12 @@ test('typed restart refusals offer ordinary Rebuild only when it is needed', opt
     await evaluate(`__refusal='rebuild-required';__restart();`);
     await until(evaluate, `${notice}?.querySelector('strong').textContent==='Rebuild needed'`);
     assert.equal(await evaluate(`${notice}.querySelector('.ds-toast-text').textContent`),'Components changed. Rebuild, then restart.');
-    assert.equal(await evaluate(`${notice}.querySelector('button.primary.small').textContent`),'Rebuild');
+    assert.equal(await evaluate(`${notice}.querySelector('button.ds-toast-action.small:not(.primary)').textContent`),'Rebuild');
     if (process.env.XRB_TEST_ROOT) {
       const png=await send('Page.captureScreenshot',{format:'png'});
-      await fs.writeFile(path.join(process.env.XRB_TEST_ROOT,'122-after-rebuild-needed.png'),Buffer.from(png.data,'base64'));
+      await fs.writeFile(path.join(process.env.XRB_TEST_ROOT,'133-after-rebuild-needed.png'),Buffer.from(png.data,'base64'));
     }
-    await evaluate(`${notice}.querySelector('button.primary.small').click()`);
+    await evaluate(`${notice}.querySelector('button.ds-toast-action.small:not(.primary)').click()`);
     await until(evaluate, `!!document.querySelector('.ds-rebuild-dialog[open]')`);
   });
 });
