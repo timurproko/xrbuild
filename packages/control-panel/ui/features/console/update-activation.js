@@ -23,10 +23,15 @@ export function observeUpdateActivation(doc, origin, reload) {
     const reachable = instance === state.instanceId;
     if (!repaint && recovery.reachable === reachable) return;
     recovery.reachable = reachable;
+    if (recovery.code === 'rebuild-required' && reachable) {
+      show({ title: 'Rebuild needed', message: 'Components changed. Rebuild, then restart.', tone: 'err', timeoutMs: 0,
+        action: { label: 'Rebuild', sendsToPanel: true, onClick: () => { void import('./rebuild-dialog.js').then(({ rebuildHostInPlace }) => rebuildHostInPlace(origin)); } } });
+      return;
+    }
     const instruction = reachable ? 'Choose Restart to try again.' : 'Relaunch the panel using the same shortcut or command, then reload this tab.';
-    show({ title: 'The panel did not restart', message: `${instruction}${detail ? ` ${detail}` : ''}`, timeoutMs: 0, dismissible: false,
-      actions: reachable ? [{ label: 'Restart', onClick: () => void retryRecovery() }]
-        : [{ label: 'Check again', onClick: () => void checkRecovery(true) }] });
+    show({ title: 'The panel did not restart', message: `${instruction}${detail ? ` ${detail}` : ''}`, timeoutMs: 0,
+      action: reachable ? { label: 'Restart', onClick: () => void retryRecovery() }
+        : { label: 'Check again', onClick: () => void checkRecovery(true) } });
   };
   const checkRecovery = async (repaint = false) => {
     const failed = recovery, ping = await probe();
@@ -74,7 +79,7 @@ export function observeUpdateActivation(doc, origin, reload) {
       }
       current = null; following = false;
       endAway(doc);
-      recovery = { state, detail: result.message.replace('Choose Restart to try again.', '').trim() };
+      recovery = { state, code: result.code, detail: result.message.replace('Choose Restart to try again.', '').trim() };
       await checkRecovery();
     } finally { release(); }
   };
@@ -104,8 +109,8 @@ export function observeUpdateActivation(doc, origin, reload) {
     shown = noticeKey;
     if (!Number.isSafeInteger(state.appRun) || dismissed(key)) { closeNotice(); return; }
     show({ title: 'Update installed', message: 'Restarts after the app stops. Restart now stops the app.', timeoutMs: 0,
-      actions: [{ label: 'Restart now', onClick: () => { remember(key); void confirm(state); } },
-        { label: 'Later', onClick: () => remember(key) }] });
+      action: { label: 'Restart now', onClick: () => { remember(key); void confirm(state); } },
+      onDismiss: () => remember(key) });
   };
 
   return {

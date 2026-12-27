@@ -9,6 +9,8 @@ export interface RecoveryProps extends Omit<HTMLAttributes<HTMLDivElement>, 'chi
   discardAttributes?: Attrs;
   /** "Use saved" shows only after a conflict, when the saved values differ from the person's. */
   discard?: boolean;
+  /** Leave Retry in the toast and show only the section's secondary choice. */
+  discardOnly?: boolean;
   busy?: boolean;
   onRetry?(): void;
   onDiscard?(): void;
@@ -20,12 +22,12 @@ export interface RecoveryProps extends Omit<HTMLAttributes<HTMLDivElement>, 'chi
  * What a failed save offers: Retry, and Use saved after a conflict. The owner's attributes carry the data attributes its
  * controller queries by.
  */
-export function Recovery({ message, messageAttributes, retryAttributes, discardAttributes, discard, busy, onRetry, onDiscard, withMessage, className, ...rest }: RecoveryProps) {
+export function Recovery({ message, messageAttributes, retryAttributes, discardAttributes, discard, discardOnly, busy, onRetry, onDiscard, withMessage, className, ...rest }: RecoveryProps) {
   return (
     <div {...rest} className={className}>
-      {withMessage || message ? <p className="field-error" role="alert" {...(messageAttributes as object)}>{message}</p> : null}
+      {!discardOnly && (withMessage || message) ? <p className="field-error" role="alert" {...(messageAttributes as object)}>{message}</p> : null}
       <div className="ds-button-row">
-        <Button size="sm" disabled={busy} onClick={onRetry} {...(retryAttributes as object)}>Retry</Button>
+        <Button size="sm" hidden={discardOnly} disabled={busy} onClick={onRetry} {...(retryAttributes as object)}>Retry</Button>
         <Button size="sm" disabled={busy} hidden={!discard} onClick={onDiscard} {...(discardAttributes as object)}>Use saved</Button>
       </div>
     </div>

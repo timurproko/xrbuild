@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto';
 import { resolvePluginCatalog, pluginEnabled, pluginPackageDirs, containedPath, type PluginCatalog } from './extension-catalog.ts';
 import { pluginPrefsRevision } from './plugin-manager.ts';
 import { metadataText } from './embedded-inputs.ts';
-import { embeddedServiceRuntime } from './service-artifacts.ts';
+import { embeddedServiceRuntime, ServiceRebuildRequired } from './service-artifacts.ts';
 
 /**
  * What a plugin package's direct dependencies resolve to in its own node_modules: missing, or where the installed
@@ -23,7 +23,7 @@ async function installedDependencies(dir: string, pkg: any): Promise<string> {
   return state.join('|');
 }
 
-export interface DiscoverySnapshot { revision: string; code: Map<string, string>; roots: string[]; problem: string | null; catalog?: PluginCatalog }
+export interface DiscoverySnapshot { revision: string; code: Map<string, string>; roots: string[]; problem: string | null; problemCode?: 'rebuild-required'; catalog?: PluginCatalog }
 export async function pluginDiscoverySnapshot(core: string, workspace: string, stage: (name: string) => void = () => {}): Promise<DiscoverySnapshot> {
   stage('catalog');
   const catalog = await resolvePluginCatalog(workspace, core, true), hash = createHash('sha256'), code = new Map<string, string>();
@@ -45,10 +45,14 @@ export async function pluginDiscoverySnapshot(core: string, workspace: string, s
       && (plugin.origin === 'bundled' && plugin.meta.panelTools?.length || Object.values(plugin.meta.references ?? {}).some(reference => reference.plugin.startsWith('bundled:')))) needsRuntime = true;
   }
   stage('runtime lookup');
-  let runtime: string | null = null, problem: string | null = null;
+  let runtime: string | null = null, problem: string | null = null, problemCode: DiscoverySnapshot['problemCode'];
   if (needsRuntime) {
     try { runtime = (await embeddedServiceRuntime(core, workspace)).root; hash.update(runtime ?? 'packaged'); }
-    catch (error) { problem = (error as Error).message; hash.update(`unavailable:${problem}`); }
+    catch (error) {
+      problem = (error as Error).message;
+      if (error instanceof ServiceRebuildRequired) problemCode = error.code;
+      hash.update(`unavailable:${problem}`);
+    }
   }
   stage('source scan');
   const roots: string[] = [];
@@ -87,5 +91,5 @@ export async function pluginDiscoverySnapshot(core: string, workspace: string, s
     const stamp = await fs.lstat(file).then(stat => `${stat.ino}:${stat.size}:${stat.mtimeMs}`, (error: NodeJS.ErrnoException) => { if (error.code === 'ENOENT') return 'absent'; throw error; });
     hash.update(`config\0${plugin.key}\0${stamp}\0`);
   }
-  return { revision: hash.digest('hex'), code, roots, problem, catalog: { ...catalog, selected: catalog.selected.filter(plugin => pluginEnabled(plugin, catalog.prefs)) } };
+  return { revision: hash.digest('hex'), code, roots, problem, problemCode, catalog: { ...catalog, selected: catalog.selected.filter(plugin => pluginEnabled(plugin, catalog.prefs)) } };
 }

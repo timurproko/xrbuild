@@ -220,7 +220,7 @@ export function mountStatusBar(doc = document, { actions = {}, origin = null, co
   const repaint = () => { for (const entry of items.values()) paint(entry); syncVisible(); paintMore(); flush(); };
   /** One toast for the newest failed background job, however many fail: Show log opens that job's output in Jobs. */
   const announceFailure = job => toast({ id: 'background-failed', title: BUILD_FAILED_ITEM.label, message: failureMessage(job), tone: 'err',
-    actions: [{ label: 'Show log', onClick: () => doc.xrbConsole?.showJob(job.id) }] }, doc);
+    action: { label: 'Show log', onClick: () => doc.xrbConsole?.showJob(job.id) } }, doc);
   /** The item's click: the panel tries the failed pieces again in the background, and the item waits for a newer failure. */
   const retryBackground = () => {
     const newest = Math.max(0, ...failures.map(job => job.id));
@@ -321,7 +321,7 @@ export function mountStatusBar(doc = document, { actions = {}, origin = null, co
   const connectionLost = () => {
     if (closed || busy() || !source) return;
     connectionLosses++;
-    reconnecting ??= toast({ id: 'panel-reconnecting', title: 'Panel is not reachable', message: 'Reconnecting…', timeoutMs: 0, dismissible: false }, doc);
+    reconnecting ??= toast({ id: 'panel-reconnecting', title: 'Panel is not reachable', message: 'Reconnecting…', timeoutMs: 0 }, doc);
     void checkLost();
   };
   // The page's live stream drops as soon as the server goes: check then (at most every two seconds) as well as on polls.

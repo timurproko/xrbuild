@@ -18,7 +18,7 @@ const notify = (message, tone = 'warn') => toast({ id: 'debug-notice', title: 'D
 try {
   const status = await fetch('/api/debug', { cache: 'no-store' }).then(r => r.json());
   if (!status.available) {
-    toast({ id: 'debug-availability', title: 'Debug unavailable', message: status.reason || 'The Debug plugin is unavailable.', tone: 'warn', timeoutMs: 0, actions: [{ label: 'Plugins', onClick: () => location.assign('/plugins/') }] });
+    toast({ id: 'debug-availability', title: 'Debug unavailable', message: status.reason || 'The Debug plugin is unavailable.', tone: 'warn', timeoutMs: 0, action: { label: 'Plugins', onClick: () => location.assign('/plugins/') } });
   } else {
     closeToast('debug-availability');
     const { mountDebugBoard } = await import(status.board);

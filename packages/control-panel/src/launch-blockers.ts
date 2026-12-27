@@ -45,11 +45,17 @@ export function launchBlocker(state: LaunchState): LaunchBlocker | null {
 }
 
 /** Restart and Quit must not abandon maintenance locks or interrupt a change to a live site. */
+const restartBlocks = {
+  'desktop-setup': 'Wait for desktop setup to finish; the installer must not be interrupted',
+  'mesh-setup': 'Wait for the post-processing install to finish; the installer must not be interrupted',
+  update: 'Wait for Update to finish; restarting now would stop it partway through',
+  'host-rebuild': 'Wait for Rebuild to finish; restarting now would stop it partway through',
+  publication: 'Wait for publication to finish; it must not be interrupted',
+};
+export function restartBlockerKind(activeJobKinds: readonly string[]) {
+  return (Object.keys(restartBlocks) as Array<keyof typeof restartBlocks>).find(kind => activeJobKinds.includes(kind));
+}
 export function restartBlocker(activeJobKinds: readonly string[]): string | null {
-  if (activeJobKinds.includes('desktop-setup')) return 'Wait for desktop setup to finish; the installer must not be interrupted';
-  if (activeJobKinds.includes('mesh-setup')) return 'Wait for the post-processing install to finish; the installer must not be interrupted';
-  if (activeJobKinds.includes('update')) return 'Wait for Update to finish; restarting now would stop it partway through';
-  if (activeJobKinds.includes('host-rebuild')) return 'Wait for Rebuild to finish; restarting now would stop it partway through';
-  if (activeJobKinds.includes('publication')) return 'Wait for publication to finish; it must not be interrupted';
-  return null;
+  const kind = restartBlockerKind(activeJobKinds);
+  return kind ? restartBlocks[kind] : null;
 }

@@ -89,7 +89,9 @@ export async function setupEmbeddedServices(core: string, workspace: string, ctx
   }
 }
 export interface ServiceReadiness { root: string | null; installed: boolean; needsBuild: boolean }
-export class ServiceRebuildRequired extends Error {}
+export class ServiceRebuildRequired extends Error {
+  readonly code = 'rebuild-required';
+}
 
 /** Only owned, structurally valid stale/failed state is eligible for automatic rebuilding. */
 export async function embeddedServiceReadiness(core: string, workspace: string): Promise<ServiceReadiness> {

@@ -124,7 +124,7 @@ export function syncPluginServicesToast(services) {
   if (problem === syncPluginServicesToast.shown) return;
   syncPluginServicesToast.shown = problem;
   toast({ id: 'plugin-services', title: 'Restart needed', message: problem, tone: 'err',
-    actions: [{ label: 'Restart', onClick: () => void restartPanel().catch(report) }] });
+    action: { label: 'Restart', onClick: () => void restartPanel().catch(report) } });
 }
 
 export let navigationRequest;

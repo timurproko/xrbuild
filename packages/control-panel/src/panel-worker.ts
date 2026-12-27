@@ -6,6 +6,7 @@ import { configureOutputRetention, scheduleOutputRetention } from './cache-maint
 import { cleanupLedgerFile, originalXrbuildHome } from './cleanup-pending.ts';
 import { log, openLog } from './env.ts';
 import { keepServingAfterStrayErrors } from './stray-errors.ts';
+import { ServiceRebuildRequired } from './service-artifacts.ts';
 
 keepServingAfterStrayErrors('panel worker');
 
@@ -37,7 +38,7 @@ process.on('SIGINT', () => {});
 process.on('disconnect', () => { void stop(); });
 process.on('message', message => {
   void (async () => {
-    const command = message as { type: string; options?: ServerOptions; message?: string; recoverInitial?: boolean };
+    const command = message as { type: string; options?: ServerOptions; message?: string; code?: 'rebuild-required'; recoverInitial?: boolean };
     if (command.type === 'prepare' && state === 'empty' && command.options) {
       state = 'preparing';
       openLog(false);
@@ -78,14 +79,14 @@ process.on('message', message => {
     } else if (command.type === 'transfer' && state === 'active' && panel) {
       send({ type: panel.panel.tryWarmTransfer() ? 'transfer-ready' : 'transfer-busy' });
     } else if (command.type === 'preparation-failed' && state === 'active' && panel) {
-      panel.panel.failWarmPreparation(command.message || 'The replacement panel could not prepare');
+      panel.panel.failWarmPreparation(command.message || 'The replacement panel could not prepare', command.code);
     } else if (command.type === 'shutdown') {
       await stop();
     } else {
       throw new Error(`Unexpected worker command ${command.type} in ${state}`);
     }
   })().catch(error => {
-    const failure = { type: 'failed', message: (error as Error).message };
+    const failure = { type: 'failed', message: (error as Error).message, ...(error instanceof ServiceRebuildRequired ? { code: error.code } : {}) };
     if (state === 'stopping') {
       if (process.connected) process.send?.(failure, undefined, undefined, () => process.exit(1));
       else process.exit(1);

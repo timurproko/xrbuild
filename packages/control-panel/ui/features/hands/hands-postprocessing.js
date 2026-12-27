@@ -108,14 +108,13 @@ export function mountHandsPostprocessing(root, { load = presetId => request('GET
   function buttons() {
     root.dataset.dirty = String(edits.size > 0); root.dataset.saving = String(busy || layerSwitch.pending !== null);
     const problem = failure ?? snapshot?.problem ?? '';
-    // Problems show as a toast with Retry (and Use saved after a conflict); the inline recovery block stays hidden.
+    // Problems show as a toast with Retry. Only a conflict offers Use saved in the layer.
     draft.recovery = { message: problem, discard: !!conflict, busy };
     const key = `${problem}|${!!conflict}`;
     if (key !== shownProblem) {
       shownProblem = key;
       if (!problem) closeToast(toastId);
-      else toast({ title: title(plugin()?.label ?? 'Mesh'), message: problem, tone: 'err', id: toastId, actions: [
-        { label: 'Retry', sendsToPanel: true, holdWhile: paused, onClick: retrySave }, ...(conflict ? [{ label: 'Use saved', onClick: discardSaved }] : [])] });
+      else toast({ title: title(plugin()?.label ?? 'Mesh'), message: problem, tone: 'err', id: toastId, action: { label: 'Retry', sendsToPanel: true, holdWhile: paused, onClick: retrySave } });
     }
     renderRuntime();
   }

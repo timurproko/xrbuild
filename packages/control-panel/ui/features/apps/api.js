@@ -100,9 +100,9 @@ export function renderSettingsStatus() {
   const message = String(entry.error.message).replace(/^Not saved[:.]?\s*/i, '');
   if (shownSaveErrors.get(p.id) === message) return;
   shownSaveErrors.set(p.id, message);
-  toast({ id, title: 'Not saved', message, tone: 'err', actions: [{ label: 'Retry', onClick: action(async () => {
+  toast({ id, title: 'Not saved', message, tone: 'err', action: { label: 'Retry', onClick: action(async () => {
     shownSaveErrors.delete(p.id); await settingsWriter.retry(p.id); await loadProjects();
-  }) }] });
+  }) } });
 }
 
 
@@ -190,7 +190,7 @@ export function report(e) {
     return;
   }
   if (e?.status === 409 && rawMessage === 'Hand requires a provider choice in Hands') {
-    toast({ id: 'hands-provider-required', title: 'Provider required', message: rawMessage, tone: 'warn', actions: [{ label: 'Open Hands', href: '/hands/' }] });
+    toast({ id: 'hands-provider-required', title: 'Provider required', message: rawMessage, tone: 'warn', action: { label: 'Open Hands', href: '/hands/' } });
     return;
   }
   const rawDetails = !blocked && e?.data?.details && !e.data.details.needsConfirm ? e.data.details : '';

@@ -317,7 +317,8 @@ export const AUDITED_SETUP_RESOURCES = Object.freeze({
   // Shared popup lists inset scrolling rows and keep the search inset outside the scrollport.
   // Keep the search divider the standard border color when its input is focused.
   // Action menus use the available viewport; only Select lists retain the 260px cap.
-  'design-system.css': ['b52303602485feb64bc71a57adbdd5a8883fde201c9578504cf0e9a0ec34a976', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
+  // Shared toast uses one primary action and a permanent dismiss button; same marker inventory.
+  'design-system.css': ['ee006fb6ab30725dbbea7f78f6bb3ea4d90e0d83a2656d36713c8788da3a6107', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
   // Settings tab alignment, drag cursors and the first Application heading change only panel rules. Setup has neither card;
   // the two added markers are the existing .xrb-tab-dragging class (89 -> 91), with no visible text, imports or URLs added.
   // The App slider row uses three columns only when a unit readout follows the slider, which drops its number-width minimum.
@@ -388,7 +389,8 @@ export const AUDITED_SETUP_RESOURCES = Object.freeze({
   // no visible text, imports or URLs.
   // Re-pinned (Smoothing card readouts): hands.css adds the readout row (.hands-layer-readouts), five rules with no visible text.
   // The five added markers (164 -> 169) are the --xrb- custom properties they read; the setup view draws no layer card.
-  'hands.css': ['e8be635d118cbc9e0e87dbdc494e6a078d844884c228130aef8c6e5b080036eb', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
+  // Use saved stays in the Hands section rather than becoming a second toast action.
+  'hands.css': ['b1af3d04b6e3bc5ab8e4a87ed9e8fcbbefd8a07c3ad2576864066f43f3591237', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
   'host.css': ['7c0e72e0cb59c11331f6d706dc57ff4a5b5d619dc5b8f0013dd5f7fef595a5ab', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
   'index.html': ['d2e37d16a947ee837daeb42a157bafbcae67108daef51ffd826dce20d51044fd', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
 } as const);

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import path from 'node:path';
+import fs from 'node:fs/promises';
 import { createServer } from '../src/server.ts';
 import { freePort } from '../src/host-runner.ts';
 import { REPO } from '../src/env.ts';
@@ -48,7 +49,7 @@ test('explicit Restart shows the label and the preparation step past the old tim
   });
 });
 
-test('a restart whose panel does not return in 30 s turns the label into the readable notice with Restart and Close', options, async t => {
+test('a restart whose panel does not return in 30 s turns the label into the readable notice with primary Restart and a Dismiss X', options, async t => {
   const root = await temporaryDirectory(t, { prefix: 'restart-failure' });
   const panel = createServer({ repo: path.join(root, 'core'), workspace: path.join(root, 'workspace'), port: await freePort() });
   await new Promise<void>(resolve => panel.server.listen(panel.port, '127.0.0.1', resolve));
@@ -71,9 +72,41 @@ test('a restart whose panel does not return in 30 s turns the label into the rea
     const notice = await evaluate(`(()=>{const n=document.querySelector('[data-toast-id="panel-restart-failed"]');return {text:n.textContent,buttons:[...n.querySelectorAll('button')].map(b=>b.textContent),dismiss:!!n.querySelector('[aria-label="Dismiss"]')}})()`);
     assert.match(notice.text, /Restart failed/);
     assert.match(notice.text, /The panel did not return after restart\. Choose Restart to try again\./);
-    assert.deepEqual(notice.buttons, ['Restart', 'Close']);
-    await evaluate(`[...document.querySelectorAll('[data-toast-id="panel-restart-failed"] button')].find(b=>b.textContent==='Close').click()`);
+    assert.deepEqual(notice.buttons, ['Restart', '']);
+    assert.equal(notice.dismiss,true);
+    await evaluate(`document.querySelector('[data-toast-id="panel-restart-failed"] [aria-label="Dismiss"]').click()`);
     await until(evaluate, `!document.querySelector('[data-toast-id="panel-restart-failed"]')`);
+  });
+});
+
+test('typed restart refusals offer ordinary Rebuild only when it is needed', options, async t => {
+  const root = await temporaryDirectory(t, { prefix: 'restart-rebuild' });
+  const panel = createServer({ repo: path.join(root, 'core'), workspace: path.join(root, 'workspace'), port: await freePort() });
+  await new Promise<void>(resolve => panel.server.listen(panel.port, '127.0.0.1', resolve));
+  onTeardown(t, () => panel.close());
+  await withBrowser(async ({ navigate, evaluate, send }) => {
+    await navigate(new URL('/design', panel.url).href, `!!document.xrbStatusBar`);
+    await evaluate(`window.__refusal='rebuild-running';const real=fetch;window.fetch=(url,init)=>{
+      const route=new URL(url,location.href).pathname;
+      if(route==='/api/restart')return Promise.resolve(__refusal==='rebuild-running'
+        ? Response.json({error:'Wait for Rebuild to finish; restarting now would stop it partway through',details:{code:__refusal}}, {status:409})
+        : Response.json(${restartingAcknowledgment(panel.panel.instanceId)}));
+      if(route==='/api/ping' && __refusal==='rebuild-required')return Promise.resolve(Response.json({app:'ds-control-panel',instanceId:${JSON.stringify(panel.panel.instanceId)},restartFailure:'Fixture text, not used to select the action',restartFailureCode:__refusal}));
+      return real(url,init);
+    };window.__restart=()=>void import('/features/shell/navigation.js').then(m=>m.restartPanelInPlace(location.origin,{force:false}));__restart();`);
+    const notice = `document.querySelector('[data-toast-id="panel-restart-failed"]')`;
+    await until(evaluate, `${notice}?.querySelector('strong').textContent==='Rebuild in progress'`);
+    assert.deepEqual(await evaluate(`[${notice}.querySelectorAll('button').length,${notice}.querySelector('[aria-label=Dismiss]').textContent]`), [1,'']);
+    await evaluate(`__refusal='rebuild-required';__restart();`);
+    await until(evaluate, `${notice}?.querySelector('strong').textContent==='Rebuild needed'`);
+    assert.equal(await evaluate(`${notice}.querySelector('.ds-toast-text').textContent`),'Components changed. Rebuild, then restart.');
+    assert.equal(await evaluate(`${notice}.querySelector('button.primary.small').textContent`),'Rebuild');
+    if (process.env.XRB_TEST_ROOT) {
+      const png=await send('Page.captureScreenshot',{format:'png'});
+      await fs.writeFile(path.join(process.env.XRB_TEST_ROOT,'122-after-rebuild-needed.png'),Buffer.from(png.data,'base64'));
+    }
+    await evaluate(`${notice}.querySelector('button.primary.small').click()`);
+    await until(evaluate, `!!document.querySelector('.ds-rebuild-dialog[open]')`);
   });
 });
 

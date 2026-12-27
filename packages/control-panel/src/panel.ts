@@ -32,7 +32,7 @@ import { rebuildSummaryLine, timed, type StepDuration } from './step-timing.ts';
 import type { DeliveryOwner, DeliveryUse } from './delivery-prerequisites.ts';
 import { buildDelivery } from './build-pipeline.ts';
 import { exportSource } from './source-export.ts';
-import { setupEmbeddedServices, embeddedServiceRuntime, embeddedServiceReadiness } from './service-artifacts.ts';
+import { setupEmbeddedServices, embeddedServiceRuntime, embeddedServiceReadiness, ServiceRebuildRequired } from './service-artifacts.ts';
 import { pluginDiscoverySnapshot, type DiscoverySnapshot } from './plugin-discovery.ts';
 import { cleanWorkingCache, reviewWorkingCache } from './cache-maintenance.ts';
 import { requireProjectOutput, projectPreviewRoute } from './project-build.ts';
@@ -49,7 +49,7 @@ import { controllerMappingDocument, controllerMappingLog, stampedControllerMappi
 /** A package's size as the delete confirmation names it: `812 MB`, `1.4 GB`. */
 const packageSize = (bytes: number) => bytes >= 1024 ** 3 ? `${(bytes / 1024 ** 3).toFixed(1)} GB` : `${Math.max(1, Math.round(bytes / 1024 ** 2))} MB`;
 
-import { launchBlocker, PLUGINS_WAITING_MESSAGE, restartBlocker, type LaunchState } from './launch-blockers.ts';
+import { launchBlocker, PLUGINS_WAITING_MESSAGE, restartBlocker, restartBlockerKind, type LaunchState } from './launch-blockers.ts';
 import { dataDir, log } from './env.ts';
 import { HeadsetStartup, headsetPreviewHead } from './headset-startup.ts';
 import { HeadsetTermsHistory } from './headset-terms.ts';
@@ -465,6 +465,7 @@ export class Panel {
   warmRestartEnabled = false;
   restartPreparing = false;
   warmRestartFailure: string | null = null;
+  warmRestartFailureCode: 'rebuild-required' | null = null;
   private warmRestartAccepted = new Set<string | object>();
   private readonly warmActivityIds = new Map<string, object>();
   private readonly pluginConsumerIds = new Set<object>();
@@ -1057,7 +1058,7 @@ export class Panel {
   updateActivation() {
     const pending = this.pendingUpdateActivation;
     if (!pending) return null;
-    return { instanceId: this.instanceId, jobId: pending.jobId, message: pending.message, restarting: this.restartPending, restartPreparing: this.restartPreparing, restartFailure: this.warmRestartFailure,
+    return { instanceId: this.instanceId, jobId: pending.jobId, message: pending.message, restarting: this.restartPending, restartPreparing: this.restartPreparing, restartFailure: this.warmRestartFailure, restartFailureCode: this.warmRestartFailureCode,
       appRun: this.runner.busy ? this.runner.state().startedMs : null };
   }
 
@@ -1086,7 +1087,7 @@ export class Panel {
     if (this.restartPending && !retry) return;
     if (this.warmRestartEnabled) {
       this.restartPreparing = true;
-      this.warmRestartFailure = null;
+      this.warmRestartFailure = this.warmRestartFailureCode = null;
       this.warmRestartAccepted = confirmed ? new Set(this.warmTransferActivity()) : new Set(confirmedRun === null ? [] : [`run:${confirmedRun}`]);
     } else this.restartPending = true;
     this.restartRequestedMs = Date.now();
@@ -1156,9 +1157,10 @@ export class Panel {
     return true;
   }
 
-  failWarmPreparation(message: string): void {
+  failWarmPreparation(message: string, code?: 'rebuild-required'): void {
     this.restartPreparing = false;
     this.warmRestartFailure = message;
+    this.warmRestartFailureCode = code === 'rebuild-required' ? code : null;
     this.hub.send('update-activation', this.updateActivation());
   }
 
@@ -1221,6 +1223,7 @@ export class Panel {
   async prepareInitialServices(): Promise<DiscoverySnapshot> {
     this.preparedInitialServices = null;
     const snapshot = await this.discoverPluginServices(this.repo, this.workspace);
+    if (snapshot.problemCode === 'rebuild-required') throw new ServiceRebuildRequired(snapshot.problem ?? 'Components need rebuilding.');
     if (snapshot.problem) throw new Error(snapshot.problem);
     this.preparedInitialServices = snapshot;
     return snapshot;
@@ -5095,8 +5098,8 @@ ${target.identity.slug}`;
       }
       case 'POST restart': {
         const checkRestart = () => {
-          const blocked = restartBlocker(this.jobs.active().map(job => job.kind));
-          if (blocked) throw new HttpError(409, blocked, { retryWhenIdle: true });
+          const kinds = this.jobs.active().map(job => job.kind), blocked = restartBlocker(kinds);
+          if (blocked) throw new HttpError(409, blocked, { retryWhenIdle: true, ...(restartBlockerKind(kinds) === 'host-rebuild' ? { code: 'rebuild-running' } : {}) });
         };
         checkRestart();
         const { confirm, ifIdle, expectedInstanceId, expectedRun, retryUpdateActivation } = await readJson<{

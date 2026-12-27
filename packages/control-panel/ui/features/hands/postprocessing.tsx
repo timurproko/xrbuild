@@ -131,7 +131,7 @@ export function PostprocessingForm({ correction, swatchId = 'hands-correction-co
         </Stack>
       </Stack>
       <p {...a('runtime')} role="status" hidden>{model.runtime}</p>
-      <Recovery hidden withMessage message={recovery.message} messageAttributes={a('message')} retryAttributes={a('retry')} discardAttributes={a('discard')} {...a('recovery')}
+      <Recovery discardOnly hidden={!recovery.discard} withMessage message={recovery.message} messageAttributes={a('message')} retryAttributes={a('retry')} discardAttributes={a('discard')} {...a('recovery')}
         discard={recovery.discard} busy={recovery.busy} onRetry={on.retry} onDiscard={on.discard} />
     </Stack>
   );

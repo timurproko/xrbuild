@@ -277,9 +277,9 @@ export async function saveSettings(p, form, changedName, field = null) {
         return;
       }
       // A conflicting edit elsewhere: a toast whose one action loads the saved state, never an inline row.
-      toast({ id: `settings-save-${p.id}`, title: 'Not saved', message: error.message, tone: 'err', actions: [{ label: 'Reload', onClick: action(async () => {
+      toast({ id: `settings-save-${p.id}`, title: 'Not saved', message: error.message, tone: 'err', action: { label: 'Reload', onClick: action(async () => {
         await loadProjects(); renderDetail(true);
-      }) }] });
+      }) } });
       return;
     }
     clearPublicationSave();

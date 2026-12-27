@@ -249,7 +249,8 @@ for (const mode of ['idle', 'later', 'confirmed', 'replaced'] as const) test(`Up
       assert.equal(await evaluate("!!document.querySelector('[data-ds-rebuild-dialog][open]')"), false);
       assert.deepEqual(f.stopped, []);
       if (mode === 'later') {
-        await evaluate(click('Later'));
+        await evaluate(`${notice}.querySelector('[aria-label=Dismiss]').click()`);
+        assert.match(await evaluate(`sessionStorage.getItem('panel.updateActivationLater')`), new RegExp('^'+origin+':'));
         await navigate(page, '!!document.xrbStatusBar');
         assert.equal(await evaluate(`!!${notice}`), false);
         await evaluate(`window.__updateOldDocument = true; ${olderFiles};`);
@@ -260,7 +261,9 @@ for (const mode of ['idle', 'later', 'confirmed', 'replaced'] as const) test(`Up
         const blocked = f.original.panel.jobs.start('host-rebuild', null, 'maintenance', () => new Promise<void>(resolve => { unblock = resolve; }));
         try {
           const response = await f.request('/api/restart', { confirm: true, expectedInstanceId: origin, expectedRun: 77 });
-          assert.equal(response.status, 409); assert.equal(blocked.state, 'running'); assert.deepEqual(f.stopped, []);
+          assert.equal(response.status, 409);
+          assert.equal((await response.json()).details.code, 'rebuild-running');
+          assert.equal(blocked.state, 'running'); assert.deepEqual(f.stopped, []);
         } finally { unblock(); await f.original.panel.jobs.wait(blocked); }
         await evaluate(click('Restart now'));
       } else {

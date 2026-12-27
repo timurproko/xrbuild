@@ -105,8 +105,7 @@ function Setup() {
     <div id="hands-setup" className="ds-sidebar-content ds-stack hands-source" role="tabpanel" aria-labelledby={`${HANDS_PAGE_PREFIX}-tab-setup`} hidden={tab !== 'setup'}>
       <SetupForm />
       <p id="hands-message" className="field-error" role="alert" hidden>{message}</p>
-      {/* Recovery is the toast's; this block holds the controllers' state for it. */}
-      <Recovery id="hands-source-recovery" hidden={!recovery.visible} discard={recovery.discard} onRetry={on.retry} onDiscard={on.discard}
+      <Recovery id="hands-source-recovery" discardOnly hidden={!recovery.discard} discard={recovery.discard} onRetry={on.retry} onDiscard={on.discard}
         retryAttributes={{ id: 'hands-source-retry' }} discardAttributes={{ id: 'hands-source-discard' }} />
     </div>
   );
