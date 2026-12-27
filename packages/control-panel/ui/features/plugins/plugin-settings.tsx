@@ -1,13 +1,13 @@
 // A plugin's settings as the Plugins page and the Settings page both show them: runtime and panel setting forms, the
 // destinations a setting switches on, configuration forms with their Save buttons, and a publisher's sign-in. The page
 // controller (features/plugins/plugin-manager.js) saves; it reads these forms by their data attributes and by `form=` links.
-import { Fragment, type ReactNode } from 'react';
+import { Fragment, useEffect, useState, type ReactNode } from 'react';
 import { Badge, Disclosure, Help, Spinner, Switch, tip } from '../../design-system/components/index.ts';
 import { PropertyField, type Property } from '../../design-system/composites/index.ts';
 import { PublisherAccess } from './publisher-access.tsx';
 import { usePluginAvailability } from './plugin-availability.ts';
 import { AgentsSection } from './agents/agents-section.tsx';
-import { settingsSaving, usePluginUi } from './plugin-ui.ts';
+import { settingsSaving, SETTINGS_SAVING_DELAY_MS, usePluginUi } from './plugin-ui.ts';
 import { isAgentsPlugin, managerName, type Plugin, type PluginSetting } from '../../shared/models/plugin-model.js';
 import { choiceProperty, configControlView, configForms, configGroupView, configUnsaved, isDestination, pluginProperty, sectionRuns } from './plugin-config-view.tsx';
 import { publisherAccessExplains } from '../../shared/models/publisher-account.js';
@@ -22,9 +22,15 @@ export function UnsavedLabel({ plugin }: { plugin: Plugin }) {
 }
 
 /** The spinner at the right end of a settings heading while the plugin's change is being applied. */
-export function SavingSpinner({ id }: { id: string }) {
+export function SavingSpinner({ id, saving }: { id: string; saving?: boolean }) {
   usePluginUi();
-  return settingsSaving.has(id) ? <Spinner size="sm" accent label="Saving" className="settings-saving" /> : null;
+  const [delayed, setDelayed] = useState(false);
+  useEffect(() => {
+    if (!saving) { setDelayed(false); return; }
+    const timer = setTimeout(() => setDelayed(true), SETTINGS_SAVING_DELAY_MS);
+    return () => clearTimeout(timer);
+  }, [saving]);
+  return (saving === undefined ? settingsSaving.has(id) : saving && delayed) ? <Spinner size="sm" accent label="Saving" className="settings-saving" /> : null;
 }
 
 /** One setting's control: a switch, a dropdown, a shortcut field, a number or text field. */
@@ -121,9 +127,9 @@ function ConfigForms({ plugin, onSubmit }: { plugin: Plugin; onSubmit(event: Rea
 }
 
 /** The plugin's settings card; `heading` is the card's first row (title, labels and the saving spinner). */
-export function PluginSettingsCard({ plugin, heading, ctx, paused, unavailable, titlesOnly, onConfigSubmit }: { plugin: Plugin; heading(action?: ReactNode, tabs?: ReactNode): ReactNode; ctx: PluginContext; paused?: boolean; unavailable?: boolean; titlesOnly?: boolean; onConfigSubmit(event: React.FormEvent<HTMLFormElement>, form: HTMLFormElement): void }) {
+export function PluginSettingsCard({ plugin, heading, ctx, paused, unavailable, titlesOnly, onConfigSubmit }: { plugin: Plugin; heading(action?: ReactNode, tabs?: ReactNode, saving?: boolean): ReactNode; ctx: PluginContext; paused?: boolean; unavailable?: boolean; titlesOnly?: boolean; onConfigSubmit(event: React.FormEvent<HTMLFormElement>, form: HTMLFormElement): void }) {
   const runtime: PluginSetting[] = plugin.settings ?? [], panel: PluginSetting[] = plugin.panelSettings ?? [];
-  const cardHeading = (action?: ReactNode, tabs?: ReactNode) => <>{heading(action, tabs)}{plugin.settingsDescription ? <p className="ds-supporting-text">{plugin.settingsDescription}</p> : null}</>;
+  const cardHeading = (action?: ReactNode, tabs?: ReactNode, saving?: boolean) => <>{heading(action, tabs, saving)}{plugin.settingsDescription ? <p className="ds-supporting-text">{plugin.settingsDescription}</p> : null}</>;
   return (
     <div className={`card settings-plugin-card${plugin.enabled && !unavailable ? '' : ' settings-card-disabled'}`} data-settings-owner={plugin.id} inert={paused || undefined}>
       {titlesOnly ? heading() : isAgentsPlugin(plugin) ? <AgentsSection owner={plugin.key} enabled={plugin.enabled} paused={paused} unavailable={unavailable} heading={cardHeading} /> : cardHeading()}
@@ -135,9 +141,11 @@ export function PluginSettingsCard({ plugin, heading, ctx, paused, unavailable, 
   );
 }
 
-export function OwnerHeading({ id, title, tabs, children, action, unavailable }: { id: string; title: string; tabs?: ReactNode; children?: ReactNode; action?: ReactNode; unavailable?: boolean }) {
+export function OwnerHeading({ id, title, tabs, children, action, unavailable, saving }: { id: string; title: string; tabs?: ReactNode; children?: ReactNode; action?: ReactNode; unavailable?: boolean; saving?: boolean }) {
   return <div className="settings-owner-heading ds-card-heading" data-settings-heading={id}>
-    {tabs ?? <h2>{title}</h2>}{children}{unavailable ? null : <SavingSpinner id={id} />}
+    {tabs ?? <h2>{title}</h2>}{children}
+    {saving === undefined ? (unavailable ? null : <SavingSpinner id={id} />)
+      : <span className="settings-saving-slot"><SavingSpinner id={id} saving={!unavailable && saving} /></span>}
     {action ? <span className="ds-inline-icons ds-card-edge-actions" data-section-heading-action="">{action}</span> : null}
   </div>;
 }
@@ -149,7 +157,7 @@ export function PluginSettingsSection({ plugin, ctx, onConfigSubmit }: { plugin:
   return (
     <section className="settings-owner-section" data-settings-module={plugin.id}>
       <PluginSettingsCard plugin={plugin} ctx={ctx} paused={paused} unavailable={show} titlesOnly={titlesOnly} onConfigSubmit={onConfigSubmit}
-        heading={(action, tabs) => <OwnerHeading id={plugin.id} title={managerName(plugin)} action={action} tabs={tabs} unavailable={show}><UnsavedLabel plugin={plugin} />{status}</OwnerHeading>} />
+        heading={(action, tabs, saving) => <OwnerHeading id={plugin.id} title={managerName(plugin)} action={action} tabs={tabs} unavailable={show} saving={saving}><UnsavedLabel plugin={plugin} />{status}</OwnerHeading>} />
     </section>
   );
 }

@@ -8,8 +8,8 @@ import { toast } from '../../design-system/enhancers/toast.js';
 import { installShortcutCapture } from '../../shared/shortcut.js';
 import { pageLoading } from '../shell/page-loading.js';
 import { choiceDependencies, configControlValue, configDisabled, configValue, hasPluginSettings, isAgentsPlugin, managerName, managerType, settingsFilters, shownConfigFields } from '../../shared/models/plugin-model.js';
-import { pluginConfigDrafts, notifyPluginUi, settingsSaving } from './plugin-ui.ts';
-import { setAgentsStorageView } from './agents/storage-picker.ts';
+import { pluginConfigDrafts, notifyPluginUi, settingsSaving, SETTINGS_SAVING_DELAY_MS } from './plugin-ui.ts';
+import { readAgentsWorkspace, setAgentsStorageView, setAgentsTab } from './agents/storage-picker.ts';
 import { mergePluginAvailability } from './plugin-availability.ts';
 import { extensionAnswered, extensionGap } from '../../shared/extension-availability.js';
 import { mountPluginsPage, showPluginDetail, showPluginList, showPluginSortMenu } from './plugins-page.tsx';
@@ -110,7 +110,12 @@ export async function openPackagerSettings(packager) {
 export async function openAgentsPlugin(storage = 'this-pc') {
   await loadManagedPlugins();
   const plugin = state.managedPlugins.find(isAgentsPlugin);
-  if (plugin) { setAgentsStorageView(plugin.key, storage); state.managedId = plugin.id; localStorage.setItem('panel.managedPlugin', plugin.id); }
+  if (plugin) {
+    const workspace = await readAgentsWorkspace();
+    setAgentsStorageView(workspace, plugin.key, storage);
+    setAgentsTab(workspace, plugin.key, 'settings');
+    state.managedId = plugin.id; localStorage.setItem('panel.managedPlugin', plugin.id);
+  }
   history.pushState(null, '', '/plugins/');
   await showPage('plugins');
 }
@@ -420,7 +425,6 @@ async function savePluginConfig(form) {
  * A plugin change that the panel applies with a delay (settings, configuration, enabling) shows a spinner at the right
  * end of that plugin's settings heading, on the Plugins and the Settings page alike. Quick changes show none.
  */
-const SETTINGS_SAVING_DELAY_MS = 300;
 
 async function whilePluginSaving(id, work) {
   let shown = false;

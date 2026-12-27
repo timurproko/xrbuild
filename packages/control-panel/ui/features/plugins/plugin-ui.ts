@@ -6,6 +6,8 @@ import { useSyncExternalStore } from 'react';
 /** Unsaved typed configuration values per plugin; they survive switch changes and redraws until saved. */
 export const pluginConfigDrafts = new Map<string, Record<string, unknown>>();
 
+export const SETTINGS_SAVING_DELAY_MS = 300;
+
 /** Plugins with a change under way past the spinner's delay, with how many. */
 export const settingsSaving = new Map<string, number>();
 

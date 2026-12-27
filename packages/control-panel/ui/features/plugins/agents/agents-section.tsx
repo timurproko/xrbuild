@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { Badge, Button, DataTable, Help, IconButton, Notice, Select, SelectActionRow, SelectField, Switch, Tabs, Text } from '../../../design-system/components/index.ts';
 import { MenuItem, Popover, PropertyField, type Property } from '../../../design-system/composites/index.ts';
-import { createRefreshFeedback } from '../../../design-system/enhancers/refresh-feedback.ts';
 import { confirmPanelAction } from '../../console/panel-extension-confirm.js';
 import type { AgentsAnswer, AgentsFieldDecl, AgentsState, AppAiStorage, KeyResult, KeyStorageOption, ProviderCatalogEntry, ProviderKey, ProviderState, RelayDevice } from '../../../../src/agents-contract.ts';
 import { agentsRequest } from './agents-api.ts';
@@ -288,7 +287,7 @@ export function AgentsTabs({ count, selected, select, id, disabled }: { count: n
     tabs={[{ key: 'settings', label: 'Settings', panelId: `${id}-settings`, disabled }, { key: 'keys', label: 'Keys', count, panelId: `${id}-keys`, disabled }]} />;
 }
 
-interface SectionProps { owner: string; enabled: boolean; paused?: boolean; unavailable?: boolean; heading(action?: ReactNode, tabs?: ReactNode): ReactNode }
+interface SectionProps { owner: string; enabled: boolean; paused?: boolean; unavailable?: boolean; heading(action?: ReactNode, tabs?: ReactNode, saving?: boolean): ReactNode }
 export function AgentsSection(props: SectionProps) {
   const [workspace, setWorkspace] = useState<string | null | undefined>(knownAgentsWorkspace);
   useEffect(() => {
@@ -298,7 +297,7 @@ export function AgentsSection(props: SectionProps) {
     return () => { mounted = false; };
   }, [workspace]);
   // Wait for identity, not for the store's state: the first picker already shows the remembered view.
-  return workspace === undefined ? props.heading() : <AgentsStoragePreference key={props.owner} {...props} workspace={workspace} />;
+  return workspace === undefined ? props.heading(undefined, undefined, props.enabled && !props.paused && !props.unavailable) : <AgentsStoragePreference key={props.owner} {...props} workspace={workspace} />;
 }
 
 function AgentsStoragePreference({ workspace, ...props }: SectionProps & { workspace: string | null }) {
@@ -311,7 +310,7 @@ function AgentsStorageView({ owner, enabled, paused, unavailable, heading, works
   const gap = useSyncExternalStore(watchExtensionGaps, () => extensionGap(owner));
   const [state, setState] = useState<AgentsState | null>(lastState.get(cacheKey) ?? null);
   const [relayWrite, setRelayWrite] = useState(() => relayWrites.get(owner) ?? null), [relayProblem, setRelayProblem] = useState('');
-  const [problem, setProblem] = useState(''), [busy, setBusy] = useState<string | null>(null), [refreshing, setRefreshing] = useState(enabled && !relayWrite);
+  const [problem, setProblem] = useState(''), [readProblem, setReadProblem] = useState(''), [busy, setBusy] = useState<string | null>(null), [refreshing, setRefreshing] = useState(enabled && !relayWrite);
   const [dialog, setDialog] = useState<{ id: string; keyId?: string } | null>(null);
   const tabsId = useId(), [tab, setTab] = useState(() => agentsTab(workspace, owner));
   const selectTab = (id: AgentsViewTab) => { setTab(id); setAgentsTab(workspace, owner, id); };
@@ -322,8 +321,7 @@ function AgentsStorageView({ owner, enabled, paused, unavailable, heading, works
     if (state && !keyCount && tab === 'keys') { setTab('settings'); setAgentsTab(workspace, owner, 'settings'); }
   }, [state, keyCount, tab, workspace, owner]);
   const opened = useRef(''), alive = useRef(true), signal = useRef(new AbortController());
-  const [manualRefreshing, setManualRefreshing] = useState(false);
-  const [onManualRefresh] = useState(() => createRefreshFeedback(loading => { if (alive.current) setManualRefreshing(loading); }));
+  const version = useRef(0), reads = useRef(0), readShown = useRef(0);
   useEffect(() => { alive.current = true; return () => { alive.current = false; signal.current.abort(); }; }, []);
   const accept = useCallback((answer: AgentsAnswer) => {
     const { result: _result, ...next } = answer;
@@ -334,42 +332,47 @@ function AgentsStorageView({ owner, enabled, paused, unavailable, heading, works
     const check = interrupted.get(cacheKey);
     if (check) { interrupted.delete(cacheKey); if (!check(next)) setProblem('Not saved. Try again.'); }
   }, [owner, cacheKey]);
+  const refresh = useCallback(async (foreground = false) => {
+    const at = version.current, read = ++reads.current;
+    const relevant = () => alive.current && at === version.current && read >= readShown.current;
+    if (foreground) { setRefreshing(true); setReadProblem(''); }
+    try {
+      const answer = await readAgents(owner, storage, signal.current.signal);
+      if (relevant()) { readShown.current = read; setReadProblem(''); accept(answer); }
+    } catch (error) {
+      if (relevant() && !(error instanceof ExtensionGap) && (error as Error).name !== 'AbortError') {
+        readShown.current = read; setReadProblem((error as Error).message);
+      }
+    } finally { if (alive.current && foreground) setRefreshing(false); }
+  }, [owner, storage, accept]);
   const run = useCallback(async (action: string, body: object, label: string) => {
     if (paused || extensionGap(owner)) return;
+    version.current++;
     setBusy(label); setProblem('');
-    try { const answer = await writeAgents(owner, storage, action, body); accept(answer); return answer; }
+    try { const answer = await writeAgents(owner, storage, action, body); accept(answer); if (alive.current) void refresh(); return answer; }
     catch (error) {
       if (error instanceof ExtensionGap) interrupted.set(cacheKey, next => mutationApplied(action, body, next));
       else if (alive.current && (error as Error).name !== 'AbortError') setProblem((error as Error).message);
       return undefined;
     }
     finally { if (alive.current) setBusy(current => current === label ? null : current); }
-  }, [owner, storage, cacheKey, paused, accept]);
-  const refresh = useCallback(async () => {
-    const showProgress = !relayWrites.has(owner);
-    if (showProgress) setRefreshing(true);
-    setProblem('');
-    try { accept(await readAgents(owner, storage, signal.current.signal)); }
-    catch (error) { if (alive.current && !(error instanceof ExtensionGap) && (error as Error).name !== 'AbortError') setProblem((error as Error).message); }
-    finally { if (alive.current && showProgress) setRefreshing(false); }
-  }, [owner, storage, accept]);
-  useEffect(() => { if (enabled) void refresh(); }, [enabled, refresh]);
+  }, [owner, storage, cacheKey, paused, accept, refresh]);
+  useEffect(() => { if (enabled) void refresh(true); }, [enabled, refresh]);
   useEffect(() => {
     if (!enabled || !gap) return;
     let reading = false;
     const timer = setInterval(async () => {
       if (reading) return;
       reading = true;
-      try { accept(await readAgents(owner, storage, signal.current.signal)); }
-      catch (error) { if (alive.current && !(error instanceof ExtensionGap) && (error as Error).name !== 'AbortError') setProblem((error as Error).message); }
-      finally { reading = false; }
+      try { await refresh(); } finally { reading = false; }
     }, 2_000);
     return () => clearInterval(timer);
-  }, [enabled, gap, owner, storage, accept]);
+  }, [enabled, gap, refresh]);
 
   function saveRelaySettings(values: Record<string, string>) {
     const [field] = Object.keys(values);
     if (paused || extensionGap(owner) || !field || relayWrites.has(owner)) return;
+    version.current++;
     setRelayProblem('');
     const write = { field, request: writeAgents(owner, storage, 'relay/settings', { values }), applied: (next: AgentsState) => next.relay?.values?.[field] === values[field] };
     relayWrites.set(owner, write);
@@ -383,7 +386,7 @@ function AgentsStorageView({ owner, enabled, paused, unavailable, heading, works
     let watching = true;
     const settle = () => { if (watching) setRelayWrite(current => current === relayWrite ? null : current); };
     void relayWrite.request.then(answer => {
-      if (watching) accept(answer);
+      if (watching) { accept(answer); void refresh(); }
       settle();
     }, error => {
       if (watching) {
@@ -393,7 +396,7 @@ function AgentsStorageView({ owner, enabled, paused, unavailable, heading, works
       settle();
     });
     return () => { watching = false; };
-  }, [relayWrite, cacheKey, accept]);
+  }, [relayWrite, cacheKey, accept, refresh]);
   const signingIn = state?.storage.state === 'signing-in', signInUrl = state?.storage.signInUrl;
   // The page opens the sign-in once per address; a blocked popup leaves the Open it again link.
   useLayoutEffect(() => {
@@ -404,20 +407,25 @@ function AgentsStorageView({ owner, enabled, paused, unavailable, heading, works
   const relayReady = state?.relay?.state === 'ready';
   useEffect(() => {
     if (!relayReady || gap) return;
-    const timer = setInterval(() => { readAgents(owner, storage, signal.current.signal).then(accept, () => {}); }, 5000);
+    const timer = setInterval(() => { void refresh(); }, 5000);
     return () => clearInterval(timer);
-  }, [relayReady, gap, owner, storage, accept]);
+  }, [relayReady, gap, refresh]);
   useEffect(() => {
     if (!signingIn || gap) return;
-    const timer = setInterval(() => { readAgents(owner, storage, signal.current.signal).then(accept, () => {}); }, 1500);
+    const timer = setInterval(() => { void refresh(); }, 1500);
     return () => clearInterval(timer);
-  }, [signingIn, gap, owner, storage, accept]);
+  }, [signingIn, gap, refresh]);
 
   // A rejected key is the dialog's to show, so this one keeps its failure out of the page's error line.
   async function saveKey(id: string, key: string, name?: string, keyId?: string): Promise<KeyResult> {
     if (paused || extensionGap(owner)) return { ok: false, problem: 'Not saved. Try again.' };
+    version.current++;
     setBusy(`key:${id}`);
-    try { const answer = await writeAgents(owner, storage, 'key/save', { id, key, name, keyId }); accept(answer); return answer.result ?? { ok: false, problem: 'The AI plugin gave no answer for this key.' }; }
+    try {
+      const answer = await writeAgents(owner, storage, 'key/save', { id, key, name, keyId });
+      accept(answer); if (answer.result?.ok && alive.current) void refresh();
+      return answer.result ?? { ok: false, problem: 'The AI plugin gave no answer for this key.' };
+    }
     catch (error) {
       if (error instanceof ExtensionGap) {
         const before = state?.providers.find(provider => provider.id === id)?.keys;
@@ -431,8 +439,8 @@ function AgentsStorageView({ owner, enabled, paused, unavailable, heading, works
     finally { if (alive.current) setBusy(null); }
   }
 
-  if (!enabled) return <>{heading()}<p className="ds-help">Enable the AI plugin to add providers.</p></>;
-  if (!state && (gap || paused)) return <>{heading()}</>;
+  if (!enabled) return <>{heading(undefined, undefined, false)}<p className="ds-help">Enable the AI plugin to add providers.</p></>;
+  if (!state && (gap || paused)) return <>{heading(undefined, undefined, false)}</>;
   // Keep the last signed-in state during refresh, but never render Cloudflare's providers in a known signed-out state.
   const catalog = state?.catalog ?? [], providers = state?.providers ?? [];
   const groups = new Set(catalog.map(entry => entry.group)).size > 1 ? Object.fromEntries(catalog.map(entry => [entry.id, entry.group])) : undefined;
@@ -441,10 +449,12 @@ function AgentsStorageView({ owner, enabled, paused, unavailable, heading, works
   const takenNames = providers.flatMap(provider => provider.keys.map(key => key.name));
   const operation = paused || gap ? 'reconnecting' : refreshing ? 'refresh' : busy;
   return (<>
-    {heading(<IconButton icon="refresh" label="Refresh" tooltip="Refresh" loading={!unavailable && (refreshing || manualRefreshing)} disabled={!!operation} onClick={() => { if (!operation) void onManualRefresh(refresh); }} />,
-      keyCount ? <AgentsTabs count={keyCount} selected={selectedTab} select={selectTab} id={tabsId} disabled={paused || !!gap} /> : null)}
+    {heading(undefined, keyCount ? <AgentsTabs count={keyCount} selected={selectedTab} select={selectTab} id={tabsId} disabled={paused || !!gap} /> : undefined,
+      !unavailable && (refreshing || !!busy || !!relayWrite))}
     <div className="settings-config" data-agents-section="">
       {problem ? <p className="errors" role="alert">{problem}</p> : null}
+      {readProblem ? <div className="ds-button-row"><p className="errors" role="alert">{readProblem}</p>
+        <Button size="sm" disabled={!!operation} onClick={() => void refresh(true)}>Retry</Button></div> : null}
       <div className="settings-config" hidden={selectedTab !== 'settings'} id={`${tabsId}-settings`} role={keyCount ? 'tabpanel' : undefined} aria-labelledby={keyCount ? `${tabsId}-tab-settings` : undefined}>
       <Section title="Key storage" help="Choose where your provider keys are saved. This PC is for local testing; built apps can’t use it.">
         <StorageFields selected={storage} state={state} options={lastOptions.get(owner)} busy={operation} run={run} choose={choose} />

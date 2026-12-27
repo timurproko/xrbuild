@@ -509,34 +509,27 @@ test('This PC is picked by default, Providers is available and the picker has on
   });
 });
 
-test('Providers draws with the known storage, and saved keys are not dropped during Refresh or a storage change', options, async t => {
+test('A foreground storage read shows the Saving spinner but never mixes the visible stores', options, async t => {
   const server = await fixture(t);
   await withBrowser(async ({ navigate, evaluate, send }) => {
     const wait = async (js: string) => { for (let i = 0; i < 150; i++) { if (await evaluate(js)) return; await sleep(20); } assert.fail(js); };
     await send('Page.addScriptToEvaluateOnNewDocument', { source: `window.__storageState = { selected: 'this-pc', state: 'ready', signInLabel: undefined }; window.__seedSavedKey = true;
       window.__holdState = new Promise(resolve => { window.__releaseState = resolve; });` + STUB });
     const keyShown = () => evaluate(`!!document.querySelector('[data-agents-key]')`);
-    const refresh = `document.querySelector('.settings-plugin-card > .ds-card-heading [data-section-heading-action] button[aria-label="Refresh"]')`;
+    const spinner = `document.querySelector('.settings-saving-slot .settings-saving')`;
     const picker = `document.querySelector('[name="agents-storage"]').closest('.dropdown').querySelector('.dropdown-btn')`;
     await navigate(`${server.url}plugins/?plugin=bundled%3Aagents`, `!!document.querySelector('[data-agents-section]')`);
     assert.equal(await evaluate(`!!document.querySelector('[aria-label="Add provider"]')`), false, 'no guessed provider sections before the reply');
     assert.equal(await keyShown(), false, 'no guessed key rows');
-    assert.deepEqual(await evaluate(`[${refresh}.classList.contains('ds-icon-button'), ${refresh}.closest('.ds-card-heading').querySelector('h2').textContent, ${refresh}.dataset.tooltip, ${refresh}.disabled, ${refresh}.hasAttribute('data-spin')]`), [true, 'Settings', 'Refresh', true, true]);
+    await wait(`!!${spinner} && ${picker}.disabled`);
+    assert.equal(await evaluate(`!!document.querySelector('.settings-owner-heading [aria-label="Refresh"]')`), false);
     await evaluate(`window.__releaseState()`);
     await wait(`!${picker}.disabled`);
     assert.equal(await keyShown(), true, 'default storage and keys arrive together');
-    await evaluate(`window.__holdState = new Promise(resolve => { window.__releaseState = resolve; });
-      ${refresh}.click()`);
-    await wait(`${picker}.disabled`);
-    assert.equal(await keyShown(), true, 'the key stays visible during refresh');
-    assert.deepEqual(await evaluate(`[${refresh}.getAttribute('aria-busy'), ${refresh}.disabled, !!document.querySelector('[data-agents-section] [aria-label="Refresh"]')]`), ['true', true, false]);
-    await evaluate(`window.__releaseState()`);
-    await wait(`!${picker}.disabled`);
-    assert.equal(await keyShown(), true, 'the key stays visible after refresh');
-    await wait(`!${refresh}.disabled`);
+    await wait(`!${spinner}`);
     await evaluate(`window.__holdStore = new Promise(resolve => { window.__releaseStore = resolve; }); ${picker}.click();
       [...document.querySelectorAll('[role=option]')].find(option => option.textContent === 'Cloudflare').click()`);
-    await wait(`${picker}.disabled`);
+    await wait(`${picker}.disabled && !!${spinner}`);
     assert.equal(await keyShown(), false, 'never show local keys in the Cloudflare view');
     await evaluate(`window.__releaseStore()`);
     await wait(`!${picker}.disabled && ${picker}.textContent.trim() === 'Cloudflare'`);
@@ -549,32 +542,49 @@ test('Providers draws with the known storage, and saved keys are not dropped dur
     assert.equal(await keyShown(), false, 'signing in does not copy local keys');
     await evaluate(`document.querySelector('[aria-label="Add provider"]').click(); [...document.querySelectorAll('[role=option]')].find(o => o.textContent === 'Example AI').click()`);
     await wait(`!!document.querySelector('[data-agents-provider]')`);
-    await evaluate(`window.__holdState = new Promise(resolve => { window.__releaseState = resolve; }); ${refresh}.click()`);
-    await wait(`${picker}.disabled`);
-    assert.equal(await evaluate(`!!document.querySelector('[data-agents-provider]')`), true, 'a signed-in refresh never flashes the signed-out layout');
-    await evaluate(`window.__releaseState()`);
+    assert.equal(await evaluate(`!!document.querySelector('[data-agents-provider]')`), true);
   });
 });
 
-test('manual AI Refresh keeps only the icon busy after the answer, and reduced motion does not spin', options, async t => {
+test('The AI header shows delayed Saving for a write, not its quiet read, and a failed read offers Retry', options, async t => {
   const server = await fixture(t);
   await withBrowser(async ({ navigate, evaluate, send }) => {
-    await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
-    await send('Page.addScriptToEvaluateOnNewDocument', { source: STUB });
-    const refresh = `document.querySelector('.settings-owner-heading [aria-label="Refresh"]')`, picker = `document.querySelector('[aria-label="Key storage"]')`;
-    await navigate(`${server.url}plugins/?plugin=bundled%3Aagents`, `!!${refresh} && !${refresh}.disabled`);
-    await evaluate(`(() => {
-      const real = window.setTimeout;
-      window.setTimeout = (fn, delay, ...args) => delay === 600 ? (window.__finishFeedback = () => fn(...args), 0) : real(fn, delay, ...args);
-      window.__calls.length = 0;
-      ${refresh}.click(); ${refresh}.dispatchEvent(new MouseEvent('click', { bubbles: true }));
-    })()`);
-    for (let i = 0; i < 80 && await evaluate(`${picker}.disabled`); i++) await sleep(20);
-    assert.deepEqual(await evaluate(`[${refresh}.disabled, ${refresh}.getAttribute('aria-busy'), ${picker}.disabled,
-      getComputedStyle(${refresh}.querySelector('svg')).animationName, getComputedStyle(${refresh}).opacity, window.__calls.filter(c => c.action === 'state').length]`), [true, 'true', false, 'none', '0.45', 1]);
-    await evaluate(`window.__finishFeedback()`);
-    for (let i = 0; i < 80 && await evaluate(`${refresh}.disabled`); i++) await sleep(20);
-    assert.equal(await evaluate(`${refresh}.disabled`), false);
+    const wait = async (js: string) => { for (let i=0;i<180;i++) { if (await evaluate(js)) return; await sleep(20); } assert.fail(js); };
+    await send('Page.addScriptToEvaluateOnNewDocument', { source: `window.__pluginRefusal='state'; window.__storageState={selected:'this-pc',state:'ready'}; window.__seedSavedKey=true;` + STUB });
+    const slot = `document.querySelector('.settings-owner-heading .settings-saving-slot')`, spinner = `${slot}?.querySelector('.settings-saving')`;
+    const retry = `[...document.querySelectorAll('[data-agents-section] button')].find(button=>button.textContent==='Retry')`;
+    const position = () => evaluate(`(() => {const a=${slot}.getBoundingClientRect();return [a.left,a.width];})()`);
+    await navigate(`${server.url}plugins/?plugin=bundled%3Aagents`, `!!${slot} && !!${retry}`);
+    const initial = await position();
+    assert.equal(await evaluate(`!!${spinner}`), false);
+    await evaluate(`window.__pluginRefusal=null;window.__holdState=new Promise(r=>window.__releaseState=r);${retry}.click()`);
+    await wait(`!!${spinner}`);
+    await evaluate('window.__releaseState()');
+    await wait(`!!document.querySelector('[data-tab=keys]')&&!${spinner}`);
+    await evaluate(`document.querySelector('[data-tab=keys]').click(); window.__holdAction='key/update';
+      window.__actionRelease=new Promise(r=>window.__finishWrite=r);document.querySelector('[data-agents-key] [role=switch]').click()`);
+    await wait(`!!${spinner}`);
+    assert.deepEqual(await position(), initial);
+    await evaluate(`window.__holdState=new Promise(r=>window.__releaseState=r);window.__finishWrite()`);
+    await wait(`!${spinner} && document.querySelector('[data-agents-key]').dataset.keyState==='off' && window.__calls.filter(c=>c.action==='state').length>=3`);
+    assert.equal(await evaluate(`document.querySelector('[data-tab=keys]').getAttribute('aria-selected')`), 'true');
+    assert.deepEqual(await position(), initial);
+    await evaluate('window.__releaseState()');
+  });
+});
+
+test('Sign-in and relay poll reads never busy the AI header', options, async t => {
+  const server = await fixture(t);
+  for (const phase of ['signing-in','ready']) await withBrowser(async ({ navigate, evaluate, send }) => {
+    await send('Page.addScriptToEvaluateOnNewDocument', { source: `window.__storageState={state:${JSON.stringify(phase)}};window.__relayView=${phase === 'ready' ? "{state:'ready'}" : 'undefined'};` + STUB });
+    const wait = async (js: string) => { for (let i=0;i<320;i++) { if (await evaluate(js)) return; await sleep(20); } assert.fail(js); };
+    await navigate(`${server.url}plugins/?plugin=bundled%3Aagents`, `!!document.querySelector('[data-agents-section]')`);
+    await chooseStore(evaluate, 'cloudflare');
+    await evaluate(`window.__readsBefore=window.__calls.length; void (window.__holdState=new Promise(r=>window.__releaseState=r))`);
+    await wait(`window.__calls.length > window.__readsBefore`);
+    await sleep(330);
+    assert.equal(await evaluate(`!!document.querySelector('.settings-saving-slot .settings-saving')`), false);
+    await evaluate('window.__releaseState()');
   });
 });
 
@@ -586,6 +596,8 @@ test('Packaged apps needs Cloudflare, sign-in and a saved key unless its relay a
       { storage: { selected: 'cloudflare', state: 'signed-out' }, key: true },
       { storage: { selected: 'cloudflare', state: 'ready' }, key: false },
       { storage: { selected: 'cloudflare', state: 'ready' }, key: true, offered: true },
+      { storage: { selected: 'cloudflare', state: 'ready' }, key: true, relay: 'ready', badge: 'Ready' },
+      { storage: { selected: 'cloudflare', state: 'ready' }, key: true, relay: 'unreachable', badge: 'Not answering' },
       { storage: { selected: 'cloudflare', state: 'signed-out' }, key: false, relay: 'ready', badge: 'Ready' },
       { storage: { selected: 'cloudflare', state: 'signed-out' }, key: false, relay: 'unreachable', badge: 'Not answering' },
     ];
@@ -595,7 +607,7 @@ test('Packaged apps needs Cloudflare, sign-in and a saved key unless its relay a
       window.__holdState = new Promise(resolve => { window.__releaseState = resolve; });` + STUB });
     const section = `document.querySelector('[data-agents-relay]')`;
     const picker = `document.querySelector('[name="agents-storage"]').closest('.dropdown').querySelector('.dropdown-btn')`;
-    const refresh = `document.querySelector('.settings-owner-heading [aria-label="Refresh"]')`;
+    let offPosition: number[] | undefined;
     const wait = async (js: string) => { for (let i = 0; i < 160; i++) { if (await evaluate(js)) return; await sleep(20); } assert.fail(js); };
     for (const [id, sample] of cases.entries()) {
       await navigate(`${server.url}plugins/?plugin=bundled%3Aagents&fixture=${id}`, `!!document.querySelector('[data-agents-section]')`);
@@ -607,29 +619,12 @@ test('Packaged apps needs Cloudflare, sign-in and a saved key unless its relay a
       const shape = `[${badge}?.textContent ?? null, ${section}?.querySelector('[role=switch]')?.disabled ?? null, ${section}?.classList.contains('ds-section-divider') ?? false]`;
       const expected = sample.badge || sample.offered ? [sample.badge ?? null, false, true] : [null, null, false];
       assert.deepEqual(await evaluate(shape), expected, JSON.stringify(sample));
-      await evaluate(`window.__holdState = new Promise(resolve => { window.__releaseState = resolve; }); ${refresh}.click()`);
-      await wait(`${picker}.disabled`);
-      assert.equal(await evaluate(`${badge}?.textContent ?? null`), sample.badge ?? null, 'held refresh keeps the last known state');
-      await evaluate(`window.__releaseState()`);
-      await wait(`!${picker}.disabled`);
-      assert.deepEqual(await evaluate(shape), expected);
+      const location = () => evaluate(`(() => {const a=${section}.querySelector('[role=switch]').getBoundingClientRect(),b=${section}.getBoundingClientRect();return [a.left-b.left,a.top-b.top];})()`);
+      if (sample.badge && sample.storage.state === 'ready') assert.deepEqual(await location(), offPosition);
       if (sample.offered) {
         const toggle = `${section}.querySelector('[role=switch]')`;
         assert.deepEqual(await evaluate(`[${toggle}.getAttribute('aria-label'),${toggle}.checked,!!${badge}]`), ['Packaged apps relay', false, false]);
-        const location = () => evaluate(`(() => {const a=${toggle}.getBoundingClientRect(),b=${section}.getBoundingClientRect();return [a.left-b.left,a.top-b.top];})()`);
-        const before = await location();
-        const refreshRelay = async (state: string) => {
-          await wait(`!${refresh}.hasAttribute('data-spin')`);
-          await evaluate(`window.__relayView={state:${JSON.stringify(state)}}; ${refresh}.click()`);
-        };
-        await refreshRelay('ready');
-        await wait(`${badge}?.textContent === 'Ready'`);
-        assert.deepEqual(await location(), before);
-        await refreshRelay('unreachable');
-        await wait(`${badge}?.textContent === 'Not answering'`);
-        assert.deepEqual(await location(), before);
-        await refreshRelay('not-set-up');
-        await wait(`!${badge}`);
+        offPosition = await location();
         await evaluate(`document.querySelector('.settings-owner-heading [data-tab=keys]').click(); document.querySelector('[data-agents-key] button').click()`);
         await evaluate(`[...document.querySelectorAll('[role=menuitem]')].find(button => button.textContent === 'Delete')?.click()`);
         await wait(`!!document.querySelector('dialog.ask[open]')`);
@@ -714,7 +709,7 @@ test('A provider without keys has a shared warning and Add key, with only trash 
       const nextTop = (label ?? (next.matches('.item') ? next : next.querySelector('button'))).getBoundingClientRect().top;
       const storage = document.querySelector('[data-agents-storage]').closest('section'), providers = storage.nextElementSibling;
       const inset = (section, heading) => ink(heading)[0] - section.getBoundingClientRect().top - parseFloat(getComputedStyle(section).borderTopWidth);
-      const refresh = document.querySelector('[aria-label="Refresh"]'), refreshRect = refresh.getBoundingClientRect();
+      const refreshRect = document.querySelector('.settings-saving-slot').getBoundingClientRect();
       return { inkGap: nextTop - titleInk[1], titleTop: inset(p, title), providersTitle: inset(providers, providers.querySelector('h2')),
         keyStorageTitle: inset(storage, storage.querySelector('h2')), headHeight: h.height, button: [a.width, a.height],
         centered: Math.abs(h.top+h.height/2-a.top-a.height/2), clear: nextTop >= a.bottom, refreshClear: refreshRect.bottom <= storage.getBoundingClientRect().top };
@@ -1204,9 +1199,9 @@ test('Plugins header icons use Apps’ edge inset without moving the card conten
     await navigate(server.url, `!!document.querySelector('#project-tools') && !!document.querySelector('.app-settings-card .card-collapse')`);
     const app = await evaluate(`[['#project-tools','.project-hero'],['.component-settings-card .card-collapse','.component-settings-card'],['.app-settings-card .card-collapse','.app-settings-card']].map(${measure})`);
     assert.deepEqual(app, [[27,22,13],[27,22,13],[27,22,13]]);
-    await navigate(`${server.url}plugins/?plugin=bundled%3Aagents`, `!!document.querySelector('.settings-plugin-card .ds-card-heading button[aria-label="Refresh"]')`);
-    const buttons = [['#open-plugin-folder','.plugin-hero-card'], ['.settings-plugin-card .ds-card-heading button[aria-label="Refresh"]','.settings-plugin-card'], ['#plugin-sort','.ds-workspace-sidebar']];
-    assert.deepEqual(await evaluate(`${JSON.stringify(buttons)}.map(${measure})`), [[27,31,13],[27,22,13],[27,22,13]]);
+    await navigate(`${server.url}plugins/?plugin=bundled%3Aagents`, `!!document.querySelector('.settings-plugin-card .ds-card-heading .settings-saving-slot')`);
+    const buttons = [['#open-plugin-folder','.plugin-hero-card'], ['#plugin-sort','.ds-workspace-sidebar']];
+    assert.deepEqual(await evaluate(`${JSON.stringify(buttons)}.map(${measure})`), [[27,31,13],[27,22,13]]);
     assert.equal(await evaluate(`(() => { const right = () => document.querySelector('.plugin-roles').getBoundingClientRect().right;
       const before = right(), action = document.querySelector('.plugin-hero-links'); action.classList.remove('ds-card-edge-actions');
       const unchanged = right() === before; action.classList.add('ds-card-edge-actions'); return unchanged; })()`), true);
@@ -1244,14 +1239,14 @@ test('App AI picks a store independently, resets its choices and Configure opens
 test('An extension gap pauses known AI controls and retries only reads', options, async t => {
   const server = await fixture(t);
   await withBrowser(async ({ navigate, evaluate, send }) => {
-    const wait = async (js: string) => { for (let i = 0; i < 250; i++) { if (await evaluate(js)) return; await sleep(30); } assert.fail(js); };
-    await send('Page.addScriptToEvaluateOnNewDocument', { source: `window.__storageState = { state: 'ready' }; window.__seedSavedKey = true;` + STUB });
-    const view = `document.querySelector('[data-agents-section]')`, picker = `document.querySelector('${pluginStorage}')`, refresh = `document.querySelector('.settings-owner-heading [aria-label="Refresh"]')`;
+    const wait = async (js: string) => { for (let i = 0; i < 450; i++) { if (await evaluate(js)) return; await sleep(30); } assert.fail(js); };
+    await send('Page.addScriptToEvaluateOnNewDocument', { source: `window.__storageState = { state: 'ready' }; window.__seedSavedKey = true; window.__relayView={state:'ready'};` + STUB });
+    const view = `document.querySelector('[data-agents-section]')`, picker = `document.querySelector('${pluginStorage}')`;
     await send('Page.addScriptToEvaluateOnNewDocument', { source: `window.addEventListener('error', event => { window.__viewException = event.error?.message; });` });
     try { await navigate(`${server.url}plugins/?plugin=bundled%3Aagents`, `!!${view}`); }
     catch (error) { assert.fail(await evaluate('window.__viewException') ?? String(error)); }
     await chooseStore(evaluate, 'cloudflare');
-    await evaluate(`window.__pluginGap = true; window.__pluginGapRecovery = 'restart'; ${refresh}.click()`);
+    await evaluate(`window.__pluginGap = true; window.__pluginGapRecovery = 'restart'`);
     await wait(`${picker}.disabled && window.__calls.filter(c => c.action === 'state').length >= 5`);
     assert.deepEqual(await evaluate(`[!!${view}.querySelector('[data-agents-key]'), /Extension unavailable|Checking AI|Restart the panel/.test(${view}.textContent)]`), [true, false]);
     await evaluate(`window.__pluginGap = false; window.__pluginGapRecovery = null`);
@@ -1263,7 +1258,7 @@ test('An extension gap pauses known AI controls and retries only reads', options
     await evaluate(`window.__pluginGap = false`);
     await wait(`!${picker}.disabled && ${view}.textContent.includes('Not saved. Try again.')`);
     assert.deepEqual(await evaluate(`[${signOut}.textContent, window.__calls.filter(c => c.action === 'storage/sign-out').length]`), ['Sign out', 1]);
-    await evaluate(`window.__pluginRefusal = 'state'; ${refresh}.click()`);
+    await evaluate(`window.__pluginRefusal = 'state'`);
     await wait(`${view}.textContent.includes('The provider was not found.')`);
     assert.equal(await evaluate(`${picker}.disabled`), false, 'a real operation error is not an extension gap');
   });

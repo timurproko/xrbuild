@@ -358,7 +358,8 @@ export const AUDITED_SETUP_RESOURCES = Object.freeze({
   // Compact settings section title trims to the capital line; a lone icon does not enlarge the layout.
   // Removed the separate Ask layout rules; the shared dialog stylesheet owns the layout.
   // Removed the old whole-card opacity for switched-off settings.
-  'style.css': ['51797cee45bd1fe589fe710f51d2dba686da4201f88d782db66f8db4a3ff58c1', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
+  // Reserved spinner space in a plugin settings heading; prerequisites do not use that heading.
+  'style.css': ['9278329af66cd8cf21e616e69328d4558ef2a6c24fa42dde6694fb375e4f43b4', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
   // A layer card keeps its grip on the header row: only Layers tab rules change (grip position, title style and width,
   // header wrapping order), with one empty-content row break. The same 53 markers in the same order, shifted; no visible
   // text, imports or URLs. The setup view draws no layer cards.

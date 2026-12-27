@@ -52,7 +52,7 @@ try {
       }
       return original(input, init);
     };
-    createRoot(content).render(<div className="card settings-plugin-card"><AgentsSection owner={owner} enabled heading={(action, tabs) => <OwnerHeading id={owner} title="Settings" action={action} tabs={tabs} />} /></div>);
+    createRoot(content).render(<div className="card settings-plugin-card"><AgentsSection owner={owner} enabled heading={(action, tabs, saving) => <OwnerHeading id={owner} title="Settings" action={action} tabs={tabs} saving={saving} />} /></div>);
   } else {
     const state = STATES[name];
     if (!state) throw new Error('Unknown preview state.');
