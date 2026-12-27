@@ -54,7 +54,7 @@ function ConsoleTabs({ tabs, handlers }: { tabs: ConsoleTabView[]; handlers: Sta
     props: { 'data-console-item': tab.id, onKeyDown: event => handlers.tabKey(event.nativeEvent, event.currentTarget) },
     content: <>
       <span>{tab.label}</span>
-      {tab.id === 'jobs' ? <span className="ds-console-count" aria-hidden="true">{tab.busy || ''}</span> : null}
+      {tab.id === 'jobs' && !!tab.busy ? <span className="ds-console-count" aria-hidden="true">{tab.busy}</span> : null}
       {tab.id === 'log' ? <span className="ds-console-alert" hidden={!tab.alert} aria-hidden="true"></span> : null}
     </>,
   }));

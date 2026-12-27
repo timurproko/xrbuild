@@ -10,16 +10,17 @@ import {withBrowser,sleep} from './browser-fixture.ts';
 import { BROWSER_STARTUP_MS } from './browser-launch.ts';
 import {onTeardown,temporaryDirectory} from '@xr-build/test-runner/temp';
 
-test('Jobs counts share the label baseline and do not shift console tabs', {skip:!process.env.XRB_TEST_BROWSER,timeout:BROWSER_STARTUP_MS + 45000}, async t => {
+test('Jobs counts share the label baseline and only occupy their own width while active', {skip:!process.env.XRB_TEST_BROWSER,timeout:BROWSER_STARTUP_MS + 45000}, async t => {
   const root = await temporaryDirectory(t, {prefix:'console-count'});
   const panel = createServer({ repo:root, workspace:path.join(root,'workspace'), port:await freePort() });
   await new Promise<void>(resolve => panel.server.listen(panel.port,'127.0.0.1',resolve));
   onTeardown(t,()=>panel.close());
-  await withBrowser(async ({ navigate, evaluate }) => {
-    await navigate(`${panel.url}calibration/`, `!!document.querySelector('.ds-console-count') && !!document.xrbConsole`);
+  await withBrowser(async ({ navigate, evaluate, send }) => {
+    await navigate(`${panel.url}calibration/`, `!!document.querySelector('[data-console-item=jobs]') && !!document.xrbConsole`);
+    await evaluate(`document.querySelector('footer').querySelectorAll('[data-console-item]').forEach(e=>e.style.transition='none')`);
     for (const zoom of [1,1.5]) {
       await evaluate(`document.body.style.zoom=${zoom}`);
-      let left: number[] | undefined;
+      let idleLeft: number | undefined;
       for (const n of [0,1,4,6,8,9,12,0]) {
         await evaluate(`(() => {
           const consoleView=document.xrbConsole;
@@ -28,28 +29,57 @@ test('Jobs counts share the label baseline and do not shift console tabs', {skip
           consoleView.jobsChanged();
         })()`);
         const expected = n ? String(n) : '';
-        for (let i=0;i<60 && await evaluate(`document.querySelector('.ds-console-count').textContent`) !== expected;i++) await sleep(20);
+        for (let i=0;i<60 && await evaluate(`document.querySelector('.ds-console-count')?.textContent ?? ''`) !== expected;i++) await sleep(20);
         const sample = await evaluate(`(() => {
-          const count=document.querySelector('.ds-console-count'), dot=document.querySelector('.ds-console-alert');dot.hidden=false;
+          const [jobs,logs,debug]=['jobs','log','debug'].map(id=>document.querySelector('[data-console-item='+id+']'));
+          const count=jobs.querySelector('.ds-console-count'), dot=logs.querySelector('.ds-console-alert');dot.hidden=false;
           const box=e=>e.getBoundingClientRect(), center=r=>r.top+r.height/2;
-          return { text:count.textContent,label:count.parentElement.getAttribute('aria-label'),color:getComputedStyle(count).color,
-            stroke:getComputedStyle(count).webkitTextStrokeWidth,
-            type:[count,count.previousElementSibling].map(e=>[getComputedStyle(e).fontSize,getComputedStyle(e).lineHeight,Number(getComputedStyle(e).fontWeight)]),
-            left:[...document.querySelectorAll('[data-console-item]')].map(e=>box(e).left),
-            offset:Math.abs(center(box(count))-center(box(count.previousElementSibling))),
-            gaps:[box(count).left-box(count.previousElementSibling).right,box(dot).left-box(dot.previousElementSibling).right],
-            height:box(count.closest('footer')).height };
+          return { text:count?.textContent ?? null,label:jobs.getAttribute('aria-label'),
+            stroke:count && getComputedStyle(count).webkitTextStrokeWidth,
+            type:count && [count,count.previousElementSibling].map(e=>[getComputedStyle(e).fontSize,getComputedStyle(e).lineHeight,Number(getComputedStyle(e).fontWeight)]),
+            left:box(logs).left, itemGaps:[box(logs).left-box(jobs).right, box(debug).left-box(logs).right],
+            offset:count && Math.abs(center(box(count))-center(box(count.previousElementSibling))),
+            advance:count && box(count).width + box(count).left-box(count.previousElementSibling).right,
+            countGap:count && box(count).left-box(count.previousElementSibling).right,
+            height:box(jobs.closest('footer')).height };
         })()`);
-        assert.equal(sample.text,n ? String(n) : '');
+        assert.equal(sample.text,n ? String(n) : null);
         assert.equal(sample.label,n ? `Jobs (${n} active)` : 'Jobs');
-        assert.equal(sample.stroke,'0px');
-        assert.deepEqual(sample.type[0].slice(0,2),sample.type[1].slice(0,2));
-        assert.ok(sample.type[0][2]>sample.type[1][2]);
-        left ??= sample.left;
-        assert.deepEqual(sample.left,left);
-        assert.ok(sample.offset < .05);
-        assert.deepEqual(sample.gaps,[6*zoom,6*zoom]);
+        assert.equal(sample.itemGaps[0], sample.itemGaps[1]);
+        idleLeft ??= sample.left;
+        if (n) {
+          assert.equal(sample.stroke,'0px');
+          assert.deepEqual(sample.type[0].slice(0,2),sample.type[1].slice(0,2));
+          assert.ok(sample.type[0][2]>sample.type[1][2]);
+          assert.ok(sample.offset < .05);
+          assert.equal(sample.countGap,6*zoom);
+          assert.ok(Math.abs(sample.left-idleLeft!-sample.advance)<.05);
+        } else assert.equal(sample.left,idleLeft);
         assert.equal(sample.height,30*zoom);
+        if ([0,1,12].includes(n)) {
+          const paint = `(() => {
+            const el=document.querySelector('[data-console-item=jobs]'), label=el.firstElementChild, last=el.lastElementChild;
+            const box=el.getBoundingClientRect();
+            return {padding:[label.getBoundingClientRect().left-box.left, box.right-last.getBoundingClientRect().right],
+              x:box.left+box.width/2,y:box.top+box.height/2, fill:getComputedStyle(el).backgroundColor};
+          })()`;
+          await send('Input.dispatchMouseEvent',{ type:'mouseMoved',x:1,y:1 });
+          const normal = await evaluate(paint);
+          assert.deepEqual(normal.padding,[8*zoom,8*zoom]);
+          await send('Input.dispatchMouseEvent',{ type:'mouseMoved',x:normal.x,y:normal.y });
+          const hover = await evaluate(paint);
+          assert.deepEqual(hover.padding,normal.padding);
+          assert.notEqual(hover.fill,normal.fill);
+          await send('Input.dispatchMouseEvent',{ type:'mouseMoved',x:1,y:1 });
+          const selected = await evaluate(`(() => {
+            const el=document.querySelector('[data-console-item=jobs]'), before=el.getAttribute('aria-selected');
+            el.setAttribute('aria-selected','true'); const sample=${paint};
+            if (before===null) el.removeAttribute('aria-selected'); else el.setAttribute('aria-selected',before);
+            return sample;
+          })()`);
+          assert.deepEqual(selected.padding,normal.padding);
+          assert.notEqual(selected.fill,normal.fill);
+        }
       }
     }
   });

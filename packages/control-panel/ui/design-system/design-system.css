@@ -1187,7 +1187,7 @@ html[data-panel-away] [data-away-disabled] { opacity: var(--ds-opacity-disabled)
 .ds-console-item[aria-selected="true"] { background: var(--ds-surface-subtle); color: var(--ds-text-primary); }
 .ds-console-item[aria-selected="true"]:is(:hover, :focus-visible) { background: color-mix(in srgb, var(--ds-text-primary) 12%, var(--ds-surface-raised)); }
 /* Jobs: how many are queued or running. Logs: a red dot while an error arrived that the Logs tab has not shown yet. */
-.ds-console-count { color: var(--ds-interactive); min-inline-size: calc(2ch + var(--ds-space-1) / 8); font: inherit; font-weight: var(--ds-font-weight-bold); font-variant-numeric: tabular-nums; }
+.ds-console-count { color: var(--ds-interactive); font: inherit; font-weight: var(--ds-font-weight-bold); font-variant-numeric: tabular-nums; }
 .ds-console-alert { width: 7px; height: 7px; border-radius: var(--ds-radius-round); background: var(--ds-error); align-self: center; position: relative; top: var(--ds-space-1); }
 .ds-console-alert[hidden] { display: none; }
 /* Secondary tabs (SecondaryTabs): a small switch between the views of one section, such as Left and Right, drawn like the
