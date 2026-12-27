@@ -6,6 +6,6 @@ export const HEADSET_MULTIPLE = 'More than one Quest is connected; unplug the on
 export const headsetDebugging = (state: string) => `Put the headset on and allow USB debugging (it shows ${state})`;
 export const HEADSET_RUNTIME_INSTALL = 'Install development runtime to run apps in immersive mode.';
 export const headsetRuntimeMismatch = (installed: string, required: string) => `This headset has runtime ${installed}; local Run needs ${required} and will not replace another installation`;
-export const HEADSET_RUNTIME_CHECKING = 'Checking the headset runtime';
+export const HEADSET_RUNTIME_CHECKING = 'Checking the headset runtime…';
 export const HEADSET_RUNTIME_RESTART = 'The headset runtime cannot be checked. Restart the panel.';
 export const HEADSET_RUNTIME_UNCHECKED = 'The headset runtime cannot be checked while plugin services are unavailable.';

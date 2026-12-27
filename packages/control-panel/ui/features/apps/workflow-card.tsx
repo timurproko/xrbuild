@@ -88,9 +88,10 @@ function HeadsetConnectionSelect() {
  * in shows nothing.
  */
 function HeadsetProblem({ actions }: { actions: WorkflowActions }) {
-  const { status, lastRuntime, installing } = useHeadset();
+  const { status, lastRuntime, installing, showChecking } = useHeadset();
   const restart = status ? servicesNeedRestart(status) : false;
   if (!status || restart || (status.servicesAbsent && !lastRuntime)) {
+    if (!restart && !showChecking) return null;
     return <ServicesNotice data-headset-problem="" data-headset-services="" restart={restart} checking={HEADSET_RUNTIME_CHECKING}
       unavailable={HEADSET_RUNTIME_RESTART} onRestart={actions.restartPanel} />;
   }

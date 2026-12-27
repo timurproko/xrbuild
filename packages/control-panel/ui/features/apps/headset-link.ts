@@ -9,6 +9,7 @@ export type { HeadsetStatus } from '../../../src/headset-adb.ts';
 
 export const CONNECTION_KEY = 'xrb.headset.connection';
 const POLL_MS = 3_000;
+const CHECKING_NOTICE_DELAY_MS = 300;
 
 export const headsetConnection = (): HeadsetConnection => (readStored(CONNECTION_KEY) === 'wifi' ? 'wifi' : 'cable');
 
@@ -16,8 +17,14 @@ let status: HeadsetStatus | null = null, reading: Promise<void> | null = null, t
 let installing = false;
 let toolsAvailable = true;
 let lastRuntime: HeadsetStatus | null = null;
+let reportChecking = false, checkingTimer: ReturnType<typeof setTimeout> | undefined;
 const listeners = new Set<() => void>();
 const notify = () => { for (const listener of [...listeners]) listener(); };
+function updateCheckingNotice() {
+  const unknown = listeners.size > 0 && (!status || (status.servicesAbsent && status.servicesRecovery !== 'restart' && !lastRuntime));
+  if (!unknown) { clearTimeout(checkingTimer); checkingTimer = undefined; reportChecking = false; }
+  else if (!checkingTimer && !reportChecking) checkingTimer = setTimeout(() => { checkingTimer = undefined; reportChecking = true; notify(); }, CHECKING_NOTICE_DELAY_MS);
+}
 
 /**
  * Reads the device again; a read in progress is shared. A failed read shows its message as the reason Run is off, in the
@@ -26,6 +33,7 @@ const notify = () => { for (const listener of [...listeners]) listener(); };
 export function refreshHeadsetStatus(): Promise<void> {
   const connection = headsetConnection();
   if (reading) return reading;
+  updateCheckingNotice();
   return reading = fetch(`/api/headset/device?connection=${connection}`).then(async response => {
     if (!response.ok) throw new Error(((await response.json().catch(() => null)) as { error?: string } | null)?.error ?? `The panel answered ${response.status}`);
     return await response.json() as HeadsetStatus;
@@ -37,12 +45,17 @@ export function refreshHeadsetStatus(): Promise<void> {
     status = next;
   }, (error: Error) => {
     if (connection === headsetConnection()) status = { tools: true, quest: null, reason: error.message, problem: false };
-  }).finally(() => { reading = null; notify(); });
+  }).finally(() => {
+    reading = null;
+    if (connection !== headsetConnection()) void refreshHeadsetStatus();
+    updateCheckingNotice(); notify();
+  });
 }
 
 export function setHeadsetConnection(connection: HeadsetConnection): void {
   writeStored(CONNECTION_KEY, connection);
-  status = lastRuntime = null; notify();
+  status = lastRuntime = null; clearTimeout(checkingTimer); checkingTimer = undefined; reportChecking = false;
+  updateCheckingNotice(); notify();
   void refreshHeadsetStatus();
 }
 
@@ -58,7 +71,7 @@ export function watchHeadset(onChange: () => void): () => void {
   if (listeners.size === 1) { void refreshHeadsetStatus(); timer = setInterval(() => void refreshHeadsetStatus(), POLL_MS); }
   return () => {
     listeners.delete(onChange);
-    if (!listeners.size) { clearInterval(timer); timer = undefined; }
+    if (!listeners.size) { clearInterval(timer); timer = undefined; updateCheckingNotice(); }
   };
 }
 
@@ -66,10 +79,12 @@ const subscribe = (listener: () => void) => watchHeadset(listener);
 const noHeadset = () => () => {};
 /** Keep the last toolbar shape during a new connection read or a failed poll. */
 export const useHeadsetToolsAvailable = (headset: boolean) => useSyncExternalStore(headset ? subscribe : noHeadset, () => !headset || toolsAvailable, () => true);
-export function useHeadset(): { status: HeadsetStatus | null; lastRuntime: HeadsetStatus | null; connection: HeadsetConnection; installing: boolean } {
+const showingHeadsetCheck = () => reportChecking;
+export function useHeadset(): { status: HeadsetStatus | null; lastRuntime: HeadsetStatus | null; connection: HeadsetConnection; installing: boolean; showChecking: boolean } {
   const current = useSyncExternalStore(subscribe, headsetStatus, () => null);
   useSyncExternalStore(subscribe, () => readStored(CONNECTION_KEY), () => null);
-  return { status: current, lastRuntime, connection: headsetConnection(), installing: useSyncExternalStore(subscribe, headsetToolsInstalling, () => false) };
+  return { status: current, lastRuntime, connection: headsetConnection(), installing: useSyncExternalStore(subscribe, headsetToolsInstalling, () => false),
+    showChecking: useSyncExternalStore(subscribe, showingHeadsetCheck, () => false) };
 }
 
 /** Why Run cannot start on the headset right now, or null. Unread counts as not ready, so Run never starts on a guess. */

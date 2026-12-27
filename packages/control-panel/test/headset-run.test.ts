@@ -238,23 +238,28 @@ test('the Headset card keeps the same device’s last runtime row but blocks Run
   const { f, panel, adb } = await headsetFixture(t);
   const packagers = panel.packagers;
   await withBrowser(async ({ navigate, evaluate, send }) => {
+    await send('Emulation.setDeviceMetricsOverride', { width:1280, height:980, deviceScaleFactor:1, mobile:false });
     const notice = `document.querySelector('[data-headset-services]')`, install = `document.querySelector('[data-headset-install]')`, run = `document.querySelector('#run-dock button')`;
     const until = async (js: string) => { for (let i = 0; i < 250; i++) { if (await evaluate(js)) return; await sleep(30); } assert.fail(js); };
     await send('Page.addScriptToEvaluateOnNewDocument', { source: `const originalFetch = window.fetch;
       localStorage.setItem('panel.selected', 'launcher');
       const holdDevice = new Promise(resolve => { window.releaseDevice = resolve; });
       window.fetch = async (input, init) => {
-        if (String(input).includes('/api/headset/device')) await holdDevice;
+        if (String(input).includes('/api/headset/device') && !sessionStorage.getItem('fastDevice')) await holdDevice;
         if (String(input).endsWith('/api/restart')) { window.__restart = JSON.parse(init.body); return new Response(JSON.stringify({error:'Fixture refuses restart'}), {status:409}); }
         return originalFetch(input, init);
       };` });
     await navigate(`${f.server.url}?project=launcher`, `!!document.querySelector('[data-headset-status]')`);
+    assert.equal(await evaluate(`!!${notice}`), false, 'a brief check does not immediately show a row');
     panel.reloadingServices = true;
     await evaluate(`window.releaseDevice()`);
     await until(`${notice}?.textContent === ${JSON.stringify(HEADSET_RUNTIME_CHECKING)} && ${run}.dataset.tooltip === ${JSON.stringify(HEADSET_RUNTIME_UNCHECKED)}`);
-    assert.deepEqual(await evaluate(`[${notice}.classList.contains('tone-neutral'), ${notice}.querySelectorAll('button').length, ${run}.disabled]`), [true, 0, true]);
+    assert.deepEqual(await evaluate(`[${notice}.classList.contains('tone-info'), ${notice}.getAttribute('role'), ${notice}.querySelectorAll('button,[role=progressbar],.ds-spinner').length, ${run}.disabled]`), [true, 'status', 0, true]);
+    const geometry = `(() => {const row=document.querySelector('[data-headset-problem]'), card=row.closest('.project-hero');return [row.getBoundingClientRect().height, Math.round(card.getBoundingClientRect().height)];})()`;
+    const checkingGeometry = await evaluate(geometry);
     adb.runtimeVersion = null; panel.reloadingServices = false;
     await until(`!!${install} && !${install}.disabled`);
+    assert.deepEqual(await evaluate(geometry), checkingGeometry, 'the Install row takes the same space as the checking row');
     panel.reloadingServices = true; panel.packagers = { found: [], problems: [] };
     await until(`!!${install} && ${install}.disabled`);
     assert.equal(await evaluate(`!!${notice}`), false, 'the same Quest keeps its last runtime install row without allowing a stale install');
@@ -268,6 +273,11 @@ test('the Headset card keeps the same device’s last runtime row but blocks Run
     await until(`window.__restart?.confirm === true`);
     adb.runtimeVersion = QUEST_RUNTIME.version; panel.servicesProblem = null; panel.packagers = packagers;
     await until(`!${notice} && !${install} && !${run}.disabled`);
+    await evaluate(`sessionStorage.setItem('fastDevice','1')`);
+    await send('Page.addScriptToEvaluateOnNewDocument', { source: `window.fixtureHeadsetFlash=false;
+      new MutationObserver(()=>{if(document.querySelector('[data-headset-services]'))window.fixtureHeadsetFlash=true;}).observe(document,{subtree:true,childList:true});` });
+    await navigate(`${f.server.url}?project=launcher`, `!!document.querySelector('[data-headset-status][data-connected]') && !${run}?.disabled`);
+    assert.equal(await evaluate(`window.fixtureHeadsetFlash`), false, 'a successful short check never draws the checking row');
   });
 });
 

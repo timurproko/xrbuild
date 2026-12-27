@@ -452,7 +452,7 @@ select:focus-visible { outline: none; border-color: var(--ds-interactive); box-s
 select option { background: var(--ds-surface-raised); color: var(--ds-text-primary); }
 label, .ds-field-label { display: grid; align-content: start; gap: var(--ds-space-field); font-size: var(--ds-font-size-sm); color: var(--ds-text-secondary); font-weight: var(--ds-font-weight-medium); }
 .ds-help { display: block; margin: 0; font-size: var(--ds-font-size-xs); font-weight: var(--ds-font-weight-regular); line-height: var(--ds-line-height-snug); letter-spacing: 0; text-transform: none; }
-.ds-help, .item.tone-warn .item-message { color: color-mix(in srgb, var(--ds-text-secondary) 58%, transparent); }
+.ds-help, .item .item-message { color: color-mix(in srgb, var(--ds-text-secondary) 58%, transparent); }
 .field-error { color: var(--ds-error); font-size: var(--ds-font-size-sm); }
 .ds-help.field-error { color: var(--ds-error); }
 .ds-help.field-error, .ds-dialog-caption { font-size: var(--ds-font-size-xs); font-weight: var(--ds-font-weight-regular); line-height: var(--ds-line-height-snug); }
@@ -998,8 +998,8 @@ button.ds-add-action:focus-visible { background: var(--ds-surface-subtle); }
 .console .entry.err { border-left-color: var(--ds-error); background: var(--ds-error-subtle); } .console .entry.err .msg { color: var(--ds-error); }
 .list { display: flex; flex-direction: column; gap: var(--ds-space-8); }
 .item { --ds-item-block-padding: var(--ds-space-8); display: grid; grid-template-columns: 4px minmax(0, 1fr) auto; column-gap: var(--ds-space-12); align-items: center; padding: var(--ds-item-block-padding) var(--ds-space-12) var(--ds-item-block-padding) 0; border-radius: var(--ds-radius-md); background: var(--ds-surface-subtle); }
-/* A warning message holds the button's place when it has no action; ordinary titled rows keep their natural height. */
-.item.tone-warn:has(> .main > .item-message) { min-block-size: calc(var(--ds-small-button-min-h) + 2 * var(--ds-item-block-padding)); }
+/* Messages reserve the action height even without a button. Titled list rows keep their natural height. */
+.item:has(> .main > .item-message) { min-block-size: calc(var(--ds-small-button-min-h) + 2 * var(--ds-item-block-padding)); }
 .item .stripe { align-self: stretch; margin: calc(-1 * var(--ds-item-block-padding)) 0; border-radius: var(--ds-radius-md) 0 0 var(--ds-radius-md); background: var(--ds-interactive); }
 .item.tone-neutral .stripe { background: var(--ds-text-secondary); }
 .item.tone-ok .stripe { background: var(--ds-success); } .item.tone-warn .stripe { background: var(--ds-warning); } .item.tone-err .stripe { background: var(--ds-error); } .item.tone-test .stripe { background: var(--ds-test); }

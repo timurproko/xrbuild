@@ -8,6 +8,6 @@ export const servicesNeedRestart = (services: PluginServicesAvailability) => ser
 export function ServicesNotice({ restart, checking, unavailable, onRestart, ...row }: Omit<HTMLAttributes<HTMLDivElement>, 'title'> & {
   restart: boolean; checking: string; unavailable: string; onRestart(): void;
 }) {
-  return <Notice {...row} tone={restart ? 'warn' : 'neutral'} message={restart ? unavailable : checking}
+  return <Notice {...row} tone={restart ? 'warn' : 'info'} message={restart ? unavailable : checking}
     value={restart ? <Button size="sm" onClick={onRestart}>Restart</Button> : undefined} />;
 }

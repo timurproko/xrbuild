@@ -1138,7 +1138,7 @@ test('Workflow card fixture draws its sections and states', {skip:!process.env.X
   });
 });
 
-test('warning messages stay the height of a small action and grow when wrapping, without changing ordinary items', {skip:!process.env.XRB_TEST_BROWSER,timeout:60000},async t=>{
+test('shared messages stay the height of a small action and grow when wrapping, without changing ordinary items', {skip:!process.env.XRB_TEST_BROWSER,timeout:60000},async t=>{
   const f=await fixture(t,true);
   await withBrowser(async({navigate,evaluate})=>{
     await openFixture('workflow-card','state=run-headset-runtime',navigate,f.url);
@@ -1150,23 +1150,30 @@ test('warning messages stay the height of a small action and grow when wrapping,
         copy.textContent=mode==='wrapped'?'An intentionally long warning message that wraps onto multiple lines on a narrow panel.':'Set up to continue.';
         if(mode!=='action')row.querySelector('button').remove();if(mode==='ordinary')copy.className='title';box.replaceChildren(row);
         const r=row.getBoundingClientRect(),line=copy.getBoundingClientRect();return [r.height,Math.abs((r.top+r.bottom-line.top-line.bottom)/2)];
-      });};const result=[rows(600),rows(240)];box.remove();return result;
+      });};const result=[rows(600),rows(240)];box.style.width='600px';
+      const tones=['warn','info','err','neutral'].map(tone=>{
+        const row=sample.cloneNode(true);row.classList.replace('tone-warn','tone-'+tone);row.querySelector('button').remove();box.replaceChildren(row);
+        const stripe=row.querySelector('.stripe'),message=row.querySelector('.item-message');
+        const swatch=name=>{const el=document.createElement('span');el.style.color='var('+name+')';box.append(el);const color=getComputedStyle(el).color;el.remove();return color;};
+        return [row.getBoundingClientRect().height,getComputedStyle(message).color,getComputedStyle(stripe).backgroundColor,swatch(({warn:'--ds-warning',info:'--ds-interactive',err:'--ds-error',neutral:'--ds-text-secondary'})[tone])];
+      });box.remove();return {result,tones};
     })()`);
-    for (const [action, notice, wrapped, ordinary] of measurements) {
+    for (const [height, text, stripe, expected] of measurements.tones) assert.deepEqual([height,text,stripe],[46,measurements.tones[0][1],expected]);
+    for (const [action, notice, wrapped, ordinary] of measurements.result) {
       assert.equal(action[0],46); assert.equal(notice[0],action[0]);
       assert.ok(action[1] < .1 && notice[1] < .1 && wrapped[1] < .1);
       assert.ok(ordinary[0] < notice[0]);
     }
-    assert.ok(measurements[1][2][0] > 46, 'the narrow wrapped row can grow');
+    assert.ok(measurements.result[1][2][0] > 46, 'the narrow wrapped row can grow');
   });
 });
 
 test('Workflow notice spacing uses the same gaps around Run, Build and service rows', {skip:!process.env.XRB_TEST_BROWSER,timeout:90000}, async t => {
   const f = await fixture(t, true);
-  await withBrowser(async ({ navigate, evaluate }) => {
+  await withBrowser(async ({ navigate, evaluate, send }) => {
     for (const [state, selector, build] of [
       ['run-headset-runtime', '[data-headset-setup]', false], ['build-unpublished', '[data-package-publication-text]', true],
-      ['run-headset-checking', '[data-headset-services].tone-neutral', false], ['run-headset-away', '[data-headset-services].tone-warn', false],
+      ['run-headset-checking', '[data-headset-services].tone-info', false], ['run-headset-away', '[data-headset-services].tone-warn', false],
     ] as const) {
       await openFixture('workflow-card', `state=${state}`, navigate, f.url);
       await until(evaluate, `!!document.querySelector(${JSON.stringify(selector)})`);
@@ -1178,6 +1185,11 @@ test('Workflow notice spacing uses the same gaps around Run, Build and service r
       })()`);
       t.diagnostic(`${state}: ${JSON.stringify(spacing)} CSS px`);
       assert.deepEqual(spacing, [16, 16], state);
+      if (process.env.XRB_NOTICE_PROOF && process.env.XRB_TEST_ROOT && (state === 'run-headset-runtime' || state === 'run-headset-checking')) {
+        const clip = await evaluate(`(() => {const e=document.querySelector('.project-hero'),r=e.getBoundingClientRect();return {x:r.x+scrollX,y:r.y+scrollY,width:r.width,height:r.height,scale:1}})()`);
+        const png = await send('Page.captureScreenshot', { format:'png', captureBeyondViewport:true, clip });
+        await fs.writeFile(path.join(process.env.XRB_TEST_ROOT, `${process.env.XRB_NOTICE_PROOF}-${state}.png`), Buffer.from(png.data, 'base64'));
+      }
     }
   });
 });
@@ -1195,7 +1207,7 @@ test('Workflow gallery previews each Headset Run state without device or restart
       ['run-headset-multiple', 'More than one Quest is connected; unplug the ones you do not want to run on', 'Disconnected', 'More than one Quest is connected; unplug the ones you do not want to run on', null, false, 'Cable'],
       ['run-headset-runtime', 'Install development runtime to run apps in immersive mode.', 'Connected', 'Meta Quest 3', 'Install', false, 'Cable'],
       ['run-headset-version', 'This headset has runtime 1.10.0; local Run needs 1.11.1 and will not replace another installation', 'Connected', 'Meta Quest 3', null, false, 'Cable'],
-      ['run-headset-checking', 'Checking the headset runtime', 'Connected', 'Meta Quest 3', null, false, 'Cable'],
+      ['run-headset-checking', 'Checking the headset runtime…', 'Connected', 'Meta Quest 3', null, false, 'Cable'],
       ['run-headset-away', 'The headset runtime cannot be checked. Restart the panel.', 'Connected', 'Meta Quest 3', 'Restart', false, 'Cable'],
       ['run-headset-installing', 'Install development runtime to run apps in immersive mode.', 'Connected', 'Meta Quest 3', 'Install', true, 'Cable'],
     ] as const;

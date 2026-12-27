@@ -310,7 +310,8 @@ export const AUDITED_SETUP_RESOURCES = Object.freeze({
   // Jobs uses Plex Bold without a stroke or baseline offset; the reserved slot is unchanged.
   // Jobs only renders an active count, without a reserved slot; setup still has no footer bar.
   // Optional fixed search row and scrollable options; no existing setup control opts in.
-  'design-system.css': ['b5fe7306b3268cd37d089a3da5fe69b871b7367be192218310f5edf695c8b39e', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
+  // Message rows of every tone reserve the small action height and use the shared muted text color.
+  'design-system.css': ['bed03fb1014c32ecc9432e74d80ce6656464246ef1c40d14dc838f3b7e8fef44', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
   // Settings tab alignment, drag cursors and the first Application heading change only panel rules. Setup has neither card;
   // the two added markers are the existing .xrb-tab-dragging class (89 -> 91), with no visible text, imports or URLs added.
   // The App slider row uses three columns only when a unit readout follows the slider, which drops its number-width minimum.
