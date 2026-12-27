@@ -10,7 +10,7 @@ import {withBrowser,sleep} from './browser-fixture.ts';
 import { BROWSER_STARTUP_MS } from './browser-launch.ts';
 import {onTeardown,temporaryDirectory} from '@xr-build/test-runner/temp';
 
-test('Jobs counts share the label baseline and only occupy their own width while active', {skip:!process.env.XRB_TEST_BROWSER,timeout:BROWSER_STARTUP_MS + 45000}, async t => {
+test('Jobs counts are smaller and bold without shifting labels or changing the status bar height', {skip:!process.env.XRB_TEST_BROWSER,timeout:BROWSER_STARTUP_MS + 45000}, async t => {
   const root = await temporaryDirectory(t, {prefix:'console-count'});
   const panel = createServer({ repo:root, workspace:path.join(root,'workspace'), port:await freePort() });
   await new Promise<void>(resolve => panel.server.listen(panel.port,'127.0.0.1',resolve));
@@ -20,7 +20,7 @@ test('Jobs counts share the label baseline and only occupy their own width while
     await evaluate(`document.querySelector('footer').querySelectorAll('[data-console-item]').forEach(e=>e.style.transition='none')`);
     for (const zoom of [1,1.5]) {
       await evaluate(`document.body.style.zoom=${zoom}`);
-      let idleLeft: number | undefined;
+      let idleLabels: number[] | undefined;
       for (const n of [0,1,4,6,8,9,12,0]) {
         await evaluate(`(() => {
           const consoleView=document.xrbConsole;
@@ -37,24 +37,23 @@ test('Jobs counts share the label baseline and only occupy their own width while
           return { text:count?.textContent ?? null,label:jobs.getAttribute('aria-label'),
             stroke:count && getComputedStyle(count).webkitTextStrokeWidth,
             type:count && [count,count.previousElementSibling].map(e=>[getComputedStyle(e).fontSize,getComputedStyle(e).lineHeight,Number(getComputedStyle(e).fontWeight)]),
-            left:box(logs).left, itemGaps:[box(logs).left-box(jobs).right, box(debug).left-box(logs).right],
-            offset:count && Math.abs(center(box(count))-center(box(count.previousElementSibling))),
-            advance:count && box(count).width + box(count).left-box(count.previousElementSibling).right,
-            countGap:count && box(count).left-box(count.previousElementSibling).right,
+            labels:[jobs,logs,debug].map(item=>box(item.firstElementChild).left), itemGaps:[box(logs).left-box(jobs).right, box(debug).left-box(logs).right],
+            centers:[count,count.previousElementSibling,dot].map(e=>center(box(e))),
+            gaps:[box(count).left-box(count.previousElementSibling).right,box(dot).left-box(dot.previousElementSibling).right],
             height:box(jobs.closest('footer')).height };
         })()`);
-        assert.equal(sample.text,n ? String(n) : null);
+        assert.equal(sample.text,n ? String(n) : '');
         assert.equal(sample.label,n ? `Jobs (${n} active)` : 'Jobs');
         assert.equal(sample.itemGaps[0], sample.itemGaps[1]);
-        idleLeft ??= sample.left;
-        if (n) {
-          assert.equal(sample.stroke,'0px');
-          assert.deepEqual(sample.type[0].slice(0,2),sample.type[1].slice(0,2));
-          assert.ok(sample.type[0][2]>sample.type[1][2]);
-          assert.ok(sample.offset < .05);
-          assert.equal(sample.countGap,6*zoom);
-          assert.ok(Math.abs(sample.left-idleLeft!-sample.advance)<.05);
-        } else assert.equal(sample.left,idleLeft);
+        idleLabels ??= sample.labels;
+        assert.deepEqual(sample.labels,idleLabels,'labels never move when the count appears or changes length');
+        assert.equal(sample.stroke,'0px');
+        assert.ok(Math.abs(parseFloat(sample.type[1][0])-parseFloat(sample.type[0][0])-.96)<.05);
+        assert.equal(sample.type[0][2],700);
+        assert.ok(Math.abs(sample.centers[0]-sample.centers[1])<.05);
+        assert.ok(Math.abs(sample.centers[0]-sample.centers[2])<.55*zoom,'digit and dot share an optical center');
+        assert.deepEqual(sample.gaps,[6*zoom,6*zoom]);
+        if ([1,12].includes(n)) t.diagnostic(JSON.stringify({zoom,n,type:sample.type,centers:sample.centers,gaps:sample.gaps}));
         assert.equal(sample.height,30*zoom);
         if ([0,1,12].includes(n)) {
           const paint = `(() => {
@@ -65,6 +64,11 @@ test('Jobs counts share the label baseline and only occupy their own width while
           })()`;
           await send('Input.dispatchMouseEvent',{ type:'mouseMoved',x:1,y:1 });
           const normal = await evaluate(paint);
+          if (process.env.XRB_STATUS_COUNT_PROOF && process.env.XRB_TEST_ROOT) {
+            const clip = await evaluate(`(()=>{const box=document.querySelector('footer').getBoundingClientRect();return {x:Math.max(0,box.x),y:box.y,width:Math.min(box.width,310),height:box.height,scale:1};})()`);
+            const image = await send('Page.captureScreenshot',{format:'png',clip});
+            await fs.writeFile(path.join(process.env.XRB_TEST_ROOT,`134-${process.env.XRB_STATUS_COUNT_PROOF}-${zoom}-${n}.png`),Buffer.from(image.data,'base64'));
+          }
           assert.deepEqual(normal.padding,[8*zoom,8*zoom]);
           await send('Input.dispatchMouseEvent',{ type:'mouseMoved',x:normal.x,y:normal.y });
           const hover = await evaluate(paint);
