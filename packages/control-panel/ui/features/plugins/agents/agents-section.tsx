@@ -240,7 +240,10 @@ function RelaySection({ state, busy, run, saving, writeProblem, saveSettings }: 
     if (ok) await run('relay/remove', {}, 'relay/remove');
   }
   return <Section title="Packaged apps" help="Apps you package and pages you publish reach AI through a relay in your Cloudflare account. No key is inside a package" divided data-agents-relay={relay.state} aside={<>
-    <Badge tone={relay.state === 'ready' ? 'ok' : made ? 'err' : 'neutral'}>{relay.state === 'ready' ? 'Ready' : made ? 'Not answering' : 'Not set up'}</Badge>
+    <span className="agents-relay-badge-slot">
+      <Badge tone="err" aria-hidden="true">Not answering</Badge>
+      {made ? <Badge tone={relay.state === 'ready' ? 'ok' : 'err'}>{relay.state === 'ready' ? 'Ready' : 'Not answering'}</Badge> : null}
+    </span>
     <Switch bare aria-label="Packaged apps relay" checked={made} disabled={!!busy} onChange={() => void (made ? remove() : setUp())} />
   </>}>
     {made && relay.problem ? <Help error role="alert">{relay.problem}</Help> : null}

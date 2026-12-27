@@ -585,7 +585,7 @@ test('Packaged apps needs Cloudflare, sign-in and a saved key unless its relay a
       { storage: { selected: 'this-pc', state: 'ready' }, key: true },
       { storage: { selected: 'cloudflare', state: 'signed-out' }, key: true },
       { storage: { selected: 'cloudflare', state: 'ready' }, key: false },
-      { storage: { selected: 'cloudflare', state: 'ready' }, key: true, badge: 'Not set up' },
+      { storage: { selected: 'cloudflare', state: 'ready' }, key: true, offered: true },
       { storage: { selected: 'cloudflare', state: 'signed-out' }, key: false, relay: 'ready', badge: 'Ready' },
       { storage: { selected: 'cloudflare', state: 'signed-out' }, key: false, relay: 'unreachable', badge: 'Not answering' },
     ];
@@ -603,17 +603,34 @@ test('Packaged apps needs Cloudflare, sign-in and a saved key unless its relay a
       await evaluate(`window.__releaseState()`);
       await wait(`!${picker}.disabled`);
       if (sample.storage.selected === 'cloudflare') await chooseStore(evaluate, 'cloudflare');
-      const shape = `[${section}?.querySelector('.state')?.textContent ?? null, ${section}?.querySelector('[role=switch]')?.disabled ?? null, ${section}?.classList.contains('ds-section-divider') ?? false]`;
-      const expected = sample.badge ? [sample.badge, false, true] : [null, null, false];
+      const badge = `${section}?.querySelector('.state:not([aria-hidden=true])')`;
+      const shape = `[${badge}?.textContent ?? null, ${section}?.querySelector('[role=switch]')?.disabled ?? null, ${section}?.classList.contains('ds-section-divider') ?? false]`;
+      const expected = sample.badge || sample.offered ? [sample.badge ?? null, false, true] : [null, null, false];
       assert.deepEqual(await evaluate(shape), expected, JSON.stringify(sample));
       await evaluate(`window.__holdState = new Promise(resolve => { window.__releaseState = resolve; }); ${refresh}.click()`);
       await wait(`${picker}.disabled`);
-      assert.equal(await evaluate(`${section}?.querySelector('.state')?.textContent ?? null`), sample.badge ?? null, 'held refresh keeps the last known state');
+      assert.equal(await evaluate(`${badge}?.textContent ?? null`), sample.badge ?? null, 'held refresh keeps the last known state');
       await evaluate(`window.__releaseState()`);
       await wait(`!${picker}.disabled`);
       assert.deepEqual(await evaluate(shape), expected);
-      if (sample.badge === 'Not set up') {
-        await evaluate(`document.querySelector('[data-agents-key] button').click()`);
+      if (sample.offered) {
+        const toggle = `${section}.querySelector('[role=switch]')`;
+        assert.deepEqual(await evaluate(`[${toggle}.getAttribute('aria-label'),${toggle}.checked,!!${badge}]`), ['Packaged apps relay', false, false]);
+        const location = () => evaluate(`(() => {const a=${toggle}.getBoundingClientRect(),b=${section}.getBoundingClientRect();return [a.left-b.left,a.top-b.top];})()`);
+        const before = await location();
+        const refreshRelay = async (state: string) => {
+          await wait(`!${refresh}.hasAttribute('data-spin')`);
+          await evaluate(`window.__relayView={state:${JSON.stringify(state)}}; ${refresh}.click()`);
+        };
+        await refreshRelay('ready');
+        await wait(`${badge}?.textContent === 'Ready'`);
+        assert.deepEqual(await location(), before);
+        await refreshRelay('unreachable');
+        await wait(`${badge}?.textContent === 'Not answering'`);
+        assert.deepEqual(await location(), before);
+        await refreshRelay('not-set-up');
+        await wait(`!${badge}`);
+        await evaluate(`document.querySelector('.settings-owner-heading [data-tab=keys]').click(); document.querySelector('[data-agents-key] button').click()`);
         await evaluate(`[...document.querySelectorAll('[role=menuitem]')].find(button => button.textContent === 'Delete')?.click()`);
         await wait(`!!document.querySelector('dialog.ask[open]')`);
         await evaluate(`document.querySelector('dialog.ask[open] .danger-solid').click()`);

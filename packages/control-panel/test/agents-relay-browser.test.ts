@@ -73,7 +73,7 @@ async function fixture(t: TestContext, { refuseSettings = false } = {}) {
 
 const header = `(() => {
   const relay = document.querySelector('[data-agents-relay]'), toggle = relay.querySelector('[role="switch"]');
-  return [relay.querySelector('.state').textContent, toggle.checked, toggle.disabled];
+  return [relay.querySelector('.state:not([aria-hidden=true])')?.textContent ?? null, toggle.checked, toggle.disabled];
 })()`;
 
 async function selectCloudflare(evaluate: (expression: string) => Promise<any>, wait: (expression: string) => Promise<void>) {
