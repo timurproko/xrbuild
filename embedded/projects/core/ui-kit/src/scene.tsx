@@ -19,19 +19,21 @@ export interface UiKitSceneProps {
   reveal?: boolean;
   /** Show the Glass card demo button and its card (on by default). */
   glassCard?: boolean;
+  /** Override the axis selector's title without changing its layout. */
+  segmentedTitle?: string;
   /** Replaces the bottom-left stepped slider in place: named steps, the initial one and a callback with the chosen index. */
   stepper?: UiKitStepper;
 }
 export interface UiKitStepper { title: string; labels: readonly string[]; labelSide?: 'top' | 'bottom' | 'none'; initialStep?: number; onStep?: (step: number) => void }
-export function UiKitScene({ theme, accentColor, stepper, reveal, glassCard = true }: UiKitSceneProps = {}) {
+export function UiKitScene({ theme, accentColor, stepper, reveal, glassCard = true, segmentedTitle }: UiKitSceneProps = {}) {
   // Accent is built around the chosen colour; one cached definition per colour, so this never restyles needlessly.
   const selection = theme === 'accent' ? accentThemeFor(accentColor) : theme;
-  return <UiKitThemeProvider theme={selection} defaultTheme={uiKitTheme.defaultTheme}><UiKitContent stepper={stepper} reveal={reveal} glassCard={glassCard} /></UiKitThemeProvider>;
+  return <UiKitThemeProvider theme={selection} defaultTheme={uiKitTheme.defaultTheme}><UiKitContent stepper={stepper} reveal={reveal} glassCard={glassCard} segmentedTitle={segmentedTitle} /></UiKitThemeProvider>;
 }
 /** Reveal timing: each control's flight, the delay between controls, and how far outside its place it starts. */
 const REVEAL_S = 0.7, REVEAL_STAGGER_S = 0.05, REVEAL_FROM_M = 0.55;
 const easeOut = (t: number) => 1 - (1 - t) ** 3;
-function UiKitContent({ stepper, reveal, glassCard }: Pick<UiKitSceneProps, 'stepper' | 'reveal'> & { glassCard: boolean }) {
+function UiKitContent({ stepper, reveal, glassCard, segmentedTitle }: Pick<UiKitSceneProps, 'stepper' | 'reveal' | 'segmentedTitle'> & { glassCard: boolean }) {
   const app = useRuntime();
   const controls = useRef(new Map<string, Control>());
   const dialog = useRef<DialogObject>(null), trackball = useRef<TrackballObject>(null);
@@ -102,13 +104,13 @@ function UiKitContent({ stepper, reveal, glassCard }: Pick<UiKitSceneProps, 'ste
       : <Slider key="stepped" ref={remember('stepped')} title="Stepped slider" steps={5} value={0.25} length={0.13} position={[-0.19, -0.105, 0]} enabled={enabled} />}
     <Slider ref={remember('slider')} title="Slider" value={0.5} length={0.13} position={[0.19, -0.105, 0]} enabled={enabled} />
     <Trackball ref={value => { trackball.current = value; remember('trackball')(value); }} title="Trackball" radius={0.05} titleOffset={MIDDLE_TITLE} position={[0, 0.018, 0.02]} enabled={enabled} />
-    {/* The trackball's axis switcher is its own control, titled by its kind like the others, with its status below it. */}
-    <Segmented ref={remember('mode')} title="Segmented" options={['Full', 'X', 'Y', 'Z']} initialIndex={0} latchSelected={false} position={[0, -0.105, 0]} enabled={enabled}
+    {/* The label is set at construction; a new title replaces only this selector. */}
+    <Segmented key={segmentedTitle ?? 'Segmented'} ref={remember('mode')} title={segmentedTitle ?? 'Segmented'} options={['Full', 'X', 'Y', 'Z']} initialIndex={0} latchSelected={false} position={[0, -0.105, 0]} enabled={enabled}
       onChange={event => { if (trackball.current) trackball.current.axis = (['free', 'x', 'y', 'z'] as const)[event.index as number]; }} />
     <Dial ref={remember('dial')} title="Dial" titleOffset={MIDDLE_TITLE} position={[0.215, 0.018, 0]} enabled={enabled} />
     <Button ref={remember('dialogButton')} title="Dialog" shape="pill" text="Open" position={[-0.075, 0.125, 0]} enabled={enabled}
       onClick={event => dialog.current?.open(event.source as 'hand' | 'mouse')} />
-    <Dialog ref={dialog} title="Dialog Title" text={'A sheet 7 cm in front of the board.\nThe board shows through, blurred.'} />
+    <Dialog ref={dialog} title="Dialog Title" text="A sheet 7 cm in front of the board." />
     {glassCard ? <GlassCardDemo buttonRef={remember('cardButton')} enabled={enabled} /> : null}
   </>;
 }

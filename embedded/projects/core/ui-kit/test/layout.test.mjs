@@ -35,12 +35,27 @@ for(const theme of ['default','accent','glass','hardware'])test(`${theme} compon
  const mode=controls.find(c=>Array.isArray(c.options));assert.equal(mode.latchSelected,false);assert.equal(mode.title.visible,true,'the axis switcher has its own title');assert.equal(mode.status.visible,true);
  mode.select(2,'hand');assert.equal(find('Trackball').axis,'y');mode.select(2,'hand');assert.equal(find('Trackball').axis,'y');mode.select(0,'mouse');assert.equal(find('Trackball').axis,'free');
  find('Dialog').emit('click',{source:'hand'});assert.equal(find('Dialog Title').isOpen,true);
+ assert.equal(find('Dialog Title').body.text,'A sheet 7 cm in front of the board.');
  find('Interactable').set(false,'hand');assert.equal(find('Slider').enabled,false);assert.equal(find('Dialog Title').enabled,true);assert.equal(find('Interactable').status.text,'Off: other controls ignore input');
  const identities=all(state);state.handle.update(React.createElement(UiKitScene,{theme:theme==='default'?'accent':'default'}));await new Promise(r=>setTimeout(r,35));
  assert.deepEqual(all(state),identities);assert.equal(find('Slider').enabled,false);assert.equal(find('Dialog Title').isOpen,true);assert.equal(find('Trackball').axis,'free');
  find('Interactable').set(true,'mouse');assert.equal(find('Slider').enabled,true);assert.equal(find('Interactable').status.text,'On');
  state.tick(1000);state.tick(1016);state.tick(1032);assert.ok(state.classes.has('ready'));assert.equal(state.app.camera.near,0.01);assert.equal(state.app.camera.far,5);
  const targets=controls.flatMap(c=>c.targets);await state.exports.dispose();for(const target of targets)assert.equal(state.app.runtime.interaction.has(target),false);
+ }finally{await state.dispose();}
+});
+test('an axis selector title override keeps the original title and status placement',async()=>{
+ const state=await componentApp(root);try{
+ const {UiKitScene}=await state.importEntry();
+ const mode=all(state).find(c=>c.title.text==='Segmented');
+ const trackball=all(state).find(c=>c.title.text==='Trackball');
+ await state.act(()=>state.handle.update(React.createElement(UiKitScene,{segmentedTitle:'Orientation axis'})));
+ const renamed=all(state).find(c=>c.title.text==='Orientation axis');
+ assert.deepEqual(renamed.title.position.toArray(),mode.title.position.toArray());
+ assert.ok(renamed.title.position.y<0,'title remains below the selector');
+ assert.deepEqual(renamed.status.position.toArray(),mode.status.position.toArray());
+ assert.deepEqual(Array.from(renamed.options),['Full','X','Y','Z']);
+ renamed.select(2,'hand');assert.equal(trackball.axis,'y');
  }finally{await state.dispose();}
 });
 for(const glassCard of [undefined,false])test(`reveal and stepper with Glass card ${glassCard===false?'omitted':'shown by default'}`,async()=>{
