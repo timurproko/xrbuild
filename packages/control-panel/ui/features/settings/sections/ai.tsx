@@ -4,6 +4,7 @@ import type { PluginServicesAvailability } from '../../../../src/plugin-services
 import { Button, CompactFields, Field, Grid, Help, Notice, NumberInput, SelectField, Stack } from '../../../design-system/components/index.ts';
 import { ServicesNotice, servicesNeedRestart } from '../../shell/services-notice.tsx';
 import { AI_KEY_OFF } from '../../../shared/ai-notices.ts';
+import { MODEL_SEARCH } from '../../../shared/model-search.ts';
 import { isAiStorage, storagePicker } from '../../plugins/agents/storage-picker.ts';
 import { APP_AI_DEFAULTS, APP_AI_LIMITS } from './ai-limits.ts';
 
@@ -148,7 +149,7 @@ export function AiSettings({ projectId, state, onConfigure, onRestart }: { proje
             labels={{ '': 'Choose a provider', ...Object.fromEntries(providers.map(entry => [entry.id, entry.label])) }} disabled={!providers.length}
             onChange={id => { if (id !== settings.provider) void save(projectId, { provider: id, key: '', model: '' }); }} />
           {keyField}
-          <SelectField label="Model" name="ai-model" value={modelIds.includes(settings.model) ? settings.model : ''} options={['', ...modelIds]} raw
+          <SelectField label="Model" name="ai-model" value={modelIds.includes(settings.model) ? settings.model : ''} options={['', ...modelIds]} raw searchable={MODEL_SEARCH}
             labels={{ '': defaultModel ? `Provider default (${defaultModel})` : 'Choose a model' }}
             disabled={!modelIds.length} onChange={id => { if (id !== settings.model) void save(projectId, { model: id }); }} />
           <CompactFields>

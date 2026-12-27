@@ -2,6 +2,9 @@ import { inReactRoot } from '../../shared/react-root.js';
 import { floatingHost } from './floating.js';
 
 export const controllers=new WeakMap();
+const searchViews=new WeakMap();
+let nextSearch=0;
+const searchWords=value=>value.toLowerCase().split(/[-_.\s]+/).filter(Boolean);
 
 export const optionLabel=(owner,value)=>{const labels=owner.dataset.labels?JSON.parse(owner.dataset.labels):null;return labels?.[value]??(!value?(owner.dataset.default||'Default'):owner.dataset.raw?value:value[0]?.toUpperCase()+value.slice(1));};
 
@@ -29,15 +32,18 @@ function drawPillState(owner,button,a,options){
 
 export function display(owner,a){const button=owner.querySelector('.dropdown-btn'),source=owner.querySelector('select,input'),options=a.options();let label,mark=null,detail=null;if(a.multiple){const selected=new Set(JSON.parse(a.value()||'[]'));const chosen=options.filter(o=>selected.has(o.value));const off=chosen.filter(o=>/\(unavailable\)$/.test(o.label||''));label=owner.dataset.summary||(chosen.length>1?`${chosen.length} selected${off.length?` · ${off.map(o=>o.label).join(', ')}`:''}`:chosen[0]?.label)||'None';}else{const current=options.find(o=>o.value===a.value());label=current?.label||(a.value()&&owner.dataset.labels?JSON.parse(owner.dataset.labels)[a.value()]:'')||owner.dataset.placeholder||'\u00a0';mark=current?.mark??null;detail=current?.detail??null;}const shown=`${mark??''}\0${label}\0${detail??''}`;if(button.dataset.dsShown!==shown){button.dataset.dsShown=shown;button.replaceChildren(...optionContent({label,mark,detail}));}if(owner.classList.contains('ds-select-fit-options')){let sizer=button.querySelector('.ds-select-sizer');if(!sizer){sizer=document.createElement('span');sizer.className='ds-select-sizer';sizer.setAttribute('aria-hidden','true');button.append(sizer);}const labels=options.map(o=>o.label).join('\n');if(sizer.textContent!==labels)sizer.textContent=labels;}const disabled=a.disabled();if(button.disabled!==disabled)button.disabled=disabled;if(source?.getAttribute('aria-invalid')==='true')button.setAttribute('aria-invalid','true');else button.removeAttribute('aria-invalid');drawPillState(owner,button,a,options);}
 
-export function position(list,owner){
+export function position(list,owner,search){
  const r=owner.getBoundingClientRect();if(!owner.isConnected||r.width<=0||r.height<=0)return false;
  const fit=owner.classList.contains('ds-select-fit-options'),end=owner.classList.contains('ds-select-align-end'),width=fit?Math.min(r.width,Math.max(0,innerWidth-16)):r.width;
  list.classList.toggle('ds-dropdown-list-tight',owner.matches('.ds-select-compact,.ds-select-pill'));
  list.style.minWidth=`${width}px`;list.style.maxWidth=`${Math.max(width,Math.min(fit?innerWidth-16:end?r.right-8:innerWidth-r.left-8,520))}px`;
+ if(search&&!search.width){search.width=list.offsetWidth;list.style.width=`${search.width}px`;}
  list.style.left=`${Math.max(8,Math.min(end?r.right-list.offsetWidth:r.left,innerWidth-list.offsetWidth-8))}px`;
- list.style.top=`${r.bottom+4+list.offsetHeight<=innerHeight?r.bottom+4:Math.max(8,r.top-4-list.offsetHeight)}px`;
+ const below=search?.below??(r.bottom+4+list.offsetHeight<=innerHeight);
+ if(search)search.below=below;
+ list.style.top=`${below?r.bottom+4:Math.max(8,r.top-4-list.offsetHeight)}px`;
  if(!list.classList.contains('multi')){
-  const style=getComputedStyle(list),gutter=`${Math.max(0,list.offsetWidth-list.clientWidth-parseFloat(style.borderLeftWidth)-parseFloat(style.borderRightWidth))}px`;
+  const results=search?.results??list,style=getComputedStyle(results),gutter=`${Math.max(0,results.offsetWidth-results.clientWidth-parseFloat(style.borderLeftWidth)-parseFloat(style.borderRightWidth))}px`;
   if(list.style.getPropertyValue('--ds-dropdown-gutter')!==gutter)list.style.setProperty('--ds-dropdown-gutter',gutter);
  }
  return true;
@@ -47,9 +53,38 @@ export function selectedValues(a){return a.multiple?new Set(JSON.parse(a.value()
 
 /** Optional `data-groups` maps option values to group titles: a new group starts with a line (after the first) and its title.
  * Optional `data-checked` (`|`-separated) ticks options besides the value, for a picker whose button keeps one label. */
-export function renderList(state){const selected=selectedValues(state.a),checked=new Set((state.owner.dataset.checked||'').split('|').filter(Boolean));for(const value of checked)selected.add(value);const groups=state.owner.dataset.groups?JSON.parse(state.owner.dataset.groups):null;let group;const items=[];state.a.options().forEach((o,i)=>{const title=groups?.[o.value]??null;if(groups&&title!==group){if(group!==undefined)items.push(Object.assign(document.createElement('hr'),{role:'separator'}));group=title;if(title){const heading=document.createElement('div');heading.className='ds-option-group';heading.role='presentation';heading.textContent=title;items.push(heading);}}const b=document.createElement('button');b.type='button';b.role='option';b.dataset.i=String(i);if(title||o.markLabel)b.setAttribute('aria-label',`${title?`${title}: `:''}${o.label}${o.markLabel?`, ${o.markLabel}`:''}`);const main=document.createElement('span');main.className='ds-option-main';main.append(...optionContent(o,state.a.hasMarks));b.append(main);b.disabled=o.disabled;b.toggleAttribute('data-already-chosen',!state.a.multiple&&checked.has(o.value)&&o.disabled&&!/\(unavailable\)$/.test(o.label));b.setAttribute('aria-selected',String(selected.has(o.value)));items.push(b);});state.list.replaceChildren(...items);positionDropdown(state);}
+export function renderList(state){
+ const selected=selectedValues(state.a),checked=new Set((state.owner.dataset.checked||'').split('|').filter(Boolean));
+ for(const value of checked)selected.add(value);
+ const groups=state.owner.dataset.groups?JSON.parse(state.owner.dataset.groups):null,search=state.search;
+ const words=searchWords(search?.input.value??'');
+ const options=state.a.options().filter(o=>!words.length||(o.value!==''&&words.every(word=>searchWords(o.label).join(' ').includes(word))));
+ let group;const items=[];
+ for(const o of options){
+  const title=groups?.[o.value]??null;
+  if(groups&&title!==group){if(group!==undefined)items.push(Object.assign(document.createElement('hr'),{role:'separator'}));group=title;if(title){const heading=document.createElement('div');heading.className='ds-option-group';heading.role='presentation';heading.textContent=title;items.push(heading);}}
+  const b=document.createElement('button');b.type='button';b.role='option';b.dataset.i=String(o.index);
+  if(search){b.id=`${search.results.id}-${o.index}`;b.tabIndex=-1;}
+  if(title||o.markLabel)b.setAttribute('aria-label',`${title?`${title}: `:''}${o.label}${o.markLabel?`, ${o.markLabel}`:''}`);
+  const main=document.createElement('span');main.className='ds-option-main';main.append(...optionContent(o,state.a.hasMarks));b.append(main);
+  b.disabled=o.disabled;b.toggleAttribute('data-already-chosen',!state.a.multiple&&checked.has(o.value)&&o.disabled&&!/\(unavailable\)$/.test(o.label));b.setAttribute('aria-selected',String(selected.has(o.value)));items.push(b);
+ }
+ if(search){
+  if(!options.length){const empty=document.createElement('p');empty.className='ds-dropdown-empty';empty.textContent=search.empty;items.push(empty);}
+  search.status.textContent=options.length?`${options.length} ${options.length===1?'result':'results'}`:search.empty;
+ }
+ (search?.results??state.list).replaceChildren(...items);positionDropdown(state);
+}
 
-export function focusOption(state,preventScroll=false){const buttons=[...state.list.querySelectorAll('[role="option"]:not(:disabled)')];if(!buttons.length)return;state.index=Math.max(0,Math.min(state.index,buttons.length-1));buttons[state.index].focus({preventScroll});}
+export function focusOption(state,preventScroll=false){
+ const buttons=[...state.list.querySelectorAll('[role="option"]:not(:disabled)')],search=state.search;
+ state.index=Math.max(0,Math.min(state.index,buttons.length-1));
+ const option=buttons[state.index];
+ if(!search){option?.focus({preventScroll});return;}
+ for(const button of buttons)button.toggleAttribute('data-search-active',button===option);
+ if(option){search.input.setAttribute('aria-activedescendant',option.id);if(!preventScroll)option.scrollIntoView({block:'nearest'});}
+ else search.input.removeAttribute('aria-activedescendant');
+}
 
 // Stable logical identity lets an open menu survive a form rerender without committing to a detached input.
 export function dropdownIdentity(owner){
@@ -84,7 +119,7 @@ export function syncDropdownOwner(state){
 
 export function positionDropdown(state){
  if(open!==state)return false;
- if(!syncDropdownOwner(state)||!position(state.list,state.owner)){closeDropdown(false);return false;}
+ if(!syncDropdownOwner(state)||!position(state.list,state.owner,state.search)){closeDropdown(false);return false;}
  return true;
 }
 
@@ -98,16 +133,40 @@ export function followDropdown(state){
 }
 
 /** Draw a dropdown's button from its input without touching an open menu: a menu open over a replaced form rebinds itself and keeps its cancel value. */
-export function drawDropdown(owner){display(owner,adapter(owner));}
+export function drawDropdown(owner,search){if(search!==undefined)searchViews.set(owner,search);display(owner,adapter(owner));}
 
 /** Re-render a dropdown button after its value changed in code. */
 export function refreshDropdown(owner){const a=adapter(owner);if(open&&(open.owner===owner||liveDropdownOwner(open.owner,open.identity)===owner)){open.owner=owner;open.a=a;open.original=open.draft=a.value();open.changed=false;owner.querySelector('.dropdown-btn').setAttribute('aria-expanded','true');renderList(open);focusOption(open);}display(owner,a);}
 
-export function closeDropdown(commit=true){if(!open)return;const state=open,anchored=syncDropdownOwner(state);if(!anchored)commit=false;open=null;state.view.cancelAnimationFrame(state.frame);state.owner.querySelector('.dropdown-btn')?.setAttribute('aria-expanded','false');state.list.remove();if(state.a.multiple&&state.changed){if(state.a.live){if(!commit&&anchored)state.a.set(state.original);}else if(commit)state.a.set(state.a.value());else state.a.restore(state.original);display(state.owner,state.a);}}
+export function closeDropdown(commit=true){if(!open)return;const state=open,anchored=syncDropdownOwner(state);if(!anchored)commit=false;open=null;state.view.cancelAnimationFrame(state.frame);state.owner.querySelector('.dropdown-btn')?.setAttribute('aria-expanded','false');state.search?.dispose();state.list.remove();if(state.a.multiple&&state.changed){if(state.a.live){if(!commit&&anchored)state.a.set(state.original);}else if(commit)state.a.set(state.a.value());else state.a.restore(state.original);display(state.owner,state.a);}}
 
 export function choose(state,button){if(!syncDropdownOwner(state)){closeDropdown(false);return;}const option=state.a.options()[Number(button.dataset.i)];if(!option||option.disabled)return;if(state.a.multiple){const values=selectedValues(state.a);values.has(option.value)?values.delete(option.value):values.add(option.value);state.a.restore(JSON.stringify(state.a.options().filter(o=>values.has(o.value)).map(o=>o.value)));state.changed=state.a.value()!==state.original;if(state.a.live){state.draft=state.a.value();state.a.set(state.draft);if(!syncDropdownOwner(state)){closeDropdown(false);return;}}display(state.owner,state.a);renderList(state);const enabled=[...state.list.querySelectorAll('[role="option"]:not(:disabled)')];state.index=Math.max(0,enabled.findIndex(b=>b.dataset.i===button.dataset.i));focusOption(state);return;}const previous=state.a.value();closeDropdown();if(previous!==option.value||state.owner.hasAttribute('data-reselect'))state.a.set(option.value);display(state.owner,state.a);state.owner.querySelector('.dropdown-btn').focus();}
 
-export function openDropdown(owner){const identity=dropdownIdentity(owner);closeDropdown();owner=liveDropdownOwner(owner,identity);if(!owner)return;const a=adapter(owner);if(a.disabled())return;const list=document.createElement('div');list.className=`menu dropdown-list${a.multiple?' multi':''}`;list.role='listbox';if(a.multiple)list.setAttribute('aria-multiselectable','true');floatingHost(owner).append(list);const options=a.options().filter(o=>!o.disabled),selected=selectedValues(a);const state={owner,a,list,identity,view:owner.ownerDocument.defaultView,frame:0,rebound:false,index:Math.max(0,options.findIndex(o=>selected.has(o.value))),original:a.value(),draft:a.value(),changed:false};open=state;owner.querySelector('.dropdown-btn').setAttribute('aria-expanded','true');renderList(state);list.addEventListener('click',e=>{const button=e.target.closest('[data-i]');if(button)choose(state,button);});if(open===state){focusOption(state);followDropdown(state);}}
+function addSearch(state,view){
+ const row=document.createElement('div'),results=document.createElement('div'),status=document.createElement('span');
+ row.className='ds-dropdown-search';results.className='ds-dropdown-results';results.id=`select-results-${++nextSearch}`;results.role='listbox';
+ status.className='ds-visually-hidden';status.role='status';
+ state.list.classList.add('ds-dropdown-searchable');state.list.append(row,results,status);
+ if(state.a.multiple)results.setAttribute('aria-multiselectable','true');
+ const filter=()=>{state.index=0;results.scrollTop=0;renderList(state);focusOption(state,true);};
+ const clear=()=>{state.search.input.value='';filter();state.search.input.focus({preventScroll:true});};
+ const dispose=view.mount(row,results.id,filter,clear);
+ state.search={results,status,input:row.querySelector('input'),empty:view.empty,dispose,clear,width:0,below:undefined};
+}
+
+export function openDropdown(owner){
+ const identity=dropdownIdentity(owner);closeDropdown();owner=liveDropdownOwner(owner,identity);if(!owner)return;
+ const a=adapter(owner);if(a.disabled())return;
+ const list=document.createElement('div');list.className=`menu dropdown-list${a.multiple?' multi':''}`;
+ const all=a.options(),options=all.filter(o=>!o.disabled),selected=selectedValues(a),search=all.length>7?searchViews.get(owner):null;
+ floatingHost(owner).append(list);
+ const state={owner,a,list,search:null,identity,view:owner.ownerDocument.defaultView,frame:0,rebound:false,index:Math.max(0,options.findIndex(o=>selected.has(o.value))),original:a.value(),draft:a.value(),changed:false};
+ if(search)addSearch(state,search);
+ else{list.role='listbox';if(a.multiple)list.setAttribute('aria-multiselectable','true');}
+ open=state;owner.querySelector('.dropdown-btn').setAttribute('aria-expanded','true');renderList(state);
+ list.addEventListener('click',e=>{const button=e.target.closest('[data-i]');if(button)choose(state,button);});
+ if(open===state){state.search?.input.focus({preventScroll:true});focusOption(state);followDropdown(state);}
+}
 
 export function labelOf(select){return select.getAttribute('aria-label')||select.closest('label')?.childNodes[0]?.textContent?.trim()||select.name||select.id||'Options';}
 
@@ -119,7 +178,23 @@ export function enhanceSelects(root=document){const disposers=[...root.querySele
 export function installDropdowns(root=document){
  const click=e=>{if(!e.target.isConnected)return;/* an option the list just redrew (multi-select toggle) is still inside it */const button=e.target.closest?.('.dropdown-btn');if(button){e.preventDefault();const owner=button.closest('.dropdown');open?.owner===owner?closeDropdown():openDropdown(owner);}else if(!e.target.closest?.('.dropdown-list'))closeDropdown();};
  const pointer=e=>{const scrollbar=e.target.closest?.('.ds-scrollbar');const scrollingList=scrollbar&&open?.list.id===scrollbar.getAttribute('aria-controls');if(open?.a.multiple&&!open.owner.contains(e.target)&&!e.target.closest?.('.dropdown-list')&&!scrollingList)closeDropdown();};
- const key=e=>{const button=e.target.closest?.('.dropdown-btn');if(button&&!button.hasAttribute('data-away-disabled')&&!open&&['ArrowDown','ArrowUp','Enter',' '].includes(e.key)){e.preventDefault();openDropdown(button.closest('.dropdown'));return;}if(!open)return;const enabled=[...open.list.querySelectorAll('[role="option"]:not(:disabled)')];if(e.key==='ArrowDown'){e.preventDefault();open.index=(open.index+1)%enabled.length;focusOption(open);}else if(e.key==='ArrowUp'){e.preventDefault();open.index=(open.index-1+enabled.length)%enabled.length;focusOption(open);}else if(e.key==='Home'){e.preventDefault();open.index=0;focusOption(open);}else if(e.key==='End'){e.preventDefault();open.index=enabled.length-1;focusOption(open);}else if(['Enter',' '].includes(e.key)){e.preventDefault();choose(open,document.activeElement);}else if(['Escape','Tab'].includes(e.key)){if(e.key==='Escape')e.preventDefault();const owner=open.owner,identity=open.identity;closeDropdown(e.key!=='Escape');if(e.key==='Escape')liveDropdownOwner(owner,identity)?.querySelector('.dropdown-btn').focus();}};
+ const key=e=>{
+  const button=e.target.closest?.('.dropdown-btn');
+  if(button&&!button.hasAttribute('data-away-disabled')&&!open&&['ArrowDown','ArrowUp','Enter',' '].includes(e.key)){e.preventDefault();openDropdown(button.closest('.dropdown'));return;}
+  if(!open)return;
+  const search=open.search,enabled=[...open.list.querySelectorAll('[role="option"]:not(:disabled)')];
+  if(e.key==='ArrowDown'||e.key==='ArrowUp'){
+   e.preventDefault();if(!enabled.length)return;
+   open.index=(open.index+(e.key==='ArrowDown'?1:-1)+enabled.length)%enabled.length;focusOption(open);
+  }else if(!search&&['Home','End'].includes(e.key)){e.preventDefault();open.index=e.key==='Home'?0:enabled.length-1;focusOption(open);}
+  else if(e.key==='Enter'||(!search&&e.key===' ')){
+   e.preventDefault();const choice=search?enabled[open.index]:document.activeElement;if(choice)choose(open,choice);
+  }else if(['Escape','Tab'].includes(e.key)){
+   const escape=e.key==='Escape';if(escape){e.preventDefault();if(search?.input.value){search.clear();return;}}
+   const owner=open.owner,identity=open.identity;closeDropdown(!escape);
+   if(escape||search)liveDropdownOwner(owner,identity)?.querySelector('.dropdown-btn').focus();
+  }
+ };
  const scroll=e=>{
   if(!open||open.list.contains(e.target))return;
   // Replacing a form can scroll the page before the position update finds its replacement anchor.

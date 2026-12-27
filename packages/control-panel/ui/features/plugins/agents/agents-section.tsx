@@ -7,6 +7,7 @@ import { rememberAgentsSettings, savedAgentsSettings } from '../settings-snapsho
 import { agentsRequest } from './agents-api.ts';
 import { KeyDialog } from './key-dialog.tsx';
 import { closeSignInTab, prepareSignInTab, sendSignInTab, signInAddress } from './sign-in-tab.ts';
+import { MODEL_SEARCH } from '../../../shared/model-search.ts';
 import { ExtensionGap, extensionGap, watchExtensionGaps } from '../../../shared/extension-availability.js';
 import { agentsStorageView, agentsTab, isAiStorage, knownAgentsWorkspace, readAgentsWorkspace, setAgentsStorageView, setAgentsTab, storagePicker, type AgentsViewTab } from './storage-picker.ts';
 
@@ -144,10 +145,10 @@ function ProviderSection({ provider, catalog, state, busy, run, askKey }: {
     const ok = await confirmPanelAction(document, { title: `Remove ${provider.label}?`, message, ok: 'Remove', danger: true });
     if (ok) await run('provider/remove', { id: provider.id }, `remove:${provider.id}`);
   }
-  const defaultModel = { label: 'Default model', name: 'defaultModel', value: provider.defaultModel, options: ['', ...provider.models], raw: true, disabled: !!busy, reselect: true, defaultLabel: 'Choose a model', hint: 'Used by calls that name no model. With none, they are refused.' };
+  const defaultModel = { label: 'Default model', name: 'defaultModel', value: provider.defaultModel, options: ['', ...provider.models], raw: true, disabled: !!busy, reselect: true, searchable: MODEL_SEARCH, defaultLabel: 'Choose a model', hint: 'Used by calls that name no model. With none, they are refused.' };
   // The empty value is the first choice, so the provider's own default can be chosen again.
   const imageModel: Property = imageChoices.length
-    ? { kind: 'select', select: { label: 'Image model', name: 'imageModel', value: provider.imageModel, options: ['', ...imageChoices], raw: true, defaultLabel: 'Provider default', disabled: !!busy } }
+    ? { kind: 'select', select: { label: 'Image model', name: 'imageModel', value: provider.imageModel, options: ['', ...imageChoices], raw: true, searchable: MODEL_SEARCH, defaultLabel: 'Provider default', disabled: !!busy } }
     : { kind: 'text', label: 'Image model', name: 'imageModel', value: provider.imageModel, disabled: !!busy, hint: 'Leave empty for the provider default.' };
   return (
     <Section title={provider.label} divided data-agents-provider={provider.id} aside={<>

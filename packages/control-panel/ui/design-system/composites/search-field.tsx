@@ -4,16 +4,19 @@ import { Icon, IconButton } from '../components/index.ts';
  * A search bar's three parts: the magnifier, the field and a close button. The host strip supplies the bar around them.
  * Escape closes the search and Enter opens the first match.
  */
-export type SearchFieldProps = { label: string; placeholder?: string; value: string; onSearch: (value: string) => void; onClose: () => void; onSubmit?: () => void; closeId?: string };
+export type SearchFieldProps = { label: string; placeholder?: string; value: string; onSearch: (value: string) => void; onClose: () => void; onSubmit?: () => void; closeId?: string; listId?: string };
 
-export function SearchField({ label, placeholder = label, value, onSearch, onClose, onSubmit, closeId = 'search-close' }: SearchFieldProps) {
+export function SearchField({ label, placeholder = label, value, onSearch, onClose, onSubmit, closeId = 'search-close', listId }: SearchFieldProps) {
   return <>
     <span className="ds-search-icon" aria-hidden="true"><Icon name="search" /></span>
-    <input type="search" className="ds-search-input" placeholder={placeholder} defaultValue={value} aria-label={label} onInput={event => onSearch(event.currentTarget.value)} onKeyDown={event => {
+    <input type="search" className="ds-search-input" placeholder={placeholder} defaultValue={value} aria-label={label}
+      role={listId ? 'combobox' : undefined} aria-controls={listId} aria-expanded={listId ? true : undefined} aria-autocomplete={listId ? 'list' : undefined}
+      onInput={event => onSearch(event.currentTarget.value)} onKeyDown={event => {
+      if (listId) return; // The dropdown owns keyboard navigation and focus while it is open.
       if (event.key === 'Escape') { event.preventDefault(); onClose(); }
       if (event.key === 'Enter') onSubmit?.();
     }} />
-    <IconButton icon="close" id={closeId} className="ds-search-close" label="Close" title="Close search (Esc)" data-react-island="" onClick={onClose} />
+    <IconButton icon="close" id={listId ? undefined : closeId} className="ds-search-close" label={listId ? 'Clear search' : 'Close'} title={listId ? 'Clear search' : 'Close search (Esc)'} data-react-island="" tabIndex={listId ? -1 : undefined} onClick={onClose} />
   </>;
 }
 

@@ -730,6 +730,14 @@ input.ds-color-hex { flex: 1; min-width: 0; font-family: var(--font-mono); text-
 .ds-dialog .ds-progress-status > .ds-dialog-corner-actions { display: flex; gap: var(--ds-space-4); margin: -7px calc(-1 * var(--ds-space-6)) 0 auto; align-self: flex-start; }
 .ds-dialog-corner-actions > button.ds-dialog-close { margin: 0; }
 .dropdown-list { --ds-dropdown-list-pad: var(--ds-space-4); width: max-content; padding: var(--ds-dropdown-list-pad); max-height: 260px; overflow-y: auto; }
+.dropdown-list.ds-dropdown-searchable { overflow: hidden; }
+.ds-dropdown-search { display: flex; flex: none; align-items: center; gap: var(--ds-space-4); border-bottom: 1px solid var(--ds-border-default); padding: 0 var(--ds-space-4) var(--ds-space-4); }
+.ds-dropdown-search:focus-within { border-color: var(--ds-interactive); }
+.ds-dropdown-search .ds-search-input { box-shadow: none; }
+.ds-dropdown-search button.ds-search-close { flex: none; width: 28px; padding: 0; }
+.ds-dropdown-results { display: flex; flex-direction: column; min-height: 0; overflow-y: auto; scrollbar-gutter: stable; }
+.ds-dropdown-results > * { flex: none; }
+.ds-dropdown-empty { margin: 0; padding: var(--ds-space-8) var(--ds-space-12); color: var(--ds-text-secondary); font-size: var(--ds-font-size-base); }
 .dropdown-list [role="option"] { display: flex; align-items: center; justify-content: space-between; gap: var(--ds-space-16); min-width: 0; max-width: 100%; padding-right: var(--ds-space-8); font-size: var(--ds-font-size-base); font-weight: var(--ds-font-weight-medium); white-space: normal; overflow-wrap: anywhere; }
 /* Semantic status dot inside dropdown options and the closed button (data-marks: ok, warn, err). */
 .ds-status-dot { display: inline-block; flex: none; width: 7px; height: 7px; border-radius: var(--ds-radius-round); background: var(--ds-success); box-shadow: var(--ds-shadow-halo-success); }
@@ -748,7 +756,7 @@ input.ds-color-hex { flex: 1; min-width: 0; font-family: var(--font-mono); text-
 .dropdown-list:not(.multi) [role="option"][aria-selected="true"] { position: relative; padding-inline-end: calc(var(--ds-space-12) + var(--ds-space-16) + 7px + var(--ds-dropdown-mark-stroke)); }
 .dropdown-list:not(.multi) [role="option"][aria-selected="true"]::after { position: absolute; top: 50%; inset-inline-end: calc(var(--ds-dropdown-mark-inset) + (var(--ds-dropdown-chevron-size) + var(--ds-dropdown-mark-stroke)) / 2 - var(--ds-dropdown-list-pad) - var(--ds-dropdown-gutter, 0px)); transform: translate(50%, calc(-50% - 1px)) rotate(-45deg); }
 .dropdown-list:not(.multi) [role="option"][aria-selected="true"]:dir(rtl)::after { transform: translate(-50%, calc(-50% - 1px)) rotate(-45deg); }
-.dropdown-list [role="option"]:focus-visible { background: var(--ds-interactive-subtle); color: var(--ds-interactive); outline: none; }
+.dropdown-list [role="option"]:is(:focus-visible,[data-search-active]) { background: var(--ds-interactive-subtle); color: var(--ds-interactive); outline: none; }
 /* Unavailable options (label ending in "(unavailable)" or listed as disabled) keep their state but cannot change. */
 .dropdown-list [role="option"]:disabled, .dropdown-list [role="option"]:disabled:hover { background: transparent; color: var(--ds-text-secondary); opacity: var(--ds-opacity-muted); cursor: default; }
 .dropdown-list:not(.multi) [role="option"][data-already-chosen]:disabled { color: var(--ds-interactive); opacity: 1; }

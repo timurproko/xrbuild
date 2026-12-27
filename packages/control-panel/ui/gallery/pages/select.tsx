@@ -3,11 +3,17 @@ import { definePage } from '../library.ts';
 
 const pick = (name: string, value: string, options: string[], extra: object = {}) => ({ name, value, options, labels: Object.fromEntries(options.map(option => [option, option[0]!.toUpperCase() + option.slice(1)])), ...extra });
 
+const examples = ['Aurora 2','Aurora-Pro','Aurora_Vision','Nova 1','Nova.2-Pro','Nova Vision','Vega Mini','Vega 2 XL','Vega-Pro'];
+const modelGroups = Object.fromEntries(examples.map(model => [model, model.split(/[ ._-]/)[0]]));
+
 export default definePage({
   description: 'A dropdown list with a label, status marks and compact sizes, or a pill beside actions. A usable choice accents the pill.',
   usedIn: 'Every settings form, Debug, Headset Run connection',
   variants: [
     { label: 'Default', node: <SelectField label="Dropdown" hint="A dropdown with its label and a hint." {...pick('sample-select', 'two', ['one', 'two', 'three'])} /> },
+    { label: 'Searchable models', node: <SelectField label="Model" name="sample-search-model" value="Nova.2-Pro" raw
+      options={['', ...examples]} groups={modelGroups} defaultLabel="Provider default" searchable={{ label:'Search models', empty:'No models found' }} /> },
+    { label: 'Short list does not show search', node: <SelectField label="Model" name="sample-search-short" value="Aurora 2" raw options={examples.slice(0,7)} searchable /> },
     { label: 'Compact', node: <SelectField label="Compact" {...pick('sample-compact', 'one', ['one', 'two'], { compact: true })} /> },
     { label: 'Pill', node: <Select pill fitOptions name="sample-pill" value="cable" options={['cable', 'wifi']} labels={{ cable: 'Cable', wifi: 'WiFi' }} title="How to reach the Quest" /> },
     { label: 'Pill without a choice', node: <Select pill name="sample-pill-unset" value="" options={['cable', 'wifi']} placeholder="Connection" /> },

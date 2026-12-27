@@ -215,6 +215,38 @@ test('App and plugin settings cards share the header inset', options, async t =>
   });
 });
 
+test('Plugin and app model pickers search but Key storage does not', options, async t => {
+  const server = await fixture(t);
+  await withBrowser(async ({ navigate,evaluate,send }) => {
+    const models = ['model-a','model-b','Aurora-Pro','Aurora Mini','Aurora.Vision','Nova-12','Nova_2-Pro','Vega-XR'];
+    await send('Page.addScriptToEvaluateOnNewDocument',{source:`localStorage.setItem('panel.selected','sample');localStorage.setItem('panel.applicationTab','ai');window.__storageState={selected:'this-pc',state:'ready'};window.__seedSavedKey=true;window.__seedModels=${JSON.stringify(models)};window.__seedImageModels=${JSON.stringify(models)};window.__appModels=${JSON.stringify(models)};window.__aiSettings={enabled:true,provider:'example-ai',model:'model-a'};`+STUB});
+    const popup = 'document.querySelector(".dropdown-list")';
+    const check = async (name:string, first:string) => {
+      await evaluate(`document.querySelector('[name=${name}] + button').click()`);
+      assert.deepEqual(await evaluate(`(()=>{const list=${popup}, input=list.querySelector('[role=combobox]');return [document.activeElement===input,input.getAttribute('aria-label'),list.querySelector('[role=option]').textContent]})()`),[true,'Search models',first]);
+      await evaluate(`(()=>{const input=${popup}.querySelector('[role=combobox]');input.value='pro.nova';input.dispatchEvent(new Event('input',{bubbles:true}));})()`);
+      assert.deepEqual(await evaluate(`[...${popup}.querySelectorAll('[role=option]')].map(e=>e.textContent)`),['Nova_2-Pro']);
+      await send('Input.dispatchKeyEvent',{type:'rawKeyDown',key:'Enter',code:'Enter',windowsVirtualKeyCode:13});
+      await send('Input.dispatchKeyEvent',{type:'keyUp',key:'Enter',code:'Enter',windowsVirtualKeyCode:13});
+      assert.equal(await evaluate(`!!${popup}`),false);
+    };
+    await navigate(`${server.url}plugins/?plugin=bundled%3Aagents`,`!!document.querySelector('[name=defaultModel]')`);
+    const storage = `document.querySelector('[name=agents-storage] + button:not(:disabled)')`;
+    for (let i=0;i<80 && !await evaluate(`!!${storage}`);i++) await sleep(20);
+    await evaluate(`${storage}.click()`);
+    assert.deepEqual(await evaluate(`[!!${popup},!!${popup}?.querySelector('[role=combobox]')]`),[true,false]);
+    await send('Input.dispatchKeyEvent',{type:'rawKeyDown',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
+    await send('Input.dispatchKeyEvent',{type:'keyUp',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
+    await check('defaultModel','Choose a model');
+    for (let i=0;i<80 && !await evaluate(`!!document.querySelector('[name=imageModel] + button:not(:disabled)')`);i++) await sleep(20);
+    await check('imageModel','Provider default');
+    await navigate(server.url,`!!document.querySelector('#app-section-ai')`);
+    await evaluate(`document.querySelector('#app-tab-ai')?.click()`);
+    for (let i=0;i<80 && !await evaluate(`!!document.querySelector('[name=ai-model] + button:not(:disabled)')`);i++) await sleep(20);
+    await check('ai-model','Provider default (model-a)');
+  });
+});
+
 test('Choose a model clears the plugin default, becomes selected, and survives reload', options, async t => {
   const server = await fixture(t);
   await withBrowser(async ({ navigate,evaluate,send }) => {

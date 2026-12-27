@@ -20,7 +20,7 @@ export const STUB = `(() => {
   // A test may seed a saved key before the page loads, to start from a signed-out store that already holds one.
   if (window.__seedSavedKey || window.__seedProviderOff) seed.providers.push({ id: 'example-ai', label: 'Example AI', enabled: !window.__seedProviderOff,
     keys: window.__seedSavedKey ? [{ id: 'default', name: '', hint: 'sk-…', tokensMonth: 0, problem: window.__seedKeyProblem }] : [],
-    fields: window.__seedProviderFields, tokensMonth: 0, models: window.__seedModels ?? [], imageModels: [],
+    fields: window.__seedProviderFields, tokensMonth: 0, models: window.__seedModels ?? [], imageModels: window.__seedImageModels ?? [],
     defaultModel: (window.__persistModelChoice ? sessionStorage.getItem('fixtureDefaultModel') : null) ?? window.__seedDefaultModel ?? '', imageModel: '', canImage: true, ready: false });
   // Ids the plugin gives new keys: never reused, so an app's choice cannot pass to another key.
   let keysMade = 0, relayAuthorization = false;
@@ -106,7 +106,7 @@ export const STUB = `(() => {
       if (window.__aiReadRefused && init.method !== 'PUT') return json({ error: "The app's AI settings cannot be read; review config/projects/sample/run-ai.json" }, 409);
       if (window.__aiServicesAway && init.method !== 'PUT') { window.__aiAwayAnswers = (window.__aiAwayAnswers || 0) + 1; return json({ ...ai, providers: [], available: false, reason: 'The AI plugin is off or unavailable.', servicesAbsent: true, servicesRecovery: window.__aiServicesRecovery ?? null }); }
       const offer = window.__aiNoKey || (ai.settings.storage === 'cloudflare' && stores.cloudflare.storage.state !== 'ready') ? { providers: [], available: false, reason: 'No AI provider is ready; add a key in Plugins > AI.' }
-        : { providers: [{ id: 'example-ai', label: 'Example AI', keys: window.__aiKeys ?? [{ id: 'k1a2b3c4d', name: 'SHOWROOM_AI' }], models: ['model-a', 'model-b'], defaultModel: 'model-a', imageModel: '', canImage: true }], available: true };
+        : { providers: [{ id: 'example-ai', label: 'Example AI', keys: window.__aiKeys ?? [{ id: 'k1a2b3c4d', name: 'SHOWROOM_AI' }], models: window.__appModels ?? ['model-a', 'model-b'], defaultModel: 'model-a', imageModel: '', canImage: true }], available: true };
       return json({ ...ai, ...offer, storageOptions: storageOptions(), disabledKeys: window.__aiDisabledKeys });
     }
     return real(...args);

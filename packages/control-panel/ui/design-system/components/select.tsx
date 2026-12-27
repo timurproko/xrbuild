@@ -1,5 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, type HTMLAttributes, type ReactNode } from 'react';
 import { drawDropdown } from '../design-system.js';
+import { drawInto } from '../../shared/draw.tsx';
+import { SearchField } from '../composites/search-field.tsx';
 import { Field } from './field.tsx';
 import { tip } from './tooltip.tsx';
 import { join, type Attrs } from './types.ts';
@@ -40,6 +42,8 @@ export interface SelectModel {
   summary?: string;
   /** Group titles by option value: the list shows a heading where the group changes. */
   groups?: Record<string, string>;
+  /** A search field above long lists (more than seven choices); short lists are unchanged. */
+  searchable?: boolean | { label?: string; empty?: string };
   /** Option values drawn as already chosen (a layer added elsewhere) without being the field's value. */
   checked?: string[];
   /** The dropdown's own element: its id, `hidden`, and the handlers that run before it opens. */
@@ -62,7 +66,14 @@ export function Select(model: SelectModel) {
   heard.current = model.onChange; momentary.current = model.momentary;
   const { name, options, labels = {}, multiple, busyLabel } = model;
   const invalid = model.error ? true : undefined, variant = model.compact || model.pill || model.fitOptions || model.alignEnd;
-  useLayoutEffect(() => { if (owner.current && !busyLabel) drawDropdown(owner.current); });
+  useLayoutEffect(() => {
+    if (!owner.current || busyLabel) return;
+    const search = typeof model.searchable === 'object' ? model.searchable : {};
+    drawDropdown(owner.current, model.searchable ? { empty: search.empty ?? 'No options found',
+      mount(row: HTMLElement, listId: string, filter: (query: string) => void, clear: () => void) {
+        return drawInto(row, <SearchField label={search.label ?? 'Search options'} value="" listId={listId} onSearch={filter} onClose={clear} />);
+      } } : null);
+  });
   // The dropdown script writes the hidden input and fires a native change; React's onChange does not hear a hidden input.
   useEffect(() => {
     const field = input.current;

@@ -778,6 +778,58 @@ test('Data tables use smaller body text while dates and row actions fit', {skip:
   });
 });
 
+test('Searchable Select keeps focus, groups and the checked option while it filters', {skip:!process.env.XRB_TEST_BROWSER,timeout:BROWSER_STARTUP_MS + 60000}, async t => {
+  const f = await fixture(t,true);
+  await withBrowser(async ({navigate,evaluate,send})=>{
+    await send('Emulation.setDeviceMetricsOverride',{width:1000,height:740,deviceScaleFactor:1,mobile:false});
+    await navigate(`${f.url}design?page=select`,frameReady);
+    const list = `document.querySelector('.dropdown-list')`, button=`document.querySelector('[name=sample-search-model] + button')`, search=`${list}.querySelector('[role=combobox]')`;
+    const key = async (key:string, code:number) => {
+      await send('Input.dispatchKeyEvent',{type:'rawKeyDown',key,code:key,windowsVirtualKeyCode:code});
+      await send('Input.dispatchKeyEvent',{type:'keyUp',key,code:key,windowsVirtualKeyCode:code});
+    };
+    const type = (value:string) => evaluate(`(()=>{const e=${search};e.value=${JSON.stringify(value)};e.dispatchEvent(new Event('input',{bubbles:true}));})()`);
+    const place = () => evaluate(`(()=>{const menu=${list}.getBoundingClientRect(), anchor=${button}.getBoundingClientRect();return [menu.width,menu.bottom<=anchor.top]})()`);
+    const content = () => evaluate(`(()=>{const l=${list};return [[...l.querySelectorAll('.ds-option-group')].map(e=>e.textContent),[...l.querySelectorAll('[role=option]')].map(e=>e.textContent),l.querySelector('[role=status]').textContent]})()`);
+    await evaluate(`${button}.focus()`);
+    await key('ArrowDown',40);
+    assert.equal(await evaluate(`document.activeElement===${search}`),true);
+    assert.equal(await evaluate(`${list}.querySelector('[aria-selected=true]').textContent`),'Nova.2-Pro');
+    assert.equal(await evaluate(`(()=>{const e=${list}.querySelector('[aria-selected=true]'),s=getComputedStyle(e,'::after');return s.content!=='none' && s.borderBottomWidth!=='0px';})()`),true);
+    const initialPlace=await place();
+    assert.equal(await evaluate(`(()=>{const l=${list},r=l.querySelector('[role=listbox]'),top=${search}.getBoundingClientRect().top;r.scrollTop=70;return r.scrollHeight>r.clientHeight && r.scrollTop>0 && top===${search}.getBoundingClientRect().top;})()`),true);
+    await type('pRO 2_nOvA');
+    assert.deepEqual(await content(),[['Nova'],['Nova.2-Pro'],'1 result']);
+    assert.deepEqual(await place(),initialPlace,'filtering retains popup width and side');
+    await type('vision_AURORA');
+    assert.deepEqual(await content(),[['Aurora'],['Aurora_Vision'],'1 result']);
+    await type('nova');
+    await key('ArrowDown',40);
+    assert.equal(await evaluate(`document.getElementById(${search}.getAttribute('aria-activedescendant')).textContent`),'Nova.2-Pro');
+    await key('ArrowUp',38);
+    await key('Enter',13);
+    assert.equal(await evaluate(`${button}.textContent`),'Nova 1');
+    await evaluate(`${button}.click()`);
+    await type('no-name');
+    assert.deepEqual(await content(),[[],[],'No models found']);
+    assert.equal(await evaluate(`${list}.querySelector('.ds-dropdown-empty').textContent`),'No models found');
+    await key('Escape',27);
+    assert.equal(await evaluate(`${search}.value`),'');
+    assert.equal(await evaluate(`${list}.querySelector('[role=option]').textContent`),'Provider default');
+    await key('Escape',27);
+    assert.equal(await evaluate(`!${list} && document.activeElement===${button}`),true);
+    await evaluate(`${button}.click()`);
+    await type('vega');
+    await key('Tab',9);
+    assert.equal(await evaluate(`!${list}`),true);
+    await evaluate(`${button}.click()`);
+    assert.equal(await evaluate(`${search}.value`),'');
+    await key('Escape',27);
+    await evaluate(`document.querySelector('[name=sample-search-short] + button').click()`);
+    assert.equal(await evaluate(`!!${list}.querySelector('[role=combobox]')`),false);
+  });
+});
+
 test('Dialog corner actions stay aligned with the first title line at 100% and 150%', {skip:!process.env.XRB_TEST_BROWSER,timeout:BROWSER_STARTUP_MS + 60000}, async t => {
   const f = await fixture(t, true);
   await withBrowser(async ({ navigate, evaluate, send }) => {
