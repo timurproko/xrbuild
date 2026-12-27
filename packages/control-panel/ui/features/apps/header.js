@@ -139,7 +139,7 @@ export function renderProgressDialog() {
   // A running job's progress, from its own output, follows the title as in every progress dialog.
   const queued = queuedJobText(job);
   setProgressTitle($('#job-progress-title'), queued ? 'Queued' : running
-    ? (runtime ? 'Installing XR Build Dev' : setup ? 'Setting up package tools' : source ? 'Exporting' : 'Building')
+    ? (runtime ? 'Installing' : setup ? 'Setting up package tools' : source ? 'Exporting' : 'Building')
     : failed ? (runtime ? 'Runtime install failed' : setup ? 'Package setup failed' : source ? 'Source export failed' : 'Package build failed')
       : (runtime ? 'XR Build Dev installed' : setup ? 'Package tools ready' : source ? 'Source exported' : 'Package built'), running ? jobLineProgress(job?.lines, job?.stage) : null);
   $('#job-progress-message').textContent = state.progressError || queued || (running
