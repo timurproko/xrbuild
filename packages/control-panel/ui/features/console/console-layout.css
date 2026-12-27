@@ -41,8 +41,10 @@ body.ds-has-status-bar.ds-console-open:not(.hands-page) { padding-bottom: calc(v
 .ds-console #jobs { max-height: none; overflow: visible; }
 /* The status tag and optional trailing Cancel share the title row. */
 #jobs .item > .aside { align-self: start; }
-#jobs .item .value { display: flex; align-items: center; gap: var(--ds-space-4); }
-#jobs .job-cancel { width: var(--ds-space-24); height: var(--ds-space-24); min-width: var(--ds-space-24); }
+#jobs .item .value { display: flex; align-items: center; gap: var(--ds-space-8); }
+/* Use the extra gap from the row's end padding so the tag stays put. */
+#jobs .job-cancel { margin-inline-end: calc(-1 * var(--ds-space-4)); width: var(--ds-space-24); height: var(--ds-space-24); min-width: var(--ds-space-24); }
+#jobs .job-cancel:focus-visible { outline: var(--ds-space-2) solid var(--ds-focus-ring); }
 #jobs .state.neutral { background: var(--ds-surface-raised); }
 /* Give the title first claim to the line; the error or waiting reason takes only the remaining space. */
 #jobs .title:has(> .job-title) { display: flex; align-items: baseline; gap: var(--ds-space-8); }

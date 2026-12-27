@@ -47,11 +47,11 @@ test('Jobs put Cancel after the status tag and keep all five states on two lines
     for (const [id, state] of [[105, 'queued'], [104, 'running'], [103, 'done'], [102, 'cancelled'], [101, 'failed']] as const) {
       const info = await evaluate(`(()=>{
         const row=${row(id)}, box=row.getBoundingClientRect(), badge=row.querySelector('.state'), stripe=row.querySelector('.stripe').getBoundingClientRect();
-        const b=badge.getBoundingClientRect(), style=getComputedStyle(badge), cancel=row.querySelector('[data-job-cancel]')?.getBoundingClientRect();
+        const b=badge.getBoundingClientRect(), style=getComputedStyle(badge), cancel=row.querySelector('[data-job-cancel]');
         const rect=s=>row.querySelector(s).getBoundingClientRect(), time=rect('.job-time');
         const detail=row.querySelector('.job-error'), text=detail && getComputedStyle(detail);
         const reason=detail?.getBoundingClientRect(), title=row.querySelector('.job-title')?.getBoundingClientRect();
-        return {height:box.height, edge:box.right-(cancel??b).right, afterTag:cancel ? cancel.left>b.right : null, top:b.top-box.top,
+        return {height:box.height, tagInset:box.right-b.right, hasCancel:!!cancel, top:b.top-box.top,
           titleY:rect('.title').top-box.top, outputY:rect('summary').top-box.top, timeY:time.top-box.top, timeEdge:box.right-time.right,
           stripe:[stripe.top-box.top, box.bottom-stripe.bottom], tag:[b.height,style.fontSize,style.fontWeight,style.padding],
           label:badge.textContent, detail:detail?.textContent??null, detailColor:text?.color,
@@ -70,12 +70,13 @@ test('Jobs put Cancel after the status tag and keep all five states on two lines
     t.diagnostic(JSON.stringify(metrics.map(({ clip: _clip, ...info }) => info)));
     assert.deepEqual(metrics.map(info=>info.label), ['queued', 'running', 'done', 'cancelled', 'failed']);
     assert.deepEqual(metrics.map(info=>info.tag), Array(5).fill(done.tag));
-    assert.deepEqual(metrics.map(info=>[info.edge, info.top, info.stripe, info.contrasting]), Array(5).fill([done.edge, done.top, [0, 0], true]));
-    assert.deepEqual(metrics.map(info=>info.afterTag), [true, true, null, null, null]);
+    assert.deepEqual(metrics.map(info=>[info.top, info.stripe, info.contrasting]), Array(5).fill([done.top, [0, 0], true]));
+    assert.deepEqual(metrics.map(info=>info.hasCancel), [true, true, false, false, false]);
+    assert.deepEqual(metrics.map(info=>info.tagInset), [40, 40, 12, 12, 12], 'moving Cancel does not shift any status tag');
     assert.equal(cancelled.titleY, done.titleY);
     for (const info of metrics) {
       assert.deepEqual([info.height, info.outputY, info.timeY, info.timeEdge],
-        [done.height, done.outputY, done.outputY, done.edge], info.label);
+        [done.height, done.outputY, done.outputY, done.tagInset], info.label);
     }
     assert.equal(cancelled.detail, null);
     assert.match(queued.detail, /waiting for “Build: Other”/);
@@ -85,6 +86,19 @@ test('Jobs put Cancel after the status tag and keep all five states on two lines
     assert.equal(queued.detailStyle.align, 'baseline');
     assert.equal(queued.detailStyle.whiteSpace, 'nowrap');
     assert.equal(queued.detailStyle.overflow, 'ellipsis');
+    for (const width of [900, 400]) {
+      await send('Emulation.setDeviceMetricsOverride', { width, height: 900, deviceScaleFactor: 1, mobile: false });
+      const gaps = await evaluate(`[...document.querySelectorAll('#jobs [data-job-cancel]')].map(button=>{
+        const row=button.closest('.item'), box=row.getBoundingClientRect(), tag=row.querySelector('.state').getBoundingClientRect();
+        const square=button.getBoundingClientRect();
+        return [square.left-tag.right, box.right-square.right, box.right-tag.right, box.right-row.querySelector('.job-time').getBoundingClientRect().right, box.height];
+      })`);
+      assert.equal(gaps.length, 2);
+      for (const [left, right, tagInset, timeInset, height] of gaps) {
+        assert.ok(left > 0 && Math.abs(left-right) <= 1, `${width}px: Cancel has ${left}px before and ${right}px after`);
+        assert.deepEqual([tagInset, timeInset, height], [40, 12, done.height]);
+      }
+    }
     await evaluate(`document.querySelector('[data-job="102"] summary').click()`);
     for (let i=0; i<30 && !await evaluate(`${row(102)}.querySelector('pre').textContent.includes('CANCELLED: Rebuild cancelled')`); i++) await sleep(20);
     assert.match(await evaluate(`${row(102)}.querySelector('pre').textContent`), /CANCELLED: Rebuild cancelled/);
