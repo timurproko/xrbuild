@@ -63,9 +63,8 @@ export function AppCard({ model, host }: { model: SettingsModel; host: HTMLEleme
   const collapsed = folded && sections.length > 0;
   const shown = ordered.map(key => sections.find(section => section.key === key)!);
   const aiInCardHeading = collapsed ? active === 'ai' : shown[0]?.key === 'ai';
-  const aiHeaderOnly = aiInCardHeading && ai.headerOnly && (collapsed || shown.length === 1);
   return (
-    <Card className="app-settings-card" data-ai-header-only={aiHeaderOnly || undefined} data-settings-key="app" aria-labelledby="app-settings-title" collapsible collapsed={collapsed}>
+    <Card className="app-settings-card" data-settings-key="app" aria-labelledby="app-settings-title" collapsible collapsed={collapsed}>
       <CardHeading className="settings-owner-heading">
         <h2 id="app-settings-title" className={collapsed ? 'ds-visually-hidden' : undefined}>{shown[0]?.title ?? APP_TITLE}</h2>
         <FoldingTabControls label="Application sections" stripId="app-sections" className="app-section-tabs" idPrefix="app-tab-"
@@ -75,7 +74,7 @@ export function AppCard({ model, host }: { model: SettingsModel; host: HTMLEleme
         </FoldingTabControls>
       </CardHeading>
       {shown.length ? (
-        <div id="app-sections" hidden={aiHeaderOnly || undefined}>
+        <div id="app-sections">
           {shown.map((section, index) => section.draw({
             id: `app-section-${section.key}`, 'data-app-section': section.key, hidden: collapsed && active !== section.key,
             className: `ds-stack settings-subgroup app-settings-group${index > 0 ? ' ds-section-divider' : ''}`,

@@ -2,6 +2,7 @@ import { useEffect, useSyncExternalStore } from 'react';
 import type { AiAvailability, AppAiSettings, AppAiStorage } from '../../../../src/agents-contract.ts';
 import type { PluginServicesAvailability } from '../../../../src/plugin-services-availability.ts';
 import { Button, CompactFields, Field, Grid, Help, Notice, NumberInput, SelectField, Stack } from '../../../design-system/components/index.ts';
+import { EmptyState } from '../../../design-system/composites/index.ts';
 import { ServicesNotice, servicesNeedRestart } from '../../shell/services-notice.tsx';
 import { AI_KEY_OFF } from '../../../shared/ai-notices.ts';
 import { MODEL_SEARCH } from '../../../shared/model-search.ts';
@@ -145,26 +146,28 @@ export function useAiSettings(projectId: string | undefined) {
   const enabled = answer?.settings.enabled ?? known.patch?.enabled ?? false;
   const legacyOffer = !!known.answer && !known.answer.storeProviders && !known.services.servicesAbsent;
   const configureOnly = !hasProviders && ((known.presence['this-pc'] === false && known.presence.cloudflare === false) || legacyOffer || known.offerTimedOut);
-  const headerOnly = !restart && !problem && (hasProviders ? !enabled : !configureOnly);
   useEffect(() => {
     if (!projectId || !(known.services.servicesAbsent || known.readFailures || known.answer?.storeProviders?.['this-pc'] === null || known.answer?.storeProviders?.cloudflare === null)) return;
     const timer = setInterval(() => refresh(projectId), known.readFailures && known.readFailures < 3 ? 1000 : 3000);
     return () => clearInterval(timer);
   }, [projectId, known.services.servicesAbsent, known.readFailures, known.answer?.storeProviders]);
   return { ...known, answer, problem, saves: known.patch ? 1 : 0, waiting, restart, busy: !!known.patch || (!answer && !configureOnly && !restart),
-    configured: !!answer?.available, offerPending, enabled, hasProviders, configureOnly, headerOnly,
+    configured: !!answer?.available, offerPending, enabled, hasProviders, configureOnly,
     setEnabled: (enabled: boolean) => { if (projectId) void save(projectId, { enabled }); } };
 }
 
 /** Configure opens the Agents plugin without changing the app's saved settings. */
 export function AiSettings({ projectId, state, onConfigure, onRestart }: { projectId: string; state: ReturnType<typeof useAiSettings>; onConfigure(storage: AppAiStorage): void; onRestart(): void }) {
-  const { answer, problem, waiting, restart, configured, enabled, hasProviders, configureOnly, headerOnly } = state;
+  const { answer, problem, waiting, restart, configured, enabled, hasProviders, configureOnly } = state;
   if (restart) return <ServicesNotice data-ai-services="" restart checking="" unavailable="AI is not loaded. Restart the panel to use it." onRestart={onRestart} />;
-  if (headerOnly) return null;
   const settings = answer?.settings ?? SETTINGS_BEFORE_ANSWER, providers = answer?.providers ?? [];
   const storage = settings.storage ?? 'this-pc';
   const configure = (message: string) => <Notice className="settings-ai-unconfigured" message={message} value={<Button size="sm" data-ai-configure="" onClick={() => onConfigure(storage)}>Configure</Button>} />;
-  if (!hasProviders || !enabled) return <>{configureOnly ? configure('Configure AI to use it in this app.') : null}{problem ? <Help as="p" error role="alert">{problem}</Help> : null}</>;
+  if (!hasProviders || !enabled) return <>
+    {configureOnly ? configure('Configure AI to use it in this app.') : null}
+    {hasProviders && !enabled ? <EmptyState as="p">Enable AI to use models in this app.</EmptyState> : null}
+    {problem ? <Help as="p" error role="alert">{problem}</Help> : null}
+  </>;
   const provider = providers.find(entry => entry.id === settings.provider);
   const defaultModel = provider?.defaultModel ?? '';
   const showFields = configured && enabled;

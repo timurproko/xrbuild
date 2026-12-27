@@ -896,6 +896,22 @@ test('Select gallery popups reserve space only for scrolling and keep the search
   });
 });
 
+test('the previous Build lock and App AI off use identical EmptyState paint', {skip:!process.env.XRB_TEST_BROWSER,timeout:BROWSER_STARTUP_MS + 30000}, async t => {
+  const f = await fixture(t,true);
+  await withBrowser(async ({ navigate,evaluate,send }) => {
+    await send('Emulation.setDeviceMetricsOverride',{width:1280,height:850,deviceScaleFactor:1,mobile:false});
+    await navigate(`${f.url}design?page=empty`,frameReady);
+    const geometry = await evaluate(`(async()=>{await document.fonts.ready;return [...document.querySelectorAll('[data-empty-reference] p')].map(e=>{const s=getComputedStyle(e);return [e.className,e.getBoundingClientRect().height,s.padding,s.font,s.color,s.textAlign,s.justifyContent,s.borderStyle];})})()`);
+    assert.equal(geometry.length,2);
+    assert.deepEqual(geometry[0],geometry[1]);
+    t.diagnostic(JSON.stringify(geometry[0]));
+    if (process.env.XRB_AI_CARD_PROOF && process.env.XRB_TEST_ROOT) {
+      const image = await send('Page.captureScreenshot',{format:'png'});
+      await fs.writeFile(path.join(process.env.XRB_TEST_ROOT,'118-build-reference-vs-ai.png'),Buffer.from(image.data,'base64'));
+    }
+  });
+});
+
 test('Dialog corner actions stay aligned with the first title line at 100% and 150%', {skip:!process.env.XRB_TEST_BROWSER,timeout:BROWSER_STARTUP_MS + 60000}, async t => {
   const f = await fixture(t, true);
   await withBrowser(async ({ navigate, evaluate, send }) => {

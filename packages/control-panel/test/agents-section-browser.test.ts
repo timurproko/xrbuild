@@ -220,7 +220,7 @@ test('App and plugin settings cards share the header inset', options, async t =>
   });
 });
 
-test('App AI draws the four local states in tabbed and stacked settings without a blank body', options, async t => {
+test('App AI draws the four local states and the shared empty state in both layouts', options, async t => {
   const server = await fixture(t);
   for (const tabbed of [true,false]) await withBrowser(async ({ navigate,evaluate,send }) => {
     await send('Emulation.setDeviceMetricsOverride',{width:1200,height:950,deviceScaleFactor:1,mobile:false});
@@ -233,13 +233,14 @@ test('App AI draws the four local states in tabbed and stacked settings without 
     await navigate(server.url,`!!${body}?.querySelector('[data-ai-configure]')`);
     assert.deepEqual(await evaluate(`[!!${aiSwitch},!!${body}.querySelector('[name=ai-storage]'),${body}.querySelector('.item-message').textContent]`), [false,false,'Configure AI to use it in this app.']);
     await evaluate(`sessionStorage.setItem('fixtureAiCard','off')`);
-    await navigate(server.url,`!!${aiSwitch} && !${aiSwitch}.checked && !${body}.querySelector('.settings-ai-unconfigured')`);
-    assert.deepEqual(await evaluate(`[[...${body}.querySelectorAll('input,button')].map(e=>e.name),${body}.textContent.trim(),!!document.querySelector('.app-settings-card[data-ai-header-only]')]`), [tabbed?[]:['ai-enabled'],tabbed?'':'AI',tabbed]);
+    await navigate(server.url,`!!${aiSwitch} && !${aiSwitch}.checked && !!${body}.querySelector('p.empty-note')`);
+    assert.deepEqual(await evaluate(`[[...${body}.querySelectorAll('input,button')].map(e=>e.name),${body}.querySelector('p.empty-note').textContent]`), [tabbed?[]:['ai-enabled'],'Enable AI to use models in this app.']);
+    assert.equal(await evaluate(`(()=>{const card=${body}.closest('.app-settings-card'),note=${body}.querySelector('p.empty-note');return Math.round(card.getBoundingClientRect().bottom-note.getBoundingClientRect().bottom-parseFloat(getComputedStyle(card).borderBottomWidth))})()`),16);
     const header = await evaluate(`${gearSlot}.getBoundingClientRect().height`);
     if (process.env.XRB_AI_CARD_PROOF && process.env.XRB_TEST_ROOT) {
       const clip = await evaluate(`(()=>{const e=document.querySelector('.app-settings-card');e.scrollIntoView({block:'center'});const r=e.getBoundingClientRect();return {x:r.x+scrollX,y:r.y+scrollY,width:r.width,height:r.height,scale:1}})()`);
       const image = await send('Page.captureScreenshot',{format:'png',captureBeyondViewport:true,clip});
-      await fs.writeFile(path.join(process.env.XRB_TEST_ROOT,`98-off-${tabbed?'tabbed':'stacked'}.png`),Buffer.from(image.data,'base64'));
+      await fs.writeFile(path.join(process.env.XRB_TEST_ROOT,`118-off-${tabbed?'tabbed':'stacked'}.png`),Buffer.from(image.data,'base64'));
     }
     await evaluate(`${aiSwitch}.click()`);
     for (let i=0;i<100 && !await evaluate(`!!${body}.querySelector('[name=ai-model]')`);i++) await sleep(20);
@@ -266,7 +267,7 @@ test('A remembered App AI view survives a slow read, preserves an early click, a
     assert.equal(await evaluate(`Object.keys(localStorage).filter(k=>k.startsWith('panel.appAiView.v1:')).some(k=>/SHOWROOM_AI|k1a2b3c4d/.test(localStorage.getItem(k)))`),false);
     await evaluate(`sessionStorage.setItem('fixtureAiSlow','1')`);
     await navigate(server.url,`!!${toggle} && !${toggle}.checked`);
-    assert.deepEqual(await evaluate(`[${toggle}.disabled,${body}.textContent.trim()]`),[false,'']);
+    assert.deepEqual(await evaluate(`[${toggle}.disabled,${body}.querySelector('.empty-note').textContent]`),[false,'Enable AI to use models in this app.']);
     await evaluate(`${toggle}.click()`);
     await wait(`${toggle}?.checked===true`);
     assert.equal(await evaluate(`window.__calls.filter(c=>c.action==='ai/put').length`),0,'never writes a remembered revision');
