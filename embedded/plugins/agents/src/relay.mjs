@@ -110,7 +110,7 @@ export function createRelay({ credentials, fetch: fetchImpl, cloudflare, data, s
   let setupWork = null, setupAbort = null, setupProblem = '', setupHelp = '';
 
   function describe() {
-    const base = { price: RELAY_PRICE, fields: RELAY_FIELDS, permissions: !!cloudflare?.facts?.().relayScopes, ...cloudflare?.relayAuthorization?.(),
+    const base = { price: RELAY_PRICE, fields: RELAY_FIELDS, permissions: !!cloudflare?.relayPermissions(), ...cloudflare?.relayAuthorization?.(),
       ...(setupWork ? { settingUp: true } : {}), ...(setupProblem ? { setupProblem } : {}), ...(setupHelp ? { setupHelp } : {}) };
     if (!address()) {
       const store = cloudflare?.describe?.();
@@ -150,7 +150,7 @@ export function createRelay({ credentials, fetch: fetchImpl, cloudflare, data, s
       if (!signal.aborted) {
         setupProblem = error instanceof CallError ? error.message : 'Could not set up the relay. Try again.';
         setupHelp = error.setupHelp ?? '';
-        console.warn(`[AI] Relay setup failed: step=${error.setupStep ?? 'unknown'} status=${error.upstreamStatus ?? error.status ?? '-'} code=${error.cloudflareCode ?? '-'}`);
+        console.warn(`[AI] Relay setup failed: step=${error.setupStep ?? 'unknown'} status=${error.upstreamStatus ?? error.status ?? '-'} code=${error.cloudflareCode ?? '-'}${error.uploadRefused ? `; ${cloudflare.relayScopeDiagnostic()}${error.upstreamDetail ? `; message=${JSON.stringify(error.upstreamDetail)}` : ''}` : ''}`);
       }
       throw error;
     }).finally(() => { setupWork = null; setupAbort = null; });
@@ -168,6 +168,7 @@ export function createRelay({ credentials, fetch: fetchImpl, cloudflare, data, s
     const failure = (message, status, help) => Object.assign(new CallError(message, status), { setupHelp: help });
     try {
       if (!cloudflare || cloudflare.describe().state !== 'ready') throw new CallError('Sign in to Cloudflare first.', 409);
+      if (!cloudflare.relayPermissions()) throw new CallError('Allow the current Cloudflare relay permissions first.', 409);
       ({ accountId } = cloudflare.ready());
       step = 'read the workers.dev name';
       const subdomain = (await api('GET', '/workers/subdomain'))?.subdomain;
@@ -183,20 +184,22 @@ export function createRelay({ credentials, fetch: fetchImpl, cloudflare, data, s
       signal.throwIfAborted();
       const group = Array.isArray(groups) && groups.find(item => item.name === 'AI Gateway Run');
       if (!group) throw new CallError('Cloudflare did not offer the permission the relay needs to call your gateway.', 502);
+      // Confirm script creation before minting credentials. The Worker cannot reach the gateway until its secret is installed.
+      step = 'upload the relay';
+      adminSecret = randomToken();
+      const form = await modules();
+      form.set('metadata', workerMetadata([{ type: 'secret_text', name: 'ADMIN_TOKEN', text: adminSecret }],
+        { migrations: { new_tag: 'v1', new_sqlite_classes: ['RelayState'] } }), 'metadata');
+      signal.throwIfAborted();
+      await api('PUT', scriptPath, form); uploaded = true;
+      signal.throwIfAborted();
       step = 'create the gateway token';
       const created = await api('POST', '/tokens', { name: 'app relay: calls the AI Gateway', policies: [{ effect: 'allow', resources: { [`com.cloudflare.api.account.${accountId}`]: '*' }, permission_groups: [{ id: group.id }] }] });
       tokenId = created?.id; gatewayToken = created?.value;
       signal.throwIfAborted();
       if (!gatewayToken || !tokenId) throw new CallError('Cloudflare did not create the relay\'s gateway token.', 502);
-      step = 'upload the relay';
-      adminSecret = randomToken();
-      const form = await modules();
-      form.set('metadata', workerMetadata([
-        { type: 'secret_text', name: 'GATEWAY_TOKEN', text: gatewayToken },
-        { type: 'secret_text', name: 'ADMIN_TOKEN', text: adminSecret },
-      ], { migrations: { new_tag: 'v1', new_sqlite_classes: ['RelayState'] } }), 'metadata');
-      signal.throwIfAborted();
-      await api('PUT', scriptPath, form); uploaded = true;
+      step = 'bind the gateway token';
+      await api('PUT', `${scriptPath}/secrets`, { type: 'secret_text', name: 'GATEWAY_TOKEN', text: gatewayToken });
       signal.throwIfAborted();
       step = 'turn on the relay address';
       await api('POST', `${scriptPath}/subdomain`, { enabled: true });
@@ -228,15 +231,17 @@ export function createRelay({ credentials, fetch: fetchImpl, cloudflare, data, s
         if (accountId && accountId.length < 6) safe = safe.replaceAll(accountId, '[account]');
         // Never repeat a source or binding dump if an upstream validation failure echoed one.
         if (/\b(?:ADMIN_TOKEN|GATEWAY_TOKEN|secret_text)\b|\b(?:import|export|const|function)\s+\S+|-----BEGIN/i.test(safe)) return '';
-        return safe.trim().replace(/\s+/g,' ').replace(/[.!?]+$/, '').slice(0, 200);
+        return safe.replace(/\bBearer\s+\S+/gi, 'Bearer [key]').replace(/\b[\da-f]{32,}\b/gi, '[redacted]').replace(/[\x00-\x1f\x7f]+/g, ' ').trim().replace(/\s+/g, ' ').replace(/[.!?]+$/, '').slice(0, 200);
       };
       const status = upstream?.status ?? error?.upstreamStatus;
       const code = upstream?.code;
       const detail = oneLine(upstream?.message ?? error?.message);
-      const reason = upstream || status ? `Could not ${step} (HTTP ${status}${code ? `, code ${code}` : ''})${detail ? `: ${detail}` : ''}.`
+      const uploadRefused = step === 'upload the relay' && status === 403;
+      const reason = uploadRefused ? 'Cloudflare did not allow creating the relay. The sign-in is missing a Workers permission.'
+        : upstream || status ? `Could not ${step} (HTTP ${status}${code ? `, code ${code}` : ''})${detail ? `: ${detail}` : ''}.`
         : error instanceof CallError && detail ? `${detail}.` : `Could not ${step}. Try again.`;
       const help = error?.setupHelp ?? (step === 'read the workers.dev name' && status === 404 ? 'workers-dashboard' : undefined);
-      throw Object.assign(new CallError(reason, error instanceof CallError ? error.status : 502), { setupStep: step, upstreamStatus: status, cloudflareCode: code, setupHelp: help });
+      throw Object.assign(new CallError(reason, error instanceof CallError ? error.status : 502), { setupStep: step, upstreamStatus: status, cloudflareCode: code, setupHelp: help, uploadRefused, upstreamDetail: uploadRefused && detail });
     }
   }
 

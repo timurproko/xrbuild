@@ -27,7 +27,7 @@ export const STUB = `(() => {
   let keysMade = 0, relayAuthorization = false, autoSetup = false;
   window.__relayDeployments = 0;
   const finishRelay = () => {
-    window.__relayView = window.__finishRelaySetup === 'failed' ? { state:'not-set-up', permissions:true, setupProblem:'Could not set up the relay. Try again.' }
+    window.__relayView = window.__finishRelaySetup === 'failed' ? { state:'not-set-up', permissions:true, setupProblem:'Cloudflare did not allow creating the relay. The sign-in is missing a Workers permission.' }
       : { state:'ready',permissions:true };
   };
   const storageOptions = () => [{ id: 'this-pc', label: 'This PC', state: 'ready' }, { id: 'cloudflare', label: 'Cloudflare', state: stores.cloudflare.storage.state, account: stores.cloudflare.storage.account }];

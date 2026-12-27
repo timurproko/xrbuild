@@ -266,9 +266,8 @@ function RelaySection({ state, busy, run, saving, writeProblem, saveSettings, re
   </>}>
     {made && relay.problem ? <Help error role="alert">{relay.problem}</Help> : null}
     {relay.state === 'ready' && relay.fields.length ? <Fields fields={relay.fields} values={relay.values ?? {}} disabled={!!busy} saving={saving} retainSelection onCommit={saveSettings} /> : null}
-    {relay.setupProblem || writeProblem ? <Notice tone="err" role="alert" message={<>
-      {relay.setupProblem || writeProblem}{relay.setupHelp === 'workers-dashboard' ? <> <a href="https://dash.cloudflare.com/?to=/:account/workers-and-pages" target="_blank" rel="noreferrer">Open Workers &amp; Pages</a></> : null}
-    </>} /> : null}
+    {relay.setupProblem || writeProblem ? <Help as="p" error role="alert">{relay.setupProblem || writeProblem}</Help> : null}
+    {relay.setupHelp === 'workers-dashboard' ? <a href="https://dash.cloudflare.com/?to=/:account/workers-and-pages" target="_blank" rel="noreferrer">Open Workers &amp; Pages</a> : null}
     {devices.length ? <DataTable label="Devices" columns={deviceColumns} count={devices.length} actions>{devices.map(device => <DeviceRow key={device.id} device={device} busy={!!busy}
       act={action => void run('relay/device', { id: device.id, action }, `relay/device:${device.id}`)} />)}</DataTable> : null}
   </Section>;

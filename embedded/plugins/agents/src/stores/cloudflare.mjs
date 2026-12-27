@@ -21,6 +21,11 @@ export const CLOUDFLARE_DEFAULTS = {
   // Asked only when the person sets up the relay, so a wrong name here can never break the ordinary sign-in.
   relayScope: 'workers-scripts.edit account-api-tokens.write', clientId: BUILT_IN_CLIENT_ID,
 };
+// Boolean grants in older settings came from this request; leave it fixed when relayScope changes.
+const LEGACY_RELAY_SCOPE = 'account-api-tokens.write workers-scripts.edit';
+const scopeNames = scope => [...new Set(String(scope ?? '').split(/\s+/).filter(Boolean))].sort();
+const scopeKey = scope => scopeNames(scope).join(' ');
+const diagnosticScopes = (scope, requested) => scopeNames(scope).filter(name => scopeNames(requested).includes(name) || /^[a-z][a-z0-9-]{0,32}\.(?:read|write|edit|run|admin)$/.test(name)).join(' ') || '(none)';
 const b64url = buffer => buffer.toString('base64url');
 
 function defaultListen(port, handler) {
@@ -196,7 +201,10 @@ export function cloudflareStore({ credentials, fetch: fetchImpl, persist, endpoi
   async function finishSignIn(code, verifier, redirectUri, scope, relayScopes, signal) {
     const candidate = await tokenRequest({ grant_type: 'authorization_code', code, redirect_uri: redirectUri, code_verifier: verifier }, signal);
     // OAuth permits omitting scope only when it matches the request. An explicit reduced grant is not usable.
-    if (candidate.scope !== undefined && (typeof candidate.scope !== 'string' || scope.trim().split(/\s+/).some(part => !candidate.scope.split(/\s+/).includes(part))))
+    const granted = typeof candidate.scope === 'string' ? candidate.scope : candidate.scope === undefined ? scope : '';
+    const relayGrant = relayScopes ? { requested: scopeKey(setting('relayScope')), granted: diagnosticScopes(granted, scope) } : null;
+    if (relayGrant) console.info(`[AI] Cloudflare relay authorization: requested=${scopeKey(scope)}; granted=${relayGrant.granted}${candidate.scope === undefined ? ' (scope omitted; as requested)' : ''}`);
+    if (scopeNames(scope).some(part => !scopeNames(granted).includes(part)))
       throw new CallError('Cloudflare did not grant all the requested permissions.', 409);
     if (typeof candidate.refresh_token !== 'string' || !candidate.refresh_token) throw new CallError('Cloudflare did not return a refresh token.', 502);
     const account = await provision(candidate.access_token, signal);
@@ -209,7 +217,7 @@ export function cloudflareStore({ credentials, fetch: fetchImpl, persist, endpoi
         signal.throwIfAborted();
         let writingToken = false;
         try {
-          await persist.write({ ...before, ...account, relayScopes });
+          await persist.write({ ...before, ...account, relayScopes, relayGrant });
           signal.throwIfAborted();
           writingToken = true;
           await credentials.set(REFRESH_TARGET, candidate.refresh_token);
@@ -370,7 +378,14 @@ export function cloudflareStore({ credentials, fetch: fetchImpl, persist, endpoi
     },
     /** Authenticated calls for the relay's setup; a failed answer is a CallError with no token in it. */
     request: api,
-    facts: () => persist.read(),
+    relayPermissions: () => {
+      const { relayScopes, relayGrant } = persist.read();
+      return signedIn && relayScopes === true && (relayGrant?.requested ?? LEGACY_RELAY_SCOPE) === scopeKey(setting('relayScope'));
+    },
+    relayScopeDiagnostic: () => {
+      const scope = `${setting('scope')} ${setting('relayScope')}`, { relayScopes, relayGrant } = persist.read();
+      return `requested=${scopeKey(scope)}; granted=${relayGrant ? diagnosticScopes(relayGrant.granted, scope) : relayScopes ? '(legacy grant; names not recorded)' : '(none)'}`;
+    },
     ready: () => ready(),
     gatewayBase: () => `${setting('gatewayBase').replace(/\/+$/, '')}/${ready().accountId}/${ready().gatewayId}`,
     /** Whether the account holds this key (or a half-saved one). */

@@ -22,7 +22,7 @@ async function fakeCloudflare({ uploadRefused = false } = {}) {
     const url = new URL(request.path, 'http://x'), form = request.headers['content-type']?.includes('x-www-form') ? new URLSearchParams(request.raw) : null;
     if (url.pathname === '/.well-known/openid-configuration') return json(res, 200, { authorization_endpoint: `${server.origin}/oauth2/auth`, token_endpoint: `${server.origin}/oauth2/token` });
     if (url.pathname === '/oauth2/auth') { seen.grants++; seen.scope = url.searchParams.get('scope'); return json(res, 204, {}); }
-    if (url.pathname === '/oauth2/token') return json(res, 200, form.get('grant_type') === 'authorization_code' ? { access_token: 'access-token-1', refresh_token: 'refresh-1', expires_in: 3600 } : { access_token: 'access-token-2', expires_in: 3600 });
+    if (url.pathname === '/oauth2/token') return json(res, 200, form.get('grant_type') === 'authorization_code' ? { access_token: 'access-token-1', refresh_token: 'refresh-1', expires_in: 3600, ...(seen.tokenScope ? { scope: seen.tokenScope } : {}) } : { access_token: 'access-token-2', expires_in: 3600 });
     if (url.pathname === '/admin/state') {
       seen.healthReads++;
       if (seen.healthReads <= (seen.healthDelay ?? 0)) return json(res,404,{error:'No Worker answers yet'});
@@ -41,6 +41,7 @@ async function fakeCloudflare({ uploadRefused = false } = {}) {
     if (api === '/accounts/acc1/workers/scripts/app-relay' && request.method === 'GET') return seen.existingWorker ? ok({}) : json(res,404,{success:false,errors:[{code:10007,message:'Worker not found'}]});
     if (api === '/accounts/acc1/tokens/permission_groups') return ok([{ id: 'pg1', name: 'AI Gateway Run' }]);
     if (api === '/accounts/acc1/tokens' && request.method === 'POST') return ok({ id: 'tok1', value: GATEWAY_TOKEN });
+    if (api.endsWith('/workers/scripts/app-relay/secrets') && request.method === 'PUT') { seen.binding = request.body; return ok({}); }
     if (api.startsWith('/accounts/acc1/workers/scripts/') && request.method === 'PUT') {
       seen.uploads.push(request.raw);
       if (uploadRefused) return json(res, 400, { success: false, errors: [{ message: 'Script upload refused' }] });
@@ -56,10 +57,10 @@ async function fakeCloudflare({ uploadRefused = false } = {}) {
 }
 
 /** `prepare` writes what an earlier run left, the settings file and Credential Manager, before the plugin starts. */
-async function setup(t, { signedIn = true, link, uploadRefused, prepare, timeoutMs = 5000, relayFirstAnswerMs = 500 } = {}) {
+async function setup(t, { signedIn = true, link, uploadRefused, prepare, relayScope, timeoutMs = 5000, relayFirstAnswerMs = 500 } = {}) {
   const workspace = await tempFolder(t, 'agents-relay');
   const cloudflare = await fakeCloudflare({ uploadRefused }), credentials = fakeCredentials();
-  const endpoints = { issuer: cloudflare.origin, apiBase: `${cloudflare.origin}/client/v4`, gatewayBase: `${cloudflare.origin}/v1`, callbackPort: '0', clientId: 'client-xrb' };
+  const endpoints = { issuer: cloudflare.origin, apiBase: `${cloudflare.origin}/client/v4`, gatewayBase: `${cloudflare.origin}/v1`, callbackPort: '0', clientId: 'client-xrb', ...(relayScope ? { relayScope } : {}) };
   await prepare?.({ cloudflare, credentials, file: path.join(workspace, 'config', 'plugins', 'agents', 'state.json') });
   const fetchImpl = (address, init) => {
     const url = new URL(address);
@@ -170,14 +171,14 @@ test('relay setup reports each refused step without echoing credentials or accou
     ['GET /workers/subdomain', 'read the workers.dev name'],
     ['GET /tokens/permission_groups', 'read relay permissions'],
     ['POST /tokens', 'create the gateway token'],
-    ['PUT /workers/scripts/app-relay', 'upload the relay'],
+    ['PUT /workers/scripts/app-relay/secrets', 'bind the gateway token'],
     ['POST /workers/scripts/app-relay/subdomain', 'turn on the relay address'],
   ];
   for (const [request, label] of cases) await t.test(label, async t => {
     const { call, cloudflare, credentials } = await setup(t);
     const warnings = t.mock.method(console,'warn',()=>{});
     const [method,route]=request.split(' ');
-    cloudflare.seen.failures.set(`${method} /accounts/acc1${route}`,{status:403,code:9109,message:`Access denied to acc1 using access-token-1 ${method==='PUT'?GATEWAY_TOKEN:''}`});
+    cloudflare.seen.failures.set(`${method} /accounts/acc1${route}`,{status:403,code:9109,message:`Access denied to acc1 using access-token-1 ${route.endsWith('/secrets') ? GATEWAY_TOKEN : ''}`});
     await fetch(await extraAuthorization(call,true));
     const view = await until(async()=>{const r=(await call('state',null,'GET')).relay;return !r.settingUp && r.setupProblem && r;});
     assert.match(view.setupProblem,/HTTP 403, code 9109/);
@@ -189,10 +190,57 @@ test('relay setup reports each refused step without echoing credentials or accou
   });
 });
 
+test('upload 403 shows safe instructions, logs scopes, and retries without minting a token', async t => {
+  const { call, cloudflare } = await setup(t);
+  const logs = t.mock.method(console,'info',()=>{}), warnings = t.mock.method(console,'warn',()=>{});
+  cloudflare.seen.failures.set('PUT /accounts/acc1/workers/scripts/app-relay',{status:403,message:'No access to the specified resource. acc1 access-token-1'});
+  const callback = await extraAuthorization(call,true);
+  cloudflare.seen.tokenScope = cloudflare.seen.scope;
+  await fetch(callback);
+  const message = 'Cloudflare did not allow creating the relay. The sign-in is missing a Workers permission.';
+  const view = await until(async()=>{const r=(await call('state',null,'GET')).relay; return !r.settingUp && r.setupProblem && r;});
+  assert.equal(view.setupProblem,message);
+  const grants = cloudflare.seen.grants;
+  await assert.rejects(call('relay/setup',{consent:true}), {message});
+  assert.equal(cloudflare.seen.grants,grants);
+  assert.equal(cloudflare.seen.order.filter(line=>line==='PUT /accounts/acc1/workers/scripts/app-relay').length,2);
+  assert.ok(!cloudflare.seen.order.some(line=>line==='POST /accounts/acc1/tokens'));
+  assert.deepEqual(cloudflare.seen.deleted,[]);
+  assert.equal(logs.mock.calls.length,1);
+  assert.match(logs.mock.calls[0].arguments[0],/requested=.*workers-scripts\.edit; granted=.*workers-scripts\.edit$/);
+  assert.equal(warnings.mock.calls.length,2);
+  for (const {arguments:[line]} of warnings.mock.calls) {
+    assert.match(line,/step=upload the relay status=403 code=-; requested=.*workers-scripts\.edit; granted=.*workers-scripts\.edit; message="No access to the specified resource\./);
+    assert.doesNotMatch(line,/acc1|access-token-1|refresh-1/);
+  }
+});
+
+test('changing the requested scope requires one new grant without dropping the saved Cloudflare sign-in', async t => {
+  const old = await setup(t);
+  await fetch(await extraAuthorization(old.call,false));
+  assert.equal((await old.call('state',null,'GET')).relay.permissions,true);
+  const saved = await fs.readFile(path.join(old.workspace,'config','plugins','agents','state.json'));
+  const next = await setup(t,{signedIn:false,relayScope:'example-workers.write account-api-tokens.write',prepare:async ({file,credentials})=>{
+    await fs.mkdir(path.dirname(file),{recursive:true}); await fs.writeFile(file,saved);
+    for (const [target,value] of old.credentials.map) await credentials.set(target,value);
+  }});
+  const before = await next.call('state',null,'GET');
+  assert.equal(before.storage.state,'ready'); assert.equal(before.relay.permissions,false);
+  await assert.rejects(next.call('relay/setup',{consent:true}),/Allow the current Cloudflare relay permissions/);
+  assert.ok(!next.cloudflare.seen.order.some(line=>line.includes('/workers/scripts/')));
+  await fetch(await extraAuthorization(next.call,true));
+  const done = await until(async()=>{const r=(await next.call('state',null,'GET')).relay; return r.state==='ready' && r;});
+  assert.equal(done.permissions,true);
+  assert.match(next.cloudflare.seen.scope,/example-workers\.write/);
+  assert.doesNotMatch(next.cloudflare.seen.scope,/workers-scripts\.edit/);
+  assert.equal(next.cloudflare.seen.grants,1);
+});
+
 test('missing workers.dev, an unowned Worker and a local save failure give actionable reasons', async t => {
   const { call, cloudflare, credentials } = await setup(t);
   const warnings = t.mock.method(console,'warn',()=>{});
   const read = async () => (await call('state',null,'GET')).relay;
+  await fetch(await extraAuthorization(call,false));
   cloudflare.seen.missingSubdomain = true;
   await assert.rejects(call('relay/setup',{consent:true}),/no workers.dev name/);
   assert.equal((await read()).setupHelp,'workers-dashboard');
@@ -215,11 +263,16 @@ test('setup needs consent, then deploys the worker with the gateway token only a
   assert.match(before.relay.price, /\$5 a month/);
   await assert.rejects(() => call('relay/setup', {}), /Confirm the price/);
   assert.equal(cloudflare.seen.upload, null);
+  await fetch(await extraAuthorization(call,false));
 
   const done = await call('relay/setup', { consent: true });
   assert.equal(done.relay.address, 'https://app-relay.studio.workers.dev');
   const upload = cloudflare.seen.upload;
-  assert.match(upload, /"type":"secret_text","name":"GATEWAY_TOKEN","text":"gateway-token-DISTINCT-77c1"/);
+  assert.ok(!upload.includes(GATEWAY_TOKEN));
+  assert.deepEqual(cloudflare.seen.binding, {type:'secret_text', name:'GATEWAY_TOKEN', text:GATEWAY_TOKEN});
+  assert.deepEqual(cloudflare.seen.order.filter(line=>/^(PUT .*\/workers\/scripts|POST .*\/tokens$|POST .*\/subdomain$)/.test(line)), [
+    'PUT /accounts/acc1/workers/scripts/app-relay', 'POST /accounts/acc1/tokens', 'PUT /accounts/acc1/workers/scripts/app-relay/secrets', 'POST /accounts/acc1/workers/scripts/app-relay/subdomain',
+  ]);
   assert.match(upload, /"new_sqlite_classes":\["RelayState"\]/);
   for (const name of ['relay/worker.mjs', 'relay/core.mjs', 'src/providers/index.mjs']) assert.ok(upload.includes(`filename="${name}"`), name);
   assert.ok(cloudflare.seen.order.includes('POST /accounts/acc1/workers/scripts/app-relay/subdomain'));
@@ -234,6 +287,7 @@ test('setup needs consent, then deploys the worker with the gateway token only a
 
 test('removing the relay deletes the worker and the gateway token and forgets the admin token', async t => {
   const { call, cloudflare, credentials } = await setup(t);
+  await fetch(await extraAuthorization(call,false));
   await call('relay/setup', { consent: true });
   const gone = await call('relay/remove', {});
   assert.deepEqual(cloudflare.seen.deleted, ['/accounts/acc1/workers/scripts/app-relay', '/accounts/acc1/tokens/tok1']);

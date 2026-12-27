@@ -1109,7 +1109,13 @@ test('Packaged apps asks only once and reflects setup started by the service', o
       await evaluate(`window.__finishRelaySetup=${JSON.stringify(sample==='setup-fails'?'failed':'ready')}; window.__releaseRelay?.()`);
       await wait(`${relay} && !${relay}.disabled`);
       assert.equal(await evaluate(`${relay}.checked`),sample!=='setup-fails');
-      if(sample==='setup-fails') assert.match(await evaluate(`document.querySelector('[data-agents-relay] .ds-notice-row.tone-err[role=alert]').textContent`), /Could not set up the relay/);
+      if(sample==='setup-fails') {
+        assert.equal(await evaluate(`document.querySelector('[data-agents-relay] p[role=alert]:not(.ds-notice-row)').textContent`), 'Cloudflare did not allow creating the relay. The sign-in is missing a Workers permission.');
+        if (process.env.XRB_TEST_ROOT) {
+          const png = await send('Page.captureScreenshot', { format: 'png' });
+          await fs.writeFile(path.join(process.env.XRB_TEST_ROOT, '125-after-upload-refused.png'), Buffer.from(png.data, 'base64'));
+        }
+      }
     }
     assert.equal(await evaluate(`window.__relayDeployments`),deployed?1:0,sample);
     assert.equal(await evaluate(`!!document.querySelector('dialog[open]')`),false,'there is no second question');

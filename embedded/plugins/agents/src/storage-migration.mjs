@@ -6,7 +6,7 @@ export const emptyState = () => ({ version: 2, storage: { cloudflare: {} }, stor
 
 const fields = (source, names) => Object.fromEntries(names.filter(name => source?.[name] !== undefined).map(name => [name, source[name]]));
 const fieldsOfKeys = ['name', 'createdAt', 'testedAt', 'problem'];
-const cloudFields = ['accountId', 'accountName', 'gatewayId', 'secretsStoreId', 'relayScopes'];
+const cloudFields = ['accountId', 'accountName', 'gatewayId', 'secretsStoreId', 'relayScopes', 'relayGrant'];
 const safeCounts = counts => Object.fromEntries(Object.entries(counts ?? {}).filter(([, count]) => Number.isFinite(count)));
 
 /** Snapshot only the legacy metadata schema. Credential values, OAuth and relay tokens are never read into the snapshot. */
