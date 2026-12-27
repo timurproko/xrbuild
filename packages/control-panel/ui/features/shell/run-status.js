@@ -21,9 +21,6 @@ export function setHeaderRunStatus(element, label, detail = '') {
   if (element.dataset.runStatusDetail !== extra) element.dataset.runStatusDetail = extra;
   setRunStatus(element, text, extra);
   element.dataset.tone = runStatusTone(text);
-  // Launching uses a little of the chip's existing padding, without resizing the shared header.
-  const caption = element.querySelector('.ds-run-status-text');
-  if (caption) caption.style.marginInline = text === 'Launching' ? 'calc(-1 * var(--ds-space-4))' : '';
   syncRunStatusTooltip(element);
 }
 

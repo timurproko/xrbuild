@@ -272,12 +272,14 @@ button.ds-run-button svg { width: var(--ds-header-control-icon-size); height: va
 .ds-run-control button.ds-run-button:focus-visible { outline-offset: -2px; }
 /* Pause sits between Start/Stop and the status; while paused it stays pressed in. */
 .ds-run-control button.ds-run-pause[aria-pressed="true"], .ds-run-control button.ds-run-pause[aria-pressed="true"]:hover:not(:disabled) { color: var(--ds-text-on-dark); background: color-mix(in srgb, var(--ds-surface-media) 55%, var(--ds-surface-subtle)); box-shadow: var(--ds-shadow-pressed); }
-/* The sizer reserves the longest known caption in the actual font (Recording and Compiling are almost tied).
-   The current caption does not size the column, so an extension's longer caption ellipsizes without shifting the header. */
-.ds-run-status { display: grid; flex: none; grid-template-columns: max-content; padding-inline: calc((var(--ds-header-control-h) - var(--ds-header-control-icon-size)) / 2); text-align: center; font-size: var(--ds-font-size-sm); font-weight: var(--ds-font-weight-semibold); line-height: calc(var(--ds-header-control-h) - 2px); color: var(--ds-text-secondary); }
-.ds-run-status::before { content: "Recording\A Compiling" / ""; grid-area: 1 / 1; visibility: hidden; height: 0; white-space: pre; }
-.ds-run-status[data-waiting-for-headset]::before { content: "Press Enter in the headset" / ""; }
-.ds-run-status-text { grid-area: 1 / 1; contain: inline-size; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* Stack lifecycle, preparation and recorder captions in the actual header font from first paint.
+   The visible caption also participates in sizing so a new label is never ellipsized. */
+.ds-run-status { display: grid; flex: none; grid-template-columns: max-content; padding-inline: var(--ds-space-10); text-align: center; white-space: nowrap; font-size: var(--ds-font-size-sm); font-weight: var(--ds-font-weight-semibold); line-height: calc(var(--ds-header-control-h) - 2px); color: var(--ds-text-secondary); }
+.ds-run-status::before {
+  content: "Ready\A Starting\A Launching\A Waiting\A Running\A No hands\A Dropped\A Paused\A Stalled\A Stopping\A Stopped\A Failed\A Cleanup\A Busy\A Installing\A Preparing\A Compiling\A Plugins\A Building\A Queued\A Recording\A Saving" / "";
+  grid-area: 1 / 1; visibility: hidden; height: 0; overflow: hidden; white-space: pre;
+}
+.ds-run-status-text { grid-area: 1 / 1; }
 /* Before the first state arrives the status keeps its width, so the control never resizes. */
 .ds-run-status[hidden] { display: grid !important; visibility: hidden; }
 /* The same colours as the running app's dot in the Apps list: starting and stopping yellow, running green. */
