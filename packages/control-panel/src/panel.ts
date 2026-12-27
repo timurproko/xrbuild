@@ -2546,7 +2546,7 @@ export class Panel {
         settingsDescription: meta.settingsDescription ?? '',
         version: meta.version ?? null,
         enabled, ...(availability ? { availability } : {}), icon: await pluginIcon(plugin.workspaceRoot, plugin.id).catch(() => null) ? `/api/plugins/manage/${encodeURIComponent(id)}/icon` : null,
-        glyph: meta.glyph ?? null, glyphDetail: meta.glyphDetail === true,
+        glyph: meta.glyph ?? null, glyphDetail: meta.glyphDetail === true, providesHands: !!meta.handProviders?.length,
         problem, providers: presentedProviders,
         debugTopics: meta.debugTopics, warnings: meta.debugWarnings ?? [],
         packager: isPackager, built,
