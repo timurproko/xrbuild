@@ -51,7 +51,7 @@ const packageSize = (bytes: number) => bytes >= 1024 ** 3 ? `${(bytes / 1024 ** 
 
 import { launchBlocker, PLUGINS_WAITING_MESSAGE, restartBlocker, restartBlockerKind, type LaunchState } from './launch-blockers.ts';
 import { dataDir, log } from './env.ts';
-import { ManualHeadsetStartup, headsetPreviewHead, type HeadsetReport, type ManualHeadsetStatus } from './headset-startup.ts';
+import { ManualHeadsetStartup, headsetPreviewHead, type HeadsetReport } from './headset-startup.ts';
 import { adbHolder, execAdb, HeadsetError, HeadsetLink, isHeadsetConnection, pinnedAdb, wifiAddressFile, type HeadsetConnection, type HeadsetStatus, type HeadsetToolsSetup } from './headset-adb.ts';
 import { pluginApiPath } from './plugin-api-location.ts';
 import { resolvedHostFreshness, listProviders, resolvedPluginBinDirs, clearProviderCache } from './host-build.ts';
@@ -704,7 +704,7 @@ export class Panel {
     this.jobs.on('line', (j: Job, text: string) => hub.send('job-line', { id: j.id, text }));
     this.runner.on('state', (s) => {
       // A call still in flight belongs to the run that made it.
-      if (s.phase === 'idle' || s.phase === 'stopping') this.headsetStartup?.revoke();
+      if (s.phase === 'idle' || s.phase === 'stopping') this.retireHeadset?.();
       if (s.phase === 'idle') this.appAi.abort();
       if (s.phase === 'idle') { this.endRun(); void this.stopMesh().catch(() => { this.meshStatus = 'Skeleton fallback: mesh child cleanup failed'; }); }
       this.syncNativeHandObserver(s);
@@ -3726,7 +3726,7 @@ ${target.identity.slug}`;
         return child;
       };
       await this.runner.startPreview({ captureInputKinds:[...new Set((selection.inputs??[]).filter(n=>n!=='none'))], projectId: p.id, projectName: m.name, ...(settings.notices.length ? { notices: [...settings.notices] } : {}), projectDir: p.dir, devScript: m.scripts?.dev, devEnv: embeddedProjectEnvironment(this.repo, this.projects, p) ?? this.appEnv(), devEnvIsolated: !!p.workingRoot, liveRuntime: await this.liveRuntime(p), flat: settings.flat,
-        ...(headset ? { headset: true, devHead: headsetPreviewHead() + handPolicyDocument('', selection.handPolicy, selection.handProfile, false, true, headset.inputs) + (headset.controllers ? controllerMappingDocument('', headset.controllers) : '') } : {}) }, mode, async (devUrl, started, current) => {
+        ...(headset ? { headsetCleanup: () => this.headsetCleanup, devHead: headsetPreviewHead() + handPolicyDocument('', selection.handPolicy, selection.handProfile, false, true, headset.inputs) + (headset.controllers ? controllerMappingDocument('', headset.controllers) : '') } : {}) }, mode, async (devUrl, started, current) => {
         const url = devUrl ? new URL(devUrl) : new URL(route, this.panelUrl!);
         if (devUrl) url.searchParams.set('app-resume', '1');
         url.searchParams.set('app-preview-token', token);
@@ -3814,6 +3814,8 @@ ${target.identity.slug}`;
 
   private headsetStartup: ManualHeadsetStartup | null = null;
   private headsetCleanup: Promise<void> = Promise.resolve();
+  private retireHeadset: (() => void) | null = null;
+  private retryHeadsetTab: (() => Promise<unknown>) | null = null;
 
   headsetFrame(origin: string, input: HeadsetReport | null): number {
     return this.headsetStartup?.receive(origin, input) ?? 404;
@@ -3826,11 +3828,15 @@ ${target.identity.slug}`;
   private async openOnHeadset(connection: HeadsetConnection, address: string, ports: number[], started: (child: ChildProcess) => void, current: () => boolean): Promise<ChildProcess> {
     const previous = this.headsetCleanup, cleanup = Promise.withResolvers<void>();
     this.headsetCleanup = cleanup.promise;
-    let holder: ChildProcess | undefined, unreverse: (() => Promise<void>) | undefined;
+    let holder: ChildProcess | undefined, unreverse: ((deadline?: number) => Promise<void>) | undefined;
     const stopped = () => new HeadsetError('Headset Run stopped');
     const note = (text: string) => this.runner.note(text);
     try {
       await previous;
+      if (!current()) throw stopped();
+      const retry = this.retryHeadsetTab;
+      this.retryHeadsetTab = null;
+      await retry?.();
       if (!current()) throw stopped();
       if (this.jobs.active().some(job => job.kind === 'packager-setup')) throw new HeadsetError('Wait for headset setup to finish before running');
       const link = await this.headsetAdb();
@@ -3840,43 +3846,56 @@ ${target.identity.slug}`;
       const lane = await link.selectLaunch(serial);
       if (!current()) throw stopped();
       await link.reverse(serial, ports);
-      unreverse = () => link.unreverse(serial, ports);
+      unreverse = deadline => link.unreverse(serial, ports, deadline);
       if (!current()) throw stopped();
       const child = holder = link.hold(serial);
       if (!child.pid) child.once('error', () => {});
-      let closed = false, opened = false, drew = false, stage: ManualHeadsetStatus = 'opening', command: Promise<void> | undefined;
-      const show = () => {
-        if (!current() || closed) return;
-        if (opened || stage !== 'running') this.runner.headsetReadiness(child, stage);
-        if (opened && stage === 'running' && !drew) { drew = true; note('Headset app drew its first immersive frame'); }
-        if (stage === 'enter' || stage === 'opening') drew = false;
-      };
+      let closed = false, retired = false, drew = false, launchSettled = false, command: Promise<void> | undefined;
       const launchAddress = new URL(address);
       launchAddress.searchParams.set('app-headset-entry', lane.entry);
-      const attempt = new ManualHeadsetStartup(launchAddress.href, next => { stage = next; show(); }, message => {
+      const attempt = new ManualHeadsetStartup(launchAddress.href, readiness => {
         if (!current() || closed) return;
-        attempt.revoke();
+        this.runner.headsetReadiness(child, readiness);
+        if (readiness.frameReady && !drew) { drew = true; note('Headset app drew its first immersive frame'); }
+        if (readiness.stage === 'enter' || readiness.stage === 'opening') drew = false;
+      }, message => {
+        if (!current() || closed) return;
+        retire();
         note(message);
         this.runner.previewFailure(child, message);
         child.kill();
       });
-      child.once('close', () => {
-        closed = true;
-        attempt.revoke();
-        if (current()) this.runner.previewFailure(child, this.runner.state().warning ?? 'Lost the connection to the headset');
-        // Retire the document first; wait for its acknowledgement or lease and any in-flight VIEW before removing our routes.
-        void Promise.all([attempt.drained(), command?.catch(() => undefined)]).then(() => unreverse?.()).finally(() => {
+      const retire = () => {
+        if (retired) return;
+        retired = true;
+        attempt.revoke(); // no further entry/frame admission, even while the Android launch reply is held
+        const deadline = Date.now() + 3_000;
+        void (async () => {
+          // Give this page its next poll to end the XR session, but don't leave Stop hanging on an asleep tab or adb reply.
+          await Promise.all([attempt.drained(1_100), command && within(command, 750, 'Headset launch reply').catch(() => {})]);
+          if (command) {
+            const close = (until: number) => link.closeOwnedPage(serial, attempt.address, lane, until);
+            const result = await close(deadline - 300);
+            // Retry once on Play, before the next VIEW. A known ambiguous inventory is never retried as our tab.
+            if (result === 'unavailable' || (result === 'absent' && !launchSettled)) this.retryHeadsetTab = () => close(Date.now() + 2_500);
+          }
+        })().catch(() => {}).then(() => unreverse?.(deadline)).catch(() => {}).finally(() => {
           if (this.headsetStartup === attempt) this.headsetStartup = null;
+          if (this.retireHeadset === retire) this.retireHeadset = null;
           cleanup.resolve();
         });
+      };
+      child.once('close', () => {
+        closed = true;
+        if (current()) this.runner.previewFailure(child, this.runner.state().warning ?? 'Lost the connection to the headset');
+        retire();
       });
+      this.retireHeadset = retire;
       started(child);
       this.headsetStartup = attempt;
-      command = link.open(serial, attempt.address, lane);
+      command = link.open(serial, attempt.address, lane).finally(() => { launchSettled = true; });
       await command;
       if (!current() || closed) throw stopped();
-      opened = true;
-      show();
       return child;
     } catch (error) {
       if (holder) holder.kill();
@@ -5027,7 +5046,7 @@ ${target.identity.slug}`;
         return true;
       case 'POST run/stop': {
         const projection = this.previewProjection, cleanup = this.headsetCleanup;
-        this.headsetStartup?.revoke();
+        this.retireHeadset?.();
         await this.runner.stop();
         await cleanup;
         if (this.previewProjection === projection) this.previewProjection = null;
@@ -5153,7 +5172,12 @@ ${target.identity.slug}`;
     const hands = this.handSessions.close(), mesh = this.stopMesh();
     this.setLiveHands(null);
     this.stopPackageWatch();
+    const retryTab = this.runner.busy ? null : this.retryHeadsetTab;
+    this.retryHeadsetTab = null;
     if (this.runner.busy) await this.runner.stop();
+    else await retryTab?.();
+    await within(this.headsetCleanup, 3_200, 'Headset cleanup').catch(() => {});
+    this.retryHeadsetTab = null;
     this.runner.handTimelines.close();
     await this.remoteUpdates.close();
     // A disconnected status client releases its HTTP socket before the scan releases its Git processes.

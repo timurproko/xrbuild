@@ -13,8 +13,8 @@ import { BROWSER_STARTUP_MS } from './browser-launch.ts';
 import { componentSettingsFixture } from './component-settings.fixture.ts';
 import { runSettingsClient } from './run-settings.client.ts';
 import { HEADSET_DECLARATION } from './fixtures/headset-run-declaration.ts';
-import { StandInAdb } from './fixtures/stand-in-adb.ts';
-import { HEADSET_ENDED, ManualHeadsetStartup } from '../src/headset-startup.ts';
+import { StandInAdb, standInDevTools } from './fixtures/stand-in-adb.ts';
+import { ManualHeadsetStartup } from '../src/headset-startup.ts';
 import { HeadsetLink } from '../src/headset-adb.ts';
 import { HEADSET_ANDROID_TOOLS } from '../ui/shared/headset-notices.ts';
 
@@ -55,24 +55,29 @@ async function until(check: () => Promise<unknown>, message: string, attempts = 
 async function proof(send: (method: string, params?: object) => Promise<any>, name: string) {
   if (!process.env.XRB_HEADSET_PROOF) return;
   const image = await send('Page.captureScreenshot', { format: 'png' });
-  await writeFile(path.join(process.env.XRB_HEADSET_PROOF, `129-${name}.png`), Buffer.from(image.data, 'base64'));
+  await writeFile(path.join(process.env.XRB_HEADSET_PROOF, `129b-${name}.png`), Buffer.from(image.data, 'base64'));
 }
 
 const readyQuest = { tools: true, quest: { name: 'Meta Quest 3', transport: 'usb' }, reason: null, problem: false };
 
-test('built Headset Run opens Meta only and is Running only after the current document draws', { timeout: 20_000 }, async t => {
-  const fixture = await headsetFixture(t), { f, adb } = fixture;
+test('built Headset Run is Running on page load, gates frames independently, and stops only its tab', { timeout: 30_000 }, async t => {
+  const fixture = await headsetFixture(t), { f, adb, panel } = fixture;
+  const devtools = await standInDevTools(adb), tabGate = Promise.withResolvers<void>();
+  onTeardown(t, () => { tabGate.resolve(); return devtools.close(); });
+  const other = { id: 'keep', url: 'https://other.invalid/', title: 'Untouched tab', type: 'page' };
   assert.deepEqual(await device(fixture), readyQuest);
   adb.reversed.add(49999);
   const opened = nextLaunch(adb), request = startHeadset(fixture), page = await opened;
   assert.equal((await request).status, 200);
+  devtools.targets = [other, { id: 'own', url: page.href, type: 'page' }];
   assert.equal(page.searchParams.get('app-xr'), null);
   assert.equal(page.searchParams.get('app-headset-entry'), 'manual');
   assert.equal(page.searchParams.get('app-project'), 'launcher');
   assert.deepEqual(launches(adb), [['-s', adb.quest.cable, 'shell', 'am', 'start', '-W', '-a', 'android.intent.action.VIEW', '-p', 'com.oculus.browser', '-d', `'${page.href}'`]]);
   assert.deepEqual([...adb.reversed], [49999, Number(page.port)]);
   const document = randomUUID(), competing = randomUUID();
-  await until(async () => (await state(fixture)).headset === 'wear', 'an unopened Meta tab asks the person to put on the headset');
+  await until(async () => (await state(fixture)).headset?.stage === 'wear', 'an unopened Meta tab asks the person to put on the headset');
+  assert.equal((await state(fixture)).phase, 'starting');
   const html = await (await fetch(page)).text();
   assert.match(html, /__APP_XR_INPUTS__=\{"hands":false,"controllers":true,"handRay":false,"controllerModels":"simple"\}/);
   assert.match(html, /__APP_CONTROLLER_MAPPING__/);
@@ -82,21 +87,36 @@ test('built Headset Run opens Meta only and is Running only after the current do
   assert.equal((await frame(fixture, page, 'loaded', document)).status, 204);
   assert.equal((await frame(fixture, page, 'loaded', competing)).status, 404);
   assert.equal((await frame(fixture, page, 'session', competing)).status, 404);
-  assert.equal((await state(fixture)).headset, 'enter');
-  assert.equal((await frame(fixture, page, 'session', document)).status, 204);
-  assert.equal((await state(fixture)).phase, 'starting');
-  assert.equal((await frame(fixture, page, 'frame', document)).status, 204);
+  assert.deepEqual((await state(fixture)).headset, { stage: 'enter', pageLoaded: true, frameReady: false });
   assert.equal((await state(fixture)).phase, 'running');
+  assert.equal(panel.runner.captureState().running, false);
+  assert.equal((await frame(fixture, page, 'session', document)).status, 204);
+  assert.equal(panel.runner.captureState().running, false);
+  assert.equal((await frame(fixture, page, 'frame', document)).status, 204);
+  assert.equal(panel.runner.captureState().running, true);
+  await until(async () => (await state(fixture)).headset?.stage === 'wear', 'the headset can sleep after drawing');
+  assert.equal((await state(fixture)).phase, 'running');
+  assert.equal(panel.runner.captureState().running, false);
+  assert.equal((await frame(fixture, page, 'lease', document)).status, 204);
+  assert.equal((await frame(fixture, page, 'exited', document)).status, 204);
+  assert.equal((await state(fixture)).phase, 'running');
+  assert.equal(panel.runner.captureState().running, false);
+  devtools.closeGate = tabGate.promise;
   const stopping = stop(fixture);
   await until(async () => (await frame(fixture, page, 'lease', document)).status === 404, 'Stop revokes the active lease');
   assert.equal((await frame(fixture, page, 'left', competing)).status, 404);
   assert.equal((await frame(fixture, page, 'left', document)).status, 204);
+  await until(async () => devtools.closed.includes('own'), 'requested the exact target');
+  assert.equal((await state(fixture)).phase, 'stopping');
+  tabGate.resolve();
   assert.equal((await stopping).json.phase, 'idle');
+  assert.deepEqual(devtools.targets, [other]);
+  assert.equal(adb.forwarded.size, 0);
   assert.deepEqual([...adb.reversed], [49999]);
-  assert.equal(adb.activity?.href, page.href, 'Stop does not close Meta Browser or its other tabs');
+  assert.ok(!adb.calls.some(call => call.includes('force-stop')));
   const retired = await fetch(page);
   assert.equal(retired.status, 410);
-  assert.match(await retired.text(), new RegExp(HEADSET_ENDED.replaceAll('.', '\\.')));
+  assert.match(await retired.text(), /<h1[^>]*>Run ended<\/h1><p[^>]*>Start it again in XR Build\.<\/p>/);
   const lines = (await f.request('GET', '/api/run')).json.log.join('\n');
   assert.match(lines, /drew its first immersive frame/);
   assert.ok(!lines.includes(page.searchParams.get('app-immersive-run')));
@@ -142,6 +162,21 @@ test('a portably admitted Meta launch checks only the chosen transport and gives
   assert.match(disconnected.json.error, /Plug in the Quest/);
 });
 
+test('Play retries one unclosed prior tab before opening a new Meta tab', async t => {
+  const fixture = await headsetFixture(t), { adb } = fixture;
+  const opened = nextLaunch(adb), request = startHeadset(fixture), old = await opened;
+  assert.equal((await request).status, 200);
+  assert.equal((await stop(fixture)).json.phase, 'idle');
+  const devtools = await standInDevTools(adb); onTeardown(t, () => devtools.close());
+  devtools.targets = [{ id: 'prior', url: old.href, type: 'page' }, { id: 'other', url: 'https://other.invalid/', type: 'page' }];
+  const next = nextLaunch(adb), again = startHeadset(fixture);
+  await next;
+  assert.deepEqual(devtools.closed, ['prior']);
+  assert.deepEqual(devtools.targets.map(x => x.id), ['other']);
+  assert.equal((await again).status, 200);
+  await stop(fixture);
+});
+
 test('lost transport retires the document even before the first frame', { timeout: 20_000 }, async t => {
   const fixture = await headsetFixture(t), { adb } = fixture;
   const opened = nextLaunch(adb), request = startHeadset(fixture), page = await opened, document = randomUUID();
@@ -155,6 +190,28 @@ test('lost transport retires the document even before the first frame', { timeou
   await frame(fixture, page, 'left', document);
   assert.equal((await stop(fixture)).status, 200);
   assert.deepEqual([...adb.reversed], []);
+});
+
+test('run failure and panel disposal use the same owned-tab cleanup', { timeout: 20_000 }, async t => {
+  const fixture = await headsetFixture(t), { f, adb } = fixture;
+  const devtools = await standInDevTools(adb); onTeardown(t, () => devtools.close());
+  const open = async (id: string) => {
+    const opened = nextLaunch(adb), request = startHeadset(fixture), page = await opened, doc = randomUUID();
+    assert.equal((await request).status, 200);
+    devtools.targets.push({ type: 'page', id, url: page.href });
+    assert.equal((await frame(fixture, page, 'loaded', doc)).status, 204);
+    return { page, doc };
+  };
+  const failed = await open('failed');
+  assert.equal((await frame(fixture, failed.page, 'rejected', failed.doc)).status, 204);
+  await until(async () => (await state(fixture)).phase === 'idle', 'cleanup after rejection');
+  assert.match((await state(fixture)).warning, /refused to start/);
+  assert.deepEqual(devtools.closed, ['failed']);
+  await open('shutdown');
+  await f.server.close();
+  assert.deepEqual(devtools.closed, ['failed', 'shutdown']);
+  assert.equal(adb.forwarded.size, 0);
+  assert.equal(adb.reversed.size, 0);
 });
 
 test('old Headset launch preferences in the manifest, working settings and presets load but never select a lane', async t => {
@@ -184,7 +241,7 @@ test('old Headset launch preferences in the manifest, working settings and prese
 
 test('manual startup has load/frame deadlines but no deadline for Enter, and reload fences old documents', async () => {
   const states: string[] = [], problems: string[] = [], doc = randomUUID(), next = randomUUID();
-  const startup = new ManualHeadsetStartup('http://127.0.0.1:15620/', s => states.push(s), s => problems.push(s), 40);
+  const startup = new ManualHeadsetStartup('http://127.0.0.1:15620/', s => states.push(s.stage), s => problems.push(s), 40);
   const report = (stage: string, document = doc, previous?: string) => startup.receive(startup.address.origin, { token: startup.token, stage, document, previous });
   assert.equal(report('boot'), 204);
   assert.equal(report('loaded'), 204);
@@ -236,8 +293,8 @@ test('Headset still offers the PC platform-tools setup and requires its license'
 test('real Vite CSS HMR keeps the current XR document; a full reload stays in the same Meta tab and re-arms Enter',
   { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 50_000 }, async t => {
     const fixture = await headsetFixture(t), { f, panel, adb } = fixture, stamp = path.join(f.local, 'preview-head.txt');
-    const html = '<!doctype html><html><head><link rel="stylesheet" href="/sample.css"></head><body><main>XR sample</main><script type="module" src="/entry.js"></script></body></html>';
-    const css = (color: string) => `main { color: ${color}; }`;
+    const html = '<!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/sample.css"></head><body><header>Sample app</header><main>XR sample</main><section><p>This panel belongs to the sample app.</p></section><dialog id="app-dialog">App-owned dialog</dialog><script type="module" src="/entry.js"></script></body></html>';
+    const css = (color: string) => `body { margin: 0; background: #e9f0f7; color: #17283e; font: 16px system-ui; } header, section, main { padding: 1.5rem; } header { background: #1466b8; color: white; } main { color: ${color}; font-weight: bold; } dialog { padding: 2rem; } body.dark { background: #142738; color: white; } body.dark main { color: #a4d5fb; }`;
     await writeFile(path.join(f.local, 'index.html'), html);
     await writeFile(path.join(f.local, 'sample.css'), css('red'));
     await writeFile(path.join(f.local, 'entry.js'), `import { immersivePreview } from '@immersive-preview';
@@ -270,7 +327,7 @@ test('real Vite CSS HMR keeps the current XR document; a full reload stays in th
       await proof(send, 'dev-enter');
       const owner = await evaluate(`sessionStorage.getItem('app.headset.owner').split(':')[1]`);
       await evaluate(`window.immersion = 'same document'; ${enter}.click()`);
-      await until(async () => (await state(fixture)).phase === 'running', 'first Vite XR frame');
+      await until(async () => (await state(fixture)).headset?.frameReady, 'first Vite XR frame');
       await writeFile(path.join(f.local, 'sample.css'), css('blue'));
       await until(() => evaluate(`getComputedStyle(document.querySelector('main')).color === 'rgb(0, 0, 255)'`), 'real HMR CSS change');
       assert.equal(await evaluate('window.immersion'), 'same document');
@@ -280,14 +337,31 @@ test('real Vite CSS HMR keeps the current XR document; a full reload stays in th
       assert.equal(await evaluate('location.href'), address.href);
       assert.equal(launches(adb).length, 1);
       assert.equal((await frame(fixture, address, 'frame', owner)).status, 404);
-      assert.equal((await state(fixture)).headset, 'enter');
+      const reloaded = await state(fixture);
+      assert.equal(reloaded.phase, 'running');
+      assert.deepEqual(reloaded.headset, { stage: 'enter', pageLoaded: true, frameReady: false });
       await evaluate(`${enter}.click()`);
-      await until(async () => (await state(fixture)).phase === 'running', 'first XR frame after reload');
+      await until(async () => (await state(fixture)).headset?.frameReady, 'first XR frame after reload');
+      await evaluate(`(() => {const a=document.querySelector('#app-dialog'); a.style.marginTop='60px'; a.showModal(); window.endedSince=Date.now();})()`);
       assert.equal((await stop(fixture)).json.phase, 'idle');
       assert.equal(await evaluate('window.__active'), false);
       assert.equal(await evaluate(`!!${enter}`), false);
-      assert.equal(await evaluate('document.querySelector("[data-app-headset-ended]").textContent'), HEADSET_ENDED);
-      await proof(send, 'dev-ended');
+      const fallback = `document.querySelector('[data-app-headset-ended]')`;
+      assert.equal(await evaluate(`!!${fallback}`), false, 'no flash while the browser is being asked to close the page');
+      await until(() => evaluate(`!!${fallback}`), 'the page that could not be closed gets the fallback');
+      const dialog = `${fallback}.shadowRoot.querySelector('dialog')`;
+      assert.deepEqual(await evaluate(`[${dialog}.matches(':modal'), ${dialog}.querySelector('h1').textContent, ${dialog}.querySelector('p').textContent, document.body.inert, Date.now()-endedSince >= 3800]`), [true, 'Run ended', 'Start it again in XR Build.', true, true]);
+      assert.ok(await evaluate(`document.querySelector('#app-dialog').open && document.activeElement === ${fallback}`), 'the prior app-owned dialog is behind the fallback');
+      await proof(send, 'ended-dialog');
+      await evaluate(`document.querySelector('#app-dialog').close()`);
+      await proof(send, 'ended-light');
+      await evaluate(`document.body.classList.add('dark')`);
+      await proof(send, 'ended-dark');
+      await send('Input.dispatchKeyEvent', { type:'keyDown', key:'Escape', code:'Escape', windowsVirtualKeyCode:27 });
+      assert.equal(await evaluate(`${dialog}.matches(':modal')`), true, 'the retired page cannot be made interactive by dismissing the card');
+      await send('Emulation.setDeviceMetricsOverride', { width: 320, height: 640, deviceScaleFactor: 1, mobile: false });
+      assert.ok(await evaluate(`(()=>{const b=${dialog}.querySelector('main').getBoundingClientRect();return b.left>=16 && b.right<=innerWidth-16 && b.width>200;})()`));
+      await proof(send, 'ended-narrow');
       assert.equal(adb.activity?.href, address.href);
       assert.deepEqual([...adb.reversed], []);
     });
@@ -302,19 +376,43 @@ test('the panel shows no headset install or browser choice, and can Stop while w
       const dock = `document.querySelector('#run-dock button')`;
       await navigate(`${f.server.url}?project=launcher`, `!!document.querySelector('[data-headset-status][data-connected]') && !${dock}?.disabled`);
       assert.equal(await evaluate(`!!document.querySelector('[data-headset-problem], [data-headset-install], [aria-label="Browser"]')`), false);
-      await proof(send, 'panel-connected');
+      const label = `document.querySelector('#run-dock .ds-run-status-text')`;
+      const dot = `document.querySelector('#projects .proj[data-id="launcher"] .run-dot')`;
+      const notice = `document.querySelector('[data-headset-wait]')`;
+      const width = await evaluate(`document.querySelector('#run-dock').getBoundingClientRect().width`);
       const opened = nextLaunch(adb);
       await evaluate(`${dock}.click()`);
       const page = await opened, doc = randomUUID();
-      await until(() => evaluate(`document.body.innerText.includes('Put on the headset')`), 'sleep notice in panel');
+      await until(() => evaluate(`${notice}?.textContent === 'Put on the headset'`), 'sleep notice below Platform');
+      assert.deepEqual(await evaluate(`[${label}.textContent, ${dot}.classList.contains('launching'), ${notice}.classList.contains('tone-info'), !!${notice}.querySelector('button'), document.querySelector('#run-dock').getBoundingClientRect().width]`), ['Launching', true, true, false, width]);
+      const legible = `getComputedStyle(${notice}.querySelector('.item-message > span')).color === getComputedStyle(document.body).color`;
+      assert.equal(await evaluate(legible), true, 'wear guidance uses full-strength text while the controls are locked');
+      assert.equal(await evaluate(`${label}.scrollWidth === ${label}.clientWidth`), true, 'Launching fits without resizing the status control');
       await proof(send, 'panel-put-on');
       assert.equal((await frame(fixture, page, 'loaded', doc)).status, 204);
-      await until(() => evaluate(`document.body.innerText.includes('Press Enter in the headset') && !${dock}.disabled`), 'Enter notice and enabled Stop');
-      assert.equal(await evaluate(`(()=>{const label=document.querySelector('#run-dock .ds-run-status-text'); return label.scrollWidth === label.clientWidth;})()`), true, 'the full Enter caption fits in the shared run control');
+      await until(() => evaluate(`${notice}?.textContent === 'Press Enter in the headset' && !${dock}.disabled`), 'Enter notice and enabled Stop');
+      assert.deepEqual(await evaluate(`[${label}.textContent, ${dot}.classList.contains('running'), document.querySelector('.ds-run-pause').disabled, document.querySelector('#run-dock').getBoundingClientRect().width]`), ['Running', true, true, width]);
+      assert.equal(await evaluate(legible), true, 'Enter guidance also uses full-strength text');
       await proof(send, 'panel-waiting');
+      assert.equal((await frame(fixture, page, 'session', doc)).status, 204);
+      assert.equal((await frame(fixture, page, 'frame', doc)).status, 204);
+      await until(() => evaluate(`!${notice} && ${label}.textContent === 'Running' && ${dot}.classList.contains('running')`), 'first frame removes the guidance without changing Running');
+      await proof(send, 'panel-immersive');
+      assert.equal((await frame(fixture, page, 'exited', doc)).status, 204);
+      await until(() => evaluate(`${notice}?.textContent === 'Press Enter in the headset' && ${label}.textContent === 'Running'`), 'leaving XR keeps the same Running caption');
       await evaluate(`${dock}.click()`);
       await until(async () => (await frame(fixture, page, 'lease', doc)).status === 404, 'Stop revoked the tab before the first frame');
       await frame(fixture, page, 'left', doc);
       await until(async () => (await state(fixture)).phase === 'idle', 'Run stopped');
+      await until(() => evaluate(`!${notice} && ${label}.textContent === 'Stopped'`), 'Stop clears the guidance');
+      await evaluate(`window.noticeFlashed=false; new MutationObserver(()=>{if(${notice})window.noticeFlashed=true;}).observe(document.body,{subtree:true,childList:true});`);
+      const again = nextLaunch(adb); await evaluate(`${dock}.click()`);
+      const next = await again, fresh = randomUUID();
+      for (const stage of ['loaded', 'session', 'frame']) assert.equal((await frame(fixture, next, stage, fresh)).status, 204);
+      await sleep(420);
+      assert.equal(await evaluate('window.noticeFlashed'), false, 'a brief wait reserves no space and never flashes');
+      const end = stop(fixture);
+      await until(async () => (await frame(fixture, next, 'lease', fresh)).status === 404, 'the second Stop also revokes entry');
+      await frame(fixture, next, 'left', fresh); await end;
     });
   });

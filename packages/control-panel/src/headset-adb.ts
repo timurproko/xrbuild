@@ -29,14 +29,17 @@ export interface HeadsetStatus {
 }
 export interface HeadsetToolsSetup { label: string; detail?: string; termsUrl?: string }
 
+export type HeadsetTabClose = 'closed' | 'absent' | 'ambiguous' | 'unavailable';
+
 export interface HeadsetLaunch {
   readonly id: string;
   readonly label: string;
   readonly packageId: string;
   readonly entry: 'manual';
+  readonly debugSocket: string;
 }
 
-const META_BROWSER: HeadsetLaunch = Object.freeze({ id: 'meta-browser', label: 'Meta Browser', packageId: 'com.oculus.browser', entry: 'manual' });
+const META_BROWSER: HeadsetLaunch = Object.freeze({ id: 'meta-browser', label: 'Meta Browser', packageId: 'com.oculus.browser', entry: 'manual', debugSocket: 'localabstract:chrome_devtools_remote' });
 const HEADSET_LAUNCHES = [META_BROWSER] as const;
 
 const WIFI_SERIAL = /^\d{1,3}(?:\.\d{1,3}){3}:\d+$/;
@@ -203,14 +206,15 @@ export class HeadsetLink {
       }
     } catch (error) { await this.unreverse(serial, owned); throw error; }
   }
-  async unreverse(serial: string, ports: readonly number[]): Promise<void> {
+  async unreverse(serial: string, ports: readonly number[], deadline = Date.now() + 15_000): Promise<void> {
     if (!ports.length) return;
-    const listed = await this.run(['-s', serial, 'reverse', '--list']).catch(() => null);
+    const time = () => ({ timeoutMs: Math.max(100, deadline - Date.now()) });
+    const listed = await this.run(['-s', serial, 'reverse', '--list'], time()).catch(() => null);
     if (listed?.code !== 0) return; // Disconnected or unconfirmed: never remove another owner's mapping.
     const tuples = listed.stdout.trim().split(/\r?\n/).map(line => line.trim().split(/\s+/).slice(-2).join(' '));
     for (const port of new Set(ports)) {
       const address = `tcp:${port}`;
-      if (tuples.includes(`${address} ${address}`)) await this.run(['-s', serial, 'reverse', '--remove', address]).catch(() => undefined);
+      if (tuples.includes(`${address} ${address}`)) await this.run(['-s', serial, 'reverse', '--remove', address], time()).catch(() => undefined);
     }
   }
 
@@ -234,6 +238,52 @@ export class HeadsetLink {
       throw new HeadsetError(`Android did not open ${lane.label}. Check that the selected headset is ready.`);
   }
 
+  /** A browser VIEW does not grant Android task ownership. Ask DevTools to close only our exact page target. */
+  async closeOwnedPage(serial: string, address: URL, lane: HeadsetLaunch, deadline: number): Promise<HeadsetTabClose> {
+    const remaining = () => Math.max(0, deadline - Date.now() - 250); // reserve time to remove our forward
+    if (!remaining() || !HEADSET_LAUNCHES.includes(lane) || !address.searchParams.get('app-immersive-run')) return 'unavailable';
+    let port: number | null = null;
+    try {
+      const forward = await this.run(['-s', serial, 'forward', '--no-rebind', 'tcp:0', lane.debugSocket], { timeoutMs: remaining() });
+      const assigned = forward.stdout.trim();
+      if (forward.code !== 0 || !/^\d{1,5}$/.test(assigned) || Number(assigned) < 1 || Number(assigned) > 65535) return 'unavailable';
+      port = Number(assigned);
+      const get = (route: string) => {
+        const ms = remaining();
+        if (!ms) throw new Error('Headset tab lookup expired');
+        return fetch(`http://127.0.0.1:${port}${route}`, { redirect: 'error', credentials: 'omit', signal: AbortSignal.timeout(ms) });
+      };
+      const matching = async () => {
+        const reply = await get('/json/list');
+        if (!reply.ok) throw new Error('Headset tab lookup unavailable');
+        const targets: unknown = await reply.json();
+        if (!Array.isArray(targets)) throw new Error('Headset tab lookup invalid');
+        // Never attach to a page, inspect a title, or expose the inventory in a message or log.
+        return targets.filter(target => target?.type === 'page' && target.url === address.href);
+      };
+      const found = await matching();
+      if (!found.length) return 'absent';
+      if (found.length !== 1) return 'ambiguous';
+      const id: unknown = found[0].id;
+      if (typeof id !== 'string' || !/^[a-zA-Z0-9_-]{1,128}$/.test(id)) return 'ambiguous';
+      // A person may have closed or navigated this tab since the inventory arrived. Confirm the same target immediately before close.
+      const checked = await matching();
+      if (checked.length !== 1 || checked[0].id !== id) return checked.length ? 'ambiguous' : 'absent';
+      const closed = await get(`/json/close/${id}`);
+      void closed.body?.cancel().catch(() => {});
+      if (closed.status === 404) return 'absent';
+      if (!closed.ok) return 'unavailable';
+      // Chrome may acknowledge before the target disappears. Keep Stopping while it is still our page.
+      while (remaining()) {
+        if (!(await matching()).some(target => target.id === id)) return 'closed';
+        await sleep(Math.min(75, remaining()));
+      }
+      return 'unavailable';
+    } catch { return 'unavailable'; }
+    finally {
+      if (port !== null) await this.run(['-s', serial, 'forward', '--remove', `tcp:${port}`], { timeoutMs: Math.max(100, deadline - Date.now()) }).catch(() => undefined);
+    }
+  }
 }
 
 export const adbHolder = (exe: string): NonNullable<HeadsetLinkOptions['hold']> =>

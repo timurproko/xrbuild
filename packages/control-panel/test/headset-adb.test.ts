@@ -6,7 +6,7 @@ import path from 'node:path';
 import test from 'node:test';
 import { temporaryDirectory } from '@xr-build/test-runner/temp';
 import { HeadsetLink, parseDevices, pinnedAdb } from '../src/headset-adb.ts';
-import { StandInAdb } from './fixtures/stand-in-adb.ts';
+import { StandInAdb, standInDevTools } from './fixtures/stand-in-adb.ts';
 
 const link = (adb: StandInAdb | null, saved: { value: string | null } = { value: null }) => new HeadsetLink({
   run: adb?.run ?? null, hold: adb?.hold,
@@ -90,6 +90,54 @@ test('Android refusal of the Meta VIEW redacts the receipt and never launches a 
   await assert.rejects(headset.open(SERIAL, new URL('http://192.168.1.42:5181/'), lane), /only a local/);
   assert.equal(adb.calls.length, 2);
   assert.equal(adb.activity, null);
+});
+
+test('Meta DevTools closes only the exact owned page and removes just its forward', async t => {
+  const adb = new StandInAdb(), headset = link(adb), lane = await headset.selectLaunch(SERIAL), devtools = await standInDevTools(adb);
+  t.after(() => devtools.close());
+  const page = new URL('http://127.0.0.1:5181/preview/app/?app-immersive-run=only-our-receipt');
+  const own = { id: 'target-A', url: page.href, type: 'page' };
+  const other = { id: 'target-B', url: `${page.href}-different`, title: 'Unrelated tab', type: 'page' };
+  const close = (ms = 2_500) => headset.closeOwnedPage(SERIAL, page, lane, Date.now() + ms);
+  devtools.targets = [other, own];
+  adb.forwarded.add(49999);
+  assert.equal(await close(), 'closed');
+  assert.deepEqual(devtools.targets, [other]);
+  assert.deepEqual(devtools.closed, [own.id]);
+  assert.deepEqual([...adb.forwarded], [49999]);
+  assert.deepEqual(adb.calls.filter(call => call[2] === 'forward'), [
+    ['-s', SERIAL, 'forward', '--no-rebind', 'tcp:0', 'localabstract:chrome_devtools_remote'],
+    ['-s', SERIAL, 'forward', '--remove', `tcp:${adb.devtoolsPort}`],
+  ]);
+  assert.equal(await close(), 'absent');
+  devtools.targets = [own, { ...own, id: 'copied-tab' }];
+  assert.equal(await close(), 'ambiguous');
+  devtools.targets = [own];
+  const secondRead = devtools.lists + 2;
+  devtools.onList = () => { if (devtools.lists === secondRead) devtools.targets = [{ ...own, url: other.url }]; };
+  assert.equal(await close(), 'absent', 'a re-navigated target is not closed');
+  devtools.onList = undefined;
+  devtools.targets = [own];
+  assert.equal(await close(), 'closed', 'only page is still closed by its target, never by stopping the browser');
+  assert.deepEqual(devtools.targets, []);
+  assert.deepEqual(devtools.closed, [own.id, own.id]);
+  assert.ok(!adb.calls.some(call => call.includes('force-stop')));
+});
+
+test('missing, slow and disconnected DevTools replies fail closed within the cleanup budget', async t => {
+  const adb = new StandInAdb(), headset = link(adb), lane = await headset.selectLaunch(SERIAL);
+  const page = new URL('http://127.0.0.1:5181/preview/app/?app-immersive-run=retired');
+  const close = () => headset.closeOwnedPage(SERIAL, page, lane, Date.now() + 550);
+  assert.equal(await close(), 'unavailable');
+  const devtools = await standInDevTools(adb); t.after(() => devtools.close());
+  devtools.stallList = true;
+  const started = Date.now();
+  assert.equal(await close(), 'unavailable');
+  assert.ok(Date.now() - started < 900);
+  assert.equal(adb.forwarded.size, 0);
+  adb.quest.cable = null;
+  assert.equal(await close(), 'unavailable');
+  assert.deepEqual(devtools.closed, []);
 });
 
 test('the approved owned-route cleanup leaves an existing reverse on the Quest intact', async () => {

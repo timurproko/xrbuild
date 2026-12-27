@@ -10,6 +10,7 @@
     "./core": "./src/core.ts",
     "./testing": "./test/testing.ts",
     "./testing/immersive-preview": "./src/immersive-preview.ts",
+    "./headset-ended": "./src/headset-ended.ts",
     "./recorded-input": "./src/recorded-input.ts",
     "./recorded-input-source": "./src/recorded-input-source.ts",
     "./recorded-hand-source": "./src/recorded-hand-source.ts",

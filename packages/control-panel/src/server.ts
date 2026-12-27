@@ -45,7 +45,8 @@ import {
 } from './projects.ts';
 import { packagerFor } from './packagers.ts';
 import { prependDocumentHead } from '@app/runtime/core';
-import { HEADSET_ENDED, headsetPreviewHead, type HeadsetReport } from './headset-startup.ts';
+import { headsetEndedDocument } from '@app/runtime/headset-ended';
+import { headsetPreviewHead, type HeadsetReport } from './headset-startup.ts';
 import { Panel, packageIdentityOf } from './panel.ts';
 import { adoptCorePublications } from './core-publication-adoption.ts';
 import { publisherUnconfigured } from './publishers.ts';
@@ -719,7 +720,7 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
       const managedHeadset = url.searchParams.has('app-immersive-run');
       const ended = () => {
         res.writeHead(410, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' });
-        res.end(`<!doctype html><meta name="viewport" content="width=device-width, initial-scale=1"><title>Headset Run ended</title><p role="status">${HEADSET_ENDED}</p>`);
+        res.end(headsetEndedDocument());
       };
       if (managedHeadset && !panel.headsetPageCurrent(url)) return ended();
       const decoded = parts.slice(1).map(decodeURIComponent);

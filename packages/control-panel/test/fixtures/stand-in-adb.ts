@@ -1,6 +1,7 @@
 // A stand-in for the pinned adb that answers like a Meta Quest 3: the subset of adb the headset run uses, with the same
 // output formats, the Quest's own state (Wi-Fi address, reverse ports, immersive activity) and every call recorded.
 import { spawn, type ChildProcess } from 'node:child_process';
+import http from 'node:http';
 import type { AdbResult, AdbRun } from '../../src/headset-adb.ts';
 
 export interface StandInQuest {
@@ -20,6 +21,8 @@ export class StandInAdb {
   wifiLink: string | null = null;
   readonly reversed = new Set<number>();
   readonly remapped = new Map<number, number>();
+  readonly forwarded = new Set<number>();
+  devtoolsPort: number | null = null;
   activity: URL | null = null;
   rejectLaunch = false;
   metaInstalled = true;
@@ -58,6 +61,12 @@ export class StandInAdb {
       if (this.quest.listening && tail[0] === `${this.quest.wifiIp}:5555`) { this.wifiLink = tail[0]; return ok(`connected to ${tail[0]}\r\n`); }
       return fail(`cannot connect to ${tail[0]}: No connection could be made because the target machine actively refused it. (10061)\r\n`);
     }
+    if (verb === 'forward') {
+      if (tail[0] === '--remove') { this.forwarded.delete(Number(tail[1]?.split(':')[1])); return ok(); }
+      if (tail.join(' ') !== '--no-rebind tcp:0 localabstract:chrome_devtools_remote' || !this.devtoolsPort) return fail('devtools socket unavailable');
+      this.forwarded.add(this.devtoolsPort);
+      return ok(`${this.devtoolsPort}\r\n`);
+    }
     if (verb === 'reverse') {
       if (tail[0] === '--list') return ok([...this.reversed].map(port => `UsbFfs tcp:${port} tcp:${this.remapped.get(port) ?? port}\r\n`).join(''));
       const port = Number(/tcp:(\d+)/.exec(tail.join(' '))?.[1]);
@@ -81,4 +90,30 @@ export class StandInAdb {
     }
     return fail(`adb: unknown command ${rest.join(' ')}`);
   }
+}
+
+/** A local in-memory DevTools inventory. No real device, browser profile or ADB executable is used. */
+export async function standInDevTools(adb: StandInAdb) {
+  const state = { targets: [] as Array<{ id: string; url: string; title?: string; type: string }>, closed: [] as string[],
+    lists: 0, stallList: false, closeGate: undefined as Promise<void> | undefined, onList: undefined as (() => void) | undefined };
+  const server = http.createServer((req, res) => {
+    if (!adb.devtoolsPort || !adb.forwarded.has(adb.devtoolsPort)) { res.writeHead(503).end(); return; }
+    if (req.url === '/json/list') {
+      state.lists++;
+      if (state.stallList) return;
+      state.onList?.();
+      res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(state.targets)); return;
+    }
+    const id = /^\/json\/close\/([^/?]+)$/.exec(req.url ?? '')?.[1];
+    if (!id) { res.writeHead(404).end(); return; }
+    state.closed.push(id);
+    void Promise.resolve(state.closeGate).then(() => {
+      const index = state.targets.findIndex(target => target.id === id);
+      if (index >= 0) state.targets.splice(index, 1);
+      res.writeHead(index >= 0 ? 200 : 404).end();
+    });
+  });
+  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+  adb.devtoolsPort = (server.address() as { port: number }).port;
+  return Object.assign(state, { close: () => { server.closeAllConnections(); return new Promise<void>(resolve => server.close(() => resolve())); } });
 }

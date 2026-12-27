@@ -3,10 +3,10 @@
 // (buildWorkflowModel) and publishes it; this file draws it with the building blocks. The card stays mounted between
 // redraws, so a focused field or the tools button keeps its focus; a redraw from the state (`remount`) makes the forms'
 // controls again, so a value typed and not saved does not outlive it.
-import { useCallback, useLayoutEffect, useRef, type ReactNode } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import { resumeAnimations, transitionPanelHeight } from '../../design-system/design-system.js';
-import { Badge, BusyMark, Button, Collapsible, Field, Flex, Help, IconButton, Item, ItemList, Notice, Segmented, SegmentedButton, Select, SelectField, Section, Stack, Tabs, tip, Toggle as TogglePill, type TabModel } from '../../design-system/components/index.ts';
+import { Badge, BusyMark, Button, Collapsible, Field, Flex, Help, IconButton, Item, ItemList, Notice, Segmented, SegmentedButton, Select, SelectField, Section, Stack, Tabs, Text, tip, Toggle as TogglePill, type TabModel } from '../../design-system/components/index.ts';
 import { setHeadsetConnection, useHeadset, useHeadsetToolsAvailable } from './headset-link.ts';
 import { createRootMount } from '../../shared/mount.tsx';
 import { useStoredFlag } from '../../shared/storage.ts';
@@ -90,6 +90,15 @@ function HeadsetProblem({ actions }: { actions: WorkflowActions }) {
   if (!status?.problem || !status.reason) return null;
   return status.setup ? <HeadsetSetupNotice message={status.reason} installing={installing} onInstall={actions.installHeadsetTools} />
     : <Notice data-headset-problem="" message={status.reason} />;
+}
+
+function HeadsetWait({ message }: { message: string }) {
+  const [visible, setVisible] = useState(false);
+  useEffect(() => {
+    const timer = setTimeout(() => setVisible(true), 300);
+    return () => clearTimeout(timer);
+  }, []);
+  return visible ? <Notice tone="info" data-headset-wait="" message={<Text style={{ color: 'var(--ds-text-primary)' }}>{message}</Text>} /> : null;
 }
 
 function HeadsetSetupNotice({ message, installing, onInstall, tone = 'warn' }:
@@ -349,6 +358,7 @@ function WorkflowCard({ hostRoot }: { hostRoot: () => HTMLElement | null }) {
             ) : null}
           </Flex>
           {headset ? <HeadsetProblem actions={actions} /> : null}
+          {headset && model.headsetWait ? <HeadsetWait key={model.headsetWait.run} message={model.headsetWait.message} /> : null}
           {publicationNotice}
           {publicationText ? null : <span className="field-error">{model.generalError}</span>}
         </Flex>

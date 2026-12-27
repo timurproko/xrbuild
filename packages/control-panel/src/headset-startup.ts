@@ -5,9 +5,9 @@ const LEASE_MS = 5_000;
 const FIRST_WAKE_MS = 3_000;
 const NO_FRAME = 'The headset entered XR but the app did not draw a frame. Check that the app uses the runtime animation loop.';
 const documentId = (id: unknown): id is string => typeof id === 'string' && /^[a-f0-9-]{36}$/.test(id);
-export type ManualHeadsetStatus = 'opening' | 'wear' | 'enter' | 'session' | 'running';
+type HeadsetStage = 'opening' | 'wear' | 'enter' | 'session' | 'immersive';
+export interface HeadsetReadiness { stage: HeadsetStage; pageLoaded: boolean; frameReady: boolean }
 export interface HeadsetReport { token?: unknown; stage?: unknown; document?: unknown; previous?: unknown }
-export const HEADSET_ENDED = 'This run has ended. Start it again in XR Build.';
 
 /** An Android VIEW intent opens a tab but does not own it. The lease owns only one SDK document at a time. */
 export class ManualHeadsetStartup {
@@ -15,16 +15,17 @@ export class ManualHeadsetStartup {
   readonly address: URL;
   private owner: { id: string; until: number; left: boolean } | null = null;
   private stopped = false;
-  private phase: ManualHeadsetStatus = 'opening';
+  private phase: Exclude<HeadsetStage, 'wear'> = 'opening';
+  private pageLoaded = false;
   private deadline?: ReturnType<typeof setTimeout>;
   private wake?: ReturnType<typeof setTimeout>;
   private drain?: () => void;
 
-  private readonly status: (stage: ManualHeadsetStatus) => void;
+  private readonly status: (state: HeadsetReadiness) => void;
   private readonly fail: (message: string) => void;
   private readonly timeout: number;
 
-  constructor(address: string, status: (stage: ManualHeadsetStatus) => void, fail: (message: string) => void, timeout = MAX_STARTUP_MS) {
+  constructor(address: string, status: (state: HeadsetReadiness) => void, fail: (message: string) => void, timeout = MAX_STARTUP_MS) {
     this.status = status;
     this.fail = fail;
     this.timeout = timeout;
@@ -36,11 +37,11 @@ export class ManualHeadsetStartup {
   private publish(): void {
     clearTimeout(this.wake);
     if (this.stopped) return;
-    this.status(this.phase);
+    this.status({ stage: this.phase, pageLoaded: this.pageLoaded, frameReady: this.phase === 'immersive' });
     this.wake = setTimeout(() => {
       // A suspended document does not owe a frame while the headset is asleep. On its next lease the deadline resumes.
       if (this.phase === 'session') { clearTimeout(this.deadline); this.deadline = undefined; }
-      this.status('wear');
+      this.status({ stage: 'wear', pageLoaded: this.pageLoaded, frameReady: false });
     }, this.owner ? LEASE_MS : FIRST_WAKE_MS);
     this.wake.unref();
   }
@@ -90,6 +91,7 @@ export class ManualHeadsetStartup {
         this.owner = { id, until: now + LEASE_MS, left: false };
         clearTimeout(this.deadline); this.deadline = undefined;
         this.phase = 'enter';
+        this.pageLoaded = true;
       } else owner.until = now + LEASE_MS;
       this.publish();
       return 204;
@@ -110,14 +112,14 @@ export class ManualHeadsetStartup {
         this.arm(NO_FRAME);
         break;
       case 'frame':
-        if (this.phase === 'running') return 204;
+        if (this.phase === 'immersive') return 204;
         if (this.phase !== 'session') return 404;
         clearTimeout(this.deadline); this.deadline = undefined;
-        this.phase = 'running';
+        this.phase = 'immersive';
         break;
       case 'exited':
         if (this.phase === 'enter') return 204;
-        if (this.phase !== 'session' && this.phase !== 'running') return 404;
+        if (this.phase !== 'session' && this.phase !== 'immersive') return 404;
         clearTimeout(this.deadline); this.deadline = undefined;
         this.phase = 'enter';
         break;
@@ -139,8 +141,8 @@ export class ManualHeadsetStartup {
   }
 
   /** Give a responsive document its next poll to end XR before taking away the tunnel. Never wait beyond its lease. */
-  async drained(): Promise<void> {
-    const remaining = (this.owner?.until ?? 0) - Date.now();
+  async drained(maxWaitMs: number): Promise<void> {
+    const remaining = Math.min(maxWaitMs, (this.owner?.until ?? 0) - Date.now());
     if (remaining <= 0) return;
     await new Promise<void>(resolve => {
       const timer = setTimeout(() => { this.drain = undefined; resolve(); }, remaining);

@@ -72,7 +72,7 @@ export interface ForeignHost {
 }
 
 export interface RunState {
-  headset?: import('./headset-startup.ts').ManualHeadsetStatus;
+  headset?: import('./headset-startup.ts').HeadsetReadiness;
   handTimeline?: TimelineStatus;
   capture?: { epoch: string; enabledKinds: string[]; changedAtMs: number; pauseKnown?: boolean };
   projectId: string | null;
@@ -107,7 +107,8 @@ export interface RunState {
 }
 
 export interface PreviewRequest {
-  headset?: boolean;
+  /** Keep the preview in Stopping until the owned page and transport have had bounded cleanup. */
+  headsetCleanup?: () => Promise<void>;
   captureInputKinds?: string[];
   projectId: string;
   /** Panel notices shown first in this run's log (for example Hand input skipped on this platform). */
@@ -523,7 +524,7 @@ export class HostRunner extends EventEmitter {
   }
   captureState(): InputCaptureTargetState | null {
     const s=this.s,c=s.capture;if(!c||!s.projectId||s.projectId===DEBUG_SESSION_ID)return null;
-    return {targetId:s.projectId,targetEpoch:c.epoch,sessionId:c.epoch,headerId:JSON.stringify([s.projectId,s.startedMs]),kind:'app',running:s.phase==='running',paused:!!s.paused,pauseKnown:c.pauseKnown!==false,changedAtMs:c.changedAtMs,enabledKinds:[...c.enabledKinds]};
+    return {targetId:s.projectId,targetEpoch:c.epoch,sessionId:c.epoch,headerId:JSON.stringify([s.projectId,s.startedMs]),kind:'app',running:s.phase==='running'&&(!s.headset||s.headset.frameReady),paused:!!s.paused,pauseKnown:c.pauseKnown!==false,changedAtMs:c.changedAtMs,enabledKinds:[...c.enabledKinds]};
   }
 
   /** A line from the panel in the run's log, for a run the runner does not itself watch (a headset). */
@@ -544,7 +545,8 @@ export class HostRunner extends EventEmitter {
     if (patch.phase === 'idle') patch = { ...patch, handPresetId: undefined, headset: undefined };
     if(patch.capture&&patch.capture.epoch!==this.s.capture?.epoch)this.pauseWork=Promise.resolve();
     const capture=patch.capture??this.s.capture;
-    if(capture&&((patch.phase!==undefined&&patch.phase!==this.s.phase)||(patch.paused!==undefined&&patch.paused!==this.s.paused)))patch={...patch,capture:{...capture,changedAtMs:performance.now()}};
+    if(capture&&((patch.phase!==undefined&&patch.phase!==this.s.phase)||(patch.paused!==undefined&&patch.paused!==this.s.paused)||
+      (patch.headset!==undefined&&patch.headset.frameReady!==this.s.headset?.frameReady)))patch={...patch,capture:{...capture,changedAtMs:performance.now()}};
     this.s = { ...this.s, ...patch };
     if (typeof patch.paused === 'boolean') this.nativeInput?.setPaused(patch.paused);
     this.emit('state', this.state());
@@ -622,11 +624,11 @@ export class HostRunner extends EventEmitter {
       this.preview = child;
       this.previewStopping = false;
       child.on('error', (error) => this.addLog(`[panel] preview browser error: ${error.message}`));
-      child.on('close', (code) => this.onPreviewExit(child, code));
+      child.on('close', (code) => { void this.onPreviewExit(child, code, req.headsetCleanup); });
     };
     this.log = [];
     for (const notice of req.notices ?? []) this.addLog(`[panel] ${notice}`);
-    this.set({ capture:{epoch:randomUUID(),enabledKinds:[...(req.captureInputKinds??[])],changedAtMs:performance.now()}, projectId: req.projectId, projectName: req.projectName ?? req.projectId, debugLayoutIds: undefined, mode, flat: !!req.flat, switchable: false, switchView: false, cameraAvailable: false, cameraView: false, headset: req.headset ? 'opening' : undefined, phase: 'starting', pid: null, startedMs: Date.now(), ...(this.handText = null, {}), channelUrl: null, devUrl: null, status: null, warning: null, foreign: [] });
+    this.set({ capture:{epoch:randomUUID(),enabledKinds:[...(req.captureInputKinds??[])],changedAtMs:performance.now()}, projectId: req.projectId, projectName: req.projectName ?? req.projectId, debugLayoutIds: undefined, mode, flat: !!req.flat, switchable: false, switchView: false, cameraAvailable: false, cameraView: false, headset: req.headsetCleanup ? { stage: 'opening', pageLoaded: false, frameReady: false } : undefined, phase: 'starting', pid: null, startedMs: Date.now(), ...(this.handText = null, {}), channelUrl: null, devUrl: null, status: null, warning: null, foreign: [] });
     try {
       const devUrl = mode === 'dev' ? await this.startDev(req) : null;
       if (!current()) throw new Error('The preview was stopped');
@@ -642,13 +644,14 @@ export class HostRunner extends EventEmitter {
           if (child.pid && child.exitCode === null) void this.kill(child.pid, true);
         });
       }
-      this.set({ pid: child.pid, ...(req.headset ? {} : { phase: 'running' }) });
+      this.set({ pid: child.pid, ...(req.headsetCleanup ? {} : { phase: 'running' }) });
     } catch (e) {
       // Stop owns the already registered child. Clearing it here would prevent its close from finishing Stop.
       if (!current()) throw e;
       const owned = browser as ChildProcess | null;
-      if (owned && this.preview === owned) { this.preview = null; this.previewStopping = false; }
+      if (owned && this.preview === owned && !req.headsetCleanup) { this.preview = null; this.previewStopping = false; }
       if (owned?.pid && owned.exitCode === null) await this.kill(owned.pid, true);
+      if (req.headsetCleanup && owned && this.preview === owned) await this.onPreviewExit(owned, owned.exitCode, req.headsetCleanup);
       // Stopped meanwhile: what runs now belongs to whoever stopped or replaced this preview.
       if (!current()) throw e;
       this.stopDev();
@@ -659,16 +662,23 @@ export class HostRunner extends EventEmitter {
   }
 
   headsetReadiness(child: ChildProcess, headset: NonNullable<RunState['headset']>): void {
-    if (this.preview !== child || this.previewStopping || this.s.phase === 'stopping' || this.s.headset === headset) return;
-    this.set({ headset, phase: headset === 'running' ? 'running' : 'starting' });
+    if (this.preview !== child || this.previewStopping || this.s.phase === 'stopping') return;
+    const before = this.s.headset;
+    if (before?.stage === headset.stage && before.pageLoaded === headset.pageLoaded && before.frameReady === headset.frameReady) return;
+    this.set({ headset, phase: headset.pageLoaded ? 'running' : 'starting' });
   }
 
   previewFailure(child: ChildProcess, message: string): void {
     if (this.preview === child && this.s.phase !== 'stopping') this.set({ warning: message });
   }
 
-  private onPreviewExit(browser: ChildProcess, code: number | null): void {
+  private async onPreviewExit(browser: ChildProcess, code: number | null, cleanup?: () => Promise<void>): Promise<void> {
     if (this.preview !== browser) return;
+    if (cleanup) {
+      if (this.s.phase !== 'stopping') this.set({ phase: 'stopping' });
+      await cleanup();
+      if (this.preview !== browser) return;
+    }
     this.preview = null;
     this.stopDev();
     const projectId = this.s.projectId!;
@@ -1106,7 +1116,7 @@ export class HostRunner extends EventEmitter {
 
   /** Pause holds the running app's frame loop; the last frame stays on screen until Resume. */
   async setPaused(paused: boolean, send = sendSetPause, exchange: AppliedPauseExchange = exchangeAppliedPause): Promise<void> {
-    if (this.s.phase !== 'running' || !this.s.channelUrl) throw new Error('no native app is running');
+    if (this.s.phase !== 'running' || !this.s.channelUrl || (this.s.headset && !this.s.headset.frameReady)) throw new Error('no native app is running');
     const epoch=this.startEpoch,url=this.s.channelUrl;
     // One Pause application at a time, as on the legacy path: a second call never interleaves its status query or command
     // with an edge still in flight, so the panel's paused state follows the host's applied order.

@@ -146,6 +146,8 @@ export interface WorkflowModel {
   scope: string;
   /** The Run form's general error line. */
   generalError: string;
+  /** Guidance for the current Headset run only, shown below the platform row. */
+  headsetWait?: { run: number | null; message: string } | null;
   /** Whether the Run form (platform, options) is drawn: not on Publish. */
   settingsForm: boolean;
   build: BuildFormModel | null;

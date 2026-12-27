@@ -1,3 +1,5 @@
+import { showHeadsetEnded } from './headset-ended.ts';
+
 type Report = 'unsupported' | 'rejected' | 'renderer' | 'session' | 'frame' | 'exited';
 
 const loopback = (url: URL) => url.protocol === 'http:' && ['localhost', '127.0.0.1'].includes(url.hostname) && !!url.port && !url.username && !url.password;
@@ -16,7 +18,7 @@ export function immersivePreview(): ManualImmersivePreview | null {
 }
 
 const LEASE_MS = 4_000; // Shorter than the panel's lease, measured from when the request left this document.
-const ENDED = 'This run has ended. Start it again in XR Build.';
+const CLOSE_GRACE_MS = 4_000;
 const TAB_OWNER = 'app.headset.owner';
 
 class ManualImmersivePreview {
@@ -34,7 +36,8 @@ class ManualImmersivePreview {
   private reports: Report[] = [];
   private changed = () => {};
   private endSession: () => Promise<void> = async () => {};
-  private leave = () => { void this.end(true, true); };
+  private onEnded = () => {};
+  private leave = () => { void this.end(true, true, CLOSE_GRACE_MS); };
 
   private readonly endpoint: URL | null;
   private readonly token: string;
@@ -45,9 +48,10 @@ class ManualImmersivePreview {
     this.id = endpoint ? crypto.randomUUID() : '';
   }
 
-  start(changed: () => void, endSession: () => Promise<void>): void {
+  start(changed: () => void, endSession: () => Promise<void>, onEnded = () => {}): void {
     this.changed = changed;
     this.endSession = endSession;
+    this.onEnded = onEnded;
     if (!this.endpoint) { void this.end(true); return; }
     try {
       const [run, id] = (sessionStorage.getItem(TAB_OWNER) ?? '').split(':');
@@ -105,11 +109,11 @@ class ManualImmersivePreview {
         this.changed();
         while (this.reports.length && this.usable()) {
           const report = await this.send(this.reports[0]!);
-          if (report.status !== 204) { void this.end(true); return; }
+          if (report.status !== 204) { void this.end(true, false, CLOSE_GRACE_MS); return; }
           this.reports.shift();
         }
       } else if (response.status !== 409) {
-        void this.end(true); return;
+        void this.end(true, false, this.claimed ? CLOSE_GRACE_MS : 0); return;
       }
     } catch {
       if (!this.usable()) { void this.end(true); return; }
@@ -119,7 +123,7 @@ class ManualImmersivePreview {
     }
   }
 
-  private async end(show: boolean, navigating = false): Promise<void> {
+  private async end(show: boolean, navigating = false, graceMs = 0): Promise<void> {
     if (this.stopped) return;
     this.stopped = true;
     clearTimeout(this.timer);
@@ -127,14 +131,7 @@ class ManualImmersivePreview {
     window.removeEventListener('pagehide', this.leave);
     this.releaseLock?.();
     this.changed();
-    if (show) {
-      const notice = document.createElement('p');
-      notice.setAttribute('role', 'status');
-      notice.dataset.appHeadsetEnded = '';
-      Object.assign(notice.style, { position: 'fixed', bottom: '24px', left: '16px', right: '16px', zIndex: '2147483647', padding: '12px', textAlign: 'center', color: '#fff', background: '#20242b', font: '16px system-ui' });
-      notice.textContent = ENDED;
-      document.body.append(notice);
-    }
+    if (show) setTimeout(() => { try { this.onEnded(); } finally { showHeadsetEnded(); } }, graceMs);
     const ended = this.endSession().catch(() => {});
     // During navigation, send immediately while the document can still make a keepalive request.
     if (!navigating) await ended;

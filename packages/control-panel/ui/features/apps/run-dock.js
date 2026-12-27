@@ -6,6 +6,7 @@ import { choicesForSurface, headsetChoice, isHeadset, isPackagedHeadset, platfor
 import { devMode, runBlocker, stopManagedRun } from './run-params.js';
 import { api, updateRunDock } from './api.js';
 import { headsetBlocker, watchHeadset } from './headset-link.ts';
+import { runHasFrames } from './app-run-header.js';
 
 // Polls the Quest only while a Headset Run is the choice.
 let watchingHeadset = null;
@@ -29,6 +30,7 @@ export function syncRunDock(p) {
   const m = p.manifest, running = projectRunning(p);
   const pending = running && (state.run?.phase === 'starting' && !state.run.headset || state.run?.phase === 'stopping');
   const busy = !!state.run && state.run.phase !== 'idle';
+  const frames = runHasFrames(state.run);
   // Invalid manifests still have a project card (and can still be stopped if already running), but no platforms.
   // A Build/Publish platform does not hide Start: it runs the Run tab's own choice.
   const displayChoices = m ? choicesForSurface(p, 'display') : [];
@@ -48,15 +50,15 @@ export function syncRunDock(p) {
   const title = running ? 'Stop' : noQuest ?? blocker ?? 'Start';
   updateRunDock({ running, hidden: !running && !runnable, title,
     disabled: pending || (!running && (busy || !runnable || !available || !!noQuest || !!blocker)),
-    paused: !!state.run?.paused, pauseEnabled: running && state.run?.phase === 'running' && !!state.run?.channelUrl });
+    paused: !!state.run?.paused, pauseEnabled: running && frames && !!state.run?.channelUrl });
   state.runDockVisible = true;
   dock.hidden = false;
-  renderStatsDock(state.run && state.run.phase !== 'idle' ? state.status : null);
+  renderStatsDock(busy && (!state.run.headset || frames) ? state.status : null);
 }
 
 export async function pressPauseDock() {
   const r = state.run;
-  if (!r || r.phase !== 'running') return;
+  if (!runHasFrames(r) || !r.channelUrl) return;
   const show = () => { renderRun(); const p = selected(); if (p) syncRunDock(p); };
   state.run = { ...r, paused: !r.paused }; show();  // respond on the click; the host confirms below
   try { state.run = await api('POST', '/api/run/pause', { paused: !r.paused }); }

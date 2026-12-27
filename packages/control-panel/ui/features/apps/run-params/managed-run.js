@@ -8,7 +8,6 @@ import { loadRun } from '../loading.js';
 import { isRestartingResponse } from '../../shell/navigation.js';
 import { isPanelNetworkError } from '../../../shared/panel-availability.js';
 import { toast } from '../../../design-system/enhancers/toast.js';
-import { preparationStepText } from '../../../shared/job-lines.js';
 import { previewProjectionChannel, legacyPreviewProjectionChannel } from '../run-params.js';
 
 export const previewPath = (p) => `/preview/${p.id.split('/').map(encodeURIComponent).join('/')}/`;
@@ -40,8 +39,6 @@ export async function startManagedRun(p, mode, flat, request) {
         onRetry: () => startManagedRun(p, mode, flat, request),
         onJob(job) {
           state.jobs.set(job.id, job); renderJobsSoon();
-          const step = job.state === 'running' || job.state === 'queued' ? preparationStepText(job) : null;
-          if (state.run?.phase === 'starting' && state.run.step !== step) { state.run = { ...state.run, step }; renderRun(); }
         },
       });
       if (done?.state !== 'done') {

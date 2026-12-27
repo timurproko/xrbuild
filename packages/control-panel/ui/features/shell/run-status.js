@@ -1,8 +1,7 @@
 // Header-only tooltip policy.
 import { runStatusTone as lifecycleTone, setRunStatus } from '../../design-system/design-system.js';
 
-const waitingForHeadset = label => label === 'Put on the headset' || label === 'Press Enter in the headset';
-export const runStatusTone = label => waitingForHeadset(label) ? 'busy' : lifecycleTone(label);
+export const runStatusTone = label => label === 'Launching' ? 'busy' : lifecycleTone(label);
 
 export function syncRunStatusTooltip(element) {
   const text = element.textContent.trim(), detail = element.dataset.runStatusDetail?.trim();
@@ -21,8 +20,10 @@ export function setHeaderRunStatus(element, label, detail = '') {
   const text = String(label ?? '').trim() || 'Ready', extra = String(detail ?? '').trim();
   if (element.dataset.runStatusDetail !== extra) element.dataset.runStatusDetail = extra;
   setRunStatus(element, text, extra);
-  element.toggleAttribute('data-waiting-for-headset', waitingForHeadset(text));
   element.dataset.tone = runStatusTone(text);
+  // Launching uses a little of the chip's existing padding, without resizing the shared header.
+  const caption = element.querySelector('.ds-run-status-text');
+  if (caption) caption.style.marginInline = text === 'Launching' ? 'calc(-1 * var(--ds-space-4))' : '';
   syncRunStatusTooltip(element);
 }
 
