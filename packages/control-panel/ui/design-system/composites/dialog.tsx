@@ -1,4 +1,4 @@
-import type { FormHTMLAttributes, HTMLAttributes, ReactNode } from 'react';
+import { useLayoutEffect, useRef, type FormHTMLAttributes, type HTMLAttributes, type ReactNode } from 'react';
 import { Icon, join, type Attrs } from '../components/index.ts';
 
 export interface DialogCloseProps {
@@ -44,6 +44,22 @@ export interface DialogProps {
 
 /** The shared small dialog frame. The caller owns the native `<dialog class="ds-dialog ds-dialog-small">`. */
 export function Dialog({ title, titleId, titleAttributes, titleTag: Title = 'h3', headerClassName, close, description, descriptionAttributes, error, busyAnnouncement, actions, customLayout, form, children }: DialogProps) {
+  const formRef = useRef<HTMLFormElement>(null);
+  useLayoutEffect(() => {
+    const element = formRef.current, dialog = element?.closest('dialog');
+    if (!element || !dialog || customLayout) return;
+    const focusField = () => {
+      if (!dialog.open) return;
+      const editable = [...element.querySelectorAll<HTMLElement>('input:not([type=hidden]), select, textarea, [contenteditable=true], .dropdown-btn')]
+        .find(node => !node.matches(':disabled, [readonly], [aria-disabled=true]') && !node.closest('[hidden], [inert]') && node.getClientRects().length > 0);
+      if (editable && dialog.ownerDocument.activeElement !== editable) editable.focus({ preventScroll: true });
+    };
+    // React's autoFocus may run while the native dialog is still closed. Match the first editable field when it opens.
+    const observer = new MutationObserver(focusField);
+    observer.observe(dialog, { attributes: true, attributeFilter: ['open'] });
+    focusField();
+    return () => observer.disconnect();
+  }, [!!form, customLayout]);
   const content = <>
     <DialogHeader className={headerClassName} close={close}><Title {...titleAttributes} id={titleId ?? titleAttributes?.id}>{title}</Title></DialogHeader>
     {description == null ? null : <DialogDescription {...descriptionAttributes}>{description}</DialogDescription>}
@@ -53,7 +69,7 @@ export function Dialog({ title, titleId, titleAttributes, titleTag: Title = 'h3'
     {busyAnnouncement === undefined ? null : <span className="ds-visually-hidden" role="status">{busyAnnouncement}</span>}
   </>;
   const frame = customLayout ? undefined : 'ds-dialog-frame';
-  return form ? <form {...form} className={join(frame, form.className)}>{content}</form> : frame ? <div className={frame}>{content}</div> : content;
+  return form ? <form {...form} ref={formRef} className={join(frame, form.className)}>{content}</form> : frame ? <div className={frame}>{content}</div> : content;
 }
 
 export function DialogDescription({ className, ...props }: HTMLAttributes<HTMLParagraphElement>) {

@@ -307,8 +307,8 @@ test('Add and Replace keep the Save label and button positions while disabled wi
       await evaluate(`[...document.querySelectorAll('[role=menuitem]')].find(item=>item.textContent==='Replace').click()`);
     } else await evaluate(`document.querySelector('[data-agents-add-key] button').click()`);
     await wait(`!!${dialog}`);
+    assert.equal(await evaluate('document.activeElement?.name'), replace ? 'agents-key' : 'agents-key-name', 'real opening focuses the first editable field');
     if (!replace) {
-      await evaluate(`${dialog}.querySelector('[name="agents-key-name"]').focus()`);
       await send('Input.insertText', { text: 'SHOWROOM_AI' });
     }
     await evaluate(`${dialog}.querySelector('[name="agents-key"]').focus()`);
