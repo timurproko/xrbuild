@@ -10,7 +10,7 @@ import {withBrowser,sleep} from './browser-fixture.ts';
 import { BROWSER_STARTUP_MS } from './browser-launch.ts';
 import {onTeardown,temporaryDirectory} from '@xr-build/test-runner/temp';
 
-test('Jobs counts are smaller and bold without shifting labels or changing the status bar height', {skip:!process.env.XRB_TEST_BROWSER,timeout:BROWSER_STARTUP_MS + 45000}, async t => {
+test('Jobs counts are smaller and bold with no idle slot or change in status bar height', {skip:!process.env.XRB_TEST_BROWSER,timeout:BROWSER_STARTUP_MS + 45000}, async t => {
   const root = await temporaryDirectory(t, {prefix:'console-count'});
   const panel = createServer({ repo:root, workspace:path.join(root,'workspace'), port:await freePort() });
   await new Promise<void>(resolve => panel.server.listen(panel.port,'127.0.0.1',resolve));
@@ -20,7 +20,7 @@ test('Jobs counts are smaller and bold without shifting labels or changing the s
     await evaluate(`document.querySelector('footer').querySelectorAll('[data-console-item]').forEach(e=>e.style.transition='none')`);
     for (const zoom of [1,1.5]) {
       await evaluate(`document.body.style.zoom=${zoom}`);
-      let idleLabels: number[] | undefined;
+      let idleLabels: number[] | undefined, busyLabels: number[] | undefined;
       for (const n of [0,1,4,6,8,9,12,0]) {
         await evaluate(`(() => {
           const consoleView=document.xrbConsole;
@@ -32,27 +32,33 @@ test('Jobs counts are smaller and bold without shifting labels or changing the s
         for (let i=0;i<60 && await evaluate(`document.querySelector('.ds-console-count')?.textContent ?? ''`) !== expected;i++) await sleep(20);
         const sample = await evaluate(`(() => {
           const [jobs,logs,debug]=['jobs','log','debug'].map(id=>document.querySelector('[data-console-item='+id+']'));
-          const count=jobs.querySelector('.ds-console-count'), dot=logs.querySelector('.ds-console-alert');dot.hidden=false;
+          const count=jobs.querySelector('.ds-console-count'), dot=logs.querySelector('.ds-console-alert');dot.hidden=${n === 0};
           const box=e=>e.getBoundingClientRect(), center=r=>r.top+r.height/2;
           return { text:count?.textContent ?? null,label:jobs.getAttribute('aria-label'),
             stroke:count && getComputedStyle(count).webkitTextStrokeWidth,
             type:count && [count,count.previousElementSibling].map(e=>[getComputedStyle(e).fontSize,getComputedStyle(e).lineHeight,Number(getComputedStyle(e).fontWeight)]),
             labels:[jobs,logs,debug].map(item=>box(item.firstElementChild).left), itemGaps:[box(logs).left-box(jobs).right, box(debug).left-box(logs).right],
-            centers:[count,count.previousElementSibling,dot].map(e=>center(box(e))),
-            gaps:[box(count).left-box(count.previousElementSibling).right,box(dot).left-box(dot.previousElementSibling).right],
+            labelGaps:[[jobs,logs],[logs,debug]].map(([a,b])=>box(b.firstElementChild).left-box(a.firstElementChild).right),
+            centers:count && [count,count.previousElementSibling,dot].map(e=>center(box(e))),
+            gaps:count && [box(count).left-box(count.previousElementSibling).right,box(dot).left-box(dot.previousElementSibling).right],
             height:box(jobs.closest('footer')).height };
         })()`);
-        assert.equal(sample.text,n ? String(n) : '');
         assert.equal(sample.label,n ? `Jobs (${n} active)` : 'Jobs');
         assert.equal(sample.itemGaps[0], sample.itemGaps[1]);
-        idleLabels ??= sample.labels;
-        assert.deepEqual(sample.labels,idleLabels,'labels never move when the count appears or changes length');
-        assert.equal(sample.stroke,'0px');
-        assert.ok(Math.abs(parseFloat(sample.type[1][0])-parseFloat(sample.type[0][0])-.96)<.05);
-        assert.equal(sample.type[0][2],700);
-        assert.ok(Math.abs(sample.centers[0]-sample.centers[1])<.05);
-        assert.ok(Math.abs(sample.centers[0]-sample.centers[2])<.55*zoom,'digit and dot share an optical center');
-        assert.deepEqual(sample.gaps,[6*zoom,6*zoom]);
+        if (n) {
+          assert.equal(sample.text,String(n));
+          busyLabels ??= sample.labels;
+          assert.deepEqual(sample.labels,busyLabels,'labels stay put between one- and two-digit counts');
+          assert.equal(sample.stroke,'0px');
+          assert.ok(Math.abs(parseFloat(sample.type[1][0])-parseFloat(sample.type[0][0])-.96)<.05);
+          assert.equal(sample.type[0][2],700);
+          assert.ok(Math.abs(sample.centers[0]-sample.centers[1])<.05);
+          assert.ok(Math.abs(sample.centers[0]-sample.centers[2])<.55*zoom,'digit and dot share an optical center');
+          assert.deepEqual(sample.gaps,[6*zoom,6*zoom]);
+        } else {
+          idleLabels ??= sample.labels;
+          assert.deepEqual(sample.labels,idleLabels,'clearing Jobs restores the idle layout');
+        }
         if ([1,12].includes(n)) t.diagnostic(JSON.stringify({zoom,n,type:sample.type,centers:sample.centers,gaps:sample.gaps}));
         assert.equal(sample.height,30*zoom);
         if ([0,1,12].includes(n)) {
@@ -67,7 +73,11 @@ test('Jobs counts are smaller and bold without shifting labels or changing the s
           if (process.env.XRB_STATUS_COUNT_PROOF && process.env.XRB_TEST_ROOT) {
             const clip = await evaluate(`(()=>{const box=document.querySelector('footer').getBoundingClientRect();return {x:Math.max(0,box.x),y:box.y,width:Math.min(box.width,310),height:box.height,scale:1};})()`);
             const image = await send('Page.captureScreenshot',{format:'png',clip});
-            await fs.writeFile(path.join(process.env.XRB_TEST_ROOT,`134-${process.env.XRB_STATUS_COUNT_PROOF}-${zoom}-${n}.png`),Buffer.from(image.data,'base64'));
+            await fs.writeFile(path.join(process.env.XRB_TEST_ROOT,`${process.env.XRB_STATUS_COUNT_PROOF}-${zoom}-${n}.png`),Buffer.from(image.data,'base64'));
+          }
+          if (!n) {
+            assert.equal(sample.text,null,'no count element or slot while idle');
+            assert.equal(sample.labelGaps[0],sample.labelGaps[1],'idle labels have equal spacing');
           }
           assert.deepEqual(normal.padding,[8*zoom,8*zoom]);
           await send('Input.dispatchMouseEvent',{ type:'mouseMoved',x:normal.x,y:normal.y });
