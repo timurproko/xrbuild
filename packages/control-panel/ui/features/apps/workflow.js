@@ -17,7 +17,8 @@ import { RENDER_FIELD, adoptServedProject, applyAppRunSetting, applyRunOverride,
 import { FOLLOW_RENDERING, appSettingRun, clearAppSettingError, currentNumberValue, cursorScaleRange, discardNumberEdit, dropSettings, editRunParameter, hasAppSettingSlider, redrawSettingsCard, rememberCursorDot, rememberedCursorDot, runRowToggles, saveRunChoice, setGovernorTuningLive, settingsFocus, settingsHost, settingsManifestFor, showSettings, syncNumberSlider, wireNumberSlider } from './run-params.js';
 import { action, activity, api, ask, busyFields, confirmable, ensureRunSettings, renderSettingsStatus, report, buildSettings, settingsWriter, shownSettings, statusBar, withRunReceipt } from './api.js';
 import { closeMenu, placeMenu, publishedVersions, versionInputProblem, wireVersionField } from './menus.js';
-import { finishPackageSetup, finishedSetups, rebuildHost, renderProgressDialog, showProgressDialog } from './header.js';
+import { finishPackageSetup, finishRuntimeInstall, finishedSetups, rebuildHost, renderProgressDialog, showProgressDialog } from './header.js';
+import { mergeJobSnapshot, sameJobInstance } from '../../shared/job-lines.js';
 import { beginHeadsetRuntimeInstall, finishHeadsetRuntimeInstall, headsetConnection, headsetStatus, markHeadsetToolsInstalling } from './headset-link.ts';
 import { installPackageStep, openPackagerSettings } from '../plugins/plugin-manager.js';
 import { syncRunDock } from './run-dock.js';
@@ -136,7 +137,7 @@ workflowActions = {
       const job = await withRunReceipt(p.id, (receipt) => confirmable(`${projectUrl(p.id)}/package`, { version, receipt }), buildSettings);
       if (quiet && job?.id) quietJobs.add(job.id);
       if (!job) { $('#job-progress').close(); return; }
-      state.jobs.set(job.id, { ...state.jobs.get(job.id), ...job, lines: job.lines?.length ? job.lines : state.jobs.get(job.id)?.lines ?? [] });
+      state.jobs.set(job.id, mergeJobSnapshot(job, state.jobs.get(job.id)));
       if ($('#job-progress').open && state.progressJobId === null) { state.progressJobId = job.id; renderProgressDialog(); }
     } catch (error) {
       if (error instanceof ApiError && error.data?.details?.needsSetup) { $('#job-progress').close(); await refreshPackageSetup(p); return; }
@@ -208,20 +209,33 @@ workflowActions = {
   installHeadsetRuntime: action(async () => {
     const status = headsetStatus(), runtime = status?.runtime, connection = headsetConnection();
     if (!status?.quest || !runtime || runtime.installed || runtime.reason) return;
-    if (!(await ask({ title: 'Install XR Build Dev?', message: 'Read and accept the Meta Platform Technologies SDK license. XR Build will build and sign the development runtime on this PC and install it on the connected Quest. You can Run in Meta Browser without installing.', link: runtime.termsUrl, ok: 'Accept and install' }))) return;
+    if (!(await ask({ title: 'Install XR Build Dev?', message: 'Read and accept the Meta Platform Technologies SDK license. XR Build will build and sign the development runtime on this PC and install it on the connected Quest. You can Run in Meta Browser without installing.', link: runtime.termsUrl, linkLabel: 'Meta SDK License Agreement', ok: 'Install' }))) return;
     const current = headsetStatus();
     if (connection !== headsetConnection() || !current?.quest || current.runtime?.installed || current.runtime?.reason || current.runtime?.termsUrl !== runtime.termsUrl) return;
     const ticket = beginHeadsetRuntimeInstall();
     if (!ticket) return;
     try {
       const job = await api('POST', '/api/headset/runtime', { connection, acceptTerms: true });
-      showProgressDialog('setup', job);
+      showProgressDialog('headset-runtime', job);
       let latest = state.jobs.get(job.id) ?? job;
       while (!['done', 'failed', 'cancelled'].includes(latest.state)) {
         await new Promise(resolve => setTimeout(resolve, 300));
-        latest = state.jobs.get(job.id) ?? job;
+        const live = state.jobs.get(job.id);
+        if (live && !sameJobInstance(job, live)) {
+          if (state.progressJobId === job.id) { state.progressError = 'The panel restarted. Check the Runtime tag or try installing again.'; renderProgressDialog(); }
+          return;
+        }
+        latest = live ?? latest;
       }
-      await finishPackageSetup(latest);
+      // A quick failure can finish before the progress dialog subscribed. Fetch its own retained output if needed.
+      if (latest.state === 'failed' && !latest.lines?.length) {
+        const full = await api('GET', `/api/jobs/${job.id}`).catch(() => null);
+        if (sameJobInstance(job, full) && sameJobInstance(job, state.jobs.get(job.id))) {
+          latest = mergeJobSnapshot(full, state.jobs.get(job.id));
+          state.jobs.set(job.id, latest);
+        }
+      }
+      finishRuntimeInstall(latest);
     } finally { await finishHeadsetRuntimeInstall(ticket); }
   }),
   publish: action(async (operation) => { await publishFromPage(workflowCtx.p, operation); }),

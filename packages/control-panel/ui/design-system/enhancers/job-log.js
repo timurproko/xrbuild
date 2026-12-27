@@ -1,5 +1,6 @@
 // The Jobs list and progress dialogs share one clipboard interaction and log source.
 import { iconSvg } from '../design-system.js';
+import { sameJobInstance } from '../../shared/job-lines.js';
 
 /**
  * A job log that keeps all its lines and follows new output only while it is scrolled to its end. Scrolled up, an arrow
@@ -65,6 +66,10 @@ export async function readJobLog(origin, job, fallback = '') {
   const response = await fetch(new URL(`/api/jobs/${job.id}`, origin), {cache: 'no-store'});
   if (!response.ok) throw new Error('Could not read the complete job log.');
   const current = await response.json();
+  if (!sameJobInstance(job, current)) {
+    if (job.lines?.length) return job.lines.join('\n');
+    throw new Error('This job log is from a previous panel session.');
+  }
   return current.lines?.length ? current.lines.join('\n') : fallback;
 }
 const copyTimers = new WeakMap();

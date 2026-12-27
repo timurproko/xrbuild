@@ -205,6 +205,21 @@ test('foreign installed runtime never replaces or stops the other PC package; li
   assert.ok(!adb.calls.some(call => call.includes('force-stop') || call.includes('install') || call.includes('uninstall')));
 });
 
+test('a disconnected package lookup reports a safe reason in the runtime Install job', async t => {
+  const f = await headsetFixture(t), { panel, adb } = f;
+  await withRuntime(f, false);
+  const run = adb.run;
+  adb.run = (args, opts) => args.includes('pm') && args.includes(HEADSET_RUNTIME_ID)
+    ? Promise.resolve({ code: 1, stdout: '', stderr: `adb: error: device '${adb.quest.cable}' not found (192.168.1.42:5555)` })
+    : run(args, opts);
+  const job = await f.f.request('POST', '/api/headset/runtime', { connection: 'cable', acceptTerms: true });
+  assert.equal(job.status, 202);
+  const failed = await panel.jobs.wait(panel.jobs.get(job.json.id));
+  assert.equal(failed.state, 'failed');
+  assert.ok(failed.lines.some((line: string) => line.startsWith('[Quest] The Quest disconnected')));
+  assert.doesNotMatch(failed.lines.join('\n'), new RegExp(adb.quest.cable! + '|192\\.168'));
+});
+
 test('explicit Install uses selected transport and never downloads or installs during status or normal Play', async t => {
   const f = await headsetFixture(t), { panel, adb } = f, prepares = await withRuntime(f, false);
   assert.equal((await device(f)).runtime.installed, false);

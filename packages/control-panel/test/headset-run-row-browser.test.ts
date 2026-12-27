@@ -102,7 +102,9 @@ test('Headset Run accents either connection choice and keeps its Quest status ba
     panel.headsetStatus = async (connection: string) => ({ ...await realStatus(connection), runtime: { installed, termsUrl } });
     panel.headsetRuntimeSetup = async (connection: string, acceptTerms: boolean) => {
       received.push({ connection, acceptTerms });
-      installed = true; return { id: 501, title: 'Install XR Build Dev', state: 'done' };
+      if (received.length === 1) return { id: 501, instance: 'new-panel-install', kind: 'tool-setup', title: 'Install XR Build Dev', state: 'failed', error: 'The Quest disconnected.', lines: ['[Quest] The Quest disconnected.'] };
+      installed = true;
+      return { id: 502, instance: 'new-panel-retry', kind: 'tool-setup', title: 'Install XR Build Dev', state: 'done' };
     };
     await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 860, deviceScaleFactor: 1, mobile: false });
     await evaluate(`document.querySelector('.project-hero').style.maxWidth = ''`);
@@ -116,13 +118,25 @@ test('Headset Run accents either connection choice and keeps its Quest status ba
       await writeFile(path.join(process.env.XRB_HEADSET_PROOF, `142-${name}.png`), Buffer.from(image.data, 'base64'));
     };
     await save('runtime-offer');
+    await evaluate(`(async () => {
+      const url = performance.getEntriesByType('resource').find(entry => entry.name.endsWith('/features/apps/core.js')).name;
+      const { state } = await import(url);
+      state.jobs.set(501, { id: 501, instance: 'old-panel-rebuild', kind: 'host-rebuild', title: 'Rebuild', state: 'done', lines: ['This is an unrelated Rebuild log'] });
+    })()`);
     await evaluate(`document.querySelector('[data-headset-runtime-install]').click()`);
     await until(`document.querySelector('#ask').open`);
-    assert.equal(await evaluate(`document.querySelector('#ask-ok').textContent`), 'Accept and install');
+    assert.equal(await evaluate(`document.querySelector('#ask-ok').textContent`), 'Install');
+    assert.deepEqual(await evaluate(`[document.querySelector('#ask-link').textContent, document.querySelector('#ask-link').href]`), ['Meta SDK License Agreement', termsUrl]);
     assert.deepEqual(received, []);
     await evaluate(`document.querySelector('#ask-ok').click()`);
+    await until(`document.querySelector('#job-progress').open && document.querySelector('#job-progress-title').textContent === 'Runtime install failed'`);
+    assert.equal(await evaluate(`document.querySelector('#job-progress-output').textContent`), '[Quest] The Quest disconnected.');
+    await save('runtime-failure');
+    await evaluate(`document.querySelector('#job-progress-retry').click()`);
+    await until(`document.querySelector('#ask').open`);
+    await evaluate(`document.querySelector('#ask-ok').click()`);
     await until(`document.querySelector('[data-headset-runtime]').classList.contains('ok') && !document.querySelector('[data-headset-runtime-offer]')`, 'installed tag is green and the offer disappears');
-    assert.deepEqual(received, [{ connection: 'cable', acceptTerms: true }]);
+    assert.deepEqual(received, [{ connection: 'cable', acceptTerms: true }, { connection: 'cable', acceptTerms: true }]);
     await save('runtime-installed');
   });
 });

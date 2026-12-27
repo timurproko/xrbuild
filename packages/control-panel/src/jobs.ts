@@ -2,6 +2,7 @@
 // kept per job (last lines, so a reloaded page shows the history) and streamed to the UI.
 import { spawn, type SpawnOptions } from 'node:child_process';
 import { EventEmitter } from 'node:events';
+import { randomUUID } from 'node:crypto';
 import { appendJobLine, isMaintenanceAttempt, JOB_LINE_QUIET_MS, lineProgress, MAX_JOB_LINES, pipelineStage, type JobProgress } from '../ui/shared/job-lines.js';
 
 export type JobKind = 'run' | 'preview-run' | 'web-build' | 'source-export' | 'package' | 'packager-setup' | 'tool-setup' | 'publication' | 'host-rebuild' | 'icon-render' | 'cache-cleanup' | 'desktop-setup' | 'mesh-setup' | 'update' | 'project-refresh' | 'publisher-account' | 'publisher-setup';
@@ -30,6 +31,8 @@ export interface JobRelease {
 
 export interface Job {
   id: number;
+  /** Stable across queue transitions; numeric row IDs may be reused after a panel restart. */
+  instance?: string;
   kind: JobKind;
   /** Fixed prerequisite action for associating desktop setup output with its checklist rows. */
   setupAction?: 'toolchain' | 'native-deps';
@@ -474,7 +477,7 @@ export class JobRunner extends EventEmitter {
     const queued = !!admission || blockers.length > 0;
     const now = Date.now();
     const job: Job = {
-      id: this.nextId++, kind, projectId, title, state: queued ? 'queued' : 'running', queuedMs: queued ? now : null, waitingFor: blockers[0]?.title ?? null,
+      id: this.nextId++, instance: randomUUID(), kind, projectId, title, state: queued ? 'queued' : 'running', queuedMs: queued ? now : null, waitingFor: blockers[0]?.title ?? null,
       startedMs: now, endedMs: null, exitCode: null, error: null, operation, publication, release: release ? { ...release } : null, result: null, lines: [],
       ...(background ? { background: true } : {}),
     };

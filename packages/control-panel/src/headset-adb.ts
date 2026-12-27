@@ -15,7 +15,7 @@ export const isHeadsetConnection = (value: unknown): value is HeadsetConnection 
 /** adb's TCP port on the Quest once `adb tcpip` switched it on. */
 export const WIFI_PORT = 5555;
 
-export interface AdbResult { code: number; stdout: string; stderr: string }
+export interface AdbResult { code: number; stdout: string; stderr: string; transportFailure?: 'timeout' | 'process' }
 /** One adb call. Tests replace it with a stand-in that answers like a Quest. */
 export type AdbRun = (args: string[], options?: { timeoutMs?: number }) => Promise<AdbResult>;
 
@@ -93,11 +93,14 @@ export async function pinnedAdb(workspace: string): Promise<string | null> {
   return null;
 }
 
-export function execAdb(exe: string): AdbRun {
+export function execAdb(exe: string, prefix: readonly string[] = []): AdbRun {
   return (args, { timeoutMs = 15_000 } = {}) => new Promise(resolve => {
-    execFile(exe, args, { windowsHide: true, timeout: timeoutMs, maxBuffer: 4 << 20, encoding: 'utf8' }, (error, stdout, stderr) => {
-      const code = error ? (typeof (error as { code?: unknown }).code === 'number' ? (error as unknown as { code: number }).code : 1) : 0;
-      resolve({ code, stdout: String(stdout), stderr: error && !stderr ? error.message : String(stderr) });
+    execFile(exe, [...prefix, ...args], { windowsHide: true, timeout: timeoutMs, maxBuffer: 4 << 20, encoding: 'utf8' }, (error, stdout, stderr) => {
+      // A child exit is not a spawn error: e.g. pm path returns exit 1 with genuinely empty streams for an absent app.
+      // Never use Node's error.message as stderr: it can contain the complete command, including the serial and Run URL.
+      const exit = error && typeof error.code === 'number' && !error.killed && !error.signal ? Number(error.code) : undefined;
+      const transportFailure = error && exit === undefined ? error.killed && error.code !== 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER' ? 'timeout' : 'process' : undefined;
+      resolve({ code: error ? exit ?? -1 : 0, stdout: String(stdout), stderr: String(stderr), ...(transportFailure ? { transportFailure } : {}) });
     });
   });
 }
@@ -106,8 +109,12 @@ const shellQuote = (value: string) => `'${value.replaceAll("'", "'\\''")}'`;
 const sleep = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms));
 const wifiUnreachable = (target: string) => `Could not reach the Quest at ${target}; check that the PC and the Quest are on the same network`;
 /** What failed, in the words adb used. */
-const said = (result: AdbResult) => (result.stderr || result.stdout).trim().split(/\r?\n/).filter(Boolean).slice(-2).join(' ') || `adb exited with ${result.code}`;
+const said = (result: AdbResult) => (result.stderr || result.stdout).trim().split(/\r?\n/).filter(Boolean).slice(-2).join(' ') || (result.transportFailure === 'timeout' ? 'ADB timed out' : result.transportFailure ? 'ADB could not run' : `adb exited with ${result.code}`);
+const withoutDaemonNotices = (text: string) => text.split(/\r?\n/).map(line => line.trim()).filter(line => !/^\* daemon (?:not running; starting now(?: at tcp:\d+)?|started successfully)\s*\*?$/i.test(line)).join('\n').trim();
+const absentPackage = (result: AdbResult, output: string, diagnostics: string) => !result.transportFailure && (result.code === 1 || result.code === 0) && !output && !diagnostics;
 export class HeadsetError extends Error {}
+/** Only fixed diagnostics. Safe to echo into the install job even if adb returned a serial or socket path. */
+export class RuntimePackageLookupError extends HeadsetError {}
 
 export interface HeadsetLinkOptions {
   /** The adb Headset setup installed, or null while it has installed none. */
@@ -271,12 +278,26 @@ export class HeadsetLink {
   }
 
   async runtimePackage(serial: string): Promise<string | null> {
-    const reply = await this.run(['-s', serial, 'shell', 'pm', 'path', HEADSET_RUNTIME_ID], { timeoutMs: 2_500 });
-    const output = reply.stdout.trim();
-    if (!output && !reply.stderr.trim()) return null;
-    if (reply.code !== 0 || !/^package:\/data\/app\/[\w./=~+-]+\/base\.apk$/.test(output) || output.includes('/../'))
-      throw new HeadsetError('Could not verify the installed XR Build Dev on the selected Quest');
-    return output.slice('package:'.length);
+    for (let attempt = 0; ; attempt++) {
+      const reply = await this.run(['-s', serial, 'shell', 'pm', 'path', HEADSET_RUNTIME_ID], { timeoutMs: 850 });
+      const output = withoutDaemonNotices(reply.stdout), diagnostics = withoutDaemonNotices(reply.stderr);
+      if (absentPackage(reply, output, diagnostics)) return null;
+      const evidence = output + '\n' + diagnostics;
+      if (/\bunauthorized\b|(?:not allowed|no permissions|permission denied|failed to authenticate)/i.test(evidence))
+        throw new RuntimePackageLookupError('Quest debugging is not allowed. Put on the headset and allow USB debugging.');
+      if (/more than one (?:device|emulator|transport)|ambiguous transport/i.test(evidence))
+        throw new RuntimePackageLookupError('ADB found more than one device or transport. Disconnect the extra link and try again.');
+      const disconnected = /no devices?\/emulators? found|no devices? found|device[^\n]*\b(?:not found|offline|disconnected)\b|\btransport[^\n]*\b(?:offline|closed|not found|reset)\b/i.test(evidence);
+      const timeout = reply.transportFailure === 'timeout' || /\b(?:timed out|timeout)\b/i.test(evidence);
+      const reconnecting = /connection reset|broken pipe|protocol fault|device being connected|error:\s*closed|cannot connect to daemon|server (?:is )?(?:out of date|starting)/i.test(evidence);
+      if (disconnected || timeout || reconnecting) {
+        if (attempt < 2) { await sleep(120 * (attempt + 1)); continue; }
+        throw new RuntimePackageLookupError(disconnected || reconnecting ? 'The Quest disconnected or is offline. Reconnect it and try again.' : 'ADB timed out checking XR Build Dev. Check the Quest connection and try again.');
+      }
+      if (reply.transportFailure) throw new RuntimePackageLookupError('The configured Android platform-tools could not start. Check Headset setup.');
+      if (reply.code === 0 && !diagnostics && /^package:\/data\/app\/[\w./=~+-]+\/base\.apk$/.test(output) && !output.includes('/../')) return output.slice('package:'.length);
+      throw new RuntimePackageLookupError(`Android did not return a valid XR Build Dev package path (exit ${reply.code}). Check the Quest and try again.`);
+    }
   }
 
   async runtimeSigner(serial: string, remote: string, destination: string): Promise<void> {
@@ -330,8 +351,9 @@ export class HeadsetLink {
   async selectLaunch(serial: string): Promise<HeadsetLaunch> {
     for (const lane of HEADSET_LAUNCHES) {
       const result = await this.run(['-s', serial, 'shell', 'pm', 'path', lane.packageId]);
-      if (result.code === 0 && /^package:\/[^\r\n]+/m.test(result.stdout)) return lane;
-      if (result.stderr.trim() || result.stdout.trim()) throw new HeadsetError(`Could not check for ${lane.label} on the selected headset`);
+      const output = withoutDaemonNotices(result.stdout), diagnostics = withoutDaemonNotices(result.stderr);
+      if (result.code === 0 && /^package:\/[^\r\n]+/m.test(output)) return lane;
+      if (!absentPackage(result, output, diagnostics)) throw new HeadsetError(`Could not check for ${lane.label} on the selected headset`);
     }
     throw new HeadsetError(HEADSET_BROWSER_UNAVAILABLE);
   }

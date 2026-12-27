@@ -56,7 +56,7 @@ export function runAsk($, { dlg, closeButton, inputElement, okBtn, showInputErro
  * the entered text with `input`) on OK, and null on Cancel / Escape. `$` finds the dialog's parts (#ask, #ask-title…)
  * in the page that drew them with mountAskDialog.
  */
-export function askIn($, { title, message = '', address = '', input = null, link = null, ok = 'OK', busyLabel = '', cancel = 'Cancel', danger = false, validate = null, closeOnly = false, focus = null }) {
+export function askIn($, { title, message = '', address = '', input = null, link = null, linkLabel = 'Read the terms', ok = 'OK', busyLabel = '', cancel = 'Cancel', danger = false, validate = null, closeOnly = false, focus = null }) {
   const dlg = $('#ask');
   const closeButton = $('#ask-close');
   const actions = $('#ask-actions');
@@ -71,7 +71,7 @@ export function askIn($, { title, message = '', address = '', input = null, link
   messageElement.hidden = !message;
   const termsLink = $('#ask-link');
   termsLink.hidden = !link;
-  if (link) { termsLink.href = link; termsLink.textContent = 'Read the terms'; }
+  if (link) { termsLink.href = link; termsLink.textContent = linkLabel; }
   const field = $('#ask-field');
   field.hidden = !input;
   const inputElement = $('#ask-input');

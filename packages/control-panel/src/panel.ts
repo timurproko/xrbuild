@@ -52,7 +52,7 @@ const packageSize = (bytes: number) => bytes >= 1024 ** 3 ? `${(bytes / 1024 ** 
 import { launchBlocker, PLUGINS_WAITING_MESSAGE, restartBlocker, restartBlockerKind, type LaunchState } from './launch-blockers.ts';
 import { dataDir, log } from './env.ts';
 import { ManualHeadsetStartup, headsetPreviewHead, type HeadsetReport } from './headset-startup.ts';
-import { adbHolder, execAdb, FOREIGN_RUNTIME, HeadsetError, HeadsetLink, isHeadsetConnection, pinnedAdb, wifiAddressFile, XR_BUILD_DEV, type HeadsetConnection, type HeadsetLaunch, type HeadsetStatus, type HeadsetToolsSetup } from './headset-adb.ts';
+import { adbHolder, execAdb, FOREIGN_RUNTIME, HeadsetError, HeadsetLink, isHeadsetConnection, pinnedAdb, RuntimePackageLookupError, wifiAddressFile, XR_BUILD_DEV, type HeadsetConnection, type HeadsetLaunch, type HeadsetStatus, type HeadsetToolsSetup } from './headset-adb.ts';
 import { HEADSET_RUNTIME_ORIGIN, headsetRuntimeIdentity, openHeadsetRuntimeGateway, type HeadsetRuntimeIdentity } from './headset-runtime-gateway.ts';
 import { pluginApiPath } from './plugin-api-location.ts';
 import { resolvedHostFreshness, listProviders, resolvedPluginBinDirs, clearProviderCache } from './host-build.ts';
@@ -702,7 +702,7 @@ export class Panel {
       if (finished && j.kind === 'publication') for (const entry of this.publicationStatuses.values()) { entry.checkedMs = 0; entry.generation++; }
       if (finished) hub.send('projects-changed', { projectId: j.projectId });
     });
-    this.jobs.on('line', (j: Job, text: string) => hub.send('job-line', { id: j.id, text }));
+    this.jobs.on('line', (j: Job, text: string) => hub.send('job-line', { id: j.id, instance: j.instance, text }));
     this.runner.on('state', (s) => {
       // A call still in flight belongs to the run that made it.
       if (s.phase === 'idle' || s.phase === 'stopping') this.retireHeadset?.();
@@ -3860,6 +3860,9 @@ ${target.identity.slug}`;
           if (!(await this.headsetRuntimeOn(link, serial, runtime)).identity) throw new HeadsetError('XR Build Dev could not be verified after install');
           ctx.line('XR Build Dev is ready on the selected Quest.');
           return { installed: true };
+        } catch (error) {
+          if (error instanceof RuntimePackageLookupError) ctx.line(`[Quest] ${error.message}`);
+          throw error;
         } finally { this.headsetStatusRead = null; }
       }));
     });

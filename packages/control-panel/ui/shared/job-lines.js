@@ -4,6 +4,22 @@
 /** Only explicit maintenance attempts affect the status bar's recovery priority. */
 export const isMaintenanceAttempt = ({ kind, title }) => kind === 'update' || kind === 'host-rebuild' || kind === 'web-build' && title?.startsWith('rebuild:');
 
+/** A numeric ID is a row number, not a job identity across panel restarts. */
+export function sameJobInstance(a, b) {
+  if (!a || !b || a.id !== b.id) return false;
+  if (a.instance || b.instance) return !!a.instance && a.instance === b.instance;
+  // Older panels and fixtures may omit the stable identity. Still reject a known conflicting job.
+  const aTime = a.queuedMs ?? a.startedMs, bTime = b.queuedMs ?? b.startedMs;
+  return !(a.kind && b.kind && a.kind !== b.kind || a.title && b.title && a.title !== b.title || aTime && bTime && aTime !== bTime);
+}
+const jobRank = state => state === 'queued' ? 0 : state === 'running' ? 1 : 2;
+/** Merge a summary with streamed state/output only when it is the very same job. */
+export function mergeJobSnapshot(snapshot, live) {
+  if (!sameJobInstance(snapshot, live)) return { ...snapshot, lines: snapshot.lines ?? [] };
+  return { ...(live.kind && jobRank(live.state) > jobRank(snapshot.state) ? live : snapshot),
+    lines: live.lines?.length ? live.lines : snapshot.lines ?? [] };
+}
+
 /** The most lines one job keeps. */
 export const MAX_JOB_LINES = 2000;
 /** Lines a job never trims before ordinary output, up to a quarter of its lines: the plan, warnings, measurements, ends. */

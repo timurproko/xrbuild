@@ -5,7 +5,8 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import test from 'node:test';
 import { temporaryDirectory } from '@xr-build/test-runner/temp';
-import { HeadsetLink, parseDevices, pinnedAdb } from '../src/headset-adb.ts';
+import { execAdb, HeadsetLink, parseDevices, pinnedAdb, type AdbResult } from '../src/headset-adb.ts';
+import { HEADSET_RUNTIME_ID } from '../src/headset-runtime-gateway.ts';
 import { StandInAdb, standInDevTools } from './fixtures/stand-in-adb.ts';
 
 const link = (adb: StandInAdb | null, saved: { value: string | null } = { value: null }) => new HeadsetLink({
@@ -13,6 +14,62 @@ const link = (adb: StandInAdb | null, saved: { value: string | null } = { value:
   wifi: { read: async () => saved.value, write: async address => { saved.value = address; } },
 });
 const SERIAL = '2G0YC1ZF8K03EY';
+
+test('a real child exit 1 with empty streams is package absence, not synthesized stderr', async () => {
+  const run = execAdb(process.execPath, ['-e', 'process.exit(1)', '--']);
+  assert.deepEqual(await run(['-s', SERIAL, 'shell', 'pm', 'path', HEADSET_RUNTIME_ID]), { code: 1, stdout: '', stderr: '' });
+  const standby = new StandInAdb(); standby.run = run;
+  assert.equal(await link(standby).runtimePackage(SERIAL), null);
+  await assert.rejects(link(standby).selectLaunch(SERIAL), /Meta Browser is not available/);
+});
+
+test('runtime lookup allows daemon notices, validates one package path and keeps the selected transport', async () => {
+  const adb = new StandInAdb(), devices = adb.run;
+  adb.quest.listening = true; adb.wifiLink = '192.168.1.42:5555';
+  const notices = '* daemon not running; starting now at tcp:5037\r\n* daemon started successfully\r\n';
+  adb.run = async (args, opts) => {
+    const reply = await devices(args, opts);
+    return args.includes(HEADSET_RUNTIME_ID) ? { ...reply, stderr: notices } : reply;
+  };
+  assert.equal(await link(adb).runtimePackage(adb.wifiLink), null);
+  adb.runtimeInstalled = true;
+  assert.match((await link(adb).runtimePackage(adb.wifiLink))!, /^\/data\/app\/.+\/base\.apk$/);
+  assert.ok(adb.calls.every(call => call[1] === adb.wifiLink), 'no fallback to cable when both transports are present');
+});
+
+test('runtime lookup retries transient transport loss or timeout then accepts absence', async () => {
+  const adb = new StandInAdb();
+  const attempts: AdbResult[] = [
+    { code: 1, stdout: '', stderr: `adb: error: device '${SERIAL}' offline` },
+    { code: -1, stdout: '', stderr: '', transportFailure: 'timeout' },
+    { code: 1, stdout: '', stderr: '' },
+  ];
+  adb.run = async (args, options) => {
+    assert.deepEqual(args, ['-s', SERIAL, 'shell', 'pm', 'path', HEADSET_RUNTIME_ID]);
+    assert.equal(options?.timeoutMs, 850);
+    return attempts.shift()!;
+  };
+  assert.equal(await link(adb).runtimePackage(SERIAL), null);
+  assert.equal(attempts.length, 0);
+});
+
+test('runtime lookup reports bounded, redacted failure rather than assuming an app is missing', async () => {
+  const scenarios: Array<{ reply: AdbResult; attempts: number; message: RegExp }> = [
+    { reply: { code: 1, stdout: '', stderr: `adb: device '${SERIAL}' not found` }, attempts: 3, message: /Quest disconnected or is offline/ },
+    { reply: { code: 1, stdout: '', stderr: `adb: ${SERIAL} unauthorized` }, attempts: 1, message: /Quest debugging is not allowed/ },
+    { reply: { code: 1, stdout: '', stderr: 'adb: more than one device/emulator, 192.168.1.42:5555' }, attempts: 1, message: /more than one device or transport/ },
+    { reply: { code: -1, stdout: '', stderr: '', transportFailure: 'timeout' }, attempts: 3, message: /ADB timed out/ },
+    { reply: { code: -1, stdout: '', stderr: '', transportFailure: 'process' }, attempts: 1, message: /Android platform-tools could not start/ },
+    { reply: { code: 2, stdout: '', stderr: '' }, attempts: 1, message: /valid XR Build Dev package path \(exit 2\)/ },
+    { reply: { code: 0, stdout: `package:/data/app/${SERIAL}/base.apk\npackage:/data/app/other/split.apk`, stderr: '' }, attempts: 1, message: /valid XR Build Dev package path/ },
+  ];
+  for (const { reply, attempts, message } of scenarios) {
+    const adb = new StandInAdb(); let reads = 0;
+    adb.run = async () => { reads++; return reply; };
+    await assert.rejects(link(adb).runtimePackage(SERIAL), (error: Error) => message.test(error.message) && !error.message.includes(SERIAL) && !error.message.includes('192.168.1.42'));
+    assert.equal(reads, attempts);
+  }
+});
 
 test('adb devices -l is read for the Quest and its link (Meta VR Developer Hub session, Dec 25)', () => {
   const output = 'List of devices attached\r\n2G0YC1ZF8K03EY       device usb:1-1 product:eureka model:Quest_3 device:eureka transport_id:1\r\n192.168.1.42:5555     device product:eureka model:Quest_3 device:eureka transport_id:2\r\nemulator-5554 device product:sdk model:Pixel\r\n\r\n';
