@@ -3,7 +3,7 @@
 // (buildWorkflowModel) and publishes it; this file draws it with the building blocks. The card stays mounted between
 // redraws, so a focused field or the tools button keeps its focus; a redraw from the state (`remount`) makes the forms'
 // controls again, so a value typed and not saved does not outlive it.
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useLayoutEffect, useRef, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import { resumeAnimations, transitionPanelHeight } from '../../design-system/design-system.js';
 import { Badge, BusyMark, Button, Collapsible, Field, Flex, Help, IconButton, Item, ItemList, Notice, Segmented, SegmentedButton, Select, SelectField, Section, Stack, Tabs, Text, tip, Toggle as TogglePill, type TabModel } from '../../design-system/components/index.ts';
@@ -100,15 +100,6 @@ function HeadsetRuntimeOffer({ actions }: { actions: WorkflowActions }) {
   return <HeadsetSetupNotice tone="info" message="Install development runtime to run apps in immersive mode."
     installing={runtimeInstalling} unavailable={!status.quest || !!status.runtime.reason} detail={status.runtime.reason}
     onInstall={actions.installHeadsetRuntime} />;
-}
-
-function HeadsetEnterNotice() {
-  const [visible, setVisible] = useState(false);
-  useEffect(() => {
-    const timer = setTimeout(() => setVisible(true), 300);
-    return () => clearTimeout(timer);
-  }, []);
-  return visible ? <Notice tone="info" data-headset-wait="" message={<Text style={{ color: 'var(--ds-text-primary)' }}>Press Enter in the headset</Text>} /> : null;
 }
 
 function HeadsetSetupNotice({ message, installing, unavailable, detail, onInstall, tone = 'warn' }:
@@ -371,7 +362,6 @@ function WorkflowCard({ hostRoot }: { hostRoot: () => HTMLElement | null }) {
           </Flex>
           {headset ? <><HeadsetProblem actions={actions} /><HeadsetRuntimeOffer actions={actions} /></> : null}
           {headset && model.headsetRuntimeMessage ? <Notice tone="info" data-headset-runtime-fallback="" message={model.headsetRuntimeMessage} /> : null}
-          {headset && model.headsetEnterRun != null ? <HeadsetEnterNotice key={model.headsetEnterRun} /> : null}
           {publicationNotice}
           {publicationText ? null : <span className="field-error">{model.generalError}</span>}
         </Flex>

@@ -38,7 +38,7 @@ export function buildWorkflowModel(p, rp, surface) {
     ...(m && p.icon?.custom && p.icon.changedSincePackage ? [{ text: 'icon changed', title: 'Changed since the last package build: the next package uses it' }] : []),
   ];
   const model = {
-    projectId: p.id, manifest: !!m, surface, tabs: null, platform: null, toggles: [], scope: '', generalError: '', headsetEnterRun: null, settingsForm: false,
+    projectId: p.id, manifest: !!m, surface, tabs: null, platform: null, toggles: [], scope: '', generalError: '', settingsForm: false,
     build: null, action: null, buildPublicationText: null, showBuilds: false, live: null, lock: null, heightFrom: null, actions: workflowActions,
     notices: { tags, errors: p.errors.map((e) => ({ field: e.field, message: e.message })) },
   };
@@ -67,7 +67,6 @@ export function buildWorkflowModel(p, rp, surface) {
   model.generalError = workflowGeneralError ?? state.fieldErrors[''] ?? '';
   const run = state.run;
   if (displaySurface && run?.projectId === p.id && run.headset && run.phase !== 'idle') {
-    if (run.phase === 'running' && run.headset.pageLoaded && run.headset.stage === 'enter' && !run.headset.automatic) model.headsetEnterRun = run.startedMs;
     if (run.warning?.startsWith('XR Build Dev could not start')) model.headsetRuntimeMessage = run.warning;
   }
   // Run toggles exist only on Develop; Build's Embedded toggle only where the platform embeds the app.

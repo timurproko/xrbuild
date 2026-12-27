@@ -147,8 +147,6 @@ export interface WorkflowModel {
   scope: string;
   /** The Run form's general error line. */
   generalError: string;
-  /** The current Headset run's identity while its page offers Enter. */
-  headsetEnterRun?: number | null;
   headsetRuntimeMessage?: string;
   /** Whether the Run form (platform, options) is drawn: not on Publish. */
   settingsForm: boolean;
