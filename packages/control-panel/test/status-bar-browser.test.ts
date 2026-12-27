@@ -10,7 +10,7 @@ import {withBrowser,sleep} from './browser-fixture.ts';
 import { BROWSER_STARTUP_MS } from './browser-launch.ts';
 import {onTeardown,temporaryDirectory} from '@xr-build/test-runner/temp';
 
-test('Jobs counts are smaller and bold with no idle slot or change in status bar height', {skip:!process.env.XRB_TEST_BROWSER,timeout:BROWSER_STARTUP_MS + 45000}, async t => {
+test('Jobs counts are smaller and bold; console tabs fit their content without changing bar height', {skip:!process.env.XRB_TEST_BROWSER,timeout:BROWSER_STARTUP_MS + 45000}, async t => {
   const root = await temporaryDirectory(t, {prefix:'console-count'});
   const panel = createServer({ repo:root, workspace:path.join(root,'workspace'), port:await freePort() });
   await new Promise<void>(resolve => panel.server.listen(panel.port,'127.0.0.1',resolve));
@@ -18,10 +18,10 @@ test('Jobs counts are smaller and bold with no idle slot or change in status bar
   await withBrowser(async ({ navigate, evaluate, send }) => {
     await navigate(`${panel.url}calibration/`, `!!document.querySelector('[data-console-item=jobs]') && !!document.xrbConsole`);
     await evaluate(`document.querySelector('footer').querySelectorAll('[data-console-item]').forEach(e=>e.style.transition='none')`);
-    for (const zoom of [1,1.5]) {
+    for (const zoom of [1,1.5,2]) {
       await evaluate(`document.body.style.zoom=${zoom}`);
-      let idleLabels: number[] | undefined, busyLabels: number[] | undefined;
-      for (const n of [0,1,4,6,8,9,12,0]) {
+      let idleLabels: number[] | undefined;
+      for (const n of [0,1,4,6,8,9,12,123,0]) {
         await evaluate(`(() => {
           const consoleView=document.xrbConsole;
           consoleView.jobs.clear();
@@ -34,7 +34,12 @@ test('Jobs counts are smaller and bold with no idle slot or change in status bar
           const [jobs,logs,debug]=['jobs','log','debug'].map(id=>document.querySelector('[data-console-item='+id+']'));
           const count=jobs.querySelector('.ds-console-count'), dot=logs.querySelector('.ds-console-alert');dot.hidden=${n === 0};
           const box=e=>e.getBoundingClientRect(), center=r=>r.top+r.height/2;
+          const digits=document.createRange();
+          if (count) digits.selectNodeContents(count);
+          const logEnd=dot.hidden ? logs.firstElementChild : dot;
           return { text:count?.textContent ?? null,label:jobs.getAttribute('aria-label'),
+            countWidths:count && [box(count).width,box(digits).width],
+            logPadding:[box(logs.firstElementChild).left-box(logs).left,box(logs).right-box(logEnd).right],
             stroke:count && getComputedStyle(count).webkitTextStrokeWidth,
             type:count && [count,count.previousElementSibling].map(e=>[getComputedStyle(e).fontSize,getComputedStyle(e).lineHeight,Number(getComputedStyle(e).fontWeight)]),
             labels:[jobs,logs,debug].map(item=>box(item.firstElementChild).left), itemGaps:[box(logs).left-box(jobs).right, box(debug).left-box(logs).right],
@@ -45,10 +50,10 @@ test('Jobs counts are smaller and bold with no idle slot or change in status bar
         })()`);
         assert.equal(sample.label,n ? `Jobs (${n} active)` : 'Jobs');
         assert.equal(sample.itemGaps[0], sample.itemGaps[1]);
+        assert.deepEqual(sample.logPadding,[8*zoom,8*zoom],'Logs keeps equal padding with or without a dot');
         if (n) {
           assert.equal(sample.text,String(n));
-          busyLabels ??= sample.labels;
-          assert.deepEqual(sample.labels,busyLabels,'labels stay put between one- and two-digit counts');
+          assert.equal(sample.countWidths[0],sample.countWidths[1],'the count takes exactly the width of its digits');
           assert.equal(sample.stroke,'0px');
           assert.ok(Math.abs(parseFloat(sample.type[1][0])-parseFloat(sample.type[0][0])-.96)<.05);
           assert.equal(sample.type[0][2],700);
@@ -61,7 +66,7 @@ test('Jobs counts are smaller and bold with no idle slot or change in status bar
         }
         if ([1,12].includes(n)) t.diagnostic(JSON.stringify({zoom,n,type:sample.type,centers:sample.centers,gaps:sample.gaps}));
         assert.equal(sample.height,30*zoom);
-        if ([0,1,12].includes(n)) {
+        if ([0,1,12,123].includes(n)) {
           const paint = `(() => {
             const el=document.querySelector('[data-console-item=jobs]'), label=el.firstElementChild, last=el.lastElementChild;
             const box=el.getBoundingClientRect();
@@ -70,11 +75,6 @@ test('Jobs counts are smaller and bold with no idle slot or change in status bar
           })()`;
           await send('Input.dispatchMouseEvent',{ type:'mouseMoved',x:1,y:1 });
           const normal = await evaluate(paint);
-          if (process.env.XRB_STATUS_COUNT_PROOF && process.env.XRB_TEST_ROOT) {
-            const clip = await evaluate(`(()=>{const box=document.querySelector('footer').getBoundingClientRect();return {x:Math.max(0,box.x),y:box.y,width:Math.min(box.width,310),height:box.height,scale:1};})()`);
-            const image = await send('Page.captureScreenshot',{format:'png',clip});
-            await fs.writeFile(path.join(process.env.XRB_TEST_ROOT,`${process.env.XRB_STATUS_COUNT_PROOF}-${zoom}-${n}.png`),Buffer.from(image.data,'base64'));
-          }
           if (!n) {
             assert.equal(sample.text,null,'no count element or slot while idle');
             assert.equal(sample.labelGaps[0],sample.labelGaps[1],'idle labels have equal spacing');
@@ -84,6 +84,11 @@ test('Jobs counts are smaller and bold with no idle slot or change in status bar
           const hover = await evaluate(paint);
           assert.deepEqual(hover.padding,normal.padding);
           assert.notEqual(hover.fill,normal.fill);
+          if (process.env.XRB_STATUS_COUNT_PROOF && process.env.XRB_TEST_ROOT) {
+            const clip = await evaluate(`(()=>{const box=document.querySelector('footer').getBoundingClientRect();return {x:Math.max(0,box.x),y:box.y,width:Math.min(box.width,310*${zoom}),height:box.height,scale:1};})()`);
+            const image = await send('Page.captureScreenshot',{format:'png',clip});
+            await fs.writeFile(path.join(process.env.XRB_TEST_ROOT,`${process.env.XRB_STATUS_COUNT_PROOF}-${zoom}-${n}.png`),Buffer.from(image.data,'base64'));
+          }
           await send('Input.dispatchMouseEvent',{ type:'mouseMoved',x:1,y:1 });
           const selected = await evaluate(`(() => {
             const el=document.querySelector('[data-console-item=jobs]'), before=el.getAttribute('aria-selected');
