@@ -266,7 +266,9 @@ function RelaySection({ state, busy, run, saving, writeProblem, saveSettings, re
   </>}>
     {made && relay.problem ? <Help error role="alert">{relay.problem}</Help> : null}
     {relay.state === 'ready' && relay.fields.length ? <Fields fields={relay.fields} values={relay.values ?? {}} disabled={!!busy} saving={saving} retainSelection onCommit={saveSettings} /> : null}
-    {writeProblem || relay.setupProblem ? <Help error role="alert">{writeProblem || relay.setupProblem}</Help> : null}
+    {relay.setupProblem || writeProblem ? <Notice tone="err" role="alert" message={<>
+      {relay.setupProblem || writeProblem}{relay.setupHelp === 'workers-dashboard' ? <> <a href="https://dash.cloudflare.com/?to=/:account/workers-and-pages" target="_blank" rel="noreferrer">Open Workers &amp; Pages</a></> : null}
+    </>} /> : null}
     {devices.length ? <DataTable label="Devices" columns={deviceColumns} count={devices.length} actions>{devices.map(device => <DeviceRow key={device.id} device={device} busy={!!busy}
       act={action => void run('relay/device', { id: device.id, action }, `relay/device:${device.id}`)} />)}</DataTable> : null}
   </Section>;
@@ -392,7 +394,7 @@ function AgentsStorageView({ owner, enabled, paused, unavailable, heading, works
     catch (error) {
       if (error instanceof ExtensionGap) interrupted.set(cacheKey, next => mutationApplied(action, body, next));
       else if (alive.current && (error as Error).name !== 'AbortError') {
-        if (action === 'relay/setup') setRelayProblem('Could not set up the relay. Try again.');
+        if (action === 'relay/setup') { setRelayProblem((error as Error).message); void refresh(); }
         else setProblem((error as Error).message);
       }
       return undefined;

@@ -166,7 +166,10 @@ export function cloudflareStore({ credentials, fetch: fetchImpl, persist, endpoi
     const json = await response.json().catch(() => null);
     if (!response.ok || json?.success === false) {
       const reported = json?.errors?.[0], reason = String(reported?.message ?? response.status);
-      throw new CallError(`Cloudflare refused the request: ${redact(reason, hidden).slice(0, 200)}`, [401, 403, 404].includes(response.status) ? response.status : 502);
+      const message = redact(reason.split(/\r?\n/, 1)[0], hidden).slice(0, 200);
+      const error = new CallError(`Cloudflare refused the request: ${message}`, [401, 403, 404].includes(response.status) ? response.status : 502);
+      error.cloudflare = { status: response.status, code: Number.isSafeInteger(reported?.code) ? reported.code : undefined, message };
+      throw error;
     }
     return json?.result;
   }

@@ -20,7 +20,7 @@ const failureOf = error => ({ ok: false, problem: error.problem, status: error.s
 const keyRefused = (problem, status, field) => ({ result: { ok: false, problem, status, ...(field ? { field } : {}) } });
 
 /** Network addresses, credentials and clock are test seams, not driven by settings or requests. */
-export async function createAgents({ workspace, pluginId = 'agents', credentials = null, credentialsProblem = '', fetch: fetchImpl = globalThis.fetch, listen, now = Date.now, timeoutMs, endpoints, relayLink = null, appStorage }) {
+export async function createAgents({ workspace, pluginId = 'agents', credentials = null, credentialsProblem = '', fetch: fetchImpl = globalThis.fetch, listen, now = Date.now, timeoutMs, endpoints, relayLink = null, relayFirstAnswerMs, relayFirstPollMs, appStorage }) {
   const file = path.join(workspace, 'config', 'plugins', pluginId, 'state.json');
   const loaded = await load();
   const data = loaded.version === 2 ? loaded : emptyState();
@@ -104,7 +104,7 @@ export async function createAgents({ workspace, pluginId = 'agents', credentials
     ...(storage === CLOUDFLARE ? { relay: relay.describe() } : {}) };
   }
 
-  const relay = createRelay({ credentials, fetch: fetchImpl, cloudflare, data, save, now, link: relayLink,
+  const relay = createRelay({ credentials, fetch: fetchImpl, cloudflare, data, save, now, link: relayLink, firstAnswerMs: relayFirstAnswerMs, firstPollMs: relayFirstPollMs,
     keyIds: () => Object.fromEntries(providersOf(CLOUDFLARE).flatMap(entry => {
       const ids = activeKeys(CLOUDFLARE, entry).map(key => key.id);
       return ids.length ? [[entry.id, ids]] : [];
@@ -129,9 +129,9 @@ export async function createAgents({ workspace, pluginId = 'agents', credentials
     const refresh = () => refreshCloudKeys([entry]);
     await (locked ? refresh() : exclusive(refresh)).catch(() => {});
   }
-  async function relayCall(work) {
+  async function relayCall(work, refresh = true) {
     try { await work(); } catch (error) { if (error instanceof CallError) throw new Refusal(error.message, error.status); throw error; }
-    await relay.refresh();
+    if (refresh) await relay.refresh();
   }
   async function signIn(relayScopes = false, onAuthorized) {
     if (!cloudflare) throw new Refusal('Cloudflare sign-in is unavailable.', 409);
@@ -183,11 +183,16 @@ export async function createAgents({ workspace, pluginId = 'agents', credentials
         for (const [key, value] of Object.entries(values)) record.values[key] = value.trim();
         await save();
       },
-      'relay/authorize': ({ consent }) => signIn(true, consent === true ? () => {
-        if (!closed) void relay.setup({ consent: true }).catch(() => {}); // The relay reports its error in state.
-      } : undefined),
+      'relay/authorize': ({ consent }) => {
+        if (relay.describe().permissions && relay.describe().setupProblem) {
+          return consent === true ? relayCall(() => relay.setup({ consent }), false) : undefined;
+        }
+        return signIn(true, consent === true ? () => {
+          if (!closed) void relay.setup({ consent: true }).catch(() => {}); // Setup retains and logs its stage-specific failure.
+        } : undefined);
+      },
       'relay/cancel-authorize': () => {},
-      'relay/setup': ({ consent }) => relayCall(() => relay.setup({ consent })),
+      'relay/setup': ({ consent }) => relayCall(() => relay.setup({ consent }), false),
       'relay/remove': () => relayCall(() => relay.remove()),
       'relay/settings': ({ values }) => relayCall(() => {
         if (!values || typeof values !== 'object' || Object.keys(values).some(key => !RELAY_FIELDS.some(field => field.key === key))) throw new CallError('That relay setting is not accepted.', 400);

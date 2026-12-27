@@ -17,20 +17,28 @@ import { fakeCredentials, json, serve, tempFolder } from './standin.mjs';
 const GATEWAY_TOKEN = 'gateway-token-DISTINCT-77c1';
 
 async function fakeCloudflare({ uploadRefused = false } = {}) {
-  const seen = { order: [], upload: null, uploads: [], deleted: [], challenge: null };
+  const seen = { order: [], upload: null, uploads: [], deleted: [], challenge: null, grants: 0, healthReads: 0, failures: new Map() };
   const server = await serve((request, _req, res) => {
     const url = new URL(request.path, 'http://x'), form = request.headers['content-type']?.includes('x-www-form') ? new URLSearchParams(request.raw) : null;
     if (url.pathname === '/.well-known/openid-configuration') return json(res, 200, { authorization_endpoint: `${server.origin}/oauth2/auth`, token_endpoint: `${server.origin}/oauth2/token` });
-    if (url.pathname === '/oauth2/auth') { seen.scope = url.searchParams.get('scope'); return json(res, 204, {}); }
+    if (url.pathname === '/oauth2/auth') { seen.grants++; seen.scope = url.searchParams.get('scope'); return json(res, 204, {}); }
     if (url.pathname === '/oauth2/token') return json(res, 200, form.get('grant_type') === 'authorization_code' ? { access_token: 'access-token-1', refresh_token: 'refresh-1', expires_in: 3600 } : { access_token: 'access-token-2', expires_in: 3600 });
-    if (url.pathname === '/admin/state') return json(res,200,{ version:RELAY_VERSION, devices:[], settings:{newDevices:'automatic'}, keys:{} });
+    if (url.pathname === '/admin/state') {
+      seen.healthReads++;
+      if (seen.healthReads <= (seen.healthDelay ?? 0)) return json(res,404,{error:'No Worker answers yet'});
+      if (seen.healthFailure) return json(res,seen.healthFailure,{error:'Relay check refused'});
+      return json(res,200,{ version:RELAY_VERSION, devices:[], settings:{newDevices:'automatic'}, keys:{} });
+    }
     const api = url.pathname.replace('/client/v4', '');
     seen.order.push(`${request.method} ${api}`);
     const ok = result => json(res, 200, { success: true, result });
+    const failure = seen.failures.get(`${request.method} ${api}`);
+    if (failure) return json(res, failure.status, { success:false, errors:[{ code:failure.code, message:failure.message }] });
     if (api === '/accounts') return ok([{ id: 'acc1', name: 'Studio account' }]);
     if (api.endsWith('/secrets_store/stores')) return ok(request.method === 'GET' ? [] : { id: 'store1' });
     if (api.endsWith('/ai-gateway/gateways')) return ok({ id: request.body.id });
-    if (api === '/accounts/acc1/workers/subdomain') return ok({ subdomain: 'studio' });
+    if (api === '/accounts/acc1/workers/subdomain') return ok(seen.missingSubdomain ? {} : { subdomain: 'studio' });
+    if (api === '/accounts/acc1/workers/scripts/app-relay' && request.method === 'GET') return seen.existingWorker ? ok({}) : json(res,404,{success:false,errors:[{code:10007,message:'Worker not found'}]});
     if (api === '/accounts/acc1/tokens/permission_groups') return ok([{ id: 'pg1', name: 'AI Gateway Run' }]);
     if (api === '/accounts/acc1/tokens' && request.method === 'POST') return ok({ id: 'tok1', value: GATEWAY_TOKEN });
     if (api.startsWith('/accounts/acc1/workers/scripts/') && request.method === 'PUT') {
@@ -48,7 +56,7 @@ async function fakeCloudflare({ uploadRefused = false } = {}) {
 }
 
 /** `prepare` writes what an earlier run left, the settings file and Credential Manager, before the plugin starts. */
-async function setup(t, { signedIn = true, link, uploadRefused, prepare, timeoutMs = 5000 } = {}) {
+async function setup(t, { signedIn = true, link, uploadRefused, prepare, timeoutMs = 5000, relayFirstAnswerMs = 500 } = {}) {
   const workspace = await tempFolder(t, 'agents-relay');
   const cloudflare = await fakeCloudflare({ uploadRefused }), credentials = fakeCredentials();
   const endpoints = { issuer: cloudflare.origin, apiBase: `${cloudflare.origin}/client/v4`, gatewayBase: `${cloudflare.origin}/v1`, callbackPort: '0', clientId: 'client-xrb' };
@@ -59,7 +67,7 @@ async function setup(t, { signedIn = true, link, uploadRefused, prepare, timeout
     if (url.hostname !== '127.0.0.1') throw Error('Test routes must stay on loopback');
     return fetch(address, init);
   };
-  const service = await createAgents({ workspace, credentials, fetch: fetchImpl, timeoutMs, endpoints, relayLink: link });
+  const service = await createAgents({ workspace, credentials, fetch: fetchImpl, timeoutMs, endpoints, relayLink: link, relayFirstAnswerMs, relayFirstPollMs:10 });
   t.after(async () => { await service.close(); await cloudflare.close(); await fs.rm(workspace, { recursive: true, force: true }); });
   const call = (action, body, method = 'POST') => method === 'GET' ? service.request('state/cloudflare', method) : service.request(action, method, { storage: 'cloudflare', ...body });
   if (signedIn) {
@@ -132,9 +140,72 @@ test('failed Relay activation removes the uploaded Worker and the token, and lea
   const failed = await until(async () => {const view=await call('state',null,'GET'); return !view.relay.settingUp && view.relay.setupProblem && view;});
   assert.equal(failed.relay.state,'not-set-up');
   assert.equal(failed.relay.permissions,true);
-  assert.equal(failed.relay.setupProblem,'Could not set up the relay. Try again.');
+  assert.equal(failed.relay.setupProblem,'Could not turn on the relay address (HTTP 503): Could not activate Worker.');
   assert.deepEqual(cloudflare.seen.deleted,['/accounts/acc1/workers/scripts/app-relay','/accounts/acc1/tokens/tok1']);
   assert.equal(credentials.map.has('xr-build/agents/relay-admin-token'),false);
+});
+
+test('relay setup waits for the first valid answer and retries without another grant', async t => {
+  const { call, cloudflare, credentials } = await setup(t, { relayFirstAnswerMs:120 });
+  const warnings = t.mock.method(console,'warn',()=>{});
+  cloudflare.seen.healthDelay = Infinity;
+  await fetch(await extraAuthorization(call,true));
+  const rejected = await until(async()=>{ const state=(await call('state',null,'GET')).relay; return !state.settingUp && state.setupProblem && state; });
+  assert.match(rejected.setupProblem,/read the relay for the first time \(HTTP 404\): No Worker answers yet/);
+  assert.equal(rejected.state,'not-set-up'); assert.equal(rejected.address,undefined); assert.equal(rejected.permissions,true);
+  assert.ok(cloudflare.seen.healthReads>=2);
+  assert.equal(credentials.map.has('xr-build/agents/relay-admin-token'),false);
+  const grants = cloudflare.seen.grants, reads = cloudflare.seen.healthReads;
+  cloudflare.seen.healthDelay = reads + 2;
+  const result = await call('relay/authorize',{consent:true}); // Even an older page requesting Allow retries directly now.
+  assert.equal(result.relay.state,'ready');
+  assert.equal(result.relay.authorizationUrl,undefined);
+  assert.equal(cloudflare.seen.grants,grants);
+  assert.ok(cloudflare.seen.healthReads>=reads+3);
+  assert.deepEqual(warnings.mock.calls.map(c=>c.arguments),[['[AI] Relay setup failed: step=read the relay for the first time status=404 code=-']]);
+});
+
+test('relay setup reports each refused step without echoing credentials or account IDs', async t => {
+  const cases = [
+    ['GET /workers/subdomain', 'read the workers.dev name'],
+    ['GET /tokens/permission_groups', 'read relay permissions'],
+    ['POST /tokens', 'create the gateway token'],
+    ['PUT /workers/scripts/app-relay', 'upload the relay'],
+    ['POST /workers/scripts/app-relay/subdomain', 'turn on the relay address'],
+  ];
+  for (const [request, label] of cases) await t.test(label, async t => {
+    const { call, cloudflare, credentials } = await setup(t);
+    const warnings = t.mock.method(console,'warn',()=>{});
+    const [method,route]=request.split(' ');
+    cloudflare.seen.failures.set(`${method} /accounts/acc1${route}`,{status:403,code:9109,message:`Access denied to acc1 using access-token-1 ${method==='PUT'?GATEWAY_TOKEN:''}`});
+    await fetch(await extraAuthorization(call,true));
+    const view = await until(async()=>{const r=(await call('state',null,'GET')).relay;return !r.settingUp && r.setupProblem && r;});
+    assert.match(view.setupProblem,/HTTP 403, code 9109/);
+    assert.ok(view.setupProblem.includes(label) && view.setupProblem.includes('Access denied'));
+    assert.doesNotMatch(view.setupProblem,/acc1|access-token|gateway-token/);
+    assert.deepEqual(warnings.mock.calls.map(c=>c.arguments),[[`[AI] Relay setup failed: step=${label} status=403 code=9109`]]);
+    assert.equal(view.state,'not-set-up');
+    assert.equal(credentials.map.has('xr-build/agents/relay-admin-token'),false);
+  });
+});
+
+test('missing workers.dev, an unowned Worker and a local save failure give actionable reasons', async t => {
+  const { call, cloudflare, credentials } = await setup(t);
+  const warnings = t.mock.method(console,'warn',()=>{});
+  const read = async () => (await call('state',null,'GET')).relay;
+  cloudflare.seen.missingSubdomain = true;
+  await assert.rejects(call('relay/setup',{consent:true}),/no workers.dev name/);
+  assert.equal((await read()).setupHelp,'workers-dashboard');
+  cloudflare.seen.missingSubdomain = false; cloudflare.seen.existingWorker = true;
+  await assert.rejects(call('relay/setup',{consent:true}),/Worker named app-relay already exists/);
+  assert.deepEqual(cloudflare.seen.deleted,[], 'an unknown Worker is not adopted, overwritten or removed');
+  cloudflare.seen.existingWorker = false;
+  const set = credentials.set;
+  credentials.set = (target,value) => target.endsWith('relay-admin-token') ? Promise.reject(new Error(`untrusted storage failure ${value}`)) : set(target,value);
+  await assert.rejects(call('relay/setup',{consent:true}),/Could not save the relay admin token/);
+  assert.equal((await read()).setupProblem,'Could not save the relay admin token. Try again.');
+  assert.deepEqual(cloudflare.seen.deleted,['/accounts/acc1/workers/scripts/app-relay','/accounts/acc1/tokens/tok1']);
+  assert.equal(warnings.mock.calls.length,3);
 });
 
 test('setup needs consent, then deploys the worker with the gateway token only as a secret binding', async t => {

@@ -957,7 +957,7 @@ test('Packaged apps needs Cloudflare, sign-in and a saved key unless its relay a
       const shape = `[${badge}?.textContent ?? null, ${section}?.querySelector('[role=switch]')?.disabled ?? null, ${section}?.classList.contains('ds-section-divider') ?? false]`;
       const expected = sample.badge || sample.offered ? [sample.badge ?? null, false, true] : [null, null, false];
       assert.deepEqual(await evaluate(shape), expected, JSON.stringify(sample));
-      const location = () => evaluate(`(() => {const a=${section}.querySelector('[role=switch]').getBoundingClientRect(),b=${section}.getBoundingClientRect();return [a.left-b.left,a.top-b.top];})()`);
+      const location = () => evaluate(`(async () => {await document.fonts.ready;const a=${section}.querySelector('[role=switch]').getBoundingClientRect(),b=${section}.querySelector('.settings-destination-head').getBoundingClientRect();return [a.left-b.left,Math.round((a.top+a.height/2)-(b.top+b.height/2))];})()`);
       if (sample.badge && sample.storage.state === 'ready') assert.deepEqual(await location(), offPosition);
       if (sample.offered) {
         const toggle = `${section}.querySelector('[role=switch]')`;
@@ -1109,7 +1109,7 @@ test('Packaged apps asks only once and reflects setup started by the service', o
       await evaluate(`window.__finishRelaySetup=${JSON.stringify(sample==='setup-fails'?'failed':'ready')}; window.__releaseRelay?.()`);
       await wait(`${relay} && !${relay}.disabled`);
       assert.equal(await evaluate(`${relay}.checked`),sample!=='setup-fails');
-      if(sample==='setup-fails') assert.match(await evaluate(`document.querySelector('[data-agents-relay] [role=alert]').textContent`), /Could not set up the relay/);
+      if(sample==='setup-fails') assert.match(await evaluate(`document.querySelector('[data-agents-relay] .ds-notice-row.tone-err[role=alert]').textContent`), /Could not set up the relay/);
     }
     assert.equal(await evaluate(`window.__relayDeployments`),deployed?1:0,sample);
     assert.equal(await evaluate(`!!document.querySelector('dialog[open]')`),false,'there is no second question');

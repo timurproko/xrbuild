@@ -4,6 +4,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs/promises';
 import path from 'node:path';
+import { setTimeout as pause } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { CallError, redact } from './http.mjs';
 import { RELAY_VERSION } from '../relay/core.mjs';
@@ -25,7 +26,7 @@ export const RELAY_FIELDS = [
 const OUTDATED_KEY = 'The relay runs older code that cannot use a chosen key. Open Plugins > AI to update it, then build again.';
 
 /** `keyIds()`: the saved key ids per provider, the default first, which the relay checks every app's key against. */
-export function createRelay({ credentials, fetch: fetchImpl, cloudflare, data, save, now, link, keyIds = () => ({}), timeoutMs = 8000 }) {
+export function createRelay({ credentials, fetch: fetchImpl, cloudflare, data, save, now, link, keyIds = () => ({}), timeoutMs = 8000, firstAnswerMs = 20_000, firstPollMs = 250 }) {
   let view = null, problem = '', updateTried = false, updateProblem = '', keysProblem = '';
   const record = () => data.relay ?? null;
   const outdated = () => !!view && view.version !== RELAY_VERSION;
@@ -33,17 +34,45 @@ export function createRelay({ credentials, fetch: fetchImpl, cloudflare, data, s
   async function adminToken() { return link?.adminToken ?? await credentials?.get(ADMIN_TARGET) ?? null; }
   const address = () => link?.address ?? record()?.address ?? null;
 
-  async function admin(method, route, body) {
-    const token = await adminToken(), base = address();
+  async function admin(method, route, body, candidate) {
+    const token = candidate?.token ?? await adminToken(), base = candidate?.base ?? address();
     if (!token || !base) throw new CallError('The relay is not set up.', 409);
     let response;
+    const timeout = AbortSignal.timeout(candidate?.timeout ?? timeoutMs);
+    const signal = candidate?.signal ? AbortSignal.any([candidate.signal, timeout]) : timeout;
     try {
-      response = await fetchImpl(`${base}/admin${route}`, { method, headers: { authorization: `Bearer ${token}`, ...(body === undefined ? {} : { 'content-type': 'application/json' }) }, ...(body === undefined ? {} : { body: JSON.stringify(body) }), signal: AbortSignal.timeout(timeoutMs) });
-    } catch { throw new CallError('The relay did not answer.', 503); }
+      response = await fetchImpl(`${base}/admin${route}`, { method, headers: { authorization: `Bearer ${token}`, ...(body === undefined ? {} : { 'content-type': 'application/json' }) }, ...(body === undefined ? {} : { body: JSON.stringify(body) }), signal });
+    } catch { candidate?.signal?.throwIfAborted(); throw new CallError('The relay did not answer.', 503); }
     let json = {};
     try { json = await response.json(); } catch { /* an empty answer */ }
-    if (!response.ok) throw new CallError(redact(json.error ?? `The relay answered ${response.status}.`, [token]), response.status === 401 ? 409 : 502);
+    if (!response.ok) {
+      const error = new CallError(redact(json.error ?? `The relay answered ${response.status}.`, [token]), response.status === 401 ? 409 : 502);
+      error.upstreamStatus = response.status;
+      throw error;
+    }
     return json;
+  }
+
+  /** A newly enabled workers.dev hostname can take time to resolve or serve the first request. Never publish an unverified relay. */
+  async function firstAnswer(base, token, signal) {
+    const deadline = Date.now() + firstAnswerMs;
+    let delay = firstPollMs, lastHttpFailure;
+    for (;;) {
+      signal.throwIfAborted();
+      try {
+        const state = await admin('GET', '/state', undefined, { base, token, signal, timeout: Math.max(1, Math.min(timeoutMs, deadline - Date.now())) });
+        if (state?.version !== RELAY_VERSION || !Array.isArray(state.devices) || !state.settings) throw new CallError('The relay returned an unexpected first answer.', 502);
+        return state;
+      } catch (error) {
+        signal.throwIfAborted();
+        const status = error.upstreamStatus ?? error.status;
+        if (error.upstreamStatus) lastHttpFailure = error;
+        if (!(status === 404 || status === 408 || status === 429 || status >= 500)) throw error;
+        if (Date.now() >= deadline) throw lastHttpFailure ?? error;
+        await pause(Math.min(delay, deadline - Date.now()), undefined, { signal });
+        delay = Math.min(delay * 2, 2_000);
+      }
+    }
   }
 
   /** Reads the relay, updates it once if it runs older code, and sends it the saved key ids when they changed. */
@@ -78,11 +107,11 @@ export function createRelay({ credentials, fetch: fetchImpl, cloudflare, data, s
     } catch (error) { updateProblem = `The relay could not be updated: ${error instanceof CallError ? error.message : 'Cloudflare did not answer.'}`; }
   }
 
-  let setupWork = null, setupAbort = null, setupProblem = '';
+  let setupWork = null, setupAbort = null, setupProblem = '', setupHelp = '';
 
   function describe() {
     const base = { price: RELAY_PRICE, fields: RELAY_FIELDS, permissions: !!cloudflare?.facts?.().relayScopes, ...cloudflare?.relayAuthorization?.(),
-      ...(setupWork ? { settingUp: true } : {}), ...(setupProblem ? { setupProblem } : {}) };
+      ...(setupWork ? { settingUp: true } : {}), ...(setupProblem ? { setupProblem } : {}), ...(setupHelp ? { setupHelp } : {}) };
     if (!address()) {
       const store = cloudflare?.describe?.();
       if (!store || store.state !== 'ready') return { ...base, state: 'needs-cloudflare', problem: 'Sign in to Cloudflare first.' };
@@ -115,10 +144,14 @@ export function createRelay({ credentials, fetch: fetchImpl, cloudflare, data, s
     if (consent !== true) throw new CallError('Confirm the price before the relay is set up.', 400);
     if (setupWork) return setupWork;
     if (address()) throw new CallError('The relay is already set up.', 409);
-    setupAbort = new AbortController(); setupProblem = '';
+    setupAbort = new AbortController(); setupProblem = ''; setupHelp = '';
     const { signal } = setupAbort;
     return setupWork = deploy(signal).catch(error => {
-      if (!signal.aborted) setupProblem = 'Could not set up the relay. Try again.';
+      if (!signal.aborted) {
+        setupProblem = error instanceof CallError ? error.message : 'Could not set up the relay. Try again.';
+        setupHelp = error.setupHelp ?? '';
+        console.warn(`[AI] Relay setup failed: step=${error.setupStep ?? 'unknown'} status=${error.upstreamStatus ?? error.status ?? '-'} code=${error.cloudflareCode ?? '-'}`);
+      }
       throw error;
     }).finally(() => { setupWork = null; setupAbort = null; });
   }
@@ -129,40 +162,59 @@ export function createRelay({ credentials, fetch: fetchImpl, cloudflare, data, s
   }
 
   async function deploy(signal) {
-    if (!cloudflare || cloudflare.describe().state !== 'ready') throw new CallError('Sign in to Cloudflare first.', 409);
-    const { accountId } = cloudflare.ready();
-    const api = (method, route, body) => cloudflare.request(method, `/accounts/${accountId}${route}`, body);
-    let tokenId = null, uploaded = false, wroteAdmin = false, installed = null;
+    let step = 'check Cloudflare sign-in', accountId, tokenId, gatewayToken, adminSecret, installed;
+    let uploaded = false, wroteAdmin = false;
+    const api = (method, route, body) => cloudflare.request(method, `/accounts/${accountId}${route}`, body, undefined, [accountId, tokenId, gatewayToken, adminSecret]);
+    const failure = (message, status, help) => Object.assign(new CallError(message, status), { setupHelp: help });
     try {
+      if (!cloudflare || cloudflare.describe().state !== 'ready') throw new CallError('Sign in to Cloudflare first.', 409);
+      ({ accountId } = cloudflare.ready());
+      step = 'read the workers.dev name';
       const subdomain = (await api('GET', '/workers/subdomain'))?.subdomain;
       signal.throwIfAborted();
-      if (!subdomain) throw new CallError('Cloudflare has no workers.dev name for this account yet. Open Workers & Pages in the Cloudflare dashboard once, then try again.', 409);
+      if (!subdomain || !/^[a-z0-9][a-z0-9-]{0,62}$/i.test(subdomain)) throw failure('Cloudflare has no workers.dev name for this account yet.', 409, 'workers-dashboard');
+      step = 'check for an existing relay Worker';
+      const scriptPath = `/workers/scripts/${SCRIPT_NAME}`;
+      const exists = await api('GET', scriptPath).then(() => true, error => { if (error.cloudflare?.status === 404) return false; throw error; });
+      if (exists) throw failure('A Worker named app-relay already exists; inspect it in Cloudflare before retrying.', 409, 'workers-dashboard');
+      signal.throwIfAborted();
+      step = 'read relay permissions';
       const groups = (await api('GET', '/tokens/permission_groups')) ?? [];
       signal.throwIfAborted();
-      const group = groups.find(item => item.name === 'AI Gateway Run');
+      const group = Array.isArray(groups) && groups.find(item => item.name === 'AI Gateway Run');
       if (!group) throw new CallError('Cloudflare did not offer the permission the relay needs to call your gateway.', 502);
-      const created = (await api('POST', '/tokens', { name: 'app relay: calls the AI Gateway', policies: [{ effect: 'allow', resources: { [`com.cloudflare.api.account.${accountId}`]: '*' }, permission_groups: [{ id: group.id }] }] }));
-      tokenId = created?.id;
+      step = 'create the gateway token';
+      const created = await api('POST', '/tokens', { name: 'app relay: calls the AI Gateway', policies: [{ effect: 'allow', resources: { [`com.cloudflare.api.account.${accountId}`]: '*' }, permission_groups: [{ id: group.id }] }] });
+      tokenId = created?.id; gatewayToken = created?.value;
       signal.throwIfAborted();
-      if (!created?.value || !tokenId) throw new CallError('Cloudflare did not create the relay\'s gateway token.', 502);
-      const admin = randomToken();
+      if (!gatewayToken || !tokenId) throw new CallError('Cloudflare did not create the relay\'s gateway token.', 502);
+      step = 'upload the relay';
+      adminSecret = randomToken();
       const form = await modules();
       form.set('metadata', workerMetadata([
-        { type: 'secret_text', name: 'GATEWAY_TOKEN', text: created.value },
-        { type: 'secret_text', name: 'ADMIN_TOKEN', text: admin },
+        { type: 'secret_text', name: 'GATEWAY_TOKEN', text: gatewayToken },
+        { type: 'secret_text', name: 'ADMIN_TOKEN', text: adminSecret },
       ], { migrations: { new_tag: 'v1', new_sqlite_classes: ['RelayState'] } }), 'metadata');
       signal.throwIfAborted();
-      await api('PUT', `/workers/scripts/${SCRIPT_NAME}`, form); uploaded = true;
+      await api('PUT', scriptPath, form); uploaded = true;
       signal.throwIfAborted();
-      await api('POST', `/workers/scripts/${SCRIPT_NAME}/subdomain`, { enabled: true });
+      step = 'turn on the relay address';
+      await api('POST', `${scriptPath}/subdomain`, { enabled: true });
       signal.throwIfAborted();
+      step = 'save the relay admin token';
       wroteAdmin = true;
-      await credentials.set(ADMIN_TARGET, admin);
+      await credentials.set(ADMIN_TARGET, adminSecret);
       signal.throwIfAborted();
-      data.relay = installed = { address: `https://${SCRIPT_NAME}.${subdomain}.workers.dev`, script: SCRIPT_NAME, tokenId };
+      step = 'read the relay for the first time';
+      const base = `https://${SCRIPT_NAME}.${subdomain}.workers.dev`;
+      const healthy = await firstAnswer(base, adminSecret, signal);
+      signal.throwIfAborted();
+      step = 'save the relay settings';
+      data.relay = installed = { address: base, script: SCRIPT_NAME, tokenId };
       await save();
       signal.throwIfAborted();
-      await refresh();
+      view = healthy; problem = '';
+      await syncKeys();
       signal.throwIfAborted();
     } catch (error) {
       // Compensate only for this attempt's successful writes, even after its cancellation signal was raised.
@@ -170,7 +222,21 @@ export function createRelay({ credentials, fetch: fetchImpl, cloudflare, data, s
       if (tokenId) await api('DELETE', `/tokens/${tokenId}`).catch(() => {});
       if (wroteAdmin) await credentials.delete(ADMIN_TARGET).catch(() => {});
       if (installed && data.relay === installed) { delete data.relay; view = null; await save().catch(() => {}); }
-      throw error;
+      const upstream = error?.cloudflare;
+      const oneLine = text => {
+        let safe = redact(String(text ?? '').split(/\r?\n/, 1)[0], [accountId, tokenId, gatewayToken, adminSecret]);
+        if (accountId && accountId.length < 6) safe = safe.replaceAll(accountId, '[account]');
+        // Never repeat a source or binding dump if an upstream validation failure echoed one.
+        if (/\b(?:ADMIN_TOKEN|GATEWAY_TOKEN|secret_text)\b|\b(?:import|export|const|function)\s+\S+|-----BEGIN/i.test(safe)) return '';
+        return safe.trim().replace(/\s+/g,' ').replace(/[.!?]+$/, '').slice(0, 200);
+      };
+      const status = upstream?.status ?? error?.upstreamStatus;
+      const code = upstream?.code;
+      const detail = oneLine(upstream?.message ?? error?.message);
+      const reason = upstream || status ? `Could not ${step} (HTTP ${status}${code ? `, code ${code}` : ''})${detail ? `: ${detail}` : ''}.`
+        : error instanceof CallError && detail ? `${detail}.` : `Could not ${step}. Try again.`;
+      const help = error?.setupHelp ?? (step === 'read the workers.dev name' && status === 404 ? 'workers-dashboard' : undefined);
+      throw Object.assign(new CallError(reason, error instanceof CallError ? error.status : 502), { setupStep: step, upstreamStatus: status, cloudflareCode: code, setupHelp: help });
     }
   }
 
