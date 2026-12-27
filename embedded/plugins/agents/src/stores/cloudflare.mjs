@@ -63,6 +63,7 @@ svg { display: block; margin: 0 auto 1rem; color: #ff8f85 }
  */
 export function cloudflareStore({ credentials, fetch: fetchImpl, persist, endpoints: overrides = {}, listen = defaultListen, now = Date.now, timeoutMs = 5 * 60_000 }) {
   let pending = null, signedIn = false, problem = '', access = null, booting = null, refreshToken = null, refreshing = null, promoting = null;
+  let credentialFailure = false, closed = false;
   const setting = key => String(overrides[key] ?? CLOUDFLARE_DEFAULTS[key] ?? '').trim();
   const secretsToHide = () => [access?.token];
 
@@ -87,6 +88,7 @@ export function cloudflareStore({ credentials, fetch: fetchImpl, persist, endpoi
   const accessOf = json => ({ token: json.access_token, expires: now() + Math.max(30, (json.expires_in ?? 3600) - 60) * 1000 });
 
   async function accessToken() {
+    if (closed) throw new CallError('Cloudflare key storage is closing.', 503);
     if (refreshing) return refreshing;
     if (access && access.expires > now()) return access.token;
     if (promoting) { await promoting.catch(() => {}); return accessToken(); }
@@ -95,15 +97,30 @@ export function cloudflareStore({ credentials, fetch: fetchImpl, persist, endpoi
     return refreshing;
   }
 
+  const invalidRefresh = error => [400, 401, 403].includes(error.upstreamStatus ?? error.status);
   async function refreshAccess() {
-    const refresh = refreshToken ?? await credentials.get(REFRESH_TARGET);
+    let refresh = refreshToken ?? await credentials.get(REFRESH_TARGET);
+    const refreshWith = token => tokenRequest({ grant_type: 'refresh_token', refresh_token: token });
     if (!refresh) { signedIn = false; throw new CallError('Sign in to Cloudflare again.', 401); }
-    try {
-      const json = await tokenRequest({ grant_type: 'refresh_token', refresh_token: refresh });
-      if (json.refresh_token) { await credentials.set(REFRESH_TARGET, json.refresh_token); refreshToken = json.refresh_token; }
-      access = accessOf(json);
+    let json;
+    try { json = await refreshWith(refresh); }
+    catch (error) {
+      if (!invalidRefresh(error)) throw error;
+      // A predecessor may have rotated the credential while this process was starting. Never retry the rejected value.
+      const latest = await credentials.get(REFRESH_TARGET);
+      if (!latest || latest === refresh) {
+        signedIn = false; problem = 'Cloudflare sign-in expired. Sign in again.'; throw error;
+      }
+      refresh = latest;
+      json = await refreshWith(refresh);
     }
-    catch (error) { if (error.status === 401 || error.status === 403 || error.status === 502 && /400/.test(error.message)) { signedIn = false; problem = 'Cloudflare sign-in expired. Sign in again.'; } throw error; }
+    if (json.refresh_token) {
+      // Do not write a late rotation over a newer login or a deliberate sign-out.
+      if (await credentials.get(REFRESH_TARGET) !== refresh) throw new CallError('Cloudflare sign-in changed. Try again.', 409);
+      await credentials.set(REFRESH_TARGET, json.refresh_token);
+    }
+    refreshToken = json.refresh_token ?? refresh;
+    access = accessOf(json);
     return access.token;
   }
 
@@ -241,19 +258,26 @@ export function cloudflareStore({ credentials, fetch: fetchImpl, persist, endpoi
     id: 'cloudflare', label: 'Cloudflare', note: 'Keys go into your Cloudflare account\'s Secrets Store, where nobody can read them back. Apps call through your AI Gateway.',
     fields: [],
     /** Reads whether a refresh token is already saved, so a restart stays signed in. */
-    init() { return booting ??= credentials.get(REFRESH_TARGET).then(token => { signedIn = !!token; refreshToken = token; }, () => {}); },
+    init() {
+      return booting ??= Promise.resolve().then(() => credentials.get(REFRESH_TARGET)).then(token => {
+        signedIn = !!token; refreshToken = token; credentialFailure = false;
+      }, () => { credentialFailure = true; booting = null; });
+    },
     describe() {
       const facts = persist.read();
       if (pending && !pending.relayScopes) return { state: 'signing-in', signInUrl: pending.url, signInLabel: 'Sign in to Cloudflare' };
       if (signedIn && facts.gatewayId) return { state: 'ready', account: facts.accountName ?? 'Cloudflare account' };
+      if (credentialFailure) return { state: 'unavailable', retryable: true, problem: 'Cloudflare sign-in could not be read from Credential Manager. Trying again.', signInLabel: 'Sign in to Cloudflare' };
       if (!setting('clientId')) return { state: 'unavailable', problem: 'Cloudflare sign-in is not set up in this version of XR Build.', signInLabel: 'Sign in to Cloudflare' };
       return { state: 'signed-out', signInLabel: 'Sign in to Cloudflare', ...(problem ? { problem } : {}) };
     },
 
     relayAuthorization: () => pending?.relayScopes ? { authorizing: true, authorizationUrl: pending.url } : {},
     cancelSignIn(relayScopes) { if (pending && (relayScopes === undefined || pending.relayScopes === relayScopes)) return pending.close(); },
+    async close() { closed = true; await pending?.close(); await refreshing?.catch(() => {}); },
     /** `relayScopes`: also ask for what setting up the relay needs, without replacing the active login while waiting. */
     async signIn({ relayScopes = false } = {}) {
+      if (closed || credentialFailure) throw new CallError('Cloudflare sign-in is temporarily unavailable.', 503);
       if (!setting('clientId')) throw new CallError('Cloudflare sign-in is not set up in this version of XR Build.', 409);
       if (pending) return;
       if (relayScopes && !signedIn) throw new CallError('Sign in to Cloudflare first.', 409);

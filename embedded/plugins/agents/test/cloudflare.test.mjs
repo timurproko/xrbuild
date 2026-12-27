@@ -36,6 +36,11 @@ async function cloudflareServer(gatewayHits) {
         const scope = seen.grantedScope ?? seen.scope, relay = seen.scope.includes('account-api-tokens.write');
         return json(res, 200, { access_token: relay ? 'access-token-2' : 'access-token-1', ...(scope.split(' ').includes('offline_access') ? { refresh_token: relay ? 'test-relay-refresh' : REFRESH } : {}), expires_in: 3600, scope });
       }
+      if (seen.rotate) {
+        if (form.get('refresh_token') !== (seen.currentRefresh ?? REFRESH)) return json(res, 400, { error: 'invalid_grant' });
+        seen.currentRefresh = `test-rotated-${seen.grants.length}`;
+        return json(res, 200, { access_token:'access-token-2', refresh_token:seen.currentRefresh, expires_in:3600 });
+      }
       return json(res, 200, { access_token: 'access-token-2', expires_in: 3600 });
     }
     if (url.pathname.startsWith('/client/v4/')) {
@@ -94,7 +99,7 @@ async function cloudflareServer(gatewayHits) {
   return server;
 }
 
-async function setup(t, endpointOverrides = {}, timeoutMs = 5000) {
+async function setup(t, endpointOverrides = {}, timeoutMs = 5000, now = Date.now) {
   const workspace = await tempFolder(t, 'agents-cf');
   const provider = await openAiServer(), anthropic = await anthropicServer(), credentials = fakeCredentials();
   const gatewayCalls = [];
@@ -111,7 +116,7 @@ async function setup(t, endpointOverrides = {}, timeoutMs = 5000) {
   const fetchImpl = (url, init) => String(url).startsWith('https://api.openai.com') ? fetch(`${provider.origin}${new URL(url).pathname}`, init)
     : String(url).startsWith('https://api.anthropic.com') ? fetch(`${anthropic.origin}${new URL(url).pathname}`, init) : fetch(url, init);
   const endpoints = { issuer: cloudflare.origin, apiBase: `${cloudflare.origin}/client/v4`, gatewayBase: `${cloudflare.origin}/v1`, callbackPort: '0', clientId: 'client-xrb', ...endpointOverrides };
-  const service = await createAgents({ workspace, credentials, fetch: fetchImpl, timeoutMs, endpoints });
+  const service = await createAgents({ workspace, credentials, fetch: fetchImpl, timeoutMs, endpoints, now });
   t.after(async () => { await service.close(); await provider.close(); await anthropic.close(); await cloudflare.close(); await fs.rm(workspace, { recursive: true, force: true }); });
   const call = (action, body, method = 'POST') => method === 'GET' ? service.request('state/cloudflare', method) : service.request(action, method, { storage: 'cloudflare', ...body });
   await call('provider/add', { id: 'openai' });
@@ -479,6 +484,51 @@ test('closing an authorization tab lets it time out; restarting abandons the pen
   assert.equal(answer.relay.permissions, false);
   assert.equal(answer.relay.authorizing, undefined);
   assert.equal(credentials.map.get(target), REFRESH);
+});
+
+test('a transient Credential Manager read after restart is unavailable, not signed out, and recovers', async t => {
+  const context = await signedInContext(t), { credentials, service, workspace, fetchImpl, endpoints, cloudflare } = context;
+  await context.call('key/save', { id:'openai', key:GOOD_KEY });
+  cloudflare.seen.rotate = true;
+  await service.close();
+  const get = credentials.get;
+  let first = true;
+  credentials.get = async name => {
+    if (first && name.endsWith('cloudflare-refresh-token')) { first = false; throw Error('Credential Manager temporarily unavailable'); }
+    return get(name);
+  };
+  const next = await createAgents({ workspace, credentials, fetch: fetchImpl, endpoints });
+  t.after(() => next.close());
+  const unavailable = await next.request('state/cloudflare', 'GET');
+  assert.equal(unavailable.storage.state, 'unavailable');
+  assert.equal(unavailable.storage.retryable, true);
+  assert.equal(unavailable.providers[0].keys.length, 1);
+  const ready = await next.request('state/cloudflare', 'GET');
+  assert.equal(ready.storage.state, 'ready');
+  assert.equal(ready.providers[0].ready, true);
+  assert.notEqual(cloudflare.seen.currentRefresh, undefined);
+});
+
+test('an overlapping replacement uses the newer credential when its predecessor rotated the old one', async t => {
+  let clock = Date.now();
+  const context = await setup(t, {}, 5000, () => clock), { workspace, credentials, fetchImpl, endpoints, cloudflare } = context;
+  const login = await signIn(context);
+  cloudflare.seen.challenge = login.url.searchParams.get('code_challenge');
+  await login.finish();
+  await context.call('key/save', { id:'openai', key:GOOD_KEY });
+  cloudflare.seen.rotate = true;
+  const replacement = await createAgents({ workspace, credentials, fetch: fetchImpl, endpoints });
+  t.after(() => replacement.close());
+  await replacement.request('state/this-pc', 'GET'); // Read the original credential, but don't use it yet.
+  clock += 3600_000;
+  assert.equal((await context.call('state', null, 'GET')).providers[0].ready, true);
+  const current = cloudflare.seen.currentRefresh;
+  await context.service.close();
+  assert.equal((await replacement.request('state/cloudflare', 'GET')).providers[0].ready, true);
+  assert.notEqual(cloudflare.seen.currentRefresh, current);
+  assert.equal(credentials.map.get('xr-build/agents/cloudflare-refresh-token'), cloudflare.seen.currentRefresh);
+  const grants = cloudflare.seen.grants.filter(g => g.grant_type === 'refresh_token');
+  assert.equal(grants.length, 3, 'one rotation, one invalidated value, one retry with the newer credential');
 });
 
 test('a gateway failure after the secret is made still records the secret, and a retry reuses it', async t => {

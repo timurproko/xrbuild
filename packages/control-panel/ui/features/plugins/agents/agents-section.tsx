@@ -443,6 +443,7 @@ function AgentsStorageView({ owner, enabled, paused, unavailable, heading, works
   }, [relayWrite, cacheKey, accept, refresh]);
   const authorizing = state?.relay?.authorizing === true;
   const signingIn = state?.storage.state === 'signing-in' || authorizing;
+  const retryingCredentialRead = state?.storage.retryable === true;
   const signInUrl = signInAddress(state?.relay?.authorizationUrl ?? state?.storage.signInUrl);
   const cancelCurrentAuthorization = () => { setRelayFollowUp(null); cancelAuthorization(); };
   const beginAuthorization = async (action: 'storage/sign-in' | 'relay/authorize') => {
@@ -489,10 +490,10 @@ function AgentsStorageView({ owner, enabled, paused, unavailable, heading, works
     return () => clearInterval(timer);
   }, [relayReady, gap, refresh]);
   useEffect(() => {
-    if (!signingIn || gap) return;
+    if (!(signingIn || retryingCredentialRead) || gap) return;
     const timer = setInterval(() => { void refresh(); }, 1500);
     return () => clearInterval(timer);
-  }, [signingIn, gap, refresh]);
+  }, [signingIn, retryingCredentialRead, gap, refresh]);
 
   // A rejected key is the dialog's to show, so this one keeps its failure out of the page's error line.
   async function saveKey(id: string, key: string, name?: string, keyId?: string): Promise<KeyResult> {

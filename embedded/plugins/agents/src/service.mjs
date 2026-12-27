@@ -63,7 +63,7 @@ export async function createAgents({ workspace, pluginId = 'agents', credentials
   async function ready() {
     if (closed) throw new Refusal('The AI plugin is closed', 409);
     if (loaded.version === 1 && !data.legacy) await (migration ??= migrate().finally(() => { migration = undefined; }));
-    await booted;
+    await cloudflare?.init();
     if (closed) throw new Refusal('The AI plugin is closed', 409);
   }
 
@@ -73,7 +73,6 @@ export async function createAgents({ workspace, pluginId = 'agents', credentials
     describe: () => ({ state: 'unavailable', problem: credentialsProblem || 'Cloudflare sign-in needs Windows Credential Manager.' }) }];
   const storeFor = (id = THIS_PC) => stores.find(store => store.id === id) ?? (() => { throw new Refusal('Unknown key storage', 404); })();
   const providersOf = id => data.stores[id].providers;
-  const booted = cloudflare?.init() ?? Promise.resolve();
   const month = () => new Date(now()).toISOString().slice(0, 7);
   const callOptions = signal => ({ signal, fetch: fetchImpl });
 
@@ -398,7 +397,7 @@ export async function createAgents({ workspace, pluginId = 'agents', credentials
     async close() {
       closed = true; thisPc.forget(); for (const controller of inflight.keys()) controller.abort();
       await cloudflare?.cancelSignIn();
-      await lock; await cloudflare?.cancelSignIn(); // The last queued request may have been opening its listener.
+      await lock; await cloudflare?.close(); // Let a rotating refresh finish before releasing the credential store.
       await migration?.catch(() => {}); await saving.catch(() => {});
     } };
 }

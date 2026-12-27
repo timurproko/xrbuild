@@ -27,6 +27,8 @@ export interface KeyStorageState {
   state: StorageStateName;
   /** Present when signed in, for example "Studio account". */
   account?: string;
+  /** A temporary Credential Manager read failure; the panel may poll without another sign-in. */
+  retryable?: boolean;
   /** Why the store cannot be used yet; also the reason Add key stays off. */
   problem?: string;
   /** While `signing-in`: where the person finishes the sign-in. */
