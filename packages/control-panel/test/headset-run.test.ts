@@ -38,8 +38,8 @@ async function headsetFixture(t: test.TestContext) {
 
 type Fixture = Awaited<ReturnType<typeof headsetFixture>>;
 async function startHeadset({ f, client }: Fixture, mode = 'built', connection = 'cable') {
-  const view = await client.view('launcher');
-  return f.request('POST', '/api/projects/launcher/headset-run', { receipt: view.receipt, mode, token: 'headset-token-1234567890', connection });
+  const clickedAt = Date.now(), view = await client.view('launcher');
+  return f.request('POST', '/api/projects/launcher/headset-run', { receipt: view.receipt, mode, token: 'headset-token-1234567890', connection, clickedAt });
 }
 const nextLaunch = (adb: StandInAdb) => new Promise<URL>(resolve => { adb.onLaunch = resolve; });
 const state = ({ f }: Fixture) => f.request('GET', '/api/run/state').then(response => response.json);
@@ -114,6 +114,11 @@ test('owned XR Build Dev uses a fresh immersive VIEW and exact association over 
   assert.equal((await report('session')).status, 204);
   assert.equal((await report('frame')).status, 204);
   assert.equal((await starting).status, 200);
+  const lines = (await f.f.request('GET', '/api/run')).json.log.join('\n');
+  for (const label of ['runner reserved', 'Quest connection check', 'signed runtime check', 'gateway reverse mapping', 'VIEW sent', 'loaded', 'session', 'first immersive frame'])
+    assert.ok(lines.includes(`[Headset timing] ${label} +`), label);
+  assert.match(lines, /click → request \d+ms/);
+  assert.ok(!lines.includes(adb.wifiLink!) && !lines.includes(page.searchParams.get('app-immersive-run')!));
   const stopping = stop(f);
   await until(async () => (await report('lease')).status === 404, 'Stop revokes the runtime lease');
   assert.equal((await report('left')).status, 204);
@@ -154,7 +159,13 @@ test('XR Build Dev full Dev reload rotates the Run and Stop cannot reopen it', {
   const dev = await viteServer({ root: f.f.local, configFile: false, logLevel: 'error', plugins: [devHead(stamp)], server: { host: '127.0.0.1', port: 0 } });
   onTeardown(t, () => dev.close());
   await dev.listen();
+  const run = adb.run;
+  if (process.env.XRB_TEST_HEADSET_TIMINGS) adb.run = async (args, opts) => {
+    if (args[0] === 'devices' || args[4] === 'path') await sleep(100);
+    return run(args, opts);
+  };
   panel.runner.startDev = async (options: { devHead: string }) => {
+    if (process.env.XRB_TEST_HEADSET_TIMINGS) await sleep(700);
     await writeFile(stamp, options.devHead);
     panel.runner.dev = adb.hold('dev'); return dev.resolvedUrls!.local[0];
   };
@@ -163,6 +174,7 @@ test('XR Build Dev full Dev reload rotates the Run and Stop cannot reopen it', {
   assert.equal((await first.report('session')).status, 204);
   assert.equal((await first.report('frame')).status, 204);
   assert.equal((await starting).status, 200);
+  if (process.env.XRB_TEST_HEADSET_TIMINGS) console.log((await f.f.request('GET', '/api/run')).json.log.filter((line: string) => line.includes('[Headset timing]')).join('\n'));
   assert.equal((await runtimeRequest(adb, '/@vite/client', { cookie: first.cookie })).status, 200);
   const reopened = nextLaunch(adb);
   assert.equal((await runtimeRequest(adb, '/__xrb-headset/reload', { cookie: first.cookie, body: {} })).status, 204);

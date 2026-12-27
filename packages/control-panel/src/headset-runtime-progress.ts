@@ -32,16 +32,18 @@ export class HeadsetRuntimeProgress {
   private readonly now: () => number;
   private readonly windows: { idle: number; limit: number };
 
-  mark(event: Milestone | Diagnostic, uniqueModule?: string): void {
-    if (event in ERROR) { this.diagnostic = event as Diagnostic; return; }
-    const stage = event as Milestone;
+  /** True only for the first observation of a stage, for the launch timeline. */
+  mark(event: Milestone | Diagnostic, uniqueModule?: string): boolean {
+    if (event in ERROR) { this.diagnostic = event as Diagnostic; return false; }
+    const stage = event as Milestone, first = !this.seen.has(stage);
     if (stage === 'module') {
-      if (!uniqueModule || this.modules.has(uniqueModule) || this.modules.size >= 4096) return;
+      if (!uniqueModule || this.modules.has(uniqueModule) || this.modules.size >= 4096) return false;
       this.modules.add(uniqueModule);
-    } else if (this.seen.has(stage)) return;
+    } else if (!first) return false;
     this.seen.add(stage);
     if (MILESTONES.indexOf(stage) > MILESTONES.indexOf(this.stage)) this.stage = stage;
     this.lastProgress = this.now();
+    return first;
   }
 
   describe(): string {

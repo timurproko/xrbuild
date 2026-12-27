@@ -109,6 +109,9 @@ export interface RunState {
 export interface PreviewRequest {
   /** Keep the preview in Stopping until the owned page and transport have had bounded cleanup. */
   headsetCleanup?: () => Promise<void>;
+  headsetTiming?: import('./headset-run-timing.ts').HeadsetRunTiming;
+  /** Start optional read-only device checks while waiting for Vite. Fenced to this runner epoch. */
+  headsetPrepare?: (current: () => boolean) => void;
   captureInputKinds?: string[];
   projectId: string;
   /** Panel notices shown first in this run's log (for example Hand input skipped on this platform). */
@@ -628,9 +631,12 @@ export class HostRunner extends EventEmitter {
     };
     this.log = [];
     for (const notice of req.notices ?? []) this.addLog(`[panel] ${notice}`);
+    req.headsetTiming?.attach(line => { if (current()) this.note(line); });
+    req.headsetTiming?.mark('runner reserved');
     this.set({ capture:{epoch:randomUUID(),enabledKinds:[...(req.captureInputKinds??[])],changedAtMs:performance.now()}, projectId: req.projectId, projectName: req.projectName ?? req.projectId, debugLayoutIds: undefined, mode, flat: !!req.flat, switchable: false, switchView: false, cameraAvailable: false, cameraView: false, headset: req.headsetCleanup ? { stage: 'opening', pageLoaded: false, frameReady: false } : undefined, phase: 'starting', pid: null, startedMs: Date.now(), ...(this.handText = null, {}), channelUrl: null, devUrl: null, status: null, warning: null, foreign: [] });
     try {
-      const devUrl = mode === 'dev' ? await this.startDev(req) : null;
+      req.headsetPrepare?.(current);
+      const devUrl = mode === 'dev' ? await (req.headsetTiming ? req.headsetTiming.step('Dev server ready', () => this.startDev(req)) : this.startDev(req)) : null;
       if (!current()) throw new Error('The preview was stopped');
       const child = await launch(devUrl, started, current);
       started(child);

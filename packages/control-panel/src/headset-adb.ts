@@ -204,7 +204,7 @@ export class HeadsetLink {
     const wifi = this.wifiDevice(ready), remembered = await this.o.wifi.read();
     const finish = async (device: AdbDevice) => {
       if (device.serial !== remembered) await this.o.wifi.write(device.serial);
-      log(`Running on ${questName(device)} over Wi-Fi (${device.serial})`);
+      log(`Running on ${questName(device)} over Wi-Fi`);
       return device.serial;
     };
     if (wifi) return finish(wifi);
@@ -322,11 +322,12 @@ export class HeadsetLink {
     if (result.code !== 0 || /error|exception/i.test(result.stdout + result.stderr)) throw new HeadsetError('Could not close the XR Build Dev launcher');
   }
 
-  async openRuntime(serial: string, address: URL, verifiedPath: string, current = () => true): Promise<void> {
+  async openRuntime(serial: string, address: URL, verifiedPath: string, current = () => true, sent?: () => void): Promise<void> {
     if (address.origin !== HEADSET_RUNTIME_ORIGIN || address.username || address.password || address.searchParams.get('app-headset-entry') !== 'runtime'
       || !/^[a-f0-9-]{36}$/.test(address.searchParams.get('app-immersive-run') ?? '')) throw new HeadsetError('Invalid XR Build Dev launch address');
     await this.resetRuntime(serial, verifiedPath);
     if (!current()) throw new HeadsetError('Headset Run stopped');
+    sent?.();
     const result = await this.run(['-s', serial, 'shell', 'am', 'start', '-W', '-a', 'android.intent.action.VIEW',
       '-n', `${HEADSET_RUNTIME_ID}/${HEADSET_RUNTIME_ID}.LauncherActivity`, '-d', shellQuote(address.href)], { timeoutMs: 6_000 });
     if (result.code !== 0 || !/^Status:\s*ok\s*$/im.test(result.stdout) || /^(?:Error|Exception|Status:\s*timeout)/mi.test(result.stdout + '\n' + result.stderr))

@@ -182,7 +182,7 @@ export function lockSavedSettingsWhileRunning(p) {
   for (const button of document.querySelectorAll('#detail [data-choice]')) { lock(button, null); button.title = 'Stop the app to change this'; }
 }
 
-export async function startProjectRun(p) {
+export async function startProjectRun(p, clickedAt = Date.now()) {
   await platformFlow.settled(p.id);
   const { platform } = await runSettings.ensure(p.id);
   // The Run tab's own platform and values, whichever tab this is started from.
@@ -191,7 +191,7 @@ export async function startProjectRun(p) {
   if (platform === 'browser' || platform === 'headset') {
     const token = crypto.randomUUID();
     return startManagedRun(p, mode, flat, async () => {
-      const started = await withRunReceipt(p.id, (receipt) => api('POST', `${projectUrl(p.id)}/${platform === 'headset' ? 'headset-run' : 'preview'}`, { receipt, mode, token, ...(platform === 'headset' ? { connection: headsetConnection() } : {}) }));
+      const started = await withRunReceipt(p.id, (receipt) => api('POST', `${projectUrl(p.id)}/${platform === 'headset' ? 'headset-run' : 'preview'}`, { receipt, mode, token, ...(platform === 'headset' ? { connection: headsetConnection(), clickedAt } : {}) }));
       sessionStorage.setItem(previewTokenKey(p), token);
       return started;
     });

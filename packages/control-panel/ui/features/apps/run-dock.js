@@ -67,6 +67,7 @@ export async function pressPauseDock() {
 }
 
 export async function pressRunDock() {
+  const clickedAt = Date.now();
   const p = selected();
   if (!p || $('#run-dock button').disabled) return;
   if (projectRunning(p)) return stopManagedRun();
@@ -78,6 +79,6 @@ export async function pressRunDock() {
   return platformFlow.runPress(p, () => {
     const current = selected();
     if (current?.id !== p.id || current.manifest?.kind !== 'app') return;
-    return startProjectRun(current);
+    return startProjectRun(current, clickedAt);
   });
 }
