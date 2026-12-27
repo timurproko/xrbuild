@@ -2,7 +2,7 @@ import { pluginsView } from '../loading.js';
 import { pageRunRegistry, runPreferenceNames, runView, runOptionSources, runFieldViews } from '../../../shared/models/run-page-model.js';
 import { state } from '../core.js';
 import { projectRunning, handsOffered, handsRunOnPlatform, projectSurface, runProject } from '../detail.js';
-import { activity, shownSettings, busyFields } from '../api.js';
+import { activity, busyFields } from '../api.js';
 import { runEntryFor } from '../../../shared/models/run-model.js';
 import { renderDetail } from '../workflow.js';
 import { buildsForHeadset } from './settings-models.js';
@@ -42,7 +42,7 @@ export const runPreferences = (p, declaration) => Object.fromEntries(runPreferen
 
 /** The app's saved screen as the Display field names it: a connected one by its option, else the label it was chosen with. */
 export function pickedMonitor(p) {
-  const view = p.runShown ? shownSettings(p.id).view(p.id) : null, slot = view?.values.general?.monitor;
+  const view = p.runSettingsView, slot = view?.values.general?.monitor;
   if (view?.pendingMonitor) return { option: view.pendingMonitor };
   if (!slot || slot === 'primary') return { option: 'primary' };
   const screen = state.monitors.find((candidate) => candidate.slots?.includes(slot));

@@ -143,7 +143,7 @@ export function generalModel(rp, { renderShown = true } = {}) {
   if (!view) return null;
   const fields = runParameterFields(rp, view);
   const core = view.entry.runPlatform.startsWith('core:');
-  const displayWaiting = (monitorsRequest && !monitorsQuiet) || !state.monitorsLoaded || pluginRequests > 0 || !state.pluginsLoaded || (!shownSettings(rp.id).view(rp.id) && !shownSettings(rp.id).problem(rp.id));
+  const displayWaiting = (monitorsRequest && !monitorsQuiet) || !state.monitorsLoaded || pluginRequests > 0 || !state.pluginsLoaded || (!rp.runSettingsView && !shownSettings(rp.id).problem(rp.id));
   const dropdowns = fields.filter(f => f.group === 'dropdowns').map(f =>
     runDropdownModel(core && f.id === 'display' && displayWaiting ? { ...f, refreshing: true } : f));
   // Idle projection edits need the saved Run values; live edits use the running app's reported projection instead.
@@ -178,7 +178,7 @@ export function governorStepperModels(rp) {
   const running = view.facts.running, status = state.run?.status, epoch = state.run?.capture?.epoch;
   // A host that does not report the values cannot take them live either.
   const liveReady = GOVERNOR_TUNING.every(setting => typeof status?.[setting.key] === 'number');
-  const saved = (rp.runShown ? shownSettings(rp.id).view(rp.id)?.values.general : null) ?? {};
+  const saved = rp.runSettingsView?.values.general ?? {};
   const disabled = !!governor.disabled || !governor.value || (running && !liveReady);
   const reason = governor.disabled ? governor.reason ?? governor.tooltip : !governor.value ? 'Turn on Sync render with tracking to change this.'
     : running && !liveReady ? 'This run cannot change it. Stop the app to change it.' : null;

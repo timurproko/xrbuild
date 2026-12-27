@@ -84,6 +84,11 @@ export class RunSettings {
   private changed(p: Project) { this.hub.send('run-settings-changed', { projectId: p.id }); }
 
   view(p: Project, surface: RunSurface = 'run'): Promise<RunSettingsView> { return readRunIntentView(this.sources(p), surface); }
+  /** Paint a Run platform before it is selected. No preview authorizes an operation or changes the slot. */
+  async preview(p: Project, platform: RunPlatform): Promise<Omit<RunSettingsView, 'receipt'>> {
+    const { receipt: _receipt, ...shown } = await readRunIntentView(this.sources(p), 'run', platform);
+    return shown;
+  }
   /** The app with its saved Run choices, for a page opened without a launch. */
   savedManifest(p: Project): Promise<Manifest> { return readSavedRunManifest(this.sources(p)); }
   /** Admit one operation over exactly what `receipt` showed; callers inside the server have none. */
@@ -239,6 +244,7 @@ export class RunSettings {
     if (route === 'PUT active-run-slot') return this.saveSlot(p, await body());
     if (route === 'GET portable-run') return this.view(p);
     if (route === 'GET portable-run/build') return this.view(p, 'build');
+    if (method === 'GET' && rest[0] === 'portable-run' && rest[1] === 'platform' && rest.length === 3) return this.preview(p, platformOf(rest[2]));
     if (route === 'PUT portable-run') return this.edit(p, await body());
     if (route === 'PUT portable-run/overlay') return this.saveOverlay(p, await body());
     if (route === 'GET ai') return this.aiView(p);

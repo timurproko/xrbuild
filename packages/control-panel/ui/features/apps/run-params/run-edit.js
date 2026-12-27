@@ -35,13 +35,14 @@ export async function saveRunChoice(id, write, { name = '', after = () => {} } =
   const p = projectById(id);
   if (!p?.manifest) throw new Error('The app is no longer listed');
   if (projectRunning(p)) throw new Error('Stop the app to change its Run values');
-  if (!shownSettings(id).view(id)) await shownSettings(id).ensure(id);
-  const shownRun = () => runProject(projectById(id));
-  if (!shownRun()?.runShown) {
-    // The platform just chosen is still being saved: the change belongs to it, so it waits for that.
-    const shown = platformChoiceOf(runProject(p).manifest);
+  const shownRun = () => runProject(projectById(id)), shown = platformChoiceOf(runProject(p).manifest), store = shownSettings(id);
+  if (!store.view(id)) await store.ensure(id);
+  if (platformFlow.saving(id) || !shownRun()?.runShown) {
+    // A cached view can paint already; a write still waits for the selected slot to be saved.
     await platformFlow.settled(id);
-    if (platformChoiceOf(shownRun()?.manifest ?? {}) !== shown) throw new Error('The platform was not changed. Make the change again.');
+  }
+  if (shownSettings(id) !== store || platformChoiceOf(shownRun()?.manifest ?? {}) !== shown || store.view(id)?.platform !== shownRun()?.runSettingsPlatform) {
+    throw new Error('The platform was not changed. Make the change again.');
   }
   if (!shownRun()?.runShown) throw new Error('These settings belong to another platform than the app runs on. Choose the platform on Run first.');
   const saving = write();

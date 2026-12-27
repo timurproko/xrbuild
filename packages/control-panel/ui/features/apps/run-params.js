@@ -77,7 +77,7 @@ settingsActions = {
   // Its bindings are the Headset Run value `controllers`, so a binding edit is a Run edit the block's preset menu shows.
   mountControllers(island, hand) {
     const { p, rp } = settingsView, running = projectRunning(p), hands = hand ? [hand] : settingsView.hands;
-    const saved = () => shownSettings(rp.id).view(rp.id)?.values?.controllers ?? null;
+    const saved = () => settingsView.rp?.id === rp.id ? settingsView.rp.runSettingsView?.values?.controllers ?? null : null;
     const edit = (change) => saveRunChoice(rp.id, () => shownSettings(rp.id).edit(rp.id, (view) => runGroupValues(view.values, 'controllers', change(view.values.controllers ?? null))), { name: 'controllers' });
     return mountControllerIsland(island, rp, { hands, api, report, running, saved, edit, heading: !hand });
   },

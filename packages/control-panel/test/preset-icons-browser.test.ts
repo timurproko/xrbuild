@@ -24,6 +24,8 @@ test('every presets icon opens its menu on a real click', { skip: !process.env.X
   const hands = await fetch(server.url + 'api/hands/presets').then(r => r.json());
   const added = await post('api/hands/presets', { name: 'Showcase', revision: hands.revision });
   assert.ok(added.selected?.startsWith('p-'));
+  const second = await post('api/hands/presets', { name: 'Studio', revision: added.revision });
+  assert.ok(second.selected?.startsWith('p-'));
   await withBrowser(async ({ navigate, evaluate, send, on }) => {
     await send('Emulation.setDeviceMetricsOverride', { width: 1600, height: 1200, deviceScaleFactor: 1, mobile: false });
     const wait = async (expression: string, message = expression) => { for (let i = 0; i < 150; i++) { if (await evaluate(expression)) return; await sleep(40); } assert.fail(message); };
@@ -95,7 +97,17 @@ test('every presets icon opens its menu on a real click', { skip: !process.env.X
     }
     await opens(handsSlot, 'Hands dialog', async () => {
       assert.equal(await evaluate(`document.querySelector('${handsMenu} [data-preset-id="${added.selected}"]')?.dataset.presetName`), 'Showcase', 'the enabled icon opens the loaded preset list');
-      await captureHands('hands-presets-ready');
+      await captureHands(`${process.env.XRB_PRESET_PROOF ?? 'hands-presets-ready'}${process.env.XRB_PRESET_PROOF ? '-hands-adjust' : ''}`);
+      const rows = `[...document.querySelectorAll('${handsMenu} [data-preset-id]')]`;
+      const ids = `${rows}.map(row=>row.dataset.presetId)`;
+      assert.deepEqual(await evaluate(`${rows}.map(row=>[row.draggable,row.querySelectorAll('.ds-preset-grip circle').length])`), [[true,6],[true,6]]);
+      await evaluate(`${rows}[1].dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowUp',altKey:true,cancelable:true,bubbles:true}))`);
+      await wait(`${ids}[0]===${JSON.stringify(second.selected)} && !document.querySelector('${handsButton}').disabled`);
+      await evaluate(`(()=>{const [from,to]=${rows},r=to.getBoundingClientRect(),dataTransfer=new DataTransfer();from.dispatchEvent(new DragEvent('dragstart',{bubbles:true,dataTransfer}));for(const type of ['dragover','drop'])to.dispatchEvent(new DragEvent(type,{bubbles:true,cancelable:true,dataTransfer,clientY:r.bottom-1}));from.dispatchEvent(new DragEvent('dragend',{bubbles:true,dataTransfer}));})()`);
+      await wait(`${ids}[0]===${JSON.stringify(added.selected)} && !document.querySelector('${handsButton}').disabled`);
+      const saved = await fetch(server.url + 'api/hands/presets').then(r => r.json());
+      assert.deepEqual(saved.presets.map((p: { id: string }) => p.id), ['default', added.selected, second.selected]);
+      assert.equal(saved.selected, second.selected, 'reorder leaves the Workspace Hands selection alone');
     });
     await evaluate(`document.querySelector('.hands-adjust-dialog').close()`);
     await navigate(server.url + 'hands/', `!!document.querySelector('.hands-presets [data-presets-button]') && !!document.querySelector('[data-field="sizeFactor"]')?.value`);

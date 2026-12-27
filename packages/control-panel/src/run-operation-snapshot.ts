@@ -60,10 +60,10 @@ const takesHand = (m: Manifest) => !!selectionOf(m).inputs?.includes('hand');
 /** Which saved platform an admission reads: the app's Run platform, or the one Build and Export package. */
 export type RunSurface = 'run' | 'build';
 
-async function readOnce(sources: RunOperationSources, surface: RunSurface): Promise<RunIntent> {
+async function readOnce(sources: RunOperationSources, surface: RunSurface, previewPlatform?: RunPlatform): Promise<RunIntent> {
   const { core, workspace } = sources, { scope, key, project } = await sources.app(), manifest = project.manifest;
   if (!manifest) throw new HttpError(409, 'The app needs a valid manifest');
-  const slot = await readActiveRunSlot(workspace, scope, runSlotSeed(manifest)), platform = surface === 'build' ? buildPlatform(manifest) : slot.platform;
+  const slot = await readActiveRunSlot(workspace, scope, runSlotSeed(manifest)), platform = surface === 'build' ? buildPlatform(manifest) : previewPlatform ?? slot.platform;
   const working = await readPortableRunWorkingCopy(workspace, scope), library = await readPortableRunLibrary(core, workspace), local = await readRunLocalSettings(workspace, scope);
   const entry = working.entries[platform], values: PortableRunValues = entry?.values ?? {}, references: ReferenceRevisions = {};
   const host = values as PortableRunValuesByPlatform['desktop'];
@@ -91,10 +91,10 @@ async function readOnce(sources: RunOperationSources, surface: RunSurface): Prom
 }
 const stale = () => new HttpError(409, 'The app\'s Run settings changed since they were shown; reload them and try again', { stale: 'run-settings' });
 /** The stores have no common lock: only two equal reads in a row are one state. */
-async function readRunIntent(sources: RunOperationSources, surface: RunSurface): Promise<RunIntent> {
-  let last = await readOnce(sources, surface);
+async function readRunIntent(sources: RunOperationSources, surface: RunSurface, previewPlatform?: RunPlatform): Promise<RunIntent> {
+  let last = await readOnce(sources, surface, previewPlatform);
   for (let attempt = 0; attempt < 3; attempt++) {
-    const next = await readOnce(sources, surface);
+    const next = await readOnce(sources, surface, previewPlatform);
     if (next.revision === last.revision) return next;
     last = next;
   }
@@ -221,8 +221,8 @@ export interface RunSettingsView {
   /** Why the selected values cannot run now, per field. They stay selected. */
   problems: Array<{ field: string; message: string }>;
 }
-export async function readRunIntentView(sources: RunOperationSources, surface: RunSurface = 'run'): Promise<RunSettingsView> {
-  const intent = await readRunIntent(sources, surface), { platform, values } = intent, problems: RunSettingsView['problems'] = [];
+export async function readRunIntentView(sources: RunOperationSources, surface: RunSurface = 'run', previewPlatform?: RunPlatform): Promise<RunSettingsView> {
+  const intent = await readRunIntent(sources, surface, previewPlatform), { platform, values } = intent, problems: RunSettingsView['problems'] = [];
   const host = values as PortableRunValuesByPlatform['desktop'], own = manifestOn(intent.manifest, runSettingsChoice(intent.manifest, platform)), selection = selectionOf(own);
   await resolveOperation(sources, intent, surface === 'build' ? 'build' : platform === 'desktop' ? 'native-run' : platform === 'browser' ? 'browser-preview' : 'publish', async (field, work) => {
     try { return await work(); } catch (error) { if (!(error instanceof HttpError)) throw error; problems.push({ field, message: error.message }); return undefined; }

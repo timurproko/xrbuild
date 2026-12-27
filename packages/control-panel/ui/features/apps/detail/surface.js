@@ -48,13 +48,16 @@ export const platformFailure = (error) => error instanceof ApiError
 export function presentProject(served, surface = null) {
   if (!served.manifest) return { ...served, served };
   let project = { ...served, served, runChoices: {}, runShown: false, manifest: settingsWriter.overlay(served.id, served.manifest) };
-  const tab = surface ?? platformFlow.surface(project), own = project.manifest, view = (tab === 'build' ? buildSettings : runSettings).view(served.id), choice = shownPlatformChoice(project, view, tab);
+  const tab = surface ?? platformFlow.surface(project), own = project.manifest, settings = tab === 'build' ? buildSettings : runSettings;
+  const choice = shownPlatformChoice(project, settings.view(served.id), tab);
   if (choice && choice !== platformChoiceOf(own)) {
     const { next, target, packaging } = platformChoiceManifest(project, own, choice);
     project = { ...project, manifest: next, packaging, publication: target === 'webxr' && !next.platform ? project.publicationStandalone ?? project.publication : project.publication };
   }
-  const shown = platformChoiceOf(project.manifest);
-  if (view && (tab === 'build' ? buildPlatformOf(shown) : runPlatformSeed(shown)) === view.platform) {
+  const shown = platformChoiceOf(project.manifest), runSettingsPlatform = tab === 'build' ? buildPlatformOf(shown) : runPlatformSeed(shown);
+  const view = settings.view(served.id, runSettingsPlatform);
+  project = { ...project, runSettingsPlatform, runSettingsView: view };
+  if (view) {
     const values = applicableValues(view.platform, shown, view.values, appInputs(project.manifest).includes('hand'));
     const { manifest, flat, fullscreen } = projectPortableValues(view.platform, project.manifest, values, { displayNames: (state.plugins?.providers ?? []).filter((provider) => provider.role === 'display').map((provider) => provider.name) });
     project = { ...project, manifest, runChoices: { flat, fullscreen }, runShown: true };

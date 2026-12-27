@@ -70,7 +70,7 @@ export function createConsoleDebug({ origin, elements }) {
   /** The app's Debug choice: its layout ids (undefined: never chosen) and whether the overlay shows in the app. */
   function choiceOf(p) {
     if (runChoice && runChoice.projectId === p.id && runChoice.startedMs === run?.startedMs) return runChoice;
-    const saved = settings().view(p.id);
+    const saved = Object.hasOwn(p, 'runSettingsView') ? p.runSettingsView : settings().view(p.id);
     if (!saved && !settings().problem(p.id)) void settings().ensure(p.id).catch(() => {});
     // A running app shows what it was started with, whatever is saved meanwhile; without the overlay only the widgets here follow.
     if (active() && run.projectId === p.id && Array.isArray(run.debugLayoutIds)) return { layoutIds: run.debugLayoutIds.length ? run.debugLayoutIds : saved?.values?.debug?.layoutIds, on: !!run.debugLayoutIds.length };

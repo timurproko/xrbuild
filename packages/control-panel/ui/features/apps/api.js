@@ -51,6 +51,7 @@ function watchPluginDiscovery(path) {
 export const ensureRunSettings = (p) => {
   if (p?.manifest?.kind !== 'app') return;
   for (const store of [runSettings, buildSettings]) if (!store.view(p.id) && !store.problem(p.id)) void store.ensure(p.id).catch(() => {});
+  runSettings.prefetch(p.id);
 };
 
 /**
@@ -300,23 +301,35 @@ shownRunSettings = state.shownRunSettings;
 discardRetiredRunChoices();
 
 const settingsChanged = (id) => {
-  const key = JSON.stringify([runSettings.view(id), buildSettings.view(id), runSettings.problem(id)?.message ?? null, buildSettings.problem(id)?.message ?? null, runSettings.resetKept(id)]);
+  if (selected()?.id === id) runSettings.prefetch(id);
+  const key = JSON.stringify([runSettings.view(id), runSettings.previewViews(id), buildSettings.view(id), runSettings.problem(id)?.message ?? null, buildSettings.problem(id)?.message ?? null, runSettings.resetKept(id)]);
   if (shownRunSettings.get(id) === key) return;
   shownRunSettings.set(id, key);
   representProject(id);
   if (selected()?.id === id) { renderDetail(false); renderRun(); }
   document.dispatchEvent(new CustomEvent('run-settings-shown', { detail: { id } }));
 };
-runSettings = createRunSettings({ request: (method, route, body) => api(method, route, body), route: (id) => projectUrl(id), changed: settingsChanged });
+runSettings = createRunSettings({ request: (method, route, body) => api(method, route, body), route: (id) => projectUrl(id), changed: settingsChanged, preloadPlatforms: true });
 /** The saved values of the platform Build and Export package, which is not always the Run platform. */
 buildSettings = createRunSettings({ request: (method, route, body) => api(method, route, body), route: (id) => projectUrl(id), changed: settingsChanged, surface: 'build' });
 
-/** Every method of the shown settings, for a menu that outlives a tab switch: each call reaches the store of the tab then shown. */
-// A change made right after a platform press waits for that press to be saved, so it addresses the platform just chosen.
-const CHANGES = new Set(['edit', 'clear', 'apply', 'monitor', 'library', 'resetReplaced']);
-settingsOfShownTab = new Proxy({}, { get: (_, name) => (id, ...rest) => CHANGES.has(name)
-  ? platformFlow.settled(id).then(() => shownSettings(id)[name](id, ...rest))
-  : shownSettings(id)[name](id, ...rest) });
+/** The mounted menu lives across workflow tabs and platform changes. Preview paint and mutation admission stay separate. */
+const menuScope = (id) => {
+  const p = allProjects().find(project => project.id === id), store = shownSettings(id), platform = p?.runSettingsPlatform ?? null;
+  return { store, platform, key: `${store === buildSettings ? 'build' : 'run'}:${platform ?? ''}` };
+};
+const CHANGES = new Set(['clear', 'apply', 'library']);
+settingsOfShownTab = new Proxy({}, { get: (_, name) => (id, ...args) => {
+  const scope = menuScope(id);
+  if (name === 'scope') return scope;
+  if (name === 'view') return scope.platform ? scope.store.view(id, scope.platform) : null;
+  if (!CHANGES.has(name)) return scope.store[name](id, ...args);
+  // The chosen platform must first save its slot. A different app, tab or platform may have won meanwhile.
+  return platformFlow.settled(id).then(() => {
+    if (!scope.platform || menuScope(id).key !== scope.key || selected()?.id !== id) throw new Error('The Run platform changed; make the change again');
+    return scope.store[name](id, ...args);
+  });
+} });
 
 /** The settings the lower Settings card shows and edits: Build's own on the Build tab, Run's on every other tab. */
 shownSettings = (id) => {

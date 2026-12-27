@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import path from 'node:path';
 import test from 'node:test';
 import { componentSettingsFixture } from './component-settings.fixture.ts';
 import { withBrowser, sleep } from './browser-fixture.ts';
@@ -8,6 +10,109 @@ import { HEADSET_DECLARATION } from './fixtures/headset-run-declaration.ts';
 
 const packager = (name: string, label: string, webxr = false, standalone = false) => ({ name, label, ...(webxr ? { target: 'webxr' } : {}), standalone,
   needs: { built: true }, identityFields: [], validate: () => [], build: async () => { throw new Error('No builds in UI fixture'); } });
+
+test('Run switches the preset list and fields in the same frame and orders all three workspace lists', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
+  const f = await componentSettingsFixture(t), client = runSettingsClient(f.server.url), id = 'launcher';
+  f.server.panel.packagers = { found: [{ dir: f.core, packager: packager('headset', 'Headset', true) as any, run: HEADSET_DECLARATION }], problems: [] };
+  f.server.panel.publishers = { found: [], problems: [] };
+  f.server.panel.nativeProviders = async () => ({ providers: [], error: null, rejected: [] });
+  const desktop = { general: { inputs: ['mouse'], perspective: false } }, browser = { general: { inputs: ['keyboard'], fullscreen: true } },
+    headset = { general: { inputs: ['controller'], controllerModels: 'off' } };
+  const picked: Record<string, string> = {};
+  for (const [platform, values] of Object.entries({ browser, headset, desktop })) {
+    await client.platform(id, platform); await client.choose(id, values);
+    picked[platform] = await client.addPreset(id, platform, `${platform} A`, platform === 'headset' ? {} : values);
+    await client.addPreset(id, platform, `${platform} B`, {});
+    await client.addPreset(id, platform, `${platform} C`, {});
+  }
+  await client.platform('plain', 'browser');
+  await client.choose('plain', { general: { inputs: [] } });
+  await withBrowser(async ({ navigate, evaluate, send }) => {
+    await send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 1100, deviceScaleFactor: 1, mobile: false });
+    await send('Page.addScriptToEvaluateOnNewDocument', { source: `{
+      const real=fetch;
+      window.probe={reads:{},holdHeadset:true,holdSlot:false};
+      window.fetch=async (url,init)=>{
+        const route=String(url),method=init?.method??'GET';
+        if(method==='PUT'&&route.endsWith('/launcher/active-run-slot')&&probe.holdSlot) await new Promise(r=>probe.releaseSlot=r);
+        const response=await real(url,init);
+        if(method==='GET'&&route.includes('/portable-run/platform/')){
+          probe.reads[route]=(probe.reads[route]??0)+1;
+          if(route.endsWith('/launcher/portable-run/platform/headset')&&probe.holdHeadset) await new Promise(r=>probe.releaseHeadset=r);
+        }
+        if(route.endsWith('/api/plugins')&&response.ok){const data=await response.json();return Response.json({...data,standaloneTargets:['webxr']});}
+        return response;
+      };
+    }` });
+    const launcher = `button.proj[data-id="launcher"]`, plain = `button.proj[data-id="plain"]`;
+    const card = `document.querySelector('#component-settings')`, slot = `${card}?.querySelector('.run-presets')`, button = `${slot}?.querySelector('[data-presets-button]')`, menu = `${slot}?.querySelector('.ds-preset-menu')`;
+    const rows = `[...(${menu}?.querySelectorAll('[data-preset-id]')??[])]`, order = `${rows}.map(b=>b.dataset.presetId)`, checked = `${menu}?.querySelector('[aria-checked=true]')?.dataset.presetId??null`;
+    const until = async (check: () => Promise<boolean>, message: string) => {
+      for (let i=0; i<160; i++) { if (await check()) return; await sleep(30); }
+      assert.fail(`${message}: ${JSON.stringify(await evaluate(`({app:document.querySelector('.proj[aria-current=true]')?.dataset.id,label:${button}?.getAttribute('aria-label'),choices:[...document.querySelectorAll('#settings .platform-options button')].map(b=>[b.textContent,b.ariaPressed]),reads:probe.reads})`))}`);
+    };
+    const wait = (condition: string) => until(() => evaluate(condition), condition);
+    const choose = (label: string) => `[...document.querySelectorAll('#settings .platform-options button')].find(b=>b.textContent.trim()===${JSON.stringify(label)}).click()`;
+    const frame = `new Promise(resolve=>requestAnimationFrame(resolve))`;
+    const paint = `({label:${button}?.getAttribute('aria-label'), disabled:${button}?.disabled, collapsed:${menu}?.hidden,
+      custom:${button}?.classList.contains('ds-presets-custom'), keys:${order}, selected:${checked},
+      head:${card}?.querySelector('[name=headsetControllerModels]')?.value??null,
+      tabs:[...(${card}?.querySelectorAll('.settings-section-tabs [data-tab]')??[])].map(tab=>tab.dataset.tab)})`;
+    const reveal = async () => { await evaluate(`${menu}?.hidden && ${button}.click()`); await wait(`${rows}.length>=2 && !${menu}.hidden`); };
+    await navigate(`${f.server.url}?project=launcher`, `!!document.querySelector('${launcher}')`);
+    await evaluate(`document.querySelector('${launcher}').click()`);
+    await wait(`${button}?.getAttribute('aria-label')==='Desktop Run presets' && !${button}.disabled && !!probe.releaseHeadset && probe.reads['/api/projects/launcher/portable-run/platform/browser']>0`);
+    await reveal();
+    assert.equal(await evaluate(checked), picked.desktop);
+    const first = await evaluate(`(async()=>{probe.holdSlot=true;${choose('Browser')};await ${frame};const change=${paint};${button}.click();return {change,opened:${paint}};})()`);
+    assert.equal(first.change.collapsed, true, 'an old platform menu closes before the next paint');
+    assert.equal(first.opened.label, 'Browser Run presets');
+    assert.equal(first.opened.selected, picked.browser);
+    assert.equal(first.opened.keys.includes(picked.desktop), false);
+    assert.equal((await client.view(id)).platform, 'desktop', 'the user saw Browser before the platform write');
+    const cold = await evaluate(`(async()=>{${choose('Headset')};await ${frame};${button}.click();return ${paint}})()`);
+    assert.ok(cold.disabled && cold.collapsed && !cold.custom && !cold.keys.length, 'slow Headset has no stale check, rows, menu or dot');
+    assert.ok(cold.tabs.includes('controllers'), 'tabs already show the selected platform');
+    await evaluate(`document.querySelector('${plain}').click()`);
+    await wait(`document.querySelector('${plain}').ariaCurrent==='true' && ${button}?.getAttribute('aria-label')?.startsWith('Browser Run presets')`);
+    await evaluate(`probe.holdHeadset=false;probe.releaseHeadset()`);
+    await wait(`document.querySelector('${plain}').ariaCurrent==='true' && ${button}?.classList.contains('ds-presets-custom')`);
+    await reveal(); assert.equal(await evaluate(`${order}.includes(${JSON.stringify(picked.headset)})`), false, 'a late preview cannot paint in another app');
+    await evaluate(`document.querySelector('${launcher}').click()`);
+    await wait(`${button}?.getAttribute('aria-label')==='Headset Run presets: custom values' && !${button}.disabled`);
+    assert.equal((await evaluate(paint)).head, 'off', 'Headset fields use its own cached values while its write is held');
+    await evaluate(`probe.holdSlot=false;probe.releaseSlot()`);
+    await until(async () => (await client.view(id)).platform === 'headset', 'latest slot saves after earlier one');
+    for (const [name, platform] of [['Headset','headset'],['Browser','browser'],['Desktop','desktop']] as const) {
+      if (platform !== 'headset') await evaluate(choose(name));
+      await until(async () => (await client.view(id)).platform === platform, `${name}: active slot`);
+      await wait(`${button}?.getAttribute('aria-label')?.startsWith('${name} Run presets')`);
+      await reveal();
+      const original = await client.view(id), actual = await evaluate(`${rows}.map(row=>[row.dataset.presetId,row.draggable,row.querySelectorAll('.ds-preset-grip circle').length])`);
+      assert.deepEqual(actual, original.presets.map((p: any) => [p.id, true, 6]), name);
+      if (process.env.XRB_PRESET_PROOF && process.env.XRB_TEST_ROOT) {
+        const clip = await evaluate(`(()=>{const b=${menu}.getBoundingClientRect();return {x:b.x-8,y:b.y-8,width:b.width+16,height:b.height+16,scale:1}})()`);
+        const { data } = await send('Page.captureScreenshot', { format: 'png', clip });
+        await fs.writeFile(path.join(process.env.XRB_TEST_ROOT, `${process.env.XRB_PRESET_PROOF}-run-${platform}.png`), Buffer.from(data, 'base64'));
+      }
+      const row = (index: number) => `${rows}[${index}]`;
+      await evaluate(`${row(1)}.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowUp',altKey:true,cancelable:true,bubbles:true}))`);
+      await wait(`${order}[0]===${JSON.stringify(actual[1][0])} && !${button}.disabled`);
+      await evaluate(`(()=>{const from=${row(2)},to=${row(0)},r=to.getBoundingClientRect(),dataTransfer=new DataTransfer();
+        from.dispatchEvent(new DragEvent('dragstart',{bubbles:true,dataTransfer}));for(const type of ['dragover','drop'])to.dispatchEvent(new DragEvent(type,{bubbles:true,cancelable:true,dataTransfer,clientY:r.top+1}));from.dispatchEvent(new DragEvent('dragend',{bubbles:true,dataTransfer}));})()`);
+      await wait(`${order}[0]===${JSON.stringify(actual[2][0])} && !${button}.disabled`);
+      const moved = [actual[2][0], actual[1][0], actual[0][0], ...actual.slice(3).map((item: any) => item[0])];
+      const saved = await client.view(id);
+      assert.deepEqual([saved.choice,saved.values,saved.workingRevision], [original.choice,original.values,original.workingRevision], name);
+      assert.deepEqual(saved.presets.map((item: any) => item.id), moved, `${name}: saves a changed order`);
+      await navigate(`${f.server.url}?project=launcher`, `!!document.querySelector('${launcher}')`);
+      await evaluate(`document.querySelector('${launcher}').click()`);
+      await wait(`${button}?.getAttribute('aria-label')?.startsWith('${name} Run presets') && !${button}.disabled`);
+      await reveal(); assert.deepEqual(await evaluate(order), moved, `${name}: order survives reload`);
+      await evaluate(`${button}.click()`);
+    }
+  });
+});
 
 test('Headset Run configures shared presets, Build starts with Runtime and headset transport never launches', { skip: !process.env.XRB_TEST_BROWSER, timeout: BROWSER_STARTUP_MS + 60000 }, async t => {
   const f = await componentSettingsFixture(t), client = runSettingsClient(f.server.url);

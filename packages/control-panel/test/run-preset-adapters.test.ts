@@ -138,7 +138,7 @@ test('Headset inputs switch off and on again without losing the ray choice saved
 test('the menu redraws, closes and goes away with its page', () => {
   const f = fixture('desktop');
   f.mounted.refresh(); f.mounted.close(); f.mounted.dispose();
-  assert.deepEqual([f.slot.refreshed, f.slot.closed, f.slot.disposed], [1, true, true]);
+  assert.deepEqual([f.slot.refreshed, f.slot.closed, f.slot.disposed], [2, true, true]);
 });
 
 test('the menu refuses a name without a visible character before anything is sent', () => {
@@ -148,8 +148,10 @@ test('the menu refuses a name without a visible character before anything is sen
   for (const name of ['A', '\u200bWall', 'Ü']) assert.equal(runPresetNameProblem(name), null, name);
 });
 
-test('the icon is unavailable while the app runs, with the reason, and available again after Stop', () => {
+test('the icon needs current-platform data and is locked while the app runs', async () => {
   const f = fixture('desktop');
+  assert.match(f.slot.options.disabledReason(), /not available yet/);
+  await f.show();
   assert.equal(f.slot.options.disabledReason(), null);
   f.lock(); assert.equal(f.slot.options.disabledReason(), 'Stop the app to change its Run presets');
 });

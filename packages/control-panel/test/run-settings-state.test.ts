@@ -18,6 +18,45 @@ function world(values: any = {}) {
 }
 const fullscreen = (value: boolean) => (view: any) => runFieldValues(view, 'fullscreen', value);
 
+test('Run preloads app/platform views without lending them admission or accepting stale responses', async () => {
+  const pending = new Map<string, ReturnType<typeof Promise.withResolvers<any>>[]>();
+  const active = new Map([['a', 'desktop'], ['b', 'browser']]);
+  const base = (app: string, platform: string, name = `${app}:${platform}`) => ({ platform, values: { marker: name }, presets: [], choice: { kind: 'custom' }, slotRevision: 's1' });
+  const sends: any[] = [];
+  const settings = createRunSettings({ route: id => `/app/${id}`, preloadPlatforms: true, changed() {}, async request(method, route, body) {
+    const [id, _resource, _, preview] = route.slice(5).split('/');
+    if (preview) { const call = Promise.withResolvers<any>(), list = pending.get(`${id}:${preview}`) ?? []; list.push(call); pending.set(`${id}:${preview}`, list); return call.promise; }
+    if (method === 'PUT') { sends.push(body); active.set(id, body.platform); return { platform: body.platform }; }
+    const platform = active.get(id)!;
+    return { ...base(id, platform), receipt: { platform, revision: 'active-only' } };
+  } });
+  await Promise.all([settings.ensure('a'), settings.ensure('b')]);
+  settings.prefetch('a'); settings.prefetch('b'); settings.prefetch('a');
+  assert.equal(pending.get('a:browser')?.length, 1);
+  assert.equal(settings.view('a', 'browser'), null, 'a pending platform never borrows the active view');
+  pending.get('b:headset')![0].resolve(base('b', 'headset'));
+  pending.get('a:browser')![0].resolve(base('a', 'browser'));
+  await flush();
+  assert.equal(settings.view('a', 'browser').values.marker, 'a:browser');
+  assert.equal(settings.view('a', 'headset'), null);
+  assert.equal(settings.view('b', 'headset').values.marker, 'b:headset');
+  assert.deepEqual(await settings.receipt('a'), { platform: 'desktop', revision: 'active-only' });
+  await settings.platform('a', 'browser');
+  assert.deepEqual(await settings.receipt('a'), { platform: 'browser', revision: 'active-only' });
+  assert.equal(settings.view('a', 'desktop').values.marker, 'a:desktop');
+  assert.equal('receipt' in settings.view('a', 'desktop'), false);
+  // Refresh marks any previews already on the wire obsolete, even if they answer after a newer view.
+  await settings.reload('a'); settings.prefetch('a');
+  pending.get('a:headset')![1].resolve(base('a', 'headset', 'new'));
+  pending.get('a:headset')![0].resolve(base('a', 'headset', 'late'));
+  await flush();
+  assert.equal(settings.view('a', 'headset').values.marker, 'new');
+  assert.equal(settings.view('a').platform, 'browser');
+  await assert.rejects(settings.library('a', { action: 'reorder' }, 'shown', 'desktop'), /platform changed/);
+  await assert.rejects(settings.apply('a', 'x', 'shown', undefined, 'desktop'), /platform changed/);
+  assert.equal(sends.length, 1, 'a late action cannot use the active platform to edit the wrong list');
+});
+
 test('edits show at once, are written one at a time over the newest revision, and the receipt waits for them', async () => {
   const w = world(); await w.settings.ensure('a');
   void w.settings.edit('a', fullscreen(true)); void w.settings.edit('a', view => runFieldValues(view, 'flat', true));

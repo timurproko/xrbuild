@@ -26,10 +26,12 @@ export interface PresetMenuOptions {
   disabledReason?(): string | null;
   waitForInitialLoad?: boolean;
   readOnRefresh?(): boolean;
+  /** Changing list identity closes it and rejects previous-scope reads and actions. */
+  scope?(): string | null;
 }
 
 export function mountPresetMenu(slot: HTMLElement, options: PresetMenuOptions): {
   close(): void;
-  refresh(next?: PresetView): void;
+  refresh(next?: PresetView | null): void;
   dispose(): void;
 };
