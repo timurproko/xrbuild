@@ -1311,7 +1311,7 @@ test('Workflow card fixture draws its sections and states', {skip:!process.env.X
 test('shared messages stay the height of a small action and grow when wrapping, without changing ordinary items', {skip:!process.env.XRB_TEST_BROWSER,timeout:60000},async t=>{
   const f=await fixture(t,true);
   await withBrowser(async({navigate,evaluate})=>{
-    await openFixture('workflow-card','state=run-headset-runtime',navigate,f.url);
+    await openFixture('workflow-card','state=run-headset-adb',navigate,f.url);
     await until(evaluate,`!!document.querySelector('[data-headset-install]')`);
     const measurements=await evaluate(`(() => {
       const sample=document.querySelector('[data-headset-setup]'); const box=document.createElement('div'); document.body.append(box);
@@ -1338,13 +1338,12 @@ test('shared messages stay the height of a small action and grow when wrapping, 
   });
 });
 
-test('Workflow notice spacing uses the same gaps around Run, Build and service rows', {skip:!process.env.XRB_TEST_BROWSER,timeout:90000}, async t => {
+test('Workflow notice spacing uses the same gaps around Run and Build rows', {skip:!process.env.XRB_TEST_BROWSER,timeout:90000}, async t => {
   const f = await fixture(t, true);
   await withBrowser(async ({ navigate, evaluate, send }) => {
     for (const [state, selector, build] of [
-      ['run-headset-runtime', '[data-headset-setup]', false], ['build-unpublished', '[data-package-publication-text]', true],
-      ['run-headset-checking', '[data-headset-services].tone-info', false], ['run-headset-away', '[data-headset-services].tone-warn', false],
-      ['run-headset-terms', '[data-headset-terms].tone-info', false],
+      ['run-headset-adb', '[data-headset-setup]', false], ['build-unpublished', '[data-package-publication-text]', true],
+      ['run-headset-browser-missing', '[data-headset-problem].tone-warn', false],
     ] as const) {
       await openFixture('workflow-card', `state=${state}`, navigate, f.url);
       await until(evaluate, `!!document.querySelector(${JSON.stringify(selector)})`);
@@ -1356,7 +1355,7 @@ test('Workflow notice spacing uses the same gaps around Run, Build and service r
       })()`);
       t.diagnostic(`${state}: ${JSON.stringify(spacing)} CSS px`);
       assert.deepEqual(spacing, [16, 16], state);
-      if (process.env.XRB_NOTICE_PROOF && process.env.XRB_TEST_ROOT && (state === 'run-headset-runtime' || state === 'run-headset-checking' || state === 'run-headset-terms')) {
+      if (process.env.XRB_NOTICE_PROOF && process.env.XRB_TEST_ROOT && state === 'run-headset-adb') {
         const clip = await evaluate(`(() => {const e=document.querySelector('.project-hero'),r=e.getBoundingClientRect();return {x:r.x+scrollX,y:r.y+scrollY,width:r.width,height:r.height,scale:1}})()`);
         const png = await send('Page.captureScreenshot', { format:'png', captureBeyondViewport:true, clip });
         await fs.writeFile(path.join(process.env.XRB_TEST_ROOT, `${process.env.XRB_NOTICE_PROOF}-${state}.png`), Buffer.from(png.data, 'base64'));
@@ -1376,12 +1375,8 @@ test('Workflow gallery previews each Headset Run state without device or restart
       ['run-headset-adb-unavailable', 'Install Android tools on this PC to use a headset. On the Build tab, press Setup and install Android platform-tools (adb).', null, null, null, false, null],
       ['run-headset-debugging', 'Put the headset on and allow USB debugging (it shows unauthorized)', 'Disconnected', 'Put the headset on and allow USB debugging (it shows unauthorized)', null, false, 'Cable'],
       ['run-headset-multiple', 'More than one Quest is connected; unplug the ones you do not want to run on', 'Disconnected', 'More than one Quest is connected; unplug the ones you do not want to run on', null, false, 'Cable'],
-      ['run-headset-runtime', 'Install development runtime to run apps in immersive mode.', 'Connected', 'Meta Quest 3', 'Install', false, 'Cable'],
-      ['run-headset-terms', 'Accept the Wolvic terms in the headset once to run apps.', 'Connected', 'Meta Quest 3', null, false, 'Cable'],
-      ['run-headset-version', 'This headset has runtime 1.10.0; local Run needs 1.11.1 and will not replace another installation', 'Connected', 'Meta Quest 3', null, false, 'Cable'],
-      ['run-headset-checking', 'Checking the headset runtime…', 'Connected', 'Meta Quest 3', null, false, 'Cable'],
-      ['run-headset-away', 'The headset runtime cannot be checked. Restart the panel.', 'Connected', 'Meta Quest 3', 'Restart', false, 'Cable'],
-      ['run-headset-installing', 'Install development runtime to run apps in immersive mode.', 'Connected', 'Meta Quest 3', 'Install', true, 'Cable'],
+      ['run-headset-browser-missing', 'Meta Browser is not available on the selected headset', 'Connected', 'Meta Quest 3', null, false, 'Cable'],
+      ['run-headset-adb-installing', 'Install Android tools on this PC to use a headset.', null, null, 'Install', true, null],
     ] as const;
     await navigate(`${f.url}design?page=workflow-card`, `document.querySelectorAll('iframe[src*="run-headset"]').length === ${states.length}`);
     for (const [state, copy, badge, hint, action, busy, connection] of states) {
@@ -1398,7 +1393,7 @@ test('Workflow gallery previews each Headset Run state without device or restart
       assert.deepEqual(await evaluate(shown), want, state);
       if (action && !busy) {
         await evaluate(`document.querySelector('[data-headset-problem] button').click()`);
-        assert.equal(await evaluate(`document.documentElement.dataset.pressed`), action === 'Restart' ? 'restartPanel' : 'installHeadsetTools');
+        assert.equal(await evaluate(`document.documentElement.dataset.pressed`), 'installHeadsetTools');
       }
     }
     assert.deepEqual(f.apiRequests.filter(request => /\/api\/(headset|restart)/.test(request)), []);

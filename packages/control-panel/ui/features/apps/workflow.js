@@ -17,7 +17,7 @@ import { RENDER_FIELD, adoptServedProject, applyAppRunSetting, applyRunOverride,
 import { FOLLOW_RENDERING, appSettingRun, clearAppSettingError, currentNumberValue, cursorScaleRange, discardNumberEdit, dropSettings, editRunParameter, hasAppSettingSlider, redrawSettingsCard, rememberCursorDot, rememberedCursorDot, runRowToggles, saveRunChoice, setGovernorTuningLive, settingsFocus, settingsHost, settingsManifestFor, showSettings, syncNumberSlider, wireNumberSlider } from './run-params.js';
 import { action, activity, api, ask, busyFields, confirmable, ensureRunSettings, renderSettingsStatus, report, buildSettings, settingsWriter, shownSettings, statusBar, withRunReceipt } from './api.js';
 import { closeMenu, placeMenu, publishedVersions, versionInputProblem, wireVersionField } from './menus.js';
-import { finishPackageSetup, finishedSetups, rebuildHost, renderProgressDialog, restartPanel, showProgressDialog } from './header.js';
+import { finishPackageSetup, finishedSetups, rebuildHost, renderProgressDialog, showProgressDialog } from './header.js';
 import { headsetConnection, headsetStatus, markHeadsetToolsInstalling } from './headset-link.ts';
 import { installPackageStep, openPackagerSettings } from '../plugins/plugin-manager.js';
 import { syncRunDock } from './run-dock.js';
@@ -182,20 +182,16 @@ workflowActions = {
     showProgressDialog('setup', job);
     if (['done', 'failed'].includes(job.state) || finishedSetups.has(job.id)) void finishPackageSetup(state.jobs.get(job.id) ?? job);
   }),
-  restartPanel: action(restartPanel),
   installHeadsetTools: action(async () => {
     const setup = headsetStatus()?.setup, connection = headsetConnection();
     if (!setup) return;
-    if (setup.deviceRuntime && !(await ask({ title: 'Install headset runtime?', message: `${setup.detail}.`, ok: 'Install' }))) return;
     if (setup.termsUrl && !(await ask({ title: `Install ${setup.label}?`, message: `${setup.detail ? `${setup.detail}. ` : ''}Read and accept its license before installing.`, link: setup.termsUrl, ok: 'Accept and install' }))) return;
     const currentSetup = headsetStatus()?.setup;
-    if (connection !== headsetConnection() || !currentSetup || currentSetup.deviceRuntime !== setup.deviceRuntime) return;
+    if (connection !== headsetConnection() || !currentSetup || currentSetup.label !== setup.label || currentSetup.termsUrl !== setup.termsUrl || currentSetup.detail !== setup.detail) return;
     const ticket = markHeadsetToolsInstalling(true);
     let success = false;
     try {
-      const job = setup.deviceRuntime
-        ? await api('POST', '/api/headset/runtime', { connection, receipt: setup.deviceRuntime, confirmed: true })
-        : await api('POST', '/api/headset/tools', { acceptTerms: !!setup.termsUrl });
+      const job = await api('POST', '/api/headset/tools', { acceptTerms: !!setup.termsUrl });
       showProgressDialog('setup', job);
       // A quick install can finish before the dialog holds its id; its done event then closed nothing, so this closes it.
       if (['done', 'failed'].includes(job.state) || finishedSetups.has(job.id)) void finishPackageSetup(state.jobs.get(job.id) ?? job);

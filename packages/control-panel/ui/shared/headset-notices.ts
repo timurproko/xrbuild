@@ -4,10 +4,4 @@ export const HEADSET_CABLE_FIRST = 'Plug in the Quest with a USB cable and turn 
 export const HEADSET_WIFI_FIRST = 'Plug in the Quest with a USB cable once to turn on ADB over Wi-Fi';
 export const HEADSET_MULTIPLE = 'More than one Quest is connected; unplug the ones you do not want to run on';
 export const headsetDebugging = (state: string) => `Put the headset on and allow USB debugging (it shows ${state})`;
-export const HEADSET_RUNTIME_INSTALL = 'Install development runtime to run apps in immersive mode.';
-export const headsetRuntimeMismatch = (installed: string, required: string) => `This headset has runtime ${installed}; local Run needs ${required} and will not replace another installation`;
-export const HEADSET_RUNTIME_CHECKING = 'Checking the headset runtime…';
-export const HEADSET_RUNTIME_RESTART = 'The headset runtime cannot be checked. Restart the panel.';
-export const HEADSET_RUNTIME_UNCHECKED = 'The headset runtime cannot be checked while plugin services are unavailable.';
-const runtimeDisplayNames: Readonly<Record<string, string>> = { 'com.igalia.wolvic': 'Wolvic' };
-export const headsetTermsNotice = (packageId: string) => `Accept the ${runtimeDisplayNames[packageId] ?? 'runtime'} terms in the headset once to run apps.`;
+export const HEADSET_BROWSER_UNAVAILABLE = 'Meta Browser is not available on the selected headset';

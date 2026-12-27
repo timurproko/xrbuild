@@ -2,9 +2,7 @@ import assert from 'node:assert/strict';
 import { test, type TestContext } from 'node:test';
 import type { HeadsetStatus } from '../src/headset-adb.ts';
 
-const ready = (deviceId = 'quest-1'): HeadsetStatus => ({ tools:true, quest:{name:'Quest',transport:'usb'}, deviceId, reason:null, problem:false });
-const missing = (deviceId = 'quest-1'): HeadsetStatus => ({ ...ready(deviceId), reason:'Install runtime', problem:true,
-  setup:{ label:'Runtime', deviceRuntime:deviceId } });
+const ready = (transport: 'usb' | 'wifi' = 'usb'): HeadsetStatus => ({ tools:true, quest:{name:'Quest',transport}, reason:null, problem:false });
 const toolsMissing: HeadsetStatus = { tools:false, quest:null, reason:'Install adb', problem:true, setup:{ label:'Android tools' } };
 const wait = async (condition:()=>boolean) => { for (let i=0;i<200;i++) { if (condition()) return; await new Promise(r=>setTimeout(r,10)); } assert.fail('device read did not start'); };
 
@@ -23,8 +21,8 @@ async function fixture(t: TestContext, start: HeadsetStatus) {
   return { link, seen, requests };
 }
 
-for (const start of [missing(),toolsMissing]) test(`the ${start.setup!.label} row survives pre-install replies until a fresh post-install answer`, async t => {
-  const { link, seen, requests } = await fixture(t,start);
+test('the Android tools row survives pre-install replies until a fresh post-install answer', async t => {
+  const start = toolsMissing, { link, seen, requests } = await fixture(t,start);
   const ticket = link.markHeadsetToolsInstalling(true);
   const alreadyInstalled = link.refreshHeadsetStatus();
   requests.shift()!.answer(ready());
@@ -46,23 +44,19 @@ for (const start of [missing(),toolsMissing]) test(`the ${start.setup!.label} ro
   assert.ok(firstReady>0 && seen.slice(firstReady).every(state=>state?.problem===false),'exactly one visible transition');
 });
 
-test('a different headset discovered on the same connection does not inherit the busy install row', async t => {
-  const { link, requests } = await fixture(t,missing());
-  const ticket = link.markHeadsetToolsInstalling(true);
+test('a single missing adb reading does not look like the PC tools were removed', async t => {
+  const { link, requests } = await fixture(t,ready());
   const read = link.refreshHeadsetStatus();
-  requests.shift()!.answer(ready('quest-2')); await read;
-  assert.deepEqual(link.headsetStatus(), ready('quest-2'));
-  const finish = link.markHeadsetToolsInstalling(false,false,ticket);
-  requests.shift()!.answer(missing('quest-2')); await finish;
-  assert.deepEqual(link.headsetStatus(), ready('quest-2'), 'a single missing reply cannot look like uninstall');
+  requests.shift()!.answer(toolsMissing); await read;
+  assert.deepEqual(link.headsetStatus(), ready());
   await new Promise(resolve=>setTimeout(resolve,1_100));
   const confirm = link.refreshHeadsetStatus();
-  requests.shift()!.answer(missing('quest-2')); await confirm;
-  assert.deepEqual(link.headsetStatus(), missing('quest-2'));
+  requests.shift()!.answer(toolsMissing); await confirm;
+  assert.deepEqual(link.headsetStatus(), toolsMissing);
 });
 
-test('changing connection during installs ignores out-of-order results for the old device', async t => {
-  const { link, requests } = await fixture(t,missing());
+test('changing connection during PC setup ignores out-of-order results for the old link', async t => {
+  const { link, requests } = await fixture(t,toolsMissing);
   const ticket = link.markHeadsetToolsInstalling(true);
   const old = link.refreshHeadsetStatus(), cable = requests.shift()!;
   link.setHeadsetConnection('wifi');
@@ -70,12 +64,12 @@ test('changing connection during installs ignores out-of-order results for the o
   await wait(()=>requests.length===1);
   const wifi=requests.shift()!;
   assert.equal(wifi.connection,'wifi');
-  wifi.answer(ready('quest-2'));
-  await wait(()=>link.headsetStatus()?.deviceId==='quest-2');
-  cable.answer(missing()); await old;
-  assert.deepEqual(link.headsetStatus(),ready('quest-2'));
+  wifi.answer(ready('wifi'));
+  await wait(()=>link.headsetStatus()?.quest?.transport==='wifi');
+  cable.answer(toolsMissing); await old;
+  assert.deepEqual(link.headsetStatus(),ready('wifi'));
   const finish = link.markHeadsetToolsInstalling(false,true,ticket);
   await wait(()=>requests.length===1);
-  requests.shift()!.answer(ready('quest-2')); await finish;
-  assert.deepEqual(link.headsetStatus(),ready('quest-2'));
+  requests.shift()!.answer(ready('wifi')); await finish;
+  assert.deepEqual(link.headsetStatus(),ready('wifi'));
 });

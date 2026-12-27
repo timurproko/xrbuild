@@ -192,6 +192,7 @@ export function validateManifest(m: unknown, projectDir: string): FieldError[] {
     const h = o.headset as Record<string, unknown>;
     if (!h || typeof h !== 'object' || Array.isArray(h)) err('headset', 'headset must be an object');
     else for (const k of Object.keys(h)) {
+      if (k === 'browser' || k === 'runtime') continue; // Old launch preferences are ignored; there is no app-level browser choice.
       if (k === 'controllerModels') { if (!CONTROLLER_MODES.includes(h[k] as ControllerModelsMode)) err(`headset.${k}`, `headset.${k} must be one of ${CONTROLLER_MODES.join(', ')}`); }
       else if (k !== 'hands' && k !== 'controllers' && k !== 'handRay') err(`headset.${k}`, `headset.${k} is not a headset setting; use hands, controllers, handRay or controllerModels`);
       else if (typeof h[k] !== 'boolean') err(`headset.${k}`, `headset.${k} must be true or false`);

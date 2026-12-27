@@ -88,6 +88,15 @@ const libraryFile = (core: string, workspace: string): PortableFile => ({ core, 
 /** The presets of the version before this model: never read or imported, only removed while that is safe. */
 export const retireOldRunPresets = (core: string, workspace: string): Promise<Retirement> =>
   retirePortableFile({ core, workspace, relative: 'config/run/presets.json', label: 'The old Run preset file', limit: 0 });
+/** Retired launch preferences never select a browser. Only reads of saved Headset documents drop these two legacy keys. */
+function parseSavedValues<P extends RunPlatform>(platform: P, raw: unknown): PortableRunValues<P> {
+  if (platform !== 'headset') return parsePortableRunValues(platform, raw);
+  const withoutLaunch = (value: unknown, field: string) => Object.fromEntries(Object.entries(plainRecord(value, field))
+    .filter(([key]) => key !== 'runtime' && key !== 'browser'));
+  const values = withoutLaunch(raw, 'Run values');
+  if ('general' in values) values.general = withoutLaunch(values.general, 'Run general');
+  return parsePortableRunValues(platform, values);
+}
 function parseLists(raw: Record<string, unknown>): PortableRunLists {
   const source = plainRecord(raw.lists, 'Lists', RUN_PLATFORMS), ids = new Set<string>();
   const list = <P extends RunPlatform>(platform: P): PortableRunPreset<P>[] => {
@@ -96,7 +105,7 @@ function parseLists(raw: Record<string, unknown>): PortableRunLists {
       const preset = plainRecord(value, 'Preset', ['id', 'name', 'values']), id = presetId(preset.id), name = storedNameOf(preset.name);
       if (ids.has(id) || names.has(name) || name !== preset.name) return invalid('Preset is duplicated or misnamed');
       ids.add(id); names.add(name);
-      return { id, name, values: parsePortableRunValues(platform, preset.values) };
+      return { id, name, values: parseSavedValues(platform, preset.values) };
     });
   };
   return { browser: list('browser'), desktop: list('desktop'), headset: list('headset') };
@@ -273,7 +282,7 @@ const WORKING_DOCUMENT: RunDocument<PortableRunEntries> = {
     const source = plainRecord(raw.entries, 'Entries', RUN_PLATFORMS);
     return Object.fromEntries(RUN_PLATFORMS.filter(platform => platform in source).map(platform => {
       const entry = plainRecord(source[platform], 'Entry', ['values', 'previousPresetId']);
-      return [platform, { values: parsePortableRunValues(platform, entry.values), ...('previousPresetId' in entry ? { previousPresetId: anyPresetId(entry.previousPresetId) } : {}) }];
+      return [platform, { values: parseSavedValues(platform, entry.values), ...('previousPresetId' in entry ? { previousPresetId: anyPresetId(entry.previousPresetId) } : {}) }];
     })) as PortableRunEntries;
   },
 };

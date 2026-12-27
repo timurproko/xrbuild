@@ -5,8 +5,8 @@ import './memory-storage.ts';
 import { installDropdowns, installIcons, installNumberSteppers, installRanges, installTabs, installTooltips } from '/design-system/design-system.js';
 import { showBuilds, showWorkflowCard } from '/features/apps/workflow-card.tsx';
 import { CONNECTION_KEY, markHeadsetToolsInstalling, refreshHeadsetStatus, type HeadsetStatus } from '../../features/apps/headset-link.ts';
-import { HEADSET_ANDROID_TOOLS, HEADSET_ANDROID_TOOLS_SETUP, HEADSET_CABLE_FIRST, HEADSET_MULTIPLE, HEADSET_RUNTIME_INSTALL, HEADSET_RUNTIME_RESTART,
-  HEADSET_RUNTIME_UNCHECKED, HEADSET_WIFI_FIRST, headsetDebugging, headsetRuntimeMismatch } from '../../shared/headset-notices.ts';
+import { HEADSET_ANDROID_TOOLS, HEADSET_ANDROID_TOOLS_SETUP, HEADSET_BROWSER_UNAVAILABLE, HEADSET_CABLE_FIRST, HEADSET_MULTIPLE,
+  HEADSET_WIFI_FIRST, headsetDebugging } from '../../shared/headset-notices.ts';
 
 const state = new URLSearchParams(location.search).get('state') ?? 'run';
 const surface = state.startsWith('publish') ? 'publish' : state.startsWith('build') || state.startsWith('locked') ? 'build' : 'display';
@@ -19,7 +19,7 @@ const note = (name: string) => () => { pressed.push(name); document.documentElem
 const actions = {
   selectSurface: note('selectSurface'), choosePlatform: note('choosePlatform'), openTools: note('openTools'), wirePlatform: () => {}, wireForm: () => {},
   embed: note('embed'), build: note('build'), setup: note('setup'), publish: note('publish'), activate: note('activate'),
-  unpublish: note('unpublish'), installHeadsetTools: note('installHeadsetTools'), restartPanel: note('restartPanel'), animateHeights: (render: () => void) => render(), animating: () => {},
+  unpublish: note('unpublish'), installHeadsetTools: note('installHeadsetTools'), animateHeights: (render: () => void) => render(), animating: () => {},
 };
 const text = (label: string, name: string, value: string, extra: object = {}) => ({ label, name, value, ...extra });
 const dropdown = (label: string, name: string, value: string, options: string[], labels: Record<string, string>, extra: object = {}) => ({ label, name, value, options, labels, raw: true, ...extra });
@@ -27,25 +27,20 @@ const dropdown = (label: string, name: string, value: string, options: string[],
 // The platforms a panel with the Headset plugin offers, as it names them.
 const platform = { selected: 'host:', warning: null, options: [{ value: 'host:', label: 'Desktop' }, { value: 'webxr:', label: 'Browser' }, { value: 'webxr:headset', label: 'Headset' }] };
 // All headset requests stay in this document; the real card consumes these states through its ordinary poll.
-const connected = { tools: true, quest: { name: 'Meta Quest 3', transport: 'usb' as const }, reason: null, problem: false, deviceId: 'fixture-quest' };
+const connected = { tools: true, quest: { name: 'Meta Quest 3', transport: 'usb' as const }, reason: null, problem: false };
 const disconnected = { tools: true, quest: null, reason: null, problem: false };
 const noTools = { tools: false, quest: null, reason: HEADSET_ANDROID_TOOLS_SETUP, problem: true };
-const runtimeMissing = { ...connected, reason: HEADSET_RUNTIME_INSTALL, problem: true,
-  setup: { label: 'Immersive headset runtime', detail: 'Installs on the connected headset', deviceRuntime: connected.deviceId } };
+const adbSetup = { ...noTools, reason: HEADSET_ANDROID_TOOLS, setup: { label: 'Android platform-tools (adb)', termsUrl: 'https://developer.android.com/studio/terms' } };
 const headsetAnswers: Record<string, HeadsetStatus> = {
   'run-headset': connected,
   'run-headset-cable': { ...disconnected, reason: HEADSET_CABLE_FIRST },
   'run-headset-wifi': { ...disconnected, reason: HEADSET_WIFI_FIRST },
-  'run-headset-adb': { ...noTools, reason: HEADSET_ANDROID_TOOLS, setup: { label: 'Android platform-tools (adb)', termsUrl: 'https://developer.android.com/studio/terms' } },
+  'run-headset-adb': adbSetup,
   'run-headset-adb-unavailable': noTools,
   'run-headset-debugging': { ...disconnected, reason: headsetDebugging('unauthorized'), problem: true },
   'run-headset-multiple': { ...disconnected, reason: HEADSET_MULTIPLE, problem: true },
-  'run-headset-runtime': runtimeMissing,
-  'run-headset-terms': { ...connected, termsPendingFor: 'com.igalia.wolvic' },
-  'run-headset-version': { ...connected, reason: headsetRuntimeMismatch('1.10.0', '1.11.1'), problem: true },
-  'run-headset-checking': { ...connected, reason: HEADSET_RUNTIME_UNCHECKED, problem: true, servicesAbsent: true, servicesRecovery: null },
-  'run-headset-away': { ...connected, reason: HEADSET_RUNTIME_RESTART, problem: true, servicesAbsent: true, servicesRecovery: 'restart' },
-  'run-headset-installing': runtimeMissing,
+  'run-headset-browser-missing': { ...connected, reason: HEADSET_BROWSER_UNAVAILABLE, problem: true },
+  'run-headset-adb-installing': adbSetup,
 };
 localStorage.setItem(CONNECTION_KEY, state === 'run-headset-wifi' ? 'wifi' : 'cable');
 const realFetch = window.fetch.bind(window);
@@ -119,7 +114,7 @@ const models: Record<string, object> = {
 };
 
 try {
-  if (state === 'run-headset-installing') { await refreshHeadsetStatus(); void markHeadsetToolsInstalling(true); }
+  if (state === 'run-headset-adb-installing') { await refreshHeadsetStatus(); void markHeadsetToolsInstalling(true); }
   const host = Object.assign(document.createElement('div'), { className: 'workflow-host' });
   document.querySelector('#workflow-case')!.append(host);
   installIcons(document); installDropdowns(document); installNumberSteppers(document); installRanges(document); installTooltips(document); installTabs(document);

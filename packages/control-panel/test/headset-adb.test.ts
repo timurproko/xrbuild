@@ -6,7 +6,7 @@ import path from 'node:path';
 import test from 'node:test';
 import { temporaryDirectory } from '@xr-build/test-runner/temp';
 import { HeadsetLink, parseDevices, pinnedAdb } from '../src/headset-adb.ts';
-import { QUEST_RUNTIME, StandInAdb } from './fixtures/stand-in-adb.ts';
+import { StandInAdb } from './fixtures/stand-in-adb.ts';
 
 const link = (adb: StandInAdb | null, saved: { value: string | null } = { value: null }) => new HeadsetLink({
   run: adb?.run ?? null, hold: adb?.hold,
@@ -79,18 +79,16 @@ test('Cable mode runs on the cable Quest and refuses when only Wi-Fi is left', a
   await assert.rejects(link(adb).connect('cable', () => {}), /Plug in the Quest/);
 });
 
-// The approved Headset Run design replaces the broadcast and never falls back to a flat window.
-test('the admitted loopback app goes to the explicit immersive activity and Android refusal opens no fallback', async () => {
+test('Android refusal of the Meta VIEW redacts the receipt and never launches a fallback', async () => {
   const adb = new StandInAdb(), headset = link(adb), page = new URL('http://127.0.0.1:5181/preview/app/?app-immersive-run=private');
-  await headset.launch(SERIAL, page, QUEST_RUNTIME);
-  assert.deepEqual(adb.calls[0], ['-s', SERIAL, 'shell', 'am', 'start', '-W', '-a', 'android.intent.action.VIEW',
-    '-n', 'com.igalia.wolvic/com.igalia.wolvic.VRBrowserActivity', '-d', `'${page.href}'`, '--ez', 'launch_immersive', 'true',
-    '--ez', 'hide_webxr_interstitial', 'true', '--ez', 'hide_whats_new', 'true', '--es', 'launch_immersive_element_xpath', `'//*[@data-app-immersive-entry]'`]);
-  await headset.closePage(SERIAL, QUEST_RUNTIME);
+  const lane = await headset.selectLaunch(SERIAL);
+  assert.equal(lane.id, 'meta-browser'); assert.equal(lane.entry, 'manual');
+  assert.deepEqual(adb.calls[0], ['-s', SERIAL, 'shell', 'pm', 'path', 'com.oculus.browser']);
   adb.rejectLaunch = true;
-  await assert.rejects(headset.launch(SERIAL, page, QUEST_RUNTIME), error => error instanceof Error && /Android did not start/.test(error.message) && !error.message.includes('private'));
-  await assert.rejects(headset.launch(SERIAL, new URL('http://192.168.1.42:5181/'), QUEST_RUNTIME), /only the panel’s local/);
-  assert.equal(adb.calls.length, 3);
+  await assert.rejects(headset.open(SERIAL, page, lane), error => error instanceof Error && /Android did not open Meta Browser/.test(error.message) && !error.message.includes('private'));
+  assert.deepEqual(adb.calls[1], ['-s', SERIAL, 'shell', 'am', 'start', '-W', '-a', 'android.intent.action.VIEW', '-p', 'com.oculus.browser', '-d', `'${page.href}'`]);
+  await assert.rejects(headset.open(SERIAL, new URL('http://192.168.1.42:5181/'), lane), /only a local/);
+  assert.equal(adb.calls.length, 2);
   assert.equal(adb.activity, null);
 });
 

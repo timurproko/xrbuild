@@ -99,7 +99,7 @@ async function record(config, patch) {
   await fs.writeFile(file, JSON.stringify({...current, ...patch}, null, 2) + '\n');
 }
 
-export async function download(url, file, {expected, size, exactSize = false, log, fetchImpl, signal}) {
+export async function download(url, file, {expected, size, log, fetchImpl, signal}) {
   log(`Source: ${url}`);
   const response = await fetchImpl(url, {redirect: 'follow', signal});
   if (!response.ok || !response.body) throw Error(`Download failed (${response.status})`);
@@ -108,13 +108,12 @@ export async function download(url, file, {expected, size, exactSize = false, lo
   try {
     for await (const chunk of response.body) {
       hash.update(chunk); received += chunk.length;
-      if (received > size * (exactSize ? 1 : 1.05)) throw Error('Download is larger than the pinned release');
+      if (received > size * 1.05) throw Error('Download is larger than the pinned release');
       await out.writeFile(chunk);
       const percent = Math.floor(received / size * 10) * 10;
       if (percent > reported) { reported = percent; log(`Downloaded ${percent}% (${Math.round(received / 1048576)} of ${Math.round(size / 1048576)} MB)`); }
     }
   } finally { await out.close(); }
-  if (exactSize && received !== size) throw Error('Downloaded file does not match the pinned release size; nothing was installed');
   log('Verifying the SHA-256 checksum…');
   if (hash.digest('hex') !== expected) throw Error('Downloaded file does not match the pinned SHA-256; nothing was installed');
 }

@@ -8,8 +8,6 @@ import { flushSync } from 'react-dom';
 import { resumeAnimations, transitionPanelHeight } from '../../design-system/design-system.js';
 import { Badge, BusyMark, Button, Collapsible, Field, Flex, Help, IconButton, Item, ItemList, Notice, Segmented, SegmentedButton, Select, SelectField, Section, Stack, Tabs, tip, Toggle as TogglePill, type TabModel } from '../../design-system/components/index.ts';
 import { setHeadsetConnection, useHeadset, useHeadsetToolsAvailable } from './headset-link.ts';
-import { ServicesNotice, servicesNeedRestart } from '../shell/services-notice.tsx';
-import { HEADSET_RUNTIME_CHECKING, HEADSET_RUNTIME_RESTART, headsetTermsNotice } from '../../shared/headset-notices.ts';
 import { createRootMount } from '../../shared/mount.tsx';
 import { useStoredFlag } from '../../shared/storage.ts';
 import { useStore } from '../../state/store.ts';
@@ -88,21 +86,16 @@ function HeadsetConnectionSelect() {
  * in shows nothing.
  */
 function HeadsetProblem({ actions }: { actions: WorkflowActions }) {
-  const { status, lastRuntime, installing, showChecking } = useHeadset();
-  const restart = status ? servicesNeedRestart(status) : false;
-  if (!status || restart || (status.servicesAbsent && !lastRuntime)) {
-    if (!restart && !showChecking) return null;
-    return <ServicesNotice data-headset-problem="" data-headset-services="" restart={restart} checking={HEADSET_RUNTIME_CHECKING}
-      unavailable={HEADSET_RUNTIME_RESTART} onRestart={actions.restartPanel} />;
-  }
-  const shown = status.servicesAbsent ? lastRuntime : status;
-  if (shown?.termsPendingFor) return <Notice tone="info" data-headset-problem="" data-headset-terms="" message={headsetTermsNotice(shown.termsPendingFor)} />;
-  if (!shown?.problem || !shown.reason) return null;
-  if (shown.setup) return (
-    <Notice data-headset-problem="" data-headset-setup="" message={shown.reason}
-      value={<Button size="sm" data-headset-install="" aria-busy={installing || undefined} disabled={installing || status.servicesAbsent} onClick={() => actions.installHeadsetTools()}>Install</Button>} />
-  );
-  return <Notice data-headset-problem="" message={shown.reason} />;
+  const { status, installing } = useHeadset();
+  if (!status?.problem || !status.reason) return null;
+  return status.setup ? <HeadsetSetupNotice message={status.reason} installing={installing} onInstall={actions.installHeadsetTools} />
+    : <Notice data-headset-problem="" message={status.reason} />;
+}
+
+function HeadsetSetupNotice({ message, installing, onInstall, tone = 'warn' }:
+  { message: string; installing: boolean; onInstall(): void; tone?: 'warn' | 'info' }) {
+  return <Notice tone={tone} data-headset-problem={tone === 'warn' ? '' : undefined} data-headset-setup="" message={message}
+    value={<Button size="sm" data-headset-install="" aria-busy={installing || undefined} disabled={installing} onClick={onInstall}>Install</Button>} />;
 }
 
 function PlatformField({ platform, actions, showHeadsetStatus }: { platform: PlatformModel; actions: WorkflowActions; showHeadsetStatus: boolean }) {

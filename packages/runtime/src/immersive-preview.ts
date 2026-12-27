@@ -1,9 +1,8 @@
-type Stage = 'loaded' | 'unsupported' | 'rejected' | 'renderer' | 'session' | 'frame' | 'reload';
-type Report = Exclude<Stage, 'loaded' | 'reload'> | 'exited';
+type Report = 'unsupported' | 'rejected' | 'renderer' | 'session' | 'frame' | 'exited';
 
 const loopback = (url: URL) => url.protocol === 'http:' && ['localhost', '127.0.0.1'].includes(url.hostname) && !!url.port && !url.username && !url.password;
 
-export function immersivePreview(): ImmersivePreview | ManualImmersivePreview | null {
+export function immersivePreview(): ManualImmersivePreview | null {
   if (typeof location === 'undefined' || typeof document === 'undefined' || !location.href) return null;
   const url = new URL(location.href), token = url.searchParams.get('app-immersive-run');
   if (token === null) return null;
@@ -13,7 +12,7 @@ export function immersivePreview(): ImmersivePreview | ManualImmersivePreview | 
     const panel = new URL(url.searchParams.get('app-preview-panel') ?? '');
     if (window.top === window && /^[a-f0-9-]{36}$/.test(token) && loopback(url) && loopback(panel)) endpoint = new URL('/api/headset/frame', panel);
   } catch { /* An incomplete managed launch is not an ordinary, enterable preview. */ }
-  return manual ? new ManualImmersivePreview(endpoint, token) : endpoint ? new ImmersivePreview(endpoint, token) : null;
+  return new ManualImmersivePreview(manual ? endpoint : null, token);
 }
 
 const LEASE_MS = 4_000; // Shorter than the panel's lease, measured from when the request left this document.
@@ -21,8 +20,7 @@ const ENDED = 'This run has ended. Start it again in XR Build.';
 const TAB_OWNER = 'app.headset.owner';
 
 class ManualImmersivePreview {
-  readonly manual = true;
-  private readonly id = crypto.randomUUID();
+  private readonly id: string;
   private previous: string | null = null;
   private until = 0;
   private stopped = false;
@@ -44,6 +42,7 @@ class ManualImmersivePreview {
   constructor(endpoint: URL | null, token: string) {
     this.endpoint = endpoint;
     this.token = token;
+    this.id = endpoint ? crypto.randomUUID() : '';
   }
 
   start(changed: () => void, endSession: () => Promise<void>): void {
@@ -143,50 +142,4 @@ class ManualImmersivePreview {
   }
 
   dispose(): void { void this.end(false); }
-}
-
-class ImmersivePreview {
-  readonly manual = false;
-  private button: HTMLButtonElement | null = null;
-  private sending = Promise.resolve();
-  private shown = false;
-  private onReload = () => this.report('reload');
-  private readonly endpoint: URL;
-  private readonly token: string;
-
-  constructor(endpoint: URL, token: string) {
-    this.endpoint = endpoint;
-    this.token = token;
-    document.addEventListener('app-preview-full-reload', this.onReload);
-    this.report('loaded');
-  }
-
-  entry(enter: () => void): void {
-    const button = document.createElement('button');
-    button.hidden = true;
-    button.type = 'button';
-    button.dataset.appImmersiveEntry = '';
-    button.addEventListener('click', enter, { once: true });
-    document.body.append(button);
-    this.button = button;
-  }
-
-  report(stage: Stage): void {
-    // Requests can arrive out of order if the renderer draws before the session report reaches the panel.
-    this.sending = this.sending.then(async () => {
-      await fetch(this.endpoint, { method: 'POST', credentials: 'omit', keepalive: true, referrerPolicy: 'origin',
-        body: JSON.stringify({ token: this.token, stage }) });
-    }).catch(() => undefined);
-  }
-
-  frame(): void {
-    if (this.shown) return;
-    this.shown = true;
-    this.report('frame');
-  }
-
-  dispose(): void {
-    document.removeEventListener('app-preview-full-reload', this.onReload);
-    this.button?.remove();
-  }
 }

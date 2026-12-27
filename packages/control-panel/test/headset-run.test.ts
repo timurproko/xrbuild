@@ -1,6 +1,6 @@
 // Local Headset Run uses stand-in adb and WebXR; no phone, Quest or running panel is touched.
 import assert from 'node:assert/strict';
-import { writeFile } from 'node:fs/promises';
+import { readdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
@@ -142,6 +142,46 @@ test('a portably admitted Meta launch checks only the chosen transport and gives
   assert.match(disconnected.json.error, /Plug in the Quest/);
 });
 
+test('lost transport retires the document even before the first frame', { timeout: 20_000 }, async t => {
+  const fixture = await headsetFixture(t), { adb } = fixture;
+  const opened = nextLaunch(adb), request = startHeadset(fixture), page = await opened, document = randomUUID();
+  assert.equal((await request).status, 200);
+  assert.equal((await frame(fixture, page, 'loaded', document)).status, 204);
+  adb.holder!.kill();
+  await until(async () => (await state(fixture)).phase === 'idle', 'transport loss retires Run');
+  assert.match((await state(fixture)).warning, /Lost the connection to the headset/);
+  assert.equal((await frame(fixture, page, 'lease', document)).status, 404);
+  assert.equal((await fetch(page)).status, 410);
+  await frame(fixture, page, 'left', document);
+  assert.equal((await stop(fixture)).status, 200);
+  assert.deepEqual([...adb.reversed], []);
+});
+
+test('old Headset launch preferences in the manifest, working settings and presets load but never select a lane', async t => {
+  const { f, client } = await headsetFixture(t);
+  const project = await f.get();
+  assert.equal((await f.request('PUT', '/api/projects/launcher/manifest', { manifest: { ...project.manifest, headset: { browser: 'old-browser', runtime: 'old-runtime', hands: false } },
+    mtimeMs: project.manifestMtimeMs, revision: project.manifestRevision })).status, 200);
+  assert.deepEqual((await f.get()).errors, []);
+  const preset = await client.addPreset('launcher', 'headset', 'Older preset', { general: { handRay: true } });
+  const config = path.join(f.workspace, 'config'), presets = path.join(config, 'run/portable-presets.json');
+  const [app] = await readdir(path.join(config, 'projects'));
+  const working = path.join(config, 'projects', app!, 'portable-run-working.json');
+  const libraryBytes = JSON.parse(await readFile(presets, 'utf8')), workingBytes = JSON.parse(await readFile(working, 'utf8'));
+  libraryBytes.lists.headset[0].values.general.browser = 'old-browser';
+  workingBytes.entries.headset.values.runtime = 'old-runtime';
+  workingBytes.entries.headset.values.general.browser = 'old-browser';
+  const saved = [JSON.stringify(libraryBytes), JSON.stringify(workingBytes)];
+  await writeFile(presets, saved[0]!); await writeFile(working, saved[1]!);
+  const old = await client.view('launcher');
+  assert.deepEqual(old.values.general, { inputs: ['controller'], handRay: false, controllerModels: 'simple' });
+  assert.ok(old.presets.some((entry: { id: string }) => entry.id === preset));
+  assert.deepEqual([await readFile(presets, 'utf8'), await readFile(working, 'utf8')], saved, 'loading old choices does not rewrite files');
+  assert.equal((await f.request('PUT', '/api/projects/launcher/portable-run', { action: 'apply', platform: 'headset', revision: old.workingRevision,
+    libraryRevision: old.libraryRevision, presetId: preset })).status, 200);
+  assert.deepEqual((await client.view('launcher')).values.general, { handRay: true });
+});
+
 test('manual startup has load/frame deadlines but no deadline for Enter, and reload fences old documents', async () => {
   const states: string[] = [], problems: string[] = [], doc = randomUUID(), next = randomUUID();
   const startup = new ManualHeadsetStartup('http://127.0.0.1:15620/', s => states.push(s), s => problems.push(s), 40);
@@ -225,7 +265,7 @@ test('real Vite CSS HMR keeps the current XR document; a full reload stays in th
       const enter = 'document.querySelector("button:not([hidden])")';
       await navigate(address.href, `!!${enter}`);
       assert.equal(await evaluate('getComputedStyle(document.documentElement).visibility'), 'visible');
-      assert.equal(await evaluate('!!document.querySelector("[data-app-immersive-entry]")'), false);
+      assert.equal(await evaluate('document.querySelectorAll("button").length'), 1);
       assert.equal(await evaluate(`${enter}.textContent`), 'Enter');
       await proof(send, 'dev-enter');
       const owner = await evaluate(`sessionStorage.getItem('app.headset.owner').split(':')[1]`);
@@ -261,7 +301,7 @@ test('the panel shows no headset install or browser choice, and can Stop while w
       await send('Page.addScriptToEvaluateOnNewDocument', { source: `localStorage.setItem('panel.selected', 'launcher'); localStorage.setItem('panel.dev.launcher','0');` });
       const dock = `document.querySelector('#run-dock button')`;
       await navigate(`${f.server.url}?project=launcher`, `!!document.querySelector('[data-headset-status][data-connected]') && !${dock}?.disabled`);
-      assert.equal(await evaluate(`!!document.querySelector('[data-headset-install], [data-headset-terms], [aria-label="Browser"]')`), false);
+      assert.equal(await evaluate(`!!document.querySelector('[data-headset-problem], [data-headset-install], [aria-label="Browser"]')`), false);
       await proof(send, 'panel-connected');
       const opened = nextLaunch(adb);
       await evaluate(`${dock}.click()`);

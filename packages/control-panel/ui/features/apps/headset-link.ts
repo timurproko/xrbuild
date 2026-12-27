@@ -9,7 +9,6 @@ export type { HeadsetStatus } from '../../../src/headset-adb.ts';
 
 export const CONNECTION_KEY = 'xrb.headset.connection';
 const POLL_MS = 3_000;
-const CHECKING_NOTICE_DELAY_MS = 300;
 // The panel shares device readings for one second; a confirming read must not reuse that answer.
 const CONFIRM_AFTER_MS = 1_050;
 
@@ -17,19 +16,12 @@ export const headsetConnection = (): HeadsetConnection => (readStored(CONNECTION
 
 let status: HeadsetStatus | null = null, epoch = 0, timer: ReturnType<typeof setInterval> | undefined;
 let reading: { epoch: number; work: Promise<void> } | undefined;
-let installation: { deviceId?: string; checking: boolean; success: boolean; confirmAt: number } | null = null;
+let installation: { checking: boolean; success: boolean; confirmAt: number } | null = null;
 let installTicket: symbol | undefined;
-let removalCheck: { deviceId?: string; confirmAt: number } | null = null;
+let removalCheckAt = 0;
 let toolsAvailable = true;
-let lastRuntime: HeadsetStatus | null = null;
-let reportChecking = false, checkingTimer: ReturnType<typeof setTimeout> | undefined;
 const listeners = new Set<() => void>();
 const notify = () => { for (const listener of [...listeners]) listener(); };
-function updateCheckingNotice() {
-  const unknown = listeners.size > 0 && (!status || (status.servicesAbsent && status.servicesRecovery !== 'restart' && !lastRuntime));
-  if (!unknown) { clearTimeout(checkingTimer); checkingTimer = undefined; reportChecking = false; }
-  else if (!checkingTimer && !reportChecking) checkingTimer = setTimeout(() => { checkingTimer = undefined; reportChecking = true; notify(); }, CHECKING_NOTICE_DELAY_MS);
-}
 
 /**
  * Reads the device again; a read in progress is shared. A failed read shows its message as the reason Run is off, in the
@@ -38,7 +30,6 @@ function updateCheckingNotice() {
 export function refreshHeadsetStatus(): Promise<void> {
   const connection = headsetConnection(), started = epoch;
   if (reading?.epoch === started) return reading.work;
-  updateCheckingNotice();
   const current = () => started === epoch && connection === headsetConnection();
   const work = fetch(`/api/headset/device?connection=${connection}`).then(async response => {
     if (!response.ok) throw new Error(((await response.json().catch(() => null)) as { error?: string } | null)?.error ?? `The panel answered ${response.status}`);
@@ -47,28 +38,19 @@ export function refreshHeadsetStatus(): Promise<void> {
     if (!current()) return;
     const wasInstalling = !!installation;
     if (installation) {
-      if (installation.deviceId && installation.deviceId !== next.deviceId && !next.servicesAbsent) installation = null;
-      else if (!installation.checking) return;
-      else if (installation.success && !next.servicesAbsent && (installation.deviceId ? !!next.setup?.deviceRuntime : !next.tools)) {
+      if (!installation.checking) return;
+      if (installation.success && !next.tools) {
         if (!installation.confirmAt) { installation.confirmAt = Date.now() + CONFIRM_AFTER_MS; return; }
         if (Date.now() < installation.confirmAt) return;
-        installation = null;
-      } else if (installation.success && next.servicesAbsent && next.servicesRecovery !== 'restart') return;
-      else installation = null;
-    }
-    // A runtime removed outside the panel (or removed adb tools) should show Install only once, not on one stray lookup.
-    const removed = !wasInstalling && !next.servicesAbsent && !!status && !status.problem && (
-      !next.tools && status.tools || !!next.setup?.deviceRuntime && next.deviceId === status.deviceId);
-    if (removed) {
-      if (!removalCheck || removalCheck.deviceId !== next.deviceId) {
-        removalCheck = { deviceId: next.deviceId, confirmAt: Date.now() + CONFIRM_AFTER_MS };
-        return;
       }
-      if (Date.now() < removalCheck.confirmAt) return;
+      installation = null;
     }
-    removalCheck = null;
-    if (!next.servicesAbsent) lastRuntime = next.deviceId ? next : null;
-    else if (next.deviceId !== lastRuntime?.deviceId) lastRuntime = null;
+    // Removed PC tools should show Install again, but not on one stray reading.
+    if (!wasInstalling && status?.tools && !status.problem && !next.tools) {
+      if (!removalCheckAt) { removalCheckAt = Date.now() + CONFIRM_AFTER_MS; return; }
+      if (Date.now() < removalCheckAt) return;
+    }
+    removalCheckAt = 0;
     toolsAvailable = next.tools;
     status = next;
   }, (error: Error) => {
@@ -80,7 +62,7 @@ export function refreshHeadsetStatus(): Promise<void> {
     status = { tools: true, quest: null, reason: error.message, problem: false };
   }).finally(() => {
     if (reading?.work === work) reading = undefined;
-    if (current()) { updateCheckingNotice(); notify(); }
+    if (current()) notify();
   });
   reading = { epoch: started, work };
   return work;
@@ -88,9 +70,9 @@ export function refreshHeadsetStatus(): Promise<void> {
 
 export function setHeadsetConnection(connection: HeadsetConnection): void {
   writeStored(CONNECTION_KEY, connection);
-  epoch++; installation = null; removalCheck = null;
-  status = lastRuntime = null; clearTimeout(checkingTimer); checkingTimer = undefined; reportChecking = false;
-  updateCheckingNotice(); notify();
+  epoch++; installation = null; removalCheckAt = 0;
+  status = null;
+  notify();
   void refreshHeadsetStatus();
 }
 
@@ -101,8 +83,8 @@ export function markHeadsetToolsInstalling(running: true): symbol;
 export function markHeadsetToolsInstalling(running: false, success: boolean, ticket: symbol): Promise<void>;
 export function markHeadsetToolsInstalling(running: boolean, success = false, ticket?: symbol): symbol | Promise<void> {
   if (!running) return finishInstall(success, ticket);
-  epoch++; removalCheck = null;
-  installation = { deviceId: status?.setup?.deviceRuntime, checking: false, success: false, confirmAt: 0 };
+  epoch++; removalCheckAt = 0;
+  installation = { checking: false, success: false, confirmAt: 0 };
   installTicket = Symbol('headset install');
   notify(); return installTicket;
 }
@@ -127,7 +109,7 @@ export function watchHeadset(onChange: () => void): () => void {
   if (listeners.size === 1) { void refreshHeadsetStatus(); timer = setInterval(() => void refreshHeadsetStatus(), POLL_MS); }
   return () => {
     listeners.delete(onChange);
-    if (!listeners.size) { clearInterval(timer); timer = undefined; updateCheckingNotice(); }
+    if (!listeners.size) { clearInterval(timer); timer = undefined; }
   };
 }
 
@@ -135,12 +117,10 @@ const subscribe = (listener: () => void) => watchHeadset(listener);
 const noHeadset = () => () => {};
 /** Keep the last toolbar shape during a new connection read or a failed poll. */
 export const useHeadsetToolsAvailable = (headset: boolean) => useSyncExternalStore(headset ? subscribe : noHeadset, () => !headset || toolsAvailable, () => true);
-const showingHeadsetCheck = () => reportChecking;
-export function useHeadset(): { status: HeadsetStatus | null; lastRuntime: HeadsetStatus | null; connection: HeadsetConnection; installing: boolean; showChecking: boolean } {
+export function useHeadset(): { status: HeadsetStatus | null; connection: HeadsetConnection; installing: boolean } {
   const current = useSyncExternalStore(subscribe, headsetStatus, () => null);
   useSyncExternalStore(subscribe, () => readStored(CONNECTION_KEY), () => null);
-  return { status: current, lastRuntime, connection: headsetConnection(), installing: useSyncExternalStore(subscribe, headsetToolsInstalling, () => false),
-    showChecking: useSyncExternalStore(subscribe, showingHeadsetCheck, () => false) };
+  return { status: current, connection: headsetConnection(), installing: useSyncExternalStore(subscribe, headsetToolsInstalling, () => false) };
 }
 
 /** Why Run cannot start on the headset right now, or null. Unread counts as not ready, so Run never starts on a guess. */

@@ -9,9 +9,9 @@ export default definePage({
     { label: 'Warn', node: <Item tone="warn" title="Needs attention" detail="build-1.1.0.zip" /> },
     { label: 'Error', node: <Item tone="err" title="Failed" note="Exit code 1" value={<Badge tone="err">Failed</Badge>} /> },
     { label: 'With action', node: <Item tone="ok" title="Ready" detail="build-1.2.0.zip" value={<IconButton icon="trash" tone="danger" label="Delete package" tooltip="Delete package" />} /> },
-    { label: 'Informational message', node: <Notice tone="info" message="Checking the headset runtime…" /> },
+    { label: 'Informational message', node: <Notice tone="info" message="Checking for updates…" /> },
     { label: 'Informational message with action', node: <Notice tone="info" message="An optional tool is ready." value={<Button size="sm">Open</Button>} /> },
-    { label: 'Warning with action', node: <Notice message="Install development runtime to run apps in immersive mode." value={<Button size="sm">Install</Button>} /> },
+    { label: 'Warning with action', node: <Notice message="Install Android tools on this PC to use a headset." value={<Button size="sm">Install</Button>} /> },
     { label: 'Error message', node: <Notice tone="err" role="alert" message="The settings could not be saved. Try again." /> },
     { label: 'Unknown or disabled', node: <Notice tone="neutral" message="No tool is selected." /> },
     { label: 'Notice between controls (16 px on both sides)', node: <Stack><div><Button size="sm">Key storage</Button></div>
@@ -20,6 +20,6 @@ export default definePage({
   ],
   usage: {
     import: "import { Button, Notice } from '/design-system/components/index.ts';",
-    code: '<Notice message="Install the runtime once." value={<Button size="sm">Install</Button>} />',
+    code: '<Notice message="Install Android tools on this PC to use a headset." value={<Button size="sm">Install</Button>} />',
   },
 });

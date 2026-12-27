@@ -681,11 +681,6 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
       if (!isHeadsetConnection(connection)) throw new HttpError(400, 'connection must be cable or wifi');
       return sendJson(res, 200, await panel.headsetStatus(connection));
     }
-    if (url.pathname === '/api/headset/runtime' && method === 'POST') {
-      const body = await readJson<{ connection?: unknown; receipt?: unknown; confirmed?: unknown }>(req);
-      if (!isHeadsetConnection(body?.connection) || typeof body.receipt !== 'string' || !/^[a-f0-9]{64}$/.test(body.receipt)) throw new HttpError(400, 'A connected headset setup receipt is required');
-      return sendJson(res, 202, await panel.headsetRuntimeSetup(body.connection, body.receipt, body.confirmed === true));
-    }
     if (url.pathname === '/api/headset/tools' && method === 'POST') {
       const body = await readJson<{ acceptTerms?: unknown }>(req);
       return sendJson(res, 202, await panel.headsetToolsSetup(body?.acceptTerms === true));
@@ -780,7 +775,7 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
         const { appSettings, appSettingValues } = usable(p);
         html = appSettingsDocument(html, resolveAppSettings(appSettings, appSettingValues));
         if (managedHeadset && (!headset || !panel.headsetPageCurrent(url))) return ended();
-        if (headset) html = prependDocumentHead(html, headsetPreviewHead(false));
+        if (headset) html = prependDocumentHead(html, headsetPreviewHead());
         res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' });
         res.end(previewNoticesDocument(html)); return;
       }
