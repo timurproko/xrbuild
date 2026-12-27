@@ -320,9 +320,9 @@ export async function mountDebugBoard(root, { fetch: request = globalThis.fetch,
       library.append(list);
     }
   }
-  const menuState = () => ({ presets: store.document.presets, selected: active, defaultId: store.document.defaultPreset });
+  const menuState = () => ({ presets: store.document.presets, selected: active, revision: store.revision });
   const presetUI = presetMenu(presetsBox, {
-    classPrefix: 'debug', noun: 'Debug', confirmDelete: true, maxName: 60,
+    classPrefix: 'debug', noun: 'Debug', confirmDelete: true, maxName: 60, bound: true,
     onError: error => notify(error.message, 'warn'),
     load: async () => {
       const next = await api('GET', '/api/debug/presets');
@@ -332,11 +332,14 @@ export async function mountDebugBoard(root, { fetch: request = globalThis.fetch,
       if (changed) render();
       return menuState();
     },
-    mutate: async (operation, args) => {
+    mutate: async (operation, args, shown) => {
       await saving;
       if (operation === 'select') select(args.id);
       else if (operation === 'rename') await save(renamePreset(store.document, args.id, args.name));
-      else if (operation === 'reorder') await save(reorderPreset(store.document, args.id, args.index), false);
+      else if (operation === 'reorder') {
+        if (shown.revision !== store.revision) throw new Error('Debug presets changed elsewhere; reload and try again.');
+        await save(reorderPreset(store.document, args.id, args.index), false);
+      }
       else if (operation === 'save') {
         if (args.id) { const result = savePresetFrom(store.document, active, args); active = result.id; await save(result.document); select(active); }
         else select(await create({ action: 'save', source: active, name: args.name }));

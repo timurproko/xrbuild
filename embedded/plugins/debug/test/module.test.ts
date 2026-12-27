@@ -34,7 +34,7 @@ test('built-in presets, validation and reset keep user presets', () => {
   const doc = presets.defaultPresets();
   assert.deepEqual(doc.presets.map((p: any) => p.id), ['performance', 'cameras', 'everything']);
   assert.equal(doc.defaultPreset, 'performance');
-  assert.throws(() => presets.validatePresets({ ...doc, version: 3 }), /version/);
+  assert.throws(() => presets.validatePresets({ ...doc, version: presets.PRESETS_VERSION + 1 }), /version/);
   assert.throws(() => presets.validatePresets({ ...doc, defaultPreset: 'missing' }), /default/);
   assert.throws(() => presets.validatePresets({ ...doc, presets: [{ id: 'a', name: 'A', cards: ['core.frame', 'core.frame'] }], defaultPreset: 'a' }), /distinct/);
   assert.throws(() => presets.validatePresets({ ...doc, presets: [{ id: 'a', name: 'A', cards: ['other.x'] }], defaultPreset: 'a' }), /topic/);
@@ -44,8 +44,8 @@ test('built-in presets, validation and reset keep user presets', () => {
   assert.equal(added.id, 'l-user');
   const { document: reset, templates } = presets.resetPresets(presets.setDefaultPreset(added.document, added.id), same, () => assert.fail('nothing is missing'));
   assert.deepEqual(templates, same);
-  assert.deepEqual(reset.presets.slice(1), presets.defaultPresets().presets, 'built-ins return to their cards and names');
-  assert.deepEqual(reset.presets[0], { id: 'l-user', name: 'Mine 2', cards: ['core.frame'], overlay: presets.DEFAULT_OVERLAY }, 'user presets remain');
+  assert.deepEqual(reset.presets.slice(0, 3), presets.defaultPresets().presets, 'built-ins return to their cards and names in place');
+  assert.deepEqual(reset.presets.at(-1), { id: 'l-user', name: 'Mine 2', cards: ['core.frame'], overlay: presets.DEFAULT_OVERLAY }, 'user presets remain in place');
   assert.equal(reset.defaultPreset, 'l-user');
 });
 
@@ -94,14 +94,38 @@ test('presets menu edits: add, rename, duplicate, delete', () => {
   assert.equal(saved.document.defaultPreset, saved.id, 'Save preset from an empty list works');
 });
 
-test('preset ordering makes the first entry default while preserving widget instances and old explicit defaults',()=>{
-  const before=presets.setWidth(presets.defaultPresets(),'cameras','core.cameras','fill');
-  const after=presets.reorderPreset(before,'cameras',0);
-  assert.equal(after.defaultPreset,'cameras');assert.equal(after.presets[0].id,'cameras');
-  assert.deepEqual(after.presets[0].cards,before.presets[1].cards);assert.equal(presets.resolveAppPreset(after,'').id,'cameras');
-  assert.equal(presets.resolveAppPreset(after,'performance').id,'performance');
-  assert.equal(presets.validatePresets({...before,defaultPreset:'everything'}).presets[0].id,'everything');
-  for(const index of [-1,99,1.5])assert.throws(()=>presets.reorderPreset(before,'cameras',index),/position/);
+test('preset ordering preserves the explicit default and every effective preset and widget instance', () => {
+  const before = presets.setWidth(presets.defaultPresets(), 'cameras', 'core.cameras', 'fill');
+  const moved = presets.reorderPreset(before, 'cameras', 0);
+  assert.equal(moved.defaultPreset, 'performance');
+  assert.deepEqual(moved.presets.map((preset: any) => preset.id), ['cameras', 'performance', 'everything']);
+  assert.deepEqual(moved.presets[0].cards, before.presets[1].cards);
+  for (const id of ['', 'performance', 'cameras', 'deleted-preset', presets.NONE]) {
+    assert.deepEqual(presets.resolveAppPreset(moved, id), presets.resolveAppPreset(before, id));
+  }
+  assert.deepEqual(presets.validatePresets(moved), moved);
+  assert.deepEqual(presets.setDefaultPreset(moved, 'everything').presets, moved.presets, 'setting a default does not reorder');
+  for (const index of [-1, 99, 1.5]) assert.throws(() => presets.reorderPreset(before, 'cameras', index), /position/);
+});
+
+test('legacy debug order and fallback are unchanged on read, then saved independently in the workspace', async t => {
+  const dir = await temporaryDirectory(t, { prefix: 'debug-legacy-order' });
+  const file = path.join(dir, 'presets.json');
+  const before = { ...presets.defaultPresets(), version: 2, defaultPreset: 'cameras',
+    allocator: { epoch: 'c'.repeat(32), next: 1 }, templates: { performance: 'performance', cameras: 'cameras', everything: 'everything' } };
+  const raw = JSON.stringify(before);
+  await fs.writeFile(file, raw);
+  const store = createPresetStore(dir), read = await store.read();
+  assert.deepEqual(read.document.presets.map((preset: any) => preset.id), ['cameras', 'performance', 'everything']);
+  assert.equal(read.document.defaultPreset, 'cameras');
+  assert.equal(await fs.readFile(file, 'utf8'), raw, 'a read does not rewrite a workspace file');
+  const moved = await store.write(presets.reorderPreset(read.document, 'everything', 0), read.revision);
+  const custom = await store.create({ action: 'add', name: 'Lab', revision: moved.revision });
+  const reopened = await createPresetStore(dir).read();
+  assert.equal(reopened.document.version, presets.PRESETS_VERSION);
+  assert.deepEqual(reopened.document.presets.map((preset: any) => preset.id), ['everything', 'cameras', 'performance', custom.createdId]);
+  assert.deepEqual(presets.resolveAppPreset(reopened.document, ''), presets.resolveAppPreset(read.document, ''));
+  assert.equal(JSON.parse(await fs.readFile(file, 'utf8')).defaultPreset, 'cameras');
 });
 
 test('board ordering: add at the end, remove, drag onto another card takes its position', () => {
