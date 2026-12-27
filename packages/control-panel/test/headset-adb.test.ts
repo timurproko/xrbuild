@@ -56,19 +56,54 @@ test('Headset setup\'s adb is its platform-tools step\'s, else the one in its An
   assert.equal(await pinnedAdb(workspace), path.join(tools, exe));
 });
 
-test('Wi-Fi mode shows the Quest on the cable, then the Wi-Fi link, and reconnects the saved address without the cable', async () => {
+test('Wi-Fi reads wlan0 before the USB restart, then waits for adbd and uses the confirmed Wi-Fi link', async () => {
   const adb = new StandInAdb(), saved = { value: null as string | null }, headset = link(adb, saved);
+  adb.usbRestartMs = 180;
   assert.equal((await headset.status('wifi')).quest?.transport, 'usb');
   assert.equal(await headset.connect('wifi', () => {}), '192.168.1.42:5555');
   assert.equal(saved.value, '192.168.1.42:5555');
-  assert.deepEqual(adb.calls.filter(call => call.includes('tcpip') || call[0] === 'connect').map(call => call.join(' ')), [`-s ${SERIAL} tcpip 5555`, 'connect 192.168.1.42:5555']);
+  assert.deepEqual(adb.calls.filter(call => call[3] === 'ip' || call.includes('tcpip') || call.includes('wait-for-device') || call[0] === 'connect').map(call => call.join(' ')), [
+    `-s ${SERIAL} shell ip -f inet addr show`, 'connect 192.168.1.42:5555', `-s ${SERIAL} tcpip 5555`, `-s ${SERIAL} wait-for-device`, 'connect 192.168.1.42:5555',
+  ]);
+  assert.equal((await headset.status('wifi')).quest?.transport, 'wifi', 'two transports of the same Quest are not two Wi-Fi devices');
   adb.quest.cable = null;
   assert.equal((await headset.status('wifi')).quest?.transport, 'wifi');
-  // The link drops (the Quest slept); the saved address brings it back with no cable.
+  // The link drops; the saved address brings it back without the cable and without another restart.
   adb.wifiLink = null;
   assert.equal(await link(adb, saved).connect('wifi', () => {}), '192.168.1.42:5555');
+  assert.equal(adb.calls.filter(call => call.includes('tcpip')).length, 1);
   adb.quest.listening = false; adb.wifiLink = null;
-  assert.match((await link(adb, saved).status('wifi')).reason!, /USB cable once/);
+  assert.match((await link(adb, saved).status('wifi')).reason!, /Could not reach the Quest.*same network/);
+});
+
+test('already listening on a saved or freshly read address reconnects first without tcpip', async () => {
+  for (const value of ['192.168.1.42:5555', null]) {
+    const adb = new StandInAdb(), saved = { value };
+    adb.quest.listening = true;
+    if (!value) adb.wifiAddressFailures = 1;
+    assert.equal(await link(adb, saved).connect('wifi', () => {}), '192.168.1.42:5555');
+    assert.equal(saved.value, '192.168.1.42:5555');
+    assert.equal(adb.calls.filter(call => call[3] === 'ip').length, value ? 0 : 2);
+    assert.ok(!adb.calls.some(call => call.includes('tcpip')));
+  }
+});
+
+test('Wi-Fi distinguishes a successful empty wlan0 read from a failed read and switches neither', async () => {
+  const adb = new StandInAdb(), headset = link(adb);
+  adb.quest.wifiIp = null;
+  await assert.rejects(headset.connect('wifi', () => {}), /The Quest has no Wi-Fi address/);
+  assert.equal(adb.calls.filter(call => call[3] === 'ip').length, 1);
+  adb.wifiAddressFailures = Infinity;
+  await assert.rejects(headset.connect('wifi', () => {}), /Could not read the Quest’s Wi-Fi address over USB/);
+  assert.equal(adb.calls.filter(call => call[3] === 'ip').length, 4);
+  assert.ok(!adb.calls.some(call => call.includes('tcpip') || call[0] === 'connect'));
+});
+
+test('Wi-Fi on an unreachable network retries then gives the network diagnosis, not a missing address', async () => {
+  const adb = new StandInAdb(); adb.wifiUnreachable = true;
+  await assert.rejects(link(adb).connect('wifi', () => {}), /Could not reach the Quest at 192\.168\.1\.42:5555;.*same network/);
+  assert.equal(adb.calls.filter(call => call.includes('tcpip')).length, 1);
+  assert.equal(adb.calls.filter(call => call[0] === 'connect').length, 6);
 });
 
 test('Cable mode runs on the cable Quest and refuses when only Wi-Fi is left', async () => {

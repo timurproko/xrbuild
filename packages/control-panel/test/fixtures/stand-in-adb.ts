@@ -10,7 +10,7 @@ export interface StandInQuest {
   /** `device`, `unauthorized` or `offline` as adb lists the links. */
   state: string;
   model: string;
-  wifiIp: string;
+  wifiIp: string | null;
   /** Whether `adb tcpip` was run, so the Quest listens on its Wi-Fi port. */
   listening: boolean;
 }
@@ -28,16 +28,28 @@ export class StandInAdb {
   metaInstalled = true;
   launchGate?: Promise<void>;
   holder?: ChildProcess;
+  readonly holdSerials: string[] = [];
+  usbRestartMs = 0;
+  wifiAddressFailures = 0;
+  wifiUnreachable = false;
+  private restartingUntil = 0;
   onLaunch?: (url: URL) => void;
   readonly calls: string[][] = [];
 
-  run: AdbRun = async args => {
+  run: AdbRun = async (args, options) => {
     this.calls.push(args);
+    const restart = this.restartingUntil - Date.now();
+    if (args[2] === 'wait-for-device' && args[1] === this.quest.cable && restart > 0) {
+      await new Promise(resolve => setTimeout(resolve, Math.min(restart + 5, options?.timeoutMs ?? 15_000)));
+    }
     const answer = this.answer(args);
     if (args.includes('android.intent.action.VIEW')) await this.launchGate;
     return answer;
   };
-  hold = (_serial: string): ChildProcess => this.holder = spawn(process.execPath, ['-e', 'setInterval(()=>{},1e6)'], { stdio: 'ignore', windowsHide: true });
+  hold = (serial: string): ChildProcess => {
+    this.holdSerials.push(serial);
+    return this.holder = spawn(process.execPath, ['-e', 'setInterval(()=>{},1e6)'], { stdio: 'ignore', windowsHide: true });
+  };
 
   // adb lists product, model and device only for a device that allows USB debugging: it learns them from the device's
   // own reply, which an unauthorized or offline device does not send.
@@ -49,16 +61,25 @@ export class StandInAdb {
     const ok = (stdout = ''): AdbResult => ({ code: 0, stdout, stderr: '' }), fail = (stdout: string): AdbResult => ({ code: 1, stdout, stderr: '' });
     const rest = [...args], serial = rest[0] === '-s' ? (rest.shift(), rest.shift()) : undefined;
     const [verb, ...tail] = rest;
-    if (serial && serial !== this.quest.cable && serial !== this.wifiLink) return fail(`error: device '${serial}' not found`);
+    const usb = Date.now() >= this.restartingUntil ? this.quest.cable : null;
+    if (serial && serial !== usb && serial !== this.wifiLink) return fail(`error: device '${serial}' not found`);
     if (verb === 'devices') {
       const lines = ['List of devices attached'];
-      if (this.quest.cable) lines.push(this.line(this.quest.cable, true));
+      if (usb) lines.push(this.line(usb, true));
       if (this.wifiLink) lines.push(this.line(this.wifiLink, false));
       return ok(lines.join('\r\n') + '\r\n\r\n');
     }
-    if (verb === 'tcpip') { this.quest.listening = true; return ok(`restarting in TCP mode port: ${tail[0]}\r\n`); }
+    if (verb === 'wait-for-device') return ok();
+    if (verb === 'tcpip') {
+      this.restartingUntil = Date.now() + this.usbRestartMs;
+      this.quest.listening = true;
+      return ok(`restarting in TCP mode port: ${tail[0]}\r\n`);
+    }
     if (verb === 'connect') {
-      if (this.quest.listening && tail[0] === `${this.quest.wifiIp}:5555`) { this.wifiLink = tail[0]; return ok(`connected to ${tail[0]}\r\n`); }
+      if (this.quest.listening && !this.wifiUnreachable && Date.now() >= this.restartingUntil && tail[0] === `${this.quest.wifiIp}:5555`) {
+        const already = this.wifiLink === tail[0]; this.wifiLink = tail[0];
+        return ok(`${already ? 'already ' : ''}connected to ${tail[0]}\r\n`);
+      }
       return fail(`cannot connect to ${tail[0]}: No connection could be made because the target machine actively refused it. (10061)\r\n`);
     }
     if (verb === 'forward') {
@@ -78,7 +99,11 @@ export class StandInAdb {
     if (verb === 'shell') {
       const [program, ...flags] = tail;
       if (program === 'pm' && flags[0] === 'path' && flags[1] === 'com.oculus.browser') return this.metaInstalled ? ok('package:/system/app/Browser/Browser.apk\r\n') : fail('');
-      if (program === 'ip') return ok(`4: wlan0: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500\r\n    inet ${this.quest.wifiIp}/24 brd 192.168.1.255 scope global wlan0\r\n`);
+      if (program === 'ip') {
+        if (this.wifiAddressFailures > 0) { this.wifiAddressFailures--; return { code: 1, stdout: '', stderr: 'error: device offline' }; }
+        const loopback = '1: lo: <LOOPBACK,UP> mtu 65536\r\n    inet 127.0.0.1/8 scope host lo\r\n';
+        return ok(loopback + (this.quest.wifiIp ? `4: wlan0: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500\r\n    inet ${this.quest.wifiIp}/24 brd 192.168.1.255 scope global wlan0\r\n` : ''));
+      }
       if (program === 'am' && flags[0] === 'start') {
         if (flags.slice(1, 7).join(' ') !== '-W -a android.intent.action.VIEW -p com.oculus.browser -d' || flags.length !== 8) return fail('Error: unexpected launch options');
         const address = (flags[flags.indexOf('-d') + 1] ?? '').replace(/^'|'$/g, '');

@@ -148,6 +148,34 @@ test('Stop before Android returns revokes admission, waits for the owned launch 
   } finally { gate.resolve(); }
 });
 
+test('Wi-Fi Run keeps its selected serial from Play with the cable in through Stop after unplugging', async t => {
+  const fixture = await headsetFixture(t), { f, adb } = fixture;
+  adb.usbRestartMs = 180;
+  const devtools = await standInDevTools(adb); onTeardown(t, () => devtools.close());
+  const opened = nextLaunch(adb), request = startHeadset(fixture, 'built', 'wifi'), page = await opened;
+  assert.equal((await request).status, 200);
+  const wifi = '192.168.1.42:5555';
+  assert.ok(adb.quest.cable, 'the cable was still connected during the Wi-Fi launch');
+  assert.equal(adb.wifiLink, wifi);
+  assert.deepEqual(adb.holdSerials, [wifi]);
+  assert.equal((await f.request('GET', '/api/headset/device?connection=wifi')).json.quest.transport, 'wifi');
+  devtools.targets = [{ type: 'page', id: 'wifi-run', url: page.href }];
+  adb.quest.cable = null;
+  const doc = randomUUID();
+  assert.equal((await frame(fixture, page, 'loaded', doc)).status, 204);
+  assert.equal((await f.request('GET', '/api/headset/device?connection=wifi')).json.quest.transport, 'wifi');
+  const stopping = stop(fixture);
+  await until(async () => (await frame(fixture, page, 'lease', doc)).status === 404, 'Stop revoked the Wi-Fi page');
+  assert.equal((await frame(fixture, page, 'left', doc)).status, 204);
+  assert.equal((await stopping).json.phase, 'idle');
+  assert.deepEqual(devtools.closed, ['wifi-run']);
+  assert.equal(adb.forwarded.size, 0);
+  assert.equal(adb.reversed.size, 0);
+  const owned = adb.calls.filter(call => ['reverse', 'forward'].includes(call[2]!) || call[3] === 'pm' || call[3] === 'am');
+  assert.ok(owned.every(call => call[1] === wifi), 'browser detection, reverses, VIEW and the temporary DevTools forward all use Wi-Fi');
+  assert.equal(adb.calls.filter(call => call.includes('tcpip')).length, 1);
+});
+
 test('a portably admitted Meta launch checks only the chosen transport and gives a distinct missing browser reason', async t => {
   const fixture = await headsetFixture(t), { adb } = fixture;
   adb.metaInstalled = false;

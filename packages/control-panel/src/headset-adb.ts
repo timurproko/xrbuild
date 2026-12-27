@@ -4,6 +4,7 @@
 // tool is ever used.
 import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import fs from 'node:fs/promises';
+import { isIPv4 } from 'node:net';
 import path from 'node:path';
 import { HEADSET_ANDROID_TOOLS_SETUP as NO_TOOLS, HEADSET_CABLE_FIRST as PLUG_IN, HEADSET_WIFI_FIRST as WIFI_FIRST,
   HEADSET_BROWSER_UNAVAILABLE, HEADSET_MULTIPLE, headsetDebugging } from '../ui/shared/headset-notices.ts';
@@ -88,6 +89,7 @@ export function execAdb(exe: string): AdbRun {
 
 const shellQuote = (value: string) => `'${value.replaceAll("'", "'\\''")}'`;
 const sleep = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms));
+const wifiUnreachable = (target: string) => `Could not reach the Quest at ${target}; check that the PC and the Quest are on the same network`;
 /** What failed, in the words adb used. */
 const said = (result: AdbResult) => (result.stderr || result.stdout).trim().split(/\r?\n/).filter(Boolean).slice(-2).join(' ') || `adb exited with ${result.code}`;
 export class HeadsetError extends Error {}
@@ -112,21 +114,40 @@ export class HeadsetLink {
     // adb learns a device's model only once the device allows USB debugging, so a Quest still asking lists none.
     return parseDevices(result.stdout).filter(device => isQuest(device) || device.state !== 'device');
   }
-  /** Reconnects the saved Wi-Fi address; a Quest that is off or on another network is simply not listed afterwards. */
-  private async reconnect(): Promise<void> {
-    const address = await this.o.wifi.read();
-    if (address) await this.run(['connect', address], { timeoutMs: 6_000 });
+  private async tryWifi(address: string, timeoutMs: number): Promise<boolean> {
+    const result = await this.run(['connect', address], { timeoutMs });
+    if (/failed to authenticate|authentication failed|\bunauthorized\b/i.test(result.stdout + '\n' + result.stderr))
+      throw new HeadsetError('Allow debugging on the Quest to connect over Wi-Fi');
+    return result.code === 0 && /^(?:already )?connected to /im.test(result.stdout);
+  }
+
+  private wifiDevice(quests: AdbDevice[]): AdbDevice | undefined {
+    const wifi = quests.filter(device => device.transport === 'wifi' && device.state === 'device');
+    if (wifi.length > 1) throw new HeadsetError('More than one Quest is connected over Wi-Fi; disconnect the ones you do not want to run on');
+    return wifi[0];
+  }
+
+  /** A successful adb connect can precede the device coming online. Never substitute the USB serial. */
+  private async confirmedWifi(target: string): Promise<AdbDevice> {
+    for (let attempt = 0; attempt < 4; attempt++) {
+      if (attempt) await sleep(250);
+      const quests = await this.devices(), wanted = this.wifiDevice(quests);
+      if (wanted?.serial === target) return wanted;
+      if (quests.some(device => device.serial === target && device.state === 'unauthorized'))
+        throw new HeadsetError('Allow debugging on the Quest to connect over Wi-Fi');
+    }
+    throw new HeadsetError('ADB reached the Quest over Wi-Fi, but the connection did not become ready. Check debugging and try again.');
   }
 
   /** The one Quest the chosen connection can use, with the reason it cannot be used when there is none. */
   async status(connection: HeadsetConnection): Promise<HeadsetStatus> {
     if (!this.o.run) return { tools: false, quest: null, reason: NO_TOOLS, problem: true };
-    let quests: AdbDevice[];
+    let quests: AdbDevice[], remembered: string | null = null;
     try {
       quests = await this.devices();
-      if (connection === 'wifi' && !quests.some(device => device.transport === 'wifi' && device.state === 'device') && await this.o.wifi.read()) {
-        await this.reconnect();
-        quests = await this.devices();
+      if (connection === 'wifi' && !quests.some(device => device.transport === 'wifi' && device.state === 'device')) {
+        remembered = await this.o.wifi.read();
+        if (remembered && await this.tryWifi(remembered, 3_000)) quests = await this.devices();
       }
     } catch (error) { return { tools: true, quest: null, reason: (error as Error).message, problem: true }; }
     const usable = quests.filter(device => device.state === 'device');
@@ -142,12 +163,11 @@ export class HeadsetLink {
     }
     const blocked = quests.find(device => device.state !== 'device');
     if (blocked) return { tools: true, quest: null, reason: headsetDebugging(blocked.state), problem: true };
-    return { tools: true, quest: null, reason: connection === 'wifi' ? WIFI_FIRST : PLUG_IN, problem: false };
+    return { tools: true, quest: null, reason: connection === 'wifi' ? (remembered ? wifiUnreachable(remembered) : WIFI_FIRST) : PLUG_IN, problem: false };
   }
 
   /**
-   * The serial to run on. On Wi-Fi without a link yet, the Quest on the cable is switched to adb over Wi-Fi: `adb tcpip`,
-   * its address read from the headset, `adb connect`, and the address kept for the next Run.
+   * The serial to run on. Prefer the already active or listening Wi-Fi transport before restarting adbd through USB.
    */
   async connect(connection: HeadsetConnection, log: (line: string) => void): Promise<string> {
     const quests = await this.devices(), ready = quests.filter(device => device.state === 'device');
@@ -158,35 +178,51 @@ export class HeadsetLink {
       log(`Running on ${questName(usb[0])} over the cable`);
       return usb[0].serial;
     }
-    let wifi = ready.filter(device => device.transport === 'wifi');
-    if (!wifi.length) { await this.reconnect(); wifi = (await this.devices()).filter(device => device.transport === 'wifi' && device.state === 'device'); }
-    if (wifi.length > 1) throw new HeadsetError('More than one Quest is connected over Wi-Fi; disconnect the ones you do not want to run on');
-    if (wifi.length) { log(`Running on ${questName(wifi[0])} over Wi-Fi (${wifi[0].serial})`); return wifi[0].serial; }
+    const wifi = this.wifiDevice(ready), remembered = await this.o.wifi.read();
+    const finish = async (device: AdbDevice) => {
+      if (device.serial !== remembered) await this.o.wifi.write(device.serial);
+      log(`Running on ${questName(device)} over Wi-Fi (${device.serial})`);
+      return device.serial;
+    };
+    if (wifi) return finish(wifi);
+    if (remembered && await this.tryWifi(remembered, 3_000)) return finish(await this.confirmedWifi(remembered));
     const usb = ready.filter(device => device.transport === 'usb');
-    if (usb.length !== 1) throw new HeadsetError(WIFI_FIRST);
+    if (usb.length > 1) throw new HeadsetError(HEADSET_MULTIPLE);
+    if (!usb.length) throw new HeadsetError(remembered ? wifiUnreachable(remembered) : WIFI_FIRST);
     const serial = usb[0].serial;
-    log('Turning on ADB over Wi-Fi through the cable');
-    const tcpip = await this.run(['-s', serial, 'tcpip', String(WIFI_PORT)]);
-    if (tcpip.code !== 0) throw new HeadsetError(`The Quest did not switch to ADB over Wi-Fi: ${said(tcpip)}`);
+    // Read wlan0 while USB is still available. tcpip restarts adbd and briefly removes the USB transport.
     const address = await this.wifiAddress(serial);
     if (!address) throw new HeadsetError('The Quest has no Wi-Fi address; join it to the same network as this PC');
     const target = `${address}:${WIFI_PORT}`;
-    let joined = false;
-    // adbd restarts after `tcpip`, so the first connect can arrive before it listens.
-    for (let attempt = 0; attempt < 5 && !joined; attempt++) {
+    if (await this.tryWifi(target, 3_000)) return finish(await this.confirmedWifi(target));
+    log('Turning on ADB over Wi-Fi through the cable');
+    const tcpip = await this.run(['-s', serial, 'tcpip', String(WIFI_PORT)]);
+    if (tcpip.code !== 0) throw new HeadsetError(`The Quest did not switch to ADB over Wi-Fi: ${said(tcpip)}`);
+    // Let adbd return before retrying. If USB stays gone, the known address still allows the Wi-Fi attempt.
+    await this.run(['-s', serial, 'wait-for-device'], { timeoutMs: 3_000 }).catch(() => undefined);
+    for (let attempt = 0; attempt < 5; attempt++) {
       if (attempt) await sleep(1_000);
-      const connected = await this.run(['connect', target], { timeoutMs: 8_000 });
-      joined = connected.code === 0 && /connected to/i.test(connected.stdout) && !/cannot|failed|unable/i.test(connected.stdout);
+      if (await this.tryWifi(target, 8_000)) return finish(await this.confirmedWifi(target));
     }
-    if (!joined) throw new HeadsetError(`Could not reach the Quest at ${target}; the PC and the Quest must be on the same Wi-Fi network`);
-    await this.o.wifi.write(target);
-    log(`ADB over Wi-Fi is on at ${target}; the cable is no longer needed`);
-    return target;
+    throw new HeadsetError(wifiUnreachable(target));
   }
 
   private async wifiAddress(serial: string): Promise<string | null> {
-    const result = await this.run(['-s', serial, 'shell', 'ip', '-f', 'inet', 'addr', 'show', 'wlan0']);
-    return /inet (\d{1,3}(?:\.\d{1,3}){3})\//.exec(result.stdout)?.[1] ?? null;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      if (attempt) await sleep(150);
+      // Listing interfaces succeeds even when Wi-Fi is off and wlan0 itself does not exist.
+      const result = await this.run(['-s', serial, 'shell', 'ip', '-f', 'inet', 'addr', 'show'], { timeoutMs: 1_000 }).catch(() => null);
+      if (result?.code !== 0) continue;
+      let wlan = false;
+      for (const line of result.stdout.split(/\r?\n/)) {
+        const name = /^\s*\d+:\s+([^:\s@]+)(?:@[^:\s]+)?:/.exec(line)?.[1];
+        if (name) wlan = name === 'wlan0';
+        const address = wlan ? /^\s*inet\s+(\S+?)\//.exec(line)?.[1] : null;
+        if (address && isIPv4(address)) return address;
+      }
+      return null;
+    }
+    throw new HeadsetError('Could not read the Quest’s Wi-Fi address over USB. Check the cable and debugging, then try again.');
   }
 
   /** The process that stands for the running app: adb's log stream for the Quest, which ends when the Quest is unplugged. */
