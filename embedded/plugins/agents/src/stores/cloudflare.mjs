@@ -32,9 +32,9 @@ function defaultListen(port, handler) {
 }
 
 const SIGN_IN_RESULTS = {
-  ok: ['Signed in', 'You can close this tab and return to XR Build.'],
-  failed: ['Sign-in failed', 'You can close this tab and try again in XR Build.'],
-  cancelled: ['Sign-in cancelled', 'You can close this tab and return to XR Build.'],
+  ok: ['Signed in', 'You can close this tab and return.'],
+  failed: ['Sign-in failed', 'You can close this tab and try again.'],
+  cancelled: ['Sign-in cancelled', 'You can close this tab and return.'],
 };
 
 // Exact check-circle / error-circle marks and dark semantic colors from the panel design system.
@@ -47,7 +47,7 @@ function signInPage(res, result, status = 200) {
   const [title, next] = SIGN_IN_RESULTS[result];
   const mark = result === 'ok' ? SIGN_IN_ICONS.ok : SIGN_IN_ICONS.error;
   res.writeHead(status, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'referrer-policy': 'no-referrer' }).end(`<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${title} · XR Build</title>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${title}</title>
 <style>
 :root { color-scheme: dark; font-family: system-ui, sans-serif; color: #eef0f5; background: #0e1219 }
 body { margin: 0; min-height: 100vh; display: grid; place-items: center; padding: 1.5rem; box-sizing: border-box }
