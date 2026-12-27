@@ -88,8 +88,19 @@ export function Select(model: SelectModel) {
   );
 }
 
-/** A dropdown with its label; `after` places a status beside it. */
-export function SelectField({ label, hint, labelId, after, ...select }: { label: ReactNode; hint?: string; labelId?: string; after?: ReactNode } & SelectModel) {
+/** A select and its sibling actions on one line until the available width requires a wrap. */
+export function SelectActionRow({ className, ...props }: HTMLAttributes<HTMLDivElement>) {
+  return <div {...props} className={join('ds-button-row ds-select-action-row', className)} />;
+}
+
+/** A dropdown with its label; `after` places a status beside it and `actions` uses the wrapping button row. */
+export function SelectField({ label, hint, labelId, after, actions, ...select }: { label: ReactNode; hint?: string; labelId?: string; after?: ReactNode; actions?: ReactNode } & SelectModel) {
+  if (actions) {
+    const id = labelId ?? `field-label-${select.name.replace(/[^a-zA-Z0-9_-]/g, '-')}`;
+    return <Field as="div" label={<span id={id}>{label}</span>} hint={hint} error={select.error}>
+      <SelectActionRow><Select {...select} labelledBy={id} />{actions}</SelectActionRow>
+    </Field>;
+  }
   if (after) {
     // A status beside the control makes the field a group: a <label> would pass hover and clicks on a chip to the dropdown.
     const id = labelId ?? `field-label-${select.name.replace(/[^a-zA-Z0-9_-]/g, '-')}`;

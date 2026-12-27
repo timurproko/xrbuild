@@ -19,7 +19,7 @@ export { Log, LogEntry, type LogEntryProps } from './log.tsx';
 export { Media, type MediaProps } from './media.tsx';
 export { Input, type InputProps } from './input.tsx';
 export { NumberInput, NumberSlider, Slider, type NumberInputProps, type NumberSliderProps, type SliderProps } from './number.tsx';
-export { Select, SelectField, type SelectModel } from './select.tsx';
+export { Select, SelectActionRow, SelectField, type SelectModel } from './select.tsx';
 export { Segmented, SegmentedButton, type SegmentedButtonProps, type SegmentedProps } from './segmented.tsx';
 export { Separator } from './separator.tsx';
 export { BusyMark, Spinner, type SpinnerProps } from './spinner.tsx';

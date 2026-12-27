@@ -499,6 +499,8 @@ button.ds-icon-button[data-size="sm"] { width: 24px; height: 24px; min-width: 24
 .ds-disclosure > summary:hover { color: var(--ds-text-primary); }
 .ds-disclosure[open] > summary { margin-bottom: var(--ds-space-stack); }
 .ds-button-row { display: flex; align-items: center; gap: var(--ds-space-8); flex-wrap: wrap; }
+/* One settings column and a sibling action. Long labels never widen the column; actions wrap instead. */
+.ds-select-action-row > .dropdown { flex: 0 0 calc((100% - var(--ds-space-stack)) / 2); min-width: min(100%, 10rem); contain: inline-size; }
 /* Compact remains a compatibility alias only; Small is the single reduced control size. */
 :is(.ds-controls-small, .ds-controls-compact) :is(.dropdown-btn, .toggle) { min-height: 30px; padding-block: var(--ds-space-4); font-size: var(--ds-font-size-sm); }
 :is(.ds-controls-small, .ds-controls-compact) .toggle { padding-inline: var(--ds-space-10); }

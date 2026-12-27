@@ -710,7 +710,8 @@ test('A provider without keys has a shared warning and Add key, with only trash 
         return [baseline - text.actualBoundingBoxAscent, baseline + text.actualBoundingBoxDescent];
       };
       const titleInk = ink(title), a = trash.getBoundingClientRect(), h = head.getBoundingClientRect();
-      const nextTop = (next.querySelector('.item') ?? (next.matches('.item') ? next : next.querySelector('button'))).getBoundingClientRect().top;
+      const label = p.querySelector('[name=defaultModel]')?.closest('.ds-field-label').firstElementChild;
+      const nextTop = (label ?? (next.matches('.item') ? next : next.querySelector('button'))).getBoundingClientRect().top;
       const storage = document.querySelector('[data-agents-storage]').closest('section'), providers = storage.nextElementSibling;
       const inset = (section, heading) => ink(heading)[0] - section.getBoundingClientRect().top - parseFloat(getComputedStyle(section).borderTopWidth);
       const refresh = document.querySelector('[aria-label="Refresh"]'), refreshRect = refresh.getBoundingClientRect();
@@ -736,6 +737,19 @@ test('A provider without keys has a shared warning and Add key, with only trash 
     assert.ok(Math.abs(withKey.titleTop - withKey.providersTitle) <= 1);
     assert.deepEqual(withKey.button, [28, 28]);
     assert.ok(withKey.headHeight < 28 && withKey.centered <= .1 && withKey.clear && withKey.refreshClear);
+    const modelRow = `document.querySelector('[name=defaultModel]').closest('.ds-select-action-row')`;
+    const geometry = () => evaluate(`(() => {
+      const row = ${modelRow}, select = row.querySelector('.dropdown-btn').getBoundingClientRect(), add = row.querySelector('[data-agents-add-key] button').getBoundingClientRect(), storage = document.querySelector('.agents-storage-selection');
+      const field = row.closest('.ds-field-label');
+      return { next: add.left-select.right, dy: add.top+add.height/2-select.top-select.height/2, wraps: add.top >= select.bottom,
+        gap: getComputedStyle(row).columnGap, storageGap: getComputedStyle(storage).columnGap, hintBelow: field.querySelector('.ds-help').getBoundingClientRect().top >= row.getBoundingClientRect().bottom,
+        imageBelow: document.querySelector('[name=imageModel]').closest('.ds-field-label').getBoundingClientRect().top >= field.getBoundingClientRect().bottom };
+    })()`);
+    const { dy, ...layout } = await geometry();
+    assert.ok(Math.abs(dy) < .02, `the button and dropdown centers differ by ${dy}px`);
+    assert.deepEqual(layout, { next:8, wraps:false, gap:'8px', storageGap:'8px', hintBelow:true, imageBelow:true });
+    await evaluate(`document.querySelector('.settings-plugin-card').style.width='236px'`);
+    assert.equal((await geometry()).wraps, true);
   });
 });
 
@@ -805,7 +819,7 @@ test('An off provider without keys stays manageable and a saved but unusable key
     const spacing = await evaluate(`(() => {
       const section = ${provider}, row = section.querySelector('.item'), head = section.querySelector('.settings-destination-head');
       const after = row.nextElementSibling;
-      return [row.getBoundingClientRect().top - head.getBoundingClientRect().bottom, after.getBoundingClientRect().top - row.getBoundingClientRect().bottom];
+      return [row.getBoundingClientRect().top - (row.previousElementSibling ?? head).getBoundingClientRect().bottom, after.getBoundingClientRect().top - row.getBoundingClientRect().bottom];
     })()`);
     t.diagnostic(`AI provider (${sample.notice}): ${JSON.stringify(spacing)} CSS px`);
     assert.deepEqual(spacing, [16, 16]);
@@ -844,7 +858,8 @@ test('A provider with a saved key and no model chosen says Choose a model', opti
     await send('Emulation.setDeviceMetricsOverride', { width: 1000, height: 900, deviceScaleFactor: 1, mobile: false });
     await navigate(`${server.url}settings/`, `!!document.querySelector('[data-agents-section]')`);
     await chooseStore(evaluate, 'cloudflare');
-    assert.equal(await evaluate(`document.querySelector('[name="defaultModel"]').closest('.dropdown').querySelector('.dropdown-btn').textContent.trim()`), 'Choose a model', `with ${listed.length} models listed`);
+    if (listed.length) assert.equal(await evaluate(`document.querySelector('[name="defaultModel"]').closest('.dropdown').querySelector('.dropdown-btn').textContent.trim()`), 'Choose a model');
+    else assert.deepEqual(await evaluate(`[!!document.querySelector('[name="defaultModel"]'), document.querySelector('[data-agents-add-key] button').textContent]`), [false,'Add key']);
   });
 });
 

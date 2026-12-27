@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
-import { Badge, Button, DataTable, Help, IconButton, Notice, Select, Switch, Tabs, Text } from '../../../design-system/components/index.ts';
+import { Badge, Button, DataTable, Help, IconButton, Notice, Select, SelectActionRow, SelectField, Switch, Tabs, Text } from '../../../design-system/components/index.ts';
 import { MenuItem, Popover, PropertyField, type Property } from '../../../design-system/composites/index.ts';
 import { createRefreshFeedback } from '../../../design-system/enhancers/refresh-feedback.ts';
 import { confirmPanelAction } from '../../console/panel-extension-confirm.js';
@@ -117,6 +117,8 @@ function ProviderSection({ provider, catalog, state, busy, run, askKey }: {
     : !provider.ready ? `${provider.label} keys are not ready.`
     : enabledKeys.some(key => !!key.problem) ? `${provider.label} refused a saved key. Check Keys.` : null;
   const addKey = storageReady ? <Button size="sm" disabled={!!busy} onClick={askKey}>Add key</Button> : undefined;
+  const keyAction = { 'data-agents-add-key': provider.id, 'data-key-count': String(provider.keys.length) };
+  const showModels = saved && storageReady && enabledKeys.some(key => !key.problem) && !!(provider.models.length || provider.defaultModel);
   const imageChoices = provider.imageModels ?? [];
   const update = (patch: Record<string, unknown>) => run('provider/update', { id: provider.id, ...patch }, `update:${provider.id}`);
   const modelHost = useRef<HTMLDivElement>(null);
@@ -140,7 +142,7 @@ function ProviderSection({ provider, catalog, state, busy, run, askKey }: {
   }
   // With no model chosen the button says so in both cases: the placeholder covers a list of models, where the empty value
   // is not a choice, and the default label covers an empty list, which the dropdown reads as one empty choice.
-  const defaultModel: Property = { kind: 'select', select: { label: 'Default model', name: 'defaultModel', value: provider.defaultModel, options: provider.models, raw: true, disabled: !!busy || !saved, placeholder: 'Choose a model', defaultLabel: 'Choose a model', hint: 'Used by calls that name no model. With none, they are refused.' } };
+  const defaultModel = { label: 'Default model', name: 'defaultModel', value: provider.defaultModel, options: provider.models, raw: true, disabled: !!busy, placeholder: 'Choose a model', defaultLabel: 'Choose a model', hint: 'Used by calls that name no model. With none, they are refused.' };
   // The empty value is the first choice, so the provider's own default can be chosen again.
   const imageModel: Property = imageChoices.length
     ? { kind: 'select', select: { label: 'Image model', name: 'imageModel', value: provider.imageModel, options: ['', ...imageChoices], raw: true, defaultLabel: 'Provider default', disabled: !!busy } }
@@ -149,12 +151,11 @@ function ProviderSection({ provider, catalog, state, busy, run, askKey }: {
     <Section title={provider.label} divided data-agents-provider={provider.id} aside={<>
       <IconButton icon="trash" tone="danger" label={`Remove ${provider.label}`} disabled={!!busy} onClick={() => void remove()} />
     </>}>
-      {warning ? <Notice data-agents-add-key={provider.id} data-key-count={String(provider.keys.length)} message={warning} value={addKey} /> : null}
-      {!warning || saved || provider.defaultModel ? <div ref={modelHost} className="settings-card-fields">
-        {!warning ? <div className="agents-add-key" data-agents-add-key={provider.id} data-key-count={String(provider.keys.length)}>{addKey}</div> : null}
-        {saved || provider.defaultModel ? <PropertyField key={`default:${provider.defaultModel}:${provider.models.join()}`} property={defaultModel} /> : null}
-        {saved && provider.canImage ? <PropertyField key={`image:${provider.imageModel}:${imageChoices.join()}`} property={imageModel} /> : null}
-      </div> : null}
+      {showModels ? <div ref={modelHost} className="settings-config">
+        <SelectField key={`default:${provider.defaultModel}:${provider.models.join()}`} {...defaultModel} actions={<span className="ds-button-row" {...keyAction}>{addKey}</span>} />
+        {provider.canImage ? <div className="settings-card-fields"><PropertyField key={`image:${provider.imageModel}:${imageChoices.join()}`} property={imageModel} /></div> : null}
+      </div> : saved && addKey ? <SelectActionRow {...keyAction}>{addKey}</SelectActionRow> : null}
+      {warning ? saved ? <Notice message={warning} /> : <Notice {...keyAction} message={warning} value={addKey} /> : null}
       {provider.fields?.length ? <Fields fields={provider.fields} values={provider.values ?? {}} disabled={busy === `update:${provider.id}`} onCommit={values => void update({ values })} /> : null}
     </Section>
   );
@@ -267,7 +268,7 @@ function StorageFields({ selected, state, options, busy, run, choose }: { select
     await run('storage/sign-out', {}, 'storage/sign-out');
   }
   return <>
-    <div className="ds-button-row agents-storage-selection" data-agents-storage={selected} data-storage-state={storage?.state}>
+    <SelectActionRow className="agents-storage-selection" data-agents-storage={selected} data-storage-state={storage?.state}>
       <Select name="agents-storage" value={selected} {...storagePicker(options, selected)} raw momentary disabled={!!busy}
         onChange={id => { if (isAiStorage(id) && id !== selected) choose(id); }} />
       {selected === 'cloudflare' && storage ? <div className="ds-button-row agents-storage-status">
@@ -275,7 +276,7 @@ function StorageFields({ selected, state, options, busy, run, choose }: { select
         {signedIn || signingIn ? <Button size="sm" disabled={!!busy} onClick={() => void signOut()}>{signedIn ? 'Sign out' : 'Cancel'}</Button>
           : <Button size="sm" disabled={!!busy || unavailable} onClick={() => void run('storage/sign-in', {}, 'storage/sign-in')}>Sign in</Button>}
       </div> : null}
-    </div>
+    </SelectActionRow>
     {signingIn ? <Text as="p" variant="help">Finish in your browser.{storage?.signInUrl ? <> <a href={storage.signInUrl} target="_blank" rel="noopener noreferrer">Open the sign-in page again</a></> : null}</Text> : null}
     {storage?.problem ? <Help as="p" error role="alert">{storage.problem}</Help> : null}
     {storage?.fields?.length ? <Fields fields={storage.fields} values={storage.values ?? {}} disabled={!!busy} onCommit={values => void run('storage/update', { values }, 'storage/update')} /> : null}
