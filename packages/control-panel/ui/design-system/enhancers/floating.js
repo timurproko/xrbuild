@@ -8,6 +8,13 @@ export function positionFloating(element,{x=0,y=0,anchor=null,gap=6,align='start
 
 export function openFloating(element,options={}){element.hidden=false;positionFloating(element,options);if(options.focus!==false)element.querySelector('[role="menuitem"]:not(:disabled):not([hidden]),button:not(:disabled):not([hidden]):not(.ds-swatch):not(.swatch)')?.focus();return element;}
 
+/** A popup owns its overlay track even though that track is drawn in a separate layer. */
+export function ownsFloatingScroll(element,target){
+ const id=target?.closest?.('.ds-scrollbar')?.getAttribute('aria-controls');
+ const scroller=id&&element?.ownerDocument.getElementById(id);
+ return !!scroller&&element.contains(scroller);
+}
+
 export function resumeAnimations(root=document){const elements=[];if(root instanceof Element&&root.dataset.dsAnimationElapsed!==undefined)elements.push(root);elements.push(...root.querySelectorAll?.('[data-ds-animation-elapsed]')??[]);for(const element of elements){const elapsed=Math.max(0,Number(element.dataset.dsAnimationElapsed)||0);element.style.animationDelay=`-${elapsed}ms`;delete element.dataset.dsAnimationElapsed;}return elements;}
 
 /** Floating layers inside a fullscreen element must live in it; the browser shows nothing else while fullscreen. */

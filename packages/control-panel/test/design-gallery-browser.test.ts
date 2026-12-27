@@ -511,12 +511,13 @@ test('a command picker marks already-added options blue but unavailable and disa
   });
 });
 
-test('single-choice checks sit below their chevrons, including compact, grouped, wider and scrolling lists', {skip:!process.env.XRB_TEST_BROWSER,timeout:60000},async t=>{
+test('single-choice checks keep their inset: below chevrons on short lists and beside the gutter when scrolling', {skip:!process.env.XRB_TEST_BROWSER,timeout:60000},async t=>{
   const f=await fixture(t,true);
   await withBrowser(async({navigate,evaluate})=>{
     await openFixture('workflow-card','state=run',navigate,f.url);
+    let checkInset = 0;
     for (const mode of ['normal','compact','pill','wider','scrollbar','grouped']) {
-      const shape = await evaluate(`(() => {
+      const shape = await evaluate(`(async () => {
         const mode = ${JSON.stringify(mode)}, previous=document.querySelector('#align-test'); previous?.remove();
         const owner=document.createElement('div'); owner.className='dropdown'; owner.id='align-test'; owner.style.width='235px';
         if(mode==='compact'||mode==='pill')owner.classList.add('ds-select','ds-select-'+mode);
@@ -525,16 +526,20 @@ test('single-choice checks sit below their chevrons, including compact, grouped,
         if(mode==='grouped')owner.dataset.groups=JSON.stringify({o0:'First group',o1:'Second group'});
         owner.innerHTML='<input type="hidden" value="o0"><button type="button" class="dropdown-btn">Choose</button>'; document.body.prepend(owner);
         const button=owner.lastElementChild; button.click();
+        await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));
         const list=document.querySelector('.dropdown-list'), option=list.querySelector('[aria-selected=true]');
         const n=(style,key)=>parseFloat(style[key])||0, rect=e=>e.getBoundingClientRect();
         const r=getComputedStyle(option),a=getComputedStyle(button,'::after'),c=getComputedStyle(option,'::after'),b=getComputedStyle(button);
         const chevron=rect(button).right-n(b,'borderRightWidth')-n(a,'right')-(n(a,'width')+n(a,'borderRightWidth'))/2;
         const check=rect(option).right-n(r,'borderRightWidth')-n(c,'right');
         const result={delta:check-(mode==='wider'?rect(list).right-rect(button).right+chevron:chevron), wider:rect(list).width>rect(button).width+1,
-          scroll:list.scrollHeight>list.clientHeight, group:!!list.querySelector('.ds-option-group'), textInset:rect(option.querySelector('.ds-option-label')).left-rect(option).left};
+          scroll:list.scrollHeight>list.clientHeight, group:!!list.querySelector('.ds-option-group'), textInset:rect(option.querySelector('.ds-option-label')).left-rect(option).left,
+          checkInset:rect(option).right-check, gutter:!!list.hasAttribute('data-ds-menu-scroll')};
         document.body.click();return result;
       })()`);
-      assert.ok(Math.abs(shape.delta) < .1, `${mode}: ${JSON.stringify(shape)}`);
+      if (mode === 'normal') checkInset = shape.checkInset;
+      if (mode === 'scrollbar') assert.deepEqual([shape.gutter,shape.checkInset],[true,checkInset]);
+      else assert.ok(Math.abs(shape.delta) < .1, `${mode}: ${JSON.stringify(shape)}`);
       assert.equal(shape.wider, mode==='wider', mode);
       assert.equal(shape.scroll, mode==='scrollbar', mode);
       assert.equal(shape.group, mode==='grouped', mode);
@@ -827,6 +832,67 @@ test('Searchable Select keeps focus, groups and the checked option while it filt
     await key('Escape',27);
     await evaluate(`document.querySelector('[name=sample-search-short] + button').click()`);
     assert.equal(await evaluate(`!!${list}.querySelector('[role=combobox]')`),false);
+  });
+});
+
+test('Select gallery popups reserve space only for scrolling and keep the search inset', {skip:!process.env.XRB_TEST_BROWSER,timeout:BROWSER_STARTUP_MS + 60000}, async t => {
+  const f = await fixture(t,true);
+  await withBrowser(async ({ navigate,evaluate,send }) => {
+    const measurements: Array<{ gap:number; pad:number; top:number; search:boolean; clear:boolean; over:boolean; rails:number; left:number; right:number; offset:number; focused:boolean }> = [];
+    for (const zoom of [1,1.5]) {
+      await send('Emulation.setDeviceMetricsOverride',{width:Math.floor(1300/zoom),height:Math.floor(1000/zoom),deviceScaleFactor:zoom,mobile:false});
+      await navigate(`${f.url}design?page=select`,frameReady);
+      const button = (name:string) => `document.querySelector('[name=${name}] + button')`;
+      for (const kind of ['short','search','plain','multi','pill']) {
+        const name = kind === 'short' ? 'sample-search-short' : kind === 'search' ? 'sample-search-model' : `sample-scroll-${kind}`;
+        await evaluate(`(async()=>{${button(name)}.scrollIntoView({block:'center'});await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));${button(name)}.click()})()`);
+        const list = `document.querySelector('.dropdown-list')`;
+        const measure = async (label:string) => {
+          await evaluate(`(async()=>{await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))})()`);
+          const layout = await evaluate(`(()=>{
+            const l=${list}, s=l.querySelector('.ds-dropdown-search'), r=l.querySelector('.ds-dropdown-results')??l;
+            const e=r.querySelector('[role=option],.ds-dropdown-empty'), a=r.querySelector('[aria-selected=true]')??e;
+            const rail=[...document.querySelectorAll('.ds-scrollbar-y:not([hidden])')].find(x=>x.getAttribute('aria-controls')===r.id);
+            const rect=x=>x.getBoundingClientRect(), box=rect(r), row=rect(e), br=rect(l), n=(x,key)=>parseFloat(getComputedStyle(x)[key])||0;
+            return {gap:rail?rect(rail).left-rect(a).right:0,pad:n(l,'paddingLeft'),top:s?box.top-rect(s).bottom:0,search:!!s,
+              clear:!!s?.querySelector('.ds-search-close').getClientRects().length,over:r.scrollHeight>r.clientHeight,rails:rail?1:0,
+              left:row.left-br.left,right:br.right-row.right,offset:rail?box.right-rect(rail).right:0,focused:document.activeElement===s?.querySelector('input')};
+          })()`);
+          measurements.push(layout);
+          if (process.env.XRB_DROPDOWN_PROOF && process.env.XRB_TEST_ROOT) {
+            const image = await send('Page.captureScreenshot',{format:'png',fromSurface:true});
+            await fs.writeFile(path.join(process.env.XRB_TEST_ROOT,`${process.env.XRB_DROPDOWN_PROOF}-${label}-${zoom*100}.png`),Buffer.from(image.data,'base64'));
+          }
+          return layout;
+        };
+        const first = await measure(kind);
+        if (kind === 'search') {
+          const input = `${list}.querySelector('input')`, type = (text:string) => evaluate(`(()=>{const e=${input};e.value=${JSON.stringify(text)};e.dispatchEvent(new Event('input',{bubbles:true}));})()`);
+          await type('nova'); const typed = await measure('search-text');
+          await type('nothing-matches'); const empty = await measure('search-empty-results');
+          assert.equal(await evaluate(`${list}.querySelector('.ds-dropdown-empty').textContent`),'No models found');
+          await evaluate(`${list}.querySelector('.ds-search-close').click()`);
+          const cleared = await measure('search-cleared');
+          assert.equal(await evaluate(`${input}.value`),'');
+          t.diagnostic(JSON.stringify({ zoom,first,typed,empty,cleared }));
+        }
+        await evaluate(`document.body.click()`);
+      }
+    }
+    for (const row of measurements) {
+      if (row.over) assert.ok(row.rails === 1 && row.gap > 1 && row.offset > 0, JSON.stringify(row));
+      else assert.ok(row.rails === 0 && Math.abs(row.left-row.right) < .1, JSON.stringify(row));
+      if (row.search) assert.ok(row.focused && row.top >= row.pad, JSON.stringify(row));
+    }
+    assert.deepEqual(measurements.filter(row=>row.search).map(row=>row.clear),[false,true,true,false,false,true,true,false]);
+    await navigate(`${f.url}design?page=menu`,frameReady);
+    await evaluate(`document.querySelector('[aria-label="Many actions"]').click()`);
+    const pop = `document.querySelector('[aria-label="Scrolling actions"]:not([hidden])')`;
+    const bar = `document.querySelector('.ds-scrollbar-y[aria-controls="'+${pop}.id+'"]')`;
+    await until(evaluate,`!!${pop}?.hasAttribute('data-ds-menu-scroll')`);
+    assert.ok(await evaluate(`${bar}.getBoundingClientRect().left-${pop}.firstElementChild.getBoundingClientRect().right >= 3`));
+    await evaluate(`${bar}.dispatchEvent(new PointerEvent('pointerdown',{button:-1,bubbles:true}))`);
+    assert.equal(await evaluate(`!!${pop}`),true,'the menu tracks its own scrollbar as inside the popup');
   });
 });
 

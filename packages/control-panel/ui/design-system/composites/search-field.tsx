@@ -16,7 +16,7 @@ export function SearchField({ label, placeholder = label, value, onSearch, onClo
       if (event.key === 'Escape') { event.preventDefault(); onClose(); }
       if (event.key === 'Enter') onSubmit?.();
     }} />
-    <IconButton icon="close" id={listId ? undefined : closeId} className="ds-search-close" label={listId ? 'Clear search' : 'Close'} title={listId ? 'Clear search' : 'Close search (Esc)'} data-react-island="" tabIndex={listId ? -1 : undefined} onClick={onClose} />
+    <IconButton icon="close" id={listId ? undefined : closeId} className="ds-search-close" data-search-clear={listId ? '' : undefined} label={listId ? 'Clear search' : 'Close'} title={listId ? 'Clear search' : 'Close search (Esc)'} data-react-island="" tabIndex={listId ? -1 : undefined} onClick={onClose} />
   </>;
 }
 

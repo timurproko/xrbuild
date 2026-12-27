@@ -1,5 +1,5 @@
 import { inReactRoot } from '../../shared/react-root.js';
-import { floatingHost } from './floating.js';
+import { floatingHost, ownsFloatingScroll } from './floating.js';
 
 export const controllers=new WeakMap();
 const searchViews=new WeakMap();
@@ -42,10 +42,6 @@ export function position(list,owner,search){
  const below=search?.below??(r.bottom+4+list.offsetHeight<=innerHeight);
  if(search)search.below=below;
  list.style.top=`${below?r.bottom+4:Math.max(8,r.top-4-list.offsetHeight)}px`;
- if(!list.classList.contains('multi')){
-  const results=search?.results??list,style=getComputedStyle(results),gutter=`${Math.max(0,results.offsetWidth-results.clientWidth-parseFloat(style.borderLeftWidth)-parseFloat(style.borderRightWidth))}px`;
-  if(list.style.getPropertyValue('--ds-dropdown-gutter')!==gutter)list.style.setProperty('--ds-dropdown-gutter',gutter);
- }
  return true;
 }
 
@@ -177,7 +173,7 @@ export function enhanceSelects(root=document){const disposers=[...root.querySele
 
 export function installDropdowns(root=document){
  const click=e=>{if(!e.target.isConnected)return;/* an option the list just redrew (multi-select toggle) is still inside it */const button=e.target.closest?.('.dropdown-btn');if(button){e.preventDefault();const owner=button.closest('.dropdown');open?.owner===owner?closeDropdown():openDropdown(owner);}else if(!e.target.closest?.('.dropdown-list'))closeDropdown();};
- const pointer=e=>{const scrollbar=e.target.closest?.('.ds-scrollbar');const scrollingList=scrollbar&&open?.list.id===scrollbar.getAttribute('aria-controls');if(open?.a.multiple&&!open.owner.contains(e.target)&&!e.target.closest?.('.dropdown-list')&&!scrollingList)closeDropdown();};
+ const pointer=e=>{if(open?.a.multiple&&!open.owner.contains(e.target)&&!e.target.closest?.('.dropdown-list')&&!ownsFloatingScroll(open.list,e.target))closeDropdown();};
  const key=e=>{
   const button=e.target.closest?.('.dropdown-btn');
   if(button&&!button.hasAttribute('data-away-disabled')&&!open&&['ArrowDown','ArrowUp','Enter',' '].includes(e.key)){e.preventDefault();openDropdown(button.closest('.dropdown'));return;}

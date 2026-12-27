@@ -89,7 +89,7 @@ export function overlaySelect(doc, label, initialChoices, onChange, load, {prefi
   const value=doc.createElement('span');button.append(value);
   const sizer=doc.createElement('span');sizer.className=`${prefix}-select-sizer`;sizer.setAttribute('aria-hidden','true');
   const sizeToChoices=()=>{if(fullWidth)return;sizer.replaceChildren(...(sizingLabels??choices.map(c=>c.name)).map(label=>{const item=doc.createElement('span');item.textContent=label;return item;}));};
-  const list=doc.createElement('div');list.id=`portable-options-${++nextId}`;list.className=`${prefix}-select-options`;list.setAttribute('role','listbox');list.setAttribute('aria-label',label);if(selected)list.setAttribute('aria-multiselectable','true');list.hidden=true;button.setAttribute('aria-controls',list.id);
+  const list=doc.createElement('div');list.id=`portable-options-${++nextId}`;list.className=`${prefix}-select-options`;list.dataset.dsFloatingList='';list.setAttribute('role','listbox');list.setAttribute('aria-label',label);if(selected)list.setAttribute('aria-multiselectable','true');list.hidden=true;button.setAttribute('aria-controls',list.id);
   control.append(button);if(!fullWidth)control.append(sizer);(portal?doc.body:control).append(list);field.append(control);
   if(fullWidth){field.style.width='100%';control.style.width='100%';}
   let current=initialValue??choices[0]?.id??'',disposed=false,loading=false,rendering=false;
@@ -103,8 +103,9 @@ export function overlaySelect(doc, label, initialChoices, onChange, load, {prefi
   button.addEventListener('keydown',event=>{if(['ArrowDown','ArrowUp','Enter',' '].includes(event.key)){event.preventDefault();void open();}});
   const keys=event=>{if(event.key==='Escape'&&!list.hidden){event.preventDefault();event.stopPropagation();close(true);}else if(event.key==='Tab')close();else if(!list.hidden&&list.contains(event.target)){const items=[...list.querySelectorAll('[role=option]')],tree=list.getRootNode(),active=items.indexOf(tree.activeElement??doc.activeElement);if(['ArrowDown','ArrowUp','Home','End'].includes(event.key)){event.preventDefault();const index=event.key==='Home'?0:event.key==='End'?items.length-1:(active+(event.key==='ArrowDown'?1:-1)+items.length)%items.length;items[index]?.focus();}else if((event.key==='Enter'||event.key===' ')&&active>=0){event.preventDefault();const id=items[active]?.dataset.value;if(id)choose(id);}}};
   field.addEventListener('keydown',keys);if(portal)list.addEventListener('keydown',keys);
-  const focusout=event=>{if(rendering||field.contains(event.relatedTarget)||list.contains(event.relatedTarget))return;queueMicrotask(()=>{if(disposed||rendering)return;const active=list.getRootNode().activeElement??doc.activeElement;if(!field.contains(active)&&!list.contains(active))close();});};field.addEventListener('focusout',focusout);if(portal)list.addEventListener('focusout',focusout);
-  const outside=event=>{const path=event.composedPath();if(!path.includes(field)&&!path.includes(list))close();};doc.addEventListener('pointerdown',outside,true);render();
+  const track=node=>node?.closest?.('.ds-scrollbar')?.getAttribute('aria-controls')===list.id;
+  const focusout=event=>{if(rendering||field.contains(event.relatedTarget)||list.contains(event.relatedTarget)||track(event.relatedTarget))return;queueMicrotask(()=>{if(disposed||rendering)return;const active=list.getRootNode().activeElement??doc.activeElement;if(!field.contains(active)&&!list.contains(active)&&!track(active))close();});};field.addEventListener('focusout',focusout);if(portal)list.addEventListener('focusout',focusout);
+  const outside=event=>{const path=event.composedPath();if(!path.includes(field)&&!path.includes(list)&&!track(path[0]))close();};doc.addEventListener('pointerdown',outside,true);render();
   return{element:field,button,setValue,setChoices(next){choices=next;render();},dispose(){disposed=true;doc.removeEventListener('pointerdown',outside,true);list.remove();field.remove();}};
 }
 

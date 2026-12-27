@@ -12,7 +12,7 @@ export { enhanceRange, refreshRange, installRanges } from './enhancers/range-con
 
 export { drawDropdown, refreshDropdown, closeDropdown, openDropdown, enhanceSelect, enhanceSelects, installDropdowns } from './enhancers/dropdown.js';
 export { iconSvg, installIcons } from './enhancers/icons.js';
-export { raiseFloating, positionFloating, openFloating, resumeAnimations, floatingHost } from './enhancers/floating.js';
+export { raiseFloating, positionFloating, openFloating, resumeAnimations, floatingHost, ownsFloatingScroll } from './enhancers/floating.js';
 export { installTooltips } from './enhancers/tooltips.js';
 export { setTabDot, installTabs } from './enhancers/tabs.js';
 export { setRevealed, stabilizePanelHeight, transitionPanelHeight } from './enhancers/panel-motion.js';

@@ -729,13 +729,16 @@ input.ds-color-hex { flex: 1; min-width: 0; font-family: var(--font-mono); text-
 /* Several corner actions (Refresh, then the close X) sit together in that same top corner. */
 .ds-dialog .ds-progress-status > .ds-dialog-corner-actions { display: flex; gap: var(--ds-space-4); margin: -7px calc(-1 * var(--ds-space-6)) 0 auto; align-self: flex-start; }
 .ds-dialog-corner-actions > button.ds-dialog-close { margin: 0; }
-.dropdown-list { --ds-dropdown-list-pad: var(--ds-space-4); width: max-content; padding: var(--ds-dropdown-list-pad); max-height: 260px; overflow-y: auto; }
+.menu[role="menu"], .dropdown-list { max-height: min(260px, calc(100dvh - var(--ds-space-16))); overflow-y: auto; }
+.menu[role="menu"] > * { flex-shrink: 0; }
+.dropdown-list { --ds-dropdown-list-pad: var(--ds-space-4); width: max-content; padding: var(--ds-dropdown-list-pad); }
+/* Only overflowing popup lists reserve space for the shared overlay track. Native tracks already take layout space. */
+:is(.menu, .ds-dropdown-results, [data-ds-floating-list])[data-ds-menu-scroll] { padding-right: calc(var(--ds-scrollbar-size) + var(--ds-scrollbar-inset) + var(--ds-space-4)); }
 .dropdown-list.ds-dropdown-searchable { overflow: hidden; }
 .ds-dropdown-search { display: flex; flex: none; align-items: center; gap: var(--ds-space-4); border-bottom: 1px solid var(--ds-border-default); padding: 0 var(--ds-space-4) var(--ds-space-4); }
 .ds-dropdown-search:focus-within { border-color: var(--ds-interactive); }
 .ds-dropdown-search .ds-search-input { box-shadow: none; }
-.ds-dropdown-search button.ds-search-close { flex: none; width: 28px; padding: 0; }
-.ds-dropdown-results { display: flex; flex-direction: column; min-height: 0; overflow-y: auto; scrollbar-gutter: stable; }
+.ds-dropdown-results { display: flex; flex-direction: column; min-height: 0; overflow-y: auto; margin-block-start: var(--ds-dropdown-list-pad); }
 .ds-dropdown-results > * { flex: none; }
 .ds-dropdown-empty { margin: 0; padding: var(--ds-space-8) var(--ds-space-12); color: var(--ds-text-secondary); font-size: var(--ds-font-size-base); }
 .dropdown-list [role="option"] { display: flex; align-items: center; justify-content: space-between; gap: var(--ds-space-16); min-width: 0; max-width: 100%; padding-right: var(--ds-space-8); font-size: var(--ds-font-size-base); font-weight: var(--ds-font-weight-medium); white-space: normal; overflow-wrap: anywhere; }
@@ -752,9 +755,9 @@ input.ds-color-hex { flex: 1; min-width: 0; font-family: var(--font-mono); text-
 .dropdown-btn .ds-option-detail { margin-left: var(--ds-space-8); }
 .dropdown-list [role="option"][aria-selected="true"] { color: var(--ds-interactive); }
 .dropdown-list [role="option"][aria-selected="true"]::after { content: ""; width: 7px; height: 4px; border: solid currentColor; border-width: 0 0 var(--ds-dropdown-mark-stroke) var(--ds-dropdown-mark-stroke); }
-/* Anchor the tick to the same edge as the trigger's chevron. Preserve the old text column and compensate for native scrollbar space. */
+/* Keep the check inset from the row edge, aligned with the chevron in lists without a gutter. */
 .dropdown-list:not(.multi) [role="option"][aria-selected="true"] { position: relative; padding-inline-end: calc(var(--ds-space-12) + var(--ds-space-16) + 7px + var(--ds-dropdown-mark-stroke)); }
-.dropdown-list:not(.multi) [role="option"][aria-selected="true"]::after { position: absolute; top: 50%; inset-inline-end: calc(var(--ds-dropdown-mark-inset) + (var(--ds-dropdown-chevron-size) + var(--ds-dropdown-mark-stroke)) / 2 - var(--ds-dropdown-list-pad) - var(--ds-dropdown-gutter, 0px)); transform: translate(50%, calc(-50% - 1px)) rotate(-45deg); }
+.dropdown-list:not(.multi) [role="option"][aria-selected="true"]::after { position: absolute; top: 50%; inset-inline-end: calc(var(--ds-dropdown-mark-inset) + (var(--ds-dropdown-chevron-size) + var(--ds-dropdown-mark-stroke)) / 2 - var(--ds-dropdown-list-pad)); transform: translate(50%, calc(-50% - 1px)) rotate(-45deg); }
 .dropdown-list:not(.multi) [role="option"][aria-selected="true"]:dir(rtl)::after { transform: translate(-50%, calc(-50% - 1px)) rotate(-45deg); }
 .dropdown-list [role="option"]:is(:focus-visible,[data-search-active]) { background: var(--ds-interactive-subtle); color: var(--ds-interactive); outline: none; }
 /* Unavailable options (label ending in "(unavailable)" or listed as disabled) keep their state but cannot change. */
@@ -826,6 +829,8 @@ input.ds-color-hex { flex: 1; min-width: 0; font-family: var(--font-mono); text-
 .ds-search-input:focus, .ds-search-input:focus-visible { outline: none; }
 .ds-search-input::-webkit-search-cancel-button { display: none; }
 button.ds-search-close { margin-left: auto; }
+button.ds-search-close[data-search-clear] { flex: none; width: 28px; padding: 0; }
+.ds-search-input:placeholder-shown + button.ds-search-close[data-search-clear] { display: none; }
 .ds-tab-count { font-size: var(--ds-font-size-2xs); font-weight: var(--ds-font-weight-semibold); padding: 0 var(--ds-space-6); border-radius: var(--ds-radius-pill); background: var(--ds-surface-subtle); color: var(--ds-text-secondary); letter-spacing: 0; }
 .ds-tab[aria-selected="true"] .ds-tab-count { background: var(--ds-interactive-subtle); color: var(--ds-interactive); }
 .ds-tab:hover:not(:disabled), .activity-tab:hover:not(:disabled) { background: transparent; border-color: transparent; color: var(--ds-text-primary); }

@@ -11,7 +11,10 @@ export default definePage({
   usedIn: 'Every settings form, Debug, Headset Run connection',
   variants: [
     { label: 'Default', node: <SelectField label="Dropdown" hint="A dropdown with its label and a hint." {...pick('sample-select', 'two', ['one', 'two', 'three'])} /> },
-    { label: 'Searchable models', node: <SelectField label="Model" name="sample-search-model" value="Nova.2-Pro" raw
+    { label: 'Scrolling plain list', node: <SelectField label="Language" {...pick('sample-scroll-plain', 'option-1', Array.from({length:18}, (_, i) => `option-${i+1}`))} /> },
+    { label: 'Scrolling pill', node: <Select pill name="sample-scroll-pill" value={examples[0]} options={examples} groups={modelGroups} raw /> },
+    { label: 'Scrolling multi-select', node: <SelectField label="Models" name="sample-scroll-multi" value={[examples[0], examples[2]]} multiple options={examples} groups={modelGroups} raw /> },
+    { label: 'Searchable models (try “nova” or a name that does not exist)', node: <SelectField label="Model" name="sample-search-model" value="Nova.2-Pro" raw
       options={['', ...examples]} groups={modelGroups} defaultLabel="Provider default" searchable={{ label:'Search models', empty:'No models found' }} /> },
     { label: 'Short list does not show search', node: <SelectField label="Model" name="sample-search-short" value="Aurora 2" raw options={examples.slice(0,7)} searchable /> },
     { label: 'Compact', node: <SelectField label="Compact" {...pick('sample-compact', 'one', ['one', 'two'], { compact: true })} /> },
