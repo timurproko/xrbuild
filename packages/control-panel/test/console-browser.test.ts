@@ -49,10 +49,15 @@ test('Jobs put Cancel after the status tag and keep all five states on two lines
         const row=${row(id)}, box=row.getBoundingClientRect(), badge=row.querySelector('.state'), stripe=row.querySelector('.stripe').getBoundingClientRect();
         const b=badge.getBoundingClientRect(), style=getComputedStyle(badge), cancel=row.querySelector('[data-job-cancel]')?.getBoundingClientRect();
         const rect=s=>row.querySelector(s).getBoundingClientRect(), time=rect('.job-time');
+        const detail=row.querySelector('.job-error'), text=detail && getComputedStyle(detail);
+        const reason=detail?.getBoundingClientRect(), title=row.querySelector('.job-title')?.getBoundingClientRect();
         return {height:box.height, edge:box.right-(cancel??b).right, afterTag:cancel ? cancel.left>b.right : null, top:b.top-box.top,
           titleY:rect('.title').top-box.top, outputY:rect('summary').top-box.top, timeY:time.top-box.top, timeEdge:box.right-time.right,
           stripe:[stripe.top-box.top, box.bottom-stripe.bottom], tag:[b.height,style.fontSize,style.fontWeight,style.padding],
-          label:badge.textContent, detail:row.querySelector('.job-error')?.textContent??null,
+          label:badge.textContent, detail:detail?.textContent??null, detailColor:text?.color,
+          detailStyle:text && {font:text.fontFamily, size:text.fontSize, weight:text.fontWeight, lineHeight:text.lineHeight,
+            align:getComputedStyle(row.querySelector('.title')).alignItems, gap:reason.left-title.right, offset:reason.top-title.top,
+            whiteSpace:text.whiteSpace, overflow:text.textOverflow},
           contrasting:style.backgroundColor!==getComputedStyle(row).backgroundColor, clip:{x:box.x-2,y:box.y-1,width:box.width+4,height:box.height+2,scale:1}};
       })()`);
       metrics.push(info);
@@ -75,6 +80,11 @@ test('Jobs put Cancel after the status tag and keep all five states on two lines
     assert.equal(cancelled.detail, null);
     assert.match(queued.detail, /waiting for “Build: Other”/);
     assert.equal(failed.detail, 'A required component is missing');
+    assert.deepEqual(queued.detailStyle, failed.detailStyle, 'waiting and failure reasons share typography and placement');
+    assert.notEqual(queued.detailColor, failed.detailColor);
+    assert.equal(queued.detailStyle.align, 'baseline');
+    assert.equal(queued.detailStyle.whiteSpace, 'nowrap');
+    assert.equal(queued.detailStyle.overflow, 'ellipsis');
     await evaluate(`document.querySelector('[data-job="102"] summary').click()`);
     for (let i=0; i<30 && !await evaluate(`${row(102)}.querySelector('pre').textContent.includes('CANCELLED: Rebuild cancelled')`); i++) await sleep(20);
     assert.match(await evaluate(`${row(102)}.querySelector('pre').textContent`), /CANCELLED: Rebuild cancelled/);
