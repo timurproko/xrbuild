@@ -11,8 +11,9 @@ import { isRunPlatform } from './portable-run-plugins.ts';
 import { checkPortableRunAppScope, copyPortableRunPresetToWorkingCopy, mutatePortableRunLibrary, readPortableRunWorkingCopy, resetReplacedPortableRunApp, writePortableRunWorkingCopy, type LibraryEdit, type PortableRunAppScope, type PortableRunLibrary, type PortableRunReset } from './portable-run-store.ts';
 import type { MonitorChoice, PortableRunValues, RunPlatform } from './portable-run-values.ts';
 import { liveId, type Manifest, type Project } from './projects.ts';
-import { readAppAiSettings, resolveAppAiStorage, saveAppAiSettings } from './app-ai-settings.ts';
+import { readAppAiSettings, resolveAppAiStorage, saveAppAiSettings, type AppAiSettingsView } from './app-ai-settings.ts';
 import type { AgentsServiceV1, AppAiSettings } from './agents-contract.ts';
+import { firstRoute } from '../ui/shared/app-ai-choices.ts';
 import type { PluginServicesAvailability } from './plugin-services-availability.ts';
 import type { RunRegistry } from './run-declarations.ts';
 import { bindMonitor, MonitorHandles, readMonitorBindings, type MonitorOption } from './run-local-bindings.ts';
@@ -168,15 +169,18 @@ export class RunSettings {
     return this.view(p, surface);
   }
   /** The app's AI settings by project id; the app route reads them on every call, so a save applies to the run at once. */
-  async appAiSettings(id: string): Promise<AppAiSettings> {
-    const { settings } = await readAppAiSettings(this.workspace, (await this.app(id)).scope);
-    return resolveAppAiStorage(settings, this.agents());
+  async appAiSettings(id: string, effective = false): Promise<AppAiSettings> {
+    const saved = await readAppAiSettings(this.workspace, (await this.app(id)).scope), service = this.agents();
+    const settings = await resolveAppAiStorage(saved.settings, service);
+    if (!effective || !settings.enabled || !service) return settings;
+    const offer = await service.availability(settings.storage ?? 'this-pc');
+    return offer.storeOffers ? { ...settings, ...firstRoute(settings, offer.storeOffers, saved.storageChosen) } : settings;
   }
   /**
    * The settings and what the AI plugin offers to fill their choices; unavailable carries the reason. `servicesAbsent`
    * marks an answer without the plugin that says nothing about it: the page keeps what it knew of the providers.
    */
-  async aiView(p: Project, saved?: { settings: AppAiSettings; revision: string }) {
+  async aiView(p: Project, saved?: AppAiSettingsView) {
     const view = saved ?? await readAppAiSettings(this.workspace, (await this.app(p.key ?? p.id)).scope);
     const services = this.pluginServicesAvailability();
     if (services.servicesAbsent) return { ...view, providers: [], available: false, reason: 'The AI plugin is off or unavailable.', ...services };
@@ -187,12 +191,13 @@ export class RunSettings {
       return { ...view, settings, ...await service.availability(settings.storage ?? 'this-pc') };
     } catch (error) {
       if ((error as Error).name !== 'Refusal' && !(error instanceof HttpError && error.status === 409)) throw error;
-      return { ...view, providers: [], available: false, reason: (error as Error).message };
+      return { ...view, providers: [], available: false, reason: (error as Error).message,
+        storeProviders: { 'this-pc': null, cloudflare: null }, storeOffers: { 'this-pc': null, cloudflare: null } };
     }
   }
   async saveAi(p: Project, body: unknown) {
-    const { settings, revision } = fields(body, ['settings', 'revision']);
-    const saved = await saveAppAiSettings(this.workspace, (await this.app(p.key ?? p.id)).scope, settings, revision, this.agents());
+    const { settings, revision, selectRoute } = fields(body, ['settings', 'revision', 'selectRoute']);
+    const saved = await saveAppAiSettings(this.workspace, (await this.app(p.key ?? p.id)).scope, settings, revision, this.agents(), selectRoute === true);
     this.changed(p);
     return this.aiView(p, saved);
   }

@@ -132,10 +132,15 @@ export const STUB = `(() => {
       if (window.__aiReadRefused && init.method !== 'PUT') return json({ error: "The app's AI settings cannot be read; review config/projects/sample/run-ai.json" }, 409);
       if (window.__aiServicesAway && init.method !== 'PUT') { window.__aiAwayAnswers = (window.__aiAwayAnswers || 0) + 1; return json({ ...ai, providers: [], available: false, reason: 'The AI plugin is off or unavailable.', servicesAbsent: true, servicesRecovery: window.__aiServicesRecovery ?? null }); }
       const storage = ai.settings.storage || 'this-pc';
-      const storeProviders = app === 'sample' && window.__storeProviders ? window.__storeProviders : { 'this-pc': !window.__aiNoKey || !!window.__aiDisabledKeys?.length, cloudflare: !window.__aiNoKey && stores.cloudflare.storage.state === 'ready' };
-      const offer = window.__aiNoKey || storeProviders[storage] !== true ? { providers: [], available: false, reason: 'No AI provider is ready; add a key in Plugins > AI.' }
-        : { providers: [{ id: 'example-ai', label: 'Example AI', keys: window.__aiKeys ?? [{ id: 'k1a2b3c4d', name: 'SHOWROOM_AI' }], models: window.__appModels ?? ['model-a', 'model-b'], defaultModel: 'model-a', imageModel: '', canImage: true }], available: true };
-      return json({ ...ai, ...offer, ...(window.__legacyAppAi ? {} : { storeProviders }), storageOptions: storageOptions(), disabledKeys: window.__aiDisabledKeys });
+      const base = [{ id: 'example-ai', label: 'Example AI', keys: window.__aiKeys ?? [{ id: 'k1a2b3c4d', name: 'SHOWROOM_AI' }], models: window.__appModels ?? ['model-a', 'model-b'], defaultModel: window.__appDefaultModel ?? 'model-a', imageModel: '', canImage: true }];
+      const presence = app === 'sample' && window.__storeProviders ? window.__storeProviders : { 'this-pc': !window.__aiNoKey, cloudflare: !window.__aiNoKey && stores.cloudflare.storage.state === 'ready' };
+      const storeOffers = window.__storeOfferOverrides ?? Object.fromEntries(Object.entries(stores).map(([id, model])=>[id, window.__linkAppAi
+        ? model.storage.state === 'ready' ? model.providers.map(p=>({...p,keys:p.keys.filter(k=>k.enabled!==false)})).filter(p=>p.keys.length) : []
+        : presence[id] === null ? null : presence[id] ? base : []]));
+      const storeProviders = Object.fromEntries(Object.entries(storeOffers).map(([id, offer])=>[id,offer===null?null:!!offer.length]));
+      const providers = storeOffers[storage] ?? [];
+      return json({ ...ai, providers, available: !!providers.length, storageChosen: !!(ai.settings.provider || ai.settings.key || ai.settings.storage === 'cloudflare'),
+        ...(window.__legacyAppAi ? {} : { storeProviders, storeOffers }), storageOptions: storageOptions(), disabledKeys: window.__aiDisabledKeys });
     }
     return real(...args);
   };

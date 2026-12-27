@@ -639,7 +639,7 @@ export class Panel {
       owners: () => this.runRegistry(), hands: () => discoverHandProviders(this.repo, this.workspace, this.nativeProviders), displays: () => this.runDisplays(),
       monitors: () => this.monitors(), debug: () => this.debugTools.operationState() },
       agents: () => this.extensions.agents(), pluginServicesAvailability: () => this.pluginServicesAvailability() });
-    this.appAi = new AppAi({ agents: () => this.extensions.agents(), settings: id => this.runSettings.appAiSettings(id) });
+    this.appAi = new AppAi({ agents: () => this.extensions.agents(), settings: id => this.runSettings.appAiSettings(id, true) });
     this.activity = new ActivityLog(entry => hub.send('activity', entry));
     // Core and plugin code raise toasts on every open page through this one path.
     setPanelNotifier(toast => this.hub.send('toast', toast));

@@ -75,6 +75,24 @@ test('an explicitly selected off key is refused before a request or package stam
   assert.equal((await f.request('GET', '/api/projects/launcher/ai')).json.settings.key, SHOWROOM_KEY);
 });
 
+test('an unchosen route resolves the same way for Run and Build without writing app settings', async t => {
+  const { f, panel, log, post, save, setAgents } = await fixture(t);
+  const stub = service(log), { providers } = await stub.availability();
+  const stamps: unknown[] = [];
+  setAgents({ ...stub, availability: async (storage = 'this-pc') => ({ available:storage === 'cloudflare', providers:storage === 'cloudflare' ? providers : [],
+    storeOffers:{ 'this-pc':[], cloudflare:providers }, storeProviders:{ 'this-pc':false, cloudflare:true } }),
+  relay:{ address:()=> 'https://relay.example.test', syncApp:async (_app, route)=>{ stamps.push(route); } } });
+  const saved = await save({ ...ON, provider:'' });
+  assert.equal(saved.status,200);
+  const before = (await f.request('GET', '/api/projects/launcher/ai')).json;
+  assert.equal(before.storageChosen,false);
+  assert.equal((await post({op:'chat',messages:[{role:'user',content:'hi'}]})).status,200);
+  assert.deepEqual([log.chats[0]?.storage,log.chats[0]?.provider,log.chats[0]?.key,log.chats[0]?.model],['cloudflare','alpha','default','a-1']);
+  assert.ok((await panel.appAi.relayStamp('launcher','page')).config);
+  assert.deepEqual(stamps,[{enabled:true,provider:'alpha',key:'default',model:'a-1',imageModel:'img-1',maxTokens:64,callsPerMinute:2}]);
+  assert.equal((await f.request('GET', '/api/projects/launcher/ai')).json.revision,before.revision,'read, Run and Build leave the stored revision alone');
+});
+
 test('AI is off by default and the project route offers what the plugin lists', async t => {
   const { f, post } = await fixture(t);
   const view = (await f.request('GET', '/api/projects/launcher/ai')).json;

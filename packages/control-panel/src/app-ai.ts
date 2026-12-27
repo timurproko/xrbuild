@@ -64,7 +64,7 @@ export class AppAi {
     if (!provider) return { reason: availability.reason ?? 'The chosen provider has no working key' };
     // A chosen key that is gone is refused here, before any call: the provider's other keys may belong to other apps.
     if (settings.key && !provider.keys.some(key => key.id === settings.key)) return { reason: KEY_GONE };
-    return { settings, service, provider, model: settings.model || provider.defaultModel };
+    return { settings, service, provider, model: settings.model || (settings.modelCleared ? '' : provider.defaultModel) };
   }
 
   async available(projectId: string): Promise<AppAiAvailable> {

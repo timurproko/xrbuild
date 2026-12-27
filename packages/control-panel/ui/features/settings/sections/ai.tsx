@@ -4,15 +4,19 @@ import type { PluginServicesAvailability } from '../../../../src/plugin-services
 import { Button, CompactFields, Field, Grid, Help, Notice, NumberInput, SelectField, Stack } from '../../../design-system/components/index.ts';
 import { EmptyState } from '../../../design-system/composites/index.ts';
 import { ServicesNotice, servicesNeedRestart } from '../../shell/services-notice.tsx';
+import { onAgentsOfferChange } from '../../plugins/agents/agents-api.ts';
 import { AI_KEY_OFF } from '../../../shared/ai-notices.ts';
 import { MODEL_SEARCH } from '../../../shared/model-search.ts';
 import { revisionedPatches } from '../../../services/revisioned-patches.ts';
 import { isAiStorage, knownAgentsWorkspace, readAgentsWorkspace, storagePicker } from '../../plugins/agents/storage-picker.ts';
 import { readAppAiSnapshot, rememberAppAiSnapshot, type AppAiSnapshot, type ProviderPresence } from './app-ai-snapshot.ts';
 import { APP_AI_DEFAULTS, APP_AI_LIMITS } from './ai-limits.ts';
+import { availableOffers, firstRoute, routeFor, STORES, type AppStoreOffers } from '../../../shared/app-ai-choices.ts';
 
 /** `servicesAbsent`: the panel answered while its plugin services were away, so the providers and `available` say nothing. */
-interface AiView extends AiAvailability, PluginServicesAvailability { settings: AppAiSettings }
+interface AiView extends AiAvailability, PluginServicesAvailability { settings: AppAiSettings; storageChosen?: boolean }
+type AiPatch = Partial<AppAiSettings>;
+const storageChosenIn = (view: AiView | null) => view?.storageChosen ?? !!(view?.settings.provider || view?.settings.storage === 'cloudflare');
 interface AiAnswer extends AiView { revision: string }
 
 /**
@@ -20,12 +24,13 @@ interface AiAnswer extends AiView { revision: string }
  * redraw: a tab made again draws this at once instead of waiting for a read. `saves` counts saves under way and `writes`
  * every save begun, so a read that overlapped a save is dropped: the save's own answer is newer.
  */
-interface Known { answer: AiAnswer | null; snapshot: AppAiSnapshot | null; presence: ProviderPresence; services: PluginServicesAvailability; readFailures: number; offerTimedOut: boolean; saveProblem: string | null; patch: Partial<AppAiSettings> | null; writes: number }
-const NOTHING_KNOWN: Known = { answer: null, snapshot: null, presence: {}, services: {}, readFailures: 0, offerTimedOut: false, saveProblem: null, patch: null, writes: 0 };
+interface Known { answer: AiAnswer | null; snapshot: AppAiSnapshot | null; presence: ProviderPresence; offers: AppStoreOffers; services: PluginServicesAvailability; readFailures: number; offerTimedOut: boolean; saveProblem: string | null; patch: AiPatch | null; writes: number }
+const NOTHING_KNOWN: Known = { answer: null, snapshot: null, presence: {}, offers: {}, services: {}, readFailures: 0, offerTimedOut: false, saveProblem: null, patch: null, writes: 0 };
 const OFFER_FALLBACK_MS = 1_000;
 const offerTimers = new Set<string>();
 const known = new Map<string, Known>();
 const reading = new Map<string, Promise<void>>();
+const reread = new Set<string>();
 const listeners = new Set<() => void>();
 
 const knownOf = (projectId: string) => known.get(projectId) ?? NOTHING_KNOWN;
@@ -50,22 +55,21 @@ function withKnownOffer(answer: AiAnswer, before: AiView | null): AiAnswer {
 }
 
 function received(id: string, current: Known, answer: AiAnswer): Known {
-  const { servicesAbsent, servicesRecovery } = answer, presence = { ...current.presence };
+  const { servicesAbsent, servicesRecovery } = answer, presence = { ...current.presence }, offers = { ...current.offers };
+  const storage = answer.settings.storage ?? 'this-pc';
   if (!servicesAbsent) {
-    for (const storage of ['this-pc', 'cloudflare'] as const) {
-      const available = answer.storeProviders?.[storage];
-      if (typeof available === 'boolean') presence[storage] = available;
-    }
-    // A live UI can be newer than the running panel/plugin. Derive only what its selected-store offer tells us.
-    if (!answer.storeProviders) {
-      const storage = answer.settings.storage ?? 'this-pc';
-      const state = answer.storageOptions?.find(option => option.id === storage)?.state;
-      if (state !== 'unavailable' && state !== 'signing-in') presence[storage] = answer.available || !!answer.disabledKeys?.length;
+    for (const id of STORES) {
+      const entry = answer.storeOffers?.[id];
+      const state = answer.storageOptions?.find(option => option.id === id)?.state;
+      // Older panels only sent the selected-store offer. A saved but disabled key never makes a store available.
+      const knownOffer = entry === undefined && id === storage && state !== 'unavailable' && state !== 'signing-in' ? answer.providers : entry;
+      if (knownOffer) { offers[id] = availableOffers(knownOffer); presence[id] = !!offers[id]!.length; }
     }
   }
   const view = withKnownOffer(answer, current.answer ?? current.snapshot);
-  rememberAppAiSnapshot(knownAgentsWorkspace(), id, view, presence);
-  return { ...current, answer: view, presence, services: { servicesAbsent, servicesRecovery }, readFailures: 0 };
+  const cached = { ...view, providers: offers[storage] ?? view.providers, storeOffers: { 'this-pc': offers['this-pc'] ?? null, cloudflare: offers.cloudflare ?? null } };
+  if (!servicesAbsent || !current.snapshot) rememberAppAiSnapshot(knownAgentsWorkspace(), id, cached, presence);
+  return { ...current, answer: view, presence, offers, services: { servicesAbsent, servicesRecovery }, readFailures: 0 };
 }
 
 function readRememberedView(id: string) {
@@ -73,7 +77,14 @@ function readRememberedView(id: string) {
     if (!workspace) return;
     const snapshot = readAppAiSnapshot(workspace, id);
     update(id, current => {
-      const remembered = { ...current, snapshot, presence: { ...snapshot?.presence, ...current.presence } };
+      const offers: AppStoreOffers = {};
+      for (const storage of STORES) {
+        const cached = snapshot?.storeOffers?.[storage] ?? (snapshot?.settings.storage === storage ? snapshot.providers : undefined);
+        if (cached?.length) offers[storage] = cached;
+      }
+      const presence: ProviderPresence = {};
+      for (const storage of STORES) if (snapshot?.presence[storage] === false || offers[storage]?.length) presence[storage] = !!offers[storage]?.length;
+      const remembered = { ...current, snapshot, presence: { ...presence, ...current.presence }, offers: { ...offers, ...current.offers } };
       return current.answer ? received(id, remembered, current.answer) : remembered;
     });
   });
@@ -106,29 +117,43 @@ function refresh(projectId: string): void {
   reading.set(projectId, request(projectId).then(
     answer => update(projectId, current => overlapped(current) ? current : received(projectId, current, answer)),
     () => update(projectId, current => overlapped(current) ? current : { ...current, readFailures: current.readFailures + 1 }),
-  ).finally(() => reading.delete(projectId)));
+  ).finally(() => { reading.delete(projectId); if (!knownOf(projectId).patch && reread.delete(projectId)) refresh(projectId); }));
 }
 
-const writer = revisionedPatches<string, AiAnswer, Partial<AppAiSettings>>({
+export function refreshAppAi(projectId: string) {
+  if (reading.has(projectId) || knownOf(projectId).patch) reread.add(projectId);
+  else refresh(projectId);
+}
+
+const writer = revisionedPatches<string, AiAnswer, AiPatch>({
   current: id => knownOf(id).answer,
   read: request,
-  write: (id, current, patch) => request(id, { method: 'PUT', headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ settings: { ...current.settings, ...patch }, revision: current.revision }) }),
+  write: (id, current, patch) => {
+    // Only an actual enable action pins the initial route. A read/open merely displays the effective choices.
+    const initial = patch.enabled && !current.settings.enabled && current.storeOffers ? firstRoute(current.settings, current.storeOffers, storageChosenIn(current)) : undefined;
+    const settings = { ...current.settings, ...initial, ...patch };
+    const selectRoute = !!current.storeOffers && (!!initial || patch.storage !== undefined || patch.provider !== undefined || patch.key !== undefined);
+    return request(id, { method: 'PUT', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ settings, revision: current.revision, ...(selectRoute ? { selectRoute } : {}) }) });
+  },
   isConflict: error => error instanceof AiRequestError && error.status === 409,
   accept: (id, answer, saved) => update(id, current => ({ ...received(id, current, answer), saveProblem: saved ? null : current.saveProblem })),
-  changed: id => update(id, current => ({ ...current, patch: writer.pending(id) })),
+  changed: id => {
+    const patch = writer.pending(id);
+    update(id, current => ({ ...current, patch }));
+    if (!patch && reread.delete(id)) refreshAppAi(id);
+  },
   failed: id => update(id, current => ({ ...current, saveProblem: 'Could not save. Try again.' })),
 });
 
 /** A patch is optimistic, but only a real service answer can supply its write revision. */
-function save(projectId: string, patch: Partial<AppAiSettings>) {
+function save(projectId: string, patch: AiPatch) {
   update(projectId, current => ({ ...current, writes: current.writes + 1 }));
   return writer.enqueue(projectId, patch);
 }
-function showPending(answer: AiView | null, patch: Partial<AppAiSettings> | null) {
+function showPending(answer: AiView | null, patch: AiPatch | null) {
   if (!answer || !patch) return answer;
-  const settings = { ...answer.settings, ...patch };
-  return { ...answer, settings, ...(settings.storage !== answer.settings.storage ? { providers: [], disabledKeys: [], available: false } : {}) };
+  return { ...answer, settings: { ...answer.settings, ...patch } };
 }
 
 const clamp = (value: number, { min, max }: { min: number; max: number }) => Math.min(max, Math.max(min, Math.round(value)));
@@ -137,55 +162,57 @@ const SETTINGS_BEFORE_ANSWER: AppAiSettings = { enabled: false, provider: '', ke
 /** The card header and body share the app's AI settings, kept on this PC outside Run presets. */
 export function useAiSettings(projectId: string | undefined) {
   const known = useSyncExternalStore(subscribe, () => projectId ? knownOf(projectId) : NOTHING_KNOWN, () => NOTHING_KNOWN);
-  useEffect(() => { if (projectId) { readRememberedView(projectId); refresh(projectId); } }, [projectId]);
+  useEffect(() => {
+    if (!projectId) return;
+    readRememberedView(projectId); refresh(projectId);
+    const read = () => { if (!document.hidden) refreshAppAi(projectId); };
+    const stop = onAgentsOfferChange(read);
+    window.addEventListener('focus', read);
+    document.addEventListener('visibilitychange', read);
+    return () => { stop(); window.removeEventListener('focus', read); document.removeEventListener('visibilitychange', read); };
+  }, [projectId]);
   const answer = showPending(known.answer ?? known.snapshot, known.patch), problem = known.saveProblem;
   const waiting = !answer || !!known.services.servicesAbsent;
-  const offerPending = !known.answer || waiting || known.answer.storeProviders?.[answer?.settings.storage ?? 'this-pc'] === null;
+  const storageChosen = !!known.patch?.storage || storageChosenIn(answer);
+  const proposed = answer && firstRoute(answer.settings, known.offers, storageChosen);
+  const settings = answer ? { ...answer.settings, ...(proposed ?? {}) } : SETTINGS_BEFORE_ANSWER;
   const restart = servicesNeedRestart(known.services);
   const hasProviders = Object.values(known.presence).includes(true);
   const enabled = answer?.settings.enabled ?? known.patch?.enabled ?? false;
-  const legacyOffer = !!known.answer && !known.answer.storeProviders && !known.services.servicesAbsent;
+  const legacyOffer = !!known.answer && !known.answer.storeOffers && !known.services.servicesAbsent;
   const configureOnly = !hasProviders && ((known.presence['this-pc'] === false && known.presence.cloudflare === false) || legacyOffer || known.offerTimedOut);
   useEffect(() => {
     if (!projectId || !(known.services.servicesAbsent || known.readFailures || known.answer?.storeProviders?.['this-pc'] === null || known.answer?.storeProviders?.cloudflare === null)) return;
     const timer = setInterval(() => refresh(projectId), known.readFailures && known.readFailures < 3 ? 1000 : 3000);
     return () => clearInterval(timer);
   }, [projectId, known.services.servicesAbsent, known.readFailures, known.answer?.storeProviders]);
-  return { ...known, answer, problem, saves: known.patch ? 1 : 0, waiting, restart, busy: !!known.patch || (!answer && !configureOnly && !restart),
-    configured: !!answer?.available, offerPending, enabled, hasProviders, configureOnly,
+  return { ...known, answer, liveAnswer: known.answer, settings, problem, restart, busy: !!known.patch || (!answer && !configureOnly && !restart),
+    enabled, hasProviders, configureOnly,
     setEnabled: (enabled: boolean) => { if (projectId) void save(projectId, { enabled }); } };
 }
 
 /** Configure opens the Agents plugin without changing the app's saved settings. */
 export function AiSettings({ projectId, state, onConfigure, onRestart }: { projectId: string; state: ReturnType<typeof useAiSettings>; onConfigure(storage: AppAiStorage): void; onRestart(): void }) {
-  const { answer, problem, waiting, restart, configured, enabled, hasProviders, configureOnly } = state;
+  const { answer, settings, problem, restart, enabled, hasProviders, configureOnly } = state;
   if (restart) return <ServicesNotice data-ai-services="" restart checking="" unavailable="AI is not loaded. Restart the panel to use it." onRestart={onRestart} />;
-  const settings = answer?.settings ?? SETTINGS_BEFORE_ANSWER, providers = answer?.providers ?? [];
-  const storage = settings.storage ?? 'this-pc';
+  const storage = settings.storage ?? 'this-pc', providers = state.offers[storage] ?? [];
+  const stores = STORES.filter(id => !!state.offers[id]?.length);
+  const live = state.liveAnswer;
+  const fresh = (id: AppAiStorage) => !!live && !state.services.servicesAbsent && live.storeProviders?.[id] !== null
+    && (live.storeOffers ? !!live.storeOffers[id]?.length : id === (live.settings.storage ?? 'this-pc'));
   const configure = (message: string) => <Notice className="settings-ai-unconfigured" message={message} value={<Button size="sm" data-ai-configure="" onClick={() => onConfigure(storage)}>Configure</Button>} />;
   if (!hasProviders || !enabled) return <>
     {configureOnly ? configure('Configure AI to use it in this app.') : null}
     {hasProviders && !enabled ? <EmptyState as="p">Enable AI to use models in this app.</EmptyState> : null}
     {problem ? <Help as="p" error role="alert">{problem}</Help> : null}
   </>;
+  const picker = storagePicker(answer?.storageOptions, storage);
   const provider = providers.find(entry => entry.id === settings.provider);
-  const defaultModel = provider?.defaultModel ?? '';
-  const showFields = configured && enabled;
-  const modelIds = provider?.models ?? [];
-  // Settings saved before keys had ids name none, which is the provider's default key. A chosen key the provider no longer
-  // has stays the value, so the app's calls keep being refused until another key is chosen instead of moving to a key
-  // nobody chose.
-  const keys = provider?.keys ?? [], chosenKey = settings.key ?? '';
-  const keyOff = chosenKey ? answer?.disabledKeys?.find(key => key.provider === settings.provider && key.id === chosenKey) : undefined;
-  const keyGone = !state.offerPending && !keyOff && !!provider && !!chosenKey && !keys.some(key => key.id === chosenKey);
-  const keyField = <SelectField label="Provider key" name="ai-key" value={provider || keyOff ? chosenKey : ''} raw
-    options={provider ? ['', ...keys.map(key => key.id)] : ['']}
-    labels={{ ...(provider ? { '': keys[0] ? `Provider default (${keys[0].name})` : 'Provider default', ...Object.fromEntries(keys.map(key => [key.id, key.name])) } : {}),
-      ...(keyOff ? { [chosenKey]: `${keyOff.name} (off)` } : keyGone ? { [chosenKey]: 'Deleted key (not available)' } : {}) }}
-    defaultLabel={provider ? undefined : 'No keys available'} disabled={!provider || state.offerPending}
-    error={keyOff ? AI_KEY_OFF : keyGone ? 'This key was deleted. Choose another key; until then this app’s AI calls are refused.' : null}
-    onChange={id => { if (id !== chosenKey) void save(projectId, { key: id }); }} />;
-  const unconfigured = !waiting && !configured && !keyOff;
+  const keys = provider?.keys ?? [], chosenKey = settings.key;
+  const key = keys.find(item => item.id === chosenKey), modelIds = provider?.models ?? [];
+  const keyOff = answer?.disabledKeys?.find(item => item.provider === settings.provider && item.id === chosenKey);
+  const keyGone = !!chosenKey && !key;
+  const ready = fresh(storage);
   const number = (key: 'maxTokens' | 'callsPerMinute', label: string, name: string) => (
     <Field label={label}>
       <NumberInput label={label.toLowerCase()} name={name} min={APP_AI_LIMITS[key].min} max={APP_AI_LIMITS[key].max} key={`${key}${settings[key]}`}
@@ -195,25 +222,32 @@ export function AiSettings({ projectId, state, onConfigure, onRestart }: { proje
   );
   return (
     <Stack>
-      {answer ? <Grid className="settings-grid"><SelectField label="Key storage" name="ai-storage" value={storage} raw
-        {...storagePicker(answer.storageOptions, storage)} disabled={state.waiting || state.restart}
-        onChange={id => { if (isAiStorage(id) && id !== storage) void save(projectId, { storage: id, provider: '', key: '', model: '' }); }} /></Grid> : null}
-      {unconfigured && !state.saves ? configure('Add a provider key to use AI in this app.') : null}
-      {showFields ? (
-        <Grid className="settings-grid">
-          <SelectField label="Provider" name="ai-provider" value={provider?.id ?? ''} options={['', ...providers.map(entry => entry.id)]} raw
-            labels={{ '': 'Choose a provider', ...Object.fromEntries(providers.map(entry => [entry.id, entry.label])) }} disabled={!providers.length || state.offerPending}
-            onChange={id => { if (id !== settings.provider) void save(projectId, { provider: id, key: '', model: '' }); }} />
-          {keyField}
+      <Grid className="settings-grid">
+        <SelectField label="Key storage" name="ai-storage" value={storage} raw {...picker} options={stores}
+          labels={stores.includes(storage) ? picker.labels : { ...picker.labels, [storage]: `${picker.labels[storage]} (unavailable)` }}
+          disabled={!stores.some(fresh)} disabledOptions={stores.filter(id => !fresh(id))}
+          onChange={id => { const first = isAiStorage(id) ? state.offers[id]?.[0] : undefined; if (isAiStorage(id) && id !== storage && first && fresh(id)) void save(projectId, routeFor(id, first)); }} />
+      </Grid>
+      {providers.length || settings.provider ? <Grid className="settings-grid">
+        <SelectField label="Provider" name="ai-provider" value={settings.provider} options={providers.map(entry => entry.id)} raw
+          labels={{ ...(!provider && settings.provider ? { [settings.provider]: `${settings.provider} (unavailable)` } : {}), ...Object.fromEntries(providers.map(entry => [entry.id, entry.label])) }}
+          disabled={!providers.length || !ready}
+          onChange={id => { const next = providers.find(entry => entry.id === id); if (next && ready && id !== settings.provider) void save(projectId, routeFor(storage, next)); }} />
+        {provider || settings.key ? <SelectField label="Provider key" name="ai-key" value={chosenKey} options={keys.map(item => item.id)} raw
+          labels={{ ...Object.fromEntries(keys.map(item => [item.id, item.name])), ...(keyGone ? { [chosenKey]: keyOff ? `${keyOff.name} (off)` : 'Deleted key (not available)' } : {}) }}
+          disabled={!keys.length || !ready}
+          error={keyGone && ready ? keyOff ? AI_KEY_OFF : 'This key was deleted. Choose another key; until then this app’s AI calls are refused.' : null}
+          onChange={id => { if (provider && ready && id !== chosenKey && keys.some(item => item.id === id)) void save(projectId, { ...routeFor(storage, provider), key: id, model: settings.model, modelCleared: settings.modelCleared }); }} /> : null}
+        {provider && key ? <>
           <SelectField label="Model" name="ai-model" value={modelIds.includes(settings.model) ? settings.model : ''} options={['', ...modelIds]} raw searchable={MODEL_SEARCH}
-            labels={{ '': defaultModel ? `Provider default (${defaultModel})` : 'Choose a model' }}
-            disabled={!modelIds.length || state.offerPending} onChange={id => { if (id !== settings.model) void save(projectId, { model: id }); }} />
+            labels={{ '': 'Choose a model' }} disabled={!modelIds.length || !ready}
+            onChange={id => { if (id !== settings.model || (!id && !settings.modelCleared)) void save(projectId, { model: id, modelCleared: !id }); }} />
           <CompactFields>
             {number('maxTokens', 'Tokens per call', 'ai-max-tokens')}
             {number('callsPerMinute', 'Calls per minute', 'ai-calls-per-minute')}
           </CompactFields>
-        </Grid>
-      ) : enabled && keyOff ? <Grid className="settings-grid">{keyField}</Grid> : null}
+        </> : null}
+      </Grid> : null}
       {problem ? <Help as="p" error role="alert">{problem}</Help> : null}
     </Stack>
   );

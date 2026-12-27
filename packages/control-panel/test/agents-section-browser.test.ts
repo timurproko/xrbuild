@@ -247,8 +247,8 @@ test('App AI draws the four local states and the shared empty state in both layo
     assert.equal(await evaluate(`!!${body}.querySelector('[name=ai-model]') && ${aiSwitch}.checked`),true);
     assert.equal(await evaluate(`${gearSlot}.getBoundingClientRect().height`),header);
     await evaluate(`sessionStorage.setItem('fixtureAiCard','other')`);
-    await navigate(server.url,`!!${body}?.querySelector('[data-ai-configure]') && !!${body}.querySelector('[name=ai-storage]')`);
-    assert.deepEqual(await evaluate(`[${aiSwitch}.checked,${body}.querySelector('[name=ai-storage]').value,${body}.querySelector('.item-message').textContent,!!${body}.querySelector('[name=ai-model]')]`), [true,'cloudflare','Add a provider key to use AI in this app.',false]);
+    await navigate(server.url,`!!${body}?.querySelector('[name=ai-storage]') && !${body}.querySelector('[data-ai-configure]')`);
+    assert.deepEqual(await evaluate(`[${aiSwitch}.checked,${body}.querySelector('[name=ai-storage]').value,${body}.querySelector('[name=ai-storage] + button').textContent,!!${body}.querySelector('[name=ai-model]')]`), [true,'cloudflare','Cloudflare (unavailable)',false]);
   });
 });
 
@@ -1486,7 +1486,7 @@ test('The AI tab keeps known providers during reload, then hides and restores un
 // Intent: the captain's ask that a specific provider key serves a specific app, and the approved plan: Provider key offers
 // Provider default, naming the provider's first key, or one named key; a chosen key that was deleted stays shown as not
 // available with an error, so the app's calls are refused instead of moving to a key nobody chose.
-test('The AI tab chooses Provider default or a named key, and shows a deleted choice as not available', options, async t => {
+test('The AI tab chooses only named enabled keys, and shows a deleted choice as not available', options, async t => {
   const server = await fixture(t);
   await withBrowser(async ({ navigate, evaluate, send }) => {
     const wait = async (expression: string) => { for (let i = 0; i < 150; i++) { if (await evaluate(expression)) return; await sleep(30); } assert.fail(expression); };
@@ -1496,10 +1496,10 @@ test('The AI tab chooses Provider default or a named key, and shows a deleted ch
     await send('Page.addScriptToEvaluateOnNewDocument', { source: `localStorage.setItem('panel.selected','sample');localStorage.setItem('panel.applicationTab','ai');` });
     await send('Emulation.setDeviceMetricsOverride', { width: 1000, height: 900, deviceScaleFactor: 1, mobile: false });
     await navigate(server.url, `!!document.querySelector('[data-ai-section]:not([aria-busy])') && !${dropdown('ai-key')}.disabled`);
-    assert.equal(await evaluate(`${dropdown('ai-key')}.textContent.trim()`), 'Provider default (SHOWROOM_AI)');
+    assert.equal(await evaluate(`${dropdown('ai-key')}.textContent.trim()`), 'SHOWROOM_AI');
     await evaluate(`${dropdown('ai-key')}.click()`);
     await wait(`[...document.querySelectorAll('[role=option]')].some(o => o.textContent.includes('LOBBY_AI'))`);
-    assert.deepEqual(await evaluate(`[...document.querySelectorAll('[role=option]')].map(o => o.textContent.trim())`), ['Provider default (SHOWROOM_AI)', 'SHOWROOM_AI', 'LOBBY_AI']);
+    assert.deepEqual(await evaluate(`[...document.querySelectorAll('[role=option]')].map(o => o.textContent.trim())`), ['SHOWROOM_AI', 'LOBBY_AI']);
     await evaluate(`[...document.querySelectorAll('[role=option]')].find(o => o.textContent.trim() === 'LOBBY_AI').click()`);
     await wait(`window.__calls.some(c => c.action === 'ai/put')`);
     assert.equal(await evaluate(`window.__calls.find(c => c.action === 'ai/put').body.settings.key`), 'k5e6f7a8b');
@@ -1520,13 +1520,18 @@ test('The AI key field names the saved switched-off choice without offering it a
     await send('Page.addScriptToEvaluateOnNewDocument', { source: `window.__aiSettings = { enabled: true, provider: 'example-ai', key: 'off-key' };
       window.__aiDisabledKeys = [{ provider: 'example-ai', id: 'off-key', name: 'Muted studio' }]; window.__aiNoKey=${allOff};
       localStorage.setItem('panel.selected','sample');localStorage.setItem('panel.applicationTab','ai');` + STUB });
+    if (allOff) {
+      await navigate(server.url, `!!document.querySelector('[data-ai-configure]')`);
+      assert.equal(await evaluate(`!!${aiSwitch} || !!document.querySelector('[name="ai-key"]')`), false);
+      return;
+    }
     await navigate(server.url, `!!document.querySelector('[name="ai-key"]')`);
     assert.equal(await evaluate(`${dropdown('ai-key')}.textContent.trim()`), 'Muted studio (off)');
     assert.match(await evaluate(`document.querySelector('[data-ai-section]').textContent`), /The key chosen for this app is switched off\./);
     assert.equal(await evaluate(`${dropdown('ai-key')}.disabled`), allOff);
     if (!allOff) {
       await evaluate(`${dropdown('ai-key')}.click()`);
-      assert.deepEqual(await evaluate(`[...document.querySelectorAll('[role=option]')].map(button => button.textContent.trim())`), ['Provider default (SHOWROOM_AI)', 'SHOWROOM_AI']);
+      assert.deepEqual(await evaluate(`[...document.querySelectorAll('[role=option]')].map(button => button.textContent.trim())`), ['SHOWROOM_AI']);
     }
     assert.equal(await evaluate(`window.__calls.some(c => c.action === 'ai/put')`), false);
   });
@@ -1555,7 +1560,7 @@ test('Before its first answer the AI tab shows only the heading, then the saved 
     await evaluate(`window.releaseAiReads()`);
     await wait(`!!${aiSwitch}`);
     assert.deepEqual(await evaluate(shown), {
-      loading: false, access: true, provider: ['Choose a provider', false], key: ['No keys available', true], model: ['Choose a model', true],
+      loading: false, access: true, provider: ['Example AI', false], key: ['SHOWROOM_AI', false], model: ['model-a', false],
       numbers: [['ai-max-tokens', '2048', false], ['ai-calls-per-minute', '10', false]], oneGroup: true, row: false,
     });
   });
@@ -1626,7 +1631,7 @@ test('AI keeps a known unconfigured state during reload, offers restart after fa
       window.fetch = (input, init) => { if (String(input).endsWith('/api/restart')) { window.__restart = JSON.parse(init.body); return Promise.resolve(new Response(JSON.stringify({error:'Fixture refuses restart'}), {status:409})); } return stashedFetch(input, init); };` });
     const notice = `document.querySelector('[data-ai-services]')`, configure = `document.querySelector('[data-ai-configure]')`;
     await navigate(server.url, `window.__aiAwayAnswers >= 1 && !!document.querySelector('#app-section-ai')`);
-    assert.deepEqual(await evaluate(`[!!${notice}, !!${configure}, ${aiFields}]`), [false, false, []]);
+    assert.deepEqual(await evaluate(`[!!${notice}, ${aiFields}]`), [false, []], 'only the title or the timed Configure fallback, never a checking row');
     const serviceSpacing = () => evaluate(`(() => {
       const row = ${notice}, card = row.closest('.app-settings-card'), header = row.previousElementSibling ?? card.querySelector('.settings-owner-heading');
       const r = row.getBoundingClientRect(), c = card.getBoundingClientRect();
@@ -1720,31 +1725,54 @@ test('Plugins header icons use Apps’ edge inset without moving the card conten
   });
 });
 
-test('App AI picks a store independently, resets its choices and Configure opens the same store', options, async t => {
+test('App AI selects only enabled offers, fills dependent choices, and never saves on opening', options, async t => {
   const server = await fixture(t);
   await withBrowser(async ({ navigate, evaluate, send }) => {
-    await send('Page.addScriptToEvaluateOnNewDocument', { source: `localStorage.setItem('panel.selected','sample');localStorage.setItem('panel.applicationTab','ai'); window.__aiSettings = { enabled: true, provider: 'example-ai', key: 'default', model: 'model-a' };` + STUB });
+    await send('Page.addScriptToEvaluateOnNewDocument', { source: `
+      localStorage.setItem('panel.selected','sample');localStorage.setItem('panel.applicationTab','ai');localStorage.setItem('panel.applicationCollapsed','1');
+      window.__storageState={state:'ready',account:'Studio'}; window.__aiSettings={enabled:true};
+      const p=(id,label,keys,model,defaultModel='')=>({id,label,keys:keys.map(name=>({id:name,name})),models:[model],defaultModel});
+      window.__localOffer=[p('local','Local provider',['Local key'],'local-model','local-model')];
+      window.__cloudOffer=[p('anthropic','Anthropic',['Cloud key','Second key'],'claude-example'),p('example-ai','Example AI',['Third key'],'example-model','example-model')];
+      window.__storeOfferOverrides={'this-pc':[],cloudflare:window.__cloudOffer};` + STUB });
     const picker = `document.querySelector('#app-section-ai [aria-label="Key storage"]')`;
-    await navigate(server.url, `!!${picker}`);
-    assert.equal(await evaluate(`${picker}.textContent.trim()`), 'This PC');
+    const labels = () => evaluate(`[...document.querySelectorAll('.dropdown-list [role=option]')].map(o=>o.textContent.trim())`);
+    const select = (name:string, label:string) => evaluate(`${dropdown(name)}.click();[...document.querySelectorAll('.dropdown-list [role=option]')].find(o=>o.textContent.trim()===${JSON.stringify(label)}).click()`);
+    const wait = async (js:string) => { for(let i=0;i<200;i++){if(await evaluate(js))return;await sleep(20)}assert.fail(js); };
+    await navigate(server.url, `!!${picker} && !!document.querySelector('[name=ai-model]')`);
+    assert.deepEqual(await evaluate(`[${picker}.textContent.trim(),${dropdown('ai-provider')}.textContent.trim(),${dropdown('ai-key')}.textContent.trim(),${dropdown('ai-model')}.textContent.trim(),${dropdown('ai-model')}.disabled]`), ['Cloudflare (Studio)','Anthropic','Cloud key','Choose a model',false]);
+    assert.equal(await evaluate(`window.__calls.filter(c=>c.action==='ai/put').length`),0);
+    if (process.env.XRB_AI_CARD_PROOF && process.env.XRB_TEST_ROOT) {
+      await evaluate(`document.querySelector('.app-settings-card').scrollIntoView({block:'center'})`);
+      const png = await send('Page.captureScreenshot',{format:'png'});
+      await fs.writeFile(path.join(process.env.XRB_TEST_ROOT,'116-after-automatic-choices.png'),Buffer.from(png.data,'base64'));
+    }
     await evaluate(`${picker}.click()`);
-    assert.deepEqual(await evaluate(`[...document.querySelectorAll('[role=option]')].map(o => [o.textContent.trim(), !!o.querySelector('.ds-status-dot.placeholder')])`), [['This PC', true], ['Cloudflare', true]]);
-    await evaluate(`[...document.querySelectorAll('[role=option]')].find(o => o.textContent.trim() === 'Cloudflare').click()`);
-    const configure = 'document.querySelector("#app-section-ai [data-ai-configure]")';
-    for (let i = 0; i < 150 && !await evaluate(`!!${configure}`); i++) await sleep(20);
-    assert.match(await evaluate(`${configure}.closest('.item').textContent`), /Add a provider key to use AI in this app\./);
-    assert.deepEqual(await evaluate(`(() => { const { storage, provider, key, model } = window.__calls.findLast(c => c.action === 'ai/put').body.settings; return [storage, provider, key, model]; })()`), ['cloudflare', '', '', '']);
-    await evaluate(`${configure}.click()`);
-    for (let i = 0; i < 150 && !await evaluate(`!!document.querySelector('[data-agents-storage="cloudflare"][data-storage-state]')`); i++) await sleep(20);
-    assert.equal(await evaluate(`document.querySelector('[data-agents-storage="cloudflare"]').dataset.storageState`), 'signed-out');
-    assert.equal(await evaluate(`window.__calls.filter(c => c.action === 'ai/put').length`), 1);
-  });
-  await withBrowser(async ({ navigate, evaluate, send }) => {
-    await send('Page.addScriptToEvaluateOnNewDocument', { source: `localStorage.setItem('panel.selected','sample');localStorage.setItem('panel.applicationTab','ai'); window.__storageState = { state: 'ready', account: 'Studio' }; window.__aiSettings={enabled:true};` + STUB });
-    const picker = `document.querySelector('#app-section-ai [aria-label="Key storage"]')`;
-    await navigate(server.url, `!!${picker}`);
-    await evaluate(`${picker}.click()`);
-    assert.deepEqual(await evaluate(`[...document.querySelectorAll('[role=option]')].map(o => [o.textContent.trim(), !!o.querySelector('.ds-status-dot.ok')])`), [['This PC', false], ['Cloudflare (Studio)', true]]);
+    assert.deepEqual(await labels(),['Cloudflare (Studio)']);
+    await evaluate(`document.body.click(); ${dropdown('ai-provider')}.click()`);
+    assert.deepEqual(await labels(),['Anthropic','Example AI']);
+    await evaluate(`document.body.click(); ${dropdown('ai-key')}.click()`);
+    assert.deepEqual(await labels(),['Cloud key','Second key']);
+    await evaluate(`document.body.click(); ${aiSwitch}.click()`);
+    await wait(`${aiSwitch}?.checked===false`);
+    await evaluate(`${aiSwitch}.click()`);
+    await wait(`window.__calls.filter(c=>c.action==='ai/put').length===2`);
+    const savedRoute = () => evaluate(`(()=>{const b=window.__calls.findLast(c=>c.action==='ai/put').body, {storage,provider,key,model,modelCleared}=b.settings;return [storage,provider,key,model,modelCleared??false,b.selectRoute??false]})()`);
+    assert.deepEqual(await savedRoute(),['cloudflare','anthropic','Cloud key','',false,true]);
+    await evaluate(`window.__storeOfferOverrides['this-pc']=window.__localOffer; window.dispatchEvent(new Event('focus'))`);
+    await wait(`JSON.parse(${picker}.closest('.dropdown').dataset.labels).cloudflare==='Cloudflare (Studio)' && ${picker}.closest('.dropdown').dataset.options.includes('this-pc')`);
+    await select('ai-storage','This PC');
+    await wait(`${dropdown('ai-model')}?.textContent.trim()==='local-model'`);
+    assert.deepEqual(await savedRoute(),['this-pc','local','Local key','local-model',false,true]);
+    await select('ai-model','Choose a model');
+    await wait(`window.__calls.findLast(c=>c.action==='ai/put').body.settings.modelCleared`);
+    assert.deepEqual(await savedRoute(),['this-pc','local','Local key','',true,false]);
+    await evaluate(`window.__storeOfferOverrides['this-pc']=null; window.dispatchEvent(new Event('focus'))`);
+    await wait(`${dropdown('ai-provider')}?.disabled===true`);
+    assert.match(await evaluate(`${picker}.textContent`),/This PC/,'unreadable store retains the saved choice');
+    await evaluate(`window.__storeOfferOverrides['this-pc']=[]; const offers=new BroadcastChannel('panel-ai-offers'); offers.postMessage(null); offers.close();`);
+    await wait(`${picker}.textContent.trim()==='This PC (unavailable)'`);
+    assert.equal(await evaluate(`window.__calls.filter(c=>c.action==='ai/put').length`),4,'a gone choice is not routed or saved to another payer');
   });
 });
 

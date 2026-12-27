@@ -125,7 +125,17 @@ export interface AiChatResult { text: string; json?: unknown; usage: AiUsage; mo
 export interface AiImageCall { provider: string; storage?: AppAiStorage; key?: string; model?: string; prompt: string; size?: '1024x1024' | '1536x1024' | '1024x1536'; usageApp: string }
 export interface AiImageResult { mime: string; dataBase64: string; usage: AiUsage; model: string }
 export interface DisabledAiKey { provider: string; id: string; name: string }
-export interface AiAvailability { available: boolean; reason?: string; storageOptions?: KeyStorageOption[]; /** Local provider presence by store; null means that its current state cannot be read. */ storeProviders?: Record<AppAiStorage, boolean | null>; /** Not offered as choices; reported only to diagnose an app's saved choice. */ disabledKeys?: DisabledAiKey[]; providers: Array<{ id: string; label: string; models: string[]; defaultModel: string; imageModel: string; canImage: boolean; /** The first is the default key. */ keys: Array<{ id: string; name: string }> }> }
+export interface AiProviderOffer { id: string; label: string; models: string[]; defaultModel: string; imageModel: string; canImage: boolean; /** Enabled keys in provider order. */ keys: Array<{ id: string; name: string }> }
+export interface AiAvailability {
+  available: boolean; reason?: string; storageOptions?: KeyStorageOption[];
+  /** Whether each store has an enabled key; null means it cannot be read now. */
+  storeProviders?: Record<AppAiStorage, boolean | null>;
+  /** Local offers for all stores. Unknown is not an empty store and never replaces an app's saved choice. */
+  storeOffers?: Record<AppAiStorage, AiProviderOffer[] | null>;
+  /** Not offered as choices; reported only to diagnose an app's saved choice. */
+  disabledKeys?: DisabledAiKey[];
+  providers: AiProviderOffer[];
+}
 
 export interface AgentsServiceV1 {
   version: 1;
@@ -158,6 +168,6 @@ export interface AppAiAvailable { available: boolean; reason?: string; provider?
 
 /** The per-app AI settings, kept beside the app's working copy on this PC (never in a preset, manifest or package). */
 /** `key`: a saved key's id, or empty for the provider's default key. */
-export interface AppAiSettings { enabled: boolean; storage?: AppAiStorage; provider: string; key: string; model: string; maxTokens: number; callsPerMinute: number }
+export interface AppAiSettings { enabled: boolean; storage?: AppAiStorage; provider: string; key: string; model: string; modelCleared?: boolean; maxTokens: number; callsPerMinute: number }
 export const APP_AI_DEFAULTS: AppAiSettings = { enabled: false, storage: 'this-pc', provider: '', key: '', model: '', maxTokens: 2048, callsPerMinute: 10 };
 export const APP_AI_LIMITS = { maxTokens: { min: 16, max: 32768 }, callsPerMinute: { min: 1, max: 600 } } as const;
