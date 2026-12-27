@@ -322,7 +322,8 @@ export const AUDITED_SETUP_RESOURCES = Object.freeze({
   // Disabled number inputs and their steppers share the same opacity, with no marker changes.
   // Item stripes span the body and follow its bottom padding; Jobs-specific alignment moves out of the setup stylesheet.
   // Every preset row can reorder; remove the cursor override and hidden grip rule for read-only presets.
-  'design-system.css': ['e81b01c84ed11ee15d7a4c33649fe40c0f282a5f0491a90e13b44c08c50f55c4', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
+  // Counted tabs anchor their existing notification dot after the pill instead of beside the label. No setup tabs or markers change.
+  'design-system.css': ['3b848ca6a20a5fcd3755695d881b620bf8d2d1b2b9bf597df7fa34d228b99413', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
   // Settings tab alignment, drag cursors and the first Application heading change only panel rules. Setup has neither card;
   // the two added markers are the existing .xrb-tab-dragging class (89 -> 91), with no visible text, imports or URLs added.
   // The App slider row uses three columns only when a unit readout follows the slider, which drops its number-width minimum.

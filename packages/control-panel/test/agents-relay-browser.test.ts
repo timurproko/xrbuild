@@ -152,8 +152,35 @@ test('AI Devices lists stand-in registrations, puts waiting first and lets the p
     assert.equal(registered.state, 'waiting');
     await wait(`document.querySelectorAll('[data-agents-device]').length === 3`);
     assert.deepEqual(await evaluate(`[${devicesTab}.dataset.dot, ${devicesTab}.querySelector('.ds-tab-count').textContent, ${row}.dataset.deviceState]`), ['warning', '3', 'waiting']);
-    await proof('one-waiting-two-allowed');
-    assert.equal(await evaluate(`document.querySelector('[data-device-state="waiting"] [data-agents-code]').textContent`), registered.code, 'the page shows the code the page shows');
+    const layout = `(() => {
+      const waiting = document.querySelector('[data-device-state="waiting"]'), allowed = document.querySelector('[data-device-state="approved"]');
+      const allow = waiting.querySelector('button[aria-label^="Allow "]'), menu = waiting.querySelector('[aria-haspopup="menu"]');
+      const range = document.createRange(); range.selectNodeContents(allow);
+      const [a, m, cell] = [allow, menu, allow.closest('td')].map(e => e.getBoundingClientRect());
+      const tab = ${devicesTab}, count = tab.querySelector('.ds-tab-count'), label = tab.querySelector('.ds-tab-label');
+      const dot = getComputedStyle(count, '::after');
+      return { buttonLines: range.getClientRects().length, gap: m.left - a.right, align: (a.top + a.bottom - m.top - m.bottom) / 2,
+        endInset: cell.right - m.right, heights: [waiting.offsetHeight, allowed.offsetHeight], labelDot: getComputedStyle(label, '::after').content,
+        dotOnCount: dot.content !== 'none', dotGap: -parseFloat(dot.right) - parseFloat(dot.width) };
+    })()`;
+    for (const width of [1280, 960, 800, 640]) {
+      await send('Emulation.setDeviceMetricsOverride', { width, height: 1000, deviceScaleFactor: 1, mobile: false });
+      await wait(`window.innerWidth===${width}`);
+      const boxes = await evaluate(layout);
+      assert.deepEqual([boxes.buttonLines, boxes.align, boxes.endInset, boxes.heights[0]], [1, 0, 6, boxes.heights[1]], `${width}px: one right-aligned action row; waiting uses the same height as allowed`);
+      assert.equal(boxes.gap, 8, `${width}px: shared action gap`);
+      assert.deepEqual([boxes.labelDot, boxes.dotOnCount, boxes.dotGap], ['none', true, 2], `${width}px: warning dot follows the count`);
+      if (width < 1280) {
+        const actions = `document.querySelector('[data-device-state="waiting"] td:last-child')`;
+        await evaluate(`${actions}.querySelector('[aria-haspopup="menu"]').scrollIntoView({block:'nearest',inline:'end',behavior:'instant'})`);
+        assert.ok(await evaluate(`(()=>{const cell=${actions}, allow=cell.querySelector('button[aria-label^="Allow "]'), menu=cell.querySelector('[aria-haspopup="menu"]'), scroll=cell.closest('.ds-data-table-scroll');
+          const left=Math.max(0,scroll.getBoundingClientRect().left), right=Math.min(innerWidth,scroll.getBoundingClientRect().right);
+          return allow.getBoundingClientRect().left>=left && menu.getBoundingClientRect().right<=right+1;})()`), `${width}px: scroll reaches both actions together`);
+      }
+      if (width !== 800) await proof(`one-waiting-two-allowed${width === 1280 ? '' : `-${width}`}`);
+    }
+    await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 1000, deviceScaleFactor: 1, mobile: false });
+    assert.equal(await evaluate(`document.querySelector('[data-device-state="waiting"] [data-agents-code]').textContent`), registered.code, 'the page shows the matching registration code');
     assert.equal((await page.call({ op: 'chat', messages: [{ role: 'user', content: 'hi' }] })).status, 403, 'a waiting device is refused');
     await evaluate(`document.querySelector('[aria-label="Allow Published page"]').click()`);
     await wait(`document.querySelectorAll('[data-device-state="approved"]').length === 3 && !${devicesTab}.dataset.dot`);

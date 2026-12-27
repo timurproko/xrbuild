@@ -209,8 +209,9 @@ function DeviceRow({ device, busy, act }: { device: RelayDevice; busy: boolean; 
   const last = device.lastCallAt ? testedAt(new Date(device.lastCallAt).toJSON() ?? undefined) : '';
   const waiting = device.state === 'waiting';
   return <tr data-agents-device={device.id} data-device-state={device.state}>
-    <th scope="row">{device.name}<Text variant="help" data-one-line="">{last ? `Last used ${last}` : 'Never used'}</Text>
-      {waiting && device.code ? <Text variant="help">Code <strong data-agents-code="">{device.code}</strong></Text> : null}</th>
+    <th scope="row">{device.name}<Text variant="help" data-one-line="" data-no-wrap={waiting ? '' : undefined}>
+      {last ? `Last used ${last}` : 'Never used'}{waiting && device.code ? <> · Code <strong data-agents-code="">{device.code}</strong></> : null}
+    </Text></th>
     <td>{device.app}</td><td data-no-wrap="">{deviceType(device.platform)}</td><td data-numeric="" data-no-wrap="">{device.tokensMonth.toLocaleString()}</td>
     <td data-no-wrap=""><Badge tone={waiting ? 'warn' : device.state === 'approved' ? 'ok' : 'neutral'}>{DEVICE_STATE[device.state]}</Badge></td>
     <td><span className="ds-button-row">

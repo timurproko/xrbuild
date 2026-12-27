@@ -1,4 +1,4 @@
-import { DataTable, Help, Switch } from '/design-system/components/index.ts';
+import { Button, DataTable, Help, Switch } from '/design-system/components/index.ts';
 import { MenuItem, Popover } from '/design-system/composites/index.ts';
 import { definePage } from '../library.ts';
 
@@ -8,7 +8,10 @@ export default definePage({
   description: 'A counted table with a row heading, numeric columns and an optional actions column.',
   usedIn: 'Saved keys and Devices in Plugins > AI',
   variants: [
-    { label: 'Devices', wide: true, node: <DataTable label="Devices" columns={columns} count={1} actions><tr>
+    { label: 'Devices', wide: true, node: <DataTable label="Devices" columns={columns} count={2} actions><tr>
+      <th scope="row">Published page</th><td>Web page</td><td data-numeric="">0</td><td>Waiting</td>
+      <td><span className="ds-button-row"><Button size="sm">Allow</Button><Popover icon="more" label="Actions for Published page">{close => <MenuItem onClick={() => close(true)}>Deny</MenuItem>}</Popover></span></td>
+    </tr><tr>
       <th scope="row">Quest 3</th><td>Headset</td><td data-numeric="">1,240</td><td>Allowed</td>
       <td><Popover icon="more" label="Actions for Quest 3">{close => <MenuItem onClick={() => close(true)}>Revoke</MenuItem>}</Popover></td>
     </tr></DataTable> },
