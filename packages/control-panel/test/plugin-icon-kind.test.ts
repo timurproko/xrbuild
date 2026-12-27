@@ -29,3 +29,10 @@ test('the headset platform gets a visor, not the station monitor or default puzz
   assert.equal(pluginIconKind({ type:'platform', title:'Headset' }), 'puzzle');
   assert.equal(pluginIconKind({ packagerName:'headset', glyph:'◉' }), null);
 });
+
+test('Azure gets a plain cloud by publisher identity, also while disabled', () => {
+  assert.equal(pluginIconKind({ publisherNames:['azure'] }), 'cloud');
+  assert.equal(pluginIconKind({ key:'bundled:publisher-azure', enabled:false }), 'cloud');
+  assert.equal(pluginIconKind({ type:'publisher', title:'Azure' }), 'puzzle');
+  assert.equal(pluginIconKind({ publisherNames:['azure'], icon:'/own.svg' }), null);
+});

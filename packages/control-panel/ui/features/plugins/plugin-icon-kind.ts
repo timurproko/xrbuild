@@ -7,5 +7,6 @@ export function pluginIconKind(plugin: Plugin) {
   if (plugin.type === 'display' || plugin.providers?.some((provider: { role?: string }) => provider.role === 'display')) return 'tv';
   if (plugin.packagerName === 'station') return 'monitor';
   if (plugin.packagerName === 'headset') return 'visor';
+  if (plugin.publisherNames?.includes('azure') || plugin.key === 'bundled:publisher-azure') return 'cloud';
   return 'puzzle';
 }

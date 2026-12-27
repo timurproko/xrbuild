@@ -2519,7 +2519,14 @@ export class Panel {
       }));
       const packager = packages.find(pkg => pkg?.xrBuild?.packager !== undefined);
       const isPackager = !!packager;
-      const publisher = this.publishers.found.find(item => item.plugin?.key === plugin.key)?.publisher;
+      const ownPublishers = this.publishers.found.filter(item => item.plugin?.key === plugin.key);
+      const publisher = ownPublishers[0]?.publisher;
+      // Identity for presentation can also be declared as package data; never import a disabled publisher for its icon.
+      const publisherNames = [...new Set([...ownPublishers.map(item => item.publisher.name), ...packages.flatMap(pkg => {
+        const config = pkg?.xrBuild;
+        return Array.isArray(config?.publishers) ? config.publishers.map((item: { name?: string }) => item?.name)
+          : typeof config?.publisher === 'string' ? [config.publisherName] : [];
+      })].filter((name): name is string => typeof name === 'string' && /^[a-z][a-z0-9-]{0,40}$/.test(name)))];
       const loadedPackager = this.packagers.found.find(item => item.plugin?.key === plugin.key);
       const packagerLabel = loadedPackager?.packager.label;
       const declaredPackager = packager?.xrBuild?.packagerName;
@@ -2554,13 +2561,13 @@ export class Panel {
         glyph: meta.glyph ?? null, glyphDetail: meta.glyphDetail === true, providesHands: !!meta.handProviders?.length,
         problem, providers: presentedProviders,
         debugTopics: meta.debugTopics, warnings: meta.debugWarnings ?? [],
-        packager: isPackager, packagerName, built,
+        packager: isPackager, packagerName, publisherNames, built,
         settings: meta.settings?.map(field => field.inUse ? { ...field, inUseText: this.settingsInUse.get(`${plugin.key}\u0000${field.key}`) ?? null } : field), values,
         ...await this.pluginConfigView(plugin),
         // Per enabling setting: whether the publisher it turns on still needs configuration.
         // A publisher without an enabling setting is listed under '' (the plugin's general configuration).
         // Prerequisite and sign-in come from discovery; `publisher` names the target of Install, Sign in and Sign out.
-        destinationStatus: Object.fromEntries(this.publishers.found.filter(item => item.plugin?.key === plugin.key).map(item => {
+        destinationStatus: Object.fromEntries(ownPublishers.map(item => {
           const problem = publisherUnconfigured(item.publisher);
           return [item.setting ?? '', { ...(problem ? { configured: false, problem } : { configured: true, origin: item.publisher.origin }), publisher: item.publisher.name,
             ...(item.setup ? { setup: item.setup } : {}), ...(item.account ? { account: item.account } : item.publisher.account ? { account: null } : {}) }];
