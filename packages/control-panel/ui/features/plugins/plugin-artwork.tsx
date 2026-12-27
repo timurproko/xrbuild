@@ -11,6 +11,10 @@ export const pluginArtwork: Partial<Record<string, ReactNode>> = {
     <path fillRule="evenodd" d="M10 24h44a8 8 0 0 1 8 8v9a9 9 0 0 1-9 9H41a7 7 0 0 1-5-2l-4-4-4 4a7 7 0 0 1-5 2H11a9 9 0 0 1-9-9v-9a8 8 0 0 1 8-8Zm4 7a3 3 0 0 0-3 3v6a3 3 0 0 0 3 3h8a3 3 0 0 0 3-3v-6a3 3 0 0 0-3-3h-8Zm28 0a3 3 0 0 0-3 3v6a3 3 0 0 0 3 3h8a3 3 0 0 0 3-3v-6a3 3 0 0 0-3-3h-8Z" />
   </>,
   cloud: <path d="M17 51a12 12 0 0 1-1-24 16 16 0 0 1 30-7 12 12 0 0 1 3 4 13.5 13.5 0 0 1 0 27H17Z" />,
+  globe: <g fill="none" stroke="currentColor" strokeWidth="4.5">
+    <circle cx="32" cy="32" r="24" /><ellipse cx="32" cy="32" rx="11" ry="24" />
+    <path d="M8 32h48M13 18c11 5 27 5 38 0m-38 28c11-5 27-5 38 0" />
+  </g>,
 };
 
 export function PluginArtwork({ kind }: { kind: string }) {

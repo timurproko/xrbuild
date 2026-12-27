@@ -8,5 +8,6 @@ export function pluginIconKind(plugin: Plugin) {
   if (plugin.packagerName === 'station') return 'monitor';
   if (plugin.packagerName === 'headset') return 'visor';
   if (plugin.publisherNames?.includes('azure') || plugin.key === 'bundled:publisher-azure') return 'cloud';
+  if (plugin.publisherNames?.includes('webxr') || plugin.key === 'bundled:publisher-webxr') return 'globe';
   return 'puzzle';
 }

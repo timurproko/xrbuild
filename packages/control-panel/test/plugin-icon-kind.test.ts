@@ -36,3 +36,10 @@ test('Azure gets a plain cloud by publisher identity, also while disabled', () =
   assert.equal(pluginIconKind({ type:'publisher', title:'Azure' }), 'puzzle');
   assert.equal(pluginIconKind({ publisherNames:['azure'], icon:'/own.svg' }), null);
 });
+
+test('WebXR gets a globe by publisher identity, not merely a WebXR target', () => {
+  assert.equal(pluginIconKind({ publisherNames:['webxr'] }), 'globe');
+  assert.equal(pluginIconKind({ key:'bundled:publisher-webxr', enabled:false }), 'globe');
+  assert.equal(pluginIconKind({ type:'publisher', panelTargets:['webxr'], title:'WebXR' }), 'puzzle');
+  assert.equal(pluginIconKind({ publisherNames:['webxr'], glyph:'★' }), null);
+});
