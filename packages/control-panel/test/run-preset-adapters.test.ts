@@ -86,7 +86,7 @@ test('duplicating, renaming and reordering leave the app\'s values alone', async
   const f = fixture('desktop');
   assert.equal((await f.mutate('duplicate', { id: 'b', name: 'Copy' })).selected, 'a');
   await f.mutate('rename', { id: 'b', name: 'Renamed' });
-  await f.mutate('reorder', { id: 'new1', index: 0 });
+  await f.mutate('reorder', { id: 'new1', index: 0, order: ['new1', 'a', 'b'] });
   assert.deepEqual(f.list().map((p: any) => p.name), ['Copy', 'A', 'Renamed']);
   assert.ok(f.trace.every(body => body.edit), 'only the library was written');
   assert.deepEqual(f.saved(), { general: { fullscreen: true } });

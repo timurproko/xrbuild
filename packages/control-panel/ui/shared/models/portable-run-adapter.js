@@ -60,10 +60,10 @@ export function effectivePortableValues(values, known = null) {
 }
 /** Whether two stored values mean the same choice. An explicit choice differs from an unset one even at the same result. */
 export const samePortableValues = (a, b, known = null) => JSON.stringify(stable(effectivePortableValues(a ?? {}, known))) === JSON.stringify(stable(effectivePortableValues(b ?? {}, known)));
-/** The preset of this platform's list the values equal: the previous choice if it is one of them, else the first; null is Custom. */
-export function matchingPortablePreset(list, values, previousId, known = null) {
-  const matches = (list ?? []).filter(preset => samePortableValues(preset.values, values, known));
-  return matches.find(preset => preset.id === previousId) ?? matches[0] ?? null;
+/** Among equal presets prefer the last chosen one, then the original match order (independent of menu order). */
+export function matchingPortablePreset(list, values, previousId, known = null, matchOrder = []) {
+  const matches = new Map((list ?? []).filter(preset => samePortableValues(preset.values, values, known)).map(preset => [preset.id, preset]));
+  return matches.get(previousId) ?? matches.get(matchOrder.find(id => matches.has(id))) ?? matches.values().next().value ?? null;
 }
 
 /** A display provider's name as a stored choice can name it. */

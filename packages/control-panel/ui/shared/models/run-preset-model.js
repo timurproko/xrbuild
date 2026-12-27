@@ -1,4 +1,4 @@
-// The preset menu's pure decisions: its order, names, what Save does and when a finished read shows. Ids, names and read
+// The preset menu's pure decisions: names, what Save does and when a finished read shows. Ids, names and read
 // sequences are supplied by the caller; no DOM, storage, network, clock or random identity.
 
 /** Not a preset id: the app's Run values match no saved preset of its platform. */
@@ -6,12 +6,6 @@ export const CUSTOM_RUN = '~custom';
 
 // ---- Preset menu decisions ----
 
-/** The stored order after moving one of this platform's presets to `index` among them; other platforms' keep their places. */
-export function reorderedPresetIds(presets, listed, id, index) {
-  const shown = new Set(listed), visible = presets.filter(p => shown.has(p.id)).map(p => p.id);
-  visible.splice(index, 0, ...visible.splice(visible.indexOf(id), 1));
-  return presets.map(p => shown.has(p.id) ? visible.shift() : p.id);
-}
 /** A name no listed preset has: the base, else the base with ` 2`, ` 3`, ..., within `max` characters. */
 export function uniquePresetName(base, presets, max) {
   let name = base.slice(0, max), n = 2;

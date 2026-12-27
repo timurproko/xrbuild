@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import fs from 'node:fs/promises';
+import path from 'node:path';
 import { once } from 'node:events';
 import { test, type TestContext } from 'node:test';
 import { REPO } from '../src/env.ts';
@@ -107,9 +109,10 @@ test('Debug and Hands reuse the icon preset menu without losing names, defaults,
     await context(id);await evaluate(`document.querySelector('.debug-presets-context [data-preset-action=rename]').click();document.querySelector('.debug-presets-menu [data-preset-input]').value='Renamed board';document.querySelector('.debug-presets-menu [data-preset-apply]').click()`);
     await wait(`!!document.querySelector('.debug-presets-menu [data-preset-name="Renamed board"]')`);
     await context(id);assert.equal(await evaluate(`!!document.querySelector('[data-preset-action=default]')`),false);
+    const { document: beforeDrag } = await fetch(app.url+'api/debug/presets').then(r=>r.json());
     await evaluate(`{const menu=document.querySelector('.debug-presets-menu'),from=menu.querySelector('[data-preset-name="Renamed board"]'),to=menu.querySelector('[data-preset-id]'),r=to.getBoundingClientRect(),dataTransfer=new DataTransfer();from.dispatchEvent(new DragEvent('dragstart',{bubbles:true,dataTransfer}));to.dispatchEvent(new DragEvent('dragover',{bubbles:true,cancelable:true,dataTransfer,clientY:r.top+1}));to.dispatchEvent(new DragEvent('drop',{bubbles:true,cancelable:true,dataTransfer,clientY:r.top+1}));from.dispatchEvent(new DragEvent('dragend',{bubbles:true,dataTransfer}));}`);
     await wait(`document.querySelector('.debug-presets-menu [data-preset-id]')?.dataset.presetId===${JSON.stringify(id)}&&!document.querySelector('[data-presets-button]').disabled`);
-    const reordered=await fetch(app.url+'api/debug/presets').then(r=>r.json());assert.equal(reordered.document.defaultPreset,id);assert.equal(reordered.document.presets[0].id,id);
+    const reordered=await fetch(app.url+'api/debug/presets').then(r=>r.json());assert.equal(reordered.document.defaultPreset,beforeDrag.defaultPreset);assert.equal(reordered.document.presets[0].id,id);
     assert.equal(await evaluate(`document.querySelector('.debug-presets-menu').textContent.includes('(default)')`),false);
     await context(id);await evaluate(`document.querySelector('.debug-presets-context [data-preset-action=duplicate]').click()`);await wait(`document.querySelector('.debug-presets-menu').hidden`);
     const copy=await evaluate(`document.querySelector('#debug-root').dataset.debugPreset`);assert.notEqual(copy,id);
@@ -138,6 +141,15 @@ test('Debug and Hands reuse the icon preset menu without losing names, defaults,
     await wait(`!document.querySelector('[data-presets-button]')?.disabled&&document.querySelector('.hands-presets-menu')?.hidden`);
     await evaluate(`document.querySelector('[data-presets-button]').click()`);await wait(`!!document.querySelector('[data-preset-name="Second hands"]')`);
     const secondId=await evaluate(`document.querySelector('[data-preset-name="Second hands"]').dataset.presetId`);
+    if (process.env.XRB_PRESET_PROOF && process.env.XRB_TEST_ROOT) {
+      const clip=await evaluate(`(()=>{const b=document.querySelector('.hands-presets-menu').getBoundingClientRect();return {x:b.x-8,y:b.y-8,width:b.width+16,height:b.height+16,scale:1}})()`);
+      const {data}=await send('Page.captureScreenshot',{format:'png',clip});
+      await fs.writeFile(path.join(process.env.XRB_TEST_ROOT,`${process.env.XRB_PRESET_PROOF}-hands.png`),Buffer.from(data,'base64'));
+    }
+    await evaluate(`{const row=document.querySelector('[data-preset-name="Second hands"]');row.focus();row.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowUp',altKey:true,cancelable:true,bubbles:true}));}`);
+    await wait(`document.querySelector('.hands-presets-menu [data-preset-id]')?.dataset.presetId===${JSON.stringify(secondId)}&&!document.querySelector('[data-presets-button]').disabled`);
+    await evaluate(`document.querySelector('[data-preset-name="Second hands"]').dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowDown',altKey:true,cancelable:true,bubbles:true}))`);
+    await wait(`document.querySelector('.hands-presets-menu [data-preset-id]')?.dataset.presetId===${JSON.stringify(handsId)}&&!document.querySelector('[data-presets-button]').disabled`);
     await evaluate(`{const from=document.querySelector('[data-preset-name="Second hands"]'),to=document.querySelector('[data-preset-name="First hands"]'),r=to.getBoundingClientRect(),dataTransfer=new DataTransfer();from.dispatchEvent(new DragEvent('dragstart',{bubbles:true,dataTransfer}));to.dispatchEvent(new DragEvent('dragover',{bubbles:true,cancelable:true,dataTransfer,clientY:r.top+1}));to.dispatchEvent(new DragEvent('drop',{bubbles:true,cancelable:true,dataTransfer,clientY:r.top+1}));from.dispatchEvent(new DragEvent('dragend',{bubbles:true,dataTransfer}));}`);
     await wait(`document.querySelector('.hands-presets-menu [data-preset-id]')?.dataset.presetId===${JSON.stringify(secondId)}&&!document.querySelector('[data-presets-button]').disabled`);
     const hands=await fetch(app.url+'api/hands/presets').then(r=>r.json());assert.deepEqual(hands.presets.map((p:{id:string})=>p.id),['default',secondId,handsId],'the base settings stay first');assert.equal(hands.selected,secondId);

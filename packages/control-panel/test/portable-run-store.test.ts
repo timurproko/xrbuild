@@ -222,7 +222,8 @@ test('a dead writer leaves reads working and one exact lock to remove offline', 
   assert.equal(code, 7);
   const siblings = await f.leftovers(), orphan = siblings.find(name => name.endsWith('.tmp'))!;
   assert.equal(siblings.length, 2); assert.ok(siblings.includes('portable-presets.json.lock'));
-  assert.deepEqual(await f.read(), { version: 1, revision: before.revision, lists: before.lists });
+  const { createdId: _created, ...snapshot } = before;
+  assert.deepEqual(await f.read(), snapshot);
   const change = { action: 'rename', id: before.createdId, name: 'B' };
   for (let i = 0; i < 2; i++) await assert.rejects(f.edit('browser', before.revision, change), status(409, /stop every panel, worker and other writer of this workspace, then remove exactly config\/run\/portable-presets\.json\.lock and try again/));
   // The runbook: writers are confirmed stopped (the child exited), the entry is a plain single-link file, and only it is removed.

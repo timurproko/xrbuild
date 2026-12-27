@@ -36,7 +36,7 @@ export const runGroupValues = (values, group, patch) => withGroup(values, group,
 /** A view with edits still being saved: the preset its values equal now is found again, as the panel does once they are saved. */
 function matched(view) {
   const layouts = view.values.debug?.layoutIds, known = view.missingLayouts && layouts ? layouts.filter(id => !view.missingLayouts.includes(id)) : null;
-  const preset = matchingPortablePreset(view.presets, view.values, view.previousPresetId, known);
+  const preset = matchingPortablePreset(view.presets, view.values, view.previousPresetId, known, view.presetMatchOrder);
   return { ...view, choice: preset ? { kind: 'preset', id: preset.id, name: preset.name } : { kind: 'custom' } };
 }
 

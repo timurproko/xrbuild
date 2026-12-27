@@ -56,7 +56,7 @@ export function mountHandsPresets(tabs, { storage = globalThis.localStorage, api
         try { return listedPresets(await api('PUT', '/selected', { id: args.id, revision })); } catch (error) { end(); throw error; }
       }
       // The base settings stay first, so deleting the selected preset returns to them.
-      if (operation === 'reorder') { const order = state.presets.map(p => p.id); order.splice(args.index, 0, ...order.splice(order.indexOf(args.id), 1)); return listedPresets(await api('PUT', '/order', { order: [BASE_PRESET, ...order], revision })); }
+      if (operation === 'reorder') return listedPresets(await api('PUT', '/order', { order: [BASE_PRESET, ...args.order], revision }));
       if (operation === 'rename') return listedPresets(await api('PATCH', `/${args.id}`, { name: args.name, revision }));
       if (operation === 'delete') return listedPresets(await api('DELETE', `/${args.id}`, { revision }));
       // Save preset: the values in use (the custom base settings, or the preset in use) replace the chosen preset, or become a new one.

@@ -663,8 +663,6 @@ button.ds-tool-button svg { display: block; flex: none; }
 .ds-preset-grip { display: inline-flex; flex: none; color: var(--ds-text-secondary); opacity: var(--ds-opacity-disabled); }
 .ds-preset-menu [data-preset-id] { cursor: grab; }
 /* A preset that cannot be dragged keeps its grip's room, so labels stay aligned, without the grip or the grab cursor. */
-.ds-preset-menu [data-preset-id][draggable="false"] { cursor: pointer; }
-.ds-preset-menu [draggable="false"] .ds-preset-grip { visibility: hidden; }
 .ds-preset-menu [data-dragging] { opacity: var(--ds-opacity-disabled); }
 .ds-preset-menu [data-drop=before] { box-shadow: var(--ds-shadow-drop-top); }
 .ds-preset-menu [data-drop=after] { box-shadow: var(--ds-shadow-drop-bottom); }

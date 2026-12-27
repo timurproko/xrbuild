@@ -13,8 +13,8 @@ export function samplePresets(selected: string) {
   return {
     view,
     load: async () => view(),
-    mutate: async (operation: string, args: { id: string; index: number; name: string }) => {
-      if (operation === 'reorder') { const [moved] = presets.splice(presets.findIndex(p => p.id === args.id), 1); presets.splice(args.index, 0, moved!); }
+    mutate: async (operation: string, args: { id: string; order: string[]; name: string }) => {
+      if (operation === 'reorder') { const byId = new Map(presets.map(p => [p.id, p])); presets = args.order.map(id => byId.get(id)!); }
       else if (operation === 'select') current = args.id;
       else if (operation === 'rename') presets = presets.map(p => (p.id === args.id ? { ...p, name: args.name } : p));
       else if (operation === 'delete') { presets = presets.filter(p => p.id !== args.id); if (current === args.id) current = 'default'; }

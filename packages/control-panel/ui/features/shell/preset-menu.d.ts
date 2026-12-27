@@ -6,7 +6,7 @@ export interface PresetView {
 
 export interface PresetMenuOptions {
   load(): Promise<PresetView>;
-  /** The change asked for, such as save, rename, delete, reorder or select; `args` names the preset (id, name, index). */
+  /** Reorder sends id, destination index and the complete ordered ids, bound to the list shown. */
   mutate(operation: string, args?: Record<string, unknown>, state?: PresetView): Promise<PresetView>;
   reset(): Promise<unknown>;
   onSelected?(view: PresetView): unknown;
