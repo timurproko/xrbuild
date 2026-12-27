@@ -4,7 +4,7 @@ import { MenuItem, Popover, PropertyField, type Property } from '../../../design
 import { confirmPanelAction } from '../../console/panel-extension-confirm.js';
 import type { AgentsAnswer, AgentsFieldDecl, AgentsState, AppAiStorage, KeyResult, KeyStorageOption, ProviderCatalogEntry, ProviderKey, ProviderState, RelayDevice } from '../../../../src/agents-contract.ts';
 import { rememberAgentsSettings, savedAgentsSettings } from '../settings-snapshot.ts';
-import { agentsRequest } from './agents-api.ts';
+import { agentsRequest, announceAgentsOffers } from './agents-api.ts';
 import { KeyDialog } from './key-dialog.tsx';
 import { RELAY_PERMISSION_MESSAGE, RELAY_PRICE_NOTE, RelayPermissionPicture } from './relay-permission-picture.tsx';
 import { closeSignInTab, prepareSignInTab, sendSignInTab, signInAddress } from './sign-in-tab.ts';
@@ -188,7 +188,7 @@ function SavedKeys({ storageLabel, providers, storageReady, busy, run, replace }
     const created = key.createdAt && new Date(key.createdAt);
     const isDefault = defaultKey && provider.keys.length > 1;
     return <tr key={`${id}:${key.id}`} data-agents-key={id} data-agents-key-id={key.id} data-key-state={enabled ? 'saved' : 'off'}>
-      <th scope="row">{name}{isDefault ? <Help>Provider default</Help> : null}{tested ? <Help data-one-line="">Last tested {tested}</Help> : null}</th>
+      <th scope="row">{name}{isDefault ? <Help>Provider default</Help> : null}{tested ? <Text variant="help" data-one-line="">{`Last tested ${tested}`}</Text> : null}</th>
       <td data-no-wrap="">{provider.label}</td><td data-no-wrap="">{created && Number.isFinite(+created) ? created.toLocaleDateString([], { dateStyle: 'medium' }) : '—'}</td>
       <td data-numeric="" data-no-wrap="">{key.tokensMonth.toLocaleString()}</td><td data-no-wrap="">{!enabled ? 'Off' : busy === `test:${id}:${key.id}` ? 'Testing…' : key.problem ? <span title={key.problem}>Test failed</span> : 'Saved'}</td>
       <td><Switch bare aria-label={`Use ${name}`} checked={enabled} disabled={!!busy}
@@ -347,7 +347,7 @@ function AgentsStorageView({ owner, enabled, paused, unavailable, heading, works
   const state = liveState ?? ((paused || gap || !enabled) ? savedView : null);
   const [relayWrite, setRelayWrite] = useState(() => relayWrites.get(owner) ?? null), [relayProblem, setRelayProblem] = useState('');
   const [problem, setProblem] = useState(''), [readProblem, setReadProblem] = useState(''), [busy, setBusy] = useState<string | null>(null), [refreshing, setRefreshing] = useState(enabled && !relayWrite);
-  const [dialog, setDialog] = useState<{ id: string; keyId?: string } | null>(null);
+  const [dialog, setDialog] = useState<{ id: string; replacing?: ProviderKey } | null>(null);
   const tabsId = useId(), [tab, setTab] = useState(() => agentsTab(workspace, owner));
   const selectTab = (id: AgentsViewTab) => { setTab(id); setAgentsTab(workspace, owner, id); };
   const showProviders = !!state && (state.storage.selected !== 'cloudflare' || state.storage.state === 'ready');
@@ -364,13 +364,19 @@ function AgentsStorageView({ owner, enabled, paused, unavailable, heading, works
   const accept = useCallback((answer: AgentsAnswer) => {
     const { result: _result, ...next } = answer;
     if (!alive.current) return;
+    const previous = lastState.get(cacheKey);
     lastOptions.set(owner, next.storage.options);
     lastState.set(cacheKey, next);
     rememberAgentsSettings(workspace, owner, next);
     setState(next);
+    // Quiet deletion during a GET (or a refused Replace) changes offers just like an explicit Delete.
+    if (owner === 'bundled:agents' && storage === 'cloudflare' && next.storage.state === 'ready') {
+      const saved = (value: AgentsState | undefined) => JSON.stringify(value?.providers.map(p => [p.id, p.keys.map(key => key.id)]));
+      if (saved(previous) !== saved(next)) announceAgentsOffers();
+    }
     const check = interrupted.get(cacheKey);
     if (check) { interrupted.delete(cacheKey); if (!check(next)) setProblem('Not saved. Try again.'); }
-  }, [owner, cacheKey, workspace]);
+  }, [owner, cacheKey, workspace, storage]);
   const refresh = useCallback(async (foreground = false) => {
     const at = version.current, read = ++reads.current;
     const relevant = () => alive.current && at === version.current && read >= readShown.current;
@@ -394,13 +400,24 @@ function AgentsStorageView({ owner, enabled, paused, unavailable, heading, works
       if (error instanceof ExtensionGap) interrupted.set(cacheKey, next => mutationApplied(action, body, next));
       else if (alive.current && (error as Error).name !== 'AbortError') {
         if (action === 'relay/setup') { setRelayProblem((error as Error).message); void refresh(); }
-        else setProblem((error as Error).message);
+        else { setProblem((error as Error).message); void refresh(); }
       }
       return undefined;
     }
     finally { if (alive.current) setBusy(current => current === label ? null : current); }
   }, [owner, storage, cacheKey, paused, accept, refresh]);
   useEffect(() => { if (enabled) void refresh(true); }, [enabled, refresh]);
+  useEffect(() => {
+    if (!enabled || paused || gap || storage !== 'cloudflare') return;
+    let checking = false;
+    const check = () => {
+      if (document.hidden || checking) return;
+      checking = true; void refresh().finally(() => { checking = false; });
+    };
+    window.addEventListener('focus', check);
+    document.addEventListener('visibilitychange', check);
+    return () => { window.removeEventListener('focus', check); document.removeEventListener('visibilitychange', check); };
+  }, [enabled, paused, gap, storage, refresh]);
   useEffect(() => {
     if (!enabled || !gap) return;
     let reading = false;
@@ -474,7 +491,7 @@ function AgentsStorageView({ owner, enabled, paused, unavailable, heading, works
     setBusy(`key:${id}`);
     try {
       const answer = await writeAgents(owner, storage, 'key/save', { id, key, name, keyId });
-      accept(answer); if (answer.result?.ok && alive.current) void refresh();
+      accept(answer); if (alive.current) void refresh();
       return answer.result ?? { ok: false, problem: 'The AI plugin gave no answer for this key.' };
     }
     catch (error) {
@@ -485,6 +502,7 @@ function AgentsStorageView({ owner, enabled, paused, unavailable, heading, works
           : key.name === name && !before?.some(item => item.id === key.id)));
         if (alive.current) setDialog(null);
       }
+      else if (alive.current) void refresh();
       return { ok: false, problem: (error as Error).message };
     }
     finally { if (alive.current) setBusy(null); }
@@ -497,7 +515,7 @@ function AgentsStorageView({ owner, enabled, paused, unavailable, heading, works
   const storageLabel = state?.storage.options?.find(option => option.id === storage)?.label ?? storagePicker(undefined, storage).labels[storage];
   const groups = new Set(catalog.map(entry => entry.group)).size > 1 ? Object.fromEntries(catalog.map(entry => [entry.id, entry.group])) : undefined;
   const added = providers.map(provider => provider.id), dialogProvider = providers.find(provider => provider.id === dialog?.id);
-  const replacing = dialog?.keyId ? dialogProvider?.keys.find(key => key.id === dialog.keyId) : undefined;
+  const replacing = dialog?.replacing;
   const takenNames = providers.flatMap(provider => provider.keys.map(key => key.name));
   const operation = !enabled || paused || gap ? 'reconnecting' : refreshing ? 'refresh' : makingRelay ? 'relay/setup' : busy;
   return (<>
@@ -527,10 +545,10 @@ function AgentsStorageView({ owner, enabled, paused, unavailable, heading, works
       </div>
       {keyCount ? <div id={`${tabsId}-keys`} role="tabpanel" aria-labelledby={`${tabsId}-tab-keys`} data-agents-keys="" hidden={selectedTab !== 'keys'}>
         <Section title={storageLabel} data-agents-key-list="">
-          <SavedKeys storageLabel={storageLabel} providers={providers} storageReady={state?.storage.state === 'ready'} busy={operation} run={run} replace={(id, keyId) => setDialog({ id, keyId })} />
+          <SavedKeys storageLabel={storageLabel} providers={providers} storageReady={state?.storage.state === 'ready'} busy={operation} run={run} replace={(id, keyId) => { const key = providers.find(p => p.id === id)?.keys.find(key => key.id === keyId); if (key) setDialog({ id, replacing: key }); }} />
         </Section>
       </div> : null}
-      {!paused && !gap && showProviders && dialog && dialogProvider && (!dialog.keyId || replacing) ? <KeyDialog provider={dialogProvider} catalog={catalog.find(entry => entry.id === dialogProvider.id)} keyNameRule={state?.keyNameRule}
+      {!paused && !gap && showProviders && dialogProvider ? <KeyDialog provider={dialogProvider} catalog={catalog.find(entry => entry.id === dialogProvider.id)} keyNameRule={state?.keyNameRule}
         replacing={replacing ? keyName(dialogProvider, replacing) : undefined} takenNames={takenNames}
         submit={(key, name) => saveKey(dialogProvider.id, key, name, replacing?.id)} onClose={() => setDialog(null)} /> : null}
     </div>

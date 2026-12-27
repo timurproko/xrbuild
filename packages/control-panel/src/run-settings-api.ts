@@ -193,6 +193,7 @@ export class RunSettings {
     if (!service) return { ...view, providers: [], available: false, storeProviders: { 'this-pc': false, cloudflare: false }, reason: 'The AI plugin is off or unavailable.', ...this.pluginServicesAvailability() };
     try {
       const settings = await resolveAppAiStorage(view.settings, service);
+      await service.reconcileCloudflareOffers?.();
       return { ...view, settings, ...await service.availability(settings.storage ?? 'this-pc') };
     } catch (error) {
       if ((error as Error).name !== 'Refusal' && !(error instanceof HttpError && error.status === 409)) throw error;

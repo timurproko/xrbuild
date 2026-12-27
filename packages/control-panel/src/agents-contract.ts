@@ -140,6 +140,8 @@ export interface AiAvailability {
 export interface AgentsServiceV1 {
   version: 1;
   availability(storage?: AppAiStorage): Promise<AiAvailability>;
+  /** Optional, throttled check for externally removed Cloudflare keys when settings are opened or refocused. */
+  reconcileCloudflareOffers?(): Promise<void>;
   /** The fixed migration choice for a setting that predates per-app storage; never checks remote services. */
   legacyChoice?(provider: string, key: string): Promise<{ storage: AppAiStorage; key: string }>;
   /** `onText` receives answer text as it streams; the promise resolves with the whole answer. Rejects with AgentsCallError. */

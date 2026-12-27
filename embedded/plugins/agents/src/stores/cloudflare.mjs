@@ -264,23 +264,45 @@ export function cloudflareStore({ credentials, fetch: fetchImpl, persist, endpoi
     return persist.write({ ...facts, secrets });
   }
 
-  async function reconcileKey(providerId, keyId) {
-    const facts = ready(), before = known(providerId, keyId);
-    if (!before) return;
-    const { secrets, configs } = pathsFor(facts);
-    // Only a resource lookup's 404 can remove its local reference. Other failures leave it available for repair or removal.
-    const inspect = (collection, id) => id
-      ? api('GET', `${collection}/${id}`, undefined, AbortSignal.timeout(5000)).then(metadata => ({ metadata }), error => ({ gone: error.status === 404 }))
-      : {};
-    const [secret, config] = await Promise.all([inspect(secrets, before.secretId), inspect(configs, before.configId)]);
+  // A generic 404, a missing store/gateway, a bad route or an authorization response is not evidence that a key was deleted.
+  const missingResource = (error, name) => error?.cloudflare?.status === 404 &&
+    new RegExp(`^(?:the )?${name}(?: (?:with )?id [\\w-]+)? (?:was )?(?:not found|does not exist|has been deleted)[.!]?$`, 'i').test(error.cloudflare.message?.trim() ?? '');
+  const missingSecret = error => missingResource(error, 'secret');
+  const missingConfig = error => missingResource(error, 'provider (?:key|config(?:uration)?)');
+  const lookup = (collection, id) => api('GET', `${collection}/${encodeURIComponent(id)}`, undefined, AbortSignal.timeout(5000));
+  const deletedKey = () => Object.assign(new CallError('This key was deleted. Add it again.', 404), { keyDeleted: true });
+
+  async function cleanMissingConfig(providerId, keyId, record, configs) {
+    if (!record?.secretDeleted || !record.configId) return record;
+    try { await ignoreMissing(api('DELETE', `${configs}/${encodeURIComponent(record.configId)}`, undefined, AbortSignal.timeout(5000))); }
+    catch { return record; } // Keep the exact owned id for the next reconciliation, not for routing or reuse.
+    if (known(providerId, keyId) === record) await remember(providerId, keyId, { ...record, configId: null });
+    return known(providerId, keyId);
+  }
+  async function markMissing(providerId, keyId, before, configs) {
+    const missing = { ...before, secretDeleted: true, secretId: null, createdAt: undefined };
     if (known(providerId, keyId) !== before) return known(providerId, keyId);
+    await remember(providerId, keyId, missing);
+    return cleanMissingConfig(providerId, keyId, missing, configs);
+  }
+
+  async function reconcileKey(providerId, keyId, { checkConfig = false } = {}) {
+    const facts = ready(), before = known(providerId, keyId);
+    if (!before) return {};
+    const { secrets, configs } = pathsFor(facts);
+    if (before.secretDeleted) return { record: await cleanMissingConfig(providerId, keyId, before, configs), deleted: true };
+    const secret = before.secretId ? await lookup(secrets, before.secretId).then(metadata => ({ metadata }), error => ({ gone: missingSecret(error) })) : {};
+    if (known(providerId, keyId) !== before) return { record: known(providerId, keyId) };
+    if (secret.gone) return { record: await markMissing(providerId, keyId, before, configs), deleted: true };
+    // Only a failed gateway call requests this check. A missing config may disable routing, but cannot delete the secret.
+    const configGone = checkConfig && !!before.configId && await lookup(configs, before.configId).then(() => false, missingConfig);
+    if (known(providerId, keyId) !== before) return { record: known(providerId, keyId) };
     const secretName = typeof secret.metadata?.name === 'string' ? secret.metadata.name : before.secretName;
     const createdAt = typeof secret.metadata?.created === 'string' ? secret.metadata.created : before.createdAt;
-    if (secret.gone || config.gone || secretName !== before.secretName || createdAt !== before.createdAt) {
-      await remember(providerId, keyId, { ...before, secretName, createdAt: secret.gone ? undefined : createdAt,
-        secretId: secret.gone ? null : before.secretId, configId: config.gone ? null : before.configId });
+    if (configGone || secretName !== before.secretName || createdAt !== before.createdAt) {
+      await remember(providerId, keyId, { ...before, secretName, createdAt, configId: configGone ? null : before.configId });
     }
-    return known(providerId, keyId);
+    return { record: known(providerId, keyId), configGone };
   }
 
   /** A failed cleanup stays recorded. Never look up or adopt similarly named secrets that we don't own. */
@@ -410,15 +432,17 @@ export function cloudflareStore({ credentials, fetch: fetchImpl, persist, endpoi
     /** Every key id the account holds something for, in the order first saved. */
     keysOf,
     /** An interrupted save can be retried under the same display name (omitted for older callers). */
-    reusable(providerId, keyId, name) { const record = known(providerId, keyId); return !!record && (!name || record.name === name); },
+    reusable(providerId, keyId, name) { const record = known(providerId, keyId); return !!record && !record.secretDeleted && (!name || record.name === name); },
+    needsMissingCleanup: (providerId, keyId) => !!known(providerId, keyId)?.secretDeleted && !!known(providerId, keyId)?.configId,
     reconcileKey,
     keyMetadata(providerId, keyId) {
       const record = known(providerId, keyId);
       return usable(record) ? { name: record.name, createdAt: record.createdAt } : null;
     },
 
-    async saveKey(providerId, keyId, key, _entry, adapter, requestedName) {
-      const before = await reconcileKey(providerId, keyId), facts = ready();
+    async saveKey(providerId, keyId, key, _entry, adapter, requestedName, { replacing = false } = {}) {
+      const before = known(providerId, keyId), facts = ready();
+      if (replacing && (!before?.secretId || before.secretDeleted)) throw deletedKey();
       const { secrets, configs } = pathsFor(facts);
       // BYOK resolves the secret by this name, even if provider_configs gets an explicit secret_id.
       const requiredName = `${facts.gatewayId}_${adapter.gatewaySlug}_${keyId}`;
@@ -428,9 +452,9 @@ export function cloudflareStore({ credentials, fetch: fetchImpl, persist, endpoi
       if (record.secretId && !wrongName) {
         try { await api('PATCH', `${secrets}/${record.secretId}`, { value: key, scopes: ['ai_gateway'] }, undefined, [key]); }
         catch (error) {
-          if (error.status !== 404) throw error;
-          record = { ...record, secretId: null };
-          await remember(providerId, keyId, record);
+          if (!missingSecret(error)) throw error;
+          await markMissing(providerId, keyId, before, configs);
+          throw deletedKey();
         }
       }
       if (!record.secretId || wrongName) {

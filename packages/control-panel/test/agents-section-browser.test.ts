@@ -372,6 +372,57 @@ test('Choose a model clears the plugin default, becomes selected, and survives r
   });
 });
 
+test('Cloudflare deletion refreshes Keys and App AI on focus and keeps a refused Replace in its dialog', options, async t => {
+  const server = await fixture(t);
+  await withBrowser(async ({ navigate, evaluate, send }) => {
+    await send('Emulation.setLocaleOverride', { locale: 'en-US' });
+    await send('Emulation.setTimezoneOverride', { timezoneId: 'UTC' });
+    await send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 980, deviceScaleFactor: 1, mobile: false });
+    await send('Page.addScriptToEvaluateOnNewDocument', { source: `
+      window.__storageState={state:'ready'}; window.__linkAppAi=true; window.__seedModels=['model-a']; window.__seedDefaultModel='model-a';
+      window.__aiSettings={enabled:true,storage:'cloudflare'};
+      window.__seedKeys=['first','second'].map(id=>({id,name:id.toUpperCase(),tokensMonth:12,createdAt:'2026-12-27T11:30:00Z',testedAt:'2026-12-27T12:03:00Z'}));
+      window.offerChanges=0; const channel=new BroadcastChannel('panel-ai-offers'); channel.onmessage=()=>offerChanges++;
+      ` + STUB });
+    const wait = async (js: string) => { for (let i=0; i<150; i++) { if (await evaluate(js)) return; await sleep(20); } assert.fail(js); };
+    const keys = `document.querySelector('.settings-owner-heading [data-tab=keys]')`;
+    const row = (id: string) => `document.querySelector('[data-agents-key-id="${id}"]')`;
+    const proof = async (label: string) => {
+      if (!process.env.XRB_AI_DELETE_PROOF || !process.env.XRB_TEST_ROOT) return;
+      const image = await send('Page.captureScreenshot', { format: 'png' });
+      await fs.writeFile(path.join(process.env.XRB_TEST_ROOT, `${process.env.XRB_AI_DELETE_PROOF}-${label}.png`), Buffer.from(image.data, 'base64'));
+    };
+    await navigate(`${server.url}settings/`, `!!document.querySelector('[data-agents-section]')`);
+    await chooseStore(evaluate, 'cloudflare');
+    await wait(`!!${keys} && !!${row('first')}`);
+    await evaluate(`${keys}.click()`);
+    assert.equal(await evaluate(`${row('first')}.querySelector('[data-one-line]').textContent`), 'Last tested Dec 27, 2026, 12:03 PM');
+    assert.match(await evaluate(`${keys}.textContent`), /2/);
+    await proof('two-keys');
+    const before = await evaluate('offerChanges');
+    await evaluate(`window.__missingCloudKeys=['first'];window.dispatchEvent(new Event('focus'));`);
+    await wait(`!${row('first')} && ${keys}?.textContent.includes('1') && offerChanges>${before}`);
+    assert.deepEqual(await evaluate(`fetch('/api/projects/sample/ai').then(r=>r.json()).then(view=>view.providers[0].keys.map(k=>k.id))`), ['second']);
+    assert.equal(await evaluate(`!!document.querySelector('[data-agents-section] [role=alert]')`), false, 'quiet deletion does not show an error');
+    await proof('one-key');
+    await evaluate(`document.querySelector('[aria-label="Actions for SECOND"]').click()`);
+    await evaluate(`[...document.querySelectorAll('[role=menuitem]')].find(item=>item.textContent==='Replace').click()`);
+    await wait(`!!document.querySelector('[data-agents-key-dialog][open]')`);
+    await evaluate(`window.__missingCloudKeys.push('second');document.dispatchEvent(new Event('visibilitychange'));`);
+    await wait(`!${keys}`);
+    assert.ok(await evaluate(`document.querySelector('[data-agents-key-dialog][open] h3')?.textContent.includes('SECOND')`), 'an in-progress Replace is not turned into Add or dismissed');
+    await evaluate(`(()=>{const input=document.querySelector('#agents-api-key');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,'sk-good-fixture');input.dispatchEvent(new Event('input',{bubbles:true}));document.querySelector('[data-agents-key-dialog][open] button[type=submit]').click();})()`);
+    await wait(`document.querySelector('[data-agents-key-dialog][open]')?.textContent.includes('This key was deleted. Add it again.')`);
+    assert.equal(await evaluate(`document.querySelector('#agents-api-key').type`), 'password');
+    assert.deepEqual(await evaluate(`fetch('/api/projects/sample/ai').then(r=>r.json()).then(view=>[view.available,view.providers])`), [false, []]);
+    await proof('replace-deleted');
+    await evaluate(`document.querySelector('[data-agents-key-dialog][open] [data-agents-close]').click()`);
+    assert.equal(await evaluate(`!!document.querySelector('[name=defaultModel]')`), false, 'no default model selector without a usable key');
+    assert.equal(await evaluate(`document.querySelector('[data-agents-add-key=example-ai] button').textContent`), 'Add key');
+    await proof('no-keys');
+  });
+});
+
 test('Settings > Agents adds a provider and saves a key only once the provider accepts it', options, async t => {
   const server = await fixture(t);
   await withBrowser(async ({ navigate, evaluate, send }) => {

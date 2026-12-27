@@ -19,8 +19,8 @@ export const STUB = `(() => {
   const apps = new Map([['sample',appView(window.__aiSettings)], ...Object.entries(window.__fixtureAppSettings ?? {}).map(([id,settings])=>[id,appView(settings)])]);
   window.__calls = [];
   // A test may seed a saved key before the page loads, to start from a signed-out store that already holds one.
-  if (window.__seedSavedKey || window.__seedProviderOff) seed.providers.push({ id: 'example-ai', label: 'Example AI', enabled: !window.__seedProviderOff,
-    keys: window.__seedSavedKey ? [{ id: 'default', name: '', hint: 'sk-…', tokensMonth: 0, problem: window.__seedKeyProblem }] : [],
+  if (window.__seedSavedKey || window.__seedProviderOff || window.__seedKeys) seed.providers.push({ id: 'example-ai', label: 'Example AI', enabled: !window.__seedProviderOff,
+    keys: window.__seedKeys ?? (window.__seedSavedKey ? [{ id: 'default', name: '', hint: 'sk-…', tokensMonth: 0, problem: window.__seedKeyProblem }] : []),
     fields: window.__seedProviderFields, tokensMonth: 0, models: window.__seedModels ?? [], imageModels: window.__seedImageModels ?? [],
     defaultModel: (window.__persistModelChoice ? sessionStorage.getItem('fixtureDefaultModel') : null) ?? window.__seedDefaultModel ?? '', imageModel: '', canImage: true, ready: false });
   // Ids the plugin gives new keys: never reused, so an app's choice cannot pass to another key.
@@ -52,6 +52,12 @@ export const STUB = `(() => {
       // A test may hold a read back while the page loads or selects a view.
       if (action === 'state' && window.__holdState) await window.__holdState;
       if (action === 'state' && model === stores.cloudflare && window.__holdStore) await window.__holdStore;
+      if (model === stores.cloudflare && window.__missingCloudKeys && ['state', 'key/save', 'key/update'].includes(action)) {
+        for (const provider of model.providers) provider.keys = provider.keys.filter(key => !window.__missingCloudKeys.includes(key.id));
+        if (action === 'key/save' && window.__missingCloudKeys.includes(body.keyId))
+          return json({ ...state(model), result: { ok: false, status: 404, problem: 'This key was deleted. Add it again.' } });
+        if (action === 'key/update' && window.__missingCloudKeys.includes(body.keyId)) return json(state(model));
+      }
       if (action === 'state' && model === stores.cloudflare && model.storage.state === 'signing-in') {
         if (window.__finishOauth) {
           model.storage = { ...model.storage, state: 'ready', account: 'Studio', signInUrl: undefined };

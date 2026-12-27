@@ -63,7 +63,9 @@ async function cloudflareServer(gatewayHits) {
         return found(res, [secret]);
       }
       if (api.startsWith(`${secretsPath}/`)) {
+        if (request.method === 'GET' && seen.lookupReply) return json(res, seen.lookupReply.status, { success: false, errors: [{ message: seen.lookupReply.message }] });
         if (seen.failLookup && request.method === 'GET') return unavailable(res, 'secrets store unavailable');
+        if (request.method === 'PATCH' && seen.goneOnPatch) seen.secrets.delete(api.slice(secretsPath.length + 1));
         const secret = seen.secrets.get(api.slice(secretsPath.length + 1));
         if (!secret) return missing(res, 'Secret not found');
         if (request.method === 'DELETE') seen.secrets.delete(secret.id);
@@ -113,8 +115,11 @@ async function setup(t, endpointOverrides = {}, timeoutMs = 5000, now = Date.now
     return json(res, 200, { object: 'list', data: [{ id: 'gpt-4o-mini' }] });
   });
   // The typed key is tested against the provider directly, so the provider's real address is steered to its stand-in.
-  const fetchImpl = (url, init) => String(url).startsWith('https://api.openai.com') ? fetch(`${provider.origin}${new URL(url).pathname}`, init)
-    : String(url).startsWith('https://api.anthropic.com') ? fetch(`${anthropic.origin}${new URL(url).pathname}`, init) : fetch(url, init);
+  const fetchImpl = async (url, init) => {
+    if (cloudflare.seen.lookupNetwork && init?.method === 'GET' && /\/secrets\/secret1$/.test(String(url))) throw cloudflare.seen.lookupNetwork;
+    return String(url).startsWith('https://api.openai.com') ? fetch(`${provider.origin}${new URL(url).pathname}`, init)
+      : String(url).startsWith('https://api.anthropic.com') ? fetch(`${anthropic.origin}${new URL(url).pathname}`, init) : fetch(url, init);
+  };
   const endpoints = { issuer: cloudflare.origin, apiBase: `${cloudflare.origin}/client/v4`, gatewayBase: `${cloudflare.origin}/v1`, callbackPort: '0', clientId: 'client-xrb', ...endpointOverrides };
   const service = await createAgents({ workspace, credentials, fetch: fetchImpl, timeoutMs, endpoints, now });
   t.after(async () => { await service.close(); await provider.close(); await anthropic.close(); await cloudflare.close(); await fs.rm(workspace, { recursive: true, force: true }); });
@@ -253,8 +258,8 @@ test('Add key stays off until Cloudflare is signed in', async t => {
   assert.equal((await context.call('state', undefined, 'GET')).storage.state, 'signed-out');
 });
 
-const signedInContext = async (t, timeoutMs) => {
-  const context = await setup(t, {}, timeoutMs);
+const signedInContext = async (t, timeoutMs, now) => {
+  const context = await setup(t, {}, timeoutMs, now);
   const { url, finish } = await signIn(context);
   context.cloudflare.seen.challenge = url.searchParams.get('code_challenge');
   await finish();
@@ -276,7 +281,7 @@ test('a secret deleted in Cloudflare disappears on refresh and saving again crea
   assert.deepEqual(refreshed.providers.map(({ id, keys, ready, defaultModel }) => ({ id, keys, ready, defaultModel })), [
     { id: 'openai', keys: [], ready: false, defaultModel: 'gpt-4o' },
   ]);
-  assert.equal(configs.size, 1, 'a settings refresh does not delete the surviving resource');
+  assert.equal(configs.size, 0, 'only the dangling provider config owned by the missing secret is cleaned');
   assert.equal(grants.filter(grant => grant.grant_type === 'refresh_token').length, 1, 'the two metadata checks share one refresh after reopening');
 
   const saved = await reopened.request('key/save', 'POST', { id: 'openai', key: OTHER_KEY, storage: 'cloudflare' });
@@ -294,9 +299,70 @@ test('replacing a key checks that the original secret still exists before updati
   secrets.delete('secret1');
 
   const replaced = await context.call('key/save', { id: 'openai', key: OTHER_KEY, keyId });
-  assert.equal(replaced.providers[0].ready, true);
-  assert.deepEqual([...secrets.keys()], ['secret2']);
+  assert.deepEqual(replaced.result, { ok: false, status: 404, problem: 'This key was deleted. Add it again.' });
+  assert.deepEqual(replaced.providers[0].keys, []);
+  assert.equal(secrets.size, 0);
   assert.equal(order.some(request => /^PATCH .*\/secrets\/secret1$/.test(request)), false);
+  assert.equal((await context.call('key/remove', { id: 'openai', keyId })).providers[0].keys.length, 0, 'Delete already gone succeeds');
+});
+
+test('a secret deleted between the Replace lookup and PATCH is never recreated', async t => {
+  const context = await signedInContext(t), { secrets, configs } = context.cloudflare.seen;
+  const keyId = (await context.call('key/save', { id: 'openai', key: GOOD_KEY })).providers[0].keys[0].id;
+  context.cloudflare.seen.goneOnPatch = true;
+  const result = await context.call('key/save', { id: 'openai', key: OTHER_KEY, keyId });
+  assert.equal(result.result.problem, 'This key was deleted. Add it again.');
+  assert.deepEqual([result.providers[0].keys.length, secrets.size, configs.size], [0, 0, 0]);
+});
+
+test('Cloudflare opening checks are coalesced and throttled, and ambiguous lookups cannot delete a key', async t => {
+  let time = Date.now();
+  const context = await signedInContext(t, undefined, () => time);
+  const keyId = (await context.call('key/save', { id: 'openai', key: GOOD_KEY })).providers[0].keys[0].id;
+  const { seen } = context.cloudflare;
+  const gets = () => seen.order.filter(item => /GET .*\/secrets\/secret1$/.test(item)).length;
+  const deletes = () => seen.order.filter(item => item.startsWith('DELETE '));
+  await Promise.all([context.service.agents.reconcileCloudflareOffers(), context.call('state', undefined, 'GET'), context.call('state', undefined, 'GET')]);
+  assert.equal(gets(), 1);
+  seen.secrets.delete('secret1');
+  // The missing secret is not inferred from a failed router, expired grant or temporary account outage.
+  for (const [status, message] of [[401, 'Secret not found'], [403, 'Secret not found'], [404, 'Route not found'], [404, 'Secrets Store not found'], [408, 'Timed out'], [429, 'Throttled'], [503, 'Secret not found']]) {
+    time += 10_000; seen.lookupReply = { status, message };
+    assert.equal((await context.call('state', undefined, 'GET')).providers[0].keys[0].id, keyId);
+    assert.deepEqual(deletes(), []);
+  }
+  seen.lookupReply = null;
+  for (const error of [new TypeError('Fixture offline'), new DOMException('Fixture timeout', 'TimeoutError')]) {
+    time += 10_000; seen.lookupNetwork = error;
+    assert.equal((await context.call('state', undefined, 'GET')).providers[0].keys[0].id, keyId);
+    assert.deepEqual(deletes(), []);
+  }
+  seen.lookupNetwork = null;
+  assert.equal((await context.call('state', undefined, 'GET')).providers[0].keys.length, 1, 'no same-window recheck');
+  // Only an exact missing result for our secret triggers cleanup. A separately managed config remains untouched.
+  seen.configs.set('outside', { id: 'outside', secret_id: 'outside', provider_slug: 'openai', alias: 'outside' });
+  seen.failDelete = 'config1'; time += 10_000;
+  assert.equal((await context.call('state', undefined, 'GET')).providers[0].keys.length, 0);
+  assert.equal((await context.service.agents.availability('cloudflare')).available, false);
+  assert.deepEqual([...seen.configs.keys()], ['config1', 'outside']);
+  seen.failDelete = false; time += 10_000;
+  await context.call('state', undefined, 'GET');
+  assert.deepEqual([...seen.configs.keys()], ['outside']);
+  assert.ok(deletes().length && deletes().every(item => item.endsWith('/provider_configs/config1')));
+});
+
+test('Use, app calls and relay setup refuse an externally deleted key without borrowing a paid route', async t => {
+  const context = await signedInContext(t), { seen } = context.cloudflare;
+  const add = async () => (await context.call('key/save', { id: 'openai', key: GOOD_KEY })).providers[0].keys[0].id;
+  let keyId = await add(); seen.secrets.clear();
+  const use = await context.call('key/update', { id: 'openai', keyId, enabled: false });
+  assert.equal(use.providers[0].keys.length, 0);
+  keyId = await add(); seen.secrets.clear();
+  await assert.rejects(() => context.service.agents.relay.syncApp('sample', { provider: 'openai', key: keyId }), /no longer has a usable Cloudflare key/);
+  assert.equal((await context.service.agents.availability('cloudflare')).available, false);
+  await assert.rejects(() => context.service.agents.chat({ storage: 'cloudflare', provider: 'openai', usageApp: 'sample', key: keyId, maxTokens: 32, messages: [{ role: 'user', content: 'Fixture' }] },
+    { signal: new AbortController().signal }), /no longer saved/);
+  assert.deepEqual(context.gatewayCalls, []);
 });
 
 // Intent: when the config is deleted in Cloudflare, a failed app call clears readiness before the next Settings refresh.
