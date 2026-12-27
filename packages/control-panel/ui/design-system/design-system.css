@@ -1025,7 +1025,6 @@ dialog.ds-dialog-small.is-stacked::backdrop { background: var(--ds-surface-page)
 .ds-dialog-frame { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--ds-space-stack); }
 .ds-dialog-description, .ds-dialog-error-line { margin: 0; overflow-wrap: anywhere; }
 .ds-dialog-description { white-space: pre-wrap; }
-.ds-dialog-frame > .ds-dialog-header > :is(h1, h2, h3) { min-width: 0; overflow-wrap: anywhere; }
 .ds-dialog-frame [hidden] { display: none; }
 dialog:focus, dialog:focus-visible, dialog.ds-dialog:focus, dialog.ds-dialog:focus-visible { outline: none; }
 dialog.ds-progress-dialog { width: min(430px, calc(100vw - 32px)); padding: var(--ds-space-24) 26px; border: 0; outline: none; }
@@ -1046,13 +1045,16 @@ dialog[data-ds-rebuild-dialog] [data-ds-rebuild-message] { display: block; overf
 dialog.ds-progress-dialog .log { overflow-wrap: anywhere; }
 dialog.ds-progress-dialog .ds-dialog-actions { margin-top: 0; }
 dialog.ds-progress-dialog:focus, dialog.ds-progress-dialog:focus-visible { outline: none; }
-.ds-dialog-header { display: flex; align-items: center; justify-content: space-between; gap: var(--ds-space-16); }
-.ds-dialog-header h1, .ds-dialog-header h2, .ds-dialog-header h3 { margin: 0; }
-.ds-dialog-header.ds-dialog-header-compact { align-items: flex-start; gap: var(--ds-space-12); }
+.ds-dialog-header { --ds-dialog-first-line: calc(var(--ds-font-size-xl) * var(--ds-line-height-tight)); display: flex; align-items: center; justify-content: space-between; gap: var(--ds-space-16); }
+.ds-dialog-header > :is(h1, h2, h3) { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.ds-dialog-header:has(> h1) { --ds-dialog-first-line: calc(var(--ds-font-size-lg) * var(--ds-line-height-normal)); }
+.ds-dialog-header.ds-dialog-header-compact { --ds-dialog-first-line: calc(var(--ds-font-size-xl) * var(--ds-line-height-normal)); align-items: flex-start; gap: var(--ds-space-12); }
 .ds-dialog-header.ds-dialog-header-compact h1 { font-size: var(--ds-font-size-xl); }
 .ds-dialog-title { margin: 0; color: var(--ds-text-primary); font-size: var(--ds-font-size-2xl); line-height: var(--ds-line-height-tight); font-weight: var(--ds-font-weight-bold); letter-spacing: normal; text-transform: none; }
 /* The corner close lines up with the title: same inset from the right edge as the title from the left, centred on its line. */
 button.ds-dialog-close.ds-dialog-close-corner { margin: -7px calc(-1 * var(--ds-space-6)) -7px auto; align-self: center; }
+/* Anchor the corner to the first line's centre, not the height of the whole wrapping title. */
+.ds-dialog-header > :is(button.ds-dialog-close-corner, .ds-dialog-corner-actions) { align-self: flex-start; margin-block-start: calc((var(--ds-dialog-first-line) - 28px) / 2); flex: none; }
 /* Dialog close: the shared 16px close icon in the same 28px rounded-square hover as every other icon button. */
 button.ds-dialog-close { width: 28px; height: 28px; min-width: 28px; margin-left: auto; padding: 0; display: grid; place-items: center; border: 0; border-radius: var(--ds-radius-md); background: transparent; color: var(--ds-text-secondary); line-height: var(--ds-line-height-none); }
 button.ds-dialog-close svg { display: block; }

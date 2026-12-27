@@ -303,7 +303,8 @@ export const AUDITED_SETUP_RESOURCES = Object.freeze({
   // Compact counted tabs may use a settings heading as well as a workspace sidebar; setup has no such tab strip.
   // Shared select/action row adopts the existing settings-picker layout; setup does not draw this row.
   // Shared plain empty state and one inactive settings-card rule; setup draws neither variant.
-  'design-system.css': ['f16fca532dadcfbea5610c3443fe2d7c5f7ca2cf94e48f9bab526e5bdda7490d', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
+  // Shared dialog corner follows the first title line. The packaged progress corner is unchanged.
+  'design-system.css': ['0eec6956687399e215a1519003f6eda105d4357a83de7c89fdae1f3681b1897b', 0, '4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945'],
   // Settings tab alignment, drag cursors and the first Application heading change only panel rules. Setup has neither card;
   // the two added markers are the existing .xrb-tab-dragging class (89 -> 91), with no visible text, imports or URLs added.
   // The App slider row uses three columns only when a unit readout follows the slider, which drops its number-width minimum.

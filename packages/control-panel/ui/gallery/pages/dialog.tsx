@@ -5,11 +5,11 @@ import { definePage } from '../library.ts';
 
 const open = { open: true, className: 'ds-dialog ds-dialog-small', style: { position: 'static', margin: 0 } } as const;
 
-function Sample({ mode }: { mode: 'form' | 'confirm' | 'danger' | 'busy' }) {
+function Sample({ mode }: { mode: 'form' | 'confirm' | 'danger' | 'busy' | 'long-title' }) {
   const form = mode === 'form' || mode === 'busy', busy = mode === 'busy';
   const label = form ? 'Save' : mode === 'danger' ? 'Delete' : 'Allow';
   return <dialog {...open} aria-label={`${mode} dialog`}>
-    <Dialog title={form ? 'Save preset' : mode === 'danger' ? 'Delete preset?' : 'Allow permissions?'}
+    <Dialog title={form ? 'Save preset' : mode === 'danger' ? 'Delete preset?' : mode === 'long-title' ? 'Allow this app to continue with the selected provider?' : 'Allow permissions?'}
       description={form ? 'Give this preset a name.' : mode === 'danger' ? 'The saved preset will be removed.' : 'Allow the app to complete this step.'}
       form={{ onSubmit: event => event.preventDefault() }} close={{ attributes: { disabled: busy } }} busyAnnouncement={busy ? 'Saving' : undefined}
       actions={<DialogActions>
@@ -38,6 +38,7 @@ export default definePage({
   variants: [
     { label: 'Form', plain: true, node: <Sample mode="form" /> },
     { label: 'Confirm', plain: true, node: <Sample mode="confirm" /> },
+    { label: 'Wrapping title', plain: true, node: <Sample mode="long-title" /> },
     { label: 'Danger', plain: true, node: <Sample mode="danger" /> },
     { label: 'Error content', plain: true, node: <ErrorExample /> },
     { label: 'Busy (disabled, same label and size)', plain: true, node: <Sample mode="busy" /> },

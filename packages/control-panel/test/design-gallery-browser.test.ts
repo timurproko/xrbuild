@@ -740,6 +740,39 @@ test('Data tables use smaller body text while dates and row actions fit', {skip:
   });
 });
 
+test('Dialog corner actions stay aligned with the first title line at 100% and 150%', {skip:!process.env.XRB_TEST_BROWSER,timeout:BROWSER_STARTUP_MS + 60000}, async t => {
+  const f = await fixture(t, true);
+  await withBrowser(async ({ navigate, evaluate, send }) => {
+    await send('Emulation.setDeviceMetricsOverride', { width: 1100, height: 900, deviceScaleFactor: 1, mobile: false });
+    for (const [state, titleSelector] of [['extension','h3'],['error','h3'],['icon-studio','h1'],['progress','h3'],['desktop-setup','h3']]) {
+      await openFixture(state === 'desktop-setup' ? 'install-dependencies' : 'dialogs', `state=${state === 'desktop-setup' ? 'missing' : state}`, navigate, f.url);
+      await until(evaluate, `!!document.querySelector('dialog[open] .ds-dialog-close')`);
+      for (const zoom of [1, 1.5]) {
+        const sample = await evaluate(`(async () => {
+          await document.fonts.ready;
+          document.documentElement.style.zoom=${zoom};
+          const dialog=document.querySelector('dialog[open]'), close=dialog.querySelector('.ds-dialog-close'), title=dialog.querySelector('${titleSelector}');
+          const rect=e=>e.getBoundingClientRect();
+          return [1,2,3].map(lines => {
+            title.style.whiteSpace='pre-line';
+            title.textContent=Array(lines).fill('Working on this request').join('\\n');
+            const range=document.createRange(); range.selectNodeContents(title);
+            return { top:rect(close).top-rect(dialog).top, right:rect(dialog).right-rect(close).right,
+              lines:[...new Set([...range.getClientRects()].filter(r=>r.width).map(r=>r.top))].length,
+              fits:[...range.getClientRects()].every(r=>r.right<=rect(close).left) };
+          });
+        })()`);
+        assert.deepEqual(sample.map((m: {lines:number}) => m.lines), [1,2,3], `${state} at ${zoom}`);
+        for (const m of sample) {
+          assert.ok(Math.abs(m.top - sample[0].top) < .05 && Math.abs(m.right - sample[0].right) < .05, `${state} at ${zoom}: ${JSON.stringify(sample)}`);
+          assert.ok(m.fits, `${state} title ends before the close button`);
+        }
+        if (state === 'extension' && zoom === 1) assert.ok(Math.abs(sample[0].top - 19.984375) < .05 && sample[0].right === 15);
+      }
+    }
+  });
+});
+
 test('Small dialogs share their frame, text wraps, and narrow actions wrap to the right', {skip:!process.env.XRB_TEST_BROWSER,timeout:BROWSER_STARTUP_MS + 60000}, async t => {
   const f = await fixture(t, true);
   await withBrowser(async ({ navigate, evaluate, send }) => {
