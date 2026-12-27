@@ -188,7 +188,7 @@ function SavedKeys({ storageLabel, providers, storageReady, busy, run, replace }
     const created = key.createdAt && new Date(key.createdAt);
     const isDefault = defaultKey && provider.keys.length > 1;
     return <tr key={`${id}:${key.id}`} data-agents-key={id} data-agents-key-id={key.id} data-key-state={enabled ? 'saved' : 'off'}>
-      <th scope="row">{name}{isDefault ? <Help>Provider default</Help> : null}{tested ? <Text variant="help" data-one-line="">{`Last tested ${tested}`}</Text> : null}</th>
+      <th scope="row"><span data-no-wrap="">{name}</span>{isDefault ? <Help>Provider default</Help> : null}{tested ? <Text variant="help" data-one-line="">{`Last tested ${tested}`}</Text> : null}</th>
       <td data-no-wrap="">{provider.label}</td><td data-no-wrap="">{created && Number.isFinite(+created) ? created.toLocaleDateString([], { dateStyle: 'medium' }) : '—'}</td>
       <td data-numeric="" data-no-wrap="">{key.tokensMonth.toLocaleString()}</td><td data-no-wrap="">{!enabled ? 'Off' : busy === `test:${id}:${key.id}` ? 'Testing…' : key.problem ? <span title={key.problem}>Test failed</span> : 'Saved'}</td>
       <td><Switch bare aria-label={`Use ${name}`} checked={enabled} disabled={!!busy}
@@ -209,10 +209,10 @@ function DeviceRow({ device, busy, act }: { device: RelayDevice; busy: boolean; 
   const last = device.lastCallAt ? testedAt(new Date(device.lastCallAt).toJSON() ?? undefined) : '';
   const waiting = device.state === 'waiting';
   return <tr data-agents-device={device.id} data-device-state={device.state}>
-    <th scope="row">{device.name}<Text variant="help" data-one-line="" data-no-wrap={waiting ? '' : undefined}>
+    <th scope="row"><span data-no-wrap="">{device.name}</span><Text variant="help" data-one-line="" data-no-wrap={waiting ? '' : undefined}>
       {last ? `Last used ${last}` : 'Never used'}{waiting && device.code ? <> · Code <strong data-agents-code="">{device.code}</strong></> : null}
     </Text></th>
-    <td>{device.app}</td><td data-no-wrap="">{deviceType(device.platform)}</td><td data-numeric="" data-no-wrap="">{device.tokensMonth.toLocaleString()}</td>
+    <td data-no-wrap="">{device.app}</td><td data-no-wrap="">{deviceType(device.platform)}</td><td data-numeric="" data-no-wrap="">{device.tokensMonth.toLocaleString()}</td>
     <td data-no-wrap=""><Badge tone={waiting ? 'warn' : device.state === 'approved' ? 'ok' : 'neutral'}>{DEVICE_STATE[device.state]}</Badge></td>
     <td><span className="ds-button-row">
       {waiting ? <Button size="sm" disabled={busy} aria-label={`Allow ${device.name}`} onClick={() => act('allow')}>Allow</Button> : null}

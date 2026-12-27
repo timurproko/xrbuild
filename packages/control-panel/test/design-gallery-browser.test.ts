@@ -795,13 +795,14 @@ test('Data tables use smaller body text while dates and row actions fit', {skip:
         const center=e=>{const r=e.getBoundingClientRect();return r.top+r.height/2;};
         const lineDepth=element=>Math.round(element.getBoundingClientRect().height/parseFloat(getComputedStyle(element).lineHeight));
         return { body:cells.map(e=>getComputedStyle(e).fontSize), head:getComputedStyle(table.querySelector('thead th')).fontSize,
-          help:getComputedStyle(h).fontSize, fits:cells.every(e=>e.scrollWidth<=e.clientWidth), date:lines(cells[2]), notes:lineDepth(h),
+          help:getComputedStyle(h).fontSize, fits:cells.every(e=>e.scrollWidth<=e.clientWidth), date:lines(cells[2]), notes:lineDepth(h), keyNameLines:(()=>{const r=document.createRange();const name=cells[0].firstChild;r.selectNodeContents(name);return r.getClientRects().length;})(),
           centers:[...row.querySelectorAll('input[role=switch],button[aria-label^=Actions]')].map(e=>Math.abs(center(e)-center(e.closest('td')))) };
       })()`);
       assert.deepEqual(sample.body, Array(7).fill('13.6px'));
       assert.equal(sample.head, '12.48px');
       assert.equal(sample.help, '11.52px');
       assert.ok(sample.fits);
+      assert.equal(sample.keyNameLines, 1, 'a saved key name stays on one line at every width');
       assert.ok(sample.centers.length === 2 && sample.centers.every((value: number)=>value <= 1), JSON.stringify(sample));
       if (width === 700) assert.deepEqual([sample.date, sample.notes], [1, 1]);
       t.diagnostic(`${width}px: date ${sample.date} line(s), last tested ${sample.notes} line(s)`);

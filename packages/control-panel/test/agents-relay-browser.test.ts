@@ -160,7 +160,7 @@ test('AI Devices lists stand-in registrations, puts waiting first and lets the p
       const tab = ${devicesTab}, count = tab.querySelector('.ds-tab-count'), label = tab.querySelector('.ds-tab-label');
       const dot = getComputedStyle(count, '::after');
       return { buttonLines: range.getClientRects().length, gap: m.left - a.right, align: (a.top + a.bottom - m.top - m.bottom) / 2,
-        endInset: cell.right - m.right, heights: [waiting.offsetHeight, allowed.offsetHeight], labelDot: getComputedStyle(label, '::after').content,
+        endInset: cell.right - m.right, heights: [waiting.offsetHeight, allowed.offsetHeight], appLines: (()=>{const r=document.createRange();r.selectNodeContents(waiting.cells[1]);return r.getClientRects().length;})(), labelDot: getComputedStyle(label, '::after').content,
         dotOnCount: dot.content !== 'none', dotGap: -parseFloat(dot.right) - parseFloat(dot.width) };
     })()`;
     for (const width of [1280, 960, 800, 640]) {
@@ -169,6 +169,7 @@ test('AI Devices lists stand-in registrations, puts waiting first and lets the p
       const boxes = await evaluate(layout);
       assert.deepEqual([boxes.buttonLines, boxes.align, boxes.endInset, boxes.heights[0]], [1, 0, 6, boxes.heights[1]], `${width}px: one right-aligned action row; waiting uses the same height as allowed`);
       assert.equal(boxes.gap, 8, `${width}px: shared action gap`);
+      assert.equal(boxes.appLines, 1, `${width}px: the App column scrolls instead of breaking a word`);
       assert.deepEqual([boxes.labelDot, boxes.dotOnCount, boxes.dotGap], ['none', true, 2], `${width}px: warning dot follows the count`);
       if (width < 1280) {
         const actions = `document.querySelector('[data-device-state="waiting"] td:last-child')`;
