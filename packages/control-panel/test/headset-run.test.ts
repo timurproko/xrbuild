@@ -2,7 +2,7 @@
 // the PC's ports are reversed for the run only, and Stop closes the page. Source: the captain's ask to run on a Quest
 // connected by cable without publishing.
 import assert from 'node:assert/strict';
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createServer as viteServer } from 'vite';
@@ -17,7 +17,8 @@ import { HEADSET_DECLARATION } from './fixtures/headset-run-declaration.ts';
 import { QUEST_RUNTIME, StandInAdb } from './fixtures/stand-in-adb.ts';
 import { HeadsetStartup } from '../src/headset-startup.ts';
 import { HeadsetLink } from '../src/headset-adb.ts';
-import { HEADSET_ANDROID_TOOLS, HEADSET_RUNTIME_CHECKING, HEADSET_RUNTIME_RESTART, HEADSET_RUNTIME_UNCHECKED } from '../ui/shared/headset-notices.ts';
+import { HeadsetTermsHistory } from '../src/headset-terms.ts';
+import { HEADSET_ANDROID_TOOLS, HEADSET_RUNTIME_CHECKING, HEADSET_RUNTIME_RESTART, HEADSET_RUNTIME_UNCHECKED, headsetTermsNotice } from '../ui/shared/headset-notices.ts';
 import { updatePluginPrefs } from '../src/plugin-manager.ts';
 
 const packager = (name: string, label: string, webxr = false) => ({ name, label, ...(webxr ? { target: 'webxr', deviceRuntime: QUEST_RUNTIME } : {}), standalone: false,
@@ -25,6 +26,8 @@ const packager = (name: string, label: string, webxr = false) => ({ name, label,
 
 async function headsetFixture(t: test.TestContext) {
   const f = await componentSettingsFixture(t), client = runSettingsClient(f.server.url), panel = f.server.panel as any;
+  const termsRoot = path.join(path.dirname(f.core), 'headset-terms');
+  panel.headsetTerms = new HeadsetTermsHistory(termsRoot);
   panel.packagers = { found: [packager('headset', 'Headset', true), packager('station', 'Station')].map(p => ({ dir: f.core, packager: p as any, ...(p.name === 'headset' ? { run: HEADSET_DECLARATION } : {}) })), problems: [] };
   panel.publishers = { found: [], problems: [] };
   panel.nativeProviders = async () => ({ providers: [], rejected: [], error: null });
@@ -35,7 +38,7 @@ async function headsetFixture(t: test.TestContext) {
   const adb = new StandInAdb(), saved = { value: null as string | null };
   adb.runtimeVersion = QUEST_RUNTIME.version;
   panel.headsetAdb = async () => new HeadsetLink({ run: adb.run, hold: adb.hold, wifi: { read: async () => saved.value, write: async a => { saved.value = a; } } });
-  return { f, client, adb, panel, saved };
+  return { f, client, adb, panel, saved, termsRoot };
 }
 
 // Headset setup's platform-tools step as the Headset packager reports it (embedded/plugins/platform-headset/packager/src/
@@ -68,7 +71,11 @@ function frame({ f }: HeadsetFixture, address: URL, stage: string, origin = addr
 }
 
 test('Headset Run waits for the selected app’s first immersive draw, then Stop closes it', { timeout: 20_000 }, async t => {
-  const fixture = await headsetFixture(t), { f, adb } = fixture;
+  const fixture = await headsetFixture(t), { f, adb, panel, termsRoot } = fixture;
+  adb.runtimeInstalledAt = '2026-12-20 13:15:00';
+  adb.physicalSerial = adb.quest.cable;
+  const status = (connection = 'cable') => f.request('GET', `/api/headset/device?connection=${connection}`).then(answer => answer.json);
+  assert.deepEqual(await status().then(r => [r.termsPendingFor, r.reason, r.problem]), [QUEST_RUNTIME.packageId, null, false]);
   const opened = nextLaunch(adb), request = startHeadset(fixture);
   const address = await opened;
   assert.equal(address.searchParams.get('app-xr'), null);
@@ -84,6 +91,7 @@ test('Headset Run waits for the selected app’s first immersive draw, then Stop
   assert.equal((await frame(fixture, address, 'loaded')).status, 204);
   assert.equal((await frame(fixture, address, 'session')).status, 204);
   assert.equal(await phase(), 'starting');
+  assert.equal((await status()).termsPendingFor, QUEST_RUNTIME.packageId, 'a page or session without a frame is not enough');
   assert.equal((await frame(fixture, address, 'frame')).status, 204);
   assert.equal((await request).status, 200);
   assert.equal(await phase(), 'running');
@@ -94,6 +102,18 @@ test('Headset Run waits for the selected app’s first immersive draw, then Stop
   const lines = (await f.request('GET', '/api/run')).json.log.join('\n');
   assert.match(lines, /drew its first immersive frame/);
   assert.ok(!lines.includes(address.searchParams.get('app-immersive-run')));
+  assert.equal((await status()).termsPendingFor, undefined, 'the first accepted frame clears terms');
+  const [marker] = await readdir(termsRoot);
+  assert.match(marker, /^[0-9a-f]{64}\.done$/);
+  assert.equal(marker.includes(adb.physicalSerial!), false);
+  panel.headsetTerms = new HeadsetTermsHistory(termsRoot);
+  adb.wifiLink = '192.168.1.42:5555';
+  assert.equal((await status('wifi')).termsPendingFor, undefined, 'same physical headset over WiFi after loading the local receipts again');
+  adb.physicalSerial = 'SECOND-HEADSET'; panel.headsetStatusRead = null;
+  assert.equal((await status()).termsPendingFor, QUEST_RUNTIME.packageId, 'another headset has its own setup');
+  adb.physicalSerial = adb.quest.cable; adb.runtimeInstalledAt = '2026-12-27 12:28:00'; panel.headsetStatusRead = null;
+  assert.equal((await status()).termsPendingFor, QUEST_RUNTIME.packageId, 'a reinstall of the same version has a new receipt');
+  assert.equal(headsetTermsNotice('some.other.runtime'), 'Accept the runtime terms in the headset once to run apps.');
 });
 
 test('Headset Stop during startup retires a late frame without opening a flat page', { timeout: 20_000 }, async t => {
@@ -402,8 +422,13 @@ test('the Run tab uses warning rows for adb and runtime setup and keeps install 
     await until(seen => seen.failure && !seen.busy, 'failure remains in the dialog while Install becomes available again');
     await evaluate(`document.querySelector('#job-progress-close').click()`);
     fail = false;
+    adb.runtimeInstalledAt = '2026-12-27 12:28:00';
+    const rowHeight = () => evaluate(`document.querySelector('[data-headset-problem]').getBoundingClientRect().height`);
+    const before = await rowHeight();
     await installRuntime();
-    await until(seen => seen.text === null && !seen.progress, 'successful retry removes the prerequisite row');
+    const terms = await until(seen => seen.text === headsetTermsNotice(QUEST_RUNTIME.packageId) && !seen.progress, 'successful install directly shows the terms row');
+    assert.deepEqual([terms.install,terms.warning,terms.gap,terms.bottomInset,await rowHeight()],[null,false,16,16,before]);
+    assert.deepEqual(await evaluate(`[document.querySelector('[data-headset-terms]').classList.contains('tone-info'),document.querySelector('#run-dock .ds-run-button').disabled]`), [true,false]);
     assert.equal(adb.runtimeVersion, QUEST_RUNTIME.version);
 
     adb.quest.state = 'unauthorized';

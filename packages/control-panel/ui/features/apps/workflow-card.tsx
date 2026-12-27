@@ -9,7 +9,7 @@ import { resumeAnimations, transitionPanelHeight } from '../../design-system/des
 import { Badge, BusyMark, Button, Collapsible, Field, Flex, Help, IconButton, Item, ItemList, Notice, Segmented, SegmentedButton, Select, SelectField, Section, Stack, Tabs, tip, Toggle as TogglePill, type TabModel } from '../../design-system/components/index.ts';
 import { setHeadsetConnection, useHeadset, useHeadsetToolsAvailable } from './headset-link.ts';
 import { ServicesNotice, servicesNeedRestart } from '../shell/services-notice.tsx';
-import { HEADSET_RUNTIME_CHECKING, HEADSET_RUNTIME_RESTART } from '../../shared/headset-notices.ts';
+import { HEADSET_RUNTIME_CHECKING, HEADSET_RUNTIME_RESTART, headsetTermsNotice } from '../../shared/headset-notices.ts';
 import { createRootMount } from '../../shared/mount.tsx';
 import { useStoredFlag } from '../../shared/storage.ts';
 import { useStore } from '../../state/store.ts';
@@ -96,6 +96,7 @@ function HeadsetProblem({ actions }: { actions: WorkflowActions }) {
       unavailable={HEADSET_RUNTIME_RESTART} onRestart={actions.restartPanel} />;
   }
   const shown = status.servicesAbsent ? lastRuntime : status;
+  if (shown?.termsPendingFor) return <Notice tone="info" data-headset-problem="" data-headset-terms="" message={headsetTermsNotice(shown.termsPendingFor)} />;
   if (!shown?.problem || !shown.reason) return null;
   if (shown.setup) return (
     <Notice data-headset-problem="" data-headset-setup="" message={shown.reason}

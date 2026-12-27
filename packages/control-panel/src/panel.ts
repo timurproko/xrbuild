@@ -52,6 +52,7 @@ const packageSize = (bytes: number) => bytes >= 1024 ** 3 ? `${(bytes / 1024 ** 
 import { launchBlocker, PLUGINS_WAITING_MESSAGE, restartBlocker, type LaunchState } from './launch-blockers.ts';
 import { dataDir, log } from './env.ts';
 import { HeadsetStartup, headsetPreviewHead } from './headset-startup.ts';
+import { HeadsetTermsHistory } from './headset-terms.ts';
 import { adbHolder, execAdb, HeadsetError, HeadsetLink, isHeadsetConnection, pinnedAdb, wifiAddressFile, type HeadsetConnection, type HeadsetStatus, type HeadsetToolsSetup } from './headset-adb.ts';
 import { pluginApiPath } from './plugin-api-location.ts';
 import { resolvedHostFreshness, listProviders, resolvedPluginBinDirs, clearProviderCache } from './host-build.ts';
@@ -3765,6 +3766,7 @@ ${target.identity.slug}`;
     return new HeadsetLink({ run: exe ? execAdb(exe) : null, hold: exe ? adbHolder(exe) : undefined, wifi: wifiAddressFile(path.join(dataDir(), 'headset-wifi.json')) });
   };
   private lastHeadsetDeclaration?: { owner?: string; runtime: boolean };
+  private headsetTerms = new HeadsetTermsHistory(path.join(dataDir(), 'headset-runtime-setup'));
   private async headsetRuntimeUnchecked(services = this.pluginServicesAvailability()) {
     if (!services.servicesAbsent || this.lastHeadsetDeclaration?.runtime === false) return undefined;
     // During a refresh the service list is empty. A disabled owner is not a failed runtime check.
@@ -3779,7 +3781,7 @@ ${target.identity.slug}`;
     const services = this.pluginServicesAvailability(), availability = JSON.stringify(services), read = this.headsetStatusRead;
     if (read && read.connection === connection && read.availability === availability && Date.now() - read.at < 1_000) return read.status;
     const status = Promise.all([this.headsetAdb(), this.headsetRuntimeUnchecked(services)]).then(([link, unchecked]) =>
-      link.status(connection, packagerFor(this.packagers, 'headset')?.packager.deviceRuntime, unchecked)).then(async found => {
+      link.status(connection, packagerFor(this.packagers, 'headset')?.packager.deviceRuntime, unchecked, this.headsetTerms.has)).then(async found => {
       if (found.tools) return found;
       const step = await this.headsetToolsStep().catch(() => undefined);
       if (step?.state !== 'missing' || !step.installable) return found;
@@ -3854,7 +3856,8 @@ ${target.identity.slug}`;
     if (!runtime) throw new HeadsetError('Headset setup does not provide an immersive development runtime');
     const link = await this.headsetAdb(), note = (text: string) => this.runner.note(text);
     const serial = await link.connect(connection, note);
-    if (await link.runtimeVersion(serial, runtime) !== runtime.version) throw new HeadsetError('Install the supported immersive runtime from the Headset Run tab first');
+    const installed = await link.runtimeInstallation(serial, runtime);
+    if (installed?.version !== runtime.version) throw new HeadsetError('Install the supported immersive runtime from the Headset Run tab first');
     if (!current()) throw stopped();
     await link.reverse(serial, ports);
     if (!current()) { await link.unreverse(serial, ports); throw stopped(); }
@@ -3880,6 +3883,11 @@ ${target.identity.slug}`;
       command = link.launch(serial, startup.address, runtime);
       try { await Promise.all([command, startup.ready]); }
       catch (error) { startup.fail((error as Error).message); throw error; }
+      if (closed || !current()) throw stopped();
+      if (installed.key) {
+        await this.headsetTerms.remember(installed.key).catch(() => { note('Could not remember the headset runtime setup on this PC.'); });
+        this.headsetStatusRead = null;
+      }
       if (closed || !current()) throw stopped();
       note('Headset app drew its first immersive frame');
     };

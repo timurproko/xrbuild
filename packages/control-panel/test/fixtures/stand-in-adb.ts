@@ -32,6 +32,8 @@ export class StandInAdb {
   onLaunch?: (url: URL) => void;
   runtimeVersion: string | null = null;
   runtimeInstallVersion = QUEST_RUNTIME.version;
+  runtimeInstalledAt: string | null = null;
+  physicalSerial: string | null = null;
   readonly calls: string[][] = [];
 
   run: AdbRun = async args => { this.calls.push(args); return this.answer(args); };
@@ -74,8 +76,9 @@ export class StandInAdb {
     if (verb === 'shell') {
       const [program, ...flags] = tail;
       if (program === 'dumpsys' && flags[0] === 'package') return ok(this.runtimeVersion
-        ? `Packages:\r\n  Package [${flags[1]}] (fd32ab):\r\n    versionCode=10000 minSdk=26 targetSdk=34\r\n    versionName=${this.runtimeVersion}\r\n`
+        ? `Packages:\r\n  Package [${flags[1]}] (fd32ab):\r\n    versionCode=10000 minSdk=26 targetSdk=34\r\n    versionName=${this.runtimeVersion}\r\n${this.runtimeInstalledAt ? `    firstInstallTime=${this.runtimeInstalledAt}\r\n` : ''}`
         : `Unable to find package: ${flags[1]}\r\n`);
+      if (program === 'getprop' && flags[0] === 'ro.serialno') return ok(`${this.physicalSerial ?? this.quest.cable ?? ''}\r\n`);
       if (program === 'ip') return ok(`4: wlan0: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500\r\n    inet ${this.quest.wifiIp}/24 brd 192.168.1.255 scope global wlan0\r\n`);
       if (program === 'am' && flags[0] === 'start') {
         if (flags.includes('android.intent.action.MAIN')) return ok('Starting: Intent { act=android.intent.action.MAIN }\r\n');

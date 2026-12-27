@@ -41,6 +41,7 @@ const headsetAnswers: Record<string, HeadsetStatus> = {
   'run-headset-debugging': { ...disconnected, reason: headsetDebugging('unauthorized'), problem: true },
   'run-headset-multiple': { ...disconnected, reason: HEADSET_MULTIPLE, problem: true },
   'run-headset-runtime': runtimeMissing,
+  'run-headset-terms': { ...connected, termsPendingFor: 'com.igalia.wolvic' },
   'run-headset-version': { ...connected, reason: headsetRuntimeMismatch('1.10.0', '1.11.1'), problem: true },
   'run-headset-checking': { ...connected, reason: HEADSET_RUNTIME_UNCHECKED, problem: true, servicesAbsent: true, servicesRecovery: null },
   'run-headset-away': { ...connected, reason: HEADSET_RUNTIME_RESTART, problem: true, servicesAbsent: true, servicesRecovery: 'restart' },

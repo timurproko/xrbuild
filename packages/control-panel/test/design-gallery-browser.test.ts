@@ -1256,6 +1256,7 @@ test('Workflow notice spacing uses the same gaps around Run, Build and service r
     for (const [state, selector, build] of [
       ['run-headset-runtime', '[data-headset-setup]', false], ['build-unpublished', '[data-package-publication-text]', true],
       ['run-headset-checking', '[data-headset-services].tone-info', false], ['run-headset-away', '[data-headset-services].tone-warn', false],
+      ['run-headset-terms', '[data-headset-terms].tone-info', false],
     ] as const) {
       await openFixture('workflow-card', `state=${state}`, navigate, f.url);
       await until(evaluate, `!!document.querySelector(${JSON.stringify(selector)})`);
@@ -1267,7 +1268,7 @@ test('Workflow notice spacing uses the same gaps around Run, Build and service r
       })()`);
       t.diagnostic(`${state}: ${JSON.stringify(spacing)} CSS px`);
       assert.deepEqual(spacing, [16, 16], state);
-      if (process.env.XRB_NOTICE_PROOF && process.env.XRB_TEST_ROOT && (state === 'run-headset-runtime' || state === 'run-headset-checking')) {
+      if (process.env.XRB_NOTICE_PROOF && process.env.XRB_TEST_ROOT && (state === 'run-headset-runtime' || state === 'run-headset-checking' || state === 'run-headset-terms')) {
         const clip = await evaluate(`(() => {const e=document.querySelector('.project-hero'),r=e.getBoundingClientRect();return {x:r.x+scrollX,y:r.y+scrollY,width:r.width,height:r.height,scale:1}})()`);
         const png = await send('Page.captureScreenshot', { format:'png', captureBeyondViewport:true, clip });
         await fs.writeFile(path.join(process.env.XRB_TEST_ROOT, `${process.env.XRB_NOTICE_PROOF}-${state}.png`), Buffer.from(png.data, 'base64'));
@@ -1288,6 +1289,7 @@ test('Workflow gallery previews each Headset Run state without device or restart
       ['run-headset-debugging', 'Put the headset on and allow USB debugging (it shows unauthorized)', 'Disconnected', 'Put the headset on and allow USB debugging (it shows unauthorized)', null, false, 'Cable'],
       ['run-headset-multiple', 'More than one Quest is connected; unplug the ones you do not want to run on', 'Disconnected', 'More than one Quest is connected; unplug the ones you do not want to run on', null, false, 'Cable'],
       ['run-headset-runtime', 'Install development runtime to run apps in immersive mode.', 'Connected', 'Meta Quest 3', 'Install', false, 'Cable'],
+      ['run-headset-terms', 'Accept the Wolvic terms in the headset once to run apps.', 'Connected', 'Meta Quest 3', null, false, 'Cable'],
       ['run-headset-version', 'This headset has runtime 1.10.0; local Run needs 1.11.1 and will not replace another installation', 'Connected', 'Meta Quest 3', null, false, 'Cable'],
       ['run-headset-checking', 'Checking the headset runtime…', 'Connected', 'Meta Quest 3', null, false, 'Cable'],
       ['run-headset-away', 'The headset runtime cannot be checked. Restart the panel.', 'Connected', 'Meta Quest 3', 'Restart', false, 'Cable'],

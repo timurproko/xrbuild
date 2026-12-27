@@ -16,6 +16,7 @@ export default definePage({
     { label: 'Headset Run — allow USB debugging', wide: true, frame: frame('run-headset-debugging') },
     { label: 'Headset Run — more than one Quest', wide: true, frame: frame('run-headset-multiple') },
     { label: 'Headset Run — install development runtime', wide: true, frame: frame('run-headset-runtime') },
+    { label: 'Headset Run — first-time runtime terms', wide: true, frame: frame('run-headset-terms') },
     { label: 'Headset Run — another runtime version', wide: true, frame: frame('run-headset-version') },
     { label: 'Headset Run — checking runtime', wide: true, frame: frame('run-headset-checking') },
     { label: 'Headset Run — runtime check needs restart', wide: true, frame: frame('run-headset-away') },
