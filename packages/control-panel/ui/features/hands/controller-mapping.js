@@ -110,5 +110,8 @@ export async function mountControllerSettings(section, p, { api, edit, saved = (
 export function mountControllerIsland(island, p, { hands, api, edit, saved = () => null, report = () => {}, running = false, heading = true }) {
   fillControllerSettings(island, p, { running, hands, saved, heading });
   void mountControllerSettings(island.querySelector('[data-controller-settings]'), p, { api, report, running, saved, edit, heading });
-  return () => { void mountControllerSettings(null, null, { api, report }); };
+  // With the schemas read, the call above has mounted before it returns. The undo can run after a newer island mounted
+  // (the Controllers section undoes after React's commit), so it takes away only this island's mount.
+  const own = mounted;
+  return () => { if (own && mounted === own) void mountControllerSettings(null, null, { api, report }); };
 }
