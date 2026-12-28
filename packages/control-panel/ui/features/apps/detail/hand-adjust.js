@@ -2,7 +2,7 @@ import { drawDebugOverlayFrame } from '../debug-overlay-dialog.tsx';
 import { state } from '../core.js';
 import { installIcons, enhanceSelects, mountPositionPicker, openColorPopover } from '../../../design-system/design-system.js';
 import { toast } from '../../../design-system/enhancers/toast.js';
-import { mountShortcutRecorder } from '../../../shared/shortcut.js';
+import { mountShortcutRecorder } from '../../../shared/models/shortcut.ts';
 import { drawHandsAdjustFrame } from '../hands-adjust-dialog.tsx';
 import { report, action, api } from '../api.js';
 import { logicalInputNames } from '../../../shared/models/provider-choice.ts';

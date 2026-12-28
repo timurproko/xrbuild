@@ -3,7 +3,7 @@
 import { spawn, type SpawnOptions } from 'node:child_process';
 import { EventEmitter } from 'node:events';
 import { randomUUID } from 'node:crypto';
-import { appendJobLine, isMaintenanceAttempt, JOB_LINE_QUIET_MS, lineProgress, MAX_JOB_LINES, pipelineStage, type JobProgress } from '../ui/shared/job-lines.js';
+import { appendJobLine, isMaintenanceAttempt, JOB_LINE_QUIET_MS, lineProgress, MAX_JOB_LINES, pipelineStage, type JobProgress } from '../ui/shared/models/job-lines.ts';
 
 export type JobKind = 'run' | 'preview-run' | 'web-build' | 'source-export' | 'package' | 'packager-setup' | 'tool-setup' | 'headset-runtime' | 'publication' | 'host-rebuild' | 'icon-render' | 'cache-cleanup' | 'desktop-setup' | 'mesh-setup' | 'update' | 'project-refresh' | 'publisher-account' | 'publisher-setup';
 export type JobState = 'queued' | 'running' | 'done' | 'failed' | 'cancelled';

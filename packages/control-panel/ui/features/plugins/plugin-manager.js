@@ -5,7 +5,7 @@ import { ApiError } from '../../shared/panel-api-error.js';
 import { openFloating, setPageIdentity } from '../../design-system/design-system.js';
 import { menuKeyboard } from '../shell/navigation.js';
 import { toast } from '../../design-system/enhancers/toast.js';
-import { installShortcutCapture } from '../../shared/shortcut.js';
+import { installShortcutCapture } from '../../shared/models/shortcut.ts';
 import { pageLoading } from '../shell/page-loading.js';
 import { choiceDependencies, configControlValue, configDisabled, configValue, hasPluginSettings, isAgentsPlugin, managerName, managerType, settingsFilters, shownConfigFields } from '../../shared/models/plugin-model.ts';
 import { pluginConfigDrafts, notifyPluginUi, settingsSaving, SETTINGS_SAVING_DELAY_MS } from './plugin-ui.ts';

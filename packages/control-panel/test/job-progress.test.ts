@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { progressReport, timedCheck } from '../src/progress-report.ts';
 import { JobRunner, MAX_LINES, type Job } from '../src/jobs.ts';
-import { activityText, failureSummary, appendJobLine, displayJobLine, displayJobLines, keptJobLine, lineProgress, pipelineStage, progressText, stageProgress, trimJobLines } from '../ui/shared/job-lines.js';
+import { activityText, failureSummary, appendJobLine, displayJobLine, displayJobLines, keptJobLine, lineProgress, pipelineStage, progressText, stageProgress, trimJobLines } from '../ui/shared/models/job-lines.ts';
 import { jobLineProgress, rebuildPresentation } from '../ui/features/console/rebuild-dialog.js';
 
 const MB = 1024 * 1024;

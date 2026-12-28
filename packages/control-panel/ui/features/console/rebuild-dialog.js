@@ -6,7 +6,7 @@ import {showErrorDialog} from '../../design-system/enhancers/error-dialog.js';
 import {followLog, installJobLogCopy, readJobLog} from '../../design-system/enhancers/job-log.js';
 import {toast} from '../../design-system/enhancers/toast.js';
 import {announceUpdateNotice, repoLabel, updateDetails} from './update-notice.js';
-import {displayJobLines, failureSummary, jobFailureMessage, queuedJobText, stageProgress} from '../../shared/job-lines.js';
+import {displayJobLines, failureSummary, jobFailureMessage, queuedJobText, stageProgress} from '../../shared/models/job-lines.ts';
 
 const controllers = new WeakMap();
 // Reserve the whole interaction, including slow prerequisite checks, before another click can queue work.

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { backgroundFailureReporter } from '../ui/features/console/background-failure.js';
-import { jobFailureMessage, preparationStepText } from '../ui/shared/job-lines.js';
+import { jobFailureMessage, preparationStepText } from '../ui/shared/models/job-lines.ts';
 
 const failed = (id: number, extra = {}) => ({ id, kind: 'web-build', background: true, state: 'failed', title: 'Background: build Ascendis', projectId: 'apps/ascendis', error: 'Error: vite build failed', ...extra });
 

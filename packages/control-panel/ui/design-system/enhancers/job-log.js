@@ -1,6 +1,6 @@
 // The Jobs list and progress dialogs share one clipboard interaction and log source.
 import { iconSvg } from '../design-system.js';
-import { sameJobInstance } from '../../shared/job-lines.js';
+import { sameJobInstance } from '../../shared/models/job-lines.ts';
 
 /**
  * A job log that keeps all its lines and follows new output only while it is scrolled to its end. Scrolled up, an arrow
