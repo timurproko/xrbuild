@@ -1,6 +1,7 @@
 // Loaded only by the app's Vite CLI, never imported by the app or its build. Keep the app's own Vite version.
 import { EventEmitter } from 'node:events';
-import { readFileSync } from 'node:fs';
+import { createReadStream, readFileSync, realpathSync, statSync } from 'node:fs';
+import { pipeline } from 'node:stream';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { headsetDevBundle } from './headset-dev-bundle.mjs';
@@ -134,11 +135,37 @@ export const devHead = file => ({
   transformIndexHtml: { order: 'pre', handler: html => /<head(?:\s[^>]*)?>/i.test(html) ? html.replace(/<head(?:\s[^>]*)?>/i, tag => tag + readFileSync(file, 'utf8')) : readFileSync(file, 'utf8') + html },
 });
 
+export const devControllerAssets = folder => ({
+  name: 'xrb-controller-assets', apply: 'serve',
+  configureServer(server) {
+    const base = server.config.base.startsWith('/') ? server.config.base : '/';
+    const prefix = `${base.endsWith('/') ? base : base + '/'}xr-controllers/`;
+    const root = path.join(folder, 'xr-controllers');
+    server.middlewares.use((req, res, next) => {
+      const pathname = (req.url || '').split('?')[0];
+      if (!pathname.startsWith(prefix)) return next();
+      if (req.method !== 'GET' && req.method !== 'HEAD') { res.statusCode = 405; return res.end(); }
+      let relative;
+      try { relative = decodeURIComponent(pathname.slice(prefix.length)); } catch { res.statusCode = 400; return res.end(); }
+      if (!relative || relative.includes('\\') || relative.split('/').some(part => !part || part === '.' || part === '..')) { res.statusCode = 404; return res.end(); }
+      try {
+        const realRoot = realpathSync(root), file = realpathSync(path.join(root, ...relative.split('/')));
+        const within = path.relative(realRoot, file);
+        if (!within || within === '..' || within.startsWith('..' + path.sep) || path.isAbsolute(within) || !statSync(file).isFile()) throw new Error('not a staged file');
+        res.setHeader('content-type', file.endsWith('.json') ? 'application/json; charset=utf-8' : file.endsWith('.glb') ? 'model/gltf-binary' : 'application/octet-stream');
+        res.setHeader('cache-control', 'no-store');
+        if (req.method === 'HEAD') return res.end();
+        pipeline(createReadStream(file), res, () => {});
+      } catch { res.statusCode = 404; res.end(); }
+    });
+  },
+});
+
 export default async function (env, loader = 'bundle') {
   const dir = process.cwd();
   const vite = createRequire(path.join(dir, 'package.json'))('vite');
   const app = await vite.loadConfigFromFile(env, undefined, dir, undefined, undefined, loader);
-  const links = JSON.parse(process.env.XRB_DEV_LINKS || '[]'), head = process.env.XRB_DEV_HEAD;
+  const links = JSON.parse(process.env.XRB_DEV_LINKS || '[]'), head = process.env.XRB_DEV_HEAD, assets = process.env.XRB_CONTROLLER_ASSETS;
   const live = links.length ? liveCoreConfig(dir, links, app?.dependencies ?? [], process.env.XRB_HEADSET_DEV_BUNDLE === '1') : {};
-  return vite.mergeConfig(vite.mergeConfig(app?.config ?? {}, live), head ? { plugins: [devHead(head)] } : {});
+  return vite.mergeConfig(vite.mergeConfig(app?.config ?? {}, live), { plugins: [...(head ? [devHead(head)] : []), ...(assets ? [devControllerAssets(assets)] : [])] });
 }

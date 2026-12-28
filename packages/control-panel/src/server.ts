@@ -739,6 +739,8 @@ export function createServer(opts: ServerOptions = {}): PanelServer {
     if (parts[0] === 'preview') {
       // /preview/[archive/]<project>/<file...>: a project's entry folder, for browser Run and the icon studio.
       if (!['GET', 'HEAD'].includes(method)) throw new HttpError(405, 'method not allowed');
+      const controllerAsset = panel.headsetControllerAssets(url.pathname);
+      if (controllerAsset) return serveStatic(res, controllerAsset.folder, controllerAsset.file);
       const managedHeadset = url.searchParams.has('app-immersive-run');
       const ended = () => {
         res.writeHead(410, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' });

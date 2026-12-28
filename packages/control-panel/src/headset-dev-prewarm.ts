@@ -7,7 +7,7 @@ import { devCoreLinks } from './core-copies.ts';
 import { dataDir } from './env.ts';
 import { devProcessEnvironment, freePort, type PreviewRequest } from './host-runner.ts';
 
-type DevRequest = Pick<PreviewRequest, 'projectDir' | 'devScript' | 'devEnv' | 'devEnvIsolated'>;
+type DevRequest = Pick<PreviewRequest, 'projectDir' | 'devScript' | 'devEnv' | 'devEnvIsolated' | 'controllerAssets'>;
 const configNames = ['package.json', 'app.json', 'xrb-project.json', 'pnpm-lock.yaml', '.env', '.env.local', '.env.development', '.env.development.local',
   ...['js', 'mjs', 'cjs', 'ts', 'mts', 'cts'].map(ext => `vite.config.${ext}`)];
 
@@ -95,7 +95,7 @@ export async function prepareHeadsetDev(req: DevRequest, signal: AbortSignal): P
       const timeout = setTimeout(() => { reason = 'the prepared Dev server did not start within 30 s'; exited(); }, 30_000);
       const watch = setInterval(() => { if (!current() || signal.aborted) { close(); exited(); } }, 50);
       child.on('message', received); child.once('exit', exited);
-      child.send('activate', error => { if (error) exited(); });
+      child.send({ activate: true, controllerAssets: run.controllerAssets }, error => { if (error) exited(); });
     });
     if (!active && ranApp && current() && !signal.aborted) {
       close();
