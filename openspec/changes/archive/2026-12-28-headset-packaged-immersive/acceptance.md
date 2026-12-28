@@ -24,9 +24,9 @@ The maintainer integration decision accepts these scenarios:
     "The Headset package script passes offline; an offline Gradle build of the real generator output signs and reads back with the expected manifest.",
     "Immersive launch on a Quest and an update install are not established here; they are checked after merge with a published page and its association record."
   ],
-  "archiveDigest": "80dbac8067cc5b34ac8ca5f77603c82cf408c92e8bba56f2c051bff59edfad08",
+  "archiveDigest": "a1e0522145ab5d45f5d0dedb3815060807e479056d7e899e3dd5379c6b91d23d",
   "specDigest": "b55965b806987e779b9d56e605a57bb78b6975fe765266a095e64f963fb15b1a",
-  "tasksDigest": "40828f0be253015161888a58104c688fcee910992bcdc59a75900c960a0ffee9",
+  "tasksDigest": "f9e303b1559326e2f5b2f53344823b3fff30dca159e0ee3158435a728d77b6ad",
   "evidenceDigest": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
   "knownGaps": []
 }
