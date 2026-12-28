@@ -1039,18 +1039,22 @@ test('explicit app rebuild always runs current source and keeps the last success
   assert.equal((await request('POST', '/api/projects/rig-check/rebuild-app', { body: '{}' })).status, 409);
 });
 
-test('a run is refused while a selected plugin is not built in the workspace', async () => {
+// Asked for: "make hands hidden if they not avaliable on some platform ... so i will not have this modal eather". Run's Input
+// hides a Hands whose tracker is missing, so the run starts without hand input and its log says why instead of refusing.
+test('a run whose selected hand plugin is not built in the workspace starts without hand input and says why', async () => {
   await write('projects/Tests/needs-plugin/xrb-project.json', JSON.stringify({ name: 'Needs', kind: 'test', entry: '.', input: 'some-tracker' }));
   await write('projects/Tests/needs-plugin/index.html', 'x');
   const p = (await import('../src/projects.ts')).discoverProjects(repo).then((ps) => ps.find((x) => x.id === 'needs-plugin')!);
-  const fake = Object.create(panel.panel, { repo: { value: repo } });  // a "core" with a built host exe
+  const started: any[] = [], runner = Object.create(panel.panel.runner, { start: { value: async (request: unknown) => { started.push(request); } } });
+  const fake = Object.create(panel.panel, { repo: { value: repo }, runner: { value: runner } });  // a "core" with a built host exe
   await write('native/host/build/Release/app-host.exe', 'exe');
   const { readHandsState, saveHandsState } = await import('../src/hands-state.ts');
   const profile = path.join(repo, 'config/hands/profile.json');
   const before = await fs.readFile(profile).catch((error: NodeJS.ErrnoException) => { if (error.code === 'ENOENT') return null; throw error; });
   try {
     await saveHandsState(repo, repo, { owner: 'workspace:some-tracker', id: 'some-tracker' }, (await readHandsState(repo, repo)).revision);
-    await assert.rejects(fake.run(await p, 'built'), /Selected hand provider workspace:some-tracker\/some-tracker is missing/);
+    await fake.run(await p, 'built');
+    assert.deepEqual(started.map(request => request.notices), [['Hands: Selected hand provider workspace:some-tracker/some-tracker is missing; choose a provider in Hands; running without hand input.']]);
   } finally { if (before) await fs.writeFile(profile, before); else await fs.rm(profile, { force: true }); }
 });
 
