@@ -37,10 +37,10 @@ test('a check is picked by its name or by its menu number, with options after it
 });
 
 test('an unknown check or option is refused with the reason the menu shows', () => {
-  assert.throws(() => parseCommand(['16']), /There is no check 16\. Choose 1 \(hands\), 2 \(delay\), 3 \(sync\), 4 \(record\), 5 \(eyewidth\), 6 \(turn\), 7 \(tune\), 8 \(scene\), 9 \(cameraview\), 10 \(present\), 11 \(headset\), 12 \(shake\), 13 \(handpresets\), 14 \(render\), 15 \(mode\)\./);
+  assert.throws(() => parseCommand(['15']), /There is no check 15\. Choose 1 \(hands\), 2 \(delay\), 3 \(sync\), 4 \(record\), 5 \(eyewidth\), 6 \(turn\), 7 \(tune\), 8 \(scene\), 9 \(cameraview\), 10 \(present\), 11 \(headset\), 12 \(shake\), 13 \(handpresets\), 14 \(render\), 17 \(mode\)\./);
   assert.equal(parseCommand(['13']).check, 'handpresets');
   assert.equal(parseCommand(['14']).check, 'render');
-  assert.equal(parseCommand(['15']).check, 'mode');
+  assert.equal(parseCommand(['17']).check, 'mode');
   assert.equal(parseCommand(['11']).check, 'headset');
   assert.equal(parseCommand(['12']).check, 'shake');
   assert.equal(parseCommand(['shake', '--app', 'Ascendis']).app, 'Ascendis');

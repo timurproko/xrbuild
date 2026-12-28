@@ -49,14 +49,16 @@ export const CHECKS = [
   { id: 'shake', title: 'Hand shake by speed', about: () => '5 variants of the hand\'s path to the screen, 60 s each with the hand timeline: no layer with Sync off and on, and Smoothing at Prediction 0%, 50% and 100%', minutes: 8 },
   { id: 'handpresets', title: 'Hands presets', about: () => `the app with the first two Hands presets, ${HAND_PRESET_S} s each while you move a hand; the app restarts for each preset`, minutes: 3 },
   { id: 'render', title: 'Headset Render variants', seconds: 20, about: s => `starts a disposable Dev server copy on the Quest once per Render variant (Anti-aliasing, Render scale, Foveation), reads back what the session really uses and holds each for ${s} s`, minutes: 8 },
-  { id: 'mode', title: 'Headset VR and MR', seconds: 15, about: s => `starts a disposable Dev server copy on the Quest once in VR and once in MR, holding each for ${s} s, and reads which session the panel saw it use and the lane (XR Build Dev or Meta Browser)`, minutes: 4 },
+  { id: 'mode', number: 17, title: 'Headset VR and MR', seconds: 15, about: s => `starts a disposable Dev server copy on the Quest once in VR and once in MR, holding each for ${s} s, and reads which session the panel saw it use and the lane (XR Build Dev or Meta Browser)`, minutes: 4 },
 ];
+/** A check's menu number: its place in the list unless it names one, so a number another change holds is never reused. */
+const numberOf = (c, i) => c.number ?? i + 1;
 const secondsOf = (id, options) => options.seconds ?? CHECKS.find(c => c.id === id).seconds;
 const ID_WIDTH = Math.max(...CHECKS.map(c => c.id.length));
 
 export const USAGE = [
   'Usage: pc-checks.cmd [check] [options]   (double-click for a menu)',
-  `Checks: ${CHECKS.map((c, i) => `${i + 1} ${c.id}`).join(', ')}`,
+  `Checks: ${CHECKS.map((c, i) => `${numberOf(c, i)} ${c.id}`).join(', ')}`,
   '  --app <name>       the app to run (default: the app XR Build is running, else the one it ran last; the scene check runs Ascendis)',
   '  --seconds <n>      how long the hands check (default 60) or the record, turn and tune checks (default 20) record, 10 to 600',
   '  --render <fps> --tracking <hz> --step <fps>   Sync render with tracking values for the sync check (default: the saved ones)',
@@ -94,9 +96,9 @@ export function parseCommand(words) {
       continue;
     }
     if (options.check) throw new Error(`Choose one check; got ${options.check} and ${word}.`);
-    const byNumber = /^\d+$/.test(word) ? CHECKS[Number(word) - 1] : undefined;
+    const byNumber = /^\d+$/.test(word) ? CHECKS.find((c, i) => numberOf(c, i) === Number(word)) : undefined;
     const check = byNumber ?? CHECKS.find(c => c.id === word.toLowerCase());
-    if (!check) throw new Error(`There is no check ${word}. Choose ${CHECKS.map((c, i) => `${i + 1} (${c.id})`).join(', ')}.`);
+    if (!check) throw new Error(`There is no check ${word}. Choose ${CHECKS.map((c, i) => `${numberOf(c, i)} (${c.id})`).join(', ')}.`);
     options.check = check.id;
   }
   const tuning = [options.render, options.tracking, options.step];
@@ -2315,7 +2317,7 @@ async function chooseFromMenu(argv) {
   try {
     console.log('XR Build PC checks. Each check asks you to move a hand and writes its log beside this script. A check');
     console.log('that runs an app runs the one XR Build is running or ran last, unless you add --app <name>.\n');
-    CHECKS.forEach((c, i) => console.log(`  ${i + 1}  ${c.id.padEnd(ID_WIDTH)} ${c.title}: ${c.about(c.seconds)} (about ${c.minutes} min)`));
+    CHECKS.forEach((c, i) => console.log(`  ${numberOf(c, i)}  ${c.id.padEnd(ID_WIDTH)} ${c.title}: ${c.about(c.seconds)} (about ${c.minutes} min)`));
     console.log('');
     for (;;) {
       const answer = await rl.question('Type the number an agent gave you (and any options it gave) and press Enter: ');
@@ -2346,7 +2348,7 @@ async function main(argv) {
   try { options = parseCommand(argv); }
   catch (error) { console.error(`${error.message}\n\n${USAGE}`); return 2; }
   if (options.help) { console.log(USAGE); return 0; }
-  if (options.list) { CHECKS.forEach((c, i) => console.log(`${i + 1} ${c.id}: ${c.title}, ${c.about(c.seconds)}`)); return 0; }
+  if (options.list) { CHECKS.forEach((c, i) => console.log(`${numberOf(c, i)} ${c.id}: ${c.title}, ${c.about(c.seconds)}`)); return 0; }
   if (options.file) {
     const trace = JSON.parse(fs.readFileSync(options.file, 'utf8'));
     console.log(timelineReport(analyseTimeline(trace), trace.meta?.app ?? path.basename(options.file)));
