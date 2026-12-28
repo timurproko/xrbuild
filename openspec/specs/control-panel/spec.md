@@ -190,7 +190,7 @@ Update SHALL prepare changed public core dependencies through the pinned frozen 
 #### Scenario: Panel activation
 
 - **WHEN** core code or loaded workspace plugin code changed during an Update that succeeded and the panel is idle
-- **THEN** the Update dialog closes, the `Reloading` label shows in the status bar, and the panel restarts in place and swaps the page without asking for a Restart click
+- **THEN** the Update dialog closes, the `Restarting` label shows in the status bar, and the panel restarts in place and swaps the page without asking for a Restart click
 
 #### Scenario: Panel activation past a workspace kept on its branch
 
@@ -1789,7 +1789,7 @@ The app menu's Rebuild SHALL load changed plugin services without a Restart need
 #### Scenario: Rebuild after plugin code changed
 - **GIVEN** plugin code changed since the panel started
 - **WHEN** the person presses Rebuild
-- **THEN** the rebuild finishes without a Restart needed failure, and the panel either loads the changed plugin services in place or restarts by itself behind the `Reloading` label when they cannot be swapped
+- **THEN** the rebuild finishes without a Restart needed failure, and the panel either loads the changed plugin services in place or restarts by itself behind the `Restarting` label when they cannot be swapped
 
 ### Requirement: The chosen platform answers hover
 The chosen platform segment and a checked toggle pill such as Embedded SHALL answer hover with the same lighter fill as the selected app in the list, with an accent edge.
@@ -2540,7 +2540,7 @@ A Rebuild job SHALL write to its log how long each prepared step and each of its
 
 ### Requirement: Rebuild skips current native output
 
-Rebuild SHALL compile the host and the selected native plugins only when the freshness check used before Run reports them missing or outdated, and SHALL name each skipped step in its log. Rebuild all SHALL rebuild application components and compile the host and plugins regardless of their state, as Rebuild did before, with the same dialog, guards and cancellation as Rebuild.
+Rebuild SHALL compile the host and the selected native plugins only when the freshness check used before Run reports them missing or outdated, and SHALL name each skipped step in its log. Rebuild in More SHALL rebuild application components and compile the host and plugins regardless of their state, as Rebuild did before, with the same dialog, guards and cancellation as Rebuild.
 
 #### Scenario: Nothing changed
 - **WHEN** Rebuild is pressed while components, host and plugins are current
@@ -2554,8 +2554,8 @@ Rebuild SHALL compile the host and the selected native plugins only when the fre
 - **WHEN** Rebuild is pressed while the host and plugins are current but a plugin's native-rebuild contribution, such as the camera bridge, reports that it is not current
 - **THEN** only that plugin's contributions run, the host and plugins are not compiled, and the log says the host and plugins are current
 
-#### Scenario: Rebuild all
-- **WHEN** Rebuild all is chosen while everything is current
+#### Scenario: Rebuild everything from More
+- **WHEN** Rebuild is chosen in More while everything is current
 - **THEN** components are built into a new generation and the host and plugins are compiled
 
 ### Requirement: Unchanged host output keeps its runtime
@@ -2796,15 +2796,15 @@ A run SHALL report the same app version the Build tab shows for the selected pla
 
 ### Requirement: Advanced actions in the status bar More menu
 
-The status bar SHALL always show a More button with vertical dots at its far left, followed by the console tabs, with the maintenance chips and labels at its right end. More SHALL open a menu containing, only when needed, Restart, then a separator, a checkbox per console tab, a second separator and last Rebuild all, so Rebuild all stays in the same place as the list of tabs grows. An unavailable action SHALL be disabled with its reason. The header menu SHALL NOT offer Rebuild all.
+The status bar SHALL show More before its console tabs. Its More menu SHALL list available console visibility choices in Panels, followed by a separator when there are panel choices, then Rebuild and Restart. Restart remains listed when it is not needed. Unavailable actions SHALL be disabled with a reason.
 
 #### Scenario: Rebuilding everything
-- **WHEN** the person opens More and chooses Rebuild all
-- **THEN** a full rebuild starts as it did from the header menu
+- **WHEN** the person opens More and chooses Rebuild
+- **THEN** a full rebuild starts
 
-#### Scenario: Rebuild all below the tabs
-- **WHEN** the person opens More
-- **THEN** a separator line sits between the last tab checkbox and Rebuild all
+#### Scenario: Maintenance below the tabs
+- **WHEN** the person opens More with console tab choices
+- **THEN** the separator follows the Panels choices and precedes Rebuild and Restart, in that order
 
 #### Scenario: Restart needed
 - **WHEN** a restart, update or rebuild is needed
@@ -3418,7 +3418,7 @@ The panel SHALL offer Debug > Close button per app, off by default and saved so 
 
 ### Requirement: Restart is one continuous transition
 
-A panel restart SHALL open no dialog. From the moment it starts until the page is ready again, the page SHALL stay visible and readable with one status-bar label, `Reloading`, and SHALL show no Loading card or partly loaded page in between.
+A panel restart SHALL open no dialog. From the moment it starts until the page is ready again, the page SHALL stay visible and readable with one status-bar label, `Restarting`, and SHALL show no Loading card or partly loaded page in between.
 
 #### Scenario: Restarting gives way to the ready page
 - **WHEN** the user restarts the panel and the new page's data is still loading after the reload
@@ -3540,7 +3540,7 @@ to a timestamped backup beside it first, and the log SHALL name the changed file
 
 ### Requirement: Rebuild brings out-of-date workspace apps up to date
 
-After its host steps, the status bar's Rebuild and Rebuild all SHALL run each workspace app's own Rebuild when its
+After its host steps, Rebuild from More and the non-forced Rebuild SHALL run each workspace app's own Rebuild when its
 core copies differ from this core, an install after a refresh is unfinished, or its browser output has no matching
 build. Current apps SHALL be skipped with a log line, one app's failure SHALL NOT stop the others, and the job SHALL
 end with a summary naming failed apps. The Rebuild indicator SHALL show when apps need it, except for copy differences
@@ -3549,7 +3549,7 @@ covered by an active dev link.
 #### Scenario: Out-of-date apps are rebuilt and current ones skipped
 
 - **GIVEN** one workspace app whose `runtime/` differs from this core and one that is current
-- **WHEN** the user chooses Rebuild all in the status bar's More menu
+- **WHEN** the user chooses Rebuild in the status bar's More menu
 - **THEN** after the host steps the first app's copies are refreshed and it is rebuilt, and the log says the second is
   current and skipped
 
@@ -4323,17 +4323,17 @@ The Application card SHALL fold with its own chevron: collapsed, its sections ar
 
 ### Requirement: Restarts are quiet
 
-No panel restart path (manual Restart from More, the Restart needed prompt, Rebuild's restart when idle, Update activation, a followed preparation, or the reloaded page's handoff) SHALL open a modal. While the panel is away, one status-bar label reading `Reloading` SHALL appear at the bar's right end, and the page SHALL stay visible, scrollable and readable. A restart that would stop a running app SHALL still ask first.
+No panel restart path (manual Restart from More, the Restart needed prompt, Rebuild's restart when idle, Update activation, a followed preparation, or the reloaded page's handoff) SHALL open a modal. While the panel is away for a restart, one status-bar label reading `Restarting` SHALL appear at the bar's right end, and the page SHALL stay visible, scrollable and readable. A restart that would stop a running app SHALL still ask first.
 
 #### Scenario: Restart shows a label, not a dialog
 - **WHEN** the user restarts the panel
 - **THEN** no dialog opens, the label shows, and the page swaps once the new panel is ready and the label clears without an inline Restart badge
 - **AND** the label uses the console labels’ text size, with a square spinner sized to one em
 
-#### Scenario: Reloading takes the maintenance item's place
+#### Scenario: Restarting takes the maintenance item's place
 - **GIVEN** the status bar shows Update with its dot and label
-- **WHEN** the panel restarts and the bar shows Reloading instead
-- **THEN** the spinner is on the dot's centre line and the Reloading text ends where the Update label did
+- **WHEN** the panel restarts and the bar shows Restarting instead
+- **THEN** the spinner is on the dot's centre line and the Restarting text ends where the Update label did
 
 ### Requirement: Controls wait while the panel is away
 
@@ -5910,7 +5910,7 @@ A background job a person cancels in Jobs SHALL NOT start again until a watched 
 
 ### Requirement: Automatic rebuilds ask for nothing
 
-The control panel SHALL show no Rebuild item in the status bar and no Rebuild needed toast, and SHALL show no Rebuilding label for background jobs. Run SHALL show its preparation step as its header status caption instead of a dialog; the progress dialog SHALL open only for a failure or from Jobs. Rebuild all in the More menu, the app menu's Rebuild, Update, Restart and the desktop setup dialog SHALL stay as they are.
+The control panel SHALL show no Rebuild item in the status bar and no Rebuild needed toast, and SHALL show no Rebuilding label for background jobs. Run SHALL show its preparation step as its header status caption instead of a dialog; the progress dialog SHALL open only for a failure or from Jobs. Manual Rebuild and Restart SHALL remain in More; Update and the desktop setup dialog stay available.
 
 #### Scenario: A setting is saved
 - **WHEN** the person saves a setting after which an app's build is out of date
@@ -5922,7 +5922,7 @@ The control panel SHALL show no Rebuild item in the status bar and no Rebuild ne
 
 #### Scenario: Progress names the real step
 - **WHEN** a Rebuild job builds only apps
-- **THEN** its progress text names the app, such as `Build Ascendis…`, never `Build app-host…`
+- **THEN** its progress text names the app, such as `Build Sample…`, never `Build app-host…`
 
 ### Requirement: A failed background build shows one toast and one status bar item
 

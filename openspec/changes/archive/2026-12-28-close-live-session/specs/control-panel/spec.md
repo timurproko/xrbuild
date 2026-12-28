@@ -129,6 +129,56 @@ A real background build failure SHALL remain in Jobs and show one dismissible to
 - **WHEN** watched inputs change after a failure or a background preparation is superseded by newer inputs
 - **THEN** the background keeper checks again after the quiet period, and a repeated identical failure is not announced again until repaired
 
+### Requirement: Advanced actions in the status bar More menu
+
+The status bar SHALL show More before its console tabs. Its More menu SHALL list available console visibility choices in Panels, followed by a separator when there are panel choices, then Rebuild and Restart. Restart remains listed when it is not needed. Unavailable actions SHALL be disabled with a reason.
+
+#### Scenario: Rebuilding everything
+- **WHEN** the person opens More and chooses Rebuild
+- **THEN** a full rebuild starts
+
+#### Scenario: Maintenance below the tabs
+- **WHEN** the person opens More with console tab choices
+- **THEN** the separator follows the Panels choices and precedes Rebuild and Restart, in that order
+
+### Requirement: Restart is one continuous transition
+
+A panel restart SHALL open no dialog. From the moment it starts until the page is ready again, the page SHALL stay visible and readable with one status-bar label, `Restarting`, and SHALL show no Loading card or partly loaded page in between.
+
+#### Scenario: Restarting gives way to the ready page
+- **WHEN** the user restarts the panel and the new page's data is still loading after the reload
+- **THEN** the label stays, no dialog or Loading card shows, and the label goes once the page is ready
+
+### Requirement: Restarts are quiet
+
+No panel restart path (manual Restart from More, the Restart needed prompt, Rebuild's restart when idle, Update activation, a followed preparation, or the reloaded page's handoff) SHALL open a modal. While the panel is away for a restart, one status-bar label reading `Restarting` SHALL appear at the bar's right end, and the page SHALL stay visible, scrollable and readable. A restart that would stop a running app SHALL still ask first.
+
+#### Scenario: Restart shows a label, not a dialog
+- **WHEN** the user restarts the panel
+- **THEN** no dialog opens, the label shows, and the page swaps once the new panel is ready and the label clears without an inline Restart badge
+- **AND** the label uses the console labels’ text size, with a square spinner sized to one em
+
+#### Scenario: Restarting takes the maintenance item's place
+- **GIVEN** the status bar shows Update with its dot and label
+- **WHEN** the panel restarts and the bar shows Restarting instead
+- **THEN** the spinner is on the dot's centre line and the Restarting text ends where the Update label did
+
+### Requirement: Automatic rebuilds ask for nothing
+
+The control panel SHALL show no Rebuild item in the status bar and no Rebuild needed toast, and SHALL show no Rebuilding label for background jobs. Run SHALL show its preparation step as its header status caption instead of a dialog; the progress dialog SHALL open only for a failure or from Jobs. Manual Rebuild and Restart SHALL remain in More; Update and the desktop setup dialog stay available.
+
+#### Scenario: A setting is saved
+- **WHEN** the person saves a setting after which an app's build is out of date
+- **THEN** the status bar shows no Rebuild label and no toast appears; the panel rebuilds in the background
+
+#### Scenario: Run waits on preparation
+- **WHEN** the person presses Run while an app's build is out of date
+- **THEN** no dialog opens, the header status names the step in one word, such as `Compiling`, and the app starts when the job ends
+
+#### Scenario: Progress names the real step
+- **WHEN** a Rebuild job builds only apps
+- **THEN** its progress text names the app, such as `Build Sample…`, never `Build app-host…`
+
 ## ADDED Requirements
 
 ### Requirement: Run platform settings use admitted revisions
