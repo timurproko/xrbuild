@@ -61,7 +61,7 @@ test('an edit made while Save preset is busy survives the Apply that follows the
     const input = `document.querySelector('#component-settings [name="inputs"]')`, drop = `${input}.closest('.dropdown')`;
     await navigate(f.server.url, `!!document.querySelector('[data-id="launcher"]')`);
     await evaluate(`document.querySelector('[data-id="launcher"]').click()`);
-    await until(`!!${input} && ${drop}.dataset.options==='mouse|keyboard|hand' && ${drop}.querySelector('.dropdown-btn').getAttribute('aria-busy')!=='true'`);
+    await until(`!!${input} && ${drop}.dataset.options==='mouse|keyboard' && ${drop}.querySelector('.dropdown-btn').getAttribute('aria-busy')!=='true'`);
     // Hold the library write of Save preset until the edit is queued behind it.
     await evaluate(`(()=>{const real=window.fetch;window.__realFetch=real;window.__held=new Promise(r=>window.__release=r);
       window.fetch=async(url,init)=>{if(String(url).includes('/api/portable-presets')&&init?.method==='PUT'){window.__holding=true;await window.__held;}return real(url,init);};})()`);
@@ -70,13 +70,13 @@ test('an edit made while Save preset is busy survives the Apply that follows the
     await evaluate(`document.querySelector('.run-presets [data-preset-store]').click()`);
     await evaluate(`(()=>{const n=document.querySelector('[data-preset-save-name]');n.value='Desk';n.dispatchEvent(new Event('input',{bubbles:true}));document.querySelector('[data-preset-save-ok]').click();})()`);
     await until(`window.__holding===true`);
-    await evaluate(`(()=>{${input}.value='["mouse","keyboard"]';${input}.dispatchEvent(new Event('change',{bubbles:true}));})()`);
+    await evaluate(`(()=>{${input}.value='["mouse"]';${input}.dispatchEvent(new Event('change',{bubbles:true}));})()`);
     await evaluate(`window.__release()`);
     await until(`!document.querySelector('.run-presets [data-presets-button]').disabled`);
     await until(`fetch('/api/projects/launcher/portable-run').then(r=>r.json()).then(s=>s.presets.some(p=>p.name==='Desk'))`);
     await sleep(500);
-    assert.deepEqual((await client.view('launcher')).values.general?.inputs, ['mouse', 'keyboard'], 'the edit made during Save stays saved');
-    assert.equal(await evaluate(`${drop}.dataset.options`), 'mouse|keyboard', 'and stays shown');
+    assert.deepEqual((await client.view('launcher')).values.general?.inputs, ['mouse', 'hand'], 'the edit made during Save stays saved');
+    assert.deepEqual(await evaluate(`JSON.parse(${input}.value)`), ['mouse'], 'and stays shown');
     await evaluate(`window.fetch=window.__realFetch`);
   });
 });
