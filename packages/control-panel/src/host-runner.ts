@@ -570,7 +570,8 @@ export class HostRunner extends EventEmitter {
   private async startDev(req: PreviewRequest, current = () => true): Promise<string> {
     const check = () => { if (!current()) throw new Error('The preview was stopped'); };
     const warmed = req.headsetDev;
-    if (warmed && req.devHead && await warmed.use(req, req.devHead, current).catch(() => false)) {
+    // Falls back to the ordinary dev script only while no app code has run; after that a failure is shown, not retried.
+    if (warmed && req.devHead && await warmed.use(req, req.devHead, current).catch(error => { if (error?.name === 'HeadsetDevActivationError') throw error; return false; })) {
       if (!current()) { warmed.close(); check(); }
       this.dev = warmed.child;
       this.linkedFolders = warmed.linkedFolders;

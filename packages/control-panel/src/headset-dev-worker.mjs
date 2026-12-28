@@ -1,16 +1,28 @@
 // An optional already-installed Vite, without package-manager/lifecycle scripts. The panel owns this IPC child.
 import { createRequire } from 'node:module';
+import net from 'node:net';
 import path from 'node:path';
 import config from './dev-core.vite.mjs';
 
 // A panel crash must not leave the worker or server running.
 process.once('disconnect', () => process.exit(0));
+// Holds the port until Vite listens, so it is free when the app's config and hooks have run. A port taken since prewarm is
+// replaced before any app code runs; afterwards a failure is reported, never retried, so the hooks run at most once.
+const reserve = port => new Promise((resolve, reject) => {
+  const holder = net.createServer();
+  holder.once('error', reject);
+  holder.listen(port, '127.0.0.1', () => resolve(holder));
+});
 process.once('message', async value => {
   if (value !== 'activate') { process.exitCode = 1; process.disconnect(); return; }
   // Play has admitted the run. Only now touch the app's executable dependencies, Vite config and plugins.
   const dir = process.env.XRB_HEADSET_VITE_ROOT;
+  let holder;
   try {
+    holder = await reserve(Number(process.env.XRB_HEADSET_VITE_PORT)).catch(() => reserve(0));
+    const port = holder.address().port;
     process.chdir(dir);
+    process.send?.({ appCode: true, port });
     const vite = createRequire(path.join(dir, 'package.json'))('vite');
     const opts = await config({ command: 'serve', mode: 'development' }, 'runner');
     if (opts.server?.https || opts.server?.middlewareMode || opts.server?.proxy || opts.server?.hmr && typeof opts.server.hmr === 'object') {
@@ -18,12 +30,15 @@ process.once('message', async value => {
     }
     const server = await vite.createServer(vite.mergeConfig(opts, {
       root: dir, configFile: false, cacheDir: process.env.XRB_HEADSET_VITE_CACHE,
-      server: { host: '127.0.0.1', port: Number(process.env.XRB_HEADSET_VITE_PORT), strictPort: true, open: false, allowedHosts: [] },
+      server: { host: '127.0.0.1', port, strictPort: true, open: false, allowedHosts: [] },
     }));
+    await new Promise(resolve => holder.close(resolve));
+    holder = null;
     await server.listen();
     process.send?.('active');
-  } catch {
-    process.send?.('failed');
+  } catch (error) {
+    holder?.close();
+    process.send?.({ failed: String(error?.message ?? error) });
   }
 });
 process.send?.('ready');

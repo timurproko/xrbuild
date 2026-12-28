@@ -8,7 +8,10 @@ import { randomUUID } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import { createServer as viteServer } from 'vite';
-import { onTeardown } from '@xr-build/test-runner/temp';
+import { onTeardown, temporaryDirectory } from '@xr-build/test-runner/temp';
+import { createServer as httpServer } from 'node:http';
+import { prepareHeadsetDev } from '../src/headset-dev-prewarm.ts';
+import { HostRunner } from '../src/host-runner.ts';
 import { devHead } from '../src/dev-core.vite.mjs';
 import { sleep, withBrowser } from './browser-fixture.ts';
 import { BROWSER_STARTUP_MS } from './browser-launch.ts';
@@ -285,6 +288,47 @@ test('Headset prepares a dormant worker and reverse; only Play loads the app con
   await f.f.request('POST', '/api/headset/prepare', { projectId: null });
   await until(async () => !adb.reversed.has(HEADSET_RUNTIME_PORT) && (spare.child.exitCode !== null || spare.child.signalCode !== null), 'changing selection retires resources');
   assert.equal(launches(adb).length, 1);
+});
+
+test('a prepared Dev worker runs the app hooks at most once per Play, also when its port was taken or the hook fails', { timeout: 40_000 }, async t => {
+  for (const hookFails of [false, true]) {
+    const dir = await realpath(await temporaryDirectory(t, { prefix: hookFails ? 'dev-hook-fails' : 'dev-port-taken' }));
+    await mkdir(path.join(dir, 'node_modules/.bin'), { recursive: true });
+    await symlink(await realpath(fileURLToPath(new URL('../node_modules/vite', import.meta.url))), path.join(dir, 'node_modules/vite'), 'junction');
+    await writeFile(path.join(dir, 'node_modules/.bin/vite.cmd'), '@node "%~dp0..\\vite\\bin\\vite.js" %*\r\n');
+    await writeFile(path.join(dir, 'package.json'), JSON.stringify({ type: 'module', scripts: { dev: 'vite' } }));
+    await writeFile(path.join(dir, 'index.html'), '<!doctype html><title>Fixture</title>');
+    await writeFile(path.join(dir, 'vite.config.mjs'), `import { appendFileSync } from 'node:fs';
+      export default { plugins: [{ name: 'configure-marker', configureServer() { appendFileSync('marker', 'ran\\n');${hookFails ? " throw new Error('hook failed');" : ''} } }] };`);
+    const marker = path.join(dir, 'marker'), abort = new AbortController(), runner = new HostRunner();
+    const blocker = httpServer((_req, res) => res.writeHead(503).end());
+    const req = { projectDir: dir, devScript: 'dev', devHead: '<!-- Play -->' };
+    const warmed = await prepareHeadsetDev(req, abort.signal);
+    assert.ok(warmed, 'the fixture qualifies for a prepared worker');
+    const children = () => [...new Set([warmed.child, (runner as any).dev])].filter(Boolean)
+      .map(child => child.exitCode !== null || child.signalCode !== null ? Promise.resolve() : new Promise(resolve => child.once('close', resolve)));
+    try {
+      await assert.rejects(readFile(marker), 'prewarm runs no app code');
+      // Someone takes the prepared port between prewarm and Play.
+      const preparedPort = Number(new URL(warmed.url).port);
+      await new Promise<void>(resolve => blocker.listen(preparedPort, '127.0.0.1', resolve));
+      const playing = (runner as any).startDev({ ...req, headsetDev: warmed }) as Promise<string>;
+      if (hookFails) {
+        await assert.rejects(playing, /failed after the app's startup code ran, so it was not started a second time/);
+      } else {
+        const url = await playing;
+        assert.notEqual(Number(new URL(url).port), preparedPort, 'the worker moved to a free port before running app code');
+        assert.equal((await fetch(url)).ok, true);
+        assert.ok(runner.logLines().every(line => !line.includes('starting the dev server: corepack')), 'no second Vite start');
+      }
+      assert.equal(await readFile(marker, 'utf8'), 'ran\n', 'the app hook ran exactly once');
+    } finally {
+      const closing = children();
+      abort.abort(); runner.stopDev(); warmed.close();
+      if (blocker.listening) await new Promise(resolve => blocker.close(resolve));
+      await Promise.all(closing);
+    }
+  }
 });
 
 test('Built headset document reuses the admitted app output instead of starting another build', { skip: !process.env.XRB_HEADSET_BUILT_COPY, timeout: 25_000 }, async t => {

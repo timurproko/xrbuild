@@ -25,6 +25,9 @@ async function signature(req: DevRequest): Promise<string | null> {
   return JSON.stringify([req.projectDir, req.devScript, !!req.devEnvIsolated, req.devEnv?.XRB_CORE, files, stats.map(s => s && [s.mtimeMs, s.ino, s.size])]);
 }
 
+/** The prepared worker ran app code and then failed: starting the app again would repeat its startup hooks. */
+export class HeadsetDevActivationError extends Error { override name = 'HeadsetDevActivationError'; }
+
 export interface PreparedHeadsetDev {
   child: ChildProcess;
   url: string;
@@ -69,24 +72,38 @@ export async function prepareHeadsetDev(req: DevRequest, signal: AbortSignal): P
     child.once('message', value => resolve(value === 'ready'));
   });
   if (!ready || signal.aborted) { close(); return null; }
-  return { child, url: `http://127.0.0.1:${port}/`, linkedFolders: links.map(link => link.folder), close, async use(run, head, current) {
+  const prepared: PreparedHeadsetDev = { child, url: `http://127.0.0.1:${port}/`, linkedFolders: links.map(link => link.folder), close, async use(run, head, current) {
     if (!current() || signal.aborted || await signature(run).catch(() => null) !== signed || !current() || child.exitCode !== null || child.signalCode !== null) return false;
     await fs.writeFile(stamp, head);
     if (!current() || signal.aborted || child.exitCode !== null || child.signalCode !== null || !child.connected) return false;
+    let ranApp = false, reason = 'the prepared Dev server stopped';
     const active = await new Promise<boolean>(resolve => {
       const finish = (ok: boolean) => {
         clearTimeout(timeout); clearInterval(watch);
         child.off('message', received); child.off('exit', exited); resolve(ok);
       };
-      const received = (m: unknown) => finish(m === 'active');
+      const received = (m: unknown) => {
+        const message = m as { appCode?: boolean; port?: number; failed?: string } | string;
+        if (typeof message === 'object' && message?.appCode && Number.isInteger(message.port)) {
+          ranApp = true; prepared.url = `http://127.0.0.1:${message.port}/`;
+          return;
+        }
+        if (typeof message === 'object' && typeof message?.failed === 'string') reason = message.failed;
+        finish(message === 'active');
+      };
       const exited = () => finish(false);
-      const timeout = setTimeout(exited, 30_000);
+      const timeout = setTimeout(() => { reason = 'the prepared Dev server did not start within 30 s'; exited(); }, 30_000);
       const watch = setInterval(() => { if (!current() || signal.aborted) { close(); exited(); } }, 50);
-      child.once('message', received); child.once('exit', exited);
+      child.on('message', received); child.once('exit', exited);
       child.send('activate', error => { if (error) exited(); });
     });
+    if (!active && ranApp && current() && !signal.aborted) {
+      close();
+      throw new HeadsetDevActivationError(`The Dev server failed after the app's startup code ran, so it was not started a second time: ${reason}`);
+    }
     if (!active || !current() || signal.aborted || child.exitCode !== null || child.signalCode !== null) return false;
     signal.removeEventListener('abort', close);
     return true;
   } };
+  return prepared;
 }
