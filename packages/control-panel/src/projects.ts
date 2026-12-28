@@ -8,13 +8,8 @@ import { ICON_COLORS, ICON_SHAPES, isIconColor, isIconShape, type IconColor, typ
 import { BUILD_TARGETS, type BuildTarget, type RoleSelection } from './packagers.ts';
 import { publicationProblems, type PublicationConfig } from './publication.ts';
 import { validAppHandPreset } from './hand-preset-id.ts';
-<<<<<<< HEAD
 import { appSettingSectionErrors, type AppSettingSection } from '../ui/shared/models/app-setting-sections.ts';
-import { CURSOR_SCALE, CURSOR_STYLES, isCursorScale, isCursorStyle, isStoredCursorScale, isQualityPreset, renderingChoiceErrors, type RenderingChoice } from '@app/runtime';
-=======
-import { appSettingSectionErrors, type AppSettingSection } from '../ui/shared/models/app-setting-sections.js';
 import { CURSOR_SCALE, CURSOR_STYLES, isCursorScale, isPointerColor, isPointerDotStyle, POINTER_DOT_STYLES, resolvePointerLook, type PointerLook, isCursorStyle, isStoredCursorScale, isQualityPreset, renderingChoiceErrors, type RenderingChoice } from '@app/runtime';
->>>>>>> 24c9bd3b0 (feat(headset): add a Pointer tab with a live preview and live controller options)
 import { componentMetadataErrors, type ComponentMetadata } from '@app/runtime/core';
 
 import { appActionsErrors, appSettingDeclarationErrors, appSettingValueErrors, isControllerSchemaId, type AppControllerAction, type AppSetting, type AppSettingValues } from '@app/runtime';
