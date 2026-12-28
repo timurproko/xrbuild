@@ -153,9 +153,14 @@ export async function loadManagedPlugins(afterDiscovery = false) {
   const read = ++inventoryRevision;
   refreshingInventory = true;
   try {
-    const [inventory, workspace, folder] = await Promise.all([api('GET', afterDiscovery ? '/api/plugins/manage?afterDiscovery=1' : '/api/plugins/manage'), readAgentsWorkspace(), api('GET', '/api/app-data-folder').catch(() => null)]);
+    const [inventory, workspace] = await Promise.all([api('GET', afterDiscovery ? '/api/plugins/manage?afterDiscovery=1' : '/api/plugins/manage'), readAgentsWorkspace()]);
     if (read !== inventoryRevision) return;
-    if (folder) appDataFolder = folder.folder;
+    // Not part of the inventory read: a held plugin scan must not hold this setting, nor the setting the inventory.
+    void api('GET', '/api/app-data-folder').then(saved => {
+      if (saved.folder === appDataFolder) return;
+      appDataFolder = saved.folder;
+      if (state.page === 'settings') renderGlobalSettings();
+    }, () => {});
     const previous = state.managedPlugins.find(p => p.id === state.managedId);
     // A real reload of values may follow a sign-in or a saved destination; readiness updates alone don't reset the form.
     configChoiceCache.clear();
